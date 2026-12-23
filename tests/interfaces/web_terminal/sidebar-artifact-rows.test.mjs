@@ -224,6 +224,22 @@ describe('a session row', () => {
     expect(row.textContent).not.toContain('naming…');
   });
 
+  test('says rebuilt, with what that means in its tip, only for a rebuilt session', () => {
+    const plain = rows.sessionRow(session(), { active: false, open: false, count: 7 });
+    expect(plain.querySelector('.osprey-tree-rebuilt')).toBeNull();
+
+    const row = rows.sessionRow(session({ rebuilt: true }), {
+      active: false,
+      open: false,
+      count: 7,
+    });
+    const mark = /** @type {HTMLElement} */ (row.querySelector('.osprey-tree-rebuilt'));
+    expect(mark.textContent).toBe('rebuilt');
+    expect(mark.dataset.tip).toBe('rebuilt');
+    expect(mark.dataset.tipDetail).toBe("Deployment rebuilt since this session's last turn.");
+    expect(row.querySelector('.osprey-tree-n')?.textContent).toBe('7');
+  });
+
   test('data-count only once the summary counted the session (the Delete… dialog reads it)', () => {
     const unknown = rows.sessionRow(session(), { active: false, open: false, count: 0 });
     expect(unknown.dataset.count).toBeUndefined();

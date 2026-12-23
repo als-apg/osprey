@@ -71,6 +71,7 @@ CONFIG_DEPENDENT = frozenset(
         "ariel_modules",
         "channel_directory",
         "channel_directory_alarm_feed",
+        "archiver_management",
     }
 )
 

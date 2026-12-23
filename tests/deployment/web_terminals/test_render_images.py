@@ -13,7 +13,6 @@ from pathlib import Path
 
 import pytest
 
-from osprey.deployment.errors import CapturedProcessError
 from osprey.deployment.web_terminals import render_images
 from osprey.deployment.web_terminals.roster import RENDER_CATALOG_REQUIRED
 
@@ -22,7 +21,7 @@ from osprey.deployment.web_terminals.roster import RENDER_CATALOG_REQUIRED
 # ---------------------------------------------------------------------------
 
 
-def _make_render_project(tmp_path, name, cli_version=None):
+def _make_render_project(tmp_path, name):
     """Both copies of a render project, as one ``osprey build`` writes them.
 
     The flat HOST render at ``<name>/`` — what the catalog's ``project_path``
@@ -35,28 +34,30 @@ def _make_render_project(tmp_path, name, cli_version=None):
     """
     project_dir = tmp_path / name
     render = tmp_path / ".image" / name / "build"
-    config = (
-        f"claude_code:\n  cli_version: {cli_version!r}\n"
-        if cli_version is not None
-        else "project_name: whatever\n"
-    )
     for directory in (project_dir, render):
         directory.mkdir(parents=True, exist_ok=True)
         (directory / "Dockerfile").write_text("FROM scratch\n", encoding="utf-8")
-        (directory / "config.yml").write_text(config, encoding="utf-8")
+        (directory / "config.yml").write_text("project_name: whatever\n", encoding="utf-8")
     return str(project_dir)
 
 
 @pytest.fixture
-def _no_dev_wheel_staging(monkeypatch):
-    """Stub out the dev-wheel staging collaborator (its own coverage lives with
-    _build_project_image's tests) so build_render_images tests never touch a
-    real wheel build. Reports SUCCESS (True) — the OSPREY_DEV build-arg is
-    keyed on staging success, so simulating a successful staging keeps the
-    dev-path assertions meaningful; the failure path has its own test."""
-    monkeypatch.setattr(
-        render_images, "_copy_local_framework_for_override", lambda project_root: True
-    )
+def deployment_builds(monkeypatch) -> list[dict]:
+    """Record the deployment image's builds instead of running them.
+
+    Every render's image is built FROM it; the build itself is
+    ``container_lifecycle``'s and has its own tests there.
+    """
+    from osprey.deployment import container_lifecycle
+
+    builds: list[dict] = []
+
+    def build(_config, dev_mode, _env, build_context):
+        builds.append({"dev_mode": dev_mode, "context": Path(build_context)})
+        return "unused"
+
+    monkeypatch.setattr(container_lifecycle, "build_deployment_image", build)
+    return builds
 
 
 def test_build_render_images_noop_in_registry_mode(monkeypatch):
@@ -92,9 +93,8 @@ def test_build_render_images_local_without_default_tier_raises(tmp_path):
         render_images.build_render_images(config, [], False, {})
 
 
-def test_build_render_images_builds_each_referenced_render_once(
-    monkeypatch, tmp_path, _no_dev_wheel_staging
-):
+@pytest.mark.usefixtures("deployment_builds")
+def test_build_render_images_builds_each_referenced_render_once(monkeypatch, tmp_path):
     ops_path = _make_render_project(tmp_path, "ops-app")
     sci_path = _make_render_project(tmp_path, "sci-app")
 
@@ -156,9 +156,8 @@ def test_build_render_images_builds_each_referenced_render_once(
     assert str(render_images._render_image_context(sci_path)) == sci_cmd[-1]
 
 
-def test_build_render_images_builds_a_shared_render_once(
-    monkeypatch, tmp_path, _no_dev_wheel_staging
-):
+@pytest.mark.usefixtures("deployment_builds")
+def test_build_render_images_builds_a_shared_render_once(monkeypatch, tmp_path):
     """Two renders resolving to one image (same catalog `project` and
     `project_path` — one render deliberately serving both) build that image
     once, not once per tier: same tag, same content, second build wasted."""
@@ -192,9 +191,8 @@ def test_build_render_images_builds_a_shared_render_once(
     assert "shared-app:local" in calls[0]
 
 
-def test_build_render_images_never_builds_unresolved_entries(
-    monkeypatch, tmp_path, _no_dev_wheel_staging
-):
+@pytest.mark.usefixtures("deployment_builds")
+def test_build_render_images_never_builds_unresolved_entries(monkeypatch, tmp_path):
     """The lenient unresolved entry (render and image None) is skipped -- it
     never contributes a build unit, even in local mode. The default tier is
     served whoever is on it, so it is the one build."""
@@ -222,289 +220,83 @@ def test_build_render_images_never_builds_unresolved_entries(
     assert [cmd[cmd.index("-t") + 1] for cmd in calls] == ["ops-app:local"]
 
 
-def test_build_render_images_includes_cli_version_from_render_config(
-    monkeypatch, tmp_path, _no_dev_wheel_staging
-):
-    ops_path = _make_render_project(tmp_path, "ops-app", cli_version="2.1.99")
-    config = {
+def _two_render_config(ops_path: str, sci_path: str) -> dict:
+    return {
         "project_name": "myfacility",
         "modules": {
             "web_terminals": {
                 "image_source": "local",
                 "default_tier": "ops",
+                "users": [{"name": "carol", "index": 0, "tier": "sci"}],
                 "renders": {
-                    "ops": {"kind": "tier", "project": "ops-app", "project_path": ops_path}
+                    "ops": {"kind": "tier", "project": "ops-app", "project_path": ops_path},
+                    "sci": {"kind": "tier", "project": "sci-app", "project_path": sci_path},
                 },
             }
         },
     }
-    resolved_users = [
-        {"name": "alice", "render": "ops", "project": "ops-app", "image": "ops-app:local"}
-    ]
-
-    monkeypatch.setattr(render_images, "get_runtime_command", lambda config: ["docker", "compose"])
-    calls = []
-    monkeypatch.setattr(render_images, "run_captured", lambda cmd, **k: calls.append(cmd))
-
-    render_images.build_render_images(config, resolved_users, False, {})
-
-    (cmd,) = calls
-    assert "CLAUDE_CLI_VERSION=2.1.99" in cmd
 
 
-def test_build_render_images_omits_cli_version_when_unset_in_render_config(
-    monkeypatch, tmp_path, _no_dev_wheel_staging
-):
-    """The render's own config.yml has no claude_code.cli_version -- the
-    build-arg must be omitted entirely (never falls back to the framework
-    default the facility/dispatch-worker path uses)."""
-    ops_path = _make_render_project(tmp_path, "ops-app", cli_version=None)
-    config = {
-        "project_name": "myfacility",
-        "modules": {
-            "web_terminals": {
-                "image_source": "local",
-                "default_tier": "ops",
-                "renders": {
-                    "ops": {"kind": "tier", "project": "ops-app", "project_path": ops_path}
-                },
-            }
-        },
-    }
-    resolved_users = [
-        {"name": "alice", "render": "ops", "project": "ops-app", "image": "ops-app:local"}
-    ]
-
-    monkeypatch.setattr(render_images, "get_runtime_command", lambda config: ["docker", "compose"])
-    calls = []
-    monkeypatch.setattr(render_images, "run_captured", lambda cmd, **k: calls.append(cmd))
-
-    render_images.build_render_images(config, resolved_users, False, {})
-
-    (cmd,) = calls
-    assert not any(str(arg).startswith("CLAUDE_CLI_VERSION=") for arg in cmd)
-    # The facility config's own claude_code.cli_version (if any) must never
-    # leak into a render build either -- there is none set here, but the
-    # generic OSPREY_PIP_SPEC build-arg is still present.
-    assert any(str(arg).startswith("OSPREY_PIP_SPEC=") for arg in cmd)
-
-
-def test_build_render_images_never_reads_facility_cli_version(
-    monkeypatch, tmp_path, _no_dev_wheel_staging
-):
-    """A claude_code.cli_version set on the FACILITY config must never leak
-    into a render build -- only the render's own project_path/config.yml is
-    consulted."""
-    ops_path = _make_render_project(tmp_path, "ops-app", cli_version=None)
-    config = {
-        "project_name": "myfacility",
-        "claude_code": {"cli_version": "9.9.9"},  # facility-level pin -- must be ignored
-        "modules": {
-            "web_terminals": {
-                "image_source": "local",
-                "default_tier": "ops",
-                "renders": {
-                    "ops": {"kind": "tier", "project": "ops-app", "project_path": ops_path}
-                },
-            }
-        },
-    }
-    resolved_users = [
-        {"name": "alice", "render": "ops", "project": "ops-app", "image": "ops-app:local"}
-    ]
-
-    monkeypatch.setattr(render_images, "get_runtime_command", lambda config: ["docker", "compose"])
-    calls = []
-    monkeypatch.setattr(render_images, "run_captured", lambda cmd, **k: calls.append(cmd))
-
-    render_images.build_render_images(config, resolved_users, False, {})
-
-    (cmd,) = calls
-    assert not any("9.9.9" in str(arg) for arg in cmd)
-
-
-def test_build_render_images_dev_mode_adds_osprey_dev_build_arg(
-    monkeypatch, tmp_path, _no_dev_wheel_staging
-):
-    """Under --dev the render build argv carries OSPREY_DEV=1 (mirroring the
-    dispatch-worker project-image dev path)."""
-    ops_path = _make_render_project(tmp_path, "ops-app")
-    config = {
-        "project_name": "myfacility",
-        "modules": {
-            "web_terminals": {
-                "image_source": "local",
-                "default_tier": "ops",
-                "renders": {
-                    "ops": {"kind": "tier", "project": "ops-app", "project_path": ops_path}
-                },
-            }
-        },
-    }
-    resolved_users = [
-        {"name": "alice", "render": "ops", "project": "ops-app", "image": "ops-app:local"}
-    ]
-
-    monkeypatch.setattr(render_images, "get_runtime_command", lambda config: ["docker", "compose"])
-    calls = []
-    monkeypatch.setattr(render_images, "run_captured", lambda cmd, **k: calls.append(cmd))
-
-    render_images.build_render_images(config, resolved_users, True, {})
-
-    (cmd,) = calls
-    assert "OSPREY_DEV=1" in cmd
-    assert cmd[cmd.index("OSPREY_DEV=1") - 1] == "--build-arg"
-
-
-def test_build_render_images_dev_mode_omits_osprey_dev_when_staging_fails(monkeypatch, tmp_path):
-    """--dev with a FAILED wheel staging must build WITHOUT OSPREY_DEV: the
-    pin-relaxing arg would otherwise silently install the latest published
-    release instead of the local code the flag promises (fail-closed)."""
-    ops_path = _make_render_project(tmp_path, "ops-app")
-    config = {
-        "project_name": "myfacility",
-        "modules": {
-            "web_terminals": {
-                "image_source": "local",
-                "default_tier": "ops",
-                "renders": {
-                    "ops": {"kind": "tier", "project": "ops-app", "project_path": ops_path}
-                },
-            }
-        },
-    }
-    resolved_users = [
-        {"name": "alice", "render": "ops", "project": "ops-app", "image": "ops-app:local"}
-    ]
-
-    monkeypatch.setattr(
-        render_images, "_copy_local_framework_for_override", lambda project_root: False
-    )
-    monkeypatch.setattr(render_images, "get_runtime_command", lambda config: ["docker", "compose"])
-    calls = []
-    monkeypatch.setattr(render_images, "run_captured", lambda cmd, **k: calls.append(cmd))
-
-    render_images.build_render_images(config, resolved_users, True, {})
-
-    (cmd,) = calls  # the image is still built -- just without the dev relaxation
-    assert "OSPREY_DEV=1" not in cmd
-
-
-def test_build_render_images_non_dev_omits_osprey_dev_build_arg(
-    monkeypatch, tmp_path, _no_dev_wheel_staging
-):
-    ops_path = _make_render_project(tmp_path, "ops-app")
-    config = {
-        "project_name": "myfacility",
-        "modules": {
-            "web_terminals": {
-                "image_source": "local",
-                "default_tier": "ops",
-                "renders": {
-                    "ops": {"kind": "tier", "project": "ops-app", "project_path": ops_path}
-                },
-            }
-        },
-    }
-    resolved_users = [
-        {"name": "alice", "render": "ops", "project": "ops-app", "image": "ops-app:local"}
-    ]
-
-    monkeypatch.setattr(render_images, "get_runtime_command", lambda config: ["docker", "compose"])
-    calls = []
-    monkeypatch.setattr(render_images, "run_captured", lambda cmd, **k: calls.append(cmd))
-
-    render_images.build_render_images(config, resolved_users, False, {})
-
-    (cmd,) = calls
-    assert "OSPREY_DEV=1" not in cmd
-
-
-def test_build_render_images_dev_mode_stages_and_cleans_wheel(monkeypatch, tmp_path):
-    ops_path = _make_render_project(tmp_path, "ops-app")
-    config = {
-        "project_name": "myfacility",
-        "modules": {
-            "web_terminals": {
-                "image_source": "local",
-                "default_tier": "ops",
-                "renders": {
-                    "ops": {"kind": "tier", "project": "ops-app", "project_path": ops_path}
-                },
-            }
-        },
-    }
-    resolved_users = [
-        {"name": "alice", "render": "ops", "project": "ops-app", "image": "ops-app:local"}
-    ]
-
-    def _fake_stage(project_root):
-        (Path(project_root) / "osprey_framework-0.0.0-py3-none-any.whl").write_text("wheel")
-        (Path(project_root) / "osprey-local-requirements.txt").write_text("softioc>=4.5\n")
-        return True
-
-    monkeypatch.setattr(render_images, "_copy_local_framework_for_override", _fake_stage)
-    monkeypatch.setattr(render_images, "get_runtime_command", lambda config: ["docker", "compose"])
-    monkeypatch.setattr(render_images, "run_captured", lambda cmd, **k: None)
-
-    render_images.build_render_images(config, resolved_users, True, {})
-
-    # Staged artifacts (wheel AND its requirements manifest) must be cleaned
-    # up after the build so neither can poison a later non-dev build. Staged
-    # into — and cleaned out of — the image CONTEXT, which is the only place
-    # the Dockerfile's `COPY .dockerignore *.wh[l]` can see a wheel from.
-    context = render_images._render_image_context(ops_path)
-    assert list(context.glob("*.whl")) == []
-    assert not (context / "osprey-local-requirements.txt").exists()
-
-
-def test_build_render_images_dev_mode_cleans_staged_artifacts_on_build_failure(
+def test_build_render_images_builds_the_deployment_image_first_and_every_render_from_it(
     monkeypatch, tmp_path
 ):
-    """The render cleanup runs in a finally: a failing image build must still
-    remove the staged wheel + manifest from the render's context."""
-    ops_path = _make_render_project(tmp_path, "ops-app")
-    config = {
-        "project_name": "myfacility",
-        "modules": {
-            "web_terminals": {
-                "image_source": "local",
-                "default_tier": "ops",
-                "renders": {
-                    "ops": {"kind": "tier", "project": "ops-app", "project_path": ops_path}
-                },
-            }
-        },
-    }
-    resolved_users = [
-        {"name": "alice", "render": "ops", "project": "ops-app", "image": "ops-app:local"}
-    ]
+    """One deployment build, from the deployment's own container repo, before
+    any render's; each render's argv names its tag and the stated platform, and
+    nothing the deployment's image already holds (#3322)."""
+    from osprey.deployment import container_lifecycle
+    from osprey.utils.workspace import container_image_context
 
-    def _fake_stage(project_root):
-        (Path(project_root) / "osprey_framework-0.0.0-py3-none-any.whl").write_text("wheel")
-        (Path(project_root) / "osprey-local-requirements.txt").write_text("softioc>=4.5\n")
-        return True
+    config = _two_render_config(
+        _make_render_project(tmp_path, "ops-app"), _make_render_project(tmp_path, "sci-app")
+    )
+    config["images"] = {"platform": "linux/amd64"}
+    events: list[tuple[str, object]] = []
+    monkeypatch.setattr(
+        container_lifecycle,
+        "build_deployment_image",
+        lambda config, dev_mode, env, context: events.append(("deployment", (dev_mode, context))),
+    )
+    monkeypatch.setattr(render_images, "get_runtime_command", lambda config: ["docker"])
+    monkeypatch.setattr(
+        render_images, "run_captured", lambda cmd, **k: events.append(("render", cmd))
+    )
+    monkeypatch.chdir(tmp_path)
 
-    def _failing_build(cmd, **k):
-        # A captured build reports failure as CapturedProcessError, which carries
-        # the spool path holding the output the terminal never saw.
-        raise CapturedProcessError(cmd, 1)
+    render_images.build_render_images(config, [], True, {})
 
-    monkeypatch.setattr(render_images, "_copy_local_framework_for_override", _fake_stage)
-    monkeypatch.setattr(render_images, "get_runtime_command", lambda config: ["docker", "compose"])
-    monkeypatch.setattr(render_images, "run_captured", _failing_build)
-
-    with pytest.raises(CapturedProcessError):
-        render_images.build_render_images(config, resolved_users, True, {})
-
-    context = render_images._render_image_context(ops_path)
-    assert list(context.glob("*.whl")) == []
-    assert not (context / "osprey-local-requirements.txt").exists()
+    assert events[0] == ("deployment", (True, container_image_context(tmp_path, "myfacility")))
+    renders = [cmd for kind, cmd in events[1:]]
+    assert [kind for kind, _ in events[1:]] == ["render", "render"]
+    for cmd in renders:
+        build_args = [arg for flag, arg in zip(cmd, cmd[1:], strict=False) if flag == "--build-arg"]
+        assert build_args == ["OSPREY_DEPLOYMENT_IMAGE=myfacility:local"], cmd
+        # Built for the platform the deployment's image was, or FROM misses it.
+        assert cmd[cmd.index("--platform") + 1] == "linux/amd64", cmd
 
 
-def test_build_render_images_empty_roster_builds_only_the_default_tier(
-    monkeypatch, tmp_path, _no_dev_wheel_staging
+def test_build_render_images_skips_a_deployment_image_the_session_built(
+    monkeypatch, tmp_path, deployment_builds
 ):
+    """``osprey up`` builds the project image itself and marks it; the render
+    pass then builds only the renders, still FROM that tag."""
+    config = _two_render_config(
+        _make_render_project(tmp_path, "ops-app"), _make_render_project(tmp_path, "sci-app")
+    )
+    monkeypatch.setattr(render_images, "get_runtime_command", lambda config: ["docker"])
+    calls = []
+    monkeypatch.setattr(render_images, "run_captured", lambda cmd, **k: calls.append(cmd))
+
+    with render_images.render_build_session():
+        render_images.mark_image_built("myfacility:local")
+        render_images.build_render_images(config, [], False, {})
+
+    assert deployment_builds == []
+    assert len(calls) == 2
+    assert all("OSPREY_DEPLOYMENT_IMAGE=myfacility:local" in cmd for cmd in calls)
+
+
+@pytest.mark.usefixtures("deployment_builds")
+def test_build_render_images_empty_roster_builds_only_the_default_tier(monkeypatch, tmp_path):
     """Local mode with an empty roster: nothing is built but the default tier,
     which the next person added inherits -- no crash, and no build for a
     catalog entry nobody serves."""

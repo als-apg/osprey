@@ -99,7 +99,7 @@ class TestRegistryEntry:
         panel = SIDECAR_PANELS["canopy"]
 
         assert panel.factory_path == "osprey.integrations.canopy.sidecar:CanopySidecar"
-        assert panel.label == "CANOPY"
+        assert panel.label == "SCREENS"
         assert panel.icon == "layers"
         assert panel.health_endpoint == "/health"
         assert panel.operator_secret is False
@@ -128,7 +128,7 @@ class TestDescriptors:
             },
             {
                 "id": "canopy",
-                "label": "CANOPY",
+                "label": "SCREENS",
                 "icon": "layers",
                 "description": SIDECAR_PANELS["canopy"].description,
                 # No route of its own: the generic ones.

@@ -12,7 +12,7 @@ tool should see as a pyAML failure is re-raised as one of three subclasses:
 * :class:`OspreyReadFailed` - one or more channels produced no value.
 
 :class:`OspreyWriteRefused` is also the runtime's
-:class:`osprey.runtime.guarded_run.OspreyWriteRefused`, which a read-only run's
+:class:`osprey_connectors.run_lock.OspreyWriteRefused`, which a read-only run's
 lock raises, so one ``except`` catches a connector refusal mapped here and that
 refusal.
 
@@ -26,7 +26,8 @@ from collections.abc import Sequence
 
 from pyaml.common.exception import PyAMLException
 
-from osprey.runtime import ControlTargetChangedError, guarded_run
+from osprey.runtime import ControlTargetChangedError
+from osprey_connectors import run_lock
 from osprey_connectors.errors import (
     ChannelError,
     ChannelLimitsViolationError,
@@ -46,7 +47,7 @@ __all__ = [
 _VIOLATION_PREFIX = "Violation:"
 
 
-class OspreyWriteRefused(guarded_run.OspreyWriteRefused, PyAMLException):
+class OspreyWriteRefused(run_lock.OspreyWriteRefused, PyAMLException):
     """A write was refused and no value of the call was written.
 
     Attributes:

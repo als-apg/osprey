@@ -16,7 +16,12 @@ from osprey_facility.schema import core
 from osprey_facility.wiring import _check_description
 
 MODEL: dict[str, Any] = {"name": "ring", "engine": "test"}
-RECORD: dict[str, Any] = {"address": "SR:DCCT", "direction": "read", "element": "dcct"}
+RECORD: dict[str, Any] = {
+    "id": "SR/SR/DCCT/dcct",
+    "reads": [{"address": "SR:DCCT"}],
+    "direction": "read",
+    "element": "dcct",
+}
 
 
 def _description(refresh: Any) -> dict[str, Any]:

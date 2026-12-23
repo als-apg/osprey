@@ -22,7 +22,10 @@ is the documented escape from both refusals — ``build/`` is self-contained, so
 starting it as rendered stays a valid, knowing choice. A render stamped by a
 release older than the login vocabulary is refused the same way, ahead of the
 fingerprint, because an old-spelled profile hashes identically to its rewrite
-and the hash alone would call that render clean.
+and the hash alone would call that render clean. So is a render whose
+``config.yml`` carries no protected-path list (``NO_PROTECTED_PATHS``): the
+fingerprint cannot see it either, and the python executor refuses agent code
+against such a render until ``osprey build`` writes the list.
 
 The fingerprint is ``compute_profile_hash`` over the resolved profile document,
 the file material it names, and the host-variant overlay ``.env.variant``
@@ -43,6 +46,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeGuard
 
+from osprey.utils.workspace import NO_PROTECTED_PATHS_CONSEQUENCE, load_protected_paths
 from osprey_connectors.logger import get_logger
 from osprey_connectors.workspace import BUILD_DIR_NAME
 
@@ -71,8 +75,7 @@ KEY_DIGESTS_MANIFEST_KEY = "profile_key_digests"
 #: points at rather than says. Prefixed so the two kinds of key stay tellable
 #: apart when they are read back out of a manifest: :func:`_changed_keys` has to
 #: know whether a named input already accounts for the material having moved,
-#: and a profile key called ``data`` must never be confused for the ``data/``
-#: tree it names.
+#: and a profile key must never be confused for a source tree of the same name.
 MATERIAL_PREFIX = "material:"
 
 #: Digest over *all* the material at once — every input
@@ -128,6 +131,8 @@ class DriftState(StrEnum):
     the two honest ways of having no verdict, kept apart because their remedies
     are opposites: ``--as-built`` is the escape from an unverifiable profile,
     and is no escape at all when there is nothing built to start.
+    ``NO_PROTECTED_PATHS`` is a finding about the render itself rather than
+    about its source, and has a consequence of its own to say.
     """
 
     #: Recomputed fingerprint equals the stamp — ``build/`` is what the profile
@@ -140,6 +145,10 @@ class DriftState(StrEnum):
     UNRESOLVABLE = "unresolvable"
     #: No ``build/`` (or no manifest inside it) to compare against.
     NO_BUILD = "no_build"
+    #: ``build/config.yml`` carries no well-formed protected-path list — absent,
+    #: malformed, or the file itself unreadable. Judged before the fingerprint,
+    #: which would call such a render clean.
+    NO_PROTECTED_PATHS = "no_protected_paths"
 
 
 @dataclass(frozen=True)
@@ -217,7 +226,11 @@ class DriftReport:
     @property
     def refuses(self) -> bool:
         """Whether a start verb must stop unless the operator passed ``--as-built``."""
-        return self.state in (DriftState.DRIFT, DriftState.UNRESOLVABLE)
+        return self.state in (
+            DriftState.DRIFT,
+            DriftState.UNRESOLVABLE,
+            DriftState.NO_PROTECTED_PATHS,
+        )
 
     @property
     def status_line(self) -> str:
@@ -232,6 +245,8 @@ class DriftReport:
             )
         if self.state is DriftState.NO_BUILD:
             return "build: none — run `osprey build`"
+        if self.state is DriftState.NO_PROTECTED_PATHS:
+            return f"build: no protected-path list — {NO_PROTECTED_PATHS_CONSEQUENCE}"
         return f"build: unverifiable — {UNVERIFIABLE_MESSAGE}"
 
 
@@ -249,10 +264,9 @@ def _material_input_digests(inputs: Iterable[ProfileInput]) -> dict[str, str]:
     """One digest per *named* file input, so a refusal can point at a path.
 
     :data:`MATERIAL_KEY` alone can only say "something the profile points at
-    moved". That is what made the refusal misleading: a layer edit was
-    reported under the label ``data/``, which the operator had not touched.
-    Splitting the fold per input lets the message name ``tiers/readonly.yml``
-    — the file that actually changed.
+    moved", so a layer edit would be reported under a source tree the operator
+    had not touched. Splitting the fold per input lets the message name
+    ``tiers/readonly.yml`` — the file that actually changed.
 
     Each input is folded by the same
     :meth:`~osprey.cli.build_profile_merge.ProfileInput.fold` the build's
@@ -267,11 +281,15 @@ def _material_input_digests(inputs: Iterable[ProfileInput]) -> dict[str, str]:
             the profile keys it changed.
 
     Returns:
-        Digests keyed by :data:`MATERIAL_PREFIX` plus the input's key. Inputs
-        the profile does not have are absent, so creating or deleting one reads
-        as a change to that key.
+        Digests keyed by :data:`MATERIAL_PREFIX` plus the input's key, or plus
+        its label for an engine input, which :func:`_display_key` names as the
+        engine declaration or the engine package it is. Inputs the profile does
+        not have are absent, so creating or deleting one reads as a change to
+        that key.
     """
     import hashlib
+
+    from osprey.cli.build_profile_merge import ProfileInputRole
 
     digests: dict[str, str] = {}
     for entry in inputs:
@@ -279,7 +297,8 @@ def _material_input_digests(inputs: Iterable[ProfileInput]) -> dict[str, str]:
             continue
         digest = hashlib.sha256()
         entry.fold(digest)
-        digests[f"{MATERIAL_PREFIX}{entry.key}"] = digest.hexdigest()
+        name = entry.label if entry.role is ProfileInputRole.ENGINE else entry.key
+        digests[f"{MATERIAL_PREFIX}{name}"] = digest.hexdigest()
     return digests
 
 
@@ -347,13 +366,26 @@ def _display_key(name: str) -> str:
     Profile keys are digested under the name the profile spells, so they print
     as they are. Material keys carry :data:`MATERIAL_PREFIX`, an internal
     marker that has no business in a message; underneath it they are already
-    the paths the operator edited.
+    the paths the operator edited, except an engine input's, which is named
+    as the engine declaration or the engine package it is.
     """
     if name == MATERIAL_KEY:
         return MATERIAL_DISPLAY
-    if _is_material(name):
-        return name[len(MATERIAL_PREFIX) :]
-    return name
+    if not _is_material(name):
+        return name
+    material = name[len(MATERIAL_PREFIX) :]
+    from osprey.cli.build_profile_merge import (
+        ENGINE_DECLARATION_LABEL,
+        ENGINE_PACKAGE_LABEL_PREFIX,
+    )
+
+    if material == ENGINE_DECLARATION_LABEL:
+        from osprey_facility.engine_packages import DECLARATION_FILE
+
+        return f"the engine declaration ({DECLARATION_FILE})"
+    if material.startswith(ENGINE_PACKAGE_LABEL_PREFIX):
+        return f"engine package {material[len(ENGINE_PACKAGE_LABEL_PREFIX) :]}"
+    return material
 
 
 def _changed_keys(current: dict[str, str], stamped: Any) -> tuple[str, ...]:
@@ -447,6 +479,10 @@ def check_drift(repo_root: Path) -> DriftReport:
     exists to prevent. ``--as-built`` remains the operator's way through, since
     ``build/`` is self-contained.
 
+    Order: no build, then a render older than the login vocabulary, then a
+    render without the protected-path list, then the fingerprint — each of the
+    middle two is invisible to the hash.
+
     Args:
         repo_root: The deployment repo root — the directory holding
             ``profile.yml``, ``build/`` and ``var/``.
@@ -505,6 +541,20 @@ def check_drift(repo_root: Path) -> DriftReport:
             DriftState.UNRESOLVABLE,
             pre_vocabulary_message(stamped_version),
             remedy=_AS_BUILT_REMEDY,
+        )
+
+    # Also ahead of the fingerprint: the list is derived from the profile, so a
+    # render without it hashes exactly like one with it. The executor reads the
+    # list through the same reader, so "carries the list" means one thing.
+    _, missing_set = load_protected_paths(build_dir / "config.yml")
+    if missing_set is not None:
+        return report(
+            DriftState.NO_PROTECTED_PATHS,
+            f"{missing_set}; {NO_PROTECTED_PATHS_CONSEQUENCE}.",
+            remedy=(
+                "Run `osprey build` to re-render build/ with the protected-path list, "
+                "or `osprey up --as-built` to start the existing build without it."
+            ),
         )
 
     if not isinstance(stamped_hash, str) or not stamped_hash:

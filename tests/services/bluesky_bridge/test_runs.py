@@ -464,27 +464,44 @@ def test_the_clock_is_read_once_per_projection_not_per_record(monkeypatch) -> No
     assert len(reads) == 1
 
 
-def _with_rows(run_id: str, rows: int, expected: int | None) -> live_rows.LiveRowRecorder:
+def _with_rows(
+    run_id: str, rows: int, expected: int | None, *, first_row: float | None = None
+) -> live_rows.LiveRowRecorder:
+    """A live buffer holding *rows* rows, the first of them arriving at *first_row*."""
     document_plane.record_expected_points(run_id, expected)
     recorder = live_rows.LiveRowRecorder(key=run_id)
     recorder("start", {"uid": f"re-{run_id}"})
     for _ in range(rows):
         recorder("event", {"data": {"BPM1": 1.0}})
+    if rows and first_row is not None:
+        document_plane.record_first_row(run_id, first_row)
     return recorder
 
 
 def test_progress_gains_a_rate_and_a_remaining_time_with_a_declared_count(clock) -> None:
     clock(_START + 20.0)
-    _with_rows("run-1", 10, 50)
+    _with_rows("run-1", 10, 50, first_row=_START + 2.0)
     [record] = _records(running={**_item(), "properties": {"time_start": _START}})
     progress = record["progress"]
-    assert progress["points_per_s"] == pytest.approx(10 / 20.0)
-    assert progress["remaining_s"] == pytest.approx((50 - 10) / (10 / 20.0))
+    rate = 9 / 18.0
+    assert progress["points_per_s"] == pytest.approx(rate)
+    assert progress["remaining_s"] == pytest.approx((50 - 10) / rate)
+
+
+def test_the_rate_starts_at_the_first_row_not_at_the_plan_start(clock) -> None:
+    """Two minutes of set-up, then five rows in four seconds: one point per
+    second, and the remaining points at that rate. Measured from the plan's
+    start this was 5/124 points per second and two and a half hours left."""
+    clock(_START + 124.0)
+    _with_rows("run-1", 5, 360, first_row=_START + 120.0)
+    [record] = _records(running={**_item(), "properties": {"time_start": _START}})
+    assert record["progress"]["points_per_s"] == pytest.approx(1.0)
+    assert record["progress"]["remaining_s"] == pytest.approx(355.0)
 
 
 def test_progress_has_a_rate_but_no_remaining_time_without_a_declared_count(clock) -> None:
     clock(_START + 20.0)
-    _with_rows("run-1", 10, None)
+    _with_rows("run-1", 10, None, first_row=_START + 2.0)
     [record] = _records(running={**_item(), "properties": {"time_start": _START}})
     assert record["progress"]["points_per_s"] == pytest.approx(0.5)
     assert "remaining_s" not in record["progress"]
@@ -498,17 +515,28 @@ def test_progress_has_no_rate_before_the_first_point(clock) -> None:
     assert "remaining_s" not in record["progress"]
 
 
+@pytest.mark.parametrize("rows", [1, 2])
+def test_progress_has_no_rate_from_too_few_rows(clock, rows: int) -> None:
+    clock(_START + 20.0)
+    _with_rows("run-1", rows, 50, first_row=_START + 2.0)
+    [record] = _records(running={**_item(), "properties": {"time_start": _START}})
+    assert "points_per_s" not in record["progress"]
+    assert "remaining_s" not in record["progress"]
+
+
 @pytest.mark.usefixtures("clock")
-def test_progress_has_no_rate_without_a_start() -> None:
+def test_progress_has_no_rate_without_a_first_row_time() -> None:
+    """Rows this bridge did not see arrive (it restarted mid-run) carry no
+    first-row time, and no rate is made up for them."""
     _with_rows("run-1", 10, 50)
-    [record] = _records(running=_item())
+    [record] = _records(running={**_item(), "properties": {"time_start": _START}})
     assert "points_per_s" not in record["progress"]
     assert "remaining_s" not in record["progress"]
 
 
 @pytest.mark.usefixtures("clock")
 def test_a_complete_run_reports_a_rate_but_no_remaining_time() -> None:
-    _with_rows("run-1", 50, 50)("stop", {"exit_status": "success"})
+    _with_rows("run-1", 50, 50, first_row=_START + 0.5)("stop", {"exit_status": "success"})
     item = _item(
         result={"exit_status": "completed", "time_start": _START, "time_stop": _START + 25.0}
     )

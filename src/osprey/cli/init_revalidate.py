@@ -6,21 +6,36 @@ its per-card files in the retired layer directory and runs the logbook and
 knowledge cards as fake users pinned to a tier. This module rewrites such a repo
 in place, with the round-trip writer so every comment the operator kept survives:
 
-1. The retired layer directory becomes ``tiers/`` (``git mv`` when the files are
+1. Each root entry still at a retired root path is moved to its current
+   path, by the one plan :func:`osprey.repo_retired.plan_retired` makes. The
+   moves are planned before every other step, which reads a moved entry
+   through that plan, and made before every other step writes: ``git mv``
+   where tracked, file by file into a successor that exists, every directory
+   the moves empty removed. Once the rest is written, each profile value,
+   pipeline line and ``.dockerignore`` pattern that names a retired path is
+   rewritten on its line, keeping its spelling, each ``data:`` line is
+   deleted, and stale canopy staging, the shipped data README and what is
+   pruned from the dissolved ``data/`` are removed, ``data/`` itself once it
+   ends empty. A pipeline line that holds only the bare name of a moved file
+   is kept and listed to check by hand. What else lies in ``data/`` is never
+   moved: it is listed to place by hand, with the host steps, the values to
+   check by hand and the commands for a source in another repository. A file at both a retired
+   root path and its successor stops the rewrite before anything is written.
+2. The retired layer directory becomes ``tiers/`` (``git mv`` when the files are
    tracked).
-2. The retired default-tier, tier-pin and role-target keys are renamed to
+3. The retired default-tier, tier-pin and role-target keys are renamed to
    ``default_tier``, ``users[].tier`` and ``authorization.roles.<r>.tier`` where
    they stand, in ``profile.yml`` and every variant overlay; the retired render
    catalog is dropped and the ``extra_mounts``, ``seed_base``
    and ``image`` it carried move to the top of the login file they name.
-3. A file made from a retired preset and never edited (its data and its text
+4. A file made from a retired preset and never edited (its data and its text
    below ``name:``, comments included, hash to what the previous release
    emitted) is re-emitted from the bundled login as ``tiers/<n>.yml``; the
    users that pinned the logbook or knowledge login leave the roster and that
    login joins ``shared:``. An edited file stays where it is, and the step left to
    do by hand is printed, as it is for every catalog field, role or pin the
    rewrite cannot carry over.
-4. The retired write-posture keys (``control_system.writes_enabled`` and every
+5. The retired write-posture keys (``control_system.writes_enabled`` and every
    ``control_system.connector.<type>.writes_enabled``) become the tier key
    ``control_system.writes`` by the rule the build applies at parse, in the
    profile, every overlay and every login file kept. A comment stanza the
@@ -28,7 +43,11 @@ in place, with the round-trip writer so every comment the operator kept survives
    current one, a commented retired-key example is dropped, and any other
    prose about them, or a connector block the rewrite empties, is printed as a
    step left to do by hand.
-5. What the presets changed since the repo last took them is applied
+   In the same files, ``approval.tools.<tool>`` for a switch-governed tool and
+   the retired gallery write switch ``web.scaffold_gallery.write_enabled`` (any
+   spelling, its bare block included) are deleted with their own comments;
+   each file that lost one is reported. Neither leaves a step by hand.
+6. What the presets changed since the repo last took them is applied
    (:mod:`osprey.cli.build_profile_updates`): the delta between the saved copy
    under ``.osprey/preset-base/`` and what the presets produce today, in
    ``profile.yml``, each tier file and ``triggers.yml``, where the file still
@@ -37,29 +56,59 @@ in place, with the round-trip writer so every comment the operator kept survives
    leaf ``profile.yml`` lacks is filled once, as before, and whatever else the
    file lacks or states differently is listed. Each added ``config:`` leaf comes
    with the preset's comment; the retired ``app_template:`` key is dropped.
+   A saved copy records what the presets produced then, so a key retired
+   since is read, not refused.
    The deployment's own selections (the keys the manifest marks
    ``deployment-data`` or ``data-map``) are never written, and neither is
    ``control_system.writes``: the output names each. A change the operator
    overrode is theirs; one to a list compared as a whole, which the operator
    also changed, is listed once, as is a copied application whose bundled
    source changed. The saved copy is then rewritten to today's output.
-6. ``providers.yml`` is completed, never rewritten: every value it states is
+7. ``providers.yml`` is completed, never rewritten: every value it states is
    kept, and only the entries and keys OSPREY ships that it lacks, and that
    the saved copy does not hold, are added. One the saved copy holds and the
    file lacks was deleted on purpose. A packaged value the catalog changed
    since, which the file still holds, is listed. With no saved copy and a
    changed catalog, nothing is added: what the file lacks is listed, unless a
    deviation marker from an earlier release claims it absent.
-7. ``provenance:`` is restamped with the preset, its hash and the catalog's
+8. ``provenance:`` is restamped with the preset, its hash and the catalog's
    hash, and ``requires_osprey_version`` at the schema floor, so a release
    that predates the vocabulary refuses the rewritten repo.
-7. The repo's own skills, agents, rules, output styles and hooks are named by
+9. The repo's own skills, agents, rules, output styles and hooks are named by
    path in ``profile.yml`` and each app: each now renders only where its path
    is named, and before every render carried all of them. A bare entry the
-   repo ships a file for (``safety`` beside ``rules/safety.md``) becomes the
+   repo ships a file for (``safety`` beside ``agent/rules/safety.md``) becomes the
    path in place; every other unnamed one is appended. Tiers inherit
    ``profile.yml``'s lists. A profile whose lists already name one by path is
    under that rule already, and the step is skipped.
+10. Each facility tree ``profile.yml`` or a variant overlay builds from that
+   still holds sources at retired paths (the facility half of the same plan,
+   read where the root moves leave the tree, at ``<repo>/facility``) is
+   moved to the current layout, after the root moves: ``git mv`` where
+   tracked, file by file into a successor that exists, every retired
+   directory the moves empty removed, and each authored ``deck:`` value under
+   the retired decks directory rewritten on its line. A tree in another
+   repository (a mounted machine repository, a submodule) is not touched: the
+   commands that move it are printed as steps left to do by hand. A file at
+   both a retired path and its successor stops the rewrite.
+11. Nothing is kept in a render's ``.claude/rules/``. Each rule file there
+   that ``build/`` or a login render holds as the deployment's own (an edited
+   facility description, a claimed copy) moves into ``agent/rules/<name>.md``;
+   a copy of an OSPREY rule is written in piece form, its body under
+   ``based_on``, the base fact of the bundled source. A profile file already
+   at that slot is kept: one with the same text takes the move's place, and
+   one that differs leaves the render's file where it is, listed to merge by
+   hand. Every other ``agent/rules/`` copy of an OSPREY rule that states no
+   ``based_on`` is given one. The ``rules/*`` and ``claude-md*`` ownership
+   entries of each render's ``config.yml`` and manifest are dropped, so the
+   next regen clears the directory.
+12. A person's text in the retired flat layout, ``agent/context/<user>.md``
+   for a person with a person file ``users/<user>.yml``, moves to
+   ``agent/context/<user>/extra.md``. A file already at that slot with the
+   same text takes the move's place; one that differs leaves both where they
+   are, listed to merge by hand. Text the build refuses for any other reason
+   (a name with no person file, a ``<user>/skills/`` directory) needs a
+   decision and is left to the build's refusal, which names the fix.
 
 Every file is read and rewritten in memory before the repo is touched, so a
 file that cannot be read leaves the repo as it was. The result is reported as
@@ -73,10 +122,13 @@ import hashlib
 import io
 import json
 import re
+import shlex
 import shutil
 import subprocess
-from collections.abc import Iterable, Iterator
-from dataclasses import dataclass, field
+import tempfile
+from collections.abc import Iterable, Iterator, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 from typing import Any, NamedTuple
 
@@ -90,27 +142,49 @@ from osprey.profiles.providers import (
     compute_providers_hash,
     packaged_catalog_path,
 )
+from osprey.repo_layout import display_path, dissolved_names
+from osprey.repo_retired import (
+    RetiredRoot,
+    after_moves_view,
+    leftover_lines,
+    plan_retired,
+    source_of,
+)
 from osprey.utils.config_writer import _yaml as _ROUND_TRIP
 from osprey.utils.workspace import (
     APPS_DIRNAME,
     LAYER_DIRNAMES,
     PROFILE_FILENAME,
     RETIRED_LAYER_DIRS,
+    STATE_DIR_NAME,
     TIERS_DIRNAME,
     layer_dir_kind,
 )
 from osprey_connectors.errors import BuildProfileError
+from osprey_facility.retired import (
+    Clash,
+    KeyRename,
+    LineDelete,
+    LineEdit,
+    Move,
+    RetiredLayout,
+    move_script,
+    render_script,
+    repository_root,
+)
+from osprey_facility.roots import FacilityRoots
+from osprey_facility.wiring_rewrite import Rewrite, old_form_files, rewrite_wiring
 
 from .build_profile_document import (
     _WEB_TERMINALS,
     _WT_LABEL,
     RENDER_KEYS,
     RETIRED_CATALOG_KEY,
+    RETIRED_GALLERY_WRITE_KEY,
     RETIRED_WRITES_LEAF,
     WRITES_KEY_LEAF,
     _catalog_knobs,
     _kept_flat_leaf,
-    _mixed_writes_error,
     _refuse_mixed_roster,
     _RosterSpellings,
     _scan_roster,
@@ -120,21 +194,21 @@ from .build_profile_document import (
     governed_policy_spellings,
     governed_policy_tools,
     retired_approval_policy_message,
+    retired_gallery_write_spellings,
     retired_write_answer,
+    write_spellings_conflict,
 )
 from .build_profile_emit import _drop_key_and_pre_comment
 from .build_profile_load import _PROFILE_SCHEMA_MIN_OSPREY
 from .build_profile_merge import compute_preset_hash
 from .build_profile_presets import PRESET_DATA_BUNDLE_KEY
-from .variant_selection import known_variants, variant_profile_path
+from .variant_selection import VARIANT_DIRNAME, known_variants, variant_profile_path
 
 #: The directories whose files are read as tiers, retired ones first, so a file
 #: in ``tiers/`` wins over a same-named one still in a retired directory.
 _TIER_DIRS_RETIRED_FIRST: tuple[str, ...] = tuple(
     reversed([d for d in LAYER_DIRNAMES if layer_dir_kind(d) == "tier"])
 )
-
-CONTEXT_DIRNAME = "web-terminal-context"
 
 
 #: :attr:`RetiredPreset.kind` of a card that is now a shared login.
@@ -244,6 +318,8 @@ class RevalidateResult:
     """``config:`` keys a preset change touched that are never written → why."""
     left_for_you: list[str] = field(default_factory=list)
     """Preset changes not applied that the operator may want, one line each: said once."""
+    copied_apps: list[str] = field(default_factory=list)
+    """The applications a preset lists since the saved copy, copied into ``apps/<name>/``."""
     filled_once: list[str] = field(default_factory=list)
     """Files no saved copy covered, whose preset had moved on: filled the old way, once."""
     switched_from: str | None = None
@@ -254,6 +330,8 @@ class RevalidateResult:
     """The operator's own ``providers.yml`` entries carried over."""
     retired_policies: list[str] = field(default_factory=list)
     """One line per file that lost ``approval.tools.<tool>`` for a governed tool, naming them."""
+    retired_keys: list[str] = field(default_factory=list)
+    """One line per file that lost a retired key nothing reads, naming it."""
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -281,8 +359,30 @@ def _last_slot(container: Any, key: Any) -> tuple[dict, Any, int]:
     if isinstance(value, CommentedMap) and len(value):
         return _last_slot(value, list(value.keys())[-1])
     if isinstance(value, CommentedSeq) and len(value):
+        _end_to_last_item(value)
         return _last_slot(value, len(value) - 1)
     return container.ca.items, key, 0 if isinstance(container, CommentedSeq) else 2
+
+
+def _end_to_last_item(seq: Any) -> None:
+    """Move the comments after a block list into its last item's trailing slot.
+
+    ruamel keeps the comment lines that follow a block list whose last item is a
+    flow collection (``- {source: a}``) in the list's ``ca.end``, which it writes
+    after whatever comes next in the parent; every other list keeps them in the
+    last item's slot, where a key added after the list is placed after them.
+    """
+    end = getattr(seq.ca, "end", None)
+    if not end:
+        return
+    text = "".join(
+        " " * token.column + token.value if token.value.startswith("#") else token.value
+        for token in end
+    )
+    slot = (seq.ca.items, len(seq) - 1, 0)
+    own, column = _get_tail(slot)
+    _set_tail(slot, (own or "\n") + text, column)
+    seq.ca.end = []
 
 
 def _is_flow(value: Any) -> bool:
@@ -480,9 +580,15 @@ def _locate(
             yield from _locate(mapping[key], target, path)
 
 
-def _rename_key(container: Any, key: str, new_leaf: str) -> None:
-    """Rename *key* to end in *new_leaf*, keeping its position and its comments."""
-    renamed = key.rsplit(".", 1)[0] + "." + new_leaf if "." in key else new_leaf
+def _rename_key(container: Any, key: str, new_leaf: str, *, whole: bool = False) -> None:
+    """Rename *key* to end in *new_leaf*, keeping its position and its comments.
+
+    With *whole*, *new_leaf* is the whole new key, dots and all.
+    """
+    if whole:
+        renamed = new_leaf
+    else:
+        renamed = key.rsplit(".", 1)[0] + "." + new_leaf if "." in key else new_leaf
     position = list(container.keys()).index(key)
     comment = container.ca.items.pop(key, None)
     value = container.pop(key)
@@ -528,11 +634,14 @@ def _item_column(seq: Any, default: int) -> int:
 def _rewrite_roster_keys(document: Any, source: str) -> dict[str, dict[str, Any]]:
     """Rename the retired roster keys in place; drop the catalog.
 
+    A retired key spelled beside its successor with the same value is dropped
+    rather than renamed.
+
     Returns:
         Every field the dropped catalog carried, as ``{name: {knob: value}}``.
 
     Raises:
-        BuildProfileError: When one key is spelled both ways.
+        BuildProfileError: When one key is spelled both ways with two values.
     """
     config = document.get("config") if isinstance(document, dict) else None
     if not isinstance(config, dict):
@@ -541,10 +650,24 @@ def _rewrite_roster_keys(document: Any, source: str) -> dict[str, dict[str, Any]
     _scan_roster(config, (), found)
     _refuse_mixed_roster(found, source)
 
+    def drop(container: Any, key: str) -> None:
+        _drop_node(container, key, _predecessor(container, key), _key_column(container, key, 0))
+
     for container, key in found.default_old:
-        _rename_key(container, key, "default_tier")
-    for container, key in found.users_old + found.roles_old:
-        _rename_key(container, key, "tier")
+        if found.default_new:
+            drop(container, key)
+        else:
+            _rename_key(container, key, "default_tier")
+    for container, key in found.users_old:
+        if "tier" in container:
+            drop(container, key)
+        else:
+            _rename_key(container, key, "tier")
+    for container, key, role in found.roles_old:
+        if role in found.roles_new:
+            drop(container, key)
+        else:
+            _rename_key(container, key, "tier")
 
     catalog: dict[str, dict[str, Any]] = {}
     for container, key, path, value in found.catalog:
@@ -560,7 +683,7 @@ def _rewrite_roster_keys(document: Any, source: str) -> dict[str, dict[str, Any]
 #
 # The retired ``control_system.writes_enabled`` and every
 # ``control_system.connector.<type>.writes_enabled`` become the one tier key,
-# ``control_system.writes``, by the rule the parse point applies
+# ``control_system.writes``, by one rule
 # (:func:`~osprey.cli.build_profile_document.retired_write_answer`; ``never``
 # in an app). The keys are rewritten in the round-trip tree; the comments that
 # described them are rewritten as text afterwards, because a comment is not a
@@ -678,7 +801,33 @@ WRITE_STANZAS: tuple[WriteStanza, ...] = (
         2,
         "sha256:7fbcc759924ac0e790c9b07421fd57505d4df780eca762851a2fafd3d947d2fe",
         2,
-        "sha256:b55e33e5f5d5c4d7fb434c7e62a182d676ce5cfe5cc048ec02749ecf8059f953",
+        "sha256:586b24046e04e19a42a37e47a41500534b1288867d6318a10ae937cf33363cbf",
+    ),
+    # The venue comment, which spelled the container venue `served`.
+    WriteStanza(
+        "demo",
+        "# control_system.connector.virtual_accelerator.response_delay_ms: 10",
+        3,
+        "sha256:63e625b48122aeda1e3fa534eee492062bdf6d6d36d2c156b6ec72d0aa71a89d",
+        3,
+        "sha256:156f70bab5a95e0228ffcb70d2b9239eaafcc4e738f62ecfd08891ca15e72486",
+    ),
+    # The virtual accelerator's default label is Virtual (was Simulator).
+    WriteStanza(
+        "demo",
+        "# Limits are optional. `enabled: false` = no limits at all. `mode:",
+        1,
+        "sha256:2c7bb7dd44c3bb487f02d2d985d228835cc477d98fb294422c7574e1d11908cc",
+        1,
+        "sha256:ca2345aa373c1281fc3b29ae493a379a81d835cfc532444363bff1de92a39ab1",
+    ),
+    WriteStanza(
+        "hello-world",
+        "# The SECOND guard: every write is checked against the records in",
+        1,
+        "sha256:2c7bb7dd44c3bb487f02d2d985d228835cc477d98fb294422c7574e1d11908cc",
+        1,
+        "sha256:ca2345aa373c1281fc3b29ae493a379a81d835cfc532444363bff1de92a39ab1",
     ),
     # The approval block's words, which now say the slider decides for the
     # tools the write switch governs.
@@ -866,21 +1015,24 @@ def _preset_stanza(stanza: WriteStanza) -> list[str] | None:
 def _rewrite_write_keys(document: Any, rel: str, steps: list[str], *, shared: bool = False) -> bool:
     """Rewrite the retired write-posture keys of one document to the tier key, in place.
 
-    The decision is the parse point's (:func:`retired_write_answer`), except
+    The decision is :func:`retired_write_answer`'s, except
     for a shared login (*shared*) and a login file still in ``apps/``, which
     is moved to ``tiers/`` as one: both are always ``never``, so a shared
-    login's file never says ``allowed``; the placement is
-    :func:`~osprey.cli.build_profile_document._place_tier_key`'s, done with the
-    comment-keeping helpers: the tier key takes the place of the retired flat
+    login's file never says ``allowed``. The rewrite keeps comments: the tier
+    key takes the place of the retired flat
     key the render reads, else goes at the end of a nested ``control_system:``
     block, else in front of the first per-type key. A connector block the
     rewrite empties is reported in *steps*, not removed.
+
+    A document that also spells ``control_system.writes`` with the tier the
+    retired keys amount to keeps it, and the retired keys are dropped.
 
     Returns:
         Whether the document spelled a retired key.
 
     Raises:
-        BuildProfileError: When it also spells ``control_system.writes``.
+        BuildProfileError: When it also spells ``control_system.writes`` with
+            another tier, naming the line to delete by hand.
     """
     config = document.get("config") if isinstance(document, dict) else None
     if not isinstance(config, dict):
@@ -890,7 +1042,13 @@ def _rewrite_write_keys(document: Any, rel: str, steps: list[str], *, shared: bo
     if not (found.flat or found.per_type):
         return False
     if found.new:
-        raise _mixed_writes_error(found, rel)
+        conflict = write_spellings_conflict(config, found, rel)
+        if conflict is not None:
+            raise conflict
+        leaves = [(c, k) for c, k, _top in found.flat] + [(c, k) for c, k, _t, _n in found.per_type]
+        for container, key in leaves:
+            _drop_node(container, key, _predecessor(container, key), _key_column(container, key, 0))
+        return True
     answer = (
         "never"
         if shared or PurePosixPath(rel).parts[0] == APPS_DIRNAME
@@ -940,15 +1098,67 @@ def _rewrite_write_keys(document: Any, rel: str, steps: list[str], *, shared: bo
     return True
 
 
+def _move_tier_type(document: Any, rel: str, steps: list[str]) -> bool:
+    """Move a tier's ``control_system.type`` to its start, in place.
+
+    The type is the deployment's; a tier that set one to start its logins on
+    another machine now names that machine as the start, which the login asks
+    for at its first open through the gated switch. Only the flat spelling a
+    tier file carries under ``config:`` is moved, keeping its line and comment.
+    A type that names no single target, a nested spelling and a file that
+    already names its start are left and printed in *steps*; the build refuses
+    the type until they are resolved.
+
+    Returns:
+        Whether the document was changed.
+    """
+    from .build_profile_start import TYPE_KEY, TYPE_TO_START
+
+    config = document.get("config") if isinstance(document, dict) else None
+    if not isinstance(config, dict):
+        return False
+    start_key = "control_system.target_switch.start"
+    if TYPE_KEY not in config:
+        nested = config.get("control_system")
+        if isinstance(nested, dict) and "type" in nested:
+            steps.append(
+                f"{rel} sets `control_system.type`, which is the deployment's; remove it, "
+                f"or set `{start_key}` to `live`, `va` or `standin`"
+            )
+        return False
+    connector = config[TYPE_KEY]
+    if start_key in config:
+        steps.append(
+            f"{rel} sets both `{TYPE_KEY}: {connector}` and "
+            f"`{start_key}: {config[start_key]}`; delete the type line"
+        )
+        return False
+    target = TYPE_TO_START.get(str(connector))
+    if target is None:
+        steps.append(
+            f"{rel} sets `{TYPE_KEY}: {connector}`, which is the deployment's and names no "
+            f"start target; remove it, or set `{start_key}` to `live`, `va` or `standin`"
+        )
+        return False
+    _rename_key(config, TYPE_KEY, "target_switch.start")
+    config[start_key] = target
+    steps.append(
+        f"{rel} set `{TYPE_KEY}: {connector}`, which is the deployment's; it now reads "
+        f"`{start_key}: {target}`, which its logins ask for at their first open "
+        f"through the target switch"
+    )
+    return True
+
+
 def _drop_governed_policies(document: Any, rel: str, report: list[str]) -> bool:
     """Remove ``approval.tools.<tool>`` for every governed tool of one document, in place.
 
-    The same set and spellings the parse point drops
+    The same set and spellings the parse point refuses
     (:func:`~osprey.cli.build_profile_document.governed_policy_tools`), removed
     with the comment-keeping helpers; an ``approval.tools`` or ``approval``
     mapping the removal empties goes too. Each document that lost a line is
     reported in *report* (:attr:`RevalidateResult.retired_policies`) with the
-    consequences the build's warning names: nothing is left to do by hand.
+    consequences of the drop: nothing is left to do by hand.
 
     Returns:
         Whether anything was removed.
@@ -976,6 +1186,45 @@ def _drop_governed_policies(document: Any, rel: str, report: list[str]) -> bool:
             node = parent
     tools = sorted({tool for _c, _k, tool, _p in hits})
     report.append(f"{rel}: {retired_approval_policy_message(tools)}")
+    return True
+
+
+def _drop_gallery_write_key(document: Any, rel: str, report: list[str]) -> bool:
+    """Remove ``web.scaffold_gallery.write_enabled`` from one document, in place.
+
+    Every spelling the parse point refuses
+    (:func:`~osprey.cli.build_profile_document.retired_gallery_write_spellings`),
+    the bare block included, goes with its own comment; a mapping the removal
+    empties goes too. The gallery writes nothing, so the key switched nothing
+    and nothing is left to do by hand. Each document that lost it is reported
+    in *report* (:attr:`RevalidateResult.retired_keys`).
+
+    Returns:
+        Whether anything was removed.
+    """
+    config = document.get("config") if isinstance(document, dict) else None
+    chains = retired_gallery_write_spellings(config)
+    if not chains:
+        return False
+    for chain in chains:
+        container, key = chain[-1]
+        if key not in container:
+            continue
+        _drop_node(container, key, _predecessor(container, key), _key_column(container, key, 0))
+        node = container
+        for parent, parent_key in reversed(chain[:-1]):
+            if len(node) or parent.get(parent_key) is not node:
+                break
+            _drop_node(
+                parent,
+                parent_key,
+                _predecessor(parent, parent_key),
+                _key_column(parent, parent_key, 0),
+            )
+            node = parent
+    report.append(
+        f"{rel}: `{RETIRED_GALLERY_WRITE_KEY}` deleted: the scaffold gallery no longer writes"
+    )
     return True
 
 
@@ -1175,9 +1424,9 @@ def _move_users_to_shared(
 def _rename_apps_groups(config: Any) -> bool:
     """Respell every ``landing.groups`` entry ``type: apps`` as ``type: shared``, in place.
 
-    The retired spelling is read as ``shared`` for one release; rewriting it
-    here is what keeps a rewritten deployment from showing two sections of
-    shared cards once :func:`_ensure_shared_group` runs.
+    The loader refuses the retired spelling; rewriting it here is also what
+    keeps a rewritten deployment from showing two sections of shared cards
+    once :func:`_ensure_shared_group` runs.
     """
     renamed = False
     for container, key in _locate(config, ("modules", "web_terminals", "landing", "groups")):
@@ -1248,10 +1497,27 @@ def _restamp_floor(document: Any) -> None:
 # ─────────────────────────────────────────────────────────────────────────────
 
 
+#: How long one git call of the rewrite may take. A git that does not answer
+#: (a stale ``.git/index.lock``, a hung credential or filesystem) stops the
+#: rewrite with a refusal instead of holding ``osprey init --revalidate`` open.
+_GIT_TIMEOUT_S = 30.0
+
+
 def _git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        ["git", "-C", str(root), *args], capture_output=True, text=True, check=False
-    )
+    try:
+        return subprocess.run(
+            ["git", "-C", str(root), *args],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=_GIT_TIMEOUT_S,
+        )
+    except subprocess.TimeoutExpired as e:
+        raise BuildProfileError(
+            f"git did not answer within {_GIT_TIMEOUT_S:g} s (git {args[0]} in {root}). "
+            "Check the repository, a stale .git/index.lock stops git, "
+            "and run `osprey init --revalidate` again."
+        ) from e
 
 
 def _tracked(root: Path, rel: str) -> bool:
@@ -1271,6 +1537,61 @@ def _refuse_dir_clash(root: Path) -> None:
                 f"{retired}/ and {successor}/ both hold "
                 f"{', '.join(clashes)}; keep one of each and run `osprey init --revalidate` again."
             )
+
+
+def _refuse_non_login_files(root: Path) -> None:
+    """Refuse a file in a retired layer directory that is not a login file.
+
+    The directory's files move into its successor, and every file there is
+    read as a login (:func:`~osprey.cli.profile_root.layer_files`), so a README
+    or any other document moved with them would leave a repo the build refuses.
+    A dot-file is not read as a login and moves with the rest.
+    """
+    for retired, successor in RETIRED_LAYER_DIRS.items():
+        source = root / retired
+        if not source.is_dir():
+            continue
+        strays = sorted(
+            f"{retired}/{p.name}"
+            for p in source.iterdir()
+            if not p.name.startswith(".") and not (p.is_file() and p.suffix == ".yml")
+        )
+        if strays:
+            raise BuildProfileError(
+                f"{', '.join(strays)} is not a login file, and {successor}/ holds login "
+                f"files only; move it out of {retired}/ and run `osprey init --revalidate` "
+                "again."
+            )
+
+
+def _extends_parents(root: Path, documents: dict[str, Any]) -> dict[str, tuple[str, Any]]:
+    """Every ``extends:`` parent *documents* reach inside the repo, by repo-relative path.
+
+    Each is ``(text, round-trip document)``, followed through its own
+    ``extends:``. A bundled preset is not the deployment's to rewrite, and a
+    parent outside the repo is refused by the build as such.
+    """
+    from .build_profile_presets import _preset_exists
+
+    anchor = root.resolve()
+    parents: dict[str, tuple[str, Any]] = {}
+    pending = list(documents.items())
+    while pending:
+        rel, doc = pending.pop()
+        base = doc.get("extends") if isinstance(doc, dict) else None
+        if not isinstance(base, str) or _preset_exists(base) is not None:
+            continue
+        path = (anchor / PurePosixPath(rel).parent / base).resolve()
+        if not (path.is_file() and path.is_relative_to(anchor)):
+            continue
+        parent_rel = path.relative_to(anchor).as_posix()
+        if parent_rel in documents or parent_rel in parents:
+            continue
+        text = path.read_text(encoding="utf-8")
+        parent = _load_text(text, parent_rel)
+        parents[parent_rel] = (text, parent)
+        pending.append((parent_rel, parent))
+    return parents
 
 
 def _git_move(root: Path, old: str, new: str) -> None:
@@ -1306,12 +1627,603 @@ def _move_retired_layer_dir(root: Path) -> list[str]:
     return moved
 
 
+@dataclass(frozen=True)
+class _RootPlan:
+    """How the deployment's root entries reach their current paths.
+
+    Attributes:
+        moves: The moves made here, in the deployment's own repository, in
+            the order :func:`osprey.repo_retired.find_retired_root` reports.
+        line_edits: The line edits that follow the moves, each naming its
+            file at its path once the moves are done.
+        line_deletes: The ``data:`` profile lines deleted after the moves,
+            each naming its file at its path once the moves are done.
+        originals: The text of each edited file before the rewrite, by that
+            path, repo-relative.
+        deletes: What is removed with the moves (stale generated copies at
+            the root, the shipped data README, what is pruned from a
+            dissolved directory), repo-relative.
+        elsewhere_moves: The moves of every source in another repository,
+            left to the person.
+        elsewhere_steps: The commands that make *elsewhere_moves*, which run
+            before any step that reads the tree where the moves leave it.
+        manual_steps: The leftovers to place, the host steps and what to
+            check by hand.
+    """
+
+    moves: tuple[Move, ...] = ()
+    line_edits: tuple[LineEdit, ...] = ()
+    line_deletes: tuple[LineDelete, ...] = ()
+    originals: dict[str, str] = field(default_factory=dict)
+    deletes: tuple[str, ...] = ()
+    elsewhere_moves: tuple[Move, ...] = ()
+    elsewhere_steps: tuple[str, ...] = ()
+    manual_steps: tuple[str, ...] = ()
+
+    def source(self, rel: str) -> str:
+        """Where *rel*, a repo-relative path once the moves are done, is before them."""
+        return source_of(rel, self.moves)
+
+    def before_trees(self) -> list[str]:
+        """Every path the rewrite moves, edits or deletes, where it is before the rewrite."""
+        edited = (self.source(rel) for rel in self.originals)
+        return [*(move.old for move in self.moves), *edited, *self.deletes]
+
+    def after_trees(self) -> list[str]:
+        """Every path the rewrite moves or edits, where it is after the rewrite."""
+        return [*(move.new for move in self.moves), *self.originals]
+
+
+def _plan_retired(root: Path, documents: dict[str, Any]) -> tuple[_RootPlan, _FacilityPlan]:
+    """Plan the migration off every retired path: the root entries, then each facility tree.
+
+    One :func:`osprey.repo_retired.plan_retired` per facility root
+    ``profile.yml`` or a variant overlay builds from; the facility half of
+    each is read as the root moves leave the tree.
+
+    Raises:
+        BuildProfileError: A file is present at a retired path and at its
+            successor; nothing has been written.
+    """
+    plans = [plan_retired(root, roots) for roots in _facility_roots(root, documents)]
+    if not plans:
+        plans = [plan_retired(root)]
+    root_plan = _plan_root(plans[0].layout)
+    facilities = [
+        (plan.facility_roots, plan.facility)
+        for plan in plans
+        if plan.facility_roots is not None and plan.facility is not None
+    ]
+    return root_plan, _plan_facility(root, plans[0].layout, facilities, root_plan.elsewhere_moves)
+
+
+def _plan_root(layout: RetiredRoot) -> _RootPlan:
+    """Plan the move of every root entry *layout* finds still at a retired root path.
+
+    A source in the deployment's git repository (or, without one, in no
+    repository) is moved here. A source in another repository (a nested
+    repository, a submodule) is left as it is, and the commands that move it
+    become manual steps. What lies in a dissolved directory that no move
+    takes is listed to place by hand, never moved.
+
+    Raises:
+        BuildProfileError: A file is present at a retired root path and at
+            its successor; nothing has been written.
+    """
+    if layout.empty:
+        return _RootPlan()
+    deployment = layout.root
+    if layout.clashes:
+        named = "; ".join(
+            f"{_shown(clash.old, deployment)} and {_shown(clash.new, deployment)}"
+            for clash in layout.clashes
+        )
+        raise BuildProfileError(
+            f"These files are present at a retired root path and at its successor: {named}. "
+            f"Keep one of each, delete the other, and run `osprey init --revalidate` again."
+        )
+    top = repository_root(deployment)
+    here: list[Move] = []
+    there: list[Move] = []
+    for move in layout.moves:
+        source = deployment / move.old
+        directory = source if source.is_dir() else source.parent
+        (here if repository_root(directory) == top else there).append(move)
+    plan = _RootPlan(moves=tuple(here))
+    originals: dict[str, str] = {}
+    changed = [change.file for change in layout.line_edits]
+    changed += [change.file for change in layout.line_deletes]
+    for file in changed:
+        rel = file.relative_to(deployment).as_posix()
+        if rel not in originals:
+            originals[rel] = (deployment / plan.source(rel)).read_text(encoding="utf-8")
+    elsewhere_steps: list[str] = []
+    if there:
+        elsewhere = ", ".join(str(deployment / move.old) for move in there)
+        elsewhere_steps.append(
+            f"# {elsewhere} lies in another repository and still holds sources at retired "
+            f"root paths; nothing there was moved. Run these commands to move them:"
+        )
+        elsewhere_steps.extend(render_script(there, (), ()))
+    manual: list[str] = []
+    manual.extend(leftover_lines(layout.leftovers, layout.data_root))
+    if layout.host_steps:
+        manual.append("# Host steps, once the files moved:")
+        manual.extend(f"#   {step}" for step in layout.host_steps)
+    if layout.check_by_hand:
+        manual.append("# Check by hand; the paths inside these are not rewritten:")
+        manual.extend(f"#   {item}" for item in layout.check_by_hand)
+    return replace(
+        plan,
+        line_edits=layout.line_edits,
+        line_deletes=layout.line_deletes,
+        originals=originals,
+        deletes=(*layout.shipped, *layout.deletes),
+        elsewhere_moves=tuple(there),
+        elsewhere_steps=tuple(elsewhere_steps),
+        manual_steps=tuple(manual),
+    )
+
+
+@contextmanager
+def _reading(root: Path, plan: _RootPlan, rels: Iterable[str]) -> Iterator[Path]:
+    """*root*, or the view of *rels* once *plan*'s moves are done when it moves anything."""
+    if not plan.moves:
+        yield root
+        return
+    with after_moves_view(root, plan.moves, rels) as view:
+        yield view
+
+
+def _make_moves(root: Path, moves: Iterable[Move]) -> dict[str, str]:
+    """Make *moves* inside the repo at *root*; every moved file's old → new path.
+
+    Paths are repo-relative, whatever root each move is relative to.
+    Successor parents are created first; a directory a move leaves empty is
+    removed, deepest first, up to the move's own root.
+    """
+    deployment = root.resolve()
+    renamed: dict[str, str] = {}
+    emptied: list[Path] = []
+    for move in moves:
+        base = move.root.resolve()
+        source, target = base / move.old, base / move.new
+        old_rel = source.relative_to(deployment).as_posix()
+        new_rel = target.relative_to(deployment).as_posix()
+        if source.is_dir():
+            for path in sorted(p for p in source.rglob("*") if p.is_file()):
+                inner = path.relative_to(source).as_posix()
+                renamed[f"{old_rel}/{inner}"] = f"{new_rel}/{inner}"
+        else:
+            renamed[old_rel] = new_rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        _git_move(root, old_rel, new_rel)
+        for directory in move.vacated():
+            if directory not in emptied:
+                emptied.append(directory)
+    for directory in sorted(emptied, key=lambda path: len(path.parts), reverse=True):
+        if directory.is_dir() and not any(directory.iterdir()):
+            directory.rmdir()
+    return renamed
+
+
+def _apply_root_edits(
+    root: Path, plan: _RootPlan, renamed: dict[str, str], steps: list[str]
+) -> None:
+    """Make *plan*'s line edits and line deletes on the files as the rest of the rewrite left them.
+
+    Each change lands on the line its original line became: the rewrite keeps
+    a line it does not change, so the two texts are matched line by line. An
+    edit whose line the rewrite changed, or whose file it removed, is left to
+    do by hand; a line to delete that no longer reads so is kept.
+    """
+    deployment = root.resolve()
+    by_file: dict[str, tuple[list[LineEdit], list[LineDelete]]] = {}
+    for edit in plan.line_edits:
+        by_file.setdefault(edit.file.relative_to(deployment).as_posix(), ([], []))[0].append(edit)
+    for delete in plan.line_deletes:
+        rel = delete.file.relative_to(deployment).as_posix()
+        by_file.setdefault(rel, ([], []))[1].append(delete)
+    for rel, (edits, deletes) in by_file.items():
+        path = root / renamed.get(rel, rel)
+        if not path.is_file():
+            steps.extend(
+                f"{rel}:{edit.line}: change `{edit.old.strip()}` to `{edit.new.strip()}`"
+                for edit in edits
+            )
+            steps.extend(f"{rel}:{gone.line}: delete `{gone.text.strip()}`" for gone in deletes)
+            continue
+        original = plan.originals[rel].splitlines(keepends=True)
+        current = path.read_text(encoding="utf-8").splitlines(keepends=True)
+        kept = {
+            block.a + offset: block.b + offset
+            for block in difflib.SequenceMatcher(
+                None, original, current, autojunk=False
+            ).get_matching_blocks()
+            for offset in range(block.size)
+        }
+        changed = False
+        for edit in edits:
+            at = kept.get(edit.line - 1)
+            if at is None or current[at].rstrip("\r\n") != edit.old:
+                steps.append(
+                    f"{rel}:{edit.line}: change `{edit.old.strip()}` to `{edit.new.strip()}`"
+                )
+                continue
+            current[at] = edit.new + current[at][len(edit.old) :]
+            changed = True
+        dropped: set[int] = set()
+        for gone in deletes:
+            at = kept.get(gone.line - 1)
+            if at is None or current[at].rstrip("\r\n") != gone.text:
+                steps.append(f"{rel}:{gone.line}: delete `{gone.text.strip()}`")
+                continue
+            dropped.add(at)
+        if dropped:
+            current = [line for at, line in enumerate(current) if at not in dropped]
+            changed = True
+        if changed:
+            path.write_text("".join(current), encoding="utf-8")
+
+
+def _apply_root_deletes(root: Path, plan: _RootPlan) -> None:
+    """Remove *plan*'s deletes, by ``git rm`` when git tracks them, then each directory they leave empty.
+
+    Every directory above a deleted path, up to the deployment, and each
+    dissolved directory is removed when empty, deepest first, as the printed
+    block's ``rmdir`` lines do.
+    """
+    parents: list[PurePosixPath] = [PurePosixPath(name) for name in dissolved_names()]
+    for rel in plan.deletes:
+        for ancestor in PurePosixPath(rel).parents:
+            if ancestor != PurePosixPath(".") and ancestor not in parents:
+                parents.append(ancestor)
+    for rel in plan.deletes:
+        if _tracked(root, rel) and _git(root, "rm", "-r", "-q", "--", rel).returncode == 0:
+            continue
+        path = root / rel
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path)
+        else:
+            path.unlink(missing_ok=True)
+    for parent in sorted(parents, key=lambda path: len(path.parts), reverse=True):
+        directory = root / parent
+        if directory.is_dir() and not directory.is_symlink() and not any(directory.iterdir()):
+            directory.rmdir()
+
+
+@dataclass(frozen=True)
+class _FacilityPlan:
+    """How the deployment's facility trees reach their current layout.
+
+    Attributes:
+        moves: The moves made here, in the deployment's own repository.
+        deck_edits: The ``deck:`` values rewritten here, after the moves.
+        key_edits: The behaviour keys renamed here, after the moves and deck edits.
+        wiring: The facility directories whose wiring is rewritten here, one
+            record per quantity, after everything else.
+        trees: Each facility root the moves or edits touch, relative to the
+            deployment, whose files the diff covers.
+        manual_steps: The commands for every tree in another repository.
+    """
+
+    moves: tuple[Move, ...] = ()
+    deck_edits: tuple[LineEdit, ...] = ()
+    key_edits: tuple[KeyRename, ...] = ()
+    trees: tuple[str, ...] = ()
+    manual_steps: tuple[str, ...] = ()
+    wiring: tuple[Path, ...] = ()
+
+
+def _facility_roots(root: Path, documents: dict[str, Any]) -> list[FacilityRoots]:
+    """The facility roots ``profile.yml`` and each variant overlay build from.
+
+    An overlay's ``data:`` and ``machine:`` replace the profile's, as the build
+    merges them. A document whose roots the build would refuse (an overlapping
+    or missing machine root) names no roots here; the build reports it.
+    """
+    from osprey_facility.errors import FacilityError
+
+    from .build_profile_model import BuildProfile
+
+    base = documents[PROFILE_FILENAME]
+    found: list[FacilityRoots] = []
+    for document in documents.values():
+        machine = document["machine"] if "machine" in document else base.get("machine")
+        try:
+            roots = BuildProfile(name="", machine=machine).resolved_facility_roots(root)
+        except FacilityError:
+            continue
+        if roots not in found:
+            found.append(roots)
+    return found
+
+
+def _planned_wiring(directory: Path, moves: Sequence[Move]) -> Rewrite | None:
+    """What the wiring rewrite does to the tree at *directory* once *moves* are made.
+
+    The rewrite reads a tree where its files lie after the moves, and the
+    plan is made before any of them. With moves pending it is worked out on a
+    copy of the tree that has them made, so a problem in a file still at a
+    retired path stops the run before anything is written.
+
+    Returns:
+        The planned rewrite, or ``None`` for a tree with no wiring record of
+        the earlier form.
+    """
+    if not moves:
+        return rewrite_wiring(directory, write=False) if old_form_files(directory) else None
+    with tempfile.TemporaryDirectory() as scratch:
+        copy = Path(scratch) / directory.name
+        shutil.copytree(directory, copy, symlinks=True)
+        for move in moves:
+            target = copy / move.new
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(copy / move.old, target)
+        return rewrite_wiring(copy, write=False) if old_form_files(copy) else None
+
+
+def _plan_facility(
+    root: Path,
+    layout: RetiredRoot,
+    facilities: Iterable[tuple[FacilityRoots, RetiredLayout]],
+    root_elsewhere: Sequence[Move] = (),
+) -> _FacilityPlan:
+    """Plan the move of every facility tree the deployment builds from off its retired paths.
+
+    Each of *facilities* (the roots, and what the tree at them holds) names
+    its paths where they lie once *layout*'s root moves are done; which
+    repository a tree is in is decided where it lies now. A tree inside the
+    deployment and in its git repository (or, without one, in no repository)
+    is moved here, after the root moves. Any other tree (a mounted machine
+    repository, a submodule) is left as it is, and the commands that move it
+    become manual steps. Those commands run after the ones that make
+    *root_elsewhere*, the root moves left to the person, and each is chosen
+    where its source lies before them.
+
+    Raises:
+        BuildProfileError: A file is present at a retired path and at its
+            successor; nothing has been written.
+    """
+    deployment = root.resolve()
+    top = repository_root(deployment)
+    ours: dict[Path, bool] = {}
+
+    def now(directory: Path) -> Path:
+        resolved = directory.resolve()
+        if not resolved.is_relative_to(deployment):
+            return resolved
+        return deployment / source_of(resolved.relative_to(deployment).as_posix(), layout.moves)
+
+    def is_ours(directory: Path) -> bool:
+        resolved = directory.resolve()
+        if resolved not in ours:
+            ours[resolved] = (
+                resolved.is_relative_to(deployment) and repository_root(now(resolved)) == top
+            )
+        return ours[resolved]
+
+    here: list[Move] = []
+    there: list[Move] = []
+    edits_here: list[LineEdit] = []
+    edits_there: list[LineEdit] = []
+    keys_here: list[KeyRename] = []
+    keys_there: list[KeyRename] = []
+    seen_keys: set[tuple[Path, str]] = set()
+    clashes: list[Clash] = []
+    trees: list[str] = []
+    elsewhere: list[str] = []
+    seen_moves: set[tuple[Path, str]] = set()
+    seen_edits: set[tuple[Path, int]] = set()
+    wiring_here: list[Path] = []
+    wiring_there: list[Path] = []
+    wiring_problems: list[str] = []
+    wiring_devices: list[str] = []
+    for roots, found in facilities:
+        clashes.extend(clash for clash in found.clashes if clash not in clashes)
+        for directory in dict.fromkeys((roots.machine.resolve(), roots.content.resolve())):
+            if directory in wiring_here or directory in wiring_there:
+                continue
+            pending = [move for move in found.moves if move.root.resolve() == directory]
+            planned = _planned_wiring(now(directory), pending)
+            if planned is None:
+                continue
+            wiring_problems.extend(f"{now(directory)}: {problem}" for problem in planned.problems)
+            wiring_devices.extend(
+                f"#   {device} holds {', '.join(planned.held[device])}"
+                for device in planned.devices
+            )
+            if is_ours(directory):
+                wiring_here.append(directory)
+                _append_tree(trees, directory, deployment)
+            else:
+                wiring_there.append(directory)
+        for move in found.moves:
+            key = (move.root.resolve(), move.old)
+            if key in seen_moves:
+                continue
+            seen_moves.add(key)
+            if is_ours(move.root):
+                here.append(move)
+                _append_tree(trees, move.root, deployment)
+            else:
+                there.append(move)
+                _append_once(elsewhere, str(move.root.resolve()))
+        for edit in found.deck_edits:
+            at = (edit.file.resolve(), edit.line)
+            if at in seen_edits:
+                continue
+            seen_edits.add(at)
+            if is_ours(roots.machine):
+                edits_here.append(edit)
+                _append_tree(trees, roots.machine, deployment)
+            else:
+                edits_there.append(edit)
+                _append_once(elsewhere, str(roots.machine.resolve()))
+        for rename in found.key_edits:
+            key = (rename.file.resolve(), rename.old)
+            if key in seen_keys:
+                continue
+            seen_keys.add(key)
+            if is_ours(roots.machine):
+                keys_here.append(rename)
+                _append_tree(trees, roots.machine, deployment)
+            else:
+                keys_there.append(rename)
+                _append_once(elsewhere, str(roots.machine.resolve()))
+    if clashes:
+        named = "; ".join(
+            f"{_shown(clash.old, deployment)} and {_shown(clash.new, deployment)}"
+            for clash in clashes
+        )
+        raise BuildProfileError(
+            f"These files are present at a retired facility path and at its successor: "
+            f"{named}. Keep one of each, delete the other, and run "
+            f"`osprey init --revalidate` again."
+        )
+    if wiring_problems:
+        raise BuildProfileError(
+            "The wiring of this deployment could not be rewritten to one record per "
+            "quantity; nothing was changed: " + "; ".join(wiring_problems) + ". Rewrite "
+            "those records by hand and run `osprey init --revalidate` again."
+        )
+    manual: list[str] = []
+    if wiring_devices:
+        manual.append(
+            "# The wiring rewrite added a device for each wired channel that no layer placed. "
+            "Rename one in records/devices.yaml where the facility has a better name:"
+        )
+        manual.extend(wiring_devices)
+    if elsewhere:
+        manual.append(
+            f"# {', '.join(elsewhere)} lies outside this deployment or in another repository "
+            f"and still holds facility sources at retired paths; nothing there was moved. "
+            f"Run these commands to move them:"
+        )
+        elsewhere_layout = RetiredLayout(tuple(there), tuple(edits_there), (), tuple(keys_there))
+        manual.extend(move_script(elsewhere_layout, after=root_elsewhere))
+    for directory in wiring_there:
+        manual.append(
+            f"# {directory} lies outside this deployment or in another repository and still "
+            f"states wiring one record per address; nothing there was rewritten. "
+            f"Run this command to rewrite it:"
+        )
+        manual.append(f"python -m osprey_facility.wiring_rewrite {shlex.quote(str(directory))}")
+    return _FacilityPlan(
+        tuple(here),
+        tuple(edits_here),
+        tuple(keys_here),
+        tuple(trees),
+        tuple(manual),
+        tuple(wiring_here),
+    )
+
+
+def _then(first: dict[str, str], second: dict[str, str]) -> dict[str, str]:
+    """Every file's old → new path across *first*'s moves, then *second*'s."""
+    chained = {old: second.get(new, new) for old, new in first.items()}
+    landed = set(first.values())
+    chained.update((old, new) for old, new in second.items() if old not in landed)
+    return chained
+
+
+def _append_tree(trees: list[str], directory: Path, deployment: Path) -> None:
+    _append_once(trees, directory.resolve().relative_to(deployment).as_posix())
+
+
+def _append_once(items: list[str], item: str) -> None:
+    if item not in items:
+        items.append(item)
+
+
+def _shown(path: Path, deployment: Path) -> str:
+    """*path* relative to the deployment when inside it, else absolute."""
+    resolved = path.resolve()
+    return (
+        resolved.relative_to(deployment).as_posix()
+        if resolved.is_relative_to(deployment)
+        else str(resolved)
+    )
+
+
+def _apply_facility(root: Path, plan: _FacilityPlan) -> dict[str, str]:
+    """Make *plan*'s moves (:func:`_make_moves`), deck edits and key edits; every moved file's old → new path."""
+    renamed = _make_moves(root, plan.moves)
+    by_file: dict[Path, list[LineEdit]] = {}
+    for edit in plan.deck_edits:
+        by_file.setdefault(edit.file, []).append(edit)
+    for path, edits in by_file.items():
+        _splice_deck_values(path, edits)
+    for rename in plan.key_edits:
+        rename.file.write_text(
+            rename.apply(rename.file.read_text(encoding="utf-8")), encoding="utf-8"
+        )
+    for directory in plan.wiring:
+        done = rewrite_wiring(directory)
+        if done.problems:
+            raise BuildProfileError(
+                f"The wiring of {directory} could not be rewritten; nothing there was "
+                f"changed: {'; '.join(done.problems)}. Rewrite those records by hand and "
+                f"run `osprey init --revalidate` again."
+            )
+    return renamed
+
+
+def _splice_deck_values(path: Path, edits: list[LineEdit]) -> None:
+    """Rewrite each edit's value on its own line of *path*, leaving the rest of the text as it is."""
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    for edit in edits:
+        line = lines[edit.line - 1]
+        found = re.search(r"(?<![\w./-])" + re.escape(edit.old), line)
+        if found is not None:
+            lines[edit.line - 1] = line[: found.start()] + edit.new + line[found.end() :]
+    path.write_text("".join(lines), encoding="utf-8")
+
+
+def _tree_texts(root: Path, trees: Iterable[str]) -> dict[str, str]:
+    """The text of every file at or under each of *trees*, by repo-relative path.
+
+    A file that is not text stands for itself by its digest, so its move
+    is reported like any other.
+    """
+    texts: dict[str, str] = {}
+    for tree in trees:
+        base = root / tree
+        if base.is_file():
+            paths: Iterable[Path] = [base]
+        elif base.is_dir():
+            paths = base.rglob("*")
+        else:
+            continue
+        for path in paths:
+            if path.is_file():
+                rel = path.relative_to(root).as_posix()
+                data = path.read_bytes()
+                try:
+                    texts[rel] = data.decode("utf-8")
+                except UnicodeDecodeError:
+                    texts[rel] = f"binary file, sha256 {hashlib.sha256(data).hexdigest()}\n"
+    return texts
+
+
 def _snapshot(root: Path) -> dict[str, str]:
     """The text of every file this rewrite may touch, by repo-relative path."""
+    from .profile_conventions import (
+        PER_USER_CONTEXT_DIRNAME,
+        PROFILE_TRIGGERS_FILENAME,
+        convention_source,
+    )
+
     texts: dict[str, str] = {}
-    candidates = [root / PROFILE_FILENAME, root / PROVIDERS_FILENAME, root / "triggers.yml"]
+    candidates = [
+        root / PROFILE_FILENAME,
+        root / PROVIDERS_FILENAME,
+        root / PROFILE_TRIGGERS_FILENAME,
+    ]
     # `apps/` is not a layer directory, but its login files are moved from it.
-    for dirname in (*LAYER_DIRNAMES, APPS_DIRNAME, "profiles", CONTEXT_DIRNAME):
+    context_dir = convention_source(PER_USER_CONTEXT_DIRNAME)
+    rules_dir = convention_source("rules")
+    for dirname in (*LAYER_DIRNAMES, APPS_DIRNAME, VARIANT_DIRNAME, context_dir, rules_dir):
         base = root / dirname
         if base.is_dir():
             candidates.extend(p for p in base.rglob("*") if p.is_file())
@@ -2563,6 +3475,184 @@ class _Layer:
     text: str
 
 
+#: The stand-in's connector type before it took the target's name.
+_RETIRED_STANDIN_TYPE = "live_standin"
+
+
+def _respell_segment(
+    mapping: Any, target: tuple[str, ...], new_leaf: str, prefix: tuple[str, ...] = ()
+) -> bool:
+    """Respell the last segment of *target* as *new_leaf*, however the keys are written.
+
+    A key may hold the whole path, part of it, or the path and more below it
+    (``control_system.connector.live_standin.prefix``); the segment is renamed in
+    whichever key spells it, keeping the key's position and comments.
+
+    Returns:
+        Whether a key was renamed.
+    """
+    if not isinstance(mapping, dict):
+        return False
+    renamed = False
+    for key in list(mapping.keys()):
+        if not isinstance(key, str):
+            continue
+        parts = tuple(key.split("."))
+        path = prefix + parts
+        if len(path) >= len(target) and path[: len(target)] == target:
+            index = len(target) - len(prefix) - 1
+            respelled = ".".join((*parts[:index], new_leaf, *parts[index + 1 :]))
+            _rename_key(mapping, key, respelled, whole=True)
+            renamed = True
+        elif target[: len(path)] == path:
+            renamed |= _respell_segment(mapping[key], target, new_leaf, path)
+    return renamed
+
+
+def _spells(mapping: Any, target: tuple[str, ...], prefix: tuple[str, ...] = ()) -> bool:
+    """Whether *mapping* states *target* or a key below it, however the keys are written."""
+    if not isinstance(mapping, dict):
+        return False
+    for key in mapping:
+        if not isinstance(key, str):
+            continue
+        path = prefix + tuple(key.split("."))
+        if len(path) >= len(target) and path[: len(target)] == target:
+            return True
+        if target[: len(path)] == path and _spells(mapping[key], target, path):
+            return True
+    return False
+
+
+def _refuse_both_standin_spellings(document: Any, rel: str) -> None:
+    """Refuse a document that states a retired stand-in key beside its successor.
+
+    Renaming the old key onto the new one would silently replace the new
+    block's value with the old one's.
+
+    Raises:
+        BuildProfileError: Naming both keys and the one to remove.
+    """
+    from osprey_connectors.types import STANDIN
+
+    for parent in (
+        ("virtual_accelerator",),
+        ("config", "control_system", "connector"),
+        ("config", "services"),
+    ):
+        old_path = (*parent, _RETIRED_STANDIN_TYPE)
+        new_path = (*parent, STANDIN)
+        if _spells(document, old_path) and _spells(document, new_path):
+            shown = parent[1:] if parent[0] == "config" else parent
+            old = ".".join((*shown, _RETIRED_STANDIN_TYPE))
+            new = ".".join((*shown, STANDIN))
+            raise BuildProfileError(
+                f"{rel} states both `{old}` and `{new}`. `{old}` is the retired spelling "
+                f"of `{new}`, so the two cannot both be kept: remove `{old}` (move any "
+                f"setting it holds that `{new}` lacks into `{new}` first) and run "
+                "`osprey init --revalidate` again. Nothing was rewritten."
+            )
+
+
+def _rename_standin_key(document: Any, rel: str) -> bool:
+    """Respell the stand-in's retired names as ``standin``, in place.
+
+    ``virtual_accelerator.live_standin`` becomes ``virtual_accelerator.standin``;
+    the connector type ``live_standin``, stated as ``connector:`` or as
+    ``config.control_system.type``, becomes ``standin``, and so does the key of a
+    ``config.control_system.connector.live_standin`` block and of a
+    ``config.services.live_standin`` block. The loader refuses every retired
+    spelling; values and comments carry over.
+
+    Args:
+        document: One profile document, edited in place.
+        rel: The document's repo-relative path, for the refusal.
+
+    Returns:
+        Whether anything was renamed.
+
+    Raises:
+        BuildProfileError: When the document states a retired key beside its
+            successor.
+    """
+    from osprey_connectors.types import STANDIN
+
+    _refuse_both_standin_spellings(document, rel)
+
+    found = list(_locate(document, ("virtual_accelerator", _RETIRED_STANDIN_TYPE)))
+    for container, key in found:
+        _rename_key(container, key, STANDIN)
+    respelled = _respell_segment(
+        document, ("config", "control_system", "connector", _RETIRED_STANDIN_TYPE), STANDIN
+    )
+    respelled |= _respell_segment(document, ("config", "services", _RETIRED_STANDIN_TYPE), STANDIN)
+    for target in (("connector",), ("config", "control_system", "type")):
+        for container, key in _locate(document, target):
+            value = container[key]
+            if isinstance(value, str) and value.strip() == _RETIRED_STANDIN_TYPE:
+                container[key] = STANDIN
+                respelled = True
+    return bool(found) or respelled
+
+
+def _drop_retired_instruction_keys(document: Any) -> list[str]:
+    """Delete the retired instruction-selection keys from one profile document, in place.
+
+    ``rules:``, ``claude_md_template:`` and ``exclude.rules`` each go with the
+    comment block that explains them; an ``exclude:`` left empty goes too.
+    OSPREY places its own instruction texts by what a login enables, so none of
+    them selects anything any more.
+
+    Returns:
+        The dotted keys deleted, in document order.
+    """
+    from .build_profile_document import RETIRED_INSTRUCTION_KEYS
+
+    if not isinstance(document, CommentedMap):
+        return []
+    dropped: list[str] = []
+    for key in RETIRED_INSTRUCTION_KEYS:
+        if key in document:
+            _drop_key_and_its_comment(document, key)
+            dropped.append(key)
+    exclude = document.get("exclude")
+    if isinstance(exclude, CommentedMap) and "rules" in exclude:
+        _drop_key_and_its_comment(exclude, "rules")
+        dropped.append("exclude.rules")
+        if not exclude:
+            _drop_key_and_its_comment(document, "exclude")
+    return dropped
+
+
+def _drop_key_and_its_comment(cm: CommentedMap, key: str) -> None:
+    """Delete *key* with the comment block directly above it, in place.
+
+    Only the lines after the last blank line above the key are its own: what a
+    blank line sets apart (a commented-out tail of the list before it) belongs
+    to the predecessor and stays.
+    """
+    from .build_profile_emit import _append_trailing, _take_trailing
+
+    keys = list(cm.keys())
+    index = keys.index(key)
+    kept: list[str] | None = None
+    if index > 0:
+        above = _take_trailing(cm, keys[index - 1])
+        lines = (above or "").splitlines(keepends=True)
+        blanks = [n for n, line in enumerate(lines) if not line.strip()]
+        if blanks:
+            kept = lines[: blanks[-1] + 1]
+        elif above:
+            _append_trailing(cm, keys[index - 1], above)
+    _drop_key_and_pre_comment(cm, key)
+    if kept is not None:
+        successor = _take_trailing(cm, keys[index - 1]) or ""
+        if successor[:1] == "\n":
+            # The successor's block opens with its own blank line.
+            kept = kept[:-1]
+        _append_trailing(cm, keys[index - 1], "".join(kept) + successor)
+
+
 def _drop_helper_selections(document: Any) -> list[str]:
     """Remove every helper file a ``hooks:`` list names, in place.
 
@@ -2688,7 +3778,7 @@ def _name_convention_artifacts_text(text: str, rel: str, artifacts: list[str]) -
     selected = convention_selections(
         {field: document.get(field) or [] for field in SELECTED_CONVENTION_SOURCES}
     )
-    field_for = {source: field for field, source in SELECTED_CONVENTION_SOURCES.items()}
+    field_for = {key: field for field, key in SELECTED_CONVENTION_SOURCES.items()}
     missing: dict[str, list[str]] = {}
     for artifact in artifacts:
         if artifact not in selected:
@@ -2821,7 +3911,7 @@ def _name_convention_artifacts(document: Any, artifacts: list[str]) -> list[str]
         for value in (document.get(field),)
     }
     selected = convention_selections(lists)
-    field_for = {source: field for field, source in SELECTED_CONVENTION_SOURCES.items()}
+    field_for = {key: field for field, key in SELECTED_CONVENTION_SOURCES.items()}
     for artifact in artifacts:
         if artifact in selected:
             continue
@@ -2854,6 +3944,22 @@ def _name_convention_artifacts(document: Any, artifacts: list[str]) -> list[str]
             _place_after(pred, seq, len(seq) - 1, column, [])
         added.append(artifact)
     return added
+
+
+def _retired_rule_entries(documents: Iterable[Any]) -> list[str]:
+    """The entries of every retired ``rules:`` list in *documents*, in order.
+
+    Only a list selects anything; a scalar or other value names no rule.
+    """
+    return [
+        entry
+        for document in documents
+        if isinstance(document, dict)
+        for value in (document.get("rules"),)
+        if isinstance(value, list)
+        for entry in value
+        if isinstance(entry, str)
+    ]
 
 
 def _names_artifacts_by_path(documents: Iterable[Any]) -> bool:
@@ -3068,9 +4174,11 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
             file that is not valid YAML, one key spelled both ways,
             the retired layer directory and ``tiers/`` holding the same file,
             a ``preset`` this OSPREY does not ship, a ``providers.yml`` that
-            does not parse).
+            does not parse, a file at both a retired root or facility path
+            and its successor).
     """
     from .build_profile_emit import emit_layer_delta_yaml
+    from .profile_conventions import PER_USER_CONTEXT_DIRNAME, convention_source
 
     root = Path(root)
     before = _snapshot(root)
@@ -3097,11 +4205,35 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
         overlay_catalogs[rel] = _rewrite_roster_keys(overlay, rel)
         overlays[rel] = overlay
     documents = {PROFILE_FILENAME: document, **overlays}
-    for doc in documents.values():
+    # The files the profile extends inside the repo carry its keys too.
+    parents = _extends_parents(root, documents)
+    # Read before the retired keys go: a `rules/<name>` path entry puts the
+    # profile under the by-name rule.
+    retired_rules = _retired_rule_entries(
+        [*documents.values(), *(parent for _text, parent in parents.values())]
+    )
+    rules_named_by_path = any(entry.startswith("rules/") for entry in retired_rules)
+    for rel, doc in documents.items():
         _drop_helper_selections(doc)
+        _drop_retired_instruction_keys(doc)
+        _rename_standin_key(doc, rel)
+    retired_in_parents: set[str] = set()
+    for rel, (text, _parent) in parents.items():
+        before.setdefault(rel, text)
+        instructions_dropped = _drop_retired_instruction_keys(_parent)
+        if _rename_standin_key(_parent, rel) or instructions_dropped:
+            retired_in_parents.add(rel)
+
+    # ── Root entries at retired root paths: planned before every other pass ──
+    root_plan, facility = _plan_retired(root, documents)
+    before.update(_tree_texts(root, root_plan.before_trees()))
+    before.update(_tree_texts(root, [root_plan.source(tree) for tree in facility.trees]))
 
     # ── Which file each catalog entry built ─────────────────────────────────
     _refuse_dir_clash(root)
+    _refuse_non_login_files(root)
+    steps.extend(root_plan.elsewhere_steps)
+    steps.extend(facility.manual_steps)
     on_disk = {
         p.stem
         for d in _TIER_DIRS_RETIRED_FIRST
@@ -3276,12 +4408,16 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
         if removed:
             _ensure_shared_group(config, roster)
         for user in removed:
-            slot = f"{CONTEXT_DIRNAME}/{user}"
-            if _context_slot_empty(root / slot):
+            slot = f"{convention_source(PER_USER_CONTEXT_DIRNAME)}/{user}"
+            with _reading(root, root_plan, [slot]) as reading:
+                slot_empty = _context_slot_empty(reading / slot)
+                slot_held = (reading / slot).exists()
+            if slot_empty:
                 sweeps.append(slot)
-            elif (root / slot).exists():
+            elif slot_held:
                 steps.append(
-                    f"{slot}/ held context for the {user!r} card, which is now a shared login "
+                    f"{display_path(PER_USER_CONTEXT_DIRNAME, user)}/ held context for the "
+                    f"{user!r} card, which is now a shared login "
                     f"with no per-user context; move what you need and delete the folder"
                 )
 
@@ -3353,11 +4489,26 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
     # must see the tier key where the retired one stood rather than add it.
     for rel, doc in list(documents.items()):
         _drop_governed_policies(doc, rel, result.retired_policies)
+        _drop_gallery_write_key(doc, rel, result.retired_keys)
         rewrote = _rewrite_write_keys(doc, rel, steps)
         dumped = _dump_text(doc)
         text = _rewrite_write_prose(dumped, rel, steps, rewrote=rewrote)
         if text != dumped:
             documents[rel] = _load_text(text, rel)
+    for rel, (_text, parent) in parents.items():
+        unchanged = _dump_text(parent)
+        for name, fields in _rewrite_roster_keys(parent, rel).items():
+            steps.append(
+                f"{rel} set {', '.join(sorted(fields))} for {name!r} in its "
+                f"`{RETIRED_CATALOG_KEY}:` catalog, which is gone; set them at the top of "
+                f"{TIERS_DIRNAME}/{name}.yml"
+            )
+        _drop_governed_policies(parent, rel, result.retired_policies)
+        _drop_gallery_write_key(parent, rel, result.retired_keys)
+        rewrote = _rewrite_write_keys(parent, rel, steps)
+        dumped = _dump_text(parent)
+        if dumped != unchanged:
+            writes[rel] = _rewrite_write_prose(dumped, rel, steps, rewrote=rewrote)
     document = documents[PROFILE_FILENAME]
     kept_layers = {layers[stem].rel: layers[stem].text for stem in sorted(tiers_left)}
     for stem, layer in layers.items():
@@ -3366,6 +4517,9 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
     for path in existing_apps.values():
         kept_layers.setdefault(f"{APPS_DIRNAME}/{path.name}", path.read_text(encoding="utf-8"))
     shared_files = set(shared_rels.values())
+    # Files left to the operator with a retired write key still in them: the
+    # build refuses them, so the preset pass below must not read them.
+    left_by_hand: set[str] = set()
     for rel, original in kept_layers.items():
         if rel in deletes:
             continue
@@ -3377,6 +4531,7 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
             # written twice, say), so a file it refuses is not rewritten.
             data = _safe_load(text, rel)
             if isinstance(data, dict) and retired_write_answer(data.get("config")) is not None:
+                left_by_hand.add(rel)
                 steps.append(
                     f"{rel} spells the retired `{RETIRED_WRITES_LEAF}` keys but could not be "
                     f"rewritten in place; replace them with `{_TIER_KEY}: allowed` or "
@@ -3384,9 +4539,15 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
                 )
             continue
         dropped = _drop_governed_policies(layer_doc, rel, result.retired_policies)
+        dropped = _drop_gallery_write_key(layer_doc, rel, result.retired_keys) or dropped
+        dropped = _rename_standin_key(layer_doc, rel) or dropped
         rewrote = _rewrite_write_keys(layer_doc, rel, steps, shared=rel in shared_files)
+        moved_type = _move_tier_type(layer_doc, rel, steps)
         rewritten = _rewrite_write_prose(
-            _dump_text(layer_doc) if rewrote or dropped else text, rel, steps, rewrote=rewrote
+            _dump_text(layer_doc) if rewrote or dropped or moved_type else text,
+            rel,
+            steps,
+            rewrote=rewrote,
         )
         if rewritten != text:
             writes[rel] = rewritten
@@ -3418,30 +4579,14 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
     # listed, and each `lists: own` login declares the host's non-guard hooks
     # it used to inherit. A profile whose lists already name an artifact by
     # path is under the rule already: what it leaves unnamed stays unnamed.
-    from .build_persistence import (
-        FACILITY_RULE_NAME,
-        FACILITY_RULE_PATH_ENTRY,
-        FACILITY_RULE_RELPATH,
+    from .profile_conventions import (
+        CONVENTION_DIRS,
+        unselected_convention_artifacts,
     )
-    from .profile_conventions import BUILD_OUTPUT_DIR, unselected_convention_artifacts
 
-    by_name = _names_artifacts_by_path(documents.values())
-    shipped = _listed_artifacts(unselected_convention_artifacts(root, frozenset()))
-    # A repo from before the facility description moved into the profile keeps
-    # its only, edited copy in build/; the bare `facility` it selects now means
-    # OSPREY's rule, so that copy is moved into the profile (below, with the
-    # other writes) and named by its path like every shipped shadow.
-    rescued_facility_rule = (
-        root / BUILD_OUTPUT_DIR / ".claude" / FACILITY_RULE_RELPATH
-        if not by_name
-        and not (root / FACILITY_RULE_RELPATH).exists()
-        and FACILITY_RULE_NAME in (document.get("rules") or [])
-        and (root / BUILD_OUTPUT_DIR / ".claude" / FACILITY_RULE_RELPATH).is_file()
-        else None
-    )
-    if rescued_facility_rule is not None:
-        shipped = sorted({*shipped, FACILITY_RULE_PATH_ENTRY})
-        writes[FACILITY_RULE_RELPATH.as_posix()] = rescued_facility_rule.read_text(encoding="utf-8")
+    by_name = rules_named_by_path or _names_artifacts_by_path(documents.values())
+    with _reading(root, root_plan, [c.source for c in CONVENTION_DIRS]) as reading:
+        shipped = _listed_artifacts(unselected_convention_artifacts(reading, frozenset()))
     session_hooks = _host_session_hooks(document.get("config"))
     if not by_name and (shipped or session_hooks):
         if shipped:
@@ -3463,6 +4608,38 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
             if named != text:
                 writes[rel] = named
 
+    # ── App lines: tier `apps:` and retired spellings, carried to the root ──
+    # Before the preset pass, which parses every file and refuses both.
+    layer_texts = {layer.rel: layer.text for layer in layers.values()}
+    tiers_dir = root / TIERS_DIRNAME
+    on_disk_tiers = (
+        [f"{TIERS_DIRNAME}/{p.name}" for p in sorted(tiers_dir.glob("*.yml"))]
+        if tiers_dir.is_dir()
+        else []
+    )
+    tier_rels = {
+        rel
+        for rel in (*writes, *layer_texts, *on_disk_tiers)
+        if PurePosixPath(rel).parent.as_posix() == TIERS_DIRNAME and rel.endswith(".yml")
+    }
+    tier_rels -= deletes | {layer.origin for layer in layers.values() if layer.origin != layer.rel}
+
+    def _tier_text(rel: str) -> str:
+        if rel in writes:
+            return writes[rel]
+        if rel in layer_texts:
+            return layer_texts[rel]
+        return (root / rel).read_text(encoding="utf-8")
+
+    parent_docs = {
+        rel: _load_text(writes.get(rel, text), rel) for rel, (text, _parent) in parents.items()
+    }
+    parent_texts = {rel: _dump_text(doc) for rel, doc in parent_docs.items()}
+    _carry_app_lines(root, documents, parent_docs, tier_rels, _tier_text, writes, result)
+    for rel, doc in parent_docs.items():
+        if _dump_text(doc) != parent_texts[rel]:
+            writes[rel] = _dump_text(doc)
+
     # ── What the presets changed, providers.yml, provenance ─────────────────
     resolved = _resolve_preset(document, preset, root / PROFILE_FILENAME)
     result.preset = resolved
@@ -3482,7 +4659,7 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
         document,
         resolved,
         planned,
-        deletes | renamed_away,
+        deletes | renamed_away | left_by_hand,
         writes,
         result,
     )
@@ -3515,14 +4692,40 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
     deletes |= set(old_base) - set(base_texts)
     writes.update(base_texts)
 
+    # ── Retired instruction-selection keys, in every login file kept ────────
+    login_rels = {
+        rel
+        for rel in writes
+        if rel.endswith(".yml") and rel.startswith((f"{TIERS_DIRNAME}/", f"{APPS_DIRNAME}/"))
+    }
+    tiers_dir = root / TIERS_DIRNAME
+    if tiers_dir.is_dir():
+        login_rels |= {f"{TIERS_DIRNAME}/{path.name}" for path in tiers_dir.glob("*.yml")}
+    for rel in sorted(retired_in_parents - set(writes)):
+        writes[rel] = _dump_text(parents[rel][1])
+    for rel in sorted(login_rels - deletes - renamed_away):
+        if rel not in writes and not (root / rel).is_file():
+            continue
+        login = _load_text(writes.get(rel) or (root / rel).read_text(encoding="utf-8"), rel)
+        if _drop_retired_instruction_keys(login):
+            writes[rel] = _dump_text(login)
+
     _restamp_floor(document)
     for rel, doc in documents.items():
         writes[rel] = _dump_text(doc)
     if resolved is not None:
         writes[PROFILE_FILENAME] = _restamp_header(writes[PROFILE_FILENAME], resolved, preset_hash)
 
+    # ── A render's rule files: the deployment's own move into the profile ───
+    _plan_rule_moves(root, root_plan, writes, deletes, steps)
+
+    # ── A person's text in the retired flat layout moves to its own slot ────
+    _plan_context_moves(root, root_plan, writes, deletes, steps)
+
     # ── Apply: nothing above touched the repo ───────────────────────────────
+    root_moved = _make_moves(root, root_plan.moves)
     _move_retired_layer_dir(root)
+    facility_moved = _apply_facility(root, facility)
     for old, new in file_renames.items():
         old_rel, new_rel = f"{TIERS_DIRNAME}/{old}.yml", f"{TIERS_DIRNAME}/{new}.yml"
         if (root / old_rel).is_file():
@@ -3537,11 +4740,267 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
         path.write_text(text, encoding="utf-8")
     for rel in sweeps:
         shutil.rmtree(root / rel)
+    if resolved is not None:
+        from .build_profile_updates import bundled_app_dir, copy_bundled_app
+
+        for name in result.copied_apps:
+            copy_bundled_app(
+                bundled_app_dir(resolved, name),
+                root / APPS_DIRNAME / name,
+                resolved,
+                compute_preset_hash(resolved),
+            )
 
     renamed = {layer.origin: layer.rel for layer in layers.values() if layer.origin != layer.rel}
     renamed.update(moved)
-    result.diff, result.changed = _diff(before, _snapshot(root), renamed)
+    _apply_root_edits(root, root_plan, renamed, steps)
+    _apply_root_deletes(root, root_plan)
+    steps.extend(root_plan.manual_steps)
+    renamed.update(_then(root_moved, facility_moved))
+    after = {
+        **_snapshot(root),
+        **_tree_texts(root, facility.trees),
+        **_tree_texts(root, root_plan.after_trees()),
+    }
+    result.diff, result.changed = _diff(before, after, renamed)
     return result
+
+
+#: The ownership entries no render honours any more: a rule is a piece of the
+#: profile's ``agent/rules/``, and ``CLAUDE.md`` is composed from pieces.
+_RETIRED_OWNERSHIP_PREFIXES = ("rules/", "claude-md")
+
+#: Where, under the state zone, ``--revalidate`` keeps the text of a ``CLAUDE.md``
+#: a render held as the deployment's own, mirroring the render's path: the next
+#: regen composes that file from pieces and replaces it.
+_CLAUDE_MD_KEPT_DIR = "agent_data/claude-md"
+
+
+def _render_dirs(root: Path) -> list[Path]:
+    """``build/`` and every login render its ``config.yml`` names, each holding a ``config.yml``."""
+    from .profile_conventions import BUILD_OUTPUT_DIR
+
+    build = root / BUILD_OUTPUT_DIR
+    config_path = build / "config.yml"
+    if not config_path.is_file():
+        return []
+    dirs = [build]
+    try:
+        config = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        return dirs
+    modules = config.get("modules") if isinstance(config, dict) else None
+    terminals = modules.get("web_terminals") if isinstance(modules, dict) else None
+    renders = terminals.get("renders") if isinstance(terminals, dict) else None
+    for spec in (renders or {}).values() if isinstance(renders, dict) else ():
+        project_path = spec.get("project_path") if isinstance(spec, dict) else None
+        if not isinstance(project_path, str):
+            continue
+        render = root / project_path
+        if render not in dirs and (render / "config.yml").is_file():
+            dirs.append(render)
+    return dirs
+
+
+def _bundled_rule_fact(name: str) -> str | None:
+    """The base fact of OSPREY's rule *name*, or ``None`` when OSPREY ships no such rule."""
+    from .profile_conventions import bundled_rule
+    from .templates.claude_code import bundled_base_fact
+
+    piece = bundled_rule(name)
+    return None if piece is None else bundled_base_fact(piece)
+
+
+def _plan_context_moves(
+    root: Path,
+    root_plan: Any,
+    writes: dict[str, str],
+    deletes: set[str],
+    steps: list[str],
+) -> None:
+    """Plan step 12: move each person's flat ``agent/context/<user>.md`` to ``<user>/extra.md``.
+
+    Args:
+        root: The repo root.
+        root_plan: The root moves, whose sources say where a profile file sits
+            before they are applied.
+        writes: The planned writes, extended in place.
+        deletes: The planned deletes, extended in place.
+        steps: The steps left to do by hand, extended in place.
+    """
+    from .profile_conventions import (
+        CONTEXT_BASELINE_FILENAME,
+        PER_USER_CONTEXT_DIRNAME,
+        PERSON_TEXT_FILENAME,
+        convention_source,
+    )
+    from .profile_root import USERS_DIRNAME
+
+    context = convention_source(PER_USER_CONTEXT_DIRNAME)
+
+    def existing(rel: str) -> Path | None:
+        for path in (root / rel, root / root_plan.source(rel)):
+            if path.is_file():
+                return path
+        return None
+
+    directory = next(
+        (d for d in (root / context, root / root_plan.source(context)) if d.is_dir()), None
+    )
+    if directory is None:
+        return
+    for entry in sorted(directory.iterdir(), key=lambda p: p.name):
+        name = entry.stem
+        if (
+            not entry.is_file()
+            or entry.suffix != ".md"
+            or entry.name.startswith(".")
+            or entry.name == CONTEXT_BASELINE_FILENAME
+        ):
+            continue
+        person_file = f"{USERS_DIRNAME}/{name}.yml"
+        if person_file not in writes and existing(person_file) is None:
+            continue
+        flat = f"{context}/{entry.name}"
+        slot = f"{context}/{name}/{PERSON_TEXT_FILENAME}"
+        text = entry.read_text(encoding="utf-8")
+        held = existing(slot)
+        there = writes.get(slot) or (held.read_text(encoding="utf-8") if held else None)
+        if there is None:
+            writes[slot] = text
+            deletes.add(flat)
+        elif there == text:
+            deletes.add(flat)
+        else:
+            steps.append(
+                f"{flat} is {name!r}'s text in a layout OSPREY no longer reads, and "
+                f"{slot} already holds other text: merge the two into {slot} by hand, "
+                f"delete {flat}, then run `osprey init --revalidate` again"
+            )
+
+
+def _plan_rule_moves(
+    root: Path,
+    root_plan: Any,
+    writes: dict[str, str],
+    deletes: set[str],
+    steps: list[str],
+) -> None:
+    """Plan step 11: move each render's own rule files into ``agent/rules/``, drop the entries.
+
+    Args:
+        root: The repo root.
+        root_plan: The root moves, whose sources say where a profile file sits
+            before they are applied.
+        writes: The planned writes, extended in place.
+        deletes: The planned deletes, extended in place.
+        steps: The steps left to do by hand, extended in place.
+    """
+    from osprey.build.manifest import MANIFEST_FILENAME
+
+    from .profile_conventions import convention_source, ownership_name
+    from .templates.claude_code import (
+        RETIRED_RULES_DIR,
+        _manifest_user_owned,
+        base_fact,
+        owned_rule_files,
+        piece_form,
+        rule_piece_slot,
+    )
+
+    def profile_text(slot: str) -> str | None:
+        if slot in writes:
+            return writes[slot]
+        for path in (root / slot, root / root_plan.source(slot)):
+            if path.is_file():
+                return path.read_text(encoding="utf-8")
+        return None
+
+    for render in _render_dirs(root):
+        config_rel = (render / "config.yml").relative_to(root).as_posix()
+        config_text = writes.get(config_rel) or (render / "config.yml").read_text(encoding="utf-8")
+        config = _load_text(config_text, config_rel)
+        scaffold = config.get("scaffold") if isinstance(config, dict) else None
+        listed = scaffold.get("user_owned") if isinstance(scaffold, dict) else None
+        user_owned = [n for n in listed if isinstance(n, str)] if isinstance(listed, list) else []
+        kept: set[str] = set()
+        for rel in owned_rule_files(render, user_owned):
+            render_rel = (render / rel).relative_to(root).as_posix()
+            slot = rule_piece_slot(rel)
+            name = PurePosixPath(rel).relative_to(RETIRED_RULES_DIR).as_posix().removesuffix(".md")
+            fact = _bundled_rule_fact(name)
+            text = piece_form((render / rel).read_text(encoding="utf-8"), fact)
+            existing = profile_text(slot)
+            if existing is None:
+                writes[slot] = text
+                deletes.add(render_rel)
+            elif (base_fact(existing) == base_fact(text)) if fact else existing == text:
+                # A copy of OSPREY's rule states nothing in its frontmatter but
+                # ``based_on``; a rule of the deployment's own is the same only
+                # when every line of it is.
+                deletes.add(render_rel)
+            else:
+                kept.add(ownership_name(rel, is_directory=False))
+                steps.append(
+                    f"{render_rel} is the deployment's own and differs from {slot}, which "
+                    f"was kept: merge the two into {slot} by hand, delete {render_rel}, then "
+                    "run `osprey init --revalidate` again"
+                )
+        claims = [*user_owned, *_manifest_user_owned(render)]
+        if any(n.startswith("claude-md") for n in claims) and (render / "CLAUDE.md").is_file():
+            claude_md = (render / "CLAUDE.md").relative_to(root).as_posix()
+            kept_copy = f"{STATE_DIR_NAME}/{_CLAUDE_MD_KEPT_DIR}/{claude_md}"
+            writes[kept_copy] = (render / "CLAUDE.md").read_text(encoding="utf-8")
+            steps.append(
+                f"{claude_md} was the deployment's own; OSPREY composes it from pieces now, so "
+                f"the next regen replaces it. Its text is kept in {kept_copy}: carry any of "
+                f"your own into {display_path('rules')}/<name>.md"
+            )
+        retired = [
+            n for n in user_owned if n.startswith(_RETIRED_OWNERSHIP_PREFIXES) and n not in kept
+        ]
+        if retired and isinstance(listed, list):
+            for entry in list(listed):
+                if entry in retired:
+                    listed.remove(entry)
+            writes[config_rel] = _dump_text(config)
+        manifest_path = render / MANIFEST_FILENAME
+        if manifest_path.is_file():
+            manifest_rel = manifest_path.relative_to(root).as_posix()
+            try:
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                manifest = None
+            recorded = manifest.get("user_owned") if isinstance(manifest, dict) else None
+            if isinstance(recorded, dict):
+                dropped = [
+                    n
+                    for n in recorded
+                    if n.startswith(_RETIRED_OWNERSHIP_PREFIXES) and n not in kept
+                ]
+                for n in dropped:
+                    del recorded[n]
+                if not recorded:
+                    manifest.pop("user_owned", None)
+                if dropped:
+                    writes[manifest_rel] = json.dumps(manifest, indent=2) + "\n"
+
+    # Every other copy of an OSPREY rule the profile holds states what it was taken from.
+    rules_source = convention_source("rules")
+    for path in (root / rules_source, root / root_plan.source(rules_source)):
+        if not path.is_dir():
+            continue
+        for rule in sorted(path.rglob("*.md")):
+            name = rule.relative_to(path).as_posix().removesuffix(".md")
+            slot = display_path("rules", f"{name}.md")
+            fact = _bundled_rule_fact(name)
+            if fact is None or slot in writes:
+                continue
+            text = rule.read_text(encoding="utf-8")
+            head = re.match(r"\A---\n(.*?)^---$", text, re.DOTALL | re.MULTILINE)
+            if head and re.search(r"^based_on:", head.group(1), re.MULTILINE):
+                continue
+            writes[slot] = piece_form(text, fact)
 
 
 def _config_comments(text: str) -> dict[str, str]:
@@ -3570,9 +5029,15 @@ def _apply_presets(
     that changes is put in *writes*. What is applied, skipped and left alone
     goes into *result*.
 
+    An application the preset's change adds to ``profile.yml`` and the preset
+    bundles is named in :attr:`RevalidateResult.copied_apps`, for the caller
+    to copy; where the repo has a directory of that name already, the
+    directory is the operator's and is left as it is.
+
     Returns:
         The ``providers.yml`` plan, and the covered files and the copied
-        applications' digests (what the saved copy is rewritten from).
+        applications' digests (what the saved copy is rewritten from), those
+        of the applications to copy among them.
 
     Raises:
         BuildProfileError: A covered file does not parse, a preset will not
@@ -3636,6 +5101,7 @@ def _apply_presets(
             label = item.key.removesuffix(".yml") if is_tier else preset or ""
             source = _reference_text(root, item, document, None)
             skips = None
+        listed = set(_listed_apps(document)) if item.rel == PROFILE_FILENAME else set()
         done = _apply_preset_changes(
             target,
             item,
@@ -3651,6 +5117,8 @@ def _apply_presets(
         result.applied.extend(done.applied)
         result.skipped.update(done.skipped)
         result.left_for_you.extend(done.left)
+        if item.rel == PROFILE_FILENAME and preset:
+            _plan_app_copies(root, preset, set(_listed_apps(document)) - listed, digests, result)
         if done.applied and item.rel != PROFILE_FILENAME:
             writes[item.rel] = _dump_text(target)
         if item.rel.startswith(f"{TIERS_DIRNAME}/") and item.recorded_hash != item.installed_hash:
@@ -3666,6 +5134,46 @@ def _apply_presets(
     if plan is None:
         plan = _plan_providers(root, None, {}, result)
     return plan, covered, digests
+
+
+def _plan_app_copies(
+    root: Path,
+    preset: str,
+    added: set[str],
+    digests: dict[str, tuple[str, str]],
+    result: RevalidateResult,
+) -> None:
+    """Plan the copy of each application in *added* that *preset* bundles.
+
+    *added* is what this run added to ``profile.yml``'s ``apps:`` block:
+    without its directory the profile names an application the repo does not
+    hold. Each one to copy goes into :attr:`RevalidateResult.copied_apps` and,
+    with the digest its sidecar will record, into *digests*. A directory of
+    that name the repo has already is the operator's: it is kept, and said.
+    """
+    from .build_profile_updates import app_tree_digest, bundled_app_dir
+
+    for name in sorted(added):
+        bundled = bundled_app_dir(preset, name)
+        if not bundled.is_dir():
+            continue
+        if (root / APPS_DIRNAME / name).exists():
+            result.left_for_you.append(
+                f"{APPS_DIRNAME}/{name}/: the {preset} preset now lists this application, "
+                f"and this repo has a directory of that name already, which was kept; "
+                f"compare the two and take what you want by hand"
+            )
+            continue
+        result.copied_apps.append(name)
+        result.applied.append(f"{APPS_DIRNAME}/{name}/: copied from the {preset} preset")
+        digest = app_tree_digest(bundled)
+        digests[name] = (digest, digest)
+
+
+def _listed_apps(document: Any) -> list[str]:
+    """The applications *document*'s ``apps:`` block lists, by name."""
+    apps = document.get(APPS_DIRNAME) if isinstance(document, dict) else None
+    return [str(name) for name in apps] if isinstance(apps, dict) else []
 
 
 def _text_of(root: Path, rel: str, texts: dict[str, str]) -> str:
@@ -3772,3 +5280,389 @@ def _plan_providers(
         return _plan_provider_catalog(root, keep_values=True, deleted=deleted)
     except click.UsageError as e:
         raise BuildProfileError(e.message) from e
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# App lines: tier-file `apps:` and the retired root spellings, carried to the
+# deployment's one line per application
+#
+# Before, each render resolved an application by merging the root entry under
+# its own tier entry (string lists unioned) and taking the tier's `lists:`
+# default for an absent `shown`. The step computes that result per render from
+# the raw YAML, then writes the root line that reproduces it under the member
+# grammar: the selection is kept, not the spelling.
+# ─────────────────────────────────────────────────────────────────────────────
+
+_APP_LINE_KEYS = ("shown", "panel_hidden", "access")
+
+
+@dataclass(frozen=True)
+class _AppRender:
+    """One render an app line selects: the host, a person tier, a shared login."""
+
+    member: str
+    """The member that selects exactly this render: ``host``, ``tier:<t>``, a card name."""
+    person: bool
+    """A person tier, which ``roster`` covers."""
+    add: bool
+    """Whether an absent ``shown`` shows the app here (the ``lists:`` default)."""
+
+
+def _union_merge(base: dict[str, Any], child: dict[str, Any]) -> dict[str, Any]:
+    """The merge every layer went through before: child wins, string lists union."""
+    merged = dict(base)
+    for key, value in child.items():
+        below = merged.get(key)
+        if isinstance(below, dict) and isinstance(value, dict):
+            merged[key] = _union_merge(below, value)
+        elif (
+            isinstance(below, list)
+            and isinstance(value, list)
+            and all(isinstance(x, str) for x in [*below, *value])
+        ):
+            merged[key] = list(dict.fromkeys([*below, *value]))
+        elif isinstance(below, list) and isinstance(value, list):
+            merged[key] = [*below, *value]
+        else:
+            merged[key] = value
+    return merged
+
+
+def _raw_apps(document: Any) -> dict[str, dict[str, Any]]:
+    apps = _plain(document.get("apps")) if isinstance(document, dict) else None
+    if not isinstance(apps, dict):
+        return {}
+    return {str(n): (e if isinstance(e, dict) else {}) for n, e in apps.items()}
+
+
+def _is_new_spelling(entry: dict[str, Any]) -> bool:
+    """Whether *entry* already spells a member-keyed line (nothing to carry)."""
+    return (
+        isinstance(entry.get("shown"), list)
+        or isinstance(entry.get("panel_hidden"), dict)
+        or isinstance(entry.get("access"), dict)
+    )
+
+
+def _old_render_result(
+    root_entry: dict[str, Any], tier_entry: dict[str, Any] | None, add: bool
+) -> tuple[bool, bool, Any]:
+    """``(shown, panel_hidden, access)`` one render carried before the migration."""
+    entry = _union_merge(root_entry, tier_entry or {})
+    shown = entry.get("shown")
+    if not isinstance(shown, bool):
+        shown = add
+    if not shown:
+        return (False, False, None)
+    return (True, entry.get("panel_hidden") is True, entry.get("access"))
+
+
+def _app_line(renders: list[_AppRender], results: dict[str, tuple[bool, bool, Any]]) -> dict:
+    """The shortest member-keyed line that gives every render its *results*.
+
+    Each render is selected by exactly one emitted key, so the line never relies
+    on precedence; a key is emitted only for a render the line shows.
+    """
+    persons = [r for r in renders if r.person]
+    shown = [r for r in renders if results[r.member][0]]
+    shown_persons = [r for r in shown if r.person]
+    line: dict[str, Any] = {}
+    if any(results[r.member][0] != r.add for r in renders):
+        members = ["host"] if any(r.member == "host" for r in shown) else []
+        if persons and len(shown_persons) == len(persons):
+            members.append("roster")
+        else:
+            members.extend(r.member for r in shown_persons)
+        members.extend(r.member for r in shown if not r.person and r.member != "host")
+        line["shown"] = members
+    for key, index, default in (("panel_hidden", 1, False), ("access", 2, None)):
+        mapping: dict[str, Any] = {}
+        host = [r for r in shown if r.member == "host"]
+        for r in host:
+            if results[r.member][index] != default:
+                mapping[r.member] = results[r.member][index]
+        values = [results[r.member][index] for r in shown_persons]
+        if values and all(v == values[0] for v in values) and values[0] != default:
+            mapping["roster"] = values[0]
+        else:
+            for r in shown_persons:
+                if results[r.member][index] != default:
+                    mapping[r.member] = results[r.member][index]
+        for r in shown:
+            if not r.person and r.member != "host" and results[r.member][index] != default:
+                mapping[r.member] = results[r.member][index]
+        if mapping:
+            line[key] = mapping
+    return line
+
+
+def _replace_merge(below: dict[str, Any], line: dict[str, Any]) -> dict[str, Any]:
+    """Two app lines merged as layers merge them now: ``shown`` replaces, keys merge."""
+    merged: dict[str, Any] = {}
+    shown = line.get("shown", below.get("shown"))
+    if shown is not None:
+        merged["shown"] = shown
+    for key in ("panel_hidden", "access"):
+        mapping = {**below.get(key, {}), **line.get(key, {})}
+        if mapping:
+            merged[key] = mapping
+    return merged
+
+
+def _same_line(a: dict[str, Any], b: dict[str, Any]) -> bool:
+    def norm(line: dict[str, Any]) -> dict[str, Any]:
+        out = dict(line)
+        if "shown" in out:
+            out["shown"] = sorted(out["shown"])
+        return out
+
+    return norm(a) == norm(b)
+
+
+def _yaml_value(value: Any) -> Any:
+    if isinstance(value, dict):
+        mapping = CommentedMap()
+        for key, item in value.items():
+            mapping[key] = _yaml_value(item)
+        return mapping
+    if isinstance(value, list):
+        seq = CommentedSeq(value)
+        seq.fa.set_flow_style()
+        return seq
+    return value
+
+
+def _set_line_value(container: Any, key: str, value: Any) -> None:
+    """Set ``container[key]``, keeping what trailed the old node or the last one."""
+    value = _yaml_value(value)
+    if key in container:
+        text, column = _get_tail(_last_slot(container, key))
+        old = container.ca.items.pop(key, None)
+        container[key] = value
+        if text:
+            _set_tail(_last_slot(container, key), text, column)
+        # The comment lines above the key (slot 1) belong to it, not to its value.
+        if old and len(old) > 1 and old[1]:
+            container.ca.items.setdefault(key, [None, None, None, None])[1] = old[1]
+        return
+    keys = list(container.keys())
+    if not keys:
+        container[key] = value
+        return
+    pred = _last_slot(container, keys[-1])
+    column = _key_column(container, keys[0], 0)
+    container[key] = value
+    _place_after(pred, container, key, column, [])
+
+
+def _drop_key(container: Any, key: str) -> None:
+    _drop_node(container, key, _predecessor(container, key), _key_column(container, key, 0))
+
+
+def _describe_line(line: dict[str, Any]) -> str:
+    if not line:
+        return "no line (every render takes its `lists:` default)"
+    return "; ".join(
+        f"{key}: {json.dumps(line[key], separators=(', ', ': '))}"
+        for key in _APP_LINE_KEYS
+        if key in line
+    )
+
+
+def _extends_chain(root: Path, rel: str, documents: dict[str, Any]) -> list[str]:
+    """*rel* and its local ``extends:`` bases, deepest base first."""
+    chain = [rel]
+    seen = {rel}
+    anchor = root.resolve()
+    while True:
+        base = documents[chain[0]].get("extends") if chain[0] in documents else None
+        if not isinstance(base, str):
+            break
+        path = (anchor / PurePosixPath(chain[0]).parent / base).resolve()
+        if not path.is_relative_to(anchor):
+            break
+        parent = path.relative_to(anchor).as_posix()
+        if parent not in documents or parent in seen:
+            break
+        chain.insert(0, parent)
+        seen.add(parent)
+    return chain
+
+
+def _carry_app_lines(
+    root: Path,
+    documents: dict[str, Any],
+    parents: dict[str, Any],
+    tier_rels: Iterable[str],
+    text_of: Any,
+    writes: dict[str, str],
+    result: RevalidateResult,
+) -> None:
+    """Rewrite tier ``apps:`` and retired root app spellings into root app lines.
+
+    Reads ``profile.yml``, each variant overlay (*documents*), each local
+    ``extends:`` base (*parents*, round-trip documents changed in place) and each
+    tier file (*tier_rels*, read through *text_of*); computes every render's
+    selection the way the loader did before the migration, and writes in each
+    document the complete line reproducing it over the layers beneath. Each
+    carried line is reported in ``result.applied``; anything that cannot be
+    written is left in place and reported in ``result.manual_steps``.
+    Idempotent: a repo with no tier ``apps:`` and no retired spelling is left as is.
+    """
+    from .build_profile_document import retired_app_line_spellings
+    from .build_profile_emit import effective_web_terminals
+    from .build_profile_merge import shared_login_names
+
+    steps = result.manual_steps
+    tiers: dict[str, tuple[str, Any]] = {}
+    unwritable: set[str] = set()
+    for rel in sorted(set(tier_rels)):
+        text = text_of(rel)
+        try:
+            tier_doc = _load_text(text, rel)
+        except BuildProfileError:
+            # The round-trip reader is stricter than the build's (a key written
+            # twice, say): read it plainly, and leave its `apps:` to the operator.
+            tier_doc = _safe_load(text, rel)
+            tier_doc = tier_doc if isinstance(tier_doc, dict) else {}
+            unwritable.add(rel)
+        tiers[PurePosixPath(rel).stem] = (rel, tier_doc)
+    tier_apps = {stem: _raw_apps(doc) for stem, (_rel, doc) in tiers.items()}
+    all_docs = {**documents, **parents}
+    retired = any(retired_app_line_spellings(_plain(doc)) for doc in all_docs.values())
+    if not retired and not any("apps" in doc for _rel, doc in tiers.values()):
+        return
+
+    profile_chain = _extends_chain(root, PROFILE_FILENAME, all_docs)
+    chains = {rel: _extends_chain(root, rel, all_docs) for rel in parents}
+    chains[PROFILE_FILENAME] = profile_chain
+    for rel in documents:
+        if rel != PROFILE_FILENAME:
+            chains[rel] = [*profile_chain, rel]
+    # Bases first, then profile.yml, then each overlay over it.
+    order = [rel for rel in profile_chain if rel != PROFILE_FILENAME]
+    order += [rel for rel in parents if rel not in order]
+    order += [PROFILE_FILENAME, *sorted(rel for rel in documents if rel != PROFILE_FILENAME)]
+
+    # Read before any document is rewritten: every result is the old one.
+    raw = {rel: _plain(doc) for rel, doc in all_docs.items()}
+
+    def merged_root(chain: list[str]) -> dict[str, Any]:
+        merged: dict[str, Any] = {}
+        for rel in chain:
+            merged = _union_merge(merged, raw[rel] if isinstance(raw[rel], dict) else {})
+        return merged
+
+    # Apps already spelled the new way anywhere are not this step's to touch.
+    untouchable = {
+        name
+        for doc in [*all_docs.values(), *(d for _r, d in tiers.values())]
+        for name, entry in _raw_apps(doc).items()
+        if _is_new_spelling(entry)
+    }
+    carried = {
+        name
+        for doc in all_docs.values()
+        for name, entry in _raw_apps(doc).items()
+        if any(isinstance(entry.get(k), bool) for k in ("shown", "panel_hidden"))
+        or isinstance(entry.get("access"), list | str)
+    } | {name for apps in tier_apps.values() for name in apps}
+    for name in sorted(untouchable & carried):
+        steps.append(
+            f"apps.{name} mixes the member-keyed line with retired spellings or tier "
+            f"`apps:` entries, so it was not carried; write its one line in "
+            f"{PROFILE_FILENAME} by hand"
+        )
+
+    effective: dict[str, dict[str, dict[str, Any]]] = {}
+
+    def below_of(rel: str, name: str) -> dict[str, Any]:
+        chain = chains[rel]
+        for lower in reversed(chain[:-1]):
+            if name in effective.get(lower, {}):
+                return effective[lower][name]
+        return {}
+
+    for rel in order:
+        doc = all_docs[rel]
+        merged = merged_root(chains[rel])
+        root_apps = apps if isinstance(apps := merged.get("apps"), dict) else {}
+        config = merged.get("config")
+        web = effective_web_terminals(config if isinstance(config, dict) else {})
+        shared = shared_login_names(merged) if web.get("enabled") else frozenset()
+        renders = [_AppRender("host", False, True)]
+        for stem, (_trel, tdoc) in sorted(tiers.items()):
+            add = (tdoc.get("lists") or "add") == "add"
+            if stem in shared:
+                renders.append(_AppRender(stem, False, add))
+            else:
+                renders.append(_AppRender(f"tier:{stem}", True, add))
+        own = _raw_apps(doc)
+        effective[rel] = {}
+        for name in sorted(root_apps):
+            if name in untouchable:
+                continue
+            root_entry = root_apps[name] if isinstance(root_apps[name], dict) else {}
+            results = {"host": _old_render_result(root_entry, None, True)}
+            for render, stem in zip(renders[1:], sorted(tiers), strict=True):
+                results[render.member] = _old_render_result(
+                    root_entry, tier_apps[stem].get(name), render.add
+                )
+            target = _app_line(renders, results)
+            below = below_of(rel, name)
+            entry = own.get(name)
+            spelled = entry is not None and any(k in entry for k in _APP_LINE_KEYS)
+            if _same_line(target, below) and not spelled:
+                effective[rel][name] = below
+                continue
+            written = {} if _same_line(target, below) else target
+            if not isinstance(doc.get("apps"), CommentedMap):
+                _set_line_value(doc, "apps", {})
+            apps_map = doc["apps"]
+            if not isinstance(apps_map.get(name), CommentedMap):
+                _set_line_value(apps_map, name, {})
+            for key in _APP_LINE_KEYS:
+                if key in written:
+                    _set_line_value(apps_map[name], key, written[key])
+                elif key in apps_map[name]:
+                    _drop_key(apps_map[name], key)
+            got = _replace_merge(below, written)
+            effective[rel][name] = got
+            if _same_line(got, target):
+                result.applied.append(f"{rel}: apps.{name} carried as {_describe_line(written)}")
+            else:
+                steps.append(
+                    f"{rel}: apps.{name} could not be carried in this file alone: the layers "
+                    f"beneath it give {_describe_line(below)}, which its line cannot take back; "
+                    f"what every render saw before is {_describe_line(target)}"
+                )
+
+    for stem, (rel, tdoc) in sorted(tiers.items()):
+        if "apps" not in tdoc:
+            continue
+        if untouchable & set(tier_apps[stem]):
+            continue
+        if rel in unwritable:
+            steps.append(
+                f"{rel}: its `apps:` lines are carried in {PROFILE_FILENAME}, but the file "
+                "could not be rewritten in place; delete its `apps:` block by hand"
+            )
+            continue
+        for name, entry in tier_apps[stem].items():
+            extra = sorted(set(entry) - set(_APP_LINE_KEYS))
+            if name not in merged_root(profile_chain).get("apps", {}) or extra:
+                steps.append(
+                    f"{rel}: apps.{name} names "
+                    + (
+                        f"{', '.join(extra)}, which only profile.yml sets"
+                        if extra
+                        else "an application profile.yml does not list"
+                    )
+                    + "; it was dropped with the tier's `apps:`, so set it in "
+                    f"{PROFILE_FILENAME} by hand if it is still wanted"
+                )
+        _drop_key(tdoc, "apps")
+        writes[rel] = _dump_text(tdoc)
+        result.applied.append(
+            f"{rel}: `apps:` removed; its lines are carried in {PROFILE_FILENAME}"
+        )

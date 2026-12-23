@@ -111,6 +111,8 @@ function renderAgentMarkdown(el, text) {
  * @typedef {object} ChatRenderer
  * @property {(text: string) => HTMLElement} addUserMessage - append an
  *   operator bubble and return it
+ * @property {(text: string) => HTMLElement} interject - append an operator
+ *   bubble for a message the agent took in during its turn; the turn goes on
  * @property {(markdown: string) => HTMLElement} addAgentMessage - append a
  *   finished agent entry rendered from markdown and return it
  * @property {(turns: ChatTurn[] | null | undefined) => number} replay - render
@@ -312,10 +314,8 @@ export function createChatRenderer(container, options = {}) {
       t.place(card.el);
     }
     cards.set(id, card);
-    // A live card takes focus, but never from the composer's text box, and never while history is redrawn.
-    // The card's own document: the console may live in an attached window.
-    const typing = card.el.ownerDocument.activeElement;
-    if (!replaying && !(typing instanceof HTMLTextAreaElement && !typing.disabled)) card.focus();
+    // A new card leaves the keyboard focus where it is, so a Space or Enter meant for
+    // another field cannot answer it; chat-announce.js speaks the card instead.
   }
 
   /** @param {Record<string, any>} event - the `result` event */
@@ -381,6 +381,25 @@ export function createChatRenderer(container, options = {}) {
     count += 1;
     append(entry);
     emitChat('user-message', { text, replay: replaying });
+    return entry;
+  }
+
+  /**
+   * Draw a message the agent took in while its turn runs. What it wrote so far
+   * closes above the message and the turn goes on below it; the cards, the tool
+   * rows and the running state stay as they are.
+   * @param {string} text
+   */
+  function interject(text) {
+    if (!running) return addUserMessage(text);
+    turn?.close();
+    turn = null;
+    streamingText = false;
+    const entry = createUserEntry(text);
+    count += 1;
+    append(entry);
+    emitChat('user-message', { text, replay: replaying });
+    syncLoader();
     return entry;
   }
 
@@ -479,6 +498,10 @@ export function createChatRenderer(container, options = {}) {
   /** @param {ChatEvent} event */
   function handleEvent(event) {
     switch (event.type) {
+      case 'queue':
+        // The agent took a queued message in: it is drawn where it reached it.
+        if (event.delivered) interject(String(event.delivered.text ?? ''));
+        break;
       case 'text': {
         const { agent, nested } = ownerOf(event);
         if (nested) {
@@ -649,6 +672,7 @@ export function createChatRenderer(container, options = {}) {
 
   return {
     addUserMessage,
+    interject,
     addAgentMessage,
     replay,
     beginTurn,

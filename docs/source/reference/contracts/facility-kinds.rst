@@ -11,8 +11,8 @@ declares, what the build judges, what it writes for the runtime, and the
 facility words a kind leans on: signal roles, engine record words and
 scenario stops. Writing the measurement file itself is in
 :doc:`/how-to/describe-your-facility`; running a measurement is in
-:doc:`/how-to/measure-with-pyaml`; registering a kind step by step is in
-:doc:`/how-to/register-a-measurement-kind`.
+:doc:`/how-to/pyaml/index`; registering a kind step by step is in
+:doc:`/how-to/pyaml/register-a-measurement-kind`.
 
 The worked example throughout is the deployment package under
 ``tests/facility/fixtures/fixture_kind/``: the kind ``fixture_kind`` and the
@@ -109,7 +109,9 @@ Every field is required except ``member_sorts``, ``facts_writer``,
        validated by, or ``None``.
    * - ``view_section``
      - The writer of the kind's pyAML tool section:
-       ``(ViewContext) -> ViewSection(fields, devices)``, or ``None``.
+       ``(ViewContext) -> ViewSection(fields, devices, notes)``, or ``None``;
+       each note says why the writer left a device out, and the build prints
+       it naming the model.
    * - ``facts_writer``
      - ``(facility file, sub-block) -> mapping``: the facts the kind keeps
        for one model.
@@ -167,6 +169,19 @@ declares; any other role stops the build. A declaration that re-sorts a
 shipped role, or sorts a role differently from another registered kind, is
 refused at registration.
 
+A group role stands for channels of the member devices of the groups it
+names: the channels on a member device and those naming one as an endpoint.
+``bpm`` holds the readbacks the model wires as monitors. The four magnet
+roles, ``hcor``, ``vcor``, ``quad`` and ``sext``, hold the setpoints that set a
+magnet: the setpoints the model wires to a lattice element, by ``element`` or
+by ``slices``, ``hcor`` and ``vcor`` each those of its plane. A written input
+the model wires with no element, such as an input a supply sums into its
+setpoint, is a member of no magnet role, whatever device it is on, unless its
+channel names the member device in ``endpoint_of``: a supply that feeds
+several magnets beside their own supplies is in their role. A role a
+kind declares with the sort ``setpoints`` holds every setpoint the model wires
+on its devices, with or without an element.
+
 The kind's sub-block
 ====================
 
@@ -185,8 +200,8 @@ View files and the settings transform
 =====================================
 
 Each ``view_files`` writer is handed the model's ``ViewContext`` (the kinds
-listed, each shipped group role's array name, the measurement file, the device names
-and the design optics) and returns the file's text; the files it wrote are
+listed, each shipped group role's array name, the measurement file, the device names,
+the design optics and a matrix-rank function) and returns the file's text; the files it wrote are
 named in the model's kind block.
 
 ``settings_from_measurement`` is handed copies of the model's entry and its
@@ -227,7 +242,7 @@ Signal roles, engine words and scenarios
 ========================================
 
 **Signal roles.** A channel's ``signal`` is a role the vocabulary lists or one
-the facility adds in ``signals.yaml`` (:doc:`/how-to/describe-your-facility`).
+the facility adds in ``vocabulary/signals.yaml`` (:doc:`/how-to/describe-your-facility`).
 
 **Engine record words.** An engine's ``describe(record)`` states
 ``engine_role``, ``plane``, ``refresh`` and optional ``marks`` for each wiring
@@ -239,15 +254,14 @@ the build. A channel is a command (``command: true``) when it is a setpoint
 whose signal is a command word, or a channel some model's engine marks
 ``command``.
 
-**Scenario stops.** An engine's optional ``scenario_stops(wiring, faults)``
-refuses a scenario fault it cannot honour, as ``(fault, detail, remedy)``;
-``fixture_ring`` refuses a fault on a record it fires, since a scenario holds
+**Scenario stops.** An engine's optional ``scenario_stops(wiring, errors)``
+refuses a scenario error it cannot honour, as ``(target, detail, remedy)``;
+``fixture_ring`` refuses an error on a record it fires, since a scenario holds
 no command. The engine contract is in :doc:`/contributing/extending-osprey`.
 
 Stability
 =========
 
-Every name in ``osprey_facility.kinds.__all__`` keeps its name, its import
-path and its meaning across releases, as do the measurement-file and facts
-keys this page names; a change to one is a breaking change of the kind
-contract, announced in the changelog.
+The names in ``osprey_facility.kinds.__all__`` are part of the
+application contract (:doc:`app-contract`). The measurement-file and facts keys this page names keep
+their name and meaning across releases.

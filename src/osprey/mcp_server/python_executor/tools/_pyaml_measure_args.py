@@ -16,14 +16,15 @@ view writer: what a kind is and how it behaves is what the build wrote.
 
 The checks:
 
-* ``kind`` is one of :func:`kinds`, the table's kinds;
+* ``kind`` is one of :func:`kinds`, the table's kinds; the tool advertises
+  only :func:`offered_kinds`, and each model's own (:func:`model_kinds`);
 * ``model`` names a model with a pyAML view; it may be omitted only when
   exactly one model has one;
 * the model's measurement file allows the kind; a kind whose instrument or
   group the model lacks is refused as
   ``<kind> needs <instrument or group>, which <model> does not have``, and a
   kind whose members exist but which ``kinds`` leaves out is refused as
-  ``<kind> is not a kind measurement/<model>.yaml allows``;
+  ``<kind> is not a kind simulation/measurement/<model>.yaml allows``;
 * ``by`` is one of :data:`BYS`, taken by the kinds the table marks
   ``takes_by`` alone, ``magnet`` when omitted;
 * ``modulation`` is one of :data:`MODULATIONS`; a group is stepped once from
@@ -58,10 +59,14 @@ __all__ = [
     "MODULATIONS",
     "TIMEOUT_KEY",
     "MeasureArgs",
+    "ModelView",
     "by_kinds",
     "corrector_kinds",
     "kinds",
+    "model_kinds",
+    "offered_kinds",
     "resolve_measure_args",
+    "resolve_model_view",
 ]
 
 #: How a step is taken about the setting the machine holds: on both sides of it,
@@ -121,6 +126,25 @@ class MeasureArgs:
     matrix: bool
 
 
+@dataclass(frozen=True)
+class ModelView:
+    """One model's pyAML view, as the render's facts record it.
+
+    Attributes:
+        model: The model, one with a pyAML view.
+        render_root: The directory holding the rendered ``config.yml``.
+        config_path: Absolute, symlink-resolved path of the view's
+            configuration, an existing file under ``<render>/data/pyaml/``.
+        view_path: The configuration's path under the render, as the facts
+            record states it.
+    """
+
+    model: str
+    render_root: Path
+    config_path: Path
+    view_path: str
+
+
 def _refuse(message: str, suggestion: str) -> NoReturn:
     make_error("validation_error", message, [suggestion])
 
@@ -169,6 +193,21 @@ def _facts(render_root: Path) -> Mapping[str, Any]:
 def kinds(facts: Mapping[str, Any]) -> tuple[str, ...]:
     """Every kind the render's ``measurement_kinds`` table names, in its order."""
     return tuple(str(kind) for kind in facts.get("measurement_kinds") or {})
+
+
+def model_kinds(facts: Mapping[str, Any]) -> dict[str, tuple[str, ...]]:
+    """Each measured model's kinds, those its measurement file lists, in the table's order."""
+    table = kinds(facts)
+    return {
+        model: tuple(kind for kind in table if kind in (record.get("kinds") or {}))
+        for model, record in _view_records(facts).items()
+    }
+
+
+def offered_kinds(facts: Mapping[str, Any]) -> tuple[str, ...]:
+    """The kinds some measured model lists, in the table's order; the kinds a call can run."""
+    listed = {kind for own in model_kinds(facts).values() for kind in own}
+    return tuple(kind for kind in kinds(facts) if kind in listed)
 
 
 def by_kinds(facts: Mapping[str, Any]) -> tuple[str, ...]:
@@ -251,8 +290,10 @@ def _refuse_lacking(
             f"{kind} needs {' and '.join(lacking)}, which {model} does not have",
             f"Measure a kind {model} allows: {', '.join(allowed) or 'none'}.",
         )
+    from osprey_facility import source_tree
+
     _refuse(
-        f"{kind} is not a kind measurement/{model}.yaml allows; it allows: "
+        f"{kind} is not a kind {source_tree.keyed_file('measurement', model)} allows; it allows: "
         f"{', '.join(allowed) or 'none'}",
         f"Measure a kind {model} allows, or add {kind} to `kinds` and rebuild.",
     )
@@ -398,4 +439,27 @@ def resolve_measure_args(
         timeout=checked_timeout,
         plan=dict(block.get("measure_plan") or {}),
         matrix=bool(block.get("matrix")),
+    )
+
+
+def resolve_model_view(model: object, *, config_path: Path) -> ModelView:
+    """Resolve ``model`` to its pyAML view in the render ``config_path`` sits in.
+
+    Args:
+        model: The model, or ``None`` when exactly one model has a pyAML view.
+        config_path: The rendered ``config.yml`` this process runs against.
+
+    Raises:
+        fastmcp.exceptions.ToolError: A ``validation_error`` envelope naming the
+            model or the file at fault, as :func:`resolve_measure_args` refuses.
+    """
+    render_root = Path(config_path).parent
+    records = _view_records(_facts(render_root))
+    checked = _model(model, records)
+    record = records[checked]
+    return ModelView(
+        model=checked,
+        render_root=render_root,
+        config_path=_config_path(render_root, checked, record),
+        view_path=str(record["path"]),
     )

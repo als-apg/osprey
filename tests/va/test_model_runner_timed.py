@@ -19,7 +19,10 @@ import time
 from types import SimpleNamespace
 from typing import Any
 
+import numpy as np
 import pytest
+
+from osprey.services.virtual_accelerator.serving.step_clock import StepClock
 
 FAST = "ZZ:FAST"
 EVENT = "ZZ:EVENT"
@@ -52,7 +55,7 @@ class _Model:
         self.set_values: list[dict[str, Any]] = []
         self.reads: list[list[str]] = []
         self.failure: str | None = None
-        self._faulted: dict[str, Any] = {}
+        self.faulted: dict[str, Any] = {}
 
     def advance(self) -> None:
         self.advanced += 1
@@ -97,10 +100,12 @@ def _runner(
 ) -> Any:
     """A runner over ``model`` with the state ``__init__`` and the base class would set."""
     runner = object.__new__(module.ModelRunner)
+    runner._step_clock = StepClock()
     runner.model = model
     runner.queue = queue.Queue()
     runner._udf = frozenset()
     runner._tick_interval_s = None
+    runner._tick_lock = threading.Lock()
     runner._cycle_requested_names = ()
     runner._fast_interval_s = fast_interval_s
     runner._fast = frozenset(fast)
@@ -114,6 +119,10 @@ def _runner(
     runner._scheduler = None
     runner._scheduler_stop = None
     runner._rearm = threading.Event()
+    runner._periodic_idle = threading.Event()
+    runner._passes = module.PassScheduler(
+        None, fast_interval_s, timed=runner._needs_timed, now=time.monotonic()
+    )
     runner._served = dict(VALUES)
     runner._written = frozenset()
     runner._write_pass = False
@@ -140,9 +149,8 @@ def test_a_step_due_during_a_tick_pass_is_posted_once(posts: list[Any]) -> None:
     _, module = _serving()
     model = _Model(emitted=(EVENT,))
     runner = _runner(module, model)
-    runner._pass_is_tick = True
 
-    module.ModelRunner._post_outputs(runner, dict(VALUES), 0.0)
+    runner._publish(dict(VALUES), 0.0, written=None, periodic=True)
     runner._timed_pass()
 
     tick, timed = posts
@@ -154,9 +162,8 @@ def test_a_step_due_during_a_tick_pass_is_posted_once(posts: list[Any]) -> None:
 def test_a_tick_pass_posts_a_changed_fast_channel_without_forcing_it(posts: list[Any]) -> None:
     _, module = _serving()
     runner = _runner(module, _Model())
-    runner._pass_is_tick = True
 
-    module.ModelRunner._post_outputs(runner, {**VALUES, FAST: 5.0}, 0.0)
+    runner._publish({**VALUES, FAST: 5.0}, 0.0, written=None, periodic=True)
 
     assert posts == [({FAST: 5.0}, frozenset())]
     assert runner._served[FAST] == 5.0
@@ -165,10 +172,9 @@ def test_a_tick_pass_posts_a_changed_fast_channel_without_forcing_it(posts: list
 def test_a_tick_pass_posts_only_what_changed_since_it_was_last_posted(posts: list[Any]) -> None:
     _, module = _serving()
     runner = _runner(module, _Model(), fast=(), event=())
-    runner._pass_is_tick = True
 
-    module.ModelRunner._post_outputs(runner, {**VALUES, PASSED: 4.0}, 0.0)
-    module.ModelRunner._post_outputs(runner, {**VALUES, PASSED: 4.0}, 0.0)
+    runner._publish({**VALUES, PASSED: 4.0}, 0.0, written=None, periodic=True)
+    runner._publish({**VALUES, PASSED: 4.0}, 0.0, written=None, periodic=True)
 
     assert posts == [({PASSED: 4.0}, frozenset()), ({}, frozenset())]
 
@@ -322,7 +328,7 @@ def test_a_timed_pass_leaves_a_read_faulted_name_unforced_and_unposted_while_unc
 ) -> None:
     _, module = _serving()
     model = _Model()
-    model._faulted = {FAST: SimpleNamespace(read=lambda value_type, snapshot: snapshot)}
+    model.faulted = {FAST: SimpleNamespace(read=lambda value_type, snapshot: snapshot)}
     runner = _runner(module, model)
 
     runner._timed_pass()
@@ -354,13 +360,79 @@ def test_a_timed_pass_records_its_outcome_only_when_it_changes() -> None:
 def test_a_timed_pass_takes_the_next_deadline_and_wakes_the_scheduler() -> None:
     _, module = _serving()
     model = _Model()
+    model.now = lambda: 100.0  # type: ignore[attr-defined]
     model.deadline = 123.0
     runner = _runner(module, model)
 
     runner._timed_pass()
 
-    assert runner._deadline == 123.0
+    # Kept on the monotonic clock the passes run on, as far ahead as the model has it.
+    assert runner._deadline_at == 123.0
+    assert runner._deadline is not None
+    assert runner._deadline - time.monotonic() == pytest.approx(23.0, abs=1.0)
     assert runner._rearm.is_set()
+
+
+def test_a_stream_post_is_read_posted_and_forced_with_its_counter(posts: list[Any]) -> None:
+    _, module = _serving()
+    model = _Model(emitted=(EVENT, PASSED))
+    runner = _runner(module, model, fast=(), event=(EVENT, PASSED))
+
+    runner._timed_pass(fast_due=False)
+
+    assert posts == [({EVENT: 2.0, PASSED: 3.0}, frozenset({EVENT, PASSED}))]
+
+
+def test_a_tick_pass_leaves_an_unchanged_stream_to_its_own_posts(posts: list[Any]) -> None:
+    _, module = _serving()
+    frame = np.arange(24, dtype=np.uint16)
+    model = _Model()
+    model.values[EVENT] = frame.reshape(4, 6)
+    runner = _runner(module, model, fast=(), event=(EVENT,))
+    runner._served[EVENT] = frame.reshape(4, 6)
+
+    runner._publish(dict(model.values), 0.0, written=None, periodic=True)
+
+    assert posts == [({}, frozenset())]
+
+
+class _Packed(dict[str, Any]):
+    """A packed value: as the wire's value type, it takes no field it was not built with."""
+
+    def __setitem__(self, key: str, value: Any) -> None:
+        if key not in self:
+            raise KeyError(key)
+        super().__setitem__(key, value)
+
+
+def test_a_packed_stream_carries_its_posts_as_the_unique_id() -> None:
+    _, module = _serving()
+    model = _Model()
+    model.stream_posts = lambda names: {name: 7 for name in names if name == EVENT}  # type: ignore[attr-defined]
+    runner = _runner(module, model)
+    stamp = {"secondsPastEpoch": 1_700_000_000, "nanoseconds": 250_000_000}
+    packed = {"uniqueId": 0, "timeStamp": dict(stamp), "dataTimeStamp": {}}
+    other = {"uniqueId": 0, "timeStamp": dict(stamp), "dataTimeStamp": {}}
+    scalar = _Packed(timeStamp=dict(stamp))
+
+    runner._number_post(EVENT, packed)
+    runner._number_post(FAST, other)
+    runner._number_post(EVENT, scalar)
+
+    assert packed["uniqueId"] == 7
+    assert packed["dataTimeStamp"] == stamp
+    assert other == {"uniqueId": 0, "timeStamp": stamp, "dataTimeStamp": {}}
+    assert scalar == {"timeStamp": stamp}
+
+
+def test_a_model_that_counts_no_posts_leaves_the_packed_array_as_it_is() -> None:
+    _, module = _serving()
+    runner = _runner(module, _Model())
+    packed = {"uniqueId": 0, "timeStamp": {}, "dataTimeStamp": {}}
+
+    runner._number_post(EVENT, packed)
+
+    assert packed == {"uniqueId": 0, "timeStamp": {}, "dataTimeStamp": {}}
 
 
 def test_a_view_with_neither_class_starts_no_scheduler_thread(
@@ -412,7 +484,7 @@ def test_a_deadline_sooner_than_the_fast_period_queues_the_timed_pass_at_the_dea
     monkeypatch.setattr(Runner, "_start_ticker", lambda self: None)
     monkeypatch.setattr(Runner, "_stop_ticker", lambda self: None)
     runner = _runner(module, _Model(), fast_interval_s=30.0)
-    runner._deadline = time.time() + 0.05
+    runner._deadline = time.monotonic() + 0.05
 
     runner._start_ticker()
     try:

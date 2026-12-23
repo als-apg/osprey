@@ -7,7 +7,7 @@ address, role and value type unchanged and its description as the prefix of
 the served one, but the rows the demo declares retired, none of which it
 serves; what they hold beyond the frozen rows is exactly the
 additions file; no demo channel carries
-a name. The build holds 1091 devices in 77 groups,
+a name. The build holds 1093 devices in 79 groups,
 and twelve sectors under ``SR``. The file validates as the
 generated ``Facility`` model, and the committed sources validate with exactly
 the two relation warnings the shipped Appendix A claims raise. The
@@ -107,9 +107,9 @@ def test_the_rows_beyond_the_frozen_ones_are_exactly_the_additions(
     ]
 
 
-def test_the_demo_holds_1091_devices_in_77_groups(built_demo: BuiltProject) -> None:
-    assert len(built_demo.facility["devices"]) == 1091
-    assert len(built_demo.facility["groups"]) == 77
+def test_the_demo_holds_1093_devices_in_79_groups(built_demo: BuiltProject) -> None:
+    assert len(built_demo.facility["devices"]) == 1093
+    assert len(built_demo.facility["groups"]) == 79
 
 
 def test_the_facility_file_validates_as_the_model(built_demo: BuiltProject) -> None:

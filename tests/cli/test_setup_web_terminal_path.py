@@ -12,10 +12,9 @@ Several of those steps exist only because a file authored against
 not have. Each is a line of the recipe, and each is why the naive splice of the
 web-terminal block alone does not build:
 
-* **Tier floor keys.** ``claude_code.permissions.deny`` and
-  ``web.config_panel.enabled`` sit outside the block in the preset; without them
-  the shared ``logbook`` and ``knowledge`` cards resolve as privileged and
-  validation refuses.
+* **Tier floor keys.** The setup-tool deny and the three door switches sit
+  outside the block in the preset. ``hello-world`` opens all four for its one
+  user; without the preset's values every login of the stack holds them.
 * **Logins before validation.** The block names a default tier and its shared
   cards by name. Until ``osprey scaffold tiers`` has written ``tiers/<n>.yml``
   for each, validation refuses and names the verb that fixes it.
@@ -74,10 +73,14 @@ GRAPH_PRUNED_APPS = ("knowledge",)
 #: web-terminal wiring. Spliced whole.
 BLOCK_KEY = "modules.web_terminals"
 
-#: Keys the preset sets *outside* the block that the block's shared cards
-#: nonetheless depend on. Copied from the same authored config, so a preset that
+#: The tier floor: keys the preset sets *outside* the block that close the
+#: doors onto editing the deployment for every login. Copied from the same authored config, so a preset that
 #: changes their values changes what this recipe splices.
-FLOOR_KEYS = ("claude_code.permissions.deny", "web.config_panel.enabled")
+FLOOR_KEYS = (
+    "claude_code.permissions.deny",
+    "web.config_panel.enabled",
+    "web.terminal",
+)
 
 #: Roster entries that arrive inside the spliced block and are demo logins, not
 #: people at the facility adopting it.
@@ -97,10 +100,10 @@ FACILITY_ROSTER = [
 HOST_WEB_PANELS = ["channel-finder", "okf"]
 
 #: Where the pulled knowledge bundle lands, relative to the repo root.
-BUNDLE_PATH = "data/facility/knowledge"
+BUNDLE_PATH = "facility/knowledge"
 
 #: Directory ``osprey build`` seeds in the *source* zone, one per roster entry.
-CONTEXT_DIRNAME = "web-terminal-context"
+CONTEXT_DIRNAME = "agent/context"
 
 
 def invoke(runner: CliRunner, *args: str) -> Result:
@@ -299,15 +302,19 @@ def test_the_spliced_profile_refuses_until_its_tiers_and_apps_exist(
     assert "tiers/readonly.yml" in result.output, result.output
 
 
-def test_the_profile_validates_once_the_tiers_and_apps_are_written(
+def test_the_scaffolded_tiers_are_judged_until_their_panels_are_pruned(
     built_repo: dict[str, Any],
 ) -> None:
-    """From the scaffold verb onward validation is green, before any
-    pruning — which is what makes "validate after every change" true for every
-    later step instead of only the last one."""
+    """Validate resolves every tier file as the build does, to work out the
+    renders it makes. Straight after the scaffold verb the write-armed tiers
+    still add panels this base does not serve, so validate refuses and names
+    the tier file; once the recipe prunes them, the fixture's last validate is
+    green (it runs through ``invoke``, which asserts success)."""
     result: Result = built_repo["scaffolded_validate"]
 
-    assert result.exit_code == 0, result.output
+    assert result.exit_code != 0, result.output
+    assert "Unknown web_panel" in result.output, result.output
+    assert any(f"tiers/{name}.yml" in result.output for name in PANEL_PRUNED_TIERS), result.output
 
 
 def test_the_recipe_writes_every_tier_and_app_the_preset_names(

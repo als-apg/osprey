@@ -28,7 +28,7 @@ V3 = "osprey.facility.facility/3"
 def _expected(path: Path) -> str:
     return (
         f"{path} is osprey.facility.facility/3; this reader reads "
-        "osprey.facility.facility/4 -- rebuild with osprey build"
+        "osprey.facility.facility/6 -- rebuild with osprey build"
     )
 
 
@@ -95,15 +95,6 @@ def test_the_sdk_read_facts_refuses_a_v3_facility_file_as_a_value_error(v3_rende
 
     with pytest.raises(ValueError) as raised:
         sdk.read_facts(root)
-
-    assert str(raised.value) == _expected(path)
-
-
-def test_the_closed_orbit_models_refuse_a_v3_facility_file_as_a_value_error(v3_render) -> None:
-    root, path = v3_render
-
-    with pytest.raises(ValueError) as raised:
-        sdk.closed_orbit_models(root)
 
     assert str(raised.value) == _expected(path)
 

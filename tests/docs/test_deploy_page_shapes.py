@@ -216,7 +216,11 @@ _SERVICE = "postgresql"
 
 
 def _rendered_repo(root: Path) -> Path:
-    """A repo with one rendered service, the labels override and both chain files."""
+    """A repo with one rendered service, the labels override and both chain files.
+
+    The chain declares a site proxy, so the invocation is the fullest one the
+    page shows.
+    """
     compose = root / "build" / "services" / _SERVICE / "docker-compose.yml"
     compose.parent.mkdir(parents=True)
     compose.write_text(f"services:\n  {_SERVICE}:\n    image: postgres:16\n", encoding="utf-8")
@@ -226,7 +230,7 @@ def _rendered_repo(root: Path) -> Path:
         encoding="utf-8",
     )
     for name in ENV_CHAIN_FILENAMES:
-        (root / name).write_text("A=1\n", encoding="utf-8")
+        (root / name).write_text("HTTPS_PROXY=http://proxy.example.com:8080\n", encoding="utf-8")
     return compose
 
 
@@ -242,7 +246,12 @@ def _page_argv(text: str) -> tuple[list[str], list[str]]:
 def _generic(argv: list[str], root: Path) -> list[str]:
     """*argv* with the repo and the service spelled as the page's placeholders."""
     return [
-        token.replace(str(root), "<repo>").replace(f"/{_SERVICE}/", "/<service>/") for token in argv
+        re.sub(
+            r"osprey-proxy\.[0-9a-f]{12}\.",
+            "osprey-proxy.<digest>.",
+            token.replace(str(root), "<repo>").replace(f"/{_SERVICE}/", "/<service>/"),
+        )
+        for token in argv
     ]
 
 
@@ -285,9 +294,10 @@ def test_the_podman_invocation_is_the_one_compose_base_cmd_builds(tmp_path: Path
     [
         lambda text: text.replace("--env-file <repo>/.env.shared ", ""),
         lambda text: text.replace("-f <repo>/build/osprey-labels.override.yml", ""),
+        lambda text: text.replace("-f <repo>/build/osprey-proxy.<digest>.override.yml", ""),
         lambda text: text.replace("--project-directory <repo>", "--project-dir <repo>"),
     ],
-    ids=["one-env-file", "no-labels-override", "wrong-flag"],
+    ids=["one-env-file", "no-labels-override", "no-proxy-override", "wrong-flag"],
 )
 def test_a_planted_docker_flag_is_caught(plant, tmp_path: Path) -> None:
     compose = _rendered_repo(tmp_path)

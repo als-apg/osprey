@@ -42,6 +42,7 @@ fail only in production.
 from __future__ import annotations
 
 import pickle
+from datetime import datetime
 from typing import Any
 
 import numpy as np
@@ -177,7 +178,7 @@ def test_evicted_live_buffer_falls_back_to_tiled(
 
     tiled_body = {
         "run_uid": "bluesky-uid-a",
-        "columns": [{"name": "x", "unit": None}],
+        "columns": [{"name": "x", "unit": None, "shape": None}],
         "rows": [[1.0]],
         "row_count": 1,
         "truncated": False,
@@ -209,7 +210,7 @@ def test_a_run_with_no_buffer_at_all_falls_back_to_tiled_by_run_id(
     """
     tiled_body = {
         "run_uid": "bluesky-uid-after-restart",
-        "columns": [{"name": "motor", "unit": None}],
+        "columns": [{"name": "motor", "unit": None, "shape": None}],
         "rows": [[1.0], [2.0]],
         "row_count": 2,
         "truncated": False,
@@ -292,7 +293,7 @@ def test_schema_parity_between_live_and_tiled_sourced_responses(
     # `_from_tiled` computes for the run it stands in for.
     tiled_body_payload = {
         "run_uid": "uid-schema-tiled",
-        "columns": [{"name": "x", "unit": None}],
+        "columns": [{"name": "x", "unit": None, "shape": None}],
         "rows": [[1.0]],
         "row_count": 1,
         "truncated": False,
@@ -355,9 +356,9 @@ def test_live_and_tiled_snapshots_of_one_run_agree_on_its_units(
     stored = app_module._tiled_run_snapshot("run-units")
 
     assert live is not None and stored is not None
-    assert live["units"] == stored["units"]
+    assert live.units == stored.units
     declared = descriptor["data_keys"]
-    assert live["units"] == {
+    assert live.units == {
         key: entry["units"] for key, entry in declared.items() if "units" in entry
     }
 
@@ -421,3 +422,60 @@ def test_live_and_tiled_bodies_of_one_waveform_run_agree(
     live_body, stored_body = live.json(), stored.json()
     for key in ("columns", "rows", "row_count", "truncated"):
         assert live_body[key] == stored_body[key], key
+
+
+# =========================================================================
+# A cell with no JSON reading spelling is refused, and the run still loads
+# =========================================================================
+
+
+def test_live_and_tiled_bodies_of_a_run_with_odd_cells_agree(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every odd cell reads the same from either source: text, a UTC date, or a
+    refusal; a refused cell is one cell, and the run's table and analysis load."""
+    from tests.services.bluesky_bridge.test_data_route import (
+        _configured,
+        _run_node_with_events,
+    )
+
+    rows = [
+        {
+            "motor": 1.0,
+            "det_text": b"abc",
+            "det_raw": b"\xff\xfe",
+            "det_when": datetime(2026, 11, 24, 10, 0, 0, 500000),
+            "det_complex": 1 + 2j,
+            "det_set": {1, 2},
+            "det_dict": {"a": 1},
+        }
+    ]
+    _feed_pickled("run-odd-live", rows)
+    _configured(
+        monkeypatch,
+        "run-odd-tiled",
+        _run_node_with_events("uid-odd-tiled", "run-odd-tiled", rows),
+    )
+
+    test_client = TestClient(app, raise_server_exceptions=False)
+    live = test_client.get("/runs/run-odd-live/data")
+    stored = test_client.get("/runs/run-odd-tiled/data")
+
+    assert live.status_code == 200, live.text
+    assert stored.status_code == 200, stored.text
+    live_body, stored_body = live.json(), stored.json()
+    for key in ("columns", "rows", "row_count", "truncated"):
+        assert live_body[key] == stored_body[key], key
+    assert "analysis" in live_body and "analysis" in stored_body
+    not_a_reading = {"refused": "not a number, text or array"}
+    assert live_body["rows"] == [
+        [
+            1.0,
+            "abc",
+            {"refused": "not text"},
+            "2026-11-24T10:00:00.5Z",
+            not_a_reading,
+            not_a_reading,
+            not_a_reading,
+        ]
+    ]

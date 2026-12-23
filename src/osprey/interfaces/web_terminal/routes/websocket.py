@@ -31,6 +31,7 @@ from osprey.interfaces.common_middleware import (
     HTTP_MUTATION_SURFACE,
     read_cookie_candidates,
     session_cookie_name,
+    session_cookie_path,
 )
 from osprey.interfaces.web_auth import get_web_credentials
 from osprey.interfaces.web_terminal import session_handoff
@@ -66,7 +67,7 @@ from osprey_connectors.identity import acting_identity
 from osprey_connectors.posture_env import is_readonly_run
 from osprey_connectors.refusals import refusal_phrase
 from osprey_connectors.session_hold import has_no_record, is_held, is_safe_session_key
-from osprey_connectors.types import published_machine_kind
+from osprey_connectors.types import published_target_kind
 from osprey_connectors.write_target import KIND_BANNERS
 
 if TYPE_CHECKING:
@@ -798,7 +799,7 @@ async def _spawn_pooled_pty(
 
 
 #: Close code of a ``/ws/terminal`` refused because the deployment offers no
-#: terminal (``web.terminal: false``). In the 4000-4999 application
+#: terminal (``web.terminal`` not on). In the 4000-4999 application
 #: range beside the hand-off's 4409; 4403 reads as "forbidden" the way HTTP's
 #: 403 does.
 WS_CLOSE_TERMINAL_OFF = 4403
@@ -852,7 +853,7 @@ async def terminal_ws(websocket: WebSocket):
     with the exit ``code``, replaces ``exit`` when a ``--resume`` child prints
     that it found no such conversation and quits.
 
-    A deployment with ``web.terminal: false`` offers no terminal, and this
+    A deployment without ``web.terminal: true`` offers no terminal, and this
     socket is its PTY session: it is refused before anything is looked up or
     spawned, with an ``error`` frame naming the key and close code
     :data:`WS_CLOSE_TERMINAL_OFF`. The page never opens it
@@ -861,8 +862,8 @@ async def terminal_ws(websocket: WebSocket):
     await websocket.accept()
 
     app = websocket.app
-    if not getattr(app.state, "web_terminal_offered", True):
-        logger.info("Refusing /ws/terminal: web.terminal is false")
+    if not getattr(app.state, "web_terminal_offered", False):
+        logger.info("Refusing /ws/terminal: web.terminal is not on")
         with suppress(Exception):
             await websocket.send_text(json.dumps({"type": "error", "message": TERMINAL_REFUSAL}))
             await websocket.close(code=WS_CLOSE_TERMINAL_OFF)
@@ -1401,7 +1402,7 @@ def _configured_target_names(section: Any) -> tuple[str, ...]:
         return ()
 
 
-def _baseline_target(section: Any) -> str:
+def _default_target(section: Any) -> str:
     """The control target this deployment's own config selects.
 
     ``live`` for a render nobody can classify, which is where every other
@@ -1412,9 +1413,9 @@ def _baseline_target(section: Any) -> str:
     if section is UNREADABLE:
         return "live"
     try:
-        from osprey_connectors.types import baseline_target
+        from osprey_connectors.types import default_target
 
-        return str(baseline_target(section))
+        return str(default_target(section))
     except Exception:  # a render we cannot classify is `live`
         logger.warning("Could not resolve the deployment's baseline control target")
         return "live"
@@ -1568,7 +1569,7 @@ def _target_request_facts(app: Any, config_path: Path | None) -> _TargetRequestF
         config=config,
         config_path=str(config_path) if config_path else None,
         section=section,
-        baseline=_baseline_target(section),
+        baseline=_default_target(section),
         in_flight=in_flight,
         reports=_live_reports(),
         kernel_names=_notebook_names(app, in_flight),
@@ -2278,12 +2279,12 @@ async def set_terminal_posture(body: PostureRequest, request: Request):
 #: an operator has to read off the chip is the consequence, and on a stand-in
 #: deployment the name and the consequence disagree by design.
 SHORT_LIVE = "LIVE"
-SHORT_STANDIN = "STAND-IN"
+SHORT_REHEARSAL = "REHEARSAL"
 SHORT_VIRTUAL = "VIRTUAL"
 
 #: The short word per published machine kind (C-KIND). The kind is the one value
 #: every surface reads, so the chip's word can never disagree with the verdict's.
-_SHORT_BY_KIND = {"real": SHORT_LIVE, "rehearsal": SHORT_STANDIN, "simulator": SHORT_VIRTUAL}
+_SHORT_BY_KIND = {"real": SHORT_LIVE, "rehearsal": SHORT_REHEARSAL, "virtual": SHORT_VIRTUAL}
 
 #: The two reachability states the prober never publishes, because both are
 #: read-time verdicts: ``unknown`` is the absence of a row (no live server has
@@ -2339,15 +2340,15 @@ def _aged(block: Any) -> dict[str, Any] | None:
     return {**block, "age_s": _age_seconds(block.get("at") or block.get("requested_at"))}
 
 
-def _short_label(machine_kind: str) -> str:
-    """The chip's short word for a row of *machine_kind* (C-KIND).
+def _short_label(target_kind: str) -> str:
+    """The chip's short word for a row of *target_kind* (C-KIND).
 
     Read off the published kind and nothing else — never the label's shape nor
     the target name. Only the controls server can vouch that a ``standin`` is
     this deployment's live stand-in; any kind this table does not know reads as
     the real machine, the direction this stack must fail in.
     """
-    return _SHORT_BY_KIND.get(machine_kind, SHORT_LIVE)
+    return _SHORT_BY_KIND.get(target_kind, SHORT_LIVE)
 
 
 def _probe_staleness_threshold_s(config: Any) -> float | None:
@@ -2739,7 +2740,7 @@ def _target_display(
     *,
     config_path: str | None,
 ) -> dict[str, dict[str, Any]]:
-    """Per-target ``label`` / ``endpoint`` / ``real_machine``, published first.
+    """Per-target ``label`` / ``endpoint`` / ``target_kind``, published first.
 
     The controls servers mint these for the targets they are actually running,
     and every reader renders what it was handed. So a published row wins
@@ -2798,9 +2799,10 @@ def _target_display(
     for target, row in published.items():
         if isinstance(row, dict) and row.get("label"):
             # MERGED over the derivation, never substituted for it. A writer
-            # from an older build publishes a label and no ``real_machine``,
-            # and losing the derived key would render a stand-in as a muted
-            # simulator on the one surface whose job is write safety.
+            # from an older build publishes a label and no ``target_kind``,
+            # and losing the derived key would render the real machine as a
+            # muted virtual accelerator on the one surface whose job is write
+            # safety.
             # Published fields still win where they exist.
             meta[str(target)] = {**(meta.get(str(target)) or {}), **row}
     return meta
@@ -2829,8 +2831,10 @@ def _switch_state(record: Any, status: str, target: str) -> str | None:
     return None if status == "unreadable" else control_context.switch_position(record, target)
 
 
-def _program_holds(record: Any) -> dict[str, list[dict[str, Any]]]:
-    """This login's program authorizations still in force, by machine. BLOCKING; never raises.
+def _programs(record: Any) -> tuple[dict[str, list[dict[str, Any]]], int]:
+    """This login's program authorizations in force by machine, and the requests waiting on it.
+
+    BLOCKING; never raises.
 
     Read from the ``authorizations`` directory beside the login's record, and
     the self-issued grants naming this login from the holders' ledger
@@ -2846,7 +2850,14 @@ def _program_holds(record: Any) -> dict[str, list[dict[str, Any]]]:
     A self-issued row is in force only while the switch stands at ``allowed``,
     and ends by moving it off ``allowed`` (the row's off control), not by a
     revoke this terminal could write.
+
+    The count is the approve card's listing's
+    (:func:`~osprey.interfaces.web_terminal.routes.write_authorizations.waiting_requests`):
+    the requests naming this login that no grant of it answers (approved or
+    declined) and that have not expired. Requests that cannot be read count
+    none; the listing names them.
     """
+    from osprey.interfaces.web_terminal.routes.write_authorizations import waiting_requests
     from osprey_connectors import write_authorization
 
     login = acting_identity()
@@ -2855,9 +2866,8 @@ def _program_holds(record: Any) -> dict[str, list[dict[str, Any]]]:
     now = time.time_ns()
     holds: dict[str, list[dict[str, Any]]] = {}
     found, _unreadable = write_authorization.listed_grants([] if own is None else [own], ledgers)
-    for grant, _directory in found:
-        if grant.owner != login:
-            continue
+    mine = [grant for grant, _directory in found if grant.owner == login]
+    for grant in mine:
         standing = write_authorization.grant_standing(grant, record, ledgers, now_ns=now)
         if not standing.in_force:
             continue
@@ -2872,7 +2882,12 @@ def _program_holds(record: Any) -> dict[str, list[dict[str, Any]]]:
                 "self_issued": grant.approver.surface == write_authorization.SELF_ISSUE_SURFACE,
             }
         )
-    return holds
+    try:
+        waiting, _broken = waiting_requests(login, (grant.id for grant in mine), now_ns=now)
+    except Exception:  # an uncounted request still shows in the listing
+        logger.warning("Could not count the write requests waiting on %s", login, exc_info=True)
+        waiting = []
+    return holds, len(waiting)
 
 
 def _session_held(app: Any, session_id: str | None) -> bool:
@@ -2938,11 +2953,11 @@ def _posture_view(
     reports = _live_reports()
     login = acting_identity()
 
-    baseline = _baseline_target(section)
+    baseline = _default_target(section)
     control_target = record.target if record is not None else baseline
 
     configured = list(_configured_target_names(section))
-    programs = _program_holds(record)
+    programs, requests_waiting = _programs(record)
     # Resolved BEFORE the render, and exactly once. The display metadata names
     # one gateway per target, and WHICH gateway depends on the same verdict the
     # rows below publish.
@@ -2961,7 +2976,7 @@ def _posture_view(
         allowed = verdict.allowed
         # C-KIND: the verdict's kind, which is the published report's. A target
         # the verdict could not resolve still names a kind from the same reader.
-        kind = verdict.kind or published_machine_kind(target)
+        kind = verdict.kind or published_target_kind(target)
         available_now, reason, reason_detail = _row_availability(
             config, target, control_target, baseline, allowed, config_path=derive_path
         )
@@ -2973,9 +2988,8 @@ def _posture_view(
                 "label": KIND_BANNERS.get(kind, KIND_BANNERS["real"]),
                 "display_name": str(meta.get("display_name") or ""),
                 "short_label": _short_label(kind),
-                "machine_kind": kind,
+                "target_kind": kind,
                 "endpoint": str(meta.get("endpoint") or ""),
-                "real_machine": bool(meta.get("real_machine")),
                 "active": target == control_target,
                 "is_baseline": target == baseline,
                 "available_now": available_now,
@@ -3012,6 +3026,9 @@ def _posture_view(
         # read-only when a record simply failed to resolve.
         "readonly_run": readonly_run,
         "switch_epoch": None if record is None else wire_epoch(record.switch_epoch),
+        # The programs' requests that wait on this login's approval: the
+        # sidebar's count, and what the approve card lists.
+        "write_requests_waiting": requests_waiting,
         # What enables "Turn all off": any machine armed in this login's record,
         # configured here or not — a machine a later render dropped is still armed —
         # or a program's authorization in force, which the stop revokes.
@@ -3046,17 +3063,16 @@ async def get_terminal_posture(request: Request, session_id: str | None = None):
     One row per configured control target, each answering the whole of what the
     operator needs about that machine:
 
-    * ``label`` / ``display_name`` / ``short_label`` / ``machine_kind`` /
-      ``endpoint`` / ``real_machine`` — what to call it and what it is. The
+    * ``label`` / ``display_name`` / ``short_label`` / ``target_kind`` /
+      ``endpoint`` — what to call it and what it is. The
       label is the one a running controls server published for the target it
       is on, or the one this render derives where no server has published one;
       ``display_name`` is the operator-facing name minted beside it
       (``control_system.target_display_names`` renames it per deployment).
-      ``machine_kind`` (``real`` | ``rehearsal`` | ``simulator``) is the write
+      ``target_kind`` (``real`` | ``rehearsal`` | ``virtual``) is the write
       verdict's kind, read from the controls server's published report
-      (C-KIND), and ``short_label`` follows it — never the label's shape or
-      the target name, so a stand-in no server vouched for reads as the real
-      machine.
+      (C-KIND) or, where no server runs, from the configuration, and
+      ``short_label`` follows it — never the label's shape or the target name.
     * ``program_hold`` / ``programs`` — whether a program's write
       authorization of this login is in force on the machine, and each one's
       ``{id, holder, label, steps, used, expires_in_s, self_issued}``; ``used``
@@ -3104,6 +3120,10 @@ async def get_terminal_posture(request: Request, session_id: str | None = None):
     * ``switch_epoch`` — the record's epoch as a decimal string, which the chip
       sends back unchanged with a turn-on (C-POST); ``null`` for no record or an
       epoch-less one.
+    * ``write_requests_waiting`` — how many programs' write-authorization
+      requests wait on this login's approval: named its owner, not approved
+      or declined, not expired. The sidebar shows the count; the requests are
+      read from ``GET /api/terminal/write-authorizations``.
     * ``any_armed`` — whether any machine is armed in this login's record,
       configured here or not, or a program's authorization is in force; it
       enables "Turn all off".
@@ -3233,7 +3253,7 @@ async def logout_terminal(request: Request, response: Response):
     # No ``Secure``: a delete must be able to land on the plain-http shape too.
     response.headers.append(
         "set-cookie",
-        f"{cookie_name}=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax",
+        f"{cookie_name}=; Max-Age=0; Path={session_cookie_path()}; HttpOnly; SameSite=Lax",
     )
 
     pty_registry = request.app.state.pty_registry

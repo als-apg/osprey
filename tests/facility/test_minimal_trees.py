@@ -1,11 +1,11 @@
 """The smallest facility trees through ``osprey build``.
 
-A project whose ``data/facility/`` holds only two authored channel addresses
+A project whose ``facility/`` holds only two authored channel addresses
 builds a facility file with those two channels and nothing else, each a
 readback by default; the same two addresses imported as a header-less channel
 list build the same channels. A channel list that states the position of a
 device the tree declares nowhere else creates that device at its position, and
-the span containing it places it. A project whose ``data/facility/`` is empty builds one
+the span containing it places it. A project whose ``facility/`` is empty builds one
 with no records at all: only the built-in ``texture`` model, no classes, and an
 identity folded from the project name. Both render a simulator view that serves
 texture alone, with no status address. The mock connector serving a minimal
@@ -46,10 +46,10 @@ TWO_CHANNELS = {"records/channels.yaml": [{"id": "LAB:TEMP:01"}, {"id": "LAB:TEM
 #: The simulator view's files, every one written whatever the tree holds.
 SIMULATOR_FILES = (
     "addresses.json",
+    "behaviours.json",
     "follows.json",
     "scenarios.json",
-    "seeds.json",
-    "served_models.json",
+    "simulated_models.json",
     "variables.json",
 )
 
@@ -71,14 +71,14 @@ MIXED_NAMESPACE: dict[str, Any] = {
             "id": SR_SETPOINT,
             "role": "setpoint",
             "pair": SR_READBACK,
-            "simulation": {"nominal": 12.5},
+            "simulation": {"start": 12.5},
         },
         {"id": SR_READBACK},
         {
             "id": BTS_SETPOINT,
             "role": "setpoint",
             "pair": BTS_READBACK,
-            "simulation": {"nominal": 0.25},
+            "simulation": {"start": 0.25},
         },
         {"id": BTS_READBACK},
     ],
@@ -120,16 +120,16 @@ def test_two_authored_addresses_build_two_readbacks(build_project: Build) -> Non
 def _import_list(
     tmp_path: Path, text: str, tree: dict[str, Any] | None = None
 ) -> tuple[BuiltProject, Result]:
-    """Init a repo whose ``data/facility/`` holds ``tree``, import a channel list and build."""
+    """Init a repo whose ``facility/`` holds ``tree``, import a channel list and build."""
     from osprey.cli.main import cli
     from tests._builds import init_project, run_build
     from tests.facility._synthetic_trees import write_tree
     from tests.facility.conftest import BuiltProject
 
     repo = init_project(tmp_path, "hello-world", "demo")
-    shutil.rmtree(repo / "data" / "facility")
+    shutil.rmtree(repo / "facility")
     if tree is not None:
-        write_tree(repo / "data" / "facility", tree)
+        write_tree(repo / "facility", tree)
     listing = tmp_path / "two.csv"
     listing.write_text(text, encoding="utf-8")
     imported = CliRunner().invoke(
@@ -174,16 +174,18 @@ def _line_with_a_span() -> dict[str, Any]:
             {"id": "LINE", "span": {"model": "LINE", "from_marker": "M0"}},
             {"id": "LINE/G", "span": {"model": "LINE", "from_marker": "M0", "to_marker": "M1"}},
         ],
-        "models.yaml": [
+        "simulation/models.yaml": [
             {
                 "name": "LINE",
                 "engine": "pyat",
-                "deck": "decks/line.json",
+                "deck": "simulation/decks/line.json",
                 "settings": {"pyat": {"solve": "single_pass", "twiss_in": dict(LINE_TWISS)}},
-                "wiring": [{"address": "LQ:SP", "element": "Q1", "engine": dict(SETTING)}],
+                "wiring": [
+                    {"inputs": [{"address": "LQ:SP"}], "element": "Q1", "engine": dict(SETTING)}
+                ],
             }
         ],
-        "decks/line.json": Deck(
+        "simulation/decks/line.json": Deck(
             lambda at: [
                 at.Marker("M0"),
                 at.Drift("DL", 2.0),
@@ -196,12 +198,13 @@ def _line_with_a_span() -> dict[str, Any]:
     }
 
 
-#: The channel list the tree above is imported under: ``LQ:SP`` is the address its wiring names.
+#: The channel list the tree above is imported under: ``LQ:SP`` is the address its wiring
+#: names, so the list puts it on the line.
 _SPAN_LIST = (
-    "address,role,device,s,model\n"
-    "LQ:SP,setpoint,,,\n"
-    "L:G1:SP,setpoint,L/G1,3.5,LINE\n"
-    "L:G1:RB,,L/G1,3.5,LINE\n"
+    "address,role,device,place,s,model\n"
+    "LQ:SP,setpoint,,LINE,,\n"
+    "L:G1:SP,setpoint,L/G1,,3.5,LINE\n"
+    "L:G1:RB,,L/G1,,3.5,LINE\n"
 )
 
 
@@ -231,7 +234,7 @@ def test_import_list_refuses_beside_a_hand_written_device_list(tmp_path: Path) -
 
     pytest.importorskip("at")
     repo = init_project(tmp_path, "hello-world", "demo")
-    facility = repo / "data" / "facility"
+    facility = repo / "facility"
     shutil.rmtree(facility)
     write_tree(
         facility,
@@ -248,9 +251,9 @@ def test_import_list_refuses_beside_a_hand_written_device_list(tmp_path: Path) -
     assert result.exit_code == 1
     lines = result.stderr.splitlines()
     assert lines[0] == (
-        "import list: data/facility/ holds hand-written device records, which this import writes:"
+        "import list: facility/ holds hand-written device records, which this import writes:"
     )
-    assert lines[1] == "data/facility/records/devices.yaml"
+    assert lines[1] == "facility/records/devices.yaml"
     assert {path: path.read_bytes() for path in facility.rglob("*") if path.is_file()} == before
 
 
@@ -288,7 +291,7 @@ def _bluesky_view(project: BuiltProject) -> dict[str, Any]:
     from osprey.services.bluesky_bridge.devices._specs_from_file import validate_device_document
 
     text = (project.build_dir / "data" / "bluesky_devices.yml").read_text(encoding="utf-8")
-    assert text.split("\n", 1)[0] == "schema: osprey.facility.bluesky_devices/1"
+    assert text.split("\n", 1)[0] == "schema: osprey.facility.bluesky_devices/2"
     document = yaml.safe_load(text)
     assert validate_device_document(document) == []
     return document
@@ -305,8 +308,8 @@ def test_two_authored_addresses_are_two_read_only_bluesky_signals(build_project:
     document = _bluesky_view(project)
     assert document["settables"] == []
     assert document["readables"] == [
-        {"name": "LAB:TEMP:01", "pv": "LAB:TEMP:01"},
-        {"name": "LAB:TEMP:02", "pv": "LAB:TEMP:02"},
+        {"name": "LAB:TEMP:01", "pv": "LAB:TEMP:01", "value_type": "float"},
+        {"name": "LAB:TEMP:02", "pv": "LAB:TEMP:02", "value_type": "float"},
     ]
     assert not _staged(project), "a mock control system stages no device file"
 
@@ -350,7 +353,7 @@ def test_two_authored_addresses_simulate_texture_alone(build_project: Build) -> 
 
     assert result.exit_code == 0, result.output
     view = _simulator_view(project)
-    assert view["served_models.json"]["models"] == [TEXTURE]
+    assert view["simulated_models.json"]["models"] == [TEXTURE]
     assert view["addresses.json"] == {
         "schema": "osprey.facility.addresses/1",
         "channels": ["LAB:TEMP:01", "LAB:TEMP:02"],
@@ -365,10 +368,10 @@ def test_zero_sources_write_the_same_view_set_with_no_channel(build_project: Bui
 
     assert result.exit_code == 0, result.output
     view = _simulator_view(project)
-    assert view["served_models.json"]["models"] == [TEXTURE]
+    assert view["simulated_models.json"]["models"] == [TEXTURE]
     assert (view["addresses.json"]["channels"], view["addresses.json"]["status"]) == ([], [])
     assert view["variables.json"]["channels"] == []
-    assert view["seeds.json"]["seeds"] == {}
+    assert view["behaviours.json"]["behaviours"] == {}
     assert view["scenarios.json"]["scenarios"] == [
         {
             "name": "still",

@@ -46,7 +46,7 @@ from osprey_connectors.errors import (
     ChannelWriteBlockedError,
     ClientLibraryRefusedError,
 )
-from osprey_connectors.types import baseline_target
+from osprey_connectors.types import configured_targets, default_target
 from osprey_connectors_tests._harness import state_dir_under
 from tests.runtime._patch_restore import restore_patches  # noqa: F401
 
@@ -861,7 +861,7 @@ class TestTheActionLine:
         pin is the one term that refuses — ``launch_pinned``, which the next
         cell's stamp turns around.
         """
-        baseline = baseline_target(writable_deployment)
+        baseline = default_target(writable_deployment)
         write_control_context(control_context_root, target=baseline, switch={baseline: "on"})
         unstamped.setenv(posture_store.LAUNCH_POSTURE_ENV_VAR, "*=sandbox")
 
@@ -1155,7 +1155,9 @@ class TestTheCellStamp:
 
         monkeypatch.setattr("osprey_connectors.config.get_config_value", get_config_value)
         unswitched = control_context.ControlContext(target="live", generation=0)
-        record = control_context.claimed(unswitched, baseline_target(section))
+        record = control_context.claimed(
+            unswitched, default_target(section), configured_targets(section)
+        )
         write_control_context(control_context_root, target=record.target, generation=0)
 
         jupyter_kernel.pre_run_cell()

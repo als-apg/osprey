@@ -16,25 +16,19 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from osprey.utils.workspace import (
     APPS_DIRNAME,
     LAYER_DIR_KINDS,
     PROFILE_FILENAME,
-    RETIRED_LAYER_DIRS,
-    RUNTIME_DATA_DIR_NAME,
+    TIERS_DIRNAME,
+    USERS_DIRNAME,
 )
 from osprey_connectors.errors import BuildProfileError
-from osprey_connectors.types import (
-    configured_targets,
-    resolve_target,
-    tier_allows,
-    tier_writes,
-)
 
 from . import build_profile_document as _document
-from .build_profile_document import RENDER_KEYS, _read_profile_document, retired_write_origin
+from .build_profile_document import RENDER_KEYS, _read_profile_document
 from .build_profile_presets import (
     PRESET_ONLY_KEYS,
     _load_preset_raw,
@@ -44,8 +38,18 @@ from .build_profile_presets import (
     resolve_service_template,
     resolve_triggers_path,
 )
+from .build_profile_start import (
+    TYPE_KEY,
+    TYPE_TO_START_HINT,
+    refuse_login_start_value,
+    refuse_root_login_start,
+)
+from .build_sources import ConfigProvenance, ProfileLayer, config_leaves
 from .derived_keys import derived_key_errors
-from .profile_root import resolve_profile_root, symlink_escapes
+from .profile_root import ProfileKind, resolve_profile_root, symlink_escapes
+
+if TYPE_CHECKING:
+    from .build_profile_load import PersonDocument
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -75,8 +79,13 @@ def _merge_lists(base: list, child: list) -> list:
     return list(base) + list(child)
 
 
-def _deep_merge(base: dict, child: dict) -> dict:
-    """Deep-merge two raw YAML profile dicts (child wins on conflict)."""
+def _merge_mappings(base: dict, child: dict) -> dict:
+    """Deep-merge two raw YAML mappings (child wins on conflict).
+
+    Mappings merge key by key, string lists union (:func:`_merge_lists`), and
+    anything else the child spells replaces the base's. No key is special, so
+    a nested key that happens to be named ``apps`` merges like any other.
+    """
     merged = dict(base)
     for key, child_val in child.items():
         if key not in base:
@@ -84,11 +93,70 @@ def _deep_merge(base: dict, child: dict) -> dict:
         else:
             base_val = base[key]
             if isinstance(base_val, dict) and isinstance(child_val, dict):
-                merged[key] = _deep_merge(base_val, child_val)
+                merged[key] = _merge_mappings(base_val, child_val)
             elif isinstance(base_val, list) and isinstance(child_val, list):
                 merged[key] = _merge_lists(base_val, child_val)
             else:
                 merged[key] = child_val
+    return merged
+
+
+#: The keys of an application's line that are keyed by members: a layer's key
+#: replaces that member's value and leaves the other members'.
+_APP_MEMBER_MAPPINGS = ("panel_hidden", "access")
+
+
+def _merge_app_entry(base: dict, child: dict) -> dict:
+    """Merge one application's entry of a layer over the base's.
+
+    ``shown`` replaces: a line names everyone it is shown to, so a layer
+    narrowing it (or writing ``[]`` for nobody) is never widened by a union.
+    ``panel_hidden`` and ``access`` merge per member, each member's value
+    replacing the base's for that member. ``config`` and ``services``
+    deep-merge as any mapping does.
+    """
+    merged = dict(base)
+    for key, child_val in child.items():
+        base_val = base.get(key)
+        if not (isinstance(base_val, dict) and isinstance(child_val, dict)):
+            merged[key] = child_val
+        elif key in _APP_MEMBER_MAPPINGS:
+            merged[key] = {**base_val, **child_val}
+        elif key != "shown":
+            merged[key] = _merge_mappings(base_val, child_val)
+        else:
+            merged[key] = child_val
+    return merged
+
+
+def _merge_app_lines(base: dict, child: dict) -> dict:
+    """Merge a layer's root ``apps:`` block over the base's, application by application.
+
+    The rule every layer of one document follows (``extends:`` bases, variant
+    overlays): see :func:`_merge_app_entry`. A ``--set`` pair never merges; it
+    replaces the value at the key it names.
+    """
+    merged = dict(base)
+    for name, child_entry in child.items():
+        base_entry = base.get(name)
+        if isinstance(base_entry, dict) and isinstance(child_entry, dict):
+            merged[name] = _merge_app_entry(base_entry, child_entry)
+        else:
+            merged[name] = child_entry
+    return merged
+
+
+def _deep_merge(base: dict, child: dict) -> dict:
+    """Deep-merge two raw YAML profile documents (child wins on conflict).
+
+    As :func:`_merge_mappings`, except the root ``apps:`` block, whose lines
+    merge by :func:`_merge_app_lines`: a line's ``shown`` and each member's
+    ``access`` replace rather than union.
+    """
+    merged = _merge_mappings(base, child)
+    base_apps, child_apps = base.get("apps"), child.get("apps")
+    if isinstance(base_apps, dict) and isinstance(child_apps, dict):
+        merged["apps"] = _merge_app_lines(base_apps, child_apps)
     return merged
 
 
@@ -102,7 +170,6 @@ def _deep_merge(base: dict, child: dict) -> dict:
 _EXCLUDABLE_FIELDS: frozenset[str] = frozenset(
     {
         "skills",
-        "rules",
         "hooks",
         "agents",
         "output_styles",
@@ -112,20 +179,20 @@ _EXCLUDABLE_FIELDS: frozenset[str] = frozenset(
 )
 
 
-def _convention_source_for_field(field_name: str) -> str | None:
-    """The convention directory, if any, an ``exclude:`` field names.
+def _convention_key_for_field(field_name: str) -> str | None:
+    """The key of the convention, if any, an ``exclude:`` field names.
 
     Args:
         field_name: One key of an ``exclude:`` mapping.
 
     Returns:
-        The matching entry of
-        :data:`~osprey.cli.profile_conventions.CONVENTION_SOURCES`, or ``None``
-        when the field names no convention directory. A profile spells its list
-        fields with underscores (``output_styles``) while the directory is
-        hyphenated (``output-styles/``), so an underscore fallback bridges the
-        two; the identity match runs first, which keeps ``mcp_servers`` — whose
-        directory really does carry an underscore — from being rewritten.
+        The matching convention key
+        (:data:`~osprey.cli.profile_conventions.CONVENTION_SOURCES`), or ``None``
+        when the field names no convention. A profile spells its list fields
+        with underscores (``output_styles``) while the key is hyphenated
+        (``output-styles``), so an underscore fallback bridges the two; the
+        identity match runs first, which keeps ``mcp_servers`` — whose key
+        really does carry an underscore — from being rewritten.
     """
     from .profile_conventions import CONVENTION_SOURCES
 
@@ -148,19 +215,17 @@ def _convention_source_for_field(field_name: str) -> str | None:
 # a profile-shipped one is named by the filename the render wires into
 # ``settings.json`` (``hooks/osprey_writes_check.py``). The library probe below
 # still decides, as it does for every other field — the two spellings simply
-# cannot be confused for one another the way ``rules/safety`` and ``safety``
-# can.
-_ARTIFACT_LIBRARY_FIELDS: frozenset[str] = frozenset(
-    {"hooks", "rules", "skills", "agents", "output_styles"}
-)
+# cannot be confused for one another the way ``skills/diagnose`` and
+# ``diagnose`` can.
+_ARTIFACT_LIBRARY_FIELDS: frozenset[str] = frozenset({"hooks", "skills", "agents", "output_styles"})
 
 
-def _selecting_list_field(source: str | None) -> str | None:
-    """The profile list field that selects convention directory *source*, if any."""
+def _selecting_list_field(key: str | None) -> str | None:
+    """The profile list field that selects the convention *key*, if any."""
     from .profile_conventions import SELECTED_CONVENTION_SOURCES
 
     return next(
-        (field for field, dirname in SELECTED_CONVENTION_SOURCES.items() if dirname == source),
+        (field for field, convention in SELECTED_CONVENTION_SOURCES.items() if convention == key),
         None,
     )
 
@@ -188,7 +253,7 @@ def _is_library_selection(field_name: str, name: str) -> bool:
         return False
 
 
-def _split_exclude_entry(field_name: str, source: str | None, entry: Any) -> tuple[str, bool]:
+def _split_exclude_entry(field_name: str, key: str | None, entry: Any) -> tuple[str, bool]:
     """Split one ``exclude:`` entry into its bare name and its spelling.
 
     The spelling is the contract, because the two things a profile can select
@@ -200,7 +265,7 @@ def _split_exclude_entry(field_name: str, source: str | None, entry: Any) -> tup
 
     Args:
         field_name: The ``exclude:`` key the entry was listed under.
-        source: That key's convention directory, or ``None``.
+        key: The key of that field's convention, or ``None``.
         entry: The raw list entry.
 
     Returns:
@@ -221,7 +286,7 @@ def _split_exclude_entry(field_name: str, source: str | None, entry: Any) -> tup
     head, sep, tail = entry.partition("/")
     if not sep:
         return entry, False
-    if source is not None and head in (source, field_name):
+    if key is not None and head in (key, field_name):
         if not tail:
             raise BuildProfileError(
                 f"exclude.{field_name}: entry {entry!r} names no artifact after the "
@@ -231,7 +296,7 @@ def _split_exclude_entry(field_name: str, source: str | None, entry: Any) -> tup
     # Checked for every field, not only convention-backed ones: a qualified
     # entry under an unrelated key (``hooks: [agents/x]``) is the same mistake
     # and must not pass as a literal hook name that matches nothing.
-    if _convention_source_for_field(head) is not None:
+    if _convention_key_for_field(head) is not None:
         raise BuildProfileError(
             f"exclude.{field_name}: entry {entry!r} names a {head!r} artifact under "
             f"the {field_name!r} key. List it under {head!r} instead, or drop the "
@@ -316,7 +381,7 @@ def _apply_exclude(
       (:data:`_EXCLUDABLE_FIELDS`), so a built-in artifact an ``extends`` base
       selected is no longer selected;
     * qualified (``agents/channel-finder``) records the entry in ``artifacts``
-      as ``"<source>/<name>"`` so the build omits the profile's own file for
+      as ``"<key>/<name>"`` so the build omits the profile's own file for
       it, and drops that same qualified selection from the list, leaving the
       bare library selection alone.
 
@@ -355,7 +420,7 @@ def _apply_exclude(
             place. ``None`` skips recording, for callers that only need list
             subtraction.
         shadow_candidates: Set collecting the *other* half — bare entries that
-            named a built-in library artifact, as ``"<source>/<name>"`` — so a
+            named a built-in library artifact, as ``"<key>/<name>"`` — so a
             caller that knows the profile root can tell whether the profile also
             shadows that name (see :func:`_warn_shadowed_bare_exclusions`).
             Deliberately disjoint from ``artifacts``: these entries record no
@@ -377,8 +442,10 @@ def _apply_exclude(
         if field_name == "config":
             _apply_config_exclude(merged, entries)
             continue
-        source = _convention_source_for_field(field_name)
-        if field_name not in _EXCLUDABLE_FIELDS and source is None:
+        if field_name == "rules":
+            raise BuildProfileError(_document.RETIRED_EXCLUDE_RULES_REFUSAL)
+        key = _convention_key_for_field(field_name)
+        if field_name not in _EXCLUDABLE_FIELDS and key is None:
             raise BuildProfileError(
                 f"exclude: unknown or non-list field {field_name!r} (must be one of "
                 f"{sorted(_EXCLUDABLE_FIELDS)}, a convention directory: "
@@ -390,18 +457,18 @@ def _apply_exclude(
                 f"exclude.{field_name} must be a list of entries to remove "
                 f"(got {type(entries).__name__})"
             )
-        split = [_split_exclude_entry(field_name, source, entry) for entry in entries]
+        split = [_split_exclude_entry(field_name, key, entry) for entry in entries]
         if field_name == "hooks":
             _refuse_excluded_helpers(name for name, qualified in split if not qualified)
-        if source is not None:
+        if key is not None:
             for name, qualified in split:
                 # One library probe per entry: list_artifacts() walks a
                 # directory, and both records below key off the same answer.
                 library = not qualified and _is_library_selection(field_name, name)
                 if artifacts is not None and not library:
-                    artifacts.add(f"{source}/{name}")
+                    artifacts.add(f"{key}/{name}")
                 if shadow_candidates is not None and library:
-                    shadow_candidates.add(f"{source}/{name}")
+                    shadow_candidates.add(f"{key}/{name}")
 
         current = merged.get(field_name)
         if isinstance(current, dict):
@@ -413,11 +480,27 @@ def _apply_exclude(
         # A qualified entry also takes the profile's own artifact out of the
         # list that selects it (`exclude: {skills: [skills/beam-check]}` drops
         # `skills/beam-check` from `skills:`), whichever spelling the key used.
-        list_field = _selecting_list_field(source)
+        list_field = _selecting_list_field(key)
         selecting = merged.get(list_field) if list_field else None
         if list_field is not None and isinstance(selecting, list):
-            qualified_removal = {f"{source}/{name}" for name, qualified in split if qualified}
+            qualified_removal = {f"{key}/{name}" for name, qualified in split if qualified}
             merged[list_field] = [item for item in selecting if item not in qualified_removal]
+
+
+def _apply_exclude_recorded(
+    merged: dict[str, Any],
+    exclude: Any,
+    *,
+    artifacts: set[str] | None,
+    shadow_candidates: set[str] | None,
+    provenance: ConfigProvenance | None,
+    layers: Sequence[ProfileLayer],
+) -> None:
+    """:func:`_apply_exclude`, recording with *provenance* the *layers* that took entries out."""
+    before = None if provenance is None else provenance.snapshot(merged)
+    _apply_exclude(merged, exclude, artifacts=artifacts, shadow_candidates=shadow_candidates)
+    if provenance is not None and before is not None:
+        provenance.exclusion(before, merged, layers)
 
 
 def _resolve_extends(
@@ -429,6 +512,8 @@ def _resolve_extends(
     shadow_candidates: set[str] | None = None,
     preset_lineage: list[str] | None = None,
     local_bases: list[Path] | None = None,
+    provenance: ConfigProvenance | None = None,
+    provenance_layers: Sequence[ProfileLayer] | None = None,
 ) -> dict[str, Any]:
     """Resolve ``extends`` chain, returning a fully merged raw YAML dict.
 
@@ -444,6 +529,12 @@ def _resolve_extends(
             nearest layer first, mutated in place. ``None`` skips recording.
         local_bases: List collecting the non-preset files the chain extends,
             nearest layer first, mutated in place. ``None`` skips recording.
+        provenance: Accumulator recording where each ``config:`` leaf and
+            top-level field of the result came from. ``None`` skips recording.
+        provenance_layers: The documents *raw* was merged from, in merge
+            order, when it is more than the file at *profile_path* (a root
+            with its host-variant overlays laid over it, or a bundled preset).
+            Read only with *provenance*.
 
     Returns:
         Merged raw dict with ``extends`` consumed.
@@ -460,8 +551,18 @@ def _resolve_extends(
         raise BuildProfileError(f"Circular extends detected: {cycle}")
     chain.append(resolved)
 
+    layers: Sequence[ProfileLayer] = ()
+    if provenance is not None:
+        layers = (
+            provenance_layers
+            if provenance_layers is not None
+            else (ProfileLayer(raw, path=profile_path),)
+        )
+
     extends_value = raw.pop("extends", None)
     if extends_value is None:
+        if provenance is not None:
+            provenance.merge(None, raw, layers)
         # No base to subtract from — ``exclude`` here can only touch this file's
         # own declarations, which is an author mistake. Apply-to-self (a no-op in
         # practice) and log so it's discoverable, matching the recursive path's
@@ -473,8 +574,13 @@ def _resolve_extends(
                 "affect its own declarations (no inherited entries to remove).",
                 resolved,
             )
-            _apply_exclude(
-                raw, exclude_value, artifacts=artifacts, shadow_candidates=shadow_candidates
+            _apply_exclude_recorded(
+                raw,
+                exclude_value,
+                artifacts=artifacts,
+                shadow_candidates=shadow_candidates,
+                provenance=provenance,
+                layers=layers,
             )
         return raw
 
@@ -529,64 +635,52 @@ def _resolve_extends(
         shadow_candidates=shadow_candidates,
         preset_lineage=preset_lineage,
         local_bases=local_bases,
+        provenance=provenance,
+        provenance_layers=None
+        if provenance is None
+        else (_base_layer(base_raw, base_path, preset_path),),
     )
 
     merged = _deep_merge(base_raw, raw)
+    if provenance is not None:
+        provenance.merge(provenance.snapshot(base_raw), merged, layers)
     # Apply this layer's ``exclude`` to the merged result and consume it. The
     # recursively-resolved ``base_raw`` has already had its own ``exclude``
     # popped, so the only ``exclude`` present here is this layer's own.
     exclude_value = merged.pop("exclude", None)
     if exclude_value is not None:
-        _apply_exclude(
-            merged, exclude_value, artifacts=artifacts, shadow_candidates=shadow_candidates
+        _apply_exclude_recorded(
+            merged,
+            exclude_value,
+            artifacts=artifacts,
+            shadow_candidates=shadow_candidates,
+            provenance=provenance,
+            layers=layers,
         )
     return merged
 
 
-def merge_layer_delta(
-    root_resolved: dict[str, Any],
-    delta: dict[str, Any],
-    *,
-    artifacts: set[str] | None = None,
-    shadow_candidates: set[str] | None = None,
-) -> dict[str, Any]:
-    """Merge a layer over its resolved root profile.
+def _base_layer(document: dict[str, Any], path: Path, preset_path: Path | None) -> ProfileLayer:
+    """The provenance layer of an ``extends`` base: a bundled preset by name, else its file."""
+    if preset_path is not None:
+        return ProfileLayer(document, preset=preset_path.stem)
+    return ProfileLayer(document, path=path)
 
-    The implicit merge a ``tiers/<name>.yml`` file stands for: it carries
-    only what differs from the profile it lives under, so it is meaningless on
-    its own. The sequence mirrors one ``extends`` layer exactly — the delta's
-    ``exclude:`` is consumed first, then the delta wins key-by-key over the
-    root, then ``exclude:`` subtracts from the *merged* result — so a render
-    resolves identically whether it is spelled as a delta or as an ``extends``
-    child.
 
-    Args:
-        root_resolved: The root profile, already ``extends``-resolved.
-        delta: The render's own layer.
-        artifacts: Set collecting the delta's convention-artifact exclusions,
-            mutated in place. ``None`` skips recording.
-        shadow_candidates: Set collecting the delta's bare library-selection
-            exclusions, mutated in place. ``None`` skips recording.
+def _convention_dir(root_dir: Path, key: str) -> Path:
+    """Where the convention *key* sits under *root_dir*; a key that names none, as spelled."""
+    from .profile_conventions import convention_for
 
-    Returns:
-        A new merged dict; neither argument is mutated.
-    """
-    delta = dict(delta)
-    exclude_value = delta.pop("exclude", None)
-    merged = _deep_merge(root_resolved, delta)
-    if exclude_value is not None:
-        _apply_exclude(
-            merged, exclude_value, artifacts=artifacts, shadow_candidates=shadow_candidates
-        )
-    return merged
+    convention = convention_for(key)
+    return root_dir / (convention.source if convention is not None else key)
 
 
 def _profile_ships(root_dir: Path, artifact: str) -> bool:
-    """Whether the profile carries its own file for a ``"<source>/<name>"`` entry.
+    """Whether the profile carries its own file for a ``"<key>/<name>"`` entry.
 
     Args:
         root_dir: The profile root the exclusions anchor at.
-        artifact: A recorded exclusion, ``"<source>/<name>"``.
+        artifact: A recorded exclusion, ``"<key>/<name>"``.
 
     Returns:
         ``True`` when the profile ships that artifact. Markdown categories name
@@ -604,18 +698,18 @@ def _profile_ships(root_dir: Path, artifact: str) -> bool:
     """
     from .profile_conventions import EntryShape, convention_for
 
-    source, _, name = artifact.partition("/")
-    base = root_dir / source / name
+    key, _, name = artifact.partition("/")
+    base = _convention_dir(root_dir, key) / name
     if base.exists() or (base.parent / f"{base.name}.md").exists():
         return True
 
-    convention = convention_for(source)
+    convention = convention_for(key)
     if convention is None or convention.shape is not EntryShape.FILE:
         return False
     from .templates.artifact_library import resolve_artifact
 
     try:
-        library_file = resolve_artifact(source, name)
+        library_file = resolve_artifact(key, name)
     except Exception:
         return False
     return (base.parent / library_file.name).is_file()
@@ -633,18 +727,18 @@ def _warn_shadowed_bare_exclusions(root_dir: Path, shadow_candidates: set[str]) 
     successful build as a successful exclusion.
 
     The remedy is the other spelling, so the warning names it: the qualified
-    ``<source>/<name>`` form drops the profile's own file, which is what someone
+    ``<key>/<name>`` form drops the profile's own file, which is what someone
     who shadows an artifact and then excludes it almost always meant.
 
     Args:
         root_dir: The profile root the exclusions anchor at.
         shadow_candidates: Bare library-selection exclusions recorded by
-            :func:`_apply_exclude`, as ``"<source>/<name>"``.
+            :func:`_apply_exclude`, as ``"<key>/<name>"``.
     """
     for artifact in sorted(shadow_candidates):
         if not _profile_ships(root_dir, artifact):
             continue
-        source, _, name = artifact.partition("/")
+        key, _, name = artifact.partition("/")
         _LOGGER.warning(
             "Profile %s excludes the bare name %r under %r, but it also ships its own "
             "%r in %s. That file still renders, so the exclusion has no effect. "
@@ -653,9 +747,9 @@ def _warn_shadowed_bare_exclusions(root_dir: Path, shadow_candidates: set[str]) 
             "own file, which is what makes the built-in version render again.",
             root_dir,
             name,
-            source,
+            key,
             name,
-            root_dir / source,
+            _convention_dir(root_dir, key),
             artifact,
         )
 
@@ -670,18 +764,18 @@ def _warn_unmatched_exclusions(root_dir: Path, artifacts: set[str]) -> None:
 
     Args:
         root_dir: The profile root the exclusions anchor at.
-        artifacts: Recorded ``"<source>/<name>"`` exclusions.
+        artifacts: Recorded ``"<key>/<name>"`` exclusions.
     """
     for artifact in sorted(artifacts):
         if _profile_ships(root_dir, artifact):
             continue
-        source, _, _name = artifact.partition("/")
+        key, _, _name = artifact.partition("/")
         _LOGGER.warning(
             "Profile %s excludes %r, but no such artifact exists under %s. The "
             "exclusion has no effect. Check the spelling.",
             root_dir,
             artifact,
-            root_dir / source,
+            _convention_dir(root_dir, key),
         )
 
 
@@ -736,18 +830,14 @@ def _drop_config_path(config: dict[str, Any], parts: list[str]) -> dict[str, Any
     return result
 
 
-def _refuse_layer_spellings(
-    layer: dict[str, Any], layer_rel: str, kind: Any, *, legacy: bool
-) -> None:
+def _refuse_layer_spellings(layer: dict[str, Any], layer_rel: str, kind: Any) -> None:
     """Refuse what a login file may not say: subtraction, attachment, runtime, derived keys.
 
     A login adds by name, or owns its lists outright under ``lists: own``, so
     ``exclude:`` has no meaning in it. Attachment is a fact of the kind, set
-    by the resolver, so a file spelling it is either redundant or wrong. A
-    file in the retired layer directory (``legacy``) keeps ``exclude:`` and may restate the
-    attachment it gets anyway, but never contradict it. The container runtime
-    is a fact of the build, stated in the deployment's own profile and written
-    into every render of it, so no layer file, legacy or not, may spell it. A
+    by the resolver, so a file spelling it is either redundant or wrong. The
+    container runtime is a fact of the build, stated in the deployment's own
+    profile and written into every render of it, so no layer file may spell it. A
     ``config:`` key the build renders (:mod:`~osprey.cli.derived_keys`) is
     refused here, on the file's own block, so the refusal names this file
     rather than the merged render's ``profile.yml``.
@@ -756,7 +846,7 @@ def _refuse_layer_spellings(
         BuildProfileError: Naming the file and the offending key.
     """
     article = "an" if kind.value[0] in "aeiou" else "a"
-    if not legacy and "exclude" in layer:
+    if "exclude" in layer:
         raise BuildProfileError(
             f"{layer_rel} spells 'exclude:'. A {kind.value} cannot take anything away "
             f"from the deployment it belongs to: {article} {kind.value} adds by name; "
@@ -774,9 +864,7 @@ def _refuse_layer_spellings(
             f"{layer_rel} spells {_CONTAINER_RUNTIME!r}. The build sets the deployment's "
             f"runtime once; remove it from {layer_rel} and state it in {PROFILE_FILENAME}."
         )
-    for key, value, forced in spelled:
-        if legacy and value == forced:
-            continue
+    for key, _value, _forced in spelled:
         raise BuildProfileError(
             f"{layer_rel} spells {key!r}. Every {kind.value} render is attached to its "
             f"deployment: it runs no services and no web-terminal tier of its own, and "
@@ -789,18 +877,14 @@ def _refuse_layer_spellings(
         raise BuildProfileError("Profile validation failed:\n  " + "\n  ".join(derived))
 
 
-def _strip_attachment(layer: dict[str, Any]) -> dict[str, Any]:
-    """A copy of ``layer`` without its (already checked) attachment spellings."""
-    stripped = {k: v for k, v in layer.items() if k not in dict(_ATTACHMENT_FACTS)}
-    if isinstance(stripped.get("config"), dict):
-        stripped["config"] = _drop_config_path(
-            stripped["config"], _WEB_TERMINALS_ENABLED.split(".")
-        )
-    return stripped
+def _attach(
+    merged: dict[str, Any], *, provenance: ConfigProvenance | None = None
+) -> dict[str, Any]:
+    """Set the attachment facts every login render carries.
 
-
-def _attach(merged: dict[str, Any]) -> dict[str, Any]:
-    """Set the attachment facts every login render carries."""
+    With *provenance*, the facts it sets are recorded as ``derived:attachment``.
+    """
+    before = None if provenance is None else provenance.snapshot(merged)
     attached = dict(merged)
     for key, forced in _ATTACHMENT_FACTS:
         attached[key] = forced.copy() if isinstance(forced, dict) else forced
@@ -812,6 +896,8 @@ def _attach(merged: dict[str, Any]) -> dict[str, Any]:
     )
     config[_WEB_TERMINALS_ENABLED] = False
     attached["config"] = config
+    if provenance is not None and before is not None:
+        provenance.derive(before, attached, "attachment", forced=(_WEB_TERMINALS_ENABLED,))
     return attached
 
 
@@ -821,13 +907,11 @@ def _attach(merged: dict[str, Any]) -> dict[str, Any]:
 _LOGIN_OWNED_KEYS: tuple[str, ...] = (
     "name",
     "hooks",
-    "rules",
     "skills",
     "agents",
     "output_styles",
     "web_panels",
     "default_panel",
-    "claude_md_template",
     "channel_finder_mode",
 )
 
@@ -998,11 +1082,13 @@ def _pin_edit_doors(config: dict[str, Any]) -> dict[str, Any]:
     """``config`` with every deployment-edit door set closed, dotted.
 
     Each row of :data:`~osprey.deployment.web_terminals.roster.DEPLOYMENT_EDIT_DOORS`
-    is pinned: a switch door (the Config panel, gallery writes) has every
+    is pinned: a switch door (the Config panel, gallery writes, the raw
+    terminal) has every
     spelling dropped and is set to its closed value; the list door has its
     tool appended to the dotted list, which keeps the floor denies already
     there. The setup tool rewrites the render's own ``config.yml``, the panel
-    edits the same file and gallery writes add to what the agent reads, so a
+    edits the same file, gallery writes add to what the agent reads and the
+    terminal is a shell beside them, so a
     shared login holding any of them would let everyone on the roster change
     the deployment, whatever the host or the login file set.
     """
@@ -1047,44 +1133,26 @@ def is_shared_login(host: dict[str, Any], layer_rel: str) -> bool:
     return PurePosixPath(layer_rel).stem in shared_login_names(host)
 
 
-def _judge_shared_posture(
-    login_config: dict[str, Any], login_rel: str, login_path: Path | None
-) -> None:
-    """Refuse a shared login that spells an arming tier word; warn about one that armed.
+def _judge_shared_posture(login_config: dict[str, Any], login_rel: str) -> None:
+    """Refuse a shared login that spells an arming tier word.
 
-    A login named by ``shared:`` is always ``never``. The tier key spelled
+    A login named by ``shared:`` is always ``never``: the tier key spelled
     ``asked`` or ``allowed`` in the file is refused, naming the login and
-    ``shared:``. One the parse point rewrote out of retired ``writes_enabled``
-    leaves (the origin :func:`~osprey.cli.build_profile_document.retired_write_origin`
-    recorded for the file) is warned about once and pinned ``never``: the
-    retired keys arm nothing on a shared login. A document handed in unparsed
-    is judged on its retired leaves the same way.
+    ``shared:``.
     """
     from osprey_connectors.types import WRITES_KEY
 
-    from .build_profile_document import retired_write_answer
-
     stem = PurePosixPath(login_rel).stem
-    rewritten = login_path is not None and retired_write_origin(login_path) is not None
     arming = next(
         (v for v in _document._tier_key_values(login_config) if v in _document._ARMING_WORDS),
         None,
     )
-    if arming is not None and not rewritten:
+    if arming is not None:
         raise BuildProfileError(
             f"{login_rel}: a login named by modules.web_terminals.shared cannot spell "
             f"`{WRITES_KEY}: {arming}` — everyone on the roster opens {stem!r}, so it is "
             f"always `{WRITES_KEY}: {_SHARED_WRITES}`. Give write access through a "
             f"person's login, or remove {stem!r} from shared:."
-        )
-    if arming is not None or retired_write_answer(login_config) == _document._ALLOWED:
-        _warn_once(
-            login_rel,
-            "shared-arms",
-            f"{login_rel}: the retired `writes_enabled` keys arm nothing on a login named "
-            f"by modules.web_terminals.shared, which is always `{WRITES_KEY}: "
-            f"{_SHARED_WRITES}`, so {stem!r} renders `{_SHARED_WRITES}`. Delete the retired "
-            "keys",
         )
 
 
@@ -1203,7 +1271,12 @@ def _without_null_model(layer: dict[str, Any]) -> dict[str, Any]:
 
 
 def compose_own_render(
-    host: dict[str, Any], login: dict[str, Any], *, shared: bool
+    host: dict[str, Any],
+    login: dict[str, Any],
+    *,
+    shared: bool,
+    provenance: ConfigProvenance | None = None,
+    provenance_layer: ProfileLayer | None = None,
 ) -> dict[str, Any]:
     """Compose a ``lists: own`` login's render from its host and its file.
 
@@ -1219,7 +1292,7 @@ def compose_own_render(
     for :func:`seal_login_render` to pin; a non-shared narrow login keeps the
     host's. The login's ``mcp_servers`` are added to the host's. A ``model:``
     the login names replaces the host's, served by the host's provider. The
-    login's other keys — ``lists``, its ``apps:`` selection, ``panel_presets``
+    login's other keys — ``lists`` and ``panel_presets``
     — lay over the host's as any login's do. Every other top-level key,
     ``provider``, ``provenance`` and ``data`` among them, is the host's
     verbatim, which is what keeps the services and the data
@@ -1238,6 +1311,12 @@ def compose_own_render(
         host: The host's resolved root profile.
         login: The login file's document, unresolved.
         shared: Whether the host's ``shared:`` names the login.
+        provenance: Accumulator recording where each leaf of the render came
+            from: the login's file for what it spells, the host's sources for
+            the facts it keeps. ``None`` skips recording.
+        provenance_layer: The login's provenance layer, naming its file; an
+            in-memory login (``derived:login``) when not given. Read only with
+            *provenance*.
 
     Returns:
         The composed render, before it is sealed or the attachment facts are set.
@@ -1252,14 +1331,14 @@ def compose_own_render(
             render[key] = login[key]
     if login.get(_MODEL_KEY) is not None:
         render[_MODEL_KEY] = login[_MODEL_KEY]
-    # The login's own selection keys (`lists`, its `apps:` choices, panel
-    # presets) lay over the host's as any login's do.
+    # The login's own selection keys (`lists`, panel presets) lay over the
+    # host's as any login's do.
     for key, value in login.items():
         if key in _COMPOSED_KEYS or key in RENDER_KEYS:
             continue
         base = host.get(key)
         render[key] = (
-            _deep_merge(base, value)
+            _merge_mappings(base, value)
             if isinstance(base, dict) and isinstance(value, dict)
             else value
         )
@@ -1267,7 +1346,7 @@ def compose_own_render(
     login_servers = login.get("mcp_servers")
     if isinstance(login_servers, dict) and login_servers:
         host_servers = host.get("mcp_servers")
-        render["mcp_servers"] = _deep_merge(
+        render["mcp_servers"] = _merge_mappings(
             host_servers if isinstance(host_servers, dict) else {}, login_servers
         )
 
@@ -1283,10 +1362,14 @@ def compose_own_render(
             or (shared and (_is_write_switch(path) or _is_edit_door_switch(path)))
         ),
     )
-    render["config"] = _deep_merge(
-        _without_host_hook_wiring(_flatten_section(host_facts, _CLAUDE_CODE_SECTION)),
-        _flatten_section(login_config, _CLAUDE_CODE_SECTION),
-    )
+    facts = _without_host_hook_wiring(_flatten_section(host_facts, _CLAUDE_CODE_SECTION))
+    render["config"] = _merge_mappings(facts, _flatten_section(login_config, _CLAUDE_CODE_SECTION))
+    if provenance is not None:
+        provenance.merge(
+            provenance.snapshot({**host, "config": facts}),
+            render,
+            (provenance_layer or ProfileLayer(login, step="login"),),
+        )
     return render
 
 
@@ -1364,78 +1447,40 @@ def seal_login_render(render: dict[str, Any], seal: RenderSeal) -> dict[str, Any
     return render
 
 
-# ── Today's write posture beside the tier's ─────────────────────────────────
-#
-# The retired posture leaves are rewritten to ``control_system.writes`` per
-# document (C-NORM), which is PR-3's per-layer rule. Today's reading was per
-# machine instead (``_retired_session_posture`` of the merged section), where a per-type
-# ``false`` overrides a flat ``true`` and a leaf on a type no configured target
-# reaches arms nothing. The two can differ on a merged render, and an operator
-# is told where they do (R2 CF-1 / BE-3, CC-2), once per render (BE-22).
-
-_ALLOWED = "allowed"
-_NEVER = "never"
-_REVALIDATE = "run `osprey init --revalidate`"
-_POSTURE_CHANGE = "posture-change"
-_WIDENING = "widening"
-_EMPTIED_BLOCK = "emptied-block"
-
-
-def _set_path(node: dict[str, Any], path: Sequence[str], value: Any) -> None:
-    """Set ``value`` at ``path`` beneath ``node``, creating mappings on the way."""
-    for part in path[:-1]:
-        if not isinstance(node.get(part), dict):
-            node[part] = {}
-        node = node[part]
-    node[path[-1]] = value
-
-
-def _retired_leaf_paths(origin: dict[str, Any]) -> dict[tuple[str, ...], Any]:
-    """Each leaf of a :func:`retired_write_origin` fragment, by its literal path.
-
-    The paths start at ``control_system``; a connector type is one segment,
-    dots and all, as a mapping spells it.
-    """
-    leaves: dict[tuple[str, ...], Any] = {}
-    if _document.RETIRED_WRITES_LEAF in origin:
-        leaves[(_CONTROL_SYSTEM_SECTION, _document.RETIRED_WRITES_LEAF)] = origin[
-            _document.RETIRED_WRITES_LEAF
-        ]
-    connector = origin.get("connector")
-    if isinstance(connector, dict):
-        for name, block in connector.items():
-            if isinstance(block, dict) and _document.RETIRED_WRITES_LEAF in block:
-                path = (
-                    _CONTROL_SYSTEM_SECTION,
-                    "connector",
-                    str(name),
-                    _document.RETIRED_WRITES_LEAF,
-                )
-                leaves[path] = block[_document.RETIRED_WRITES_LEAF]
-    return leaves
-
-
-def _rendered_control_system(
-    config: Any, retired: dict[tuple[str, ...], Any] | None = None
+def seal_recorded(
+    render: dict[str, Any], seal: RenderSeal, provenance: ConfigProvenance | None
 ) -> dict[str, Any]:
+    """:func:`seal_login_render`, recording what the seal sets as ``derived:login-seal``.
+
+    A shared login's write pin and closed doors are recorded whatever they held
+    before, since the seal sets them regardless; everything else the seal
+    changed is recorded where it changed. With no *provenance*, exactly
+    :func:`seal_login_render`.
+    """
+    if provenance is None:
+        return seal_login_render(render, seal)
+    before = provenance.snapshot(render)
+    sealed = seal_login_render(render, seal)
+    forced: tuple[str, ...] = ()
+    if seal.shared:
+        from osprey.deployment.web_terminals.roster import DEPLOYMENT_EDIT_DOORS
+        from osprey_connectors.types import WRITES_KEY
+
+        forced = (WRITES_KEY, *(door.key for door in DEPLOYMENT_EDIT_DOORS))
+    provenance.derive(before, sealed, "login-seal", forced=forced)
+    return sealed
+
+
+def _rendered_control_system(config: Any) -> dict[str, Any]:
     """The ``control_system`` section the render writes from a merged ``config:`` mapping.
 
     Each key applied in order, split on its dots, as ``config_update_fields``
     applies it: a mapping value is assigned whole, and keys inside it are
     written literally. In memory, and only the control-system keys.
-
-    *retired* (leaf paths from :func:`_retired_leaf_paths`) reads the render
-    as it was before the normalizer removed those leaves: they are written
-    AHEAD of the config, so a later mapping assigned over a leaf's block
-    replaces it as it replaces the block's other keys. A mapping that still
-    holds the leaf's block is where the leaf was spelled (the normalizer
-    leaves the block in place), so the leaf is put back into it.
     """
     tree: dict[str, Any] = {}
     if not isinstance(config, dict):
         return {}
-    for path, leaf in (retired or {}).items():
-        _set_path(tree, path, copy.deepcopy(leaf))
     for key, value in config.items():
         if not isinstance(key, str):
             continue
@@ -1450,148 +1495,9 @@ def _rendered_control_system(
             if not isinstance(node, dict):
                 break
         else:
-            assigned = copy.deepcopy(value)
-            node[parts[-1]] = assigned
-            if isinstance(assigned, dict):
-                _reseat_retired(assigned, tuple(parts), retired or {})
+            node[parts[-1]] = copy.deepcopy(value)
     section = tree.get(_CONTROL_SYSTEM_SECTION)
     return section if isinstance(section, dict) else {}
-
-
-def _reseat_retired(
-    assigned: dict[str, Any], at: tuple[str, ...], retired: dict[tuple[str, ...], Any]
-) -> None:
-    """Put each retired leaf below *at* back into *assigned* when its block is there."""
-    for path, leaf in retired.items():
-        if len(path) <= len(at) or path[: len(at)] != at:
-            continue
-        block: Any = assigned
-        for part in path[len(at) : -1]:
-            block = block.get(part) if isinstance(block, dict) else None
-        if isinstance(block, dict):
-            block[path[-1]] = copy.deepcopy(leaf)
-
-
-def _machine(section: dict[str, Any], target: str) -> str:
-    try:
-        return f"`{target}` (`{resolve_target(section, target)}`)"
-    except ValueError:
-        return f"`{target}`"
-
-
-def _warn_once(dedupe: str, check: str, message: str) -> None:
-    key = (dedupe, check)
-    if key in _document._WARNED_RETIRED_KEYS:
-        return
-    _document._WARNED_RETIRED_KEYS.add(key)
-    _LOGGER.warning("%s; %s", message, _REVALIDATE)
-
-
-def judge_retired_posture(
-    config: Any,
-    origin_paths: Sequence[Path],
-    label: str,
-    dedupe: str,
-    *,
-    warn: bool = True,
-) -> None:
-    """Compare today's write posture of a merged render with its tier, and say where they differ.
-
-    Today's reading is what the retired leaves armed per target
-    (:func:`~.build_profile_document._retired_session_posture`) in the
-    rendered ``control_system`` section with the retired leaves the normalizer removed along the chain
-    (:func:`~.build_profile_document.retired_write_origin` of each of
-    *origin_paths*, later over earlier) put back as the render applies them
-    (:func:`_rendered_control_system`), so a block a later layer's mapping
-    replaced keeps no leaf of it: ``allowed`` when it arms
-    at least one configured target, else ``never``. The new reading is
-    ``tier_writes`` of the rendered section. A render with no retired origin
-    on its chain is skipped.
-
-    * A machine configured today only because a retired leaf was its block's
-      one key is no longer configured once the leaf is gone: refused when
-      today's reading armed it, warned about when it did not (a shipped
-      previous-release tier spells an unarmed ``epics`` leaf on deployments
-      that configure no EPICS machine, and those keep building for the
-      release window).
-    * A difference warns "was <today>, now <tier>". Today's reading has two
-      words, so an arming tier word agrees with today's ``allowed``: the
-      question is whether the render arms, not how it spells that.
-    * A tier word that arms (``asked`` or ``allowed``) over a today that armed,
-      but only partly armed its configured machines, warns, naming the tier
-      word and the machines that become armable.
-
-    Each warning is logged once per *dedupe* key, and never with *warn* off.
-
-    Args:
-        config: The merged render's ``config:`` mapping.
-        origin_paths: The chain's files, base first, the layer last.
-        label: How to name the render in messages.
-        dedupe: The render's resolved path, keying the once-only warnings.
-        warn: Whether to log the warnings (the refusal is raised either way).
-
-    Raises:
-        BuildProfileError: When a retired leaf that armed a configured machine
-            was the only key of its connector block.
-    """
-    origins = [o for o in (retired_write_origin(p) for p in origin_paths) if o]
-    if not origins:
-        return
-    section = _rendered_control_system(config)
-    tier = tier_writes(section)
-    retired: dict[tuple[str, ...], Any] = {}
-    for origin in origins:
-        retired.update(_retired_leaf_paths(origin))
-    today_section = {
-        k: v
-        for k, v in _rendered_control_system(config, retired).items()
-        if k != _document.WRITES_KEY_LEAF
-    }
-
-    configured_now = configured_targets(section)
-    lost = [t for t in configured_targets(today_section) if t not in configured_now]
-    for machine in lost:
-        connector_type = resolve_target(today_section, machine)
-        emptied = (
-            f"{label}: the `{_CONTROL_SYSTEM_SECTION}.connector.{connector_type}` block holds only "
-            f"the retired `{_document.RETIRED_WRITES_LEAF}` leaf, so without it the "
-            f"{_machine(today_section, machine)} machine is no longer configured. Add a "
-            "connection key to the block, or delete the block"
-        )
-        if _document._retired_target_armed(today_section, machine):
-            raise BuildProfileError(f"{emptied}.")
-        if warn:
-            _warn_once(dedupe, f"{_EMPTIED_BLOCK}:{connector_type}", emptied)
-    if not warn:
-        return
-
-    armed = [
-        target for target, on in _document._retired_session_posture(today_section).items() if on
-    ]
-    today = _ALLOWED if armed else _NEVER
-    arms = tier_allows(section)
-    if bool(armed) != arms:
-        _warn_once(
-            dedupe,
-            _POSTURE_CHANGE,
-            f"{label}: write posture was {today}, now {tier}. The retired `writes_enabled` "
-            f"keys read per machine (armed today: "
-            f"{', '.join(_machine(today_section, t) for t in armed) or 'none'}); "
-            f"`{_CONTROL_SYSTEM_SECTION}.writes` reads `{tier}` for every machine. State "
-            f"`{_CONTROL_SYSTEM_SECTION}.writes` explicitly",
-        )
-        return
-    if arms:
-        armable = [t for t in configured_now if t not in armed]
-        if armable:
-            _warn_once(
-                dedupe,
-                _WIDENING,
-                f"{label}: `{_CONTROL_SYSTEM_SECTION}.writes: {tier}` lets a session write to "
-                f"every configured machine; today only "
-                f"{', '.join(_machine(today_section, t) for t in armed)} was armed, so "
-                f"{', '.join(_machine(today_section, t) for t in armable)} become armable",
-            )
 
 
 def _refuse_root_lists(resolved: dict[str, Any], where: str) -> None:
@@ -1606,29 +1512,6 @@ def _refuse_root_lists(resolved: dict[str, Any], where: str) -> None:
             f"{where} spells `lists`, a login key: it says whether one login's card "
             f"lists the deployment's applications or only its own. Remove it from "
             f"{PROFILE_FILENAME} and set it in tiers/<name>.yml."
-        )
-
-
-def _refuse_unlisted_selection(
-    host_resolved: dict[str, Any], layer: dict[str, Any], layer_rel: str
-) -> None:
-    """Refuse a login selecting an application the deployment does not list.
-
-    An application is on when the deployment's profile lists it; a login
-    selects from that list and never adds to it.
-    """
-    selected = layer.get("apps")
-    if not isinstance(selected, dict):
-        return
-    listed = host_resolved.get("apps")
-    listed_names = {str(name) for name in listed} if isinstance(listed, dict) else set()
-    unlisted = sorted({str(name) for name in selected} - listed_names)
-    if unlisted:
-        names = ", ".join(f"apps.{name}" for name in unlisted)
-        raise BuildProfileError(
-            f"{layer_rel} selects {names}, which the deployment's {PROFILE_FILENAME} "
-            f"does not list. A login selects only applications the deployment runs; "
-            f"list them under apps: in {PROFILE_FILENAME} or remove them from {layer_rel}."
         )
 
 
@@ -1657,17 +1540,138 @@ def _refuse_login_image_platform(layer: dict[str, Any], layer_rel: str) -> None:
         )
 
 
+def _is_retired_spelling(dotted: str, value: Any, source: str) -> bool:
+    """Whether the parse point refuses ``dotted: value`` as a retired spelling.
+
+    The parse point (:func:`refuse_retired_spellings`) is the one owner of
+    retired keys; a check that judges current keys asks it rather than keeping
+    a list of its own.
+    """
+    try:
+        _document.refuse_retired_spellings({"config": {dotted: value}}, source)
+    except _document.RetiredSpellingError:
+        return True
+    return False
+
+
+def _refuse_login_deployment_keys(
+    layer: dict[str, Any], layer_rel: str, layer_path: Path | None
+) -> None:
+    """Refuse a login's ``config:`` path the deployment alone decides.
+
+    A path that is a manifest key, or lies below one, and that the settings
+    registry scopes to the deployment is refused, naming the file and, when the
+    file is at hand, the line. A path under no manifest key keeps the login's
+    say, and so does an empty mapping, which states nothing. A retired spelling
+    is not judged here: the parse point owns it (:func:`_is_retired_spelling`).
+    """
+    from osprey.settings_registry import Scope, registry
+
+    from .build_sources import profile_lines
+
+    settings = registry()
+    for dotted, value in config_leaves(layer.get("config")).items():
+        if isinstance(value, dict):
+            continue
+        segments = tuple(dotted.split("."))
+        if (
+            not settings.is_keyed(segments)
+            or settings.scope_of_path(segments) is not Scope.DEPLOYMENT
+            or _is_retired_spelling(dotted, value, layer_rel)
+        ):
+            continue
+        where = layer_rel
+        if layer_path is not None:
+            try:
+                text = Path(layer_path).read_text(encoding="utf-8")
+            except OSError:
+                pass
+            else:
+                where = f"{layer_rel}:{profile_lines(text).line_of(dotted)}"
+        message = (
+            f"{where} sets {dotted}, which the deployment decides for every login: "
+            f"set it in {PROFILE_FILENAME} and remove it from {layer_rel}."
+        )
+        if dotted == TYPE_KEY:
+            message += f" {TYPE_TO_START_HINT}"
+        raise BuildProfileError(message)
+
+
+def _config_path(key: Any) -> tuple[str, ...]:
+    return tuple(str(key).split("."))
+
+
+def _without_shadowing_keys(
+    config: dict[str, Any], person_config: dict[str, Any]
+) -> dict[str, Any]:
+    """*config* without the keys that would outrank a leaf *person_config* sets.
+
+    A ``config:`` block is a bag of dotted keys read deeper-key-wins, so a key
+    spelled deeper than the person's own spelling of the same leaf would beat
+    it — ``web.theme: retro`` over a person's ``web: {theme: dark}``. Such a
+    key addresses something the person sets, so it is dropped; a key the
+    person spells identically is left for the merge to replace in place.
+    """
+    leaves = [_config_path(dotted) for dotted in config_leaves(person_config)]
+    spelled = set(person_config)
+
+    def shadows(key: Any) -> bool:
+        if key in spelled:
+            return False
+        path = _config_path(key)
+        return any(path[: len(leaf)] == leaf for leaf in leaves)
+
+    return {key: value for key, value in config.items() if not shadows(key)}
+
+
+def merge_person(
+    render: dict[str, Any],
+    person: PersonDocument,
+    provenance: ConfigProvenance | None = None,
+) -> dict[str, Any]:
+    """Lay one person's file over their access level's render.
+
+    The person's ``config:`` leaves win, whichever spelling either side uses;
+    ``skills:`` unions with the render's, so a person only adds skills. Each
+    leaf and field the person sets is recorded with the person file as its
+    source. A person file with nothing under either key leaves *render* as it
+    is.
+
+    Args:
+        render: The access level's render, merged or composed, not yet sealed.
+        person: The accepted person file.
+        provenance: Accumulator to record the person's merge into; ``None``
+            skips recording.
+
+    Returns:
+        The person's render, before the seal.
+    """
+    delta: dict[str, Any] = {}
+    if person.config:
+        delta["config"] = person.config
+    if person.skills:
+        delta["skills"] = list(person.skills)
+    if not delta:
+        return render
+    before = provenance.snapshot(render) if provenance is not None else None
+    base = render
+    config = render.get("config")
+    if person.config and isinstance(config, dict):
+        base = {**render, "config": _without_shadowing_keys(config, person.config)}
+    merged = _deep_merge(base, delta)
+    if provenance is not None:
+        provenance.merge(before, merged, (ProfileLayer(delta, path=person.path),))
+    return merged
+
+
 def render_document(
     host_resolved: dict[str, Any],
     layer: dict[str, Any],
     layer_rel: str,
     *,
-    legacy: bool = False,
-    artifacts: set[str] | None = None,
-    shadow_candidates: set[str] | None = None,
-    host_chain: Sequence[Path] = (),
     layer_path: Path | None = None,
-    warn: bool = True,
+    provenance: ConfigProvenance | None = None,
+    person: PersonDocument | None = None,
 ) -> dict[str, Any]:
     """The profile document one login renders from.
 
@@ -1675,36 +1679,31 @@ def render_document(
     each read a render's privileges off this document, so none of them can
     judge a narrow or shared login as a plain merge it never is.
 
-    * ``legacy`` — a file in the retired layer directory keeps its old
-      meaning, ``exclude:`` included, for as long as it is still read
-      (``osprey init --revalidate`` rewrites it into ``tiers/``);
     * a ``lists: own`` login is composed from the host and its file
       (:func:`compose_own_render`);
     * every other login is merged over the host, a ``model: null`` dropped
-      first so the host's model runs.
+      first so the host's model runs;
+    * a *person* bound to the login is then merged over the result
+      (:func:`merge_person`): their settings win, their skills only add.
 
-    Every login outside the retired directory, and every shared one, is then
-    sealed (:func:`seal_login_render`), so it keeps its host's guards. A login the
-    host's ``modules.web_terminals.shared`` names is judged first
-    (:func:`_judge_shared_posture`) and its seal also pins it read-only:
-    everyone on the roster opens it, so it never writes or edits the
-    deployment. Every other login is judged on its retired posture leaves
-    (:func:`judge_retired_posture`).
+    Every login is then sealed (:func:`seal_login_render`), so it keeps its
+    host's guards. A login the host's ``modules.web_terminals.shared`` names is
+    judged first (:func:`_judge_shared_posture`) and its seal also pins it
+    read-only: everyone on the roster opens it, so it never writes or edits the
+    deployment.
 
     Args:
         host_resolved: The host's resolved root profile.
         layer: The login's document, unresolved.
         layer_rel: The login's repo-relative label, for messages; its stem is
             the name ``shared:`` lists.
-        legacy: Whether the layer sits in the retired layer directory.
-        artifacts: Passed to :func:`merge_layer_delta` for a legacy layer.
-        shadow_candidates: Passed to :func:`merge_layer_delta` for a legacy layer.
-        host_chain: The host's ``extends`` chain as resolved paths, base first.
-            With *layer_path*, where the retired posture leaves each document
-            spelled are looked up (:func:`judge_retired_posture`); a caller
-            holding no files passes neither, and the check is skipped.
-        layer_path: The layer's file.
-        warn: Whether :func:`judge_retired_posture` logs its warnings.
+        layer_path: The layer's file, where a refusal looks up the line it
+            names; ``None`` names the label alone.
+        provenance: Accumulator, already holding the host's sources, that
+            records the login's merge or composition, the person's merge and
+            the seal. ``None`` skips recording.
+        person: The accepted person file of one person on this login, or
+            ``None`` for the login's own render.
 
     Returns:
         The rendered document, before the attachment facts are set.
@@ -1712,42 +1711,42 @@ def render_document(
     Raises:
         BuildProfileError: If a shared login spells ``control_system.writes:
             allowed`` or its sealed render could still write or edit the
-            deployment, if a login selects an application the deployment does
-            not list, or if an armed machine's connector block held only a
-            retired posture leaf.
+            deployment, or if a login sets a configuration key the deployment
+            decides.
     """
     seal = RenderSeal.of(host_resolved, layer_rel)
     shared = seal.shared
-    if legacy:
-        rendered = merge_layer_delta(
+
+    def login_layer(document: dict[str, Any]) -> ProfileLayer | None:
+        if provenance is None:
+            return None
+        if layer_path is not None:
+            return ProfileLayer(document, path=layer_path)
+        return ProfileLayer(document, step="login")
+
+    _refuse_login_image_platform(layer, layer_rel)
+    _refuse_login_deployment_keys(layer, layer_rel, layer_path)
+    refuse_login_start_value(layer, layer_rel, layer_path)
+    if layer.get(LISTS_KEY) == LISTS_OWN:
+        rendered = compose_own_render(
             host_resolved,
-            _strip_attachment(layer),
-            artifacts=artifacts,
-            shadow_candidates=shadow_candidates,
+            layer,
+            shared=shared,
+            provenance=provenance,
+            provenance_layer=login_layer(layer),
         )
     else:
-        _refuse_unlisted_selection(host_resolved, layer, layer_rel)
-        _refuse_login_image_platform(layer, layer_rel)
-        if layer.get(LISTS_KEY) == LISTS_OWN:
-            rendered = compose_own_render(host_resolved, layer, shared=shared)
-        else:
-            rendered = _deep_merge(host_resolved, _without_null_model(layer))
+        login = _without_null_model(layer)
+        rendered = _deep_merge(host_resolved, login)
+        merged_layer = login_layer(login)
+        if provenance is not None and merged_layer is not None:
+            provenance.merge(provenance.snapshot(host_resolved), rendered, (merged_layer,))
+    if person is not None:
+        rendered = merge_person(rendered, person, provenance)
     if shared:
         login_config = layer.get("config")
-        _judge_shared_posture(
-            login_config if isinstance(login_config, dict) else {}, layer_rel, layer_path
-        )
-    if shared or not legacy:
-        rendered = seal_login_render(rendered, seal)
-    if not shared:
-        origin_paths = [*host_chain, *([layer_path] if layer_path is not None else [])]
-        judge_retired_posture(
-            rendered.get("config"),
-            origin_paths,
-            layer_rel,
-            str(Path(layer_path).resolve()) if layer_path is not None else layer_rel,
-            warn=warn,
-        )
+        _judge_shared_posture(login_config if isinstance(login_config, dict) else {}, layer_rel)
+    rendered = seal_recorded(rendered, seal, provenance)
     # The per-render keys are the card's, read from the file by the render
     # projection; no profile field holds them, so the document they are parsed
     # into does not carry them.
@@ -1762,12 +1761,12 @@ class ResolvedProfileDocument:
         raw: The fully resolved profile mapping — ``extends`` consumed and, for
             a layer, merged over its root.
         root_dir: The profile root every profile-relative path anchors at
-            (``data:``, convention directories, ``.env``, hash material). For a
+            (declared sources, convention directories, ``.env``, hash material). For a
             layer this is the directory *above* ``tiers/``, never the
             delta's own parent.
         is_layer: Whether the document was resolved as a layer.
         excluded_artifacts: Convention-dir artifacts the resolved profile
-            excludes, as ``"<source>/<name>"`` (e.g. ``"agents/orbit-writer"``).
+            excludes, as ``"<key>/<name>"`` (e.g. ``"agents/orbit-writer"``).
             The build omits these files, and ownership derivation scans the
             post-exclude set — so excluding a shadow restores the framework's
             own version of that artifact.
@@ -1800,6 +1799,9 @@ def resolve_profile_document(
     *,
     warn: bool = True,
     root_overlays: Sequence[dict[str, Any]] = (),
+    root_overlay_paths: Sequence[Path] = (),
+    provenance: ConfigProvenance | None = None,
+    person: PersonDocument | None = None,
 ) -> ResolvedProfileDocument:
     """Resolve a profile document, following the implicit render merge.
 
@@ -1822,8 +1824,7 @@ def resolve_profile_document(
             document a build already loaded — without it every build reports
             each one twice, and a warning that repeats is one people learn to
             skip. The loader is the user-facing surface, so it keeps the
-            warnings. The same flag gates the write-posture warnings of
-            :func:`judge_retired_posture`.
+            warnings.
         root_overlays: Host-variant overlays, already read. They lay over the
             DEPLOYMENT — the root ``profile.yml`` — before its ``extends`` is
             resolved: over ``raw`` when it is the root, over the root beside
@@ -1831,20 +1832,34 @@ def resolve_profile_document(
             variant only through the root it merges over, and the layer-file
             refusals judge what the layer file itself spells, never what the
             host's variant said.
+        root_overlay_paths: The files *root_overlays* were read from, in the
+            same order, for *provenance* to name; an overlay without one is
+            recorded as ``derived:overlay``.
+        provenance: Accumulator recording where each ``config:`` leaf and
+            top-level field of the resolved document came from, through every
+            merge step. ``None`` skips recording.
+        person: An accepted person file to render for: merged over the
+            access level *profile_path* names (:func:`render_document`), whose
+            seal and attachment then apply unchanged.
 
     Returns:
         The resolved document and its anchor.
 
     Raises:
-        BuildProfileError: If a layer declares ``extends``, if the root
+        BuildProfileError: If a person is given for anything but a file in
+            ``tiers/``, if a layer declares ``extends``, if the root
             of a layer is missing or is not a YAML mapping, or if
             ``extends`` resolution fails.
-        FacilityBuildError: ``profile-invalid`` when a layer names
-            ``data:`` (every render shares the root profile's facility tree)
-            or sets ``simulation.models`` on a VA-baselined render.
+        FacilityBuildError: ``profile-invalid`` when a layer sets
+            ``simulation.models`` on a VA-baselined render.
     """
     root_dir, kind = resolve_profile_root(profile_path)
     is_layer = bool(kind)
+    if person is not None and kind is not ProfileKind.TIER:
+        raise BuildProfileError(
+            f"{person.label} is rendered over an access level, a file in "
+            f"{TIERS_DIRNAME}/, and {profile_path} is not one."
+        )
     normalized = dict(raw)
     artifacts: set[str] = set()
     shadowed: set[str] = set()
@@ -1873,32 +1888,43 @@ def resolve_profile_document(
             seal,
         )
 
+    def root_layers(document: dict[str, Any], path: Path) -> tuple[ProfileLayer, ...] | None:
+        """The provenance layers of a root and the host-variant overlays laid over it."""
+        if provenance is None:
+            return None
+        overlay_paths: list[Path | None] = [*root_overlay_paths]
+        overlay_paths += [None] * (len(root_overlays) - len(overlay_paths))
+        return (
+            ProfileLayer(document, path=path),
+            *(
+                ProfileLayer(overlay, path=overlay_path)
+                if overlay_path is not None
+                else ProfileLayer(overlay, step="overlay")
+                for overlay, overlay_path in zip(root_overlays, overlay_paths, strict=False)
+            ),
+        )
+
     if not is_layer:
+        layers = root_layers(normalized, profile_path)
         for overlay in root_overlays:
             normalized = _deep_merge(normalized, overlay)
-        chain: list[Path] = []
         resolved = _resolve_extends(
             normalized,
             profile_path,
-            chain,
+            [],
             artifacts=artifacts,
             shadow_candidates=shadowed,
             preset_lineage=lineage,
             local_bases=local_bases,
-        )
-        judge_retired_posture(
-            resolved.get("config"),
-            chain[::-1],
-            str(profile_path),
-            str(Path(profile_path).resolve()),
-            warn=warn,
+            provenance=provenance,
+            provenance_layers=layers,
         )
         _refuse_root_lists(resolved, str(profile_path))
+        refuse_root_login_start(resolved, profile_path)
         return finish(resolved, False)
 
     layer_dir = Path(profile_path).resolve().parent.name
     layer_rel = f"{layer_dir}/{Path(profile_path).name}"
-    retired_tier = layer_dir in RETIRED_LAYER_DIRS
 
     if "extends" in normalized:
         raise BuildProfileError(
@@ -1907,21 +1933,6 @@ def resolve_profile_document(
             f"it, so a second base would be ambiguous. "
             f"Remove the 'extends' key; to change what every render of this deployment "
             f"inherits, edit {root_dir / PROFILE_FILENAME} instead."
-        )
-
-    if "data" in normalized:
-        from osprey_facility.errors import FacilityBuildError
-
-        raise FacilityBuildError(
-            "profile-invalid",
-            layer_rel,
-            [layer_rel],
-            f"remove `data:` from {layer_rel}",
-            record_kind="path",
-            detail=(
-                f"a {kind.value} names `data:`, and every render of a deployment shares "
-                f"the facility tree the root {PROFILE_FILENAME}'s `data:` names"
-            ),
         )
 
     if "machine" in normalized:
@@ -1939,25 +1950,38 @@ def resolve_profile_document(
             ),
         )
 
-    _refuse_layer_spellings(normalized, layer_rel, kind, legacy=retired_tier)
+    _refuse_layer_spellings(normalized, layer_rel, kind)
 
     root_path = root_dir / PROFILE_FILENAME
     root_raw = _read_profile_document(root_path)
     if not isinstance(root_raw, dict):
         raise BuildProfileError(f"Profile root must be a YAML mapping: {root_path}")
+    host_layers = root_layers(root_raw, root_path)
     for overlay in root_overlays:
         root_raw = _deep_merge(root_raw, overlay)
-    host_chain: list[Path] = []
     root_resolved = _resolve_extends(
         dict(root_raw),
         root_path,
-        host_chain,
+        [],
         artifacts=artifacts,
         shadow_candidates=shadowed,
         preset_lineage=lineage,
         local_bases=local_bases,
+        provenance=provenance,
+        provenance_layers=host_layers,
     )
     _refuse_root_lists(root_resolved, str(root_path))
+    refuse_root_login_start(root_resolved, root_path)
+    from .build_profile_load import render_served_models_error
+
+    # A served-model list on a target the deployment's container serves is the
+    # more specific stop, so it is reported ahead of the scope refusal the same
+    # file earns when it also moves itself onto that target.
+    served_error = render_served_models_error(
+        normalized, _deep_merge(root_resolved, normalized), layer_rel
+    )
+    if served_error is not None:
+        raise served_error
     # The delta goes into the merge unresolved on purpose: it carries no
     # ``extends:`` of its own (rejected above), and _resolve_extends would
     # consume its ``exclude:`` against its own layer instead of against the
@@ -1967,23 +1991,16 @@ def resolve_profile_document(
             root_resolved,
             normalized,
             layer_rel,
-            legacy=retired_tier,
-            artifacts=artifacts,
-            shadow_candidates=shadowed,
-            host_chain=host_chain[::-1],
             layer_path=Path(profile_path),
-            warn=warn,
-        )
+            provenance=provenance,
+            person=person,
+        ),
+        provenance=provenance,
     )
-    from .build_profile_load import render_served_models_error
-
     served_error = render_served_models_error(normalized, merged, layer_rel)
     if served_error is not None:
         raise served_error
-    seal = RenderSeal.of(root_resolved, layer_rel)
-    if retired_tier and not seal.shared:
-        return finish(merged, True)
-    return finish(merged, True, seal)
+    return finish(merged, True, RenderSeal.of(root_resolved, layer_rel))
 
 
 # ---------------------------------------------------------------------------
@@ -1994,13 +2011,21 @@ def resolve_profile_document(
 #: The fold label of a mounted machine root (the profile's ``machine:`` key).
 MACHINE_INPUT_LABEL = "machine"
 
+#: The fold label of a facility tree's engine declaration (``simulation/engines.yaml``).
+ENGINE_DECLARATION_LABEL = "engine-declaration"
+
+#: The fold label prefix of a declared engine path or wheel; its tree-relative path follows.
+ENGINE_PACKAGE_LABEL_PREFIX = "engine:"
+
+#: The directory of byte-code a declared source package never counts as content.
+_BYTECODE_DIR = "__pycache__"
+
 
 def _fold_source_tree(
     digest: Any,
     label: str,
     source: Path,
     *,
-    skip_runtime_output: bool = False,
     skip: Callable[[str], bool] | None = None,
 ) -> None:
     """Fold one file-or-directory build input into ``digest``, in place.
@@ -2010,14 +2035,6 @@ def _fold_source_tree(
     joined with the SHA-256 of its bytes. Entries are sorted by that relative
     path, and directories themselves contribute nothing — only their files —
     so the digest depends on content alone and not on filesystem walk order.
-
-    ``skip_runtime_output`` is passed for the ``data:`` tree only: the
-    top-level :data:`~osprey.utils.workspace.RUNTIME_DATA_DIR_NAME`
-    subtree is where ``osprey up`` mints its own material (per-lane CURVE
-    certificates), and hashing it would make every successful start mark its
-    own build OUT OF DATE (#716). The subtree is skipped statically — by its
-    reserved name, not by a manifest — so the fold and the writer cannot fall
-    out of sync about which files a start is allowed to create.
 
     ``skip`` is passed for an application directory (:attr:`ProfileInput.build_output`):
     it is handed each file's relative path and answers whether that file is build
@@ -2056,7 +2073,6 @@ def _fold_source_tree(
     """
     import hashlib
 
-    from osprey.utils.workspace import RUNTIME_DATA_DIR_NAME
     from osprey_facility.roots import FacilityRoots, is_machine_entry, is_vcs_metadata
 
     # The machine input is listed only when mounted, so its tree folds as the
@@ -2076,8 +2092,6 @@ def _fold_source_tree(
             if machine_roots is not None and not is_machine_entry(machine_roots, relative):
                 continue
             rel = relative.as_posix()
-            if skip_runtime_output and rel.split("/", 1)[0] == RUNTIME_DATA_DIR_NAME:
-                continue
             if skip is not None and skip(rel):
                 continue
             entries.append((rel, path))
@@ -2141,21 +2155,16 @@ def _fold_profile_material(digest: Any, inputs: Iterable[ProfileInput]) -> None:
 
     *inputs* is :func:`profile_inputs`; every entry with a fold label is folded
     and the document entries, which the canonical JSON already covers, are not.
-    Seven kinds of input are covered:
+    Eight kinds of input are covered:
 
-    * the ``data:`` tree, anchored via
-      :meth:`~osprey.cli.build_profile_model.BuildProfile.resolved_data_root`
-      so it resolves exactly where the build copies it from — minus the
-      reserved ``data/.runtime/`` subtree
-      (:data:`~osprey.utils.workspace.RUNTIME_DATA_DIR_NAME`), which is
-      runtime-minted material (the Bluesky lanes' CURVE certificates) and
-      never build input: fold it and every successful ``osprey up`` marks its
-      own build OUT OF DATE, stranding a bare ``osprey up -d`` boot unit at
-      the drift gate;
+    * every declared source the render assembles
+      (:func:`~osprey.repo_layout.rendered_sources`), read from exactly where
+      the build copies it;
     * every convention directory the profile carries
       (:data:`~osprey.cli.profile_conventions.CONVENTION_SOURCES`, which
-      includes the ``project/`` verbatim mirror), folded in sorted name order
-      so reordering the mapping table cannot move a hash;
+      includes the ``project/`` verbatim mirror), folded in sorted key order
+      under ``convention:<key>``, so neither reordering the mapping table nor
+      moving a convention's directory moves a hash;
     * the trigger file ``dispatch.triggers`` names, when it lives with the
       profile (a bundled trigger file is package content, not profile
       material);
@@ -2171,6 +2180,9 @@ def _fold_profile_material(digest: Any, inputs: Iterable[ProfileInput]) -> None:
       no rebuild would follow, and the render already on disk (which
       ``up`` re-renders only when it is *absent*) would keep shipping the
       superseded delta into that render's image;
+    * every direct non-dot file of ``users/``, for the deployment's own
+      ``profile.yml`` only, under ``person:<file>``: a person's settings move
+      the deployment's hash and no layer's;
     * every enabled watchdog's directory, which the render copies whole, so
       editing its instructions or references moves the hash;
     * the host-variant overlay ``.env.variant`` selects, folded last under
@@ -2216,7 +2228,7 @@ class ProfileInputRole(StrEnum):
 
     #: ``profile.yml`` and every non-preset file its ``extends`` chain reads.
     DOCUMENT = "document"
-    #: The ``data:`` tree, the convention directories, the trigger file, the
+    #: The declared sources, the convention directories, the trigger file, the
     #: layer files, the profile-relative service templates and the enabled
     #: watchdogs' directories.
     MATERIAL = "material"
@@ -2231,6 +2243,12 @@ class ProfileInputRole(StrEnum):
     PACKAGE = "package"
     #: The selected host-variant profile.
     OVERLAY = "overlay"
+    #: Each file under the deployment's ``users/``: one person's own settings,
+    #: which only that person's render and image read.
+    PERSON = "person"
+    #: The facility tree's engine declaration and each path or wheel it names,
+    #: which the engine image installs.
+    ENGINE = "engine"
 
 
 @dataclass(frozen=True)
@@ -2247,6 +2265,9 @@ class ProfileInput:
         pin: ``<distribution>==<version>`` for an
             :attr:`~ProfileInputRole.INSTALLED` input, folded instead of its
             files; ``None`` for every other role.
+        excludes: Paths relative to :attr:`path`, POSIX, whose files the fold
+            leaves out because another input folds them: the engine
+            declaration and the declared engine paths of a facility tree.
 
     Raises:
         ValueError: On an empty key, a label that is ``None`` for anything
@@ -2259,6 +2280,7 @@ class ProfileInput:
     path: Path
     role: ProfileInputRole
     pin: str | None = None
+    excludes: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.key:
@@ -2298,14 +2320,29 @@ class ProfileInput:
             digest,
             self.label,
             self.path,
-            skip_runtime_output=self.skips_runtime_output,
-            skip=self.build_output,
+            skip=self._fold_skip(),
         )
 
-    @property
-    def skips_runtime_output(self) -> bool:
-        """Whether the fold skips the runtime-minted subtree: the ``data:`` tree only."""
-        return self.label == "data"
+    def _fold_skip(self) -> Callable[[str], bool] | None:
+        """Which files under this input the fold leaves out, or ``None`` for none.
+
+        An application's build output, the :attr:`excludes` another input folds,
+        and a declared engine source's byte-code, which running it writes.
+        """
+        build_output = self.build_output
+        excluded = self.excludes
+        engine = self.role is ProfileInputRole.ENGINE
+        if not excluded and not engine:
+            return build_output
+
+        def skip(rel: str) -> bool:
+            if any(rel == path or rel.startswith(f"{path}/") for path in excluded):
+                return True
+            if engine and _BYTECODE_DIR in rel.split("/"):
+                return True
+            return build_output is not None and build_output(rel)
+
+        return skip
 
     @property
     def build_output(self) -> Callable[[str], bool] | None:
@@ -2355,12 +2392,19 @@ def profile_inputs(
 
     1. documents — the root ``profile.yml``, then the non-preset files the
        ``extends`` chain read, nearest first (:attr:`ResolvedProfileDocument.extends_files`);
-    2. material — the ``data:`` root (``data``), the mounted machine root
-       when ``machine:`` is set (``machine``), each existing convention
+    2. material — each declared source present on disk
+       (:func:`~osprey.repo_layout.rendered_sources`, labelled by its key, in
+       declaration order), the mounted machine root
+       when ``machine:`` is set (``machine``) — the machine root, mounted or the
+       facility source of a single tree, is followed by the engine declaration
+       it holds (``engine-declaration``) and each path or wheel that names
+       (``engine:<path>``, in file order), which its own fold leaves out — each existing convention
        directory (``convention:<name>``, sorted by name), the trigger file that
        lives with the profile (``triggers``) and each layer file
        (:func:`layer_fold_label`, in :func:`~osprey.cli.profile_root.layer_files`
-       order), then each profile-relative service template
+       order), then each person file of the deployment's own ``profile.yml``
+       (:data:`PERSON_LABEL_PREFIX` plus its file name, sorted by name), then
+       each profile-relative service template
        (``services.<name>.template``, sorted by name; a bundled ``osprey.<name>``
        template is package content and has none), then each enabled watchdog's
        directory (``watchdog:<name>``, sorted by name);
@@ -2371,21 +2415,27 @@ def profile_inputs(
        (``package:<path>``, in ``dependencies`` order);
     5. the overlay ``.env.variant`` in ``document.root_dir`` selects (``variant``).
 
+    Person files are listed for the deployment's own ``profile.yml`` only,
+    never for a ``tiers/`` or ``apps/`` layer, so a person's edit moves the
+    deployment's stamp and nothing in any layer render's. Every direct non-dot
+    file of ``users/`` is listed: refusing a stray entry is the build's job,
+    and a hash that refused would read as "cannot tell" instead of drift.
+
     Every entry anchors at ``document.root_dir``. A login reads its
     deployment's overlay there, because the variant reaches its render through
     the deployment root.
 
     Args:
         document: The profile's resolution, from :func:`resolve_profile_document`.
-        conventions: ``False`` for a bundled preset: the ``data:`` root alone.
+        conventions: ``False`` for a bundled preset, which lists nothing.
             A preset is one file among many in a shared package directory, so
             its neighbours, its own file and any overlay are package content.
     """
+    from osprey.repo_layout import display_path, rendered_sources, watchdogs_source_dir
     from osprey.services.watchdog.config import WATCHDOGS_BLOCK
 
-    from .build_profile_model import BuildProfile
     from .build_profile_watchdogs import enabled_watchdogs
-    from .profile_conventions import CONVENTION_SOURCES
+    from .profile_conventions import CONVENTION_DIRS
     from .profile_root import layer_files
     from .variant_selection import VARIANT_DIRNAME, active_variant_overlay
 
@@ -2398,40 +2448,50 @@ def profile_inputs(
             for path in (root / PROFILE_FILENAME, *document.extends_files)
         )
 
-    data = document.raw.get("data")
-    data_root = BuildProfile(name="", data=data).resolved_data_root(root)
-    # A data root resolves only from a non-empty string ``data:``.
-    if data_root is not None and isinstance(data, str):
-        entries.append(
-            ProfileInput(
-                f"{PurePosixPath(data).as_posix()}/", "data", data_root, ProfileInputRole.MATERIAL
-            )
-        )
-
     if not conventions:
         return tuple(entries)
 
-    # A mounted machine root (``machine:``), which needs a data root to be
-    # mounted beside. Listed unresolved, as spelled, so the repository walk
-    # sees a link that escapes; the build's own resolution refuses a missing or
-    # overlapping root, which the enumeration does not judge.
-    machine = document.raw.get("machine")
-    if data_root is not None and isinstance(machine, str) and machine.strip():
-        entries.append(
-            ProfileInput(
-                f"{PurePosixPath(machine).as_posix()}/",
-                MACHINE_INPUT_LABEL,
-                root / machine,
-                ProfileInputRole.MATERIAL,
+    raw_machine = document.raw.get("machine")
+    machine = raw_machine if isinstance(raw_machine, str) and raw_machine.strip() else None
+    mounted = machine is not None
+
+    # Every declared source the render assembles, in declaration order: keyed
+    # as the operator spells its directory and labelled by its declaration
+    # key, so a source that moves keeps its label. An absent source renders
+    # nothing and folds nothing. Without ``machine:`` the facility source is
+    # the machine root, so it carries the tree's engine inputs.
+    for source in rendered_sources():
+        candidate = root.joinpath(*source.source_rel.split("/"))
+        if not candidate.exists():
+            continue
+        key = f"{source.source_rel}/"
+        if source.key == _FACILITY_SOURCE and not mounted:
+            entries.extend(_with_engine_inputs(key, source.key, candidate))
+        else:
+            entries.append(ProfileInput(key, source.key, candidate, ProfileInputRole.MATERIAL))
+
+    # A mounted machine root (``machine:``). Listed unresolved, as spelled, so
+    # the repository walk sees a link that escapes; the build's own resolution
+    # refuses a missing or overlapping root, which the enumeration does not
+    # judge.
+    if machine is not None:
+        entries.extend(
+            _with_engine_inputs(
+                f"{PurePosixPath(machine).as_posix()}/", MACHINE_INPUT_LABEL, root / machine
             )
         )
 
-    for source in sorted(CONVENTION_SOURCES):
-        candidate = root / source
+    # Ordered and labelled by key, so a convention that moves keeps its place
+    # and its label; the input key names where it is, as the operator spells it.
+    for convention in sorted(CONVENTION_DIRS, key=lambda row: row.key):
+        candidate = root / convention.source
         if candidate.exists():
             entries.append(
                 ProfileInput(
-                    f"{source}/", f"convention:{source}", candidate, ProfileInputRole.MATERIAL
+                    f"{display_path(convention.key)}/",
+                    f"convention:{convention.key}",
+                    candidate,
+                    ProfileInputRole.MATERIAL,
                 )
             )
 
@@ -2452,6 +2512,17 @@ def profile_inputs(
                 layer,
                 ProfileInputRole.MATERIAL,
             )
+        )
+
+    if not document.is_layer:
+        entries.extend(
+            ProfileInput(
+                f"{USERS_DIRNAME}/{person.name}",
+                f"{PERSON_LABEL_PREFIX}{person.name}",
+                person,
+                ProfileInputRole.PERSON,
+            )
+            for person in _person_material(root)
         )
 
     services = document.raw.get("services")
@@ -2475,9 +2546,9 @@ def profile_inputs(
 
     entries.extend(
         ProfileInput(
-            f"{WATCHDOGS_BLOCK}/{name}/",
+            f"{display_path('watchdogs', name)}/",
             f"watchdog:{name}",
-            root / WATCHDOGS_BLOCK / name,
+            watchdogs_source_dir(root) / name,
             ProfileInputRole.MATERIAL,
         )
         for name in sorted(enabled_watchdogs(document.raw.get(WATCHDOGS_BLOCK)))
@@ -2507,6 +2578,65 @@ def profile_inputs(
             )
         )
     return tuple(entries)
+
+
+#: The declared source whose directory is the machine root of a single-tree deployment.
+_FACILITY_SOURCE = "facility"
+
+#: The fold label of a person file is this prefix plus the file's name.
+PERSON_LABEL_PREFIX = "person:"
+
+
+def _person_material(root: Path) -> list[Path]:
+    """Every direct non-dot file of *root*'s ``users/``, sorted by name; none when absent.
+
+    Lenient on purpose, unlike :func:`~osprey.cli.profile_root.person_files`:
+    a stray entry still folds, so the hash moves instead of failing.
+    """
+    users = root / USERS_DIRNAME
+    if not users.is_dir():
+        return []
+    return sorted(
+        (child for child in users.iterdir() if not child.name.startswith(".") and child.is_file()),
+        key=lambda child: child.name,
+    )
+
+
+def _with_engine_inputs(key: str, label: str, tree: Path) -> list[ProfileInput]:
+    """The machine-root input *tree*, then the engine inputs it declares.
+
+    The engine declaration (:data:`ENGINE_DECLARATION_LABEL`) and each path or
+    wheel it names (:data:`ENGINE_PACKAGE_LABEL_PREFIX` plus its tree-relative
+    path) are inputs of their own, keyed under *key*, and the tree's fold
+    leaves them out, so every byte is folded once and an edit to a declared
+    source moves only its own input. They are read by
+    :func:`~osprey_facility.engine_packages.enumerate_engine_inputs`, which never
+    raises on the file's content: a malformed declaration is refused by the
+    build, never by the enumeration. A tree declaring nothing is the one input
+    it always was.
+    """
+    from osprey_facility.engine_packages import DECLARATION_FILE, enumerate_engine_inputs
+
+    declared = enumerate_engine_inputs(tree)
+    engines = [
+        ProfileInput(
+            f"{key}{rel}/" if path.is_dir() else f"{key}{rel}",
+            ENGINE_DECLARATION_LABEL
+            if rel == DECLARATION_FILE
+            else f"{ENGINE_PACKAGE_LABEL_PREFIX}{rel}",
+            path,
+            ProfileInputRole.ENGINE,
+        )
+        for rel, path in declared
+    ]
+    tree_input = ProfileInput(
+        key,
+        label,
+        tree,
+        ProfileInputRole.MATERIAL,
+        excludes=tuple(rel for rel, _ in declared),
+    )
+    return [tree_input, *engines]
 
 
 def _document_key(path: Path, root: Path) -> str:
@@ -2582,6 +2712,8 @@ def _links_outside(entry: ProfileInput, root: Path) -> list[OutsideInput]:
         the copy would write, sorted per directory, depth first.
     """
     found: list[OutsideInput] = []
+    # An excluded path is an input of its own and answers for its links itself.
+    excluded = frozenset(entry.excludes)
     top = entry.path.resolve()
     visited = {top}
     descent = {top}
@@ -2592,9 +2724,9 @@ def _links_outside(entry: ProfileInput, root: Path) -> list[OutsideInput]:
         except PermissionError:
             return
         for child in children:
-            if not prefix and entry.skips_runtime_output and child.name == RUNTIME_DATA_DIR_NAME:
-                continue
             rel = f"{prefix}{child.name}"
+            if rel in excluded:
+                continue
             if child.is_symlink() and not child.exists():
                 found.append(OutsideInput(entry, rel, unresolvable=True))
             elif symlink_escapes(child, root):
@@ -2675,9 +2807,7 @@ def refuse_inputs_outside_repository(document: ResolvedProfileDocument) -> None:
                 f"{_MOVE_INSIDE}"
             )
             continue
-        if entry.label == "data":
-            key = f"data: {document.raw['data']}"
-        elif entry.label == "triggers":
+        if entry.label == "triggers":
             key = f"dispatch.triggers: {entry.key}"
         elif entry.role is ProfileInputRole.PACKAGE:
             key = f"dependencies: {entry.key}"
@@ -2705,19 +2835,13 @@ def refuse_inputs_outside_repository(document: ResolvedProfileDocument) -> None:
 def layer_fold_label(layer: Path) -> str:
     """The label a layer file folds under, named by its directory.
 
-    By directory rather than by kind, so a file in a retired layer directory
-    keeps the label it always folded under (:data:`~osprey.cli.build_profile_document.RETIRED_TIER_KEY`)
-    — a repo that has not moved its files into ``tiers/`` keeps its hash —
-    while ``tiers/`` files fold as ``tier``.
+    ``tiers/`` files fold as ``tier``.
 
     Strict: *layer* must be a layer file, one :func:`~osprey.cli.profile_root.layer_files`
     lists. A path in any other directory raises :class:`KeyError` rather than
     folding under a label it was never given.
     """
-    from .build_profile_document import RETIRED_TIER_KEY
-
-    name = layer.parent.name
-    return RETIRED_TIER_KEY if name in RETIRED_LAYER_DIRS else LAYER_DIR_KINDS[name]
+    return LAYER_DIR_KINDS[layer.parent.name]
 
 
 def _hash_resolved_profile(
@@ -2731,7 +2855,7 @@ def _hash_resolved_profile(
     Hashes the *resolved* content (canonical JSON, sorted keys) rather than
     file bytes, so comment/ordering churn is invisible while a change in any
     ``extends`` parent is not. The file inputs :func:`profile_inputs` lists —
-    the ``data:`` tree, convention directories, the named trigger file, the
+    the declared sources, convention directories, the named trigger file, the
     layer files and the selected host-variant overlay — are folded in on top by
     :func:`_fold_profile_material`, so a project whose facility data changed
     under an unchanged profile still reads as stale.

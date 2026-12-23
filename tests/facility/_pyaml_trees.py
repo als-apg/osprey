@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from osprey import repo_layout
 from osprey.apps.sdk.testing import (
     LINE_GROUPS,
     SR_GROUPS,
@@ -21,6 +22,7 @@ from osprey.apps.sdk.testing import (
     with_rf,
     write_tree,
 )
+from osprey_connectors.simulation.engines import record_addresses
 from osprey_facility.records import FacilityRecords
 from tests._builds import FRAMEWORK_CHECKS
 
@@ -32,15 +34,31 @@ __all__ = [
     "view_inputs",
     "with_correctors",
     "with_rf",
+    "with_written_input",
     "write_view",
 ]
 
 
+def with_written_input(tree: dict[str, Any]) -> dict[str, Any]:
+    """``tree`` with ``QD:TRIM`` on SR's ``SR/QD``: a written input its supply sums.
+
+    The record of ``QD:SP`` names it as a further input; ``QD:SP`` stays the one
+    setpoint that sets the magnet.
+    """
+    tree["records/channels.yaml"].append(
+        {"id": "QD:TRIM", "role": "setpoint", "on": {"device": "SR/QD"}}
+    )
+    (sr,) = [model for model in tree["simulation/models.yaml"] if model["name"] == "SR"]
+    (strength,) = [entry for entry in sr["wiring"] if "QD:SP" in record_addresses(entry)]
+    strength["inputs"].append({"address": "QD:TRIM"})
+    return tree
+
+
 def built_document(root: Path, tree: Mapping[str, Any]) -> tuple[dict[str, Any], Path]:
-    """Write ``tree`` under ``root/data/facility`` and build its facility file in memory."""
+    """Write ``tree`` under ``root/facility`` and build its facility file in memory."""
     from osprey_facility.build import build_facility
 
-    facility = write_tree(root / "data" / "facility", copy.deepcopy(dict(tree)))
+    facility = write_tree(root / repo_layout.entry("facility").path, copy.deepcopy(dict(tree)))
     return build_facility(facility, project_name="demo", extra_checks=FRAMEWORK_CHECKS), facility
 
 

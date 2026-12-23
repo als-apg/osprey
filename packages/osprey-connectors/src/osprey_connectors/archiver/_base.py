@@ -6,13 +6,17 @@ from various archiver systems (EPICS Archiver Appliance, Tango HDB++, LabVIEW, e
 
 """
 
+from __future__ import annotations
+
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from datetime import datetime
-
-import pandas as pd
+from typing import TYPE_CHECKING
 
 from osprey_connectors._contract_types import ContractAny
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 
 @dataclass
@@ -133,6 +137,16 @@ class ArchiverConnector(ABC):
             channel raises ``ValueError`` naming the channel. A backend that
             cannot read waveforms at all says so with its own error rather than
             returning something else in their place.
+
+            An archive may store a large waveform as block means rather than
+            whole. Its ``value`` then has one entry per element of the stored
+            shape, not of the channel's, and the frame says so: ``attrs`` holds
+            ``"waveform_reductions"``, a mapping of each such channel to its
+            reduction, ``{"shape": [...], "stored_shape": [...], "factors":
+            [...], "values": "mean"}``. ``shape`` is the channel's shape,
+            ``stored_shape`` the shape of every returned trace (row-major, as
+            the channel's), ``factors`` the block length along each axis. A
+            channel whose traces are whole is not in the mapping.
 
         Returns:
             A long-format DataFrame with columns ``timestamp``

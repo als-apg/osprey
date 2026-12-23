@@ -70,14 +70,6 @@ class TestOperatingBlueskyPlansRegistry:
         assert art.template_path == SKILL_REL
 
 
-class TestOperatingBlueskyPlansTemplateExists:
-    """Wiring point 2: the skill bundle template file itself."""
-
-    def test_skill_file_exists(self):
-        path = TEMPLATE_ROOT / "claude" / "skills" / "operating-bluesky-plans" / "SKILL.md"
-        assert path.exists(), f"SKILL.md not found at {path}"
-
-
 class TestOperatingBlueskyPlansPresetWiring:
     """Wiring point 3: the preset's ``skills:`` directive."""
 
@@ -99,6 +91,7 @@ class TestOperatingBlueskyPlansSkillStructure:
 
     @pytest.fixture()
     def skill_text(self):
+        """Wiring point 2: the skill bundle template file itself."""
         path = TEMPLATE_ROOT / "claude" / "skills" / "operating-bluesky-plans" / "SKILL.md"
         return path.read_text(encoding="utf-8")
 
@@ -285,12 +278,13 @@ class TestOperatingBlueskyPlansStopHonesty:
         assert "aborts the plan that is running right now" in prose
 
     def test_the_abort_states_what_it_costs(self, skill_text):
-        """An abort is not a free halt: it discards the rest of the plan and
-        leaves the machine wherever it stopped. An agent that proposes one
-        without saying that has mis-sold it."""
+        """An abort is not a free halt: it discards the rest of the plan, and a
+        device without a stop command keeps moving to its target. An agent
+        that proposes one without saying that has mis-sold it."""
         prose = _prose(skill_text)
-        assert "the hardware is left wherever the plan had moved it" in prose
+        assert "one without keeps moving to its target" in prose
         assert "returns nothing to a starting position" in prose
+        assert "the hardware is left wherever the plan had moved it" not in prose
 
     def test_a_failed_abort_is_never_reported_as_a_halt(self, skill_text):
         """The one lie this surface must not tell. ``abort_pause_timeout`` means

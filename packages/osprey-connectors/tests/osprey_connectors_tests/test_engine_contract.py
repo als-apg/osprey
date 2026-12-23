@@ -21,6 +21,7 @@ import pytest
 from osprey_connectors.simulation import engines
 from osprey_connectors.simulation.engines import (
     ENGINE_GROUP,
+    ENGINE_HOST_PROTOCOL,
     OPTIONAL_NAMES,
     TIME_CONTRACT,
     Calibration,
@@ -28,6 +29,8 @@ from osprey_connectors.simulation.engines import (
     FacilityDefectError,
     Linear,
     NoInverse,
+    PrepareContractError,
+    PreparedFacts,
     Table,
     brho,
     check_inverse,
@@ -35,6 +38,7 @@ from osprey_connectors.simulation.engines import (
     energy_factor,
     evaluate,
     field,
+    prepared_facts,
     shifted,
     to_hardware,
     to_physics,
@@ -321,3 +325,98 @@ def test_the_energy_factor_is_one_at_the_deck_energy_and_falls_above_it():
     assert energy_factor(1.9, 1.9) == pytest.approx(1.0)
     assert energy_factor(2.0, 1.9) < 1.0
     assert energy_factor(2.0, 1.9) == pytest.approx(brho(1.9) / brho(2.0))
+
+
+# -- The prepare contract ----------------------------------------------------
+
+
+def test_the_engine_host_protocol_is_version_one():
+    assert ENGINE_HOST_PROTOCOL == 1
+    assert "ENGINE_HOST_PROTOCOL" in engines.__all__
+
+
+def test_the_prepare_docstring_states_the_contract():
+    text = " ".join((EnginePlugin.prepare.__doc__ or "").split())
+    for phrase in (
+        "Called only for a model that names a deck",
+        '``solve``: a ``str``, ``"periodic"``',
+        "``length_m``: a ``float``",
+        "finite and above 0",
+        "It may carry more",
+        ":func:`prepared_facts`",
+    ):
+        assert phrase in text, phrase
+
+
+def test_prepared_facts_read_solve_and_length():
+    facts = prepared_facts(
+        SimpleNamespace(solve="periodic", length_m=12.5, twiss_in=None),
+        engine="pyat",
+        model="SR",
+    )
+    assert facts == PreparedFacts(solve="periodic", length_m=12.5)
+
+
+def test_an_int_length_becomes_a_float():
+    facts = prepared_facts(SimpleNamespace(solve="single_pass", length_m=3), engine="e", model="m")
+    assert facts.length_m == 3.0
+    assert type(facts.length_m) is float
+
+
+def test_prepared_facts_are_frozen():
+    facts = PreparedFacts(solve="periodic", length_m=1.0)
+    with pytest.raises(AttributeError):
+        facts.solve = "single_pass"  # type: ignore[misc]
+
+
+@pytest.mark.parametrize(
+    ("prepared", "name", "reason"),
+    [
+        (SimpleNamespace(length_m=1.0), "solve", "no `solve`"),
+        (None, "solve", "no `solve`"),
+        (SimpleNamespace(solve=None, length_m=1.0), "solve", "`solve` None, which is not a str"),
+        (SimpleNamespace(solve="periodic"), "length_m", "no `length_m`"),
+        (
+            SimpleNamespace(solve="periodic", length_m="1"),
+            "length_m",
+            "`length_m` '1', which is not a number of metres",
+        ),
+        (
+            SimpleNamespace(solve="periodic", length_m=True),
+            "length_m",
+            "`length_m` True, which is not a number of metres",
+        ),
+        (
+            SimpleNamespace(solve="periodic", length_m=0),
+            "length_m",
+            "`length_m` 0, which is not a finite number > 0",
+        ),
+        (
+            SimpleNamespace(solve="periodic", length_m=-2.0),
+            "length_m",
+            "`length_m` -2.0, which is not a finite number > 0",
+        ),
+        (
+            SimpleNamespace(solve="periodic", length_m=float("inf")),
+            "length_m",
+            "`length_m` inf, which is not a finite number > 0",
+        ),
+        (
+            SimpleNamespace(solve="periodic", length_m=float("nan")),
+            "length_m",
+            "`length_m` nan, which is not a finite number > 0",
+        ),
+    ],
+)
+def test_a_return_off_the_contract_names_engine_model_and_field(prepared, name, reason):
+    with pytest.raises(PrepareContractError) as broken:
+        prepared_facts(prepared, engine="thirdparty", model="LINAC")
+    error = broken.value
+    assert isinstance(error, ValueError)
+    assert (error.engine, error.model, error.field, error.reason) == (
+        "thirdparty",
+        "LINAC",
+        name,
+        reason,
+    )
+    assert str(error) == f"the prepare of engine thirdparty for model LINAC returns {reason}"

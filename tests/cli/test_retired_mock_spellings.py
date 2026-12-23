@@ -27,7 +27,7 @@ NEW_SPELLING = "control_system.connector.virtual_accelerator.serving: in_process
 
 def test_the_connector_shorthand_is_refused() -> None:
     with pytest.raises(BuildProfileError) as caught:
-        _parse_profile({"name": "x", "data": "data", "connector": "mock"})
+        _parse_profile({"name": "x", "connector": "mock"})
 
     assert str(caught.value) == retired_type_message("mock")
     assert NEW_SPELLING in str(caught.value)
@@ -76,17 +76,17 @@ def test_a_serving_value_outside_the_two_venues_is_refused() -> None:
     errors = limits_block_errors(
         {
             "control_system.type": "virtual_accelerator",
-            "control_system.connector.virtual_accelerator.serving": "container",
+            "control_system.connector.virtual_accelerator.serving": "mock",
         }
     )
 
     assert len(errors) == 1
-    assert "'container'" in errors[0]
-    assert "served | in_process" in errors[0]
+    assert "'mock'" in errors[0]
+    assert "'container' or 'in_process'" in errors[0]
 
 
 def test_in_process_on_a_deployment_of_another_type_is_refused() -> None:
-    """On an ``epics`` deployment ``va`` is the served container (and the leaf
+    """On an ``epics`` deployment ``va`` runs in its container (and the leaf
     would otherwise flip the host child that states its own type)."""
     errors = limits_block_errors(
         {
@@ -96,7 +96,7 @@ def test_in_process_on_a_deployment_of_another_type_is_refused() -> None:
     )
 
     assert len(errors) == 1
-    assert "on this deployment `va` is the served container" in errors[0]
+    assert "on this deployment `va` runs in its container" in errors[0]
 
 
 @pytest.mark.parametrize(
@@ -127,10 +127,10 @@ def test_osprey_set_refuses_the_retired_type_before_writing(tmp_path: Path, pair
     repo = tmp_path / "repo"
     repo.mkdir()
     profile = repo / "profile.yml"
-    profile.write_text("name: x\ndata: data\n", encoding="utf-8")
+    profile.write_text("name: x\n", encoding="utf-8")
 
     result = CliRunner().invoke(set_command, ["--repo", str(repo), pair])
 
     assert result.exit_code != 0
     assert NEW_SPELLING in result.output
-    assert profile.read_text(encoding="utf-8") == "name: x\ndata: data\n"
+    assert profile.read_text(encoding="utf-8") == "name: x\n"

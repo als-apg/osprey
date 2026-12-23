@@ -661,6 +661,37 @@ async def test_active_alarms_say_whether_the_feed_is_live_or_a_replay(
     assert answer["feed"] == feed
 
 
+async def test_active_alarms_wait_no_longer_than_the_caller_allows_for_a_loading_feed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A caller that polls names a short wait and is told the feed is still loading.
+
+    Without one the read waits the configured timeout, which is what a caller
+    with a single chance to ask wants.
+    """
+    deadlines: list[float] = []
+
+    async def still_loading(self: Any, deadline: float) -> Any:  # noqa: ARG001 - a fake
+        deadlines.append(deadline)
+        await asyncio.sleep(max(deadline, 0.0))
+        return Unavailable("alarm feed still loading")
+
+    monkeypatch.setattr(FakeAlarmState, "states", still_loading)
+    page = _facts(_config(tmp_path, LIVE_BUILD, {**FACILITY, "alarm_state": KAFKA}), tmp_path)
+
+    short = await page.active_alarms(wait=0.0)
+    patient = await page.active_alarms()
+    capped = await page.active_alarms(wait=60.0)
+
+    assert short["outcome"] == "unavailable"
+    assert short["reason"] == "alarm feed still loading"
+    assert patient["reason"] == "alarm feed still loading"
+    assert deadlines[0] == 0.0
+    assert 0.0 < deadlines[1] <= 0.5
+    assert deadlines[2] <= 0.5, "a wait never outlasts the configured timeout"
+    assert capped["outcome"] == "unavailable"
+
+
 async def test_an_unknown_severity_leads_the_active_rows_as_the_fold_ranks_it(
     tmp_path: Path,
 ) -> None:
@@ -982,6 +1013,33 @@ async def test_configured_health_suffixes_and_engineer_property(tmp_path: Path) 
     assert ioc["ports"] is None
 
 
+async def test_a_listed_health_suffix_keeps_the_default_of_every_other_role(
+    tmp_path: Path,
+) -> None:
+    FakeDirectory.records = _records(
+        _record("SR:IOC-A:HEARTBEAT"), _record("SR:IOC-A:hb"), _record("SR:IOC-A:UPTIME")
+    )
+    display = {"server_health_suffixes": {"heartbeat": ":hb"}}
+    page = _facts(_config(tmp_path, LIVE_BUILD, {**FACILITY, "display": display}), tmp_path)
+
+    ioc = await page.server_facts("ioc-a")
+
+    assert ioc["health_channels"] == [
+        {"name": "SR:IOC-A:UPTIME", "role": "uptime"},
+        {"name": "SR:IOC-A:hb", "role": "heartbeat"},
+    ]
+
+
+async def test_a_null_health_suffix_looks_up_no_channel_for_the_role(tmp_path: Path) -> None:
+    FakeDirectory.records = _records(_record("SR:IOC-A:HEARTBEAT"), _record("SR:IOC-A:UPTIME"))
+    display = {"server_health_suffixes": {"uptime": None}}
+    page = _facts(_config(tmp_path, LIVE_BUILD, {**FACILITY, "display": display}), tmp_path)
+
+    ioc = await page.server_facts("ioc-a")
+
+    assert ioc["health_channels"] == [{"name": "SR:IOC-A:HEARTBEAT", "role": "heartbeat"}]
+
+
 async def test_a_suffix_list_assigns_no_role_and_the_default_roles_apply(tmp_path: Path) -> None:
     FakeDirectory.records = _records(
         _record("SR:BPM1"), _record("SR:IOC-A:HEARTBEAT"), _record("SR:IOC-A:ALIVE")
@@ -1077,10 +1135,10 @@ async def test_the_va_server(tmp_path: Path, record: _Record) -> None:
     record.move("va", 1)
     FakeDirectory.records = _records(
         _record("SR:BPM1:X", ioc="sim-SR"),
-        _record("ca:SIM:SR:STATUS", ioc="sim-SR", **{SIGNAL: STATUS_SIGNAL}),
-        _record("ca:SIM:SR:HEARTBEAT", ioc="sim-SR", **{SIGNAL: HEARTBEAT}),
-        _record("ca:SIM:SR:UPTIME", ioc="sim-SR", **{SIGNAL: UPTIME}),
-        _record("ca:SIM:SR:ENGINEER", ioc="sim-SR", **{SIGNAL: ENGINEER}),
+        _record("erf:SIM:SR:STATUS", ioc="sim-SR", **{SIGNAL: STATUS_SIGNAL}),
+        _record("erf:SIM:SR:HEARTBEAT", ioc="sim-SR", **{SIGNAL: HEARTBEAT}),
+        _record("erf:SIM:SR:UPTIME", ioc="sim-SR", **{SIGNAL: UPTIME}),
+        _record("erf:SIM:SR:ENGINEER", ioc="sim-SR", **{SIGNAL: ENGINEER}),
     )
     page = _facts(_config(tmp_path, VA_BUILD, {}), tmp_path)
 
@@ -1090,11 +1148,11 @@ async def test_the_va_server(tmp_path: Path, record: _Record) -> None:
     assert ioc["ports"] is None
     assert ioc["channel_count"] == 5
     assert ioc["engineer_source"] == "ENGINEER PV"
-    assert ioc["engineer"] == "ca:SIM:SR:ENGINEER"
+    assert ioc["engineer"] == "erf:SIM:SR:ENGINEER"
     assert ioc["health_channels"] == [
-        {"name": "ca:SIM:SR:ENGINEER", "role": "engineer"},
-        {"name": "ca:SIM:SR:HEARTBEAT", "role": "heartbeat"},
-        {"name": "ca:SIM:SR:UPTIME", "role": "uptime"},
+        {"name": "erf:SIM:SR:ENGINEER", "role": "engineer"},
+        {"name": "erf:SIM:SR:HEARTBEAT", "role": "heartbeat"},
+        {"name": "erf:SIM:SR:UPTIME", "role": "uptime"},
     ]
 
 
@@ -1103,14 +1161,14 @@ async def test_on_va_a_health_name_without_the_mark_is_not_a_health_channel(
 ) -> None:
     record.move("va", 1)
     FakeDirectory.records = _records(
-        _record("ca:SIM:SR:EXTRA:HEARTBEAT", ioc="sim-SR"),
-        _record("ca:SIM:SR:ALIVE_COUNTER", ioc="sim-SR", **{SIGNAL: HEARTBEAT}),
+        _record("erf:SIM:SR:EXTRA:HEARTBEAT", ioc="sim-SR"),
+        _record("erf:SIM:SR:ALIVE_COUNTER", ioc="sim-SR", **{SIGNAL: HEARTBEAT}),
     )
     page = _facts(_config(tmp_path, VA_BUILD, {}), tmp_path)
 
     ioc = await page.server_facts("sim-SR")
 
-    assert ioc["health_channels"] == [{"name": "ca:SIM:SR:ALIVE_COUNTER", "role": "heartbeat"}]
+    assert ioc["health_channels"] == [{"name": "erf:SIM:SR:ALIVE_COUNTER", "role": "heartbeat"}]
 
 
 async def test_on_va_a_custom_suffix_does_not_blank_the_simulated_health_channels(
@@ -1118,9 +1176,9 @@ async def test_on_va_a_custom_suffix_does_not_blank_the_simulated_health_channel
 ) -> None:
     record.move("va", 1)
     FakeDirectory.records = _records(
-        _record("ca:SIM:SR:HEARTBEAT", ioc="sim-SR", **{SIGNAL: HEARTBEAT}),
-        _record("ca:SIM:SR:UPTIME", ioc="sim-SR", **{SIGNAL: UPTIME}),
-        _record("ca:SIM:SR:ENGINEER", ioc="sim-SR", **{SIGNAL: ENGINEER}),
+        _record("erf:SIM:SR:HEARTBEAT", ioc="sim-SR", **{SIGNAL: HEARTBEAT}),
+        _record("erf:SIM:SR:UPTIME", ioc="sim-SR", **{SIGNAL: UPTIME}),
+        _record("erf:SIM:SR:ENGINEER", ioc="sim-SR", **{SIGNAL: ENGINEER}),
     )
     asked: list[tuple[Any, ...]] = []
     searched = FakeDirectory.search
@@ -1136,11 +1194,11 @@ async def test_on_va_a_custom_suffix_does_not_blank_the_simulated_health_channel
     ioc = await page.server_facts("sim-SR")
 
     assert ioc["health_channels"] == [
-        {"name": "ca:SIM:SR:ENGINEER", "role": "engineer"},
-        {"name": "ca:SIM:SR:HEARTBEAT", "role": "heartbeat"},
-        {"name": "ca:SIM:SR:UPTIME", "role": "uptime"},
+        {"name": "erf:SIM:SR:ENGINEER", "role": "engineer"},
+        {"name": "erf:SIM:SR:HEARTBEAT", "role": "heartbeat"},
+        {"name": "erf:SIM:SR:UPTIME", "role": "uptime"},
     ]
-    assert ioc["engineer"] == "ca:SIM:SR:ENGINEER"
+    assert ioc["engineer"] == "erf:SIM:SR:ENGINEER"
     # The health searches are the ones on a served signal; the service's own
     # whole-set fetches of the same query differ only in their page size.
     health = {entry for entry in asked if entry[2] and entry[3] == 50}
@@ -1183,14 +1241,14 @@ async def test_on_va_the_engineer_is_the_row_marked_engineer(
 ) -> None:
     record.move("va", 1)
     FakeDirectory.records = _records(
-        _record("ca:SIM:SR:RESPONSIBLE", ioc="sim-SR", **{SIGNAL: ENGINEER}),
-        _record("ca:SIM:SR:HEARTBEAT", ioc="sim-SR", **{SIGNAL: HEARTBEAT}),
+        _record("erf:SIM:SR:RESPONSIBLE", ioc="sim-SR", **{SIGNAL: ENGINEER}),
+        _record("erf:SIM:SR:HEARTBEAT", ioc="sim-SR", **{SIGNAL: HEARTBEAT}),
     )
     page = _facts(_config(tmp_path, VA_BUILD, {}), tmp_path)
 
     ioc = await page.server_facts("sim-SR")
 
-    assert ioc["engineer"] == "ca:SIM:SR:RESPONSIBLE"
+    assert ioc["engineer"] == "erf:SIM:SR:RESPONSIBLE"
     assert ioc["engineer_source"] == "ENGINEER PV"
 
 

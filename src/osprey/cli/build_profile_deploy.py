@@ -21,7 +21,7 @@ consume it want exactly one import.
 from __future__ import annotations
 
 import difflib
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -30,20 +30,25 @@ from osprey.cli.build_profile_document import RETIRED_CATALOG_KEY, RETIRED_DEFAU
 from osprey_connectors.connection import ENV_NAME_RE
 from osprey_connectors.errors import BuildProfileError
 from osprey_connectors.types import (
+    CONTAINER,
     IN_PROCESS,
     LIMITS_CHECKING_LEAF,
     LIMITS_LEAVES,
     LIMITS_MODES,
     RETIRED_CONTROL_SYSTEM_TYPES,
     SERVING_KEY,
+    SERVING_LEAF,
     SERVING_MODES,
     SET_CONTROL_SYSTEM_TYPES,
+    STANDIN,
     VIRTUAL_ACCELERATOR,
     retired_type_message,
+    serving_value_error,
 )
 
 if TYPE_CHECKING:
     from osprey.agent_record.config import AgentRecordConfig
+    from osprey.deployment.web_terminals.render_groups import RenderGroup
 
 #: CI platforms with a shipped pipeline template. ``deploy.ci`` selects one of
 #: these by name; the scaffolding verbs key their template lookup off the same
@@ -88,6 +93,9 @@ _ENV_CHANNEL_KEYS: tuple[str, ...] = ("env", "environment")
 _CONTROL_SYSTEM_KEY = "control_system"
 _CONNECTOR_SEGMENTS: tuple[str, ...] = (_CONTROL_SYSTEM_KEY, "connector")
 _CONNECTOR_PREFIX = ".".join(_CONNECTOR_SEGMENTS)
+#: The simulator settings only the simulator in process reads: one in a
+#: container would be read by nothing.
+IN_PROCESS_ONLY_LEAVES = ("evolve", "response_delay_ms")
 
 #: The rendered-config subtree the multi-user web stack reads at deploy time.
 #: ``deploy.image_source`` is propagated into it at build time, which is what
@@ -98,9 +106,33 @@ WEB_TERMINALS_CONFIG_PATH = "modules.web_terminals"
 IMAGE_SOURCE_CONFIG_KEY = f"{WEB_TERMINALS_CONFIG_PATH}.image_source"
 
 #: The top-level rendered key the web tier names its terminal images from. In
-#: registry mode the build fills it from ``deploy.registry.url`` when the
-#: profile's ``config:`` block names none.
+#: registry mode the build fills it from ``deploy.registry.url``, or from the
+#: stack-wide ``images.registry``, when the profile's ``config:`` block names
+#: none.
 REGISTRY_URL_CONFIG_KEY = "registry.url"
+
+#: The stack-wide registry axis every OSPREY-built service image is named
+#: under. A registry-mode deploy block fills it from ``deploy.registry.url``.
+IMAGES_REGISTRY_CONFIG_KEY = "images.registry"
+
+#: The stack-wide tag axis. It is the one place a deployment states its tag:
+#: the service images read it, and the web tier's
+#: ``modules.web_terminals.image_tag`` is filled from it.
+IMAGES_TAG_CONFIG_KEY = "images.tag"
+
+#: The web tier's own tag leaf, a per-tier override of the stack-wide tag.
+IMAGE_TAG_CONFIG_KEY = f"{WEB_TERMINALS_CONFIG_PATH}.image_tag"
+
+#: The rendered switch the lifecycle reads before any image build. A
+#: registry-mode deploy block turns it on: a host that pulls what CI built
+#: builds nothing.
+PREBUILT_IMAGES_CONFIG_KEY = "prebuilt_images"
+
+#: The tag a registry-mode deployment pulls when its profile states none. It is
+#: the tag the web tier has always defaulted to and the one the scaffolded
+#: pipeline moves on the default branch, so the service images follow it
+#: rather than the ``local`` tag a building host gives its own images.
+REGISTRY_MODE_DEFAULT_TAG = "latest"
 
 #: Where the build writes ``dispatch.tier`` in the rendered config
 #: (``_inject_dispatch``), and so where the lint view carries it.
@@ -295,36 +327,117 @@ def declares_web_terminals(config: Any) -> bool:
 def deploy_config_overrides(deploy: DeployConfig | None, config: Any) -> dict[str, Any]:
     """The ``config:`` entries the ``deploy:`` block contributes to the render.
 
-    Two entries, each with its own rule:
+    The deploy block is where a profile says how its host gets images, and
+    ``image_source: registry`` is a statement about the whole host: it pulls
+    what CI built and builds nothing. Every reader of that statement has its
+    own rendered key, so the build writes each one from the block:
 
-    - ``image_source`` always goes in. The deploy block is where a facility
-      says how its host gets images, and the multi-user web stack reads that
-      answer from ``modules.web_terminals.image_source``; a ``config:`` spelling
-      of it is refused at parse time.
-    - ``registry.url`` goes in only in registry mode, and only when ``config:``
-      names none (:func:`config_registry_url_spelling`). The deploy block's
-      registry is where the host pulls from, so it is the registry the web tier
-      names its images from; a facility that points the web tier elsewhere
-      keeps its own value.
+    - ``images.registry``, the registry every OSPREY-built service image is
+      named under, from ``deploy.registry.url``;
+    - ``images.tag``, the tag those images carry, as
+      :data:`REGISTRY_MODE_DEFAULT_TAG` when the profile states none: a host
+      that only pulls has no ``local`` image to start;
+    - ``prebuilt_images: true``, the switch the lifecycle reads before any
+      build;
+    - ``registry.url``, the registry the web tier names its images from, when
+      the profile configures the web-terminal stack.
 
-    Emitted only when the profile actually configures the web-terminal stack;
-    for everything else the deploy block's answer has no rendered home yet and
-    inventing one would add a module the facility never declared.
+    Each of those is written only where ``config:`` does not state the key in
+    any spelling (:func:`~osprey.cli.build_profile_reach.spelled_values`,
+    :func:`config_registry_url_spelling`). A stated key is the facility's own
+    value for that reader and is kept: a web tier pointed at another registry,
+    or ``prebuilt_images: false`` on a host that pulls its web tier and builds
+    its services, stays what the profile wrote.
+
+    ``image_source`` itself always goes in, in either mode, when the profile
+    configures the web-terminal stack, which reads it from
+    ``modules.web_terminals.image_source``; a ``config:`` spelling of it is
+    refused at parse time. Without that stack the leaf has no rendered home
+    and inventing one would add a module the facility never declared.
 
     Returns:
-        Overrides to apply *after* the profile's own ``config:`` entries, so the
-        leaf lands inside whatever ``modules.web_terminals`` subtree those
-        wrote. Empty when there is nothing to contribute.
+        Overrides to apply *after* the profile's own ``config:`` entries, so a
+        leaf lands inside whatever subtree those wrote. Empty when there is
+        nothing to contribute.
     """
-    if deploy is None or not declares_web_terminals(config):
+    if deploy is None:
         return {}
-    overrides: dict[str, Any] = {IMAGE_SOURCE_CONFIG_KEY: deploy.image_source}
-    if (
-        deploy.image_source == "registry"
-        and deploy.registry is not None
-        and config_registry_url_spelling(config) is None
-    ):
+    from .build_profile_reach import spelled_values
+
+    overrides: dict[str, Any] = {}
+    web_stack = declares_web_terminals(config)
+    if web_stack:
+        overrides[IMAGE_SOURCE_CONFIG_KEY] = deploy.image_source
+    if deploy.image_source != "registry" or deploy.registry is None:
+        return overrides
+    fills: dict[str, Any] = {
+        IMAGES_REGISTRY_CONFIG_KEY: deploy.registry.url,
+        IMAGES_TAG_CONFIG_KEY: REGISTRY_MODE_DEFAULT_TAG,
+        PREBUILT_IMAGES_CONFIG_KEY: True,
+    }
+    overrides.update(
+        {key: value for key, value in fills.items() if not spelled_values(config, key)}
+    )
+    if web_stack and config_registry_url_spelling(config) is None:
         overrides[REGISTRY_URL_CONFIG_KEY] = deploy.registry.url
+    return overrides
+
+
+def web_image_axis_overrides(deploy: DeployConfig | None, config: Any) -> dict[str, Any]:
+    """The web tier's registry and tag, filled from the stack-wide image axes.
+
+    ``images.registry`` and ``images.tag`` are the one registry and the one tag
+    a deployment states. The web tier reads its own keys, ``registry.url`` and
+    ``modules.web_terminals.image_tag``, so the build writes those from the
+    axes wherever ``config:`` leaves them unstated. A deployment then moves
+    every image it pulls by editing one tag. The axes are read as the render
+    will carry them: what ``config:`` states, with what the deploy block
+    contributes (:func:`deploy_config_overrides`) laid over it.
+
+    A stated web-tier key is a per-tier override and is kept, so a deployment
+    that pulls its terminals from another registry, or at another tag, gets
+    what it wrote. Nothing is filled in local mode, which reads neither key,
+    nor for a profile that does not configure the web-terminal stack.
+
+    The fill is made at build time from the profile. ``OSPREY_IMAGE_REGISTRY``
+    and ``OSPREY_IMAGE_TAG`` move the service images for one shell and do not
+    reach the web tier.
+
+    Returns:
+        Overrides to apply after the profile's ``config:`` entries and the
+        deploy block's. Empty when there is nothing to contribute.
+    """
+    if not declares_web_terminals(config):
+        return {}
+    from osprey.deployment.compose_generator import _axis_config_value
+
+    from .build_profile_load import _config_images_subtree
+    from .build_profile_reach import spelled_values
+
+    deploy_overrides = deploy_config_overrides(deploy, config)
+    effective = {**config, **deploy_overrides}
+    stated_sources = [
+        value for _spelling, value in spelled_values(effective, IMAGE_SOURCE_CONFIG_KEY)
+    ]
+    if stated_sources and stated_sources[-1] == "local":
+        return {}
+
+    images = _config_images_subtree(effective)
+    axes: dict[str, str] = {}
+    for leaf in ("registry", "tag"):
+        try:
+            axes[leaf] = _axis_config_value(f"images.{leaf}", images.get(leaf)).strip()
+        except ValueError:
+            # A value no image reference can carry: the axis's own reader
+            # refuses it by name, and the web tier is given nothing to follow.
+            axes[leaf] = ""
+
+    overrides: dict[str, Any] = {}
+    registry = axes["registry"].rstrip("/")
+    if registry and config_registry_url_spelling(effective) is None:
+        overrides[REGISTRY_URL_CONFIG_KEY] = registry
+    if axes["tag"] and not spelled_values(config, IMAGE_TAG_CONFIG_KEY):
+        overrides[IMAGE_TAG_CONFIG_KEY] = axes["tag"]
     return overrides
 
 
@@ -340,11 +453,42 @@ def profile_dispatch_tier(profile: Any) -> str | None:
     return tier if isinstance(tier, str) and tier else None
 
 
+def deployment_render_groups(repo_root: Path) -> tuple[RenderGroup, ...]:
+    """The render groups a build of *repo_root* makes, as every lint caller passes them.
+
+    The deployment's profiles resolved as the build resolves them (this host's
+    variant included,
+    :func:`~osprey.deployment.web_terminals.render_groups.deployment_profiles`)
+    and grouped by
+    :func:`~osprey.deployment.web_terminals.render_groups.derive_render_groups`,
+    so ``osprey validate`` and the build's own lint judge the catalog the build
+    writes.
+
+    Args:
+        repo_root: The deployment root, the directory holding ``profile.yml``.
+
+    Returns:
+        The groups, base groups first per tier file.
+
+    Raises:
+        BuildProfileError: A profile does not resolve, or a line or a group
+            name is refused.
+    """
+    from osprey.deployment.web_terminals.render_groups import (
+        deployment_profiles,
+        derive_render_groups,
+    )
+
+    host, tiers = deployment_profiles(repo_root)
+    return derive_render_groups(host, tiers)
+
+
 def build_lint_view(
     deploy: DeployConfig | None,
     config: Any,
     project_name: str | None,
     *,
+    groups: Iterable[RenderGroup],
     profile_root: Path | None = None,
     dispatch_tier: str | None = None,
     provider: str | None = None,
@@ -360,13 +504,15 @@ def build_lint_view(
     render reads this view, and ``tests/cli/test_inner_call_key_warnings.py``
     renders the template and holds the template-written keys here to it.
 
-    Five contributions over the profile's own entries, each one the build
+    Six contributions over the profile's own entries, each one the build
     also writes into ``build/config.yml``:
 
     - what the ``deploy:`` block contributes (:func:`deploy_config_overrides`);
+    - the web tier's registry and tag, where they follow the stack-wide image
+      axes (:func:`web_image_axis_overrides`);
     - the render projection ``modules.web_terminals.renders`` — one entry per
-      login file under *profile_root*, its ``project`` /
-      ``project_path`` derived from ``project_name``
+      render group in *groups*, its ``project`` / ``project_path`` derived
+      from ``project_name``
       (:func:`~osprey.deployment.web_terminals.render_naming.derived_renders`);
     - ``project_name`` itself, at the root, where the rendered config carries
       it — so the rules that compare a render's project with the deployment's
@@ -395,8 +541,10 @@ def build_lint_view(
         config: The profile's ``config:`` block.
         project_name: The profile's top-level ``project_name:``, or ``None``
             when it states none (nothing is derived from an absent name).
-        profile_root: The deployment repo whose ``tiers/`` and ``apps/`` the
-            projection lists; ``None`` projects no render.
+        groups: The deployment's render groups (:func:`deployment_render_groups`),
+            the renders the projection lists; ``()`` projects no render.
+        profile_root: The deployment repo whose tier files the groups render
+            from; ``None`` projects no render.
         dispatch_tier: The profile's ``dispatch.tier``, or ``None`` when it
             sets none (nothing is written then, as the build writes nothing).
         provider: The profile's ``provider:``.
@@ -409,14 +557,20 @@ def build_lint_view(
     Returns:
         A flat bag of the profile's dotted keys with the derived ones laid over.
     """
-    view: dict[str, Any] = {**config, **deploy_config_overrides(deploy, config)}
+    view: dict[str, Any] = {
+        **config,
+        **deploy_config_overrides(deploy, config),
+        **web_image_axis_overrides(deploy, config),
+    }
     if dispatch_tier is not None:
         view[DISPATCH_TIER_CONFIG_KEY] = dispatch_tier
     if project_name:
         from osprey.deployment.web_terminals.render_naming import derived_renders
 
         view.update(
-            derived_renders(config, project_name, profile_root, dispatch_tier=dispatch_tier)
+            derived_renders(
+                config, project_name, profile_root, groups=groups, dispatch_tier=dispatch_tier
+            )
         )
         view["project_name"] = project_name
     if provider:
@@ -435,10 +589,12 @@ def deploy_aware_config_errors(
     deploy: DeployConfig | None,
     config: Any,
     *,
+    groups: Iterable[RenderGroup],
     profile_root: Path | None = None,
     project_name: str | None = None,
     dispatch_tier: str | None = None,
     agent_record: AgentRecordConfig | None = None,
+    mcp_servers: Mapping[str, Any] | None = None,
 ) -> list[str]:
     """Lint a profile's web stack against the config the BUILD will render.
 
@@ -450,7 +606,9 @@ def deploy_aware_config_errors(
     block, would be told its (defaulted) ``registry`` mode is missing a
     ``registry.url`` it does not need. A registry-mode deploy block also
     supplies ``registry.url``, so a facility that names its registry once in
-    ``deploy.registry.url`` is not told the URL is missing.
+    ``deploy.registry.url`` is not told the URL is missing. The same holds for
+    a facility that names it once as the stack-wide ``images.registry``, which
+    the web tier follows (:func:`web_image_axis_overrides`).
 
     So the lint runs on the merged view, and this function is where the merge
     and the lint are paired. Both command surfaces that gate on the lint
@@ -458,10 +616,10 @@ def deploy_aware_config_errors(
     not the two halves: a profile that validates must build, and one function is
     the only way to keep that true.
 
-    Nothing changes for a profile without deployment coordinates.
-    :func:`deploy_config_overrides` contributes nothing when there is no
-    ``deploy:`` block, and nothing when the profile does not configure the
-    web-terminal stack, so in both cases the merged view IS the raw block.
+    A profile with no ``deploy:`` block and no stack-wide image axis is judged
+    on its raw block: :func:`deploy_config_overrides` contributes nothing
+    without the block, and :func:`web_image_axis_overrides` nothing without an
+    axis or without the web-terminal stack.
 
     This stays out of ``BuildProfile.validate()``, which also runs during
     profile *resolution* — ``lint_profile_config``'s own docstring has the
@@ -470,8 +628,12 @@ def deploy_aware_config_errors(
     Args:
         deploy: The profile's parsed ``deploy:`` block, or ``None``.
         config: The profile's ``config:`` block.
+        groups: The deployment's render groups (:func:`deployment_render_groups`):
+            the renders the projection lists, so a caller with a deployment
+            that passes ``()`` gets a lint that sees no render. ``()`` only
+            where there is no deployment to derive them from.
         profile_root: The directory the profile being linted lives in. Its
-            ``tiers/`` and ``apps/`` are the renders the projection lists, so
+            ``tiers/`` and ``apps/`` are the files the renders are made from, so
             a caller that omits it gets a lint that sees no render — and would
             pass a roster the profile gate exists to refuse. Every command
             surface passes it.
@@ -483,6 +645,10 @@ def deploy_aware_config_errors(
             readers are judged here, against the roster and the sign-in method
             of the merged view. ``None`` is a profile with no block, whose
             defaults name no reader.
+        mcp_servers: The profile's loaded ``mcp_servers:`` map, which the
+            ``config:`` block does not carry; the facility write lint
+            (:func:`facility_write_errors`) reads it beside the
+            ``claude_code.servers`` the block may persist.
 
     Returns:
         The lint messages that must fail the command, empty when it passes.
@@ -495,7 +661,12 @@ def deploy_aware_config_errors(
     from .build_profile_schema import login_tiers_key_errors
 
     view = build_lint_view(
-        deploy, config, project_name, profile_root=profile_root, dispatch_tier=dispatch_tier
+        deploy,
+        config,
+        project_name,
+        groups=groups,
+        profile_root=profile_root,
+        dispatch_tier=dispatch_tier,
     )
     nested = _nest_dotted(view)
     return [
@@ -504,6 +675,7 @@ def deploy_aware_config_errors(
         *login_tiers_key_errors(view),
         *profile_config_errors(view, profile_root=profile_root),
         *(reader_errors(agent_record, nested) if agent_record is not None else []),
+        *facility_write_errors(nested, mcp_servers),
     ]
 
 
@@ -511,11 +683,11 @@ def deploy_aware_config_warnings(
     deploy: DeployConfig | None,
     config: Any,
     *,
+    groups: Iterable[RenderGroup],
     profile_root: Path | None = None,
     project_name: str | None = None,
     dispatch_tier: str | None = None,
     agent_record: AgentRecordConfig | None = None,
-    mcp_servers: Mapping[str, Any] | None = None,
 ) -> list[str]:
     """The advisory half of :func:`deploy_aware_config_errors`, on the same merged view.
 
@@ -526,23 +698,23 @@ def deploy_aware_config_warnings(
     has, and the whole-deployment one (no login wall — ``auth.method: token`` or
     ``none`` — in front of a privileged terminal) is deliberately not an error,
     so printing is the only way it reaches an operator at all.
-
-    *mcp_servers* is the profile's loaded ``mcp_servers:`` map, which the
-    ``config:`` block does not carry; the facility write lint reads it beside
-    the ``claude_code.servers`` the block may persist.
     """
     from osprey.agent_record.config import reader_warnings
     from osprey.deployment.web_terminals.lint import _nest_dotted, profile_config_warnings
 
     view = build_lint_view(
-        deploy, config, project_name, profile_root=profile_root, dispatch_tier=dispatch_tier
+        deploy,
+        config,
+        project_name,
+        groups=groups,
+        profile_root=profile_root,
+        dispatch_tier=dispatch_tier,
     )
     nested = _nest_dotted(view)
     return [
         *profile_config_warnings(view, profile_root=profile_root),
         *(reader_warnings(agent_record, nested) if agent_record is not None else []),
         *write_gateway_only_warnings(nested),
-        *facility_write_warnings(nested, mcp_servers),
     ]
 
 
@@ -553,8 +725,8 @@ def write_gateway_only_warnings(config: Mapping[str, Any]) -> list[str]:
     it is off, and the network backs that by giving the run a read-only gateway
     to read through. A connector block whose ``gateways`` has a ``write_access``
     entry and no ``read_only`` one reads through its write gateway while off
-    (:func:`~osprey_connectors.control_system._gateway_role._selected_role`), so
-    only the software layer holds. That is a supported shape, not an error; the
+    (that is the gateway role the connector selects for such a table), so only
+    the software layer holds. That is a supported shape, not an error; the
     build says so and names the key that adds the second layer.
 
     Walks the connector blocks *config* spells — a machine type the profile does
@@ -585,75 +757,61 @@ def write_gateway_only_warnings(config: Mapping[str, Any]) -> list[str]:
     return warnings
 
 
-def facility_write_warnings(
+def facility_write_errors(
     config: Mapping[str, Any], mcp_servers: Mapping[str, Any] | None = None
 ) -> list[str]:
-    """The facility write lints: undeclared write-looking tools and ``write_tools``.
+    """The facility write lint: undeclared write-looking tools.
 
-    PR-5: on a server that declares ``writes:``, a tool that asks for
-    permission, or whose name carries a destructive marker, and that the list
-    leaves out, is gated as a write anyway (the registry's warning window), so
-    the list is wrong and the build says which tool to add. A server with no
-    list is not judged: it keeps today's whole-server gate.
-
-    PR-5a: a non-empty ``control_system.write_tools`` still gates the tools it
-    names; the warning names the per-server key that replaces it.
-
-    Both are refused in :data:`~osprey.cli.build_profile_load.RETIRED_WRITE_KEYS_REFUSED_FROM`;
-    that release moves this call to the deploy-aware errors.
+    On a server that declares ``writes:``, a tool that asks for permission, or
+    whose name carries a destructive marker, and that the list leaves out, is
+    refused, naming the tool to add at the key path the server is spelled
+    under. A server with no list is not judged: its ``hooks`` and
+    ``permissions`` decide.
 
     Reads the profile's loaded *mcp_servers* (``McpServerDef`` or mappings) and
     the ``claude_code.servers`` specs *config* persists; a server named in both
     is judged once, from *mcp_servers*. Takes nested or dotted keys.
     """
-    from osprey.cli.build_profile_load import RETIRED_WRITE_KEYS_REFUSED_FROM
     from osprey.deployment.web_terminals.lint import _nest_dotted
 
     nested = _nest_dotted(config)
-    servers: dict[str, tuple[Any, Any]] = {}
+    servers: dict[str, tuple[str, Any, Any]] = {}
     claude_code = nested.get("claude_code")
     persisted = claude_code.get("servers") if isinstance(claude_code, dict) else None
     if isinstance(persisted, dict):
         for name, spec in persisted.items():
             if isinstance(spec, dict) and spec.get("enabled", True) is not False:
-                servers[str(name)] = (spec.get("permissions"), spec.get("writes"))
+                servers[str(name)] = (
+                    f"config.claude_code.servers.{name}",
+                    spec.get("permissions"),
+                    spec.get("writes"),
+                )
     for name, sdef in (mcp_servers or {}).items():
+        where = f"mcp_servers.{name}"
         if isinstance(sdef, Mapping):
-            servers[str(name)] = (sdef.get("permissions"), sdef.get("writes"))
+            servers[str(name)] = (where, sdef.get("permissions"), sdef.get("writes"))
         else:
             servers[str(name)] = (
+                where,
                 getattr(sdef, "permissions", None),
                 getattr(sdef, "writes", None),
             )
 
-    warnings: list[str] = []
-    for name, (perms, writes) in servers.items():
-        warnings.extend(
-            _undeclared_write_tool_warnings(name, perms, writes, RETIRED_WRITE_KEYS_REFUSED_FROM)
-        )
-
-    control_system = nested.get("control_system")
-    extras = control_system.get("write_tools") if isinstance(control_system, dict) else None
-    if extras:
-        listed = ", ".join(f"`{tool}`" for tool in extras) if isinstance(extras, list) else ""
-        warnings.append(
-            "control_system.write_tools is deprecated: use `mcp_servers.<server>.writes` "
-            "to name a facility server's write tools. "
-            + (f"It still gates {listed} as writes" if listed else "It still gates its tools")
-            + f" until it is refused in {RETIRED_WRITE_KEYS_REFUSED_FROM}."
-        )
-    return warnings
+    errors: list[str] = []
+    for name, (where, perms, writes) in servers.items():
+        errors.extend(_undeclared_write_tool_errors(name, perms, writes, where))
+    return errors
 
 
-def _undeclared_write_tool_warnings(name: str, perms: Any, writes: Any, sunset: str) -> list[str]:
-    """One warning per write-looking tool a declaring server leaves out of ``writes:``.
+def _undeclared_write_tool_errors(name: str, perms: Any, writes: Any, where: str) -> list[str]:
+    """One error per write-looking tool a declaring server leaves out of ``writes:``.
 
-    The tools are the gate's own warning window
-    (:func:`osprey.registry.mcp.write_window_tools`), so the lint names exactly
-    the undeclared tools the render gates anyway.
+    The tools are :func:`osprey.registry.mcp.undeclared_write_tools`, the classifier
+    the registry gates by, so the lint names exactly the undeclared tools the
+    render would gate.
     """
     from osprey.bluesky_tool_names import DESTRUCTIVE_MARKERS
-    from osprey.registry.mcp import write_window_tools
+    from osprey.registry.mcp import undeclared_write_tools
 
     if writes is None or not isinstance(writes, (list, tuple)):
         return []
@@ -662,20 +820,18 @@ def _undeclared_write_tool_warnings(name: str, perms: Any, writes: Any, sunset: 
         key: [e for e in perms.get(key) or [] if isinstance(e, str)] for key in ("ask", "allow")
     }
     declared = tuple(str(tool) for tool in writes)
-    warnings: list[str] = []
-    for tool, asked in write_window_tools(name, declared, entries):
+    errors: list[str] = []
+    for tool, asked in undeclared_write_tools(name, declared, entries):
         if asked:
             reason = "asks for permission (`permissions.ask`)"
         else:
             marker = next(m for m in DESTRUCTIVE_MARKERS if m in tool.lower())
             reason = f"has a destructive name (`{marker}`)"
-        warnings.append(
-            f"mcp_servers.{name}: tool `{tool}` {reason} but is not in its `writes:` "
-            "list, so it is gated as a write the list does not declare. Add it to "
-            f"mcp_servers.{name}.writes; a server whose list leaves out such a tool is "
-            f"refused in {sunset}."
+        errors.append(
+            f"{where}: tool `{tool}` {reason} but is not in its `writes:` "
+            f"list. Add it to {where}.writes."
         )
-    return warnings
+    return errors
 
 
 def limits_block_errors(config: Mapping[str, Any]) -> list[str]:
@@ -831,14 +987,20 @@ def limits_block_errors(config: Mapping[str, Any]) -> list[str]:
 def _control_system_value_errors(config: Mapping[str, Any]) -> list[str]:
     """Refuse a retired type name, and a ``serving`` value no reader accepts.
 
-    Four refusals, each naming the line to change:
+    Six refusals, each naming the line to change:
 
     * a ``control_system.type`` value in the retired table — the message is the
       one every refusal of it quotes, naming the new spelling;
     * any ``control_system.connector.<retired>`` block. A leftover block would
       otherwise count as a real machine when ``live`` is derived, and beside
       the facility's own block it makes ``live`` ambiguous;
-    * a ``serving`` value outside the two venues;
+    * a ``serving`` value outside the two venues; a retired one (``served``)
+      is named with the value that replaces it;
+    * a ``serving`` leaf under the stand-in's connector block. The stand-in
+      always runs in its container, so the leaf would be read by nothing;
+    * ``evolve`` or ``response_delay_ms``, which the simulator in process
+      alone reads, on a deployment whose stated type runs ``va`` in its
+      container, or under the stand-in's block;
     * ``serving: in_process`` on a deployment whose stated type is another
       type. A host child for ``va`` on such a deployment states its own type,
       and the leaf would otherwise flip the container ``va`` names into the
@@ -879,7 +1041,31 @@ def _control_system_value_errors(config: Mapping[str, Any]) -> list[str]:
         if value not in SERVING_MODES:
             errors.append(
                 f"The profile's config: block writes `{spelling}` as {value!r}. "
-                f"`{SERVING_KEY}` is {' | '.join(SERVING_MODES)}."
+                f"{serving_value_error(value)}"
+            )
+    standin_serving = f"{_CONNECTOR_PREFIX}.{STANDIN}.{SERVING_LEAF}"
+    for spelling, _value in spelled_values(config, standin_serving):
+        errors.append(
+            f"The profile's config: block writes `{spelling}`. The stand-in always runs "
+            f"in its container ({CONTAINER}); remove `{standin_serving}`."
+        )
+    in_process = any(value == IN_PROCESS for _spelling, value in servings)
+    for leaf in IN_PROCESS_ONLY_LEAVES:
+        if types_stated and not in_process:
+            path = f"{_CONNECTOR_PREFIX}.{VIRTUAL_ACCELERATOR}.{leaf}"
+            for spelling, _value in spelled_values(config, path):
+                errors.append(
+                    f"The profile's config: block writes `{spelling}`. `{path}` is read by "
+                    f"the simulator in process only, and this deployment runs `va` in its "
+                    f"container ({CONTAINER}); remove it, or write "
+                    f"`{SERVING_KEY}: {IN_PROCESS}`."
+                )
+        path = f"{_CONNECTOR_PREFIX}.{STANDIN}.{leaf}"
+        for spelling, _value in spelled_values(config, path):
+            errors.append(
+                f"The profile's config: block writes `{spelling}`. The stand-in always runs "
+                f"in its container ({CONTAINER}), and `{leaf}` is read by the simulator in "
+                f"process only; remove `{path}`."
             )
     foreign = sorted(
         {
@@ -893,7 +1079,7 @@ def _control_system_value_errors(config: Mapping[str, Any]) -> list[str]:
             f"The profile's config: block writes `{SERVING_KEY}: {IN_PROCESS}` on a "
             f"deployment whose control_system.type is {', '.join(repr(t) for t in foreign)}: "
             f"the simulator runs in process only on a deployment whose own type is "
-            f"`{VIRTUAL_ACCELERATOR}`; on this deployment `va` is the served container."
+            f"`{VIRTUAL_ACCELERATOR}`; on this deployment `va` runs in its container."
         )
     return errors
 
@@ -1277,3 +1463,83 @@ def _parse_env_var_name(value: Any, label: str, problems: list[str]) -> str | No
         )
         return None
     return value
+
+
+def declared_engine_serving_errors(
+    config: Mapping[str, Any], records: Any, declared: Mapping[str, str]
+) -> list[str]:
+    """Refuse a served model on a declared engine that the simulator runs in process.
+
+    A declared engine runs only in the virtual accelerator's image, so a model
+    on one cannot be served by the simulator in the agent's own Python. Each
+    connector target the rendered ``control_system:`` section configures is
+    built as the factory builds it (:func:`osprey_connectors.types.resolve_target`)
+    and asked its transport (:func:`osprey_connectors.types.connector_transport`):
+    a section stating no type is the simulator in process, and a target that
+    selects the virtual accelerator is in process when its ``serving`` leaf
+    says so.
+
+    Args:
+        config: The rendered ``config.yml``, as a mapping.
+        records: The build's facility records
+            (:class:`osprey_facility.records.FacilityRecords`).
+        declared: Each declared engine name, with the distribution declaring it.
+
+    Returns:
+        One message per served model on a declared engine, when any target
+        serves the simulator in process; empty otherwise.
+    """
+    from osprey_connectors.honesty import target_section
+    from osprey_connectors.types import (
+        TRANSPORT_IN_PROCESS,
+        configured_targets,
+        connector_transport,
+        resolve_control_system_type,
+        resolve_target,
+    )
+    from osprey_facility.engine_packages import DECLARATION_FILE
+    from osprey_facility.served import resolve_served
+
+    if not declared:
+        return []
+    section = config.get(_CONTROL_SYSTEM_KEY)
+    section = section if isinstance(section, dict) else {}
+    in_process: list[str] = []
+    for target in configured_targets(section):
+        try:
+            connector_type = resolve_target(section, target)
+        except ValueError:
+            continue
+        typed = (
+            section
+            if resolve_control_system_type(section) == connector_type
+            else target_section(section, connector_type)
+        )
+        try:
+            transport = connector_transport(typed, connector_type)
+        except ValueError:
+            continue
+        if transport != TRANSPORT_IN_PROCESS:
+            continue
+        if not section.get("type"):
+            in_process.append(f"`{target}` (control_system states no type)")
+        else:
+            in_process.append(f"`{target}` ({SERVING_KEY}: {IN_PROCESS})")
+    if not in_process:
+        return []
+
+    served = set(resolve_served(config, records))
+    errors: list[str] = []
+    for model in records.of_kind("model"):
+        name = str(model.get("id"))
+        engine = model.get("engine")
+        if name not in served or engine not in declared:
+            continue
+        errors.append(
+            f"model {name!r} runs on engine {engine!r}, which {declared[engine]} declares in "
+            f"{DECLARATION_FILE}, and control target {', '.join(in_process)} runs the simulator "
+            "in process, in the agent's own Python, where a declared engine never runs.\n"
+            "        Serve the virtual accelerator: deploy it (a `virtual_accelerator:` block) "
+            f"and set `{SERVING_KEY}: {CONTAINER}`, or leave the model out of `simulation.models`."
+        )
+    return errors

@@ -29,7 +29,7 @@ import {
   descriptorTone,
   displayName,
   lockReason,
-  machineKind,
+  targetKind,
   resolvePendingSwitch,
   switchProgress,
   switchProgressLabel,
@@ -43,8 +43,8 @@ import {
   turnOnConfirm,
 } from '../../../src/osprey/interfaces/web_terminal/static/js/control-target-facts.js';
 
-/** The three machine kinds GET publishes as `machine_kind` (C-KIND). */
-const KINDS = ['real', 'rehearsal', 'simulator'];
+/** The three machine kinds GET publishes as `target_kind` (C-KIND). */
+const KINDS = ['real', 'rehearsal', 'virtual'];
 
 describe('KIND_READ_PHRASES', () => {
   test('covers exactly the kinds KIND_WORDS names', () => {
@@ -58,7 +58,7 @@ describe('KIND_READ_PHRASES', () => {
 /* ---- the kind vocabulary (C-KIND, C-WORDS) ------------------------------ */
 
 describe('kind words', () => {
-  test('every kind table is keyed on real | rehearsal | simulator', () => {
+  test('every kind table is keyed on real | rehearsal | virtual', () => {
     // One vocabulary for the wire, the tables and the stylesheet: a table
     // still keyed on the old live/standin/va would name nothing.
     expect(Object.keys(KIND_WORDS).sort()).toEqual([...KINDS].sort());
@@ -70,12 +70,12 @@ describe('kind words', () => {
     expect(KIND_WORDS).toEqual({
       real: 'Live',
       rehearsal: 'Rehearsal',
-      simulator: 'Simulator',
+      virtual: 'Virtual',
     });
     expect(KIND_BANNERS).toEqual({
       real: 'Live — writes move hardware',
       rehearsal: 'Rehearsal — nothing moves',
-      simulator: 'Simulator — nothing moves',
+      virtual: 'Virtual — nothing moves',
     });
     expect(TURN_ON_SENTENCE).toBe(
       'Runs already going — a sandbox run or a notebook cell — keep the state they started with; the next one follows.'
@@ -85,29 +85,29 @@ describe('kind words', () => {
     );
   });
 
-  test('machineKind reads machine_kind, never the target name or the label', () => {
-    expect(machineKind({ machine_kind: 'rehearsal', target: 'standin' })).toBe('rehearsal');
-    expect(machineKind({ machine_kind: 'simulator', target: 'va' })).toBe('simulator');
+  test('targetKind reads target_kind, never the target name or the label', () => {
+    expect(targetKind({ target_kind: 'rehearsal', target: 'standin' })).toBe('rehearsal');
+    expect(targetKind({ target_kind: 'virtual', target: 'va' })).toBe('virtual');
     // A `standin` no live server vouched for is the real machine: GET says so,
     // and nothing here second-guesses it from the name or the label.
     expect(
-      machineKind({ machine_kind: 'real', target: 'standin', label: 'Rehearsal — nothing moves' })
+      targetKind({ target_kind: 'real', target: 'standin', label: 'Rehearsal — nothing moves' })
     ).toBe('real');
     // No kind at all fails toward the loud answer.
-    expect(machineKind({ target: 'standin', label: 'Rehearsal — nothing moves' })).toBe('real');
-    expect(machineKind({ target: 'va', real_machine: false })).toBe('real');
-    expect(machineKind({ machine_kind: 'live' })).toBe('real');
+    expect(targetKind({ target: 'standin', label: 'Rehearsal — nothing moves' })).toBe('real');
+    expect(targetKind({ target: 'va' })).toBe('real');
+    expect(targetKind({ target_kind: 'live' })).toBe('real');
   });
 
   test('a non-live standin reads as the real machine, never "Rehearsal"', () => {
-    const row = { target: 'standin', machine_kind: 'real', label: 'Rehearsal — nothing moves' };
-    expect(displayName(row, machineKind(row))).toBe('Live');
+    const row = { target: 'standin', target_kind: 'real', label: 'Rehearsal — nothing moves' };
+    expect(displayName(row, targetKind(row))).toBe('Live');
   });
 
   test('only the real machine’s descriptor is a hazard', () => {
     expect(descriptorTone({}, 'real')).toBe('hazard');
     expect(descriptorTone({}, 'rehearsal')).toBeNull();
-    expect(descriptorTone({}, 'simulator')).toBeNull();
+    expect(descriptorTone({}, 'virtual')).toBeNull();
     expect(descriptor({ reason: 'gateways_missing' }, 'real')).toBe('Not set up yet');
     expect(descriptorTone({ reason: 'gateways_missing' }, 'real')).toBeNull();
   });
@@ -181,13 +181,13 @@ const ARMED = /** @type {const} */ (['asked', 'allowed']);
 const CONFIRM_BANNERS = {
   real: 'Live — writes move hardware',
   rehearsal: 'Rehearsal — nothing moves',
-  simulator: 'Simulator — nothing moves',
+  virtual: 'Virtual — nothing moves',
 };
 
 describe('turnOnConfirm', () => {
   // Every cell of the matrix: both armed positions on all three machine kinds.
   describe.each(KINDS)('on the %s', (kind) => {
-    const row = { target: 'one', machine_kind: kind };
+    const row = { target: 'one', target_kind: kind };
     const name = KIND_WORDS[kind];
 
     test('a move to asked names the machine and says writes still prompt', () => {
@@ -232,8 +232,8 @@ describe('turnOnConfirm', () => {
 
   test('a move naming no position is the quieter promise', () => {
     // The position lands in the title, so nothing but `allowed` may read as it.
-    expect(turnOnConfirm({ target: 'va' }, 'simulator').title).toBe(
-      'Set writes to asked on Simulator?'
+    expect(turnOnConfirm({ target: 'va' }, 'virtual').title).toBe(
+      'Set writes to asked on Virtual?'
     );
   });
 });
@@ -258,7 +258,7 @@ describe('switchConfirm', () => {
       expect(spec.live).toBe('Live — writes move hardware');
     }
     expect(switchConfirm(row, 'rehearsal', 'allowed').live).toBe('Rehearsal — nothing moves');
-    expect(switchConfirm(row, 'simulator', 'allowed').live).toBe('Simulator — nothing moves');
+    expect(switchConfirm(row, 'virtual', 'allowed').live).toBe('Virtual — nothing moves');
   });
 
   test('promises reads alone, with no banner, on a word that cannot write', () => {
@@ -289,7 +289,7 @@ describe('lockReason', () => {
   /** @param {object} [o] */
   const rowOf = (o = {}) => ({
     target: 'standin',
-    machine_kind: 'rehearsal',
+    target_kind: 'rehearsal',
     switch: 'off',
     write_allowed: false,
     write_reason: 'switch_off',

@@ -311,7 +311,7 @@ def check_vocabulary(
     """
     from osprey.services.ariel_search.config import VocabularyConfig
     from osprey.services.ariel_search.vocabulary import load_vocabulary
-    from osprey.utils.config_paths import resolve_config_relative_path
+    from osprey.utils.config_paths import resolve_facility_file_path
 
     block = config_dict.get("vocabulary")
     if not isinstance(block, dict):
@@ -336,7 +336,7 @@ def check_vocabulary(
         if not resolved.is_absolute():
             resolved = (Path.cwd() / resolved).resolve()
     elif vocabulary_config.path:
-        resolved = resolve_config_relative_path(vocabulary_config.path, config_dir)
+        resolved = resolve_facility_file_path(vocabulary_config.path, config_dir)
     else:
         return {
             "status": "error",
@@ -1275,7 +1275,7 @@ async def run_watch(
     if not config.ingestion or not config.ingestion.source_url:
         raise ValueError(
             "No ingestion source configured. "
-            "Set ingestion.source_url in config.yml or use --source."
+            "Set ariel.ingestion.source_url under `config:` in profile.yml, or use --source."
         )
     _resolve_entry_expander(config, progress)
 
@@ -3844,6 +3844,39 @@ async def logbook_entry_count(config_dict: dict, *, store_deadline_s: float | No
     service = await create_ariel_service(config, store_deadline_s=store_deadline_s)
     async with service:
         return await service.repository.count_entries()
+
+
+async def ingested_entry_count(config_dict: dict, *, store_deadline_s: float | None = None) -> int:
+    """How many entries the logbook holds that came from a facility logbook.
+
+    Counts every entry whose ``source_system`` is not one of
+    :data:`~osprey.services.ariel_search.entry_url.ARIEL_ONLY_SOURCE_SYSTEMS`:
+    ingested entries, and entries written through a facility adapter. A logbook
+    where this is zero holds only scenario entries and entries written on the
+    deployment itself. Migrations must already have run (call
+    :func:`run_migrate` first).
+
+    Args:
+        config_dict: ARIEL config dict (``ARIELConfig.from_dict`` shape).
+
+    Returns:
+        The number of facility entries.
+    """
+    from osprey.services.ariel_search.database.connection import create_connection_pool
+    from osprey.services.ariel_search.entry_url import ARIEL_ONLY_SOURCE_SYSTEMS
+
+    config = _ariel_config(config_dict)
+    pool = await create_connection_pool(config.database, deadline_s=store_deadline_s)
+    try:
+        async with pool.connection() as conn, conn.cursor() as cur:
+            await cur.execute(
+                "SELECT count(*) FROM enhanced_entries WHERE NOT (source_system = ANY(%s))",
+                (list(ARIEL_ONLY_SOURCE_SYSTEMS),),
+            )
+            row = await cur.fetchone()
+    finally:
+        await pool.close()
+    return int(row[0]) if row else 0
 
 
 async def seed_logbook_entries(

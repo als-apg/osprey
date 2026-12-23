@@ -27,6 +27,7 @@ from osprey.cli.build_profile_model import SERVICE_AXES
 from osprey.cli.build_profile_presets import bundled_service_names
 from osprey.cli.build_profile_resolve import resolve_build_profile
 from osprey_connectors.errors import BuildProfileError
+from tests.cli._profiles import validation_errors
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PRESET_DIR = REPO_ROOT / "src" / "osprey" / "profiles" / "presets"
@@ -66,17 +67,17 @@ def test_a_lane_instance_is_closed_against_its_familys_rows(lane: str) -> None:
     assert "did you mean 'plan_dir'?" in message
 
 
-def test_a_second_stand_in_instance_is_closed_against_the_live_standin_rows() -> None:
-    assert service_family("live_standin") == "live_standin"
-    _parse({"services.live_standin": {"path": "./services/virtual_accelerator", "port": 5066}})
+def test_a_second_stand_in_instance_is_closed_against_the_standin_rows() -> None:
+    assert service_family("standin") == "standin"
+    _parse({"services.standin": {"path": "./services/virtual_accelerator", "port": 5066}})
 
     # `pva_port` is a row of the baseline instance, not of the stand-in.
     with pytest.raises(BuildProfileError) as caught:
-        _parse({"services.live_standin.pva_port": 5076})
+        _parse({"services.standin.pva_port": 5076})
 
     message = str(caught.value)
-    assert "Unknown services.live_standin key(s): 'pva_port'" in message
-    for key in _rows_under("services.live_standin") | SERVICE_AXES:
+    assert "Unknown services.standin key(s): 'pva_port'" in message
+    for key in _rows_under("services.standin") | SERVICE_AXES:
         assert key in message
 
 
@@ -97,6 +98,55 @@ def test_a_generic_axis_passes_on_every_bundled_service(axis: str, value: Any) -
     assert axis in SERVICE_AXES
     for name in sorted(bundled_service_names()):
         reject_unknown_closed_config_keys({f"services.{name}.{axis}": value})
+
+
+def test_mounts_is_the_server_fleets_axis_alone() -> None:
+    mounts = [{"source": "/nfs/controls/roster", "target": "/roster"}]
+    assert "mounts" not in SERVICE_AXES
+    _parse({"services.server_fleet.mounts": mounts})
+    _parse({"services": {"server_fleet": {"mounts": mounts}}})
+
+    for name in sorted(bundled_service_names() - {"server_fleet"}):
+        with pytest.raises(BuildProfileError) as caught:
+            _parse({f"services.{name}.mounts": mounts})
+        assert f"Unknown services.{name} key(s): 'mounts'" in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    ("mounts", "words"),
+    [
+        ("/nfs/roster", "services.server_fleet.mounts must be a list"),
+        (
+            [{"source": "/nfs/roster", "target": "/roster", "read_only": False}],
+            "mounts[0].read_only is not a key of a mount (source, target): every mount is "
+            "read-only",
+        ),
+        (
+            [{"source": "/nfs/roster", "target": "/roster", "mode": "rw"}],
+            "mounts[0].mode is not a key of a mount",
+        ),
+        (
+            [{"source": "$HOME/roster", "target": "/roster"}],
+            "mounts[0].source may not carry a variable",
+        ),
+        (
+            [{"source": "/nfs/roster", "target": "/app/roster"}],
+            "mounts[0].target is inside /app",
+        ),
+    ],
+)
+@pytest.mark.parametrize("spelling", ["dotted", "dotted-block", "nested"])
+def test_a_malformed_fleet_mount_fails_validation(
+    tmp_path: Path, mounts: Any, words: str, spelling: str
+) -> None:
+    config: dict[str, Any] = {
+        "dotted": {"services.server_fleet.mounts": mounts},
+        "dotted-block": {"services.server_fleet": {"mounts": mounts}},
+        "nested": {"services": {"server_fleet": {"mounts": mounts}}},
+    }[spelling]
+    profile = _parse_profile({"name": "probe", "config": config})
+    errors = [e for e in validation_errors(profile, tmp_path) if "mounts" in e]
+    assert any(words in error for error in errors), errors
 
 
 def test_an_env_variable_below_the_env_row_passes() -> None:
@@ -121,9 +171,8 @@ def test_a_custom_service_with_a_template_directory_keeps_open_sub_keys() -> Non
 
 
 def test_a_malformed_axis_keeps_its_own_message(tmp_path: Path) -> None:
-    (tmp_path / "data").mkdir()
     profile = _parse_profile(
-        {"name": "probe", "data": "data", "config": {"services.gchat_bridge.network": "hostnet"}}
+        {"name": "probe", "config": {"services.gchat_bridge.network": "hostnet"}}
     )
 
     with pytest.raises(BuildProfileError) as caught:

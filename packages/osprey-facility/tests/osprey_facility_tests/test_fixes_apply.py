@@ -1,4 +1,4 @@
-"""fixes.yaml applied by stage S2: set, add and drop, and every fix stop."""
+"""provenance/fixes.yaml applied by stage S2: set, add and drop, and every fix stop."""
 
 from __future__ import annotations
 
@@ -33,11 +33,11 @@ _TREE: dict[str, Any] = {
             "name": "lattice",
             "settings": {"pyat": {"solve": "closed"}},
             "wiring": [
-                {"address": "SR:Q1:SP", "element": "Q1"},
-                {"address": "SR:Q2:SP", "element": "Q2"},
+                {"inputs": [{"address": "SR:Q1:SP"}], "element": "Q1"},
+                {"inputs": [{"address": "SR:Q2:SP"}], "element": "Q2"},
             ],
         },
-        {"name": "booster", "wiring": [{"address": "BR:Q:SP", "element": "Q"}]},
+        {"name": "booster", "wiring": [{"inputs": [{"address": "BR:Q:SP"}], "element": "Q"}]},
     ],
 }
 
@@ -49,7 +49,7 @@ def _fixes(*entries: dict[str, Any]) -> dict[str, Any]:
 def _build(tmp_path: Path, fixes: Any = None, **overrides: Any) -> CombineResult:
     files = {**_TREE, **{k.replace("__", "/"): v for k, v in overrides.items()}}
     if fixes is not None:
-        files["fixes.yaml"] = fixes
+        files["provenance/fixes.yaml"] = fixes
     for rel, data in files.items():
         path = tmp_path / rel
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -111,7 +111,7 @@ class TestSet:
 
     def test_map_slot_conflict_is_cleared_by_a_whole_set(self, tmp_path: Path) -> None:
         authored = [{"name": "lattice", "settings": {"pyat": {"twiss_in": [1, 2]}}}]
-        err = _one(_build(tmp_path / "a", **{"models.yaml": authored}).errors)
+        err = _one(_build(tmp_path / "a", **{"simulation/models.yaml": authored}).errors)
         assert (err.kind, err.record_kind, err.record_id) == ("layer-conflict", "model", "lattice")
         fix = {
             "op": "set",
@@ -126,7 +126,7 @@ class TestSet:
             },
             "why": "Both keys are needed.",
         }
-        result = _build(tmp_path / "b", _fixes(fix), **{"models.yaml": authored})
+        result = _build(tmp_path / "b", _fixes(fix), **{"simulation/models.yaml": authored})
         assert result.errors == []
         assert _record(result, "models", "lattice")["settings"] == {
             "pyat": {"solve": "closed", "twiss_in": [1, 2]}
@@ -163,7 +163,8 @@ class TestSet:
         [
             ("device", "Q1", {"ordinalInModel": 1}),
             ("device", "Q1", {"groups": ["SR/QUAD"]}),
-            ("wiring", "lattice/SR:Q1:SP", {"default": 1.0}),
+            ("wiring", "lattice/Q1/Q1", {"direction": "write"}),
+            ("wiring", "lattice/Q1/Q1", {"inputs": [{"address": "SR:Q1:SP", "default": 1.0}]}),
         ],
     )
     def test_set_of_a_computed_slot_is_fix_computed(
@@ -177,7 +178,7 @@ class TestSet:
         fix = {"op": "set", "kind": "device", "id": "BPM9", "fields": {"class": "X"}, "why": "x"}
         err = _one(_build(tmp_path, _fixes(fix)).errors)
         assert (err.kind, err.record_id) == ("fix-authored", "BPM9")
-        assert err.remedy == "edit data/facility/records/devices.yaml"
+        assert err.remedy == "edit facility/records/devices.yaml"
 
 
 class TestAdd:
@@ -204,12 +205,17 @@ class TestAdd:
             "op": "add",
             "kind": "model",
             "id": "linac",
-            "record": {"engine": "pyat", "wiring": [{"address": "LN:Q:SP", "element": "Q"}]},
+            "record": {
+                "engine": "pyat",
+                "wiring": [{"inputs": [{"address": "LN:Q:SP"}], "element": "Q"}],
+            },
             "why": "Not exported.",
         }
         result = _build(tmp_path, _fixes(fix))
         assert result.errors == []
-        assert [w["id"] for w in _record(result, "models", "linac")["wiring"]] == ["linac/LN:Q:SP"]
+        assert [w["id"] for w in _record(result, "models", "linac")["wiring"]] == [
+            "linac/LN:Q:SP/Q"
+        ]
 
     def test_add_of_a_produced_id_is_fix_duplicate(self, tmp_path: Path) -> None:
         fix = {"op": "add", "kind": "device", "id": "Q1", "record": {}, "why": "x"}
@@ -235,15 +241,15 @@ class TestDrop:
         assert result.errors == []
         assert "SR:Q2:SP" not in _ids(result, "channels")
         wiring = _record(result, "models", "lattice")["wiring"]
-        assert [w["id"] for w in wiring] == ["lattice/SR:Q1:SP"]
-        assert result.dropped[("wiring", "lattice/SR:Q2:SP")]["id"] == "SR:Q2:SP"
+        assert [w["id"] for w in wiring] == ["lattice/Q1/Q1"]
+        assert result.dropped[("wiring", "lattice/SR:Q2:SP/Q2")]["id"] == "SR:Q2:SP"
 
     def test_drop_of_a_model_removes_its_wiring(self, tmp_path: Path) -> None:
         fix = {"op": "drop", "kind": "model", "id": "booster", "why": "Not simulated."}
         result = _build(tmp_path, _fixes(fix))
         assert result.errors == []
         assert _ids(result, "models") == ["lattice"]
-        assert ("wiring", "booster/BR:Q:SP") in result.dropped
+        assert ("wiring", "booster/BR:Q:SP/Q") in result.dropped
 
     def test_drop_of_a_referenced_device_is_fix_referenced(self, tmp_path: Path) -> None:
         fix = {"op": "drop", "kind": "device", "id": "Q2", "why": "x"}
@@ -287,21 +293,24 @@ class TestDrop:
         assert (err.kind, err.record_kind) == ("fix-referenced", "model")
         assert "place BR (span)" in err.detail
 
-    def test_drop_of_a_group_named_by_a_measurement_is_fix_referenced(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize(
+        "quad",
+        [
+            pytest.param("SR/QUAD", id="named_alone"),
+            pytest.param(["SR/OTHER", "SR/QUAD"], id="inside_a_role_list"),
+        ],
+    )
+    def test_drop_of_a_group_named_by_a_measurement_is_fix_referenced(
+        self, tmp_path: Path, quad: str | list[str]
+    ) -> None:
         fix = {"op": "drop", "kind": "group", "id": "SR/QUAD", "why": "x"}
-        measurement = {"kinds": ["orm"], "groups": {"quad": "SR/QUAD"}}
-        result = _build(tmp_path, _fixes(fix), **{"measurement__lattice.yaml": measurement})
+        measurement = {"kinds": ["orm"], "groups": {"quad": quad}}
+        result = _build(
+            tmp_path, _fixes(fix), **{"simulation__measurement__lattice.yaml": measurement}
+        )
         err = _one(result.errors)
         assert (err.kind, err.record_kind) == ("fix-referenced", "group")
-        assert "measurement/lattice.yaml (groups)" in err.detail
-
-    def test_drop_of_a_group_inside_a_role_list_is_fix_referenced(self, tmp_path: Path) -> None:
-        fix = {"op": "drop", "kind": "group", "id": "SR/QUAD", "why": "x"}
-        measurement = {"kinds": ["orm"], "groups": {"quad": ["SR/OTHER", "SR/QUAD"]}}
-        result = _build(tmp_path, _fixes(fix), **{"measurement__lattice.yaml": measurement})
-        err = _one(result.errors)
-        assert (err.kind, err.record_kind) == ("fix-referenced", "group")
-        assert "measurement/lattice.yaml (groups)" in err.detail
+        assert "simulation/measurement/lattice.yaml (groups)" in err.detail
 
 
 class TestFixStops:
@@ -309,7 +318,7 @@ class TestFixStops:
         fix = {"op": "drop", "kind": "device", "id": "Q7", "why": "x"}
         err = _one(_build(tmp_path, _fixes(fix)).errors)
         assert (err.kind, err.record_kind, err.record_id) == ("fix-missing", "device", "Q7")
-        assert err.remedy == "remove the fix from fixes.yaml"
+        assert err.remedy == "remove the fix from provenance/fixes.yaml"
 
     def test_fix_missing_names_the_former_addresses_match(self, tmp_path: Path) -> None:
         fix = {"op": "drop", "kind": "channel", "id": "SR:Q2:OLD", "why": "x"}
@@ -337,7 +346,7 @@ class TestFixStops:
     def test_malformed_fixes_file_is_source_invalid(self, tmp_path: Path, fixes: Any) -> None:
         err = _one(_build(tmp_path, fixes).errors)
         assert (err.kind, err.record_kind) == ("source-invalid", "path")
-        assert err.sources == ("fixes.yaml",)
+        assert err.sources == ("provenance/fixes.yaml",)
 
 
 def test_permuted_fixes_give_a_byte_equal_document(tmp_path: Path) -> None:
@@ -360,8 +369,8 @@ def test_a_wiring_add_before_its_model_add_builds_in_either_order(tmp_path: Path
         {
             "op": "add",
             "kind": "wiring",
-            "id": "transfer/TL:Q:SP",
-            "record": {"element": "Q"},
+            "id": "transfer/TL:Q:SP/Q",
+            "record": {"element": "Q", "inputs": [{"address": "TL:Q:SP"}]},
             "why": "a",
         },
         {"op": "add", "kind": "model", "id": "transfer", "record": {}, "why": "b"},
@@ -384,4 +393,4 @@ def test_a_record_two_drops_remove_names_the_same_fix_in_either_order(tmp_path: 
         result = _build(tmp_path / str(index), _fixes(*order))
         dropped.append(result.dropped)
     assert dropped[0] == dropped[1]
-    assert dropped[0][("wiring", "lattice/SR:Q2:SP")]["id"] == "SR:Q2:SP"
+    assert dropped[0][("wiring", "lattice/SR:Q2:SP/Q2")]["id"] == "SR:Q2:SP"

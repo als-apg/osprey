@@ -83,6 +83,16 @@ def test_a_test_outside_tier2_may_carry_either_tier_or_none():
         assert agentic_tiers.item_problem(item, E2E_ROOT) is None
 
 
+def test_a_tier_1_test_may_not_carry_a_rerun_marker():
+    path = E2E_ROOT / "test_x.py"
+    flaky = pytest.mark.flaky(reruns=2).mark
+    tier1 = _item(path, agentic=_agentic(**COMPLETE), flaky=flaky)
+    tier2 = _item(path, agentic=_agentic(**{**COMPLETE, "tier": 2}), flaky=flaky)
+
+    assert "tier 1 carries flaky" in agentic_tiers.item_problem(tier1, E2E_ROOT)
+    assert agentic_tiers.item_problem(tier2, E2E_ROOT) is None
+
+
 def test_agentic_and_harness_on_one_test_is_refused():
     item = _item(
         E2E_ROOT / "test_x.py",
@@ -122,10 +132,11 @@ class TestTheSwitchBuildFollowsTheCell:
     board cell forces. Outside the board they keep the pair CI uses."""
 
     def _built_with(self, monkeypatch, tmp_path) -> dict[str, str]:
+        from tests.e2e import project_build
         from tests.e2e import test_target_switch_agentic as switch
 
         calls = []
-        monkeypatch.setattr(switch, "_run_osprey", lambda verb, args, **_k: calls.append(args))
+        monkeypatch.setattr(project_build, "_run_verb", lambda verb, args, **_k: calls.append(args))
         monkeypatch.setattr(switch, "_profile_edits", lambda **_k: {})
         with contextlib.suppress(Exception):  # the steps after init need a real render
             switch._init_and_build(tmp_path, bench_port=1, va_port=2)

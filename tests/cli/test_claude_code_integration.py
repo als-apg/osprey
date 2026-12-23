@@ -15,6 +15,7 @@ from jinja2 import TemplateRuntimeError
 from osprey.build.modes import VALID_CHANNEL_FINDER_MODES
 from osprey.cli.init_cmd import init
 from osprey.cli.templates.manager import TemplateManager
+from osprey.cli.templates.person_text import person_text_deny
 from osprey.facility.views.facts import zero_source_facts
 from osprey.utils.workspace import CHAT_UPLOADS_SUBDIR
 from osprey_connectors.errors import BuildProfileError
@@ -24,7 +25,7 @@ from osprey_connectors.workspace import (
     agent_data_base_dir,
     resolve_shared_data_root,
 )
-from tests._preset_data import bundle_data_root
+from tests._preset_data import bundle_source_root
 from tests.cli._lifecycle_build import invoke_build
 from tests.cli._template_projects import create_project_with_manifest
 
@@ -40,6 +41,27 @@ def _init_and_build(runner: CliRunner, repo_dir):
     return init_result, build_result
 
 
+def _instruction_section(project_dir, heading: str) -> str:
+    """The piece of the composed ``CLAUDE.md`` that opens with *heading*, up to the next top-level heading."""
+    claude_md = (project_dir / "CLAUDE.md").read_text()
+    start = claude_md.find(heading + "\n")
+    assert start != -1, f"{heading!r} is not in CLAUDE.md"
+    end = claude_md.find("\n# ", start + 1)
+    return claude_md[start : end if end != -1 else len(claude_md)]
+
+
+def _skill(project_dir, name: str) -> str:
+    """The rendered text of the bundled skill *name*."""
+    return (project_dir / ".claude" / "skills" / name / "SKILL.md").read_text()
+
+
+def _connections_skill(project_dir) -> str:
+    """The rendered per-connection detail of the control-system safety text."""
+    return (
+        project_dir / ".claude" / "skills" / "control-system-connections" / "SKILL.md"
+    ).read_text()
+
+
 class TestAgentModelLine:
     """Each rendered agent names the model its spec gives it, or no model at all."""
 
@@ -52,7 +74,7 @@ class TestAgentModelLine:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"default_provider": "anthropic", "channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         agents = sorted((project_dir / ".claude" / "agents").glob("*.md"))
@@ -69,7 +91,7 @@ class TestAgentModelLine:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         agents = sorted((project_dir / ".claude" / "agents").glob("*.md"))
@@ -92,15 +114,19 @@ class TestClaudeCodeIntegrationDefault:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         # All core files should exist
         assert (project_dir / ".mcp.json").exists()
         assert (project_dir / "CLAUDE.md").exists()
         assert (project_dir / ".claude" / "settings.json").exists()
-        assert (project_dir / ".claude" / "rules" / "safety.md").exists()
-        assert (project_dir / ".claude" / "rules" / "error-handling.md").exists()
+        # The bundled rule texts are composed into CLAUDE.md, never written
+        # as rule files of their own.
+        claude_md = (project_dir / "CLAUDE.md").read_text()
+        assert "# Safety Rules" in claude_md
+        assert "# Error-Handling Protocol" in claude_md
+        assert not (project_dir / ".claude" / "rules").exists()
         assert (project_dir / ".claude" / "hooks" / "osprey_writes_check.py").exists()
         assert (project_dir / ".claude" / "hooks" / "osprey_limits.py").exists()
         assert (project_dir / ".claude" / "hooks" / "osprey_approval.py").exists()
@@ -115,7 +141,7 @@ class TestClaudeCodeIntegrationDefault:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         assert (project_dir / ".mcp.json").exists()
@@ -135,7 +161,7 @@ class TestClaudeCodeFileContents:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
     def test_mcp_json_is_valid_json(self, project_dir):
@@ -371,7 +397,7 @@ class TestClaudeCodeFileContents:
     def test_claude_md_has_identity_and_agents(self, project_dir):
         """CLAUDE.md has forceful identity and agent roster."""
         content = (project_dir / "CLAUDE.md").read_text()
-        assert "never fabricated" in content
+        assert "never fabricated" in " ".join(content.split())
         assert "## Agents" in content
         assert "Delegate" in content
 
@@ -382,16 +408,16 @@ class TestClaudeCodeFileContents:
         assert "config.yml" not in content
 
     def test_safety_rules_md_loads_unconditionally(self, project_dir):
-        """safety.md has no paths restriction (loads at startup, not conditionally)."""
-        content = (project_dir / ".claude" / "rules" / "safety.md").read_text()
+        """The safety piece is composed into CLAUDE.md, which loads at startup."""
+        content = _instruction_section(project_dir, "# Safety Rules")
         assert "paths:" not in content
         # The rule points at the agent-data root by its config key rather than
         # by a literal path, so moving base_dir does not silently stale it.
         assert "agent_data.base_dir" in content
 
     def test_safety_rules_md_has_confinement(self, project_dir):
-        """safety.md includes MCP-only confinement and channel write safety."""
-        content = (project_dir / ".claude" / "rules" / "safety.md").read_text()
+        """The safety piece includes MCP-only confinement and channel write safety."""
+        content = _instruction_section(project_dir, "# Safety Rules")
         assert "EXCLUSIVELY through MCP tools" in content
         assert "Channel Write Safety" in content
         assert "NEVER write to control system channels" in content
@@ -411,7 +437,7 @@ class TestClaudeCodeAcrossTemplates:
             output_dir=tmp_path,
             data_bundle=data_bundle,
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root(data_bundle),
+            repo_root=bundle_source_root(data_bundle),
         )
 
         assert (project_dir / ".mcp.json").exists()
@@ -437,7 +463,7 @@ class TestClaudeCodeGitignore:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         gitignore = (project_dir / ".gitignore").read_text()
@@ -509,23 +535,6 @@ class TestClaudeCodeManifest:
 class TestChannelFinderAgent:
     """Test channel-finder agent generation."""
 
-    def test_demo_generates_agent_file(self, tmp_path):
-        """demo template produces .claude/agents/channel-finder.md."""
-        manager = TemplateManager()
-        project_dir = create_project_with_manifest(
-            manager,
-            project_name="agent-test",
-            output_dir=tmp_path,
-            data_bundle="demo",
-            context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
-        )
-
-        agent_path = project_dir / ".claude" / "agents" / "channel-finder.md"
-        assert agent_path.exists()
-        content = agent_path.read_text()
-        assert len(content.strip()) > 0, "Agent file should not be empty"
-
     def test_agent_has_correct_frontmatter(self, tmp_path):
         """Agent file has YAML frontmatter with name, description, maxTurns, mcpServers."""
         manager = TemplateManager()
@@ -535,7 +544,7 @@ class TestChannelFinderAgent:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         content = (project_dir / ".claude" / "agents" / "channel-finder.md").read_text()
@@ -584,7 +593,7 @@ class TestChannelFinderAgent:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": mode},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         content = (project_dir / ".claude" / "agents" / "channel-finder.md").read_text()
@@ -602,7 +611,7 @@ class TestChannelFinderAgent:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
         content = (project_dir / ".claude" / "agents" / "channel-finder.md").read_text()
         assert "submit_response" in content
@@ -619,7 +628,7 @@ class TestChannelFinderAgent:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         data = json.loads((project_dir / ".claude" / "settings.json").read_text())
@@ -638,7 +647,7 @@ class TestChannelFinderAgent:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         data = json.loads((project_dir / ".mcp.json").read_text())
@@ -653,7 +662,7 @@ class TestChannelFinderAgent:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         assert not (project_dir / ".claude" / "rules" / "channel_finding.md").exists()
@@ -745,7 +754,7 @@ class TestGraphParadigmRender:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "graph"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
     def test_graph_render_tools_are_backed_by_permissions(self, tmp_path):
@@ -773,23 +782,7 @@ class TestGraphParadigmRender:
 
 
 class TestLogbookSearchAgent:
-    """Test logbook-search agent generation."""
-
-    def test_agent_file_generated(self, tmp_path):
-        """All templates produce .claude/agents/logbook-search.md (unconditional)."""
-        manager = TemplateManager()
-        project_dir = create_project_with_manifest(
-            manager,
-            project_name="logbook-test",
-            output_dir=tmp_path,
-            data_bundle="demo",
-            context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
-        )
-        agent_path = project_dir / ".claude" / "agents" / "logbook-search.md"
-        assert agent_path.exists()
-        content = agent_path.read_text()
-        assert len(content.strip()) > 0
+    """Test logbook-search agent generation (every template produces it, unconditionally)."""
 
     def test_agent_has_correct_frontmatter(self, tmp_path):
         """Agent file has YAML frontmatter with name, description, disallowedTools."""
@@ -800,7 +793,7 @@ class TestLogbookSearchAgent:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
         content = (project_dir / ".claude" / "agents" / "logbook-search.md").read_text()
         assert "name: logbook-search" in content
@@ -818,7 +811,7 @@ class TestLogbookSearchAgent:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
         content = (project_dir / ".claude" / "agents" / "logbook-search.md").read_text()
         assert "submit_response" in content
@@ -833,7 +826,7 @@ class TestLogbookSearchAgent:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
         data = json.loads((project_dir / ".claude" / "settings.json").read_text())
         assert "Task(logbook-search)" in data["permissions"]["allow"]
@@ -850,7 +843,7 @@ class TestLogbookSearchAgent:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
         content = (project_dir / "CLAUDE.md").read_text()
         assert "logbook-search" in content
@@ -859,22 +852,6 @@ class TestLogbookSearchAgent:
 
 class TestLogbookDeepResearchAgent:
     """Test logbook-deep-research agent generation."""
-
-    def test_agent_file_generated(self, tmp_path):
-        """All templates produce .claude/agents/logbook-deep-research.md."""
-        manager = TemplateManager()
-        project_dir = create_project_with_manifest(
-            manager,
-            project_name="deep-research-test",
-            output_dir=tmp_path,
-            data_bundle="demo",
-            context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
-        )
-        agent_path = project_dir / ".claude" / "agents" / "logbook-deep-research.md"
-        assert agent_path.exists()
-        content = agent_path.read_text()
-        assert len(content.strip()) > 0
 
     def test_agent_has_correct_frontmatter(self, tmp_path):
         """Agent file has correct YAML frontmatter."""
@@ -885,7 +862,7 @@ class TestLogbookDeepResearchAgent:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
         content = (project_dir / ".claude" / "agents" / "logbook-deep-research.md").read_text()
         assert "name: logbook-deep-research" in content
@@ -904,7 +881,7 @@ class TestLogbookDeepResearchAgent:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
         content = (project_dir / ".claude" / "agents" / "logbook-deep-research.md").read_text()
         assert "submit_response" in content
@@ -919,7 +896,7 @@ class TestLogbookDeepResearchAgent:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
         data = json.loads((project_dir / ".claude" / "settings.json").read_text())
         assert "Task(logbook-deep-research)" in data["permissions"]["allow"]
@@ -933,20 +910,21 @@ class TestLogbookDeepResearchAgent:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
         content = (project_dir / "CLAUDE.md").read_text()
         assert "logbook-deep-research" in content
         assert "logbook-search" in content
         # Should have guidance on when to use each
-        assert "complex" in content.lower() or "investigation" in content.lower()
+        assert "**logbook-search** (simple)" in content
+        assert "**logbook-deep-research** (exhaustive)" in content
 
 
 class TestNeverFabricateDataRule:
     """Test that the Never Fabricate Data rule is present."""
 
     def test_safety_md_has_fabrication_rule(self, tmp_path):
-        """safety.md contains the data fabrication rule and cross-references error-handling.md."""
+        """The safety piece carries the data fabrication rule and points at the error-handling protocol."""
         manager = TemplateManager()
         project_dir = create_project_with_manifest(
             manager,
@@ -954,13 +932,13 @@ class TestNeverFabricateDataRule:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
-        content = (project_dir / ".claude" / "rules" / "safety.md").read_text()
+        content = _instruction_section(project_dir, "# Safety Rules")
         assert "Data Integrity" in content
         assert "fabricate" in content
-        assert "error-handling.md" in content
+        assert "Error-Handling Protocol" in content
 
     def test_claude_md_references_data_integrity(self, tmp_path):
         """CLAUDE.md identity asserts data integrity."""
@@ -971,11 +949,11 @@ class TestNeverFabricateDataRule:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         content = (project_dir / "CLAUDE.md").read_text()
-        assert "never fabricated" in content
+        assert "never fabricated" in " ".join(content.split())
 
 
 class TestChannelFinderAwareness:
@@ -990,7 +968,7 @@ class TestChannelFinderAwareness:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         content = (project_dir / "CLAUDE.md").read_text()
@@ -1007,7 +985,7 @@ class TestChannelFinderAwareness:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         content = (project_dir / "CLAUDE.md").read_text()
@@ -1020,18 +998,6 @@ class TestUserOwnedSkipBehavior:
     @pytest.mark.parametrize(
         ("artifact", "relative", "custom_content"),
         [
-            pytest.param(
-                "rules/safety",
-                ".claude/rules/safety.md",
-                "# Custom Safety Rules\nFacility-specific safety.",
-                id="safety",
-            ),
-            pytest.param(
-                "claude-md",
-                "CLAUDE.md",
-                "# My Custom CLAUDE.md\nFacility-specific content.",
-                id="claude_md",
-            ),
             pytest.param("mcp-json", ".mcp.json", '{"mcpServers": {"custom": {}}}', id="mcp_json"),
         ],
     )
@@ -1044,7 +1010,7 @@ class TestUserOwnedSkipBehavior:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         target = project_dir / relative
@@ -1071,7 +1037,7 @@ class TestUserOwnedSkipBehavior:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         assert (project_dir / "CLAUDE.md").exists()
@@ -1096,7 +1062,7 @@ class TestUserOwnedSkipBehavior:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         assert not (project_dir / absent).exists()
@@ -1122,7 +1088,7 @@ class TestProviderEnvBlock:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"default_provider": provider, "channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         data = json.loads((project_dir / ".claude" / "settings.json").read_text())
@@ -1146,7 +1112,7 @@ class TestProviderEnvBlock:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"default_provider": "als-apg", "channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         config = yaml.safe_load((project_dir / "config.yml").read_text())
@@ -1155,7 +1121,7 @@ class TestProviderEnvBlock:
 
 
 class TestProtocolAwareSafetyRules:
-    """Test that control-system-safety.md.j2 renders correctly for each protocol type."""
+    """The control-system core reaches CLAUDE.md, and the connections skill renders per protocol."""
 
     def test_epics_renders_epics_content(self, tmp_path):
         """EPICS config produces EPICS-specific safety rules."""
@@ -1166,7 +1132,7 @@ class TestProtocolAwareSafetyRules:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         # Set control_system.type to epics and regenerate
@@ -1183,7 +1149,7 @@ class TestProtocolAwareSafetyRules:
             manager.template_root, manager.jinja_env, project_dir, ctx
         )
 
-        content = (project_dir / ".claude" / "rules" / "control-system-safety.md").read_text()
+        content = _connections_skill(project_dir)
         assert "EPICS Channel Access" in content
         assert "import aioca" in content
         assert "aioca.caget" in content
@@ -1202,7 +1168,7 @@ class TestProtocolAwareSafetyRules:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         config = yaml.safe_load((project_dir / "config.yml").read_text())
@@ -1218,7 +1184,7 @@ class TestProtocolAwareSafetyRules:
             manager.template_root, manager.jinja_env, project_dir, ctx
         )
 
-        content = (project_dir / ".claude" / "rules" / "control-system-safety.md").read_text()
+        content = _connections_skill(project_dir)
         assert "Tango Controls" in content
         assert "import tango" in content
         assert "DeviceProxy" in content
@@ -1235,7 +1201,7 @@ class TestProtocolAwareSafetyRules:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         config = yaml.safe_load((project_dir / "config.yml").read_text())
@@ -1251,8 +1217,8 @@ class TestProtocolAwareSafetyRules:
             manager.template_root, manager.jinja_env, project_dir, ctx
         )
 
-        content = (project_dir / ".claude" / "rules" / "control-system-safety.md").read_text()
-        assert "Control System Safety — DOOCS" in content
+        content = _connections_skill(project_dir)
+        assert "Control System Connections — DOOCS" in content
         assert "import doocs4py" in content
         assert "doocs4py.get" in content
         assert "doocs4py.set" in content
@@ -1269,7 +1235,7 @@ class TestProtocolAwareSafetyRules:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         config = yaml.safe_load((project_dir / "config.yml").read_text())
@@ -1283,7 +1249,7 @@ class TestProtocolAwareSafetyRules:
             manager.template_root, manager.jinja_env, project_dir, ctx
         )
 
-        content = (project_dir / ".claude" / "rules" / "control-system-safety.md").read_text()
+        content = _connections_skill(project_dir)
         assert "Control System" in content
         assert "direct hardware library calls" in content
         assert "osprey.runtime" in content
@@ -1296,14 +1262,14 @@ class TestProtocolAwareSafetyRules:
         manager = TemplateManager()
         from osprey.cli.templates import claude_code
 
-        for protocol in ["epics", "doocs", "tango", "virtual_accelerator", "live_standin"]:
+        for protocol in ["epics", "doocs", "tango", "opcua", "virtual_accelerator", "standin"]:
             project_dir = create_project_with_manifest(
                 manager,
                 project_name=f"safety-{protocol}",
                 output_dir=tmp_path / protocol,
                 data_bundle="demo",
                 context={"channel_finder_mode": "hierarchical"},
-                data_root=bundle_data_root("demo"),
+                repo_root=bundle_source_root("demo"),
             )
             config = yaml.safe_load((project_dir / "config.yml").read_text())
             config.setdefault("control_system", {})["type"] = protocol
@@ -1316,11 +1282,16 @@ class TestProtocolAwareSafetyRules:
                 manager.template_root, manager.jinja_env, project_dir, ctx
             )
 
-            content = (project_dir / ".claude" / "rules" / "control-system-safety.md").read_text()
+            content = _connections_skill(project_dir)
             assert "osprey.runtime" in content, f"{protocol}: missing osprey.runtime"
             assert "read_channel" in content, f"{protocol}: missing read_channel"
             assert "write_channel" in content, f"{protocol}: missing write_channel"
             assert content.strip(), f"{protocol}: rendered empty"
+            core = _instruction_section(project_dir, "# Control System Safety")
+            assert "the `osprey.runtime` API" in core, f"{protocol}: core missing"
+            assert "`RAW_CLIENT_WRITE`" in core, f"{protocol}: core lost the raw-client refusal"
+            has_opcua_piece = "# OPC UA Safety" in (project_dir / "CLAUDE.md").read_text()
+            assert has_opcua_piece == (protocol == "opcua"), f"{protocol}: OPC UA refusal placement"
 
 
 class TestControlSystemTransportContext:
@@ -1335,7 +1306,7 @@ class TestControlSystemTransportContext:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         config = yaml.safe_load((project_dir / "config.yml").read_text())
@@ -1358,7 +1329,7 @@ class TestControlSystemTransportContext:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         config = yaml.safe_load((project_dir / "config.yml").read_text())
@@ -1385,22 +1356,22 @@ class TestGeneralizedRulesContent:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
-        content = (project_dir / ".claude" / "rules" / "safety.md").read_text()
+        content = _instruction_section(project_dir, "# Safety Rules")
         assert "caput" not in content
         assert "pv.put" not in content
         assert "write_channel" in content
         assert "direct hardware library write call" in content
 
     def test_error_handling_md_no_epics_references(self, tmp_path):
-        """error-handling.md does not reference EPICS-specific terminology.
+        """The error protocol and the diagnose skill use no EPICS-specific terminology.
 
-        Its Connection row names the service from the envelope and reserves
-        "control system" for errors the controls server itself emits — the
-        misattribution in #465 was every Connection-class error being reported
-        as a control-system outage.
+        The skill's Connection row names the service from the envelope and
+        reserves "control system" for errors the controls server itself emits,
+        so a Connection-class error is never reported as a control-system
+        outage by default.
         """
         manager = TemplateManager()
         project_dir = create_project_with_manifest(
@@ -1409,21 +1380,23 @@ class TestGeneralizedRulesContent:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
-        content = (project_dir / ".claude" / "rules" / "error-handling.md").read_text()
+        protocol = _instruction_section(project_dir, "# Error-Handling Protocol")
+        skill = _skill(project_dir, "diagnose")
+        content = protocol + skill
         assert "EPICS channel disconnected" not in content
         assert "archiver appliance status" not in content
         assert "pyepics" not in content
         assert "control system service is unavailable" not in content
-        assert "details.active_target" in content
-        assert "details.subsystem" in content
-        assert "archiver service status" in content
-        assert "direct hardware library" in content
+        assert "details.active_target" in skill
+        assert "details.subsystem" in skill
+        assert "archiver service status" in skill
+        assert "direct hardware library" in protocol
 
     def test_error_handling_md_states_the_partial_answer_rule(self, tmp_path):
-        """The rendered rule tells the agent what a ``missing`` map asks of it."""
+        """The always-on protocol tells every reader what a ``missing`` map asks of it."""
         manager = TemplateManager()
         project_dir = create_project_with_manifest(
             manager,
@@ -1431,14 +1404,14 @@ class TestGeneralizedRulesContent:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
-        content = (project_dir / ".claude" / "rules" / "error-handling.md").read_text()
-        assert "| **Unanswered** |" in content
-        assert "## Partial Answers" in content
-        assert "details.missing" in content
-        assert "Never read a missing entry as zero, empty or done." in content
+        protocol = _instruction_section(project_dir, "# Error-Handling Protocol")
+        assert "## Partial Answers" in protocol
+        assert "details.missing" in protocol
+        assert "Never read a missing entry as zero, empty or done." in protocol
+        assert "| **Unanswered** |" in _skill(project_dir, "diagnose")
 
 
 class TestFacilityPermissions:
@@ -1464,7 +1437,7 @@ class TestFacilityPermissions:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         config = yaml.safe_load((project_dir / "config.yml").read_text())
@@ -1516,7 +1489,7 @@ class TestFacilityPermissions:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
         config = yaml.safe_load((project_dir / "config.yml").read_text())
         config.setdefault("control_system", {})["writes"] = "allowed"
@@ -1550,16 +1523,18 @@ class TestFacilityPermissions:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         data = json.loads((project_dir / ".claude" / "settings.json").read_text())
         deny = data["permissions"]["deny"]
-        # The framework defaults, then the control-context store's two file-tool
-        # rules (absolute and relative), which every render carries and no
-        # permissions config adds or lifts.
+        # The framework defaults, then the person texts' and the control-context
+        # store's file-tool rules (absolute and relative each), which every
+        # render carries and no permissions config adds or lifts.
         assert deny[: len(self.DEFAULT_DENY)] == self.DEFAULT_DENY
-        store_rules = deny[len(self.DEFAULT_DENY) :]
+        person_rules = deny[len(self.DEFAULT_DENY) : len(self.DEFAULT_DENY) + 2]
+        assert person_rules == person_text_deny()
+        store_rules = deny[len(self.DEFAULT_DENY) + 2 :]
         assert len(store_rules) == 2
         assert all(
             rule.startswith("Edit(") and rule.endswith(f"/{STATE_DIR_NAME}/**)")
@@ -1568,13 +1543,13 @@ class TestFacilityPermissions:
 
 
 class TestDataVisualizationRuleGating:
-    """The data-visualization rule is for the main agent's own plot code.
+    """The artifacts skill's plotting section is for the main agent's own plot code.
 
     When the data-visualizer subagent is enabled, CLAUDE.md forbids the main
     agent from calling create_static_plot / create_interactive_plot /
-    create_dashboard / python_execute / Write directly. Shipping a rule that
+    create_dashboard / python_execute / Write directly. Shipping a section that
     teaches the main agent how to use those tools is contradictory context.
-    The rule should render only when the subagent is disabled.
+    The section renders only when the subagent is disabled.
     """
 
     def test_rule_absent_when_data_visualizer_enabled(self, tmp_path):
@@ -1586,7 +1561,7 @@ class TestDataVisualizationRuleGating:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         config = yaml.safe_load((project_dir / "config.yml").read_text())
@@ -1597,15 +1572,16 @@ class TestDataVisualizationRuleGating:
             "this test asserts the rule disappears in that configuration."
         )
 
-        rule_path = project_dir / ".claude" / "rules" / "data-visualization.md"
-        assert not rule_path.exists(), (
-            "data-visualization.md should not be shipped when the data-visualizer "
-            "agent is enabled — the rule teaches the main agent to use tools "
+        skill = _skill(project_dir, "artifacts")
+        assert "## Python Execution" in skill, "precondition: the python server is on"
+        assert "## Plotting" not in skill, (
+            "the plotting section should not render when the data-visualizer "
+            "agent is enabled — it teaches the main agent to use tools "
             "CLAUDE.md explicitly forbids it from calling."
         )
 
     def test_rule_present_when_data_visualizer_disabled(self, tmp_path):
-        """When data-visualizer is disabled, the rule renders with matplotlib + Plotly guidance."""
+        """When data-visualizer is disabled, the skill carries matplotlib + Plotly guidance."""
         manager = TemplateManager()
         project_dir = create_project_with_manifest(
             manager,
@@ -1613,7 +1589,7 @@ class TestDataVisualizationRuleGating:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         config = yaml.safe_load((project_dir / "config.yml").read_text())
@@ -1631,12 +1607,12 @@ class TestDataVisualizationRuleGating:
             manager.template_root, manager.jinja_env, project_dir, ctx
         )
 
-        rule_path = project_dir / ".claude" / "rules" / "data-visualization.md"
-        assert rule_path.exists(), (
-            "data-visualization.md should render when data-visualizer is disabled — "
+        skill = _skill(project_dir, "artifacts")
+        assert "## Plotting" in skill, (
+            "the plotting section should render when data-visualizer is disabled — "
             "the main agent then needs the matplotlib/Plotly guidance for its own code."
         )
-        content = rule_path.read_text()
+        content = skill.split("## Plotting", 1)[1]
         assert "Matplotlib" in content
         assert "Plotly" in content
         assert "save_artifact" in content
@@ -1657,7 +1633,7 @@ class TestDataVisualizerInteractiveDefault:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         agent_path = project_dir / ".claude" / "agents" / "data-visualizer.md"
@@ -1694,9 +1670,11 @@ class TestRenderContextDoesNotFork:
         captured: dict = {}
         real_integration = claude_code.create_claude_code_integration
 
-        def _capture(template_root, jinja_env, project_dir, ctx, allowed_outputs=None):
+        def _capture(template_root, jinja_env, project_dir, ctx, allowed_outputs=None, pieces=None):
             captured.update(ctx)
-            return real_integration(template_root, jinja_env, project_dir, ctx, allowed_outputs)
+            return real_integration(
+                template_root, jinja_env, project_dir, ctx, allowed_outputs, pieces
+            )
 
         monkeypatch.setattr(claude_code, "create_claude_code_integration", _capture)
 
@@ -1706,7 +1684,7 @@ class TestRenderContextDoesNotFork:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         expected = claude_code.config_derived_context({}, tmp_path)
@@ -1766,7 +1744,7 @@ class TestConfigDerivedKeysPrecedeServerResolution:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         monkeypatch.setattr(registry_mcp, "FRAMEWORK_SERVERS", self._framework_servers_with_probe())
@@ -1790,9 +1768,11 @@ class TestConfigDerivedKeysPrecedeServerResolution:
         captured: dict = {}
         real_integration = claude_code.create_claude_code_integration
 
-        def _capture(template_root, jinja_env, project_dir, ctx, allowed_outputs=None):
+        def _capture(template_root, jinja_env, project_dir, ctx, allowed_outputs=None, pieces=None):
             captured.update(ctx)
-            return real_integration(template_root, jinja_env, project_dir, ctx, allowed_outputs)
+            return real_integration(
+                template_root, jinja_env, project_dir, ctx, allowed_outputs, pieces
+            )
 
         monkeypatch.setattr(claude_code, "create_claude_code_integration", _capture)
 
@@ -1802,7 +1782,7 @@ class TestConfigDerivedKeysPrecedeServerResolution:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         assert captured["control_system_transport"]
@@ -1871,7 +1851,7 @@ class TestGraphdbConfiguredContextKey:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         config = yaml.safe_load((project_dir / "config.yml").read_text())
@@ -1894,7 +1874,7 @@ class TestGraphdbConfiguredContextKey:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
         config = yaml.safe_load((project_dir / "config.yml").read_text())
 
@@ -1929,9 +1909,11 @@ class TestGraphdbConfiguredContextKey:
         captured: dict = {}
         real_integration = claude_code.create_claude_code_integration
 
-        def _capture(template_root, jinja_env, project_dir, ctx, allowed_outputs=None):
+        def _capture(template_root, jinja_env, project_dir, ctx, allowed_outputs=None, pieces=None):
             captured.update(ctx)
-            return real_integration(template_root, jinja_env, project_dir, ctx, allowed_outputs)
+            return real_integration(
+                template_root, jinja_env, project_dir, ctx, allowed_outputs, pieces
+            )
 
         monkeypatch.setattr(claude_code, "create_claude_code_integration", _capture)
 
@@ -1947,7 +1929,7 @@ class TestGraphdbConfiguredContextKey:
             output_dir=tmp_path,
             data_bundle="demo",
             context=context,
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
         if has_store:
             config_update_fields(
@@ -1965,7 +1947,7 @@ class TestGraphdbConfiguredContextKey:
                     yaml.safe_load((project_dir / "config.yml").read_text()), project_dir
                 ),
             },
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
             force=True,
         )
 
@@ -2011,7 +1993,7 @@ class TestPhoebusBridgeDefaultContextKey:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
         config = yaml.safe_load((project_dir / "config.yml").read_text())
 
@@ -2072,7 +2054,7 @@ class TestPhoebusAgentAccessContextKey:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
         config = yaml.safe_load((project_dir / "config.yml").read_text())
 

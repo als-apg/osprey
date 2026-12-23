@@ -15,15 +15,24 @@ directions are pinned here, and every failure names the offending row.
 
 The buckets are keyed by the table's own spelling, ``PyTango`` rows included:
 each row a guard patches carries its own answer.
+
+The OPC UA request funnels are a fifth answer, held apart: they carry reads
+too, so they are no row of the table, and an armed run answers each call by
+the request it is handed (:data:`_ARMED_BY_REQUEST`).
 """
 
 from osprey.services.python_executor.write_surface import (
     _ARMED_BLOCKED,
+    _ARMED_BY_REQUEST,
     _ARMED_CA_PROVIDER,
     _ARMED_CHECKED,
     _ARMED_PASSED,
     _ARMED_RPC,
     _CLIENT_WRITE_TARGETS,
+    _OPCUA_CALL_REQUESTS,
+    _OPCUA_WRITE_REQUESTS,
+    _READONLY_WRITE_TARGETS,
+    CLIENT_PACKAGES,
 )
 
 #: The buckets, by the name a failure should print.
@@ -88,8 +97,8 @@ def test_synchronous_group_put_is_in_the_table_and_blocked():
 
 
 def test_rpc_bucket_holds_the_actions_only():
-    """The rpc split covers p4p rpc, pvaPy's ``RpcClient.invoke`` and the Tango
-    command spellings, nothing else."""
+    """The rpc split covers p4p rpc, pvaPy's ``RpcClient.invoke``, the Tango
+    command spellings and the OPC UA method calls, nothing else."""
     assert set(_ARMED_RPC) == {
         *((f"p4p.client.{f}.Context", "rpc") for f in ("raw", "thread", "asyncio", "cothread")),
         *(
@@ -99,7 +108,54 @@ def test_rpc_bucket_holds_the_actions_only():
         ),
         ("PyTango.DeviceProxy", "command_inout"),
         ("pvaccess.RpcClient", "invoke"),
+        ("asyncua.Node", "call_method"),
+        ("asyncua.client.ua_client.UaClient", "call"),
+        ("asyncua.client.ua_session.UaSession", "call"),
+        ("opcua.Node", "call_method"),
+        ("opcua.client.ua_client.UaClient", "call"),
     }
+
+
+def test_every_opcua_write_service_is_blocked():
+    """The session services every asyncua write funnels into, and the delegating
+    copies on ``UaClient`` the connector writes through, are refused outside the
+    write door; nothing of asyncua or python-opcua passes an armed run."""
+    for owner in ("asyncua.client.ua_client.UaClient", "asyncua.client.ua_session.UaSession"):
+        for attr in ("write", "write_attributes"):
+            assert (owner, attr) in _ARMED_BLOCKED
+    assert ("opcua.client.ua_client.UaClient", "write") in _ARMED_BLOCKED
+    assert not any(dotted.startswith(("asyncua.", "opcua.")) for dotted, _attr in _ARMED_PASSED)
+    assert not any(dotted.startswith(("asyncua.", "opcua.")) for dotted, _attr in _ARMED_CHECKED)
+
+
+def test_the_request_funnels_sit_outside_the_table():
+    """A request funnel carries reads as well as writes, so it is answered per
+    request (:data:`_ARMED_BY_REQUEST`) and is no row of the table: a readonly
+    run refuses every table row, and the connector reads through the funnel."""
+    table = set(_table_rows())
+    readonly = {(dotted, attr) for dotted, attrs in _READONLY_WRITE_TARGETS for attr in attrs}
+    for row, reason in _ARMED_BY_REQUEST.items():
+        assert row not in table, f"{row[0]}.{row[1]} is a request funnel, not a table row"
+        assert row not in readonly, f"a readonly run would refuse every read through {row}"
+        assert isinstance(reason, str) and reason.strip(), f"{row} carries no reason"
+        # A readonly run is covered by the import refusal of the funnel's package.
+        assert row[0].split(".")[0] in CLIENT_PACKAGES, row
+    assert {dotted.split(".")[0] for dotted, _attr in _ARMED_BY_REQUEST} == {"asyncua", "opcua"}
+
+
+def test_the_request_services_match_the_blocked_and_rpc_rows():
+    """The requests refused at the funnel are the services the per-method rows refuse."""
+    assert set(_OPCUA_WRITE_REQUESTS) == {
+        "WriteRequest",
+        "HistoryUpdateRequest",
+        "AddNodesRequest",
+        "AddReferencesRequest",
+        "DeleteNodesRequest",
+        "DeleteReferencesRequest",
+    }
+    assert set(_OPCUA_CALL_REQUESTS) == {"CallRequest"}
+    ids = [*_OPCUA_WRITE_REQUESTS.values(), *_OPCUA_CALL_REQUESTS.values()]
+    assert len(ids) == len(set(ids))
 
 
 def test_passed_bucket_holds_the_non_device_writes_only():

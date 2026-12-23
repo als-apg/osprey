@@ -42,6 +42,7 @@ from osprey.services.channel_directory._connectors import (
     Source,
     Unavailable,
     as_payload,
+    is_rehearsal,
     service_targets,
     unavailable_payload,
 )
@@ -59,9 +60,9 @@ from osprey.services.channel_directory.vocabulary import (
 from osprey_connectors import control_context
 from osprey_connectors.archive_targets import archive_targets
 from osprey_connectors.factory import ConnectorFactory
-from osprey_connectors.types import baseline_target, resolve_archiver_type
+from osprey_connectors.types import default_target, resolve_archiver_type
 
-__all__ = ["DirectoryService"]
+__all__ = ["DirectoryService", "Listing"]
 
 logger = logging.getLogger(__name__)
 
@@ -115,6 +116,21 @@ class _TooMany:
         self.reason = f"too many results to filter ({total}); narrow the search"
 
 
+@dataclasses.dataclass(frozen=True)
+class Listing:
+    """Whether the directory lists a name, and the listed names that end with it.
+
+    Attributes:
+        listed: The directory holds a channel called exactly the name.
+        ending: Listed names that end with the name, at most the limit asked for.
+        more: More listed names end with it than ``ending`` holds.
+    """
+
+    listed: bool
+    ending: tuple[str, ...] = ()
+    more: bool = False
+
+
 class DirectoryService:
     """Every channel directory read of one process, for the session's current target.
 
@@ -166,7 +182,7 @@ class DirectoryService:
         at = self._at
         backend, source, reason = await self._resolve("channel_directory")
         if backend is None:
-            return _no_source_page(reason or NO_SOURCE_REASON, target, self._words)
+            return _no_source_page(reason or NO_SOURCE_REASON, target, self._words, self._config)
         origins, alarms, archived, server = _split_filters(fields)
         cut = bool(origins or alarms or archived)
         deadline = self._timeout()
@@ -235,7 +251,7 @@ class DirectoryService:
         at = self._at
         backend, source, reason = await self._resolve("channel_directory")
         if backend is None:
-            return _no_source_count(reason or NO_SOURCE_REASON, target, self._words)
+            return _no_source_count(reason or NO_SOURCE_REASON, target, self._words, self._config)
         origins, alarms, archived, server = _split_filters(fields)
         deadline = self._timeout()
         started = time.monotonic()
@@ -280,7 +296,7 @@ class DirectoryService:
         backend, source, reason = await self._resolve("channel_directory")
         if backend is None:
             payload = unavailable_payload(
-                reason or NO_SOURCE_REASON, target=target, words=self._words
+                reason or NO_SOURCE_REASON, target=target, words=self._words, config=self._config
             )
             return {**payload, "origin": origin, "record": None}
         deadline = self._timeout()
@@ -306,6 +322,37 @@ class DirectoryService:
             "record": record,
         }
 
+    async def listing(self, name: str, *, limit: int) -> Listing | None:
+        """Whether the current target's directory lists *name*, and which listed names end with it.
+
+        Args:
+            name: A channel name, compared exactly as typed.
+            limit: The most names ``ending`` holds.
+
+        Returns:
+            The listing, or ``None`` when the directory cannot say: the target
+            has none, or it did not answer. A name that is listed, or one that
+            holds whitespace or a glob character, is answered without ``ending``.
+        """
+        await self._sync()
+        backend, _source, _reason = await self._resolve("channel_directory")
+        if backend is None:
+            return None
+        deadline = self._timeout()
+        described = await self._bounded(backend.describe(name, deadline), deadline)
+        if isinstance(described, Unavailable):
+            return None
+        if described != Outcome.NOT_LISTED:
+            return Listing(listed=True)
+        if not name or any(char.isspace() or char in "*?=" for char in name):
+            return Listing(listed=False)
+        query = DirectoryQuery(name=f"*{name}", page_size=limit + 1)
+        page = await self._bounded(backend.search(query, deadline), deadline)
+        if isinstance(page, Unavailable) or page.outcome == Outcome.UNAVAILABLE:
+            return Listing(listed=False)
+        ending = [row.name for row in page.rows if row.name.endswith(name) and row.name != name]
+        return Listing(listed=False, ending=tuple(ending[:limit]), more=len(ending) > limit)
+
     async def backend(self, kind: str) -> tuple[Any, Any, str | None]:
         """``(backend, source, None)`` for the current target, ``(None, None, reason)`` when none."""
         await self._sync()
@@ -322,6 +369,24 @@ class DirectoryService:
             if backend is not None and self._snapshot is None:
                 self._snapshot = AlarmSnapshot(backend, target)
         return self._snapshot
+
+    async def warm(self) -> None:
+        """Start the current target's alarm feed, if it has one, without waiting for it.
+
+        A process that serves alarm reads calls this as it comes up: the feed
+        then catches up while nothing is asking, and the first read finds a
+        loaded snapshot, or says the feed is still loading, without having to
+        start it. A feed that cannot be built or started is logged and left to
+        the first read, which answers why.
+        """
+        try:
+            snapshot = await self.snapshot()
+            if snapshot is not None:
+                snapshot.start()
+        except Exception:
+            logger.warning(
+                "the alarm feed could not be started ahead of its first read", exc_info=True
+            )
 
     async def probes(self, kinds: Iterable[str] | None = None) -> dict[str, dict[str, Any]]:
         """Each configured service's probe on the current target, by kind.
@@ -374,7 +439,7 @@ class DirectoryService:
         record = control_context.read_record()
         if record is not None:
             return record.target, record.generation
-        return baseline_target(self._config.get("control_system")), 0
+        return default_target(self._config.get("control_system")), 0
 
     async def _sync(self) -> str:
         """The current target, after dropping what belonged to a previous one."""
@@ -437,12 +502,16 @@ class DirectoryService:
     async def _probe(self, kind: str, target: str) -> dict[str, Any]:
         backend, source, reason = await self._resolve(kind)
         if backend is None:
-            return unavailable_payload(reason or NO_SOURCE_REASON, target=target, words=self._words)
+            return unavailable_payload(
+                reason or NO_SOURCE_REASON, target=target, words=self._words, config=self._config
+            )
         deadline = _seconds(backend.spec.settings.get("timeout_s"), self._timeout())
         if kind == "alarm_state":
             snapshot = await self.snapshot()
             if snapshot is None:  # the target moved during the build
-                return unavailable_payload(NO_SOURCE_REASON, target=target, words=self._words)
+                return unavailable_payload(
+                    NO_SOURCE_REASON, target=target, words=self._words, config=self._config
+                )
             # The snapshot spends the deadline waiting; the grace only bounds a
             # backend that overruns it, so "still loading" stays the backend's word.
             answer = await self._bounded(snapshot.probe(deadline), deadline + _PROBE_GRACE_S)
@@ -527,7 +596,7 @@ class DirectoryService:
             kind="archive",
             target=target,  # type: ignore[arg-type]
             service=resolve_archiver_type(section),
-            rehearsal=target == "standin",
+            rehearsal=is_rehearsal(self._config, target),
         )
         self._archive = (connector, source, None)
         return self._archive
@@ -730,10 +799,10 @@ class DirectoryService:
             self._sets.popitem(last=False)
 
 
-def _no_source_page(reason: str, target: str, words: Words) -> dict[str, Any]:
+def _no_source_page(reason: str, target: str, words: Words, config: object) -> dict[str, Any]:
     """The whole ``DirectoryPage`` a search answers with no source on *target*."""
     return {
-        **unavailable_payload(reason, target=target, words=words),
+        **unavailable_payload(reason, target=target, words=words, config=config),
         "searched": "",
         "request": "",
         "total": None,
@@ -745,9 +814,12 @@ def _no_source_page(reason: str, target: str, words: Words) -> dict[str, Any]:
     }
 
 
-def _no_source_count(reason: str, target: str, words: Words) -> dict[str, Any]:
+def _no_source_count(reason: str, target: str, words: Words, config: object) -> dict[str, Any]:
     """The count a search answers with no source on *target*: ``total`` is ``None``."""
-    return {**unavailable_payload(reason, target=target, words=words), "total": None}
+    return {
+        **unavailable_payload(reason, target=target, words=words, config=config),
+        "total": None,
+    }
 
 
 async def _cancel(tasks: Iterable[asyncio.Task[Any]]) -> None:

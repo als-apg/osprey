@@ -1,0 +1,1 @@
+The framework, `osprey-facility`, `osprey-optimizer` and `pyaml-cs-osprey` require `osprey-connectors>=2026.12.1`, the first release with `osprey_connectors.simulation.engine_runtime`, through which `osprey-facility` now resolves every simulation engine. Against an older release `osprey-facility` cannot import its engine lookup.

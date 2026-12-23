@@ -1,5 +1,5 @@
 # The bluesky-web service owns the browser-facing FastAPI sidecar (see
-# src/osprey/interfaces/bluesky_web/) that serves the operator web panels and
+# the osprey.interfaces.bluesky_web package) that serves the operator web panels and
 # same-origin read-proxies the bluesky bridge.
 # Its image is built from the Dockerfile beside this file unless
 # services.bluesky_web.image names a different image, which this file then runs as
@@ -17,7 +17,7 @@ services:
       # directory — the deployment REPO ROOT (`--project-directory <repo>`, see
       # compose_generator.compose_base_cmd) — never this file's own subdir. So
       # render output is addressed under build/, and the repo's own zones by
-      # their plain names (data/, .env).
+      # their plain names (var/, .env).
       context: ./build/services/bluesky_web
       dockerfile: Dockerfile
       args:

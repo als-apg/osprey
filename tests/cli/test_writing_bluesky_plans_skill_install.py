@@ -71,14 +71,6 @@ class TestWritingBlueskyPlansRegistry:
         assert art.template_path == "claude/skills/writing-bluesky-plans/SKILL.md"
 
 
-class TestWritingBlueskyPlansTemplateExists:
-    """Wiring point 2: the skill bundle template file itself."""
-
-    def test_skill_file_exists(self):
-        path = TEMPLATE_ROOT / "claude" / "skills" / "writing-bluesky-plans" / "SKILL.md"
-        assert path.exists(), f"SKILL.md not found at {path}"
-
-
 class TestWritingBlueskyPlansPresetWiring:
     """Wiring point 3: the preset's ``skills:`` directive."""
 
@@ -100,6 +92,7 @@ class TestWritingBlueskyPlansSkillStructure:
 
     @pytest.fixture()
     def skill_text(self):
+        """Wiring point 2: the skill bundle template file itself."""
         path = TEMPLATE_ROOT / "claude" / "skills" / "writing-bluesky-plans" / "SKILL.md"
         return path.read_text(encoding="utf-8")
 
@@ -162,11 +155,12 @@ class TestWritingBlueskyPlansSkillStructure:
         """The two refusals an author actually hits, with their own remedies.
 
         Quoted close enough to be recognizable when one lands: the load-gate
-        quarantine (writes without a movable field) and the dry-run point-count
-        rejection.
+        quarantine (writes without a movable or triggered field) and the
+        dry-run point-count rejection.
         """
         prose = _prose(skill_text)
-        assert "declares writes: true but no movable channel field in params" in prose
+        assert "declares writes: true but no movable or triggered channel field in params" in prose
+        assert "declares writes: false but params has a triggered channel field" in prose
         assert "dry-run gate:" in prose
         assert "opened a run that declares no point count" in prose
         assert "declares that it moves channels but opened no run" in prose
@@ -209,7 +203,8 @@ class TestWritingBlueskyPlansSkillStructure:
 
     def test_documents_forbidden_imports(self, skill_text):
         for forbidden in ("epics", "os", "subprocess", "ctypes", "importlib", "socket"):
-            assert forbidden in skill_text, f"Missing forbidden import mention: {forbidden}"
+            # Backticked: a bare "os" is also inside "osprey".
+            assert f"`{forbidden}`" in skill_text, f"Missing forbidden import mention: {forbidden}"
 
     def test_documents_ca_pattern_scan(self, skill_text):
         for pattern in ("caput(", "caget(", "_osprey_connector", "write_channel("):

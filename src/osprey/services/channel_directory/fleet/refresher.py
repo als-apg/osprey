@@ -902,12 +902,25 @@ def prepare_read_only_process() -> None:
 
 
 async def _build_connector(control_system: Any, target: str) -> Any:
+    """The connected connector of *target*: its own type's, whatever the baseline is.
+
+    The factory builds the type the section names, so a target of another
+    type is handed the section with that type in place of the baseline's. The
+    baseline's own target keeps the section as written, because restating a
+    type the section leaves unstated would change the simulator's venue.
+    """
     from osprey_connectors.factory import ConnectorFactory, register_builtin_connectors
+    from osprey_connectors.honesty import target_section
+    from osprey_connectors.types import resolve_control_system_type, resolve_target
 
     register_builtin_connectors()  # idempotent; a fresh process has none registered
-    return await ConnectorFactory.create_control_system_connector(
-        control_system, control_target=target
+    connector_type = resolve_target(control_system, target)
+    section = (
+        control_system
+        if resolve_control_system_type(control_system) == connector_type
+        else target_section(control_system, connector_type)
     )
+    return await ConnectorFactory.create_control_system_connector(section, control_target=target)
 
 
 async def _build_directory(config: Mapping[str, Any], target: str, project_dir: Path | None):

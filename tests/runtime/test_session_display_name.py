@@ -29,7 +29,7 @@ VA_SECTION = {
 }
 
 #: A stand-in with no simulator beside it and no real machine named: ``live`` has no answer.
-STANDIN_ONLY_SECTION = {"type": types.LIVE_STANDIN, "connector": {types.LIVE_STANDIN: {}}}
+STANDIN_ONLY_SECTION = {"type": types.STANDIN, "connector": {types.STANDIN: {}}}
 
 
 def _serve(monkeypatch, section):
@@ -99,7 +99,7 @@ class TestDisplayName:
 
     @pytest.mark.usefixtures("va_session")
     async def test_the_virtual_accelerator_is_the_simulator(self):
-        assert await _display_name() == "Simulator"
+        assert await _display_name() == "Virtual"
 
     async def test_the_configured_name_in_the_full_config_wins(self, va_session):
         # The section the session builds its connector from carries no names;

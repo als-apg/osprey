@@ -66,7 +66,7 @@ import {
   contextWritable,
   displayName,
   isPosition,
-  machineKind,
+  targetKind,
   programQualifier,
   reasonPhrase,
   resolvePendingSwitch,
@@ -83,15 +83,14 @@ import { AGENT_ACTIVITY_FRAME } from './activity-format.js';
  * @property {string} target  the config name (`live` / `va` / `standin`) — a
  *   state key, never display text
  * @property {string} label  what the controls server calls that machine
- * @property {string} short_label  the chip's word: LIVE / STAND-IN / VIRTUAL,
- *   derived server-side from `machine_kind`
- * @property {'real'|'rehearsal'|'simulator'} machine_kind  the write verdict's
- *   kind, read from the controls server's published report (C-KIND) — a
- *   stand-in no live server vouched for is `real`
+ * @property {string} short_label  the chip's word: LIVE / REHEARSAL / VIRTUAL,
+ *   derived server-side from `target_kind`
+ * @property {'real'|'rehearsal'|'virtual'} target_kind  the write verdict's
+ *   kind the controls server publishes (C-KIND), or the configuration's
+ *   where no server runs — a stand-in is `rehearsal` only where it is the
+ *   deployment's own
  * @property {string} [display_name]  the deployment's configured name, or `''`
  * @property {string} endpoint
- * @property {boolean} real_machine  true for the facility's own machine AND
- *   for a stand-in. Nothing here keys on it: the kind is `machine_kind`'s
  * @property {boolean} active  the target the deployment stands on
  * @property {boolean} is_baseline
  * @property {boolean} available_now  whether a Switch is offered
@@ -163,6 +162,8 @@ import { AGENT_ACTIVITY_FRAME } from './activity-format.js';
  *   (C-POST)
  * @property {boolean} any_armed  whether any machine's switch is armed for this
  *   login — what enables "Turn all writes off"
+ * @property {number} [write_requests_waiting]  how many programs' write
+ *   requests wait on this login's approval (the sidebar block's count)
  * @property {{readonly_run?: boolean, tier?: string}} [locks]  the locks no
  *   chip gesture lifts
  * @property {TargetRow[]} targets
@@ -993,13 +994,13 @@ function activeRow(state) {
 }
 
 /**
- * The `data-target-kind` value for one row: its `machine_kind`, exactly as GET
+ * The `data-target-kind` value for one row: its `target_kind`, exactly as GET
  * published it.
  *
  * The route already made this decision from the controls server's report
- * (C-KIND) — never from the target name or the label's shape — so a `standin`
- * no live server vouched for arrives as `real` and renders as the real
- * machine. A row with no recognised `machine_kind` reads as `real` too: the
+ * (C-KIND), or from the configuration where no server runs — never from the
+ * target name or the label's shape — so a `standin` that is not the
+ * deployment's own arrives as `real` and renders as the real machine. A row with no recognised `target_kind` reads as `real` too: the
  * loud answer is the direction this stack must fail in.
  *
  * Exported for the popover, which keys each ROW's dot and tints on the same
@@ -1009,7 +1010,7 @@ function activeRow(state) {
  * @returns {string}
  */
 export function kindAttr(row) {
-  return machineKind(row);
+  return targetKind(row);
 }
 
 /**
@@ -1042,8 +1043,8 @@ export function stateWord(row) {
 }
 
 /**
- * The kind of machine the deployment stands on — `real`, `rehearsal` or
- * `simulator` — or `null` while nothing has been read yet.
+ * The kind of control target the deployment stands on — `real`, `rehearsal`
+ * or `virtual` — or `null` while nothing has been read yet.
  *
  * The chip's own two steps, the row it speaks for and that row's kind, handed
  * out as one answer. A consumer that phrases what a read or a write MEANS here

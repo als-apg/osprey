@@ -158,6 +158,7 @@ def _pinned_context(config: dict) -> dict:
     where the scenario differs.
     """
     from osprey.deployment.compose_generator import _inject_project_metadata
+    from osprey.deployment.engine_image import va_image_identity_from_config
 
     config = _inject_project_metadata(config)
     config["project_root"] = _PINNED_PROJECT_ROOT
@@ -170,6 +171,14 @@ def _pinned_context(config: dict) -> dict:
         "project_root": _PINNED_PROJECT_ROOT,
         "repo_id": _PINNED_REPO_ID,
     }
+    # The VA image's build args carry the version too, so its identity is
+    # derived again at the pinned one, from the same render facts.
+    config["va_image"] = va_image_identity_from_config(
+        config,
+        dev_wheel_staged=bool(config.get("dev_mode")),
+        site_build_args=config.get("site_image_build_args") or {},
+        osprey_version=_PINNED_OSPREY_VERSION,
+    )
     return config
 
 
@@ -194,7 +203,7 @@ def _raw_default_config(repo_root: Path) -> dict:
         "deployed_services": [],
         # qmd renders one sidecar per corpus, so with no corpus its golden pins
         # nothing; the bundle is the corpus the shipped presets index.
-        "facility_knowledge": {"bundle_path": "data/facility_knowledge"},
+        "facility_knowledge": {"bundle_path": "facility/knowledge"},
     }
 
 
@@ -306,8 +315,9 @@ def test_goldens_pin_the_env_chain_deltas() -> None:
 
     The dispatch pair carries the env-chain digest label — the thing that makes
     an edit to a chain file a compose-document change, and so a container
-    recreation — and the worker lists the chain it found. A regeneration that
-    dropped either would otherwise sail through as "the new default".
+    recreation — and the worker lists its generated allow-list and never the
+    chain. A regeneration that dropped either would otherwise sail through as
+    "the new default".
     """
     dispatcher = (_GOLDEN_DIR / "event_dispatcher.yml").read_text(encoding="utf-8")
     worker = (_GOLDEN_DIR / "dispatch_worker.yml").read_text(encoding="utf-8")
@@ -316,11 +326,11 @@ def test_goldens_pin_the_env_chain_deltas() -> None:
     assert digest_label in dispatcher
     assert digest_label in worker
 
-    assert "env_file:\n      - ./.env\n" in worker, (
-        "the default chain is the local .env alone — a golden without it was "
-        "rendered against the wrong repo shape"
+    assert "env_file:\n      - .env.dispatch-worker\n" in worker, (
+        "the worker reads its generated allow-list, never the deployment's env chain"
     )
-    assert "./.env.shared" not in worker, "the default shape has no shared chain file"
+    assert "./.env" not in worker, "the worker is never handed a chain file"
+    assert 'osprey.dispatch-worker.env.digest: "${OSPREY_DISPATCH_WORKER_ENV_DIGEST:-}"' in worker
 
 
 def test_goldens_leave_the_generated_labels_to_the_override() -> None:

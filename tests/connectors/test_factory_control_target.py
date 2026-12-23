@@ -46,8 +46,9 @@ def registered_in_process():
 class _RecordingFactory:
     """Stands in for the factory, recording the target each site names.
 
-    Stamps the instance the way the real factory does, so a site that clears or
-    rewrites a stamp afterwards (the degraded bridge lane) is observed doing it.
+    Stamps the instance the way the real factory does, ``per_type_limits`` included,
+    so a site that builds without the type stamp (the degraded bridge lane) is
+    observed doing it.
     Both entry points are recorded: the one-call ``create`` and the two-step
     ``build`` a site uses when it has to reach the instance before ``connect()``.
     """
@@ -55,9 +56,11 @@ class _RecordingFactory:
     def __init__(self) -> None:
         self.calls: list[tuple[Any, str | None]] = []
 
-    def _stamped(self, config: Any, control_target: str | None) -> Any:
+    def _stamped(
+        self, config: Any, control_target: str | None, per_type_limits: bool = True
+    ) -> Any:
         return SimpleNamespace(
-            _connector_type=(config or {}).get("type"),
+            _connector_type=(config or {}).get("type") if per_type_limits else None,
             _control_target=control_target,
             connect=_noop_connect,
             disconnect=_noop_disconnect,
@@ -68,10 +71,10 @@ class _RecordingFactory:
         return self._stamped(config, control_target)
 
     def build(
-        self, config: Any = None, *, control_target: str | None = None
+        self, config: Any = None, *, control_target: str | None = None, per_type_limits: bool = True
     ) -> tuple[Any, dict[str, Any]]:
         self.calls.append((config, control_target))
-        connector = self._stamped(config, control_target)
+        connector = self._stamped(config, control_target, per_type_limits)
         type_config = (config or {}).get("connector", {}).get((config or {}).get("type"), {})
         return connector, type_config
 
@@ -240,7 +243,7 @@ class TestRuntimeSandbox:
         ("section", "baseline"),
         [({}, "va"), ({"type": "epics"}, "live")],
     )
-    async def test_unstamped_sandbox_names_the_baseline_target(
+    async def test_unstamped_sandbox_names_the_default_target(
         self, recording_factory, monkeypatch, tmp_path, section, baseline
     ):
         """An unstamped sandbox is on the deployment's baseline, as the pool serves it.
@@ -284,7 +287,7 @@ class TestServerContextInProcess:
         return context
 
     @pytest.mark.asyncio
-    async def test_baseline_target_is_named(self, recording_factory):
+    async def test_default_target_is_named(self, recording_factory):
         """A virtual-accelerator deployment's in-process connector says ``va``."""
         context = self._context(
             {"control_system": {"type": "virtual_accelerator", "connector": {}}}
@@ -321,7 +324,7 @@ class TestHealthRuntime:
     @pytest.mark.parametrize(
         ("section", "target"),
         [
-            ({"type": "live_standin", "connector": {}}, "standin"),
+            ({"type": "standin", "connector": {}}, "standin"),
             ({"type": "epics", "connector": {}}, "live"),
         ],
         ids=["configured-baseline", "live-deployment"],
@@ -367,13 +370,13 @@ class TestBlueskyWorker:
         """A ``standin`` lane, the shape a stand-in-baselined render declares."""
         from osprey.services.bluesky_bridge import qserver_startup
 
-        self._patch_lane(monkeypatch, connector_type="live_standin", lane_target="standin")
+        self._patch_lane(monkeypatch, connector_type="standin", lane_target="standin")
 
         connector = await qserver_startup.create_connector()
 
         assert recording_factory.target == "standin"
         assert connector._control_target == "standin"
-        assert connector._connector_type == "live_standin"
+        assert connector._connector_type == "standin"
 
     @pytest.mark.asyncio
     async def test_va_lane_diverges_from_a_live_baseline(self, recording_factory, monkeypatch):

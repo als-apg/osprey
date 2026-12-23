@@ -154,7 +154,9 @@ def test_the_start_flow_stages_the_record_store_before_the_stack_starts():
 
     source = inspect.getsource(lifecycle)
     image = source.index(
-        "_build_project_image(config, dev_mode, env, build_context, compose_files=compose_files)"
+        "project_image = _build_project_image(\n"
+        "        config, dev_mode, env, build_context, compose_files=compose_files\n"
+        "    )"
     )
     record = source.index(
         "_stage_agent_record_clickhouse(config, compose_files, env, Path(repo_root), "

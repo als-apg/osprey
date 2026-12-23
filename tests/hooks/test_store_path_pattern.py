@@ -19,7 +19,7 @@ import pytest
 import yaml
 
 from osprey_connectors.refusals import STORE_PATH_MARKERS
-from osprey_connectors.types import baseline_target
+from osprey_connectors.types import default_target
 from osprey_connectors_tests._harness import write_control_context
 
 #: The shared case table.
@@ -43,6 +43,7 @@ SWITCHED_ON = {"live": "on", "va": "on", "standin": "on"}
 #: The hook config: the executor's tools are write tools and asked about.
 HOOK_CONFIG = {
     "server_prefixes": ["mcp__controls__", "mcp__python__"],
+    "framework_prefixes": ["mcp__controls__", "mcp__python__"],
     "approval_prefixes": ["mcp__controls__", "mcp__python__"],
     "write_tools": ["mcp__controls__channel_write", "mcp__python__execute"],
 }
@@ -82,7 +83,7 @@ def write_case_config(tmp_path: Path, case: dict[str, Any]) -> Path:
     root = Path(stamped) if stamped else tmp_path / "var" / "agent_data"
     write_control_context(
         root,
-        target=baseline_target(WRITES_ALLOWED_SECTION),
+        target=default_target(WRITES_ALLOWED_SECTION),
         switch=SWITCHED_ON if case["switch"] == "on" else None,
     )
     return path

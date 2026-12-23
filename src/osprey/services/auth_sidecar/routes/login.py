@@ -128,7 +128,7 @@ from ..app import (
 )
 from ..exceptions import InvalidSessionError
 from ..passwords import PasswordCheck, check_password, generation_tag
-from ..return_to import safe_return_to
+from ..return_to import acceptable_return_to, safe_return_to
 from ..revocation import RevocationStore
 from ..sessions import SESSION_COOKIE_NAME, SessionCodec, SessionState
 from ..throttle import AttemptThrottle
@@ -547,6 +547,27 @@ def _form_values(form: FormData, field: str) -> list[str]:
     return [value for value in form.getlist(field) if isinstance(value, str)]
 
 
+def card_less_redirect(raw_next: object, settings: AuthSettings) -> RedirectResponse:
+    """A 302 to the card-less sign-in, carrying ``raw_next`` when a return-to admits it.
+
+    What a card login answers under ``landing.visibility: signed_in``, under
+    both methods, whatever card it named.
+
+    Args:
+        raw_next: The return-to the card link carried; client input.
+        settings: The deployment's frozen settings.
+
+    Returns:
+        The redirect.
+    """
+    # Function-local: the entry module imports this one.
+    from .entry import ENTRY_PATH
+
+    accepted = acceptable_return_to(raw_next, history_origin=settings.history_origin)
+    location = ENTRY_PATH if accepted is None else f"{ENTRY_PATH}?next={quote(accepted, safe='')}"
+    return RedirectResponse(location, status_code=302, headers=_NO_STORE_HEADERS)
+
+
 @router.get(LOGIN_PATH)
 async def login_page(
     request: Request,
@@ -609,6 +630,13 @@ async def login_page(
             and the caller did not ask for HTML; 404 when this deployment serves
             no password login, or when ``user`` is not on the roster.
     """
+    if settings.landing_context_path:
+        # `landing.visibility: signed_in`: the roster is not public, so no
+        # answer here may depend on whether a name is on it. Every card login
+        # becomes the card-less sign-in, which opens each card the person is
+        # admitted to and answers the same for every name until a credential
+        # has been checked.
+        return card_less_redirect(_only(return_to), settings)
     username = _only(user)
     if username is None:
         # Counts and lengths, never values: this is the one part of the request a

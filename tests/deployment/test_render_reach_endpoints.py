@@ -210,13 +210,13 @@ def _standin_baseline_host() -> dict:
     """
     return {
         "control_system": {
-            "type": "live_standin",
+            "type": "standin",
             "connector": {
                 "epics": {
                     "gateways": {"read_only": {"address": "gateway.facility.org", "port": 5066}}
                 },
                 "virtual_accelerator": {"gateways": {"read_only": {"address": "localhost"}}},
-                "live_standin": {
+                "standin": {
                     "gateways": {
                         "read_only": {
                             "address": "localhost",
@@ -229,9 +229,9 @@ def _standin_baseline_host() -> dict:
         },
         "services": {
             "virtual_accelerator": {"port": _HOST_VA_PORT},
-            "live_standin": {"port": _HOST_STANDIN_PORT},
+            "standin": {"port": _HOST_STANDIN_PORT},
         },
-        "deployed_services": ["virtual_accelerator", "live_standin"],
+        "deployed_services": ["virtual_accelerator", "standin"],
     }
 
 
@@ -270,8 +270,8 @@ def test_a_standin_baseline_render_dials_the_hosts_ports_on_loopback() -> None:
 
     dials = {contract.service: dial for contract, _consumer, dial in reach_dials(rendered)}
     assert dials["virtual_accelerator"] == ("localhost", _HOST_VA_PORT)
-    assert dials["live_standin"] == ("localhost", _HOST_STANDIN_PORT)
+    assert dials["standin"] == ("localhost", _HOST_STANDIN_PORT)
     for service, dial in dials.items():
-        if service in {"virtual_accelerator", "live_standin"}:
+        if service in {"virtual_accelerator", "standin"}:
             assert dial is not None and dial[0] in _LOOPBACK_HOSTS, (service, dial)
     assert reach_errors(rendered) == []

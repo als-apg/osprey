@@ -29,7 +29,7 @@ from tests._coverage_handoff import without_coverage_handoff
 from tests._nested_pytest import run_nested_pytest, with_harness_path
 from tests.conftest import _e2e_provider_availability
 from tests.e2e import conftest as e2e_conftest
-from tests.e2e import sdk_helpers
+from tests.e2e import project_build, sdk_helpers
 from tests.e2e.provider import (
     E2E_MODEL,
     E2E_PROVIDER_ENV,
@@ -159,11 +159,11 @@ def test_init_project_writes_the_lane_model_into_the_profile(
 ) -> None:
     calls: list[list[str]] = []
 
-    def _record(verb: str, args: list[str], *, timeout: int) -> None:  # noqa: ARG001 - stands in for _run_osprey, whose callers name timeout
+    def _record(verb: str, args: list[str], **_named: object) -> None:
         calls.append([verb, *args])
         raise _InitReached
 
-    monkeypatch.setattr(sdk_helpers, "_run_osprey", _record)
+    monkeypatch.setattr(project_build, "_run_verb", _record)
     with pytest.raises(_InitReached):
         sdk_helpers.init_project(tmp_path, "proj", provider="als-apg", model=pinned)
 
@@ -720,3 +720,34 @@ class TestLiveStreamOutcome:
     def test_other_outcomes_pass_through(self) -> None:
         assert e2e_conftest._live_outcome(self._report("call", "passed")) == "passed"
         assert e2e_conftest._live_outcome(self._report("setup", "skipped")) == "skipped"
+
+
+# --- the session proxy follows the provider entry's image declaration ---------
+
+
+def test_session_proxy_images_follow_the_catalog_entry(monkeypatch):
+    """A provider entry that declares ``supports_images`` decides the session proxy's route.
+
+    Passing ``None`` to ``start_proxy`` falls back to the adapter class alone, so a
+    site that declared images for its own model server would still have them
+    stripped in every benchmark cell.
+    """
+    from tests.e2e.provider import declared_supports_images
+
+    catalog = load_provider_catalog(None)
+    entries = {name: dict(entry) for name, entry in catalog.entries.items()}
+    entries["vllm"]["supports_images"] = True
+    monkeypatch.setattr(
+        "tests.e2e.provider.load_provider_catalog",
+        lambda _dir: SimpleNamespace(entries=entries),
+    )
+    assert declared_supports_images("vllm") is True
+
+
+def test_session_proxy_images_left_to_the_adapter_when_undeclared():
+    from tests.e2e.provider import declared_supports_images
+
+    entry = load_provider_catalog(None).entries["vllm"]
+    assert "supports_images" not in entry
+    assert declared_supports_images("vllm") is None
+    assert declared_supports_images("no-such-provider") is None

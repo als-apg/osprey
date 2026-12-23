@@ -59,7 +59,8 @@ class TestCatalogServiceEntries:
         assert on_disk == registered
 
     def test_claude_artifacts_still_default_root(self):
-        art = BuildArtifactCatalog.default().get("claude-md")
+        art = BuildArtifactCatalog.default().get("settings-json")
+        assert art is not None
         assert art.template_root == "claude_code"
         assert not art.is_directory
 
@@ -92,8 +93,9 @@ class TestBuildRefreshHonorsClaims:
 
         count = _copy_service_templates(project_path)
 
-        # postgresql, and agent_record, which every deployment renders.
-        assert count == 2
+        # postgresql, and the two templates every project carries: agent_record
+        # and archive_job.
+        assert count == 3
         assert "locally edited" not in stale.read_text(encoding="utf-8")
 
     def test_claimed_service_is_left_untouched(self, tmp_path: Path) -> None:
@@ -106,8 +108,8 @@ class TestBuildRefreshHonorsClaims:
 
         count = _copy_service_templates(project_path)
 
-        # Only agent_record, which every deployment renders.
-        assert count == 1
+        # Only the two templates every project carries: agent_record and archive_job.
+        assert count == 2
         assert claimed.read_text(encoding="utf-8") == "# locally edited\n"
 
     def test_claim_of_one_service_does_not_shield_another(self, tmp_path: Path) -> None:
@@ -120,8 +122,9 @@ class TestBuildRefreshHonorsClaims:
 
         count = _copy_service_templates(project_path)
 
-        # postgresql, and agent_record, which every deployment renders.
-        assert count == 2
+        # postgresql, and the two templates every project carries: agent_record
+        # and archive_job.
+        assert count == 3
         assert "locally edited" not in edited.read_text(encoding="utf-8")
 
 
@@ -361,7 +364,7 @@ class TestScaffoldCliDirectoryArtifacts:
         )
 
         assert result.exit_code == 0, result.output
-        moved = profile_path / "services" / "postgresql"
+        moved = profile_path / "ops" / "services" / "postgresql"
         assert moved.is_dir()
         assert (moved / "docker-compose.yml.j2").read_text(encoding="utf-8") == "# mine\n"
         # A service moves as a unit: everything below it comes too.
@@ -448,12 +451,11 @@ class TestClaimedServiceDrift:
     def _claim(self, tmp_path: Path, name: str, source: Path, relative: str):
         import json
         import shutil
-        from types import SimpleNamespace
 
         import jinja2
 
-        from osprey.agent_runner.build_artifacts.ownership import update_manifest_add_user_owned
         from osprey.build.manifest import MANIFEST_FILENAME
+        from osprey.cli.templates.manifest import build_user_owned_manifest
 
         templates = tmp_path / "templates"
         copy = templates / relative
@@ -465,9 +467,9 @@ class TestClaimedServiceDrift:
         env = jinja2.Environment(loader=jinja2.FileSystemLoader(str(templates)))
         project = tmp_path / "project"
         project.mkdir()
-        (project / MANIFEST_FILENAME).write_text(json.dumps({}), encoding="utf-8")
-        update_manifest_add_user_owned(
-            project, SimpleNamespace(template_root=templates, jinja_env=env), {}, name
+        user_owned = build_user_owned_manifest(templates, env, project, {"user_owned": [name]})
+        (project / MANIFEST_FILENAME).write_text(
+            json.dumps({"user_owned": user_owned}), encoding="utf-8"
         )
         return templates, env, project, copy
 

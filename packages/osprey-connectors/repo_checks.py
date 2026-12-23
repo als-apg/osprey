@@ -56,6 +56,12 @@ EXTENSION_POINTS: Mapping[str, str] = {
     "osprey_connectors.connection.Credential": "a connector author declares its credentials",
     "osprey_connectors.connection.Login": "a connector author declares how it logs in",
     "osprey_connectors.connection.LoginKind": "a connector author names its login kind",
+    "osprey_connectors.control_context.record_path_under": (
+        "a test fixture places the control-context record under an agent-data root it holds"
+    ),
+    "osprey_connectors.control_system.clear_long_lived_session_mark": (
+        "a test process starts each test unmarked by an earlier test's session"
+    ),
     "osprey_connectors.control_system.raise_for_write_result": (
         "a caller holding one write result raises for a write that did not go through"
     ),
@@ -92,8 +98,42 @@ EXTENSION_POINTS: Mapping[str, str] = {
         "the pool hands every caller its connector in this type"
     ),
     "osprey_connectors.ipc.READONLY": "a caller asks the pool for a readonly child by this value",
+    "osprey_connectors.logger.QUIET_THIRD_PARTY_LOGGERS": (
+        "a test guard saves and restores the levels configure_logging() raises"
+    ),
     "osprey_connectors.put_log.PutLog": "an out-of-tree put-log backend subclasses it",
     "osprey_connectors.recovery.Recovery": "a recovery answers what it did in this type",
+    # The run lock: public for every driver of a run; the framework takes these
+    # names once its connectors floor ships the module, and they leave this list.
+    "osprey_connectors.run_lock.ActionContext": "a driver of a run states whose run it holds",
+    "osprey_connectors.run_lock.BLUESKY_PLAN_TOOL": "a Bluesky plan's hold names this tool",
+    "osprey_connectors.run_lock.ENV_CONTROL_IDENTITY": (
+        "a process names the control identity its holder record carries"
+    ),
+    "osprey_connectors.run_lock.GUARDED_RUN_DIR": "a deploy provisions and mounts this directory",
+    "osprey_connectors.run_lock.GUARDED_RUN_DIR_MODE": (
+        "a deploy provisions the lock directory at this mode"
+    ),
+    "osprey_connectors.run_lock.GuardedRunDirError": (
+        "a caller tells an unusable lock directory from a busy target"
+    ),
+    "osprey_connectors.run_lock.LOCK_DIR_ENV_VAR": (
+        "a process outside a deployment repo names its lock directory"
+    ),
+    "osprey_connectors.run_lock.LOCK_FILE_NAME": "a deploy and a status reader name the lock file",
+    "osprey_connectors.run_lock.OspreyRunBusy": "a driver tells a busy target from a refusal",
+    "osprey_connectors.run_lock.OspreyWriteRefused": (
+        "a caller tells a readonly refusal of the lock from the others"
+    ),
+    "osprey_connectors.run_lock.guarded_run_dir": "a caller places or reads a target's lock",
+    "osprey_connectors.run_lock.guarded_run_target": (
+        "a driver resolves the target name its run is keyed by"
+    ),
+    "osprey_connectors.run_lock.held_context": "a write under a run reads the run's context",
+    "osprey_connectors.run_lock.lock": "a driver of a read-write run holds its target's run lock",
+    "osprey_connectors.run_lock.target_limits_off": (
+        "a driver of a run states its context's limits_off from the target's posture"
+    ),
     "osprey_connectors.recovery.Supervised": "a supervisor's target meets this protocol",
     "osprey_connectors.simulation.archive.FingerprintComparison": (
         "a fingerprint comparison answers in this type"
@@ -101,8 +141,17 @@ EXTENSION_POINTS: Mapping[str, str] = {
     "osprey_connectors.simulation.archive.SeedReport": (
         "a seeding run reports, and reports progress, in this type"
     ),
+    "osprey_connectors.simulation.archive.StoredWaveform": (
+        "the archive's size rule answers how a waveform is stored in this type"
+    ),
+    "osprey_connectors.simulation.channel_faults.STUCK": (
+        "the public name of the `stuck` channel fault word, held by the V1 freeze"
+    ),
     "osprey_connectors.simulation.composite.WriteRefusedError": (
         "a caller reads which channel a refused write names"
+    ),
+    "osprey_connectors.simulation.engine_runtime.EngineEntry": (
+        "a caller of EngineInventory builds it from entries of this type"
     ),
     "osprey_connectors.simulation.engines.Calibration": (
         "an engine names a wiring record's curve in this type"
@@ -121,6 +170,9 @@ EXTENSION_POINTS: Mapping[str, str] = {
     ),
     "osprey_connectors.simulation.engines.OPTIONAL_NAMES": (
         "an out-of-tree engine reads the optional names it may add"
+    ),
+    "osprey_connectors.simulation.engines.PreparedFacts": (
+        "prepared_facts returns this type; a caller reads its solve and length"
     ),
     "osprey_connectors.simulation.engines.REST_MASS_GEV": (
         "an out-of-tree engine reads the electron rest mass it computes rigidity with"
@@ -172,22 +224,19 @@ EXTENSION_POINTS: Mapping[str, str] = {
     "osprey_connectors.simulation.view.COMMAND_MARK": "a word of the wiring vocabulary",
     "osprey_connectors.simulation.view.Channel": "a view answers a channel in this type",
     "osprey_connectors.simulation.view.ENGINE_ROLES": "a word of the wiring vocabulary",
-    "osprey_connectors.simulation.view.IOC_HEALTH_SIGNALS": (
-        "a released framework reads SERVER_HEALTH_SIGNALS under this name"
-    ),
     "osprey_connectors.simulation.view.MARKS": "a word of the wiring vocabulary",
     "osprey_connectors.simulation.view.OUTPUT": "a word of the wiring vocabulary",
     "osprey_connectors.simulation.view.PERIODIC": "a word of the wiring vocabulary",
-    "osprey_connectors.simulation.view.PERIODIC_IOC_HEALTH": (
-        "a released framework reads PERIODIC_SERVER_HEALTH under this name"
-    ),
     "osprey_connectors.simulation.view.PLANES": "a word of the wiring vocabulary",
     "osprey_connectors.simulation.view.READBACK": "a word of the wiring vocabulary",
     "osprey_connectors.simulation.view.REFRESH": "a word of the wiring vocabulary",
     "osprey_connectors.types.LIMITS_MODE_EXCLUSIVE": (
         "a word of the limits-mode vocabulary a config states"
     ),
-    "osprey_connectors.types.SERVED": "a word of the serving vocabulary a config states",
+    "osprey_connectors.types.CONTAINER": "a word of the serving vocabulary a config states",
+    "osprey_connectors.types.reset_second_real_block_warnings": (
+        "a test process forgets the once-per-shape warning between tests"
+    ),
     "osprey_connectors.write_authorization.Approver": "a grant says who approved it in this type",
     "osprey_connectors.write_authorization.ChannelRange": (
         "a grant and a request bound each channel in this type"
@@ -239,7 +288,9 @@ def _exports(source_root: Path) -> dict[str, tuple[Path, list[tuple[str, int]]]]
     """Every public module of the package under *source_root* with a literal ``__all__``.
 
     A module is private when any segment of its path starts with an
-    underscore; ``__init__.py`` stands for its package.
+    underscore; ``__init__.py`` stands for its package. The V2 API
+    (``osprey_connectors.v2``) is left out: it is built beside V1 one module at
+    a time, and its names get their users when the framework switches to it.
     """
     found: dict[str, tuple[Path, list[tuple[str, int]]]] = {}
     for path in sorted((source_root / "osprey_connectors").rglob("*.py")):
@@ -247,7 +298,7 @@ def _exports(source_root: Path) -> dict[str, tuple[Path, list[tuple[str, int]]]]
         segments = [*relative.parts[:-1], relative.stem]
         if relative.name == "__init__.py":
             segments.pop()
-        if any(segment.startswith("_") for segment in segments):
+        if any(segment.startswith("_") for segment in segments) or segments[1:2] == ["v2"]:
             continue
         listed = _listed(ast.parse(path.read_text(encoding="utf-8")))
         if listed is not None:
@@ -364,6 +415,16 @@ CHECKS: tuple[Check, ...] = (
         scope=("packages/*/src/**.py", "src/**.py", OWN_FILE),
         builtin=_check_public_names,
     ),
+    # The V1 freeze: the package's public API against the V1 contract release
+    # tag, read with griffe (so in the framework's environment, with history).
+    Check(
+        "connectors-v1-freeze",
+        "static",
+        BOTH,
+        (*kit.UV_RUN, "python", "scripts/check_connectors_v1_freeze.py"),
+        scope=("packages/osprey-connectors/src/**.py", "scripts/check_connectors_v1_freeze.py"),
+        needs=("uv", "history"),
+    ),
 )
 
 LANES: tuple[Lane, ...] = (
@@ -387,6 +448,16 @@ LANES: tuple[Lane, ...] = (
             "packages/osprey-connectors/**",
             "scripts/ci/compat_lane.py",
             "scripts/ci/compat_matrix.py",
+        ),
+    ),
+    Lane(
+        "connectors-v1-contract",
+        "installs the V1 contract release's tests",
+        (
+            "packages/osprey-connectors/**",
+            "scripts/ci/compat_lane.py",
+            "scripts/ci/pytest_plugins/connectors_compat_guard.py",
+            "scripts/check_connectors_v1_freeze.py",
         ),
     ),
 )

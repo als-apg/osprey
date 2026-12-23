@@ -11,13 +11,14 @@ around that failure mode.
 """
 
 import json
+import math
 
 import pytest
 from fastmcp.exceptions import ToolError
 
 from osprey.mcp_server.bluesky.server import mcp
 from osprey.mcp_server.bluesky.tools import read_tools
-from osprey.mcp_server.bluesky.tools.read_tools import FIGURE_POINT_BUDGET
+from osprey.mcp_server.bluesky.tools.read_tools import FIGURE_MAX_BYTES, FIGURE_POINT_BUDGET
 from osprey.mcp_server.errors import make_error
 from osprey.services.bluesky_bridge.figure import (
     FIGURE_REASONS,
@@ -29,8 +30,10 @@ from osprey.services.bluesky_bridge.figure import (
     LinesMark,
     Panel,
     Point,
+    RowWindow,
     Series,
 )
+from osprey.services.bluesky_bridge.plans_core import grid_scan, orm
 from tests.mcp_server.conftest import assert_raises_error, extract_response_dict, get_tool_fn
 
 _MOD = "osprey.mcp_server.bluesky.tools.read_tools"
@@ -118,6 +121,7 @@ def test_get_run_docstring_names_every_key_the_run_record_can_emit(monkeypatch):
             "complete": False,
         },
     )
+    monkeypatch.setattr(document_plane, "first_row_at", lambda run_id: 1_005.0)
 
     pending = {
         "item_uid": "u1",
@@ -159,7 +163,7 @@ def test_get_run_docstring_names_every_key_the_run_record_can_emit(monkeypatch):
     assert {"item_uid", "run_uid", "error", "progress"} <= all_keys
     assert {"started_at", "finished_at", "elapsed_s"} <= all_keys
 
-    # `progress` gains its rate keys from the record, once the run has a start.
+    # `progress` gains its rate keys from the record, once its first row has arrived.
     progress_keys = set(
         runs.record_from_item(running, runs.STATUS_RUNNING, now=1_020.0)["progress"]
     )
@@ -349,6 +353,28 @@ async def test_list_devices_request_response_mapping(monkeypatch):
     assert "note" not in data
 
 
+async def test_list_devices_relays_kind_and_records(monkeypatch):
+    """Each entry's ``kind`` and a detector's ``records`` reach the agent as
+    the bridge states them, and the bridge's note rides beside the page's."""
+    counts = "ES1:DET:MCA:01:COUNTS:RB"
+    devices = [
+        {"name": "ES1-MCA01", "is_readable": True, "kind": "detector", "records": [counts]},
+        {"name": counts, "is_readable": True, "kind": "readable"},
+    ]
+    bridge_note = "The worker did not state what ES1-MCA02 records."
+
+    def fake_get(_path, **_kwargs):
+        return 200, {"devices": devices, "total": 3, "offset": 0, "limit": 2, "note": bridge_note}
+
+    monkeypatch.setattr(f"{_MOD}._http_get_json", fake_get)
+
+    data = extract_response_dict(await _fn("list_devices")(limit=2))
+
+    assert data["devices"] == devices
+    assert data["note"].startswith(bridge_note + " ")
+    assert "1 of the 3 matching devices" in data["note"]
+
+
 # ---------------------------------------------------------------------------
 # list_runs — GET /runs
 # ---------------------------------------------------------------------------
@@ -406,7 +432,7 @@ async def test_get_run_data_cuts_a_wide_window_to_the_byte_budget(monkeypatch):
     from osprey.mcp_server.bluesky.tools.read_tools import RUN_DATA_MAX_BYTES
 
     columns = [
-        {"name": f"SR:DIAG:BPM:{index:03d}:POSITION:X", "unit": "unit-of-column"}
+        {"name": f"SR:DIAG:BPM:{index:03d}:POSITION:X", "unit": "unit-of-column", "shape": []}
         for index in range(300)
     ]
     rows = [[0.123456789 * (row + column) for column in range(300)] for row in range(400)]
@@ -432,6 +458,114 @@ async def test_get_run_data_cuts_a_wide_window_to_the_byte_budget(monkeypatch):
         assert data["row_count"] == 400
         assert data["columns"] == columns
         assert data["note"].startswith(f"{400 - kept} of the 400 rows asked for were left out")
+
+
+def _wide_body(columns, rows):
+    return {
+        "run_uid": "uid-1",
+        "columns": columns,
+        "rows": rows,
+        "row_count": len(rows),
+        "truncated": False,
+        "partial": False,
+    }
+
+
+async def test_a_row_wider_than_the_budget_lists_the_array_column_as_a_summary(monkeypatch):
+    """An array column too wide to list reads per cell as its length, min and max."""
+    wave = [float(index % 977) for index in range(20_000)]
+    columns = [
+        {"name": "x", "unit": None, "shape": []},
+        {"name": "det_wave", "unit": None, "shape": [20_000]},
+    ]
+    body = _wide_body(columns, [[1.0, wave]])
+    monkeypatch.setattr(f"{_MOD}._http_get_json", lambda path, **kwargs: (200, body))
+
+    result = await _fn("get_run_data")(run_id="run-1")
+    data = extract_response_dict(result)
+
+    assert data["rows"] == [[1.0, {"length": len(wave), "min": min(wave), "max": max(wave)}]]
+    assert data["columns"] == columns
+    assert "det_wave holds an array of [20000] per row, too wide to list" in data["note"]
+    assert "Run analysis computes over the full arrays." in data["note"]
+    assert "offset" not in data["note"]
+
+
+async def test_no_row_fitting_never_says_read_the_rest_with_offset(monkeypatch):
+    """When not one row fits, no offset can read the rest, so the note never offers one."""
+    from osprey.mcp_server.bluesky.tools.read_tools import RUN_DATA_MAX_BYTES
+
+    columns = [{"name": f"c{index}", "unit": None, "shape": []} for index in range(3_000)]
+    rows = [[0.123456789 * (row + column) for column in range(3_000)] for row in range(3)]
+    monkeypatch.setattr(
+        f"{_MOD}._http_get_json", lambda path, **kwargs: (200, _wide_body(columns, rows))
+    )
+
+    data = extract_response_dict(await _fn("get_run_data")(run_id="run-1"))
+
+    assert data["rows"] == []
+    assert data["truncated"] is True
+    assert (
+        f"one row of this run is wider than one answer of {RUN_DATA_MAX_BYTES} bytes"
+        in (data["note"])
+    )
+    assert "offset" not in data["note"]
+
+
+async def test_a_summarised_window_keeps_its_scalar_columns_whole(monkeypatch):
+    """Only the array column is summarised; a scalar column and a missing cell read as served."""
+    wave = [float(index) for index in range(20_000)]
+    columns = [
+        {"name": "x", "unit": "unit-x", "shape": []},
+        {"name": "det_wave", "unit": None, "shape": None},
+        {"name": "flag", "unit": None, "shape": None},
+    ]
+    rows = [[0.5, wave, 3], [1.5, None, 4], [2.5, [float("inf"), "text"], 5]]
+    monkeypatch.setattr(
+        f"{_MOD}._http_get_json", lambda path, **kwargs: (200, _wide_body(columns, rows))
+    )
+
+    data = extract_response_dict(await _fn("get_run_data")(run_id="run-1"))
+
+    assert data["rows"] == [
+        [0.5, {"length": len(wave), "min": 0.0, "max": wave[-1]}, 3],
+        [1.5, None, 4],
+        [2.5, {"length": 2, "min": None, "max": None}, 5],
+    ]
+    assert "det_wave holds an array per row, too wide to list" in data["note"]
+    assert "flag" not in data["note"]
+
+
+async def test_a_refused_cell_passes_through_the_array_summary_unchanged(monkeypatch):
+    """A cell the bridge refused is relayed as it came, beside the summarised cells."""
+    wave = [float(index) for index in range(20_000)]
+    columns = [
+        {"name": "x", "unit": None, "shape": []},
+        {"name": "det_wave", "unit": None, "shape": [20_000]},
+    ]
+    refused = {"refused": "not text"}
+    rows = [[0.5, wave], [1.5, refused]]
+    monkeypatch.setattr(
+        f"{_MOD}._http_get_json", lambda path, **kwargs: (200, _wide_body(columns, rows))
+    )
+
+    data = extract_response_dict(await _fn("get_run_data")(run_id="run-1"))
+
+    assert data["rows"] == [
+        [0.5, {"length": len(wave), "min": 0.0, "max": wave[-1]}],
+        [1.5, refused],
+    ]
+
+
+async def test_a_window_that_fits_keeps_its_array_cells_whole(monkeypatch):
+    """A window within the budget is relayed as served, arrays listed in full."""
+    columns = [{"name": "x", "unit": None, "shape": []}, {"name": "w", "unit": None, "shape": [3]}]
+    body = _wide_body(columns, [[1.0, [0.0, 1.0, 2.0]]])
+    monkeypatch.setattr(f"{_MOD}._http_get_json", lambda path, **kwargs: (200, body))
+
+    data = extract_response_dict(await _fn("get_run_data")(run_id="run-1"))
+
+    assert data == body
 
 
 # ---------------------------------------------------------------------------
@@ -589,6 +723,248 @@ async def test_get_run_figure_empty_without_a_reason_is_a_result(monkeypatch):
 # --- the budget ------------------------------------------------------------
 
 
+@pytest.fixture
+def points_bound_only(monkeypatch):
+    """Lift the byte bound, for a test of how the point budget is split."""
+    monkeypatch.setattr(f"{_MOD}.FIGURE_MAX_BYTES", 10**9)
+
+
+def _wide_run_figure():
+    """The panels of a 144-corrector by 144-monitor response matrix."""
+    correctors = [f"SR:MAG:HCM:{i:03d}:CURRENT:SP" for i in range(144)]
+
+    def response(label, seed):
+        return Series(
+            label=label,
+            points=[Point(x=float(i), y=0.0123456789012345 * (i - seed)) for i in range(144)],
+            source_points=144,
+        )
+
+    return _figure(
+        _heatmap_panel(144, 144, title="Response matrix"),
+        _lines_panel(
+            title="Response by BPM",
+            series=[response(name, seed) for seed, name in enumerate(correctors)],
+        ),
+        *(
+            _lines_panel(title=f"{name} sweep", series=[_series(f"bpm{i}", 5) for i in range(12)])
+            for name in correctors[:8]
+        ),
+    )
+
+
+async def test_a_wide_runs_figure_fits_one_answer(monkeypatch):
+    """The point budget alone lets a full-ring figure past what the agent is shown inline."""
+    from osprey.mcp_server.bluesky.tools.read_tools import FIGURE_MAX_SERIES
+
+    body = _wide_run_figure()
+    _serve(monkeypatch, body)
+
+    result = await _fn("get_run_figure")(run_id="run-1")
+    projected = extract_response_dict(result)
+
+    assert len(result) <= FIGURE_MAX_BYTES
+    assert [panel["title"] for panel in projected["panels"]] == [
+        panel["title"] for panel in body["panels"]
+    ]
+    matrix, by_bpm = projected["panels"][:2]
+    assert matrix["mark"]["max"]["value"] == 144 * 144 - 1
+    kept = by_bpm["mark"]["series"]
+    assert [series["label"] for series in kept] == [
+        series["label"] for series in body["panels"][1]["mark"]["series"][:FIGURE_MAX_SERIES]
+    ]
+    assert all(len(series["points"]) > 2 for series in kept)
+    assert by_bpm["mark"]["decimated"] is True
+    assert by_bpm["mark"]["source_points"] == 144 * 144
+    assert by_bpm["annotations"] == [
+        f"Only the first {FIGURE_MAX_SERIES} of 144 series are shown, "
+        "so that the figure fits one answer."
+    ]
+    assert projected["points_returned"] == _total_points(projected)
+    assert projected["points_returned"] <= projected["point_budget"] < FIGURE_POINT_BUDGET
+    assert "note" not in projected
+
+
+async def _bounded(monkeypatch, body):
+    """The projection of ``body``, checked against the bound as the tool sends it."""
+    _serve(monkeypatch, body)
+    sent = (await mcp.call_tool("get_run_figure", {"run_id": "run-1"})).structured_content
+    assert len(json.dumps(sent)) <= FIGURE_MAX_BYTES
+    projected = json.loads(sent["result"])
+    assert projected["points_returned"] == _total_points(projected)
+    assert projected["points_returned"] <= projected["point_budget"] <= FIGURE_POINT_BUDGET
+    return projected
+
+
+def _grid_scan_figure(readbacks, *num_points):
+    """grid_scan's own figure of a finished scan, one axis per ``num_points``."""
+    axes = [
+        grid_scan.GridAxis(
+            setpoint=f"SR:MAG:HCM:{i:03d}:CURRENT:SP", start=-1.0, stop=1.0, num_points=n
+        )
+        for i, n in enumerate(num_points)
+    ]
+    names = [f"SR:DIAG:BPM:{i:03d}:POSITION:X" for i in range(readbacks)]
+    positions = [()]
+    for axis in axes:
+        step = (axis.stop - axis.start) / (axis.num_points - 1)
+        positions = [
+            (*at, axis.start + i * step) for at in positions for i in range(axis.num_points)
+        ]
+    rows = [
+        {
+            **{axis.setpoint: value for axis, value in zip(axes, at, strict=True)},
+            **{name: 0.0123456789012345 * (n - row) for n, name in enumerate(names)},
+        }
+        for row, at in enumerate(positions)
+    ]
+    window = RowWindow(rows, list(rows[0]), rows_complete=True, total_seen=len(rows))
+    figure = grid_scan.render(window, grid_scan.PARAMS(readbacks=names, axes=axes))
+    assert len(figure.panels) == readbacks
+    return figure.model_dump()
+
+
+@pytest.mark.parametrize(
+    ("readbacks", "num_points", "kind"), [(144, (11,), "lines"), (40, (5, 5), "heatmap")]
+)
+async def test_a_figure_of_too_many_panels_keeps_the_leading_ones_whole(
+    monkeypatch, readbacks, num_points, kind
+):
+    """One panel per readback has no cap in the plan: the panels that fit keep
+    their data, and the answer says how many of how many they are."""
+    body = _grid_scan_figure(readbacks, *num_points)
+
+    projected = await _bounded(monkeypatch, body)
+
+    shown = len(projected["panels"])
+    assert 10 < shown < readbacks
+    assert projected["note"] == (
+        f"Only the first {shown} of {readbacks} panels are shown, so that the figure fits one answer."
+    )
+    assert projected["points_returned"] == shown * math.prod(num_points)
+    for panel, drawn in zip(projected["panels"], body["panels"], strict=False):
+        assert panel["title"] == drawn["title"]
+        assert panel["annotations"] == []
+        assert panel["mark"]["kind"] == kind
+
+
+async def test_small_grids_past_the_point_budget_are_left_out_not_summarized(monkeypatch):
+    """A summary of a 2x2 grid is larger than the grid it stands in for."""
+    grids = [_heatmap_panel(2, 2, title=f"g{i}", values=[[1, 2], [3, 4]]) for i in range(120)]
+
+    projected = await _bounded(monkeypatch, _figure(_heatmap_panel(40, 40), *grids))
+
+    assert all(panel["mark"]["kind"] == "heatmap" for panel in projected["panels"])
+
+
+async def test_grids_too_large_together_keep_the_leading_ones_as_cells(monkeypatch):
+    """The leading grids keep their cells, the others become summaries."""
+    value = 0.0123456789012345
+    grid = [[value * (i + 1) for i in range(15)] for _ in range(15)]
+    projected = await _bounded(
+        monkeypatch,
+        _figure(*(_heatmap_panel(15, 15, title=f"g{i}", values=grid) for i in range(8))),
+    )
+
+    kinds = [panel["mark"]["kind"] for panel in projected["panels"]]
+    cells = kinds.count("heatmap")
+    assert 1 <= cells < 8
+    assert kinds == ["heatmap"] * cells + ["heatmap_summary"] * (8 - cells)
+    assert all(
+        "so that the figure fits one answer" in panel["annotations"][0]
+        for panel in projected["panels"][cells:]
+    )
+
+
+async def test_every_series_is_kept_while_each_gets_enough_points(monkeypatch):
+    """A dense panel is thinned before any of its series is left out."""
+    series = [
+        Series(
+            label=f"step {step}",
+            points=[Point(x=float(i), y=0.0123456789012345 * (i + step)) for i in range(500)],
+            source_points=500,
+        )
+        for step in range(12)
+    ]
+
+    projected = await _bounded(monkeypatch, _figure(_lines_panel(series=series)))
+
+    panel = projected["panels"][0]
+    assert [entry["label"] for entry in panel["mark"]["series"]] == [s.label for s in series]
+    assert all(len(entry["points"]) >= 20 for entry in panel["mark"]["series"])
+    assert all(entry["source_points"] == 500 for entry in panel["mark"]["series"])
+    assert panel["annotations"] == []
+
+
+async def test_a_grid_and_dense_lines_both_keep_useful_content(monkeypatch):
+    """The grid's form is settled before the points are shared out, so the
+    lines are never left with none."""
+    grid = [[0.0123456789012345 * (i - j) for i in range(40)] for j in range(40)]
+    projected = await _bounded(
+        monkeypatch,
+        _figure(
+            _heatmap_panel(40, 40, values=grid),
+            _lines_panel(series=[_series(f"line {i}", 400) for i in range(3)]),
+        ),
+    )
+
+    grid_panel, lines_panel = projected["panels"]
+    assert grid_panel["mark"]["kind"] == "heatmap"
+    assert grid_panel["annotations"] == []
+    kept = [len(entry["points"]) for entry in lines_panel["mark"]["series"]]
+    assert len(kept) == 3
+    assert min(kept) >= 20
+
+
+@pytest.mark.parametrize("size", [10, 12, 16])
+async def test_an_orbit_response_keeps_its_matrix_before_its_curves(monkeypatch, size):
+    """The matrix is what the plan measures, so series go before its cells do."""
+    correctors = [f"SR:MAG:HCM:{i:03d}:CURRENT:SP" for i in range(size)]
+    monitors = [f"SR:DIAG:BPM:{i:03d}:POSITION:X" for i in range(size)]
+    rows = [
+        {
+            **dict.fromkeys(correctors, 0.0),
+            corrector: current,
+            **{name: 0.0123456789012345 * (i - j) * current for i, name in enumerate(monitors)},
+        }
+        for j, corrector in enumerate(correctors)
+        for current in (-1.0, -0.5, 0.0, 0.5, 1.0)
+    ]
+    window = RowWindow(rows, list(rows[0]), rows_complete=True, total_seen=len(rows))
+    params = orm.PARAMS(correctors=correctors, readbacks=monitors, span=1.0, num=5)
+
+    projected = await _bounded(monkeypatch, orm.render(window, params).model_dump())
+
+    matrix = next(p for p in projected["panels"] if p["title"] == "Response matrix")
+    assert matrix["mark"]["kind"] == "heatmap"
+    assert "note" not in projected
+
+
+async def test_a_figure_whose_first_panel_cannot_fit_is_refused(monkeypatch):
+    """An answer with nothing in it would read as a run with no data."""
+    panel = _lines_panel(title="x" * FIGURE_MAX_BYTES, series=[_series("det1", 10)])
+    _serve(monkeypatch, _figure(panel))
+
+    with assert_raises_error(error_type="bluesky_bridge_error") as ctx:
+        await _fn("get_run_figure")(run_id="run-1")
+
+    assert "first panel" in ctx["envelope"]["error_message"]
+    assert "version" not in json.dumps(ctx["envelope"])
+    assert len(json.dumps(ctx["envelope"])) < 2_000
+
+
+async def test_a_figure_that_fits_keeps_every_series(monkeypatch):
+    """The series cap applies only to a figure over the byte bound."""
+    _serve(monkeypatch, _figure(_lines_panel(series=[_series(f"s{i}", 3) for i in range(20)])))
+
+    projected = extract_response_dict(await _fn("get_run_figure")(run_id="run-1"))
+
+    assert len(projected["panels"][0]["mark"]["series"]) == 20
+    assert projected["panels"][0]["annotations"] == []
+    assert projected["point_budget"] == FIGURE_POINT_BUDGET
+
+
+@pytest.mark.usefixtures("points_bound_only")
 async def test_budget_is_spent_across_the_whole_figure_not_per_series(monkeypatch):
     """Six 2000-point series in two panels come back as 2000 points TOTAL.
 
@@ -612,6 +988,7 @@ async def test_budget_is_spent_across_the_whole_figure_not_per_series(monkeypatc
     assert max(kept) - min(kept) <= 1
 
 
+@pytest.mark.usefixtures("points_bound_only")
 async def test_a_series_needing_less_than_its_share_hands_the_rest_back(monkeypatch):
     """Max-min fairness: a 5-point series does not reserve 1000 points.
 
@@ -675,6 +1052,7 @@ async def test_mark_level_truth_is_a_floor_the_projection_never_lowers(monkeypat
     assert mark["series"][0]["source_points"] == 10
 
 
+@pytest.mark.usefixtures("points_bound_only")
 async def test_the_last_points_go_to_series_that_have_data(monkeypatch):
     """An empty series must not spend one of the scarce single points.
 
@@ -716,6 +1094,7 @@ async def test_endpoints_and_gaps_survive_the_restride(monkeypatch):
     assert any(point["y"] is None for point in points)
 
 
+@pytest.mark.usefixtures("points_bound_only")
 async def test_series_past_the_budget_are_omitted_and_said_so(monkeypatch):
     """More series than points: the ones that fit are kept, the rest are named.
 
@@ -743,6 +1122,7 @@ async def test_series_past_the_budget_are_omitted_and_said_so(monkeypatch):
 # --- heatmaps: the projection's real payload problem -----------------------
 
 
+@pytest.mark.usefixtures("points_bound_only")
 async def test_a_facility_scale_heatmap_is_summarized_and_costs_nothing(monkeypatch):
     """A 70x100 response matrix is 7000 cells the agent cannot read anyway.
 
@@ -941,6 +1321,7 @@ async def test_bars_are_restrided_with_their_categories(monkeypatch):
     )
 
 
+@pytest.mark.usefixtures("points_bound_only")
 async def test_bars_share_the_budget_with_series(monkeypatch):
     """A bars mark is one more claimant on the same budget, not a free panel."""
     _serve(

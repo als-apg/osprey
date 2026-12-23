@@ -5,7 +5,7 @@ name: Human Approval Gate
 description: Requires human approval for dangerous operations based on per-tool policy
 summary: Requires human approval for dangerous operations
 event: PreToolUse, PostToolUse, PostToolUseFailure, Stop, StopFailure
-tools: channel_write, control_target_set, channel_read, archiver_read, phoebus_drive, execute, execute_file, pyaml_measure, setup_patch, add_panel_to_rail, remove_panel_from_rail, register_panel, entry_create, entry_publish, draft_concept, queue_add, queue_start, queue_stop, queue_remove, stop_run, write_plan, validate_plan, manual_fire, pause_job, cancel_job, mcp__canopy__new_screen, mcp__canopy__patch_node, mcp__canopy__add_node, mcp__canopy__remove_node, mcp__canopy__convert_legacy, mcp__canopy__delete_draft, mcp__canopy__request_push
+tools: channel_write, control_target_set, channel_read, archiver_read, phoebus_drive, execute, execute_file, pyaml_measure, pyaml_apply, setup_patch, add_panel_to_rail, remove_panel_from_rail, register_panel, entry_create, entry_publish, draft_concept, queue_add, queue_start, queue_stop, queue_remove, stop_run, write_plan, validate_plan, manual_fire, pause_job, cancel_job, mcp__canopy__new_screen, mcp__canopy__patch_node, mcp__canopy__add_node, mcp__canopy__remove_node, mcp__canopy__convert_legacy, mcp__canopy__delete_draft, mcp__canopy__request_push
 safety_layer: 2
 ---
 
@@ -33,6 +33,12 @@ stdin ──► Parse JSON
          rule denies it?  ──YES──► EXIT, no decision
               │
              NO
+              │
+              ▼
+         application confirm tool
+         (app_confirms)?  ──YES──► DENY in a dispatch job or an
+              │                    unprompted permission mode, else
+             NO                    ASK a person, bound to its inputs
               │
               ▼
          Load config.yml
@@ -77,6 +83,7 @@ stdin ──► Parse JSON
   Look up policy for tool
   (fallback: default_policy)
      │
+     ├── refuse ────► DENY (refused for this login; names who can change it)
      ├── skip ──────► EXIT (allow)
      ├── selective ──► Content analysis (execute: write patterns)
      └── always ────► ASK (with tool details)
@@ -85,6 +92,11 @@ stdin ──► Parse JSON
 ## Details
 
 Per-tool policies from `approval.tools` in config.yml:
+- **refuse**: while approval is on, a tool the write switch does not govern
+  never runs for this login; every call is denied with one sentence the
+  assistant can pass on, in a dispatch run as well. It does not outrank the
+  checks above it: `enabled: false`, the write switch and the deny lists
+  still decide first
 - **skip**: tool allowed without prompt
 - **always**: every call requires approval
 - **selective**: content-aware (execute checks write patterns + exec mode)
@@ -92,6 +104,9 @@ Per-tool policies from `approval.tools` in config.yml:
 - **enabled** other than true/false (or an `approval` that is not a mapping):
   every call is denied with the fix
 - **default_policy**: fail-closed default for unmapped tools
+- a tool in hook_config.json's `session_ask_groups` with no entry of its own
+  gets no decision from this hook in a prompted session: the permission flow
+  asks, and the operator's session allow answers the calls after it
 
 Creates an approval-preview notebook of the code whenever
 `execute` requires approval (write mode, write patterns, or always policy).
@@ -122,6 +137,12 @@ the same way. It is refused, never asked, when its `require` is unmet, when the
 state cannot be read within the pre-flight budget, or when the render does not
 hand the tool to the switch. A dispatch job runs no tool that binds fetched
 state or that `dispatch.denied_app_tools` names.
+
+A tool keyed in `app_confirms` acts outside the control system. It is decided
+ahead of the write posture and the approval section, and by neither: every call
+is put to a person, bound to the declared digests of its inputs, and the stamp
+names `approver: human`. It is refused, never asked, in a dispatch job and under
+a permission mode in which the harness shows no prompt.
 
 ## The write switch's position
 
@@ -213,6 +234,7 @@ from osprey_hook_log import (
     AUDIT_DECISION_ASK,
     AUDIT_DECISION_DENIED,
     AUDIT_DECISION_REFUSED,
+    builtin_tool_name,
     emit_audit,
     get_hook_input,
     get_project_dir,
@@ -280,7 +302,7 @@ except Exception:  # pragma: no cover - render without the renderer
 _HOOK_ENTERED_AT = time.monotonic()
 
 # Fallback write patterns: used when osprey is not importable (e.g., standalone hook).
-# Must stay in sync with get_framework_standard_patterns()["write"] (26 patterns).
+# Must stay in sync with get_framework_standard_patterns()["write"] (32 patterns).
 # The parity test in test_approval_hook.py enforces this.
 _FALLBACK_WRITE_PATTERNS = [
     # osprey.runtime unified API
@@ -317,6 +339,14 @@ _FALLBACK_WRITE_PATTERNS = [
     # DOOCS (doocs4py) - anchored to doocs4py; a bare r"\.set\s*\(" would
     # flag every set() call in ordinary analysis code
     r"\bdoocs4py\b[\s\S]*?\.set\s*\(",
+    # OPC UA (asyncua, python-opcua) - write_attribute and set_value are
+    # matched above
+    r"\.write_values?\s*\(",
+    r"\.write_attributes\s*\(",
+    r"\.write_params\s*\(",
+    r"\.call_method\s*\(",
+    r"\._?send_request\s*\(",
+    r"\b(?:Write|Call|HistoryUpdate|AddNodes|AddReferences|DeleteNodes|DeleteReferences)Request\s*\(",
     # LabVIEW
     r"labview\.set_control\(",
     r"\.SetControlValue\(",
@@ -324,7 +354,7 @@ _FALLBACK_WRITE_PATTERNS = [
     r"connector\.write_channel\(",
 ]
 
-# Pattern detection: prefer framework module (regex-based, config-driven, 26 patterns)
+# Pattern detection: prefer framework module (regex-based, config-driven, 32 patterns)
 # with graceful fallback to regex matching against _FALLBACK_WRITE_PATTERNS
 try:
     from osprey.services.python_executor.analysis.pattern_detection import (
@@ -763,7 +793,7 @@ _TARGET_BASELINE_LINE = "Target: deployment baseline (state unavailable)"
 
 
 #: The words each machine kind is spoken of by on this prompt, keyed by the
-#: kind the twin's :func:`published_machine_kind` answers. A restated copy of
+#: kind the twin's :func:`published_target_kind` answers. A restated copy of
 #: ``osprey_connectors.write_target.KIND_BANNERS`` (C-WORDS, D4) — this hook is
 #: deployed standalone and cannot import it, so a test pins the two — and
 #: deliberately NOT the refusal words (``KIND_WORDS``), which complete a
@@ -771,7 +801,7 @@ _TARGET_BASELINE_LINE = "Target: deployment baseline (state unavailable)"
 _KIND_WORDS = {
     "real": "Live — writes move hardware",
     "rehearsal": "Rehearsal — nothing moves",
-    "simulator": "Simulator — nothing moves",
+    "virtual": "Virtual — nothing moves",
 }
 
 #: The warning a switch toward the real machine carries, in the real machine's
@@ -783,17 +813,17 @@ _REAL_SWITCH_WARNING = (
 
 
 def _target_kind(target, hook_input=None):
-    """The kind of machine *target* is, from the twin's C-KIND reader only.
+    """The target kind of *target*, from the twin's C-KIND reader only.
 
-    Never the ``real_machine`` claim and never the label string: a label is
-    display text a writer minted, and a claim is a second source that can
-    disagree with the one every other surface reads. The reader answers
-    ``rehearsal`` only while a live controls server publishes *target* as this
-    deployment's stand-in; every other answer — no live report, a ``standin``
-    pointing anywhere else, a name the reader does not know — is ``real``, so
+    Never the label string: a label is display text a writer minted, a second
+    source that can disagree with the one every other surface reads. The
+    reader answers ``rehearsal`` only for this deployment's own stand-in, as a
+    live controls server publishes it or, with no report naming it, as the
+    configuration shows it; every other answer — a ``standin`` pointing anywhere else, no
+    readable configuration, a name the reader does not know — is ``real``, so
     the one direction a wrong answer can go is towards the louder words.
     """
-    kind = _target_state.published_machine_kind(target, hook_input=hook_input)
+    kind = _target_state.published_target_kind(target, hook_input=hook_input)
     return kind if kind in _KIND_WORDS else "real"
 
 
@@ -1042,7 +1072,7 @@ def _stamp_write_approval(hook_input, record) -> None:
         if _target_state is None or not isinstance(hook_input, dict):
             return
         tool_name = str(hook_input.get("tool_name") or "")
-        if tool_name.rsplit("__", 1)[-1] != _CHANNEL_WRITE_TOOL:
+        if builtin_tool_name(tool_name) != _CHANNEL_WRITE_TOOL:
             return
         key = write_approval_key(hook_input.get("tool_input"))
         if key is None:
@@ -1185,6 +1215,24 @@ APPROVED_CALL_NOTE = "The operator approved this call at the approval prompt bef
 #: withheld: it must never claim an approval that did not happen.
 _PROMPTED_PERMISSION_MODES = frozenset({"default"})
 
+#: hook_config.json's key for the tool groups whose approval may stand for a session.
+SESSION_ASK_GROUPS_KEY = "session_ask_groups"
+
+
+def _is_session_ask_tool(tool_name):
+    """Whether *tool_name* is in one of the render's session-approvable groups.
+
+    A malformed list names nothing, so the call keeps its ordinary ask.
+    """
+    groups = load_hook_config().get(SESSION_ASK_GROUPS_KEY)
+    if not isinstance(groups, list):
+        return False
+    for group in groups:
+        tools = group.get("tools") if isinstance(group, dict) else None
+        if isinstance(tools, list) and tool_name in tools:
+            return True
+    return False
+
 
 #: The audit ``detail`` of a call the switch approved.
 _SWITCH_APPROVED_DETAIL = f"approver={APPROVER_WRITE_SWITCH} position={_POSITION_ALLOWED}"
@@ -1326,7 +1374,7 @@ def _target_identity_phrase(record: dict | None, target: str, hook_input=None) -
     exists to remove.
 
     The words come from the machine KIND (:func:`_target_kind`), never from the
-    writer's label or its ``real_machine`` claim: the rehearsal reads "Rehearsal
+    writer's label: the rehearsal reads "Rehearsal
     — nothing moves" only while the stand-in really is this deployment's, and a
     ``standin`` pointing anywhere else reads as the real machine.
 
@@ -1341,7 +1389,7 @@ def _target_identity_phrase(record: dict | None, target: str, hook_input=None) -
         return None
     kind = _target_kind(target, hook_input)
     label = _KIND_WORDS[kind]
-    if kind == "simulator":
+    if kind == "virtual":
         return label
     # The endpoint is the role the writer selected, republished whenever it
     # changes, and rendered verbatim: picking a role here would be a second
@@ -1538,12 +1586,19 @@ def _revision_match_line(pinned, current_revision) -> str:
 # Pre-flight: what a launch would actually move, before the human decides
 # ---------------------------------------------------------------------------
 # `POST /plans/{name}/preview` walks the plan without a RunEngine consuming it
-# and answers with the channels the plan declares plus the setpoints it would
-# drive them to. It is TOTAL — always HTTP 200, always the same keys — so this
-# hook branches on `ok` alone and renders either the trajectory or the reason
-# there is none. Nothing here may block, delay unboundedly, or fail an approval
+# and answers with the channels the plan declares, the setpoints it would drive
+# them to, and every channel write the launch makes, per channel. It is TOTAL —
+# always HTTP 200, always the same keys — so this hook branches on `ok` alone and
+# renders either the walk or the reason there is none. The block it renders is
+# the hazard line (the walk's write total for this launch, never the plan's
+# static `writes` flag), the declared channels, the writes list and the
+# trajectory. Nothing here may block, delay unboundedly, or fail an approval
 # prompt: an approver who cannot see the trajectory still has to be able to
 # decide.
+
+# How many channels the writes list names individually. The rest are counted on
+# one line with their writes, so the hazard line's total stays checkable.
+_WRITES_LISTED_CHANNELS = 10
 
 # How many moves from each end of the trajectory the prompt names individually.
 # The middle is elided with its own count, so the prompt states the exact total
@@ -1624,6 +1679,7 @@ _MAX_PREVIEWED_QUEUE_ITEMS = 3
 # bridge's reading of the plan's declaration is what this prompt reports.
 _ROLE_HEADLINES = {
     "movable": "Channels this launch would move",
+    "triggered": "Channels this launch would trigger",
     "readable": "Channels this launch would read",
 }
 
@@ -1652,8 +1708,8 @@ def _declared_channel_lines(preview) -> list[str]:
     The grouping is the bridge's own reading of the plan's role declaration
     against these parameters — this hook does no schema walking and guesses
     nothing from a name. Groups render in whichever order the bridge sent
-    them (the route contract puts movable first; this function preserves
-    that order rather than establishing it).
+    them (the route contract puts movable first, then triggered, then
+    readable; this function preserves that order rather than establishing it).
     """
     if not isinstance(preview, dict):
         return []
@@ -1739,7 +1795,7 @@ def _trajectory_lines(preview) -> list[str]:
     moves = moves if isinstance(moves, list) else []
     total = preview.get("total_moves")
     if not total:
-        return ["Setpoint trajectory: no moves — this launch would read only."]
+        return ["Setpoint trajectory: no moves."]
 
     if preview.get("truncated"):
         headline = (
@@ -1752,13 +1808,136 @@ def _trajectory_lines(preview) -> list[str]:
     return [headline] + _bounded_move_lines(moves)
 
 
+_UNKNOWN_HAZARD_LINE = "Hazard: unknown — the pre-flight did not walk this launch."
+
+
+def _walked_writes(preview):
+    """``(writes, total)`` from a walk that completed, else ``None``.
+
+    A count is an ``int`` that is not a ``bool``; anything else is no walk.
+    """
+    if not isinstance(preview, dict) or not preview.get("ok"):
+        return None
+    writes = preview.get("writes")
+    total = preview.get("total_writes")
+    if not isinstance(writes, list) or not isinstance(total, int) or isinstance(total, bool):
+        return None
+    return writes, total
+
+
+def _plural(count: int, noun: str) -> str:
+    return f"{count} {noun}" if count == 1 else f"{count} {noun}s"
+
+
+def _hazard_line(preview) -> str:
+    """What this launch writes, as its own walk found it.
+
+    Read from the pre-flight's write total for these parameters, never from
+    the plan's declared ``writes`` flag: the walk is the launch's fact. A
+    preview that did not walk states that it does not know.
+    """
+    walked = _walked_writes(preview)
+    if walked is None:
+        return _UNKNOWN_HAZARD_LINE
+    writes, total = walked
+    if total == 0:
+        return "Hazard: read-only — this launch writes nothing."
+    return (
+        f"Hazard: this launch writes {_plural(total, 'value')} "
+        f"to {_plural(len(writes), 'channel')}."
+    )
+
+
+def _write_entry_line(entry) -> str:
+    """One ``ADDRESS — C writes of VALUE`` line, every part escaped to stay on it."""
+    if not isinstance(entry, dict):
+        return f"  {_sanitize_label(entry)}"
+    channel = _sanitize_label(entry.get("channel"))
+    device = entry.get("device")
+    named = (
+        f" (device {_sanitize_label(device)})"
+        if device is not None and device != entry.get("channel")
+        else ""
+    )
+    count = entry.get("count")
+    counted = (
+        _plural(count, "write")
+        if isinstance(count, int) and not isinstance(count, bool)
+        else f"{_sanitize_label(count)} writes"
+    )
+    value = entry.get("value")
+    stated = ", values vary" if value is None else f" of {_sanitize_label(value)}"
+    return f"  {channel}{named} — {counted}{stated}"
+
+
+def _writes_lines(preview) -> list[str]:
+    """Every channel the launch writes, with its count and value; nothing if none.
+
+    Bounded at ``_WRITES_LISTED_CHANNELS`` lines; the channels past it are
+    counted with their writes on one line.
+    """
+    walked = _walked_writes(preview)
+    if walked is None or walked[1] == 0:
+        return []
+    writes = walked[0]
+    lines = ["Writes, per channel:"]
+    lines.extend(_write_entry_line(entry) for entry in writes[:_WRITES_LISTED_CHANNELS])
+    hidden = writes[_WRITES_LISTED_CHANNELS:]
+    if hidden:
+        hidden_writes = 0
+        for entry in hidden:
+            count = entry.get("count") if isinstance(entry, dict) else None
+            if isinstance(count, int) and not isinstance(count, bool):
+                hidden_writes += count
+        lines.append(
+            f"  … {len(hidden)} more {'channel' if len(hidden) == 1 else 'channels'}, "
+            f"{_plural(hidden_writes, 'write')}, not shown …"
+        )
+    return lines
+
+
+def _stop_writes_lines(preview) -> list[str]:
+    """What the run may write if it stops a positioner mid-move; nothing if none.
+
+    Read from the same walk as the writes list and kept apart from it: these
+    writes are made only if the run stops while a move is unfinished.
+    """
+    walked = _walked_writes(preview)
+    stops = preview.get("stop_writes") if walked is not None else None
+    if not isinstance(stops, list) or not stops:
+        return []
+    lines = ["May be written if the run stops mid-move:"]
+    for entry in stops[:_WRITES_LISTED_CHANNELS]:
+        if not isinstance(entry, dict):
+            lines.append(f"  {_sanitize_label(entry)}")
+            continue
+        channel = _sanitize_label(entry.get("channel"))
+        device = entry.get("device")
+        named = (
+            f" (device {_sanitize_label(device)})"
+            if device is not None and device != entry.get("channel")
+            else ""
+        )
+        lines.append(f"  {channel}{named} — {_sanitize_label(entry.get('value'))}")
+    hidden = len(stops) - _WRITES_LISTED_CHANNELS
+    if hidden > 0:
+        lines.append(f"  … {hidden} more {'channel' if hidden == 1 else 'channels'}, not shown …")
+    return lines
+
+
 def _preview_lines(preview) -> list[str]:
-    """The whole pre-flight block: declared channels, then the trajectory."""
-    return _declared_channel_lines(preview) + _trajectory_lines(preview)
+    """The whole pre-flight block: hazard, declared channels, writes, stops, trajectory."""
+    return (
+        [_hazard_line(preview)]
+        + _declared_channel_lines(preview)
+        + _writes_lines(preview)
+        + _stop_writes_lines(preview)
+        + _trajectory_lines(preview)
+    )
 
 
 def _describe_plan_provenance(base_url: str, plan_name: str) -> list[str]:
-    """Render a plan's authoring metadata, provenance/trust tier, validation, and source.
+    """Render a plan's provenance/trust tier, validation, and source.
 
     This is the human backstop for the plan-validator's documented, accepted
     residual (a `getattr`/string-concat obfuscated body that passes the
@@ -1774,20 +1953,6 @@ def _describe_plan_provenance(base_url: str, plan_name: str) -> list[str]:
     plan_entry = next(
         (p for p in plans if isinstance(p, dict) and p.get("name") == plan_name), None
     )
-    metadata = (plan_entry or {}).get("metadata")
-    if metadata:
-        # `writes` is the whole of the authoring declaration this prompt reads.
-        # Which channels a launch touches is NOT authored metadata — it is read
-        # off the plan's role-typed parameter fields, and reaches this prompt
-        # through the pre-flight (see `_declared_channel_lines`), for the exact
-        # parameters staged rather than as a plan-wide claim.
-        lines.append(
-            "Hazard: writes to hardware"
-            if metadata.get("writes")
-            else "Hazard: read-only (no hardware writes declared)"
-        )
-    else:
-        lines.append("Hazard: unavailable (no authoring metadata — built-in plan)")
 
     source_info = _bridge_get_json(base_url, f"/plans/{plan_name}/source")
     provenance = (source_info or {}).get("provenance") or (plan_entry or {}).get("provenance")
@@ -1959,10 +2124,10 @@ def _budgeted_preview(
     """
     remaining = deadline - time.monotonic()
     if remaining <= 0:
-        return None, [_BUDGET_SPENT_TRAJECTORY_LINE]
+        return None, [_UNKNOWN_HAZARD_LINE, _BUDGET_SPENT_TRAJECTORY_LINE]
     preview = _fetch_preview(base_url, plan_name, plan_args, remaining)
     if preview is None and time.monotonic() >= deadline:
-        return None, [_BUDGET_SPENT_TRAJECTORY_LINE]
+        return None, [_UNKNOWN_HAZARD_LINE, _BUDGET_SPENT_TRAJECTORY_LINE]
     return preview, _preview_lines(preview)
 
 
@@ -2094,23 +2259,23 @@ _LANE_KEYS = ("bluesky", "bluesky_va", "bluesky_live", "bluesky_standin")
 #: import neither ``osprey_connectors.types`` nor ``target_state``'s
 #: ``TARGET_VA``/``TARGET_LIVE``/``TARGET_STANDIN``.
 _VIRTUAL_ACCELERATOR_TYPE = "virtual_accelerator"
-_LIVE_STANDIN_TYPE = "live_standin"
+_STANDIN_TYPE = "standin"
 _TARGET_VA = "va"
 _TARGET_LIVE = "live"
 _TARGET_STANDIN = "standin"
 
 #: The target each self-standing machine's type is the baseline of. A type
 #: absent from this table describes the facility's own machine, hence ``live``.
-_BASELINE_TARGETS = {
+_DEFAULT_TARGETS = {
     _VIRTUAL_ACCELERATOR_TYPE: _TARGET_VA,
-    _LIVE_STANDIN_TYPE: _TARGET_STANDIN,
+    _STANDIN_TYPE: _TARGET_STANDIN,
 }
 
 
-def _baseline_target(config: dict) -> str:
+def _default_target(config: dict) -> str:
     """The target this deployment's config declares as its baseline.
 
-    The stdlib restatement of ``target_banner.resolve_baseline_target``, and the
+    The stdlib restatement of ``target_banner.resolve_default_target``, and the
     fallback a lane with no declared ``target`` takes — the same substitution
     ``lanes.discover_lanes`` makes host-side and ``queue_backend`` makes
     bridge-side, so all three answer "which target does this lane serve"
@@ -2132,7 +2297,7 @@ def _baseline_target(config: dict) -> str:
     cs_type = section.get("type") if isinstance(section, dict) else None
     if not isinstance(cs_type, str):
         return _TARGET_LIVE
-    return _BASELINE_TARGETS.get(cs_type, _TARGET_LIVE)
+    return _DEFAULT_TARGETS.get(cs_type, _TARGET_LIVE)
 
 
 def _lane_block(config: dict, lane_key: str) -> dict:
@@ -2149,13 +2314,13 @@ def _rendered_lanes(config: dict) -> list[tuple[str, str]]:
     and carries a ``target`` key only on a two-lane deploy — the single-lane
     block has never needed one, which is what keeps a single-lane prompt
     byte-for-byte what it always was. A lane without one therefore serves the
-    deployment BASELINE (:func:`_baseline_target`), which is the substitution
+    deployment BASELINE (:func:`_default_target`), which is the substitution
     both the host and the bridge make for the same block.
 
     Lane 1 is reported whether or not the config names it, because a config this
     hook could not read must not be able to make the default lane disappear.
     """
-    baseline = _baseline_target(config)
+    baseline = _default_target(config)
     lanes = [
         (key, _declared_lane_target(config, key) or baseline)
         for key in _LANE_KEYS
@@ -2292,7 +2457,7 @@ def _unresolved_lane_lines(situation: _LaneSituation, action: str) -> list[str]:
             f"({_lane_roster_text(situation)})."
         ]
     return [
-        f"⚠️  NO ACTIVE BLUESKY PLAN LANE — the deployment is on the "
+        f"⚠️  NO ACTIVE BLUESKY PLAN LANE — this login is on the "
         f"{_sanitize_label(situation['control_target'])} target, which no single rendered lane "
         f"serves (rendered lanes: {_lane_roster_text(situation)}). {action} will be "
         f"REFUSED."
@@ -2357,8 +2522,10 @@ def _describe_queue_add(
     be queued: the plan name, the complete argument set the pre-flight
     resolved from the staged args (the line is labelled 'Plan args' for the
     resolved set and 'Plan args (as typed)' for the staged set), whether the draft still
-    matches the pinned revision, the channels and setpoint trajectory the
-    launch would actually drive (see :func:`_preview_lines`), the plan's
+    matches the pinned revision, the hazard line (what this launch's own walk
+    writes), the declared channels, the writes list per channel and the
+    setpoint trajectory the launch would actually drive (see
+    :func:`_preview_lines`), the plan's
     provenance/validation/source (see :func:`_describe_plan_provenance`), and
     whether the queue is already draining — which is what decides whether
     approving this enqueue is approving an execution.
@@ -2390,7 +2557,7 @@ def _describe_queue_add(
         lines.append(
             f"Bluesky PLAN lane: {lane_key} "
             f"(target: {_lane_target_phrase(situation, _lane_target_of(situation, lane_key))}) "
-            f"— the lane serving the deployment's target, which is where this plan binds."
+            f"— the lane serving this login's target, which is where this plan binds."
         )
 
     base_url = _lane_bridge_url(lane_key, config)
@@ -2469,7 +2636,7 @@ def _lane_start_lines(situation: _LaneSituation, tool_input: dict) -> tuple[list
         ]
         if active:
             lines.append(
-                f"The lane serving the deployment's target is {active!r} "
+                f"The lane serving this login's target is {active!r} "
                 f"(target: {_lane_target_phrase(situation, _lane_target_of(situation, active))})."
             )
         return lines, None
@@ -2485,31 +2652,31 @@ def _lane_start_lines(situation: _LaneSituation, tool_input: dict) -> tuple[list
     bound_line = f"Bluesky PLAN lane: {shown} (target: {bound_phrase})"
 
     if active == requested:
-        return [f"{bound_line} — the lane the deployment's target is on."], requested
+        return [f"{bound_line} — the lane serving this login's target."], requested
 
     if situation["control_target"] is None:
         # The lane is real and the queue below is genuinely its own; what cannot
-        # be said is whether it is the lane the deployment is on. Saying "mismatch"
+        # be said is whether it is the lane this login is on. Saying "mismatch"
         # here would be a claim the record never made.
         return [
             bound_line,
             "The control target could not be read, so this prompt cannot say "
-            "whether that is the lane the deployment is on. Approval is not blocked; a "
+            "whether that is the lane this login is on. Approval is not blocked; a "
             "start on a lane the deployment has left is refused by the deployment.",
         ], requested
 
     lines = [
-        f"⚠️  LANE MISMATCH — the {shown!r} lane serves {bound_phrase}; the deployment "
+        f"⚠️  LANE MISMATCH — the {shown!r} lane serves {bound_phrase}; this login "
         f"is on the {_control_target_phrase(situation)} target. Starting will be REFUSED."
     ]
     if active:
         lines.append(
-            f"The lane serving the deployment's target is {active!r} — start that one "
+            f"The lane serving this login's target is {active!r} — start that one "
             f"instead, but only if its queue is what should run."
         )
     else:
         lines.append(
-            f"No single rendered lane serves the deployment's target "
+            f"No single rendered lane serves this login's target "
             f"(rendered lanes: {_lane_roster_text(situation)})."
         )
     # Last, directly above the listing it owns: the warning leads, and the label
@@ -2802,8 +2969,8 @@ def _describe_stop_run(
 
     This is the emergency halt for a plan already moving hardware, so the
     prompt has to be honest in BOTH directions. It is not a routine stop — the
-    remaining points are discarded and the hardware stays wherever the plan
-    left it — and it is also not something to hesitate over when a machine
+    remaining points are discarded and a device without a stop command keeps
+    moving — and it is also not something to hesitate over when a machine
     needs stopping. Naming what is running is what lets the approver tell which
     situation they are in.
     """
@@ -2812,8 +2979,9 @@ def _describe_stop_run(
     lines = [
         "⚠️  ABORTS THE PLAN THAT IS RUNNING NOW — this is the emergency stop, not a "
         "queue halt. The running plan's remaining points are discarded, the data "
-        "already collected is kept, and the hardware is left wherever the plan moved "
-        "it (an abort returns nothing to a starting position)."
+        "already collected is kept, and an abort returns nothing to a starting "
+        "position. A device with a stop command is sent it; one without keeps moving "
+        "to its target."
     ]
     lines.extend(_queue_activity_lines(snapshot))
     return lines
@@ -3119,9 +3287,9 @@ def _script_text(tool_input, hook_input):
     return text if text.strip() else None
 
 
-def _reviewed_code(short_name, tool_input, hook_input):
+def _reviewed_code(builtin, tool_input, hook_input):
     """``(code, script arguments)`` this ask would have reviewed, or ``None``."""
-    if short_name == "execute":
+    if builtin == "execute":
         code = tool_input.get("code")
         return (code, ()) if isinstance(code, str) and code.strip() else None
     text = _script_text(tool_input, hook_input)
@@ -3210,7 +3378,8 @@ def _review_before_ask(hook_input, tool_name, short_name, tool_input):
     reviews nothing here and leaves it to the executor.
     """
     nothing: tuple[list, dict, None] = [], {}, None
-    if short_name not in _REVIEWED_TOOLS:
+    builtin = builtin_tool_name(tool_name)
+    if builtin not in _REVIEWED_TOOLS:
         return nothing
     try:
         from osprey.services.code_review.settings import (
@@ -3226,7 +3395,7 @@ def _review_before_ask(hook_input, tool_name, short_name, tool_input):
     mode = tool_input.get("execution_mode") or _DEFAULT_EXECUTION_MODE
     if mode not in settings.modes:
         return nothing
-    reviewed = _reviewed_code(short_name, tool_input, hook_input)
+    reviewed = _reviewed_code(builtin, tool_input, hook_input)
     if reviewed is None:
         return nothing
     code, script_args = reviewed
@@ -3318,7 +3487,7 @@ _QUEUE_TOOL_PREFIX = "queue_"
 _LANE_ADDRESSED_TOOL = "queue_start"
 
 
-def _unanswerable_posture(short_name):
+def _unanswerable_posture(builtin):
     """The posture to assume when the question could not be answered at all.
 
     Refused (a defer) wherever `osprey_writes_check` is guaranteed to deny, so
@@ -3327,10 +3496,10 @@ def _unanswerable_posture(short_name):
     lane-addressed tool, and the tool's own gate cannot fire on a lane nobody
     placed, so a defer there would be an allow with no prompt at all.
     """
-    return None if short_name == _LANE_ADDRESSED_TOOL else False
+    return None if builtin == _LANE_ADDRESSED_TOOL else False
 
 
-def _call_write_posture(config, tool_name, short_name, tool_input, hook_input):
+def _call_write_posture(config, tool_name, tool_input, hook_input):
     """Whether the write verdict allows what this call writes to. Never raises.
 
     ``True`` allowed, ``False`` refused (``main`` defers), and ``None`` for every
@@ -3343,22 +3512,31 @@ def _call_write_posture(config, tool_name, short_name, tool_input, hook_input):
     :func:`_unanswerable_posture` describes rather than propagating: an uncaught
     exception here would exit non-zero with no JSON and let the call through
     with neither a prompt nor a decision.
+
+    The queue carve-outs are the framework's queue tools only
+    (:func:`builtin_tool_name`); an application or facility tool of the same
+    name is a write like any other.
     """
+    builtin = builtin_tool_name(tool_name)
     try:
         if not is_write_tool(tool_name, write_tools()):
             return None
-        if not is_write_call(tool_name, tool_input, short_name):
+        if not is_write_call(tool_name, tool_input):
             return None
-        if short_name.startswith(_QUEUE_TOOL_PREFIX) and short_name != _LANE_ADDRESSED_TOOL:
+        if (
+            builtin is not None
+            and builtin.startswith(_QUEUE_TOOL_PREFIX)
+            and builtin != _LANE_ADDRESSED_TOOL
+        ):
             return None
 
         if _target_state is None:
             # The twin holds the classifier and the verdict, so a render
             # without it cannot answer. It is rendered beside this file by the
             # same build, so this is theoretical rather than an upgrade path.
-            return _unanswerable_posture(short_name)
+            return _unanswerable_posture(builtin)
 
-        placed = _target_state.hook_write_target(config, tool_name, short_name, hook_input)
+        placed = _target_state.hook_write_target(config, tool_name, hook_input)
         if placed is None:
             return None
         if placed is _target_state.UNRESOLVED:
@@ -3368,14 +3546,16 @@ def _call_write_posture(config, tool_name, short_name, tool_input, hook_input):
             # to approve a call the next hook refuses. A start whose lane cannot
             # be placed (no lane named on a multi-lane render, a lane the render
             # does not carry, a lane serving no known target) keeps its prompt.
-            return _unanswerable_posture(short_name)
+            return _unanswerable_posture(builtin)
         section = config.get("control_system") if isinstance(config, dict) else None
-        return _target_state.write_verdict(section, placed, hook_input=hook_input).allowed
+        return _target_state.write_verdict(
+            section, placed, hook_input=hook_input, config=config
+        ).allowed
     except Exception:
-        return _unanswerable_posture(short_name)
+        return _unanswerable_posture(builtin)
 
 
-def _governed_position(config, tool_name, short_name, tool_input, hook_input):
+def _governed_position(config, tool_name, tool_input, hook_input):
     """The switch position deciding a governed write, or ``None``. Never raises.
 
     ``"asked"`` or ``"allowed"`` for a write the verdict allows. Places
@@ -3385,13 +3565,13 @@ def _governed_position(config, tool_name, short_name, tool_input, hook_input):
     for any failure: ``main`` puts those to a person.
     """
     try:
-        if _target_state is None or not is_write_call(tool_name, tool_input, short_name):
+        if _target_state is None or not is_write_call(tool_name, tool_input):
             return None
-        placed = _target_state.hook_write_target(config, tool_name, short_name, hook_input)
+        placed = _target_state.hook_write_target(config, tool_name, hook_input)
         if placed is None or placed is _target_state.UNRESOLVED:
             return None
         section = config.get("control_system") if isinstance(config, dict) else None
-        verdict = _target_state.write_verdict(section, placed, hook_input=hook_input)
+        verdict = _target_state.write_verdict(section, placed, hook_input=hook_input, config=config)
         return verdict.position if verdict.allowed else None
     except Exception:
         return None
@@ -3487,6 +3667,17 @@ _STORE_PATH_REASON = (
     "the store's name from the code, or run it where approval asks."
 )
 _STORE_PATH_AUDIT_REASON = "store_path"
+
+#: The approval policy under which an action never runs for this login.
+_REFUSE_POLICY = "refuse"
+
+#: The sentence a refused action is denied with: the assistant passes it on, so
+#: it says the action is refused for this login and who can change that.
+_REFUSED_POLICY_REASON = (
+    "This action never runs for this login; the deployment admin can change that "
+    "in Settings, Permissions."
+)
+_REFUSED_POLICY_AUDIT_REASON = "policy_refuse"
 
 
 def _store_path_markers():
@@ -3598,6 +3789,38 @@ def _deny_raw_client_write(hook_input, tool_name, spelling):
     sys.exit(0)
 
 
+def _deny_refused_policy(hook_input, tool_name):
+    """Emit the deny for an action whose policy is ``refuse`` and exit 0. Does not return.
+
+    An explicit deny, not a missing decision, so a dispatch run, whose backstop
+    allows its trigger-listed tools, honours the same rule. Filed as
+    ``refused``; both filesystem touches are wrapped and happen before the
+    exit, so an unwritable log or audit zone costs a record, never the decision.
+    """
+    # logging must never cost the deny
+    with contextlib.suppress(Exception):
+        log_hook("approval", hook_input, status="deny", detail=_REFUSED_POLICY_AUDIT_REASON)
+    # the audit trail must never cost the deny
+    with contextlib.suppress(Exception):
+        emit_audit(
+            "approval",
+            hook_input,
+            decision=AUDIT_DECISION_REFUSED,
+            subject=tool_name,
+            reason=_REFUSED_POLICY_AUDIT_REASON,
+            detail=_REFUSED_POLICY_REASON,
+        )
+    output = {
+        "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "deny",
+            "permissionDecisionReason": _REFUSED_POLICY_REASON,
+        }
+    }
+    json.dump(output, sys.stdout)
+    sys.exit(0)
+
+
 def _deny_approval_config_invalid(hook_input, tool_name, reason):
     """Emit the deny for an approval section no reader can trust and exit 0. Does not return.
 
@@ -3634,9 +3857,9 @@ def _deny_approval_config_invalid(hook_input, tool_name, reason):
 # ---------------------------------------------------------------------------
 # Guarded runs: the target's run lock
 # ---------------------------------------------------------------------------
-# A readwrite `execute` / `execute_file` and every `pyaml_measure` run under the
-# control target's run lock. The prompt binds the call to its target
-# (`approved_target`); the run alone refuses a held target.
+# A readwrite `execute` / `execute_file` and every `pyaml_measure` and
+# `pyaml_apply` run under the control target's run lock. The prompt binds the
+# call to its target (`approved_target`); the run alone refuses a held target.
 
 #: The tool argument that carries the approved target.
 _APPROVED_TARGET_KEY = "approved_target"
@@ -3674,12 +3897,12 @@ def _guarded_run_target(hook_input, read_record) -> str:
     """The control target a guarded run of this call is on.
 
     The recorded target, from the same read the prompt's ``Target:`` line is
-    rendered from; with no usable record, the deployment's baseline target.
+    rendered from; with no usable record, the deployment's default target.
     """
     record = read_record()
     target = _target_state.selected_target(record) if _target_state is not None else None
     if not isinstance(target, str):
-        return _baseline_target(load_osprey_config(hook_input))
+        return _default_target(load_osprey_config(hook_input))
     return target
 
 
@@ -3950,6 +4173,17 @@ def _app_binding(entry, tool_input, state, target) -> dict:
         if not isinstance(value, (str, int, float, bool)):
             raise _AppRefused("refused", f"the state's {key!r} is not a single value")
         binding[field] = value
+    _bind_input_digests(bind, tool_input, binding)
+    return binding
+
+
+def _bind_input_digests(bind, tool_input, binding) -> None:
+    """Add every ``input_digests`` entry of *bind* to *binding*, over *tool_input*.
+
+    Raises:
+        _AppRefused: ``refused`` for a malformed entry or a digest the input
+            cannot produce.
+    """
     for item in bind.get("input_digests") or ():
         field = _approved_field(item)
         over = item.get("over")
@@ -3965,7 +4199,6 @@ def _app_binding(entry, tool_input, state, target) -> dict:
             binding[field] = _prompt_render.input_digest(tool_input, over)
         except Exception as exc:
             raise _AppRefused("refused", f"{field} cannot be computed from the input") from exc
-    return binding
 
 
 def _app_requirement_unmet(entry, binding) -> str | None:
@@ -4053,7 +4286,7 @@ def _app_approval(hook_input, tool_name, short_name, tool_input, config, entry):
             )
 
     # A write the hook cannot place keeps its prompt, as any governed write does.
-    position = _governed_position(config, tool_name, short_name, tool_input, hook_input)
+    position = _governed_position(config, tool_name, tool_input, hook_input)
     if position != _POSITION_ALLOWED:
         position = _POSITION_ASKED
     try:
@@ -4092,6 +4325,111 @@ def _app_approval(hook_input, tool_name, short_name, tool_input, config, entry):
         hook_input,
         binding,
         position=_POSITION_ASKED,
+    )
+    sys.exit(0)
+
+
+# -- Application confirm tools --------------------------------------------------
+#
+# A confirm tool acts outside the control system: it opens a request on another
+# service, say, and writes no channel. The write switch does not decide it and
+# the login's write tier does not refuse it. What holds it is a person: every
+# call is put to the person at this terminal, bound to the inputs the prompt
+# showed, and a call nobody can be asked about is refused. So a dispatch job
+# runs none, and neither does a session whose permission mode shows no prompt.
+
+#: The `hook_config.json` key holding every application confirm tool's declaration.
+APP_CONFIRMS_KEY = "app_confirms"
+
+#: What the header says of every confirm call; the declaration cannot suppress it.
+_APP_OUTSIDE_LINE = (
+    "This call acts outside the control system. The write switch does not decide it."
+)
+
+#: Audit reason of a confirm call refused because no person can be asked.
+_APP_CONFIRM_UNPROMPTED = "app_confirm_unprompted"
+
+
+def _app_confirm_prompt(entry, tool_name, tool_input) -> str:
+    """The prompt detail of a confirm call: the fixed header, then the declared text."""
+    template = entry.get("prompt")
+    if not isinstance(template, str):
+        raise _AppRefused("refused", "the declaration has no prompt")
+    try:
+        rendered = _prompt_render.render_prompt(template, input=tool_input, state={})
+    except Exception as exc:
+        raise _AppRefused("refused", f"the prompt cannot be rendered: {exc}") from exc
+    header = [
+        f"Application: {_sanitize_label(entry.get('app') or '')}",
+        f"Tool: {_sanitize_label(tool_name)}",
+        _APP_OUTSIDE_LINE,
+    ]
+    return "\n".join([*header, "", rendered])
+
+
+def _app_confirm(hook_input, tool_name, tool_input, entry):
+    """Put an application confirm tool's call to a person, or refuse it. Does not return.
+
+    No position, policy or ``approval.enabled`` is read: the answer is always a
+    person's. Refused, with the application's guidance, are a declaration this
+    hook cannot read, a call in a dispatch job, a call under a permission mode
+    in which the harness shows no prompt, and a call whose bound inputs are
+    missing. The stamp records the bound fields and ``approver: human``; the
+    application's tool server reads it back before it acts.
+    """
+    if not isinstance(entry, dict):
+        _deny_app_call(
+            hook_input,
+            tool_name,
+            f"{tool_name} not run: its confirm declaration is malformed. {_APP_FALLBACK_GUIDANCE}",
+            "app_declaration_invalid",
+        )
+    if os.environ.get("OSPREY_DISPATCH_RUN") == "1":
+        _deny_app_call(
+            hook_input,
+            tool_name,
+            f"{tool_name} is not run in a dispatch job: a person confirms every call of "
+            "it, and a job has nobody to ask.",
+            "app_denied_in_jobs",
+        )
+    if hook_input.get("permission_mode") not in _PROMPTED_PERMISSION_MODES:
+        _deny_app_call(
+            hook_input,
+            tool_name,
+            f"{tool_name} not run: a person confirms every call of it, and this session's "
+            "permission mode puts no prompt in front of one.",
+            _APP_CONFIRM_UNPROMPTED,
+        )
+    try:
+        if _prompt_render is None:
+            raise _AppRefused("unreachable", "the approval prompt's helpers are missing")
+        bind = entry.get("bind") or {}
+        if not isinstance(bind, dict) or bind.get("state_fields"):
+            raise _AppRefused("refused", "the declaration's bind is not a set of input digests")
+        kept = _bound_input(tool_input, {})
+        binding: dict = {}
+        _bind_input_digests(bind, kept, binding)
+        reason = _app_confirm_prompt(entry, tool_name, kept)
+    except _AppRefused as refused:
+        _deny_app_call(
+            hook_input,
+            tool_name,
+            f"{tool_name} not run: {refused.detail}. {_app_guidance(entry, refused.kind)}",
+            f"app_{refused.kind}",
+        )
+    except Exception:
+        _deny_app_call(
+            hook_input,
+            tool_name,
+            f"{tool_name} not run: its confirm prompt failed. {_app_guidance(entry, 'refused')}",
+            "app_refused",
+        )
+
+    log_hook("approval", hook_input, status="ask", detail=f"confirm tool={tool_name}")
+    _emit_ask(
+        build_approval_output(reason, hook_input, None, _bound_input(kept, binding)),
+        hook_input,
+        binding,
     )
     sys.exit(0)
 
@@ -4137,6 +4475,35 @@ def _pyaml_view_path(hook_input, model) -> tuple[str, str]:
     return relative, os.path.join(get_project_dir(hook_input), *relative.split("/"))
 
 
+def _checked_view(hook_input, tool, model, block) -> tuple[str, str]:
+    """``(relative path, digest)`` of *model*'s pyAML view, equal to the build's record.
+
+    Raises:
+        _MeasureRefused: The view cannot be read or its bytes differ from the
+            digest the build recorded.
+    """
+    relative, path = _pyaml_view_path(hook_input, model)
+    root = os.path.realpath(os.path.join(get_project_dir(hook_input), *_PYAML_VIEW_ROOT))
+    recorded = block.get("view_sha256")
+    try:
+        if os.path.commonpath([os.path.realpath(path), root]) != root:
+            raise ValueError(f"{path} is outside {root}")
+        with open(path, "rb") as handle:
+            digest = hashlib.sha256(handle.read()).hexdigest()
+    except (OSError, ValueError):
+        raise _MeasureRefused(
+            f"{tool}: the pyAML view of {model} cannot be read: {relative}",
+            _PYAML_VIEW_AUDIT_REASON,
+        ) from None
+    if not isinstance(recorded, str) or digest != recorded:
+        raise _MeasureRefused(
+            f"{tool}: the pyAML view of {model} differs from the one the build "
+            f"recorded: {relative}",
+            _PYAML_VIEW_AUDIT_REASON,
+        )
+    return relative, digest
+
+
 def _pyaml_measure_lines(tool_input, hook_input) -> tuple[list[str], str] | None:
     """The prompt lines of a measurement and the view digest its call is bound to.
 
@@ -4161,26 +4528,7 @@ def _pyaml_measure_lines(tool_input, hook_input) -> tuple[list[str], str] | None
     stepped = (block.get("kinds") or {}).get(kind) if isinstance(kind, str) else None
     if not isinstance(stepped, dict):
         return None
-    relative, path = _pyaml_view_path(hook_input, model)
-    root = os.path.realpath(os.path.join(get_project_dir(hook_input), *_PYAML_VIEW_ROOT))
-    recorded = block.get("view_sha256")
-    try:
-        if os.path.commonpath([os.path.realpath(path), root]) != root:
-            raise ValueError(f"{path} is outside {root}")
-        with open(path, "rb") as handle:
-            digest = hashlib.sha256(handle.read()).hexdigest()
-    except (OSError, ValueError):
-        raise _MeasureRefused(
-            f"pyaml_measure: the pyAML view of {model} cannot be read: {relative}",
-            _PYAML_VIEW_AUDIT_REASON,
-        ) from None
-    if not isinstance(recorded, str) or digest != recorded:
-        raise _MeasureRefused(
-            f"pyaml_measure: the pyAML view of {model} differs from the one the build "
-            f"recorded: {relative}",
-            _PYAML_VIEW_AUDIT_REASON,
-        )
-
+    relative, digest = _checked_view(hook_input, "pyaml_measure", model, block)
     groups = block.get("groups") or {}
     corrector_roles = (block.get("corrector_roles") or {}).get(kind) or []
     correctors = tool_input.get("correctors")
@@ -4249,7 +4597,128 @@ def _measure_call(hook_input, tool_name, tool_input, read_record):
     return lines, _bound_input(tool_input, binding), binding
 
 
-def _bind_call(hook_input, tool_name, short_name, tool_input, read_record):
+#: The directory of the state directory ``pyaml_correct`` stores correction
+#: records in, named by the sha256 of their bytes. Restates
+#: ``osprey.mcp_server.python_executor.tools._pyaml_correction.CORRECTIONS_DIR``.
+_PYAML_CORRECTIONS_DIR = "pyaml_corrections"
+
+#: Audit reason of a correction refused for its record.
+_PYAML_RECORD_AUDIT_REASON = "pyaml_record_refused"
+
+#: A correction record's name: the sha256 of its bytes, in lowercase hex.
+_PYAML_RECORD_NAME = re.compile(r"[0-9a-f]{64}")
+
+
+def _correction_record(hook_input, name) -> dict:
+    """The correction record stored under *name*, its bytes hashing to it.
+
+    Raises:
+        _MeasureRefused: *name* is no record name, or no record whose bytes hash
+            to it is stored.
+    """
+
+    def refused(why):
+        return _MeasureRefused(f"pyaml_apply: {why}", _PYAML_RECORD_AUDIT_REASON)
+
+    if not isinstance(name, str) or not _PYAML_RECORD_NAME.fullmatch(name):
+        raise refused(f"record {_prompt_text(name)} is not a correction record's name")
+    directory = _approval_state_dir(hook_input)
+    if not directory:
+        raise refused("no state directory holds correction records")
+    try:
+        with open(os.path.join(str(directory), _PYAML_CORRECTIONS_DIR, f"{name}.json"), "rb") as f:
+            data = f.read()
+    except OSError:
+        raise refused(f"no correction record {name} is stored") from None
+    if hashlib.sha256(data).hexdigest() != name:
+        raise refused(f"correction record {name} differs from the one pyaml_correct stored")
+    try:
+        record = json.loads(data)
+    except ValueError:
+        raise refused(f"correction record {name} is not JSON") from None
+    if not isinstance(record, dict) or not isinstance(record.get("setpoints"), list):
+        raise refused(f"correction record {name} is not a correction record")
+    return record
+
+
+def _pyaml_apply_lines(tool_input, hook_input) -> tuple[list[str], str]:
+    """The prompt lines of a correction and the view digest its call is bound to.
+
+    Raises:
+        _MeasureRefused: The record cannot be read, names a model the block does
+            not map, was computed on another view than the build's, or writes
+            more setpoints than a prompt lists.
+    """
+    name = tool_input.get("record")
+    record = _correction_record(hook_input, name)
+    model = record.get("model")
+    block = (
+        (load_hook_config().get("measurement") or {}).get(model) if isinstance(model, str) else None
+    )
+    if not isinstance(block, dict):
+        raise _MeasureRefused(
+            f"pyaml_apply: correction record {name} names model {_prompt_text(model)}, "
+            "which has no pyAML view",
+            _PYAML_RECORD_AUDIT_REASON,
+        )
+    relative, digest = _checked_view(hook_input, "pyaml_apply", model, block)
+    if record.get("view_sha256") != digest:
+        raise _MeasureRefused(
+            f"pyaml_apply: correction record {name} was computed on another pyAML view of "
+            f"{model} than the one the build recorded",
+            _PYAML_VIEW_AUDIT_REASON,
+        )
+    rows = [row for row in record["setpoints"] if isinstance(row, dict)]
+    if len(rows) != len(record["setpoints"]) or not rows:
+        raise _MeasureRefused(
+            f"pyaml_apply: correction record {name} is not a correction record",
+            _PYAML_RECORD_AUDIT_REASON,
+        )
+    if len(rows) > _PROMPT_MAX_LISTED:
+        raise _MeasureRefused(
+            f"pyaml_apply: correction record {name} writes {len(rows)} setpoints, "
+            "more than an approval prompt lists",
+            _PYAML_RECORD_AUDIT_REASON,
+        )
+
+    def pair(key):
+        return _prompt_text(record.get(key))
+
+    lines = [
+        f"Model: {model}",
+        f"Correction: {_prompt_text(record.get('tool'))}",
+        f"Present: {pair('present')} ({_prompt_text(record.get('present_from'))})",
+        f"Target: {pair('target')}",
+        f"Predicted: {pair('predicted')}",
+        f"Record: {name}",
+        f"pyAML view: {relative}",
+        f"  sha256 {digest}",
+        f"Setpoints written: {len(rows)}",
+    ]
+    lines.extend(
+        f"  {_prompt_text(row.get('address'))}: "
+        f"{_prompt_text(row.get('before'))} -> {_prompt_text(row.get('after'))}"
+        for row in rows
+    )
+    return lines, digest
+
+
+def _apply_call(hook_input, tool_name, tool_input, read_record):
+    """The prompt lines, rewritten input and binding of a correction, or a deny.
+
+    A correction always runs under the target's run lock: its binding is
+    ``approved_target`` plus ``approved_view_sha256``, each set over any value
+    the agent supplied.
+    """
+    try:
+        lines, digest = _pyaml_apply_lines(tool_input, hook_input)
+    except _MeasureRefused as refusal:
+        _deny_measure(hook_input, tool_name, refusal)
+    binding = {**_guarded_run_binding(hook_input, read_record), _APPROVED_VIEW_KEY: digest}
+    return lines, _bound_input(tool_input, binding), binding
+
+
+def _bind_call(hook_input, tool_name, tool_input, read_record):
     """What approving this call rewrites, the same whichever position approves it.
 
     Returns ``(measure lines, updated input, binding)``, the last two ``None`` for
@@ -4257,11 +4726,14 @@ def _bind_call(hook_input, tool_name, short_name, tool_input, read_record):
     map. A measurement refused here is denied and does not return: a list too long
     to show is too long to run unseen.
     """
-    if short_name in ("execute", "execute_file"):
+    builtin = builtin_tool_name(tool_name)
+    if builtin in ("execute", "execute_file"):
         updated_input, binding = _guarded_call(hook_input, tool_input, read_record)
         return [], updated_input, binding
-    if short_name == "pyaml_measure":
+    if builtin == "pyaml_measure":
         return _measure_call(hook_input, tool_name, tool_input, read_record)
+    if builtin == "pyaml_apply":
+        return _apply_call(hook_input, tool_name, tool_input, read_record)
     return [], None, None
 
 
@@ -4277,9 +4749,12 @@ def _describe_ask(hook_input, tool_name, short_name, tool_input, config, read_re
 
     Whatever a describer learns about the recorded control target comes from
     *read_record*, so one prompt describes one read. A run's code is reviewed here,
-    so every ask carries the verdict, and a block exits with the deny.
+    so every ask carries the verdict, and a block exits with the deny. The
+    framework's describers answer for the framework's tools alone
+    (:func:`builtin_tool_name`); *short_name* only names the tool.
     """
-    bound = _bind_call(hook_input, tool_name, short_name, tool_input, read_record)
+    builtin = builtin_tool_name(tool_name)
+    bound = _bind_call(hook_input, tool_name, tool_input, read_record)
     if bound is None:
         _allow_unmapped_measure(hook_input)
     lines, updated_input, binding = bound
@@ -4289,7 +4764,7 @@ def _describe_ask(hook_input, tool_name, short_name, tool_input, config, read_re
         hook_input, tool_name, short_name, tool_input
     )
     lines.extend(review_lines)
-    if short_name == "execute":
+    if builtin == "execute":
         code = tool_input.get("code")
         exec_mode = tool_input.get("execution_mode", "")
         if isinstance(code, str) and code.strip():
@@ -4303,17 +4778,15 @@ def _describe_ask(hook_input, tool_name, short_name, tool_input, config, read_re
             )
             if gallery_link:
                 lines.append(f"\nApproval preview: {gallery_link}")
-    elif short_name == "channel_write":
+    elif builtin == "channel_write":
         channel_list = _channel_write_summary(tool_input)
         if channel_list:
             lines.append(f"Channels: {channel_list}")
     else:
         for describers in (_QUEUE_DESCRIBERS, _TARGET_DESCRIBERS, _CALL_DESCRIBERS):
-            if short_name in describers:
+            if builtin in describers:
                 with contextlib.suppress(Exception):
-                    lines.extend(
-                        describers[short_name](tool_input, config, hook_input, read_record)
-                    )
+                    lines.extend(describers[builtin](tool_input, config, hook_input, read_record))
                 break
     return lines, updated_input, binding, review_id, review_stamp
 
@@ -4322,7 +4795,7 @@ def _ask_governed(hook_input, tool_name, short_name, tool_input, config, *, stor
     """Put a governed call to a person, whatever the approval policy says. Does not return."""
     read_record = _record_reader(hook_input)
     reason_parts = [f"Tool: {short_name}", f"Write switch: {_POSITION_ASKED}"]
-    if short_name == "execute":
+    if builtin_tool_name(tool_name) == "execute":
         code = tool_input.get("code")
         reason_parts.append(
             f"Python execution (mode: {tool_input.get('execution_mode') or 'unspecified'})"
@@ -4357,7 +4830,7 @@ def _allow_governed(hook_input, tool_name, short_name, tool_input):
     worker's backstop.
     """
     read_record = _record_reader(hook_input)
-    bound = _bind_call(hook_input, tool_name, short_name, tool_input, read_record)
+    bound = _bind_call(hook_input, tool_name, tool_input, read_record)
     if bound is None:
         _allow_unmapped_measure(hook_input)
     _lines, updated_input, binding = bound
@@ -4371,7 +4844,7 @@ def _allow_switch(hook_input, tool_name, short_name, record, updated_input, bind
     the tool and the position, an application's is its prompt.
     """
     _stamp_write_approval(hook_input, record)
-    if short_name == _LANE_ADDRESSED_TOOL:
+    if builtin_tool_name(tool_name) == _LANE_ADDRESSED_TOOL:
         _null_queue_start_stamps(hook_input)
     approver = _stamp_approver(_POSITION_ALLOWED)
     # the audit trail must never cost the call
@@ -4403,23 +4876,24 @@ def _governed_main(config, tool_name, short_name, tool_input, hook_input):
 
     A write the verdict refuses has already deferred.
     """
-    if short_name in _STORE_PATH_TOOLS and _names_store(tool_input.get("code")):
+    builtin = builtin_tool_name(tool_name)
+    if builtin in _STORE_PATH_TOOLS and _names_store(tool_input.get("code")):
         if os.environ.get("OSPREY_DISPATCH_RUN") == "1":
             _deny_store_path(hook_input, tool_name)
         _ask_governed(hook_input, tool_name, short_name, tool_input, config, store_naming=True)
-    if short_name in ("execute", "execute_file"):
+    if builtin in ("execute", "execute_file"):
         # `execute_file` carries a path, so it has no code to read here.
         code = tool_input.get("code")
         read_only = tool_input.get("execution_mode", "readonly") == "readonly" and not (
             isinstance(code, str) and has_write_patterns(code, config)
         )
     else:
-        read_only = not is_write_call(tool_name, tool_input, short_name)
+        read_only = not is_write_call(tool_name, tool_input)
     if read_only:
         log_hook("approval", hook_input, status="allow", detail=f"read_only tool={short_name}")
         json.dump(build_allow_output(), sys.stdout)
         sys.exit(0)
-    position = _governed_position(config, tool_name, short_name, tool_input, hook_input)
+    position = _governed_position(config, tool_name, tool_input, hook_input)
     if position == _POSITION_ALLOWED:
         _allow_governed(hook_input, tool_name, short_name, tool_input)
     _ask_governed(hook_input, tool_name, short_name, tool_input, config, store_naming=False)
@@ -4463,12 +4937,24 @@ def main():
         sys.exit(0)
 
     tool_input = hook_input.get("tool_input", {})
+    # `short_name` names the tool in prompts and logs and keys `approval.tools`;
+    # `builtin` is what dispatch reads. Only a framework server's tool has one,
+    # so an application or facility tool spelled like a framework tool is never
+    # handled as it.
     short_name = short_tool_name(tool_name, _prefixes)
+    builtin = builtin_tool_name(tool_name)
 
     # Plan mode: the plan-mode rule denies this call, and an ask here would win over its deny.
     if _plan_mode is not None and _plan_mode.plan_mode_denies(hook_input):
         log_hook("approval", hook_input, status="defer", detail=f"plan_mode tool={short_name}")
         sys.exit(0)
+
+    # An application confirm tool acts outside the control system, so nothing
+    # below decides it: not the write posture, not the approval section, not
+    # the switch. Its declaration puts every call to a person.
+    app_confirms = load_hook_config().get(APP_CONFIRMS_KEY)
+    if isinstance(app_confirms, dict) and tool_name in app_confirms:
+        _app_confirm(hook_input, tool_name, tool_input, app_confirms[tool_name])
 
     config = load_osprey_config(hook_input)
     approval_config = config.get("approval", {})
@@ -4505,7 +4991,7 @@ def main():
     # writes answer `False` and defer; silence is never an allow. Only `False`
     # defers, and only where a refusal is guaranteed — see
     # `_call_write_posture`, which answers every part of that question.
-    if _call_write_posture(config, tool_name, short_name, tool_input, hook_input) is False:
+    if _call_write_posture(config, tool_name, tool_input, hook_input) is False:
         log_hook(
             "approval",
             hook_input,
@@ -4519,7 +5005,7 @@ def main():
     # it anyway. Placed ahead of the `enabled` and `skip` checks so neither
     # turns a certain refusal into a silent allow. `execute_file` carries a
     # path, not code, so it keeps its ask and relies on the runtime block.
-    if short_name == "execute" and tool_input.get("execution_mode") == "readwrite":
+    if builtin == "execute" and tool_input.get("execution_mode") == "readwrite":
         spelling = _raw_client_write_spelling(tool_input.get("code"))
         if spelling is not None:
             _deny_raw_client_write(hook_input, tool_name, spelling)
@@ -4556,7 +5042,7 @@ def main():
     # approved: both are denied. Where the policy asks, the call is forced into
     # the ordinary ask below, whose stamp the executor reads back before it
     # spawns. `execute_file` carries a path; the executor checks the file.
-    store_naming = short_name in _STORE_PATH_TOOLS and _names_store(tool_input.get("code"))
+    store_naming = builtin in _STORE_PATH_TOOLS and _names_store(tool_input.get("code"))
     if store_naming:
         store_policy = approval_config.get("tools", {}).get(
             short_name, approval_config.get("default_policy", "always")
@@ -4580,6 +5066,24 @@ def main():
     tool_policies = approval_config.get("tools", {})
     policy = tool_policies.get(short_name, default_policy)
 
+    # Refuse policy — the action never runs for this login, asked or not
+    if policy == _REFUSE_POLICY:
+        _deny_refused_policy(hook_input, tool_name)
+
+    # A session-approvable tool with no stated policy: in a prompted session the
+    # permission flow asks, and a session allow rule the operator added answers
+    # the calls after it. An ask from here would outrank that rule, so this hook
+    # raises none. Anywhere else nobody can be offered that choice, and the
+    # ordinary policy below decides.
+    if (
+        short_name not in tool_policies
+        and policy == "always"
+        and hook_input.get("permission_mode") in _PROMPTED_PERMISSION_MODES
+        and _is_session_ask_tool(tool_name)
+    ):
+        log_hook("approval", hook_input, status="defer", detail=f"session_ask tool={short_name}")
+        sys.exit(0)
+
     # Skip policy — no approval needed
     if policy == "skip":
         log_hook("approval", hook_input, status="allow", detail=f"policy=skip tool={short_name}")
@@ -4588,7 +5092,7 @@ def main():
 
     # Selective policy — content-aware analysis
     if policy == "selective":
-        if short_name == "execute":
+        if builtin == "execute":
             exec_mode = tool_input.get("execution_mode", "")
             code = tool_input.get("code", "")
 
@@ -4637,7 +5141,7 @@ def main():
             sys.exit(0)
 
         # For channel_write under selective, treat as always (conservative)
-        if short_name == "channel_write":
+        if builtin == "channel_write":
             channel_list = _channel_write_summary(tool_input)
             reason = f"Channel write: {channel_list or 'unknown'}"
             log_hook("approval", hook_input, status="ask", detail="channel_write_selective")

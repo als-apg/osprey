@@ -70,58 +70,65 @@ def _tree(devices: list[dict[str, Any]], **extra: Any) -> dict[str, Any]:
     files: dict[str, Any] = {
         "records/places.yaml": [{"id": "SR"}, {"id": "SR/S01"}],
         "records/devices.yaml": devices,
-        "documents.yaml": _DOCS,
+        "provenance/documents.yaml": _DOCS,
     }
     files.update(extra)
     return files
 
 
 class TestAliasShared:
-    def test_two_records_with_one_name_in_a_scheme_warn(self, tmp_path: Path) -> None:
-        files = _tree(
-            [
-                _device("QF1", scheme_names=[_alias("Q1")]),
-                _device("QF2", scheme_names=[_alias("Q1"), _alias("Q2")]),
-                _device("QF3", scheme_names=[_alias("Q1", scheme="other")]),
-            ]
-        )
-        assert _lines(_run(tmp_path, files), "alias-shared") == [
-            "facility: alias-shared: scheme legacy Q1 — devices QF1, QF2 carry the name; "
+    @pytest.mark.parametrize(
+        ("devices", "extra", "carriers"),
+        [
+            pytest.param(
+                [
+                    _device("QF1", scheme_names=[_alias("Q1")]),
+                    _device("QF2", scheme_names=[_alias("Q1"), _alias("Q2")]),
+                    _device("QF3", scheme_names=[_alias("Q1", scheme="other")]),
+                ],
+                {},
+                ["Q1 — devices QF1, QF2"],
+                id="two_records_with_one_name_in_a_scheme_warn",
+            ),
+            pytest.param(
+                [_device("QF1", scheme_names=[_alias("S1")])],
+                {
+                    "records/places.yaml": [
+                        {"id": "SR"},
+                        {"id": "SR/S01", "scheme_names": [_alias("S1")]},
+                    ]
+                },
+                ["S1 — device QF1, place SR/S01"],
+                id="a_place_and_a_device_sharing_a_name_warn",
+            ),
+            pytest.param(
+                [
+                    _device("QF1", scheme_names=[_alias("Q1")]),
+                    _device("QF2", scheme_names=[_alias("Q2")]),
+                ],
+                {},
+                [],
+                id="distinct_names_do_not_warn",
+            ),
+            pytest.param(
+                [_device("QF1", scheme_names=[_alias("Q1")]), _device("QF2")],
+                {"imported/cables/devices.yaml": [{"id": "QF2", "scheme_names": [_alias("Q1")]}]},
+                ["Q1 — devices QF1, QF2"],
+                id="a_name_another_layer_adds_is_seen",
+            ),
+        ],
+    )
+    def test_the_records_carrying_one_name(
+        self,
+        tmp_path: Path,
+        devices: list[dict[str, Any]],
+        extra: dict[str, Any],
+        carriers: list[str],
+    ) -> None:
+        assert _lines(_run(tmp_path, _tree(devices, **extra)), "alias-shared") == [
+            f"facility: alias-shared: scheme legacy {carrier} carry the name; "
             "fix: give each record its own name in the scheme if the scheme is one-to-one"
-        ]
-
-    def test_a_place_and_a_device_sharing_a_name_warn(self, tmp_path: Path) -> None:
-        files = _tree(
-            [_device("QF1", scheme_names=[_alias("S1")])],
-            **{
-                "records/places.yaml": [
-                    {"id": "SR"},
-                    {"id": "SR/S01", "scheme_names": [_alias("S1")]},
-                ]
-            },
-        )
-        assert _lines(_run(tmp_path, files), "alias-shared") == [
-            "facility: alias-shared: scheme legacy S1 — device QF1, place SR/S01 carry the name; "
-            "fix: give each record its own name in the scheme if the scheme is one-to-one"
-        ]
-
-    def test_distinct_names_do_not_warn(self, tmp_path: Path) -> None:
-        files = _tree(
-            [
-                _device("QF1", scheme_names=[_alias("Q1")]),
-                _device("QF2", scheme_names=[_alias("Q2")]),
-            ]
-        )
-        assert _lines(_run(tmp_path, files), "alias-shared") == []
-
-    def test_a_name_another_layer_adds_is_seen(self, tmp_path: Path) -> None:
-        files = _tree(
-            [_device("QF1", scheme_names=[_alias("Q1")]), _device("QF2")],
-            **{"imported/cables/devices.yaml": [{"id": "QF2", "scheme_names": [_alias("Q1")]}]},
-        )
-        assert _lines(_run(tmp_path, files), "alias-shared") == [
-            "facility: alias-shared: scheme legacy Q1 — devices QF1, QF2 carry the name; "
-            "fix: give each record its own name in the scheme if the scheme is one-to-one"
+            for carrier in carriers
         ]
 
 
@@ -230,7 +237,7 @@ class TestPartCycle:
         ]
         ranked = _run(
             tmp_path / "ranked",
-            _tree(devices, **{"records/relations.yaml": claims, "policy.yaml": _POLICY}),
+            _tree(devices, **{"records/relations.yaml": claims, "provenance/policy.yaml": _POLICY}),
         )
         assert _lines(ranked, "part-cycle") == []
 
@@ -305,7 +312,7 @@ def _place_tree(**extra: Any) -> dict[str, Any]:
     """Authored SR with two sectors; *extra* adds layer files."""
     files: dict[str, Any] = {
         "records/places.yaml": [{"id": "SR"}, {"id": "SR/S01"}, {"id": "SR/S02"}],
-        "documents.yaml": _DOCS,
+        "provenance/documents.yaml": _DOCS,
     }
     files.update(extra)
     return files
@@ -333,13 +340,6 @@ class TestRepeatedPlaceNames:
         assert _place_lines(report) == []
         ids = {place["id"] for place in report.validated.document["places"]}
         assert {"SR/S01/RACK", "SR/S02/RACK"} <= ids
-
-    def test_two_layers_placing_one_name_under_two_parents(self, tmp_path: Path) -> None:
-        files = _place_tree(
-            **_relations_layer("cab", [{"id": "SR/S01/RACK"}]),
-            **_relations_layer("net", [{"id": "SR/S02/RACK"}]),
-        )
-        assert _place_lines(_run(tmp_path, files)) == []
 
     def test_the_kind_is_not_registered(self) -> None:
         from osprey_facility.errors import WARNING_KINDS
@@ -381,29 +381,37 @@ class TestPlaceUnplaced:
         )
         assert len(_lines(_run(tmp_path, files), "place-unplaced")) == 1
 
-    def test_a_cited_top_level_place_is_placed_by_its_source(self, tmp_path: Path) -> None:
-        files = _place_tree(
-            **_relations_layer("cab", [{"id": "HUT", "citations": [{"document": "dwg-1"}]}])
-        )
-        assert _place_lines(_run(tmp_path, files)) == []
-
-    def test_a_parented_place_is_placed(self, tmp_path: Path) -> None:
-        files = _place_tree(**_relations_layer("cab", [{"id": "SR/S01/RACK"}]))
-        assert _place_lines(_run(tmp_path, files)) == []
-
-    def test_an_authored_root_raises_nothing(self, tmp_path: Path) -> None:
-        files = _place_tree(**{"records/places.yaml": [{"id": "SR"}, {"id": "HUT"}]})
-        assert _place_lines(_run(tmp_path, files)) == []
-
-    def test_an_authored_place_a_relations_layer_restates_is_not_created_by_it(
-        self, tmp_path: Path
-    ) -> None:
-        files = _place_tree(**_relations_layer("cab", [{"id": "SR"}]))
-        assert _place_lines(_run(tmp_path, files)) == []
-
-    def test_another_formats_top_level_place_raises_nothing(self, tmp_path: Path) -> None:
-        files = _place_tree(**{"imported/mml/places.yaml": [{"id": "HUT"}]})
-        assert _place_lines(_run(tmp_path, files)) == []
+    @pytest.mark.parametrize(
+        "files",
+        [
+            # A last path segment repeated under stated parents is ordinary naming.
+            pytest.param(
+                _relations_layer("cab", [{"id": "SR/S01/RACK"}])
+                | _relations_layer("net", [{"id": "SR/S02/RACK"}]),
+                id="two_layers_placing_one_name_under_two_parents",
+            ),
+            pytest.param(
+                _relations_layer("cab", [{"id": "HUT", "citations": [{"document": "dwg-1"}]}]),
+                id="a_cited_top_level_place_is_placed_by_its_source",
+            ),
+            pytest.param(
+                _relations_layer("cab", [{"id": "SR/S01/RACK"}]), id="a_parented_place_is_placed"
+            ),
+            pytest.param(
+                {"records/places.yaml": [{"id": "SR"}, {"id": "HUT"}]}, id="an_authored_root"
+            ),
+            pytest.param(
+                _relations_layer("cab", [{"id": "SR"}]),
+                id="an_authored_place_a_relations_layer_restates_is_not_created_by_it",
+            ),
+            pytest.param(
+                {"imported/mml/places.yaml": [{"id": "HUT"}]},
+                id="another_formats_top_level_place",
+            ),
+        ],
+    )
+    def test_a_placed_place_raises_nothing(self, tmp_path: Path, files: dict[str, Any]) -> None:
+        assert _place_lines(_run(tmp_path, _place_tree(**files))) == []
 
 
 def test_the_relations_layers_are_the_marked_ones(tmp_path: Path) -> None:

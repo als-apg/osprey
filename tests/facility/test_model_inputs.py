@@ -99,7 +99,11 @@ def _save_deck(path: Path) -> None:
 def _model(
     name: str, engine: str, wiring: list[dict[str, Any]], inputs: list[Any] | None
 ) -> dict[str, Any]:
-    model: dict[str, Any] = {"name": name, "engine": engine, "deck": f"decks/{name}.json"}
+    model: dict[str, Any] = {
+        "name": name,
+        "engine": engine,
+        "deck": f"simulation/decks/{name}.json",
+    }
     model["wiring"] = wiring
     if inputs is not None:
         model["inputs"] = inputs
@@ -114,24 +118,33 @@ def _files(
     down_engine: str = "consumer",
 ) -> dict[str, Any]:
     """Two models: ``up`` wires UP:X and UP:Y, ``down`` wires DOWN:X; T:X is texture's."""
-    channels = [{"id": address, "unit": "mm"} for address in ("UP:X", "UP:Y", "DOWN:X", "T:X")]
+    devices = {"UP:X": "up/BPM1", "UP:Y": "up/BPM1", "DOWN:X": "down/BPM1"}
+    channels = [
+        {"id": address, "unit": "mm", "on": {"device": device}}
+        for address, device in devices.items()
+    ]
+    channels.append({"id": "T:X", "unit": "mm"})
     reading = {"axis": "x"}
     up = _model(
         "up",
         up_engine,
         [
-            {"address": "UP:X", "element": "BPM1", "engine": reading},
-            {"address": "UP:Y", "element": "BPM1", "engine": {"axis": "y"}},
+            {"reads": [{"address": "UP:X"}], "element": "BPM1", "engine": reading},
+            {"reads": [{"address": "UP:Y"}], "element": "BPM1", "engine": {"axis": "y"}},
         ],
         up_inputs,
     )
     down = _model(
         "down",
         down_engine,
-        [{"address": "DOWN:X", "element": "BPM1", "engine": reading}],
+        [{"reads": [{"address": "DOWN:X"}], "element": "BPM1", "engine": reading}],
         down_inputs,
     )
-    return {"records/channels.yaml": channels, "models.yaml": [up, down]}
+    return {
+        "records/devices.yaml": [{"id": "up/BPM1"}, {"id": "down/BPM1"}],
+        "records/channels.yaml": channels,
+        "simulation/models.yaml": [up, down],
+    }
 
 
 def _run(tmp_path: Path, files: dict[str, Any]) -> StageReport:
@@ -140,7 +153,7 @@ def _run(tmp_path: Path, files: dict[str, Any]) -> StageReport:
         path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
-    for model in files["models.yaml"]:
+    for model in files["simulation/models.yaml"]:
         _save_deck(root / model["deck"])
     return run_stages(root, project_name="p", later=LATER_STAGES, extra_checks=FRAMEWORK_CHECKS)
 
@@ -179,6 +192,15 @@ def test_an_input_is_not_wiring_so_no_wiring_conflict(tmp_path: Path) -> None:
     assert not any(error.kind == "wiring-conflict" for error in result.errors)
 
 
+def test_an_input_may_be_a_channel_no_model_wires(tmp_path: Path) -> None:
+    inputs = [{"address": "T:X", "engine": {"role": "permit"}}]
+    result = _run(tmp_path, _files(down_inputs=inputs))
+    assert result.ok, _lines(result)
+    assert DESCRIBED == inputs
+    document = result.validated.document
+    assert check_served_inputs(document, ["down"]) == []
+
+
 def test_a_facility_without_inputs_calls_no_input_hook(tmp_path: Path) -> None:
     result = _run(tmp_path, _files())
     assert result.ok, _lines(result)
@@ -202,11 +224,11 @@ def test_a_cycle_is_refused_naming_its_inputs(tmp_path: Path) -> None:
     assert "`UP:X`" in error.detail and "`DOWN:X`" in error.detail
 
 
-def test_an_address_no_model_wires_is_refused(tmp_path: Path) -> None:
-    error = _only(_run(tmp_path, _files(down_inputs=[{"address": "T:X"}])))
+def test_an_address_that_is_no_channel_is_refused(tmp_path: Path) -> None:
+    error = _only(_run(tmp_path, _files(down_inputs=[{"address": "NO:SUCH"}])))
     assert error.kind == "reference-missing"
     assert (error.record_kind, error.record_id) == ("model", "down")
-    assert "`T:X`" in error.detail
+    assert "`NO:SUCH`" in error.detail
     assert DESCRIBED == []
 
 
@@ -219,7 +241,10 @@ def test_an_input_on_the_models_own_record_is_refused(tmp_path: Path) -> None:
 
 
 def test_a_duplicate_address_is_refused(tmp_path: Path) -> None:
-    inputs = [{"address": "UP:X", "engine": {"a": 1}}, {"address": "UP:X", "engine": {"a": 2}}]
+    inputs = [
+        {"address": "UP:X", "engine": {"a": 1}},
+        {"address": "UP:X", "engine": {"a": 2}},
+    ]
     error = _only(_run(tmp_path, _files(down_inputs=inputs)))
     assert error.kind == "value-invalid"
     assert (error.record_kind, error.record_id) == ("model", "down")

@@ -50,7 +50,7 @@ async function _render() {
   const container = getContainer();
   if (!container) return;
   setResultCount('');
-  renderState(container, { icon: 'refresh', message: 'Loading feedback' });
+  renderState(container, { loading: true, message: 'Loading feedback' });
 
   try {
     const status = await fetchJSON('/api/feedback/status');

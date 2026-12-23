@@ -15,16 +15,13 @@ from typing import Any
 import pytest
 from ruamel.yaml import YAML
 
-from osprey.bluesky_bridge_connection import LANE_KEYS, SECOND_LANE_KEYS, lane_control_identity
+from osprey.bluesky_bridge_connection import SECOND_LANE_KEYS
 from osprey.cli.build_cmd import _inject_bluesky
 from osprey.cli.build_profile import BlueskyConfig, _parse_profile
 from osprey.deployment.compose_generator import find_service_config, resolve_upstream_images
-from osprey.deployment.control_identity import (
-    CONTROL_IDENTITY_CONTAINER_DIR,
-    CONTROL_IDENTITY_CONTAINER_PATH,
-)
 from osprey.port_layout import DEFAULT_PORT_BASE, layout_ports
 from osprey_connectors.errors import BuildProfileError
+from tests._queueserver_context import queueserver_context
 
 
 def _write_config(project_path: Path) -> None:
@@ -129,20 +126,6 @@ def test_find_service_config_resolves_bluesky(tmp_path: Path) -> None:
     assert template_path == "./services/bluesky/docker-compose.yml.j2"
 
 
-def _control_identity_context() -> dict[str, Any]:
-    """The two control-identity keys ``_inject_project_metadata`` injects, for hand-built ctx.
-
-    Every bluesky lane's queueserver renames root to its lane identity before
-    ``start-re-manager`` runs, so the template reads both keys with no fallback:
-    a context without them is not a render any deploy produces.
-    """
-    return {
-        "control_identity_container_path": CONTROL_IDENTITY_CONTAINER_PATH,
-        "control_identity_container_dir": CONTROL_IDENTITY_CONTAINER_DIR,
-        "lane_control_identities": {lane: lane_control_identity(lane) for lane in LANE_KEYS},
-    }
-
-
 def _image_defaults(project_name: str) -> dict[str, str]:
     """The image map ``_inject_project_metadata`` injects, for hand-built ctx.
 
@@ -191,9 +174,18 @@ def _render_copied_compose(project_path: Path, config: dict) -> dict:
         "osprey_ports": layout_ports(DEFAULT_PORT_BASE),
         # The registry's second-lane keys, injected unconditionally like `osprey_ports`.
         "bluesky_second_lane_keys": list(SECOND_LANE_KEYS.values()),
-        **_control_identity_context(),
+        **queueserver_context(),
     }
     return pyyaml.safe_load(tmpl.render(ctx))
+
+
+def _rendered_compose(tmp_path: Path, **bluesky: Any) -> dict:
+    """The compose file a project gets from ``BlueskyConfig(**bluesky)``, parsed."""
+    project_path = tmp_path / "project"
+    project_path.mkdir()
+    _write_config(project_path)
+    _inject_bluesky(BlueskyConfig(**bluesky), project_path)
+    return _render_copied_compose(project_path, _read_config(project_path))
 
 
 def test_the_retired_demo_runner_knob_reaches_nothing(tmp_path: Path) -> None:
@@ -357,13 +349,7 @@ def test_plan_dir_mount_and_env_round_trip_through_compose(
     """A configured plan_dir renders both the read-only bind mount and the
     in-container BLUESKY_PLAN_DIRS env var the loader (plan_loader.py) reads
     — the host path must never leak into the container environment."""
-    project_path = tmp_path / "project"
-    project_path.mkdir()
-    _write_config(project_path)
-
-    _inject_bluesky(BlueskyConfig(plan_dir=plan_dir), project_path)
-    config = _read_config(project_path)
-    rendered = _render_copied_compose(project_path, config)
+    rendered = _rendered_compose(tmp_path, plan_dir=plan_dir)
 
     bridge = rendered["services"]["bluesky-bridge"]
     assert bridge["environment"]["BLUESKY_PLAN_DIRS"] == "/app/project/plans"
@@ -375,13 +361,7 @@ def test_plan_dir_mount_and_env_round_trip_through_compose(
 def test_plan_dir_absent_omits_mount_and_env(tmp_path: Path) -> None:
     """Regression: a bridge-only deploy (no plan_dir) renders no plan mount
     and no BLUESKY_PLAN_DIRS env var — unchanged from every prior build."""
-    project_path = tmp_path / "project"
-    project_path.mkdir()
-    _write_config(project_path)
-
-    _inject_bluesky(BlueskyConfig(), project_path)
-    config = _read_config(project_path)
-    rendered = _render_copied_compose(project_path, config)
+    rendered = _rendered_compose(tmp_path)
 
     bridge = rendered["services"]["bluesky-bridge"]
     assert "BLUESKY_PLAN_DIRS" not in bridge["environment"]
@@ -393,13 +373,7 @@ def test_excluded_plans_env_round_trips_through_compose(tmp_path: Path) -> None:
     env var the plan loader reads to drop catalog entries — the os.pathsep-joined
     string flows straight through to the rendered compose environment (Task 3.3,
     success criterion 6, asserted through the rendered artifact)."""
-    project_path = tmp_path / "project"
-    project_path.mkdir()
-    _write_config(project_path)
-
-    _inject_bluesky(BlueskyConfig(excluded_plans=["orm"]), project_path)
-    config = _read_config(project_path)
-    rendered = _render_copied_compose(project_path, config)
+    rendered = _rendered_compose(tmp_path, excluded_plans=["orm"])
 
     bridge = rendered["services"]["bluesky-bridge"]
     assert bridge["environment"]["BLUESKY_EXCLUDED_PLANS"] == "orm"
@@ -408,13 +382,7 @@ def test_excluded_plans_env_round_trips_through_compose(tmp_path: Path) -> None:
 def test_excluded_plans_absent_omits_env(tmp_path: Path) -> None:
     """Regression: a deploy with no excluded_plans renders no BLUESKY_EXCLUDED_PLANS
     env var — an empty exclusion set contributes nothing to the container env."""
-    project_path = tmp_path / "project"
-    project_path.mkdir()
-    _write_config(project_path)
-
-    _inject_bluesky(BlueskyConfig(), project_path)
-    config = _read_config(project_path)
-    rendered = _render_copied_compose(project_path, config)
+    rendered = _rendered_compose(tmp_path)
 
     bridge = rendered["services"]["bluesky-bridge"]
     assert "BLUESKY_EXCLUDED_PLANS" not in bridge["environment"]
@@ -425,18 +393,12 @@ def test_loopback_bind_and_failclosed_token_survive_plan_dir_wiring(tmp_path: Pa
     the port bind stays loopback-only and BLUESKY_LAUNCH_TOKEN keeps no
     ``:-`` default (an unset token must fail closed, never boot with a
     guessable secret)."""
-    project_path = tmp_path / "project"
-    project_path.mkdir()
-    _write_config(project_path)
-
-    _inject_bluesky(BlueskyConfig(plan_dir="/opt/facility/plans"), project_path)
-
     # Asserted on the RENDER, not on the copied template's source: the template
     # renders one stack per Bluesky plan lane, so the port and the token are
     # per-lane expressions in the source and only become these literals once a
     # deployment's lanes are known. This is the single-lane render — every
     # project that has not opted into a second lane.
-    rendered = _render_copied_compose(project_path, _read_config(project_path))
+    rendered = _rendered_compose(tmp_path, plan_dir="/opt/facility/plans")
     bridge = rendered["services"]["bluesky-bridge"]
 
     assert bridge["ports"] == ["127.0.0.1:10080:10080"]
@@ -502,12 +464,12 @@ def test_profile_bluesky_excluded_plans_defaults_empty() -> None:
 
 
 def test_profile_bluesky_excluded_plans_non_list_raises() -> None:
-    with pytest.raises(BuildProfileError):
+    with pytest.raises(BuildProfileError, match="excluded_plans must be a list"):
         _parse_profile({"name": "bad", "bluesky": {"excluded_plans": 5}})
 
 
 def test_profile_bluesky_excluded_plans_non_str_element_raises() -> None:
-    with pytest.raises(BuildProfileError):
+    with pytest.raises(BuildProfileError, match="excluded_plans must be a list"):
         _parse_profile({"name": "bad", "bluesky": {"excluded_plans": ["orm", 7]}})
 
 
@@ -530,13 +492,7 @@ def test_device_page_size_env_round_trips_through_compose(tmp_path: Path) -> Non
     the number back out, and pinning the rendered spelling keeps the template
     from drifting into an unquoted int the YAML loader would type differently.
     """
-    project_path = tmp_path / "project"
-    project_path.mkdir()
-    _write_config(project_path)
-
-    _inject_bluesky(BlueskyConfig(device_page_size=200), project_path)
-    config = _read_config(project_path)
-    rendered = _render_copied_compose(project_path, config)
+    rendered = _rendered_compose(tmp_path, device_page_size=200)
 
     bridge = rendered["services"]["bluesky-bridge"]
     assert bridge["environment"]["BLUESKY_DEVICE_PAGE_SIZE"] == "200"
@@ -552,13 +508,7 @@ def test_default_device_page_size_omits_the_env(tmp_path: Path) -> None:
     """
     import yaml as pyyaml
 
-    project_path = tmp_path / "project"
-    project_path.mkdir()
-    _write_config(project_path)
-
-    _inject_bluesky(BlueskyConfig(), project_path)
-    config = _read_config(project_path)
-    rendered = _render_copied_compose(project_path, config)
+    rendered = _rendered_compose(tmp_path)
 
     assert "BLUESKY_DEVICE_PAGE_SIZE" not in pyyaml.safe_dump(rendered)
 
@@ -570,13 +520,7 @@ def test_device_page_size_stops_at_the_bridge(tmp_path: Path) -> None:
     bound on `GET /devices` and on the unknown-device refusal's inline
     threshold belongs to the HTTP facade alone.
     """
-    project_path = tmp_path / "project"
-    project_path.mkdir()
-    _write_config(project_path)
-
-    _inject_bluesky(BlueskyConfig(device_page_size=200), project_path)
-    config = _read_config(project_path)
-    rendered = _render_copied_compose(project_path, config)
+    rendered = _rendered_compose(tmp_path, device_page_size=200)
 
     queueserver = rendered["services"]["queueserver"]
     assert "BLUESKY_DEVICE_PAGE_SIZE" not in (queueserver["environment"] or {})
@@ -593,13 +537,7 @@ def test_device_page_size_stops_at_the_bridge(tmp_path: Path) -> None:
 
 def test_settle_keys_round_trip_through_compose(tmp_path: Path) -> None:
     """Authored settle keys reach the worker under the names the device reads."""
-    project_path = tmp_path / "project"
-    project_path.mkdir()
-    _write_config(project_path)
-
-    _inject_bluesky(BlueskyConfig(settle_timeout_s=30.0, settle_tolerance=0.001), project_path)
-    config = _read_config(project_path)
-    rendered = _render_copied_compose(project_path, config)
+    rendered = _rendered_compose(tmp_path, settle_timeout_s=30.0, settle_tolerance=0.001)
 
     queueserver = rendered["services"]["queueserver"]
     assert queueserver["environment"]["BLUESKY_SETTLE_TIMEOUT_S"] == "30.0"
@@ -616,7 +554,7 @@ def test_settle_keys_round_trip_through_compose(tmp_path: Path) -> None:
         # An unauthored cap renders neither key anywhere at all.
         pytest.param(
             "BLUESKY_LIVE_MAX_RUNS",
-            "BLUESKY_LIVE_MAX_ROWS_PER_RUN",
+            "BLUESKY_LIVE_MAX_BYTES_PER_RUN",
             id="default-live-buffer-caps",
         ),
     ],
@@ -624,13 +562,7 @@ def test_settle_keys_round_trip_through_compose(tmp_path: Path) -> None:
 def test_unauthored_settings_omit_their_env_keys(tmp_path: Path, first: str, second: str) -> None:
     import yaml as pyyaml
 
-    project_path = tmp_path / "project"
-    project_path.mkdir()
-    _write_config(project_path)
-
-    _inject_bluesky(BlueskyConfig(), project_path)
-    config = _read_config(project_path)
-    text = pyyaml.safe_dump(_render_copied_compose(project_path, config))
+    text = pyyaml.safe_dump(_rendered_compose(tmp_path))
 
     assert first not in text
     assert second not in text
@@ -644,13 +576,7 @@ def test_zero_settle_tolerance_reaches_the_worker(tmp_path: Path) -> None:
     has to carry it. A falsy guard in the template would drop the line and
     leave the worker on its own default instead.
     """
-    project_path = tmp_path / "project"
-    project_path.mkdir()
-    _write_config(project_path)
-
-    _inject_bluesky(BlueskyConfig(settle_tolerance=0.0), project_path)
-    config = _read_config(project_path)
-    rendered = _render_copied_compose(project_path, config)
+    rendered = _rendered_compose(tmp_path, settle_tolerance=0.0)
 
     queueserver = rendered["services"]["queueserver"]
     assert queueserver["environment"]["BLUESKY_SETTLE_TOLERANCE"] == "0.0"
@@ -658,13 +584,7 @@ def test_zero_settle_tolerance_reaches_the_worker(tmp_path: Path) -> None:
 
 def test_settle_keys_stop_at_the_worker(tmp_path: Path) -> None:
     """The bridge never drives a device, so it is handed neither key."""
-    project_path = tmp_path / "project"
-    project_path.mkdir()
-    _write_config(project_path)
-
-    _inject_bluesky(BlueskyConfig(settle_timeout_s=30.0, settle_tolerance=0.001), project_path)
-    config = _read_config(project_path)
-    rendered = _render_copied_compose(project_path, config)
+    rendered = _rendered_compose(tmp_path, settle_timeout_s=30.0, settle_tolerance=0.001)
 
     bridge = rendered["services"]["bluesky-bridge"]["environment"] or {}
     assert "BLUESKY_SETTLE_TIMEOUT_S" not in bridge
@@ -681,14 +601,8 @@ def test_settle_keys_stop_at_the_worker(tmp_path: Path) -> None:
 
 def test_live_buffer_caps_round_trip_through_compose(tmp_path: Path) -> None:
     """Authored caps reach the bridge under the names `live_rows` reads."""
-    project_path = tmp_path / "project"
-    project_path.mkdir()
-    _write_config(project_path)
-
-    _inject_bluesky(BlueskyConfig(live_max_runs=4, live_max_rows_per_run=200), project_path)
-    config = _read_config(project_path)
-    rendered = _render_copied_compose(project_path, config)
+    rendered = _rendered_compose(tmp_path, live_max_runs=4, live_max_bytes_per_run=200)
 
     bridge = rendered["services"]["bluesky-bridge"]
     assert bridge["environment"]["BLUESKY_LIVE_MAX_RUNS"] == "4"
-    assert bridge["environment"]["BLUESKY_LIVE_MAX_ROWS_PER_RUN"] == "200"
+    assert bridge["environment"]["BLUESKY_LIVE_MAX_BYTES_PER_RUN"] == "200"

@@ -122,6 +122,7 @@ describe('states', () => {
   test('while reading, the view says so', async () => {
     const { container } = await mount([new Promise(() => {})]);
     expect(message(container)).toBe('Reading the archive');
+    expect(container.querySelector('.osprey-state .osprey-loading-bar')).not.toBeNull();
   });
 
   test('another target than the archive serves reads not available, with Refresh', async () => {

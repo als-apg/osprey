@@ -59,7 +59,7 @@ _PHRASES: dict[str, str] = {
         "Writes are paused: this session has an unanswered hold the operator must answer."
     ),
     "target_unknown": (
-        "Writes are refused because the machine this connector writes to is not known; "
+        "Writes are refused because the control target this connector writes to is not known; "
         "retry, then ask the deployment admin."
     ),
     "owner_unknown": (
@@ -70,7 +70,7 @@ _PHRASES: dict[str, str] = {
         "so no switch covers it; ask the deployment admin."
     ),
     "owner_foreign": (
-        "Writes are refused because this machine's writes belong to another login; "
+        "Writes are refused because this target's writes belong to another login; "
         "only that login can write here."
     ),
     "record_unavailable": (
@@ -132,8 +132,8 @@ _PHRASES: dict[str, str] = {
 #: The words a machine kind adds to a phrase.
 KIND_WORDS: dict[str, str] = {
     "real": "the live machine",
-    "rehearsal": "the rehearsal machine",
-    "simulator": "the simulator",
+    "rehearsal": "the stand-in",
+    "virtual": "the virtual accelerator",
 }
 
 #: Path spellings of the posture store: the state directory part and the record file.

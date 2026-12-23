@@ -1,0 +1,5 @@
+# Bundled with OSPREY: the hello_world facility. Delete this line to make the file yours.
+SR:BEAM:CURRENT:
+  start: 250.0
+  noise:
+    absolute: 0.1

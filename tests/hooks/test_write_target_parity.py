@@ -44,6 +44,10 @@ DECLARED_WRITE = "mcp__plc__set_value"
 DECLARED_READ = "mcp__plc__get_value"
 FACILITY_EXTRA = "mcp__orbit__apply_correction"
 APP_WRITE = "mcp__knob__set_knob"
+#: An application and a facility tool spelled like framework tools: each is its
+#: own server's write, never the framework's readonly execute or lane-addressed start.
+APP_EXECUTE = "mcp__knob__execute"
+FACILITY_QUEUE_START = "mcp__plc__queue_start"
 
 HOOK_CONFIG: dict[str, Any] = {
     "server_prefixes": [
@@ -56,6 +60,7 @@ HOOK_CONFIG: dict[str, Any] = {
         "mcp__plc__",
         "mcp__knob__",
     ],
+    "framework_prefixes": ["mcp__controls__", "mcp__python__", "mcp__bluesky__", "mcp__phoebus__"],
     "write_tools": [
         "mcp__controls__channel_write",
         "mcp__bluesky__queue_add",
@@ -67,10 +72,12 @@ HOOK_CONFIG: dict[str, Any] = {
         DECLARED_WRITE,
         FACILITY_EXTRA,
         APP_WRITE,
+        APP_EXECUTE,
+        FACILITY_QUEUE_START,
     ],
     "control_system_write_tools": [FACILITY_EXTRA],
-    "facility_write_tools": [DECLARED_WRITE, "mcp__magnets__.*", APP_WRITE],
-    "app_approvals": {APP_WRITE: {"app": "knob"}},
+    "facility_write_tools": [DECLARED_WRITE, "mcp__magnets__.*", APP_WRITE, FACILITY_QUEUE_START],
+    "app_approvals": {APP_WRITE: {"app": "knob"}, APP_EXECUTE: {"app": "knob"}},
     "lane_addressed_tools": ["queue_add", "queue_start", "queue_stop", "queue_remove"],
 }
 
@@ -81,7 +88,10 @@ NO_FACILITY_KEY: dict[str, Any] = {
 }
 
 #: A hook_config the render wrote with no write list: both sides fall back.
-NO_WRITE_LIST: dict[str, Any] = {"server_prefixes": HOOK_CONFIG["server_prefixes"]}
+NO_WRITE_LIST: dict[str, Any] = {
+    "server_prefixes": HOOK_CONFIG["server_prefixes"],
+    "framework_prefixes": HOOK_CONFIG["framework_prefixes"],
+}
 
 CONFIGS: dict[str, dict[str, Any]] = {
     "two-lanes": {
@@ -95,7 +105,7 @@ CONFIGS: dict[str, dict[str, Any]] = {
     },
     "simulator-only": {"control_system": {"type": "virtual_accelerator", "writes": "allowed"}},
     "standin-baseline": {
-        "control_system": {"type": "epics", "connector": {"live_standin": {}}},
+        "control_system": {"type": "epics", "connector": {"standin": {}}},
     },
 }
 
@@ -115,6 +125,8 @@ CALLS: list[tuple[str, str, dict[str, Any]]] = [
     ("declared-write", DECLARED_WRITE, {}),
     ("declared-read", DECLARED_READ, {}),
     ("app-write", APP_WRITE, {}),
+    ("app-execute-readonly", APP_EXECUTE, {"execution_mode": "readonly"}),
+    ("facility-queue-start", FACILITY_QUEUE_START, {"lane": "bluesky_va"}),
     ("queue-start-no-lane", "mcp__bluesky__queue_start", {}),
     ("queue-start-va", "mcp__bluesky__queue_start", {"lane": "bluesky_va"}),
     ("queue-start-live", "mcp__bluesky__queue_start", {"lane": "bluesky_live"}),
@@ -161,11 +173,10 @@ def _both(
     monkeypatch.setenv("OSPREY_HOOK_CONFIG", str(path))
     hook_log._hook_config_cache = None
     hook_input = {"tool_name": tool, "tool_input": tool_input, "cwd": str(_repo(tmp_path))}
-    prefixes = [*hook_config.get("server_prefixes", ())]
-    short = hook_log.short_tool_name(tool, prefixes)
-    assert write_target._short_tool_name(tool, prefixes) == short
+    builtin = hook_log.builtin_tool_name(tool, hook_config)
+    assert write_target._builtin_tool_name(tool, hook_config) == builtin
     package = write_target_for_tool(config, tool, tool_input, hook_config=hook_config)
-    hooked = twin.hook_write_target(config, tool, short, hook_input)
+    hooked = twin.hook_write_target(config, tool, hook_input)
     return (
         "<unresolved>" if package is UNRESOLVED else package,
         "<unresolved>" if hooked is twin.UNRESOLVED else hooked,
@@ -194,6 +205,31 @@ def test_both_place_every_call_alike(tmp_path, monkeypatch, stamped, config_id, 
     )
 
     assert package == hooked
+
+
+@pytest.mark.parametrize(
+    ("tool", "tool_input", "placed"),
+    [
+        # The framework's readonly execute writes nothing; an application's
+        # `execute` writes to the session's target whatever mode it names.
+        ("mcp__python__execute", {"execution_mode": "readonly"}, None),
+        (APP_EXECUTE, {"execution_mode": "readonly"}, "va"),
+        # The framework's start writes to its lane's target; a facility tool
+        # named `queue_start` writes to the real machine, whatever lane it names.
+        ("mcp__bluesky__queue_start", {"lane": "bluesky_va"}, "va"),
+        (FACILITY_QUEUE_START, {"lane": "bluesky_va"}, "live"),
+    ],
+)
+def test_a_tool_named_like_a_framework_tool_is_placed_as_its_own_servers(
+    tmp_path, monkeypatch, stamped, tool, tool_input, placed
+):
+    _set_record(stamped, "va")
+
+    package, hooked = _both(
+        tmp_path, monkeypatch, CONFIGS["two-lanes"], HOOK_CONFIG, tool, tool_input
+    )
+
+    assert package == hooked == placed
 
 
 @pytest.mark.parametrize("record", RECORDS)

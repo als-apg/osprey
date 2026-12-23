@@ -35,6 +35,7 @@ __all__ = [
     "GRAPH_CLAIMS_KEY",
     "PIPELINE_MODE_KEY",
     "VIEWS",
+    "VIEWS_DIR",
     "View",
     "ViewInputs",
     "config_read",
@@ -42,6 +43,9 @@ __all__ = [
     "report_omitted",
     "view_bytes",
 ]
+
+#: The render's directory every view is written under, relative to the render.
+VIEWS_DIR = "data"
 
 #: The rendered config key that selects one channel-finder index view.
 PIPELINE_MODE_KEY = "channel_finder.pipeline_mode"
@@ -311,7 +315,23 @@ VIEWS: tuple[View, ...] = (
         path=VIEW_RELPATH.name,
         written_when=_always,
         write=_write_simulator,
-        reads=("control_system", "simulation.default_scenarios"),
+        reads=(
+            "control_system",
+            "deployed_services",
+            "simulation.default_scenarios",
+            # The archive's size rule and its grid: the view's writer names
+            # each waveform it leaves out or reduces, and what the archived
+            # waveforms cost.
+            "va_archiver.waveform_max_elements",
+            "va_archiver.waveform_oversize",
+            "va_archiver.waveform_reduced_elements",
+            "va_archiver.waveform_reduced_cadence_sec",
+            "va_archiver.waveform_reduce_images",
+            "va_archiver.retention_days",
+            "va_archiver.hot_span_hours",
+            "va_archiver.hot_cadence_sec",
+            "va_archiver.tail_cadence_sec",
+        ),
     ),
     View(
         name="limits",

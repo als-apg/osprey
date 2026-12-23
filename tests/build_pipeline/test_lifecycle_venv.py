@@ -145,8 +145,9 @@ def test_a_skip_deps_rebuild_puts_no_venv_on_path(lifecycle_repo: _Repo) -> None
 
     lifecycle_repo.build("--skip-deps")
 
-    entries = lifecycle_repo.path_entries("validate")
-    assert not [entry for entry in entries if _under(entry, lifecycle_repo.build_dir)]
+    for phase in PHASES:
+        entries = lifecycle_repo.path_entries(phase)
+        assert not [entry for entry in entries if _under(entry, lifecycle_repo.build_dir)], phase
     assert leftover.is_dir()
 
 

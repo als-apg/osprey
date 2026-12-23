@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
 from osprey.deployment.host_binding import HostBinding, host_binding_of, osprey_owns_binding
@@ -29,6 +29,7 @@ from osprey.port_layout import (
     layout_port_field,
     layout_ports,
 )
+from osprey.repo_layout import entry as root_entry
 from osprey.utils.workspace import LAYER_DIRNAMES, TIERS_DIRNAME, layer_dir_kind
 from osprey_connectors.connection import ENV_NAME_RE
 
@@ -38,6 +39,14 @@ WatchdogsBlock = dict[str, dict[str, Any]]
 The rules, and the parsed definitions, are :mod:`osprey.services.watchdog.config`'s:
 one parser serves profile validation and the runtime, and a render writes the
 block back out, so the profile keeps the map itself rather than a parsed copy."""
+
+MOUNT_KEYS: tuple[str, ...] = ("source", "target")
+"""The keys of one ``mounts:`` entry. There is no mode key: every mount is read-only."""
+
+RESERVED_MOUNT_TARGETS: tuple[str, ...] = ("/app", "/osprey")
+"""Container directories a ``mounts:`` target may not be, be inside or hold:
+the project image's own files, and where the application runtime binds the
+container's config, state, spool and control tree."""
 
 NetworkMode = Literal["bridge", "host"]
 """How a deployed service attaches to the network."""
@@ -88,6 +97,89 @@ def network_mode_errors(value: Any, key: str) -> list[str]:
         # re-read the same line looking for a typo that is not there.
         message += ". A bare yes/no/on/off in YAML parses as a boolean — quote the value."
     return [message]
+
+
+def mounts_errors(value: Any, key: str) -> list[str]:
+    """Return the problems with one ``mounts:`` list (empty when valid).
+
+    The ``mounts:`` axis binds host paths read-only into an application's
+    ``runtime: osprey`` container: a lattice repository on a network share, a
+    physics code's binaries the project image does not carry. Each entry is a
+    mapping of exactly ``source``, an absolute host path spelled literally, and
+    ``target``, an absolute container path outside
+    :data:`RESERVED_MOUNT_TARGETS`. Accumulates rather than raises, like
+    :func:`network_mode_errors`. Whether a source exposes a path the deployment
+    protects is the render's check, which knows those paths.
+
+    Args:
+        value: The declared list, exactly as it came out of the YAML.
+        key: Dotted path of the declaration, used verbatim in the messages.
+
+    Returns:
+        Human-readable error messages; empty when every entry is well-formed.
+    """
+    if not isinstance(value, list):
+        return [f"{key} must be a list of {{source, target}} mappings (got {type(value).__name__})"]
+    errors: list[str] = []
+    targets: dict[str, int] = {}
+    for index, entry in enumerate(value):
+        where = f"{key}[{index}]"
+        if not isinstance(entry, dict):
+            errors.append(
+                f"{where} must be a mapping of source and target (got {type(entry).__name__})"
+            )
+            continue
+        errors.extend(
+            f"{where}.{extra} is not a key of a mount ({', '.join(MOUNT_KEYS)}): every "
+            "mount is read-only"
+            for extra in sorted(str(name) for name in entry if name not in MOUNT_KEYS)
+        )
+        if missing := [name for name in MOUNT_KEYS if name not in entry]:
+            errors.append(f"{where} lacks {' and '.join(missing)}")
+            continue
+        source, target = entry["source"], entry["target"]
+        if isinstance(source, str) and "$" in source:
+            errors.append(
+                f"{where}.source may not carry a variable (got {source!r}): its value is "
+                "unknown when the deployment is rendered"
+            )
+        elif not isinstance(source, str) or not source.startswith("/"):
+            errors.append(f"{where}.source must be an absolute host path (got {source!r})")
+        if not isinstance(target, str) or not target.startswith("/"):
+            errors.append(f"{where}.target must be an absolute container path (got {target!r})")
+            continue
+        if "$" in target:
+            errors.append(f"{where}.target may not carry a variable (got {target!r})")
+            continue
+        parts = PurePosixPath(target).parts
+        if ".." in parts:
+            errors.append(f"{where}.target may not carry `..` (got {target!r})")
+            continue
+        normal = PurePosixPath(target).as_posix()
+        if normal == "/":
+            errors.append(f"{where}.target is the container's root")
+            continue
+        reserved = next(
+            (
+                root
+                for root in RESERVED_MOUNT_TARGETS
+                if normal == root or normal.startswith(f"{root}/")
+            ),
+            None,
+        )
+        if reserved is not None:
+            errors.append(
+                f"{where}.target is inside {reserved}, which the container's own files and "
+                f"binds use (got {target!r})"
+            )
+            continue
+        if normal in targets:
+            errors.append(
+                f"{where}.target {normal} is already the target of {key}[{targets[normal]}]"
+            )
+            continue
+        targets[normal] = index
+    return errors
 
 
 def env_names_errors(value: Any, key: str) -> list[str]:
@@ -200,6 +292,10 @@ class McpServerDef:
     condition: str | None = None
     # The application this server is projected for; None for any other server.
     app: str | None = None
+    # An application server's confirm tools as bare names: each acts outside
+    # the control system and is put to a person on every call. Projected from
+    # the application's ``tools.confirm``; None for any other server.
+    confirms: list[str] | None = None
 
 
 ListsMode = Literal["own", "add"]
@@ -228,37 +324,41 @@ class AppServiceAxes:
     so every bad spelling is reported at once."""
     env: Any = None
     """Host variable names passed through to the container; ``None`` adds none."""
+    mounts: Any = None
+    """Host directories or files a ``runtime: osprey`` container is bound
+    read-only (``[{source, target}]``, checked by :func:`mounts_errors`);
+    ``None`` binds none."""
 
 
 @dataclass
 class AppEntry:
-    """One application in a profile's ``apps:`` block.
+    """One application in the deployment's ``apps:`` block.
 
     Listing an application turns it on; there is no ``enabled`` key. Its tool
     server is projected by the build from its manifest, so no tool-server key
-    is written here. A login file spells only ``shown``, ``access`` and ``panel_hidden``;
-    ``config`` and ``services`` are the deployment's.
+    is written here. The entry is the application's one line: who sees it
+    (``shown``), whose panel stays off the sidebar (``panel_hidden``) and who
+    opens it (``access``), each keyed by members — ``host``, ``tier:<t>``,
+    ``user:<id>``, ``roster`` or a card name. Only ``profile.yml`` spells it; a
+    login file carries no ``apps:``.
     """
 
     config: dict[str, Any] = field(default_factory=dict)
     """Free-form settings, handed to the application as a rendered file."""
     services: dict[str, AppServiceAxes] = field(default_factory=dict)
     """Per-container axes, keyed by the manifest's container keys."""
-    shown: bool | None = None
-    """Whether the card shows the application; ``None`` takes the default its
-    ``lists:`` mode gives (shown under ``add``, hidden under ``own``)."""
-    access: list[str] | str | None = None
-    """Who on the login sees and opens the application's panel, authored in the
-    words a shared roster card's ``access`` uses; ``None`` is every user of the
-    login. The tier alone decides writes."""
-    panel_hidden: bool | None = None
-    """Whether a card that shows the application keeps its panel off the
-    sidebar until someone adds it (the ``web.panels.<id>.hidden`` of a panel the
-    build projects); ``None`` gives the panel its sidebar row."""
-
-
-#: The keys a login may spell inside ``apps.<name>``.
-LOGIN_APP_ENTRY_KEYS = frozenset({"shown", "access", "panel_hidden"})
+    shown: tuple[str, ...] | None = None
+    """The members the application is shown to, as written; ``()`` is nobody.
+    ``None`` (no line) keeps the default: shown on the host render and on each
+    tier as its ``lists:`` mode gives (shown under ``add``, hidden under ``own``)."""
+    access: Mapping[str, list[str] | str] | None = None
+    """Who opens the application's panel, per member: each value is an access
+    set in the words a shared roster card's ``access`` uses. ``None`` is every
+    user of each render that shows it. The tier alone decides writes."""
+    panel_hidden: Mapping[str, bool] = field(default_factory=dict)
+    """Per member, whether a card that shows the application keeps its panel
+    off the sidebar until someone adds it (the ``web.panels.<id>.hidden`` of a
+    panel the build projects); a member not named gives the panel its row."""
 
 
 @dataclass
@@ -557,7 +657,7 @@ def osprey_declares_binding(
     return osprey_owns_binding(
         name,
         template=entry.template if entry is not None else None,
-        claimed=(profile_dir / "services" / name).is_dir(),
+        claimed=(profile_dir / root_entry("services").path / name).is_dir(),
     )
 
 
@@ -996,7 +1096,7 @@ class BlueskyConfig:
     controls track.
 
     Set ``True`` and the build renders two SIBLING service blocks: lane 1 stays
-    ``services.bluesky`` and serves the deployment baseline target, and lane 2
+    ``services.bluesky`` and serves the deployment default target, and lane 2
     lands at ``services.bluesky_va`` or ``services.bluesky_live`` — named for the
     target it serves, never for its index. Lane identity is fixed at render
     time; the bridge never learns the deployment's current target. Lane 2 gets
@@ -1084,12 +1184,13 @@ class BlueskyConfig:
     the bridge falls back to the same default when the env var is absent.
     """
 
-    live_max_rows_per_run: int = 10_000
-    """How many rows one run's buffer stores before it stops growing.
+    live_max_bytes_per_run: int = 20_000_000
+    """How many bytes of one run's values the bridge holds in memory before
+    the run's buffer stops growing, each number counted at 32 bytes.
 
-    A safety valve against a runaway or never-ending plan, not a normal-case
-    limit: rows past the cap are still COUNTED, so the run-data route keeps
-    reporting the true total over a truncated buffer.
+    A safety valve against a runaway plan or a wide array reading, not a
+    normal-case limit: rows past the cap are still COUNTED, so the run-data
+    route keeps reporting the true total over a truncated buffer.
 
     At the default value this key renders NOTHING into the compose file, and
     the bridge falls back to the same default when the env var is absent.
@@ -1166,7 +1267,7 @@ class VAConfig:
     Consumed by the build pipeline's VA-injection step to deploy the
     ``virtual_accelerator`` service (compose service ``virtual-accelerator``,
     container ``<project>-virtual-accelerator``), plus a second copy of it on
-    ``live_standin`` when that port is set. Ports are validated by
+    ``standin`` when that port is set. Ports are validated by
     :meth:`BuildProfile.validate`.
     """
 
@@ -1174,7 +1275,7 @@ class VAConfig:
     """Channel Access TCP port the soft-IOC serves PVs on (see
     src/osprey/services/virtual_accelerator/entrypoint.py's run contract)."""
 
-    live_standin: int | None = None
+    standin: int | None = None
     """Channel Access TCP port for a second copy of the soft-IOC, stood up as the
     deployment's THIRD control target (``standin``) so operators rehearse the
     write ritual against something that cannot move a magnet. ``live`` is
@@ -1182,7 +1283,7 @@ class VAConfig:
     names — so this key adds a target rather than replacing one. Absent (the
     default) means the deployment has no stand-in and only two targets.
 
-    A profile normally writes ``live_standin: true`` and lets the loader place
+    A profile normally writes ``standin: true`` and lets the loader place
     the stand-in at the layout's ``va_standin`` slot on the deployment's own
     base; the field stays an ``int | None`` because a facility may still name an
     absolute port, and every consumer downstream reads one number either way."""
@@ -1254,6 +1355,26 @@ class OptimizerWebConfig:
     """Host/container port the sidecar's uvicorn process binds and publishes,
     at the layout's ``optimizer_web`` slot — filled from the profile's resolved
     base when the key is left unspelled."""
+
+
+@dataclass
+class ChangeProposalsConfig:
+    """Change-proposals service configuration for a build profile (opt-in via the
+    ``change_proposals:`` key).
+
+    Consumed by the build pipeline's change-proposals-injection step
+    (``_inject_change_proposals`` in ``build_injectors.py``) to deploy the
+    service (compose service ``change-proposals``) that opens a deployment's
+    accepted settings changes as one pull request, and to declare its panel
+    entry in the admin access levels' renders only. Its forge is named in the
+    deployment's ``.env`` (``CHANGE_PROPOSALS_*``). Validated by
+    :meth:`BuildProfile.validate`.
+    """
+
+    port: int = layout_port_field("change_proposals")
+    """Host/container port the service's uvicorn process binds and publishes on
+    loopback, at the layout's ``change_proposals`` slot — filled from the
+    profile's resolved base when the key is left unspelled."""
 
 
 def optimizer_errors(optimizer: OptimizerConfig) -> list[str]:
@@ -1333,6 +1454,13 @@ class GChatBridgeProfileConfig:
     """Whether the bridge turns the agent's ``<@ID>`` into a real @mention of a
     space member, rendered as ``GCHAT_MENTIONS`` in the service's compose
     template. This default is the one place the build-side default lives.
+    """
+
+    progress_card: bool = True
+    """Whether the bridge's ack becomes a card that shows what the run is doing
+    until the answer arrives, rendered as ``GCHAT_PROGRESS_CARD`` in the
+    service's compose template. This default is the one place the build-side
+    default lives.
     """
 
 

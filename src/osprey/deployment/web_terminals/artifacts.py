@@ -21,7 +21,6 @@ one helper makes that class of drift impossible.
 from __future__ import annotations
 
 import hashlib
-import os
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -31,12 +30,15 @@ from osprey.agent_runner.tool_names import OPEN_MODE_EGRESS_TOOLS
 from osprey.apps.manifest import is_write_method, launch_token_env
 from osprey.bluesky_bridge_connection import lane_env_prefix
 from osprey.deployment.errors import DeploymentError
+from osprey.deployment.proxy_env import (  # noqa: F401  (re-exported)
+    PROXY_ENV_NAMES,
+    proxy_env_names_with_a_value,
+)
 from osprey.deployment.web_terminals.auth_credentials import (
     AUTH_ENV_FILENAME,
     terminal_secret_var,
 )
 from osprey.deployment.web_terminals.render import (
-    PROXY_ENV_NAMES,
     _auth_tls_context,
     clear_nginx_templates_dir,
     render_web_terminals,
@@ -49,6 +51,7 @@ from osprey.deployment.web_terminals.roster import (
     referenced_render_project_dirs,
     render_stop_grace,
     rendered_configs,
+    renders_declaring_panel,
     renders_needing_archiver_ca_bundles,
     renders_needing_archiver_credentials,
     renders_needing_ariel_mirror,
@@ -65,7 +68,7 @@ from osprey.deployment.web_terminals.roster import (
     settings_json_deny_entries,
     settings_json_is_rendered,
 )
-from osprey_connectors.dotenv import ENV_LOCAL_FILENAME, merge_chain, parse_dotenv_file
+from osprey_connectors.dotenv import ENV_LOCAL_FILENAME, parse_dotenv_file
 from osprey_connectors.types import WRITES_KEY
 from osprey_connectors.workspace import BUILD_DIR_NAME
 
@@ -1151,23 +1154,32 @@ def _terminal_secrets(config: Any, root: Path) -> dict[str, str] | None:
     return secrets or None
 
 
-def proxy_env_names_with_a_value(root: Path) -> tuple[str, ...]:
-    """The members of :data:`PROXY_ENV_NAMES` compose will interpolate to a value.
+#: The rendered-config flag that marks the admin login's access level.
+SETTINGS_ADMIN_FLAG = "web.config_panel.enabled"
 
-    Read where compose reads them, in its order: this process's environment
-    first, then the merged env chain. A name that resolves to nothing there
-    is left out, so the render writes it under neither spelling.
 
-    Args:
-        root: The deployment repo root, which holds the env chain.
+def config_is_settings_admin(render_config: Any) -> bool:
+    """Whether a rendered config turns on :data:`SETTINGS_ADMIN_FLAG`.
 
-    Returns:
-        The names with a non-blank value, in :data:`PROXY_ENV_NAMES` order.
+    Read the way the terminal reads its own flag
+    (:func:`osprey.interfaces.web_terminal.config_view.coerce_config_flag`,
+    default off).
     """
-    chain = merge_chain(root)
-    return tuple(
-        name for name in PROXY_ENV_NAMES if os.environ.get(name, chain.get(name, "")).strip()
-    )
+    from osprey.interfaces.web_terminal.config_view import coerce_config_flag
+
+    value: Any = render_config
+    for part in SETTINGS_ADMIN_FLAG.split("."):
+        value = value.get(part) if isinstance(value, Mapping) else None
+    return coerce_config_flag(SETTINGS_ADMIN_FLAG, value, False)
+
+
+def settings_admin_renders(config: Any, root: Path) -> set[str]:
+    """Renders whose rendered config is a settings admin's (:func:`config_is_settings_admin`)."""
+    return {
+        name
+        for name, document in rendered_configs(config, root).items()
+        if config_is_settings_admin(document)
+    }
 
 
 def resolve_render_inputs(config: Any, repo_root: Path | str) -> dict[str, Any]:
@@ -1222,8 +1234,9 @@ def resolve_render_inputs(config: Any, repo_root: Path | str) -> dict[str, Any]:
     from osprey.deployment.compose_generator import (
         resolve_ariel_mirror_dir,
         resolve_facility_bundle_dir,
-        shared_corpus_gid,
+        shared_corpus_group_add,
     )
+    from osprey.integrations.canopy import PANEL_ID as CANOPY_PANEL
     from osprey.utils.facility import facility_name
     from osprey.utils.workspace import TIERS_DIRNAME
 
@@ -1253,19 +1266,28 @@ def resolve_render_inputs(config: Any, repo_root: Path | str) -> dict[str, Any]:
             config, root
         ),
         "facility_bundle_renders": renders_needing_facility_bundle(config, root),
+        # The renders that show the screen viewer: each binds the declared
+        # screen sets into its library.
+        "canopy_renders": renders_declaring_panel(config, root, CANOPY_PANEL),
+        # The admin login's access levels: each login on one is a settings
+        # admin, named to every terminal and given both sides of the store.
+        "settings_admin_renders": settings_admin_renders(config, root),
         # A pure read, like every other disk-derived input here: the deploy path
         # provisions the bundle directory before this render (see
         # deploy_up_web_terminals), and this asks what group it ended up with so
         # each entitled service can join it. An unprovisioned directory answers
         # None and emits no `group_add` — the honest render, since joining a
-        # group that was never established would be a guess.
-        "facility_bundle_gid": shared_corpus_gid(resolve_facility_bundle_dir(config, root)),
+        # group that was never established would be a guess. So does a rootless
+        # runtime, where the host gid names another group inside the container.
+        "facility_bundle_gid": shared_corpus_group_add(
+            resolve_facility_bundle_dir(config, root), config
+        ),
         # The ARIEL mirror: the same pure read, for the same reason, of a
         # directory the deploy provisioned before this render. The per-user
         # spool and state subdirectories read back no gid here — their group is joined
         # inside the container by the entrypoint, off the mounted directory.
         "ariel_mirror_renders": renders_needing_ariel_mirror(config, root),
-        "ariel_mirror_gid": shared_corpus_gid(resolve_ariel_mirror_dir(config, root)),
+        "ariel_mirror_gid": shared_corpus_group_add(resolve_ariel_mirror_dir(config, root), config),
         # A pure read of each render's rendered config, like the grants above.
         "phoebus_handle_renders": renders_needing_phoebus_handles(config, root),
         "stop_grace_renders": render_stop_grace(config, root),
@@ -1372,6 +1394,13 @@ def write_web_terminal_artifacts(config: Any, repo_root: Path | str | None = Non
 
     ensure_agent_record_credentials(root, config, reader_keys=False)
     artifacts = render_web_terminals(config, **inputs)
+    # Every admin terminal the overlay binds its own live-switch directory
+    # into has that directory, and its lock file, before the overlay exists:
+    # up and every roster verb that re-renders come through here, so a newly
+    # added admin never meets a bind source the runtime creates root-owned.
+    from osprey.deployment.compose_generator import provision_live_switches
+
+    provision_live_switches(config, root)
     dest = web_artifacts_dir(root)
     # Before the first write, never after: a render that raised above must not
     # have removed the snippets the currently-deployed stack is still reading,

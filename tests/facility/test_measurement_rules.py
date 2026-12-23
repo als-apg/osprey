@@ -18,10 +18,17 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_facility.errors import FacilityBuildError
 from osprey_facility.measurement_groups import measurement_groups
 from osprey_facility.records import FacilityRecords
-from tests.facility._pyaml_trees import built_document, measured_tree, with_rf
+from tests.facility._pyaml_trees import (
+    built_document,
+    measured_tree,
+    with_rf,
+    with_written_input,
+)
+from tests.facility._synthetic_trees import unwired
 
 if TYPE_CHECKING:
     from tests.facility._mml_built import BuiltModel
@@ -50,7 +57,7 @@ def _setpoints_on(document: dict[str, Any], model: str, group: str) -> set[str]:
     }
     return {
         entry["address"]
-        for entry in _model(document, model)["wiring"]
+        for entry in wired_channels(_model(document, model)["wiring"])
         if entry["address"] in on and entry.get("direction") == "write"
     }
 
@@ -126,14 +133,55 @@ def test_a_line_builds_orm(tmp_path: Path) -> None:
     }
 
 
-def test_a_setpoint_shared_by_two_members_is_listed_once(tmp_path: Path) -> None:
+def _sr(tree: dict[str, Any]) -> dict[str, Any]:
+    (sr,) = [model for model in tree["simulation/models.yaml"] if model["name"] == "SR"]
+    return sr
+
+
+def _record_of(sr: dict[str, Any], setpoint: str) -> dict[str, Any]:
+    (record,) = [
+        entry
+        for entry in sr["wiring"]
+        if [i["address"] for i in entry.get("inputs", [])] == [setpoint]
+    ]
+    return record
+
+
+def _family_channel(tree: dict[str, Any], endpoints: list[str]) -> None:
+    tree["records/channels.yaml"].append(
+        {"id": "Q:FAMILY:SP", "role": "setpoint", "endpoint_of": endpoints, "on": {"place": "SR"}}
+    )
+
+
+def _family_beside_the_magnets_own(endpoints: list[str]) -> dict[str, Any]:
+    """A family supply beside the supply of each magnet: an input of each magnet's record."""
     tree = measured_tree()
-    channels = tree["records/channels.yaml"]
-    channels.append({"id": "Q:FAMILY:SP", "role": "setpoint", "endpoint_of": ["SR/QF", "SR/QD"]})
-    (sr,) = [model for model in tree["models.yaml"] if model["name"] == "SR"]
+    _family_channel(tree, endpoints)
+    for setpoint, device in (("QF:SP", "SR/QF"), ("QD:SP", "SR/QD")):
+        record = _record_of(_sr(tree), setpoint)
+        record["inputs"].append({"address": "Q:FAMILY:SP"})
+        record["on"] = {"device": device}
+    return tree
+
+
+def test_a_setpoint_shared_by_two_members_is_listed_once(tmp_path: Path) -> None:
+    document, _ = built_document(tmp_path, _family_beside_the_magnets_own(["SR/QF", "SR/QD"]))
+    assert measurement_groups(FacilityRecords(document), "SR")["quad"] == [
+        "Q:FAMILY:SP",
+        "QD:SP",
+        "QF:SP",
+    ]
+
+
+def test_a_family_supply_alone_is_in_the_role_of_its_magnets(tmp_path: Path) -> None:
+    tree = measured_tree()
+    _family_channel(tree, ["SR/QF", "SR/QD"])
+    sr = _sr(tree)
+    own = [_record_of(sr, "QF:SP"), _record_of(sr, "QD:SP")]
+    sr["wiring"] = [record for record in sr["wiring"] if all(record is not o for o in own)]
     sr["wiring"].append(
         {
-            "address": "Q:FAMILY:SP",
+            "inputs": [{"address": "Q:FAMILY:SP"}],
             "slices": [
                 {"element": "QFA", "device": "SR/QF"},
                 {"element": "QD", "device": "SR/QD"},
@@ -142,11 +190,47 @@ def test_a_setpoint_shared_by_two_members_is_listed_once(tmp_path: Path) -> None
         }
     )
     document, _ = built_document(tmp_path, tree)
-    assert measurement_groups(FacilityRecords(document), "SR")["quad"] == [
-        "Q:FAMILY:SP",
-        "QD:SP",
-        "QF:SP",
+    assert measurement_groups(FacilityRecords(document), "SR")["quad"] == ["Q:FAMILY:SP"]
+
+
+def test_a_trim_and_a_feed_forward_term_stay_out_of_the_role(tmp_path: Path) -> None:
+    """Inputs that state no ``endpoint_of``: the summing setpoint alone sets the magnet."""
+    tree = measured_tree()
+    for address in ("QF:TRIM", "QF:FF", "QF:FF:GAIN"):
+        tree["records/channels.yaml"].append(
+            {"id": address, "role": "setpoint", "on": {"device": "SR/QF"}}
+        )
+    _record_of(_sr(tree), "QF:SP")["inputs"] += [
+        {"address": "QF:TRIM"},
+        {"address": "QF:FF", "weight": "QF:FF:GAIN"},
     ]
+    document, _ = built_document(tmp_path, tree)
+    assert measurement_groups(FacilityRecords(document), "SR")["quad"] == ["QD:SP", "QF:SP"]
+
+
+def test_an_endpoint_no_fed_record_moves_is_refused(tmp_path: Path) -> None:
+    stop = _stop(tmp_path, _family_beside_the_magnets_own(["SR/QF", "SR/QD", "SR/BPM1"]))
+    assert stop.kind == "pair-invalid"
+    assert "`endpoint_of` device SR/BPM1 of Q:FAMILY:SP is moved by none of the records" in str(
+        stop
+    )
+
+
+def test_a_magnet_role_holds_the_setpoints_that_set_a_magnet(tmp_path: Path) -> None:
+    """A written input on a member device that names no element is no member of the role."""
+    document, _ = built_document(tmp_path, with_written_input(measured_tree()))
+    wired = {entry["address"]: entry for entry in wired_channels(_model(document, "SR")["wiring"])}
+    assert wired["QD:TRIM"]["engine_role"] == "setpoint"
+    assert "element" not in wired["QD:TRIM"] and "slices" not in wired["QD:TRIM"]
+    assert measurement_groups(FacilityRecords(document), "SR")["quad"] == ["QD:SP", "QF:SP"]
+
+
+def test_a_role_a_kind_declares_holds_every_setpoint_its_devices_carry(tmp_path: Path) -> None:
+    """Only the shipped magnet roles ask for an element; a kind's own role steps what it names."""
+    document, _ = built_document(tmp_path, with_written_input(measured_tree()))
+    _model(document, "SR")["measurement"]["groups"]["knob"] = ["SR/Q"]
+    groups = measurement_groups(FacilityRecords(document), "SR", {"knob": "setpoints"})
+    assert groups == {"knob": ["QD:SP", "QD:TRIM", "QF:SP"]}
 
 
 def _with_family_groups(tree: dict[str, Any]) -> dict[str, Any]:
@@ -207,7 +291,7 @@ def test_the_spear3_correctors_keep_their_planes_apart(
 
 def test_a_file_naming_a_missing_group_stops(tmp_path: Path) -> None:
     tree = measured_tree()
-    tree["measurement/LINE.yaml"]["groups"]["hcor"] = "LINE/NONE"
+    tree["simulation/measurement/LINE.yaml"]["groups"]["hcor"] = "LINE/NONE"
     stop = _stop(tmp_path, tree)
     assert (stop.kind, stop.record_kind, stop.record_id) == (
         "reference-missing",
@@ -219,7 +303,7 @@ def test_a_file_naming_a_missing_group_stops(tmp_path: Path) -> None:
 
 def test_a_kind_whose_member_the_file_does_not_name_stops(tmp_path: Path) -> None:
     tree = measured_tree()
-    del tree["measurement/LINE.yaml"]["groups"]["vcor"]
+    del tree["simulation/measurement/LINE.yaml"]["groups"]["vcor"]
     stop = _stop(tmp_path, tree)
     assert str(stop.format_message()) == (
         "facility: reference-missing: measurement LINE — kind orm needs `groups.vcor`, which "
@@ -230,9 +314,9 @@ def test_a_kind_whose_member_the_file_does_not_name_stops(tmp_path: Path) -> Non
 def test_a_group_the_model_does_not_wire_stops(tmp_path: Path) -> None:
     """LINE/HCM's corrector is steered in x only once its y setpoint is unwired from vcor."""
     tree = measured_tree()
-    tree["measurement/LINE.yaml"]["groups"]["vcor"] = "LINE/HCM"
-    (line,) = [model for model in tree["models.yaml"] if model["name"] == "LINE"]
-    line["wiring"] = [w for w in line["wiring"] if w["address"] != "LCOR:V:SP"]
+    tree["simulation/measurement/LINE.yaml"]["groups"]["vcor"] = "LINE/HCM"
+    (line,) = [model for model in tree["simulation/models.yaml"] if model["name"] == "LINE"]
+    line["wiring"] = unwired(line["wiring"], "LCOR:V:SP")
     stop = _stop(tmp_path, tree)
     assert str(stop.format_message()) == (
         "facility: reference-missing: measurement LINE — kind orm needs `groups.vcor`; group "
@@ -244,7 +328,7 @@ def test_a_group_the_model_does_not_wire_stops(tmp_path: Path) -> None:
 def test_an_instrument_the_model_does_not_wire_stops(tmp_path: Path) -> None:
     tree = measured_tree()
     tree["records/channels.yaml"].append({"id": "SR:TUNE:S", "on": {"place": "SR"}})
-    tree["measurement/SR.yaml"]["instruments"]["tune"] = "SR:TUNE:S"
+    tree["simulation/measurement/SR.yaml"]["instruments"]["tune"] = "SR:TUNE:S"
     stop = _stop(tmp_path, tree)
     assert str(stop.format_message()) == (
         "facility: reference-missing: measurement SR — kind trm needs `instruments.tune`; "
@@ -255,8 +339,8 @@ def test_an_instrument_the_model_does_not_wire_stops(tmp_path: Path) -> None:
 
 def test_a_tune_reading_no_other_plane_reading_pairs_with_stops(tmp_path: Path) -> None:
     tree = measured_tree()
-    (sr,) = [model for model in tree["models.yaml"] if model["name"] == "SR"]
-    sr["wiring"] = [entry for entry in sr["wiring"] if entry["address"] != "SR:TUNE:Y"]
+    (sr,) = [model for model in tree["simulation/models.yaml"] if model["name"] == "SR"]
+    sr["wiring"] = unwired(sr["wiring"], "SR:TUNE:Y")
     stop = _stop(tmp_path, tree)
     assert str(stop.format_message()) == (
         "facility: reference-missing: measurement SR — kind trm needs `instruments.tune`; "
@@ -273,12 +357,16 @@ def _with_sextupole_group(tree: dict[str, Any]) -> dict[str, Any]:
         {"id": "SX:SP", "role": "setpoint", "on": {"device": "SR/SX"}}
     )
     tree["records/groups.yaml"].append({"id": "SR/S", "members": ["SR/SX"]})
-    (sr,) = [model for model in tree["models.yaml"] if model["name"] == "SR"]
+    (sr,) = [model for model in tree["simulation/models.yaml"] if model["name"] == "SR"]
     sr["wiring"].append(
-        {"address": "SX:SP", "element": "SX", "engine": {"attribute": "PolynomB", "index": 2}}
+        {
+            "inputs": [{"address": "SX:SP"}],
+            "element": "SX",
+            "engine": {"attribute": "PolynomB", "index": 2},
+        }
     )
-    tree["measurement/SR.yaml"] |= {"kinds": ["crm"], "sextu_delta": 0.01}
-    tree["measurement/SR.yaml"]["groups"]["sext"] = "SR/S"
+    tree["simulation/measurement/SR.yaml"] |= {"kinds": ["crm"], "sextu_delta": 0.01}
+    tree["simulation/measurement/SR.yaml"]["groups"]["sext"] = "SR/S"
     return tree
 
 
@@ -293,7 +381,7 @@ def test_a_crm_file_without_rf_stops_naming_it(tmp_path: Path) -> None:
 
 def test_a_crm_file_without_tune_stops_naming_it(tmp_path: Path) -> None:
     tree = with_rf(_with_sextupole_group(measured_tree()))
-    del tree["measurement/SR.yaml"]["instruments"]["tune"]
+    del tree["simulation/measurement/SR.yaml"]["instruments"]["tune"]
     stop = _stop(tmp_path, tree)
     assert str(stop.format_message()) == (
         "facility: reference-missing: measurement SR — kind crm needs `instruments.tune`, "
@@ -308,7 +396,7 @@ def test_a_crm_file_with_sext_tune_and_rf_builds(tmp_path: Path) -> None:
 
 def test_a_kind_other_than_orm_on_a_single_pass_model_stops(tmp_path: Path) -> None:
     tree = measured_tree()
-    tree["measurement/LINE.yaml"] |= {"kinds": ["orm", "trm"], "quad_delta": 0.001}
+    tree["simulation/measurement/LINE.yaml"] |= {"kinds": ["orm", "trm"], "quad_delta": 0.001}
     stop = _stop(tmp_path, tree)
     assert str(stop.format_message()) == (
         "facility: reference-missing: measurement LINE — kind trm needs a periodic solve; "
@@ -319,7 +407,7 @@ def test_a_kind_other_than_orm_on_a_single_pass_model_stops(tmp_path: Path) -> N
 
 def test_a_step_key_the_kind_needs_missing_stops(tmp_path: Path) -> None:
     tree = measured_tree()
-    del tree["measurement/LINE.yaml"]["corrector_delta"]
+    del tree["simulation/measurement/LINE.yaml"]["corrector_delta"]
     stop = _stop(tmp_path, tree)
     assert str(stop.format_message()) == (
         "facility: value-invalid: measurement LINE — kind orm needs `corrector_delta`, which "
@@ -332,7 +420,7 @@ def test_one_group_named_by_two_roles_other_than_the_corrector_planes_stops(
 ) -> None:
     """A quadrupole array and a sextupole array cannot hold the same magnets."""
     tree = with_rf(_with_sextupole_group(measured_tree()))
-    tree["measurement/SR.yaml"]["groups"]["sext"] = "SR/Q"
+    tree["simulation/measurement/SR.yaml"]["groups"]["sext"] = "SR/Q"
     stop = _stop(tmp_path, tree)
     assert str(stop.format_message()) == (
         "facility: value-invalid: measurement SR — `groups.quad` and `groups.sext` both name "
@@ -343,7 +431,7 @@ def test_one_group_named_by_two_roles_other_than_the_corrector_planes_stops(
 
 def test_a_group_named_by_one_role_and_inside_another_roles_list_stops(tmp_path: Path) -> None:
     tree = with_rf(_with_sextupole_group(_with_family_groups(measured_tree())))
-    tree["measurement/SR.yaml"]["groups"]["sext"] = ["SR/S", "SR/Q"]
+    tree["simulation/measurement/SR.yaml"]["groups"]["sext"] = ["SR/S", "SR/Q"]
     stop = _stop(tmp_path, tree)
     assert (stop.kind, stop.record_id) == ("value-invalid", "SR")
     assert stop.detail == "`groups.quad` and `groups.sext` both name group SR/Q"
@@ -359,14 +447,14 @@ def test_a_role_naming_one_group_builds_to_a_list_of_one(tmp_path: Path) -> None
 
 def test_a_role_naming_several_groups_builds_to_them_sorted(tmp_path: Path) -> None:
     tree = _with_family_groups(measured_tree())
-    tree["measurement/SR.yaml"]["groups"]["quad"] = ["SR/QF", "SR/QD"]
+    tree["simulation/measurement/SR.yaml"]["groups"]["quad"] = ["SR/QF", "SR/QD"]
     document, _ = built_document(tmp_path, tree)
     assert _model(document, "SR")["measurement"]["groups"]["quad"] == ["SR/QD", "SR/QF"]
 
 
 def test_a_role_naming_neither_text_nor_a_list_of_text_stops(tmp_path: Path) -> None:
     tree = measured_tree()
-    tree["measurement/SR.yaml"]["groups"]["quad"] = 5
+    tree["simulation/measurement/SR.yaml"]["groups"]["quad"] = 5
     stop = _stop(tmp_path, tree)
     assert stop.kind == "source-invalid"
     assert stop.record_id.endswith("measurement.groups.quad")
@@ -377,7 +465,7 @@ def test_one_group_named_for_both_corrector_planes_builds_split_by_plane(
 ) -> None:
     """``hcor`` stands for the group's x-plane setpoints and ``vcor`` for its y-plane ones."""
     tree = measured_tree()
-    tree["measurement/LINE.yaml"]["groups"]["vcor"] = "LINE/HCM"
+    tree["simulation/measurement/LINE.yaml"]["groups"]["vcor"] = "LINE/HCM"
     document, _ = built_document(tmp_path, tree)
     assert _model(document, "LINE")["measurement"]["groups"]["vcor"] == ["LINE/HCM"]
     groups = measurement_groups(FacilityRecords(document), "LINE")
@@ -387,7 +475,7 @@ def test_one_group_named_for_both_corrector_planes_builds_split_by_plane(
 
 def test_a_kind_is_carried_into_the_facility_file_as_authored(tmp_path: Path) -> None:
     tree = measured_tree()
-    tree["measurement/SR.yaml"]["kinds"] = ["trm"]
+    tree["simulation/measurement/SR.yaml"]["kinds"] = ["trm"]
     document, _ = built_document(tmp_path, tree)
     assert _model(document, "SR")["measurement"]["kinds"] == ["trm"]
     assert _model(document, "SR")["measurement"]["quad_delta"] == 0.001

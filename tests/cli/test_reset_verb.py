@@ -290,6 +290,21 @@ def test_the_purge_audit_help_names_exactly_what_it_removes() -> None:
     ) in flowed
 
 
+def test_the_help_names_the_source_zone_as_the_layout_has_it() -> None:
+    """Every entry the help lists as untouched is a source-zone entry of this layout."""
+    from osprey import repo_layout
+
+    result = CliRunner().invoke(reset_command, ["--help"], terminal_width=400)
+    assert result.exit_code == 0, result.output
+    flowed = " ".join(result.output.split())
+    listed = re.search(r"The source zone is never touched: (.+?) and \.git are", flowed)
+    assert listed, flowed
+    names = [name.strip().rstrip("/") for name in listed.group(1).split(",")]
+    source = repo_layout.top_level_names(repo_layout.rows_in_zone(repo_layout.Zone.SOURCE))
+    assert names, flowed
+    assert not [name for name in names if name not in source], (names, source)
+
+
 def test_a_running_host_record_is_refused_on_stderr_with_exit_1(
     repo: Path, monkeypatch: pytest.MonkeyPatch, no_down
 ) -> None:

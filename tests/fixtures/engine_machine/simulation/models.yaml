@@ -1,0 +1,31 @@
+# One straight linac on the declared linac engine: two horizontal correctors,
+# each read back, and three monitors downstream of the first. A corrector
+# setpoint is a kick in mrad; a monitor reads the beam position in mm.
+- name: LINAC
+  engine: linac
+  deck: simulation/decks/linac.json
+  wiring:
+    - inputs:
+        - {address: LN:HCM1:KICK:SP}
+      reads:
+        - {address: LN:HCM1:KICK:RB}
+      element: HCM1
+      engine: {quantity: kick}
+    - inputs:
+        - {address: LN:HCM2:KICK:SP}
+      reads:
+        - {address: LN:HCM2:KICK:RB}
+      element: HCM2
+      engine: {quantity: kick}
+    - reads:
+        - {address: LN:BPM1:POSITION:X}
+      element: BPM1
+      engine: {quantity: position}
+    - reads:
+        - {address: LN:BPM2:POSITION:X}
+      element: BPM2
+      engine: {quantity: position}
+    - reads:
+        - {address: LN:BPM3:POSITION:X}
+      element: BPM3
+      engine: {quantity: position}

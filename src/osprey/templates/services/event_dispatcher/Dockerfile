@@ -230,14 +230,16 @@ RUN export http_proxy="${http_proxy:-${HTTP_PROXY:-}}" https_proxy="${https_prox
     # headless run executes: OSPREY points the Agent SDK at it (cli_path), so
     # the copy bundled inside the SDK never runs. A run is refused unless this
     # install reports the version the project pins. The version equals
-    # _DEFAULT_CLAUDE_CLI_VERSION in src/osprey/cli/templates/scaffolding.py,
-    # which tests/deployment/test_service_dockerfiles.py enforces; how the
-    # value is chosen is written beside that constant.
-    && npm install -g @anthropic-ai/claude-code@2.1.322
+    # _DEFAULT_CLAUDE_CLI_VERSION in osprey.cli.templates.scaffolding, the
+    # CLI version OSPREY pins; how the value is chosen is written beside that
+    # constant.
+    && npm install -g @anthropic-ai/claude-code@2.1.355
 # The pin is the point, so the CLI's background self-updater is off: a
 # successful update would silently replace the pinned version. Same rationale
 # as the project image (Dockerfile.j2); bump the pin and rebuild instead.
 ENV DISABLE_AUTOUPDATER=1
+# No calls beyond the model API either; same rationale as the project image.
+ENV CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
 
 
 # ── wheel layer ──────────────────────────────────────────────────────────────

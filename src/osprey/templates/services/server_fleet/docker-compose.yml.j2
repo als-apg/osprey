@@ -58,6 +58,15 @@ services:
       # Its own spool and state subdirectories, and only its own.
       - {{ osprey_spool_mount_source }}/server-fleet:{{ osprey_container_spool_dir }}/server-fleet
       - {{ osprey_state_zone_mount_source }}/server-fleet:{{ osprey_container_state_dir }}/server-fleet
+{%- for mount in svc.mounts | default([], true) %}
+{#- The deployment's own mounts (`services.server_fleet.mounts`): what a roster
+    source reads, each read-only. The long form, so a source that is not there
+    fails the start instead of being created as an empty root-owned directory. #}
+      - type: bind
+        source: {{ mount.source | tojson }}
+        target: {{ mount.target | tojson }}
+        read_only: true
+{%- endfor %}
 {{- net.network(svc) }}
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:{{ fleet_port }}/health').status==200 else 1)\""]

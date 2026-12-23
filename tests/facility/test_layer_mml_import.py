@@ -1,8 +1,8 @@
 """The mml layer's importer writing record sources under ``imported/mml/``.
 
 Each case copies a fixture tree's mapping to
-``data/facility/imported/mml/mapping.yaml`` and imports the tree's exports
-into a fresh ``data/facility/``. The cases that only read a clean import of a
+``facility/imported/mml/mapping.yaml`` and imports the tree's exports
+into a fresh ``facility/``. The cases that only read a clean import of a
 whole tree share the run's one import of it (``mml_imported``), and the parse
 of its records.
 """
@@ -20,6 +20,7 @@ from typing import Any
 import pytest
 import yaml
 
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_facility.errors import FacilityError, ImportStop, MappingProblems
 from osprey_facility.layers.mml.importer import (
     LAYER_DIR,
@@ -45,11 +46,11 @@ TREES: dict[str, tuple[str, ...]] = {
 
 #: The authored files the spear3 import seeds beside the layer's records.
 SEEDED = (
-    "classes.yaml",
+    "vocabulary/classes.yaml",
     "identity.yaml",
     "limits.yaml",
-    "measurement/StorageRing.yaml",
-    "seeds.yaml",
+    "simulation/measurement/StorageRing.yaml",
+    "simulation/behaviours.yaml",
 )
 
 _LTB_TWISS = {
@@ -61,7 +62,7 @@ _LTB_TWISS = {
 
 
 def _facility(tmp_path: Path, tree: str) -> Path:
-    facility = tmp_path / "data" / "facility"
+    facility = tmp_path / "facility"
     target = facility / MAPPING_FILE
     target.parent.mkdir(parents=True)
     shutil.copyfile(FIXTURES / tree / MAPPING_FILE, target)
@@ -178,7 +179,14 @@ def test_each_family_is_a_group_of_its_devices(spear3: Path, parsed: Callable[..
     devices = parsed(spear3, "devices.yaml")
     groups = _by_id(parsed(spear3, "groups.yaml"))
     members = {member for group in groups.values() for member in group["members"]}
-    assert members == {device["id"] for device in devices}
+    # A device the import adds to hold a shared address is of no family, so in no group.
+    holders = {
+        channel["on"]["device"]
+        for channel in parsed(spear3, "channels.yaml")
+        if "endpoint_of" in channel and "on" in channel
+    }
+    assert holders
+    assert members == {device["id"] for device in devices} - holders
     hcm = groups["HCM"]
     assert hcm["members"] == sorted(f"StorageRing/{name}" for name in ao["HCM"]["CommonNames"])
     assert hcm["description"]
@@ -288,7 +296,7 @@ def _wired_devices(document: dict[str, Any]) -> set[str]:
     for model in document["models"]:
         if "deck" not in model:
             continue
-        for record in model.get("wiring", []):
+        for record in wired_channels(model.get("wiring", [])):
             on = channels.get(record["address"], {}).get("on") or {}
             own = on.get("device")
             if "element" in record and own is not None:
@@ -642,7 +650,7 @@ def test_a_channel_is_described_by_its_device_and_its_field_sentence(
 
 
 def test_a_readback_several_setpoints_share_pairs_none_of_them(tmp_path: Path) -> None:
-    facility = tmp_path / "data" / "facility"
+    facility = tmp_path / "facility"
     (facility / MAPPING_FILE).parent.mkdir(parents=True)
     shutil.copyfile(FIXTURES / "paired" / MAPPING_FILE, facility / MAPPING_FILE)
     import_mml([FIXTURES / "paired" / "quokka.ring.ao.json"], facility)

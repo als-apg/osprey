@@ -1,0 +1,8 @@
+# The linac's corrector kicks, each paired with its readback, then its monitors.
+- {id: LN:HCM1:KICK:SP, role: setpoint, pair: LN:HCM1:KICK:RB, 'on': {device: LN/HCM1}}
+- {id: LN:HCM1:KICK:RB, 'on': {device: LN/HCM1}}
+- {id: LN:HCM2:KICK:SP, role: setpoint, pair: LN:HCM2:KICK:RB, 'on': {device: LN/HCM2}}
+- {id: LN:HCM2:KICK:RB, 'on': {device: LN/HCM2}}
+- {id: LN:BPM1:POSITION:X, 'on': {device: LN/BPM1}}
+- {id: LN:BPM2:POSITION:X, 'on': {device: LN/BPM2}}
+- {id: LN:BPM3:POSITION:X, 'on': {device: LN/BPM3}}

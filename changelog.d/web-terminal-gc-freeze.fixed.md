@@ -1,0 +1,1 @@
+The web terminal no longer stops answering for seconds at a time on a large facility. A full garbage collection walked every object of the facility data the terminal holds and kept every thread waiting; that data is now kept out of collection once start-up has read it, and a full collection that still takes long is logged with its length and its survivors are kept out as well.

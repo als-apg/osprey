@@ -80,11 +80,12 @@ the code.
 
    osprey app check
 
-This runs what ``osprey build`` checks of every listed app — the manifest,
-each login's selection, ports, pinned versions — and then what only the app's
-own source can tell: the import rule over its Python, ESLint over ``panel/``
-and its JavaScript tests under ``tests/``. It builds nothing and prints every
-violation with the app and the field it is in. The scaffold passes as copied.
+This runs what ``osprey build`` checks of every listed app — the contract
+number, the manifest, each login's selection, ports, pinned versions, the
+import rules over its Python — and then its panel: the panel rules, ESLint
+over ``panel/`` and its JavaScript tests under ``tests/``. It builds nothing
+and prints every violation with the app and the field it is in. The scaffold
+passes as copied.
 The first run installs a pinned JavaScript toolchain into your user cache,
 which needs ``npm`` and network access once.
 
@@ -111,16 +112,16 @@ of the stack. ``osprey health`` lists it beside the other services.
 Open a terminal and look at the sidebar: under **Apps** there is a
 **Scaffold** row — the label is ``panel.label`` in ``app.yml``, which
 ``osprey app new`` leaves for you to change to *Corrector trim*. Click it: the
-panel shows the channel's name, its readback and the machine the readback came
-from — the one on your :ref:`control-target chip
-<web-terminal-session-posture>`. Switch the chip to another machine and the
+panel shows the channel's name, its readback and the control target the
+readback came from — the one on your :ref:`control-target chip
+<web-terminal-session-posture>`. Switch the chip to another target and the
 panel follows at its next refresh.
 
 Then ask the agent: *what is corrector HCM01 set to?* It calls
 ``mcp__corrector-trim__read_channel`` and answers from the same backend. Ask
 it to *set the corrector-trim channel to 0.5 A*:
 
-- with the switch for that machine *off*, the call is refused and the agent
+- with the write switch for that target *off*, the call is refused and the agent
   says to arm the switch from the chip;
 - at *asked*, an approval card appears in the chat: the app, the tool, the
   machine, and the line *Set SR:MAG:HCM:01:CURRENT:SP to 0.5, now 0.32* —
@@ -148,6 +149,11 @@ copied:
 
 .. literalinclude:: ../../../../src/osprey/apps/scaffold-app/app.yml
    :language: yaml
+
+``contract`` is the version of the application contract the app is written
+for — the manifest keys, SDK names and panel rules it relies on. OSPREY
+refuses an app whose number differs from its own, so an app a change would
+break stops at the build (:doc:`/reference/contracts/app-contract`).
 
 The first three blocks describe one part each:
 
@@ -203,11 +209,13 @@ because your own routes will do the same:
 
 **It answers for the login that asked.** The terminal passes the login's name
 to the backend; ``owner_from_header`` reads it and ``owner_target`` turns it
-into that login's control target, the machine its chip points at. The backend
-never chooses a machine itself, and the same route answers two operators from
-two machines when their chips differ. Two Channel Access machines are the
+into that login's control target, the one its chip points at. The backend
+never chooses a target itself, and the same route answers two operators from
+two targets when their chips differ. Two Channel Access targets are the
 exception: a process has one Channel Access context, so ``build_connector``
-refuses a second until the backend restarts.
+refuses a second until the backend restarts. A backend that must serve both at
+once takes its connectors from a ``ConnectorHostPool``, which runs each
+target's connector in a process of its own.
 
 **It writes through the connector, under that login.** ``build_connector``
 asks OSPREY for a connector to the target; ``bind_owner`` names whose write it
@@ -215,6 +223,13 @@ is; ``write_channel_checked`` is the write. The connector asks the write
 verdict (tier, switch, session), applies the limits and records the write —
 your code does none of that. A refusal arrives as ``ChannelWriteBlockedError``
 and the backend passes its sentence on.
+
+A backend connects once and then answers for every login, so it has no one
+login's write switch to ask when it connects. Where a target states a read gateway
+and a write gateway, its connector takes the write gateway when the
+deployment's tier allows writes to that target, and the read gateway
+otherwise. The choice allows no write: each one is still decided for the login
+it is made under, and a write under no login is refused.
 
 A route that must tell the agent from the operator calls
 ``caller_kind(request.headers)``, which answers ``agent`` or ``panel``. The
@@ -231,16 +246,78 @@ that changed since is a new decision.
 
 Reading the machine is ``read_channel`` on the connector. For more than one
 channel, ``read_multiple_channels``. The facility description — which elements
-exist, their channels, a model's BPMs and correctors — comes from the SDK
-(``facility_file``, ``read_facts``, ``model_members``,
-``model_response_matrix``), so the app carries no facility knowledge of its
-own and moves to another facility with the deployment. The Bluesky bridges the
+exist, their channels, a model's response to its correctors — comes from the SDK
+(``facility_file``, ``read_facts``, ``model_response_matrix``), so the app
+carries no facility knowledge of its own and moves to another facility with the
+deployment. The Bluesky bridges the
 deployment runs for a target come from ``bridges_for_target(target)``: lane
-name to bridge URL, empty when none.
+name to bridge URL, empty when none. A backend container that drives a target
+is handed each lane's address inside the deployment's network, so the URLs
+answer from the container as they do from the host.
 
 A backend that writes its own audit records files them under
 ``audit_surface()``: the app's name, which its tool server's records already
 carry.
+
+.. _how-to-apps-corpora:
+
+Read a document corpus
+----------------------
+
+A backend that shows or searches a set of documents --- procedures, meeting
+notes, a manual --- reads them from a corpus the deployment already indexes
+(:ref:`qmd-add-a-corpus`). The container lists the corpora it reads:
+
+.. code-block:: yaml
+   :caption: apps/procedures/app.yml
+
+   containers:
+     procedures:
+       runtime: osprey
+       corpora: [procedures]
+
+and the profile declares each one with its ``source``, the host directory
+holding the documents:
+
+.. code-block:: yaml
+   :caption: profile.yml
+
+   config:
+     services:
+       qmd:
+         corpora:
+           - name: procedures
+             source: ./procedures
+
+``corpus(name)`` then gives the backend both halves:
+
+.. code-block:: python
+
+   from osprey.apps.sdk import CorpusUnavailable, corpus
+
+   procedures = corpus("procedures")
+   text = (procedures.path / "vacuum" / "bakeout.md").read_text()
+   try:
+       hits = procedures.search("bakeout temperature", limit=5)
+   except CorpusUnavailable:
+       hits = []  # the page still lists and opens documents
+
+``path`` is the corpus's source directory, mounted read-only. ``search``
+returns ranked hits, each with ``path`` (relative to the corpus's ``path``),
+``title``, ``score``, ``line`` and ``snippet``; the score orders one result
+list and means nothing across queries. The hits are ranked by keyword and
+vector match, without the sidecar's LLM reranker, so a search box answers at
+once on a host with no GPU. ``search`` raises ``CorpusUnavailable``
+while the sidecar is down or still building its first index, which on a large
+corpus takes a while and does not hold the app's container back; reading
+``path`` works throughout.
+
+``osprey validate``, ``osprey app check`` and ``osprey build`` refuse a name
+the profile does not declare, and one declared without a ``source`` (a
+``prebuilt`` index has no documents to read). The built-in ``okf`` and
+``ariel`` corpora are not declared there and cannot be listed. An ``image:``
+container binds the directory in its own compose file instead. Only the
+backend is handed a corpus: a tool server asks the backend for it.
 
 The tool server
 ===============
@@ -297,12 +374,27 @@ and ``panel.js`` imports ``markPageReady`` from it and calls it once the first
 refresh has drawn, error or not. ``osprey app check`` refuses a panel that
 lacks any of the three, or that loads a module of its own ``async``. The wait
 ends at ``true`` or ``failed``; ``failed`` means the page cannot be driven.
+The same call ends the loading bar the terminal draws on the panel's tile
+from the moment the tile opens: ``page-ready.js`` tells the terminal, and the
+panel does nothing more for it.
+
+Inside the panel, loading has one look as well, and the template shows it.
+While ``panel.js`` waits for its first state it calls
+``renderState(pane, { loading: true, message: 'Loading' })`` from
+``/design-system/js/panel-state.js``, which draws the same mark and bar as the
+tile. A refresh of a value that is on view shows nothing and keeps the value.
+Do not draw a spinner of your own; the rule is in *Loading inside a panel* of
+the Web Terminal's panel guide.
 
 ``tests/panel.test.js`` is a Vitest test of the page's functions in a DOM;
 ``osprey app check`` runs it. A JavaScript library the panel needs is not
 committed: list it under ``vendor`` with its exact version and SHA-256, and the
 build fetches it to the path you name — ``panel/vendor/…``, which
-``.gitignore`` already covers.
+``.gitignore`` already covers. The path carries the version, because the
+browser caches a vendor file for good: in the file name
+(``panel/vendor/uplot-1.6.30.min.js``), or in a directory when the library
+loads its other files by fixed names
+(``panel/vendor/pdfjs-6.5.438/wasm/jbig2.wasm``).
 
 .. _how-to-apps-writes:
 
@@ -366,50 +458,350 @@ bound values against its state. Three checks, one declaration.
 
 **Dispatch jobs.** An agent run the event dispatcher starts has nobody to show
 a card to. A write tool that binds the backend's state never runs in such a
-job, and ``deny_in_jobs: true`` under ``tools`` keeps a job from running any of
-the app's tools. Set it where every use of the app is an operator's decision.
+job, a ``confirm`` tool never does, and ``deny_in_jobs: true`` under ``tools``
+keeps a job from running any of the app's tools. Set it where every use of the app is an operator's decision.
+
+.. _how-to-apps-confirm:
+
+Actions outside the control system
+==================================
+
+Some tools change something that is not the machine: they open a merge request
+for a screen a colleague drafted, file a ticket, send a report. Such a tool
+writes no channel, so the write tier and the write switch say nothing about it.
+A ``read`` tool would run it with no question asked. Declare it under
+``tools.confirm``:
+
+.. code-block:: yaml
+
+   # app.yml
+   panel:
+     container: backend
+     agent_routes:
+       - [GET, /api/status]
+   tools:
+     module: share_screen.tools
+     read: [share_status]
+     confirm:
+       - tool: propose_screen
+         prompt: "Propose the draft {{ input.draft_id }} as a merge request: {{ input.title }}"
+         route: [POST, /api/proposals]
+         bind:
+           input_digests:
+             - field: approved_request
+               over: [draft_id, title]
+
+Every call of a confirm tool is put to the person at the terminal:
+
+- **On every login.** A read-only login and a shared login ask the same
+  question as an armed one. The login's ``control_system.writes`` tier, the
+  write switch and the ``approval`` policy are not read, and none of them can
+  turn the question off.
+- **Only a person answers.** A dispatch job never runs the tool, and neither
+  does a session whose permission mode shows no prompt; each is refused with a
+  sentence saying so. The write switch's *allowed* position does not answer
+  for it either.
+- **Recorded.** The question and its answer go to the agent record as an
+  approval does, with ``approver: human``.
+
+``prompt``
+   The card's text, over the call's arguments (``{{ input.<arg> }}``). There
+   is no ``state``: the card is built from what the agent sent. It always
+   carries the app, the tool and the line *This call acts outside the control
+   system*.
+``route``
+   The one write route of the panel's backend the tool calls. The agent
+   reaches it on every login that shows the app, with no launch token, and the
+   operator's browser does not on a login that does not arm the app. Leave
+   the route out of ``agent_routes``: a route is either a confirm tool's or
+   opened by the write tier.
+``bind.input_digests``
+   Digests over named call arguments, as for a write tool. Every digest
+   listed is required, so the arguments the tool runs with are the ones the
+   person was shown. Bind every argument that decides what the action does.
+
+The tool starts with ``check_approved_call``, as a write tool does. For a
+confirm tool it checks that the login offers the tool and that a person
+confirmed this call with these arguments, and refuses otherwise; the returned
+state has no ``approved_target``.
+
+.. code-block:: python
+
+   @server.tool()
+   async def propose_screen(
+       draft_id: str, title: str, approved_request: str = ""
+   ) -> dict[str, Any]:
+       """Propose one of your CANOPY drafts as a merge request."""
+       check_approved_call("propose_screen", {"draft_id": draft_id, "title": title})
+       try:
+           draft = read_canopy_draft(draft_id)
+       except CanopyDraftUnavailable as unavailable:
+           raise ApprovalRefused(unavailable.reason, unavailable.message) from unavailable
+       return await _panel_call("POST", "/api/proposals", json=_proposal(draft, title))
+
+``approved_request`` is in the signature for the approval hook to fill in, as
+a write tool's ``approved_*`` arguments are.
+
+The card is the tool's guard, not the route's. The backend receives the call
+from the agent with the login's name on it (`The backend`_) and decides what
+that login may ask for. Keep whatever the action needs to act elsewhere (a
+token for the other service) in the container: name it under the container's
+``env``, and have the deployment list it under ``env.required`` in
+``profile.yml`` so that ``osprey up`` refuses to start without it. A name under
+``env`` reaches that container and nothing else, not the terminal, the tool
+server or the agent.
+
+Read a CANOPY draft
+-------------------
+
+A person building a screen by chat has it in their login's draft store until
+it is proposed. ``read_canopy_draft(draft_id)`` reads one draft for a tool
+server: the screen document and each image it names, byte for byte, as a
+``CanopyDraft`` (``screen``, ``images`` and ``missing`` by path in the store).
+The tool hands those to its backend; no container is given a login's store.
+
+The function takes an id, never a path, and reads nothing outside the store:
+an image path that leaves it, a symbolic link and an SVG are refused, the
+screen and each image are held to 5 MiB, and a draft to 256 files and 32 MiB.
+On a login that does not show CANOPY it raises ``CanopyDraftUnavailable`` with
+the reason ``canopy_not_shown``; the other reasons are ``bad_draft_id``,
+``draft_not_found``, ``draft_unreadable``, ``draft_too_large`` and
+``image_refused``. A shared login has one store, shared by everyone on it.
+
+A section in the Screens tab
+----------------------------
+
+Some apps have only a short list to show, such as the notes of a shift or the
+screens of one subsystem. Such an app does not need a tab of its own: it can
+add a section to the sidebar of the Screens tab. Declare each section under
+``panel.screens_sections`` and serve its content from the backend:
+
+.. code-block:: yaml
+   :caption: apps/shift-notes/app.yml
+
+   panel:
+     label: Shift notes
+     container: shift-notes
+     door_only: true                 # no tab; the section is the app's surface
+     screens_sections:
+       - id: shift-notes             # lower-case letters, digits, hyphens; at most 32
+         label: Shift notes          # the section's heading, at most 40 characters
+         path: /sections/open        # a GET route of the backend
+
+The viewer fetches the route through the terminal, at
+``/panel/<panel id><path>`` under the terminal's own address and with the
+person's sign-in. It draws what the route returns:
+
+.. code-block:: json
+
+   {
+     "items": [
+       {"label": "Injection tuned", "detail": "alice · 2026-03-02",
+        "href": "https://notes.example.org/shift/7"}
+     ],
+     "note": "1 open note"
+   }
+
+Each item needs a ``label`` of up to 200 characters. The other keys are
+optional:
+
+- ``detail`` is a second line under the label.
+- ``href`` is an ``http(s)`` address that opens in a new tab.
+- ``screen`` is the id of a screen to open in the viewer.
+- ``note``, beside ``items``, is one line under the section's heading.
+
+The viewer draws at most 200 items and renders every string as text. When
+there is nothing to show, or the source behind the list is down, answer
+``200`` with an empty list and a ``note`` that says so. The section sits in
+another tab's sidebar, and an error there would be out of proportion.
+
+A few rules apply:
+
+- A ``path`` consists of plain segments (letters, digits, ``.``, ``_``, ``~``,
+  ``-``) and has no query.
+- A section id belongs to one app per deployment. The build refuses a second
+  app that declares the same id.
+- A login gets the section if it shows the app and has the Screens tab. On a
+  login without the Screens tab the section is left out and the build does not
+  complain, because the app's tools still work there.
+- Sections need a CANOPY that reads ``CANOPY_HOST_SECTIONS_FILE``. An older
+  CANOPY shows none.
+
+Instead of drawing a section of its own, an entry can add information to the
+viewer's *Drafts* section, which has one row per draft in the login's draft
+store. Set ``annotates: drafts`` for this. The viewer then draws no section
+for the entry and shows what the route returns on the rows of the drafts it
+names. The bundled ``panel-builder`` app marks drafts that are in review this
+way:
+
+.. code-block:: yaml
+   :caption: apps/panel-builder/app.yml
+
+   panel:
+     label: Panel Builder
+     container: panel-builder
+     door_only: true
+     screens_sections:
+       - id: panel-builder
+         label: Panel Builder        # names the entry in messages; not drawn
+         path: /sections/drafts
+         annotates: drafts           # the only value
+
+.. code-block:: json
+
+   {
+     "items": [
+       {"screen": "drafts/beam-status", "state": "In review",
+        "detail": "Panels › diagnostics",
+        "href": "https://forge.example.org/group/project/-/merge_requests/41",
+        "hrefLabel": "Open request !41",
+        "summary": "Proposed by alice for Panels › diagnostics. It joins the library when a maintainer merges the request."}
+     ],
+     "draftSummary": "Ask the agent to propose it when it is ready for the library."
+   }
+
+Here ``screen`` names the draft's row as ``drafts/<draft id>``. The viewer
+skips an item whose draft is not in the store. The other keys are:
+
+- ``state``: the short status on the row.
+- ``detail``: a second line.
+- ``href`` and ``hrefLabel``: a link that opens in a new tab.
+- ``summary``: the sentence shown for that draft.
+- ``draftSummary``, beside ``items``: the sentence shown for every draft that
+  no item names.
+
+The viewer fetches the route with the person's sign-in. Return only what
+concerns the draft store of the terminal that calls, because two stores can
+each hold a draft with the same id. ``id``, ``label`` and ``path`` follow the
+rules above.
+
+.. _how-to-apps-logins:
 
 Logins
 ======
 
-``profile.yml`` says which apps the deployment runs. Each login's file under
-``tiers/`` says which of them its card shows, and its tier says whether it may
-write with them:
+``profile.yml`` says which apps the deployment runs, and each app's entry there
+says who sees it. Each login's tier says whether it may write with the apps it
+shows.
 
-- a login shows every listed app unless its file says otherwise; under
-  ``lists: own`` it shows none it does not name (:doc:`/how-to/build-profiles`);
-- a login **arms** an app when it shows it and its tier is ``asked`` or
-  ``allowed``. On an armed login the agent gets the write routes and the
-  panel's launch token; on any other login the agent gets the read routes
-  only and the terminal refuses the panel's write requests;
-- a **shared** login (``logbook``, ``knowledge``, ``channel-finder`` in the
-  preset) arms nothing, whatever its file says.
-
-A login's ``apps.<name>.access`` says who on that login sees and opens the
-panel, in the words a shared roster card uses (``self``, ``roster``,
-``user:``, ``domain:``, ``tier:``); without it, every user of the login does.
-A user it does not admit does not see the panel in the list and is answered
-as for an unpublished one, and the build refuses a set no browser user can
-match. The agent is judged by the login alone, so the login keeps the app's
-tools and skill. The key never decides a write.
-
-Hide an app from one login in that login's file:
+``apps.<name>.shown`` lists who the app is shown to:
 
 .. code-block:: yaml
 
-   # tiers/readonly.yml
+   # profile.yml
    apps:
-     corrector-trim: {shown: false}
+     corrector-trim:
+       shown: [host, tier:readwrite, alice]
 
-A login can also show an app and keep its panel off the sidebar: the agent
-has the tools and the skill, and the panel is one "+ Add panel" away rather
-than a tab at login.
+The host, every readwrite card and alice's card show the app; no other card
+does. A line names any of:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 25 75
+
+   * - Member
+     - Selects
+   * - ``host``
+     - The host render, ``build/``: the deployment's own profile, with no
+       login. A deployment without web terminals has only this render.
+   * - ``roster``
+     - Every person card. Never the host, never a shared login.
+   * - ``tier:<tier>``
+     - Every person card the build gives that tier: its ``tier:``, its
+       ``role:``'s tier, or ``default_tier``.
+   * - a card name
+     - That card: a person on the roster or a shared login. A shared login is
+       selected only by its name.
+   * - ``user:<id>``
+     - The person card whose identity is ``<id>``.
+
+With no ``shown`` line the app is shown on the host and on every login whose
+file says ``lists: add`` (the default), and hidden under ``lists: own``
+(:doc:`/how-to/build-profiles`). A written line is the whole list: without
+``host`` the app is off the host render, and ``shown: []`` shows it to nobody.
+With web terminals off, card names and ``user:`` members select nothing, and
+lint lists them. A login file carries no ``apps:``; ``osprey init
+--revalidate`` moves an older one onto the app's line.
+
+A card whose apps differ from the rest of its tier gets a render and an image
+of its own, named after the tier and the app: if alice runs ``readonly``, hers
+is ``readonly-corrector-trim``. The tier's other cards keep its render and its
+name. ``osprey profile renders`` lists every render a build makes.
+
+A login **arms** an app when it shows it and its tier is ``asked`` or
+``allowed``. On an armed login the agent gets the write routes and the panel's
+launch token; on any other login the agent gets the read routes only and the
+terminal refuses the panel's write requests. A **shared** login
+(``logbook``, ``knowledge``, ``channel-finder`` in the preset) arms nothing.
+
+``panel_hidden`` and ``access`` are keyed by the same members:
 
 .. code-block:: yaml
 
-   # tiers/readonly.yml
+   # profile.yml
    apps:
-     corrector-trim: {shown: true, panel_hidden: true}
+     corrector-trim:
+       shown: [host, roster, controls]
+       panel_hidden: {tier:readonly: true}
+       access: {controls: [tier:admin]}
+
+Every person card and the shared ``controls`` card show the app, readonly
+cards keep its panel off the sidebar, and on ``controls`` only the admins see
+the panel.
+
+- ``panel_hidden: true`` keeps the panel off the sidebar: the agent has the
+  tools and the skill, and the panel is one "+ Add panel" away rather than a
+  tab at login.
+- ``access`` says who opens the panel, in the words a shared card's ``access``
+  uses (:ref:`multi-user-shared-card`); without it, every user of the card
+  does. A user it does not admit does not see the panel in the list and is
+  answered as for an unpublished one, and the build refuses a set no browser
+  user can match. The agent is judged by the login alone, so the login keeps
+  the app's tools and skill. The key never decides a write.
+
+Where several members select one card, the most specific wins: a card name or
+``user:``, then ``tier:``, then ``roster``; two of the same rank must agree.
+An ``extends:`` base or a variant overlay replaces the ``shown`` line below it
+rather than adding to it, and merges ``panel_hidden`` and ``access`` member by
+member.
+
+Per-deployment container settings
+=================================
+
+Three things about a container are the deployment's and not the app's, so
+they are set in ``profile.yml`` under ``apps.<name>.services.<key>``:
+
+.. code-block:: yaml
+
+   # profile.yml
+   apps:
+     lattice:
+       services:
+         lattice:
+           network: host
+           env: [EPICS_CA_ADDR_LIST]
+           mounts:
+             - {source: /nfs/physics/lattices, target: /lattices}
+             - {source: /usr/local/oag/bin, target: /opt/oag/bin}
+
+``network``
+   ``bridge`` (the default) or ``host``
+   (:ref:`deployment-network-attachment`).
+
+``env``
+   Host environment variable names passed into the container, added to the
+   manifest's.
+
+``mounts``
+   Host directories or files bound into a ``runtime: osprey`` container,
+   always read-only: a lattice repository on a network share, a physics
+   code's binaries the project image does not carry. ``source`` is an absolute
+   host path, written out (no variable); ``target`` is an absolute container
+   path outside ``/app`` and ``/osprey``. A source that does not exist fails
+   the start. The build refuses a source that holds, or lies inside, the
+   deployment's guarded-run, limits, control-context or identity paths. An
+   ``image:`` container states its binds in its own compose fragment.
 
 .. _how-to-apps-skills:
 
@@ -459,6 +851,10 @@ Design the skill from a parity table, one row per panel element:
      - the write tool
      - ``POST``
      - ``approval``
+   * - a control that acts outside the control system
+     - the confirm tool
+     - ``POST``
+     - ``confirm``
 
 Then:
 
@@ -484,7 +880,9 @@ Then:
    tool even when its method is ``POST``; the terminal still hands ``POST``
    routes to the agent only on a login that arms the app. A route that
    writes a channel backs an ``approval`` tool, bound to what the operator
-   saw (`Writes and approvals`_).
+   saw (`Writes and approvals`_). A route that changes something outside the
+   control system, on another service, backs a ``confirm`` tool
+   (`Actions outside the control system`_).
 5. **Write the skill from the table**: which tool for which request, the
    arguments in the facility's terms, how to read each status, what each
    refusal means, and the order — look, plan, show, then ask to write. Name
@@ -573,11 +971,12 @@ Test your app
 
 The app's own tests build a deployment the way ``osprey build`` does and run
 the backend against one login's render. Installing the framework gives them
-two pytest fixtures from ``osprey.apps.sdk.testing``: ``synthetic_deployment``
-makes a deployment, ``rendered_tree`` makes one and builds it. Both take:
+three pytest fixtures from ``osprey.apps.sdk.testing``: ``synthetic_deployment``
+makes a deployment, ``rendered_tree`` makes one and builds it, and
+``corpus_stand_in`` stands in for a document corpus (below). The first two take:
 
 - ``apps`` — each app's name and its source directory;
-- ``facility`` — the ``data/facility`` tree. The default, ``plain_tree()``, is
+- ``facility`` — the ``facility`` tree. The default, ``plain_tree()``, is
   one quadrupole and one BPM; ``measured_tree()`` is two models wired for the
   built-in measurement kinds, for a test to extend with its own kind's records;
 - ``logins`` — each login and its ``control_system.writes`` ceiling, one
@@ -613,9 +1012,11 @@ A backend whose container declares ``drives_target`` judges a write by the
 tier of the owner the request names. ``serve`` gives it that tier the way a
 build does, as ``control_system.login_tiers`` of the served configuration:
 each owner the panel's grant admits (``served.secrets``), at the login's write
-ceiling. So the owner of a backend served on a login at ``asked`` or
+ceiling. The backend's own ``control_system.writes`` is the highest tier in
+that map, in a deployment and under ``serve`` alike: the root render's tier
+is the root agent's and does not hold a backend back. So the owner of a backend served on a login at ``asked`` or
 ``allowed`` may write, with no configuration written by the test;
-``served.tiers`` is the map. A write also needs the owner's switch for the
+``served.tiers`` is the map. A write also needs the owner's write switch for the
 target at ``asked`` or ``allowed``. The position is in the owner's record,
 ``served.record_path(owner)``; with no record there it is ``off``, as in a
 deployment.
@@ -664,6 +1065,28 @@ A shot lives in the connector that took the request, so read its outcome
 through the same backend; :ref:`Shots in process <va-in-process-evolve>` says
 what a second connector sees.
 
+A backend that reads a corpus (`Read a document corpus`_) is tested with no
+sidecar: ``corpus_stand_in`` makes ``corpus(name)`` answer from a directory
+of your own and a list of hits until the test ends.
+
+.. code-block:: python
+
+   from osprey.apps.sdk import CorpusHit
+
+   def test_search_lists_the_matching_procedure(corpus_stand_in, tmp_path):
+       (tmp_path / "bakeout.md").write_text("# Bakeout\n")
+       corpus_stand_in(
+           "procedures",
+           tmp_path,
+           [CorpusHit("bakeout.md", "Bakeout", 1.0, 1, "1: # Bakeout")],
+       )
+       ...
+
+Every search returns those hits, cut to the asked ``limit``;
+``unavailable=True`` makes every search raise ``CorpusUnavailable`` instead.
+Outside pytest the same thing is the context manager
+``osprey.apps.sdk.testing.corpus_stand_in``.
+
 Dependencies
 ============
 
@@ -695,6 +1118,9 @@ Every level refuses unknown keys. Defaults in brackets.
 
    * - Key
      - Meaning
+   * - ``contract``
+     - Required. The application contract number the app is written for
+       (`The manifest`_).
    * - ``name``
      - The app's name, ``[a-z0-9-]+``; also its directory, its panel id and
        its tool server's name.
@@ -714,6 +1140,10 @@ Every level refuses unknown keys. Defaults in brackets.
      - The health route, polled by the terminal.
    * - ``containers.<key>.drives_target`` [false]
      - The container reaches the control system.
+   * - ``containers.<key>.reads_target`` [false]
+     - The container reads the control system in a read-only run: every
+       write it makes through a connector is refused. A container sets at
+       most one of ``drives_target`` and ``reads_target``.
    * - ``containers.<key>.control_identity`` [false]
      - The container's process identity names the person behind the write
        to the control system (the Channel Access user), instead of the
@@ -721,6 +1151,10 @@ Every level refuses unknown keys. Defaults in brackets.
    * - ``containers.<key>.state``
      - A directory kept across restarts, relative to the deployment's state
        zone.
+   * - ``containers.<key>.corpora``
+     - The qmd corpora a ``runtime: osprey`` container reads and searches,
+       each declared under ``services.qmd.corpora`` with a ``source``
+       (`Read a document corpus`_).
    * - ``containers.<key>.env``
      - Host environment variable names passed into the container.
    * - ``containers.<key>.port``
@@ -748,6 +1182,19 @@ Every level refuses unknown keys. Defaults in brackets.
    * - ``panel.agent_routes``
      - ``[METHOD, /path]`` pairs the agent's tools may call; ``GET``,
        ``HEAD`` and ``OPTIONS`` read, every other method writes.
+   * - ``panel.door_only`` [false]
+     - The panel gets no tab. The terminal still proxies it at
+       ``/panel/<id>/`` and serves its ``agent_routes`` like any panel's, but
+       no login is offered it: there is no sidebar row and no panel menu
+       entry, and it cannot be a preset or the ``default_panel``.
+       ``osprey profile panels`` shows it as ``door``. Use it for an app whose
+       tools need a container and that shows itself only as a section of the
+       Screens tab.
+   * - ``panel.screens_sections``
+     - Up to eight sections the app adds to the sidebar of the Screens tab
+       (CANOPY), each ``{id, label, path}``; see `A section in the Screens
+       tab`_. An entry with ``annotates: drafts`` draws no section and adds
+       its information to the rows of the viewer's Drafts section.
    * - ``panel.roster_grant``
      - Required when a roster card shows the panel: ``{}`` hands each such
        card's secret to the panel's container, and on a single-user
@@ -760,6 +1207,10 @@ Every level refuses unknown keys. Defaults in brackets.
      - Tools that only read.
    * - ``tools.approval``
      - Write tools, each with its approval entry (`Writes and approvals`_).
+   * - ``tools.confirm``
+     - Tools that act outside the control system, each ``{tool, prompt,
+       route, bind}``; a person confirms every call
+       (`Actions outside the control system`_).
    * - ``tools.deny_in_jobs`` [false]
      - No dispatch job runs any of the app's tools.
    * - ``tools.shown_when`` [``always``]

@@ -7,6 +7,7 @@ cannot each pick their own spelling.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping
 from difflib import get_close_matches
 from pathlib import Path
@@ -18,6 +19,8 @@ from osprey_facility import FACILITY_FILE, fold_code
 from osprey_facility.errors import FacilityFileError
 from osprey_facility.reading import load_facility
 
+logger = logging.getLogger(__name__)
+
 __all__ = [
     "DEFAULT_FACILITY_ZONE",
     "SET_FACILITY_ZONE",
@@ -25,6 +28,7 @@ __all__ = [
     "closest_zone_name",
     "facility_identity",
     "facility_name",
+    "facility_sentence",
     "identity_record",
     "is_zone_name",
     "to_facility_iso",
@@ -134,6 +138,39 @@ def facility_name(render_root: Path, project_name: Any) -> str:
     """
     identity = facility_identity(render_root, str(project_name) if project_name else None)
     return identity["name"] if identity is not None else ""
+
+
+def facility_sentence(render_root: Path, project_name: str | None = None) -> str:
+    """One sentence that tells a model which facility it writes for.
+
+    Appended to the framework's own prompts for model-written labels (session
+    names, logbook drafts), which name no domain themselves. The sentence is
+    the display name and, where the facility authors one, its description.
+
+    Args:
+        render_root: The directory that holds the rendered ``config.yml``.
+        project_name: The project's name; a falsy value names no project.
+
+    Returns:
+        str: ``The facility is <name>: <description>``, ``The facility is
+        <name>.`` without a description, or ``""`` when
+        :func:`facility_identity` gives the render no identity. ``""`` too
+        when the facility file cannot be read: a label is still written, so
+        the refusal is logged here and the caller's prompt goes without the
+        sentence.
+    """
+    try:
+        identity = facility_identity(render_root, project_name or None)
+    except FacilityFileError as exc:
+        logger.warning("Model-written labels do not name the facility: %s", exc)
+        return ""
+    if identity is None:
+        return ""
+    description = " ".join((identity["description"] or "").split())
+    if not description:
+        return f"The facility is {identity['name']}."
+    stop = "" if description.endswith((".", "!", "?")) else "."
+    return f"The facility is {identity['name']}: {description}{stop}"
 
 
 def _recorded_identity(render_root: Path) -> dict[str, Any] | None:

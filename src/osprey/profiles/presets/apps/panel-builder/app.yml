@@ -1,0 +1,77 @@
+# Panel builder: a CANOPY screen a person built by chat, proposed for the shared screen
+# library as a request on the deployment's forge (a GitLab merge request or a GitHub
+# pull request). The tool server runs in the caller's terminal and reads that login's
+# own drafts; the backend holds the forge token and opens the request. No login's
+# draft store is mounted into the backend, and the token reaches no terminal. The
+# application writes nothing to the control system, so every login may propose, the
+# read-only ones included: the person at the terminal is asked on every call.
+contract: 1
+name: panel-builder
+summary: >-
+  Propose a CANOPY screen draft of this login for the shared screen library as a
+  request a maintainer reviews, and list the proposals still open. A draft in
+  review says so in the Screens tab. The skill says how a screen is laid out.
+containers:
+  panel-builder:
+    runtime: osprey
+    command: [python, -m, panel_builder_app.server]
+    health: /health
+    # No `env:` here. The forge and where proposals go are the deployment's: it
+    # names the variables it sets under apps.panel-builder.services.panel-builder.env
+    # in profile.yml, and they reach this container and nothing else of the
+    # application. PANEL_BUILDER_FORGE is gitlab or github, PANEL_BUILDER_PROJECT
+    # the project or owner/name, PANEL_BUILDER_TOKEN a token that may push a branch
+    # and open a request; a GitLab is named by PANEL_BUILDER_FORGE_URL. Five more
+    # have defaults: PANEL_BUILDER_LIBRARY_PATH, _TARGET_DIR, _BRANCH_PREFIX,
+    # _BASE_BRANCH and _MENU_GROUP. The forge is called through urllib, which
+    # follows the proxy variables when the deployment names those too. A
+    # deployment that names none builds and starts as any other: screens are
+    # built, and propose_panel says which variables sharing needs.
+panel:
+  label: Panel Builder
+  container: panel-builder
+  # No page and no tab: the container is reached through the panel door by the
+  # tools below and by the Screens tab, which marks each draft of its Drafts
+  # section that is in review, with where it goes and a link to the request. No
+  # section is drawn for the entry; its label names it in messages. A login
+  # without the Screens tab has the tools and no mark.
+  door_only: true
+  screens_sections:
+    - id: panel-builder
+      label: Panel Builder
+      path: /sections/drafts
+      annotates: drafts
+  # The terminals that show the application hand the container their secrets, so
+  # its gate admits them; without a grant every proxied request is refused.
+  roster_grant: {}
+  # One proposal is a handful of forge requests, each bounded at 30 s.
+  read_timeout_s: 120
+  agent_routes:
+    - [GET, /api/proposals]
+tools:
+  module: panel_builder_app.tools
+  read: [panel_proposals]
+  # Acts outside the control system: asked on every login whatever its write
+  # tier, never run in a dispatch job, recorded as an approval is.
+  confirm:
+    - tool: propose_panel
+      prompt: >-
+        Propose the draft {{ input.draft_id }} for the shared screen library, in
+        the area {{ input.area }}, as a request titled "{{ input.title }}". A
+        maintainer reviews it before anything is in the library.
+      route: [POST, /api/proposals]
+      bind:
+        input_digests:
+          - field: approved_request
+            over: [draft_id, area, title, note]
+  errors:
+    unreachable: >-
+      The proposal backend or the forge is not answering; nothing was proposed.
+      Check the panel-builder container with osprey health and try again.
+    refused: >-
+      The proposal was refused and nothing was proposed. The reason is in the
+      answer. When it says sharing is not set up, tell the person: the draft
+      stays theirs, and whoever runs the deployment sets the variables the
+      answer names; do not try again. Otherwise fix the draft id, the area or
+      the title and ask the person again.
+skills: [canopy-panel-design, propose-panel]

@@ -5,7 +5,7 @@ Describe your facility
 ======================
 
 A deployment describes its facility once, as source files under
-``data/facility/``. ``osprey build`` combines them into one facility file,
+``facility/``. ``osprey build`` combines them into one facility file,
 ``build/facility.json``, and writes every file a service reads from it: the
 channel finder's index, the limits database, the simulator's channel list, the
 knowledge graph. Nothing else in the deployment lists a channel. The machine
@@ -22,7 +22,7 @@ The tree
 
 .. code-block:: text
 
-   data/facility/
+   facility/
      identity.yaml             who the facility is
      records/
        places.yaml             the facility's own tree of places
@@ -30,28 +30,31 @@ The tree
        channels.yaml           the control-system channels
        groups.yaml             named sets of devices
        relations.yaml          claims that two records are related
-     classes.yaml              device classes the facility adds
-     signals.yaml              signal roles the facility adds
-     models.yaml               the simulation models and their wiring
-     decks/                    the decks those models name
+     vocabulary/
+       classes.yaml            device classes the facility adds
+       signals.yaml            signal roles the facility adds
+     provenance/
+       documents.yaml          the source documents records and claims cite
+       policy.yaml             how the build ranks competing claims
+       fixes.yaml              corrections to records another source states
+     simulation/
+       models.yaml             the simulation models and their wiring
+       decks/                  the decks those models name
+       behaviours.yaml         how a channel no model wires behaves when simulated
+       measurement/<model>.yaml  the measurements a model allows
+       scenarios/<name>.yaml   ways the simulated facility departs from the base scenario
      limits.yaml               the write limits
-     seeds.yaml                how a channel no model wires behaves when simulated
-     measurement/<model>.yaml  the measurements a model allows
-     scenarios/<name>.yaml     ways the simulated machine departs from its baseline
-     documents.yaml            the source documents records and claims cite
-     policy.yaml               how the build ranks competing claims
-     fixes.yaml                corrections to records another source states
      imported/<layer>/         records an importer wrote
      knowledge/                the facility knowledge pages
      ariel/vocabulary.yml      the logbook shorthand ARIEL expands
      benchmarks/               the channel-finder benchmark queries
 
-Every file is optional. A deployment with no ``data/facility/`` at all builds
+Every file is optional. A deployment with no ``facility/`` at all builds
 a facility with no channel, and each file added states more. The
-demo preset ships all of them except ``signals.yaml``, ``fixes.yaml`` and
-``imported/``; the hello-world preset ships
+demo preset ships all of them except ``provenance/fixes.yaml`` and ``imported/``; the
+hello-world preset ships
 ``identity.yaml``, ``records/channels.yaml``, ``limits.yaml`` and
-``seeds.yaml``.
+``simulation/behaviours.yaml``.
 
 Check the tree at any time, without writing anything:
 
@@ -70,6 +73,13 @@ with the layer and file each of its fields came from, the fields the build
 filled and the fixes applied. Both are described in full under
 :ref:`cli-osprey-facility`.
 
+A tree that still holds a file at a retired path is refused before anything is
+read, with the commands that move it (:ref:`profile-root-migration`).
+So is a tree that states one wiring record per address, as an earlier OSPREY
+had it (:ref:`facility-models-and-decks`). ``osprey init --revalidate`` makes
+the moves and rewrites the wiring
+(:ref:`--revalidate <cli-osprey-init-revalidate>`).
+
 Identity
 ========
 
@@ -78,13 +88,20 @@ and ``description``:
 
 .. code-block:: yaml
 
-   code: ca
+   code: erf
    name: Example Research Facility
+   description: A research facility with two instrument halls.
 
 The ``code`` names the facility in the knowledge graph and in each served
 model's status channel, ``<code>:SIM:<model>:STATUS``. Without the file the
 code is the project name, folded to letters, digits and underscores. The ``name`` is what agents and panels
 call the facility; a facility that states none is called by the project name.
+
+The ``description`` is one sentence about what the facility is. The model that
+names sessions and the one that drafts logbook entries are told the ``name``
+and the ``description``, so their wording fits the facility. Without a
+``description`` they are told the name alone. The change takes effect at the
+next ``osprey build`` and restart.
 
 Records
 =======
@@ -118,20 +135,41 @@ that are not coarse all name one place; the claim's unit is not copied.
 
 **Devices** name a ``class``, either one of the shared vocabulary's classes
 (``Quadrupole``, ``BeamPositionMonitor``, ``Gauge``) or one the facility adds
-in ``classes.yaml``. A device may state its ``place``, a ``label``, other
+in ``vocabulary/classes.yaml``. A device may state its ``place``, a ``label``, other
 ``names`` people use for it, and a position: ``s`` in metres along the deck of
 its ``model``. A device a model wires takes its position from the deck.
 
+A detector, such as a multichannel analyser, is a device a plan starts and
+then reads. It states ``acquire``, the command on it that starts an
+acquisition (its status states ``idle``), and ``results``, the readbacks on it
+that hold what it measured. Its id is its name in plans; neither the id nor a
+result's address holds ``/`` or ``.``, since a run records under those names.
+
+.. code-block:: yaml
+
+   - id: ES1-MCA01
+     class: Detector
+     place: ES1
+     acquire: ES1:DET:MCA:01:ACQUIRE:SP
+     results:
+     - ES1:DET:MCA:01:COUNTS:RB
+     - ES1:DET:MCA:01:SPECTRUM:WAVEFORM
+
 **Channels** are the control-system addresses. A channel's id is its full
 address, written exactly as the control system serves it; no part of the
-address means anything to OSPREY. A setpoint may be a command: a channel
+address means anything to OSPREY. One ending is refused: an address must not
+end in ``.VAL``. That names the value field of the record before it, and the
+simulator already answers under ``<record>.VAL`` for every record, so state
+the record. A setpoint may be a command: a channel
 written to start something, such as a reset, rather than to hold a value. The
 build marks it ``command: true`` when its ``signal`` is a command word or a
 model's engine marks it (:doc:`/reference/contracts/facility-kinds`). Its
 readback is its status, the channel that reports when what the command started,
 its act, is over; the fields ``idle`` and ``timeout_s`` say what the status reads
 while nothing runs and how long an act may take, so a write of the command can
-wait until the act is over. What a channel is comes from its fields:
+wait until the act is over, and a plan triggers such a command rather than
+setting it (:doc:`/how-to/bluesky/write-plans`). What a channel is comes from
+its fields:
 
 .. list-table::
    :header-rows: 1
@@ -156,30 +194,50 @@ wait until the act is over. What a channel is comes from its fields:
        set and a reset command read back on one channel). The simulation
        drives a readback from its setpoint only where exactly one setpoint
        names it, the two agree in type and the readback states no ``idle``;
-       any other readback it drives from no setpoint. The readback's seed ``follows`` changes that for one pair
-       (see Seeds).
+       any other readback it drives from no setpoint. The readback's behaviour ``follows`` changes that for one pair
+       (see Behaviours).
    * - ``tolerance``
      - On a float setpoint, how close its readback must come before a move
        counts as done: ``{absolute: <x>}`` in the channel's unit or
-       ``{relative: <fraction>}`` of its seed's ``nominal``. The setpoint and
-       its readback must both state a ``unit``. An address under a wiring
-       record's ``also`` settles within the tolerance of the record's
-       ``address`` and states none of its own.
+       ``{relative: <fraction>}`` of its behaviour's ``start``. The setpoint and
+       its readback must both state a ``unit``. An address under the
+       ``also`` of a wired channel settles within the tolerance of that
+       channel's ``address`` and states none of its own.
    * - ``idle``
      - On a readback a command pairs with, its status: what it reads while no
        act runs, typed by the channel: a label on a bool or enum channel, an
        integer on an int, a number on a float, text on a string; a waveform
        channel is never a status. Several commands may share one status. A status that states ``idle``
        is never followed: ``follows`` naming a setpoint on it stops the build
-       with ``command-invalid``.
+       with ``command-invalid``. In the simulator, the status's behaviour
+       ``responds`` plays the act (see Behaviours).
    * - ``timeout_s``
      - On a command whose status states ``idle``: the longest one act may
        take, in seconds. A command and its status state the two together.
+   * - ``start_window_s``
+     - On a command that states ``timeout_s``: how soon its status leaves
+       ``idle`` after a write, in seconds, at most ``timeout_s``. A status
+       still ``idle`` after it means the act had no effect; absent, that is
+       known only once ``timeout_s`` has passed.
+   * - ``started_by``
+     - On a setpoint whose move a command starts, such as a stage's target
+       and its GO: the command's address. The command states ``timeout_s``,
+       its status states ``idle``, and no other setpoint names it. In the
+       simulation the setpoint's readback moves when the command is written;
+       the build stops when a served model wires the setpoint.
+   * - ``stopped_by``
+     - On a setpoint that states ``started_by``: the command that stops its
+       move. A run that stops while the move is unfinished writes it 1, as the
+       run's owner, through the same checks as every write; several setpoints
+       may share one. A stop that resets itself states ``confirm: false`` on
+       its limits record.
    * - ``on``
      - The one device or place the channel belongs to, ``{device: <id>}`` or
        ``{place: <id>}``. Absent, the channel belongs to nothing.
    * - ``endpoint_of``
-     - The devices that share the channel, for a supply feeding several.
+     - The devices that share the channel, for a supply feeding several. A
+       supply that feeds several magnets beside their own supplies is an
+       input of each magnet's wiring record and keeps ``endpoint_of``.
    * - ``signal``
      - A signal role of the shared vocabulary, such as ``current_setpoint`` or
        ``gap_readback``. A facility cannot add one.
@@ -213,6 +271,7 @@ wait until the act is over. What a channel is comes from its fields:
      pair: SR:MAG:QF:01:CURRENT:RB
      tolerance:
        absolute: 0.01
+     on: {device: SR/QF01}
      unit: A
      label: focusing quadrupole current setpoint
      description: Focusing quadrupole current setpoint
@@ -240,8 +299,8 @@ seven conditions:
 * a required attribute is missing;
 * the subject and object name the same end, port included.
 
-``policy.yaml`` ranks competing claims by the kind of document they cite, as
-declared in ``documents.yaml``: ``relations.precedence`` lists kinds per
+``provenance/policy.yaml`` ranks competing claims by the kind of document they cite, as
+declared in ``provenance/documents.yaml``: ``relations.precedence`` lists kinds per
 relation type or as ``default``. Between claims whose documents rank the same,
 a stated claim breaks the tie over an inferred one unless
 ``stated_over_inferred: false``. Without a policy, competing claims stay
@@ -253,7 +312,7 @@ superseded one no edge. Each claim is also a node carrying its source, so a
 query can go from an edge to the document behind it
 (:ref:`reference-facility-graph`).
 
-``classes.yaml`` adds device classes the shared vocabulary lacks, each as the
+``vocabulary/classes.yaml`` adds device classes the shared vocabulary lacks, each as the
 child of an existing class:
 
 .. code-block:: yaml
@@ -262,7 +321,11 @@ child of an existing class:
      parent: Magnet
      aliases: [insertion device, ID]
 
-``signals.yaml`` adds signal roles the vocabulary lacks; one it already has is
+The vocabulary names a stage's ``position_setpoint``, ``position_readback``,
+``move_command``, ``move_status`` and ``stop_command``, and a detector's ``acquire_command``
+and ``acquire_status``; a facility states its own only for what it lacks.
+
+``vocabulary/signals.yaml`` adds signal roles the vocabulary lacks; one it already has is
 refused:
 
 .. code-block:: yaml
@@ -293,7 +356,7 @@ Layers
 ======
 
 Records reach the build from several sources at once, and each source is a
-*layer*. ``records/``, ``models.yaml``, ``seeds.yaml`` and ``measurement/``
+*layer*. ``records/``, ``simulation/models.yaml``, ``simulation/behaviours.yaml`` and ``simulation/measurement/``
 are the layer ``authored``; each directory under ``imported/`` is the layer of
 that name. A layer states only
 the fields its source states.
@@ -308,8 +371,8 @@ until they agree or a ``set`` fix names ``members``. A place's or device's
 ``scheme_names`` are joined too, so a layer can add a name to a record another
 layer states; one name in one scheme that two layers state with different
 content is still a ``layer-conflict``.
-A channel's seed (``simulation``, which ``seeds.yaml`` states too) is joined
-per key: one layer may state ``follows`` and another the seed's values, and
+A channel's behaviour (``simulation``, which ``simulation/behaviours.yaml`` states too) is joined
+per key: one layer may state ``follows`` and another the behaviour's values, and
 only one key two layers state differently is a ``layer-conflict``.
 
 A place, device, channel or group record may say what the fields it states rest
@@ -319,7 +382,7 @@ names writes such a layer:
 
 .. code-block:: yaml
 
-   # data/facility/imported/names/channels.yaml
+   # facility/imported/names/channels.yaml
    - id: BR:DIAG:TV:01:PADDLE:SP
      pair: BR:DIAG:TV:01:PADDLE:RB
      basis: inferred
@@ -334,11 +397,11 @@ as two layers.
 The importers are ``osprey facility import mml``,
 ``osprey facility import list`` and ``osprey facility import relations``.
 
-A Middle Layer export
----------------------
+A MATLAB Middle Layer export
+----------------------------
 
 ``osprey facility import mml`` reads a MATLAB Middle Layer export into
-``data/facility/imported/mml/``. From the export to a served model it is five
+``facility/imported/mml/``. From the export to a served model it is five
 steps; each is described in :doc:`/how-to/import-mml-export`.
 
 1. **Export.** ``osprey facility import mml --print-exporter > mml_export.m``
@@ -368,7 +431,8 @@ steps; each is described in :doc:`/how-to/import-mml-export`.
    ``element_field``, the family field the model wires; ``engine``, the deck
    attribute, index or axis the field acts on; and ``calibration``,
    ``linear`` or ``table``. From it the import writes one wiring record per
-   address into ``imported/mml/models.yaml``, and the deck it serves, its
+   quantity of a device into ``imported/mml/models.yaml``, a setpoint and its
+   readback together, and the deck it serves, its
    wired elements renamed, into ``imported/mml/decks/<model>.json``;
    ``osprey build`` copies both into the simulator view the simulator serves.
 
@@ -381,10 +445,10 @@ steps; each is described in :doc:`/how-to/import-mml-export`.
 
 The record files under ``imported/mml/`` belong to the import and are
 rewritten by every run; ``mapping.yaml`` is yours and is only drafted when
-absent. The import also creates ``limits.yaml``, ``seeds.yaml``,
-``identity.yaml``, ``measurement/<model>.yaml`` and ``scenarios/readout.yaml``
+absent. The import also creates ``limits.yaml``, ``simulation/behaviours.yaml``,
+``identity.yaml``, ``simulation/measurement/<model>.yaml`` and ``simulation/scenarios/readout.yaml``
 when they do not exist, and never rewrites them afterwards. It creates
-``classes.yaml`` when absent; when the file exists, the import appends only
+``vocabulary/classes.yaml`` when absent; when the file exists, the import appends only
 the classes it lacks and leaves its rows as written. It replaces a bundled
 facility, saying so in one line, and refuses only hand-written records of the
 kinds it writes, naming each file. That refusal guards the first import: once
@@ -395,7 +459,7 @@ A channel list
 --------------
 
 ``osprey facility import list FILE`` reads a CSV of channel addresses into
-``data/facility/imported/list/``. A header row names ``address`` and any of
+``facility/imported/list/``. A header row names ``address`` and any of
 ``role``, ``pair``, ``device``, ``place``, ``unit``, ``description``,
 ``tags``, ``s`` and ``model``; a file with no ``address`` column holds one
 address per line.
@@ -406,7 +470,7 @@ address per line.
 
 The files under ``imported/list/`` belong to the import and are replaced by
 each run, so they are never edited by hand: a correction goes into the CSV or
-into ``fixes.yaml``. Each device a row names is written to
+into ``provenance/fixes.yaml``. Each device a row names is written to
 ``imported/list/devices.yaml``, with its ``s`` where a row gives one; a
 ``model`` column names the model whose deck ``s`` is measured along. A
 misspelt ``device`` cell makes a device of its own: when other sources declare
@@ -421,7 +485,7 @@ Relation tables
 ---------------
 
 ``osprey facility import relations TABLE --layer NAME`` reads relation claims,
-from a cable schedule or a rack list, into ``data/facility/imported/<NAME>/``.
+from a cable schedule or a rack list, into ``facility/imported/<NAME>/``.
 ``TABLE`` holds the claims; three optional tables hold what the claims lean on.
 Each is UTF-8 CSV with a header row naming its columns in any order; an empty
 cell is absent.
@@ -525,7 +589,7 @@ refusal is reported and the import writes nothing. The layer name matches
 Fixes
 =====
 
-``fixes.yaml`` corrects a record another source states, without editing that
+``provenance/fixes.yaml`` corrects a record another source states, without editing that
 source. Each fix names a record and gives the reason. These two correct the
 channel list above:
 
@@ -547,7 +611,8 @@ channel list above:
 
 ``set`` replaces the fields it names, each whole; ``add`` adds a record;
 ``drop`` removes one. ``kind`` is ``place``, ``device``, ``channel``,
-``wiring``, ``group``, ``model`` or ``relation``. A ``set`` states under ``was`` the value
+``wiring``, ``group``, ``model`` or ``relation``; a wiring record is named by
+the id the build gives it (:ref:`facility-models-and-decks`). A ``set`` states under ``was`` the value
 each layer held when the fix was written. When ``was`` is missing, or a later
 import changes that value, the build stops with ``fix-stale`` and prints the
 corrected fix to paste in its place, so a fix never silently outlives the fact it corrected. The result
@@ -590,10 +655,10 @@ is the complete list of writable channels and a channel without a record is
 refused; under ``optional`` a channel without a record is written with no
 limits. The hello-world and demo presets ship ``optional``.
 
-Seeds
-=====
+Behaviours
+==========
 
-``seeds.yaml`` says how a channel behaves in the simulator when no model
+``simulation/behaviours.yaml`` says how a channel behaves in the simulator when no model
 wires it. It is keyed by address. The preset's booster current starts at
 1.2 mA with Gaussian noise (its ``gate`` key, described below, is left out
 here):
@@ -601,21 +666,102 @@ here):
 .. code-block:: yaml
 
    BR:DIAG:DCCT:01:CURRENT:RB:
-     nominal: 1.2
+     start: 1.2
      noise:
        absolute: 0.01
 
-``nominal`` is the value at start; ``noise`` is Gaussian, ``{absolute:
+``start`` is the value the channel starts at; ``noise`` is Gaussian, ``{absolute:
 <sigma>}`` in the channel's unit or ``{relative: <fraction>}``; ``drift`` is
 ``{amplitude, period_s}``; ``clamp`` is ``[low, high]``; ``linear`` makes the
 value a weighted sum of other channels. A wired channel starts from its deck
-and needs no seed. The build stops with ``seed-invalid`` when a nominal, or a
-wired channel's operating point, lies outside the ``min_value`` and
+and needs no start value of its own. The build stops with ``behaviour-invalid`` when a
+start value, stated or taken from the deck, lies outside the ``min_value`` and
 ``max_value`` of the channel's limits record.
+
+``alarm_limits`` gives a float channel its warning and alarm limits, each
+``[low, high]`` in the channel's unit; either side may be null. Each read then
+carries the alarm severity that follows from the value read, noise included,
+as on an EPICS analog record: a reading at or beyond an ``alarm`` side is in
+MAJOR alarm (``LOLO`` or ``HIHI``), one at or beyond a ``warning`` side in
+MINOR alarm (``LOW`` or ``HIGH``), and any other reads ``NO_ALARM``. A channel
+without ``alarm_limits`` raises no limit alarm. The preset's sector 3 vacuum
+gauge reads above its warning limit, so it is in MINOR alarm:
+
+.. code-block:: yaml
+
+   SR:VAC:GAUGE:SR03:PRESSURE:RB:
+     start: 4.0e-09
+     alarm_limits:
+       warning: [null, 2.0e-09]
+       alarm: [null, 1.0e-08]
+
+A behaviour states ``warning``, ``alarm`` or both. The build stops with
+``value-invalid`` when a band states neither side, when its low is not below
+its high, when an ``alarm`` side lies inside the ``warning`` band, or when the
+channel is not a float.
+
+A waveform's start value may be long: a table of some hundred thousand
+samples is a megabyte of YAML. ``start_file`` names a text file that holds
+it, by its path relative to the facility tree, in place of ``start``:
+
+.. code-block:: yaml
+
+   ES1:DET:MCA:01:SPECTRUM:WAVEFORM:
+     start_file: simulation/values/mca_spectrum.csv
+
+The file holds the channel's numbers in the order an inline list has,
+separated by commas or white space; a line that starts with ``#`` is skipped.
+The facility file keeps the path, and the simulator starts the channel at the
+file's numbers. The build stops with ``behaviour-invalid`` when the path leaves the
+facility tree, names no file there, or sits beside ``start`` or on a wired
+channel, and with ``value-invalid`` when the channel is no waveform, the file
+holds a word that is no finite number, or it holds another count of numbers
+than the channel's ``shape`` takes.
+
+A waveform channel holds 64-bit floats unless its record states
+``element_type``: one of ``float64``, ``float32``, ``uint8``, ``int8``,
+``uint16``, ``int16``, ``uint32`` and ``int32``. The simulator serves the
+channel in that type. A spectrum of counts, each a 32-bit unsigned integer,
+as its channel record:
+
+.. code-block:: yaml
+
+   - id: ES1:DET:MCA:01:SPECTRUM:WAVEFORM
+     'on': {device: ES1-MCA01}
+     signal: spectrum_readback
+     value_type: waveform
+     element_type: uint32
+     shape: [1024]
+
+and its behaviour, which names an array file:
+
+.. code-block:: yaml
+
+   # the same channel, its start value from an array file
+   ES1:DET:MCA:01:SPECTRUM:WAVEFORM:
+     start_file: simulation/values/mca_spectrum.npy
+
+A ``start_file`` whose name ends in ``.npy`` is a NumPy array file, as
+``numpy.save`` writes it. The build reads its header only and copies the file
+into the simulator view, so a camera frame of a million pixels is never a list. The
+simulator holds a waveform that states ``element_type`` as an array of that
+type, at the cost of its bytes, and channels whose behaviours name the same array
+file hold one array between them until one of them is written. The
+file's array has the channel's ``shape``, or one dimension of as many
+elements, and the channel's ``element_type``; the build stops with
+``value-invalid`` when it has another, or when the file is in Fortran order,
+in another byte order than the machine's, holds Python objects or records, or
+is cut short. A text file or an inline ``start`` sets a typed waveform as
+well: for an integer type every number is whole and inside the type's range,
+or the build stops with ``value-invalid``. ``pulse`` on a waveform of an
+integer type stops the build with ``behaviour-invalid``, and ``noise`` and
+``drift`` are for float channels, not waveforms. A client's write to a typed
+waveform is refused whole when one element is no whole number or lies outside
+the type's range; nothing is wrapped.
 
 ``pulse`` gives a waveform channel its trace. It names two other channels:
 ``driver``, whose reading scales the trace, and ``enable``, which switches it
-on. The trace's shape is fixed in code, not in the seed; with ``enable`` off
+on. The trace's shape is fixed in code, not in the behaviour; with ``enable`` off
 the trace is flat zero. The preset's septum current waveform:
 
 .. code-block:: yaml
@@ -625,10 +771,157 @@ the trace is flat zero. The preset's septum current waveform:
        driver: SR:MAG:SEPTUM:01:CURRENT:SP
        enable: SR:MAG:SEPTUM:01:STATUS:ON
 
+``stream`` makes a waveform channel post like a detector that acquires: the
+simulator posts it again ``rate_hz`` times a second at the value it holds, so
+a client's monitor receives every post although the frame never changes.
+``enable`` names a bool channel, typically the setpoint that starts the
+acquisition, that switches the posts: while it reads its first label nothing
+is posted and the last frame stays readable, and when it reads its second
+label again the posts resume. A stream that names no ``enable`` is always
+posted. The enable channel starts at its own behaviour's ``start``, so a bool
+channel with no behaviour starts the stream switched off. ``counts`` on an int
+channel names such a waveform, and the channel then reads the number of its
+posts since the simulator started or was last reset. The counter is a channel
+of its own:
+
+.. code-block:: yaml
+
+   - id: ES1:DET:MCA:01:FRAMES:RB
+     'on': {device: ES1-MCA01}
+     value_type: int
+
+and the two behaviours state the stream and what counts it:
+
+.. code-block:: yaml
+
+   ES1:DET:MCA:01:FRAMES:RB:
+     counts: ES1:DET:MCA:01:SPECTRUM:WAVEFORM
+   ES1:DET:MCA:01:SPECTRUM:WAVEFORM:
+     start_file: simulation/values/mca_spectrum.npy
+     stream:
+       rate_hz: 1
+       enable: ES1:DET:MCA:01:ACQUIRE:SP
+
+The counter, the ``uniqueId`` of the array PVAccess carries and the monitor
+events a client receives after its first are the same number. Posts fall on a
+grid of the rate counted from the epoch, so a stream switched on between two
+grid points first posts at the next one. The simulator in a container posts
+streams, and in process only with ``evolve: true``; without it the waveform
+holds its value and the counter reads 0. A channel that ``counts`` is left out of the
+seeded archive history, which records no posts; the archive recorder samples
+it like any other int channel.
+
+The build stops with ``value-invalid`` when ``stream`` sits on a channel that
+is not a waveform, ``rate_hz`` is not a number above 0, or ``enable`` is not an
+unwired bool channel; and when ``counts`` sits on a channel that is not an
+int. A waveform of more than 100,000 elements is posted at most 2 times a
+second: a higher ``rate_hz`` on one stops the build with ``value-invalid``,
+since every post copies the whole array to each client that monitors it. The
+two numbers are ``STREAM_LARGE_ELEMENTS`` and ``STREAM_LARGE_MAX_RATE_HZ`` in
+``osprey_facility.validate``. The build stops with ``behaviour-invalid`` when
+``stream`` sits beside ``pulse`` or on a channel a model wires, and when
+``counts`` sits beside ``start``, on a setpoint, on a channel a model
+wires, or names a channel whose behaviour states no ``stream``.
+
+``frame`` makes such a stream post a picture that is computed at each post,
+as a camera on a screen shows the beam that hits it. It sits beside ``stream``
+on a waveform channel of two dimensions (``shape: [rows, columns]``) and an
+integer ``element_type``. The picture is a background, plus a spot, plus
+noise, cut to the range from 0 to ``ceiling`` and cast to the element type.
+A camera, the bool channel that says whether its screen is in, and the
+channels that state the beam:
+
+.. code-block:: yaml
+
+   - id: ES1:DET:CAM:01:IMAGE:RB
+     'on': {device: ES1-MCA01}
+     value_type: waveform
+     element_type: uint16
+     shape: [480, 640]
+   - {id: ES1:DET:CAM:01:SCREEN:IN, 'on': {device: ES1-MCA01}, value_type: bool}
+   - {id: ES1:DIAG:BEAM:01:X:RB, 'on': {device: ES1-MCA01}, unit: mm}
+   - {id: ES1:DIAG:BEAM:01:Y:RB, 'on': {device: ES1-MCA01}, unit: mm}
+   - {id: ES1:DIAG:BEAM:01:SIZE:X:RB, 'on': {device: ES1-MCA01}, unit: mm}
+   - {id: ES1:DIAG:BEAM:01:SIZE:Y:RB, 'on': {device: ES1-MCA01}, unit: mm}
+   - {id: ES1:DIAG:BEAM:01:CHARGE:RB, 'on': {device: ES1-MCA01}, unit: nC}
+
+and the camera's behaviour:
+
+.. code-block:: yaml
+
+   ES1:DET:CAM:01:IMAGE:RB:
+     stream:
+       rate_hz: 2
+     frame:
+       background:
+         file: simulation/values/cam_dark.npy
+         alternatives:
+           - used_while: {ES1:DET:CAM:01:SCREEN:IN: 'TRUE'}
+             file: simulation/values/cam_screen.npy
+       spot:
+         shown_while: {ES1:DET:CAM:01:SCREEN:IN: 'TRUE'}
+         centre: {x: ES1:DIAG:BEAM:01:X:RB, y: ES1:DIAG:BEAM:01:Y:RB}
+         size: {x: ES1:DIAG:BEAM:01:SIZE:X:RB, y: ES1:DIAG:BEAM:01:SIZE:Y:RB}
+         intensity: ES1:DIAG:BEAM:01:CHARGE:RB
+         counts_per_unit: 200000
+         length_per_pixel: {x: 0.02, y: 0.02}
+         centre_pixel: {x: 320, y: 240}
+         flip: {y: true}
+       noise: 4.0
+       ceiling: 4095
+
+Every part is optional:
+
+- ``background`` names the array file under the picture, a ``.npy`` file of
+  the channel's shape and element type, as ``start_file`` names one. Each
+  of its ``alternatives`` names another file and, as ``used_while``, the one
+  bool or enum channel and the label it reads while that file is used; the
+  first alternative whose channel reads its label is taken, else ``file``. A
+  frame with no ``background`` starts from zeros.
+- ``spot`` is a Gaussian. ``centre`` and ``size`` each name a float or int
+  channel along ``x`` and along ``y``; the size is the rms. ``intensity``
+  names the channel of any number that scales the spot, such as a charge, and
+  ``counts_per_unit`` is the counts of the whole spot per unit of it, spread
+  over the pixels the spot covers. ``length_per_pixel`` is the length one
+  pixel covers along ``x`` and ``y``, in the unit of the centre and size
+  channels. ``x`` runs along a row, from column to column, and ``y`` from row
+  to row; ``flip`` turns either. ``centre_pixel`` is the column (``x``) and
+  row (``y``), counted from 0, where a beam at 0, 0 sits, the middle of the
+  picture unless stated. ``shown_while`` names the one channel and label the
+  spot is drawn under; without it the spot is always drawn. No spot is drawn
+  while a size or the intensity is not above 0.
+- ``noise`` is the rms, in counts, of the noise added to every pixel.
+- ``ceiling`` is the most a pixel holds, 4095 for a 12-bit camera in a 16-bit
+  word; without it the most the element type holds.
+
+Unlike the channels a ``pulse`` or a ``gate`` reads, the channels a ``frame``
+names may be ones a model wires, so the intensity can be the charge a
+simulated injection chain delivers. The picture is computed once per post and
+shown until the next, so a monitor's post and a later read of it are equal.
+The noise of a pixel is a function of the channel, the instant of the post
+and the pixel alone: the same post in another run is the same picture.
+Without noise, a post whose background and spot are those of the post before
+is the same array again, and the spot is computed on the pixels within five
+sizes of its centre alone. While the stream is switched off the channel shows
+its last picture. In process without ``evolve``, where nothing posts the
+stream, a read shows the picture of the grid point before it. The rate limit
+on a large waveform holds for a ``frame`` as for any stream.
+
+The build stops with ``value-invalid`` when ``frame`` sits on a channel that
+is no waveform of two dimensions and an integer type, a background file is
+not the channel's array, a ``used_while`` or ``shown_while`` is not one bool
+or enum channel with one of its labels, a centre, size or intensity channel
+is not float or int, ``counts_per_unit`` or a ``length_per_pixel`` is not
+above 0, ``noise`` is below 0, or ``ceiling`` is not between 1 and the most
+the element type holds. It stops with ``behaviour-invalid`` when ``frame`` sits on
+a setpoint, on a channel a model wires, beside ``start`` or
+``start_file``, or on a channel whose behaviour states no ``stream``, and when a
+background file is no ``.npy`` file of the facility tree.
+
 ``gate`` says what a channel does while an interlock-like input blocks it.
 ``inputs`` maps each input's address to its **blocking label**; while any input
 reads its blocking label the channel takes ``gated``, and otherwise it behaves
-as its other seed keys say. ``gated`` is typed by the gated channel: a factor
+as its other behaviour keys say. ``gated`` is typed by the gated channel: a factor
 greater than zero on a float channel (the value is scaled by it), a label on a
 bool or enum channel, an integer on an int channel. In the preset, the
 sum signal of the first beam position monitor in the gun-to-linac line drops
@@ -637,7 +930,7 @@ to 1% of full beam while the gun's heater or its high voltage is off:
 .. code-block:: yaml
 
    GTL:DIAG:BPM:01:SUM:RB:
-     nominal: 1.0
+     start: 1.0
      gate:
        inputs:
          GTL:GUN:EGUN:01:HEATER_ON:RB: 'FALSE'
@@ -653,13 +946,14 @@ The build checks both keys and stops with ``value-invalid`` when:
   have; or ``gated`` does not fit the channel's type as above;
 - ``gate`` inputs form a cycle (``a`` gated by ``b`` gated by ``a``).
 
-A ``pulse`` or ``gate`` input that names no channel stops the build with
+A ``pulse`` or ``gate`` input, a ``stream``'s ``enable``, a ``counts`` or a
+channel of a ``frame`` that names no channel stops the build with
 ``reference-missing``.
 
 ``topoff`` makes a float channel a stored current under top-off: it starts
 each ``period_s`` at ``ceiling`` and decays with the lifetime ``lifetime_h``
 until the next refill. ``topoff_lifetime`` makes a channel read that lifetime,
-named by the channel that carries the ``topoff`` seed, so current and lifetime
+named by the channel that carries the ``topoff`` behaviour, so current and lifetime
 always agree.
 
 .. code-block:: yaml
@@ -676,9 +970,9 @@ always agree.
 The channel holds the sawtooth's mean, which is what its limits and the
 archive's start state see. The build stops with ``value-invalid`` when
 ``topoff`` sits on a channel that is not float or ``lifetime_h`` or
-``period_s`` is not above zero, and with ``seed-invalid`` when ``topoff`` has
-a ``nominal`` beside it or ``topoff_lifetime.of`` names no channel with a
-``topoff`` seed. Live reads and the archive show the same sawtooth.
+``period_s`` is not above zero, and with ``behaviour-invalid`` when ``topoff`` has
+a ``start`` beside it or ``topoff_lifetime.of`` names no channel with a
+``topoff`` behaviour. Live reads and the archive show the same sawtooth.
 
 ``follows`` says whether the simulation copies a setpoint's writes into this
 readback. By default it does when exactly one setpoint names the readback as
@@ -695,15 +989,15 @@ index. From a labelled setpoint of as many labels, ``Clear / Set`` into
 ``Off / On`` copies ``Set`` as ``On``. From a setpoint that holds a number,
 ``1`` (or ``1.0``) holds the readback's second label, and a fraction or a number
 past its labels is refused and holds nothing. The default never copies by
-index: only a seed asks for it.
+index: only a behaviour asks for it.
 
-The build stops with ``seed-invalid`` when ``follows`` sits on a channel no
+The build stops with ``behaviour-invalid`` when ``follows`` sits on a channel no
 setpoint names, on a readback several setpoints name, names a setpoint whose
 ``pair`` is another channel, or names a setpoint it cannot copy: one of another
 type into an unlabelled readback, one with a different number of labels, or one
 that holds neither labels nor a number. It stops when a number setpoint's start
 value is no index of the readback's labels. It stops too when a followed
-readback's seed gives it a value of its own (``topoff``, ``topoff_lifetime``,
+readback's behaviour gives it a value of its own (``topoff``, ``topoff_lifetime``,
 ``linear`` or ``pulse``): a write to the setpoint would replace that value, so
 state ``follows: none`` on it. The simulator view's ``follows.json`` lists every
 pair with whether the simulation follows it (``default``, ``seed`` or
@@ -714,6 +1008,53 @@ pair with whether the simulation follows it (``default``, ``seed`` or
 
    SR:VAC:VALVE:01:POSITION:OPEN:
      follows: none
+
+``responds`` makes a status read the act of its command. After each write to
+the command ``to``, the status reads ``value`` for ``for_s`` seconds, then its
+``idle`` again; a second write while the act runs starts its time again.
+``value`` may be left out on a status of two labels, where it is the label
+that is not ``idle``; the build writes it into the facility file and marks it
+filled by the build. The return to ``idle`` arrives on the simulator's next
+tick after ``for_s``, up to one tick late. A ``gate`` still wins: a gated
+status reads its gated value while an act runs.
+
+.. code-block:: yaml
+
+   ES1:MOT:STAGE:01:STATUS:MOVE:
+     responds:
+       to: ES1:MOT:STAGE:01:MOVE:SP
+       for_s: 2.0
+       value: MOVING
+
+The build stops with ``behaviour-invalid`` when a model wires the status, the
+status states no ``idle``, the behaviour states ``start`` or a value of its own
+beside ``responds``, ``to`` names a further address or no command paired with
+the status, or ``value`` is left out on a status without exactly two labels
+or equals ``idle``. It stops with ``value-invalid`` when the status is a float
+or waveform channel, ``for_s`` is not a finite number above zero, or ``value``
+does not fit the channel's type. A ``to`` that names no channel stops the
+build with ``reference-missing``.
+
+``momentary`` makes a command fall back, as a push button does. A command
+normally holds what was written to it; one that states ``momentary`` reads a
+written value for ``for_s`` seconds, then its ``start`` again (the zero of
+its type, or its first label, when the behaviour states none). A second write while
+the time runs starts it again, and the fall-back arrives on the simulator's
+next tick after ``for_s``, up to one tick late. Only a client's write starts
+the time: a value an active scenario sets is held. The command's readback
+keeps the written value.
+
+.. code-block:: yaml
+
+   ES1:MOT:STAGE:01:STOP:SP:
+     start: 'FALSE'
+     momentary:
+       for_s: 0.5
+
+The build stops with ``behaviour-invalid`` when a model wires the channel, the
+channel is no command, or the behaviour states ``responds`` or a value of its own
+beside ``momentary``. It stops with ``value-invalid`` when the command is a
+string or waveform channel or ``for_s`` is not a finite number above zero.
 
 At run time the ``gate`` acts on the channel's held value, after a ``linear``
 sum; ``drift`` and ``noise`` are added on top and ``clamp`` applied. A gated
@@ -726,18 +1067,24 @@ blocking label. An input the simulator does not serve never
 blocks. Live reads, change notifications and the archive's seeded history all
 see the same gated value.
 
+.. _facility-models-and-decks:
+
 Models and decks
 ================
 
-``models.yaml`` lists the simulation models. A model has a ``name``, the
+``simulation/models.yaml`` lists the simulation models. A model has a ``name``, the
 ``engine`` that runs it, the ``deck`` it runs over, the engine's ``settings``
-and a ``wiring`` list that ties channel addresses to elements of the deck:
+and a ``wiring`` list. A model computes quantities, not addresses: the
+strength of a magnet, the position at a monitor. So a wiring record is one
+quantity of a device or place. It states what the quantity is in the model (an
+``element`` of the deck and an ``engine`` block), the channels that set it
+under ``inputs`` and the channels that read it under ``reads``:
 
 .. code-block:: yaml
 
    - name: BTS
      engine: pyat
-     deck: decks/BTS.json
+     deck: simulation/decks/BTS.json
      settings:
        pyat:
          solve: single_pass
@@ -746,7 +1093,8 @@ and a ``wiring`` list that ties channel addresses to elements of the deck:
            alpha: [-0.32, 2.42]
            dispersion: [0.074, 0.018, 0.0, 0.0]
      wiring:
-     - address: BTS:DIAG:BPM:01:POSITION:X
+     - reads:
+       - {address: BTS:DIAG:BPM:01:POSITION:X}
        element: BPM1
        engine:
          axis: x
@@ -757,56 +1105,130 @@ and a ``wiring`` list that ties channel addresses to elements of the deck:
 
 The ``pyat`` settings may also carry ``error_elements``, a list of
 ``{element: <name>, multipoles: true|false}`` naming deck elements no wiring
-record binds that a scenario may still misalign or give a multipole error; see
+record names that a scenario may still misalign or give a multipole error; see
 *Element errors* in :doc:`/architecture/virtual-accelerator`.
 
-A wiring record's ``calibration`` converts between the channel's hardware
-value and the engine's physics value, as a ``linear`` gain and offset or a
-``table``.
-
-A readback record reads the setpoint record that names the same element (or
-slices), engine ``attribute`` and ``index``. A readback that states the
-setpoint's calibration, or none, reads the setpoint's value on the setpoint's
-way back. A readback that states another calibration reads the same physics
-value through its own: the setpoint's ``curve`` gives the physics value, and
-the readback's ``inverse`` (or, with none, the inverse of its ``linear``
-curve) gives the reading. So one quantity can be read in a second unit. The
-voltage of the quadrupole's circuit, 0.1 V per ampere, is a channel of its own:
+A setpoint and the readback of the same quantity are one record, the setpoint
+under ``inputs`` and the readback under ``reads``:
 
 .. code-block:: yaml
 
-   - id: SR:MAG:QF:01:VOLTAGE:RB
-     unit: V
-     label: focusing quadrupole circuit voltage
-
-and a third record on the element the current setpoint and its readback are
-wired to, with the strength a volt stands for as its curve:
-
-.. code-block:: yaml
-
-   - address: SR:MAG:QF:01:VOLTAGE:RB
+   - inputs:
+     - {address: SR:MAG:QF:01:CURRENT:SP}
+     reads:
+     - {address: SR:MAG:QF:01:CURRENT:RB}
      element: QF01
      engine:
        attribute: PolynomB
        index: 1
      calibration:
        curve:
-         linear: {gain: 0.06006155556990854, offset: 0.0}
+         linear: {gain: 0.006006155556990854, offset: 0.0}
        energy_scaling: brho
 
-The readback's ``curve`` runs the way every curve does, from its own unit to
-the physics value; a ``table`` needs an ``inverse``. State the setpoint's
+The record belongs to the device or place its channels are ``on``. Where
+they are on different ones, the record states its own, as
+``on: {device: <id>}`` or ``on: {place: <id>}``; the build stops with
+``wiring-conflict`` on a wired channel that is on neither. The build gives
+each record the id ``<model>/<device or place>/<quantity>``, here
+``SR/SR/QF01/QF01.PolynomB[1]``. Its messages name a record by that id, and
+so does a fix. One record of a model writes an element quantity: a second
+record with ``inputs`` on the same element, or on a slice of it, whose
+``engine`` block names the same quantity (here the same ``attribute`` and
+``index``), stops the build with ``wiring-conflict`` on any device or place.
+Setpoints that add into one quantity are the ``inputs`` of one record, and a
+setpoint may be an input of several records. A held setting that names no
+element is a quantity of its own. A
+layer states a record once: a second one of the same id that is no second
+writer stops the build with ``layer-duplicate``.
+
+A record's ``calibration`` converts between the channels' hardware
+value and the engine's physics value, as a ``linear`` gain and offset or a
+``table``.
+
+A record that drives several elements names them as ``slices`` in place of
+``element``. Each slice states its ``element`` and may state two numbers,
+which say different things:
+
+- ``weight``: the share of the record's value the element takes, by design.
+  ``1`` (the default) for an element that carries the whole value, ``0.5``
+  for each half of a magnet the deck splits in two, a negative number for a
+  magnet wound the other way.
+- ``factor``: what this one magnet gives of its design at the same setpoint,
+  a number above 0 and ``1`` by default. A magnet measured 0.3 % strong
+  states ``1.003``.
+
+A write puts the value times ``weight`` times ``factor`` on each element.
+The setpoint starts at the design value, the first element's deck value over
+its ``weight``, whatever the factors, and each simulated magnet starts at
+that value through its own ``factor``; the response matrix is computed on
+that machine. Two slices of a family, each stating its magnet's ``factor``:
+
+.. code-block:: yaml
+
+   - inputs:
+     - {address: BR:MAG:DIPOLE-RAMP:01:CURRENT:SP}
+     slices:
+     - {element: BU1, device: BR/DIPOLE01, factor: 1.003}
+     - {element: BU2, device: BR/DIPOLE02, factor: 0.998}
+
+A channel under ``reads`` reads the value the record's inputs set, on the
+record's way back. A read may state a ``calibration`` of its own and then
+reads the same physics value through it: the record's ``curve`` gives the
+physics value, and the read's ``inverse`` (or, with none, the inverse of its
+``linear`` curve) gives the reading. So one quantity can be read in a second
+unit. The voltage of the quadrupole's circuit, 0.1 V per ampere, is a channel
+of its own:
+
+.. code-block:: yaml
+
+   - id: SR:MAG:QF:01:VOLTAGE:RB
+     on: {device: SR/QF01}
+     unit: V
+     label: focusing quadrupole circuit voltage
+
+and a second entry under the ``reads`` of the quadrupole's record, with the
+strength a volt stands for as its curve:
+
+.. code-block:: yaml
+
+   - inputs:
+     - {address: SR:MAG:QF:01:CURRENT:SP}
+     reads:
+     - {address: SR:MAG:QF:01:CURRENT:RB}
+     - address: SR:MAG:QF:01:VOLTAGE:RB
+       calibration:
+         curve:
+           linear: {gain: 0.06006155556990854, offset: 0.0}
+         energy_scaling: brho
+     element: QF01
+     engine:
+       attribute: PolynomB
+       index: 1
+     calibration:
+       curve:
+         linear: {gain: 0.006006155556990854, offset: 0.0}
+       energy_scaling: brho
+
+A read's ``curve`` runs the way every curve does, from its own unit to
+the physics value; a ``table`` needs an ``inverse``. State the record's
 ``energy_scaling`` on it unless its unit does not move with the beam energy
 as the setpoint's does. Its computed ``default`` is the value it is served
-with at start, and its seed's noise and drift act in its own unit.
+with at start, and its behaviour's noise and drift act in its own unit.
 
-A setpoint may drive a property of the whole deck: a record that names no
+A record may be a property of the whole deck: one that names no
 element and the engine ``attribute: energy`` is the deck's energy, set through
 the curve from its unit to electron-volts. The deck is at its own energy while
-that setpoint holds its ``default``, and moves from there as the curve's value
-does. A readback record with the same engine block reads that setpoint, and it
-too may state its own calibration. The current of a string of bending magnets
-and the string's voltage, 0.5 V per ampere, are two channels:
+the setpoint holds its ``default``, and moves from there as the curve's value
+does. The current of a string of bending magnets and the string's voltage,
+0.5 V per ampere, are two channels on the string's supply, a device of
+``records/devices.yaml``:
+
+.. code-block:: yaml
+
+   - id: SR/BEND-PS
+     class: PowerSupply
+     place: SR
 
 .. code-block:: yaml
 
@@ -814,47 +1236,57 @@ and the string's voltage, 0.5 V per ampere, are two channels:
      role: setpoint
      unit: A
      label: bending magnet string current
+     on: {device: SR/BEND-PS}
    - id: SR:MAG:BEND:VOLTAGE:RB
      unit: V
      label: bending magnet string voltage
+     on: {device: SR/BEND-PS}
 
-and two records that name no element:
+and one record that names no element:
 
 .. code-block:: yaml
 
-   - address: SR:MAG:BEND:CURRENT:SP
+   - inputs:
+     - {address: SR:MAG:BEND:CURRENT:SP}
+     reads:
+     - address: SR:MAG:BEND:VOLTAGE:RB
+       calibration:
+         curve:
+           linear: {gain: 8.0e+6, offset: 0.0}
+         energy_scaling: none
      engine:
        attribute: energy
      calibration:
        curve:
          linear: {gain: 4.0e+6, offset: 0.0}
        energy_scaling: none
-   - address: SR:MAG:BEND:VOLTAGE:RB
-     engine:
-       attribute: energy
-     calibration:
-       curve:
-         linear: {gain: 8.0e+6, offset: 0.0}
-       energy_scaling: none
 
-The voltage reads the value of the setpoint's curve at the current the
+The voltage reads the value of the record's curve at the current the
 setpoint holds, through its own way back: 250 V at 500 A here. Both curves end
-in the same unit, the one the setpoint's curve states, so write the readback's
-curve against the setpoint's curve and not against the deck, whose energy may
-differ from the curve's by a constant factor. Such a readback states
-``energy_scaling: none``, as the value of the setpoint's curve does not move
+in the same unit, the one the record's curve states, so write the read's
+curve against the record's curve and not against the deck, whose energy may
+differ from the curve's by a constant factor. Such a read states
+``energy_scaling: none``, as the value of the record's curve does not move
 with the beam rigidity; the build stops on any other with ``engine-invalid``.
 
-The model computes a wired readback from the setpoint record on its element,
-so it reads that setpoint whether or not the channels ``pair`` the two, where
-several setpoints name it, and where its seed states ``follows: none``; its
-``default`` is the value it is served with in each case.
+The model computes a read from the inputs of its record, so it reads them
+whether or not the channels ``pair`` the two and where its behaviour states
+``follows: none``; its ``default`` is the value it is served with in each
+case.
 
-Channels no served model wires are served by the texture model from
-their seeds. Which models a deployment serves, and what a failed one looks like, is
+A quantity several setpoints add up to lists them all under ``inputs``, each
+with the ``weight`` its value is taken with (``1`` by default; a number, or
+the address of a setpoint whose value is the weight). The inputs state one
+unit. Each written value is served as written, and a channel under ``reads``
+reads the sum. Only the ``pyat`` engine sums: on ``injection``, ``ladder``,
+``pyorbit`` and ``dt4acc`` a record takes one input of weight 1, and the build
+stops with ``engine-invalid`` on any other.
+
+Channels no served model wires are served by the behaviour model from
+their behaviours. Which models a deployment serves, and what a failed one looks like, is
 in :ref:`architecture-simulation-models`.
 
-A value served under more than one address has one wiring record. Each
+A value served under more than one address is still one channel entry. Each
 further address is a channel of its own:
 
 .. code-block:: yaml
@@ -862,42 +1294,45 @@ further address is a channel of its own:
    - id: BTS:RACK:03:UNIT:01:X
      label: BPM 01 horizontal position, as the rack unit names it
 
-and the record lists it under ``also``:
+and the entry lists it under ``also``:
 
 .. code-block:: yaml
 
-   - address: BTS:DIAG:BPM:01:POSITION:X
-     also: [BTS:RACK:03:UNIT:01:X]
+   - reads:
+     - {address: BTS:DIAG:BPM:01:POSITION:X, also: [BTS:RACK:03:UNIT:01:X]}
      element: BPM1
      engine:
        axis: x
 
-Each address under ``also`` is a channel of ``records/channels.yaml`` with the
-``role``, ``value_type``, ``options`` and ``shape`` of the record's ``address``,
-and the same ``unit`` when both state one. It reads what ``address`` reads at
-the same instant, with the same calibration, motion and readout noise, and a
-write to it is a write to ``address``. It reads back the ``pair`` of
+Each address under ``also`` is a channel of ``records/channels.yaml`` that
+states only its ``id``, its place (``on``, ``endpoint_of``), its names
+(``names``, ``former_addresses``), its ``label`` and its ``description``.
+Every other slot is that of the entry's ``address``, ``role`` and ``unit``
+included: the build writes its ``role``, ``value_type``, ``options`` and
+``shape`` on the further address, and stops when a source states any slot but
+its own on it, naming the slot and the ``address``. It reads what ``address``
+reads at the same instant, with the same calibration, motion and readout
+noise, a write to it is a write to ``address``, it reads back the ``pair`` of
 ``address`` and settles within its ``tolerance``, and on a command it has the
-time bound and the status of ``address``; ``tolerance``, ``timeout_s`` and ``idle`` are stated on ``address`` only. It
-carries no seed of its own, and a limit is still stated per address. A pair is stated between
-records' ``address`` names: the build stops when an address under ``also``
-states a ``pair``, and when a setpoint's ``pair`` names an address under
-``also``. A fault variable is named by ``address``
-only (``BTS:DIAG:BPM:01:POSITION:X/offset``); a scenario block keyed by channel address
-(``overrides``, ``noise``, ``couple``, ``channel_faults``, ``still``) may name
-either. An address belongs to one wiring record: the build stops when two
-records name it, and when two records read the same axis of one monitor.
+time bound and the status of ``address``; a limit is still stated per address,
+and the build stops when a setpoint's ``pair`` names an address under
+``also``. An error target is named by ``address`` only; a scenario block that
+names channels by address (``overrides``, ``noise``, ``couple``,
+``channel_faults``, ``still``, ``errors.channels``) may name either. An
+address is read through one record: the build stops when two records name it
+under ``reads`` or ``also``. A setpoint may be an input of several records of
+its model.
 
 Measurement
 ===========
 
-``measurement/<model>.yaml`` states which measurements a model allows and
+``simulation/measurement/<model>.yaml`` states which measurements a model allows and
 what they use. The demo preset ships this one for its storage
 ring:
 
-.. literalinclude:: ../../../src/osprey/templates/facilities/example/measurement/SR.yaml
+.. literalinclude:: ../../../src/osprey/templates/facilities/example/simulation/measurement/SR.yaml
    :language: yaml
-   :caption: measurement/SR.yaml
+   :caption: simulation/measurement/SR.yaml
    :start-after: Delete this line to make the file yours.
 
 ``kinds`` names the allowed measurements: ``orm``, ``dispersion``, ``trm``,
@@ -935,24 +1370,36 @@ the other plane pairs with:
        ``sleep_between_meas``
 
 A measurement OSPREY does not ship is a kind an installed package registers
-(:doc:`register-a-measurement-kind`). It is listed under ``kinds`` like the
+(:doc:`pyaml/register-a-measurement-kind`). It is listed under ``kinds`` like the
 five, may name roles of its own under ``groups`` and ``instruments``, and
 takes its own settings under ``kind_blocks.<kind>``.
 
 A model solved in a single pass allows only the kinds that run single pass;
 of the shipped ones, ``orm`` alone. A group plays one role;
 only ``hcor`` and ``vcor`` may name the same group. A role naming several
-groups is one pyAML array named after the role. The tools
-that run these measurements are in :doc:`measure-with-pyaml`.
+groups is one pyAML array named after the role. A magnet role (``hcor``,
+``vcor``, ``quad``, ``sext``) holds the setpoints of its devices that set a
+magnet, those the model wires to a lattice element; a written input wired with
+no element, such as an input a supply sums into its setpoint, is no member,
+unless its channel names the magnet in ``endpoint_of``.
+The build stops on a magnet
+role naming a setpoint that supplies a device that is no corrector, quadrupole,
+sextupole or
+octupole (a device stating no class is a corrector when its setpoint steers a
+plane), and on the ``bpm`` role naming a device that is no BPM. The tools
+that run these measurements are in :doc:`pyaml/index`.
 
 Scenarios
 =========
 
-Each file under ``scenarios/`` is one way the simulated machine departs from
-its baseline: value overrides, model and channel faults, its own motion
+Each file under ``simulation/scenarios/`` is one way the simulated facility departs from
+the base scenario: value overrides, errors, channel faults, its own motion
 (drivers, couplings, noise), archive history and logbook entries. The
-simulator activates the scenarios marked ``start: true`` when it first comes
-up; with such marks the profile states no ``simulation.default_scenarios``.
+simulator activates the scenarios the profile lists under
+``simulation.default_scenarios`` when it first comes up. A scenario file that
+states ``start`` or ``start_on`` stops the build, naming the list. A deployment that runs the live stand-in has two
+simulator targets, and ``{va: [...], standin: [...]}`` gives each its own
+list, so one target starts clean and the other with a set of errors.
 Writing and applying them is in :ref:`how-to-run-scenarios`.
 
 Knowledge
@@ -981,3 +1428,8 @@ login and image render.
    :ref:`cli-osprey-facility`
       Every exit and message of ``osprey facility validate``, ``show`` and
       the importers.
+
+.. toctree::
+   :hidden:
+
+   import-mml-export

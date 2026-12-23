@@ -1481,7 +1481,9 @@ def mint_and_announce(host: str, port: int, *, path: str = "/") -> str:
         :data:`~osprey.interfaces.common_middleware.EXTERNAL_ORIGIN_ENV` when
         that is set — the address a deployment declares browsers actually reach
         it at, and the one the origin gate and the session cookie's ``Secure``
-        flag are derived from — and ``http://<host>:<port>`` otherwise.
+        flag are derived from — followed by the URL prefix the front door
+        strips (:func:`~osprey.interfaces.common_middleware.compute_url_prefix`),
+        and ``http://<host>:<port>`` with no prefix otherwise.
 
     **The token in the URL is the operator secret itself**, not a second
     credential the holder tracks alongside it. That is forced by how the
@@ -1562,11 +1564,14 @@ def mint_and_announce(host: str, port: int, *, path: str = "/") -> str:
     # address instead would hand out a URL from which every write is refused.
     # Imported here, not at module scope: ``common_middleware`` imports this
     # module, so the dependency only runs in one direction at import time.
-    from osprey.interfaces.common_middleware import EXTERNAL_ORIGIN_ENV
+    from osprey.interfaces.common_middleware import EXTERNAL_ORIGIN_ENV, compute_url_prefix
 
     configured = os.environ.get(EXTERNAL_ORIGIN_ENV, "").strip()
     if configured:
-        return f"{configured.rstrip('/')}{path}?token={token}"
+        # Behind that origin the app sits under the prefix the front door
+        # strips, so the browser's URL carries it; the bind address below is
+        # reached directly, where there is no prefix to put back.
+        return f"{configured.rstrip('/')}{compute_url_prefix()}{path}?token={token}"
     authority = f"[{host}]" if ":" in host and not host.startswith("[") else host
     return f"http://{authority}:{port}{path}?token={token}"
 
@@ -1604,8 +1609,8 @@ class Tier(Enum):
 #: The exact ``(method, path)`` pairs an in-process companion may drive with the
 #: panel token alone.
 #:
-#: Every entry is a real route in this tree: the seven arrangement and activity
-#: routes live in
+#: Every entry is a real route in this tree: the arrangement, activity and
+#: turn routes live in
 #: :mod:`osprey.interfaces.web_terminal.routes.panels`,
 #: :mod:`osprey.interfaces.web_terminal.routes.agent_activity` and
 #: :mod:`osprey.interfaces.web_terminal.routes.agent_turn`, and
@@ -1643,6 +1648,15 @@ class Tier(Enum):
 #: and answering them are operator acts, absent here, so an agent cannot release
 #: its own hold.
 #:
+#: ``POST /api/settings-changes/draft-line`` and ``GET
+#: /api/settings-changes/draftable`` are the draft tool's only ways in: the tool
+#: stages one judged line in its own login's tray, and lists the rows that login
+#: may propose. A line written on this credential is marked drafted by the
+#: assistant, and nothing it stages takes effect until the person sends it, the
+#: admin accepts it and a human merges the pull request. Listing and removing
+#: tray lines, sending, withdrawing and every admin decision are operator acts,
+#: absent here.
+#:
 #: What is deliberately *absent* matters as much as what is present:
 #: ``GET /api/panel-focus`` (a real route) and ``POST /api/panel-layout`` (which
 #: writes the persisted layout) are operator-only, as is every config, scaffold,
@@ -1661,8 +1675,11 @@ PANEL_TIER_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("POST", "/api/panel-op/open-arrangement"),
         ("POST", "/api/agent-activity"),
         ("POST", "/api/agent-turn"),
+        ("POST", "/api/agent-build"),
         ("POST", "/api/watchdog/prompt"),
         ("POST", "/api/focus"),
+        ("POST", "/api/settings-changes/draft-line"),
+        ("GET", "/api/settings-changes/draftable"),
         ("GET", "/panel/events/mcp"),
         ("POST", "/panel/events/mcp"),
         ("DELETE", "/panel/events/mcp"),

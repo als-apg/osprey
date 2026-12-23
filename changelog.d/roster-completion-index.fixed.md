@@ -1,0 +1,1 @@
+`osprey build` no longer takes over an hour on a facility with many setpoints. The Bluesky devices view asked the channel roster for each setpoint's command completion, and each answer indexed every channel of the facility again; the roster now indexes its channels once.

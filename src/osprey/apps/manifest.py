@@ -3,7 +3,9 @@
 Every level refuses unknown keys. A container key that belongs to compose (its
 binds, volumes, network, ...) is refused with a message naming where it lives
 instead: the application's compose fragment, or for ``network`` the profile's
-``apps.<name>.services.<key>.network``.
+``apps.<name>.services.<key>.network``. ``corpora`` is the one bind OSPREY makes
+for a ``runtime: osprey`` container, so on an ``image:`` container it is refused
+the same way.
 """
 
 from __future__ import annotations
@@ -30,6 +32,7 @@ from pydantic import (
 )
 from pydantic_core import PydanticCustomError
 
+from osprey.apps.contract import contract_violation
 from osprey.apps.errors import AppManifestError, Violation
 
 if TYPE_CHECKING:
@@ -58,16 +61,11 @@ NO_HOOKS_MESSAGE = (
     "`tools.errors` for the agent's guidance) and OSPREY's hooks act on it"
 )
 
-#: Why ``panel.roster_grant`` takes no ``single_user_alias``, and what replaces it.
-SINGLE_USER_ALIAS_RETIRED = (
-    "single_user_alias is gone: `roster_grant: {}` names the one operator on a "
-    "deployment without a roster, as it names each card's user on one with a "
-    "roster; remove the key"
-)
-
 Slug = Annotated[str, StringConstraints(pattern=APP_NAME_PATTERN)]
 NonEmpty = Annotated[str, StringConstraints(min_length=1)]
 EnvName = Annotated[str, StringConstraints(pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")]
+#: A qmd corpus name, the alphabet ``services.qmd.corpora`` holds a ``name`` to.
+CorpusName = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,31}$")]
 ModuleName = Annotated[
     str,
     StringConstraints(pattern=r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$"),
@@ -91,6 +89,23 @@ def _backend_path(value: str) -> str:
 
 
 BackendPath = Annotated[str, AfterValidator(_backend_path)]
+
+#: How many sections one panel may add to the Screens sidebar: CANOPY draws eight.
+MAX_SCREENS_SECTIONS = 8
+
+
+def _section_path(value: str) -> str:
+    _backend_path(value)
+    segments = value.split("/")[1:]
+    if not all(re.fullmatch(r"[A-Za-z0-9._~-]+", s) and s not in (".", "..") for s in segments):
+        raise ValueError(
+            f"{value!r} must be plain path segments ([A-Za-z0-9._~-]) joined by single "
+            "slashes, with no query or fragment: the viewer fetches it as written"
+        )
+    return value
+
+
+SectionPath = Annotated[str, AfterValidator(_section_path)]
 
 
 def help_page_refusal(value: str) -> str | None:
@@ -157,8 +172,14 @@ class Container(_Strict):
     port: Annotated[StrictInt, Field(ge=1, le=65535)] | None = None
     health: BackendPath | None = None
     drives_target: StrictBool = False
+    #: The container reads the target and writes nothing to it: it runs in a
+    #: read-only run, so every connector write it makes is refused.
+    reads_target: StrictBool = False
     control_identity: StrictBool = False
     state: NonEmpty | None = None
+    #: The qmd corpora the container reads and searches, each a ``name`` the
+    #: profile declares under ``services.qmd.corpora``; ``runtime: osprey`` only.
+    corpora: list[CorpusName] = Field(default_factory=list)
     env: list[EnvName] = Field(default_factory=list)
 
     @field_validator("env", mode="before")
@@ -169,6 +190,18 @@ class Container(_Strict):
                 "env_names",
                 "container env is a list of host variable names (the service env axis), "
                 "not a mapping; set values on the host",
+            )
+        return value
+
+    @field_validator("corpora", mode="after")
+    @classmethod
+    def _corpora_are_distinct(cls, value: list[str]) -> list[str]:
+        repeated = sorted({name for name in value if value.count(name) > 1})
+        if repeated:
+            raise PydanticCustomError(
+                "corpora_distinct",
+                "corpora names each corpus once; repeated: {names}",
+                {"names": ", ".join(repeated)},
             )
         return value
 
@@ -211,16 +244,24 @@ class RosterGrant(_Strict):
     with a roster, or the one operator's on a deployment without one.
     """
 
-    @model_validator(mode="before")
-    @classmethod
-    def _no_single_user_alias(cls, data: Any) -> Any:
-        if isinstance(data, dict) and "single_user_alias" in data:
-            raise PydanticCustomError(
-                "retired_key",
-                SINGLE_USER_ALIAS_RETIRED,
-                {"at": "panel.roster_grant.single_user_alias"},
-            )
-        return data
+
+class ScreensSection(_Strict):
+    """One section the application adds to the sidebar of the Screens tab (CANOPY).
+
+    The viewer fetches ``path`` from the panel's container, through the panel's
+    door, and draws the items it answers under ``label``. A login without the
+    Screens tab shows no section.
+
+    An entry with ``annotates: drafts`` draws no section of its own: the viewer
+    fetches ``path`` the same way and shows what it answers on the rows of its
+    own Drafts section. ``label`` then names the entry in messages only.
+    """
+
+    id: Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]{0,31}$")]
+    label: Annotated[str, StringConstraints(min_length=1, max_length=40)]
+    path: SectionPath
+    #: The viewer's own section the entry adds to, instead of drawing one.
+    annotates: Literal["drafts"] | None = None
 
 
 class Panel(_Strict):
@@ -241,6 +282,26 @@ class Panel(_Strict):
     help: HelpPage | None = None
     agent_routes: list[AgentRoute] = Field(default_factory=list)
     roster_grant: RosterGrant | None = None
+    #: The container is reached at ``/panel/<id>/`` and the panel is offered to
+    #: nobody: no sidebar row and no entry in the panel menu, on any login.
+    door_only: StrictBool = False
+    #: The sections the application adds to the sidebar of the Screens tab.
+    screens_sections: list[ScreensSection] = Field(
+        default_factory=list, max_length=MAX_SCREENS_SECTIONS
+    )
+
+    @field_validator("screens_sections", mode="after")
+    @classmethod
+    def _section_ids_are_distinct(cls, value: list[ScreensSection]) -> list[ScreensSection]:
+        ids = [section.id for section in value]
+        repeated = sorted({name for name in ids if ids.count(name) > 1})
+        if repeated:
+            raise PydanticCustomError(
+                "screens_sections_distinct",
+                "screens_sections names each id once; repeated: {names}",
+                {"names": ", ".join(repeated)},
+            )
+        return value
 
     @field_validator("icon", mode="after")
     @classmethod
@@ -307,6 +368,28 @@ class Approval(_Strict):
     require: Require = Field(default_factory=Require)
 
 
+class ConfirmBind(_Strict):
+    """What a confirm tool's card binds the call to: digests of its own inputs."""
+
+    input_digests: list[InputDigest] = Field(default_factory=list)
+
+
+class Confirm(_Strict):
+    """A tool that acts outside the control system and that a person confirms on every call.
+
+    The call is put to the person at the terminal whatever the login's write
+    tier and the write switch say, is never run in a dispatch job, and is
+    recorded like a write's approval. ``route`` is the one write route of the
+    panel's backend the tool calls; the agent reaches it on every login that
+    shows the application, with no launch token.
+    """
+
+    tool: NonEmpty
+    prompt: NonEmpty
+    route: AgentRoute | None = None
+    bind: ConfirmBind = Field(default_factory=ConfirmBind)
+
+
 class ToolErrors(_Strict):
     unreachable: NonEmpty | None = None
     refused: NonEmpty | None = None
@@ -320,6 +403,7 @@ class Tools(_Strict):
     deny_in_jobs: StrictBool = False
     read: list[NonEmpty] = Field(default_factory=list)
     approval: list[Approval] = Field(default_factory=list)
+    confirm: list[Confirm] = Field(default_factory=list)
     errors: ToolErrors | None = None
 
 
@@ -379,6 +463,10 @@ VendorEntry = Annotated[
 class AppManifest(_Strict):
     """An application's ``app.yml``."""
 
+    #: The version of the application contract the app is written for. Checked
+    #: by :func:`parse_manifest` before validation; it must equal
+    #: :data:`~osprey.apps.contract.APP_CONTRACT`.
+    contract: int
     name: Slug
     summary: NonEmpty | None = None
     #: The application's containers, by compose service name; none for an application
@@ -465,6 +553,13 @@ class AppManifest(_Strict):
                     compose_key == "command" and "image" in raw and "runtime" not in raw
                 ):
                     home = f"the application's fragment {fragment}"
+                elif compose_key == "corpora" and "image" in raw and "runtime" not in raw:
+                    raise PydanticCustomError(
+                        "runtime_only",
+                        "corpora is for runtime: osprey containers only: an image: container "
+                        f"binds the corpus source in the application's fragment {fragment}",
+                        {"at": f"containers.{key}.corpora"},
+                    )
                 else:
                     continue
                 raise PydanticCustomError(
@@ -516,6 +611,9 @@ def parse_manifest(data: Any, *, app: str, source: str | None = None) -> AppMani
         raise AppManifestError.from_violations(
             [Violation(app, "", "mapping", "app.yml must be a mapping of keys", source=source)]
         )
+    refused = contract_violation(data, app=app, source=source)
+    if refused is not None:
+        raise AppManifestError.from_violations([refused])
     try:
         return AppManifest.model_validate(data)
     except ValidationError as exc:

@@ -61,7 +61,10 @@ floor for a write no target or owner can be named for: its first two terms and
 nothing else, so it reports no position.
 
 Both are blind to a session's hold, because they also choose the gateway a
-connector child connects on. The hold is decided where a write executes:
+connector child connects on. A process that serves whichever owner a call binds
+(:func:`serves_any_owner`) has no owner to ask when it connects; it chooses its
+gateway by :func:`unowned_verdict`, the terms of :func:`write_verdict` that
+name no owner, and each of its writes is decided by the whole verdict. The hold is decided where a write executes:
 :func:`session_hold_refusal` asks it alone, and :func:`execution_verdict` is
 :func:`write_verdict` with the hold placed after its first two terms.
 
@@ -146,9 +149,9 @@ from osprey_connectors.posture_env import is_readonly_run
 from osprey_connectors.types import (
     CONTROL_TARGETS,
     TIER_WORDS,
-    machine_kind,
-    published_machine_kind,
+    published_target_kind,
     resolve_target,
+    target_kind_by_name,
     tier_allows,
     tier_writes,
 )
@@ -180,12 +183,15 @@ __all__ = [
     "bound_state_dir",
     "current_owner",
     "execution_verdict",
+    "keep_to_stamped_owner",
     "launch_posture_stamp",
     "owner_tier_term",
     "parse_posture_value",
+    "serves_any_owner",
     "session_hold_refusal",
     "stamped_agent_data_root",
     "state_dir",
+    "unowned_verdict",
     "write_ceiling",
     "write_verdict",
 ]
@@ -1120,7 +1126,7 @@ class WriteVerdict:
         target: The control target the caller asked about, verbatim when it was
             a string, else ``None``.
         kind: The kind of machine *target* names here — ``real``, ``rehearsal``
-            or ``simulator`` — or ``None`` when the target does not resolve.
+            or ``virtual`` — or ``None`` when the target does not resolve.
         position: The effective switch position when *allowed* — ``asked`` or
             ``allowed``, the stored position capped by the environment's
             ceiling — and ``None`` on every refusal and from
@@ -1136,7 +1142,7 @@ class WriteVerdict:
     allowed: bool
     reason: str | None
     target: str | None
-    kind: Literal["real", "rehearsal", "simulator"] | None
+    kind: Literal["real", "rehearsal", "virtual"] | None
     position: Literal["asked", "allowed"] | None = None
     detail: str | None = field(default=None, compare=False)
     authorization: str | None = None
@@ -1254,15 +1260,16 @@ def _write_verdict(
 
 def _verdict_kind(
     section: object, target: object
-) -> Literal["real", "rehearsal", "simulator"] | None:
+) -> Literal["real", "rehearsal", "virtual"] | None:
     """The machine kind a verdict on *target* names, or ``None``. Never raises.
 
     The name decides whether the target resolves at all; the published report
-    decides what it is (C-KIND), so a stand-in the controls server has not
-    vouched for is the real machine in the refusal's words.
+    decides what it is (C-KIND), or the configuration where no server runs.
     """
     try:
-        return None if machine_kind(section, target) is None else published_machine_kind(target)
+        return (
+            None if target_kind_by_name(section, target) is None else published_target_kind(target)
+        )
     except Exception:  # the kind is a word in a refusal; it must not decide one
         logger.debug("Could not name the machine kind of %r", target, exc_info=True)
         return None
@@ -1295,6 +1302,75 @@ def backstop_verdict(section: object) -> WriteVerdict:
             logger.warning("Backstop tier could not be read; refusing", exc_info=True)
             reason = "tier_never"
     return WriteVerdict(allowed=reason is None, reason=reason, target=None, kind=None)
+
+
+#: Whether this process answers for the owner its environment stamps, or for
+#: nobody, for as long as it lives; set by :func:`keep_to_stamped_owner`.
+_keeps_to_stamped_owner = False
+
+
+def keep_to_stamped_owner() -> None:
+    """Declare that no call will ever bind this process an owner.
+
+    Its owner is the one its environment stamps, or nobody, for as long as it
+    lives. A connector-host child is such a process: the pool that spawned it
+    keys it by owner and stamps that owner, and nothing it serves binds
+    another. Such a process never serves any owner
+    (:func:`serves_any_owner`), so with nobody stamped it selects its gateway
+    as the verdict refuses it.
+    """
+    global _keeps_to_stamped_owner
+    _keeps_to_stamped_owner = True
+
+
+def serves_any_owner() -> bool:
+    """Whether this process answers for whichever owner a later call binds.
+
+    True on the last rung of :func:`current_owner` under a bound tree: the
+    process holds every owner's record, none is bound or stamped now, and it is
+    not a dispatch run (a job that runs for no login never gains an owner). A
+    lane's queueserver between plans and an application backend between
+    requests are such processes. A process that declared
+    :func:`keep_to_stamped_owner` is not: no later call binds it one. Never
+    raises.
+    """
+    if _keeps_to_stamped_owner:
+        return False
+    return current_owner() is NO_OWNER and not _is_dispatch_run()
+
+
+def unowned_verdict(section: object, target: str | None) -> WriteVerdict:
+    """Whether a write to *target* could be allowed for some owner: the terms that name none.
+
+    The first three terms of :func:`write_verdict`, in its order:
+    ``readonly_run``, ``tier_never``, ``target_unknown``. It asks no owner and
+    opens no record, so it reports no position.
+
+    It decides no write. It is what a process that serves any owner
+    (:func:`serves_any_owner`) selects its gateway by when it connects, because
+    no switch can be asked before an owner is bound; every write of that
+    process is then decided by :func:`write_verdict` under the owner bound for
+    it.
+
+    Args:
+        section: The ``control_system`` section of the resolved config.
+        target: The control target the process connects to.
+
+    Returns:
+        A :class:`WriteVerdict` whose ``position`` is always ``None``. Never
+        raises: an exception anywhere in the terms refuses as ``tier_never``.
+    """
+    named = target if isinstance(target, str) else None
+    try:
+        reason = _unowned_refusal(section, target)
+    except Exception:  # a verdict that cannot be reached refuses; it never raises
+        logger.warning(
+            "Unowned verdict for %r could not be reached; refusing", target, exc_info=True
+        )
+        reason = "tier_never"
+    return WriteVerdict(
+        allowed=reason is None, reason=reason, target=named, kind=_verdict_kind(section, target)
+    )
 
 
 def session_hold_refusal(
@@ -1400,6 +1476,24 @@ def _with_hold(
     return replace(held, target=verdict.target, kind=verdict.kind)
 
 
+def _unowned_refusal(section: object, target: str | None) -> str | None:
+    """The first of the terms of :func:`write_verdict` that name no owner to refuse, else ``None``.
+
+    ``readonly_run``, ``tier_never``, ``target_unknown``, in that order. May raise.
+    """
+    if is_readonly_run():
+        return "readonly_run"
+    if not tier_allows(section):
+        return "tier_never"
+    if target is None:  # resolve_target refuses it too; said here for the type
+        return "target_unknown"
+    try:
+        resolve_target(section, target)
+    except Exception:  # ValueError by contract; anything else is no resolution either
+        return "target_unknown"
+    return None
+
+
 def _write_refusal(
     section: object,
     target: str | None,
@@ -1415,15 +1509,10 @@ def _write_refusal(
     # Imported here, not at module scope: ``control_context`` imports this module.
     from osprey_connectors import control_context
 
-    if is_readonly_run():
-        return "readonly_run", None
-    if not tier_allows(section):
-        return "tier_never", None
-    if target is None:  # resolve_target refuses it too; said here for the type
-        return "target_unknown", None
-    try:
-        resolve_target(section, target)
-    except Exception:  # ValueError by contract; anything else is no resolution either
+    unowned = _unowned_refusal(section, target)
+    if unowned is not None:
+        return unowned, None
+    if target is None:  # refused above already; said here for the type
         return "target_unknown", None
 
     resolved = current_owner(owner)

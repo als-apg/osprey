@@ -5,7 +5,7 @@ writes that file; a test that stands up a render by hand and then asks for
 channels has to write one too, or the roster answers with the absence that
 says the file is not built.
 
-The file is built from a ``data/facility`` tree by the same in-memory build
+The file is built from a ``facility`` tree by the same in-memory build
 the real one runs, and serialised by the same writer, so a test's file has the
 shape a build's has -- defaults filled, records sorted.
 
@@ -30,14 +30,14 @@ _DEMO_BYTES: bytes | None = None
 #: The header of the facility document the readers read, spelled here so this
 #: module imports nothing of osprey; ``tests/facility/test_reading.py`` holds it
 #: in ``osprey_facility.reading.READS``.
-FACILITY_V4 = "osprey.facility.facility/4"
+FACILITY_V6 = "osprey.facility.facility/6"
 
 #: The name of the facility file at the root of a render.
 _FACILITY_FILE = "facility.json"
 
 
 def write_facility_document(
-    root: Path | str, document: object, *, schema: str | None = FACILITY_V4
+    root: Path | str, document: object, *, schema: str | None = FACILITY_V6
 ) -> Path:
     """Write any payload as the facility file at the root of *root*.
 
@@ -70,7 +70,7 @@ def write_facility_v4(root: Path | str, document: Mapping[str, Any] | None = Non
     """Write a ``/4`` facility document at the root of *root*.
 
     The form for a test whose document a reader reads: the header is always
-    :data:`FACILITY_V4`. No build runs, so the tables are the test's own.
+    :data:`FACILITY_V6`. No build runs, so the tables are the test's own.
 
     Args:
         root: The directory that holds ``facility.json``, normally a render root.
@@ -85,12 +85,12 @@ def write_facility_v4(root: Path | str, document: Mapping[str, Any] | None = Non
             writes it with :func:`write_facility_document`.
     """
     document = dict(document or {})
-    if document.get("schema", FACILITY_V4) != FACILITY_V4:
+    if document.get("schema", FACILITY_V6) != FACILITY_V6:
         raise ValueError(
-            f"write_facility_v4 writes {FACILITY_V4}, not {document['schema']!r}; "
+            f"write_facility_v4 writes {FACILITY_V6}, not {document['schema']!r}; "
             "use write_facility_document for another header"
         )
-    return write_facility_document(root, document, schema=FACILITY_V4)
+    return write_facility_document(root, document, schema=FACILITY_V6)
 
 
 def channel_tree(
@@ -130,9 +130,9 @@ def write_facility_file(
 
     Args:
         render: The render root, the directory holding ``config.yml``.
-        tree: A ``data/facility`` tree in the shape
+        tree: A ``facility`` tree in the shape
             ``tests.facility._synthetic_trees`` writes; ``None`` is a project
-            with no ``data/facility`` at all.
+            with no ``facility`` at all.
         name: The project name.
 
     Returns:
@@ -180,8 +180,8 @@ def demo_facility_document() -> dict[str, Any]:
 def write_demo_facility_file(render: Path | str) -> Path:
     """Write the facility file of the tree the demo preset ships.
 
-    4765 channels: 677 setpoints, all but the 29 gauge trip resets paired with a
-    readback, and 4088 readbacks.
+    4775 channels: 681 setpoints, all but the 29 gauge trip resets and the stage's
+    stop command paired with a readback, and 4094 readbacks.
 
     Args:
         render: The render root, the directory holding ``config.yml``.
@@ -207,7 +207,7 @@ def write_facility_views(render: Path | str, bundle: str = "demo") -> list[Path]
 
     The facility file and every view the render's ``config.yml`` asks for, by
     the build's own writer, so the render's agent facts name the models its
-    config serves. A bundle that packages no ``data/facility`` tree writes
+    config serves. A bundle that packages no ``facility`` tree writes
     nothing.
 
     Args:

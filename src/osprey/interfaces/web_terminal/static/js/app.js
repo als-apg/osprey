@@ -24,20 +24,17 @@ import { fetchJSON, withPrefix } from './api.js';
 import { getPointer, setPointer } from './session-pointer.js';
 import { subscribe as subscribeToSessions, switchTo } from './session-model.js';
 import '/design-system/js/components/osprey-drawer.js';
-import { initSettings } from './settings.js';
-import { initMemoryGallery } from './memory-gallery.js';
-import { initScaffoldGallery } from './scaffold-gallery.js';
-import { initHookDebug } from './hook-debug.js';
-import { initSafetySwitches } from './safety-switches.js';
-import { initCodeReviewTab } from './code-review-tab.js';
+import { initSettings, toggleSettings } from './settings.js';
 import { attachSessionSwitcher } from './session-switcher.js';
-import { initCommandPalette } from './palette-boot.js';
+import { initCommandPalette, showCommandPalette } from './palette-boot.js';
 import { initMoreMenu } from './more-menu.js';
 import { installPlaceMenus } from './place-menu.js';
+import { installBaseMenu } from './base-menu.js';
+import { installShellKeys } from './shell-keys.js';
+import { matcherFor } from './key-bindings.js';
 import { fillFrame, initPaneZoom, installZoomWheel } from './pane-zoom.js';
 import { initPaneWindow } from './pane-window.js';
 import { initTheme } from '/design-system/js/theme-manager.js';
-import { isMacPlatform } from '/design-system/js/platform.js';
 import { isTerminalSurface, onSurfaceChange } from './agent-surface.js';
 import { initChat, enterFromTerminal, renderChatBootFailure } from './chat.js';
 import { initDockWorkspace, resetDockLayout } from './dock-workspace.js';
@@ -51,7 +48,10 @@ import { insertPrompt } from './first-contact.js';
 import { initControlTargetPopover } from './control-target-popover.js';
 import { initFeedback } from './feedback-boot.js';
 import { hydrateIcons, initSidebar } from './sidebar.js';
+import { initAgentEdgeTab } from './agent-edge-tab.js';
+import { showAgentPane } from './panel-menu-policy.js';
 import { initSidebarTarget } from './sidebar-target.js';
+import { listenForReviewMessages } from './write-request-review.js';
 import {
   initSidebarArtifacts,
   revealOnLoad,
@@ -99,6 +99,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   // The sidebar shell — width toggle (Cmd/Ctrl+\), list disclosure, the Agent
   // row — before the panel manager renders its rows into it.
   initSidebar();
+  // The tab on the workspace's right edge that brings a closed Agent pane back.
+  initAgentEdgeTab({ open: showAgentPane });
   // One tooltip layer for the whole page. A sidebar row whose label shows
   // needs only its explanation; every other tip carries label and detail.
   initTooltips(document.body, {
@@ -158,7 +160,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   // window, which pane-window wires as it dresses one.
   try {
     installPlaceMenus(document);
-    initPaneWindow({ installPlaceMenus, installZoomWheel, fillFrame });
+    // Where no place answers, the base menu does (base-menu.js).
+    installBaseMenu({ openPalette: showCommandPalette });
+    // The shortcuts a panel frame would otherwise keep to itself.
+    installShellKeys(document);
+    initPaneWindow({ installPlaceMenus, installShellKeys, installZoomWheel, fillFrame });
   } catch (err) {
     console.error('Failed to init the place menus:', err);
   }
@@ -188,11 +194,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   initFeedbackDialog();
   initDrawerTriggerHighlight();
   initSettings();
-  initMemoryGallery();
-  initScaffoldGallery();
-  initHookDebug();
-  initSafetySwitches();
-  initCodeReviewTab();
   // Listen for paste requests from embedded iframes (gallery, ARIEL)
   initIframePasteBridge();
 });
@@ -267,8 +268,8 @@ export function initLoadReveal() {
  * popover, the roster and every gesture that changes where this session
  * writes, mounts beside it. A deployment without the picker
  * (`html[data-control-target="off"]`, stamped by the server) mounts neither
- * and reads nothing from the posture route; the block then shows the health
- * dot alone. Guarded: a failure here costs the block, not the rest of boot.
+ * and reads nothing from the posture route; the block then stays empty.
+ * Guarded: a failure here costs the block, not the rest of boot.
  */
 function initControlSystemBlock() {
   try {
@@ -631,6 +632,9 @@ export function initIframePasteBridge() {
       navigateAndActivatePanel('artifacts', '');
     }
   });
+  // A panel asking to show the operator a program's write request (the
+  // optimizer's run page): only a panel frame this hub embeds may ask.
+  listenForReviewMessages((source) => panelIdForMessageSource(source) !== null);
 
   // Drop zone: accept dragged artifacts onto the terminal container. Only a
   // drag its source lets be copied is the terminal's; a dock drag (a header
@@ -727,22 +731,17 @@ function panelIdForMessageSource(source) {
 
 /* ---- Keyboard Shortcuts ---- */
 
-/** The Settings row's trigger contract (settings-warning-gate.js binds it). */
-const SETTINGS_TRIGGER = '[data-drawer-trigger="settings-drawer"]';
-
 /**
- * Cmd+, (macOS) / Ctrl+, opens or closes the settings drawer through the same click the More menu's Settings row takes,
- * so the warning gate runs exactly as it does there. Cmd/Ctrl+\ (the
- * sidebar's width) and Cmd/Ctrl+K (the palette) are bound by their own
- * modules.
+ * Cmd+, (macOS) / Ctrl+, opens or closes the settings panel the way the More
+ * menu's Settings row does: it opens on the overview, through openSettings().
+ * Cmd/Ctrl+\ (the sidebar's width) and Cmd/Ctrl+K (the palette) are bound by
+ * their own modules.
  */
 function initKeyboardShortcuts() {
-  const mac = isMacPlatform();
   document.addEventListener('keydown', (e) => {
-    if (e.key !== ',' || !(mac ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey) return;
-    const trigger = /** @type {HTMLElement | null} */ (document.querySelector(SETTINGS_TRIGGER));
-    if (!trigger) return;
+    if (!matcherFor('settings')(e)) return;
+    if (!document.getElementById('settings-drawer')) return;
     e.preventDefault();
-    trigger.click();
+    void toggleSettings();
   });
 }

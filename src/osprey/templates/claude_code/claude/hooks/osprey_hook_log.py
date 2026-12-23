@@ -49,9 +49,17 @@ def load_hook_config():
 _MATCHER_WILDCARD = ".*"
 
 #: The one write tool whose calls are not all writes: the python server's
-#: executor, which carries an ``execution_mode``. A SHORT name, because an
-#: ``extends`` clone of that server renames the prefix and keeps the tool.
+#: executor, which carries an ``execution_mode``. Compared against
+#: :func:`builtin_tool_name`, so it names the framework's tool under any
+#: framework server prefix, an ``extends`` clone's included, and never an
+#: application's or a facility's tool of the same name.
 _EXECUTE_TOOL = "execute"
+
+#: The hook_config key naming the framework's own server prefixes.
+FRAMEWORK_PREFIXES_KEY = "framework_prefixes"
+
+#: The hook_config keys naming every server prefix the render generated.
+_SERVER_PREFIX_KEYS = ("server_prefixes", "approval_prefixes")
 
 #: The write tools refused when the generated list cannot be read. Fail-closed:
 #: a hook that gated nothing because ``hook_config.json`` was missing would be
@@ -82,6 +90,7 @@ FALLBACK_WRITE_TOOLS = [
     "mcp__python__execute",
     "mcp__python__execute_file",
     "mcp__python__pyaml_measure",
+    "mcp__python__pyaml_apply",
 ]
 
 
@@ -126,6 +135,43 @@ def short_tool_name(tool_name, prefixes):
     return tool_name
 
 
+def builtin_tool_name(tool_name, hook_config=None):
+    """The framework tool *tool_name* is, by its short name, or ``None``.
+
+    A tool is the framework's only when its full name carries one of the
+    render's ``framework_prefixes``: the framework's own servers and their
+    ``extends`` clones. Every hook that handles a framework tool by name
+    (``execute``, ``channel_write``, a queue tool) asks here, so an application
+    or facility tool of the same name is handled as its own server's tool.
+
+    The longest prefix the render names wins, as in :func:`short_tool_name`: a
+    server whose name extends a framework server's never passes for it. A
+    render with no ``framework_prefixes`` names no framework tool, and every
+    gate takes its stricter branch. Never raises.
+
+    Args:
+        tool_name: The full tool name as the hook payload carries it.
+        hook_config: The render's hook config; ``None`` reads this render's own.
+    """
+    try:
+        config = load_hook_config() if hook_config is None else hook_config
+        if not isinstance(tool_name, str) or not isinstance(config, Mapping):
+            return None
+        framework = [p for p in config.get(FRAMEWORK_PREFIXES_KEY) or () if isinstance(p, str)]
+        known = framework + [
+            p for key in _SERVER_PREFIX_KEYS for p in config.get(key) or () if isinstance(p, str)
+        ]
+        matched = [p for p in known if p and tool_name.startswith(p)]
+        if not matched:
+            return None
+        prefix = max(matched, key=len)
+        if prefix not in framework:
+            return None
+        return tool_name[len(prefix) :] or None
+    except Exception:
+        return None
+
+
 def is_write_tool(tool_name, write_tools):
     """Is *tool_name* covered by *write_tools*, the hook_config write list?
 
@@ -162,7 +208,7 @@ def is_governed(tool_name):
     return is_write_tool(tool_name, load_hook_config().get("governed_tools"))
 
 
-def is_write_call(tool_name, tool_input, short_name=None):
+def is_write_call(tool_name, tool_input):
     """Does *this call* write, judged from the tool name and its arguments?
 
     Distinct from :func:`is_write_tool`, which answers whether a tool is *able*
@@ -173,15 +219,12 @@ def is_write_call(tool_name, tool_input, short_name=None):
     mapping is read as an empty one; any :class:`~collections.abc.Mapping`
     counts, not only a dict.
 
-    The carve-out keys on the SHORT name, so an ``extends`` clone of the python
-    server (``mcp__pyva__execute``) keeps it rather than having every readonly
-    analysis on it refused. *short_name* is the caller's own resolution against
-    its prefix list; without one the ``mcp__<server>__<tool>`` shape the lists
-    are generated from is used.
+    The carve-out is the framework's ``execute`` (:func:`builtin_tool_name`),
+    so an ``extends`` clone of the python server (``mcp__pyva__execute``) keeps
+    it, and an application or facility tool named ``execute`` writes on every
+    call, whatever arguments it carries.
     """
-    if short_name is None:
-        short_name = short_tool_name(tool_name, ())
-    if short_name != _EXECUTE_TOOL:
+    if builtin_tool_name(tool_name) != _EXECUTE_TOOL:
         return True
     if not isinstance(tool_input, Mapping):
         tool_input = {}

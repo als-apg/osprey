@@ -138,7 +138,12 @@ def test_a_shared_address_names_every_owner(imported: Path) -> None:
     shared = [row for row in _rows(imported, "channels.yaml") if "endpoint_of" in row]
     assert shared
     for row in shared:
-        assert "on" not in row
+        # A wired shared address is on the one device the import adds to hold it.
+        holder = (row.get("on") or {}).get("device")
+        if holder is not None:
+            assert holder not in row["endpoint_of"]
+            assert row["id"] in devices[holder]["description"]
+            assert "class" not in devices[holder]
         assert "slices" not in row
         assert len(row["endpoint_of"]) > 1
         assert row["endpoint_of"] == sorted(set(row["endpoint_of"]))
@@ -490,7 +495,7 @@ def test_families_binding_the_two_axes_of_one_address_are_twins() -> None:
 
 
 def test_a_nameless_family_the_mapping_leaves_out_stops_the_import(tmp_path: Path) -> None:
-    facility = tmp_path / "data" / "facility"
+    facility = tmp_path / "facility"
     target = facility / MAPPING_FILE
     target.parent.mkdir(parents=True)
     document = load_yaml(FIXTURES / "nsls2" / MAPPING_FILE)

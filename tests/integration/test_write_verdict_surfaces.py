@@ -311,6 +311,7 @@ _GOVERNED = (
 _PREFIXES = ["mcp__controls__", "mcp__python__", "mcp__phoebus__"]
 _HOOK_CONFIG = {
     "server_prefixes": _PREFIXES,
+    "framework_prefixes": _PREFIXES,
     "approval_prefixes": _PREFIXES,
     "write_tools": [*_GOVERNED, "mcp__phoebus__phoebus_drive"],
     "governed_tools": list(_GOVERNED),

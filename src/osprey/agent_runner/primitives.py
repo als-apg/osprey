@@ -69,6 +69,20 @@ logger = logging.getLogger(__name__)
 #: The Claude Code flag that keeps a run's transcript off disk.
 NO_SESSION_PERSISTENCE_FLAG = "no-session-persistence"
 
+#: The Claude Code flag that echoes each prompt where the agent takes it in.
+REPLAY_USER_MESSAGES_FLAG = "replay-user-messages"
+
+#: The largest message a run's stream may carry, in bytes. The CLI writes each
+#: message as one line, and the SDK ends the run on a longer one (its own
+#: default is 1 MiB). A main-session tool result carries its content twice, in
+#: the message and in the ``tool_use_result`` echo beside it, so a picture a
+#: tool returns inline crosses 1 MiB from about 384 KiB. The largest picture
+#: OSPREY returns inline is a logbook rendition of up to 3.5 MiB
+#: (``osprey.imaging.formats.RENDITION_MAX_BYTES``): 4.7 MiB base64, doubled
+#: about 9.4 MiB. 16 MiB holds that with the text beside it and still bounds a
+#: runaway line.
+SDK_MESSAGE_MAX_BYTES = 16 * 1024 * 1024
+
 # ---------------------------------------------------------------------------
 # Internal support: provider / spec resolution
 # ---------------------------------------------------------------------------
@@ -436,6 +450,26 @@ def resolve_default_model(project_dir: Path, *, provider: str | None = None) -> 
     return _FALLBACK_MODEL
 
 
+def resolve_chat_models(project_dir: Path) -> list[str]:
+    """The model ids the project's agent can be switched to, main model first.
+
+    The ids the provider entry lists as served. A provider that lists none
+    offers the models Claude Code's three aliases resolve to. The main model
+    is always offered, first, so the list names the model a chat starts on.
+
+    Args:
+        project_dir: Path to an initialized OSPREY project.
+
+    Returns:
+        Distinct model ids, in the provider's order after the main model.
+    """
+    spec = _resolve_project_spec(project_dir)
+    if spec is None:
+        return [_FALLBACK_MODEL]
+    offered = spec.served_models or list(spec.alias_models.values())
+    return list(dict.fromkeys([spec.default_model_id, *offered]))
+
+
 def sdk_env(project_dir: Path | None = None, *, provider: str | None = None) -> dict[str, str]:
     """Return env overrides for the SDK subprocess.
 
@@ -618,6 +652,7 @@ def build_agent_options(
     pre_tool_use_hooks: Sequence[HookCallback] = (),
     stderr: Callable[[str], None] | None = None,
     include_partial_messages: bool = False,
+    replay_user_messages: bool = False,
     tools: Sequence[str] | None = None,
     cwd: Path | None = None,
     env_overrides: Mapping[str, str] | None = None,
@@ -679,6 +714,8 @@ def build_agent_options(
         stderr: Sink for each line the agent process writes to stderr.
         include_partial_messages: Stream text and reasoning as it is generated
             (``DeltaEvent`` records) ahead of each whole block.
+        replay_user_messages: Have the CLI echo each prompt at the point where
+            the agent takes it in (``PromptTakenEvent`` records).
         tools: The toolset the agent is offered; empty for none. ``None`` leaves
             the CLI's default set.
         cwd: The agent process's working directory, when it is not *project_dir*.
@@ -779,6 +816,8 @@ def build_agent_options(
         extra_args["thinking-display"] = thinking.value
     if not persist_session:
         extra_args[NO_SESSION_PERSISTENCE_FLAG] = None
+    if replay_user_messages:
+        extra_args[REPLAY_USER_MESSAGES_FLAG] = None
 
     options = ClaudeAgentOptions(
         model=resolved_model,
@@ -801,6 +840,7 @@ def build_agent_options(
         cli_path=cli_path,
         include_partial_messages=include_partial_messages,
         extra_args=extra_args,
+        max_buffer_size=SDK_MESSAGE_MAX_BYTES,
     )
     if pre_tool_use_hooks:
         options.hooks = {"PreToolUse": [HookMatcher(matcher=None, hooks=list(pre_tool_use_hooks))]}
@@ -833,22 +873,52 @@ def _absorb_message(
             _record_event(event, workflow.text_blocks, workflow.tool_traces, pending_tools)
 
 
-async def _send_turn(client: ClaudeSDKClient, prompt: str | Sequence[Mapping[str, Any]]) -> None:
+async def _send_turn(
+    client: ClaudeSDKClient,
+    prompt: str | Sequence[Mapping[str, Any]],
+    *,
+    message_id: str | None = None,
+) -> None:
     """Send one user turn on *client*.
 
     A string is sent as the turn's text. A sequence of content blocks (text,
-    images, …) is sent as the content of a single user message.
+    images, …) is sent as the content of a single user message. *message_id*
+    is the uuid the message goes out under: the CLI echoes it when the agent
+    takes the message in, and it names the message to :func:`_withdraw_prompt`.
     """
-    if isinstance(prompt, str):
+    if isinstance(prompt, str) and message_id is None:
         await client.query(prompt)
         return
 
-    content = list(prompt)
+    content = prompt if isinstance(prompt, str) else list(prompt)
+    message: dict[str, Any] = {"type": "user", "message": {"role": "user", "content": content}}
+    if message_id is not None:
+        message["parent_tool_use_id"] = None
+        message["uuid"] = message_id
 
     async def _one_user_message() -> AsyncIterator[dict[str, Any]]:
-        yield {"type": "user", "message": {"role": "user", "content": content}}
+        yield message
 
     await client.query(_one_user_message())
+
+
+async def _withdraw_prompt(client: ClaudeSDKClient, message_id: str) -> bool:
+    """Take a prompt the agent has not taken in yet back out of the CLI's queue.
+
+    The SDK has no method for the CLI's ``cancel_async_message`` control
+    request, so it is sent on the client's control channel directly.
+
+    Returns:
+        True when the CLI dropped the prompt; False when it was no longer
+        waiting (the agent has it, or the CLI never held it).
+    """
+    query = getattr(client, "_query", None)
+    if query is None:
+        return False
+    response = await query._send_control_request(
+        {"subtype": "cancel_async_message", "message_uuid": message_id}
+    )
+    return bool(isinstance(response, dict) and response.get("cancelled"))
 
 
 # ---------------------------------------------------------------------------

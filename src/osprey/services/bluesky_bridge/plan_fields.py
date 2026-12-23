@@ -3,9 +3,10 @@
 A plan's ``PARAMS`` model already names the channels a run touches, but a
 bare ``list[str]`` says nothing about what will be done to them. Everything
 downstream -- the load gate, the enqueue pre-check, dry-run mocks, the default
-figure, the pre-flight summary -- needs to know which channels the plan *moves*
-and which it merely *reads*, and until now each of those consumers guessed from
-the field's name. This module replaces the guessing with a declaration.
+figure, the pre-flight summary -- needs to know which channels the plan *moves*,
+which it *triggers* and which it merely *reads*, and until now each of those
+consumers guessed from the field's name. This module replaces the guessing with
+a declaration.
 
 An author annotates the field with one of the role types::
 
@@ -14,16 +15,30 @@ An author annotates the field with one of the role types::
         monitors: ReadableChannels = Field(..., min_length=1)
 
 Each type is a plain ``list[str]`` / ``str`` carrying one extra JSON-schema key,
-``x-channel-role``, whose value is ``"movable"`` or ``"readable"``. The
-singles (`MovableChannel` / `ReadableChannel`) exist for nested models, where
-one field holds one channel name rather than a list. A parameter that may be
-left unset takes the optional singles (`OptionalMovableChannel` /
+``x-channel-role``, whose value is ``"movable"``, ``"triggered"`` or
+``"readable"``. The singles (`MovableChannel` / `TriggeredChannel` /
+`ReadableChannel`) exist for nested models, where one field holds one channel
+name rather than a list. A parameter that may be left unset takes the optional
+singles (`OptionalMovableChannel` / `OptionalTriggeredChannel` /
 `OptionalReadableChannel`) -- their own types rather than a ``| None`` at the
 field site, because pydantic only lifts an ``Annotated`` declaration into the
 field's own metadata when it is the outermost annotation: spelled
 ``MovableChannel | None``, the role silently reads back as no declaration at
 all, which is a plan whose channel no consumer collects (pinned by this
 module's tests).
+
+A channel the plan itself states, and no operator chooses, is a role field
+whose default is `fixed`::
+
+    class PARAMS(BaseModel):
+        span: float = Field(1.0, gt=0)
+        monitors: ReadableChannels = fixed(["MON:1", "MON:2"])
+
+It stays a parameter of the run: the resolved arguments state it, so every
+consumer that reads channels out of the arguments reads it like a typed one.
+What changes is who may choose it: the form draws no control for it, and the
+model itself refuses any value but the one the plan states, so every judge of
+a run's arguments refuses it, the worker's own validation included.
 
 Two properties consumers rely on:
 
@@ -43,10 +58,12 @@ Reading the declaration back is `channel_roles` (what a model declares) and
 `collect_channels` (what one set of parameters supplies for a role) -- the
 single authority every consumer uses instead of inspecting field names.
 `resolve_column` is the matching lookup on the other end, finding a channel's
-column in a run's data.
+column in a run's data, and `device_columns` finds every column a declared
+device recorded.
 
 Vocabulary: this module speaks only capability language -- a channel is
-*movable* (the plan drives it to a value) or *readable* (the plan records it).
+*movable* (the plan drives it to a value), *triggered* (the plan fires it,
+waits for its act to end and records it) or *readable* (the plan records it).
 That is the vocabulary of every author-facing and operator-facing surface;
 `scan_metadata` is the one function that translates it into the run's standard
 metadata keys, and no consumer spells those keys itself.
@@ -59,23 +76,45 @@ can import it freely.
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Mapping, Sequence
+from types import MappingProxyType
 from typing import Annotated, Any, Final, Literal, get_args, get_origin
 
-from pydantic import BaseModel, Field, RootModel, TypeAdapter, ValidationError
+from pydantic import AfterValidator, BaseModel, Field, RootModel, TypeAdapter, ValidationError
 from pydantic.fields import FieldInfo
-from pydantic_core import to_jsonable_python
+from pydantic_core import PydanticCustomError, to_jsonable_python
 
 CHANNEL_ROLE_KEY: Final = "x-channel-role"
 """JSON-schema key under which a field's declared channel role is serialized."""
 
-ChannelRole = Literal["movable", "readable"]
-"""What a plan does with a channel: drives it to a value, or records it."""
+ChannelRole = Literal["movable", "triggered", "readable"]
+"""What a plan does with a channel: drives it to a value, fires it and waits
+for its act, or records it."""
 
 MOVABLE_ROLE: Final[ChannelRole] = "movable"
 """Role of a channel the plan drives to a value."""
 
+TRIGGERED_ROLE: Final[ChannelRole] = "triggered"
+"""Role of a channel the plan fires, waits for and records; it never sets it."""
+
 READABLE_ROLE: Final[ChannelRole] = "readable"
 """Role of a channel the plan records without driving."""
+
+DeviceKind = Literal["settable", "readable", "triggerable", "detector"]
+"""What a plan does to a worker device: moves it, reads it, fires it, or
+triggers it and records its results."""
+
+DEVICE_KINDS: Final[Mapping[str, DeviceKind]] = MappingProxyType(
+    {
+        "ConnectorSettable": "settable",
+        "ConnectorPositioner": "settable",
+        "ConnectorReadable": "readable",
+        "ConnectorTriggerable": "triggerable",
+        "ConnectorDetector": "detector",
+    }
+)
+"""Each worker device's kind, by the name of the class it was built from: the
+``classname`` the queueserver manager reports for a device, and the class the
+worker holds it as. A device of any other class has no kind."""
 
 
 def _role_extra(role: ChannelRole) -> dict[str, str]:
@@ -91,12 +130,19 @@ def _role_extra(role: ChannelRole) -> dict[str, str]:
 MovableChannels = Annotated[list[str], Field(json_schema_extra=_role_extra(MOVABLE_ROLE))]
 """A list of channel names the plan drives to values."""
 
+TriggeredChannels = Annotated[list[str], Field(json_schema_extra=_role_extra(TRIGGERED_ROLE))]
+"""A list of channel names the plan fires, waits for and records."""
+
 ReadableChannels = Annotated[list[str], Field(json_schema_extra=_role_extra(READABLE_ROLE))]
 """A list of channel names the plan records at every point."""
 
 MovableChannel = Annotated[str, Field(json_schema_extra=_role_extra(MOVABLE_ROLE))]
 """One channel name the plan drives to values -- the single-channel form of
 `MovableChannels`, for a nested model holding one channel per entry."""
+
+TriggeredChannel = Annotated[str, Field(json_schema_extra=_role_extra(TRIGGERED_ROLE))]
+"""One channel name the plan fires, waits for and records -- the single-channel
+form of `TriggeredChannels`, for a nested model holding one channel per entry."""
 
 ReadableChannel = Annotated[str, Field(json_schema_extra=_role_extra(READABLE_ROLE))]
 """One channel name the plan records -- the single-channel form of
@@ -112,9 +158,60 @@ outermost annotation, so inside a union the role silently vanishes. Here the
 An unset (``None``) value simply contributes no channel -- `collect_channels`
 skips it, so nothing downstream needs to special-case absence."""
 
+OptionalTriggeredChannel = Annotated[
+    str | None, Field(json_schema_extra=_role_extra(TRIGGERED_ROLE))
+]
+"""`TriggeredChannel` for a parameter that may be left unset -- see
+`OptionalMovableChannel` for why the union lives inside the annotation."""
+
 OptionalReadableChannel = Annotated[str | None, Field(json_schema_extra=_role_extra(READABLE_ROLE))]
 """`ReadableChannel` for a parameter that may be left unset -- see
 `OptionalMovableChannel` for why the union lives inside the annotation."""
+
+
+FIXED_KEY: Final = "x-fixed"
+"""JSON-schema key marking a channel field whose value the plan states."""
+
+
+class _Only:
+    """A field validator that passes one value and refuses every other."""
+
+    def __init__(self, value: str | tuple[str, ...]) -> None:
+        self._value = value
+
+    def __call__(self, value: Any) -> Any:
+        given = value if isinstance(value, str) else tuple(value)
+        if given != self._value:
+            raise PydanticCustomError(
+                "fixed_field", "the plan fixes this field; it takes no value but the plan's own"
+            )
+        return value
+
+
+def fixed(channels: str | Sequence[str]) -> Any:
+    """The default of a channel field the plan states and no operator chooses.
+
+    *channels* is the field's whole value: one name for a single-channel type,
+    the list of names for a list type. The field keeps its role, so the
+    channels are declared exactly as typed ones are. Two things are added:
+
+    - the field's own validation refuses any value but *channels* (an error of
+      type ``fixed_field``), wherever the model judges a value: a typed draft
+      value, a queued set, the worker's validation of an item;
+    - the field's JSON schema carries `FIXED_KEY`, which the form reads to
+      draw no control.
+
+    The mark decides who chooses the value, never what is checked: every check
+    of a run reads the channels its arguments state.
+    """
+    stated = channels if isinstance(channels, str) else tuple(channels)
+    default = stated if isinstance(stated, str) else list(stated)
+    info = FieldInfo(default=default, json_schema_extra={FIXED_KEY: True})
+    # Field metadata is what pydantic applies to the field's type, so the
+    # refusal travels with the field into the model and into any adapter built
+    # from it (pinned by this module's tests).
+    info.metadata.append(AfterValidator(_Only(stated)))
+    return info
 
 
 # ---------------------------------------------------------------------------
@@ -134,7 +231,7 @@ multiply it.
 def _field_role(field: FieldInfo) -> ChannelRole | None:
     """The role *field* declares, or ``None`` if it declares none.
 
-    Anything other than one of the two known roles reads as no declaration: a
+    Anything other than one of the three known roles reads as no declaration: a
     field carrying a misspelled role is a field whose channels no consumer
     collects, which is the direction this has to fail.
     """
@@ -144,10 +241,9 @@ def _field_role(field: FieldInfo) -> ChannelRole | None:
         # time and cannot be read statically; no role type uses one.
         return None
     role = extra.get(CHANNEL_ROLE_KEY)
-    if role == MOVABLE_ROLE:
-        return MOVABLE_ROLE
-    if role == READABLE_ROLE:
-        return READABLE_ROLE
+    for known in (MOVABLE_ROLE, TRIGGERED_ROLE, READABLE_ROLE):
+        if role == known:
+            return known
     return None
 
 
@@ -267,7 +363,8 @@ def collect_channels(model_cls: type[BaseModel], params: Any, role: ChannelRole)
 
 
 def declared_channels(model_cls: type[BaseModel], params: Any) -> list[str]:
-    """Every channel *params* supplies under ANY role -- movable first, deduped.
+    """Every channel *params* supplies under ANY role -- movable, then triggered,
+    then readable, deduped.
 
     `collect_channels` for consumers that need the plan's whole claim rather
     than one role of it. The worker sides use it as a *bound*: the device
@@ -278,15 +375,84 @@ def declared_channels(model_cls: type[BaseModel], params: Any) -> list[str]:
     `ChannelRole` widens both at once, where two open-coded unions would widen
     whichever one someone remembered.
 
-    A channel declared under both roles appears once, at its movable position.
+    A channel declared under several roles appears once, at its first position.
     A model declaring no roles contributes nothing, exactly as `collect_channels`
     does, so a plan file with no ``PARAMS`` bounds itself to no devices at all.
     """
     ordered: dict[str, None] = {}
-    for role in (MOVABLE_ROLE, READABLE_ROLE):
+    for role in (MOVABLE_ROLE, TRIGGERED_ROLE, READABLE_ROLE):
         for name in collect_channels(model_cls, params, role):
             ordered.setdefault(name, None)
     return list(ordered)
+
+
+def _is_fixed(field: FieldInfo) -> bool:
+    """Whether *field*'s schema carries the `fixed` mark."""
+    extra = field.json_schema_extra
+    return isinstance(extra, dict) and extra.get(FIXED_KEY) is True
+
+
+def _holds_its_value(field: FieldInfo) -> bool:
+    """Whether *field* refuses every value but one, as `fixed` makes it."""
+    return any(
+        isinstance(item, AfterValidator) and isinstance(item.func, _Only) for item in field.metadata
+    )
+
+
+def fixed_fields(model_cls: type[BaseModel]) -> list[str]:
+    """The names of *model_cls*'s own fields the plan fixes, in declaration order."""
+    return [name for name, field in model_cls.model_fields.items() if _is_fixed(field)]
+
+
+def _nested_fixed(
+    model_cls: type[BaseModel], prefix: str, seen: frozenset[type[BaseModel]]
+) -> Iterator[str]:
+    """The path of every fixed field on a model nested in *model_cls*."""
+    for name, field in model_cls.model_fields.items():
+        for nested, through_container in _nested_models(field.annotation, through_container=False):
+            if nested in seen:
+                continue
+            sub_prefix = f"{prefix}{name}[]." if through_container else f"{prefix}{name}."
+            for sub_name, sub_field in nested.model_fields.items():
+                if _is_fixed(sub_field):
+                    yield f"{sub_prefix}{sub_name}"
+            yield from _nested_fixed(nested, sub_prefix, seen | {nested})
+
+
+def check_fixed_fields(model_cls: type[BaseModel]) -> None:
+    """Refuse *model_cls* if a field it fixes is one the mark cannot hold for.
+
+    A fixed field is a channel field of the model itself, made by `fixed`:
+
+    - it declares a role, because only a channel has to be a parameter to be
+      reached; any other constant is a constant of the plan file;
+    - its value is stated through `fixed`, because that is what makes the
+      field refuse every other value; the schema mark alone hides a field the
+      model does not hold;
+    - it is the model's own field, because the form hides the model's own
+      fields; a nested model's field is drawn inside its parent's control.
+
+    Raises:
+        ValueError: naming the first such field and what it lacks.
+    """
+    for name, field in model_cls.model_fields.items():
+        if not _is_fixed(field):
+            continue
+        if _field_role(field) is None:
+            raise ValueError(
+                f"PARAMS field {name!r} is fixed but declares no channel role: only a channel "
+                f"field can be fixed, any other constant belongs in the plan file"
+            )
+        if not _holds_its_value(field):
+            raise ValueError(
+                f"PARAMS field {name!r} is fixed but states no value: give it its channels "
+                f"as fixed(...)"
+            )
+    for path in _nested_fixed(model_cls, "", frozenset({model_cls})):
+        raise ValueError(
+            f"PARAMS field {path!r} is fixed on a nested model: a fixed channel field must be "
+            f"an own field of PARAMS"
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -294,8 +460,15 @@ def declared_channels(model_cls: type[BaseModel], params: Any) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
-def scan_metadata(movable: Sequence[str], readable: Sequence[str], points: int) -> dict[str, Any]:
-    """Standard run metadata for a plan that moves *movable* and reads *readable*.
+def scan_metadata(
+    movable: Sequence[str],
+    readable: Sequence[str],
+    points: int,
+    *,
+    triggered: Sequence[str] = (),
+) -> dict[str, Any]:
+    """Standard run metadata for a plan that moves *movable*, triggers *triggered*
+    and reads *readable*.
 
     A plan passes the result as the ``md`` of its own run decorator, and the run
     it opens then carries the same standard description a stock scan carries.
@@ -306,8 +479,10 @@ def scan_metadata(movable: Sequence[str], readable: Sequence[str], points: int) 
     **This function is the only place in the codebase that spells those keys.**
     Everywhere else -- authoring, error messages, docs, this module's own
     parameter names -- speaks the capability vocabulary a plan author uses:
-    *movable* channels are the ones the plan drives to values, *readable*
-    channels the ones it records. Consumers that need a role read it from the
+    *movable* channels are the ones the plan drives to values, *triggered*
+    channels the ones it fires and records, *readable* channels the ones it
+    records. A triggered channel is recorded, so it is described beside the
+    readable ones. Consumers that need a role read it from the
     declaration via `channel_roles`/`collect_channels`, never from these keys.
 
     Deliberately not emitted:
@@ -326,21 +501,27 @@ def scan_metadata(movable: Sequence[str], readable: Sequence[str], points: int) 
         movable: Channel names the plan drives, in the order it drives them.
         readable: Channel names the plan records at every point.
         points: Total points the run will emit, counting every sweep.
+        triggered: Channel names the plan fires, waits for and records.
 
     Raises:
-        ValueError: if either channel list is empty or *points* is below one.
-            A run that moves nothing, reads nothing, or produces no points is an
-            authoring mistake worth failing on rather than a run worth opening.
+        ValueError: if the plan neither moves nor triggers a channel, records
+            none, or *points* is below one. Such a run is an authoring mistake
+            worth failing on rather than a run worth opening.
     """
-    if not movable:
-        raise ValueError("scan_metadata needs at least one movable channel (the plan drives none)")
-    if not readable:
-        raise ValueError("scan_metadata needs at least one readable channel (the plan reads none)")
+    if not movable and not triggered:
+        raise ValueError(
+            "scan_metadata needs at least one movable or triggered channel "
+            "(the plan drives and triggers none)"
+        )
+    if not readable and not triggered:
+        raise ValueError(
+            "scan_metadata needs at least one readable or triggered channel (the plan records none)"
+        )
     if points < 1:
         raise ValueError(f"scan_metadata needs at least one point, got {points}")
     return {
         "motors": list(movable),
-        "detectors": list(readable),
+        "detectors": [*triggered, *readable],
         "num_points": int(points),
     }
 
@@ -382,6 +563,27 @@ def resolve_column(channel_name: str, columns: Iterable[str]) -> str | None:
         if fallback is None and column.startswith(prefix):
             fallback = column
     return fallback
+
+
+def device_columns(
+    name: str, columns: Iterable[str], objects: Mapping[str, Sequence[str]]
+) -> list[str]:
+    """The data columns holding declared *name*'s readings, in recorded order.
+
+    A declared name reaches the data as its own column (a settable, a readable,
+    a mock: `resolve_column`), or, for a device whose data keys are other names
+    (a detector, recorded under its results' addresses), as the columns the run
+    recorded under it: *objects* is the run's map of each device to its data
+    keys, as its descriptors state it (``object_keys``). A name with its own
+    column never reads *objects*. ``[]`` means the run's data holds nothing for
+    *name*.
+    """
+    columns = list(columns)
+    own = resolve_column(name, columns)
+    if own is not None:
+        return [own]
+    present = set(columns)
+    return [key for key in objects.get(name, ()) if key in present]
 
 
 SETPOINT_KEY_SUFFIX: Final = "_setpoint"
@@ -442,7 +644,9 @@ def validate_field_value(model: type[BaseModel], key: str, value: Any) -> Any:
     field = model.model_fields.get(key)
     if field is None:
         raise KeyError(key)
-    adapter: TypeAdapter[Any] = TypeAdapter(Annotated[field.annotation, field])
+    # `Any`: a type checker cannot read an annotation put together at runtime.
+    declared: Any = Annotated[field.annotation, field]
+    adapter: TypeAdapter[Any] = TypeAdapter(declared)
     return adapter.dump_python(adapter.validate_python(value), mode="json")
 
 

@@ -13,10 +13,6 @@
     way. With none declared it emits nothing and this file renders exactly
     as it did before the axis existed. -#}
 {%- import "services/_env_axis.j2" as hostenv -%}
-{#- The site's build settings — a proxy CA, pip's bypass list, an internal
-    package index — are rendered by the shared macro rather than spelled out
-    per template, so every image OSPREY builds is handed the same set. -#}
-{%- import "services/_site_image_args.j2" as site -%}
 {#- The own-image build gate, elected once across the instances below. -#}
 {%- import "services/_own_image.j2" as own -%}
 {#- The INSTANCE axis. An instance is one soft-IOC container — one simulated
@@ -24,8 +20,8 @@
     instance.
 
     A project has ONE unless its build profile set
-    `virtual_accelerator.live_standin`, in which case the build wrote a second
-    `services.live_standin` block beside `services.virtual_accelerator` and
+    `virtual_accelerator.standin`, in which case the build wrote a second
+    `services.standin` block beside `services.virtual_accelerator` and
     appended it to `deployed_services`. Instance 1 keeps the historical
     `virtual_accelerator` key so a single-instance deployment renders
     byte-for-byte what it rendered before this axis existed; instance 2 is
@@ -44,9 +40,9 @@
     config.yml but not deployed cannot conjure a second container; that is the
     same membership rule every other service here is gated on. -#}
 {%- set instance_keys = ['virtual_accelerator'] -%}
-{%- if 'live_standin' in deployed_services %}{% set _ = instance_keys.append('live_standin') %}{% endif -%}
+{%- if 'standin' in deployed_services %}{% set _ = instance_keys.append('standin') %}{% endif -%}
 # The virtual-accelerator service owns the PyAT-backed EPICS soft-IOC (see
-# src/osprey/services/virtual_accelerator/). Its image is built from the
+# the osprey.services.virtual_accelerator package). Its image is built from the
 # Dockerfile beside this file unless services.virtual_accelerator.image names a
 # different image, which this file then runs as named with no build.
 # OSPREY_VA_IMAGE names one for a single shell (e.g.
@@ -64,11 +60,12 @@
 {%- if instance_keys | length > 1 %}
 #
 # THIS DEPLOYMENT RENDERS TWO INSTANCES. `virtual-accelerator` is the machine
-# this project runs against; `live-standin` stands in for the live target, so
+# this project runs against; `standin` stands in for the live target, so
 # a session can rehearse against that machine's shape without touching it. They
 # run one image, built at most once, on distinct Channel Access ports, reading the same
-# simulator view and the same active scenarios; each appends its model logs to
-# its own directory.
+# simulator view. Each has an active scenario set of its own, so one can run the
+# clean model while the other runs a set of errors, and each appends its model
+# logs to its own directory.
 {%- endif %}
 {#- The BUILDER instance: the first, in render order, whose own image is the one
     OSPREY builds (unset, or equal to `osprey_images.va`). A null block reads
@@ -84,7 +81,7 @@ services:
     spelling is decided once, here, instead of in a dozen interpolations.
 
     `instance` is the compose-safe form of the service key
-    (`virtual-accelerator`, `live-standin`) and names both the compose service
+    (`virtual-accelerator`, `standin`) and names both the compose service
     — which is how in-network consumers reach the IOC over Channel Access — and
     the container.
 
@@ -135,18 +132,21 @@ services:
       # directory — the deployment REPO ROOT (`--project-directory <repo>`, see
       # compose_generator.compose_base_cmd) — never this file's own subdir. So
       # render output is addressed under build/, and the repo's own zones by
-      # their plain names (data/, .env).
+      # their plain names (var/, .env).
       context: ./build/services/virtual_accelerator
       dockerfile: Dockerfile
       args:
-        OSPREY_VERSION: "{{ osprey_version | default('') }}"
-        OSPREY_PROJECT_NAME: "{{ osprey_labels.project_name }}"
-{{- site.build_args(site_image_build_args | default({})) }}
-{% if dev_mode | default(false) %}
-        OSPREY_DEV: "1"
+{#- The VA image's build args, one `NAME: "VALUE"` line each, in the order
+    the identity holds them: osprey.deployment.engine_image.VAImageIdentity is
+    their one home, shared with the builds that run outside compose. #}
+{%- for name, value in va_image.build_args.items() if name not in ("OSPREY_DEV", "OSPREY_PIP_PRE") %}
+        {{ name }}: {{ value | string | tojson }}
+{%- endfor %}
+{% if "OSPREY_DEV" in va_image.build_args %}
+        OSPREY_DEV: {{ va_image.build_args.OSPREY_DEV | tojson }}
 {% endif %}
-{%- if osprey_pip_pre | default(false) %}
-        OSPREY_PIP_PRE: "1"
+{%- if "OSPREY_PIP_PRE" in va_image.build_args %}
+        OSPREY_PIP_PRE: {{ va_image.build_args.OSPREY_PIP_PRE | tojson }}
 {%- endif %}
 {%- endif %}
 {%- if loop.first %}
@@ -202,10 +202,10 @@ services:
       # How often the composite ticks, in seconds: the config key
       # `simulation.tick_s`, rendered here by compose_generator. Not a host
       # passthrough, so the tick is the one the config states.
-      VA_POLL_INTERVAL_S: "{{ va_tick_s }}"
+      VA_TICK_S: "{{ va_tick_s }}"
       # How often the composite's timed passes run between ticks, in seconds:
       # the config key `simulation.fast_tick_s`, rendered the same way.
-      VA_FAST_INTERVAL_S: "{{ va_fast_tick_s }}"
+      VA_FAST_TICK_S: "{{ va_fast_tick_s }}"
       # Where the IOC polls active_scenarios — the second mount below, not the
       # build-owned data dir.
       VA_STATE_DIR: /state/simulation
@@ -215,8 +215,8 @@ services:
     # the deployment repo root — so each is spelled from there.
     #
     # The simulator view comes from the OUTPUT zone, `build/data`, and not from
-    # a source `data/` tree: `osprey build` writes `simulator/addresses.json`
-    # and `simulator/served_models.json` into the render, and the entrypoint
+    # the source zone: `osprey build` writes `simulator/addresses.json`
+    # and `simulator/simulated_models.json` into the render, and the entrypoint
     # reads them under VA_DATA_DIR (default `/data`). Read-only: the IOC never
     # writes the view.
     #
@@ -229,13 +229,15 @@ services:
     # appends `<model>.log` under `/var/simulator`. The host directory is
     # provisioned setgid and group-writable before compose runs, so the agent
     # containers that mount it too can append to the same files.
-{#- BOTH instances read the SAME view and the SAME scenario state: a scenario
-    applied on the host is meant to be observable on every machine this
-    deployment runs. Each writes its logs to its OWN directory, so a reader
-    can tell which machine a record came from by where it sits. #}
+{#- BOTH instances read the SAME view. Each reads its OWN scenario state, at the
+    one container path, so the two machines of one deployment can run different
+    sets (`osprey sim apply --target` names whose), and each writes its logs to
+    its OWN directory, so a reader can tell which machine a record came from by
+    where it sits. The comments emitted above stay as a deployment with one
+    instance has always rendered them. #}
     volumes:
       - ./build/data:/data:ro
-      - {{ osprey_state_mount_source }}:/state/simulation:ro
+      - {{ osprey_state_mount_sources[instance_key] }}:/state/simulation:ro
       - {{ osprey_simulator_log_sources[instance_key] }}:/var/simulator
     networks:
       - osprey-network

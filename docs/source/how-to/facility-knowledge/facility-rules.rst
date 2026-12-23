@@ -5,10 +5,10 @@ Facility Rules
 ==============
 
 The always-in-context tier of :doc:`Facility Knowledge <index>`
-is the set of Markdown rules under the project's ``.claude/rules/`` directory.
-They load into the main agent's context at the start of every session, the same
-way ``CLAUDE.md`` does. Several of them carry facility-specific operating
-context.
+is the set of Markdown rules the build places in the agent's instructions
+(``CLAUDE.md``, and the helpers and skills that need them). Those in
+``CLAUDE.md`` are in the agent's context from the start of every session.
+Several of them carry facility-specific operating context.
 
 To change a rule, see `Changing a rule`_.
 
@@ -30,7 +30,7 @@ What the ``demo`` preset ships
      - Yes
    * - ``control-system-safety.md``
      - Which control protocol the deployment's connector speaks (EPICS Channel
-       Access, DOOCS, Tango) and the required ``osprey.runtime`` write path.
+       Access, DOOCS, Tango, OPC UA) and the required ``osprey.runtime`` write path.
      - Yes
    * - ``timezone.md``
      - The facility timezone used to interpret timestamps.
@@ -41,43 +41,32 @@ What the ``demo`` preset ships
    * - ``error-handling.md``
      - Error taxonomy and response protocol for tool failures.
      - Customizable
-   * - ``artifacts.md``, ``python-execution.md``, ``workflows.md``
-     - Generic operating rules — artifact reuse, code execution, and
-       task planning/delegation.
+   * - ``artifacts.md``, ``workflows.md``
+     - Generic operating rules — artifact reuse, and task
+       planning/delegation.
      - No
 
-Some rules render conditionally: ``data-visualization.md`` is generated only
-when the ``data-visualizer`` agent is *not* enabled (the agent carries its own
-plotting guidance, and the ``demo`` preset enables it — so a
-default project has no such rule file), and ``timezone.md`` only appears when
-``system.timezone`` is set.
+``timezone.md`` is generated only when ``system.timezone`` is set.
 
-A build profile can add rules of its own. Any rule without ``paths`` frontmatter
-loads unconditionally at session start.
+A rule file of the deployment's own, ``agent/rules/<name>.md``, is placed without
+being listed. Its frontmatter may set ``audience``, ``read``, ``description``
+and ``logins``; a ``paths`` key, or any other, is refused by ``osprey build``.
 
 
 Test IOC port isolation
 =======================
 
-``test-ioc-safety`` is a packaged rule the ``demo`` preset selects
-by default (it renders only where the deployment's connector speaks Channel
-Access). For other profiles, add it to the ``rules:`` list when the project runs
-an EPICS soft IOC for testing:
+``test-ioc-safety`` is a packaged skill; no profile selects it. The agent
+opens it before it starts, stops or configures a test IOC, wherever the
+deployment's connector speaks Channel Access: an EPICS machine, the served
+virtual accelerator, the live stand-in. Under any other connector the agent is
+not given it.
 
-.. code-block:: yaml
-
-   rules:
-     - test-ioc-safety   # mandatory port isolation for a test soft IOC
-
-It renders wherever the deployment's connector speaks Channel Access: an EPICS
-machine, the served virtual accelerator, the live stand-in. Under any other
-connector it renders empty and the build drops the file.
-
-The rule exists because EPICS Channel Access broadcasts on UDP by default. A
+The skill exists because EPICS Channel Access broadcasts on UDP by default. A
 ``softIoc`` started with no port configuration binds to UDP 5064 (server) and
 5065 (beacon) and beacons to the broadcast address — where every real IOC on the
 network sees it. A test PV whose name collides with a production PV can then
-route a read to the wrong value, or a write to real hardware. The rule tells the
+route a read to the wrong value, or a write to real hardware. The skill tells the
 agent to refuse any test-IOC action that does not satisfy all six of:
 
 #. CAS ports outside the 5064–5076 production range (default ``59064``/``59065``).
@@ -92,7 +81,7 @@ agent to refuse any test-IOC action that does not satisfy all six of:
 #. DB files within the EPICS parser's limits — DESC fields at most 39 ASCII
    characters, no multibyte characters, and no ``$(...)`` even inside comments.
 
-The rule carries the startup-script pattern, the client-side environment, a
+The skill carries the startup-script pattern, the client-side environment, a
 pre-flight validation snippet, and the shutdown sequence, so the agent has a
 concrete correct procedure rather than a prohibition alone.
 
@@ -100,31 +89,34 @@ concrete correct procedure rather than a prohibition alone.
 Changing a rule
 ===============
 
-There are two ways to edit a rule.
+**Edit the Markdown in your repository.** Each rule the agent reads is built
+into the instructions under ``build/``, and ``build/`` is disposable, so edit
+the copy in your repo:
 
-**Edit the Markdown directly.** Each rule the agent loads is a file under
-``build/.claude/rules/``, and ``build/`` is disposable, so edit the copy in
-your repo:
-
-* **The facility description is yours.** Edit ``rules/facility.md`` in your
-  repo. ``osprey init`` writes it there and lists it as ``rules/facility``, so
-  every build copies it into the render.
+* **The facility description is yours.** Edit ``agent/rules/facility.md`` in your
+  repo. ``osprey init`` writes it there, and every build places its text in
+  the instructions; no list in ``profile.yml`` names it.
 * **The framework-generated rules are re-rendered.** ``osprey build`` writes
   them again from the framework. To keep an edit to one of those, claim it
   into the profile first with ``osprey scaffold claim rules/safety``
   (:ref:`profile-claim`).
+* **A rule of your own** is a new file in ``agent/rules/``, placed for every
+  login unless its frontmatter says otherwise
+  (:ref:`profile-instruction-text`).
 
-**Through the web terminal.** ``osprey web`` exposes the agent's ``.claude/``
-files in the browser: edit a rule in the setup editor, or use the scaffold
-gallery to override a framework-generated rule (which claims it for you). See
-:doc:`../web-terminal/operate`.
+From a web terminal, the settings page shows each instruction text as the
+assistant reads it, and a login can request a change to a part of one in
+place; the assistant can also draft a change with its ``draft_setting_change``
+tool. The admin answers either under **Incoming change requests**, and an
+accepted change reaches the repository through a pull request
+(:ref:`web-terminal-text-change-requests`).
 
 Answer provenance (verify-first)
 ================================
 
-Beyond the ``.claude/rules/`` files, the agent's *answer posture* is set by two
-framework-generated artifacts — the ``control-operator`` output-style and the
-generated ``CLAUDE.md``. Both instruct the agent to answer **verify-first**:
+Beyond the facility rules, the agent's *answer posture* is set by the
+``identity`` instruction text, which every session reads, the main session and
+every helper alike. It tells the agent to answer **verify-first**:
 
 * For a factual question it queries the appropriate tool or source first, and
   leads with that result, naming the source.
@@ -135,17 +127,12 @@ generated ``CLAUDE.md``. Both instruct the agent to answer **verify-first**:
   the sources it used and a brief confidence/scope note. Single reads stay
   terse.
 
-Because it ships in framework-generated artifacts, the claimed-artifact caveat
-from `Changing a rule`_ applies. A deployment that has ``osprey scaffold
-claim``ed ``CLAUDE.md`` (``claude-md``) or the ``control-operator`` output-style
-keeps its own copy and will **not** pick up this behavior on the next
-``osprey build``. To adopt it, review the framework version and either merge it
-by hand or unclaim and rebuild:
-
-.. code-block:: console
-
-   $ osprey scaffold diff output-styles/control-operator     # framework vs. yours
-   $ osprey scaffold unclaim output-styles/control-operator  # then: osprey build
+A repo that holds its own ``agent/rules/identity.md`` (claimed with ``osprey
+scaffold claim rules/identity``) builds that copy in place of OSPREY's text, so
+a later change to the bundled wording does **not** reach it; every ``osprey
+build`` then reports that the copy is based on an older OSPREY text. Compare the
+copy with the framework text and merge by hand, or delete the copy and rebuild to
+take OSPREY's wording again.
 
 
 .. seealso::

@@ -151,7 +151,7 @@ export async function handleCreateEntry(e) {
 
   if (submitBtn) {
     submitBtn.disabled = true;
-    submitBtn.innerHTML = '<span class="spinner"></span> Saving...';
+    submitBtn.textContent = 'Saving…';
   }
 
   try {

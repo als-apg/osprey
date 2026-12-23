@@ -73,6 +73,7 @@ from tests.interfaces._browser import (
     wait_for_dock_settled,
     wait_for_page_ready,
 )
+from tests.interfaces._hub import single_user_config
 from tests.interfaces._panel_launch import publish_artifact_url
 from tests.interfaces.web_terminal._surface import arm_terminal_tab
 from tests.mcp_server.conftest import assert_raises_error, get_tool_fn
@@ -245,7 +246,10 @@ def _hub(tmp_path: Path) -> Iterator[Hub]:
         )
         from osprey.interfaces.web_terminal.app import create_app
 
-        app = create_app(shell_command=[sys.executable, "-c", _KEYS_SHELL, str(keys_log)])
+        app = create_app(
+            config_path=str(single_user_config(tmp_path)),
+            shell_command=[sys.executable, "-c", _KEYS_SHELL, str(keys_log)],
+        )
         base_url = stack.enter_context(run_app_server(app))
         app.state.project_cwd = str(tmp_path)
         app.state.visible_panels = ["artifacts", *all_keys]

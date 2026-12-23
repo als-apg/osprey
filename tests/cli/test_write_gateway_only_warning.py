@@ -32,7 +32,7 @@ def _gateway_warnings(warnings: list[str]) -> list[str]:
 def test_write_gateway_only_machine_warns_through_the_build_path() -> None:
     config = _config({"epics": {"gateways": {"write_access": WRITE_GATEWAY}}})
 
-    (warning,) = _gateway_warnings(deploy_aware_config_warnings(None, config))
+    (warning,) = _gateway_warnings(deploy_aware_config_warnings(None, config, groups=()))
 
     assert "control_system.connector.epics" in warning
     assert "network" in warning
@@ -45,7 +45,7 @@ def test_dotted_spelling_warns_the_same() -> None:
         "control_system.connector.epics.gateways.write_access.address": "gw.example.org",
     }
 
-    (warning,) = _gateway_warnings(deploy_aware_config_warnings(None, config))
+    (warning,) = _gateway_warnings(deploy_aware_config_warnings(None, config, groups=()))
 
     assert "control_system.connector.epics" in warning
 
@@ -55,7 +55,7 @@ def test_both_gateways_draw_no_warning() -> None:
         {"epics": {"gateways": {"write_access": WRITE_GATEWAY, "read_only": READ_GATEWAY}}}
     )
 
-    assert _gateway_warnings(deploy_aware_config_warnings(None, config)) == []
+    assert _gateway_warnings(deploy_aware_config_warnings(None, config, groups=())) == []
     assert write_gateway_only_warnings(config) == []
 
 

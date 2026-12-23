@@ -27,7 +27,7 @@ from osprey_connectors.identity import acting_identity
 from osprey_connectors.write_target import KIND_BANNERS
 from osprey_connectors_tests._harness import write_control_context, write_server_report
 from osprey_connectors_tests._harness._control_context_fixtures import SELF_OWNER
-from tests.interfaces._browser import wait_for_page_ready
+from tests.interfaces._browser import wait_for_page_ready, wait_for_pointer
 from tests.interfaces._hub import LONG_LIVED_SHELL, hub_server
 from tests.interfaces.web_terminal._control_context import read_record
 from tests.interfaces.web_terminal._surface import arm_terminal_tab
@@ -115,7 +115,7 @@ ENDPOINT_TARGET = "live"
 #: ``data-target-kind`` speaks in these words, never in target names.
 KINDS = {
     "live": "real",
-    "va": "simulator",
+    "va": "virtual",
     "standin": "real",
 }
 
@@ -136,13 +136,13 @@ LABELS = {target: KIND_BANNERS[kind] for target, kind in KINDS.items()}
 #: never the labels above.
 NAMES = {
     "live": "Live",
-    "va": "Simulator",
+    "va": "Virtual",
     "standin": "Rehearsal",
 }
 
 #: The per-target display block a live controls server publishes to make the
 #: stand-in the rehearsal (C-KIND). Planted by ``chip_hub(rehearsal=True)``.
-REHEARSAL_STANDIN = {POSTURE_TARGET: {"machine_kind": "rehearsal"}}
+REHEARSAL_STANDIN = {POSTURE_TARGET: {"target_kind": "rehearsal"}}
 
 #: The three positions of a machine's write switch, lowest first. The order is
 #: the switch's own: a move up is a widening (it confirms), a move down a
@@ -182,7 +182,7 @@ def write_config(
     readonly login on an otherwise writable deployment.
 
     Mirrors the render ``test_posture_get_contract.py`` pins the route's own
-    answers against: ``epics`` is the facility's own machine, ``live_standin``
+    answers against: ``epics`` is the facility's own machine, ``standin``
     the co-deployed stand-in, ``virtual_accelerator`` the simulator — three
     connector blocks, therefore three targets and three rows.
 
@@ -203,7 +203,7 @@ def write_config(
     write_gateway = {"address": "gw", "port": WRITE_PORT, "use_name_server": True}
     standin_gateway = {"address": "localhost", "port": STANDIN_PORT, "use_name_server": True}
     section: dict[str, Any] = {
-        "type": "live_standin",
+        "type": "standin",
         # The deployment's write tier (PR-3): only ``"allowed"`` arms.
         "writes": writes,
         "limits_checking": {"enabled": True, "mode": "exclusive"},
@@ -224,7 +224,7 @@ def write_config(
                                 "write_access": dict(write_gateway),
                             },
                         },
-                        "live_standin": {
+                        "standin": {
                             "probe_channel": "SR:PROBE",
                             "gateways": {
                                 "read_only": dict(standin_gateway),
@@ -237,8 +237,14 @@ def write_config(
                         },
                     },
                 },
-                "services": {"live_standin": {"port": STANDIN_PORT}},
-                "deployed_services": ["virtual_accelerator", "live_standin"],
+                "services": {"standin": {"port": STANDIN_PORT}},
+                "deployed_services": ["virtual_accelerator", "standin"],
+                # A single-user desk: the terminal and the admin switches are
+                # each off unless the config turns them on.
+                "web": {
+                    "terminal": True,
+                    "config_panel": {"enabled": True},
+                },
             }
         ),
         encoding="utf-8",
@@ -601,15 +607,8 @@ def settled_chip(
         "data-enforceable", str(enforceable).lower(), timeout=TIMEOUT
     )
 
-    # The pointer is written by the surface that owns the session — here the
-    # terminal's own confirmation — and the chip settles on two local reads, ahead of either. A
-    # single read here would be a read of whatever had happened by then.
-    page.wait_for_function(
-        "() => Boolean(localStorage.getItem('osprey-pty-session'))", timeout=TIMEOUT
-    )
-
-    session_id = page.evaluate("() => localStorage.getItem('osprey-pty-session')")
-    return page, session_id
+    # The terminal's own confirmation writes the pointer, after the chip has settled.
+    return page, wait_for_pointer(page)
 
 
 def open_popover(page: Page) -> None:

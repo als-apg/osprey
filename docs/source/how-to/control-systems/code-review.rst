@@ -27,7 +27,7 @@ as the OSPREY agent and needs no setup of its own.
 Write your rules
 ================
 
-Every preset puts the reviewer's instructions at ``data/code_review/reviewer.md`` in your
+Every preset puts the reviewer's instructions at ``agent/code_review/reviewer.md`` in your
 project. It is deliberately short, and the reviewer judges only by what it says. It ships
 with one worked rule for the demo facility: a script that writes a storage-ring corrector
 must first read ``SR:BEAM:USER_MODE`` and stop if it is true. Replace that rule with your
@@ -36,10 +36,11 @@ write must follow. Every rule adds to the tokens of each review.
 
 The reviewer cannot look anything up, so a rule has to say what it needs: the channel name
 as the agent spells it, the limit, the state. The agent cannot edit this file, and a change
-to it counts from the next review on, with no rebuild. Settings → Review shows the rules and
-whether review is on; an admin-tier terminal (``web.config_panel.enabled``) bound to loopback
-or all addresses can turn it off there for its own sessions until it restarts, and every move
-and skipped review is audited.
+to it counts from the next review on, with no rebuild. **Settings** › **Checks** shows the rules and
+whether review is on; while review runs in this build, the admin login
+(``web.config_panel.enabled``) can turn it off there for its own login with the
+:ref:`switch under it <web-terminal-live-switches>`, and every move and skipped review is
+audited.
 
 Blocking or advisory
 ====================

@@ -103,6 +103,10 @@ Don't edit those, because the next command overwrites them:
      - both — the web terminals' password hashes and cookie-signing secrets,
        minted by the deploy, but also where you put an OIDC client id and
        secret by hand (multi-user deployments only; see :doc:`/how-to/web-terminal/multi-user/index`)
+   * - ``.env.dispatch-worker``
+     - machine — the env file every dispatch worker runs with: only the
+       variables a worker needs, generated from the chain (deployments with a
+       ``dispatch:`` block only; see :ref:`env-chain-dispatch-worker`)
    * - ``build/.env.merged``
      - machine — the chain collapsed into one file, for compose providers that
        accept only one
@@ -127,6 +131,36 @@ The generated ``.gitignore`` keeps all of them out of version control except
    .. code-block:: bash
 
       mv .env.production .env.users
+
+.. _env-chain-dispatch-worker:
+
+What a dispatch worker is handed
+--------------------------------
+
+A dispatch worker runs an agent with nobody watching, so whatever its
+container is handed, the agent can read. It is therefore never handed the
+chain itself, which holds every secret of the deployment. It runs with
+``.env.dispatch-worker`` instead, a file at the repository root, mode 0600,
+holding only:
+
+- what a web terminal on the worker's render is entitled to (the render a
+  worker's tier selects, otherwise the deployment's);
+- every variable a ``${NAME}`` or ``${NAME:-default}`` reference in that
+  render's ``config.yml``, ``.mcp.json`` or Claude Code settings names, such
+  as ``EPICS_CA_ADDR_LIST`` or a password inside a database address;
+- the worker's own settings, ``DISPATCH_*`` and ``RETENTION_DAYS``.
+
+It never holds a forge token (``CHANGE_PROPOSALS_*``, ``PANEL_BUILDER_*``) or a
+proxy variable, which reaches the worker by its own route (see
+:ref:`deployment-site-proxy`). A launch token reaches it only where the
+worker's render is entitled to one, never through a reference.
+
+``osprey build`` and every ``osprey up`` regenerate the file, and a changed
+value recreates the worker on the next ``osprey up``. A reference the chain
+does not set is left out. When the chain is the authority on images (local
+image-source mode), a reference to a variable outside the provider catalog
+fails the build and names it; with images from a registry it is a warning. A
+reference with a default never fails.
 
 What a deploy writes back
 -------------------------
@@ -219,6 +253,8 @@ values.
    not have it, and the agent says so once at start-up rather than failing. To
    adopt the role on an existing database, see :ref:`ariel-sql-readonly-role`.
 
+.. _deployment-site-proxy:
+
 Egress through a site proxy
 ---------------------------
 
@@ -232,35 +268,56 @@ through the same proxy, and in ``.env`` when this one differs:
    HTTPS_PROXY=http://proxy.example.com:8080
    NO_PROXY=localhost,127.0.0.1
 
-**Spell them in uppercase.** Two containers do not read the chain wholesale.
-They are handed these settings instead:
+**Every container gets them.** ``osprey up`` hands these settings to every
+container it starts: the bundled services, the event dispatcher and its
+workers, the chat bridges, application and MCP-server containers, your own
+service fragments, the login service and each per-user terminal. You do not
+list them per service, and a service's ``env:`` list does not need them.
 
-- the login service (``env_file`` ``.env.auth``);
-- each per-user terminal (``env_file`` the closed allowlist ``.env.users``).
+It works through one generated override. Each compose command OSPREY runs
+carries a file, ``build/osprey-proxy.<digest>.override.yml``, that sets the
+names in the ``environment:`` of every service the command's files define.
+(podman-compose gets the same entries merged into ``.osprey-compose.yml``.)
+The values in it are references such as ``${HTTPS_PROXY:-}``, so the proxy URL
+itself is never written to ``build/``.
 
-These rules apply to both containers:
+These rules apply to every container:
 
-- **Only the uppercase names are read.** A lowercase ``https_proxy`` in the
-  chain is not read, and reaches neither container.
-- **Both containers get both spellings.** Each setting that has a value
-  reaches them under its uppercase name and its lowercase twin. Both carry the
-  uppercase value.
-- **An empty setting is unset.** A setting with no value is not set in them at
-  all, under either spelling. So whatever the container runtime injects is
-  left alone; an empty lowercase name would turn the proxy off for that scheme.
+- **Spell them in uppercase. Only the uppercase names are read.** A lowercase
+  ``https_proxy`` in the chain is not handed on. ``osprey up`` warns when the
+  chain gives a lowercase name a value and its uppercase twin none. The
+  warning names the file and the variable; the value is left as written.
+- **Every container gets both spellings.** Each setting that has a value
+  reaches it under its uppercase name and its lowercase twin. Both carry the
+  uppercase value, because HTTP clients disagree about which spelling they
+  read.
+- **An empty setting is unset.** A setting with no value is not set at all,
+  under either spelling. So whatever the container runtime injects is left
+  alone; an empty lowercase name would turn the proxy off for that scheme. A
+  deployment that sets none of the three gets no override.
+- **The deployment's value wins.** The override is an explicit
+  ``environment:`` entry and comes after every rendered file. It outranks an
+  ``env_file:``, a value a template spells, and the proxy variables rootless
+  Podman copies into a container from the shell that ran ``osprey up``.
 - **Changes apply at the next** ``osprey up``. ``osprey up`` decides which
-  settings have a value each time it renders the stack. It reads its own
-  environment first, then the chain. Change one and run ``osprey up`` again.
+  settings have a value each time it runs. It reads its own environment
+  first, then the chain. Change one and run ``osprey up`` again.
 
-On a deployment that renders web terminals, ``osprey up`` warns when the chain
-gives a lowercase name a value and its uppercase twin none. The warning names
-the file and the variable; the value is left as written.
+**OSPREY adds your own services to** ``NO_PROXY``. Because every container
+honours the proxy, every call one container makes to another has to be on the
+bypass list. OSPREY knows those names, so each container is handed your
+``NO_PROXY`` followed by ``localhost``, ``127.0.0.1`` and every name a service
+of the deployment answers to on the compose network: its service key, its
+container name and its network aliases. The list is the same whether you
+start one service or the whole stack. Your own ``NO_PROXY`` keeps what only
+your site knows: internal hosts, domains and subnets.
 
-Both of those containers make calls of their own, which is why they get these
-settings. The login service fetches the identity provider's discovery document
-at the first login. The agent in a terminal reaches the model provider on every
-turn. On a proxied host without these names, those calls go out directly. The
-stack comes up and the health check is green, but the calls fail.
+Containers make calls of their own, which is why they get these settings. The
+login service fetches the identity provider's discovery document at the first
+login. The agent in a terminal reaches the model provider on every turn. A
+chat bridge reaches its chat platform. On a proxied host without these names,
+those calls go out directly. The stack comes up and the health check is green,
+but the calls fail.
 
 Nothing proxy-related belongs in ``.env.auth`` or ``.env.users``. Those files
 are a credential store and a generated allowlist. Proxy settings are
@@ -282,12 +339,8 @@ site-CA block ``osprey init`` writes into ``.env.shared`` is for the
 **A changed value lands at the next start.** These values are filled in when a
 container is created, so editing the chain does not reach a running stack.
 ``osprey up`` is what puts a new proxy into force. The value is interpolated
-into the sidecar's ``environment:``, so a changed value is a service-definition
-change:
-
-- Docker Compose recreates the login service and leaves the running terminals
-  alone.
-- podman-compose bounces the whole project.
+into every container's ``environment:``, so a changed value is a
+service-definition change, and the next ``osprey up`` recreates the containers.
 
 ``osprey restart`` also works, but it is a full stop-and-start on either
 provider, so every live web-terminal session drops. Pick the moment for it.

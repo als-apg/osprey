@@ -13,7 +13,8 @@ channels exist and which way they point; a ring/family/grammar opinion at this
 seam is what made a build report 144 devices for a 2908-channel machine. So the
 tests feed it addresses no address grammar would recognise and require every one
 of them through, and pin that the module's own text carries no partition
-vocabulary.
+vocabulary. The one name it refuses is one a run cannot record, holding ``.``
+or ``/``.
 
 The second is the readback rule: a settable names a readback only where the
 roster paired one. An unpaired setpoint has to reach the worker with no
@@ -24,7 +25,8 @@ pairing the roster did not make.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -34,37 +36,46 @@ import yaml
 import osprey.channel_roster as channel_roster
 from osprey.channel_roster import (
     ChannelRecord,
+    RosterResult,
     RosterSource,
     RosterSourceKind,
     registered_channels,
 )
 from osprey.services.bluesky_bridge import substrate_devices
+from osprey.services.bluesky_bridge.devices._specs_from_file import validate_device_document
 from osprey.services.bluesky_bridge.substrate_devices import (
     devices_document,
     write_devices_file,
 )
+from tests._census import census
 from tests._facility_file import write_demo_facility_file
-from tests.channel_roster.test_facade import DEMO_UNPAIRED, demo_readback
+from tests.channel_roster.test_facade import DEMO_UNPAIRED, demo_readback, is_demo_unpaired
 
-#: What the shipped demo tree holds, pinned alongside
-#: ``tests/channel_roster/test_facade.py``.
-DEMO_WRITES = 677
-DEMO_READS = 4088
+#: What the shipped demo tree holds, as the demo census states it.
+DEMO_WRITES = census("setpoints")
+DEMO_READS = census("readables")
 
 _SOURCE = RosterSource(
     kind=RosterSourceKind.FACILITY, path=Path("/data/facility.json"), spelled="facility.json"
 )
-_SCHEMA = "osprey.facility.bluesky_devices/1"
+_SCHEMA = "osprey.facility.bluesky_devices/2"
 
 
-def _write(address: str, readback: str | None = None) -> ChannelRecord:
+def _write(address: str, readback: str | None = None, **facts: Any) -> ChannelRecord:
     """A write-direction record, optionally carrying the readback pairing gave it."""
-    return ChannelRecord(address=address, source=_SOURCE, direction="write", readback=readback)
+    return ChannelRecord(
+        address=address, source=_SOURCE, direction="write", readback=readback, **facts
+    )
 
 
-def _read(address: str) -> ChannelRecord:
+def _read(address: str, **facts: Any) -> ChannelRecord:
     """A read-direction record."""
-    return ChannelRecord(address=address, source=_SOURCE, direction="read")
+    return ChannelRecord(address=address, source=_SOURCE, direction="read", **facts)
+
+
+def _roster(*records: ChannelRecord) -> RosterResult:
+    """The roster of ``records``."""
+    return RosterResult(records=records, source=_SOURCE)
 
 
 #: A roster slice covering every shape the document builder has to distinguish:
@@ -79,14 +90,214 @@ _RECORDS = (
 )
 
 
+#: The document of a roster that yields no device: every key, each list empty.
+_EMPTY = {"settables": [], "triggerables": [], "readables": [], "triggered_readables": []}
+
+
+def _carrying(facts: Mapping[str, Mapping[str, Any]]) -> RosterResult:
+    """The roster of ``_RECORDS``, each record carrying the facts ``facts`` names for it."""
+    return _roster(*(replace(record, **facts.get(record.address, {})) for record in _RECORDS))
+
+
 class TestDevicesDocument:
-    def test_both_top_level_keys_are_always_present(self) -> None:
-        """Even a facility that yields nothing gets both keys, so a caller can
-        see WHICH half came up empty instead of inferring it from a missing key."""
-        assert devices_document(()) == {"settables": [], "readables": []}
+    def test_a_command_with_a_completion_is_a_triggerable_and_no_settable(self) -> None:
+        command, status = "ES1:DET:MCA:01:ACQUIRE:SP", "ES1:DET:MCA:01:STATUS:ACQUIRE"
+        records = (
+            _write(command, readback=status, command=True, timeout_s=5.0, start_s=0.5),
+            _read(status, idle="FALSE"),
+        )
+
+        document = devices_document(_roster(*records))
+
+        assert document == {
+            "settables": [],
+            "triggerables": [
+                {
+                    "name": command,
+                    "command": command,
+                    "status": status,
+                    "idle": "FALSE",
+                    "timeout_s": 5.0,
+                    "start_window_s": 0.5,
+                }
+            ],
+            "readables": [{"name": status, "pv": status}],
+            "triggered_readables": [],
+        }
+        assert validate_device_document(document) == []
+
+    def test_a_command_without_a_completion_stays_a_settable(self) -> None:
+        command = "ES1:MOT:STAGE:01:STOP:SP"
+
+        document = devices_document(_roster(_write(command, command=True)))
+
+        assert document["settables"] == [{"name": command, "setpoint": command}]
+        assert document["triggerables"] == []
+
+    _POSITION, _POSITION_RB = "ES1:MOT:STAGE:01:POSITION:SP", "ES1:MOT:STAGE:01:POSITION:RB"
+    _MOVE, _MOVE_STATUS = "ES1:MOT:STAGE:01:MOVE:SP", "ES1:MOT:STAGE:01:STATUS:MOVE"
+
+    def _stage(self, start_s: float | None = None, **position: Any) -> tuple[ChannelRecord, ...]:
+        """A setpoint started by its move command, the command and both readbacks."""
+        return (
+            _write(self._POSITION, readback=self._POSITION_RB, started_by=self._MOVE, **position),
+            _write(
+                self._MOVE,
+                readback=self._MOVE_STATUS,
+                command=True,
+                timeout_s=10.0,
+                start_s=start_s,
+            ),
+            _read(self._POSITION_RB),
+            _read(self._MOVE_STATUS, idle="DONE"),
+        )
+
+    def test_a_positioner_carries_its_start_act(self) -> None:
+        document = devices_document(_roster(*self._stage(start_s=1, tolerance={"absolute": 0.01})))
+
+        (entry,) = document["settables"]
+        assert entry == {
+            "name": self._POSITION,
+            "setpoint": self._POSITION,
+            "readback": self._POSITION_RB,
+            "started_by": {
+                "command": self._MOVE,
+                "status": self._MOVE_STATUS,
+                "idle": "DONE",
+                "timeout_s": 10.0,
+                "start_window_s": 1.0,
+            },
+            "settle_tolerance": 0.01,
+        }
+        assert list(entry).index("started_by") == list(entry).index("readback") + 1
+        assert validate_device_document(document) == []
+
+    def test_an_act_without_a_start_window_writes_none(self) -> None:
+        command, status = "ES1:DET:MCA:01:ACQUIRE:SP", "ES1:DET:MCA:01:STATUS:ACQUIRE"
+        records = (
+            *self._stage(),
+            _write(command, readback=status, command=True, timeout_s=5.0),
+            _read(status, idle="FALSE"),
+        )
+
+        document = devices_document(_roster(*records))
+
+        (positioner,) = document["settables"]
+        (triggerable,) = document["triggerables"]
+        assert "start_window_s" not in positioner["started_by"]
+        assert "start_window_s" not in triggerable
+
+    def test_the_start_command_a_positioner_names_is_no_device(self) -> None:
+        document = devices_document(_roster(*self._stage()))
+
+        assert [entry["name"] for entry in document["settables"]] == [self._POSITION]
+        assert document["triggerables"] == []
+        assert [entry["name"] for entry in document["readables"]] == [
+            self._POSITION_RB,
+            self._MOVE_STATUS,
+        ]
+
+    _STOP = "ES1:MOT:STAGE:01:STOP:SP"
+
+    def _stopping_stage(self, *others: ChannelRecord) -> tuple[ChannelRecord, ...]:
+        """The stage with its setpoint stopped by its stop command, which is a write record."""
+        position, *rest = self._stage()
+        return (replace(position, stopped_by=self._STOP), *rest, _write(self._STOP), *others)
+
+    def test_a_positioner_carries_its_stop_channel(self) -> None:
+        document = devices_document(_roster(*self._stopping_stage()))
+
+        (entry,) = document["settables"]
+        assert entry["stopped_by"] == self._STOP
+        assert list(entry).index("stopped_by") == list(entry).index("started_by") + 1
+        assert validate_device_document(document) == []
+
+    def test_a_shared_stop_channel_is_no_device(self) -> None:
+        trim, trim_go = "ES1:MOT:STAGE:01:TRIM:SP", "ES1:MOT:STAGE:01:TRIM:GO"
+        second = _write(trim, started_by=trim_go, stopped_by=self._STOP)
+        go = _write(trim_go, readback=self._MOVE_STATUS, command=True, timeout_s=10.0)
+
+        document = devices_document(_roster(*self._stopping_stage(second, go)))
+
+        assert [entry["name"] for entry in document["settables"]] == [self._POSITION, trim]
+        assert [entry["stopped_by"] for entry in document["settables"]] == [self._STOP] * 2
+        assert document["triggerables"] == []
+
+    def test_every_top_level_key_is_always_present(self) -> None:
+        """Even a facility that yields nothing gets every key, so a caller can
+        see WHICH kind came up empty instead of inferring it from a missing key."""
+        assert devices_document(_roster()) == _EMPTY
+
+    _ACQUIRE, _BUSY = "ES1:DET:ACQ:SP", "ES1:DET:STATUS"
+    _COUNTS, _SPECTRUM = "ES1:DET:COUNTS:RB", "ES1:DET:SPECTRUM:WAVEFORM"
+
+    def _detector(self, timeout_s: float | None = 5.0) -> tuple[ChannelRecord, ...]:
+        return (
+            _write(self._ACQUIRE, readback=self._BUSY, command=True, timeout_s=timeout_s),
+            _read(self._BUSY, idle="FALSE"),
+            _read(self._COUNTS, unit="counts"),
+            _read(self._SPECTRUM, value_type="waveform", shape=(1024,)),
+        )
+
+    def test_the_document_always_carries_a_detectors_list(self) -> None:
+        detector = ("ES1-MCA01", self._ACQUIRE, [self._COUNTS, self._SPECTRUM])
+
+        document = devices_document(_roster(*self._detector()), detectors=[detector])
+
+        assert devices_document(_roster(*self._detector()))["triggered_readables"] == []
+        assert document["triggered_readables"] == [
+            {
+                "name": "ES1-MCA01",
+                "command": self._ACQUIRE,
+                "status": self._BUSY,
+                "idle": "FALSE",
+                "timeout_s": 5.0,
+                "results": [
+                    {"pv": self._COUNTS, "unit": "counts"},
+                    {"pv": self._SPECTRUM, "value_type": "waveform", "shape": [1024]},
+                ],
+            }
+        ]
+        assert document["settables"] == [] and document["triggerables"] == []
+        assert validate_device_document(document) == []
+
+    def test_a_detector_carries_its_start_window(self) -> None:
+        acquire, *rest = self._detector()
+        records = (replace(acquire, start_s=2.5), *rest)
+        detector = ("ES1-MCA01", self._ACQUIRE, [self._COUNTS])
+
+        document = devices_document(_roster(*records), detectors=[detector])
+
+        (entry,) = document["triggered_readables"]
+        assert (entry["timeout_s"], entry["start_window_s"]) == (5.0, 2.5)
+        assert validate_device_document(document) == []
+
+    def test_a_word_result_carries_its_words(self) -> None:
+        state = "ES1:DET:STATE"
+        records = (*self._detector(), _read(state, value_type="enum", options=("OK", "LOW")))
+
+        document = devices_document(
+            _roster(*records), detectors=[("ES1-MCA01", self._ACQUIRE, [state])]
+        )
+
+        (detector,) = document["triggered_readables"]
+        assert detector["results"] == [
+            {"pv": state, "value_type": "enum", "options": ["OK", "LOW"]}
+        ]
+        assert validate_device_document(document) == []
+
+    def test_a_detector_without_a_completion_writes_no_entry_and_hides_no_command(self) -> None:
+        detector = ("ES1-MCA01", self._ACQUIRE, [self._COUNTS])
+
+        document = devices_document(_roster(*self._detector(timeout_s=None)), detectors=[detector])
+
+        assert document["triggered_readables"] == []
+        assert document["settables"] == [
+            {"name": self._ACQUIRE, "setpoint": self._ACQUIRE, "readback": self._BUSY}
+        ]
 
     def test_every_write_record_is_a_settable_in_roster_order(self) -> None:
-        document = devices_document(_RECORDS)
+        document = devices_document(_roster(*_RECORDS))
 
         assert document["settables"] == [
             {
@@ -103,7 +314,7 @@ class TestDevicesDocument:
     def test_every_read_record_is_its_own_readable(self) -> None:
         """One device per readable channel, name and pv both the address --
         no pairing, no grouping, no field filter."""
-        document = devices_document(_RECORDS)
+        document = devices_document(_roster(*_RECORDS))
 
         assert document["readables"] == [
             {"name": "SR:MAG:COIL:01:CURRENT:RB", "pv": "SR:MAG:COIL:01:CURRENT:RB"},
@@ -113,26 +324,26 @@ class TestDevicesDocument:
     def test_unpaired_settable_carries_no_readback_key(self) -> None:
         """Absent (not null, not the setpoint restated): that is how the loader
         is told the device reads its setpoint back."""
-        document = devices_document((_write("A:B:C:SP"),))
+        document = devices_document(_roster(_write("A:B:C:SP")))
 
         assert document["settables"] == [{"name": "A:B:C:SP", "setpoint": "A:B:C:SP"}]
 
     def test_never_emits_a_null_readback(self) -> None:
-        document = devices_document(_RECORDS)
+        document = devices_document(_roster(*_RECORDS))
 
         assert all("readback" not in entry or entry["readback"] for entry in document["settables"])
 
     def test_a_readback_equal_to_the_setpoint_is_not_restated(self) -> None:
-        document = devices_document((_write("A:B:C:SP", readback="A:B:C:SP"),))
+        document = devices_document(_roster(_write("A:B:C:SP", readback="A:B:C:SP")))
 
         assert document["settables"] == [{"name": "A:B:C:SP", "setpoint": "A:B:C:SP"}]
 
     def test_a_record_with_no_direction_becomes_no_device(self) -> None:
         """An unknown direction is not silently demoted to a readable; the
         build refuses to stage a derived file rather than guess."""
-        document = devices_document((ChannelRecord(address="A:B:C", source=_SOURCE),))
+        document = devices_document(_roster(ChannelRecord(address="A:B:C", source=_SOURCE)))
 
-        assert document == {"settables": [], "readables": []}
+        assert document == _EMPTY
 
     def test_the_build_validator_accepts_what_the_producer_emits(self) -> None:
         """The producer and the build's refusal gate must agree: anything this
@@ -141,7 +352,7 @@ class TestDevicesDocument:
             validate_device_document,
         )
 
-        assert validate_device_document(devices_document(_RECORDS)) == []
+        assert validate_device_document(devices_document(_roster(*_RECORDS))) == []
 
 
 _SP = "SR:MAG:COIL:01:CURRENT:SP"
@@ -154,7 +365,7 @@ class TestTolerancesAndMotionBands:
 
     def test_an_absolute_tolerance_is_a_number_after_the_readback(self) -> None:
         document = devices_document(
-            _RECORDS, tolerances={_SP: {"absolute": 0.05}}, motion_bands={_RB: 0.011}
+            _carrying({_SP: {"tolerance": {"absolute": 0.05}}}), motion_bands={_RB: 0.011}
         )
 
         entry = document["settables"][0]
@@ -167,12 +378,12 @@ class TestTolerancesAndMotionBands:
         assert list(entry)[-2:] == ["readback", "settle_tolerance"]
 
     def test_a_relative_tolerance_is_written_as_its_record(self) -> None:
-        document = devices_document(_RECORDS, tolerances={_SP: {"relative": 1e-4}})
+        document = devices_document(_carrying({_SP: {"tolerance": {"relative": 1e-4}}}))
 
         assert document["settables"][0]["settle_tolerance"] == {"relative": 1e-4}
 
     def test_without_a_tolerance_the_readback_band_is_written_after_the_readback(self) -> None:
-        document = devices_document(_RECORDS, motion_bands={_RB: 0.011})
+        document = devices_document(_roster(*_RECORDS), motion_bands={_RB: 0.011})
 
         entry = document["settables"][0]
         assert list(entry)[-2:] == ["readback", "motion_band"]
@@ -180,17 +391,17 @@ class TestTolerancesAndMotionBands:
         assert "settle_tolerance" not in entry
 
     def test_an_unpaired_settable_carries_its_own_setpoint_band(self) -> None:
-        document = devices_document(_RECORDS, motion_bands={_UNPAIRED: 0.5})
+        document = devices_document(_roster(*_RECORDS), motion_bands={_UNPAIRED: 0.5})
 
         assert document["settables"][1]["motion_band"] == 0.5
 
     def test_the_setpoint_band_does_not_stand_in_for_a_paired_readback(self) -> None:
-        document = devices_document(_RECORDS, motion_bands={_SP: 0.5})
+        document = devices_document(_roster(*_RECORDS), motion_bands={_SP: 0.5})
 
         assert "motion_band" not in document["settables"][0]
 
     def test_a_zero_band_carries_no_key(self) -> None:
-        document = devices_document(_RECORDS, motion_bands={_RB: 0.0})
+        document = devices_document(_roster(*_RECORDS), motion_bands={_RB: 0.0})
 
         assert all("motion_band" not in entry for entry in document["settables"])
 
@@ -200,18 +411,24 @@ class TestTolerancesAndMotionBands:
         )
 
         document = devices_document(
-            _RECORDS,
-            tolerances={_UNPAIRED: {"relative": 0.01}},
-            motion_bands={_RB: 3.9},
+            _carrying({_UNPAIRED: {"tolerance": {"relative": 0.01}}}), motion_bands={_RB: 3.9}
         )
 
         assert validate_device_document(document) == []
 
     def test_units_follow_the_tolerance_keys(self) -> None:
-        """A device's units come last, after every other optional key; a channel
-        the mapping does not name gets no unit key."""
+        """A device's units come last, after every other optional key; a record
+        that carries no unit gets no unit key."""
         units = {_SP: "u-sp", _RB: "u-rb", _UNPAIRED: "u-unpaired"}
-        document = devices_document(_RECORDS, tolerances={_SP: {"absolute": 0.05}}, units=units)
+        document = devices_document(
+            _carrying(
+                {
+                    _SP: {"unit": units[_SP], "tolerance": {"absolute": 0.05}},
+                    _RB: {"unit": units[_RB]},
+                    _UNPAIRED: {"unit": units[_UNPAIRED]},
+                }
+            )
+        )
 
         paired, unpaired = document["settables"]
         assert list(paired)[-3:] == ["settle_tolerance", "unit", "setpoint_unit"]
@@ -221,14 +438,186 @@ class TestTolerancesAndMotionBands:
         assert readables[_RB]["unit"] == units[_RB]
         assert "unit" not in readables["SR:DIAG:MON:01:POSITION:X"]
 
+    def test_an_enum_channel_carries_its_words_and_a_switch_none(self) -> None:
+        """``options`` follows ``value_type`` for an enum channel whose record lists
+        its words -- a settable's readback and setpoint, a readable, a
+        triggerable's status. A switch's labels are not written: it is recorded
+        as a boolean."""
+        command, status, words = "ES1:ACQ:SP", "ES1:ACQ:STATUS", ("IDLE", "BUSY")
+        records = (
+            _write("SP", readback="RB", value_type="enum", options=("OFF", "ON", "AUTO")),
+            _read("RB", value_type="enum", options=words),
+            _read("SWITCH", value_type="bool", options=("OFF", "ON")),
+            _read("ENUM", value_type="enum"),
+            _write(command, readback=status, value_type="bool", command=True, timeout_s=5.0),
+            _read(status, value_type="enum", options=words, idle=0),
+        )
+
+        plain = devices_document(_roster(*records))
+
+        (settable,) = plain["settables"]
+        assert list(settable)[-4:] == [
+            "value_type",
+            "options",
+            "setpoint_value_type",
+            "setpoint_options",
+        ]
+        assert (settable["options"], settable["setpoint_options"]) == (
+            ["IDLE", "BUSY"],
+            ["OFF", "ON", "AUTO"],
+        )
+        (triggerable,) = plain["triggerables"]
+        assert triggerable["options"] == ["IDLE", "BUSY"]
+        readables = {entry["name"]: entry for entry in plain["readables"]}
+        assert list(readables["RB"]) == ["name", "pv", "value_type", "options"]
+        assert "options" not in readables["SWITCH"]
+        assert "options" not in readables["ENUM"]
+        assert validate_device_document(plain) == []
+
+    def test_each_entry_states_the_value_type_of_the_channel_it_reports(self) -> None:
+        """``value_type`` comes from the facility record, beside the unit and the
+        shape: a settable's readback and its setpoint, a readable's channel, a
+        triggerable's status. A record that states none gets no key."""
+        command, status = "ES1:ACQ:SP", "ES1:ACQ:STATUS"
+        records = (
+            _write("SP", readback="RB", value_type="float", unit="mm"),
+            _read("RB", value_type="int", unit="mm"),
+            _read("WORD", value_type="string"),
+            _read("PLAIN"),
+            _write(command, readback=status, value_type="bool", command=True, timeout_s=5.0),
+            _read(status, value_type="enum", idle="DONE"),
+        )
+
+        document = devices_document(_roster(*records))
+
+        (settable,) = document["settables"]
+        assert list(settable)[-4:] == ["value_type", "unit", "setpoint_value_type", "setpoint_unit"]
+        assert (settable["value_type"], settable["setpoint_value_type"]) == ("int", "float")
+        (triggerable,) = document["triggerables"]
+        assert triggerable["value_type"] == "enum"
+        readables = {entry["name"]: entry for entry in document["readables"]}
+        assert list(readables["RB"]) == ["name", "pv", "value_type", "unit"]
+        assert readables["WORD"]["value_type"] == "string"
+        assert "value_type" not in readables["PLAIN"]
+        assert validate_device_document(document) == []
+
+    def test_a_waveform_readable_carries_its_shape(self) -> None:
+        """A 1-D read record's shape is written as ``shape: [n]``, after its unit."""
+        from osprey.services.bluesky_bridge.devices._specs_from_file import (
+            validate_device_document,
+        )
+
+        waveform = _read("SR:DIAG:TRACE", shape=(500,), unit="A")
+
+        document = devices_document(_roster(*_RECORDS, waveform))
+
+        readables = {entry["name"]: entry for entry in document["readables"]}
+        assert readables["SR:DIAG:TRACE"] == {
+            "name": "SR:DIAG:TRACE",
+            "pv": "SR:DIAG:TRACE",
+            "unit": "A",
+            "shape": [500],
+        }
+        assert "shape" not in readables["SR:DIAG:MON:01:POSITION:X"]
+        assert validate_device_document(document) == []
+
+    def test_a_waveform_settable_carries_its_shape(self) -> None:
+        """A confirmed 1-D setpoint that reads itself back is a settable whose
+        ``shape: [n]`` follows its unit."""
+        table = _write("W:TABLE", value_type="waveform", unit="A", shape=(5,))
+
+        document = devices_document(_roster(*_RECORDS, table))
+
+        settables = {entry["name"]: entry for entry in document["settables"]}
+        assert settables["W:TABLE"] == {
+            "name": "W:TABLE",
+            "setpoint": "W:TABLE",
+            "value_type": "waveform",
+            "unit": "A",
+            "shape": [5],
+        }
+        assert "shape" not in settables["SR:RF:CAV:01:VOLTAGE:SP"]
+        assert validate_device_document(document) == []
+
+    @pytest.mark.parametrize(
+        ("records", "unconfirmed", "refused", "kept"),
+        [
+            pytest.param(
+                (_read("SR:DIAG:IMAGE", shape=(4, 8)),), (), "SR:DIAG:IMAGE", (), id="2d-readable"
+            ),
+            pytest.param(
+                (_write("SR:DIAG:MASK:SP", shape=(4, 8)),),
+                (),
+                "SR:DIAG:MASK:SP",
+                (),
+                id="2d-setpoint",
+            ),
+            pytest.param(
+                (
+                    _write("SR:DIAG:MASK:SP", readback="SR:DIAG:MASK:RB"),
+                    _read("SR:DIAG:MASK:RB", value_type="waveform", shape=(4, 8)),
+                ),
+                (),
+                "SR:DIAG:MASK:SP",
+                (),
+                id="setpoint-paired-with-a-2d-readback",
+            ),
+            pytest.param(
+                (
+                    _write("W:TABLE:SP", readback="W:TABLE:RB", value_type="waveform", shape=(5,)),
+                    _read("W:TABLE:RB", value_type="waveform", shape=(5,)),
+                ),
+                (),
+                "W:TABLE:SP",
+                ("W:TABLE:RB",),
+                id="waveform-setpoint-with-a-separate-readback",
+            ),
+            pytest.param(
+                (
+                    _write("W:SCALAR:SP", readback="W:SCALAR:RB"),
+                    _read("W:SCALAR:RB", value_type="waveform", shape=(5,)),
+                ),
+                (),
+                "W:SCALAR:SP",
+                ("W:SCALAR:RB",),
+                id="scalar-setpoint-with-a-waveform-readback",
+            ),
+            pytest.param(
+                (_write("W:TABLE", value_type="waveform", shape=(5,)),),
+                {"W:TABLE", _UNPAIRED},
+                "W:TABLE",
+                (),
+                id="unconfirmed-waveform-setpoint",
+            ),
+        ],
+    )
+    def test_a_channel_whose_shape_no_device_can_settle_or_record_is_no_device(
+        self,
+        records: tuple[ChannelRecord, ...],
+        unconfirmed: set[str],
+        refused: str,
+        kept: tuple[str, ...],
+    ) -> None:
+        """A move that would settle on an array, or a value of more than one
+        dimension, makes no device; every other device stays, an unconfirmed
+        scalar setpoint and a waveform readback included."""
+        document = devices_document(_roster(*_RECORDS, *records), unconfirmed=unconfirmed)
+
+        names = {
+            section: [entry["name"] for entry in entries] for section, entries in document.items()
+        }
+        assert all(refused not in section for section in names.values())
+        assert names["settables"] == [_SP, _UNPAIRED]
+        assert names["readables"] == [_RB, "SR:DIAG:MON:01:POSITION:X", *kept]
+
     def test_no_mapping_writes_the_same_bytes(self, tmp_path: Path) -> None:
         """Roster-derived callers pass no mapping and see the file they always did."""
         plain = tmp_path / "plain.yml"
         empty = tmp_path / "empty.yml"
 
-        write_devices_file(plain, _RECORDS, source=_SOURCE, schema=_SCHEMA)
+        write_devices_file(plain, _roster(*_RECORDS), source=_SOURCE, schema=_SCHEMA)
         write_devices_file(
-            empty, _RECORDS, source=_SOURCE, schema=_SCHEMA, tolerances=None, motion_bands=None
+            empty, _roster(*_RECORDS), source=_SOURCE, schema=_SCHEMA, motion_bands=None
         )
 
         assert plain.read_bytes() == empty.read_bytes()
@@ -240,10 +629,9 @@ class TestTolerancesAndMotionBands:
 
         document = write_devices_file(
             path,
-            _RECORDS,
+            _carrying({_UNPAIRED: {"tolerance": {"relative": 0.01}}}),
             source=_SOURCE,
             schema=_SCHEMA,
-            tolerances={_UNPAIRED: {"relative": 0.01}},
             motion_bands={_RB: 0.011},
         )
 
@@ -253,36 +641,37 @@ class TestTolerancesAndMotionBands:
 
 
 class TestTheDerivationIsFilterFree:
-    """No address grammar lives here -- the roster already answered."""
+    """No address grammar lives here beyond the names a run can record -- the
+    roster already answered."""
 
     #: Addresses nothing in this module could classify: no six colon-separated
     #: parts, no ``:SP``/``:RB`` suffix, no facility vocabulary at all. A
     #: derivation that filtered would drop every one of them.
     _ALIEN = (
         _write("plain_name", readback="plain_name_rb"),
-        _write("dev/motor/1/position"),
+        _write("dev-motor-1-position"),
         _write("SR:MAG:COIL:01,02:CURRENT:SETPOINT", readback="SR:MAG:COIL:01,02:CURRENT:MONITOR"),
         _read("temperature"),
         _read("BR:PSU:03:STATUS"),
-        _read("beamline.det.7.counts"),
+        _read("beamline det 7 counts"),
     )
 
     def test_every_record_survives_whatever_its_address_looks_like(self) -> None:
-        document = devices_document(self._ALIEN)
+        document = devices_document(_roster(*self._ALIEN))
 
         assert [entry["name"] for entry in document["settables"]] == [
             "plain_name",
-            "dev/motor/1/position",
+            "dev-motor-1-position",
             "SR:MAG:COIL:01,02:CURRENT:SETPOINT",
         ]
         assert [entry["name"] for entry in document["readables"]] == [
             "temperature",
             "BR:PSU:03:STATUS",
-            "beamline.det.7.counts",
+            "beamline det 7 counts",
         ]
 
     def test_counts_are_exactly_the_roster_split(self) -> None:
-        document = devices_document(self._ALIEN)
+        document = devices_document(_roster(*self._ALIEN))
 
         assert len(document["settables"]) == 3
         assert len(document["readables"]) == 3
@@ -325,51 +714,63 @@ class TestTheShippedDemoRoster:
         write_demo_facility_file(tmp_path)
         return {"config_dir": str(tmp_path), "channel_finder": {"pipeline_mode": "graph"}}
 
+    @staticmethod
+    def _fired(document: dict[str, Any]) -> set[str]:
+        """The commands a plan fires: each triggerable, and each a positioner carries."""
+        carried = {
+            command
+            for entry in document["settables"]
+            for command in (entry.get("started_by", {}).get("command"), entry.get("stopped_by"))
+            if command is not None
+        }
+        return {entry["name"] for entry in document["triggerables"]} | carried
+
     def test_the_demo_machine_yields_a_device_per_channel(self, demo_config) -> None:
-        """677 settables / 4088 readables: every channel the demo tree holds."""
+        """The roster's 681 settables / 4094 readables: each settable channel is a
+        device or a command a plan fires, each readable one a device."""
         result = registered_channels(demo_config)
 
-        document = devices_document(result.records)
+        document = devices_document(result)
 
-        assert len(document["settables"]) == DEMO_WRITES
+        devices = len(document["settables"]) + len(document["triggerables"])
+        carried = self._fired(document) - {entry["name"] for entry in document["triggerables"]}
+        assert devices + len(carried) == DEMO_WRITES
         assert len(document["readables"]) == DEMO_READS
 
     def test_every_demo_settable_names_the_readback_the_roster_paired(self, demo_config) -> None:
         result = registered_channels(demo_config)
 
-        document = devices_document(result.records)
+        document = devices_document(result)
 
         paired = [entry for entry in document["settables"] if "readback" in entry]
         unpaired = [entry["setpoint"] for entry in document["settables"] if "readback" not in entry]
-        assert len(paired) == DEMO_WRITES - DEMO_UNPAIRED
+        fired_paired = [a for a in self._fired(document) if not is_demo_unpaired(a)]
+        assert len(paired) == DEMO_WRITES - DEMO_UNPAIRED - len(fired_paired)
         assert all(entry["readback"] == demo_readback(entry["setpoint"]) for entry in paired)
-        assert all(
-            address.startswith("SR:VAC:GAUGE:") and address.endswith(":RESET:SP")
-            for address in unpaired
-        )
+        assert all(is_demo_unpaired(address) for address in unpaired)
 
 
 class TestWriteDevicesFile:
     def test_the_schema_line_is_the_first_line(self, tmp_path) -> None:
         path = tmp_path / "bluesky_devices.yml"
 
-        write_devices_file(path, _RECORDS, source=_SOURCE, schema=_SCHEMA)
+        write_devices_file(path, _roster(*_RECORDS), source=_SOURCE, schema=_SCHEMA)
 
         assert path.read_text(encoding="utf-8").split("\n", 1)[0] == f"schema: {_SCHEMA}"
 
     def test_a_write_without_a_schema_is_refused(self, tmp_path) -> None:
         with pytest.raises(TypeError, match="schema"):
             write_devices_file(  # type: ignore[call-arg]
-                tmp_path / "bluesky_devices.yml", _RECORDS, source=_SOURCE
+                tmp_path / "bluesky_devices.yml", _roster(*_RECORDS), source=_SOURCE
             )
 
     def test_written_yaml_parses_back_to_the_returned_document(self, tmp_path) -> None:
         path = tmp_path / "bluesky_devices.yml"
 
-        document = write_devices_file(path, _RECORDS, source=_SOURCE, schema=_SCHEMA)
+        document = write_devices_file(path, _roster(*_RECORDS), source=_SOURCE, schema=_SCHEMA)
 
         assert yaml.safe_load(path.read_text(encoding="utf-8")) == {"schema": _SCHEMA, **document}
-        assert document == devices_document(_RECORDS)
+        assert document == devices_document(_roster(*_RECORDS))
 
     def test_header_marks_the_file_generated_and_names_the_roster_source(self, tmp_path) -> None:
         """The header has to answer both questions a reader of a staged file
@@ -377,14 +778,14 @@ class TestWriteDevicesFile:
         projection of."""
         path = tmp_path / "bluesky_devices.yml"
 
-        write_devices_file(path, _RECORDS, source=_SOURCE, schema=_SCHEMA)
+        write_devices_file(path, _roster(*_RECORDS), source=_SOURCE, schema=_SCHEMA)
 
         text = "\n".join(
             line for line in path.read_text(encoding="utf-8").splitlines() if line.startswith("#")
         )
         assert "Generated by OSPREY" in text
         assert _SOURCE.describe() in text
-        assert "data/facility/" in text
+        assert "under facility/" in text
 
     def test_header_names_a_facility_source_as_the_facility_file(self, tmp_path) -> None:
         """Provenance is the source's own phrasing, so the staged file and the
@@ -392,7 +793,7 @@ class TestWriteDevicesFile:
         path = tmp_path / "bluesky_devices.yml"
         source = RosterSource(kind=RosterSourceKind.FACILITY, path=tmp_path / "facility.json")
 
-        write_devices_file(path, _RECORDS, source=source, schema=_SCHEMA)
+        write_devices_file(path, _roster(*_RECORDS), source=source, schema=_SCHEMA)
 
         assert source.describe() in path.read_text(encoding="utf-8")
 
@@ -400,15 +801,15 @@ class TestWriteDevicesFile:
         """Which is why the source is passed rather than read off a record."""
         path = tmp_path / "bluesky_devices.yml"
 
-        document = write_devices_file(path, (), source=_SOURCE, schema=_SCHEMA)
+        document = write_devices_file(path, _roster(), source=_SOURCE, schema=_SCHEMA)
 
-        assert document == {"settables": [], "readables": []}
+        assert document == _EMPTY
         assert _SOURCE.describe() in path.read_text(encoding="utf-8")
 
     def test_leaves_no_temp_file_behind(self, tmp_path) -> None:
         path = tmp_path / "bluesky_devices.yml"
 
-        write_devices_file(path, _RECORDS, source=_SOURCE, schema=_SCHEMA)
+        write_devices_file(path, _roster(*_RECORDS), source=_SOURCE, schema=_SCHEMA)
 
         assert [entry.name for entry in tmp_path.iterdir()] == ["bluesky_devices.yml"]
 
@@ -417,8 +818,8 @@ class TestWriteDevicesFile:
         two concatenated documents behind."""
         path = tmp_path / "bluesky_devices.yml"
 
-        write_devices_file(path, _RECORDS, source=_SOURCE, schema=_SCHEMA)
-        document = write_devices_file(path, _RECORDS, source=_SOURCE, schema=_SCHEMA)
+        write_devices_file(path, _roster(*_RECORDS), source=_SOURCE, schema=_SCHEMA)
+        document = write_devices_file(path, _roster(*_RECORDS), source=_SOURCE, schema=_SCHEMA)
 
         assert yaml.safe_load(path.read_text(encoding="utf-8")) == {"schema": _SCHEMA, **document}
 
@@ -428,7 +829,7 @@ class TestWriteDevicesFile:
         import os
 
         path = tmp_path / "bluesky_devices.yml"
-        write_devices_file(path, _RECORDS, source=_SOURCE, schema=_SCHEMA)
+        write_devices_file(path, _roster(*_RECORDS), source=_SOURCE, schema=_SCHEMA)
         before = path.read_text(encoding="utf-8")
 
         def _boom(*args, **kwargs):
@@ -436,7 +837,7 @@ class TestWriteDevicesFile:
 
         monkeypatch.setattr(os, "replace", _boom)
         with pytest.raises(OSError):
-            write_devices_file(path, (), source=_SOURCE, schema=_SCHEMA)
+            write_devices_file(path, _roster(), source=_SOURCE, schema=_SCHEMA)
 
         assert path.read_text(encoding="utf-8") == before
         assert [entry.name for entry in tmp_path.iterdir()] == ["bluesky_devices.yml"]
@@ -446,7 +847,7 @@ class TestWriteDevicesFile:
         would make it unreadable to any uid but the one that rendered it."""
         path = tmp_path / "bluesky_devices.yml"
 
-        write_devices_file(path, _RECORDS, source=_SOURCE, schema=_SCHEMA)
+        write_devices_file(path, _roster(*_RECORDS), source=_SOURCE, schema=_SCHEMA)
 
         assert path.stat().st_mode & 0o044 == 0o044
 
@@ -471,9 +872,10 @@ class TestDeviceFileRoundTrip:
         from osprey.services.bluesky_bridge.devices._specs_from_file import specs_from_file
 
         path = tmp_path / "bluesky_devices.yml"
-        write_devices_file(path, self._AWKWARD, source=_SOURCE, schema=_SCHEMA)
+        write_devices_file(path, _roster(*self._AWKWARD), source=_SOURCE, schema=_SCHEMA)
 
-        settables, readables = specs_from_file(path)
+        found = specs_from_file(path)
+        settables, readables = found.settables, found.readables
 
         assert [(spec.name, spec.setpoint_pv, spec.readback_pv) for spec in settables] == [
             (
@@ -493,9 +895,10 @@ class TestDeviceFileRoundTrip:
         from osprey.services.bluesky_bridge.devices._specs_from_file import specs_from_file
 
         path = tmp_path / "bluesky_devices.yml"
-        document = write_devices_file(path, _RECORDS, source=_SOURCE, schema=_SCHEMA)
+        document = write_devices_file(path, _roster(*_RECORDS), source=_SOURCE, schema=_SCHEMA)
 
-        settables, readables = specs_from_file(path)
+        found = specs_from_file(path)
+        settables, readables = found.settables, found.readables
 
         assert [spec.name for spec in settables] == [
             entry["name"] for entry in document["settables"]

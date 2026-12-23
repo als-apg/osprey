@@ -1,0 +1,127 @@
+{
+ "record": "osprey-mml-record/1",
+ "value": {
+  "class": "struct",
+  "elements": [
+   [
+    {
+     "class": "char",
+     "rows": [
+      "record_point:machine/obs_record.m:4"
+     ],
+     "size": [
+      1,
+      35
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "record_point"
+     ],
+     "size": [
+      1,
+      12
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "<copy>/machine/obs_record.m:4"
+     ],
+     "size": [
+      1,
+      29
+     ]
+    },
+    {
+     "class": "cell",
+     "data": [
+      {
+       "class": "char",
+       "rows": [
+        "mode"
+       ],
+       "size": [
+        1,
+        4
+       ]
+      }
+     ],
+     "size": [
+      1,
+      1
+     ]
+    },
+    {
+     "class": "struct",
+     "elements": [
+      [
+       {
+        "class": "char",
+        "rows": [
+         "mml_record:class"
+        ],
+        "size": [
+         1,
+         16
+        ]
+       },
+       {
+        "class": "char",
+        "rows": [
+         "class matlab.ui.Figure at .outputs{1}('<credential:observe-selftest-site>') is not a class of the typed record"
+        ],
+        "size": [
+         1,
+         110
+        ]
+       },
+       {
+        "class": "char",
+        "rows": [
+         "matlab.ui.Figure"
+        ],
+        "size": [
+         1,
+         16
+        ]
+       },
+       {
+        "class": "char",
+        "rows": [
+         ".outputs{1}('<credential:observe-selftest-site>')"
+        ],
+        "size": [
+         1,
+         49
+        ]
+       }
+      ]
+     ],
+     "fields": [
+      "identifier",
+      "message",
+      "class",
+      "path"
+     ],
+     "size": [
+      1,
+      1
+     ]
+    }
+   ]
+  ],
+  "fields": [
+   "breakpoint",
+   "kind",
+   "site",
+   "workspace",
+   "error"
+  ],
+  "size": [
+   1,
+   1
+  ]
+ }
+}

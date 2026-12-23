@@ -12,6 +12,7 @@ import json
 import os
 import socket
 import stat
+import time
 from pathlib import Path
 
 import pytest
@@ -49,14 +50,19 @@ def audit(monkeypatch) -> list[dict]:
     return lines
 
 
-def _render(tmp_path: Path, section: dict | None) -> Path:
-    """A render at ``build/`` with the reviewer's rules in the source zone."""
+def _render(tmp_path: Path, section: dict | None, *, admin: bool = False) -> Path:
+    """A render at ``build/`` with the reviewer's rules in the source zone.
+
+    *admin* turns the Config panel on, the gate that moving a switch sits behind.
+    """
     render = tmp_path / "build"
     render.mkdir(parents=True)
     prompt = tmp_path / "data" / "code_review" / "reviewer.md"
     prompt.parent.mkdir(parents=True)
     prompt.write_text(RULES, encoding="utf-8")
     config = {} if section is None else {"code_review": section}
+    if admin:
+        config["web"] = {"config_panel": {"enabled": True}}
     (render / "config.yml").write_text(json.dumps(config), encoding="utf-8")
     return render / "config.yml"
 
@@ -64,7 +70,7 @@ def _render(tmp_path: Path, section: dict | None) -> Path:
 def _app(tmp_path: Path, *, admin: bool, registered: bool = True):
     switches = SafetySwitches()
     if registered:
-        switches.register(CODE_REVIEW_SWITCH, "Code review", "Code runs unreviewed.")
+        switches.register(CODE_REVIEW_SWITCH, "Code review")
     return bare_route_app(
         review_router,
         switch_router,
@@ -96,7 +102,13 @@ def test_the_switch_has_no_http_route_and_the_move_is_operator_tier():
 
 def test_the_read_says_on_until_the_admin_turns_it_off(tmp_path):
     app = _app(tmp_path, admin=True)
-    assert switch_state(app) == {"on": True, "off_by": None, "off_at": None}
+    assert switch_state(app) == {
+        "on": True,
+        "off_by": None,
+        "off_at": None,
+        "until": None,
+        "reason": None,
+    }
 
     assert TestClient(app).post(MOVE_URL, json={"state": "off"}).status_code == 200
 
@@ -130,13 +142,32 @@ async def test_the_socket_serves_the_row_each_connection_reads(tmp_path):
     try:
         assert os.environ[SWITCH_SOCKET_ENV] == listener.path
         on = await asyncio.to_thread(_read, listener.path)
-        assert on == {"on": True, "off_by": None, "off_at": None}
+        assert on == {"on": True, "off_by": None, "off_at": None, "until": None, "reason": None}
 
         app.state.safety_switches.set(CODE_REVIEW_SWITCH, on=False, by="alice")
         off = await asyncio.to_thread(_read, listener.path)
         assert off["on"] is False
         assert off["off_by"] == "alice"
         assert isinstance(off["off_at"], float)
+        assert off["until"] is None
+        assert off["reason"] is None
+    finally:
+        await listener.close()
+
+
+@pytest.mark.usefixtures("unpublished")
+async def test_the_socket_serves_the_end_time_and_the_reason(tmp_path):
+    app = _app(tmp_path, admin=True)
+    listener = await serve_switch(app)
+    try:
+        until = time.time() + 3600
+        app.state.safety_switches.set(
+            CODE_REVIEW_SWITCH, on=False, by="alice", reason="beam study", until=until
+        )
+        off = await asyncio.to_thread(_read, listener.path)
+        assert off["on"] is False
+        assert off["until"] == until
+        assert off["reason"] == "beam study"
     finally:
         await listener.close()
 
@@ -210,7 +241,6 @@ def test_the_review_tab_carries_the_switch_row_for_every_tier(tmp_path):
     row = admin.get("/api/code-review").json()["switch"]
     assert row["name"] == CODE_REVIEW_SWITCH
     assert row["label"] == "Code review"
-    assert row["note"] == "Code runs unreviewed."
     assert row["on"] is False
 
     operator = TestClient(_app(tmp_path / "o", admin=False)).get("/api/code-review").json()
@@ -256,7 +286,7 @@ def bound(monkeypatch):
 
 @pytest.mark.usefixtures("web_config", "bound", "unpublished")
 def test_a_profile_with_code_review_on_registers_the_switch_on_and_serves_it(tmp_path):
-    config = _render(tmp_path, {"enabled": True})
+    config = _render(tmp_path, {"enabled": True}, admin=True)
     with TestClient(create_app(config_path=config, shell_command=["echo"])) as client:
         [switch] = client.get("/api/safety-switches").json()["switches"]
         assert switch["name"] == CODE_REVIEW_SWITCH

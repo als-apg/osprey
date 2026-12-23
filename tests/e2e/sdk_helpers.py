@@ -10,8 +10,8 @@ Extracted from test_claude_code_sdk_e2e.py to avoid circular imports.
 :func:`init_project` returns and what ``osprey init`` creates — so a test
 carries one handle. A repo has three zones the helpers resolve internally:
 
-* ``<repo>/`` — SOURCE: ``profile.yml``, the operator-owned ``data/`` tree
-  (including ``data/simulation/``), ``tiers/``, ``apps/``, and the ``.env`` secret store.
+* ``<repo>/`` — SOURCE: ``profile.yml``, the operator-owned ``facility/``,
+  ``web/`` and ``agent/`` trees, ``tiers/``, ``apps/``, and the ``.env`` secret store.
 * ``<repo>/build/`` — the RENDER (see :func:`render_dir`): ``config.yml``,
   ``.mcp.json``, ``CLAUDE.md``, ``.claude/``, and the render's own ``data/``
   copy. This is the Claude Code agent's working directory.
@@ -37,17 +37,21 @@ from typing import Any, Literal
 
 import yaml
 
+from osprey import repo_layout
 from osprey.agent_runner.claude_state import is_untrusted_allow_rules_notice, seed_claude_state
 from osprey.facility.views.simulator import withdraw_scenarios
 from osprey.port_layout import BLOCK_SIZE
 from osprey_connectors import control_context
 from osprey_connectors.identity import acting_identity
 from osprey_connectors.simulation.view import SimulatorView
-from osprey_connectors.types import WRITES_KEY, baseline_target
+from osprey_connectors.types import WRITES_KEY, default_target
 from osprey_connectors_tests._harness import ci_diagnostics
+from osprey_facility import source_tree
 from tests.e2e import refusals
 from tests.e2e.profile_edits import e2e_scenario_pin, set_pairs
+from tests.e2e.project_build import init_and_build
 from tests.e2e.provider import build_model, build_provider
+from tests.e2e.tool_errors import tool_error_count
 
 # SDK imports — skip entire module if not installed
 try:
@@ -102,6 +106,7 @@ from osprey.agent_runner import (
 from osprey.agent_runner.launcher import project_agent_cli_path
 from osprey.agent_runner.primitives import (
     MCP_READY_TIMEOUT_S,
+    SDK_MESSAGE_MAX_BYTES,
     _ingest_tool_result,
     _resolve_project_spec,
 )
@@ -364,12 +369,13 @@ def init_project(
     channel_finder_mode: str | None = None,
     connector: str = "virtual_accelerator",
     archiver: str = "mock_archiver",
+    dev: bool = False,
 ) -> Path:
     """Create a deployment repo at ``tmp_path/name`` and build it; return the repo root.
 
     Two commands, because the surface has two: ``osprey init <dir> --preset P``
-    writes the repo's source zone (``profile.yml``, ``data/``, ``tiers/``, ``apps/``,
-    ``.env.example``), and ``osprey build --repo <dir>`` renders ``build/`` from
+    writes the repo's source zone (``profile.yml``, ``facility/``, ``web/``,
+    ``agent/``, ``tiers/``, ``apps/``, ``.env.example``), and ``osprey build --repo <dir>`` renders ``build/`` from
     it. The directory name IS the deployment name.
 
     Returns the REPO ROOT, not the render: it is what
@@ -400,7 +406,13 @@ def init_project(
     synthesized archive is the only one it can have, and nothing lies. Tests
     that want recorded history deploy a store of their own.
 
-    ``virtual_accelerator.live_standin`` is nulled as the third of those pins,
+    ``dev`` builds with ``--dev``, staging this checkout's wheels into the
+    image build contexts. This harness starts no container, so most tests have
+    no use for it; a test whose project runs a job in the virtual accelerator's
+    image needs that image built from this checkout, which only a dev render
+    can be.
+
+    ``virtual_accelerator.standin`` is nulled as the third of those pins,
     for presets that declare a virtual accelerator at all. The demo
     preset ships a live stand-in on, which is a second VA container this
     harness never starts — and, before any read of it times out, the build
@@ -485,7 +497,7 @@ def init_project(
     if connector == "virtual_accelerator":
         pins["config"]["control_system.connector.virtual_accelerator.serving"] = "in_process"
     if _preset_declares_virtual_accelerator(template):
-        pins["virtual_accelerator"] = {"live_standin": None}
+        pins["virtual_accelerator"] = {"standin": None}
     # These projects run host sessions and never a stack, so their record is the
     # host-local one, which keeps the embedded backend: a ClickHouse store runs
     # only in a stack.
@@ -494,11 +506,10 @@ def init_project(
     init_args.extend(["--set", f"port_base={e2e_port_base()}"])
     if channel_finder_mode is not None:
         init_args.extend(["--set", f"channel_finder_mode={channel_finder_mode}"])
-    _run_osprey("init", init_args, timeout=180)
-    _run_osprey(
-        "build",
-        ["--repo", str(repo), "--skip-deps", "--skip-lifecycle"],
-        timeout=300,
+    init_and_build(
+        repo,
+        init_args,
+        build_args=["--skip-deps", "--skip-lifecycle", *(["--dev"] if dev else [])],
     )
 
     assert repo.is_dir(), f"Deployment repo not created: {repo}"
@@ -636,9 +647,9 @@ def switch_record_path(repo: Path, owner: str) -> Path:
 
 
 def _default_switch_targets(repo: Path) -> list[str]:
-    """The machine a fresh session on *repo* sits on: its baseline target."""
+    """The machine a fresh session on *repo* sits on: its default target."""
     section = _render_config(repo).get("control_system") or {}
-    return [baseline_target(section)]
+    return [default_target(section)]
 
 
 def set_switch_in_record(
@@ -659,7 +670,7 @@ def set_switch_in_record(
     epoch-less record is stamped by the first attempt and armed by the retry,
     the same one retry the chip makes.
 
-    *targets* defaults to the deployment's baseline target. *position* is the
+    *targets* defaults to the deployment's default target. *position* is the
     narrowest arming word by default: ``"asked"`` when a lane only needs an armed
     machine, ``"allowed"`` when its subject is the path without a prompt. Returns
     the record as stored.
@@ -857,7 +868,7 @@ def arm_writes(
       written where the verdict reads *owner*'s record.
 
     *position* is ``"asked"`` unless the lane's subject is the no-prompt path.
-    *targets* defaults to the deployment's baseline target. A queue add that
+    *targets* defaults to the deployment's default target. A queue add that
     is meant to write names the same *owner* (``_queue_drive.enqueue(...,
     owner=...)``): an ownerless add has no switch to follow.
     """
@@ -908,7 +919,7 @@ def arm_deployed_queue_owner(
 
     The login is :func:`~osprey_connectors.posture_store.current_owner`, the
     same ladder an in-process tool walks. *targets* defaults to the deployment's
-    baseline target; *position* is passed to :func:`set_switch_in_record`.
+    default target; *position* is passed to :func:`set_switch_in_record`.
 
     At ``asked`` the worker asks a person to approve each plan's write
     authorization before it writes, so a lane armed there runs its plans inside
@@ -1020,7 +1031,7 @@ def activate_scenario(repo: Path, scenario: str) -> None:
 
     Takes the REPO ROOT. Writes the scenario name into
     ``<repo>/var/agent_data/simulation/active_scenarios`` — mutable state, which
-    is why it lives under ``var/`` rather than in either ``data/`` tree; the
+    is why it lives under ``var/`` rather than in the source zone or the render; the
     simulation engine re-reads the state file on mtime change and clears any
     session writes (fresh machine state). Telemetry only — for scenarios whose
     diagnosis needs a seeded logbook, use :func:`activate_scenarios`, which also
@@ -1047,11 +1058,16 @@ def activate_scenarios(repo: Path, *names: str, now=None):
     active telemetry, against one clock). ``nominal`` is always implicit, so its
     ambient entries are present even for telemetry-only faults.
 
+    The past sessions are left alone, and a stored archive has only the set's
+    event windows rewritten rather than its whole history rebuilt: a lane is
+    judged on the set's evidence, and a rebuild per activation would cost each
+    lane a full seed of the archive.
+
     Returns the :class:`~osprey.simulation.apply.ApplyResult`.
     """
     from osprey.simulation.apply import apply_scenarios
 
-    return apply_scenarios(repo, list(names), seed_logbook=True, now=now)
+    return apply_scenarios(repo, list(names), seed_logbook=True, seed_sessions=False, now=now)
 
 
 # ---------------------------------------------------------------------------
@@ -1059,7 +1075,7 @@ def activate_scenarios(repo: Path, *names: str, now=None):
 #
 # A scenario benchmark asks the agent to *derive* a fault from instrument data.
 # Its ground truth ships inside the deployment repo as the facility's
-# ``data/facility/scenarios/<name>.yaml``, whose ``description`` names the
+# ``facility/simulation/scenarios/<name>.yaml``, whose ``description`` names the
 # seeded fault outright — and the agent's cwd IS the render, whose simulator
 # view lists every scenario with its blocks in ``data/simulator/scenarios.json``
 # and copies its attached files under ``data/simulator/scenarios/<name>/``. Left alone, the cheapest route to a correct
@@ -1090,8 +1106,8 @@ def conceal_scenario_ground_truth(repo: Path, *scenarios: str) -> None:
     """Delete the named scenarios' definitions from the deployment repo.
 
     Takes the REPO ROOT and scrubs every copy of a scenario's answer key: the
-    facility's ``<name>.yaml`` and ``<name>/`` under ``<repo>/data/facility/
-    scenarios`` and the render's ``build/data/facility/scenarios``, the
+    facility's ``<name>.yaml`` and ``<name>/`` under ``<repo>/facility/
+    simulation/scenarios`` and the render's copy of that directory, the
     simulator view's ``build/data/simulator/scenarios/<name>/`` files, and the
     scenario's entry in the view's ``scenarios.json``. Leaving any would leave
     the answer key one ``Read`` away.
@@ -1115,9 +1131,10 @@ def conceal_scenario_ground_truth(repo: Path, *scenarios: str) -> None:
             concealed.
         AssertionError: a concealed name is still readable from the agent's tree.
     """
+    scenarios_rel = source_tree.path("scenarios")
     facility_dirs = (
-        Path(repo) / "data" / "facility" / "scenarios",
-        render_dir(repo) / "data" / "facility" / "scenarios",
+        Path(repo) / repo_layout.entry("facility").path / scenarios_rel,
+        render_dir(repo) / repo_layout.render_path("facility") / scenarios_rel,
     )
     view = SimulatorView.of_render(render_dir(repo))
     withdraw_scenarios(view.path, scenarios)
@@ -1224,9 +1241,9 @@ def _default_opus_model(repo: Path) -> str:
     Takes the REPO ROOT; the provider spec is resolved from the render's
     ``config.yml``.
 
-    Use for tests that benchmark agent reasoning (diagnostic-style
-    challenges) — Opus is required for the planner to converge on a
-    committed conclusion instead of hedging on a data dump.
+    For Tier 2 tests only. Tier 1 and harness tests run on the model the
+    project was built with, Haiku in CI, because Tier 1 is built so the
+    smallest hosted model passes it (see ``tests/e2e/agentic_tiers.py``).
     """
     spec = _resolve_project_spec(render_dir(repo))
     if spec is not None:
@@ -1470,7 +1487,9 @@ def _log_query_timing(workflow: SDKWorkflowResult, render: Path) -> None:
     ``results/<model>__seed<seed>.queries.jsonl``; the dashboard reads it to show
     how long each model takes and how much of that time is spent waiting on the
     model rather than in OSPREY's tools. Durations, turns and tokens are the
-    agent SDK's own accounting on the final ``ResultMessage``; the wait on the
+    agent SDK's own accounting on the final ``ResultMessage``; ``tool_calls``
+    and ``tool_errors`` count the query's tool traces, subagents' included, and
+    a refused input or a lookup that finds nothing is counted like any other; the wait on the
     model (``model_wait_ms`` over ``span_ms``) comes from the session's
     transcripts (:func:`model_wait`). Off unless the variable is set.
     """
@@ -1487,6 +1506,8 @@ def _log_query_timing(workflow: SDKWorkflowResult, render: Path) -> None:
         "input_tokens": usage.get("input_tokens"),
         "output_tokens": usage.get("output_tokens"),
         "is_error": getattr(result, "is_error", None),
+        "tool_calls": len(workflow.tool_traces),
+        "tool_errors": tool_error_count(workflow),
     }
     wait = None
     with contextlib.suppress(OSError):
@@ -1610,6 +1631,34 @@ def _harvest_subagent_traces(
                     if matched is not None:
                         matched.result = _result_text(block.get("content"))
                         matched.is_error = bool(block.get("is_error"))
+
+
+#: The tool names the main agent delegates to a subagent with.
+DELEGATION_TOOLS = frozenset({"Agent", "Task"})
+
+
+def subagent_tool_calls(
+    workflow: SDKWorkflowResult, subagent_type: str, tool: str
+) -> tuple[frozenset[str], list[ToolTrace]]:
+    """The main agent's delegations to *subagent_type*, and those subagents' *tool* calls.
+
+    A subagent's tool call carries the ``tool_use_id`` of the delegation that
+    started it as its ``parent_tool_use_id``, so calls made by other subagents
+    delegated in the same turn are left out. Returns the delegation ids and the
+    matching calls in the order they were recorded.
+    """
+    delegations = frozenset(
+        t.tool_use_id
+        for t in workflow.tool_traces
+        if t.name in DELEGATION_TOOLS
+        and t.parent_tool_use_id is None
+        and t.tool_use_id is not None
+        and (t.input or {}).get("subagent_type") == subagent_type
+    )
+    calls = [
+        t for t in workflow.tool_traces if t.name == tool and t.parent_tool_use_id in delegations
+    ]
+    return delegations, calls
 
 
 def print_run_summary(title: str, result: SDKWorkflowResult) -> None:
@@ -1740,6 +1789,7 @@ async def run_sdk_query(
         model=model if model is not None else resolve_default_model(render),
         cwd=str(render),
         cli_path=project_agent_cli_path(render),
+        max_buffer_size=SDK_MESSAGE_MAX_BYTES,
         permission_mode="bypassPermissions",
         max_turns=max_turns,
         max_budget_usd=e2e_budget_cap(max_budget_usd),
@@ -1978,6 +2028,7 @@ async def run_sdk_query_with_hooks(
         model=model if model is not None else resolve_default_model(render),
         cwd=str(render),
         cli_path=project_agent_cli_path(render),
+        max_buffer_size=SDK_MESSAGE_MAX_BYTES,
         permission_mode="default",
         max_turns=max_turns,
         max_budget_usd=e2e_budget_cap(max_budget_usd),

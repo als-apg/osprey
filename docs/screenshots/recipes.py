@@ -43,23 +43,46 @@ HISTORY_SESSION = "3f8a1c02-0000-4000-8000-000000000001"
 # (docs/screenshots/activity_session.json).
 ACTIVITY_SESSION = "42f96113-629c-46fb-b02a-dce13f29b727"
 
+# The admin login the ``settings_frame`` recipe is captured as
+# (docs/screenshots/pages.py); the recipe's path is that login's mount.
+SETTINGS_ADMIN = "carol"
+
+# The views of Settings the ``settings_frame`` recipe captures: each is an
+# output name and the name of its driver in docs/screenshots/pages.py.
+SETTINGS_VIEWS = (
+    "settings_overview",
+    "settings_tree",
+    "settings_text_formatted",
+    "settings_text_markdown",
+    "settings_editor",
+    "settings_tray",
+    "settings_incoming",
+)
+
 
 @dataclass(frozen=True)
 class SubView:
     """One captured view within a single environment (env → many output files).
 
-    An anchor starting with ``#`` is a hash route; anything else is a selector
-    clicked after load.
+    An anchor starting with ``#`` is a hash route; any other non-empty anchor is
+    a selector clicked after load. A view no URL or single click reaches names a
+    ``driver`` instead.
     """
 
     anchor: str
-    """Hash route (``"#create"``) or a selector clicked before capture."""
+    """Hash route (``"#create"``), a selector clicked before capture, or ``""``."""
 
     out: str
     """Output filename stem, e.g. ``"ariel_screen"`` → ``ariel_screen.png``."""
 
     wait_selector: str | None = None
     """Optional selector to await (attached) after navigating, before shooting."""
+
+    driver: str | None = None
+    """Dotted path (``"module:callable"``) to a ``driver(page)`` that takes the
+    loaded page, after the anchor, into the view; it returns once the view is
+    drawn. For a state reached only through several steps, such as a panel
+    with no URL of its own."""
 
 
 @dataclass(frozen=True)
@@ -110,11 +133,11 @@ class DocShot:
     page is driven into before the shot (``hermetic_hub`` environment only)."""
 
     hub: str | None = None
-    """Dotted path to a context manager yielding a
-    :class:`~docs.screenshots.contact_sheet.HermeticHub` (``hermetic_hub``
-    environment only). The recipe is then a page of that hub -- ``path``,
-    sub-views and waits as for a standalone interface -- instead of a stage of
-    the operator chat."""
+    """Dotted path to a context manager yielding a running web terminal with a
+    ``base_url`` (``hermetic_hub`` environment only), such as a
+    :class:`~docs.screenshots.contact_sheet.HermeticHub`. The recipe is then a
+    page of that hub -- ``path``, sub-views and waits as for a standalone
+    interface -- instead of a stage of the operator chat."""
 
     # env → many files
     subviews: tuple[SubView, ...] = ()
@@ -249,6 +272,38 @@ REGISTRY: list[DocShot] = [
         element_selector="#inner",
         viewport=(1280, 1700),
     ),
+    # Settings, in its frame: the overview, the tree, a text Formatted and as
+    # Markdown, an editor open in place, the tray with a marked diff, and
+    # incoming. Settings has no URL of its own, so a driver per view clicks in
+    # from the More menu, on the demo deployment as its admin, with another
+    # login's request waiting and a change of the admin's own proposed.
+    DocShot(
+        name="settings_frame",
+        environment="hermetic_hub",
+        kind="static",
+        hub="docs.screenshots.pages:settings_hub",
+        path=f"/u/{SETTINGS_ADMIN}/",
+        subviews=tuple(
+            SubView("", out, driver=f"docs.screenshots.pages:{out}") for out in SETTINGS_VIEWS
+        ),
+        themes=("light", "dark"),
+        capture_mode="element",
+        element_selector="#settings-drawer",
+        viewport=(1280, 800),
+    ),
+    # The lattice app's panel, served by its own backend over the example
+    # facility's storage ring: pyAT computes the optics before the capture
+    # (docs/screenshots/lattice_panel.py), so the shot is the ready analysis.
+    # The viewport ends below the dispersion chart; the tune diagram is under it.
+    DocShot(
+        name="lattice_panel",
+        environment="standalone_interface",
+        kind="static",
+        app_factory="docs.screenshots.lattice_panel:create_app",
+        wait_selector=".lt-charts",
+        themes=("light", "dark"),
+        viewport=(1280, 750),
+    ),
     # ARIEL (opt-in ``--stack``), in the live web terminal. One tutorial stack →
     # one PNG of the one screen: rail, list and the seeded logbook's newest
     # entry, clicked into the reader. Single-theme (light) → no theme suffix;
@@ -325,7 +380,9 @@ def validate_registry(registry: list[DocShot] | None = None) -> None:
       * a ``hub`` requires the ``hermetic_hub`` environment, excludes a
         ``stage`` and names a ``path`` other than ``/``; without one, a ``hermetic_hub`` recipe is the operator chat
         at ``/`` with no sub-views;
-      * ``themes`` is a non-empty subset of ``{light, dark}``.
+      * ``themes`` is a non-empty subset of ``{light, dark}``;
+      * every sub-view names an anchor or a driver, and a driver is a
+        ``module:callable`` path that resolves to a callable.
     """
     from docs.screenshots.contact_sheet import STAGES
 
@@ -385,6 +442,12 @@ def validate_registry(registry: list[DocShot] | None = None) -> None:
                 f"{shot.name!r}: a hermetic_hub recipe with a path or sub-views requires a hub"
             )
 
+        for view in shot.subviews:
+            if not view.anchor and view.driver is None:
+                raise ValueError(f"{shot.name!r}: sub-view {view.out!r} names no anchor or driver")
+            if view.driver is not None:
+                _check_driver(shot.name, view)
+
         if shot.stage is not None:
             if shot.environment != "hermetic_hub":
                 raise ValueError(f"{shot.name!r}: a stage requires the hermetic_hub environment")
@@ -392,6 +455,21 @@ def validate_registry(registry: list[DocShot] | None = None) -> None:
                 raise ValueError(
                     f"{shot.name!r}: unknown stage {shot.stage!r}; known: {sorted(STAGES)}"
                 )
+
+
+def _check_driver(name: str, view: SubView) -> None:
+    """Raise ``ValueError`` unless ``view.driver`` resolves to a callable."""
+    import importlib
+
+    module_path, sep, attr = (view.driver or "").partition(":")
+    if not (module_path and sep and attr):
+        raise ValueError(f"{name!r}: driver {view.driver!r} is not 'module:callable'")
+    try:
+        target = getattr(importlib.import_module(module_path), attr)
+    except (ImportError, AttributeError) as exc:
+        raise ValueError(f"{name!r}: driver {view.driver!r} does not resolve: {exc}") from exc
+    if not callable(target):
+        raise ValueError(f"{name!r}: driver {view.driver!r} is not callable")
 
 
 # ---------------------------------------------------------------------------

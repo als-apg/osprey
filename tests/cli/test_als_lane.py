@@ -14,7 +14,7 @@ The lane is the install a deployer types, on a demo deployment:
 * ``init --preset demo`` -> the reviewed
   ``imported/mml/mapping.yaml`` -> ``facility import mml``, which replaces the
   preset's bundled facility;
-* the isolation settings below -> ``build`` past the ``seed-invalid`` stops the
+* the isolation settings below -> ``build`` past the ``behaviour-invalid`` stops the
   imported tree carries, widening exactly the limits records ``facility
   validate`` names;
 * the isolation preflight over the rendered config -> the virtual accelerator
@@ -24,7 +24,7 @@ The lane is the install a deployer types, on a demo deployment:
 Discovery, in order; the first variable that is set decides:
 
 * ``OSPREY_ALS_PROFILES`` names the facility's profiles checkout:
-  ``data/facility/identity.yaml`` and ``data/facility/imported/mml/mapping.yaml``
+  ``facility/identity.yaml`` and ``facility/imported/mml/mapping.yaml``
   under it, and every ``*.ao.json`` export anywhere in it;
 * ``OSPREY_ALS_MML_EXPORT`` and ``OSPREY_ALS_MML_MAPPING`` name one export and
   the reviewed ``imported/mml/mapping.yaml`` file directly;
@@ -108,6 +108,7 @@ import pytest  # noqa: E402
 import yaml  # noqa: E402
 from click.testing import CliRunner, Result  # noqa: E402
 
+from osprey import repo_layout  # noqa: E402
 from osprey_connectors_tests._harness._ports import reserved_port  # noqa: E402
 
 #: The facility's profiles checkout.
@@ -126,7 +127,7 @@ STAND_IN_ENV = "OSPREY_ALS_LANE_STAND_IN"
 LANE_VARIABLES = (ALS_PROFILES_ENV, ALS_EXPORT_ENV, ALS_MAPPING_ENV, STAND_IN_ENV)
 
 #: Where a profiles checkout keeps its facility sources.
-FACILITY_DIR = Path("data") / "facility"
+FACILITY_DIR = Path(repo_layout.entry("facility").path)
 
 #: The file whose presence makes a directory a facility checkout.
 IDENTITY_FILE = "identity.yaml"
@@ -264,7 +265,7 @@ pytestmark = [pytest.mark.requires_als_profiles]
 # ===================================================================
 
 #: The connector types the lane accepts a configured target resolving to.
-SIMULATED_TYPES = frozenset({"virtual_accelerator", "live_standin"})
+SIMULATED_TYPES = frozenset({"virtual_accelerator", "standin"})
 
 #: The connector blocks that address a facility's own machine.
 REAL_BLOCKS = ("epics", "tango", "doocs")
@@ -294,7 +295,7 @@ def isolation_settings(port: int) -> list[str]:
         "config.simulation.default_scenarios=[]",
         f"config.control_system.connector={json.dumps(connector)}",
         f"virtual_accelerator.port={port}",
-        "virtual_accelerator.live_standin=null",
+        "virtual_accelerator.standin=null",
     ]
 
 
@@ -391,7 +392,7 @@ def _isolated_section(port: int = 45000) -> dict[str, Any]:
 
 #: The line a build stage prints for a setpoint that starts outside its band.
 SEED_INVALID = re.compile(
-    r"^facility: seed-invalid: channel (?P<address>.+?) — nominal (?P<nominal>\S+) lies "
+    r"^facility: behaviour-invalid: channel (?P<address>.+?) — nominal (?P<nominal>\S+) lies "
     r"(?P<side>above|below) `(?P<edge>min_value|max_value)` \S+; "
     r"fix: .*widen the limits record$"
 )
@@ -473,7 +474,15 @@ class Install:
     def wired(self, model: str) -> list[str]:
         """Every address ``model`` wires in the simulator view, in wiring order."""
         (entry,) = [entry for entry in self.view["models"] if entry["name"] == model]
-        return list(dict.fromkeys(str(record["address"]) for record in entry.get("wiring") or []))
+        from osprey_connectors.simulation.engines import record_addresses
+
+        return list(
+            dict.fromkeys(
+                address
+                for record in entry.get("wiring") or []
+                for address in record_addresses(record)
+            )
+        )
 
 
 def install(lane: Lane, repo: Path, port: int) -> Install:
@@ -505,7 +514,7 @@ def install(lane: Lane, repo: Path, port: int) -> Install:
             )
             widened.append(match["address"])
         assert widened, (
-            f"the build stopped on something other than a seed-invalid band:\n{first.output}"
+            f"the build stopped on something other than a behaviour-invalid band:\n{first.output}"
         )
         built = _ok(runner, *BUILD, *where)
     else:
@@ -878,7 +887,7 @@ def test_every_model_the_mapping_names_is_in_the_facility_file(installed: Instal
 
 @needs_lane
 def test_every_model_in_the_facility_file_is_served_and_wired(installed: Install) -> None:
-    path = installed.repo / "build" / "data" / "simulator" / "served_models.json"
+    path = installed.repo / "build" / "data" / "simulator" / "simulated_models.json"
     served = json.loads(path.read_text(encoding="utf-8"))["models"]
     models = installed.models()
     assert models, f"{installed.lane.label}: the facility file holds no model"

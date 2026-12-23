@@ -8,16 +8,17 @@ without a container runtime.
 
 from __future__ import annotations
 
+import json
 import logging
 import subprocess
 import time
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
 from osprey.agent_record.config import HISTORY_SERVICE
+from osprey.bluesky_bridge_connection import LANE_KEYS
 from osprey.deployment import compose_generator, container_lifecycle
 from osprey.deployment.errors import (
     ArchiverClientMissingError,
@@ -25,6 +26,7 @@ from osprey.deployment.errors import (
     UnmetPreconditionsError,
 )
 from osprey.deployment.web_terminals import postup_hooks, provision, render_images
+from tests._archive_job import deploy_archive_jobs_in_process
 from tests._scoped_stdlib import scoped
 from tests.deployment._dotenv import project_env
 from tests.deployment._fake_run import completed
@@ -96,9 +98,13 @@ def captured_argv(stubbed_start, monkeypatch, tmp_path):
     monkeypatch.setattr(
         container_lifecycle, "get_runtime_command", lambda config: ["docker", "compose"]
     )
-    # Every deployment builds the project image, which agent-record runs on;
-    # that build has its own tests, and these are about the compose argv.
+    # Every deployment builds the project image, which agent-record runs on
+    # and every render image is built FROM; that build has its own tests, and
+    # these are about the compose argv.
     monkeypatch.setattr(container_lifecycle, "_build_project_image", lambda *a, **k: None)
+    monkeypatch.setattr(
+        container_lifecycle, "build_deployment_image", lambda *a, **k: "deployment:local"
+    )
 
     def _fake_run(cmd, env=None, check=False, **kwargs):  # noqa: ARG001 - subprocess.run's keywords
         captured["cmd"] = cmd
@@ -308,9 +314,13 @@ def captured_web_runs(stubbed_start, monkeypatch, tmp_path):
         return []
 
     monkeypatch.setattr(provision, "write_web_terminal_artifacts", _fake_write_artifacts)
-    # Every deployment builds the project image, which agent-record runs on;
-    # that build has its own tests, and these are about the compose argv.
+    # Every deployment builds the project image, which agent-record runs on
+    # and every render image is built FROM; that build has its own tests, and
+    # these are about the compose argv.
     monkeypatch.setattr(container_lifecycle, "_build_project_image", lambda *a, **k: None)
+    monkeypatch.setattr(
+        container_lifecycle, "build_deployment_image", lambda *a, **k: "deployment:local"
+    )
 
     def _fake_run(cmd, env=None, check=False, **kwargs):  # noqa: ARG001 - subprocess.run's keywords
         calls.append({"cmd": list(cmd), "env": env})
@@ -698,7 +708,9 @@ def _web_terminals_config(image_source: str, **web_terminals_overrides) -> dict:
     Always carries a render catalog + default_tier (satisfies local
     mode's own configuration requirement, matching build_render_images'
     ValueError guard) even for registry-mode tests, so the same helper
-    covers both branches without a second config shape.
+    covers both branches without a second config shape. The root opens every
+    switch door, so it floors nothing a tier could lift and the unrendered
+    ``ops`` tier is not a privilege question.
     """
     web_terminals = {
         "enabled": True,
@@ -718,6 +730,10 @@ def _web_terminals_config(image_source: str, **web_terminals_overrides) -> dict:
         "deployed_services": [],
         "facility": {"prefix": "test"},
         "registry": {"url": "registry.example.org/test"},
+        "web": {
+            "terminal": True,
+            "config_panel": {"enabled": True},
+        },
         "modules": {"web_terminals": web_terminals},
     }
 
@@ -743,9 +759,13 @@ def _mode_wiring_collab(monkeypatch, tmp_path):
         container_lifecycle, "get_runtime_command", lambda config: ["docker", "compose"]
     )
     monkeypatch.setattr(provision, "write_web_terminal_artifacts", lambda config, dest_dir=".": [])
-    # Every deployment builds the project image, which agent-record runs on;
-    # that build has its own tests, and these are about the compose argv.
+    # Every deployment builds the project image, which agent-record runs on
+    # and every render image is built FROM; that build has its own tests, and
+    # these are about the compose argv.
     monkeypatch.setattr(container_lifecycle, "_build_project_image", lambda *a, **k: None)
+    monkeypatch.setattr(
+        container_lifecycle, "build_deployment_image", lambda *a, **k: "deployment:local"
+    )
     # The host-port preflight ahead of the mode branch has its own tests and
     # would probe this roster's real index ports on the machine running the
     # suite. Inert here so the mode-wiring tests exercise only the
@@ -1088,8 +1108,8 @@ def test_start_runs_verify_script_when_present_ignoring_exit_code(
     advisory only, per the script's own convention and run_verify_script's
     contract."""
     (tmp_path / ".env.users").write_text("", encoding="utf-8")
-    scripts_dir = tmp_path / "scripts"
-    scripts_dir.mkdir()
+    scripts_dir = tmp_path / "ops" / "scripts"
+    scripts_dir.mkdir(parents=True)
     verify_path = scripts_dir / "verify.sh"
     verify_path.write_text("#!/usr/bin/env bash\nexit 1\n", encoding="utf-8")
 
@@ -2395,41 +2415,33 @@ def test_project_image_build_cmd_carries_the_site_build_args(tmp_path):
 
 
 @pytest.mark.usefixtures("no_site_env")
-def test_project_and_render_builds_share_one_site_arg_producer(tmp_path):
-    """Two builders, one producer: an image built for a render and the project
-    image must not end up trusting different CAs or resolving from different
-    indexes on the same host."""
-    from osprey.deployment.web_terminals import render_images
-
-    config = _site_config(tmp_path, offline=True)
-    project = container_lifecycle._project_image_build_cmd(config, "docker", str(tmp_path))
-    tier = render_images._render_image_build_cmd(
-        "docker", str(tmp_path), "demo:local", "myfacility", config
-    )
-
-    site_args = set(container_lifecycle.site_image_build_args(config, tmp_path))
-    assert site_args, "the fixture config declares site axes"
-    assert site_args <= set(project)
-    assert site_args <= set(tier)
-
-
-@pytest.mark.usefixtures("no_site_env")
 def test_a_stated_image_platform_reaches_every_managed_build(tmp_path):
-    """The project and render builders extend the one producer the sidecar does too."""
+    """The project builder extends the one producer the sidecar does too, and a
+    render's image is built FROM the project image rather than from a base of
+    its own (#3322)."""
+    from osprey.deployment.compose_generator import resolve_image_platform
     from osprey.deployment.web_terminals import render_images
 
     config = {"project_name": "myfacility", "images": {"platform": "linux/amd64"}}
     project = container_lifecycle._project_image_build_cmd(config, "docker", str(tmp_path))
     tier = render_images._render_image_build_cmd(
-        "docker", str(tmp_path), "demo:local", "myfacility", config
+        "docker",
+        str(tmp_path),
+        "demo:local",
+        "myfacility",
+        "myfacility:local",
+        resolve_image_platform(config),
     )
 
     assert container_lifecycle.site_image_build_args(config, tmp_path) == [
         "--platform",
         "linux/amd64",
     ]
+    assert project[project.index("--platform") + 1] == "linux/amd64"
+    assert tier[tier.index("--build-arg") + 1] == "OSPREY_DEPLOYMENT_IMAGE=myfacility:local"
+    # The tier's FROM must find the deployment's image on the platform it was built for.
+    assert tier[tier.index("--platform") + 1] == "linux/amd64"
     for cmd in (project, tier):
-        assert cmd[cmd.index("--platform") + 1] == "linux/amd64"
         assert cmd[-1] == str(tmp_path)
 
 
@@ -2591,9 +2603,13 @@ def _wiring_calls(stubbed_start, monkeypatch, tmp_path):
         "subprocess",
         run=lambda *a, **k: completed(),
     )
-    # Every deployment builds the project image, which agent-record runs on;
-    # that build has its own tests, and these are about the compose argv.
+    # Every deployment builds the project image, which agent-record runs on
+    # and every render image is built FROM; that build has its own tests, and
+    # these are about the compose argv.
     monkeypatch.setattr(container_lifecycle, "_build_project_image", lambda *a, **k: None)
+    monkeypatch.setattr(
+        container_lifecycle, "build_deployment_image", lambda *a, **k: "deployment:local"
+    )
     monkeypatch.setattr(
         container_lifecycle,
         "log_endpoint_summary",
@@ -3363,7 +3379,8 @@ class _FakeCollection:
         self.dropped = False
         # Shared with the compose fake, so a drop is ordered against the quiesce.
         self.timeline = timeline if timeline is not None else []
-        # collection.database.client.admin is the path the health poll walks.
+        # collection.database.client.admin is the path the health poll walks,
+        # and the path the archive job checks the store on before it writes.
         self.database = type("_Db", (), {"client": type("_Client", (), {"admin": self.admin})()})()
 
     def drop(self):
@@ -3447,17 +3464,17 @@ def staged_archiver(stubbed_start, monkeypatch, tmp_path):
     scoped(monkeypatch, container_lifecycle, "subprocess", run=_fake_run)
     scoped(monkeypatch, "osprey.deployment.subprocess_capture", "subprocess", run=_fake_run)
 
-    # The seed input is the archive composite of the render's simulator view,
+    # The seed's input is the archive composite of the render's simulator view,
     # exercised by its own module's tests; it does not belong in an argv test.
-    monkeypatch.setattr(
-        container_lifecycle,
-        "_archiver_seed_inputs",
-        lambda config, project_dir: nullcontext(SimpleNamespace(addresses=["SR:BPM1:X"])),
+    # The archive job that seeds from it runs in process here, so the drop and
+    # the seed it performs are ordered against the compose verbs of the start.
+    state["jobs"] = deploy_archive_jobs_in_process(
+        monkeypatch, addresses=["SR:BPM1:X"], timeline=timeline
     )
     monkeypatch.setattr(
         container_lifecycle,
         "_reapply_active_scenarios",
-        lambda config, project_dir: state["reapplied"].append(project_dir),
+        lambda config, project_dir, archive_job: state["reapplied"].append(project_dir),
     )
 
     @contextmanager
@@ -3597,6 +3614,91 @@ def test_absent_fingerprint_seeds_after_a_volume_wipe(stubbed_start, staged_arch
     assert staged_archiver["reapplied"] == [tmp_path]
 
 
+def test_the_seed_is_requested_of_the_archive_job_with_what_the_start_resolved(
+    stubbed_start, staged_archiver
+):
+    """The start decides and the job works: one base-seed request, carrying the
+    knobs and compressor the start fingerprinted and the scenario state it read."""
+    from datetime import UTC, datetime
+
+    before = datetime.now(UTC).timestamp()
+    stubbed_start.start(detached=True)
+
+    (job,) = staged_archiver["jobs"]
+    (request,) = job.requests
+    assert request["op"] == "seed-base"
+    # The size rule of the archive's waveforms travels with the grid's knobs,
+    # at its defaults where the config states none.
+    assert request["knobs"] == {
+        **ARCHIVER_CONFIG["va_archiver"],
+        "waveform_max_elements": 500_000,
+        "waveform_oversize": "omit",
+        "waveform_reduced_elements": None,
+        "waveform_reduced_cadence_sec": None,
+        "waveform_reduce_images": False,
+    }
+    assert request["compression"] == "zstd"
+    assert (request["names"], request["anchor_s"]) == ([], None)
+    assert before <= request["t0_s"] <= datetime.now(UTC).timestamp()
+
+
+def test_the_jobs_image_is_resolved_before_the_recorder_is_stopped_for_it(
+    stubbed_start, staged_archiver
+):
+    """A first start builds the image the job runs. A build that fails must find
+    the recorder still writing and both collections still there."""
+    stubbed_start.start(detached=True)
+
+    timeline = staged_archiver["timeline"]
+    image = timeline.index("archive job image")
+    assert timeline.index("up -d mongodb") < image
+    assert image < timeline.index("stop archiver-recorder") < timeline.index("drop pv_history")
+
+
+def test_a_matching_store_starts_no_archive_job(stubbed_start, staged_archiver):
+    from osprey_connectors.simulation.archive import SeedState
+
+    staged_archiver["fingerprint_state"] = SeedState.MATCH
+    stubbed_start.start(detached=True)
+
+    assert [job.requests for job in staged_archiver["jobs"]] == [[]]
+    assert "archive job image" not in staged_archiver["timeline"]
+
+
+def test_a_failed_seed_job_stops_the_start_in_the_jobs_words(
+    stubbed_start, staged_archiver, monkeypatch
+):
+    """A model that cannot be solved in the image is the deployment's fault to
+    report, in the engine's own words, before the rest of the stack starts."""
+    from osprey.simulation import archive_job
+
+    def _engine_error(*args, **kwargs):
+        raise RuntimeError("GATE_A: the engine could not track the line")
+
+    monkeypatch.setattr(archive_job, "open_archive", _engine_error)
+
+    with pytest.raises(RuntimeError, match="GATE_A: the engine could not track the line"):
+        stubbed_start.start(detached=True)
+
+    assert "up --remove-orphans -d" not in _verbs(staged_archiver["cmds"])
+    assert not staged_archiver["collection"].dropped
+
+
+def test_a_store_whose_render_holds_no_archive_job_is_refused_with_the_remedy(
+    stubbed_start, staged_archiver, monkeypatch
+):
+    """No job in the render, no way to the model's image: the start names the
+    rebuild rather than solving the model in its own process."""
+    monkeypatch.setattr(container_lifecycle, "_deploy_archive_job", lambda *a, **k: None)
+
+    with pytest.raises(RuntimeError, match="holds no archive job") as caught:
+        stubbed_start.start(detached=True)
+
+    assert "`osprey build`" in str(caught.value)
+    assert "up -d mongodb" not in _verbs(staged_archiver["cmds"])
+    assert staged_archiver["seeded"] == []
+
+
 def test_matching_fingerprint_skips_the_seed(stubbed_start, staged_archiver):
     """Unchanged knobs mean the stored archive already describes this profile:
     nothing is dropped, written, or re-applied, and the recorder keeps running."""
@@ -3731,7 +3833,7 @@ def test_pymongo_preflight_refusal_names_the_interpreter(monkeypatch):
 
     A `dependencies:` entry in the build profile installs into the project's
     `build/.venv`, its recorded pyproject.toml and its image — never into the
-    interpreter running the CLI, which is where the seeder runs. An operator who
+    interpreter running the CLI, which reads the store's seed manifest. An operator who
     has declared pymongo and still sees this refusal has already tried the
     obvious lever, so the reason names `sys.executable` and says that entry is
     not the one, rather than repeating "pymongo is not installed" at them.
@@ -3829,13 +3931,20 @@ def test_reapply_anchors_on_the_persisted_t0_not_a_fresh_one(monkeypatch, tmp_pa
     monkeypatch.setattr(apply_mod, "apply_scenarios", _record)
     _active_in_the_view(monkeypatch, ["rf-thermal"])
 
-    container_lifecycle._reapply_active_scenarios({}, tmp_path)
+    archive_job = object()
+    container_lifecycle._reapply_active_scenarios({}, tmp_path, archive_job)
 
     assert forwarded["names"] == ["nominal", "rf-thermal"]
     assert forwarded["now"] == anchor
+    # The rewrite runs in the start's own archive job, not one built afresh.
+    assert forwarded["archive_job"] is archive_job
     # The logbook is a knob change's business only if the narrative changed, and
     # it did not — purging ARIEL here would destroy history nobody asked to touch.
     assert forwarded["seed_logbook"] is False
+    # The base was just rebuilt by this deploy: only the set's event windows go
+    # onto it, and the past sessions are not this deploy's to replace.
+    assert forwarded["rebuild"] is False
+    assert forwarded["seed_sessions"] is False
     # The deploy states its own time for a store open and hands it down here too.
     assert forwarded["store_deadline_s"] == container_lifecycle._ARIEL_STORE_DEADLINE_S
 
@@ -3849,30 +3958,80 @@ def _active_in_the_view(monkeypatch, names: list[str]) -> None:
     monkeypatch.setattr(state_mod, "read_active_state", lambda state_dir: (names, None))
 
 
-def test_seed_inputs_are_the_archive_composite_of_the_render_s_simulator_view(tmp_path):
+def test_the_seed_state_is_the_channel_set_of_the_render_s_simulator_view(tmp_path):
     """The seeded channel set is the view the Virtual Accelerator serves, read
-    from the RENDER (``build/data/simulator``) at the active set and anchor the
-    state file records."""
+    from the RENDER (``build/data/simulator``) with the active set and anchor
+    the state file records. The start fingerprints that channel set without a
+    model, so it has to be the set the archive job's composite archives."""
+    from osprey.simulation import archive_job
     from tests._simulator_view import write_texture_view
 
-    write_texture_view(tmp_path / "build", {"SR:BPM1:X": {"nominal": 0.5}})
+    write_texture_view(tmp_path / "build", {"SR:BPM1:X": {"start": 0.5}})
     (tmp_path / "build" / "config.yml").write_text("{}\n")
 
-    with container_lifecycle._archiver_seed_inputs({}, tmp_path) as archive:
-        assert archive.addresses == ["SR:BPM1:X"]
+    addresses, names, anchor_s = container_lifecycle._archive_seed_state({}, tmp_path)
+
+    assert addresses == ["SR:BPM1:X"]
+    with archive_job.open_archive(tmp_path, names, anchor_s) as archive:
+        assert archive.addresses == addresses
         assert archive.series("SR:BPM1:X", [1_760_000_000.0]) == [0.5]
 
 
-def test_seed_inputs_refuse_a_render_without_a_simulator_view(tmp_path):
+def test_the_seed_state_leaves_out_the_channel_that_counts_a_stream(tmp_path):
+    """A channel whose seed states ``counts`` is no part of the seeded history,
+    and the start fingerprints the set the archive job's composite archives."""
+    from osprey.simulation import archive_job
+    from tests._simulator_view import write_texture_view
+
+    view = write_texture_view(
+        tmp_path / "build",
+        {"CAM1:image": {}, "CAM1:count": {"value_type": "int"}, "SR:BPM1:X": {"start": 0.5}},
+    )
+    variables = json.loads((view / "variables.json").read_text(encoding="utf-8"))
+    for channel in variables["channels"]:
+        if channel["address"] == "CAM1:image":
+            channel.update(value_type="waveform", shape=[4])
+    (view / "variables.json").write_text(json.dumps(variables), encoding="utf-8")
+    seeds = json.loads((view / "behaviours.json").read_text(encoding="utf-8"))
+    seeds["behaviours"]["CAM1:image"] = {"start": [1.0, 2.0, 3.0, 4.0], "stream": {"rate_hz": 1.0}}
+    seeds["behaviours"]["CAM1:count"] = {"counts": "CAM1:image"}
+    (view / "behaviours.json").write_text(json.dumps(seeds), encoding="utf-8")
+    (tmp_path / "build" / "config.yml").write_text("{}\n")
+
+    addresses, names, anchor_s = container_lifecycle._archive_seed_state({}, tmp_path)
+
+    assert addresses == ["CAM1:image", "SR:BPM1:X"]
+    with archive_job.open_archive(tmp_path, names, anchor_s) as archive:
+        assert archive.addresses == addresses
+
+
+def test_the_seed_state_refuses_a_render_without_a_simulator_view(tmp_path):
     """No view, no seed: an archive seeded with a namespace the deployment does
     not serve is indistinguishable from that deployment's history."""
     with pytest.raises(RuntimeError, match="no simulator view"):
-        container_lifecycle._archiver_seed_inputs({}, tmp_path)
+        container_lifecycle._archive_seed_state({}, tmp_path)
+
+
+def test_the_start_solves_no_model_to_decide_the_seed(tmp_path, monkeypatch):
+    """The channel set and the scenario state are read from files alone: the
+    model's engine is installed in the virtual accelerator's image, not here."""
+    from osprey_connectors.simulation import archive
+    from tests._simulator_view import write_texture_view
+
+    write_texture_view(tmp_path / "build", {"SR:BPM1:X": {"start": 0.5}})
+    (tmp_path / "build" / "config.yml").write_text("{}\n")
+
+    def _no_model(*args, **kwargs):
+        raise AssertionError("the start built the archive composite")
+
+    monkeypatch.setattr(archive, "build", _no_model)
+
+    assert container_lifecycle._archive_seed_state({}, tmp_path)[0] == ["SR:BPM1:X"]
 
 
 def test_reapply_without_a_simulator_view_is_a_no_op(tmp_path):
     """A render with no simulated scenarios has nothing to restore onto the rebuilt base."""
-    container_lifecycle._reapply_active_scenarios({}, tmp_path)
+    container_lifecycle._reapply_active_scenarios({}, tmp_path, object())
 
 
 def test_exported_password_is_used_when_the_dotenv_has_none(
@@ -4005,7 +4164,7 @@ def test_a_failed_reapply_names_the_command_that_fixes_it(monkeypatch, tmp_path)
     _active_in_the_view(monkeypatch, ["rf-thermal"])
 
     with pytest.raises(RuntimeError, match=r"osprey sim apply rf-thermal") as caught:
-        container_lifecycle._reapply_active_scenarios({}, tmp_path)
+        container_lifecycle._reapply_active_scenarios({}, tmp_path, object())
 
     assert "shows a clean machine" in str(caught.value)
     # The cause is chained rather than replaced — the original failure is what a
@@ -4446,18 +4605,11 @@ def test_a_pinned_worker_image_builds_nothing_under_either_axis(monkeypatch, axe
 # The lowercase-proxy advisory on the env chain
 # ---------------------------------------------------------------------------
 #
-# Every container in the web-terminal stack is handed HTTP_PROXY / HTTPS_PROXY /
-# NO_PROXY under both spellings, both taken from the UPPERCASE chain name, and
-# nothing else from the chain — neither the login service nor a per-user
-# terminal reads it wholesale — so a value the chain holds only under the
-# lowercase name misses all of them. The advisory names the file and the variable, never the value,
-# and fires wherever that stack is rendered.
-
-
-def _oidc_web_config(**overrides) -> dict:
-    web_terminals = {"enabled": True, "auth": {"method": "oidc"}}
-    web_terminals.update(overrides)
-    return {"modules": {"web_terminals": web_terminals}}
+# Every container the deployment starts is handed HTTP_PROXY / HTTPS_PROXY /
+# NO_PROXY under both spellings, both taken from the UPPERCASE chain name, so a
+# value the chain holds only under the lowercase name misses every container
+# that does not read the chain wholesale. The advisory names the file and the
+# variable, never the value.
 
 
 def _chain_repo(tmp_path: Path, *, shared: str | None = None, local: str | None = None) -> Path:
@@ -4478,7 +4630,7 @@ def test_lowercase_no_proxy_without_an_uppercase_twin_is_named(tmp_path, caplog)
     )
 
     with caplog.at_level(logging.WARNING):
-        findings = container_lifecycle._warn_lowercase_proxy_names(repo, _oidc_web_config())
+        findings = container_lifecycle._warn_lowercase_proxy_names(repo)
 
     assert findings == [(".env.shared", "no_proxy")]
     message = caplog.text
@@ -4501,7 +4653,7 @@ def test_a_lowercase_name_with_its_uppercase_twin_set_anywhere_in_the_chain_is_f
     )
 
     with caplog.at_level(logging.WARNING):
-        findings = container_lifecycle._warn_lowercase_proxy_names(repo, _oidc_web_config())
+        findings = container_lifecycle._warn_lowercase_proxy_names(repo)
 
     assert findings == []
     assert "https_proxy" not in caplog.text
@@ -4514,50 +4666,16 @@ def test_the_local_file_is_named_when_it_is_the_one_that_sets_the_lowercase_name
         local="http_proxy=http://b.example.com:8080\n",
     )
 
-    assert container_lifecycle._warn_lowercase_proxy_names(repo, _oidc_web_config()) == [
-        (".env", "http_proxy")
-    ]
+    assert container_lifecycle._warn_lowercase_proxy_names(repo) == [(".env", "http_proxy")]
 
 
-@pytest.mark.parametrize(
-    "config",
-    [
-        {},
-        {"modules": {"web_terminals": {"enabled": False, "auth": {"method": "oidc"}}}},
-    ],
-    ids=["no-web-terminals", "web-terminals-off"],
-)
-def test_the_advisory_is_scoped_to_a_deployment_that_renders_web_terminals(
-    tmp_path, caplog, config
-):
-    """No web-terminal stack, no three-name passthrough, nothing to warn about."""
+def test_the_advisory_fires_on_every_deployment(tmp_path, caplog):
+    """Every container is handed each proxy setting from its uppercase name
+    only, whether or not the deployment renders web terminals."""
     repo = _chain_repo(tmp_path, shared="https_proxy=http://proxy.example.com:8080\n")
 
     with caplog.at_level(logging.WARNING):
-        findings = container_lifecycle._warn_lowercase_proxy_names(repo, config)
-
-    assert findings == []
-    assert "https_proxy" not in caplog.text
-
-
-@pytest.mark.parametrize(
-    "config",
-    [
-        _oidc_web_config(auth={"method": "password"}),
-        _oidc_web_config(auth={"method": "token"}),
-        _oidc_web_config(auth=None),
-    ],
-    ids=["password", "token", "no-auth-stanza"],
-)
-def test_the_advisory_fires_without_an_oidc_login_service(tmp_path, caplog, config):
-    """The per-user terminals miss the lowercase spelling under every auth
-    method, not only OIDC: the agent inside one reaches the model provider
-    whether or not a login service exists, and the terminal is handed each
-    proxy setting from its uppercase name only."""
-    repo = _chain_repo(tmp_path, shared="https_proxy=http://proxy.example.com:8080\n")
-
-    with caplog.at_level(logging.WARNING):
-        findings = container_lifecycle._warn_lowercase_proxy_names(repo, config)
+        findings = container_lifecycle._warn_lowercase_proxy_names(repo)
 
     assert findings == [(".env.shared", "https_proxy")]
     assert "HTTPS_PROXY" in caplog.text
@@ -4574,7 +4692,7 @@ def test_a_lowercase_name_beside_an_empty_uppercase_twin_is_named(tmp_path, capl
     )
 
     with caplog.at_level(logging.WARNING):
-        findings = container_lifecycle._warn_lowercase_proxy_names(repo, _oidc_web_config())
+        findings = container_lifecycle._warn_lowercase_proxy_names(repo)
 
     assert findings == [(".env.shared", "https_proxy")]
     assert "proxy.example.com" not in caplog.text
@@ -4585,7 +4703,7 @@ def test_an_empty_lowercase_name_is_not_named(tmp_path, caplog):
     repo = _chain_repo(tmp_path, shared="no_proxy=\n")
 
     with caplog.at_level(logging.WARNING):
-        findings = container_lifecycle._warn_lowercase_proxy_names(repo, _oidc_web_config())
+        findings = container_lifecycle._warn_lowercase_proxy_names(repo)
 
     assert findings == []
     assert "no_proxy" not in caplog.text
@@ -4594,7 +4712,7 @@ def test_an_empty_lowercase_name_is_not_named(tmp_path, caplog):
 def test_a_repo_with_no_chain_files_is_silent(tmp_path):
     repo = _chain_repo(tmp_path)
 
-    assert container_lifecycle._warn_lowercase_proxy_names(repo, _oidc_web_config()) == []
+    assert container_lifecycle._warn_lowercase_proxy_names(repo) == []
 
 
 # ---------------------------------------------------------------------------
@@ -5106,3 +5224,52 @@ def test_a_refused_port_preflight_keeps_the_previous_host_network_ports(monkeypa
         container_lifecycle._preflight_host_ports(config, [])
 
     assert host_ports.read_host_network_ports(tmp_path) == {"event-dispatcher": {19191}}
+
+
+#: A lane's certificate set as the oldest deployments minted it, under ``data/``.
+_DATA_TREE_CERTS = (
+    "bridge/proxy.key_secret",
+    "bridge/clients/publisher.key",
+    "queueserver/publisher.key_secret",
+    "queueserver/proxy.key",
+)
+
+
+@pytest.mark.parametrize("lane_key", LANE_KEYS)
+@pytest.mark.parametrize("args", [["up", "-d"], ["restart", "-d"]], ids=" ".join)
+def test_a_start_on_certificates_under_the_data_tree_is_refused_and_mints_nothing(
+    tmp_path: Path, lane_key: str, args: list[str]
+) -> None:
+    """``data/<lane>_curve/`` stops a start at verb entry; the old keys stay where they are."""
+    from click.testing import CliRunner
+
+    from osprey.cli.main import cli
+    from osprey.repo_retired import RetiredRootRefused, refuse_retired_layout
+    from osprey.utils.workspace import RUNTIME_DIR_RELPATH
+
+    repo = tmp_path / "demo"
+    repo.mkdir()
+    (repo / "profile.yml").write_text("name: demo\n", encoding="utf-8")
+    old = repo / "data" / f"{lane_key}_curve"
+    for rel in _DATA_TREE_CERTS:
+        (old / rel).parent.mkdir(parents=True, exist_ok=True)
+        (old / rel).write_bytes(f"minted {rel}\n".encode())
+    before = {
+        path.relative_to(repo).as_posix(): path.read_bytes() if path.is_file() else None
+        for path in sorted(repo.rglob("*"))
+    }
+    with pytest.raises(RetiredRootRefused) as refusal:
+        refuse_retired_layout(repo)
+    assert [(move.old, move.new) for move in refusal.value.layout.moves] == [
+        (f"data/{lane_key}_curve", f"{RUNTIME_DIR_RELPATH}/{lane_key}_curve")
+    ]
+
+    result = CliRunner().invoke(cli, [*args, "--repo", str(repo)])
+
+    assert result.exit_code == 1, result.output
+    assert result.output.count(refusal.value.format_message()) == 1, result.output
+    assert {
+        path.relative_to(repo).as_posix(): path.read_bytes() if path.is_file() else None
+        for path in sorted(repo.rglob("*"))
+    } == before
+    assert not (repo / RUNTIME_DIR_RELPATH).exists()

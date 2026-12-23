@@ -293,6 +293,7 @@ class _View:
     click_selector: str | None
     wait_selectors: tuple[str, ...]
     out: str
+    driver: str | None = None
 
 
 def _views(shot: DocShot) -> list[_View]:
@@ -306,9 +307,9 @@ def _views(shot: DocShot) -> list[_View]:
         if sv.anchor.startswith("#"):
             hash_frag, click = sv.anchor, None
         else:
-            hash_frag, click = "", sv.anchor
+            hash_frag, click = "", sv.anchor or None
         waits = tuple(s for s in (shot.wait_selector, sv.wait_selector) if s)
-        views.append(_View(shot.path, hash_frag, click, waits, sv.out))
+        views.append(_View(shot.path, hash_frag, click, waits, sv.out, sv.driver))
     return views
 
 
@@ -372,6 +373,8 @@ def capture_shot(browser: Browser, base_url: str, shot: DocShot) -> list[Path]:
 
                 if view.click_selector:
                     page.locator(view.click_selector).click(timeout=15_000)
+                if view.driver:
+                    _resolve_app_factory(view.driver)(page)
 
                 for selector in view.wait_selectors:
                     expect(page.locator(selector)).to_be_attached(timeout=10_000)
@@ -965,8 +968,14 @@ def web_terminal(project_dir: Path) -> Iterator[WebTerminal]:
     # terminal out of every application panel.
     operator_secret = _deployment_operator_secret(project_dir) or mint_secret()
     config_dir = _isolated_claude_config(project_dir)
+    # An application's tool server is the package in its apps/<name>/ folder. The
+    # terminal images install it; this terminal runs on the host, where the
+    # session's `python -m <package>.tools` finds it on PYTHONPATH or not at all.
+    apps = sorted(path for path in (project_dir / "apps").glob("*") if path.is_dir())
+    python_path = [*map(str, apps), *filter(None, [os.environ.get("PYTHONPATH")])]
     child_env = {
         **os.environ,
+        "PYTHONPATH": os.pathsep.join(python_path),
         OPERATOR_SECRET_ENV: operator_secret,
         WEB_TOUR_ENV: "never",
         "CLAUDE_CONFIG_DIR": str(config_dir),

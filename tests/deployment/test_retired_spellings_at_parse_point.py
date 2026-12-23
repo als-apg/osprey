@@ -26,10 +26,8 @@ REPO = Path(__file__).resolve().parents[2]
 RETIRED_NAMES = frozenset({"RETIRED_TIER_KEY", "RETIRED_DEFAULT_TIER_KEY", "RETIRED_CATALOG_KEY"})
 
 #: The ``osprey.cli`` modules that may read a retired spelling: the parse point,
-#: the migration verb, the deploy refusal and the hash label.
-CLI_HOMES = frozenset(
-    {"build_profile_document", "init_revalidate", "build_profile_deploy", "build_profile_merge"}
-)
+#: the migration verb and the deploy refusal.
+CLI_HOMES = frozenset({"build_profile_document", "init_revalidate", "build_profile_deploy"})
 
 #: The tests whose subject is the old spelling.
 TEST_HOMES = frozenset(
@@ -37,7 +35,6 @@ TEST_HOMES = frozenset(
         "tests/cli/test_retired_roster_keys.py",
         "tests/cli/test_init_revalidate.py",
         "tests/cli/test_init_revalidate_fill.py",
-        "tests/cli/test_profile_hash_folding.py",
     }
 )
 TEST_HOME_DIRS = ("tests/fixtures/previous_release_repo/",)

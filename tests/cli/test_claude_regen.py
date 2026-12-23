@@ -17,59 +17,14 @@ from pathlib import Path
 import pytest
 import yaml
 
+from osprey import repo_layout
 from osprey.agent_runner.build_artifacts.catalog import BuildArtifactCatalog
 from osprey.agent_runner.provider_env import MANAGED_ENV_VARS
 from osprey.cli.templates import claude_code
 from osprey.cli.templates.manager import TemplateManager
-from osprey.cli.templates.manifest import recorded_claude_md_template
-from tests._preset_data import bundle_data_root
+from tests._preset_data import bundle_source_root
 from tests.cli._lifecycle_build import invoke_build, rendered_config
 from tests.cli._template_projects import create_project_with_manifest
-
-_BUNDLED_RENDERS = {
-    "CLAUDE.md.j2",
-    "CLAUDE.logbook.md.j2",
-    "CLAUDE.knowledge.md.j2",
-    "CLAUDE.channel-finder.md.j2",
-}
-
-
-def _render_project(manager: TemplateManager, tmp_path: Path, name: str, recorded: str) -> Path:
-    """A project whose manifest records ``recorded`` as its ``CLAUDE.md`` render.
-
-    Mirrors what a build does with a profile's ``claude_md_template:``: the key
-    goes into the render context and into the manifest context. The render uses
-    the recorded render when it is bundled and the default otherwise, so a
-    project recorded with an unknown render can still be built.
-    """
-    render = recorded if recorded in _BUNDLED_RENDERS else "CLAUDE.md.j2"
-    project = manager.create_project(
-        project_name=name,
-        output_dir=tmp_path,
-        data_bundle="demo",
-        context={"channel_finder_mode": "hierarchical", "claude_md_template": render},
-        data_root=bundle_data_root("demo"),
-    )
-    manager.generate_manifest(
-        project,
-        name,
-        "demo",
-        {"claude_md_template": recorded},
-        artifacts=manager._effective_artifacts("demo", None),
-    )
-    return project
-
-
-def _own(project_dir: Path, name: str) -> None:
-    """Append ``name`` to ``scaffold.user_owned`` in the project's config.yml."""
-    config = yaml.safe_load((project_dir / "config.yml").read_text())
-    if "scaffold" not in config:
-        config["scaffold"] = {}
-    user_owned = config["scaffold"].get("user_owned", [])
-    user_owned.append(name)
-    config["scaffold"]["user_owned"] = user_owned
-    (project_dir / "config.yml").write_text(yaml.dump(config))
-
 
 # Hook modules that are shipped into .claude/hooks/ as importable support code
 # rather than as hook entry points. They are deliberately absent from
@@ -101,6 +56,40 @@ def _referenced_hook_basenames(settings: dict) -> dict[str, list[str]]:
     return found
 
 
+#: A framework render an operator may claim and edit in place.
+_OWNED_STYLE = ".claude/output-styles/control-operator.md"
+
+
+def _composed_piece(project_dir: Path, name: str) -> str:
+    """Instruction piece *name*'s text in the render's ``CLAUDE.md``, from its pieces record."""
+    from osprey.cli.build_persistence import read_pieces_record
+
+    record = read_pieces_record(project_dir)
+    assert record is not None, "the render should carry its pieces record"
+    (row,) = [r for r in record["pieces"] if r["name"] == name]
+    assert row["present"], name
+    assert row["body"].strip() in (project_dir / "CLAUDE.md").read_text(), name
+    return row["body"]
+
+
+def _rendered_piece(manager: TemplateManager, project_dir: Path, name: str) -> str:
+    """Instruction piece *name* as the render's own context renders it; asserted in CLAUDE.md.
+
+    Read without the pieces record, which a regen writes and a first render
+    does not.
+    """
+    from osprey.agent_runner.build_artifacts.catalog import instruction_pieces
+
+    config = yaml.safe_load((project_dir / "config.yml").read_text())
+    ctx = claude_code.build_claude_code_context(
+        manager.template_root, manager.jinja_env, project_dir, config
+    )
+    body = claude_code.render_piece(manager.jinja_env, instruction_pieces().get(name), ctx)
+    assert body.strip(), name
+    assert body.strip() in (project_dir / "CLAUDE.md").read_text(), name
+    return body
+
+
 class TestBuildClaudeCodeContext:
     """Test build_claude_code_context() reconstructs correct template vars."""
 
@@ -113,7 +102,7 @@ class TestBuildClaudeCodeContext:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         config = yaml.safe_load((project_dir / "config.yml").read_text())
@@ -136,7 +125,7 @@ class TestBuildClaudeCodeContext:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         config = yaml.safe_load((project_dir / "config.yml").read_text())
@@ -162,7 +151,7 @@ class TestBuildClaudeCodeContext:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
         # Generate manifest so build_claude_code_context can discover the preset
         manager.generate_manifest(project_dir, "ctx-control", "demo", {})
@@ -185,7 +174,7 @@ class TestBuildClaudeCodeContext:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
         # Generate manifest
         manager.generate_manifest(project_dir, "ctx-manifest", "demo", {})
@@ -347,7 +336,6 @@ class TestManifestPresetStamp:
                 {
                     "name": "Hand Written",
                     "project_name": "hand-written",
-                    "data": "data",
                     "provider": "cborg",
                     "model": "claude-haiku-4-5",
                     "channel_finder_mode": "in_context",
@@ -363,8 +351,8 @@ class TestManifestPresetStamp:
             ),
             encoding="utf-8",
         )
-        shutil.copytree(bundle_data_root(), repo / "data", dirs_exist_ok=True)
-        (repo / "data" / "facility" / "knowledge").mkdir(parents=True, exist_ok=True)
+        shutil.copytree(bundle_source_root(), repo, dirs_exist_ok=True)
+        (repo / repo_layout.entry("facility").path / "knowledge").mkdir(parents=True, exist_ok=True)
 
         result = invoke_build(repo)
         assert result.exit_code == 0, (
@@ -413,7 +401,7 @@ class TestManifestPresetStamp:
 
         resolved = manifest_mod.load_template_manifest("child")
         assert resolved is not None
-        for category in ("hooks", "rules", "skills", "agents"):
+        for category in ("hooks", "skills", "agents"):
             assert set(base["artifacts"][category]) <= set(resolved["artifacts"][category]), (
                 f"child lost inherited {category}"
             )
@@ -454,7 +442,7 @@ class TestManifestPresetStamp:
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical", "preset": preset},
             artifacts=selection,
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
         manager.generate_manifest(project, "preset-named", preset, {}, artifacts=selection)
 
@@ -505,7 +493,7 @@ class TestRegenerationCorrectness:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
         profile, _profile_dir = resolve_build_profile(None, preset="demo")
         config_update_fields(project_dir / "config.yml", profile.config)
@@ -513,11 +501,7 @@ class TestRegenerationCorrectness:
 
         # Capture checksums
         files_to_check = [".mcp.json", "CLAUDE.md", ".claude/settings.json"]
-        original_checksums = {}
-        for f in files_to_check:
-            fp = project_dir / f
-            if fp.exists():
-                original_checksums[f] = fp.read_text()
+        original_checksums = {f: (project_dir / f).read_text() for f in files_to_check}
 
         # Regen
         result = manager.regenerate_claude_code(project_dir)
@@ -525,7 +509,7 @@ class TestRegenerationCorrectness:
         # Compare
         for f, original_content in original_checksums.items():
             assert (project_dir / f).read_text() == original_content, f"{f} changed unexpectedly"
-        assert f in result["unchanged"] or not result["changed"]
+        assert result["changed"] == []
 
     def test_regen_resolves_env_var_in_timezone(self, tmp_path, monkeypatch):
         """${TZ:-UTC} in config.yml is resolved in timezone.md."""
@@ -537,7 +521,7 @@ class TestRegenerationCorrectness:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         # Set timezone to an env-var pattern in config.yml
@@ -547,11 +531,11 @@ class TestRegenerationCorrectness:
 
         manager.regenerate_claude_code(project_dir)
 
-        timezone_file = project_dir / ".claude" / "rules" / "timezone.md"
-        assert timezone_file.exists(), "timezone.md should be created when timezone is set"
-        content = timezone_file.read_text()
+        content = _composed_piece(project_dir, "timezone")
+        assert content, "the timezone piece should be composed when timezone is set"
         assert "UTC" in content
         assert "${TZ" not in content, "Env var pattern should be resolved, not literal"
+        assert "${TZ" not in (project_dir / "CLAUDE.md").read_text()
 
     def test_regen_resolves_env_var_in_timezone_with_env_set(self, tmp_path, monkeypatch):
         """${TZ:-...} resolves to actual TZ env value when set."""
@@ -563,7 +547,7 @@ class TestRegenerationCorrectness:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         config = yaml.safe_load((project_dir / "config.yml").read_text())
@@ -572,9 +556,8 @@ class TestRegenerationCorrectness:
 
         manager.regenerate_claude_code(project_dir)
 
-        timezone_file = project_dir / ".claude" / "rules" / "timezone.md"
-        assert timezone_file.exists()
-        content = timezone_file.read_text()
+        content = _composed_piece(project_dir, "timezone")
+        assert content
         assert "Europe/Berlin" in content
 
 
@@ -591,7 +574,7 @@ class TestSafetyPreservation:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
         manager.regenerate_claude_code(project_dir)
         return project_dir
@@ -606,7 +589,7 @@ class TestSafetyPreservation:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
         config_path = project_dir / "config.yml"
         config = yaml.safe_load(config_path.read_text())
@@ -847,12 +830,13 @@ class TestUserFilePreservation:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         content = (project_dir / "CLAUDE.md").read_text()
         assert "GENERATED BY OSPREY" in content
-        assert "claude_md_template" in content
+        assert "instruction pieces" in content
+        assert "claude_md_template" not in content
 
 
 class TestErrorHandling:
@@ -874,7 +858,7 @@ class TestErrorHandling:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         # Record file mtimes
@@ -901,7 +885,7 @@ class TestErrorHandling:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
         manager.regenerate_claude_code(project_dir)
 
@@ -921,18 +905,21 @@ class TestErrorHandling:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
-        safety_file = project_dir / ".claude" / "rules" / "safety.md"
-        safety_file.write_text("# My Custom Safety Rules\n")
+        style_file = project_dir / _OWNED_STYLE
+        assert style_file.is_file(), "the demo render should carry the framework style"
+        style_file.write_text("# My Custom Operator Style\n")
         config = yaml.safe_load((project_dir / "config.yml").read_text())
-        config.setdefault("scaffold", {}).setdefault("user_owned", []).append("rules/safety")
+        config.setdefault("scaffold", {}).setdefault("user_owned", []).append(
+            "output-styles/control-operator"
+        )
         (project_dir / "config.yml").write_text(yaml.dump(config))
         manager.regenerate_claude_code(project_dir)
-        assert safety_file.read_text() == "# My Custom Safety Rules\n"
+        assert style_file.read_text() == "# My Custom Operator Style\n"
 
         result = manager.regenerate_claude_code(project_dir, dry_run=True)
-        assert ".claude/rules/safety.md" not in result["changed"]
+        assert _OWNED_STYLE not in result["changed"]
         assert result["changed"] == []
 
     def test_dry_run_detects_changes(self, tmp_path):
@@ -944,7 +931,7 @@ class TestErrorHandling:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         # Disable a core server in config (will cause .mcp.json to change)
@@ -969,7 +956,7 @@ class TestGitignore:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         gitignore = (project_dir / ".gitignore").read_text()
@@ -1001,7 +988,7 @@ class TestDisableServers:
             output_dir=tmp_path,
             data_bundle=template,
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root(template),
+            repo_root=bundle_source_root(template),
         )
 
         config = yaml.safe_load((project_dir / "config.yml").read_text())
@@ -1027,18 +1014,34 @@ class TestDisableServers:
         result = manager.regenerate_claude_code(project_dir)
         return project_dir, result
 
-    def test_disable_server_removes_from_mcp_json(self, tmp_path):
+    @pytest.fixture(scope="class")
+    def ariel_disabled(self, tmp_path_factory):
+        """``(project_dir, regen result)`` with the ariel server off. Read only: shared."""
+        # settings.json holds this path, and a test looks for "ariel" in it: keep it out.
+        return self._create_and_regen(
+            tmp_path_factory.mktemp("server-disabled"), disable_servers=["ariel"]
+        )
+
+    @pytest.fixture(scope="class")
+    def logbook_search_disabled(self, tmp_path_factory):
+        """The project with the logbook-search agent off. Read only: shared."""
+        project_dir, _ = self._create_and_regen(
+            tmp_path_factory.mktemp("agent-disabled"), disable_agents=["logbook-search"]
+        )
+        return project_dir
+
+    def test_disable_server_removes_from_mcp_json(self, ariel_disabled):
         """Disabling ariel removes it from .mcp.json."""
-        project_dir, _ = self._create_and_regen(tmp_path, disable_servers=["ariel"])
+        project_dir, _ = ariel_disabled
 
         mcp_data = json.loads((project_dir / ".mcp.json").read_text())
         assert "ariel" not in mcp_data["mcpServers"]
         # Core servers should still be present
         assert "controls" in mcp_data["mcpServers"]
 
-    def test_disable_server_removes_from_settings_allow(self, tmp_path):
+    def test_disable_server_removes_from_settings_allow(self, ariel_disabled):
         """Disabling ariel removes its tools from settings allow list."""
-        project_dir, _ = self._create_and_regen(tmp_path, disable_servers=["ariel"])
+        project_dir, _ = ariel_disabled
 
         settings = json.loads((project_dir / ".claude" / "settings.json").read_text())
         allow = settings["permissions"]["allow"]
@@ -1047,36 +1050,30 @@ class TestDisableServers:
             if not entry.startswith("Read("):
                 assert "ariel" not in entry, f"ariel found in allow: {entry}"
 
-    def test_disable_server_removes_from_claude_md(self, tmp_path):
+    def test_disable_server_removes_from_claude_md(self, ariel_disabled):
         """Disabling ariel removes ariel row from CLAUDE.md tool table."""
-        project_dir, _ = self._create_and_regen(tmp_path, disable_servers=["ariel"])
+        project_dir, _ = ariel_disabled
 
         content = (project_dir / "CLAUDE.md").read_text()
         assert "ariel" not in content.lower()
 
-    def test_disable_agent_removes_agent_file(self, tmp_path):
-        """Disabling logbook-search produces an empty agent file."""
-        project_dir, _ = self._create_and_regen(tmp_path, disable_agents=["logbook-search"])
+    def test_disable_agent_removes_agent_file(self, tmp_path, logbook_search_disabled):
+        """Disabling logbook-search leaves no agent file; enabled, it has one."""
+        agent_file = Path(".claude") / "agents" / "logbook-search.md"
+        enabled_dir, _ = self._create_and_regen(tmp_path)
+        assert (enabled_dir / agent_file).is_file()
 
-        agent_file = project_dir / ".claude" / "agents" / "logbook-search.md"
-        if agent_file.exists():
-            content = agent_file.read_text().strip()
-            # Disabled agents render to empty (or whitespace-only) files
-            assert content == "", f"Expected empty file, got: {content[:100]}"
+        assert not (logbook_search_disabled / agent_file).exists()
 
-    def test_disable_agent_removes_task_from_settings(self, tmp_path):
+    def test_disable_agent_removes_task_from_settings(self, logbook_search_disabled):
         """Disabling logbook-search removes Task(logbook-search) from allow."""
-        project_dir, _ = self._create_and_regen(tmp_path, disable_agents=["logbook-search"])
-
-        settings = json.loads((project_dir / ".claude" / "settings.json").read_text())
+        settings = json.loads((logbook_search_disabled / ".claude" / "settings.json").read_text())
         allow = settings["permissions"]["allow"]
         assert "Task(logbook-search)" not in allow
 
-    def test_disable_agent_removes_from_claude_md(self, tmp_path):
+    def test_disable_agent_removes_from_claude_md(self, logbook_search_disabled):
         """Disabling logbook-search removes its delegation section from CLAUDE.md."""
-        project_dir, _ = self._create_and_regen(tmp_path, disable_agents=["logbook-search"])
-
-        content = (project_dir / "CLAUDE.md").read_text()
+        content = (logbook_search_disabled / "CLAUDE.md").read_text()
         # The delegation section should be gone
         assert "logbook-search` sub-agent" not in content
 
@@ -1203,36 +1200,9 @@ class TestDisableServers:
             "build time instead of being deferred to MCP server launch."
         )
 
-    def test_regen_with_project_root_override(self, tmp_path):
-        """project_root_override changes paths in rendered output."""
-        manager = TemplateManager()
-        project_dir = create_project_with_manifest(
-            manager,
-            project_name="override-test",
-            output_dir=tmp_path,
-            data_bundle="demo",
-            context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
-        )
-        manager.generate_manifest(project_dir, "override-test", "demo", {})
-
-        result = manager.regenerate_claude_code(
-            project_dir, project_root_override="/app/als-assistant"
-        )
-
-        # Verify the override path appears in rendered files
-        mcp_data = json.loads((project_dir / ".mcp.json").read_text())
-        # Framework servers use project_root for env vars
-        controls = mcp_data["mcpServers"].get("controls", {})
-        if "env" in controls:
-            config_path = controls["env"].get("OSPREY_CONFIG", "")
-            assert config_path.startswith("/app/als-assistant")
-
-        assert "changed" in result or "unchanged" in result
-
-    def test_disable_does_not_remove_safety_hooks(self, tmp_path):
+    def test_disable_does_not_remove_safety_hooks(self, ariel_disabled):
         """Disabling a server doesn't remove hook script files."""
-        project_dir, _ = self._create_and_regen(tmp_path, disable_servers=["ariel"])
+        project_dir, _ = ariel_disabled
 
         hooks_dir = project_dir / ".claude" / "hooks"
         assert hooks_dir.exists()
@@ -1243,9 +1213,9 @@ class TestDisableServers:
         assert "osprey_writes_check.py" in hook_names
         assert "osprey_error_guidance.py" in hook_names
 
-    def test_regen_summary_includes_active_lists(self, tmp_path):
+    def test_regen_summary_includes_active_lists(self, ariel_disabled):
         """Result dict contains active/disabled lists."""
-        _, result = self._create_and_regen(tmp_path, disable_servers=["ariel"])
+        _, result = ariel_disabled
 
         assert "active_servers" in result
         assert "disabled_servers" in result
@@ -1272,7 +1242,7 @@ class TestDisableServers:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         config = yaml.safe_load((project_dir / "config.yml").read_text())
@@ -1300,7 +1270,7 @@ class TestDisableServers:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         config = yaml.safe_load((project_dir / "config.yml").read_text())
@@ -1333,7 +1303,7 @@ class TestRegenRelocation:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
     def test_a_relocated_render_records_no_interpreter_path(self, tmp_path):
@@ -1408,10 +1378,8 @@ class TestRegenRelocation:
         )
 
         mcp_data = json.loads((project_dir / ".mcp.json").read_text())
-        controls = mcp_data["mcpServers"].get("controls", {})
-        if "env" in controls:
-            config_path = controls["env"].get("OSPREY_CONFIG", "")
-            assert config_path.startswith("/app/rr-artifacts")
+        config_path = mcp_data["mcpServers"]["controls"]["env"]["OSPREY_CONFIG"]
+        assert config_path.startswith("/app/rr-artifacts")
 
     def test_an_override_never_writes_to_config_yml(self, tmp_path):
         """config.yml is an INPUT to the render, never an output of it.
@@ -1431,10 +1399,10 @@ class TestRegenRelocation:
 
 
 class TestFacilityMd:
-    """Test facility.md creation and preservation."""
+    """The facility description: a piece ``CLAUDE.md`` composes, never a rule file."""
 
     def test_facility_md_created_on_init(self, tmp_path):
-        """create_project() (osprey build path) creates .claude/rules/facility.md."""
+        """create_project() (osprey build path) composes the facility piece into CLAUDE.md."""
         manager = TemplateManager()
         project_dir = create_project_with_manifest(
             manager,
@@ -1442,59 +1410,18 @@ class TestFacilityMd:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
-        facility_file = project_dir / ".claude" / "rules" / "facility.md"
-        assert facility_file.exists()
-        content = facility_file.read_text()
-        assert "data/facility_facts.md" in content
+        content = _rendered_piece(manager, project_dir, "facility")
+        assert "working at facility-init" in content
+        assert "{facility_name}" not in content
+        assert "`facility_description`" in content
         assert "Facility Identity" not in content
-
-    def test_facility_md_user_owned_on_init(self, tmp_path):
-        """Init auto-registers facility.md as user-owned in config.yml."""
-        manager = TemplateManager()
-        project_dir = create_project_with_manifest(
-            manager,
-            project_name="facility-owned",
-            output_dir=tmp_path,
-            data_bundle="demo",
-            context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
-        )
-
-        config = yaml.safe_load((project_dir / "config.yml").read_text())
-        user_owned = config.get("scaffold", {}).get("user_owned", [])
-        assert "rules/facility" in user_owned
-
-        # No overrides/ directory should exist
-        assert not (project_dir / "overrides").exists()
-
-    def test_facility_md_preserved_via_user_owned(self, tmp_path):
-        """Regen preserves customized facility.md via user_owned mechanism."""
-        manager = TemplateManager()
-        project_dir = create_project_with_manifest(
-            manager,
-            project_name="facility-preserve",
-            output_dir=tmp_path,
-            data_bundle="demo",
-            context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
-        )
-
-        # Customize facility.md in-place
-        facility_file = project_dir / ".claude" / "rules" / "facility.md"
-        custom_content = "# My Custom Facility\n\nAdvanced Light Source at LBNL\n"
-        facility_file.write_text(custom_content)
-
-        # Regen
-        manager.regenerate_claude_code(project_dir)
-
-        # Verify custom content preserved
-        assert facility_file.read_text() == custom_content
+        assert not (project_dir / ".claude" / "rules").exists()
 
     def test_facility_md_created_on_regen_if_missing(self, tmp_path):
-        """If facility.md doesn't exist and not user-owned, regen creates it."""
+        """If CLAUDE.md lost the facility text and nothing owns it, regen composes it again."""
         manager = TemplateManager()
         project_dir = create_project_with_manifest(
             manager,
@@ -1502,28 +1429,20 @@ class TestFacilityMd:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
-        # Delete facility.md and remove from user_owned
-        facility_file = project_dir / ".claude" / "rules" / "facility.md"
-        facility_file.unlink()
-        assert not facility_file.exists()
+        # Drop the facility text from CLAUDE.md
+        claude_md = project_dir / "CLAUDE.md"
+        facility = _rendered_piece(manager, project_dir, "facility").strip()
+        claude_md.write_text(claude_md.read_text().replace(facility, ""))
+        assert facility not in claude_md.read_text()
 
-        # Remove from user_owned so regen will recreate it
-        config = yaml.safe_load((project_dir / "config.yml").read_text())
-        if "scaffold" in config and "user_owned" in config["scaffold"]:
-            config["scaffold"]["user_owned"] = [
-                n for n in config["scaffold"]["user_owned"] if n != "rules/facility"
-            ]
-        (project_dir / "config.yml").write_text(yaml.dump(config))
-
-        # Regen should recreate it
+        # Regen should compose it again
         manager.regenerate_claude_code(project_dir)
 
-        assert facility_file.exists()
-        content = facility_file.read_text()
-        assert "data/facility_facts.md" in content
+        content = _composed_piece(project_dir, "facility")
+        assert content.strip() == facility
 
 
 class TestUserOwned:
@@ -1538,7 +1457,7 @@ class TestUserOwned:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         config = yaml.safe_load((project_dir / "config.yml").read_text())
@@ -1552,38 +1471,6 @@ class TestUserOwned:
         )
         assert ctx["user_owned"] == []
 
-    def test_user_owned_controls_regen(self, tmp_path):
-        """Adding a file to user_owned prevents overwrite on regen."""
-        manager = TemplateManager()
-        project_dir = create_project_with_manifest(
-            manager,
-            project_name="owned-regen",
-            output_dir=tmp_path,
-            data_bundle="demo",
-            context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
-        )
-
-        # Customize safety.md
-        safety_file = project_dir / ".claude" / "rules" / "safety.md"
-        custom_safety = "# My Custom Safety Rules\n\nCustom content here.\n"
-        safety_file.write_text(custom_safety)
-
-        # Add safety to user_owned
-        config = yaml.safe_load((project_dir / "config.yml").read_text())
-        if "scaffold" not in config:
-            config["scaffold"] = {}
-        user_owned = config["scaffold"].get("user_owned", [])
-        user_owned.append("rules/safety")
-        config["scaffold"]["user_owned"] = user_owned
-        (project_dir / "config.yml").write_text(yaml.dump(config))
-
-        # Regen
-        manager.regenerate_claude_code(project_dir)
-
-        # safety.md should be preserved
-        assert safety_file.read_text() == custom_safety
-
     def test_agents_never_user_owned(self, tmp_path):
         """Agent files are always regenerated even if user_owned list is long."""
         manager = TemplateManager()
@@ -1593,7 +1480,7 @@ class TestUserOwned:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         # Regen with some user_owned entries
@@ -1603,118 +1490,18 @@ class TestUserOwned:
         config["scaffold"]["user_owned"] = ["rules/safety", "rules/error-handling"]
         (project_dir / "config.yml").write_text(yaml.dump(config))
 
-        # Regen
-        manager.regenerate_claude_code(project_dir)
-
-        # Agent files should still exist (they're auto-managed)
-        agents_dir = project_dir / ".claude" / "agents"
-        if agents_dir.exists():
-            agent_files = list(agents_dir.glob("*.md"))
-            assert len(agent_files) > 0
-
-
-class TestInstructionsRender:
-    """CLAUDE.md is the render the manifest records, for render and ownership alike."""
-
-    _OPERATOR = "# Operator's instructions\n"
-
-    def test_the_recorded_render_reads_back_from_the_manifest(self, tmp_path):
-        for manifest in (
-            None,
-            {},
-            {"creation": {}},
-            {"creation": "x"},
-            {"creation": {"claude_md_template": ""}},
-        ):
-            assert recorded_claude_md_template(manifest) == "CLAUDE.md.j2"
-        recorded = {"creation": {"claude_md_template": "CLAUDE.logbook.md.j2"}}
-        assert recorded_claude_md_template(recorded) == "CLAUDE.logbook.md.j2"
-
-        manager = TemplateManager()
-        project_dir = _render_project(manager, tmp_path, "render-ctx", "CLAUDE.logbook.md.j2")
-        config = yaml.safe_load((project_dir / "config.yml").read_text())
-        ctx = claude_code.build_claude_code_context(
-            manager.template_root, manager.jinja_env, project_dir, config
-        )
-        assert ctx["claude_md_template"] == "CLAUDE.logbook.md.j2"
-
-    def test_the_named_default_renders_as_an_absent_key(self, tmp_path):
-        """A profile naming the default render builds what one without the key builds."""
-        manager = TemplateManager()
-        renders = {}
-        for label, extra in (("absent", {}), ("named", {"claude_md_template": "CLAUDE.md.j2"})):
-            context = {"channel_finder_mode": "hierarchical", **extra}
-            project = manager.create_project(
-                project_name="instructions-default",
-                output_dir=tmp_path / label,
-                data_bundle="demo",
-                context=context,
-                data_root=bundle_data_root("demo"),
-            )
-            manifest = manager.generate_manifest(
-                project,
-                "instructions-default",
-                "demo",
-                context,
-                artifacts=manager._effective_artifacts("demo", None),
-            )
-            assert "claude_md_template" not in manifest["creation"], label
-            renders[label] = (project / "CLAUDE.md").read_bytes()
-
-        assert renders["absent"] == renders["named"]
-
-    def test_regen_renders_the_recorded_render(self, tmp_path):
-        manager = TemplateManager()
-        project_dir = _render_project(manager, tmp_path, "render-render", "CLAUDE.logbook.md.j2")
-        manager.regenerate_claude_code(project_dir)
-        text = (project_dir / "CLAUDE.md").read_text()
-        assert "Logbook Research Assistant" in text
-        assert "Control System Assistant" not in text
-
-    def test_regen_keeps_a_claimed_alternate_render(self, tmp_path):
-        manager = TemplateManager()
-        project_dir = _render_project(manager, tmp_path, "render-owned", "CLAUDE.logbook.md.j2")
-        claude_md = project_dir / "CLAUDE.md"
-        claude_md.write_text(self._OPERATOR)
-        _own(project_dir, "claude-md-logbook")
+        # Agent files are auto-managed: the regen replaces every edited one.
+        agents = {
+            path: path.read_text(encoding="utf-8")
+            for path in (project_dir / ".claude" / "agents").glob("*.md")
+        }
+        assert agents
+        for path in agents:
+            path.write_text("edited by hand\n", encoding="utf-8")
 
         manager.regenerate_claude_code(project_dir)
 
-        assert claude_md.read_text() == self._OPERATOR
-
-    def test_another_renders_name_does_not_own_claude_md(self, tmp_path):
-        manager = TemplateManager()
-        project_dir = _render_project(manager, tmp_path, "render-other", "CLAUDE.logbook.md.j2")
-        claude_md = project_dir / "CLAUDE.md"
-        claude_md.write_text(self._OPERATOR)
-        _own(project_dir, "claude-md")
-
-        manager.regenerate_claude_code(project_dir)
-
-        assert "Logbook Research Assistant" in claude_md.read_text()
-
-    def test_an_unknown_recorded_render_fails_the_regen_by_name(self, tmp_path):
-        manager = TemplateManager()
-        project_dir = _render_project(manager, tmp_path, "render-unknown", "CLAUDE.nope.md.j2")
-        claude_md = project_dir / "CLAUDE.md"
-        before = claude_md.read_text()
-
-        with pytest.raises(ValueError, match=r"CLAUDE\.nope\.md\.j2"):
-            manager.regenerate_claude_code(project_dir)
-
-        assert claude_md.read_text() == before
-
-    def test_dry_run_keeps_a_claimed_alternate_render(self, tmp_path):
-        manager = TemplateManager()
-        project_dir = _render_project(manager, tmp_path, "render-dry", "CLAUDE.logbook.md.j2")
-        claude_md = project_dir / "CLAUDE.md"
-        claude_md.write_text(self._OPERATOR)
-        _own(project_dir, "claude-md-logbook")
-        manager.regenerate_claude_code(project_dir)
-
-        result = manager.regenerate_claude_code(project_dir, dry_run=True)
-
-        assert "CLAUDE.md" not in result["changed"]
+        assert {path: path.read_text(encoding="utf-8") for path in agents} == agents
 
 
 class TestSettingsJsonValidity:
@@ -1735,7 +1522,7 @@ class TestSettingsJsonValidity:
             output_dir=tmp_path,
             data_bundle=data_bundle,
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root(data_bundle),
+            repo_root=bundle_source_root(data_bundle),
         )
         settings_path = project_dir / ".claude" / "settings.json"
         data = json.loads(settings_path.read_text())
@@ -1765,7 +1552,7 @@ class TestSettingsJsonValidity:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         config = yaml.safe_load((project_dir / "config.yml").read_text())
@@ -1780,25 +1567,6 @@ class TestSettingsJsonValidity:
         assert "permissions" in data
         assert "hooks" in data
 
-    def test_all_optional_features_enabled(self, tmp_path):
-        """Valid JSON when all optional features (channel-finder) are on."""
-        manager = TemplateManager()
-        project_dir = create_project_with_manifest(
-            manager,
-            project_name="json-all-features",
-            output_dir=tmp_path,
-            data_bundle="demo",
-            context={
-                "channel_finder_pipeline": "hierarchical",
-                "channel_finder_mode": "hierarchical",
-            },
-            data_root=bundle_data_root("demo"),
-        )
-        settings_path = project_dir / ".claude" / "settings.json"
-        data = json.loads(settings_path.read_text())
-        assert "permissions" in data
-        assert "hooks" in data
-
     def test_custom_servers_produce_valid_json(self, tmp_path):
         """Adding custom servers still produces valid JSON."""
         manager = TemplateManager()
@@ -1808,7 +1576,7 @@ class TestSettingsJsonValidity:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         config = yaml.safe_load((project_dir / "config.yml").read_text())
@@ -1834,7 +1602,7 @@ class TestSettingsJsonValidity:
                 output_dir=tmp_path,
                 data_bundle=data_bundle,
                 context={"channel_finder_mode": "hierarchical"},
-                data_root=bundle_data_root(data_bundle),
+                repo_root=bundle_source_root(data_bundle),
             )
             mcp_path = project_dir / ".mcp.json"
             data = json.loads(mcp_path.read_text())
@@ -1864,7 +1632,7 @@ class TestWritesToggleRegen:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
         config_path = project_dir / "config.yml"
 
@@ -1892,7 +1660,7 @@ class TestWritesToggleRegen:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
         manager.regenerate_claude_code(project_dir)
 
@@ -1939,7 +1707,7 @@ class TestWritesToggleRegen:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
         manager.regenerate_claude_code(project_dir)
 
@@ -1966,7 +1734,7 @@ class TestWritesToggleRegen:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
         # A project with config.yml but no rendered settings.json (never built/regenerated).
         settings = project_dir / ".claude" / "settings.json"
@@ -1985,7 +1753,7 @@ class TestWritesToggleRegen:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
         manager.regenerate_claude_code(project_dir)
         settings = json.loads((project_dir / ".claude" / "settings.json").read_text())

@@ -52,7 +52,7 @@ def _valid_plan_source(name: str, *, with_params: bool = False) -> str:
     )
 
 
-def _writing_plan_source(name: str, *, params_block: str) -> str:
+def _writing_plan_source(name: str, *, params_block: str, metadata_lines: str = "") -> str:
     """A plan file declaring ``writes: True`` over the given ``PARAMS`` source.
 
     ``params_block`` is the whole ``class PARAMS`` block (or ``""`` for a plan
@@ -65,12 +65,15 @@ def _writing_plan_source(name: str, *, params_block: str) -> str:
         "    MovableChannel,\n"
         "    MovableChannels,\n"
         "    ReadableChannels,\n"
+        "    TriggeredChannels,\n"
+        "    fixed,\n"
         ")\n\n\n"
         "PLAN_METADATA = {\n"
         f'    "name": {name!r},\n'
         '    "description": "A layered test plan that moves something."'
         ",\n"
         '    "writes": True,\n'
+        f"{metadata_lines}"
         "}\n\n\n"
         f"{params_block}"
         "def build_plan(devices, params):\n"
@@ -581,7 +584,13 @@ def test_shipped_plans_register_through_the_real_shipped_dir() -> None:
 # The load gate: a declared write must name the channels it moves
 # ---------------------------------------------------------------------------
 
-_GAP_MARKER = "declares writes: true but no movable channel field in PARAMS"
+_GAP_MARKER = "declares writes: true but no movable or triggered channel field in PARAMS"
+
+_TRIGGERED_PARAMS = (
+    "class PARAMS(BaseModel):\n"
+    "    detectors: TriggeredChannels = Field(..., min_length=1)\n"
+    "    monitors: ReadableChannels = Field(default_factory=list)\n\n\n"
+)
 
 _MOVABLE_PARAMS = (
     "class PARAMS(BaseModel):\n"
@@ -716,6 +725,70 @@ def test_movable_fields_without_a_declared_write_are_not_gated(
     assert "conservative" in plan_loader.get_facility_plans().plans
 
 
+def test_a_writing_plan_with_only_a_triggered_field_loads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Triggering a device writes to it, so a triggered field satisfies a
+    declared write as a movable one does."""
+    layer_dir = tmp_path / "layer"
+    _write(layer_dir, "shots.py", _writing_plan_source("shots", params_block=_TRIGGERED_PARAMS))
+
+    monkeypatch.setattr(plan_loader, "_SHIPPED_PLANS_DIR", layer_dir)
+
+    spec = plan_loader.get_facility_plans().plans["shots"]
+    assert spec.roles == (("detectors", "triggered"), ("monitors", "readable"))
+
+
+def test_a_read_only_plan_with_a_triggered_field_is_quarantined(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A plan that says it writes nothing while declaring a channel it triggers
+    contradicts itself, and is refused at load."""
+    layer_dir = tmp_path / "layer"
+    source = _writing_plan_source("quiet_shots", params_block=_TRIGGERED_PARAMS).replace(
+        '"writes": True', '"writes": False'
+    )
+    assert '"writes": False' in source
+    _write(layer_dir, "quiet_shots.py", source)
+
+    monkeypatch.setattr(plan_loader, "_SHIPPED_PLANS_DIR", layer_dir)
+
+    with caplog.at_level(logging.WARNING, logger="osprey.services.bluesky_bridge.plan_loader"):
+        facility = plan_loader.get_facility_plans()
+
+    assert "quiet_shots" not in facility.plans
+    assert any(
+        "declares writes: false but PARAMS has a triggered channel field — triggering a "
+        "device writes to it" in message
+        for message in _quarantine_warnings(caplog)
+    )
+
+
+def test_a_writing_plan_with_only_readable_fields_is_still_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The third marking widens what satisfies the gate, not what passes it
+    without a declaration: readable fields alone still leave a write unnamed."""
+    layer_dir = tmp_path / "layer"
+    _write(
+        layer_dir,
+        "reads_only.py",
+        _writing_plan_source("reads_only", params_block=_READABLE_ONLY_PARAMS),
+    )
+
+    monkeypatch.setattr(plan_loader, "_SHIPPED_PLANS_DIR", layer_dir)
+
+    with caplog.at_level(logging.WARNING, logger="osprey.services.bluesky_bridge.plan_loader"):
+        facility = plan_loader.get_facility_plans()
+
+    assert "reads_only" not in facility.plans
+    assert any(
+        "a plan that changes machine state must declare which channels it moves or triggers"
+        in message
+        for message in _quarantine_warnings(caplog)
+    )
+
+
 def test_roles_are_exposed_on_the_loaded_spec_in_declaration_order(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -739,6 +812,83 @@ def test_a_plan_declaring_no_roles_carries_empty_roles(
     monkeypatch.setattr(plan_loader, "_SHIPPED_PLANS_DIR", layer_dir)
 
     assert plan_loader.get_facility_plans().plans["plain"].roles == ()
+
+
+# ---------------------------------------------------------------------------
+# The load gate: a fixed channel field
+# ---------------------------------------------------------------------------
+
+_FIXED_PARAMS = (
+    "class PARAMS(BaseModel):\n"
+    "    span: float = 1.0\n"
+    '    commands: TriggeredChannels = fixed(["CMD:FIRE"])\n'
+    '    monitors: ReadableChannels = fixed(["MON:1", "MON:2"])\n\n\n'
+)
+
+_NESTED_FIXED_PARAMS = (
+    "class Axis(BaseModel):\n"
+    '    setpoint: MovableChannel = fixed("COR1")\n'
+    "    start: float = 0.0\n\n\n"
+    "class PARAMS(BaseModel):\n"
+    "    axes: list[Axis] = Field(..., min_length=1)\n\n\n"
+)
+
+
+def test_a_write_declared_only_by_fixed_fields_loads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A plan whose channels no operator chooses still says what it writes."""
+    layer_dir = tmp_path / "layer"
+    _write(layer_dir, "fire.py", _writing_plan_source("fire", params_block=_FIXED_PARAMS))
+
+    monkeypatch.setattr(plan_loader, "_SHIPPED_PLANS_DIR", layer_dir)
+
+    spec = plan_loader.get_facility_plans().plans["fire"]
+    assert spec.roles == (("commands", "triggered"), ("monitors", "readable"))
+
+
+def test_a_fixed_field_of_a_nested_model_is_quarantined(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    layer_dir = tmp_path / "layer"
+    _write(
+        layer_dir, "nested.py", _writing_plan_source("nested", params_block=_NESTED_FIXED_PARAMS)
+    )
+
+    monkeypatch.setattr(plan_loader, "_SHIPPED_PLANS_DIR", layer_dir)
+
+    with caplog.at_level(logging.WARNING, logger="osprey.services.bluesky_bridge.plan_loader"):
+        facility = plan_loader.get_facility_plans()
+
+    assert "nested" not in facility.plans
+    assert any("own field of PARAMS" in message for message in _quarantine_warnings(caplog))
+
+
+def test_a_layout_that_places_a_fixed_field_is_quarantined(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A fixed field draws no control, so a layout row has nothing to place."""
+    layer_dir = tmp_path / "layer"
+    _write(
+        layer_dir,
+        "placed.py",
+        _writing_plan_source(
+            "placed",
+            params_block=_FIXED_PARAMS,
+            metadata_lines='    "layout": [["span", "monitors"]],\n',
+        ),
+    )
+
+    monkeypatch.setattr(plan_loader, "_SHIPPED_PLANS_DIR", layer_dir)
+
+    with caplog.at_level(logging.WARNING, logger="osprey.services.bluesky_bridge.plan_loader"):
+        facility = plan_loader.get_facility_plans()
+
+    assert "placed" not in facility.plans
+    assert any(
+        "layout names fixed parameter(s): monitors" in message
+        for message in _quarantine_warnings(caplog)
+    )
 
 
 # ---------------------------------------------------------------------------

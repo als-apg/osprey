@@ -1,0 +1,1 @@
+The `demo-history` scenario's logbook entry DEMO-036 reports only the 18 mA beam loss, with the cause unknown. It no longer names the sector 7 vacuum burst, so an agent asked about the loss has to find the burst in the archived data. The scenario's past session about the loss is reworded to match.

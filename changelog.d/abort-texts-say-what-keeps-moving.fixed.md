@@ -1,0 +1,1 @@
+The abort texts in the Bluesky panel, the `stop_run` tool, its approval prompt and the agent's skill no longer say the hardware stays where it is: a device with a stop command is sent it, and one without keeps moving to its target.

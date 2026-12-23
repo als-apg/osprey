@@ -27,8 +27,7 @@ from starlette.websockets import WebSocketDisconnect
 from osprey.apps.manifest import parse_manifest
 from osprey.apps.projection import project_login
 from osprey.apps.rules import AppSelection, LoginSelection
-from osprey.cli.build_profile_load import load_profile_document, reject_unknown_kind_keys
-from osprey.cli.profile_root import ProfileKind
+from osprey.cli.build_profile_load import load_profile_document
 from osprey.deployment.web_terminals.lint import lint_web_terminals
 from osprey.deployment.web_terminals.roster import (
     app_access_refusal,
@@ -43,15 +42,19 @@ from tests._renders import tier_render
 from tests.interfaces._asgi import OPERATOR_SECRET, PANEL_TOKEN
 from tests.interfaces.web_terminal._proxy_fakes import panel_app
 
+from ._contract import with_contract
+
 SUBJECT_HEADER = "X-Osprey-Auth-Subject"
 
-_MANIFEST = {"name": "knob", "containers": {"knob": {"runtime": "osprey"}}}
+_MANIFEST = with_contract({"name": "knob", "containers": {"knob": {"runtime": "osprey"}}})
 
-_PANEL_MANIFEST = {
-    "name": "dial",
-    "containers": {"dial": {"runtime": "osprey"}},
-    "panel": {"label": "Dial", "container": "dial", "entry": "/"},
-}
+_PANEL_MANIFEST = with_contract(
+    {
+        "name": "dial",
+        "containers": {"dial": {"runtime": "osprey"}},
+        "panel": {"label": "Dial", "container": "dial", "entry": "/"},
+    }
+)
 
 
 def _write_yaml(path: Path, body: dict[str, Any]) -> Path:
@@ -64,83 +67,74 @@ def _repo(tmp_path: Path, root: dict[str, Any] | None = None) -> Path:
     _write_yaml(tmp_path / "apps" / "knob" / "app.yml", _MANIFEST)
     _write_yaml(
         tmp_path / "profile.yml",
-        {"name": "site", "data": "data", "apps": {"knob": {}}, **(root or {})},
+        {"name": "site", "apps": {"knob": {}}, **(root or {})},
     )
     (tmp_path / "data").mkdir(exist_ok=True)
     return tmp_path
 
 
 # ---------------------------------------------------------------------------
-# Schema: the login spells it, the one parser reads it
+# Schema: the root line spells it, member by member; the one parser reads it
 # ---------------------------------------------------------------------------
 
 
-def test_a_login_may_spell_access() -> None:
-    reject_unknown_kind_keys(
-        {"name": "ro", "apps": {"knob": {"shown": True, "access": ["user:a@example.org"]}}},
-        ProfileKind.TIER,
-        "tiers/ro.yml",
-    )
-
-
-def test_a_login_entry_carries_its_access(tmp_path: Path) -> None:
+def _root_line(tmp_path: Path, line: dict[str, Any]) -> Path:
     repo = _repo(tmp_path)
-    layer = _write_yaml(
-        repo / "tiers" / "ro.yml",
-        {"name": "ro", "apps": {"knob": {"access": ["tier:admin", "user:x@example.org"]}}},
+    return _write_yaml(repo / "profile.yml", {"name": "site", "apps": {"knob": line}})
+
+
+def test_a_root_entry_carries_its_access_by_member(tmp_path: Path) -> None:
+    profile_yml = _root_line(
+        tmp_path,
+        {"shown": ["tier:admin"], "access": {"tier:admin": ["tier:admin", "user:x@example.org"]}},
     )
 
-    profile = load_profile_document(layer).profile
+    profile = load_profile_document(profile_yml).profile
 
-    assert profile.apps["knob"].access == ["tier:admin", "user:x@example.org"]
+    assert profile.apps["knob"].access == {"tier:admin": ["tier:admin", "user:x@example.org"]}
 
 
 def test_an_entry_without_access_carries_none(tmp_path: Path) -> None:
-    repo = _repo(tmp_path)
-    layer = _write_yaml(repo / "tiers" / "ro.yml", {"name": "ro", "apps": {"knob": {}}})
+    profile_yml = _root_line(tmp_path, {})
 
-    assert load_profile_document(layer).profile.apps["knob"].access is None
+    assert load_profile_document(profile_yml).profile.apps["knob"].access is None
+
+
+def test_a_tier_file_spells_no_app_line(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    layer = _write_yaml(
+        repo / "tiers" / "ro.yml", {"name": "ro", "apps": {"knob": {"access": ["self"]}}}
+    )
+
+    with pytest.raises(BuildProfileError):
+        load_profile_document(layer)
+
+
+def test_the_retired_list_form_is_refused_with_the_mapping_named(tmp_path: Path) -> None:
+    profile_yml = _root_line(tmp_path, {"access": ["self"]})
+
+    with pytest.raises(BuildProfileError) as excinfo:
+        load_profile_document(profile_yml)
+
+    assert "mapping from member to the access set" in str(excinfo.value)
 
 
 @pytest.mark.parametrize(
     ("access", "named"), [(["group:ops"], "'group:ops'"), ("everyone", "'everyone'"), ([], "empty")]
 )
-def test_an_unreadable_access_is_refused_naming_login_app_and_value(
+def test_an_unreadable_access_is_refused_naming_app_member_and_value(
     tmp_path: Path, access: Any, named: str
 ) -> None:
-    repo = _repo(tmp_path)
-    layer = _write_yaml(
-        repo / "tiers" / "ro.yml", {"name": "ro", "apps": {"knob": {"access": access}}}
-    )
+    profile_yml = _root_line(tmp_path, {"shown": ["tier:admin"], "access": {"tier:admin": access}})
 
     with pytest.raises(BuildProfileError) as excinfo:
-        load_profile_document(layer)
+        load_profile_document(profile_yml)
 
     message = str(excinfo.value)
-    assert "login 'ro' apps.knob.access" in message
+    assert "apps.knob.access" in message
+    assert "member 'tier:admin'" in message
     assert named in message
-
-
-def test_a_refusal_is_the_parsers_one_sentence_naming_the_login_entry(tmp_path: Path) -> None:
-    _write_yaml(
-        tmp_path / "apps" / "knob-example" / "app.yml",
-        {**_MANIFEST, "name": "knob-example"},
-    )
-    _write_yaml(
-        tmp_path / "profile.yml", {"name": "site", "data": "data", "apps": {"knob-example": {}}}
-    )
-    (tmp_path / "data").mkdir()
-    layer = _write_yaml(
-        tmp_path / "tiers" / "readonly.yml",
-        {"name": "readonly", "apps": {"knob-example": {"access": ["group:ops"]}}},
-    )
-
-    with pytest.raises(BuildProfileError) as excinfo:
-        load_profile_document(layer)
-
-    (refusal,) = [line for line in str(excinfo.value).splitlines() if "group:ops" in line]
-    assert refusal.lstrip(" -").startswith("login 'readonly' apps.knob-example.access")
-    assert "modules.web_terminals.shared" not in str(excinfo.value)
+    assert "modules.web_terminals.shared" not in message
 
 
 # ---------------------------------------------------------------------------
@@ -170,8 +164,14 @@ def _web_terminals(method: str = "oidc", claim: str | None = None) -> dict[str, 
 
 
 def _lint_codes(tmp_path: Path, access: Any, *, method: str = "oidc") -> list[str]:
+    _write_yaml(tmp_path / "tiers" / "admin.yml", {"name": "admin"})
+    _write_yaml(tmp_path / "tiers" / "viewer.yml", {"name": "viewer"})
     _write_yaml(
-        tmp_path / "tiers" / "admin.yml", {"name": "admin", "apps": {"knob": {"access": access}}}
+        tmp_path / "profile.yml",
+        {
+            "name": "site",
+            "apps": {"knob": {"shown": ["tier:admin"], "access": {"tier:admin": access}}},
+        },
     )
     config = {
         "facility": {"prefix": "demo"},
@@ -182,6 +182,18 @@ def _lint_codes(tmp_path: Path, access: Any, *, method: str = "oidc") -> list[st
     }
     findings = lint_web_terminals(config, rendered_project=False, profile_root=tmp_path)
     return [f.code for f in findings if "apps.knob.access" in f.message]
+
+
+def test_lint_refuses_the_retired_list_form(tmp_path: Path) -> None:
+    _write_yaml(tmp_path / "tiers" / "admin.yml", {"name": "admin"})
+    _write_yaml(tmp_path / "profile.yml", {"name": "site", "apps": {"knob": {"access": ["self"]}}})
+    config = {"modules": {"web_terminals": _web_terminals()}}
+
+    findings = lint_web_terminals(config, rendered_project=False, profile_root=tmp_path)
+
+    assert [f.code for f in findings if "apps.knob.access" in f.message] == [
+        "web_terminals.invalid_app_access"
+    ]
 
 
 def test_lint_refuses_an_unreadable_app_access(tmp_path: Path) -> None:
@@ -216,6 +228,7 @@ def test_lint_refuses_a_tier_that_admits_nobody(tmp_path: Path, method: str) -> 
         ("oidc", ["self", "tier:admin", "domain:example.org"]),
         ("password", ["user:alice"]),
         ("password", ["self", "tier:viewer"]),
+        ("password", ["bob"]),
     ],
 )
 def test_lint_accepts_a_set_a_browser_caller_can_match(
@@ -321,7 +334,7 @@ def test_without_a_login_wall_nobody_is_forwarded() -> None:
     assert resolved == frozenset({"domain:lab.org"})
 
 
-def _panel_repo(tmp_path: Path, admin_access: Any) -> Path:
+def _panel_repo(tmp_path: Path, admin_access: Any, *, shown: list[str] | None = None) -> Path:
     _write_yaml(
         tmp_path / "apps" / "dial" / "app.yml",
         _PANEL_MANIFEST,
@@ -329,33 +342,33 @@ def _panel_repo(tmp_path: Path, admin_access: Any) -> Path:
     (tmp_path / "data").mkdir()
     web_terminals = _web_terminals()
     web_terminals.pop("renders")
+    line: dict[str, Any] = {"access": {"tier:admin": admin_access}}
+    if shown is not None:
+        line["shown"] = shown
     _write_yaml(
         tmp_path / "profile.yml",
         {
             "name": "site",
-            "data": "data",
-            "apps": {"dial": {}},
+            "apps": {"dial": line},
             "config": {f"modules.web_terminals.{k}": v for k, v in web_terminals.items()},
         },
     )
-    _write_yaml(
-        tmp_path / "tiers" / "admin.yml",
-        {"name": "admin", "apps": {"dial": {"access": admin_access}}},
-    )
+    _write_yaml(tmp_path / "tiers" / "admin.yml", {"name": "admin"})
     _write_yaml(tmp_path / "tiers" / "viewer.yml", {"name": "viewer"})
     return tmp_path
 
 
-def test_the_build_resolves_each_logins_entry(tmp_path: Path) -> None:
+def test_the_build_resolves_each_renders_entry(tmp_path: Path) -> None:
     from osprey.apps.loader import ROOT_LOGIN, check_deployment
 
-    logins = check_deployment(_panel_repo(tmp_path, ["self", "domain:lab.org"])).logins
+    checked = check_deployment(_panel_repo(tmp_path, ["self", "domain:lab.org"]))
+    selections = checked.selections
 
-    assert logins["admin"].apps["dial"].access == json.dumps(
+    assert selections["admin"].apps["dial"].access == json.dumps(
         ["domain:lab.org", "user:alice@example.org"], separators=(",", ":")
     )
-    assert logins["viewer"].apps["dial"].access is None
-    assert logins[ROOT_LOGIN].apps["dial"].access is None
+    assert selections["viewer"].apps["dial"].access is None
+    assert selections[ROOT_LOGIN].apps["dial"].access is None
 
 
 def test_the_build_refuses_a_set_no_browser_caller_can_match(tmp_path: Path) -> None:
@@ -365,30 +378,27 @@ def test_the_build_refuses_a_set_no_browser_caller_can_match(tmp_path: Path) -> 
         check_deployment(_panel_repo(tmp_path, ["tier:ghost"]))
 
 
-def test_a_login_gets_the_apps_skill_only_when_it_may_see_the_app(tmp_path: Path) -> None:
-    """``access:`` narrows who on the login opens the panel, not what its agent knows.
+def test_a_render_gets_the_apps_skill_only_when_it_may_see_the_app(tmp_path: Path) -> None:
+    """``access:`` narrows who on the render opens the panel, not what its agent knows.
 
-    The agent works on the panel token and is judged by the login alone, so a login
-    whose ``access:`` restricts the application still carries its skill; a login that
+    The agent works on the panel token and is judged by the render alone, so a render
+    whose ``access:`` restricts the application still carries its skill; a render that
     does not see the application at all does not.
     """
     from osprey.apps.loader import check_deployment
     from osprey.apps.projection import login_skills
 
-    repo = _panel_repo(tmp_path, ["self"])
+    repo = _panel_repo(tmp_path, ["self"], shown=["host", "tier:admin"])
     _write_yaml(repo / "apps" / "dial" / "app.yml", {**_PANEL_MANIFEST, "skills": ["dial-ops"]})
     skill = repo / "apps" / "dial" / "skills" / "dial-ops" / "SKILL.md"
     skill.parent.mkdir(parents=True)
     skill.write_text("---\nname: dial-ops\ndescription: Turn the dial.\n---\n", encoding="utf-8")
-    _write_yaml(
-        repo / "tiers" / "viewer.yml", {"name": "viewer", "apps": {"dial": {"shown": False}}}
-    )
 
     checked = check_deployment(repo)
 
-    assert checked.logins["admin"].apps["dial"].access is not None
-    assert login_skills(checked.manifests, checked.logins["admin"]) == [("dial", "dial-ops")]
-    assert login_skills(checked.manifests, checked.logins["viewer"]) == []
+    assert checked.selections["admin"].apps["dial"].access is not None
+    assert login_skills(checked.manifests, checked.selections["admin"]) == [("dial", "dial-ops")]
+    assert login_skills(checked.manifests, checked.selections["viewer"]) == []
 
 
 # ---------------------------------------------------------------------------

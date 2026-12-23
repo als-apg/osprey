@@ -61,6 +61,8 @@ class TestManagedEnvVars:
         "ANTHROPIC_DEFAULT_FABLE_MODEL",
         "ANTHROPIC_SMALL_FAST_MODEL",
         "CLAUDE_CODE_SUBAGENT_MODEL",
+        # The served model's context window
+        "CLAUDE_CODE_MAX_CONTEXT_TOKENS",
         # Backend selectors
         "CLAUDE_CODE_USE_BEDROCK",
         "CLAUDE_CODE_USE_VERTEX",
@@ -689,7 +691,7 @@ class TestResolveEnvBlockRegression:
             "ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-haiku-5-5",
             "ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-sonnet-5-5",
             "ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-5-5",
-            "ANTHROPIC_MODEL": "claude-sonnet-5",
+            "ANTHROPIC_MODEL": "claude-sonnet-5-5",
         }
 
     def test_env_block_regression_custom_provider(self):

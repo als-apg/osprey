@@ -172,9 +172,13 @@ JSON_FORMAT_INSTRUCTIONS = (
     '- "tags": a list of 2-5 relevant tags (lowercase, no spaces)'
 )
 
+#: The opening sentence of both prompts. It names no domain: the deployment's
+#: facility sentence follows it (:func:`with_facility`).
+_ROLE = "You are a logbook entry composer for a control room."
+
 # Fixed prompt, used when no steering fields are provided
 SYSTEM_PROMPT = (
-    "You are a logbook entry composer for a particle accelerator control room. "
+    f"{_ROLE} "
     "Write concise, technical logbook entries suitable for operator shift logs.\n\n"
     "STRICT RULES:\n"
     "- State ONLY what was done and what the data shows. Never interpret intent.\n"
@@ -186,7 +190,7 @@ SYSTEM_PROMPT = (
 )
 
 BASE_PREAMBLE = (
-    "You are a logbook entry composer for a particle accelerator control room. "
+    f"{_ROLE} "
     "Write clean, technical entries suitable for operator shift logs.\n\n"
     "STRICT RULES — violations make the entry useless:\n"
     "- State ONLY verifiable facts: what was requested, what tools were called, "
@@ -253,16 +257,66 @@ DETAIL_FRAGMENTS = {
 }
 
 
+def with_facility(prompt: str, facility: str) -> str:
+    """*prompt* with the *facility* sentence after its opening role sentence.
+
+    Args:
+        prompt: ``SYSTEM_PROMPT`` or ``BASE_PREAMBLE``.
+        facility: The sentence of
+            :func:`osprey.utils.facility.facility_sentence`; ``""`` changes
+            nothing.
+    """
+    return prompt.replace(_ROLE, f"{_ROLE} {facility}", 1) if facility else prompt
+
+
+def _read_facility_sentence(render_root: Path) -> str:
+    """The facility sentence of the render at *render_root*, or ``""``.
+
+    ``""`` for a render without an identity, and for one whose facility file
+    cannot be read (:func:`osprey.utils.facility.facility_sentence` logs it):
+    the entry is composed without the sentence. Blocking.
+    """
+    from osprey.utils.facility import facility_sentence
+    from osprey_connectors.config import get_config_value
+
+    try:
+        project_name = get_config_value("project_name", None)
+    except Exception:  # no loadable config: the facility file alone names it
+        project_name = None
+    return facility_sentence(render_root, project_name if isinstance(project_name, str) else None)
+
+
+async def _facility_sentence(request: Request) -> str:
+    """The deployment's facility sentence, read once per app."""
+    state = request.app.state
+    known = getattr(state, "logbook_facility_sentence", None)
+    if isinstance(known, str):
+        return known
+    render_root = Path(getattr(state, "agent_project_dir", None) or Path.cwd())
+    sentence = await asyncio.to_thread(_read_facility_sentence, render_root)
+    state.logbook_facility_sentence = sentence
+    return sentence
+
+
 def assemble_prompt(
     purpose: str = "general",
     detail_level: str = "standard",
     nudge: str | None = None,
+    facility: str = "",
 ) -> str:
-    """Deterministically assemble a system prompt from steering selections."""
+    """Deterministically assemble a system prompt from steering selections.
+
+    *facility* is the deployment's facility sentence; ``""`` adds none.
+    """
     purpose_text = PURPOSE_FRAGMENTS.get(purpose, PURPOSE_FRAGMENTS["general"])
     detail_text = DETAIL_FRAGMENTS.get(detail_level, DETAIL_FRAGMENTS["standard"])
 
-    parts = [BASE_PREAMBLE, purpose_text, detail_text, JSON_FORMAT_INSTRUCTIONS]
+    parts = [
+        with_facility(BASE_PREAMBLE, facility),
+        purpose_text,
+        detail_text,
+        JSON_FORMAT_INSTRUCTIONS,
+    ]
     if nudge and nudge.strip():
         parts.append(f"Additional operator guidance: {nudge.strip()}")
 
@@ -483,6 +537,7 @@ async def compose_entry(
     ctx: ComposedContext,
     system_prompt: str | None = None,
     model: str | None = None,
+    facility: str = "",
 ) -> ComposeResponse:
     """Call the configured LLM provider to compose a logbook entry.
 
@@ -491,7 +546,7 @@ async def compose_entry(
     project's ``claude_code.provider``) and the provider's served models.
 
     If *system_prompt* is provided it is used directly; otherwise the fixed
-    ``SYSTEM_PROMPT`` is used.
+    ``SYSTEM_PROMPT`` is used, with the *facility* sentence when there is one.
 
     *model* is the compose panel's choice, a model id the provider serves.
     """
@@ -500,7 +555,9 @@ async def compose_entry(
 
     provider, model_id = _resolve_composition_model(model)
 
-    effective_prompt = system_prompt if system_prompt is not None else SYSTEM_PROMPT
+    effective_prompt = (
+        system_prompt if system_prompt is not None else with_facility(SYSTEM_PROMPT, facility)
+    )
 
     try:
         chat_request = ChatCompletionRequest(
@@ -576,13 +633,14 @@ async def models_endpoint():
 
 
 @logbook_router.post("/assemble-prompt", response_model=AssembleResponse)
-async def assemble_prompt_endpoint(req: AssembleRequest):
+async def assemble_prompt_endpoint(req: AssembleRequest, request: Request):
     """Assemble a system prompt from steering selections (no LLM call)."""
     return AssembleResponse(
         prompt=assemble_prompt(
             purpose=req.purpose,
             detail_level=req.detail_level,
             nudge=req.nudge,
+            facility=await _facility_sentence(request),
         )
     )
 
@@ -615,6 +673,7 @@ async def compose(req: ComposeRequest, request: Request):
     )
 
     # Resolve system prompt: custom_prompt > steering fields > fixed default
+    facility = await _facility_sentence(request)
     system_prompt: str | None = None
     if req.custom_prompt:
         system_prompt = req.custom_prompt
@@ -623,9 +682,10 @@ async def compose(req: ComposeRequest, request: Request):
             purpose=req.purpose or "general",
             detail_level=req.detail_level or "standard",
             nudge=req.nudge,
+            facility=facility,
         )
 
-    return await compose_entry(ctx, system_prompt=system_prompt, model=req.model)
+    return await compose_entry(ctx, system_prompt=system_prompt, model=req.model, facility=facility)
 
 
 @logbook_router.post("/submit", response_model=SubmitResponse)

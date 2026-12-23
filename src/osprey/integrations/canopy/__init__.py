@@ -22,6 +22,10 @@ from osprey.integrations.canopy.proven import PROVEN_COMMITS
 #: The panel id the per-user CANOPY is published under.
 PANEL_ID = "canopy"
 
+#: The audit surface of everything a screen does: its writes, filed by the data
+#: process, and its plan presses, filed by the terminal. Audit readers match on it.
+AUDIT_SURFACE = "canopy"
+
 #: The header carrying the per-launch access credential to the front process.
 ACCESS_HEADER = "X-Canopy-Access"
 
@@ -43,18 +47,25 @@ PERSONAL_SUBPATH = ("canopy", "drafts")
 #: one bundle per request, for an admin to review on the host.
 PUSH_SUBPATH = ("canopy", "push")
 
-#: The deployment's screen library, below the project root: the read-only
-#: second root handed to the front process when the directory exists.
-LIBRARY_SUBPATH = Path("data/canopy/library")
+#: Where a user's screen captures are kept, below the user's agent-data root:
+#: one directory per capture, holding its record and screenshot. The logbook
+#: tools read the same root, so a capture path can be attached to an entry.
+CAPTURES_SUBPATH = ("canopy", "captures")
+
+#: The deployment's screen library, below the deployment repo root (the source
+#: copy the image carries too): the read-only second root handed to the front
+#: process when the directory exists.
+LIBRARY_SUBPATH = Path("web/canopy/library")
 
 #: The user's personal collection store, below the user's agent-data root:
 #: handed to the front process on every render. Its owner is the only one who
 #: sees it.
 COLLECTIONS_SUBPATH = ("canopy", "collections")
 
-#: The deployment's facility collection store, below the project root, beside
-#: the screen library: handed to the front process when the directory exists.
-FACILITY_COLLECTIONS_SUBPATH = Path("data/canopy/collections")
+#: The deployment's facility collection store, below the deployment repo root,
+#: beside the screen library: handed to the front process when the directory
+#: exists.
+FACILITY_COLLECTIONS_SUBPATH = Path("web/canopy/collections")
 
 #: Names the record the data process's environment was rendered from, as
 #: ``<target>@<generation>``, or :data:`NO_RECORD`. The sidecar sets it; the
@@ -85,8 +96,12 @@ SESSIONS_FILENAME = "sessions.json"
 WRITE_BUDGET_ENV = "OSPREY_CANOPY_WRITE_BUDGET"
 
 #: Where the build stages the CANOPY payload (everything but the two wheels),
-#: below the project root.
+#: inside the render: ``build/canopy_payload`` on a host, the context root in an
+#: image.
 PAYLOAD_DIRNAME = "canopy_payload"
+#: Trace's dist inside a payload; it carries a built Trace when it holds an
+#: ``index.html`` (a payload built ``--no-trace`` holds an empty one).
+TRACE_DIRNAME = "trace"
 
 #: Every name of the archiver block starts with this; the block is rendered for
 #: the data process only, and only when the archive is the bound target's.
@@ -104,6 +119,7 @@ EXPECTED_DATA_CANOPY_VARS: frozenset[str] = frozenset(
         "CANOPY_API_KEYS_FILE",
         "CANOPY_CLOSED_META",
         "CANOPY_VOLE__GLOBAL_BYTES_MAX",
+        "CANOPY_EPICS__MAX_ARRAY_ELEMENTS",
         "OSPREY_CANOPY_RENDERED_FOR",
         "OSPREY_CANOPY_WRITE_BUDGET",
         "CANOPY_THEME_FILE",
@@ -116,6 +132,10 @@ EXPECTED_DATA_CANOPY_VARS: frozenset[str] = frozenset(
 #: build wrote it. The front process is always told this path (``CANOPY_CHANNELS_FILE``);
 #: without the mount it answers ``/channels`` with 404.
 CHANNELS_FILE = "/etc/osprey/channels.json"
+
+#: The same snapshot where ``osprey build`` stages it, relative to the build
+#: directory: what a web terminal run on the host reads, having no mount.
+STAGED_CHANNELS = "web_terminals/channels.json"
 
 #: The stylesheets the embedded CANOPY pages link after their own, in cascade
 #: order and relative to the web terminal's static root: OSPREY's design
@@ -169,7 +189,18 @@ HOST_CONTRACT_NAMES: tuple[str, ...] = (
     "weight-medium",
     "shadow-dropdown",
     "z-dropdown",
+    "series-1",
+    "series-2",
+    "series-3",
+    "series-4",
+    "series-5",
+    "series-6",
 )
+
+#: Names the file of the sections applications add to the sidebar of the Screens
+#: tab. Rendered into the front process's environment only when a shown
+#: application declares a section.
+HOST_SECTIONS_ENV = "CANOPY_HOST_SECTIONS_FILE"
 
 #: The names rendered into the front process's environment.
 #: ``CANOPY_THEME_FILE`` is present only when a theme file is configured,
@@ -179,7 +210,7 @@ HOST_CONTRACT_NAMES: tuple[str, ...] = (
 #: screen that library holds (the home screen is configuration; unset, CANOPY
 #: opens its first screen) and ``CANOPY_FACILITY_COLLECTIONS_DIR`` only when
 #: the deployment has a facility collection store; the user's
-#: ``CANOPY_COLLECTIONS_DIR`` is always rendered. The four write names (the PUT
+#: ``CANOPY_COLLECTIONS_DIR`` and ``CANOPY_CAPTURES_DIR`` are always rendered. The four write names (the PUT
 #: relay, its timeout, the write key file and the confirm flag) are always
 #: rendered, and so are the three default queries, the channel catalog's path and the host stylesheets.
 EXPECTED_FRONT_CANOPY_VARS: frozenset[str] = frozenset(
@@ -193,7 +224,10 @@ EXPECTED_FRONT_CANOPY_VARS: frozenset[str] = frozenset(
         "CANOPY_FACILITY_COLLECTIONS_DIR",
         "CANOPY_LIBRARY_DIR",
         "CANOPY_HOME_SCREEN",
+        "CANOPY_HOST_SECTIONS_FILE",
         "CANOPY_PUSH_DIR",
+        "CANOPY_CAPTURES_DIR",
+        "CANOPY_CACHE_DIR",
         "CANOPY_VIEWS_DIR",
         "CANOPY_VIEWER_DIST",
         "CANOPY_TRACE_DIST",
@@ -207,6 +241,7 @@ EXPECTED_FRONT_CANOPY_VARS: frozenset[str] = frozenset(
         "CANOPY_TRACE_DEFAULT_QUERY",
         "CANOPY_CORRELATION_DEFAULT_QUERY",
         "CANOPY_WAVEFORM_DEFAULT_QUERY",
+        "CANOPY_PV_DETAILS_URL",
         "CANOPY_CHANNELS_FILE",
         "CANOPY_HOST_STYLESHEETS",
         "CANOPY_PUT_RELAY",
@@ -224,14 +259,18 @@ CONDITIONAL_FRONT_CANOPY_VARS: frozenset[str] = frozenset(
         "CANOPY_THEME_FILE",
         "CANOPY_LIBRARY_DIR",
         "CANOPY_HOME_SCREEN",
+        "CANOPY_HOST_SECTIONS_FILE",
         "CANOPY_FACILITY_COLLECTIONS_DIR",
     }
 )
 
 __all__ = [
     "ACCESS_HEADER",
+    "AUDIT_SURFACE",
     "BACKEND_PATH",
+    "CAPTURES_SUBPATH",
     "CHANNELS_FILE",
+    "STAGED_CHANNELS",
     "COLLECTIONS_SUBPATH",
     "CONDITIONAL_DATA_CANOPY_VARS",
     "CONDITIONAL_FRONT_CANOPY_VARS",
@@ -239,6 +278,7 @@ __all__ = [
     "EXPECTED_FRONT_CANOPY_VARS",
     "FACILITY_COLLECTIONS_SUBPATH",
     "HOST_CONTRACT_NAMES",
+    "HOST_SECTIONS_ENV",
     "HOST_STYLESHEETS",
     "HOST_STYLESHEETS_ENV",
     "LIBRARY_SUBPATH",
@@ -254,6 +294,7 @@ __all__ = [
     "RENDERED_FOR_ENV",
     "SESSIONS_FILENAME",
     "STATEMENT_FILENAME",
+    "TRACE_DIRNAME",
     "VIEWS_SUBPATH",
     "WRITE_BUDGET_ENV",
 ]

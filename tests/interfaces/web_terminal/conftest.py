@@ -85,6 +85,7 @@ from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 
 from osprey.interfaces.web_terminal.file_watcher import FileEventBroadcaster
+from tests.interfaces._hub import single_user_config
 
 
 class StubWorkspaceWatcher:
@@ -189,28 +190,13 @@ def reset_rendered_config_memo():
     config_view.reset_rendered_config_memo()
 
 
-@pytest.fixture(autouse=True)
-def reset_store_notice():
-    """Re-arm the once-per-process no-durable-store notice around every test.
-
-    ``ownership`` warns once per process that a container render records no
-    claim that outlives the container. Whichever container-mode
-    ``resolve_ownership`` runs first on an xdist worker spends that warning,
-    and a later test asserting the notice is said out loud then sees silence.
-    """
-    from osprey.interfaces.web_terminal import ownership
-
-    ownership.reset_store_notice()
-    yield
-    ownership.reset_store_notice()
-
-
 #: Deployment-identity variables ``create_app`` and its lifespan read.
 _WEB_IDENTITY_ENV = (
     "OSPREY_WEB_THEME",
     "OSPREY_WEB_TOUR",
     "OSPREY_WEB_APP_NAME",
     "OSPREY_TERMINAL_USER",
+    "OSPREY_TERMINAL_URL_PREFIX",
     "OSPREY_TERMINAL_LANDING_URL",
 )
 
@@ -241,6 +227,8 @@ def workspace_dir(tmp_path) -> Path:
 def ws_app(tmp_path) -> Iterator[FastAPI]:
     """The app the ``/ws/terminal`` suites drive, built over ``tmp_path`` and not started.
 
+    Its config turns the terminal on: without ``web.terminal: true`` the socket refuses.
+
     Each test enters its own ``TestClient``; the spawn is swapped out through
     ``_ws.patch_spawn``, so the shell command is never run.
     """
@@ -250,7 +238,11 @@ def ws_app(tmp_path) -> Iterator[FastAPI]:
         "osprey.interfaces.web_terminal.app._load_web_config",
         return_value={"watch_dir": str(tmp_path / "ws")},
     ):
-        yield create_app(shell_command="fake-not-used", project_dir=str(tmp_path))
+        yield create_app(
+            config_path=str(single_user_config(tmp_path / "_config")),
+            shell_command="fake-not-used",
+            project_dir=str(tmp_path),
+        )
 
 
 @pytest.fixture
@@ -427,3 +419,21 @@ def bare_route_app(*routers: APIRouter, **state: Any) -> FastAPI:
     for name, value in state.items():
         setattr(app.state, name, value)
     return app
+
+
+class PanelAdmission:
+    """ASGI wrapper stamping the gate's panel-token admission mark on requests carrying ``x-panel: 1``.
+
+    Route suites mount bare routers without the auth gate; this stands in for the
+    gate's admission of the panel token so a test can send a panel-token request.
+    """
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
+        if scope["type"] == "http" and (b"x-panel", b"1") in scope.get("headers", []):
+            from osprey.interfaces.common_middleware import PANEL_ADMISSION_STATE_KEY
+
+            scope.setdefault("state", {})[PANEL_ADMISSION_STATE_KEY] = True
+        await self.app(scope, receive, send)

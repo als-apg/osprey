@@ -35,6 +35,50 @@ quadrupoles gained their aperture and the stopped-server scenario moved to
 ``addresses.json``, ``served_models.json``, ``variables.json``,
 ``scenarios.json`` and ``seeds.json`` were retaken, and ``decks/BR.json``
 added, when the booster gained its model and its beam readings their gates.
+Its ``addresses.json``, ``scenarios.json``, ``seeds.json`` and
+``variables.json`` were retaken when the example gained end station ES1;
+every other file kept its digest. Its ``variables.json`` was retaken when the
+stage's position setpoint came to name its move command as ``started_by``;
+with that one key removed the file has the previous digest. Its ``seeds.json``
+was retaken when the ES1 detector head temperature gained its nominal of
+25 degC; with that one key removed the file has the previous digest. The
+injection fixture's ``variables.json``
+was retaken when a limits record's range came to be written as floats,
+``[0.0, 10.0]`` for ``[0, 10]``; with the integers put back the file has the
+previous digest. The example facility's ``scenarios.json`` was retaken when
+the ``demo-history`` logbook entry DEMO-036 came to report the beam loss with
+its cause unknown, and no longer the sector 7 vacuum burst; with the old entry
+text and tags put back the file has the previous digest. It was retaken
+again when the descriptions of ``bpm-polarity`` and ``orm-dual-error`` stopped
+saying their faults apply at boot; with the old sentences put back the file has
+the previous digest. Its ``seeds.json`` was retaken when the sector 3 vacuum
+gauge gained its ``alarm_limits`` and a pressure above the warning limit; with
+that key removed and the old nominal put back the file has the previous digest.
+Its ``addresses.json``, ``scenarios.json`` and ``variables.json`` were retaken
+when the example facility's code became ``erf``; with the code ``ca`` put back
+each file has the previous digest. Each ``seeds.json`` digest was retaken as
+``behaviours.json`` when the file, its schema and its ``seeds`` key took the
+behaviour name and ``nominal`` became ``start``; with the old spellings put
+back each file has the previous digest.
+Every ``scenarios.json`` was retaken when a scenario came
+to state its errors by location: the schema became
+``osprey.facility.scenarios/4``, and the example facility's ``faults``
+(``{model: {writes}}``) became ``errors`` (``{model: {targets, stated}}``),
+``orm-dual-fault`` became ``orm-dual-error`` and the descriptions of it and
+``bpm-polarity`` said "error" for "fault"; with the old schema, names, shape
+and sentences put back each file has the previous digest.
+Every ``scenarios.json`` was retaken when a scenario came to list its channel
+faults by word: the schema became ``osprey.facility.scenarios/5``, and the
+example facility's stopped-server scenario was dropped; with the old schema and
+that scenario put back each file has the previous digest.
+Each ``served_models.json`` digest was retaken as ``simulated_models.json``
+when the file and its schema took the simulated name, and each
+``variables.json`` digest when a model's ``served`` key became ``simulated``;
+with the old spellings put back each file has the previous digest.
+Every ``variables.json`` was retaken when the view came to write one record per
+wired quantity, its setpoints under ``inputs`` and its readbacks under
+``reads``, where it wrote one entry per channel; the other files kept their
+digests.
 """
 
 from __future__ import annotations
@@ -75,7 +119,7 @@ def _built(
     name: str, root: Path, mml_built: Callable[[str, str], BuiltModel]
 ) -> tuple[dict[str, Any], Path]:
     if name in TREES:
-        facility_dir = root / "data" / "facility"
+        facility_dir = root / "facility"
         shutil.copytree(TREES[name], facility_dir)
         return build_facility(
             facility_dir, project_name=name, extra_checks=FRAMEWORK_CHECKS

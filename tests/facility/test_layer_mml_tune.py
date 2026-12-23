@@ -2,7 +2,7 @@
 
 The spear3 tree's mapping states a waveform block, ``MeasTune`` read on the
 planes x, y and s; each case imports the tree under that mapping, or under an
-edit of it, into a fresh ``data/facility/``. The cases that read the tree as
+edit of it, into a fresh ``facility/``. The cases that read the tree as
 the mapping states it read the run's one import (``mml_imported``) and build
 (``mml_built``) of it.
 """
@@ -18,6 +18,7 @@ import at
 import pytest
 import yaml
 
+from osprey_connectors.simulation.engines import record_addresses, wired_channels
 from osprey_facility.layers.mml.importer import LAYER_DIR, import_mml
 from osprey_facility.layers.mml.mapping import (
     MAPPING_FILE,
@@ -35,7 +36,7 @@ MODEL = "StorageRing"
 
 
 def _facility(root: Path, tune: Any = None) -> Path:
-    facility = root / "data" / "facility"
+    facility = root / "facility"
     target = facility / MAPPING_FILE
     target.parent.mkdir(parents=True)
     if tune is None:
@@ -55,7 +56,7 @@ def _rows(facility: Path, name: str) -> list[dict[str, Any]]:
 
 def _wiring(facility: Path) -> dict[str, dict[str, Any]]:
     (model,) = [row for row in _rows(facility, "models.yaml") if row["name"] == MODEL]
-    return {record["address"]: record for record in model["wiring"]}
+    return {record["address"]: record for record in wired_channels(model["wiring"])}
 
 
 def _channels(facility: Path) -> dict[str, dict[str, Any]]:
@@ -92,7 +93,9 @@ def test_the_waveform_block_types_the_channel_the_family_wrote(spear3: Path) -> 
 
 
 def test_the_waveform_block_wires_one_record_to_the_whole_output(spear3: Path) -> None:
-    assert _wiring(spear3)["MeasTune"] == {"address": "MeasTune", "engine": {"attribute": "tune"}}
+    (model,) = [row for row in _rows(spear3, "models.yaml") if row["name"] == MODEL]
+    (record,) = [row for row in model["wiring"] if "MeasTune" in record_addresses(row)]
+    assert record == {"reads": [{"address": "MeasTune"}], "engine": {"attribute": "tune"}}
 
 
 def test_a_scalar_block_wires_one_record_per_plane(tmp_path: Path) -> None:
@@ -111,12 +114,36 @@ def test_a_scalar_block_wires_one_record_per_plane(tmp_path: Path) -> None:
 def test_a_tune_address_a_family_wires_stops_the_import(tmp_path: Path) -> None:
     from osprey_facility.errors import ImportStop
 
-    facility = _facility(tmp_path, {"address": "SPEAR:RFFreqSetpt", "planes": ["x", "y"]})
+    facility = _facility(tmp_path, {"address": "01G-BPM1:U", "planes": ["x", "y"]})
     with pytest.raises(ImportStop) as stop:
         import_mml([EXPORT], facility)
     assert stop.value.format_message() == (
-        "import mml: export-invalid: StorageRing: address SPEAR:RFFreqSetpt is wired by a "
+        "import mml: export-invalid: StorageRing: address 01G-BPM1:U is wired by a "
         "family and by the tune block"
+    )
+
+
+@pytest.mark.parametrize(
+    "tune",
+    [
+        {"address": "01G-BPM1:UDes", "planes": ["x", "y"]},
+        {"x": "01G-BPM1:UDes", "y": "01G-BPM1:VDes"},
+    ],
+    ids=["waveform", "per-plane"],
+)
+def test_a_tune_address_a_write_field_names_stops_the_import(
+    tmp_path: Path, tune: dict[str, Any]
+) -> None:
+    from osprey_facility.errors import ImportStop
+
+    facility = _facility(tmp_path, tune)
+    with pytest.raises(ImportStop) as stop:
+        import_mml([EXPORT], facility)
+    addresses = list(dict.fromkeys(value for key, value in tune.items() if key != "planes"))
+    assert stop.value.format_message() == "\n".join(
+        f"import mml: export-invalid: StorageRing: address {address} is a family's setpoint "
+        "and the tune block's readback"
+        for address in addresses
     )
 
 
@@ -152,7 +179,7 @@ def test_the_built_spear3_tree_serves_measured_tune_as_the_deck_s_tunes(built: B
 def test_the_built_measured_tune_starts_from_a_waveform_of_its_shape(built: BuiltModel) -> None:
     from osprey_connectors.simulation import values
 
-    (record,) = [r for r in built.wiring if r["address"] == "MeasTune"]
+    (record,) = [r for r in wired_channels(built.wiring) if r["address"] == "MeasTune"]
 
     assert record["default"] == [0.0, 0.0, 0.0]
     assert values.coerce(record["default"], "waveform", None, [3]) is not None

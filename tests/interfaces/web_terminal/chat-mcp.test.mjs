@@ -17,6 +17,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 const transport = { fetchMcpServers: vi.fn() };
 
 vi.mock('../../../src/osprey/interfaces/web_terminal/static/js/chat-client.js', () => ({
+  fetchChatModels: async () => [],
+  chooseChatModel: async () => undefined,
   fetchMcpServers: () => transport.fetchMcpServers(),
 }));
 

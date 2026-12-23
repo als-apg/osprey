@@ -1324,6 +1324,11 @@ for row in snapshot:
             # would say nothing about the class that implements it.
             skipped_mro.append(base_label + " (typing.Protocol)")
             continue
+        if getattr(vars(base).get(row["attr"]), "__isabstractmethod__", False):
+            # An abstract method is a stub too: every concrete class
+            # overrides it (asyncua's AbstractSession under UaSession).
+            skipped_mro.append(base_label + " (abstract method)")
+            continue
         checked_mro.append(base_label)
         if not refusing(vars(base).get(row["attr"])):
             failures.append(
@@ -1536,11 +1541,11 @@ def test_guard_holds_against_installed_libraries(tmp_path):
         "the MRO check must have run for the ophyd-async base SignalRW inherits set from"
     )
 
-    # --- and the skips have to be the two named reasons ---------------------
+    # --- and the skips have to be the three named reasons -------------------
     # A skip is how a check stops being a check, so an unexplained one is the
     # quiet way this test would lose its teeth.
     for skipped in report["skipped_mro"]:
-        assert skipped.endswith(("(immutable C type)", "(typing.Protocol)")), (
+        assert skipped.endswith(("(immutable C type)", "(typing.Protocol)", "(abstract method)")), (
             f"a base was skipped for an unnamed reason: {skipped}"
         )
     assert any(s.startswith("p4p._p4p.SharedPV.") for s in report["skipped_mro"]), (

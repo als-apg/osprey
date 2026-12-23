@@ -88,7 +88,7 @@ the same baseline marker, differing only in ``reason``.
 How a target is SPOKEN OF
 -------------------------
 The record names which machine the deployment points at; it does not carry the
-label, the endpoint or the ``real_machine`` claim a prompt renders. Those are
+label, the endpoint or the target kind a prompt renders. Those are
 the writer's own rendering of the deployment's config, published by every
 controls server into its report (``targets``), and :func:`read_target_view`
 folds them onto the record so a prompt describes one read of one target rather
@@ -125,10 +125,10 @@ deployment can reach. :func:`session_types` answers it, restating the
 reachable set of ``osprey_connectors.types.most_restrictive_limits_posture`` —
 the deployment's CONFIGURED targets where it renders the target switch, and
 otherwise the single type ``control_system.type`` builds, read by TYPE under
-the baseline target that names it. Iterating the target vocabulary instead
+the default target that names it. Iterating the target vocabulary instead
 would answer for a machine no session here ever reaches: without the switch, ``live`` names a block the
 connector the runtime built never serves, and a deployment with no
-``live_standin`` block would grow a ``standin`` slot for a soft IOC nobody
+``standin`` block would grow a ``standin`` slot for a soft IOC nobody
 stood up.
 
 The write verdict (a third question, answered from config and the record)
@@ -181,6 +181,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from osprey_hook_log import (
     agent_data_root_at,
+    builtin_tool_name,
     get_repo_root,
     is_write_call,
     is_write_tool,
@@ -254,14 +255,19 @@ SIMULATED_TYPES = (VIRTUAL_ACCELERATOR_TYPE,)
 #: facility's authored block stays the one thing ``live`` can mean. Reachable
 #: only through the ``standin`` target: a stand-in is a machine in its own
 #: right, never a candidate for a deployment's live one.
-LIVE_STANDIN_TYPE = "live_standin"
-STANDIN_TYPES = (LIVE_STANDIN_TYPE,)
+STANDIN_TYPE = "standin"
+STANDIN_TYPES = (STANDIN_TYPE,)
+
+#: Connector type names that were renamed; a connector block still keyed by one
+#: makes ``resolve_target`` raise for every target. Mirrors the keys of
+#: ``osprey_connectors.types.RETIRED_CONTROL_SYSTEM_TYPES``.
+RETIRED_CONTROL_SYSTEM_TYPES = ("mock", "live_standin")
 
 #: The target each self-standing machine's type is the baseline of. A type
 #: absent from this table describes the facility's own machine, hence ``live``.
-_BASELINE_TARGETS = {
+_DEFAULT_TARGETS = {
     VIRTUAL_ACCELERATOR_TYPE: TARGET_VA,
-    LIVE_STANDIN_TYPE: TARGET_STANDIN,
+    STANDIN_TYPE: TARGET_STANDIN,
 }
 
 #: The agent-data root stamp a session child carries. Read by NAME rather than
@@ -328,7 +334,7 @@ __all__ = [
     "KIND_WORDS",
     "LAUNCH_POSTURE_ALL_TARGETS",
     "LAUNCH_POSTURE_ENV_VAR",
-    "LIVE_STANDIN_TYPE",
+    "STANDIN_TYPE",
     "LOGIN_TIERS_LEAF",
     "NO_OWNER",
     "POSTURE_SANDBOX",
@@ -376,13 +382,14 @@ __all__ = [
     "is_held",
     "is_readonly_run",
     "launch_pin_term",
-    "machine_kind",
+    "target_kind_by_name",
     "owner_tier_term",
     "parse_posture",
     "parse_record",
     "parse_switch",
     "parse_switch_record",
-    "published_machine_kind",
+    "published_target_kind",
+    "target_kind",
     "posture_unknown",
     "read_json_file",
     "read_record",
@@ -927,32 +934,50 @@ def _live_type(section):
     return candidates[0] if len(candidates) == 1 else None
 
 
+def _carries_retired_block(section):
+    """Whether the connector table still holds a block under a retired type name.
+
+    The stdlib restatement of the first check of
+    ``osprey_connectors.types.resolve_target``, which raises for every target
+    on such a section.
+    """
+    connector = section.get("connector") if isinstance(section, dict) else None
+    return isinstance(connector, dict) and any(
+        retired in connector for retired in RETIRED_CONTROL_SYSTEM_TYPES
+    )
+
+
 def target_type(section, target):
     """The connector type *target* selects, or ``None`` when it selects none.
 
     An unknown target and an underivable ``live`` are the same answer for the
     same reason: there is no per-type block to consult because there is no type.
+    A section that still carries a block under a retired type name
+    (``mock``, ``live_standin``) selects none for every target, in step with
+    ``resolve_target``, which raises there.
 
     Public because a refusal has to NAME the block its answer came from, and a
     hook re-deriving the mapping to spell that key is a hook whose message can
     drift away from its own decision.
     """
+    if _carries_retired_block(section):
+        return None
     if target == TARGET_VA:
         return VIRTUAL_ACCELERATOR_TYPE
     if target == TARGET_STANDIN:
-        return LIVE_STANDIN_TYPE
+        return STANDIN_TYPE
     if target == TARGET_LIVE:
         return _live_type(section)
     return None
 
 
-def _baseline_target(section):
+def _default_target(section):
     """The target *section* describes when nobody has switched.
 
     ``va`` for the simulator in either venue, ``standin`` for the live
     stand-in, and ``live`` for everything else.
     """
-    return _BASELINE_TARGETS.get(_resolved_type(section), TARGET_LIVE)
+    return _DEFAULT_TARGETS.get(_resolved_type(section), TARGET_LIVE)
 
 
 def _switch_capable(section):
@@ -984,13 +1009,13 @@ def _configured_targets(section):
     Read from the config rather than looped over :data:`CONTROL_TARGETS`,
     because which machines exist in the vocabulary and which ones a deployment
     stood up are different questions. Looping the constant would grow a
-    ``standin`` slot on every deployment with no ``live_standin`` block at all —
+    ``standin`` slot on every deployment with no ``standin`` block at all —
     a machine that is not there, described as if it were.
 
     Never raises and never empty: a section that is missing or malformed still
     has a baseline, and that one target is what such a deployment is on.
     """
-    baseline = _baseline_target(section)
+    baseline = _default_target(section)
     connector = section.get("connector") if isinstance(section, dict) else None
     targets = [baseline]
     for target in CONTROL_TARGETS:
@@ -1012,16 +1037,16 @@ def session_types(section):
     ``osprey_connectors.types.most_restrictive_limits_posture``, and what a
     caller with no target of its own iterates instead of the target vocabulary. Every :func:`_configured_targets` target
     on a deployment that renders the switch; otherwise the one type
-    ``control_system.type`` builds, under the baseline target that names it — by
+    ``control_system.type`` builds, under the default target that names it — by
     type on purpose, because ``live`` is the switch's own derivation and without
     the switch it can name a machine the built connector is not.
 
-    Never raises: every section is at minimum one baseline target holding the
+    Never raises: every section is at minimum one default target holding the
     simulator, which is what the factory would build from it.
     """
     if _switch_capable(section):
         return {target: target_type(section, target) for target in _configured_targets(section)}
-    return {_baseline_target(section): _resolved_type(section)}
+    return {_default_target(section): _resolved_type(section)}
 
 
 # -- process and record state ----------------------------------------------
@@ -1129,12 +1154,13 @@ SWITCH_ALLOWED = "allowed"
 _SWITCH_LEGACY_ON = "on"
 
 #: The kind of machine each target names by its name alone. Mirrors
-#: ``types._MACHINE_KINDS``: ``standin`` is ``real`` by name, and only the
-#: published report (:func:`published_machine_kind`) calls it the rehearsal.
-_MACHINE_KINDS = {TARGET_LIVE: "real", TARGET_STANDIN: "real", TARGET_VA: "simulator"}
+#: ``types._KINDS_BY_NAME``: ``standin`` is ``real`` by name; the published
+#: report, or with none the configuration (:func:`published_target_kind`),
+#: calls it the rehearsal.
+_KINDS_BY_NAME = {TARGET_LIVE: "real", TARGET_STANDIN: "real", TARGET_VA: "virtual"}
 
-#: The report key a target's published kind sits under. Mirrors ``types._MACHINE_KIND_KEY``.
-_MACHINE_KIND_KEY = "machine_kind"
+#: The report key a target's published kind sits under. Mirrors ``types._TARGET_KIND_KEY``.
+_TARGET_KIND_KEY = "target_kind"
 
 # What makes an owner name unusable as one directory of the tree. Mirrors
 # ``posture_store._TREE_UNSAFE``.
@@ -1179,7 +1205,7 @@ _PHRASES = {
         "Writes are paused: this session has an unanswered hold the operator must answer."
     ),
     "target_unknown": (
-        "Writes are refused because the machine this connector writes to is not known; "
+        "Writes are refused because the control target this connector writes to is not known; "
         "retry, then ask the deployment admin."
     ),
     "owner_unknown": (
@@ -1190,7 +1216,7 @@ _PHRASES = {
         "so no switch covers it; ask the deployment admin."
     ),
     "owner_foreign": (
-        "Writes are refused because this machine's writes belong to another login; "
+        "Writes are refused because this target's writes belong to another login; "
         "only that login can write here."
     ),
     "record_unavailable": (
@@ -1252,8 +1278,8 @@ _PHRASES = {
 #: The words a machine kind adds to a phrase. Mirrors ``refusals.KIND_WORDS``.
 KIND_WORDS = {
     "real": "the live machine",
-    "rehearsal": "the rehearsal machine",
-    "simulator": "the simulator",
+    "rehearsal": "the stand-in",
+    "virtual": "the virtual accelerator",
 }
 
 #: Path spellings of the posture store. Mirrors ``refusals.STORE_PATH_MARKERS``.
@@ -1313,7 +1339,7 @@ class WriteVerdict:
 
     The same five fields as ``posture_store.WriteVerdict``: *allowed*, *reason*
     (a member of :data:`REASONS` or ``None``), *target* (verbatim when it was a
-    string), *kind* (``real``/``rehearsal``/``simulator`` or ``None``) and
+    string), *kind* (``real``/``rehearsal``/``virtual`` or ``None``) and
     *position* (``asked``/``allowed`` when allowed, ``None`` on every refusal).
     A plain slotted class rather than a dataclass: a hook pays every
     module-level import on every tool call.
@@ -1367,42 +1393,128 @@ def tier_allows(section):
     return tier_writes(section) != TIER_NEVER
 
 
-def machine_kind(section, target):
+def target_kind_by_name(section, target):
     """The kind of machine *target* names here, or ``None`` when it does not resolve.
 
-    Mirrors ``types.machine_kind``; :func:`target_type` is ``None`` exactly where
-    the package's ``resolve_target`` raises. Never raises.
+    Mirrors ``types.target_kind_by_name``: ``None`` exactly where the package's
+    ``resolve_target`` raises, which is where :func:`target_type` is ``None`` (an
+    unknown target, an underivable ``live``, or a section still carrying a block
+    under a retired type name). Never raises.
     """
     try:
         if target_type(section, target) is None:
             return None
-        return _MACHINE_KINDS.get(target)
+        return _KINDS_BY_NAME.get(target)
     except Exception:
         return None
 
 
-def published_machine_kind(target, *, state_dir=None, hook_input=None):
+def published_target_kind(target, *, state_dir=None, hook_input=None, config=None):
     """The kind of machine *target* is, as the controls server publishes it.
 
-    Mirrors ``types.published_machine_kind``: ``standin`` is ``rehearsal`` only
-    when the first live server's report says so for it — no live report, no
-    key, or any other value reads ``real``. Every other target answers from the
-    name table (``va`` the simulator, ``live`` and anything unknown the real
-    machine). *state_dir* names the reports' directory; ``None`` resolves it
-    through :func:`resolve_state_dir` from *hook_input*. Never raises.
+    Mirrors ``types.published_target_kind``. For ``standin`` the first live
+    server's report that names it answers: ``rehearsal`` when it says so,
+    ``real`` for a missing key or any other value. Where no live report names
+    it, :func:`target_kind` answers from the deployment's configuration, so the
+    hook names the same kind as every other reader; with no readable
+    configuration it answers ``real``. Every other target answers from the
+    name table (``va`` virtual, ``live`` and anything unknown real).
+
+    *state_dir* names the reports' directory; ``None`` resolves it through
+    :func:`resolve_state_dir` from *hook_input*. *config* is the full config
+    mapping a caller already loaded; ``None`` loads it with
+    ``load_osprey_config``. Never raises.
     """
     if target != TARGET_STANDIN:
-        return _MACHINE_KINDS.get(target, "real") if isinstance(target, str) else "real"
+        return _KINDS_BY_NAME.get(target, "real") if isinstance(target, str) else "real"
     try:
         directory = resolve_state_dir(hook_input) if state_dir is None else os.fspath(state_dir)
-        if not directory:
-            return "real"
-        meta = _published_targets_in(directory).get(TARGET_STANDIN)
+        meta = _published_targets_in(directory).get(TARGET_STANDIN) if directory else None
+    except Exception:
+        meta = None
+    if meta is not None:  # the server states the stand-in: its word, or the cautious one
+        if isinstance(meta, dict) and meta.get(_TARGET_KIND_KEY) == "rehearsal":
+            return "rehearsal"
+        return "real"
+    try:
+        if config is None:
+            config = load_osprey_config(hook_input)
+        return target_kind(config, target) or "real"
     except Exception:
         return "real"
-    if isinstance(meta, dict) and meta.get(_MACHINE_KIND_KEY) == "rehearsal":
-        return "rehearsal"
-    return "real"
+
+
+#: Where the deployment states its stand-in's port. Mirrors ``standin.STANDIN_PORT_KEY``.
+STANDIN_PORT_KEY = ("services", "standin", "port")
+
+
+def _coerce_port(value):
+    """*value* as a port number, or ``None``. Mirrors ``_config_read.coerce_port``."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str):
+        try:
+            return int(value.strip())
+        except ValueError:
+            return None
+    return None
+
+
+def _is_loopback(host):
+    """Whether *host* names this machine's loopback. Mirrors ``_config_read.is_loopback``."""
+    import ipaddress
+
+    candidate = host.strip() if isinstance(host, str) else ""
+    if not candidate:
+        return False
+    if candidate.lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(candidate).is_loopback
+    except ValueError:
+        return False
+
+
+def _mapping_at(node, *keys):
+    """The mapping under *keys* in *node*, or ``{}``. Mirrors ``types._mapping_at``."""
+    for key in keys:
+        node = node.get(key) if isinstance(node, dict) else None
+    return node if isinstance(node, dict) else {}
+
+
+def target_kind(config, target):
+    """The kind of *target* in this deployment, or ``None`` when it does not resolve.
+
+    Mirrors ``types.target_kind``: ``standin`` is ``rehearsal`` when every
+    gateway of its ``control_system.connector.standin`` block dials
+    loopback at the port ``services.standin.port`` states (mirrors
+    ``standin.standin_active``), and ``real`` otherwise. Every other
+    target answers :func:`target_kind_by_name`. *config* is the full config mapping,
+    not the ``control_system:`` section: the port is stated under ``services:``.
+    Never raises.
+    """
+    section = config.get("control_system") if isinstance(config, dict) else None
+    named = target_kind_by_name(section if isinstance(section, dict) else {}, target)
+    if named is None or target != TARGET_STANDIN or not isinstance(section, dict):
+        return named
+    try:
+        port = _coerce_port(_mapping_at(config, *STANDIN_PORT_KEY[:-1]).get("port"))
+        gateways = _mapping_at(section, "connector", STANDIN_TYPE, "gateways")
+        rows = [row for row in gateways.values() if isinstance(row, dict) and row]
+        if (
+            port is not None
+            and rows
+            and all(
+                _coerce_port(row.get("port")) == port and _is_loopback(row.get("address", ""))
+                for row in rows
+            )
+        ):
+            return "rehearsal"
+    except Exception:
+        pass
+    return named
 
 
 def launch_pin_term(target):
@@ -1726,7 +1838,9 @@ def _write_refusal(section, target, owner, ignore_launch_pin, hook_input):
     return None, min(stored, ceiling, key=_LOGIN_TIERS.index)
 
 
-def write_verdict(section, target, *, owner=None, ignore_launch_pin=False, hook_input=None):
+def write_verdict(
+    section, target, *, owner=None, ignore_launch_pin=False, hook_input=None, config=None
+):
     """The verdict on one write to *target*: one total order, first refusal wins.
 
     The stdlib twin of ``posture_store.write_verdict``, term for term:
@@ -1751,15 +1865,18 @@ def write_verdict(section, target, *, owner=None, ignore_launch_pin=False, hook_
         ignore_launch_pin: Skip the last term.
         hook_input: The hook's stdin payload, for repo-root resolution of the
             host record.
+        config: The full config mapping the caller loaded, which the
+            verdict's kind falls back to (:func:`published_target_kind`);
+            ``None`` loads it.
 
     Returns:
         A :class:`WriteVerdict`. Never raises: an exception in any term
         refuses as ``record_unavailable``, as the package does.
     """
     named = target if isinstance(target, str) else None
-    kind = machine_kind(section, target)
+    kind = target_kind_by_name(section, target)
     if kind is not None:
-        kind = published_machine_kind(target, hook_input=hook_input)
+        kind = published_target_kind(target, hook_input=hook_input, config=config)
     try:
         reason, position = _write_refusal(section, target, owner, ignore_launch_pin, hook_input)
     except Exception:
@@ -1873,7 +1990,9 @@ def hold_applies(section):
         return False
 
 
-def execution_verdict(section, target, *, owner=None, ignore_launch_pin=False, hook_input=None):
+def execution_verdict(
+    section, target, *, owner=None, ignore_launch_pin=False, hook_input=None, config=None
+):
     """The verdict on one write about to execute: :func:`write_verdict` plus the hold.
 
     The stdlib twin of ``posture_store.execution_verdict``, in its order:
@@ -1886,6 +2005,7 @@ def execution_verdict(section, target, *, owner=None, ignore_launch_pin=False, h
         owner: As for :func:`write_verdict`.
         ignore_launch_pin: As for :func:`write_verdict`.
         hook_input: As for :func:`write_verdict`.
+        config: As for :func:`write_verdict`.
 
     Returns:
         A :class:`WriteVerdict` with the ``target`` and ``kind`` of
@@ -1897,6 +2017,7 @@ def execution_verdict(section, target, *, owner=None, ignore_launch_pin=False, h
         owner=owner,
         ignore_launch_pin=ignore_launch_pin,
         hook_input=hook_input,
+        config=config,
     )
     if not hold_applies(section):
         return verdict
@@ -1929,7 +2050,8 @@ class _Unresolved:
 #: The answer for a write whose machine cannot be placed. See :class:`_Unresolved`.
 UNRESOLVED = _Unresolved()
 
-#: The hook_config key naming the tools a plan lane addresses, as short names.
+#: The hook_config key naming the tools a plan lane addresses, as the short names
+#: of framework tools (:func:`osprey_hook_log.builtin_tool_name`).
 _LANE_ADDRESSED_KEY = "lane_addressed_tools"
 
 #: The hook_config key naming the ``control_system.write_tools`` entries the
@@ -2003,7 +2125,7 @@ def _rendered_lanes(config):
     when the config does not name it.
     """
     section = config.get("control_system") if isinstance(config, dict) else None
-    baseline = _baseline_target(section)
+    baseline = _default_target(section)
     lanes = []
     for key in _LANE_KEYS:
         block = _lane_block(config, key)
@@ -2047,10 +2169,10 @@ def _session_machine(config, hook_input):
     if result.get("reason") != REASON_NO_STATE or posture_unknown(hook_input):
         return UNRESOLVED
     section = config.get("control_system") if isinstance(config, dict) else None
-    return _baseline_target(section)
+    return _default_target(section)
 
 
-def hook_write_target(config, tool_name, short_name, hook_input):
+def hook_write_target(config, tool_name, hook_input):
     """The machine a hooked call writes to. Never raises.
 
     * ``None`` for a call that writes nothing: a tool outside the render's
@@ -2061,7 +2183,7 @@ def hook_write_target(config, tool_name, short_name, hook_input):
       the deployment declared it, and only the real machine's switch covers it.
       A declaring server's other tools are in no write list, so they are
       reads, and answer while ``live`` is off.
-    * The lane's target for a lane-addressed tool (:func:`_lane_machine`).
+    * The lane's target for a lane-addressed framework tool (:func:`_lane_machine`).
     * The session's target for every other framework write tool
       (:func:`_session_machine`).
 
@@ -2071,7 +2193,6 @@ def hook_write_target(config, tool_name, short_name, hook_input):
     Args:
         config: The loaded ``config.yml``, for the lane map and the baseline.
         tool_name: The full tool name from the hook payload.
-        short_name: *tool_name* without its server prefix.
         hook_input: The hook's stdin payload: the call's ``tool_input`` and
             the repo root for the record.
     """
@@ -2079,14 +2200,15 @@ def hook_write_target(config, tool_name, short_name, hook_input):
         tool_input = hook_input.get("tool_input") if isinstance(hook_input, dict) else None
         if not is_write_tool(tool_name, write_tools()):
             return None
-        if not is_write_call(tool_name, tool_input, short_name):
+        if not is_write_call(tool_name, tool_input):
             return None
         hook_config = load_hook_config()
         if _is_app_tool(tool_name, hook_config):
             return _session_machine(config, hook_input)
         if _is_facility_tool(tool_name, hook_config):
             return TARGET_LIVE
-        if short_name in tuple(hook_config.get(_LANE_ADDRESSED_KEY) or ()):
+        builtin = builtin_tool_name(tool_name, hook_config)
+        if builtin is not None and builtin in tuple(hook_config.get(_LANE_ADDRESSED_KEY) or ()):
             return _lane_machine(config, tool_input)
         return _session_machine(config, hook_input)
     except Exception:

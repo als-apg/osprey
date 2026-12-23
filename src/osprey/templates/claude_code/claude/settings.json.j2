@@ -41,7 +41,13 @@
     max(`agent_record.retention_days`, 30), so the record's retention is
     never cut short by the deletion. -#}
   "cleanupPeriodDays": {{ cleanup_period_days }},
-  "outputStyle": ".claude/output-styles/control-operator.md",
+{%- if output_style %}
+{#- Claude Code selects an output style by the `name` in its frontmatter; a
+    path or any other value silently leaves the default style on. The name is
+    read from the style this render wrote (claude_code.active_output_style),
+    and a render with no style states no key. -#}
+  "outputStyle": {{ output_style | tojson }},
+{%- endif %}
   "statusLine": {
     "type": "command",
     "command": {{ ('"' ~ current_python_env ~ '" "$CLAUDE_PROJECT_DIR/.claude/statusline.py"') | tojson }}

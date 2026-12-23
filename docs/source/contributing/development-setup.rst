@@ -26,9 +26,9 @@ Building the docs also needs `Graphviz <https://graphviz.org/download/>`_ (the `
    cd osprey
 
    # The package versions come from the upstream release tags: the framework's
-   # v* and each component's own osprey-connectors-v*, osprey-facility-v* and
-   # osprey-panels-v* tags. A fork or mirror that lacks them builds those
-   # packages as 0.0.postN.
+   # v* and each component's own osprey-connectors-v* and osprey-facility-v*
+   # tags. A fork or mirror that lacks them builds those packages as
+   # 0.0.postN.
    git remote add upstream https://github.com/als-apg/osprey.git
    git fetch --tags upstream
 
@@ -49,6 +49,10 @@ Building the docs also needs `Graphviz <https://graphviz.org/download/>`_ (the `
    uv run pre-commit install
 
 Hooks auto-fix formatting and prevent commits with common problems.
+The prettier hook runs the project's prettier from ``node_modules``, so run
+``npm ci`` once (Node at the major in ``.nvmrc``) before the first commit that
+touches ``.js`` or ``.mjs`` files; ``scripts/check.py`` does this by itself when
+``node_modules`` is out of date.
 
 **4. Verify Installation**
 
@@ -311,11 +315,9 @@ the exemplars below have worked examples):
 **Exemplars** (concrete, complete, worth reading before writing your own):
 
 - Vitest unit, factory-with-injected-callbacks pattern:
-  ``tests/interfaces/artifacts/preview.test.mjs``,
-  ``tests/interfaces/web_terminal/scaffold/detail.test.mjs``.
+  ``tests/interfaces/artifacts/preview.test.mjs``.
 - Interaction pin, proving a multi-module split still wires up end to end:
   ``tests/interfaces/artifacts/test_gallery_interactions.py``,
-  ``tests/interfaces/web_terminal/test_scaffold_detail.py``,
   ``tests/interfaces/web_terminal/test_session_page.py``.
 - Contract + dual-mode chrome: ``tests/interfaces/web_terminal/test_contract_params.py``.
 - Visual baselines: ``tests/interfaces/design_system/test_visual.py``.

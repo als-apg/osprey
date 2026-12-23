@@ -19,6 +19,7 @@ from typing import Any
 import pytest
 import yaml
 
+from osprey_connectors.simulation.engines import record_addresses, wired_channels
 from osprey_facility.build import LATER_STAGES, build_facility
 from osprey_facility.validate import StageReport, run_stages
 from tests._builds import FRAMEWORK_CHECKS
@@ -36,13 +37,16 @@ SETTINGS = {
 #: The setpoints and their start values; the request starts at zero.
 STARTS = {"REQ": 0.0, "SRC": 4.0, "EFF0": 0.5, "EFF1": 0.25, "STORED": 10.0}
 SETPOINTS = tuple(STARTS)
+#: The device every wired channel is on.
+DEVICE = "INJ/CHAIN"
 READINGS = ("COUNT", "CHARGE0", "EFF0:RD", "CHARGE1", "STORED:RD", "STORED:FAST", "BUSY")
 
 TOPOFF = {"topoff": {"ceiling": 500.0, "lifetime_h": 10.0, "period_s": 30.0}}
 
 
 def _record(address: str, **block: Any) -> dict[str, Any]:
-    return {"address": address, "engine": block}
+    side = "inputs" if address in SETPOINTS else "reads"
+    return {side: [{"address": address}], "engine": block}
 
 
 def _wiring() -> list[dict[str, Any]]:
@@ -64,11 +68,13 @@ def _wiring() -> list[dict[str, Any]]:
 
 def _tree() -> dict[str, Any]:
     """One deckless injection model wiring five setpoints and seven readings."""
-    channels = [{"id": address, "role": "setpoint"} for address in SETPOINTS]
-    channels += [{"id": address} for address in READINGS]
+    on = {"on": {"device": DEVICE}}
+    channels = [{"id": address, "role": "setpoint", **on} for address in SETPOINTS]
+    channels += [{"id": address, **on} for address in READINGS]
     return {
+        "records/devices.yaml": [{"id": DEVICE}],
         "records/channels.yaml": channels,
-        "models.yaml": [
+        "simulation/models.yaml": [
             {
                 "name": MODEL,
                 "engine": "injection",
@@ -107,11 +113,19 @@ def _lines(report: StageReport) -> list[str]:
 
 
 def _wired(tree: dict[str, Any], address: str) -> dict[str, Any]:
-    return next(r for r in tree["models.yaml"][0]["wiring"] if r["address"] == address)
+    return next(
+        r for r in tree["simulation/models.yaml"][0]["wiring"] if address in record_addresses(r)
+    )
 
 
 def _records(document: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    return {r["address"]: r for m in document["models"] for r in m.get("wiring", [])}
+    """Each wired channel's entry, with the provenance of the record that names it."""
+    return {
+        entry["address"]: {**entry, "provenance": record["provenance"]}
+        for m in document["models"]
+        for record in m.get("wiring", [])
+        for entry in wired_channels([record])
+    }
 
 
 # -- the deckless engine's start values ------------------------------------------------
@@ -124,12 +138,12 @@ def test_deckless_engine_model_builds_with_each_setpoint_started(tmp_path: Path)
     records = _records(document)
     for address, start in STARTS.items():
         assert records[address]["default"] == start, address
-        assert "default" in records[address]["provenance"]["defaults"], address
+        assert "inputs.default" in records[address]["provenance"]["defaults"], address
         assert records[address]["direction"] == "write"
         assert records[address]["engine_role"] == "setpoint"
     for address in READINGS:
         assert "default" not in records[address], address
-        assert "default" not in records[address]["provenance"]["defaults"], address
+        assert "reads.default" not in records[address]["provenance"]["defaults"], address
         assert records[address]["direction"] == "read"
         assert records[address]["engine_role"] == "output"
     assert records["SRC"]["value_range"] == [0.0, 10.0]
@@ -147,7 +161,7 @@ def test_a_start_value_suppresses_seed_missing(tmp_path: Path) -> None:
         pytest.param(
             "SRC",
             12.0,
-            "facility: seed-invalid: channel SRC — nominal 12 lies above `max_value` 10; "
+            "facility: behaviour-invalid: channel SRC — nominal 12 lies above `max_value` 10; "
             "fix: move the operating point inside [min_value, max_value], or widen the limits "
             "record",
             id="above",
@@ -155,7 +169,7 @@ def test_a_start_value_suppresses_seed_missing(tmp_path: Path) -> None:
         pytest.param(
             "STORED",
             1.5,
-            "facility: seed-invalid: channel STORED — nominal 1.5 lies below `min_value` 5; "
+            "facility: behaviour-invalid: channel STORED — nominal 1.5 lies below `min_value` 5; "
             "fix: move the operating point inside [min_value, max_value], or widen the limits "
             "record",
             id="below",
@@ -174,14 +188,14 @@ def test_start_value_absent_starts_at_zero_and_zero_outside_band_stops(tmp_path:
     tree = _tree()
     del _wired(tree, "STORED")["engine"]["start"]
     assert _lines(_run(tmp_path, tree)) == [
-        "facility: seed-invalid: channel STORED — nominal 0 lies below `min_value` 5; "
+        "facility: behaviour-invalid: channel STORED — nominal 0 lies below `min_value` 5; "
         "fix: move the operating point inside [min_value, max_value], or widen the limits record"
     ]
 
 
 def test_engine_model_stop_is_the_build_stop(tmp_path: Path) -> None:
     tree = _tree()
-    del tree["models.yaml"][0]["settings"]["injection"]["cycle"]
+    del tree["simulation/models.yaml"][0]["settings"]["injection"]["cycle"]
     lines = _lines(_run(tmp_path, tree))
     assert len(lines) == 1
     assert lines[0].startswith(f"facility: engine-invalid: model {MODEL} — ")
@@ -192,7 +206,9 @@ def test_engine_record_stop_names_the_wiring_record(tmp_path: Path) -> None:
     _wired(tree, "SRC")["engine"]["quantity"] = "voltage"
     lines = _lines(_run(tmp_path, tree))
     assert lines and all(line.startswith("facility: engine-invalid: wiring ") for line in lines)
-    assert any(f"wiring {MODEL}/SRC — " in line for line in lines)
+    assert any(
+        f"wiring {MODEL}/{DEVICE}/parameter" in line and " — SRC: " in line for line in lines
+    )
 
 
 # -- the top-off stop ------------------------------------------------------------------
@@ -200,9 +216,9 @@ def test_engine_record_stop_names_the_wiring_record(tmp_path: Path) -> None:
 
 def test_topoff_seed_on_a_wired_channel_stops(tmp_path: Path) -> None:
     tree = _tree()
-    tree["seeds.yaml"] = {"STORED:RD": copy.deepcopy(TOPOFF)}
+    tree["simulation/behaviours.yaml"] = {"STORED:RD": copy.deepcopy(TOPOFF)}
     assert _lines(_run(tmp_path, tree, later=())) == [
-        f"facility: seed-invalid: channel STORED:RD — a `topoff` on a channel model {MODEL} "
+        f"facility: behaviour-invalid: channel STORED:RD — a `topoff` on a channel model {MODEL} "
         "wires; fix: remove `topoff`; the model computes the channel's value"
     ]
 
@@ -210,16 +226,16 @@ def test_topoff_seed_on_a_wired_channel_stops(tmp_path: Path) -> None:
 def test_topoff_seed_on_an_unwired_channel_still_builds(tmp_path: Path) -> None:
     tree = _tree()
     tree["records/channels.yaml"].append({"id": "DCCT", "unit": "mA"})
-    tree["seeds.yaml"] = {"DCCT": copy.deepcopy(TOPOFF)}
+    tree["simulation/behaviours.yaml"] = {"DCCT": copy.deepcopy(TOPOFF)}
     assert _lines(_run(tmp_path, tree)) == []
 
 
 def test_nominal_on_a_wired_channel_keeps_its_stop(tmp_path: Path) -> None:
     tree = _tree()
-    tree["seeds.yaml"] = {"SRC": {"nominal": 1.0}}
+    tree["simulation/behaviours.yaml"] = {"SRC": {"start": 1.0}}
     assert _lines(_run(tmp_path, tree, later=())) == [
-        f"facility: seed-invalid: channel SRC — a `nominal` on a channel model {MODEL} wires; "
-        "fix: remove `nominal`; the operating point comes from the deck"
+        f"facility: behaviour-invalid: channel SRC — a `start` on a channel model {MODEL} wires; "
+        "fix: remove `start`; the operating point comes from the deck"
     ]
 
 
@@ -231,7 +247,7 @@ def test_wiring_rules_do_not_load_the_lattice_engine(
 ) -> None:
     """A deckless non-lattice model, even with `pyat`-shaped settings, needs no pyat."""
     tree = _tree()
-    tree["models.yaml"][0]["settings"]["pyat"] = {"solve": "single_pass"}
+    tree["simulation/models.yaml"][0]["settings"]["pyat"] = {"solve": "single_pass"}
     monkeypatch.setitem(sys.modules, "osprey.simulation.engines.pyat", None)
     report = _run(tmp_path, tree, later=())
     assert _lines(report) == []
@@ -242,8 +258,10 @@ def test_wiring_rules_do_not_load_the_lattice_engine(
 #: sha256 of the lattice-only tree's facility file, compact sorted-key JSON,
 #: frozen from the build before deckless start values existed (that build's
 #: file plus the ``length`` and ``periodic`` each deck model now carries, and the
-#: ``/4`` header with its ``signals`` and ``relation_types`` vocabulary tables).
-LATTICE_ONLY_DIGEST = "1522bbc8589c220f31785cf66b1ea77e05c2360b1b6fce5fc49eab43a2e839ef"
+#: ``/6`` header with its ``signals`` and ``relation_types`` vocabulary tables), its
+#: provenance naming the models and decks by their ``simulation/`` source paths, and
+#: its wiring one record per quantity, the channels under ``inputs`` and ``reads``.
+LATTICE_ONLY_DIGEST = "47b0dc78366212cff3f2ffe4a0a8879b941ad46c2418fb0d2d7e410024cc042a"
 
 
 def _lattice_tree() -> dict[str, Any]:
@@ -257,12 +275,12 @@ def _lattice_tree() -> dict[str, Any]:
         {"id": "QP:SP", "role": "setpoint", "pair": "QP:RB", "on": {"device": "SR/QP"}},
         {"id": "QP:RB", "on": {"device": "SR/QP"}},
     ]
-    setting = dict(tree["models.yaml"][0]["wiring"][1]["engine"])
-    tree["models.yaml"].append(
+    setting = dict(tree["simulation/models.yaml"][0]["wiring"][1]["engine"])
+    tree["simulation/models.yaml"].append(
         {
             "name": "optics",
             "engine": "pyat",
-            "wiring": [{"address": "QP:SP", "element": "QP", "engine": setting}],
+            "wiring": [{"inputs": [{"address": "QP:SP"}], "element": "QP", "engine": setting}],
         }
     )
     tree["limits.yaml"] = {"records": [{"address": "QP:SP", "min_value": -1, "max_value": 1}]}
@@ -278,6 +296,6 @@ def test_lattice_only_facility_builds_byte_identical(tmp_path: Path) -> None:
     document = build_facility(root, project_name="p", extra_checks=FRAMEWORK_CHECKS)
     optics = _records(document)["QP:SP"]
     assert "default" not in optics
-    assert "default" not in optics["provenance"]["defaults"]
+    assert "inputs.default" not in optics["provenance"]["defaults"]
     built = json.dumps(document, sort_keys=True, separators=(",", ":")).encode()
     assert hashlib.sha256(built).hexdigest() == LATTICE_ONLY_DIGEST

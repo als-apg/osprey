@@ -59,7 +59,7 @@ screen anywhere in a ring stops the circulating beam.
 
 A BPM's positions carry no gate, and no storage ring channel does: the SR01C
 screen and the paddle count sit in BTS. This module writes every ``gate`` key
-of ``seeds.yaml``; the runtime reads the inputs as written and does no ordering.
+of ``simulation/behaviours.yaml``; the runtime reads the inputs as written and does no ordering.
 """
 
 from __future__ import annotations
@@ -75,6 +75,7 @@ import _transfer
 import _tree
 
 from osprey_connectors.simulation.values import is_waveform
+from osprey_facility import source_tree
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "demo_seeds"))
 
@@ -229,7 +230,7 @@ def seeds() -> dict[str, dict[str, Any]]:
                 "pulse": {"driver": sites[(n, "sp")], "enable": sites[(n, "status")]}
             }
         elif value is not None and (row.template.writable or row.template.site == "status"):
-            out[row.demo_name] = {"nominal": value}
+            out[row.demo_name] = {"start": value}
     return out
 
 
@@ -392,13 +393,13 @@ def booster_seeds() -> dict[str, dict[str, Any]]:
     for row in booster_rows():
         value = row.nominal_value()
         if value is not None and row.demo_name not in paired:
-            out[row.demo_name] = {"nominal": value}
+            out[row.demo_name] = {"start": value}
     return out
 
 
 # --- descriptions ------------------------------------------------------------------
 
-#: The injector's machine places in beam order: each one's description and
+#: The injector's system places in beam order: each one's description and
 #: names. The stand-ins emit GTL and LN and the transfer lines LTB; these texts
 #: replace theirs. BTS predates the table and is emitted here, its span kept and
 #: its text grown to the line it holds.
@@ -687,11 +688,11 @@ def _described(record: dict[str, Any]) -> dict[str, Any]:
 
 
 def places() -> list[dict[str, Any]]:
-    """The injector's machine places in beam order, with ``PLACE_TEXT``'s text."""
+    """The injector's system places in beam order, with ``PLACE_TEXT``'s text."""
     emitted = {record["id"]: record for line in (_standin, _transfer) for record in line.places()}
     emitted["BTS"] = {
         "id": "BTS",
-        "level": "machine",
+        "level": "system",
         "span": {"model": "BTS", "from_marker": _transfer.START_MARKER},
     }
     out = []
@@ -814,7 +815,7 @@ def gates(tree: Path) -> dict[str, dict[str, Any]]:
 # --- merging ----------------------------------------------------------------------
 
 #: The per-entry seed keys this module owns; every other key of an entry is kept.
-_SEED_KEYS = ("nominal", "pulse")
+_SEED_KEYS = ("start", "pulse")
 
 #: The seed key this module owns in every entry.
 _GATE_KEY = "gate"
@@ -823,7 +824,7 @@ _GATE_KEY = "gate"
 def _merge_seeds(
     path: Path, entries: dict[str, dict[str, Any]], gate_seeds: dict[str, dict[str, Any]]
 ) -> None:
-    """Set the owned keys in ``seeds.yaml``, written as ``reseed`` writes it.
+    """Set the owned keys in ``simulation/behaviours.yaml``, written as ``reseed`` writes it.
 
     Each of ``entries`` gets its ``_SEED_KEYS`` replaced; every entry outside the
     storage ring loses its ``gate`` and the addresses of ``gate_seeds`` get theirs. The
@@ -863,7 +864,7 @@ def write_sources(tree: Path) -> None:
     The septa's, the booster's, the stand-ins' and the transfer lines' places,
     devices, channels and groups go into ``records/``, the places and groups
     with the hand-authored text of ``PLACE_TEXT`` and ``GROUP_TEXT``, and their
-    seed keys and the gate chain into ``seeds.yaml``; every other record keeps
+    seed keys and the gate chain into ``simulation/behaviours.yaml``; every other record keeps
     its text.
     """
     records = tree / "records"
@@ -877,7 +878,7 @@ def write_sources(tree: Path) -> None:
     for name, emitted in emitters:
         _tree.merge(records / f"{name}.yaml", emitted, "id", ordered=True)
     _merge_seeds(
-        tree / "seeds.yaml",
+        tree / source_tree.path("behaviours"),
         {**seeds(), **booster_seeds(), **_standin.seeds(), **_transfer.seeds()},
         gates(tree),
     )

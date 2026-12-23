@@ -7,7 +7,7 @@
  * approval or question that needs the operator, each error, and each notice
  * the console puts in the log, once and live only. Replayed history is silent.
  * Every control the keyboard reaches is a named native control, and a new
- * card never takes focus from the composer.
+ * card never takes focus.
  */
 
 import { test, expect, describe, vi, beforeEach, afterEach } from 'vitest';
@@ -479,17 +479,18 @@ describe('the keyboard path', () => {
     expect(answerPermission).toHaveBeenCalledWith('req-1', { allow: false });
   });
 
-  test('Enter on the card itself still allows, and Escape still denies', async () => {
+  test('Enter on the card itself answers nothing, and Escape still denies', async () => {
     r.beginTurn();
     askLive('t1', 'req-1');
     press(lastApproval(), 'Enter');
     await settle();
-    expect(answerPermission).toHaveBeenLastCalledWith('req-1', { allow: true });
+    expect(answerPermission).not.toHaveBeenCalled();
+    expect(lastApproval().dataset.state).toBe('pending');
 
-    askLive('t2', 'req-2');
     press(lastApproval(), 'Escape');
     await settle();
-    expect(answerPermission).toHaveBeenLastCalledWith('req-2', { allow: false });
+    expect(answerPermission).toHaveBeenCalledTimes(1);
+    expect(answerPermission).toHaveBeenLastCalledWith('req-1', { allow: false });
   });
 
   test('the other answer is a named text field, with no radio role in the way, and typing in it chooses its row', () => {
@@ -514,25 +515,18 @@ describe('the keyboard path', () => {
 
 describe('focus', () => {
   test.each([
-    ['stays in the composer while it is typed in', { focused: true, disabled: false }, 'composer'],
-    [
-      'goes to the card when the composer is not in use',
-      { focused: false, disabled: false },
-      'card',
-    ],
-    [
-      'goes to the card when the composer is disabled for the turn',
-      { focused: true, disabled: true },
-      'card',
-    ],
-  ])('a new card: focus %s', (_name, composer, owner) => {
+    ['in the composer while it is typed in', { focused: true, disabled: false }],
+    ['where it is when the composer is not in use', { focused: false, disabled: false }],
+    ['where it is when the composer is disabled for the turn', { focused: true, disabled: true }],
+  ])('a new approval or question leaves the focus %s', (_name, composer) => {
     if (composer.focused) textarea.focus();
     else textarea.blur();
     textarea.disabled = composer.disabled;
+    const before = document.activeElement;
     r.beginTurn();
     askLive();
-    const expected = owner === 'composer' ? textarea : qs(container, '.op-btn-primary');
-    expect(document.activeElement).toBe(expected);
+    r.handleEvent(question('q-1'));
+    expect(document.activeElement).toBe(before);
   });
 
   test('a replayed approval takes no focus, because history is only drawn', () => {

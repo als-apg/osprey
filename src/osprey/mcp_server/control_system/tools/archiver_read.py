@@ -5,10 +5,9 @@ import logging
 import math
 from collections import Counter
 from datetime import UTC, datetime, timedelta
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import numpy as np
-import pandas as pd
 
 from osprey.channel_roster import registered_channels
 from osprey.mcp_server.control_system import target_banner
@@ -20,7 +19,15 @@ from osprey_connectors.archiver import PROCESSING_MODES
 from osprey_connectors.config import get_facility_timezone
 from osprey_connectors.refusals import KIND_WORDS
 from osprey_connectors.simulation.values import LABELLED_TYPES, channel_labels
-from osprey_connectors.types import published_machine_kind, resolve_archiver_type
+from osprey_connectors.types import published_target_kind, resolve_archiver_type
+
+if TYPE_CHECKING:
+    import pandas as pd
+
+#: ``osprey_connectors.types.NO_ARCHIVER``, the archiver type of a deployment
+#: that keeps no history. The released connectors floor does not carry the name
+#: yet; import it from there once the floor does.
+_NO_ARCHIVER = "no_archiver"
 
 logger = logging.getLogger("osprey.mcp_server.tools.archiver_read")
 
@@ -41,6 +48,18 @@ WAVEFORM_NOTE = (
     "raw, whole, at the channel's stored cadence (per_channel.<channel>.cadence_s). "
     "summary.bin_size applies to scalar channels only."
 )
+
+#: The note added when a waveform channel was read back reduced.
+REDUCED_WAVEFORM_NOTE = (
+    "The archive stores these waveform channels reduced, not whole: every returned "
+    "trace has the elements of per_channel.<channel>.reduction.stored_shape (row-major), "
+    "each the mean of a block of the live channel's elements, reduction.factors per axis. "
+    "reduction.shape is the live channel's shape. Do not read a trace as the live shape."
+)
+
+#: Key of the archiver frame's ``attrs`` under which a connector names the
+#: waveform channels it returned reduced, each with its reduction.
+_REDUCTIONS_ATTR = "waveform_reductions"
 
 #: ``target_source`` when the session has selected a target of its own — the
 #: state file named it, and it differs from the deployment baseline.
@@ -334,6 +353,8 @@ def _trace_stats(trace: Any) -> dict[str, Any]:
 
 def _cadence_seconds(timestamps: "pd.Series[pd.Timestamp]") -> int | float | None:
     """The median spacing of a channel's traces, in seconds; None below two traces."""
+    import pandas as pd
+
     if len(timestamps) < 2:
         return None
     seconds = float(pd.Series(timestamps).diff().dropna().median().total_seconds())
@@ -342,7 +363,7 @@ def _cadence_seconds(timestamps: "pd.Series[pd.Timestamp]") -> int | float | Non
 
 def _machine_words(target: str) -> str:
     """The words a refusal names the machine *target* is by: the published kind's."""
-    return KIND_WORDS[published_machine_kind(target)]
+    return KIND_WORDS[published_target_kind(target)]
 
 
 def _roster_labels(config: dict[str, Any]) -> dict[str, tuple[str, ...]]:
@@ -436,10 +457,16 @@ async def archiver_read(
         A waveform channel's entry in ``summary.per_channel`` counts its traces
         as ``points`` and their summed length as ``elements``, and lists every
         trace's own stats (timestamp, points, min, max, mean) under
-        ``traces``. One read may return at most ``WAVEFORM_ELEMENT_BUDGET``
+        ``traces``. A waveform the archive stores reduced (block means of a
+        large waveform) also carries ``reduction`` there and in its series
+        entry: the live channel's ``shape``, the ``stored_shape`` of every
+        returned trace, the ``factors`` per axis and ``values: mean``; and
+        ``summary.waveforms.reduced`` names those channels. One read may return at most ``WAVEFORM_ELEMENT_BUDGET``
         (32 000) waveform points over all its waveform channels; a larger
         read is refused, naming the budget, and a shorter time range fits.
     """
+    import pandas as pd
+
     if not channels:
         return make_error(
             "validation_error",
@@ -519,7 +546,8 @@ async def archiver_read(
                     "configuration_error",
                     f"archiver.auto_bin_points must be a positive integer (got {target_points!r}).",
                     [
-                        "Fix archiver.auto_bin_points in config.yml, or remove it to use "
+                        "Fix archiver.auto_bin_points under `config:` in profile.yml, or remove it "
+                        "to use "
                         f"the default of {DEFAULT_AUTO_BIN_POINTS}.",
                     ],
                 )
@@ -538,6 +566,21 @@ async def archiver_read(
         situation = target_banner.resolve_target_situation()
         if archive_withheld(registry.config.raw, situation.control_target):
             served = sorted(archive_targets(registry.config.raw))
+            if resolve_archiver_type(registry.config.archiver) == _NO_ARCHIVER:
+                # The deployment states it keeps no history: the same answer,
+                # with no target to send the session to.
+                return make_error(
+                    "no_archive",
+                    f"No archive for {_machine_words(situation.control_target)} here: this "
+                    f"deployment keeps no history (archiver.type is {_NO_ARCHIVER}), so no "
+                    "target of it has a past to read.",
+                    [
+                        "Tell the user that this deployment records no history; "
+                        "only live values can be read.",
+                        "Do not reconstruct a history from live reads or from memory.",
+                    ],
+                    details={"target": situation.control_target, "archive_targets": served},
+                )
             holds = ", ".join(_machine_words(t) for t in served) or "no machine"
             return make_error(
                 "no_archive",
@@ -588,6 +631,10 @@ async def archiver_read(
             )
             for chans, mode in requests
         ]
+        # Read before the frames are joined: a concatenation keeps no attrs.
+        reductions: dict[str, Any] = {}
+        for frame in frames:
+            reductions.update(frame.attrs.get(_REDUCTIONS_ATTR) or {})
         df = frames[0] if len(frames) == 1 else pd.concat(frames, ignore_index=True)
 
         series: dict[str, dict[str, list[Any]]] = {}
@@ -636,6 +683,8 @@ async def archiver_read(
                     _trace_stats(v) if _is_trace(v) else {"points": 0} for v in sub["value"]
                 ]
                 series[ch] = {"timestamps": timestamps, "values": traces, "stats": trace_stats}
+                if ch in reductions:
+                    series[ch]["reduction"] = reductions[ch]
                 points = len(sub)
                 total_points += points
                 waveform_entry: dict[str, Any] = {
@@ -646,6 +695,8 @@ async def archiver_read(
                 cadence = _cadence_seconds(sub["timestamp"])
                 if cadence is not None:
                     waveform_entry["cadence_s"] = cadence
+                if ch in reductions:
+                    waveform_entry["reduction"] = reductions[ch]
                 waveform_entry["traces"] = [
                     {"timestamp": ts, **st} for ts, st in zip(timestamps, trace_stats, strict=True)
                 ]
@@ -724,6 +775,10 @@ async def archiver_read(
                 "element_budget": WAVEFORM_ELEMENT_BUDGET,
                 "note": WAVEFORM_NOTE,
             }
+            reduced = [ch for ch in waveform_channels if ch in reductions]
+            if reduced:
+                waveforms["reduced"] = reduced
+                waveforms["reduced_note"] = REDUCED_WAVEFORM_NOTE
             data_payload["query"]["waveforms"] = waveforms
 
         summary = {

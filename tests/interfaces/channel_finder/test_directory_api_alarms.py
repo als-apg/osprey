@@ -7,7 +7,9 @@ fixed so the rebased times are the shared fixture's.
 
 from __future__ import annotations
 
+import asyncio
 import json
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -21,6 +23,8 @@ _replay = pytest.importorskip("osprey_connectors.alarm_state._replay")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
+from osprey.interfaces.channel_finder.directory_alarms_api import FIRST_ANSWER_WAIT_S  # noqa: E402
+from osprey.services.channel_directory.alarm_snapshot import AlarmSnapshot  # noqa: E402
 from osprey_connectors import control_context  # noqa: E402
 
 _CONFIG_SEAM = "osprey_connectors.workspace.load_osprey_config"
@@ -108,3 +112,46 @@ def test_a_target_with_no_alarm_state_source_answers_the_no_source_form(
         "reason": "not available for this target",
         "caveats": [],
     }
+
+
+def test_the_lifespan_starts_the_feed_before_any_request(
+    start, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The feed reads its history while nothing is asking, not on a page's first read."""
+    started = threading.Event()
+    real_start = _replay.ReplayAlarmState.start
+
+    async def start_feed(self: Any) -> None:
+        started.set()
+        await real_start(self)
+
+    monkeypatch.setattr(_replay.ReplayAlarmState, "start", start_feed)
+
+    with start(_config(tmp_path, VA_BUILD, DEMO_FEED), "va"):
+        assert started.wait(5.0), "the lifespan did not start the alarm feed"
+
+
+def test_a_feed_still_loading_answers_at_once_and_says_so(
+    start, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A page is not held by a feed reading a long history; it is told to ask again."""
+
+    async def never_loaded(self: Any) -> None:  # noqa: ARG001 - a fake
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(_replay.ReplayAlarmState, "start", never_loaded)
+    deadlines: list[float] = []
+    real_read = AlarmSnapshot._read
+
+    async def read(self: AlarmSnapshot, read: Any, deadline: float) -> Any:
+        deadlines.append(deadline)
+        return await real_read(self, read, deadline)
+
+    monkeypatch.setattr(AlarmSnapshot, "_read", read)
+
+    with start(_config(tmp_path, VA_BUILD, DEMO_FEED), "va") as client:
+        answer = _alarms(client)
+
+    assert answer["outcome"] == "unavailable"
+    assert answer["reason"] == "alarm feed still loading"
+    assert deadlines == [FIRST_ANSWER_WAIT_S]

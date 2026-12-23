@@ -122,6 +122,9 @@ redirects: dict[str, str] = {
     "how-to/facility-rules": "facility-knowledge/facility-rules.html",
     "how-to/search-sidecar": "ariel/search-sidecar.html",
     "how-to/ariel/osprey-integration": "../../reference/contracts/ariel.html",
+    # Integrations
+    "how-to/measure-with-pyaml": "pyaml/index.html",
+    "how-to/register-a-measurement-kind": "pyaml/register-a-measurement-kind.html",
     # Developer material
     "how-to/use-python-executor": "../architecture/python-executor.html",
     # Contract reference pages
@@ -147,6 +150,12 @@ linkcheck_ignore = [
     r"^https://doi\.org/",
     r"^https://cloud\.google\.com/blog/",
 ]
+
+# A host that is slow once is not a broken link: an address is reported only
+# after it has failed this many requests in a row. Sphinx retries only a broken
+# result, so a timed-out request counts as broken to be retried too.
+linkcheck_retries = 3
+linkcheck_report_timeouts_as_broken = True
 
 # -- Options for HTML output ------------------------------------------------
 

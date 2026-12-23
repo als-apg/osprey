@@ -157,7 +157,7 @@ function paintBody() {
   }
   if (start.state === 'starting') {
     setPanelBodyState(JUPYTER_PANEL_ID, (host) => {
-      renderState(host, { icon: 'refresh', message: 'Starting JupyterLab…' });
+      renderState(host, { loading: true, message: 'Starting JupyterLab' });
     });
     return;
   }

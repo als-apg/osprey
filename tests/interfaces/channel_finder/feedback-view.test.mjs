@@ -74,7 +74,7 @@ describe('states', () => {
     mountFeedback(container);
     expect(container.querySelector('.osprey-state')).not.toBeNull();
     expect(message(container)).toBe('Loading feedback');
-    expect(container.querySelector('.loading-spinner')).toBeNull();
+    expect(container.querySelector('.osprey-state .osprey-loading-bar')).not.toBeNull();
   });
 
   test('a failed read is a state with Retry, and Retry reads again', async () => {

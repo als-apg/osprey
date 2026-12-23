@@ -142,9 +142,9 @@ def test_orm_plan_runs_to_completion_and_buffers_rows(orm_devices: dict) -> None
     buf = live_rows.get(run_uid)
     assert buf is not None
     # 2 correctors x 3 points each = one event (row) per (corrector, setpoint).
-    assert buf["total_seen"] == 6
-    assert len(buf["rows"]) == 6
-    for row in buf["rows"]:
+    assert buf.total_seen == 6
+    assert len(buf.rows) == 6
+    for row in buf.rows:
         assert all(value is not None for value in row)
 
     # Each corrector restored to its pre-plan working point after its own
@@ -175,9 +175,9 @@ def test_grid_scan_plan_runs_to_completion_and_buffers_rows(gs_devices: dict) ->
     buf = live_rows.get(run_uid)
     assert buf is not None
     # 2 x 3 grid = 6 total points.
-    assert buf["total_seen"] == 6
-    assert len(buf["rows"]) == 6
-    assert any("det1" in col for col in buf["columns"])
+    assert buf.total_seen == 6
+    assert len(buf.rows) == 6
+    assert any("det1" in col for col in buf.columns)
 
 
 @pytest.fixture
@@ -223,9 +223,9 @@ def test_orbit_bump_sweep_plan_runs_to_completion_and_buffers_rows(bump_devices:
     # row per amplitude step — `2 * num` of them for a monodirectional sweep
     # (up to the peak and back down to zero). The probe and convergence reads
     # are taken off the record and must contribute no rows at all.
-    assert buf["total_seen"] == 3 + 2 * 2
-    assert len(buf["rows"]) == 7
-    assert any("bpm1" in col for col in buf["columns"])
+    assert buf.total_seen == 3 + 2 * 2
+    assert len(buf.rows) == 7
+    assert any("bpm1" in col for col in buf.columns)
 
     # Every corrector back on its pre-scan working point — 0 A for these mock
     # motors — including via the terminal scale-0 step, which commands the

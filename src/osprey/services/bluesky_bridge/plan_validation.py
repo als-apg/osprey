@@ -30,7 +30,7 @@ which can reject outright before the next ever runs:
    auto-discovery — see :data:`_EPICS_INERT_ENV`), against in-process mock
    devices
    (:mod:`osprey.services.bluesky_bridge.devices.mock`) built for exactly the
-   channels the plan's ``PARAMS`` declared movable or readable. This is an
+   channels the plan's ``PARAMS`` declared movable, triggered or readable. This is an
    **authoring-quality gate** ("does the body actually run"), not a
    containment boundary — containment comes from stages 1-2 above and the
    downstream load and enqueue gates that key off this module's validation
@@ -60,15 +60,17 @@ import logging
 import os
 import sys
 import tempfile
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 from osprey.mcp_server.sandbox_env import (
     configured_child_env_passthrough,
     scrub_sandbox_child_env,
 )
 from osprey.mcp_server.workspace.execution.sandbox_executor import validate_sandbox_code
+from osprey.services.bluesky_bridge.plan_fields import DeviceKind
 from osprey.services.python_executor.analysis.pattern_detection import (
     detect_control_system_operations,
 )
@@ -371,13 +373,18 @@ class ValidationResult:
     caller can key a validation record (or a rejection) against the exact
     body content regardless of which stage decided the outcome.
 
-    ``movable_channels`` and ``readable_channels`` are the channel names the
-    sample arguments supply under each role the body's ``PARAMS`` declares,
-    sorted. Both are empty unless ``passed``; a body that declares no role
-    reports none, whatever mocks the dry run drove it against.
+    ``movable_channels``, ``triggered_channels`` and ``readable_channels`` are
+    the channel names the sample arguments supply under each role the body's
+    ``PARAMS`` declares, sorted. All are empty unless ``passed``; a body that
+    declares no role reports none, whatever mocks the dry run drove it against.
+
+    ``stand_ins`` are those of the channels the worker gave no description of,
+    sorted: the dry run rehearsed each against a stand-in recording under its
+    own name, so its columns are not the ones the run records. Empty unless
+    ``passed``.
 
     Raises:
-        ValueError: if ``passed`` is false and either channel tuple is non-empty.
+        ValueError: if ``passed`` is false and any channel tuple is non-empty.
     """
 
     passed: bool
@@ -385,9 +392,16 @@ class ValidationResult:
     content_hash: str
     movable_channels: tuple[str, ...] = ()
     readable_channels: tuple[str, ...] = ()
+    triggered_channels: tuple[str, ...] = ()
+    stand_ins: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
-        if not self.passed and (self.movable_channels or self.readable_channels):
+        if not self.passed and (
+            self.movable_channels
+            or self.readable_channels
+            or self.triggered_channels
+            or self.stand_ins
+        ):
             raise ValueError("a validation that did not pass reports no channels")
 
 
@@ -465,6 +479,8 @@ def _render_dry_run_script(
     fallback_readable_names: tuple[str, ...],
     point_count_key: str,
     inner_timeout: float,
+    declares_writes: bool,
+    described: Mapping[str, Any] | None = None,
 ) -> str:
     """Render the subprocess script that drives the dry-run to completion.
 
@@ -472,22 +488,33 @@ def _render_dry_run_script(
     against its ``PARAMS`` schema, and drives the resulting generator through a
     bluesky ``RunEngine`` against mock devices built for the channels those
     validated params supply — a `MockSettable` for every channel the plan declared
-    movable, a `MockReadable` for every one it declared readable, and nothing
+    movable, a `MockTriggerable` for every one it declared triggered, a
+    `MockReadable` for every one it declared readable, and nothing
     at all for a string sitting under a field that declared no role (that is a
-    plain parameter, not a device). Writes a JSON result to ``result_path`` in a
+    plain parameter, not a device). A channel the worker *described* gets a
+    stand-in that records exactly the data keys of that description, each
+    described as the run describes it (`devices.mock.build_devices`): a
+    detector's stand-in records its result columns. Writes a JSON result to
+    ``result_path`` in a
     ``finally`` so the parent always has something to read even if construction
     itself raised.
 
-    On a successful drive the result also carries ``movable_channels`` and
-    ``readable_channels``: the names the validated params supply under each
-    declared role, before any fallback mock is added, so the parent can report
-    what the sample arguments named and never the dry run's own placeholders.
+    On a successful drive the result also carries ``movable_channels``,
+    ``triggered_channels`` and ``readable_channels``: the names the validated
+    params supply under each declared role, before any fallback mock is added,
+    so the parent can report what the sample arguments named and never the dry
+    run's own placeholders.
 
     On a successful drive the result also carries ``declared_points``: one entry
     per run the plan opened, holding what that run declared about its own size
     (`None` for a run that declared nothing usable). The script only *reports*
     it — whether a missing declaration is a rejection depends on what the plan's
     own metadata says it does, which the parent reads (`_point_count_reasons`).
+
+    The plan is driven through `plan_writes.held_to_declaration` with the
+    body's own ``writes`` declaration (``declares_writes``, read by the parent
+    off the body text), the guard the launch runs: a rehearsal that writes
+    under a plan that does not declare writes fails in the launch's own words.
 
     Which mock a channel gets is read from the plan's own declaration via
     `plan_fields.collect_channels`, the single authority every consumer shares.
@@ -519,6 +546,8 @@ _FALLBACK_MOVABLE = {fallback_movable_names!r}
 _FALLBACK_READABLE = {fallback_readable_names!r}
 _POINT_COUNT_KEY = {point_count_key!r}
 _DEADLINE_S = {inner_timeout!r}
+_DECLARES_WRITES = {declares_writes!r}
+_DESCRIBED = {dict(described or {})!r}
 
 result = {{"success": False, "error": None}}
 try:
@@ -547,8 +576,10 @@ try:
     from osprey.services.bluesky_bridge.plan_fields import (
         MOVABLE_ROLE,
         READABLE_ROLE,
+        TRIGGERED_ROLE,
         collect_channels,
     )
+    from osprey.services.bluesky_bridge.plan_writes import held_to_declaration
 
     params_cls = getattr(module, "PARAMS", None)
     if params_cls is None:
@@ -559,12 +590,14 @@ try:
 
     # Which channel gets which mock comes from the plan's own declaration, not
     # from what a field is named: a channel the plan declared movable gets the
-    # settable mock, one it declared readable gets the readable mock, and a
-    # string under a field that declared no role is a plain parameter that gets
-    # no mock at all. A plan declaring neither role falls back to one of each so
-    # a parameterless body still has something to drive.
+    # settable mock, one it declared triggered gets the triggerable mock, one it
+    # declared readable gets the readable mock, and a string under a field that
+    # declared no role is a plain parameter that gets no mock at all. A plan
+    # declaring no movable or no readable channel falls back to one of that
+    # kind, so a parameterless body still has something to drive.
     _declared_movable = list(collect_channels(params_cls, params, MOVABLE_ROLE))
     _declared_readable = list(collect_channels(params_cls, params, READABLE_ROLE))
+    _declared_triggered = list(collect_channels(params_cls, params, TRIGGERED_ROLE))
     _movable_names = _declared_movable or list(_FALLBACK_MOVABLE)
     _readable_names = _declared_readable or list(_FALLBACK_READABLE)
 
@@ -577,7 +610,13 @@ try:
     # whichever loop connects them -- which must be `RE.loop`, the loop bluesky
     # drives all signal I/O on, not a throwaway one.
     devices = dict(asyncio.run_coroutine_threadsafe(
-        build_devices(settable_names=_movable_names, readable_names=_readable_names), RE.loop
+        build_devices(
+            settable_names=_movable_names,
+            readable_names=_readable_names,
+            triggered_names=_declared_triggered,
+            described=_DESCRIBED,
+        ),
+        RE.loop,
     ).result(timeout=30.0))
 
     try:
@@ -587,7 +626,7 @@ try:
         raise KeyError(
             f"plan {{_PLAN_NAME!r}} referenced device {{_missing!r}}, which the dry run "
             f"did not mock; available mock devices: {{sorted(devices)}}. A channel is "
-            f"mocked only when PARAMS declares it movable or readable."
+            f"mocked only when PARAMS declares it movable, triggered or readable."
         ) from exc
 
     # What each run this plan opens declares about its own size, captured from
@@ -624,7 +663,7 @@ try:
 
     def _drive():
         try:
-            RE(plan_gen)
+            RE(held_to_declaration(_PLAN_NAME, _DECLARES_WRITES, plan_gen))
         except Exception as exc:
             failure["exc"] = exc
 
@@ -638,6 +677,7 @@ try:
 
     result["movable_channels"] = sorted(set(_declared_movable))
     result["readable_channels"] = sorted(set(_declared_readable))
+    result["triggered_channels"] = sorted(set(_declared_triggered))
     result["declared_points"] = _declared_points
     result["moved_unrecorded"] = sorted(_moved - _recorded)
     result["success"] = True
@@ -649,17 +689,22 @@ finally:
 """
 
 
-def _declares_writes(body: str) -> bool:
-    """Whether the body's own ``PLAN_METADATA`` says the plan moves channels.
+def declares_writes(body: str) -> bool:
+    """Whether the body's own ``PLAN_METADATA`` says the plan writes to the machine.
+
+    The one reading of a session plan's ``writes`` declaration: this
+    validator's dry run (its point-count gate and its write guard) and the
+    worker's session wrapper both ask it, so the two cannot disagree on what a
+    body declared.
 
     Read statically off the assignment's dict literal, never by importing the
     body — the bridge process never loads a plan body (see the module
     docstring), and this runs on the same untrusted text stages 1-2 parse.
     A body with no ``PLAN_METADATA``, a non-literal one, or one whose
     ``writes`` value is anything but the literal `True` reads as "does not
-    move channels": the point-count gate then has nothing to enforce, and a
-    plan that genuinely moves channels while declaring otherwise is the LOAD
-    gate's rejection (`plan_loader`), not this one's.
+    write": the point-count gate then has nothing to enforce, and the session
+    wrapper refuses the launch at its first write
+    (`plan_writes.held_to_declaration`).
     """
     try:
         tree = ast.parse(body)
@@ -746,15 +791,40 @@ def _unrecorded_move_reasons(payload: dict[str, Any], *, plan_name: str) -> list
 class _DryRunOutcome:
     """What stage 3 reports: its rejections, and on a clean run the channels.
 
-    ``movable_channels`` / ``readable_channels`` are the sorted names the
-    validated sample arguments supply under each declared role, read in the
-    subprocess (`_render_dry_run_script`); they are empty whenever ``reasons``
-    is not.
+    ``movable_channels`` / ``readable_channels`` / ``triggered_channels`` are
+    the sorted names the validated sample arguments supply under each declared
+    role, read in the subprocess (`_render_dry_run_script`); they are empty
+    whenever ``reasons`` is not.
     """
 
     reasons: list[str]
     movable_channels: tuple[str, ...] = ()
     readable_channels: tuple[str, ...] = ()
+    triggered_channels: tuple[str, ...] = ()
+
+
+def described_devices(answer: Any) -> dict[str, dict[str, Any]]:
+    """The well-formed entries of the worker's device description.
+
+    An entry is ``{"kind", "data_keys"}`` with a known ``kind`` and
+    ``data_keys`` a mapping of key to described channel; anything else,
+    including an answer that is no mapping, describes nothing.
+    """
+    if not isinstance(answer, Mapping):
+        return {}
+    kinds = set(get_args(DeviceKind))
+    return {
+        name: {"kind": entry["kind"], "data_keys": dict(entry["data_keys"])}
+        for name, entry in answer.items()
+        if isinstance(name, str)
+        and isinstance(entry, Mapping)
+        and entry.get("kind") in kinds
+        and isinstance(entry.get("data_keys"), Mapping)
+        and all(
+            isinstance(key, str) and isinstance(described, Mapping)
+            for key, described in entry["data_keys"].items()
+        )
+    }
 
 
 async def _dry_run(
@@ -763,6 +833,7 @@ async def _dry_run(
     plan_name: str,
     sample_args: dict[str, Any],
     timeout: float,
+    described: Mapping[str, Any] | None = None,
 ) -> _DryRunOutcome:
     """Stage 3: run the plan body to completion under a mock-device RunEngine.
 
@@ -777,13 +848,17 @@ async def _dry_run(
     docstring for why deleting would be worse) on top of that. Authoring-QUALITY gate only — "does it actually run" — not
     a containment boundary (see module docstring).
 
-    A body that runs clean must record every channel it moved
+    The run is held to the body's own ``writes`` declaration first: a write
+    under a plan that does not declare writes fails the run in the launch's
+    own words (`plan_writes.held_to_declaration`). A body that runs clean must
+    record every channel it moved
     (`_unrecorded_move_reasons`), and is then held to what its own
     ``PLAN_METADATA`` claims: a plan declaring that it moves channels must
     leave a declared point count behind on the run(s) it opened
     (`_point_count_reasons`). A read-only plan is not asked for one. A run that
     passes all of that reports the channels its sample arguments named.
     """
+    declares = declares_writes(body)
     with tempfile.TemporaryDirectory(prefix="osprey_plan_dry_run_") as tmp:
         tmp_path = Path(tmp)
         plan_path = tmp_path / "plan_body.py"
@@ -800,6 +875,8 @@ async def _dry_run(
                 fallback_readable_names=_FALLBACK_READABLE_MOCKS,
                 point_count_key=_DECLARED_POINT_COUNT_KEY,
                 inner_timeout=timeout,
+                declares_writes=declares,
+                described=described_devices(described),
             ),
             encoding="utf-8",
         )
@@ -846,7 +923,7 @@ async def _dry_run(
         if not payload.get("success"):
             return _DryRunOutcome([f"Dry-run failed: {payload.get('error', 'unknown error')}"])
         reasons = _unrecorded_move_reasons(payload, plan_name=plan_name)
-        if _declares_writes(body):
+        if declares:
             reasons += _point_count_reasons(payload, plan_name=plan_name)
         if reasons:
             return _DryRunOutcome(reasons)
@@ -854,6 +931,7 @@ async def _dry_run(
             [],
             movable_channels=tuple(sorted(payload.get("movable_channels") or ())),
             readable_channels=tuple(sorted(payload.get("readable_channels") or ())),
+            triggered_channels=tuple(sorted(payload.get("triggered_channels") or ())),
         )
 
 
@@ -866,6 +944,7 @@ async def validate_plan(
     plan_name: str = "session_plan",
     sample_args: dict[str, Any] | None = None,
     dry_run_timeout: float = 30.0,
+    described: Mapping[str, Any] | None = None,
 ) -> ValidationResult:
     """Validate an authored plan-file BODY through all three ordered stages.
 
@@ -887,6 +966,10 @@ async def validate_plan(
             whose `PARAMS` has no required fields.
         dry_run_timeout: Seconds the stage-3 subprocess is given to drive the
             plan to completion.
+        described: The worker's description of the devices the sample
+            arguments name (``qserver_startup.describe_devices``), or ``None``
+            when no worker answered. Each described channel rehearses with its
+            run's own data keys; every other is a stand-in (``stand_ins``).
 
     Returns:
         A `ValidationResult` with `content_hash` always populated (hashed
@@ -905,11 +988,13 @@ async def validate_plan(
     if reasons:
         return ValidationResult(passed=False, reasons=reasons, content_hash=content_hash)
 
+    descriptions = described_devices(described)
     outcome = await _dry_run(
         body,
         plan_name=plan_name,
         sample_args=resolved_sample_args,
         timeout=dry_run_timeout,
+        described=descriptions,
     )
     if outcome.reasons:
         return ValidationResult(passed=False, reasons=outcome.reasons, content_hash=content_hash)
@@ -920,4 +1005,18 @@ async def validate_plan(
         content_hash=content_hash,
         movable_channels=outcome.movable_channels,
         readable_channels=outcome.readable_channels,
+        triggered_channels=outcome.triggered_channels,
+        stand_ins=tuple(
+            sorted(
+                {
+                    name
+                    for name in (
+                        *outcome.movable_channels,
+                        *outcome.readable_channels,
+                        *outcome.triggered_channels,
+                    )
+                    if name not in descriptions
+                }
+            )
+        ),
     )

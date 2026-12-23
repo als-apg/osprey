@@ -1,0 +1,11 @@
+# The engine packages this machine declares, in the form a deployment outside
+# the OSPREY repository uses: PyORBIT3 as a source directory -- a git
+# repository of its own at its release tag, compiled against FFTW found through
+# pkg-config -- and the pyorbit engine as a wheel built from its package. The
+# container lane places both before it builds; neither is committed here.
+packages:
+  - path: engines/pyorbit3
+    system:
+      build: [libfftw3-dev, pkgconf]
+      run: [libfftw3-double3]
+  - wheel: wheels/osprey_pyorbit-0.0.0-py3-none-any.whl

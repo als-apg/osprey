@@ -60,13 +60,12 @@ _SERVING = "control_system.connector.virtual_accelerator.serving"
 
 
 def _write_profile(tmp_path: Path, va_archiver: Any, **profile_keys: Any) -> Path:
-    body: dict[str, Any] = {"name": "Facility", "extends": "hello-world", "data": "data"}
+    body: dict[str, Any] = {"name": "Facility", "extends": "hello-world"}
     body.update(profile_keys)
     if va_archiver is not None:
         body["va_archiver"] = va_archiver
     # ``data:`` is required of a repo profile and must resolve to a real
     # directory, so the tree is part of writing a valid profile.
-    (tmp_path / "data").mkdir(exist_ok=True)
     path = tmp_path / "profile.yml"
     path.write_text(yaml.safe_dump(body, sort_keys=False), encoding="utf-8")
     return path
@@ -179,6 +178,7 @@ def test_every_structural_problem_is_reported_at_once() -> None:
         "recorder_tail_cadence_sec",
         "recorder_poll_sec",
         "timeout_sec",
+        "waveform_max_elements",
     ],
 )
 def test_counts_must_be_positive(knob: str) -> None:
@@ -214,7 +214,9 @@ def test_the_tail_cannot_sample_faster_than_the_dense_tier() -> None:
 def test_the_recorder_cadences_answer_the_same_rule() -> None:
     errors = _errors(recorder_cadence_sec=10, recorder_tail_cadence_sec=45)
 
-    assert any("recorder_tail_cadence_sec" in error for error in errors)
+    assert any(
+        "recorder_tail_cadence_sec (45) must be a whole multiple of" in error for error in errors
+    )
 
 
 def test_matching_cadences_are_fine() -> None:
@@ -329,7 +331,8 @@ def test_a_password_env_starting_with_a_digit_is_refused_with_that_rule() -> Non
 
 
 def test_the_defaults_validate() -> None:
-    """The shipped store must be a legal store."""
+    """The shipped store must be a legal store, and a self-deploying project
+    (``deploy_services: true``, the default here) needs no host."""
     assert _errors() == []
 
 
@@ -348,10 +351,6 @@ def test_an_attached_project_must_name_the_host_it_reads() -> None:
 
 def test_an_attached_project_with_a_host_validates() -> None:
     assert _errors(deploy_services=False, host="archive.example.org") == []
-
-
-def test_a_self_deploying_project_needs_no_host() -> None:
-    assert _errors(deploy_services=True) == []
 
 
 def test_a_blank_host_is_refused() -> None:
@@ -375,12 +374,6 @@ def test_a_connection_key_spelled_in_config_is_refused(config: dict[str, Any]) -
 
     assert any("one fact, two homes" in error for error in errors)
     assert any("The va_archiver block is the home" in error for error in errors)
-
-
-def test_config_may_still_select_the_archiver_type() -> None:
-    """Declaring where the archive lives and selecting it as the deployment's
-    archiver are separate decisions — only the first belongs to this block."""
-    assert _errors(config={"archiver.type": "mongodb_archiver"}) == []
 
 
 def test_a_profile_without_the_block_is_free_to_write_connection_keys(tmp_path: Path) -> None:
@@ -436,6 +429,8 @@ def test_every_archive_knob_reaches_the_services_that_read_it() -> None:
         "recorder_cadence_sec",
         "recorder_tail_cadence_sec",
         "recorder_poll_sec",
+        "waveform_max_elements",
+        "waveform_oversize",
     ):
         assert f"{KNOBS_CONFIG_PREFIX}.{knob}" in overrides
 
@@ -526,6 +521,27 @@ def test_validate_reports_the_blocks_problems_alongside_the_profiles(
     assert "channel_finder_mode" in result.output
 
 
+@pytest.mark.parametrize("memory", ["512m", "1.5gb", 2 * 1024**3])
+def test_validate_accepts_a_memory_size(runner: CliRunner, tmp_path: Path, memory: object) -> None:
+    path = _write_profile(tmp_path, {"memory": memory})
+    result = runner.invoke(profile, ["validate", str(path)])
+
+    assert result.exit_code == 0, result.output
+
+
+@pytest.mark.parametrize("memory", ["plenty", "0g", True, ["2g"]])
+def test_validate_refuses_a_memory_that_is_not_a_size(
+    runner: CliRunner, tmp_path: Path, memory: object
+) -> None:
+    """The value reaches compose as the store's `mem_limit`, so a word or a zero
+    there would fail at deploy rather than at validate."""
+    path = _write_profile(tmp_path, {"memory": memory})
+    result = runner.invoke(profile, ["validate", str(path)])
+
+    assert result.exit_code != 0
+    assert "memory" in result.output
+
+
 # ---------------------------------------------------------------------------
 # The honesty rule at build time: a simulated machine may not invent its past
 # ---------------------------------------------------------------------------
@@ -605,17 +621,81 @@ def test_the_refusal_names_both_ways_out() -> None:
     assert "run yourself" in message
 
 
+def test_the_refusal_names_the_way_to_state_no_archive() -> None:
+    """A deployment that wants no store is told the type that says so."""
+    message = _pairing_errors({"control_system.type": _VA})[0]
+
+    assert "keep no history" in message
+    assert "archiver.type: no_archiver" in message
+
+
+@pytest.mark.parametrize("machine", [_VA, "standin"])
+@pytest.mark.parametrize("spelling", ["flat", "nested"])
+def test_a_simulated_machine_that_states_no_archive_is_accepted(
+    machine: str, spelling: str
+) -> None:
+    """``no_archiver`` invents nothing, so there is no pairing to refuse."""
+    flat = {"control_system.type": machine, "archiver.type": "no_archiver"}
+    nested = {"control_system": {"type": machine}, "archiver": {"type": "no_archiver"}}
+
+    assert _pairing_errors(flat if spelling == "flat" else nested) == []
+
+
+def test_no_archive_has_to_be_stated_an_absent_type_is_refused_as_before() -> None:
+    assert len(_pairing_errors({"control_system.type": _VA})) == 1
+    assert len(_pairing_errors({"control_system.type": _VA, "archiver.type": None})) == 1
+    assert len(_pairing_errors({"control_system.type": _VA, "archiver.type": ""})) == 1
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        pytest.param({"archiver.type": "no_archiver"}, id="flat"),
+        pytest.param({"archiver": {"type": "no_archiver"}}, id="nested"),
+    ],
+)
+def test_a_store_beside_a_stated_no_archive_is_refused(config: dict[str, Any]) -> None:
+    """The block deploys, seeds and records a store; the type says there is none."""
+    errors = _errors(config)
+
+    assert len(errors) == 1
+    assert "va_archiver" in errors[0]
+    assert "no_archiver" in errors[0]
+    assert "mongodb_archiver" in errors[0]
+
+
+def test_a_store_beside_any_other_archiver_type_is_left_alone() -> None:
+    """Declaring where the archive lives and selecting it as the deployment's
+    archiver are separate decisions — only the first belongs to this block."""
+    assert _errors({"archiver.type": "mongodb_archiver"}) == []
+    assert _errors({"archiver.type": "epics_archiver"}) == []
+    assert _errors({}) == []
+
+
+def test_a_served_simulator_that_states_no_archive_validates(
+    runner: CliRunner, tmp_path: Path
+) -> None:
+    path = _write_profile(
+        tmp_path,
+        None,
+        config={"control_system.type": _VA, _SERVING: "container", "archiver.type": "no_archiver"},
+    )
+    result = runner.invoke(profile, ["validate", str(path)])
+
+    assert result.exit_code == 0, result.output
+
+
 # ---------------------------------------------------------------------------
 # The refusal names the machine the profile actually selected
 #
 # The rule covers every machine a deployment stands up for itself, so a profile
 # baselined on the live stand-in is refused here too. A message naming the
 # virtual accelerator would send its author to a `config:` key that says
-# `live_standin`, and the fix it names would be for a machine they never asked
+# `standin`, and the fix it names would be for a machine they never asked
 # for.
 # ---------------------------------------------------------------------------
 
-_STANDIN = "live_standin"
+_STANDIN = "standin"
 
 
 @pytest.mark.parametrize(
@@ -669,7 +749,7 @@ def test_the_pairing_is_reported_with_the_profiles_other_problems(
     path = _write_profile(
         tmp_path,
         None,
-        config={"control_system.type": _VA, _SERVING: "served"},
+        config={"control_system.type": _VA, _SERVING: "container"},
         channel_finder_mode="in-context",
     )
     result = runner.invoke(profile, ["validate", str(path)])
@@ -686,7 +766,7 @@ def test_declaring_the_block_alone_does_not_lift_the_refusal(
     the deployment reads. A profile that declares the store and then leaves the
     connector on the mock deploys a store nothing reads."""
     path = _write_profile(
-        tmp_path, {"retention_days": 2}, config={"control_system.type": _VA, _SERVING: "served"}
+        tmp_path, {"retention_days": 2}, config={"control_system.type": _VA, _SERVING: "container"}
     )
     result = runner.invoke(profile, ["validate", str(path)])
 
@@ -700,7 +780,7 @@ def test_a_profile_that_pairs_honestly_validates(runner: CliRunner, tmp_path: Pa
         {"retention_days": 2, "hot_span_hours": 2},
         config={
             "control_system.type": _VA,
-            _SERVING: "served",
+            _SERVING: "container",
             "archiver.type": "mongodb_archiver",
         },
     )
@@ -928,3 +1008,203 @@ def test_the_derived_canary_is_a_channel_the_virtual_accelerator_serves(
         f"the derived freshness channel {canary!r} is not served by the built facility, "
         f"so the check could never see a sample."
     )
+
+
+# ---------------------------------------------------------------------------
+# The size rule for archived waveforms
+# ---------------------------------------------------------------------------
+
+
+def test_a_waveform_above_the_limit_is_left_out_unless_the_profile_asks(tmp_path: Path) -> None:
+    default = load_profile(_write_profile(tmp_path, {})).va_archiver
+    asked = parse_va_archiver_block(
+        {
+            "name": "Facility",
+            "va_archiver": {"waveform_max_elements": 16_000, "waveform_oversize": "downsample"},
+        }
+    )
+
+    assert default is not None and asked is not None
+    assert (default.waveform_max_elements, default.waveform_oversize) == (500_000, "omit")
+    assert (asked.waveform_max_elements, asked.waveform_oversize) == (16_000, "downsample")
+
+
+def test_the_rule_reaches_the_rendered_config_as_stated() -> None:
+    overrides = va_archiver_config_overrides(
+        VAArchiverConfig(waveform_max_elements=16_000, waveform_oversize="downsample")
+    )
+
+    assert overrides[f"{KNOBS_CONFIG_PREFIX}.waveform_max_elements"] == 16_000
+    assert overrides[f"{KNOBS_CONFIG_PREFIX}.waveform_oversize"] == "downsample"
+
+
+def test_the_largest_limit_is_what_one_document_holds() -> None:
+    assert _errors(waveform_max_elements=1_000_000) == []
+    (error,) = _errors(waveform_max_elements=1_000_001)
+
+    assert "va_archiver.waveform_max_elements (1000001) is above 1000000" in error
+    assert "waveform_oversize: downsample" in error
+
+
+def test_an_unknown_mode_is_refused_with_the_two_it_may_be() -> None:
+    (error,) = _errors(waveform_oversize="crop")
+
+    assert error == "va_archiver.waveform_oversize must be one of omit, downsample (got 'crop')"
+
+
+def test_the_rule_s_keys_are_typed() -> None:
+    report = _parse_refusal({"waveform_max_elements": "many", "waveform_oversize": 3})
+
+    assert "'waveform_max_elements' must be an integer" in report
+    assert "'waveform_oversize' must be a string" in report
+
+
+def test_validate_refuses_a_rule_the_store_cannot_honour(runner: CliRunner, tmp_path: Path) -> None:
+    path = _write_profile(tmp_path, {"waveform_max_elements": 2_000_000})
+
+    result = runner.invoke(profile, ["validate", str(path)])
+
+    assert result.exit_code != 0
+    assert "waveform_max_elements" in result.output
+
+
+# ---------------------------------------------------------------------------
+# The cadence of archived waveforms
+# ---------------------------------------------------------------------------
+
+
+def test_the_waveform_cadence_is_the_tail_cadence_unless_stated(tmp_path: Path) -> None:
+    default = load_profile(_write_profile(tmp_path, {})).va_archiver
+    asked = parse_va_archiver_block(
+        {"name": "Facility", "va_archiver": {"waveform_reduced_cadence_sec": 3600}}
+    )
+    null = parse_va_archiver_block(
+        {"name": "Facility", "va_archiver": {"waveform_reduced_cadence_sec": None}}
+    )
+
+    assert default is not None and asked is not None and null is not None
+    assert (
+        default.waveform_reduced_cadence_sec is None and null.waveform_reduced_cadence_sec is None
+    )
+    assert asked.waveform_reduced_cadence_sec == 3600
+    assert _errors(waveform_reduced_cadence_sec=3600) == []
+
+
+def test_the_waveform_cadence_reaches_the_rendered_config_only_where_stated() -> None:
+    key = f"{KNOBS_CONFIG_PREFIX}.waveform_reduced_cadence_sec"
+
+    assert key not in va_archiver_config_overrides(VAArchiverConfig())
+    assert (
+        va_archiver_config_overrides(VAArchiverConfig(waveform_reduced_cadence_sec=3600))[key]
+        == 3600
+    )
+
+
+@pytest.mark.parametrize("cadence", [90, 30, 3601])
+def test_a_waveform_cadence_off_the_tail_grid_is_refused(cadence: int) -> None:
+    (error,) = _errors(waveform_reduced_cadence_sec=cadence)
+
+    assert (
+        f"va_archiver.waveform_reduced_cadence_sec ({cadence}) must be a whole multiple of" in error
+    )
+    assert "tail_cadence_sec (60)" in error
+
+
+def test_a_waveform_cadence_that_is_no_positive_integer_is_refused() -> None:
+    assert _errors(waveform_reduced_cadence_sec=0) == [
+        "va_archiver.waveform_reduced_cadence_sec must be >= 1 (got 0)"
+    ]
+    assert "waveform_reduced_cadence_sec" in _parse_refusal(
+        {"waveform_reduced_cadence_sec": "hourly"}
+    )
+
+
+def test_the_key_that_slowed_every_waveform_is_refused_by_its_new_name() -> None:
+    refusal = _parse_refusal({"waveform_cadence_sec": 3600})
+
+    assert "'waveform_cadence_sec' is now 'waveform_reduced_cadence_sec'" in refusal
+    assert "a waveform stored whole is archived at tail_cadence_sec" in refusal
+    assert "unknown key" not in refusal
+
+
+# ---------------------------------------------------------------------------
+# The size of a reduced waveform
+# ---------------------------------------------------------------------------
+
+
+def test_a_reduced_waveform_is_as_large_as_the_limit_unless_stated(tmp_path: Path) -> None:
+    default = load_profile(_write_profile(tmp_path, {})).va_archiver
+    asked = parse_va_archiver_block(
+        {"name": "Facility", "va_archiver": {"waveform_reduced_elements": 16_000}}
+    )
+    null = parse_va_archiver_block(
+        {"name": "Facility", "va_archiver": {"waveform_reduced_elements": None}}
+    )
+
+    assert default is not None and asked is not None and null is not None
+    assert default.waveform_reduced_elements is None and null.waveform_reduced_elements is None
+    assert asked.waveform_reduced_elements == 16_000
+    assert _errors(waveform_reduced_elements=16_000) == []
+    assert _errors(waveform_reduced_elements=500_000) == []
+
+
+def test_the_reduced_size_reaches_the_rendered_config_only_where_stated() -> None:
+    key = f"{KNOBS_CONFIG_PREFIX}.waveform_reduced_elements"
+    stated = VAArchiverConfig(waveform_reduced_elements=16_000)
+
+    assert key not in va_archiver_config_overrides(VAArchiverConfig())
+    assert va_archiver_config_overrides(stated)[key] == 16_000
+
+
+def test_a_reduced_size_above_the_limit_or_below_one_is_refused() -> None:
+    (above,) = _errors(waveform_max_elements=100_000, waveform_reduced_elements=100_001)
+
+    assert "va_archiver.waveform_reduced_elements (100001) must be at most" in above
+    assert "waveform_max_elements (100000)" in above
+    assert _errors(waveform_reduced_elements=0) == [
+        "va_archiver.waveform_reduced_elements must be >= 1 (got 0)"
+    ]
+    assert "waveform_reduced_elements" in _parse_refusal({"waveform_reduced_elements": "small"})
+
+
+def test_images_are_stored_by_their_size_unless_the_block_says_otherwise() -> None:
+    default = parse_va_archiver_block({"name": "Facility", "va_archiver": {}})
+    asked = parse_va_archiver_block(
+        {
+            "name": "Facility",
+            "va_archiver": {"waveform_reduce_images": True, "waveform_reduced_elements": 16_000},
+        }
+    )
+
+    assert default is not None and asked is not None
+    assert default.waveform_reduce_images is False
+    assert asked.waveform_reduce_images is True
+    assert _errors(waveform_reduce_images=True, waveform_reduced_elements=16_000) == []
+    # Rendered only where it is on, so a profile without it renders as before.
+    key = f"{KNOBS_CONFIG_PREFIX}.waveform_reduce_images"
+    assert key not in va_archiver_config_overrides(VAArchiverConfig())
+    assert va_archiver_config_overrides(asked)[key] is True
+
+
+def test_the_image_rule_needs_the_reduced_size_and_a_true_or_false() -> None:
+    assert _errors(waveform_reduce_images=True) == [
+        "va_archiver.waveform_reduce_images needs waveform_reduced_elements: the most "
+        "elements an image is archived with"
+    ]
+    for value in ("yes", 1, None):
+        assert "'waveform_reduce_images' must be true or false" in _parse_refusal(
+            {"waveform_reduce_images": value}
+        )
+
+
+def test_the_block_and_the_seed_refuse_the_same_reduced_sizes() -> None:
+    from osprey_connectors.simulation.archive import SeedKnobs
+
+    for limit, reduced in ((24, 25), (24, 0), (24, 24), (24, 1), (500_000, 16_000)):
+        refused = bool(_errors(waveform_max_elements=limit, waveform_reduced_elements=reduced))
+        try:
+            SeedKnobs(waveform_max_elements=limit, waveform_reduced_elements=reduced).validate()
+            seed_refused = False
+        except ValueError:
+            seed_refused = True
+        assert refused == seed_refused, (limit, reduced)

@@ -17,9 +17,42 @@ import pytest
 
 from osprey.cli.build_profile import BuildProfile
 from osprey.cli.derived_keys import DERIVED_KEYS, derived_key_errors, is_derived_key
+from osprey.settings_registry import registry
+from osprey.utils.workspace import PROTECTED_PATHS_CONFIG_KEY
 from osprey_connectors.errors import BuildProfileError
 
-pytestmark = pytest.mark.usefixtures("facility_data_tree")
+#: The derived keys and their fix phrases as the manifest must state them. The
+#: refusal text an operator reads is built from these phrases, so a manifest
+#: edit that moves a key or rewords a phrase fails here first.
+_PINNED_DERIVED_KEY_PHRASES: dict[str, str] = {
+    "project_name": "the top-level `project_name:` field sets it",
+    "project_root": "the build takes it from the repository it renders into",
+    "build_dir": "the build takes it from the repository it renders into",
+    "file_paths": "the build derives these paths from the project layout",
+    "agent_data.base_dir": "the build derives it from the project layout",
+    "protected_paths": "the build derives it from the paths the profile names",
+    "execution.environment.python": "the build derives it from the deployment's Python environment",
+    "execution.environment.packages": (
+        "the build derives it from the deployment's Python environment"
+    ),
+    "execution.environment.inherit_exclude": (
+        "the build derives it from the deployment's Python environment"
+    ),
+    "artifact_server.port": "the build derives it from `deployment.port_base`",
+    "claude_code.provider": "the top-level `provider:` field sets it",
+    "claude_code.default_model": "the top-level `model:` field sets it",
+    "logbook.composition.provider": "the top-level `provider:` field sets it",
+    "ariel.enhancement_modules.semantic_processor.provider": (
+        "the top-level `provider:` field sets it"
+    ),
+    "ariel.enhancement_modules.semantic_processor.model.model_id": (
+        "the top-level `model:` field sets it"
+    ),
+    "channel_finder.pipeline_mode": "the top-level `channel_finder_mode:` field sets it",
+    "channel_finder.pipelines": "the top-level `channel_finder_mode:` field sets it",
+    "web.default_panel": "the top-level `default_panel:` field sets it",
+    "web.presets": "the top-level `panel_presets:` field sets it",
+}
 
 
 def _nested(dotted_key: str, value: object) -> dict:
@@ -31,14 +64,19 @@ def _nested(dotted_key: str, value: object) -> dict:
     return node
 
 
+def test_the_manifest_states_the_pinned_derived_key_phrases() -> None:
+    """The manifest's derived keys and phrases are exactly the pinned record."""
+    assert dict(registry().derived_key_phrases()) == _PINNED_DERIVED_KEY_PHRASES
+
+
 @pytest.mark.parametrize("dotted_key", sorted(DERIVED_KEYS))
 def test_every_derived_key_is_refused_dotted(dotted_key: str) -> None:
-    """The flat spelling — how a preset and `osprey set` write a key."""
-    errors = derived_key_errors({dotted_key: "x"})
-
-    assert len(errors) == 1
-    assert dotted_key in errors[0]
-    assert "profile.yml" in errors[0]
+    """The flat spelling — how a preset and `osprey set` write a key — refused
+    with the pinned phrase, verbatim."""
+    assert derived_key_errors({dotted_key: "x"}) == [
+        f"config: {dotted_key} is rendered by the build; "
+        f"{_PINNED_DERIVED_KEY_PHRASES[dotted_key]}. Remove it from profile.yml."
+    ]
 
 
 @pytest.mark.parametrize("dotted_key", sorted(DERIVED_KEYS))
@@ -143,7 +181,7 @@ def test_a_non_mapping_config_yields_nothing() -> None:
 
 def test_validate_refuses_a_derived_key(tmp_path: Path) -> None:
     """End to end: the operator meets the refusal through the build."""
-    profile = BuildProfile(name="x", data="data", config={"claude_code.provider": "anthropic"})
+    profile = BuildProfile(name="x", config={"claude_code.provider": "anthropic"})
 
     with pytest.raises(BuildProfileError) as excinfo:
         profile.validate(tmp_path)
@@ -153,6 +191,29 @@ def test_validate_refuses_a_derived_key(tmp_path: Path) -> None:
     assert "`provider:`" in message
 
 
+def test_validate_refuses_a_profile_that_states_the_protected_path_set(tmp_path: Path) -> None:
+    """The protected-path set is the build's to compute; a profile cannot narrow it."""
+    profile = BuildProfile(name="x", config={PROTECTED_PATHS_CONFIG_KEY: ["plans"]})
+
+    with pytest.raises(BuildProfileError) as excinfo:
+        profile.validate(tmp_path)
+
+    message = str(excinfo.value)
+    assert f"config: {PROTECTED_PATHS_CONFIG_KEY} is rendered by the build" in message
+    assert "the build derives it from the paths the profile names" in message
+    assert "Remove it from profile.yml." in message
+
+
+def test_a_login_file_stating_the_protected_path_set_is_refused_by_name() -> None:
+    """A login file is judged on its own block, and the fix names that file."""
+    errors = derived_key_errors({PROTECTED_PATHS_CONFIG_KEY: []}, source="logins/ops.yml")
+
+    assert errors == [
+        f"config: {PROTECTED_PATHS_CONFIG_KEY} is rendered by the build; "
+        "the build derives it from the paths the profile names. Remove it from logins/ops.yml."
+    ]
+
+
 def test_validate_accepts_a_profile_that_states_nothing_derived(tmp_path: Path) -> None:
     """The guard adds no refusal to an ordinary profile."""
-    BuildProfile(name="x", data="data", config={"web.theme": "dark"}).validate(tmp_path)
+    BuildProfile(name="x", config={"web.theme": "dark"}).validate(tmp_path)

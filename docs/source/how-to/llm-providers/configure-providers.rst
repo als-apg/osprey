@@ -306,8 +306,8 @@ Each entry in ``providers.yml`` takes ``base_url``, ``default_model`` and
 ``models`` — a list of the model ids the gateway serves, spelled as the gateway
 spells them, which must contain ``default_model`` — plus optional ``api_key``,
 ``health_model`` (the cheapest served id, used by ``osprey health``),
-``claude_code_aliases`` (see :ref:`claude-code-alias-names` below) and
-``requests_per_minute`` (see below). Use the
+``claude_code_aliases`` (see :ref:`claude-code-alias-names` below),
+``requests_per_minute`` and ``context_window`` (see below). Use the
 versioned ids a gateway serves: an unversioned alias such as
 ``anthropic/claude-sonnet`` carries no version for the agent's capability
 detection to match.
@@ -333,6 +333,13 @@ channel finder's subagent and the benchmark ReAct loop send the provider at most
 that many model calls a minute and wait when they reach it. The shipped
 ``cborg`` entry sets 18, because its free tier allows 20 a minute per key; raise
 it or delete the line on a paid tier. An entry without it is not paced.
+
+``context_window`` is an optional positive whole number: the context window, in
+tokens, of the model the provider serves. The agent compacts the conversation
+before it fills this window. Without it, Claude Code assumes 200,000 tokens for
+a model it does not know, so on a smaller window the request overflows before
+the agent compacts. Set it for a self-hosted model to the server's limit (vLLM's
+``--max-model-len``). Claude models ignore it.
 
 **Select the active provider** with the profile's two top-level fields:
 
@@ -384,8 +391,8 @@ The agents are the seven framework agents (``channel-finder``,
 ``data-visualizer``, ``facility-knowledge``, ``facility-knowledge-graph``,
 ``logbook-deep-research``, ``logbook-search`` and ``pyat-specialist``), plus any
 agent the deployment defines under ``claude_code.agents`` or ships in
-``agents/``. The build refuses a pin that names no agent. An agent the
-deployment ships as ``agents/<agent>.md`` runs that file's ``model:`` line, so
+``agent/agents/``. The build refuses a pin that names no agent. An agent the
+deployment ships as ``agent/agents/<agent>.md`` runs that file's ``model:`` line, so
 the build also refuses a pin naming a different model. ``osprey set`` writes a
 pin with the same checks it makes for ``model=``:
 
@@ -487,6 +494,12 @@ Two request settings are left out with no note: the model's thinking, and a
 temperature the model refuses (see :ref:`provider-configuration`). The proxy
 logs one warning per conversation for each kind it leaves out, on the
 ``osprey.infrastructure.proxy`` logger.
+
+When the upstream refuses a request for its context window, the agent receives
+the Anthropic API's own error, ``prompt is too long``, and compacts the
+conversation. A refused stream keeps the upstream's HTTP status. Tool-call
+arguments in the wrong JSON type, such as a number where the tool's schema asks
+for a string, are converted to the schema's type when nothing is lost.
 
 A local model server (``ollama``, ``vllm``, ``ds4``) takes no images until its
 entry says so, because that depends on the model the site serves:

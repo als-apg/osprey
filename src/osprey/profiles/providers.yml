@@ -38,6 +38,12 @@
 #                  this provider's OpenAI route (the one the translation proxy
 #                  calls). Absent, the provider's adapter decides; local model
 #                  servers and entries with no adapter take none.
+#   context_window
+#                  optional — a positive whole number: the context window, in
+#                  tokens, of the model this provider serves (vLLM's
+#                  --max-model-len). Claude Code compacts the conversation
+#                  against it. Absent, Claude Code assumes 200,000 tokens for a
+#                  model it does not know; it ignores the key for Claude models.
 #
 # Add your own gateway by appending an entry; the keys above are the whole
 # contract. A copy of this file beside profile.yml replaces the packaged
@@ -106,8 +112,9 @@ providers:
   ollama:
     api_key: ollama
     base_url: ${OLLAMA_HOST:-http://localhost:11434}
-    default_model: gpt-oss:20b
+    default_model: qwen4:35b-a3b
     models:                        # Local models — `ollama pull` each one before use
+      - qwen4:35b-a3b
       - mistral:7b
       - gpt-oss:20b
       - gpt-oss:120b
@@ -127,18 +134,17 @@ providers:
     # exports ALS_APG_BASE_URL, which beats this value, or replaces the line
     # below with that endpoint's /v1 URL in its own copy of the catalog.
     base_url: https://llm.als.lbl.gov/v1
-    default_model: claude-sonnet-5
-    health_model: claude-haiku-4-5-20251001
+    default_model: claude-sonnet-5-5
+    health_model: claude-haiku-5-5
     models:
-      - claude-fable-5-1
+      - claude-fable-5-2
       - claude-opus-5-5
       - claude-sonnet-5-5
-      - claude-sonnet-5
-      - claude-haiku-4-5-20251001
       - claude-haiku-5-5
       - gpt-6-sol
       - gpt-6-luna
       - gpt-6-astra
+      - ergo-1-0
   # DwarfStar (ds4) — local DeepSeek V4 server (https://github.com/antirez/ds4)
   # No API key required. If the server runs on a remote host, forward the port:
   #   ssh -L 8000:127.0.0.1:8000 <host>
@@ -162,6 +168,8 @@ providers:
       - kolibri-1
     # The served model takes images? Enable them on this route:
     # supports_images: true
+    # The served --max-model-len, so the agent compacts before it overflows:
+    # context_window: 131072
   # OpenRouter — one key, models from many vendors, spelled <vendor>/<model>.
   openrouter:
     api_key: ${OPENROUTER_API_KEY}

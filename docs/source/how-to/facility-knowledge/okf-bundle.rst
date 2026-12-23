@@ -96,7 +96,7 @@ Working with a Bundle
 
       .. code-block:: text
 
-         data/facility/knowledge/
+         facility/knowledge/
          ├── index.md            ← bundle root index (CLI-generated)
          ├── subsystems/         ← how the major systems work (vacuum, timing, safety…)
          │   ├── index.md        ← sub-directory index (CLI-generated)
@@ -112,10 +112,10 @@ Working with a Bundle
       The ``demo`` preset ships an Example Research Facility bundle
       you can read as a worked example, then replace with your own.
 
-      Author the bundle in your **profile** (``data/facility/knowledge/`` in the deployment repository),
-      not in the built project: each build copies the profile's ``data/`` tree
-      over the project's, so an edit made in the project is lost on the next
-      rebuild. See :doc:`../build-profiles`.
+      Author the bundle in your **profile** (``facility/knowledge/`` in the deployment repository),
+      not in the built project: each build copies ``facility/`` into
+      ``build/data/facility/``, so an edit made in the project is lost on the
+      next rebuild. See :doc:`../build-profiles`.
 
       .. _authoring-concept-documents:
 
@@ -154,18 +154,20 @@ Working with a Bundle
       each other with Markdown links, as shown in
       `The Core Ideas`_ above.
 
-      **Pointing the server at the bundle.** Add a ``facility_knowledge`` block
-      to ``config.yml``:
+      **Pointing the server at the bundle.** Set
+      ``facility_knowledge.bundle_path`` under ``config:`` in ``profile.yml``
+      (``osprey set config.facility_knowledge.bundle_path=facility/knowledge``),
+      then run ``osprey build``:
 
       .. code-block:: yaml
 
-         facility_knowledge:
-           bundle_path: data/facility/knowledge
+         config:
+           facility_knowledge.bundle_path: facility/knowledge
 
       Relative paths are resolved against the project root — the deployment
       repo, not the ``build/`` render inside it, which every ``osprey build``
       re-creates. For the ``demo`` preset the example bundle is
-      scaffolded into ``data/facility/knowledge/`` automatically.
+      scaffolded into ``facility/knowledge/`` automatically.
 
       .. _shared-bundle-multi-user:
 
@@ -178,7 +180,7 @@ Working with a Bundle
       Two consequences are worth knowing before you debug either of them.
 
       *The mounted bundle hides the one baked into the image.* Each build copies
-      the profile's ``data/`` tree into the terminal image, so the image ships a
+      the deployment's ``facility/`` tree into the terminal image, so the image ships a
       bundle of its own — and the mount covers it. That is intended: the bundle is
       operational knowledge that changes between image builds. Edit the
       deployment's bundle to change what a running terminal sees; edit the
@@ -222,23 +224,25 @@ Working with a Bundle
       the workspace at that concept.
 
       **The facility-knowledge subagent.** When it is enabled in a project's
-      config, the main OSPREY agent delegates facility knowledge questions to this
-      dedicated specialist rather than handling them inline. The subagent has
+      config, the main OSPREY agent looks up a single concept itself and hands
+      a question that needs several documents read and combined to this
+      dedicated specialist. The subagent has
       access only to the four read-only tools (``list_concepts``,
       ``read_concept``, ``search``, ``view_asset``) and follows a fixed
       retrieval strategy: list first to orient, search to narrow, read to
       synthesize, then submit the result.
 
       It is enabled by default in the ``demo`` preset. To enable or
-      disable it in a generated project, set the agent's ``enabled`` flag under
-      ``claude_code.agents`` in ``config.yml``:
+      disable it in a generated project, set
+      ``claude_code.agents.facility-knowledge.enabled`` under ``config:`` in
+      ``profile.yml``
+      (``osprey set config.claude_code.agents.facility-knowledge.enabled=false``),
+      then run ``osprey build``:
 
       .. code-block:: yaml
 
-         claude_code:
-           agents:
-             facility-knowledge:
-               enabled: false   # disable the subagent (omit to keep it enabled)
+         config:
+           claude_code.agents.facility-knowledge.enabled: false   # omit to keep it enabled
 
       .. note::
 
@@ -264,7 +268,7 @@ Working with a Bundle
 
       .. code-block:: console
 
-         $ osprey knowledge regen-index data/facility/knowledge
+         $ osprey knowledge regen-index facility/knowledge
 
       When called without an argument the bundle path is read from
       ``facility_knowledge.bundle_path`` in ``config.yml``.  Or via the Python
@@ -275,7 +279,7 @@ Working with a Bundle
          from osprey.services.facility_knowledge.okf.index import regenerate_indexes
          from pathlib import Path
 
-         regenerate_indexes(Path("data/facility/knowledge"))
+         regenerate_indexes(Path("facility/knowledge"))
 
       The root ``index.md`` holds the bundle's metadata as frontmatter:
       ``okf_version``, and any ``title``, ``description``, ``license`` or
@@ -290,8 +294,8 @@ Working with a Bundle
 
       .. code-block:: console
 
-         $ osprey knowledge validate data/facility/knowledge
-         All files in data/facility/knowledge are valid.
+         $ osprey knowledge validate facility/knowledge
+         All files in facility/knowledge are valid.
 
       Concept documents are checked at the *authoring* level (``type``,
       ``title``, and ``description`` must be present and non-empty).  A Markdown
@@ -311,7 +315,7 @@ Working with a Bundle
 
       .. code-block:: console
 
-         $ osprey knowledge seed-from-ttl data/facility/knowledge
+         $ osprey knowledge seed-from-ttl facility/knowledge
 
       Idempotency rules applied per stub:
 
@@ -331,7 +335,7 @@ Working with a Bundle
          documents.
 
       Each stub carries a ``device_id`` key in its frontmatter: the facility
-      file's device id. Under ``data/facility/knowledge``, that key links the
+      file's device id. Under ``facility/knowledge``, that key links the
       page to a facility device:
       ``osprey build`` and ``osprey facility validate`` warn, once per page,
       when the value is no device id in ``facility.json``, and go on building.
@@ -395,7 +399,7 @@ Tuning ranked search
 .. code-block:: yaml
 
    facility_knowledge:
-     bundle_path: data/facility/knowledge
+     bundle_path: facility/knowledge
      search:
        rerank: false        # default
        candidate_limit: 40  # omit to use qmd's own default

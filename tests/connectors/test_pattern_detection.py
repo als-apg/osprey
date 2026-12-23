@@ -34,6 +34,10 @@ class TestPatternDetection:
                 True,
                 True,
             ),
+            ("await client.get_node('ns=2;s=Q1.Current').write_value(1.0)", True, False),
+            ("value = await client.get_node('ns=2;s=Q1.Current').read_value()", False, True),
+            ("await client.uaclient.write_attributes(nodeids, values)", True, False),
+            ("await node.call_method('ns=2;s=Q1.Reset')", True, False),
         ],
         ids=[
             "caput",
@@ -44,6 +48,10 @@ class TestPatternDetection:
             "read_channel",
             "none",
             "mixed",
+            "opcua-write-value",
+            "opcua-read-value",
+            "opcua-write-attributes",
+            "opcua-call-method",
         ],
     )
     def test_detects_reads_and_writes(self, code, has_writes, has_reads):

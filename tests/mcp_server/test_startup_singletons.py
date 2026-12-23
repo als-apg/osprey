@@ -90,7 +90,12 @@ def test_daemon_web_server_receives_shared_root(project, monkeypatch):
         factory_called.set()
         return object()
 
-    monkeypatch.setitem(sys.modules, "uvicorn", types.SimpleNamespace(run=lambda *a, **k: None))
+    served = types.SimpleNamespace(started=False, run=lambda: None)
+    monkeypatch.setitem(
+        sys.modules,
+        "uvicorn",
+        types.SimpleNamespace(Config=lambda *a, **k: None, Server=lambda _config: served),
+    )
 
     launcher = ServerLauncher(
         name="test gallery",

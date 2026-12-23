@@ -1,11 +1,11 @@
-=============
-Bluesky Plans
-=============
+===================
+Bluesky Integration
+===================
 
 The OSPREY agent can run real measurement plans — sweep magnets, read beam
 monitors, and collect the data — through the same chat and panels you already
 use. The plans and the queue are `Bluesky <https://blueskyproject.io/>`_'s;
-Osprey deploys those services, wires them to your control system, and puts the
+OSPREY deploys those services, wires them to your control system, and puts the
 agent and a human approval step in front.
 
 .. raw:: html
@@ -44,7 +44,7 @@ agent and a human approval step in front.
       The PLAN and BLUESKY tabs these guides use.
 
    :doc:`/how-to/control-systems/use-virtual-accelerator`
-      The simulated machine the tutorial runs against.
+      The simulated facility the tutorial runs against.
 
 .. toctree::
    :hidden:

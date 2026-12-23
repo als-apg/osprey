@@ -99,6 +99,7 @@ from osprey_connectors.workspace import reset_config_cache
 from osprey_connectors_tests._harness import write_control_context
 from osprey_connectors_tests._harness._ports import reserved_port
 from tests._approval_stamp_fixture import ApprovalStamps
+from tests._guarded_run import held_lock
 from tests.e2e._deploy_support import find_osprey_console_script
 from tests.e2e._orm_stack import VA_PVA_PORT, seed_repo_env
 from tests.e2e._queue_drive import wait_for_worker_environment
@@ -202,7 +203,7 @@ PLAN_POINTS = 3
 
 #: Floor for this module's own test count -- a guard against a refactor that
 #: leaves the file importable but empty, which would otherwise pass silently.
-MIN_COLLECTED_TESTS = 15
+MIN_COLLECTED_TESTS = 16
 
 
 # ---------------------------------------------------------------------------
@@ -462,7 +463,8 @@ def _staged_devices(repo: Path) -> tuple[dict[str, tuple[str, str]], dict[str, s
     back) and ``{name: pv}`` for the readables.
     """
     staged = repo / "build" / "services" / LANE_ONE / BLUESKY_DEVICES_FILENAME
-    settables, readables = specs_from_file(staged)
+    found = specs_from_file(staged)
+    settables, readables = found.settables, found.readables
     return (
         {s.name: (s.setpoint_pv, s.readback_pv or s.setpoint_pv) for s in settables},
         {r.name: r.read_pv for r in readables},
@@ -907,7 +909,7 @@ async def test_the_host_composes_the_active_lane_and_moves_it_on_a_switch(
     session_state("va")
     on_va = _tool_result(await status_fn())
     assert on_va["active_lane"] == LANE_VA, f"session on va did not activate lane 1: {on_va}"
-    assert on_va["control_target"] == "va" and on_va["baseline_target"] == "va", on_va
+    assert on_va["control_target"] == "va" and on_va["default_target"] == "va", on_va
 
     session_state("live")
     on_live = _tool_result(await status_fn())
@@ -1072,6 +1074,42 @@ async def test_the_bound_lane_is_the_lane_that_executes(
     )
 
 
+async def test_a_plan_on_a_held_target_fails_busy_naming_its_holder(
+    stack: LaneStack, bluesky_tools, session_state
+) -> None:
+    """A Bluesky plan refuses a target another run holds. LAYER: containers.
+
+    The holder is a process on the host taking the va target's run lock in the
+    deployment's ``var/guarded_run``; the plan runs in the lane's manager, which
+    sees that directory only through its bind. A refusal naming the host
+    holder's pid is therefore the proof that the manager and the host contend
+    for one lock. The readback is the run record, which carries the manager's
+    own message for a failed plan.
+
+    A refused plan fails like any failed plan: the queue stops, the item goes
+    back to the front of the queue and autostart is turned off. The item is
+    removed afterwards; autostart stays off, which no later test here needs.
+    Placed after every test that relies on an armed queue.
+    """
+    session_state("va")
+    runs_before = set(_run_records(LANE_VA))
+
+    revision = _patch_draft(LANE_VA, _plan_args(stack, LANE_VA))
+    with held_lock(TARGET_VA, root=stack.repo) as holder:
+        with _approved("queue_add"):
+            added = _tool_result(await get_tool_fn(bluesky_tools.queue_add)(revision))
+        assert added["lane"] == LANE_VA, added
+        refused = _wait_for_failed_run(LANE_VA, runs_before, QUEUE_DRAIN_TIMEOUT_S)
+
+    message = refused.get("error", "")
+    assert "is busy" in message, f"the plan did not fail busy: {refused}"
+    assert f"pid {holder.pid}" in message, f"the refusal does not name its holder: {refused}"
+
+    for uid in _queue_item_uids(LANE_VA):
+        status, body = _request(BRIDGE_URLS[LANE_VA], f"/queue/items/{uid}", "DELETE")
+        assert status == 200, f"removing the refused plan's item failed: {status} {body}"
+
+
 def _run_records(lane: str) -> dict[str, dict]:
     """One lane's runs, keyed by OSPREY's run id (the ``id`` field of ``/runs``)."""
     status, body = _request(BRIDGE_URLS[lane], "/runs")
@@ -1080,6 +1118,19 @@ def _run_records(lane: str) -> dict[str, dict]:
     return {
         record["id"]: record for record in body if isinstance(record, dict) and record.get("id")
     }
+
+
+def _wait_for_failed_run(lane: str, before: set[str], timeout: float) -> dict:
+    """The first run on *lane* not in *before* that ended in ``error``."""
+    deadline = time.monotonic() + timeout
+    new: list[dict] = []
+    while time.monotonic() < deadline:
+        new = [record for run_id, record in _run_records(lane).items() if run_id not in before]
+        failed = [record for record in new if record.get("status") == "error"]
+        if failed:
+            return failed[0]
+        time.sleep(2.0)
+    raise AssertionError(f"no run on lane {lane!r} failed within {timeout}s (new runs: {new})")
 
 
 def _drain(lane: str, timeout: float) -> None:
@@ -1198,8 +1249,8 @@ def test_each_lane_holds_only_its_own_curve_material(stack: LaneStack) -> None:
     )
 
     certificate_dirs = {
-        LANE_VA: stack.repo / "data" / ".runtime" / "bluesky_curve",
-        LANE_LIVE: stack.repo / "data" / ".runtime" / "bluesky_live_curve",
+        LANE_VA: stack.repo / "var" / "runtime" / "bluesky_curve",
+        LANE_LIVE: stack.repo / "var" / "runtime" / "bluesky_live_curve",
     }
     for lane, directory in certificate_dirs.items():
         assert directory.is_dir(), f"lane {lane!r} got no document-plane certificate directory"
@@ -1345,12 +1396,12 @@ def single_lane_repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 def test_lanes_off_renders_exactly_one_lane(single_lane_repo: Path) -> None:
-    """LAYER: render. One service block, one deployed service, no lane keys.
+    """LAYER: render. One service block, one deployed service, the wired target.
 
-    The keys a single-lane block must NOT grow are as load-bearing as the block
-    that must not appear: ``target`` and ``ca_name_servers`` are what a lane
-    declares when there is another lane to be told apart from, and a single-lane
-    deployment has never had either.
+    The single lane is addressed at the deployed virtual accelerator, so the
+    build writes ``target: va``, the machine that wiring reaches, and nothing
+    else of a lane's addressing: ``ca_name_servers`` is the stand-in's dial and
+    the live lane's of a pair, and a lane beside a simulator has neither.
     """
     config = yaml.safe_load((single_lane_repo / "build" / "config.yml").read_text(encoding="utf-8"))
     services = config["services"]
@@ -1361,9 +1412,8 @@ def test_lanes_off_renders_exactly_one_lane(single_lane_repo: Path) -> None:
         assert key not in config.get("deployed_services", []), (
             f"a lanes-off build registered {key!r} as a deployed service"
         )
-    assert "target" not in services[LANE_VA], (
-        f"the single lane declared a target it has no sibling to be told apart from: "
-        f"{services[LANE_VA]}"
+    assert services[LANE_VA].get("target") == "va", (
+        f"the single lane does not serve the simulator its wiring reaches: {services[LANE_VA]}"
     )
     assert "ca_name_servers" not in services[LANE_VA], (
         f"the single lane grew live-lane addressing: {services[LANE_VA]}"

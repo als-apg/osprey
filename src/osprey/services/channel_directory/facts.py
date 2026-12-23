@@ -59,6 +59,7 @@ from osprey.services.channel_directory.health_selectors import (
     match_rows,
     role_of,
 )
+from osprey.services.channel_directory.health_suffixes import health_suffixes
 from osprey.services.channel_directory.resolve import SectionError, predicates, resolve_section
 from osprey.services.channel_directory.service import DirectoryService
 from osprey.services.channel_directory.vocabulary import (
@@ -178,7 +179,11 @@ class Facts:
         return await self._finished(await _guarded(self._alarm_state(name, self._timeout())))
 
     async def active_alarms(
-        self, *, severities: Sequence[str] = (), limit: int | None = None
+        self,
+        *,
+        severities: Sequence[str] = (),
+        limit: int | None = None,
+        wait: float | None = None,
     ) -> dict[str, Any]:
         """Every channel the alarm feed holds in alarm now, with the counts per severity.
 
@@ -190,8 +195,14 @@ class Facts:
             severities: Only rows of these severities; empty serves every active row.
             limit: The most rows served; a cut sets ``truncated`` and never changes
                 the counts. ``None`` serves every row.
+            wait: The most seconds to wait for a feed that is still loading;
+                ``None`` waits the configured timeout. A feed that has not
+                caught up by then answers ``unavailable`` with the reason
+                ``alarm feed still loading``, which a caller that polls reads
+                as "ask again".
         """
-        read = self._active_alarms(self._timeout(), tuple(severities), limit)
+        deadline = self._timeout() if wait is None else min(max(wait, 0.0), self._timeout())
+        read = self._active_alarms(deadline, tuple(severities), limit)
         return await self._finished(await _guarded(read))
 
     async def alarm_config(self, name: str) -> dict[str, Any]:
@@ -271,7 +282,10 @@ class Facts:
         connector, source, reason = await self._service.archive(fresh=True)
         if connector is None:
             payload = unavailable_payload(
-                reason or NO_SOURCE_REASON, target=target, words=self._service.words
+                reason or NO_SOURCE_REASON,
+                target=target,
+                words=self._service.words,
+                config=self._config,
             )
             return {**payload, **fixed}
         extent = await self._service.archive_extent(fresh=True)
@@ -402,7 +416,10 @@ class Facts:
         if not isinstance(answer, _NoSource):
             return answer
         payload = unavailable_payload(
-            answer.reason, target=target or await self._target(), words=self._service.words
+            answer.reason,
+            target=target or await self._target(),
+            words=self._service.words,
+            config=self._config,
         )
         return {**payload, "caveats": [], **answer.fields}
 
@@ -562,7 +579,7 @@ class Facts:
         if on_va:
             selectors = health_selectors(SIMULATOR_DIRECTORY, SIMULATED_SIGNALS)
         else:
-            selectors = health_selectors(_SUFFIX_DIRECTORY, self._health_suffixes())
+            selectors = health_selectors(_SUFFIX_DIRECTORY, health_suffixes(self._display))
         pages = await asyncio.gather(
             *(
                 self._service.search(server=[ioc], **selector.query(), page_size=_HEALTH_PAGE_SIZE)
@@ -582,24 +599,6 @@ class Facts:
         )
         failed = [page["reason"] for page in pages if page["outcome"] == "unavailable"]
         return health, failed[0] if failed and not health else no_health, engineer
-
-    def _health_suffixes(self) -> dict[str, str]:
-        """The record-name suffix of each IOC health role: ``display.server_health_suffixes``.
-
-        A mapping of role to suffix; anything else, or a mapping naming no
-        known role, answers the default: each role but the engineer's, ended
-        by its signal's own word.
-        """
-        value = self._display.get("server_health_suffixes")
-        if isinstance(value, Mapping):
-            listed = {
-                role: suffix
-                for role, suffix in value.items()
-                if role in SIMULATED_SIGNALS and isinstance(suffix, str) and suffix
-            }
-            if listed:
-                return listed
-        return {role: signal for role, signal in SIMULATED_SIGNALS.items() if signal != ENGINEER}
 
     # -- small helpers ---------------------------------------------------
 

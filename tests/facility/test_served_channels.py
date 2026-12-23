@@ -23,7 +23,7 @@ from osprey.facility.settings import (
     fill_facility_settings,
 )
 from osprey_connectors.types import (
-    LIVE_STANDIN,
+    STANDIN,
     TARGET_STANDIN,
     VIRTUAL_ACCELERATOR,
     configured_targets,
@@ -117,9 +117,7 @@ def test_the_probe_is_the_first_readback_the_served_simulator_holds(built: dict)
 
 def test_the_stand_in_proves_the_channel_the_simulator_proves(built: dict) -> None:
     connector = built["config"]["control_system"]["connector"]
-    assert (
-        connector[LIVE_STANDIN]["probe_channel"] == connector[VIRTUAL_ACCELERATOR]["probe_channel"]
-    )
+    assert connector[STANDIN]["probe_channel"] == connector[VIRTUAL_ACCELERATOR]["probe_channel"]
 
 
 def test_the_freshness_check_watches_the_first_readback(built: dict) -> None:
@@ -184,7 +182,7 @@ def test_no_archive_block_gets_no_health_check() -> None:
 def test_a_device_assigned_channel_of_an_unserved_model_is_out_of_scope() -> None:
     document = {
         "models": [
-            {"name": "ON", "wiring": [{"address": "Z:RB"}]},
+            {"name": "ON", "wiring": [{"reads": [{"address": "Z:RB"}]}]},
             {"name": "OFF", "wiring": []},
         ],
         "devices": [{"id": "OFF/D", "model": "OFF"}],
@@ -196,7 +194,7 @@ def test_a_device_assigned_channel_of_an_unserved_model_is_out_of_scope() -> Non
 
 def test_a_channel_in_no_model_is_served_by_the_texture() -> None:
     document = {
-        "models": [{"name": "ON", "wiring": [{"address": "Z:RB"}]}],
+        "models": [{"name": "ON", "wiring": [{"reads": [{"address": "Z:RB"}]}]}],
         "channels": [_channel("Z:RB"), _channel("A:RB")],
     }
     assert _fill(document, {"simulation.models": ["ON"]})[VA_PROBE_KEY] == "A:RB"
@@ -204,7 +202,7 @@ def test_a_channel_in_no_model_is_served_by_the_texture() -> None:
 
 def test_with_no_physics_served_every_channel_is_in_scope() -> None:
     document = {
-        "models": [{"name": "OFF", "wiring": [{"address": "A:RB"}]}],
+        "models": [{"name": "OFF", "wiring": [{"reads": [{"address": "A:RB"}]}]}],
         "channels": [_channel("A:RB"), _channel("B:RB")],
     }
     assert _fill(document, {"simulation.models": []})[VA_PROBE_KEY] == "A:RB"
@@ -213,8 +211,8 @@ def test_with_no_physics_served_every_channel_is_in_scope() -> None:
 def test_the_profile_states_the_served_models_over_the_render() -> None:
     document = {
         "models": [
-            {"name": "ON", "wiring": [{"address": "Z:RB"}]},
-            {"name": "OFF", "wiring": [{"address": "A:RB"}]},
+            {"name": "ON", "wiring": [{"reads": [{"address": "Z:RB"}]}]},
+            {"name": "OFF", "wiring": [{"reads": [{"address": "A:RB"}]}]},
         ],
         "channels": [_channel("A:RB"), _channel("Z:RB")],
     }
@@ -237,5 +235,5 @@ def test_hello_world_derives_its_simulator_probe_and_declares_no_stand_in(
     readbacks = [str(c["id"]) for c in facility["channels"] if _is_readback(c)]
     assert probe == min(readbacks)
     assert "archiver" not in ((config.get("health") or {}).get("categories") or {})
-    assert LIVE_STANDIN not in config["control_system"]["connector"]
+    assert STANDIN not in config["control_system"]["connector"]
     assert TARGET_STANDIN not in configured_targets(config["control_system"])

@@ -13,7 +13,9 @@
  * A binding's `matcher` is what its handler installs, and it can claim a
  * chord on more platforms than the hint advertises: `terminal-copy` claims
  * Ctrl+Shift+C everywhere — on macOS too, where xterm would otherwise send
- * it as ^C — while the macOS hint names ⌘C.
+ * it as ^C — while the macOS hint names ⌘C. A matcher whose chord differs by
+ * platform (`theme-toggle`, `palette`, `settings`) reads the platform when it
+ * is called.
  *
  * This module is a leaf: it imports only `platform.js`, read at call time
  * (never cached at import) so a test can flip the platform per case.
@@ -52,6 +54,46 @@ function isSidebarToggle(event) {
   return event.key === '\\';
 }
 
+/**
+ * Whether the event's key is `letter`, in either case.
+ * @param {KeyboardEvent} event
+ * @param {string} letter  lower case
+ * @returns {boolean}
+ */
+function isLetter(event, letter) {
+  return event.key === letter || event.key === letter.toUpperCase();
+}
+
+/**
+ * Cmd+Shift+L on macOS, Ctrl+Shift+L elsewhere, and no other modifier.
+ * @type {KeyMatcher}
+ */
+function isThemeToggle(event) {
+  if (event.type !== 'keydown' || !event.shiftKey || event.altKey) return false;
+  const mac = isMacPlatform();
+  if (mac ? !event.metaKey || event.ctrlKey : !event.ctrlKey || event.metaKey) return false;
+  return isLetter(event, 'l');
+}
+
+/**
+ * Cmd+K on macOS, Ctrl+K elsewhere. palette-boot.js adds its own condition:
+ * outside macOS the terminal keeps Ctrl+K (readline's kill-line).
+ * @type {KeyMatcher}
+ */
+function isPalette(event) {
+  if (event.type !== 'keydown') return false;
+  return (isMacPlatform() ? event.metaKey : event.ctrlKey) && isLetter(event, 'k');
+}
+
+/**
+ * Cmd+, on macOS, Ctrl+, elsewhere, without Shift or Alt.
+ * @type {KeyMatcher}
+ */
+function isSettings(event) {
+  if (event.type !== 'keydown' || event.shiftKey || event.altKey) return false;
+  return (isMacPlatform() ? event.metaKey : event.ctrlKey) && event.key === ',';
+}
+
 /** @type {Readonly<Record<string, KeyBinding>>} */
 export const KEY_BINDINGS = Object.freeze({
   'terminal-copy': {
@@ -64,6 +106,21 @@ export const KEY_BINDINGS = Object.freeze({
     key: '\\',
     mac: { hint: '⌘\\', matcher: isSidebarToggle },
     other: { hint: 'Ctrl+\\', matcher: isSidebarToggle },
+  },
+  'theme-toggle': {
+    matcher: isThemeToggle,
+    mac: { hint: '⌘⇧L', matcher: isThemeToggle },
+    other: { hint: 'Ctrl+Shift+L', matcher: isThemeToggle },
+  },
+  palette: {
+    matcher: isPalette,
+    mac: { hint: '⌘K', matcher: isPalette },
+    other: { hint: 'Ctrl+K', matcher: isPalette },
+  },
+  settings: {
+    matcher: isSettings,
+    mac: { hint: '⌘,', matcher: isSettings },
+    other: { hint: 'Ctrl+,', matcher: isSettings },
   },
 });
 

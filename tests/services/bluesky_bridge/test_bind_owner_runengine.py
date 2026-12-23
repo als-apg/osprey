@@ -32,21 +32,31 @@ than the account the process runs as.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from bluesky import RunEngine
+from bluesky import Msg, RunEngine
 from bluesky import plan_stubs as bps
-from bluesky.utils import FailedStatus
+from bluesky import plans as bp
+from bluesky.utils import FailedStatus, RunEngineInterrupted
 from pydantic import BaseModel, ConfigDict
 
 from osprey.services.bluesky_bridge import qserver_startup
-from osprey.services.bluesky_bridge.devices.connector import ConnectorSettable
-from osprey.services.bluesky_bridge.plan_fields import MovableChannel
+from osprey.services.bluesky_bridge.devices.connector import (
+    PRESS_VALUE,
+    ConnectorPositioner,
+    ConnectorSettable,
+    ConnectorTriggerable,
+)
+from osprey.services.bluesky_bridge.plan_fields import MovableChannel, TriggeredChannel
+from osprey.services.bluesky_bridge.preflight import PositionerStopError
 from osprey.services.bluesky_bridge.session_upload import install_session_plan
 from osprey_connectors import control_context, posture_store
+from osprey_connectors.command import CommandAct
 from osprey_connectors.errors import ChannelWriteBlockedError
 from osprey_connectors.posture_store import (
     NO_OWNER,
@@ -131,7 +141,7 @@ def _write_probe_plan(devices: Any, params: Any) -> Iterator[Any]:
     yield from bps.mv(devices[params.motor], params.setpoint)
 
 
-_SESSION_SOURCE = f'''PLAN_METADATA = {{"name": {_PLAN_NAME!r}}}
+_SESSION_SOURCE = f'''PLAN_METADATA = {{"name": {_PLAN_NAME!r}, "writes": True}}
 
 from bluesky import plan_stubs as bps
 from pydantic import BaseModel, ConfigDict
@@ -205,6 +215,7 @@ def _catalog_wrapper(device: ConnectorSettable) -> Callable[..., Iterator[Any]]:
             "schema": _Params,
             "plan": staticmethod(_write_probe_plan),
             "description": "A stub plan that drives one channel.",
+            "metadata": SimpleNamespace(writes=True),
         },
     )()
     return qserver_startup._make_plan_function(spec, devices={_DEVICE_NAME: device})
@@ -342,3 +353,219 @@ def test_the_same_plan_is_permitted_for_an_owner_the_store_does_not_narrow(
 
     assert connector.write_owners == [_UNNARROWED_OWNER]
     assert connector.readbacks[_CHANNEL] == _SETPOINT
+
+
+# --- a trigger's write, for the owner the run carries -----------------------
+
+_COMMAND = "ES1:MCA01:ACQ"
+_STATUS = "ES1:MCA01:ACQ_STATUS"
+_DETECTOR_NAME = "mca"
+
+
+class _TriggerParams(BaseModel):
+    """A plan schema declaring the one command the plan triggers."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    detector: TriggeredChannel = _DETECTOR_NAME
+
+
+def _trigger_probe_plan(devices: Any, params: Any) -> Iterator[Any]:
+    """Trigger the declared command once and record it, in a run of its own."""
+    yield from bp.count([devices[params.detector]])
+
+
+_TRIGGER_SESSION_SOURCE = f'''PLAN_METADATA = {{"name": {_PLAN_NAME!r}, "writes": True}}
+
+from bluesky import plans as bp
+from pydantic import BaseModel, ConfigDict
+
+from osprey.services.bluesky_bridge.plan_fields import TriggeredChannel
+
+
+class PARAMS(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    detector: TriggeredChannel = {_DETECTOR_NAME!r}
+
+
+def build_plan(devices, params):
+    """Trigger the declared command once and record it, in a run of its own."""
+    yield from bp.count([devices[params.detector]])
+'''
+
+
+def _trigger_wrapper(kind: str, device: ConnectorTriggerable) -> Callable[..., Iterator[Any]]:
+    if kind == "session":
+        namespace: dict[str, Any] = {"__name__": "__main__", _DETECTOR_NAME: device}
+        return install_session_plan(namespace, _PLAN_NAME, _TRIGGER_SESSION_SOURCE)
+    spec = type(
+        "_Spec",
+        (),
+        {
+            "name": _PLAN_NAME,
+            "schema": _TriggerParams,
+            "plan": staticmethod(_trigger_probe_plan),
+            "description": "A stub plan that triggers one command.",
+            "metadata": SimpleNamespace(writes=True),
+        },
+    )()
+    return qserver_startup._make_plan_function(spec, devices={_DETECTOR_NAME: device})
+
+
+@pytest.mark.parametrize("kind", ["catalog", "session"])
+def test_a_trigger_write_is_decided_for_the_bound_owner(
+    kind: str, control_context_tree: Path
+) -> None:
+    """The command a trigger writes is written from the task ``fire`` runs in,
+    so the owner has to reach it as context, and the store answers for that
+    owner: on for one, the act runs; off for the other, nothing is written."""
+    record_for(control_context_tree, _OWNER, on=True)
+    record_for(control_context_tree, _UNNARROWED_OWNER, on=True)
+    turn_off_for(control_context_tree, _UNNARROWED_OWNER)
+
+    connector = _GatedConnector()
+    connector.readbacks[_STATUS] = 0
+    connector.responses[_COMMAND] = (_STATUS, [1, 0])
+    device = ConnectorTriggerable(
+        connector, _COMMAND, _STATUS, idle=0, timeout_s=5.0, name=_DETECTOR_NAME
+    )
+    plan_function = _trigger_wrapper(kind, device)
+    run_engine = RunEngine(context_managers=[])
+
+    run_engine(plan_function(**{RESERVED_OWNER_KWARG: _OWNER}))
+    with pytest.raises(FailedStatus, match="switch_off"):
+        run_engine(plan_function(**{RESERVED_OWNER_KWARG: _UNNARROWED_OWNER}))
+
+    assert connector.write_owners == [_OWNER, _UNNARROWED_OWNER]
+    assert [(address, value) for address, value, _kwargs in connector.write_calls] == [
+        (_COMMAND, 1)
+    ]
+
+
+# --- a positioner's stop, for the owner of the move -------------------------
+
+_MOVE = "ES1:STAGE:MOVE"
+_MOVE_STATUS = "ES1:STAGE:MOVE_STATUS"
+_STOP = "ES1:STAGE:STOP"
+
+
+class _StageConnector(_GatedConnector):
+    """The gated connector with a stage: its start command's status leaves idle
+    and never returns, so a move stays unfinished until it is stopped."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.readbacks[_MOVE_STATUS] = 0
+        self.responses[_MOVE] = (_MOVE_STATUS, [1])
+        self.started = asyncio.Event()
+
+    async def write_channel_checked(self, channel_address: str, value: Any, **kwargs: Any):
+        result = await super().write_channel_checked(channel_address, value, **kwargs)
+        if channel_address == _MOVE:
+            self.started.set()
+        return result
+
+
+def _stage(connector: _StageConnector) -> ConnectorPositioner:
+    return ConnectorPositioner(
+        connector,
+        _CHANNEL,
+        started_by=CommandAct(_MOVE, _MOVE_STATUS, 0, 30.0),
+        stopped_by=_STOP,
+        name=_DEVICE_NAME,
+    )
+
+
+def _a_move_left_unfinished(
+    positioner: ConnectorPositioner, connector: _StageConnector, then: Callable[[], None]
+) -> Iterator[Any]:
+    """Start a move as the owner, call ``then`` once its start is written, and end the plan.
+
+    The binding is reset when the plan ends, before the RunEngine stops what
+    the run moved.
+    """
+    with posture_store.bind_owner({RESERVED_OWNER_KWARG: _OWNER}):
+        yield from bps.abs_set(positioner, _SETPOINT)
+        yield Msg("wait_for", None, [connector.started.wait])
+        then()
+
+
+def test_the_stop_is_written_as_the_owner_of_the_move(control_context_tree: Path) -> None:
+    record_for(control_context_tree, _OWNER, on=True)
+    connector = _StageConnector()
+    positioner = _stage(connector)
+
+    RunEngine(context_managers=[])(_a_move_left_unfinished(positioner, connector, lambda: None))
+
+    assert current_owner() is NO_OWNER
+    assert connector.write_owners == [_OWNER, _OWNER, _OWNER]
+    assert connector.write_calls[-1] == (_STOP, PRESS_VALUE, {})
+    assert positioner.stop_outcome is not None
+    assert positioner.stop_outcome.state == "written"
+
+
+def test_a_stop_refused_by_the_owners_switch_is_kept_as_the_outcome(
+    control_context_tree: Path,
+) -> None:
+    record_for(control_context_tree, _OWNER, on=True)
+    connector = _StageConnector()
+    positioner = _stage(connector)
+
+    RunEngine(context_managers=[])(
+        _a_move_left_unfinished(
+            positioner, connector, lambda: turn_off_for(control_context_tree, _OWNER)
+        )
+    )
+
+    assert connector.write_owners == [_OWNER, _OWNER, _OWNER]
+    assert [address for address, _value, _kwargs in connector.write_calls] == [_CHANNEL, _MOVE]
+    outcome = positioner.stop_outcome
+    assert outcome is not None
+    assert outcome.state == "refused"
+    assert outcome.reason is not None and "switch_off" in outcome.reason
+
+
+def test_an_abort_with_a_refused_stop_ends_the_run_naming_it(control_context_tree: Path) -> None:
+    """OSPREY aborts a run by pausing it, then aborting the paused run.
+
+    The pause stops the positioner mid-move and its stop is refused, the
+    owner's switch being off by then; the abort ends the run with the error
+    that names the positioner and its stop.
+    """
+    record_for(control_context_tree, _OWNER, on=True)
+    connector = _StageConnector()
+    positioner = _stage(connector)
+
+    def move_then_pause(devices: Any, params: Any) -> Iterator[Any]:
+        yield from bps.abs_set(devices[params.motor], params.setpoint)
+        yield Msg("wait_for", None, [connector.started.wait])
+        turn_off_for(control_context_tree, _OWNER)
+        yield Msg("pause")
+
+    spec = type(
+        "_Spec",
+        (),
+        {
+            "name": _PLAN_NAME,
+            "schema": _Params,
+            "plan": staticmethod(move_then_pause),
+            "description": "A stub plan that pauses mid-move.",
+            "metadata": SimpleNamespace(writes=True),
+        },
+    )()
+    plan_function = qserver_startup._make_plan_function(spec, devices={_DEVICE_NAME: positioner})
+    run_engine = RunEngine(context_managers=[])
+    with pytest.raises(RunEngineInterrupted):
+        run_engine(plan_function(**{RESERVED_OWNER_KWARG: _OWNER}))
+    assert run_engine.state == "paused"
+
+    with pytest.raises(PositionerStopError) as error:
+        run_engine.abort()
+
+    assert run_engine.state == "idle"
+    assert str(error.value).startswith(
+        f"{_CHANNEL} may still be moving: its stop {_STOP} was refused: "
+    )
+    assert "switch_off" in str(error.value)
+    assert [address for address, _value, _kwargs in connector.write_calls] == [_CHANNEL, _MOVE]

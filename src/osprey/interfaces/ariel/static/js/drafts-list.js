@@ -166,6 +166,6 @@ export function renderDrafts(body, isCurrent) {
     bound.add(body);
   }
   unsubscribe ??= subscribe(onStoreChange);
-  body.innerHTML = renderLoading('Loading drafts...');
+  body.innerHTML = renderLoading('Loading drafts');
   load();
 }

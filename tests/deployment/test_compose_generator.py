@@ -48,7 +48,6 @@ from osprey.deployment.compose_generator import (
     _host_dial_address,
     derived_compose_dirs,
     find_existing_compose_files,
-    guarded_run_relpath,
     prepare_compose_files,
     resolve_project_name,
     resolve_upstream_images,
@@ -59,13 +58,14 @@ from osprey.deployment.control_identity import (
     CONTROL_IDENTITY_CONTAINER_DIR,
     CONTROL_IDENTITY_CONTAINER_PATH,
 )
-from osprey.deployment.errors import DeploymentPreconditionError
+from osprey.deployment.errors import DeploymentPreconditionError, DevModeUnavailableError
 from osprey.deployment.members import WORKSPACE_MEMBERS
 from osprey.deployment.upstream_images import UPSTREAM_IMAGES
 from osprey.deployment.web_terminals.render import render_web_terminals
 from osprey.port_layout import CA_DEFAULT_PORT, default_port, layout_ports, resolve_port_base
 from osprey_connectors.workspace import DEFAULT_AGENT_DATA_BASE_DIR, RENDERED_CONFIG_RELPATH
-from tests._preset_data import bundle_data_root
+from tests._preset_data import bundle_source_root
+from tests._queueserver_context import queueserver_context
 from tests._renders import tier_render
 from tests._scoped_stdlib import scoped
 from tests.deployment.web_terminals.test_golden_render import EXAMPLE_CONFIG
@@ -89,7 +89,7 @@ def _create_project(manager: TemplateManager, **kwargs) -> Path:
 
     bundle = kwargs.setdefault("data_bundle", "demo")
     preset = bundle.replace("_", "-")
-    kwargs.setdefault("data_root", bundle_data_root(bundle))
+    kwargs.setdefault("repo_root", bundle_source_root(bundle))
     project = manager.create_project(**kwargs)
     profile, _preset_dir = resolve_build_profile(None, preset=preset)
     config_update_fields(project / "config.yml", profile.config)
@@ -157,10 +157,13 @@ def test_copy_service_templates_copies_root_when_no_services(tmp_path: Path) -> 
 
     result = _copy_service_templates(tmp_path)
 
-    # The agent record is derived and always deployed, so its template is the
-    # one service template a project with no deployed_services still gets.
-    assert result == 1, "only the agent-record template should be copied"
+    # The agent record is derived and always deployed, and the archive job's
+    # template travels with every project (whether it is rendered is decided at
+    # the render): the two service templates a project with no
+    # deployed_services still gets.
+    assert result == 2, "only the agent-record and archive-job templates should be copied"
     assert (tmp_path / "services" / "agent_record" / "docker-compose.yml.j2").is_file()
+    assert (tmp_path / "services" / "archive_job" / "docker-compose.yml.j2").is_file()
     root_template = tmp_path / "services" / "docker-compose.yml.j2"
     assert root_template.is_file(), (
         "root services/docker-compose.yml.j2 must be copied even when "
@@ -217,7 +220,7 @@ def test_prepare_compose_files_names_a_shared_template_once(
 ) -> None:
     """A stand-in is a second instance of the VA, so one file describes both.
 
-    ``services.live_standin`` declares the same ``path`` as
+    ``services.standin`` declares the same ``path`` as
     ``services.virtual_accelerator``, and the render walks
     ``deployed_services``: without a first-seen dedupe it hands back that one
     compose file once per instance. Every caller passes the list on as-is, and
@@ -237,9 +240,9 @@ def test_prepare_compose_files_names_a_shared_template_once(
                         "path": "./services/virtual_accelerator",
                         "port": 5064,
                     },
-                    "live_standin": {"path": "./services/virtual_accelerator", "port": 5074},
+                    "standin": {"path": "./services/virtual_accelerator", "port": 5074},
                 },
-                "deployed_services": ["virtual_accelerator", "live_standin"],
+                "deployed_services": ["virtual_accelerator", "standin"],
             },
             handle,
         )
@@ -259,7 +262,7 @@ def test_prepare_compose_files_names_a_shared_template_once(
     # The one file still describes both containers; agent-record publishes its own.
     assert {binding.service for binding in bindings} == {
         "virtual-accelerator",
-        "live-standin",
+        "standin",
         "agent-record",
     }
 
@@ -293,14 +296,13 @@ def test_copy_service_templates_root_always_present_with_valid_pkg_services(
 #
 # The worker container runs a headless agent that needs the LLM provider key.
 # Its startup hook (``inject_provider_env``) resolves it from the process
-# environment, so the worker compose service declares ``env_file: ./.env``
-# — read by the compose CLI on the HOST (as the file's owner) and injected
-# into the container environment. This works even though the project ``.env``
-# is deliberately 0600 and the worker runs as non-root ``osprey``: the
-# container itself never opens the file, so a uid mismatch can't EACCES it
-# (unlike a bind mount, which the non-root process must open itself). Gated
-# on ``.env`` existence — an ``env_file:`` entry whose path is missing errors
-# ``compose up`` outright.
+# environment, so the worker compose service declares
+# ``env_file: .env.dispatch-worker`` — the allowlisted file ``osprey build``
+# and ``osprey up`` generate from the env chain, never a chain file itself.
+# The compose CLI reads it on the HOST (as the file's owner) and injects it
+# into the container environment, so the 0600 file works although the worker
+# runs as non-root ``osprey`` (unlike a bind mount, which the non-root process
+# must open itself).
 # ---------------------------------------------------------------------------
 
 # The worker container runs the full PROJECT image, whose layout bakes the
@@ -370,20 +372,6 @@ def _render_worker_template(
 
 #: Path of the dispatcher's compose template, from the packaged templates root.
 _DISPATCHER_TEMPLATE = "services/event_dispatcher/docker-compose.yml.j2"
-
-
-def _control_identity_context() -> dict[str, Any]:
-    """The control-identity keys ``_inject_project_metadata`` injects, for hand-built ctx.
-
-    Every bluesky lane's queueserver renames root to its lane identity before
-    ``start-re-manager`` runs, so the template reads both keys with no fallback:
-    a context without them is not a render any deploy produces.
-    """
-    return {
-        "control_identity_container_path": CONTROL_IDENTITY_CONTAINER_PATH,
-        "control_identity_container_dir": CONTROL_IDENTITY_CONTAINER_DIR,
-        "lane_control_identities": {lane: lane_control_identity(lane) for lane in LANE_KEYS},
-    }
 
 
 def _image_defaults(project_name: str = "p") -> dict[str, str]:
@@ -485,31 +473,15 @@ def test_worker_does_not_build_shared_image() -> None:
     )
 
 
-def test_worker_template_declares_env_file_when_present() -> None:
-    rendered = _render_worker_template(env_present=True)
-    assert "env_file:" in rendered and _ENV_FILE_LINE in rendered, (
-        "dispatch worker must declare env_file: ./.env so the agent can "
-        "authenticate to the LLM provider"
-    )
-    assert f"/app/{_WORKER_PROJECT_NAME}/.env" not in rendered, (
-        "the project .env must not be bind-mounted into the container — the "
-        "non-root worker can't open a 0600 file owned by a different uid"
-    )
-
-
+_WORKER_ENV_FILE = ".env.dispatch-worker"
 _RECORD_LOGIN = ".env.agent-record.login.dispatch-worker-1"
 
 
-def test_worker_template_omits_env_file_when_absent() -> None:
-    """No chain file is listed when the project has no .env.
+def _assert_worker_reads_no_chain_file(env_file: list[str]) -> None:
+    from osprey_connectors.dotenv import ENV_CHAIN_FILENAMES
 
-    An ``env_file:`` entry pointing at a missing path errors ``compose up``.
-    The worker's agent-record login is the one entry left: ``osprey build``
-    writes it before the file is rendered.
-    """
-    rendered = _render_worker_template(env_present=False)
-    assert _ENV_FILE_LINE not in rendered
-    assert _worker_service(rendered)["env_file"] == [_RECORD_LOGIN]
+    names = {Path(entry).name for entry in env_file}
+    assert not names & set(ENV_CHAIN_FILENAMES), env_file
 
 
 def test_inject_project_metadata_flags_env_presence(
@@ -1122,6 +1094,39 @@ def test_va_state_mount_matches_the_scenario_state_dir(
     assert (tmp_path / source).resolve() == resolve_simulation_state_dir(config, tmp_path).resolve()
 
 
+@pytest.mark.parametrize(
+    "relocation",
+    [
+        pytest.param({}, id="default"),
+        pytest.param({"agent_data": {"base_dir": "./scratch-data"}}, id="relocated-agent-data"),
+        pytest.param({"simulation": {"state_dir": "run/scenarios"}}, id="explicit-state-dir"),
+    ],
+)
+def test_each_va_instance_mounts_the_state_dir_its_own_set_is_written_to(
+    tmp_path: Path, relocation: dict[str, Any]
+) -> None:
+    """Two instances, two mounts, each the directory ``sim apply`` writes for its target."""
+    from osprey.simulation.targets import target_state_dir
+
+    config: dict[str, Any] = {
+        "project_root": str(tmp_path),
+        "services": {
+            "virtual_accelerator": {"port": 5064},
+            "standin": {"path": "./services/virtual_accelerator", "port": 5074},
+        },
+        "deployed_services": ["virtual_accelerator", "standin"],
+        **relocation,
+    }
+    rendered = _render_va_template(config)
+    sources = re.findall(r"- (\S+):/state/simulation:ro", rendered)
+
+    assert [(tmp_path / source).resolve() for source in sources] == [
+        target_state_dir(config, tmp_path, "va").resolve(),
+        target_state_dir(config, tmp_path, "standin").resolve(),
+    ]
+    assert sources[0] != sources[1]
+
+
 # The worker process reads OSPREY config directly (get_facility_timezone while
 # building the agent system prompt) with CWD=/app (the image WORKDIR), so without
 # CONFIG_FILE it falls back to /app/config.yml and every dispatch errors with
@@ -1665,31 +1670,27 @@ def test_render_carries_no_deploy_timestamp() -> None:
     assert "deployed_at" not in injected["osprey_labels"]
 
 
-def test_worker_env_file_lists_the_whole_chain_in_precedence_order() -> None:
-    """Both chain files are delivered, lowest precedence first.
+@pytest.mark.parametrize(
+    ("env_present", "env_chain"),
+    [(True, _ENV_CHAIN_BOTH), (False, ["./.env.shared"]), (True, ["./.env"]), (False, [])],
+    ids=["shared-and-local", "shared-only", "local-only", "empty"],
+)
+def test_worker_env_file_is_the_same_whatever_chain_the_repo_carries(
+    env_present: bool, env_chain: list[str]
+) -> None:
+    """No chain member reaches the worker, whichever members exist.
 
-    Compose lets a later ``env_file:`` entry win on any key an earlier one also
-    sets, so the order IS the precedence — reversing it would let a committed
-    default overwrite the local secret it exists to be overridden by.
+    The worker's environment is the generated ``.env.dispatch-worker`` (built
+    from the chain by allowlist) and its agent-record login, nothing more.
     """
-    rendered = _render_worker_template(env_present=True, env_chain=_ENV_CHAIN_BOTH)
-    assert _worker_service(rendered)["env_file"] == [*_ENV_CHAIN_BOTH, _RECORD_LOGIN]
-    assert "env_file:\n      - ./.env.shared\n      - ./.env\n" in rendered
-
-
-def test_worker_env_file_lists_only_the_chain_files_that_exist() -> None:
-    """A shared-only chain lists exactly that file.
-
-    The list can only name files present at render time: an ``env_file:`` entry
-    whose path is missing errors ``compose up`` outright.
-    """
-    rendered = _render_worker_template(env_present=False, env_chain=["./.env.shared"])
-    assert _worker_service(rendered)["env_file"] == ["./.env.shared", _RECORD_LOGIN]
-
-
-def test_worker_env_file_block_is_absent_for_an_empty_chain() -> None:
-    rendered = _render_worker_template(env_present=False, env_chain=[])
-    assert _worker_service(rendered)["env_file"] == [_RECORD_LOGIN]
+    rendered = _render_worker_template(env_present=env_present, env_chain=env_chain)
+    env_file = _worker_service(rendered)["env_file"]
+    assert env_file == [_WORKER_ENV_FILE, _RECORD_LOGIN]
+    _assert_worker_reads_no_chain_file(env_file)
+    assert _ENV_FILE_LINE not in rendered
+    # No env file is bind-mounted: the non-root worker cannot open a 0600 file
+    # owned by a different uid.
+    assert f"/app/{_WORKER_PROJECT_NAME}/.env" not in rendered
 
 
 def test_dev_wheel_build_uses_sys_executable(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1748,7 +1749,7 @@ def _render_bluesky_template(
         "upstream_images": resolve_upstream_images({}),
         "osprey_ports": _layout_ports_for(),
         "osprey_version": "",
-        **_control_identity_context(),
+        **queueserver_context(),
     }
     # control_system is omitted by default (matching every pre-existing call
     # site below). The template reads each lane's posture from
@@ -1910,13 +1911,17 @@ def test_bluesky_template_omits_channel_limits_mount_when_writes_disabled() -> N
     assert "channel_limits.json" not in rendered_default
 
 
-def test_bluesky_permissions_file_allows_only_preview_plan(tmp_path: Path) -> None:
-    """The staged ``user_group_permissions.yaml`` must name exactly one
-    allowed function, ``preview_plan`` — the read-only pre-flight trajectory
-    summary — in every user group it defines. Everything else `function_execute`
-    could otherwise reach (arbitrary worker-namespace callables, outside the
-    plan path and the connector's reference monitor) must stay denied; this is
-    the one deliberate, documented exception carved out of that deny-all gate.
+def test_bluesky_permissions_file_allows_only_preview_plan_and_describe_devices(
+    tmp_path: Path,
+) -> None:
+    """The staged ``user_group_permissions.yaml`` must name exactly two
+    allowed functions, ``preview_plan`` (the read-only pre-flight trajectory
+    summary) and ``describe_devices`` (what each plan device is and records,
+    read from its class and its description), in every user group it defines.
+    Everything else `function_execute` could otherwise reach (arbitrary
+    worker-namespace callables, outside the plan path and the connector's
+    reference monitor) must stay denied; these are the two deliberate,
+    documented exceptions carved out of that deny-all gate.
 
     The file is shipped verbatim (not Jinja-rendered) and bind-mounted
     read-only at ``/app/qserver/user_group_permissions.yaml`` (see the
@@ -1925,21 +1930,23 @@ def test_bluesky_permissions_file_allows_only_preview_plan(tmp_path: Path) -> No
     staging ``test_chat_bridge_template_is_bundled_into_a_declaring_project``
     checks for presence.
     """
+    from osprey.services.bluesky_bridge import qserver_startup
+
     _write_config(tmp_path, deployed_services=["bluesky"])
-    # bluesky, plus the always-bundled agent record.
-    assert _copy_service_templates(tmp_path) == 2
+    # bluesky, plus the always-bundled agent record and archive job.
+    assert _copy_service_templates(tmp_path) == 3
 
     permissions_path = tmp_path / "services" / "bluesky" / "user_group_permissions.yaml"
     assert permissions_path.is_file()
     permissions = yaml.safe_load(permissions_path.read_text(encoding="utf-8"))
 
+    expected = [qserver_startup.preview_plan.__name__, qserver_startup.describe_devices.__name__]
     user_groups = permissions["user_groups"]
     assert "root" in user_groups, "'root' is queueserver's required preliminary filter"
     for group, entry in user_groups.items():
         allowed_functions = entry["allowed_functions"]
-        assert allowed_functions == ["preview_plan"], (
-            f"'{group}' group must allow exactly one function, 'preview_plan' "
-            f"(the read-only pre-flight trajectory summary) — got {allowed_functions!r}"
+        assert allowed_functions == expected, (
+            f"'{group}' group must allow exactly {expected!r} — got {allowed_functions!r}"
         )
 
 
@@ -2018,9 +2025,8 @@ def test_bluesky_tiled_service_renders_when_enabled() -> None:
     # every render.
     # The three per-argument needles pin the COMMAND paths (catalog.db,
     # files, duckdb target). A single bare "/data/" check would be shorter
-    # but now false-positives on the CURVE certificate bind sources
-    # ("./data/.runtime/bluesky_curve/..."), which have nothing to do with
-    # Tiled.
+    # but false-positives on any bind source under the repo's data tree
+    # ("./data/..."), which has nothing to do with Tiled.
     # Bare "/data" isn't usable anywhere here: it also false-positives on
     # "duckdb:////storage/data.duckdb", whose filename legitimately
     # contains "data" as a substring of "storage".
@@ -2274,7 +2280,7 @@ def test_orm_stack_renders_va_bridge_tiled_and_bluesky_mcp(
     # cannot show: a view that failed to stage leaves a worker that browses
     # plans and runs none.
     staged = _orm_stack.staged_devices_file(project_dir.parent).read_text(encoding="utf-8")
-    assert staged.split("\n", 1)[0] == "schema: osprey.facility.bluesky_devices/1"
+    assert staged.split("\n", 1)[0] == "schema: osprey.facility.bluesky_devices/2"
     staged_correctors, staged_bpms = _orm_stack.staged_devices(project_dir.parent)
     assert staged_correctors, "the staged device file must name the correctors the stack drives"
     assert staged_bpms, "the staged device file must name the BPMs the orm plan reads"
@@ -2289,13 +2295,16 @@ def test_orm_stack_renders_va_bridge_tiled_and_bluesky_mcp(
     assert config["control_system"]["type"] == "virtual_accelerator"
     # The demo preset turns the server fleet view on (`channel_directory.fleet`), and
     # the plan-stack pins leave it as the preset ships it, so its fleet
-    # service runs on the project image beside the agent record.
+    # service runs on the project image beside the preset's panel-builder
+    # application and the agent record.
     assert container_lifecycle._deployed_project_image_services(dict(config)) == [
         "server_fleet",
+        "panel-builder",
         "agent_record",
     ], (
         "on the project image the plan-stack lanes deploy only the preset's server fleet "
-        f"service and the always-deployed agent record: {config.get('deployed_services')}"
+        "service, its panel-builder application and the always-deployed agent record: "
+        f"{config.get('deployed_services')}"
     )
 
     # -- bluesky MCP server enabled in the rendered .mcp.json -------------------
@@ -2739,9 +2748,10 @@ def test_find_service_config_resolves_flat_names_only() -> None:
 # `ariel-postgres` resolvable via an explicit network alias, or every in-network
 # DSN consumer breaks with "could not translate host name".
 # ---------------------------------------------------------------------------
-def _render_postgres_template(project_name: str) -> str:
+def _render_postgres_template(project_name: str, max_connections: int = 100) -> str:
     template = _packaged_compose_template("services/postgresql/docker-compose.yml.j2")
     return template.render(
+        osprey_postgres={"max_connections": max_connections},
         services={"postgresql": {"port_host": 5432}},
         deployment={},
         system={"timezone": "UTC"},
@@ -2806,6 +2816,7 @@ def test_postgres_image_follows_env_config_default_chain() -> None:
         system={"timezone": "UTC"},
         osprey_labels={"project_name": "p", "project_root": "/r/p"},
         osprey_ports=_layout_ports_for(),
+        osprey_postgres={"max_connections": 100},
         upstream_images=resolve_upstream_images({}),
         osprey_version="",
     )
@@ -2919,7 +2930,7 @@ def test_mongodb_block_compression_is_a_knob_on_mongod_argv() -> None:
 def test_mongodb_port_publish_follows_bind_address_and_port_host() -> None:
     """The host publish honors `services.mongodb.port_host` and the deploy-wide
     bind address, defaulting to the store's slot in this deployment's port
-    block — the address the host-side seeder and the agent connector both use.
+    block — the address `osprey up` and the agent connector both use.
 
     The CONTAINER side stays 27017 whatever the base is: ``port_base`` moves
     host ports only, and mongod inside its own namespace is not one.
@@ -3260,11 +3271,13 @@ def _render_service_template(rel_path: str, project_name: str, **overrides: obje
         "deployed_services": [],
         "control_system": {},
         "osprey_simulator_log_sources": simulator_log_mount_sources(),
-        "osprey_guarded_run_mount": {
-            "source": f"./{guarded_run_relpath()}",
-            "target": f"/app/{project_name}/{guarded_run_relpath()}",
+        # Computed per config by the generator; spelled here as the default
+        # layout's answer, one source per simulator instance.
+        "osprey_state_mount_sources": {
+            "virtual_accelerator": f"./{DEFAULT_AGENT_DATA_BASE_DIR}/simulation",
+            "standin": f"./{DEFAULT_AGENT_DATA_BASE_DIR}/simulation/standin",
         },
-        **_control_identity_context(),
+        **queueserver_context(project_name),
     }
     ctx.update(overrides)
     # After the overrides, never before: a caller that hands this helper its own
@@ -3274,7 +3287,22 @@ def _render_service_template(rel_path: str, project_name: str, **overrides: obje
     # Derived by the production producer from the same (possibly overridden)
     # ``deployment`` block, so a test that moves the bind moves the dial too.
     ctx.setdefault("osprey_host_dial_address", _host_dial_address(ctx))
+    # The VA image identity the generator injects, derived from this context's
+    # own facts (after the overrides, for the same reason as the two above).
+    ctx.setdefault("va_image", _va_image_for_context(ctx, project_name))
     return template.render(**ctx)
+
+
+def _va_image_for_context(ctx: dict[str, Any], project_name: str) -> Any:
+    """The ``va_image`` ``_inject_project_metadata`` derives, for a hand-built ctx."""
+    from osprey.deployment.engine_image import va_image_identity_from_config
+
+    return va_image_identity_from_config(
+        {"project_name": project_name, "services": ctx["services"]},
+        dev_wheel_staged=bool(ctx.get("dev_mode")),
+        site_build_args=ctx.get("site_image_build_args") or {},
+        osprey_version=str(ctx["osprey_version"]),
+    )
 
 
 # (template rel-path, compose service key, expected container_name suffix, render overrides)
@@ -4231,6 +4259,8 @@ def _wheel_difference_report(first: Path, second: Path) -> str:
     return "\n".join(lines) or "  (archives differ only in container-level bytes)"
 
 
+# Every hatch-vcs wheel build of the checkout writes its src/*/_version.py.
+@pytest.mark.xdist_group("real-checkout-wheel")
 def test_dev_wheel_build_is_reproducible(tmp_path: Path) -> None:
     """Two dev-wheel builds from identical source yield identical sha256.
 
@@ -4275,7 +4305,10 @@ def test_dev_wheel_build_is_reproducible(tmp_path: Path) -> None:
             # Reset the memo so the second round is a genuinely fresh build, not
             # a copy of the first round's cached wheel.
             _reset_wheel_build_cache()
-            assert _copy_local_framework_for_override(str(out_dir))
+            try:
+                assert _copy_local_framework_for_override(str(out_dir))
+            except DevModeUnavailableError as exc:
+                raise pytest.fail.Exception(str(exc)) from None
             staged = {w.name.split("-")[0]: w for w in out_dir.glob("*.whl")}
             assert sorted(staged) == sorted(
                 ["osprey_framework"] + [m.replace("-", "_") for m in WORKSPACE_MEMBERS]
@@ -5752,6 +5785,17 @@ def test_chat_bridge_mentions_render_on_by_default(bridge: _ChatBridge) -> None:
     assert _bridge_service(bridge)["environment"][f"{bridge.env_prefix}_MENTIONS"] == "true"
 
 
+@pytest.mark.parametrize(
+    ("block", "rendered"),
+    [({}, "true"), ({"progress_card": False}, "false"), ({"progress_card": None}, "true")],
+)
+def test_gchat_bridge_progress_card_renders_off_only_for_false(block: dict, rendered: str) -> None:
+    """A block without the key renders the card on; only an explicit false turns it off."""
+    services = _bridge_services(_GCHAT_BRIDGE, **block)
+    environment = _bridge_service(_GCHAT_BRIDGE, services=services)["environment"]
+    assert environment["GCHAT_PROGRESS_CARD"] == rendered
+
+
 @pytest.mark.parametrize(("value", "rendered"), [(False, "false"), (True, "true"), (None, "true")])
 @pytest.mark.parametrize("bridge", _CHAT_BRIDGES)
 def test_chat_bridge_mentions_render_off_only_for_false(
@@ -6007,8 +6051,8 @@ def test_chat_bridge_template_is_bundled_into_a_declaring_project(
     """
     _write_config(tmp_path, deployed_services=[bridge.config_key])
 
-    # The bridge, plus the always-bundled agent record.
-    assert _copy_service_templates(tmp_path) == 2
+    # The bridge, plus the always-bundled agent record and archive job.
+    assert _copy_service_templates(tmp_path) == 3
 
     service_dir = tmp_path / "services" / bridge.config_key
     assert (service_dir / "docker-compose.yml.j2").is_file()
@@ -7264,7 +7308,7 @@ def test_limits_mount_absent_for_an_unchecked_armed_deployment_whose_file_is_abs
 def test_limits_mount_refuses_when_only_the_armed_target_checks_limits(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The baseline target checks limits while another configured target does not.
+    """The default target checks limits while another configured target does not.
 
     The tier is target-blind, so an ``allowed`` render can write to the VA,
     which checks limits; the lane that opens the database is the VA's, so the
@@ -7494,7 +7538,7 @@ VIEW_RELPATH = "data/bluesky_devices.yml"
 
 #: A view as the build writes it: its schema line, one settable, one readable.
 _VIEW_TEXT = """\
-schema: osprey.facility.bluesky_devices/1
+schema: osprey.facility.bluesky_devices/2
 # Generated by OSPREY.
 settables:
 - name: SR:MAG:HCM:01:CURRENT:SP
@@ -7573,7 +7617,10 @@ def test_the_view_is_staged_byte_equal(tmp_path: Path, devices_facts: list[str])
         "the worker reads the file as a container user that is not the host user "
         "who rendered it, so the mode is set rather than inherited"
     )
-    assert devices_facts == [f"bluesky plan devices: 1 settable / 1 readable from {VIEW_RELPATH}"]
+    assert devices_facts == [
+        f"bluesky plan devices: 1 settable / 0 triggerable / 1 readable / 0 triggered_readable from "
+        f"{VIEW_RELPATH}"
+    ]
 
 
 def test_the_view_is_read_from_the_config_directory(tmp_path: Path) -> None:
@@ -9326,6 +9373,22 @@ def test_connection_ca_bundles_is_empty_for_other_services(tmp_path: Path, sourc
     assert _connection_ca_bundles(config, source_dir) == []
 
 
+@pytest.mark.parametrize("archiver_type", ["mongodb_archiver", "mock_archiver", None])
+def test_connection_ca_bundles_mounts_the_stores_ca_for_its_archive_job(
+    tmp_path: Path, archiver_type: str | None
+) -> None:
+    """The archive job opens the store whatever archiver the agent selects, as
+    the recorder does."""
+    from osprey.deployment.compose_generator import _connection_ca_bundles
+
+    ca = _site_ca(tmp_path)
+    archiver: dict = {"mongodb_archiver": {"host": "localhost", "tls": {"ca_bundle": ca}}}
+    if archiver_type is not None:
+        archiver["type"] = archiver_type
+
+    assert _connection_ca_bundles({"archiver": archiver}, "services/archive_job") == [ca]
+
+
 def test_recorder_block_key_is_the_recorders_own() -> None:
     from osprey.services.archiver_recorder import config as recorder_config
 
@@ -9411,7 +9474,6 @@ def test_inject_project_metadata_carries_control_identity_keys(
     """The container directory the staged script is bound at, the script's path
     inside it, and each lane's identity reach every render context, goldens
     included."""
-    from osprey.bluesky_bridge_connection import LANE_KEYS, lane_control_identity
     from osprey.deployment.compose_generator import _inject_project_metadata
 
     monkeypatch.chdir(tmp_path)

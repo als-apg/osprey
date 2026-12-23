@@ -17,7 +17,6 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import TYPE_CHECKING, TypeGuard
 
-import pandas as pd
 from typing_extensions import override
 
 from osprey_connectors._contract_types import ContractAny
@@ -39,9 +38,10 @@ from osprey_connectors.archiver._timerange import (
 from osprey_connectors.connection import read_connection_settings
 from osprey_connectors.errors import ConnectorUnavailableError
 from osprey_connectors.logger import get_logger
-from osprey_connectors.simulation.archive import waveform_collection
+from osprey_connectors.simulation.archive import REDUCTION_FIELD, waveform_collection
 
 if TYPE_CHECKING:
+    import pandas as pd
     from pymongo import MongoClient
     from pymongo.collection import Collection
 
@@ -155,6 +155,34 @@ def _log_route_once(by_url: bool, store: str) -> None:
         )
     else:
         logger.info(f"MongoDB archiver reaches its store at {store} by `host` and `port`")
+
+
+#: Key of the returned frame's ``attrs`` that names the waveform channels read
+#: back as block means, each with the reduction its documents state.
+_REDUCTIONS_ATTR = "waveform_reductions"
+
+
+def _reductions(stored_as: Mapping[str, list[object]]) -> dict[str, object]:
+    """Each reduced waveform channel's reduction, from how its traces were stored.
+
+    Raises:
+        ValueError: The traces read for one channel were not all stored the
+            same way. One frame column cannot say which trace has which shape,
+            so the read is refused rather than answered with mixed shapes.
+    """
+    reductions: dict[str, object] = {}
+    for channel, kinds in stored_as.items():
+        if len(kinds) > 1:
+            shapes = [
+                kind.get("stored_shape") if isinstance(kind, Mapping) else "whole" for kind in kinds
+            ]
+            raise ValueError(
+                f"waveform channel {channel!r} is stored under more than one reduction in "
+                f"this window (stored shapes {shapes}); read a window that holds one"
+            )
+        if kinds[0] is not None:
+            reductions[channel] = kinds[0]
+    return reductions
 
 
 class MongoDBArchiverConnector(ArchiverConnector):
@@ -499,6 +527,9 @@ class MongoDBArchiverConnector(ArchiverConnector):
 
         Returns:
             The canonical long frame — see :meth:`ArchiverConnector.get_data`.
+            Its ``attrs["waveform_reductions"]`` names every waveform channel
+            whose traces were stored as block means, with the reduction each
+            document states.
 
         Raises:
             RuntimeError: If archiver not connected
@@ -507,10 +538,13 @@ class MongoDBArchiverConnector(ArchiverConnector):
                 connection is lost mid-query; its supervisor rebuilds the
                 connector
             TypeError: If start_date or end_date are not datetime objects
-            ValueError: If channels is empty, data retrieval fails, or a
+            ValueError: If channels is empty, data retrieval fails, a
                 non-raw processing mode is requested for a channel that
-                carries non-numeric values
+                carries non-numeric values, or the window holds traces of one
+                waveform channel stored under more than one reduction
         """
+        import pandas as pd
+
         bound: float = timeout if timeout is not None else self._timeout
 
         self._require_connected()
@@ -544,10 +578,15 @@ class MongoDBArchiverConnector(ArchiverConnector):
             timestamps: dict[str, list[datetime]] = {channel: [] for channel in channels}
             values: dict[str, list[object]] = {channel: [] for channel in channels}
             traced: set[str] = set()
+            # How each trace of a waveform channel was stored: None for a
+            # whole trace, the document's reduction for block means.
+            stored_as: dict[str, list[object]] = {}
             found = 0
             for store in self._stores():
                 is_waveform_store = store is self._waveforms
-                for doc in store.find(query, projection).sort("date", 1):
+                # A waveform document also states how a reduced trace was stored.
+                wanted = {**projection, REDUCTION_FIELD: 1} if is_waveform_store else projection
+                for doc in store.find(query, wanted).sort("date", 1):
                     found += 1
                     doc_date = doc.get("date")
                     if not isinstance(doc_date, datetime):
@@ -561,6 +600,9 @@ class MongoDBArchiverConnector(ArchiverConnector):
                                     raise TypeError(f"no trace stored for waveform {channel!r}")
                                 traced.add(channel)
                                 value = [float(x) for x in value]
+                                reduction = doc.get(REDUCTION_FIELD)
+                                if reduction not in stored_as.setdefault(channel, []):
+                                    stored_as[channel].append(reduction)
                             timestamps[channel].append(doc_date)
                             values[channel].append(value)
 
@@ -582,7 +624,9 @@ class MongoDBArchiverConnector(ArchiverConnector):
                     # No server-side aggregation to defer to, so every scalar mode —
                     # including "raw" — is binned client-side here.
                     series[channel] = aggregate_series(s, resolved)
-            return long_frame(series)
+            frame = long_frame(series)
+            frame.attrs[_REDUCTIONS_ATTR] = _reductions(stored_as)
+            return frame
 
         try:
             # Use asyncio.wait_for for timeout, asyncio.to_thread for async execution

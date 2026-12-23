@@ -68,7 +68,7 @@ from osprey_connectors.errors import (
 )
 from osprey_connectors.logger import get_logger
 from osprey_connectors.posture_env import is_readonly_run
-from osprey_connectors.types import WRITES_KEY, machine_kind
+from osprey_connectors.types import WRITES_KEY, published_target_kind, target_kind_by_name
 
 logger = get_logger("epics_connector")
 
@@ -1042,9 +1042,10 @@ class EPICSConnector(ControlSystemConnector):
         )
 
         gateways: _Gateways = config.get("gateways") or _Gateways()
-        # The whole write verdict, the same one the reference monitor takes.
+        # The whole write verdict, the same one the reference monitor takes;
+        # for a process with no owner to ask yet, the terms that name none.
         try:
-            writes_enabled = self._writes_enabled
+            writes_enabled = self._gateway_writes_enabled
         except (FileNotFoundError, KeyError, RuntimeError):
             writes_enabled = False  # Can't tell -> assume the safe (read-only) path
 
@@ -1058,9 +1059,8 @@ class EPICSConnector(ControlSystemConnector):
             # Only a readonly run selects no gateway while a write gateway is
             # configured. Connecting with none would leave Channel Access to
             # search the ambient network, so the run refuses instead.
-            # The kind comes from the configured section, as the pool's refusal
-            # takes it: a readonly run's verdict reads no config, so it would
-            # leave the real machine unnamed.
+            # The section says whether the target resolves; its kind is the
+            # published one (C-KIND), the kind every write verdict names.
             try:
                 from osprey_connectors.config import get_config_value
 
@@ -1068,7 +1068,11 @@ class EPICSConnector(ControlSystemConnector):
             except (FileNotFoundError, RuntimeError):
                 section = {}
             raise ConnectionError(
-                readonly_gateway_refusal(machine_kind(section, self._control_target))
+                readonly_gateway_refusal(
+                    None
+                    if target_kind_by_name(section, self._control_target) is None
+                    else published_target_kind(self._control_target)
+                )
             )
         if gateway_role == "write_access" and not writes_enabled:
             logger.debug(
@@ -1126,9 +1130,11 @@ class EPICSConnector(ControlSystemConnector):
         # settings is dropped for a fresh one rather than left on the old
         # gateway: a read-only run must never ride an earlier connector's write
         # gateway, and a notebook kernel that follows a target switch must
-        # reach the new machine.
+        # reach the new machine. While a connector for another control target
+        # is still connected in this process the connect is refused instead:
+        # the drop would move that connector to this machine.
         self._ca = ca = get_ca_loop()
-        await ca.point_at(ca_env)
+        await ca.point_at(ca_env, self, self._control_target)
         self._ca_bulk()
         self._selected_role = gateway_role if gateway_config else None
         self._write_gateway_configured = bool(write_gateway)
@@ -1288,6 +1294,9 @@ class EPICSConnector(ControlSystemConnector):
         # Channel Access channels belong to the process's CA loop and outlive
         # any one connector; only this connector's cached control fields go.
         self._ca_ctrl.clear()
+        # A disconnected connector no longer pins the process's CA settings.
+        if self._ca is not None:
+            self._ca.release(self)
 
         # Shut the write executor down without waiting: a validation still
         # running finishes within its own bound, and a later connect() builds

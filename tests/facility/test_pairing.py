@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 import yaml
 
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_facility.pairing import (
     FOLLOWED_DEFAULT,
     FOLLOWED_SEED,
@@ -55,6 +56,9 @@ PAIRINGS = {
     ("temperature_hihi_limit_setpoint", "temperature_hihi_limit_readback"),
     ("normalized_strength_setpoint", "normalized_strength_readback"),
     ("kick_angle_setpoint", "kick_angle_readback"),
+    ("position_setpoint", "position_readback"),
+    ("move_command", "move_status"),
+    ("acquire_command", "acquire_status"),
 }
 
 #: The write-side signals no readback of the vocabulary shares a quantity with.
@@ -67,6 +71,7 @@ WRITE_ONLY = {
     "pulsing_command",
     "ramp_rate_setpoint",
     "reset_command",
+    "stop_command",
     "valve_open_command",
 }
 
@@ -414,9 +419,17 @@ def test_a_setpoint_with_no_readback_of_its_quantity_is_its_own_pair(tmp_path: P
 
 def test_a_derived_pair_stop_names_the_explicit_way_out(tmp_path: Path) -> None:
     files = _magnet()
-    files["models.yaml"] = [
-        {"name": "one", "engine": "pyat", "wiring": [{"address": "Q1:SP", "element": "Q1"}]},
-        {"name": "two", "engine": "pyat", "wiring": [{"address": "Q1:RB", "element": "Q1"}]},
+    files["simulation/models.yaml"] = [
+        {
+            "name": "one",
+            "engine": "pyat",
+            "wiring": [{"inputs": [{"address": "Q1:SP"}], "element": "Q1"}],
+        },
+        {
+            "name": "two",
+            "engine": "pyat",
+            "wiring": [{"reads": [{"address": "Q1:RB"}], "element": "Q1"}],
+        },
     ]
     result = _run(tmp_path, files)
     assert result.failed == "records"
@@ -484,7 +497,7 @@ def test_the_demo_pairs_are_the_derived_pairs(tmp_path: Path) -> None:
         }
 
     authored = pairs(stated)
-    assert len(authored) == 677
+    assert len(authored) == 681
     derived_pairs = pairs(derived)
     assert {address: derived_pairs[address] for address in STATED_ONLY} == {
         address: address for address in STATED_ONLY
@@ -514,6 +527,6 @@ def test_view_reader_stamp_a1_holds(
         and channel["pair"] != channel["id"]
         and "pair" in channel["provenance"]["defaults"]
     }
-    named = [entry for entry in model.wiring if entry["address"] in derived]
+    named = [entry for entry in wired_channels(model.wiring) if entry["address"] in derived]
     assert named
     assert {(entry["direction"], entry["engine_role"]) for entry in named} == {("read", "readback")}

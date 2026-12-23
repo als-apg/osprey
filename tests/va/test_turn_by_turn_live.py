@@ -46,7 +46,9 @@ from typing import Any
 
 import pytest
 
+from osprey import repo_layout
 from osprey_connectors_tests._harness._ports import hold_ports, reserved_ports
+from osprey_facility import source_tree
 from tests._builds import FRAMEWORK_CHECKS
 
 pytest.importorskip(
@@ -193,9 +195,9 @@ def _slow_view(root: Path) -> Path:
     from osprey_facility.build import build_facility
     from tests.facility.served_tree import IN_PROCESS_RENDER_CONFIG
 
-    facility_dir = root / "data" / "facility"
+    facility_dir = root / repo_layout.entry("facility").path
     shutil.copytree(FIXTURE, facility_dir)
-    models_path = facility_dir / "models.yaml"
+    models_path = facility_dir / source_tree.path("models")
     models = yaml.safe_load(models_path.read_text(encoding="utf-8"))
     (ring,) = [model for model in models if model["name"] == RING]
     ring["settings"]["pyat"]["turn_by_turn"]["particles"] = SLOW_PARTICLES
@@ -271,8 +273,8 @@ def _serving(root: Path, view_dir: Path, ca_port: str) -> Iterator[_Served]:
             "VA_DATA_DIR": str(view_dir.parent),
             "VA_STATE_DIR": str(state_dir),
             "VA_INSTANCE": INSTANCE,
-            "VA_POLL_INTERVAL_S": str(TICK_S),
-            "VA_FAST_INTERVAL_S": str(FAST_S),
+            "VA_TICK_S": str(TICK_S),
+            "VA_FAST_TICK_S": str(FAST_S),
             "EPICS_PVAS_SERVER_PORT": str(pvas_port),
             "EPICS_PVAS_BROADCAST_PORT": str(pvas_broadcast_port),
             "EPICS_PVAS_AUTO_BEACON_ADDR_LIST": "NO",

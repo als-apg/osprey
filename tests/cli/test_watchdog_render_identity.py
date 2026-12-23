@@ -13,7 +13,7 @@ profile.
 Volatile content, left out of the comparison:
 
 - The image context's copy of the repo's source zone, ``.image/<project>/profile.yml``
-  and ``.image/<project>/watchdogs/``: the operator's own files, verbatim, which
+  and ``.image/<project>/agent/watchdogs/``: the operator's own files, verbatim, which
   differ between a repo with a block and one without because the repo itself does.
   The image's ``build/`` is outside this and compared like the rest.
 - In ``.osprey-manifest.json``: the render's timestamp, the profile fingerprint and
@@ -36,7 +36,8 @@ from typing import Any
 import pytest
 import yaml
 
-from tests._preset_data import copy_bundle_data
+from osprey.settings_sources import SETTINGS_SOURCES_FILENAME, WATCHDOGS_OFF_SECTION
+from tests._preset_data import bundle_source_root
 
 ROOT = Path(__file__).resolve().parents[2]
 TEMPLATE_HOOKS = "src/osprey/templates/claude_code/claude/hooks"
@@ -57,7 +58,7 @@ PORT_RENDER_PATHS = (
     "src/osprey/profiles/config_key_manifest.yml",
 )
 
-SOURCE_ZONE_COPIES = (".image/w/profile.yml", ".image/w/watchdogs/")
+SOURCE_ZONE_COPIES = (".image/w/profile.yml", ".image/w/agent/watchdogs/")
 MANIFEST_NAME = ".osprey-manifest.json"
 VOLATILE_MANIFEST_KEYS = frozenset({"timestamp", "preset_hash", "watchdogs"})
 
@@ -82,7 +83,6 @@ PROFILE: dict[str, Any] = {
     "provider": "anthropic",
     "model": "claude-haiku-4-5",
     "channel_finder_mode": "hierarchical",
-    "data": "data",
     "hooks": ["approval", "turn-state", "memory-guard", "writes-check"],
     "config": {
         "control_system.type": "virtual_accelerator",
@@ -173,12 +173,12 @@ def _apply_port(base: str, worktree: Path, root: Path = ROOT) -> None:
 
 def _write_repo(repo: Path, block: dict[str, Any] | None) -> None:
     """Point *repo* at the profile with *block*, with the source each entry names."""
-    shutil.rmtree(repo / "watchdogs", ignore_errors=True)
+    shutil.rmtree(repo / "agent" / "watchdogs", ignore_errors=True)
     profile = dict(PROFILE)
     if block is not None:
         profile["watchdogs"] = block
         for name in block:
-            directory = repo / "watchdogs" / name
+            directory = repo / "agent" / "watchdogs" / name
             directory.mkdir(parents=True)
             (directory / "instructions.md").write_text(f"Judge as {name}.\n", encoding="utf-8")
     (repo / "profile.yml").write_text(yaml.safe_dump(profile, sort_keys=False), encoding="utf-8")
@@ -217,7 +217,11 @@ def _render(source: Path, repo: Path, block: dict[str, Any] | None) -> dict[str,
         text=True,
     )
     assert done.returncode == 0, f"{done.stdout}\n{done.stderr}"
-    build = repo / "build"
+    return _snapshot(repo / "build")
+
+
+def _snapshot(build: Path) -> dict[str, str]:
+    """The render under *build*: path to content hash, no volatiles."""
     snapshot = {}
     for path in sorted(build.rglob("*")):
         relative = path.relative_to(build).as_posix()
@@ -237,7 +241,7 @@ def _differing(left: dict[str, str], right: dict[str, str]) -> list[str]:
 def repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
     path = tmp_path_factory.mktemp("identity") / "repo"
     path.mkdir()
-    copy_bundle_data(path / "data", "hello_world")
+    shutil.copytree(bundle_source_root("hello_world"), path, dirs_exist_ok=True)
     return path
 
 
@@ -263,9 +267,48 @@ def baseline(repo: Path) -> Iterator[tuple[dict[str, str], Path]]:
         )
 
 
+def _strip_the_section(build: Path) -> set[str]:
+    """Rewrite every sources file without its section, as the build wrote it before.
+
+    Each manifest that checksums a rewritten file is given the new checksum, so a
+    manifest's digest moves only by what the section moved. Returns the
+    ``build/``-relative paths of the sources files that held a section.
+    """
+    renamed: dict[str, str] = {}
+    held = set()
+    for path in sorted(build.rglob(SETTINGS_SOURCES_FILENAME)):
+        before = path.read_bytes()
+        document = json.loads(before)
+        if WATCHDOGS_OFF_SECTION not in document:
+            continue
+        del document[WATCHDOGS_OFF_SECTION]
+        after = (json.dumps(document, indent=2, sort_keys=True) + "\n").encode("utf-8")
+        path.write_bytes(after)
+        renamed[f"sha256:{hashlib.sha256(before).hexdigest()}"] = (
+            f"sha256:{hashlib.sha256(after).hexdigest()}"
+        )
+        held.add(path.relative_to(build).as_posix())
+    for manifest in build.rglob(MANIFEST_NAME):
+        document = json.loads(manifest.read_text(encoding="utf-8"))
+        checksums = document.get("file_checksums")
+        if not isinstance(checksums, dict):
+            continue
+        moved = {name: renamed[value] for name, value in checksums.items() if value in renamed}
+        if moved:
+            checksums.update(moved)
+            manifest.write_text(json.dumps(document, indent=2), encoding="utf-8")
+    return held
+
+
 def test_a_disabled_block_renders_what_no_block_renders(
     repo: Path, no_block: dict[str, str]
 ) -> None:
+    """Apart from naming the switched-off watchdogs, a disabled block renders nothing.
+
+    The one stated difference is each render's ``watchdogs_off`` section of its
+    sources file and the manifest that checksums that file; with the section
+    taken out, every byte is the no-block render's.
+    """
     disabled = _render(
         ROOT,
         repo,
@@ -274,7 +317,16 @@ def test_a_disabled_block_renders_what_no_block_renders(
             "idle-agent": {**AGENT, "enabled": False},
         },
     )
-    assert _differing(no_block, disabled) == []
+    build = repo / "build"
+    for sources in build.rglob(SETTINGS_SOURCES_FILENAME):
+        section = json.loads(sources.read_text(encoding="utf-8"))[WATCHDOGS_OFF_SECTION]
+        assert sorted(section) == ["idle-agent", "idle-decision"], sources
+    held = _strip_the_section(build)
+    assert held
+    assert _differing(no_block, disabled) == sorted(
+        held | {(Path(path).parent / MANIFEST_NAME).as_posix().removeprefix("./") for path in held}
+    )
+    assert _differing(no_block, _snapshot(build)) == []
 
 
 def test_the_comparison_sees_an_enabled_watchdog(repo: Path, no_block: dict[str, str]) -> None:

@@ -38,15 +38,20 @@ from osprey.services.bluesky_bridge.plan_fields import (
     CHANNEL_ROLE_KEY,
     MOVABLE_ROLE,
     READABLE_ROLE,
+    TRIGGERED_ROLE,
     MovableChannel,
     MovableChannels,
     OptionalMovableChannel,
     OptionalReadableChannel,
+    OptionalTriggeredChannel,
     ReadableChannel,
     ReadableChannels,
+    TriggeredChannel,
+    TriggeredChannels,
     channel_roles,
     collect_channels,
     declared_channels,
+    device_columns,
     resolve_column,
     scan_metadata,
     validate_field_value,
@@ -100,6 +105,21 @@ class _PlainParams(BaseModel):
     axes: list[_PlainAxis] = Field(..., min_length=1)
 
 
+class _Shot(BaseModel):
+    """A nested model holding one triggered channel."""
+
+    command: TriggeredChannel
+
+
+class _Triggering(BaseModel):
+    """A plan-shaped model declaring every role, triggered between the other two."""
+
+    correctors: MovableChannels = Field(default_factory=list)
+    shutters: TriggeredChannels = Field(default_factory=list, title="Shutters")
+    monitors: ReadableChannels = Field(default_factory=list)
+    shots: list[_Shot] = Field(default_factory=list)
+
+
 def _strip_roles(node: Any) -> Any:
     """Recursively drop every ``x-channel-role`` key from a JSON schema."""
     if isinstance(node, dict):
@@ -120,16 +140,19 @@ def _rename_defs(schema: dict[str, Any], old: str, new: str) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize(
-    ("field_name", "role"),
+    ("model", "field_name", "role"),
     [
-        ("correctors", MOVABLE_ROLE),
-        ("monitors", READABLE_ROLE),
-        ("reference", READABLE_ROLE),
+        (_Params, "correctors", MOVABLE_ROLE),
+        (_Params, "monitors", READABLE_ROLE),
+        (_Params, "reference", READABLE_ROLE),
+        (_Triggering, "shutters", TRIGGERED_ROLE),
     ],
 )
-def test_top_level_field_serializes_its_role(field_name: str, role: str) -> None:
+def test_top_level_field_serializes_its_role(
+    model: type[BaseModel], field_name: str, role: str
+) -> None:
     """A role-typed field on the model itself carries its role in the schema."""
-    prop = _Params.model_json_schema()["properties"][field_name]
+    prop = model.model_json_schema()["properties"][field_name]
     assert prop[CHANNEL_ROLE_KEY] == role
 
 
@@ -325,6 +348,38 @@ def test_optional_singles_declare_their_role_and_skip_an_unset_value() -> None:
     assert collect_channels(_Guarded, {}, READABLE_ROLE) == []
 
 
+def test_the_triggered_role_is_declared_and_collected() -> None:
+    """A triggered field reads back as its own role, top-level and nested, and
+    its channels answer a triggered collect and no other.
+    """
+    assert channel_roles(_Triggering) == [
+        ("correctors", MOVABLE_ROLE),
+        ("shutters", TRIGGERED_ROLE),
+        ("monitors", READABLE_ROLE),
+        ("shots[].command", TRIGGERED_ROLE),
+    ]
+    args = {"shutters": ["SH1"], "shots": [{"command": "ACQ1"}], "monitors": ["BPM1"]}
+    assert collect_channels(_Triggering, args, TRIGGERED_ROLE) == ["SH1", "ACQ1"]
+    assert collect_channels(_Triggering, args, MOVABLE_ROLE) == []
+    assert collect_channels(_Triggering, args, READABLE_ROLE) == ["BPM1"]
+
+
+def test_an_optional_triggered_channel_keeps_its_role() -> None:
+    """The optional triggered single declares its role at the field level and an
+    unset value contributes no channel.
+    """
+
+    class _MaybeShot(BaseModel):
+        shot: OptionalTriggeredChannel = Field(default=None, title="Shot")
+
+    assert channel_roles(_MaybeShot) == [("shot", TRIGGERED_ROLE)]
+    assert _MaybeShot.model_json_schema()["properties"]["shot"][CHANNEL_ROLE_KEY] == (
+        TRIGGERED_ROLE
+    )
+    assert collect_channels(_MaybeShot, {"shot": "ACQ1"}, TRIGGERED_ROLE) == ["ACQ1"]
+    assert collect_channels(_MaybeShot, {"shot": None}, TRIGGERED_ROLE) == []
+
+
 def test_a_union_spelled_at_the_field_site_is_no_declaration() -> None:
     """Why the optional singles exist as their own types.
 
@@ -464,6 +519,20 @@ def test_declared_channels_is_every_role_movable_first() -> None:
     ]
 
 
+def test_declared_channels_is_movable_then_triggered_then_readable() -> None:
+    """The bound walks the roles in their declared order, whatever order the
+    fields come in.
+    """
+
+    class _Reversed(BaseModel):
+        monitors: ReadableChannels
+        shutters: TriggeredChannels
+        correctors: MovableChannels
+
+    args = {"monitors": ["BPM1"], "shutters": ["SH1"], "correctors": ["COR1"]}
+    assert declared_channels(_Reversed, args) == ["COR1", "SH1", "BPM1"]
+
+
 def test_declared_channels_reports_a_dual_role_channel_once() -> None:
     """A channel the plan both drives and records is one device, not two.
 
@@ -518,11 +587,33 @@ def test_scan_metadata_omits_interval_and_dimensionality_hints() -> None:
     assert set(md) == {"motors", "detectors", "num_points"}
 
 
+def test_scan_metadata_describes_a_plan_that_only_triggers() -> None:
+    """A plan that triggers and moves nothing still opens a described run: its
+    triggered channels are recorded, so they are among the run's detectors.
+    """
+    assert scan_metadata(movable=[], readable=["BPM1"], points=5, triggered=["ACQ1"]) == {
+        "motors": [],
+        "detectors": ["ACQ1", "BPM1"],
+        "num_points": 5,
+    }
+    assert scan_metadata(movable=[], readable=[], points=1, triggered=["ACQ1"])["detectors"] == [
+        "ACQ1"
+    ]
+
+
 @pytest.mark.parametrize(
     ("kwargs", "expected"),
     [
         ({"movable": [], "readable": ["BPM1"], "points": 3}, "movable"),
         ({"movable": ["COR1"], "readable": [], "points": 3}, "readable"),
+        (
+            {"movable": [], "readable": ["BPM1"], "points": 3, "triggered": []},
+            "movable or triggered",
+        ),
+        (
+            {"movable": ["COR1"], "readable": [], "points": 3, "triggered": []},
+            "records none",
+        ),
         ({"movable": ["COR1"], "readable": ["BPM1"], "points": 0}, "point"),
     ],
 )
@@ -590,6 +681,36 @@ def test_resolve_column_accepts_a_data_row_directly() -> None:
     """Callers hold rows, not column lists; iterating a row yields its keys."""
     row = {"seq_num": 1, "motor1-readback": 0.5, "det-value": 7}
     assert resolve_column("motor1", row) == "motor1-readback"
+
+
+# --- device_columns: finding every column a declared device recorded --------
+
+_COUNTS, _SPECTRUM = "DET:COUNTS", "DET:SPECTRUM"
+
+
+def test_a_detector_resolves_to_the_columns_recorded_under_it() -> None:
+    """A device whose data keys are other names reaches the data through the
+    run's map, in the order the map states them; a key the window lacks is
+    left out."""
+    columns = ["motor", _SPECTRUM, _COUNTS]
+    objects = {"det": [_COUNTS, "DET:LATER", _SPECTRUM], "motor": ["motor"]}
+
+    assert device_columns("det", columns, objects) == [_COUNTS, _SPECTRUM]
+
+
+def test_a_name_with_its_own_column_never_reads_the_objects() -> None:
+    """A settable's map lists its readback and its demand; its own column is
+    the one answer, so a figure keeps one x column."""
+    columns = ["sp1", "sp1_setpoint", "det"]
+    objects = {"sp1": ["sp1", "sp1_setpoint"]}
+
+    assert device_columns("sp1", columns, objects) == [resolve_column("sp1", columns)]
+    assert device_columns("rb1", ["rb1-value"], {"rb1": ["other"]}) == ["rb1-value"]
+
+
+def test_a_name_neither_resolves_to_nothing() -> None:
+    assert device_columns("det", ["motor"], {"motor": ["motor"]}) == []
+    assert device_columns("det", ["motor"], {"det": [_COUNTS]}) == []
 
 
 # --- panel tolerance --------------------------------------------------------
@@ -820,3 +941,116 @@ def test_resolve_plan_args_refuses_a_set_whose_factory_raises() -> None:
         plan_fields.resolve_plan_args(_Broken, {"span": 1.0})
 
     assert not isinstance(excinfo.value, ValidationError)
+
+
+# ---------------------------------------------------------------------------
+# fixed: a channel field the plan states and no operator chooses
+# ---------------------------------------------------------------------------
+
+
+class _FixedParams(BaseModel):
+    """A plan that fires one stated command and records two stated monitors."""
+
+    span: float = 1.0
+    command: TriggeredChannel = plan_fields.fixed("CMD:FIRE")
+    monitors: ReadableChannels = plan_fields.fixed(["MON:1", "MON:2"])
+
+
+def test_a_fixed_field_keeps_its_role_and_is_marked_in_the_schema() -> None:
+    assert channel_roles(_FixedParams) == [("command", "triggered"), ("monitors", "readable")]
+    assert plan_fields.fixed_fields(_FixedParams) == ["command", "monitors"]
+
+    properties = _FixedParams.model_json_schema()["properties"]
+    assert properties["monitors"][plan_fields.FIXED_KEY] is True
+    assert properties["monitors"][plan_fields.CHANNEL_ROLE_KEY] == "readable"
+    assert properties["monitors"]["default"] == ["MON:1", "MON:2"]
+    assert properties["command"]["default"] == "CMD:FIRE"
+    assert plan_fields.FIXED_KEY not in properties["span"]
+
+
+def test_a_fixed_field_is_part_of_the_resolved_arguments() -> None:
+    """The run's arguments state the fixed channels, so every consumer that
+    reads channels out of the arguments reads these too."""
+    resolved = plan_fields.resolve_plan_args(_FixedParams, {"span": 2.0})
+
+    assert resolved == {"span": 2.0, "command": "CMD:FIRE", "monitors": ["MON:1", "MON:2"]}
+    assert declared_channels(_FixedParams, resolved) == ["CMD:FIRE", "MON:1", "MON:2"]
+
+
+def test_two_resolutions_of_a_fixed_list_do_not_share_it() -> None:
+    first = _FixedParams()
+    first.monitors.append("MON:3")
+
+    assert _FixedParams().monitors == ["MON:1", "MON:2"]
+
+
+def test_a_fixed_field_takes_its_own_value_and_no_other() -> None:
+    assert validate_field_value(_FixedParams, "monitors", ["MON:1", "MON:2"]) == ["MON:1", "MON:2"]
+    assert validate_field_value(_FixedParams, "command", "CMD:FIRE") == "CMD:FIRE"
+
+    with pytest.raises(ValidationError) as excinfo:
+        validate_field_value(_FixedParams, "monitors", ["MON:9"])
+
+    error = excinfo.value.errors()[0]
+    assert error["type"] == "fixed_field"
+    assert "fixes this field" in error["msg"]
+
+
+def test_the_model_itself_refuses_another_value_for_a_fixed_field() -> None:
+    """The worker judges an item by the plan's model alone, so the refusal has
+    to be the model's own."""
+    assert _FixedParams.model_validate({"monitors": ["MON:1", "MON:2"]}).monitors == [
+        "MON:1",
+        "MON:2",
+    ]
+
+    with pytest.raises(ValidationError) as excinfo:
+        _FixedParams.model_validate({"monitors": ["MON:2", "MON:1"]})
+
+    assert excinfo.value.errors()[0]["type"] == "fixed_field"
+
+
+def test_resolve_plan_args_refuses_another_value_for_a_fixed_field() -> None:
+    with pytest.raises(ValidationError) as excinfo:
+        plan_fields.resolve_plan_args(_FixedParams, {"command": "CMD:OTHER"})
+
+    error = excinfo.value.errors()[0]
+    assert error["loc"] == ("command",)
+    assert "fixes this field" in error["msg"]
+
+
+def test_check_fixed_fields_passes_a_model_that_fixes_channel_fields() -> None:
+    plan_fields.check_fixed_fields(_FixedParams)
+    plan_fields.check_fixed_fields(_Params)
+
+
+def test_check_fixed_fields_refuses_a_fixed_field_that_holds_no_channel() -> None:
+    class _FixedNumber(BaseModel):
+        span: float = Field(1.0, json_schema_extra={plan_fields.FIXED_KEY: True})
+
+    with pytest.raises(ValueError, match="'span'.*only a channel field"):
+        plan_fields.check_fixed_fields(_FixedNumber)
+
+
+def test_check_fixed_fields_refuses_the_schema_mark_without_a_stated_value() -> None:
+    """The mark alone would hide a field the model does not hold."""
+
+    class _NoValue(BaseModel):
+        monitors: ReadableChannels = Field(
+            default_factory=list, json_schema_extra={plan_fields.FIXED_KEY: True}
+        )
+
+    with pytest.raises(ValueError, match="'monitors'.*states no value"):
+        plan_fields.check_fixed_fields(_NoValue)
+
+
+def test_check_fixed_fields_refuses_a_fixed_field_of_a_nested_model() -> None:
+    class _FixedAxis(BaseModel):
+        setpoint: MovableChannel = plan_fields.fixed("COR1")
+        start: float
+
+    class _Nested(BaseModel):
+        axes: list[_FixedAxis]
+
+    with pytest.raises(ValueError, match=r"'axes\[\]\.setpoint'.*own field of PARAMS"):
+        plan_fields.check_fixed_fields(_Nested)

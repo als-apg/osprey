@@ -46,6 +46,10 @@ providers:
     keyless: true
     protocol: openai
     judge: { via: als-apg, model: claude-haiku-5-5 }
+    # Facts about the served model. Each project a cell builds carries them in
+    # this provider's providers.yml entry; a model row may set its own.
+    # context_window: 131072        # the served --max-model-len
+    # supports_images: true         # the served model takes images
 
 # --- defaults applied to every model row unless overridden ------------------
 defaults:
@@ -66,9 +70,10 @@ models:
   - { id: google/qwen-3,       provider: cborg }
 
   # ---- references: Anthropic models via als-apg, direct ---------------------
-  # The suite's $ caps are sized for claude-haiku-5-5; budget_scale is each
-  # model's price ratio to it, so a cap never stops a query for cost alone.
-  - { id: claude-haiku-5-5,  provider: als-apg }
+  # budget_scale multiplies the suite's per-test $ caps so a cap never stops a
+  # query for cost alone: Sonnet and Opus by their price ratio to Haiku, Haiku
+  # by 5 because a long agent task outgrows the base caps.
+  - { id: claude-haiku-5-5,  provider: als-apg, budget_scale: 5 }
   - { id: claude-sonnet-5-5, provider: als-apg, budget_scale: 20 }
   - { id: claude-opus-5-5,   provider: als-apg, budget_scale: 40 }
 

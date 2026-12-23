@@ -23,6 +23,7 @@ from osprey_facility.errors import FacilityBuildError
 from osprey_facility.pairing import NOT_FOLLOWED, pair_follows
 from osprey_facility.records import FacilityRecords
 from osprey_facility.schema import core
+from osprey_facility.wiring_records import described_channel
 from tests._builds import FRAMEWORK_CHECKS
 from tests.facility._pyaml_trees import built_document, measured_tree
 from tests.facility._synthetic_trees import plain_tree, write_tree
@@ -124,6 +125,44 @@ def test_an_idle_status_whose_command_states_no_bound_stops_the_build(tmp_path: 
     assert _stop(tmp_path, _tree(**{COMMAND: {"timeout_s": None}})) == (
         "facility: command-invalid: channel Q1:ON — a command whose status Q1:STATE states "
         "`idle` states no `timeout_s`; fix: state `timeout_s` on Q1:ON"
+    )
+
+
+def test_a_start_window_is_carried_on_its_command(tmp_path: Path) -> None:
+    channels = _channels(_build(tmp_path, _tree(**{COMMAND: {"start_window_s": 1.0}})))
+
+    assert channels[COMMAND]["start_window_s"] == 1.0
+    assert channels[COMMAND]["timeout_s"] == 5.0
+
+
+def test_a_start_window_as_long_as_the_bound_builds(tmp_path: Path) -> None:
+    channels = _channels(_build(tmp_path, _tree(**{COMMAND: {"start_window_s": 5.0}})))
+
+    assert channels[COMMAND]["start_window_s"] == 5.0
+
+
+def test_a_start_window_without_a_bound_stops_the_build(tmp_path: Path) -> None:
+    tree = _tree(**{COMMAND: {"timeout_s": None, "start_window_s": 1.0}, STATUS: {"idle": None}})
+
+    assert _stop(tmp_path, tree) == (
+        "facility: command-invalid: channel Q1:ON — `start_window_s` on a channel that states "
+        "no `timeout_s`; fix: state `timeout_s` beside it, or remove `start_window_s`"
+    )
+
+
+@pytest.mark.parametrize("window", [0, -1.0, float("inf"), float("nan")])
+def test_a_start_window_that_is_not_positive_stops_the_build(tmp_path: Path, window: float) -> None:
+    assert _stop(tmp_path, _tree(**{COMMAND: {"start_window_s": window}})) == (
+        f"facility: command-invalid: channel Q1:ON — `start_window_s` {window!r} is not a "
+        "finite number > 0; fix: state `start_window_s` as how soon the status leaves `idle` "
+        "after a write, in seconds"
+    )
+
+
+def test_a_start_window_longer_than_the_bound_stops_the_build(tmp_path: Path) -> None:
+    assert _stop(tmp_path, _tree(**{COMMAND: {"start_window_s": 6.0}})) == (
+        "facility: command-invalid: channel Q1:ON — `start_window_s` 6.0 is longer than "
+        "`timeout_s` 5.0; fix: state at most `timeout_s`, or remove `start_window_s`"
     )
 
 
@@ -266,7 +305,7 @@ def _marking(monkeypatch: pytest.MonkeyPatch, address: str) -> None:
 
     def marked(record: Any) -> dict[str, Any]:
         description = dict(describe(record))
-        if pyat.field(record, "address") == address:
+        if described_channel(record)["address"] == address:
             description["marks"] = ["command"]
         return description
 
@@ -369,8 +408,20 @@ def test_a_bound_or_idle_on_a_further_address_stops_the_build(
 
     assert _further_stop(tmp_path, tree) == (
         f"facility: command-invalid: channel {FURTHER} — `{key}` on {FURTHER}, which wiring "
-        f"record SR/QD:SP states under `also`; fix: state `{key}` on {SETPOINT} only; it holds "
+        f"record SR/SR/QD/QD.PolynomB[1] states under `also`; fix: state `{key}` on {SETPOINT} only; it holds "
         "under each of its addresses"
+    )
+
+
+def test_a_start_window_on_a_further_address_stops_the_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tree = _further_tree(monkeypatch, start_window_s=1.0)
+
+    assert _further_stop(tmp_path, tree) == (
+        f"facility: command-invalid: channel {FURTHER} — `start_window_s` on {FURTHER}, which "
+        f"wiring record SR/SR/QD/QD.PolynomB[1] states under `also`; fix: state `start_window_s` on {SETPOINT} "
+        "only; it holds under each of its addresses"
     )
 
 

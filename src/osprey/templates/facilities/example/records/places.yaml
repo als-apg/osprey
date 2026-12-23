@@ -1,6 +1,6 @@
 # Bundled with OSPREY: the example facility. Delete this line to make the file yours.
 - id: SR
-  level: machine
+  level: system
   description: 'Storage Ring (SR): Main synchrotron light source. 12-sector electron storage ring operating at 2.0 GeV. Contains magnets, diagnostics, vacuum, and RF systems for stable beam circulation and photon production.'
   names:
   - storage ring
@@ -76,7 +76,7 @@
     model: SR
     from_marker: SECT12
 - id: BR
-  level: machine
+  level: system
   description: 'Booster Ring (BR): Accelerates electron beam from 150 MeV (linac energy) to 2.0 GeV before injection into the storage ring. Compact ring with 4-fold symmetry, operates at 1-10 Hz repetition rate.'
   names:
   - booster ring
@@ -84,7 +84,7 @@
     model: BR
     from_marker: START
 - id: BTS
-  level: machine
+  level: system
   description: 'Booster-to-Storage Transfer Line (BTS): the transfer line, about 35 m long, that carries the 2.0 GeV beam extracted from the booster to injection into the storage ring. Bending magnets route it, focusing and defocusing quadrupoles match its optics, and horizontal and vertical correctors steer it onto the injection septa. Beam position monitors with sum signals, an integrating current transformer, and screens up to the storage ring''s first screen follow the beam; a paddle summary counts the screens in the beam.'
   names:
   - booster-to-storage transfer line
@@ -106,8 +106,13 @@
   level: rack
 - id: HALL/ROW3/RK08
   level: rack
+- id: ES1
+  level: system
+  description: 'End Station 1 (ES1): the experimental station where a sample stage moves the sample through the photon beam and a detector records its spectrum.'
+  names:
+  - end station 1
 - id: GTL
-  level: machine
+  level: system
   description: 'Gun-to-Linac Line (GTL): the start of the injector. A thermionic electron gun produces the beam; bucking coils cancel the solenoid field on its cathode, two sub-harmonic bunchers compress the long gun pulse into bunches the linac can capture, and solenoids hold the low-energy beam together on its way to the linac. Correctors steer it, beam position monitors and screens show where it is, and an integrating current transformer measures the charge the gun delivers.'
   names:
   - gun-to-linac line
@@ -116,7 +121,7 @@
   - electron gun line
   - injector front end
 - id: LN
-  level: machine
+  level: system
   description: 'Linac (LN): the linear accelerator that takes the bunched beam from the gun-to-linac line to 150 MeV. A buncher cavity and two travelling-wave accelerating sections, phased from the master RF and held at temperature by their cooling water, provide the energy gain; solenoids and quadrupoles focus the beam, correctors steer it, and beam position monitors, screens and an integrating current transformer measure it.'
   names:
   - linac
@@ -124,7 +129,7 @@
   - LN
   - injector linac
 - id: LTB
-  level: machine
+  level: system
   description: 'Linac-to-Booster Line (LTB): the transfer line that carries the 150 MeV linac beam to injection into the booster. Bending magnets route it, focusing and defocusing quadrupoles match its optics to the booster, correctors steer it, and beam position monitors, screens and an integrating current transformer follow the beam and its transmitted charge along the way.'
   names:
   - linac-to-booster line

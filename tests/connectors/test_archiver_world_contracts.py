@@ -88,7 +88,11 @@ from tests._simulator_view import write_scenarios_view, write_texture_view
 
 
 @pytest.fixture(autouse=True)
-def _close_archives(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+def _close_archives(
+    monkeypatch: pytest.MonkeyPatch, archive_jobs_in_process: object
+) -> Iterator[None]:
+    """Close every composite a test builds; a scenario apply's archive job runs in process."""
+    del archive_jobs_in_process
     with archives_closed(monkeypatch, sys.modules[__name__]):
         yield
 
@@ -122,12 +126,12 @@ DISCRETE = (CAVITY_VALID, READY)
 
 #: The simulator view's channels: moving floats and two flags.
 CHANNELS: dict[str, dict[str, Any]] = {
-    CAVITY_TEMP: {"nominal": 23.0, "noise": {"absolute": 0.01}},
-    CAVITY_POWER: {"nominal": 12.0, "noise": {"absolute": 0.02}},
-    CAVITY_VALID: {"value_type": "bool", "nominal": "TRUE"},
-    BPM_X: {"nominal": 0.0, "noise": {"absolute": 0.001}},
-    VAC_PRESSURE: {"nominal": 1e-9, "noise": {"absolute": 1e-11}},
-    READY: {"value_type": "bool", "nominal": "TRUE"},
+    CAVITY_TEMP: {"start": 23.0, "noise": {"absolute": 0.01}},
+    CAVITY_POWER: {"start": 12.0, "noise": {"absolute": 0.02}},
+    CAVITY_VALID: {"value_type": "bool", "start": "TRUE"},
+    BPM_X: {"start": 0.0, "noise": {"absolute": 0.001}},
+    VAC_PRESSURE: {"start": 1e-9, "noise": {"absolute": 1e-11}},
+    READY: {"value_type": "bool", "start": "TRUE"},
 }
 ADDRESSES = sorted(CHANNELS)
 
@@ -319,11 +323,11 @@ class World:
 
     def seed(self, t0: datetime, knobs: SeedKnobs | None = None):
         """Build the base archive, exactly as the deploy step builds it."""
-        from osprey.deployment.container_lifecycle import _archiver_seed_inputs
+        from tests._archive_job import base_seed_archive
 
         return seed_base(
             self.collection,
-            _archiver_seed_inputs(self.config(), self.root),
+            base_seed_archive(self.config(), self.root),
             knobs or self.knobs(),
             t0=t0,
             compression=COMPRESSION,
@@ -336,8 +340,14 @@ class World:
         return self.seed(t0)
 
     def apply(self, names: list[str], *, at: datetime = T0):
-        """Activate a scenario set; the project has no ARIEL, so no logbook."""
-        return apply_scenarios(self.root, names, seed_logbook=False, now=at)
+        """Activate a scenario set and rewrite its event windows over the base.
+
+        The project has no ARIEL, so no logbook. These contracts are the window
+        rewrite's: an apply's full rebuild would replace the base they compare
+        against (``tests/simulation/test_archiver_scenario_seed.py`` holds the
+        rebuild's own).
+        """
+        return apply_scenarios(self.root, names, seed_logbook=False, seed_sessions=False, now=at)
 
     # -- reading it back -----------------------------------------------------
 

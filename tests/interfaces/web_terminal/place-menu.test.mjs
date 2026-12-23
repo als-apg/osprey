@@ -302,3 +302,134 @@ describe('installation', () => {
     pm.resetPlaceMenus([popout]);
   });
 });
+
+describe('fallback place', () => {
+  const rows = [{ label: 'Base row', run: () => {} }];
+
+  test('answers where no registered place holds the target, with the target itself', () => {
+    const build = vi.fn(() => rows);
+    pm.setFallbackPlace({ match: () => true, ariaLabel: 'Base', build });
+    pm.installPlaceMenus(document);
+
+    const e = rightClick(el('.elsewhere'));
+
+    expect(e.defaultPrevented).toBe(true);
+    expect(build).toHaveBeenCalledWith(el('.elsewhere'), e);
+    expect(openMenu()?.getAttribute('aria-label')).toBe('Base');
+  });
+
+  test('is not asked where a registered place answers', () => {
+    const build = vi.fn(() => rows);
+    pm.setFallbackPlace({ match: () => true, ariaLabel: 'Base', build });
+    pm.registerPlace({ match: '.inner', ariaLabel: 'Inner', build: () => rows });
+    pm.installPlaceMenus(document);
+
+    rightClick(el('.leaf'));
+
+    expect(build).not.toHaveBeenCalled();
+    expect(openMenu()?.getAttribute('aria-label')).toBe('Inner');
+  });
+
+  test('is not asked where a registered place declined', () => {
+    const build = vi.fn(() => rows);
+    pm.setFallbackPlace({ match: () => true, ariaLabel: 'Base', build });
+    pm.registerPlace({ match: '.inner', ariaLabel: 'Inner', build: () => [] });
+    pm.installPlaceMenus(document);
+
+    const e = rightClick(el('.leaf'));
+
+    expect(build).not.toHaveBeenCalled();
+    expect(e.defaultPrevented).toBe(false);
+    expect(openMenu()).toBeNull();
+  });
+
+  test('its own match can turn a target down', () => {
+    pm.setFallbackPlace({ match: '.elsewhere', ariaLabel: 'Base', build: () => rows });
+    pm.installPlaceMenus(document);
+
+    expect(rightClick(el('.outer')).defaultPrevented).toBe(false);
+    expect(rightClick(el('.elsewhere')).defaultPrevented).toBe(true);
+  });
+
+  test('the remover takes it away, and only its own', () => {
+    const removeFirst = pm.setFallbackPlace({
+      match: () => true,
+      ariaLabel: 'A',
+      build: () => rows,
+    });
+    pm.setFallbackPlace({ match: () => true, ariaLabel: 'B', build: () => rows });
+    pm.installPlaceMenus(document);
+
+    removeFirst();
+
+    rightClick(el('.elsewhere'));
+    expect(openMenu()?.getAttribute('aria-label')).toBe('B');
+  });
+
+  test('answers the menu key on a focused element', () => {
+    pm.setFallbackPlace({ match: () => true, ariaLabel: 'Base', build: () => rows });
+    pm.installPlaceMenus(document);
+
+    el('.elsewhere').dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ContextMenu', bubbles: true, cancelable: true })
+    );
+
+    expect(openMenu()?.getAttribute('aria-label')).toBe('Base');
+  });
+});
+
+describe('panel frames', () => {
+  /** @returns {{frame: HTMLIFrameElement, doc: Document}} */
+  function addFrame() {
+    const frame = document.createElement('iframe');
+    document.body.append(frame);
+    const doc = /** @type {Document} */ (frame.contentDocument);
+    doc.body.innerHTML = '<main class="page"></main>';
+    return { frame, doc };
+  }
+
+  /** @param {Document} doc */
+  function rightClickPage(doc) {
+    const View = /** @type {any} */ (doc.defaultView);
+    const e = new View.MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 });
+    doc.querySelector('.page')?.dispatchEvent(e);
+    return e;
+  }
+
+  test('a frame of a wired document is wired with it, and its menu opens in the frame', () => {
+    const { doc } = addFrame();
+    pm.setFallbackPlace({
+      match: () => true,
+      ariaLabel: 'Base',
+      build: () => [{ label: 'x', run: () => {} }],
+    });
+    pm.installPlaceMenus(document);
+
+    const e = rightClickPage(doc);
+
+    expect(e.defaultPrevented).toBe(true);
+    expect(openMenu(doc)).not.toBeNull();
+    expect(openMenu(document)).toBeNull();
+  });
+
+  test('a frame that loads after the wiring is wired on its load', () => {
+    pm.setFallbackPlace({
+      match: () => true,
+      ariaLabel: 'Base',
+      build: () => [{ label: 'x', run: () => {} }],
+    });
+    pm.installPlaceMenus(document);
+    const { frame, doc } = addFrame();
+    frame.dispatchEvent(new Event('load'));
+
+    expect(rightClickPage(doc).defaultPrevented).toBe(true);
+  });
+
+  test('without a fallback a frame keeps the browser menu', () => {
+    const { doc } = addFrame();
+    pm.registerPlace({ match: '.outer', ariaLabel: 'Outer', build: () => [{ label: 'x' }] });
+    pm.installPlaceMenus(document);
+
+    expect(rightClickPage(doc).defaultPrevented).toBe(false);
+  });
+});

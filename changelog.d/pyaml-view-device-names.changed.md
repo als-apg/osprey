@@ -1,0 +1,1 @@
+The pyAML view names each magnet after its device id instead of its setpoint address (`SR/QF1` is `SR_QF1`, a two-plane corrector `<id>_h` and `<id>_v`), so a script that looks a magnet up by its old pyAML name needs the new one; a device with several strength setpoints that are not one per corrector plane now stops the build.

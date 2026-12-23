@@ -18,7 +18,7 @@ import pytest
 
 from osprey import __version__
 from osprey.cli.build_profile import resolve_build_profile
-from osprey.cli.build_profile_deploy import deploy_aware_config_errors
+from osprey.cli.build_profile_deploy import deploy_aware_config_errors, deployment_render_groups
 from osprey.cli.build_profile_merge import compute_preset_hash
 from osprey.cli.profile_root import ProfileKind, layer_files
 from osprey.cli.repo_resolver import find_repo_root
@@ -78,17 +78,16 @@ def test_repo_root_holds_the_profile(lifecycle_repo: Path) -> None:
         "README.md",
         ".gitignore",
         ".env.example",
-        "ci-extra.yml",
+        "ops/ci-extra.yml",
         f"{TIERS_DIRNAME}/readonly.yml",
         f"{TIERS_DIRNAME}/readwrite.yml",
         f"{TIERS_DIRNAME}/admin.yml",
         f"{TIERS_DIRNAME}/logbook.yml",
         f"{TIERS_DIRNAME}/knowledge.yml",
         f"{TIERS_DIRNAME}/channel-finder.yml",
-        "data/README.md",
-        "data/facility/knowledge/index.md",
-        "web-terminal-context/alice/.gitkeep",
-        "web-terminal-context/bob/.gitkeep",
+        "facility/knowledge/index.md",
+        "agent/context/alice/.gitkeep",
+        "agent/context/bob/.gitkeep",
     ],
 )
 def test_source_zone_file_present(lifecycle_repo: Path, rel: str) -> None:
@@ -127,8 +126,8 @@ def test_secrets_zone_is_opt_in(lifecycle_repo_factory) -> None:
 def test_verify_script_is_executable(lifecycle_repo_factory, tmp_path: Path) -> None:
     repo = lifecycle_repo_factory(tmp_path / "with-ci", with_ci=True)
 
-    verify = repo / "scripts" / "verify.sh"
-    assert verify.stat().st_mode & 0o111, "scripts/verify.sh must be executable"
+    verify = repo / "ops" / "scripts" / "verify.sh"
+    assert verify.stat().st_mode & 0o111, "ops/scripts/verify.sh must be executable"
     assert verify.read_text().startswith("#!/usr/bin/env bash")
 
 
@@ -234,7 +233,13 @@ def test_profile_resolves_and_validates(lifecycle_repo: Path) -> None:
     # as both commands pass it: the catalog names `tiers/<name>.yml` deltas,
     # which are relative to the profile and not to wherever pytest is running.
     assert (
-        deploy_aware_config_errors(profile.deploy, profile.config, profile_root=profile_dir) == []
+        deploy_aware_config_errors(
+            profile.deploy,
+            profile.config,
+            groups=deployment_render_groups(profile_dir),
+            profile_root=profile_dir,
+        )
+        == []
     )
 
     assert profile.name == "Als Exemplar"
@@ -252,7 +257,13 @@ def test_ci_variant_resolves_and_validates(lifecycle_repo_factory, tmp_path: Pat
 
     profile.validate(profile_dir)
     assert (
-        deploy_aware_config_errors(profile.deploy, profile.config, profile_root=profile_dir) == []
+        deploy_aware_config_errors(
+            profile.deploy,
+            profile.config,
+            groups=deployment_render_groups(profile_dir),
+            profile_root=profile_dir,
+        )
+        == []
     )
 
     assert profile.deploy is not None
@@ -271,7 +282,13 @@ def test_layer_delta_resolves_over_the_repo_profile(lifecycle_repo: Path, render
 
     profile.validate(profile_dir)
     assert (
-        deploy_aware_config_errors(profile.deploy, profile.config, profile_root=profile_dir) == []
+        deploy_aware_config_errors(
+            profile.deploy,
+            profile.config,
+            groups=deployment_render_groups(profile_dir),
+            profile_root=profile_dir,
+        )
+        == []
     )
 
     assert profile_dir == lifecycle_repo
@@ -321,7 +338,7 @@ def test_provenance_records_the_live_preset(lifecycle_repo: Path) -> None:
 
 def test_repo_is_discoverable_from_any_subdirectory(lifecycle_repo: Path) -> None:
     """The single discovery rule finds this repo from inside it (FR-9)."""
-    nested = lifecycle_repo / "data" / "facility" / "knowledge" / "subsystems"
+    nested = lifecycle_repo / "facility" / "knowledge" / "subsystems"
 
     assert find_repo_root(nested) == lifecycle_repo.resolve()
     assert find_repo_root(lifecycle_repo) == lifecycle_repo.resolve()
@@ -443,10 +460,10 @@ def test_ci_pipeline_follows_the_deploy_block(lifecycle_repo: Path) -> None:
     ``osprey init --preset demo`` can reproduce.
     """
     assert not (lifecycle_repo / ".gitlab-ci.yml").exists()
-    assert not (lifecycle_repo / "scripts").exists()
-    # ci-extra.yml is the facility's own file: created once, never regenerated,
-    # and never conditional on the pipeline existing.
-    assert (lifecycle_repo / "ci-extra.yml").is_file()
+    assert not (lifecycle_repo / "ops" / "scripts").exists()
+    # ops/ci-extra.yml is the facility's own file: created once, never
+    # regenerated, and never conditional on the pipeline existing.
+    assert (lifecycle_repo / "ops" / "ci-extra.yml").is_file()
 
     profile, _ = resolve_build_profile(lifecycle_repo / "profile.yml", None)
     assert profile.deploy is None

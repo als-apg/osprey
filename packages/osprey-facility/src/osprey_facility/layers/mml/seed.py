@@ -6,38 +6,42 @@ that does not exist yet, opening it with the facility import's header
 (:data:`osprey_facility.layers.HEADER`). A file that exists is never rewritten,
 whoever wrote it.
 
-What :func:`seed_once` writes, relative to ``data/facility/``:
+What :func:`seed_once` writes, relative to ``facility/``:
 
 * ``limits.yaml``: one record per setpoint whose field states a ``Range``,
-  holding the band as stated (:func:`band`). A setpoint a model wires carries
-  ``writable: true`` beside a band with both edges; every other setpoint
-  carries its band only. The band is never widened to reach a nominal: a
-  nominal outside it is the build's ``seed-invalid`` stop. A wired setpoint
-  whose ``Range`` lacks a finite edge carries ``writable: false`` beside
-  whichever edge is stated, and the import names it: the channel is refused
-  until a person bands it.
-* ``seeds.yaml``: the nominal the export states for each channel no model
+  holding the band as stated (:func:`band`). The import writes float
+  setpoints only: a write field naming a tune address stops the import. A
+  setpoint a model wires carries ``writable`` as
+  :func:`~osprey_facility.validate.record_writable` answers for its record
+  and its channel's value type; every other setpoint carries its band only.
+  The band is never widened to reach a nominal: a nominal outside it is the
+  build's ``behaviour-invalid`` stop. A wired setpoint whose record lacks a slot
+  carries ``writable: false``, and the import names what it lacks in the
+  words of the validate report, ``limits not writable: <address>: <what it
+  lacks>``: the channel is refused until a person states it.
+* ``simulation/behaviours.yaml``: the nominal the export states for each channel no model
   wires. A wired channel starts from its deck, so its nominal is not written
   and the import says how many it skipped.
-* ``measurement/<model>.yaml``: for each model that carries wiring, the groups
+* ``simulation/measurement/<model>.yaml``: for each model that carries wiring, the groups
   and instruments its wiring names, every measurement kind they allow
   (:func:`osprey_facility.kinds.builtin_kinds`) and pyAML's step and
   settle keys (:data:`TUNING`). ``quad`` and ``sext`` list the families the
   export tags as tune and chromaticity correctors; the import names the
   wired families each leaves out, and a role it does not write.
-* ``classes.yaml``: one row per class of the mapping the vocabulary lacks,
+* ``vocabulary/classes.yaml``: one row per class of the mapping the vocabulary lacks,
   each declared branch ahead of the classes that extend it.
 * ``identity.yaml``: the mapping's ``facility:`` block, which is then removed
   from ``mapping.yaml``; every other line of the mapping stays as written.
-* ``scenarios/readout.yaml``: the readout the export states for each device's
+* ``simulation/scenarios/readout.yaml``: the readout the export states for each device's
   ``Monitor`` reading, as a scenario a deployer applies by choice (:func:`_readout`).
   A value at its identity (gain 1, offset 0, roll 0, crunch 0, polarity 1) is
   not written. An offset the family's ``monitor_inverse`` is seen to hold is
   served through the wiring's calibration and not written; any other offset,
-  and a gain other than 1, is not carried. Every other value is written as
-  ``faults.<model>.<readback address>.<field>`` where the model's engine
-  declares that fault for its wiring. What is not carried is named in one
-  line per family,
+  and a gain other than 1, is not carried. Every other value is written
+  where it sits, where the model's engine declares that error for its wiring:
+  a polarity on its reading as ``errors.channels.<readback address>.polarity``,
+  a roll on the monitor as ``errors.devices.<device>.roll``. What is not
+  carried is named in one line per family,
   ``import mml: readout not carried: <model>: family <family> (<fields>)``.
 
 When ``limits.yaml`` exists, each record whose band differs from the export's
@@ -52,11 +56,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from osprey_connectors.simulation.engines import record_addresses, wired_channels
+from osprey_facility import source_tree
 from osprey_facility.errors import ImportStop
 from osprey_facility.layers import HEADER
 from osprey_facility.layers.mml.decks import FREQUENCY, KICK
 from osprey_facility.layers.mml.mapping import (
-    LAYER_DIR,
     MAPPING_FILE,
     MONITOR_FIELD,
     PHYSICS_UNITS,
@@ -79,21 +84,22 @@ __all__ = [
     "LIMITS_FILE",
     "MEASUREMENT_DIR",
     "READOUT_FILE",
-    "SEEDS_FILE",
+    "BEHAVIOURS_FILE",
     "TUNING",
     "Seeded",
     "band",
     "seed_once",
 ]
 
-LIMITS_FILE = "limits.yaml"
-READOUT_FILE = "scenarios/readout.yaml"
-SEEDS_FILE = "seeds.yaml"
-CLASSES_FILE = "classes.yaml"
-IDENTITY_FILE = "identity.yaml"
+#: The files the import seeds once, each where its slot is authored.
+LIMITS_FILE = source_tree.path("limits")
+READOUT_FILE = source_tree.keyed_file("scenarios", "readout")
+BEHAVIOURS_FILE = source_tree.path("behaviours")
+CLASSES_FILE = source_tree.path("classes")
+IDENTITY_FILE = source_tree.path("identity")
 
 #: The directory of the per-model measurement files.
-MEASUREMENT_DIR = "measurement"
+MEASUREMENT_DIR = source_tree.path("measurement")
 
 #: pyAML's step and settle keys: counts, the fit order, sleeps in s, and the
 #: corrector (rad), quadrupole (1/m), sextupole (1/m**2) and RF (Hz) steps.
@@ -188,36 +194,45 @@ def seed_once(
     Args:
         exports: What the import read.
         mapping: The layer's mapping, every slot decided.
-        facility_dir: The ``data/facility`` directory.
+        facility_dir: The ``facility`` directory.
         views: The judged families that carry channel records, in the order
             the importer wrote their channels.
 
     Returns:
         The files written and the lines to print.
     """
-    models = _load(facility_dir / LAYER_DIR / "models.yaml") or []
-    group_of = _group_of(_load(facility_dir / LAYER_DIR / "groups.yaml") or [])
-    wired = {str(record["address"]) for model in models for record in model.get("wiring") or ()}
+    models = _load(facility_dir / source_tree.layer_entry("mml", "models")) or []
+    group_of = _group_of(_load(facility_dir / source_tree.layer_entry("mml", "groups")) or [])
+    wired = {
+        address
+        for model in models
+        for record in model.get("wiring") or ()
+        for address in record_addresses(record)
+    }
+    value_types = {
+        str(channel["id"]): str(channel.get("value_type") or "float")
+        for channel in _load(facility_dir / source_tree.layer_entry("mml", "channels")) or []
+    }
     claims = _claims(views, mapping)
     seeded = Seeded()
 
-    records, unbanded = _limit_records(claims, wired)
+    records, not_writable = _limit_records(claims, wired, value_types)
     seeded.lines.extend(_misaligned_tables(claims))
     limits = facility_dir / LIMITS_FILE
     if limits.exists():
         existing = _load(limits)
-        seeded.lines.extend(_differences(existing, records))
-        seeded.lines.extend(_unrecorded(existing, records))
+        seeded.lines.extend(_differences(existing, records, value_types))
+        seeded.lines.extend(_unrecorded(existing, records, value_types))
     else:
         if records:
             seeded.written.append(_write(limits, {"records": records}))
-        seeded.lines.extend(unbanded)
+        seeded.lines.extend(not_writable)
 
-    seeds = facility_dir / SEEDS_FILE
+    seeds = facility_dir / BEHAVIOURS_FILE
     if not seeds.exists():
         golden = _golden(claims, exports)
         skipped = sorted(set(golden) & wired)
-        kept = {address: {"nominal": golden[address]} for address in sorted(set(golden) - wired)}
+        kept = {address: {"start": golden[address]} for address in sorted(set(golden) - wired)}
         if kept:
             seeded.written.append(_write(seeds, kept))
         seeded.lines.append(f"golden skipped: {len(skipped)} wired channels")
@@ -228,7 +243,7 @@ def seed_once(
         carried.setdefault(view.system, set()).add(view.raw_name)
     for entry in models:
         model = by_name.get(str(entry.get("name")))
-        path = facility_dir / MEASUREMENT_DIR / f"{entry.get('name')}.yaml"
+        path = facility_dir / source_tree.keyed_file("measurement", str(entry.get("name")))
         if model is None or not entry.get("wiring") or path.exists():
             continue
         document, lines = _measurement(
@@ -245,11 +260,16 @@ def seed_once(
 
     readout = facility_dir / READOUT_FILE
     if not readout.exists():
-        faults, carried_not = _readout(exports, mapping, models, views)
-        if faults:
+        devices = {
+            str(channel["id"]): str(channel["on"]["device"])
+            for channel in _load(facility_dir / source_tree.layer_entry("mml", "channels")) or []
+            if isinstance(channel.get("on"), dict) and channel["on"].get("device")
+        }
+        errors, carried_not = _readout(exports, mapping, models, views, devices)
+        if errors:
             document = {
                 "description": "The monitor readout the MML export states.",
-                "faults": faults,
+                "errors": errors,
             }
             seeded.written.append(_write(readout, document))
         seeded.lines.extend(carried_not)
@@ -347,25 +367,29 @@ def band(declared: Any, indices: Sequence[int], devices: int) -> tuple[float | N
 
 
 def _limit_records(
-    claims: dict[str, _Claim], wired: set[str]
+    claims: dict[str, _Claim], wired: set[str], value_types: dict[str, str]
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """One record per setpoint its field bands or a model wires, and one line per locked one.
 
+    Args:
+        claims: The claimed fields by address.
+        wired: The addresses a model wires.
+        value_types: Each channel's value type by address.
+
     Returns:
         The records, sorted by address, and a line for each wired setpoint
-        whose band lacks an edge, whose record is locked.
+        whose record lacks a slot to be writable, naming what it lacks.
     """
+    from osprey_facility.validate import missing_text, record_missing
+
     records: list[dict[str, Any]] = []
-    unbanded: list[str] = []
+    not_writable: list[str] = []
     for address in sorted(claims):
         claim = claims[address]
         if claim.role != SETPOINT_ROLE:
             continue
         low, high = band(claim.fld.body.get(_RANGE_KEY), claim.indices, claim.view.n_devices)
-        banded = low is not None and high is not None
-        if address in wired and not banded:
-            unbanded.append(f"limits unbanded: {address} export [{_edge(low)},{_edge(high)}]")
-        elif low is None and high is None:
+        if address not in wired and low is None and high is None:
             continue
         record: dict[str, Any] = {"address": address}
         if low is not None:
@@ -373,18 +397,28 @@ def _limit_records(
         if high is not None:
             record["max_value"] = high
         if address in wired:
-            record["writable"] = banded
+            missing = record_missing(record, SETPOINT_ROLE, value_types[address])
+            record["writable"] = missing == ()
+            if missing:
+                not_writable.append(
+                    f"limits not writable: {address}: {missing_text(record, missing)}"
+                )
         records.append(record)
-    return records, unbanded
+    return records, not_writable
 
 
-def _edge(value: Any) -> str:
-    number = exported_number(value)
-    return "-" if number is None else f"{number:g}"
+def _record_text(record: dict[str, Any], value_type: str) -> str:
+    """What a setpoint's limits record states and lacks, in the validate report's words."""
+    from osprey_facility.validate import missing_text, record_missing
+
+    return missing_text(record, record_missing(record, SETPOINT_ROLE, value_type) or ())
 
 
-def _differences(document: Any, records: list[dict[str, Any]]) -> list[str]:
-    """One line per record of an existing file whose band is not the export's."""
+def _differences(
+    document: Any, records: list[dict[str, Any]], value_types: dict[str, str]
+) -> list[str]:
+    """One line per record of an existing file whose band is not the export's,
+    naming what each side states and lacks."""
     rows = document.get("records") if isinstance(document, dict) else None
     stated = {
         str(row.get("address")): row
@@ -399,10 +433,10 @@ def _differences(document: Any, records: list[dict[str, Any]]) -> list[str]:
         ours = (exported_number(record.get("min_value")), exported_number(record.get("max_value")))
         theirs = (exported_number(row.get("min_value")), exported_number(row.get("max_value")))
         if ours != theirs:
+            value_type = value_types[record["address"]]
             lines.append(
-                f"limits differ: {record['address']} "
-                f"file [{_edge(theirs[0])},{_edge(theirs[1])}] "
-                f"export [{_edge(ours[0])},{_edge(ours[1])}]"
+                f"limits differ: {record['address']}: file {_record_text(row, value_type)}; "
+                f"export {_record_text(record, value_type)}"
             )
     return lines
 
@@ -411,10 +445,13 @@ def _differences(document: Any, records: list[dict[str, Any]]) -> list[str]:
 NAMED_ADDRESSES = 10
 
 
-def _unrecorded(document: Any, records: list[dict[str, Any]]) -> list[str]:
+def _unrecorded(
+    document: Any, records: list[dict[str, Any]], value_types: dict[str, str]
+) -> list[str]:
     """The setpoints the export bands that an existing ``limits.yaml`` has no record
     for, as one count line and the first :data:`NAMED_ADDRESSES` addresses with
-    their band. The file is authored, so the import names them and writes nothing."""
+    what each record states and lacks. The file is authored, so the import names
+    them and writes nothing."""
     rows = document.get("records") if isinstance(document, dict) else None
     stated = {
         str(row.get("address"))
@@ -429,8 +466,8 @@ def _unrecorded(document: Any, records: list[dict[str, Any]]) -> list[str]:
         f"record in {LIMITS_FILE}; the import writes none of them"
     ]
     for record in missing[:NAMED_ADDRESSES]:
-        low, high = record.get("min_value"), record.get("max_value")
-        lines.append(f"  {record['address']} export [{_edge(low)},{_edge(high)}]")
+        address = record["address"]
+        lines.append(f"  {address}: {_record_text(record, value_types[address])}")
     if len(missing) > NAMED_ADDRESSES:
         lines.append(f"  and {len(missing) - NAMED_ADDRESSES} more")
     return lines
@@ -577,14 +614,16 @@ def _measurement(
     instruments: dict[str, str] = {}
     frequency = sorted(
         str(record["address"])
-        for record in entry.get("wiring") or ()
+        for record in wired_channels(entry.get("wiring") or ())
         if (record.get("engine") or {}).get("attribute") == FREQUENCY
         and claims.get(str(record["address"])) is not None
         and claims[str(record["address"])].role == SETPOINT_ROLE
     )
     if frequency:
         instruments["rf"] = frequency[0]
-    wired_addresses = {str(record["address"]) for record in entry.get("wiring") or ()}
+    wired_addresses = {
+        address for record in entry.get("wiring") or () for address in record_addresses(record)
+    }
     tune = model.tune
     if tune is not None:
         address = tune.address if tune.address is not None else tune.planes.get("x")
@@ -611,20 +650,21 @@ def _measurement(
 
 
 def _roster(entry: dict[str, Any]) -> set[tuple[str, str]]:
-    """The ``(address, field)`` faults a model's engine declares for its raw wiring.
+    """The ``(address, field)`` errors a model's engine declares for its raw wiring.
 
-    The plug-in's ``fault_variables`` is called on the wiring and settings as
-    written; what it raises propagates. A plug-in without it declares none.
+    The plug-in's ``error_variables`` is called on the wiring and settings as
+    written; what it raises propagates. A plug-in without it declares none. A
+    monitor's roll is keyed by its element, so it reads ``(<element>, roll)``.
 
     Raises:
         ImportStop: ``reference-missing`` when no plug-in is registered under
             the model's engine.
     """
+    from osprey_connectors.simulation.engine_runtime import lookup_engine
     from osprey_connectors.simulation.engines import ENGINE_GROUP
-    from osprey_facility.scenarios import engine_plugin
 
     engine = str(entry.get("engine"))
-    plugin = engine_plugin(engine)
+    plugin = lookup_engine(engine)
     if plugin is None:
         raise ImportStop(
             "reference-missing",
@@ -633,11 +673,15 @@ def _roster(entry: dict[str, Any]) -> set[tuple[str, str]]:
                 f"{ENGINE_GROUP} entry-point group; imported models run on pyat"
             ],
         )
-    declare = getattr(plugin, "fault_variables", None)
+    declare = getattr(plugin, "error_variables", None)
     if declare is None:
         return set()
     slots = declare(entry.get("wiring") or [], entry.get("settings"))
     return {(slot.address, slot.field) for slot in slots.values()}
+
+
+#: Where a readout value is stated: on the reading, or on the monitor device.
+_ON_DEVICE = frozenset({"roll"})
 
 
 def _readout(
@@ -645,8 +689,9 @@ def _readout(
     mapping: Mapping,
     models: list[dict[str, Any]],
     views: Sequence[FamilyView],
+    devices: dict[str, str],
 ) -> tuple[dict[str, dict[str, dict[str, float]]], list[str]]:
-    """The export's readout values as scenario faults, and a line per family it cannot carry.
+    """The export's readout values as scenario errors, and a line per family it cannot carry.
 
     The Middle Layer corrects a reading as Gain x (Raw - Offset), the offset
     in the reading's hardware units. A served reading is the model's position
@@ -656,22 +701,42 @@ def _readout(
     other than 1, is not carried, since the export gives nothing to check the
     inverse's gain against.
 
-    Every other value is carried on the readback address of its device's
-    ``Monitor`` field where the model's engine declares that field as a fault
-    of that address (its plug-in's ``fault_variables``, resolved through
-    :func:`~osprey_facility.scenarios.engine_plugin`): a monitor reading takes
-    its polarity, and its element's roll sits on the x-axis reading only.
+    Every other value is carried where the model's engine declares it (its
+    plug-in's ``error_variables``, resolved through
+    :func:`~osprey_connectors.simulation.engine_runtime.lookup_engine`): a
+    polarity on the readback address of its device's ``Monitor`` field, under
+    ``channels``; a roll on that device, under ``devices``, when the engine
+    declares a roll for the reading's monitor element. A monitor element
+    takes one roll, from the first device that states one for it, even at
+    identity: a roll for it from a second device, or a second value from the
+    same one, is not carried.
+
+    Args:
+        exports: What the import read.
+        mapping: The layer's mapping.
+        models: The layer's models as written.
+        views: The judged families, in import order.
+        devices: The device each of the layer's channels is on, by address.
 
     Returns:
-        ``{model: {address: {field: value}}}``, every level sorted, and the
-        lines, in import order.
+        ``{"channels": {address: {field: value}}, "devices": {device: {field:
+        value}}}``, each block present only when it holds a value and every
+        level sorted, and the lines, in import order.
 
     Raises:
         ImportStop: ``reference-missing`` when a model's engine has no
             registered plug-in.
     """
     rosters = {str(entry.get("name")): _roster(entry) for entry in models}
-    faults: dict[str, dict[str, dict[str, float]]] = {}
+    element_of = {
+        str(record["address"]): str(record["element"])
+        for entry in models
+        for record in wired_channels(entry.get("wiring") or ())
+        if record.get("element") is not None and not record.get("mixed")
+    }
+    found: dict[str, dict[str, dict[str, float]]] = {"channels": {}, "devices": {}}
+    # The device each monitor element's roll is stated on, once one is.
+    rolled: dict[str, str] = {}
     lines: list[str] = []
     for view in views:
         model = mapping.models.get(view.system)
@@ -693,30 +758,62 @@ def _readout(
                 continue
             for device in range(view.n_devices):
                 value = _per_device(row, device, view.n_devices)
-                if value is None or value == identity:
+                if value is None:
+                    continue
+                address = _device_address(monitor, device)
+                where = _readout_target(address, name, roster, element_of, devices)
+                # The first device to state a roll for an element claims it, at
+                # identity too, so another device's roll there is not carried.
+                if where is not None and where[0] == "devices":
+                    element = element_of[str(address)]
+                    if rolled.setdefault(element, where[1]) != where[1]:
+                        if value != identity:
+                            dropped.add(name)
+                        continue
+                if value == identity:
                     continue
                 if name == _OFFSET:
                     if not converted:
                         dropped.add(name)
                     continue
-                if name == _GAIN:
+                if name == _GAIN or where is None:
                     dropped.add(name)
                     continue
-                address = _device_address(monitor, device)
-                if address is None or (address, name) not in roster:
+                held = found[where[0]].setdefault(where[1], {})
+                if held.get(name, value) != value:
                     dropped.add(name)
                     continue
-                faults.setdefault(model.name, {}).setdefault(address, {})[name] = value
+                held[name] = value
         if dropped:
             lines.append(
                 f"import mml: readout not carried: {model.name}: family {view.raw_name} "
                 f"({', '.join(sorted(dropped))})"
             )
     ordered = {
-        name: {address: dict(sorted(by[address].items())) for address in sorted(by)}
-        for name, by in sorted(faults.items())
+        block: {target: dict(sorted(by[target].items())) for target in sorted(by)}
+        for block, by in found.items()
+        if by
     }
     return ordered, lines
+
+
+def _readout_target(
+    address: str | None,
+    name: str,
+    roster: set[tuple[str, str]],
+    element_of: dict[str, str],
+    devices: dict[str, str],
+) -> tuple[str, str] | None:
+    """The ``(block, target)`` one readout value is stated under, or ``None``."""
+    if address is None:
+        return None
+    if name not in _ON_DEVICE:
+        return ("channels", address) if (address, name) in roster else None
+    element = element_of.get(address)
+    device = devices.get(address)
+    if element is None or device is None or (element, name) not in roster:
+        return None
+    return ("devices", device)
 
 
 def _in_conversion(stated: dict[str, Any], values: dict[str, Any], devices: int) -> bool:

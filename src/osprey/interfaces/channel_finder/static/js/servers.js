@@ -150,7 +150,7 @@ export function mountServers(container) {
   );
   setFilterReason(noSidebar());
 
-  renderState(part('.servers-state'), { icon: 'cpu', message: 'Reading the server fleet' });
+  renderState(part('.servers-state'), { loading: true, message: 'Reading the server fleet' });
   // A tick waits for a read still in flight: a newer read would drop it.
   view.timer = window.setInterval(() => {
     if (!document.hidden && !view?.reading) void poll();

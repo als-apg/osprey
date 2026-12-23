@@ -54,7 +54,7 @@
 {%- set lane_keys = ['bluesky'] -%}
 {%- for second_lane_key in bluesky_second_lane_keys if second_lane_key in deployed_services %}{% set _ = lane_keys.append(second_lane_key) %}{% endfor -%}
 # The bluesky-bridge service owns the Bluesky RunEngine + ophyd-async devices
-# behind a FastAPI HTTP boundary (see src/osprey/services/bluesky_bridge/).
+# behind a FastAPI HTTP boundary (see the osprey.services.bluesky_bridge package).
 # Its image is built from the Dockerfile beside this file unless
 # services.bluesky.image names a different image, which this file then runs as
 # named with no build. OSPREY_BLUESKY_BRIDGE_IMAGE names one for a single shell
@@ -120,7 +120,7 @@ services:
       # directory — the deployment REPO ROOT (`--project-directory <repo>`, see
       # compose_generator.compose_base_cmd) — never this file's own subdir. So
       # render output is addressed under build/, and the repo's own zones by
-      # their plain names (data/, .env). Same convention in the volumes below.
+      # their plain names (var/, .env). Same convention in the volumes below.
       context: ./build/services/bluesky
       dockerfile: Dockerfile
       args:
@@ -173,7 +173,7 @@ services:
         condition: service_healthy
 {% endif %}
 {#- The stand-in's gate, in the same shape as the VA's above and against the
-    same failure: a `standin` lane's devices connect to the `live-standin` soft
+    same failure: a `standin` lane's devices connect to the `standin` soft
     IOC this deployment runs for itself, so the bridge must not open its
     environment before that IOC's CA listener is answering. The stand-in
     declares a healthcheck of its own (it reads the health record its runner
@@ -185,12 +185,12 @@ services:
     can run the stand-in while this lane serves the VA beside it — and on
     membership in `deployed_services` for the reason the VA branch is: compose
     errors outright on a `depends_on` naming a service no document defines. #}
-{%- if 'live_standin' in deployed_services and svc.target == 'standin' %}
+{%- if 'standin' in deployed_services and svc.target == 'standin' %}
       # Only when the live stand-in is co-deployed AND this lane serves it:
       # order the bridge's startup after the stand-in IOC's CA-readiness
       # healthcheck, so the substrate devices' ophyd-async connect doesn't race
       # its iocInit. The same guard as the VA's, on the other machine.
-      live-standin:
+      standin:
         condition: service_healthy
 {% endif %}
 {%- endif %}
@@ -248,9 +248,8 @@ services:
       # the lane (the target it serves, above all) is then read from
       # `services.<lane>` in the mounted config rather than duplicated here.
       #
-      # Absent on a single-lane deploy: there is exactly one block, the reader
-      # defaults to `bluesky`, and omitting the variable is what keeps such a
-      # deployment's rendered file byte-for-byte what it was.
+      # Absent only on a lane that declares no target, which the build no
+      # longer writes: the reader then defaults to `bluesky`.
       OSPREY_BLUESKY_LANE: "{{ lane_key }}"
 {%- endif %}
 {%- if external %}
@@ -391,22 +390,22 @@ services:
 {%- if svc.live_max_runs %}
       # Live-run buffer retention: how many run buffers the bridge holds in
       # memory, oldest evicted first. The bridge is where the buffers live, so
-      # this and the row cap below stop here. Written by _inject_bluesky
+      # this and the byte cap below stop here. Written by _inject_bluesky
       # (build_injectors.py) only when the profile departs from the default.
       BLUESKY_LIVE_MAX_RUNS: "{{ svc.live_max_runs }}"
 {% endif %}
-{%- if svc.live_max_rows_per_run %}
-      # Per-run row storage cap. Rows past it are still counted, so the
-      # run-data route reports the true total over a truncated buffer. Same
-      # omit-when-default contract as the retention count above.
-      BLUESKY_LIVE_MAX_ROWS_PER_RUN: "{{ svc.live_max_rows_per_run }}"
+{%- if svc.live_max_bytes_per_run %}
+      # Per-run storage cap, in bytes of stored values. Rows past it are still
+      # counted, so the run-data route reports the true total over a truncated
+      # buffer. Same omit-when-default contract as the retention count above.
+      BLUESKY_LIVE_MAX_BYTES_PER_RUN: "{{ svc.live_max_bytes_per_run }}"
 {% endif %}
 {% if svc.target == 'standin' %}
-      # This lane serves the STAND-IN target: the `live-standin` soft IOC this
+      # This lane serves the STAND-IN target: the `standin` soft IOC this
       # deployment runs for itself, so a session can rehearse against the live
       # machine's shape without touching it. Its address is a container on this
       # network at a port the build already knows — `_standin_lane_ca_name_servers`
-      # writes `live-standin:<port>` into the lane's config block — so unlike the
+      # writes `standin:<port>` into the lane's config block — so unlike the
       # live lane below there is nothing for an operator to supply and so nothing
       # to refuse over. Same kind of address, and the same treatment, as the VA
       # lane's `virtual-accelerator:<port>`; the two just name different machines.
@@ -491,7 +490,7 @@ services:
       # secret, which lives only in the queueserver's own mount. An external
       # lane mounts none of this: it runs no document-plane proxy, so there is
       # no binding element to hold certificates for.
-      - ./data/.runtime/{{ lane_key }}_curve/bridge:/app/curve:ro
+      - ./var/runtime/{{ lane_key }}_curve/bridge:/app/curve:ro
 {%- endif %}
 {% if svc.plan_dir %}
       # Facility plan directory: operator-supplied host path via
@@ -614,10 +613,10 @@ services:
     the RunEngine worker lives in THIS container, so it is the process whose
     devices actually connect to the stand-in IOC. See the bridge's copy for why
     the guard reads the lane's target rather than the co-deployment alone. #}
-{%- if 'live_standin' in deployed_services and svc.target == 'standin' %}
+{%- if 'standin' in deployed_services and svc.target == 'standin' %}
       # Same iocInit race the bridge guards against, against the stand-in soft
       # IOC this lane serves: the environment must not open before it answers.
-      live-standin:
+      standin:
         condition: service_healthy
 {% endif %}
     # Shell form, for the one thing it buys: `$$(...)` resolves the startup
@@ -631,10 +630,16 @@ services:
     # import it, run nothing, and hand the worker an empty namespace — no
     # devices, no plans, and no error to explain why.
     #
-    # Resolving the path from the installed package rather than hardcoding a
-    # site-packages location keeps this correct across interpreter bumps and
-    # follows the `--dev` wheel overlay. `$$` is compose's escape for a
-    # literal `$`, so the subshell runs in the container, not at render time.
+    # The script is copied from the installed package into a new directory of
+    # its own at container start (`stage_startup_script`), and the manager is
+    # handed the copy: upstream drops from `sys.modules` every module loaded
+    # from the script's directory once the script has run, and run in place
+    # that directory is the bridge package, which would leave the worker with
+    # two copies of the bridge's modules. Copying from the installed package
+    # rather than hardcoding a site-packages location keeps this correct
+    # across interpreter bumps and follows the `--dev` wheel overlay. `$$` is
+    # compose's escape for a literal `$`, so the subshell runs in the
+    # container, not at render time.
     #
     # `--existing-plans-devices` is MANDATORY, not optional: upstream's
     # `start_manager` treats an unset path as fatal (`logger.error(...);
@@ -692,7 +697,7 @@ services:
         python {{ control_identity_container_path }} apply --uid 0 --name {{ lane_control_identities[lane_key] }}
         || echo "WARNING: control identity {{ lane_control_identities[lane_key] }} not applied; this lane writes as root" >&2;
         exec python -m osprey.services.bluesky_bridge.qserver_supervisor -- start-re-manager
-        --startup-script "$$(python -c 'import osprey.services.bluesky_bridge.qserver_startup as m; print(m.__file__)')"
+        --startup-script "$$(python -c 'from osprey.services.bluesky_bridge.qserver_startup import stage_startup_script; print(stage_startup_script())')"
         --user-group-permissions /app/qserver/user_group_permissions.yaml
         --existing-plans-devices /app/qserver/existing_plans_and_devices.yaml
         --redis-addr {{ lane }}-redis:6379
@@ -721,6 +726,11 @@ services:
     state: its directories in the two zones, bound below. #}
       OSPREY_SPOOL_DIR: {{ osprey_service_container_spool_dir }}/{{ qserver }}
       OSPREY_STATE_DIR: {{ osprey_service_container_state_dir }}/{{ qserver }}
+{#- The guarded-run root, bound below: a plan takes its target's run lock there
+    at its first write, so a plan and a script or pyAML measurement on one
+    target exclude each other. The manager runs as root, so no group is joined
+    to write the lock file. #}
+      OSPREY_GUARDED_RUN_DIR: {{ osprey_service_container_guarded_run_dir }}
       TZ: {{ system.timezone }}
 {%- if svc.target %}
       # Same lane identity as the bridge's, for the same reason: the RunEngine
@@ -891,6 +901,9 @@ services:
     no group step. #}
       - {{ osprey_spool_mount_source }}/{{ qserver }}:{{ osprey_service_container_spool_dir }}/{{ qserver }}
       - {{ osprey_state_zone_mount_source }}/{{ qserver }}:{{ osprey_service_container_state_dir }}/{{ qserver }}
+      # The deployment's guarded-run root, read-write: the run lock a plan
+      # holds on its target from its first write to its end.
+      - {{ osprey_guarded_run_mount.source }}:{{ osprey_service_container_guarded_run_dir }}
       # Plan/device permissions for the RE Manager. Without this file the
       # manager knows only a `root` group and rejects every request the bridge
       # makes as "Unknown user group: 'primary'" — see the file's own header
@@ -902,9 +915,8 @@ services:
       # only read the secret it is supposed to hold: this one carries the
       # publisher's secret certificate and the bridge proxy's PUBLIC one, and
       # never the proxy's secret. Minted by `osprey up` itself, so it lives
-      # under data/.runtime/ — the runtime-output subpath the build-drift
-      # fingerprint reserves for exactly this material (#716).
-      - ./data/.runtime/{{ lane_key }}_curve/queueserver:/app/curve:ro
+      # under var/runtime/ in the state zone, which no build hashes or stages.
+      - ./var/runtime/{{ lane_key }}_curve/queueserver:/app/curve:ro
       # The control-identity script the command runs, with its catalog
       # closure beside it, staged into this build context by compose_generator
       # byte for byte. Read-only: it runs as root, so nothing inside may edit it.
@@ -912,7 +924,7 @@ services:
 {% if bluesky_devices | default(false) %}
       # The device file the env var above names. Unlike the limits DB, the
       # SOURCE is a literal staged path rather than a computed one: `osprey
-      # build` writes the devices view from the channels under data/facility/,
+      # build` writes the devices view from the channels under facility/,
       # and the staging step copies it unchanged into this service's build
       # context under a fixed basename it owns (`BLUESKY_DEVICES_FILENAME`), so
       # no configured path is left here to resolve. Both plan lanes declare the

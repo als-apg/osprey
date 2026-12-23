@@ -21,7 +21,9 @@ defaults are filled and recorded in each record's provenance: a channel that
 states no description but names a signal is given one composed from its
 owner, its signal and its unit, recorded as a default; a setpoint that
 states no ``pair`` is paired by the rule of ``pairing.py``, else with itself,
-recorded as a default.
+recorded as a default. A further address of a wiring record (under ``also``)
+is given its record's kind (``role``, ``value_type``, ``options``, ``shape``),
+each recorded as a default, and no other default: no ``pair``, no description.
 
 ``fixes.yaml``::
 
@@ -61,14 +63,16 @@ from typing import Any
 
 import yaml
 
+from osprey_connectors.simulation.engines import record_addresses
 from osprey_connectors.simulation.values import DEFAULT_BOOL_OPTIONS, DEFAULT_VALUE_TYPE
-from osprey_facility import DEFAULT_ROLE, TEXTURE
+from osprey_facility import ADDRESS_KIND, DEFAULT_ROLE, TEXTURE, source_tree
 from osprey_facility.errors import FacilityBuildError, FacilityBuildWarning, quoted_slots
 from osprey_facility.pairing import PAIR_RULE, derive_pairs
 from osprey_facility.provenance import Stating, add_defaults, build_provenance
 from osprey_facility.records import DEFAULT_GROUP_KIND
 from osprey_facility.sources import (
     AUTHORED,
+    COMPUTED_ENTRY_SLOTS,
     COMPUTED_SLOTS,
     KEYED_SETS,
     KIND_CLASS,
@@ -79,6 +83,15 @@ from osprey_facility.sources import (
     group_families,
     keyed_clashes,
     keyed_order,
+    source_wiring_id,
+)
+from osprey_facility.wiring_records import (
+    INPUTS,
+    READS,
+    channel_entries,
+    entry_addresses,
+    record_channels,
+    shared_node,
 )
 
 __all__ = [
@@ -91,7 +104,7 @@ __all__ = [
     "combine",
 ]
 
-FIXES_FILE = "fixes.yaml"
+FIXES_FILE = source_tree.path("fixes")
 
 #: The header fixes.yaml carries.
 FIXES_HEADER = "osprey.facility.fixes/1"
@@ -111,6 +124,9 @@ UNIONED: dict[str, frozenset[str]] = {
     "group": frozenset({"members"}),
     "place": frozenset({"scheme_names"}),
     "device": frozenset({"scheme_names"}),
+    # A quantity's channels may come from several layers: each layer's inputs
+    # and reads, in layer order.
+    "wiring": frozenset({INPUTS, READS}),
 }
 
 #: The map slots joined per key, per record kind: the record carries every key
@@ -147,6 +163,18 @@ class _Fix:
 
     def entry(self) -> dict[str, Any]:
         return {"op": self.op, "kind": self.kind, "id": self.id, "why": self.why}
+
+
+def _computed_slots(kind: str, fields: Mapping[str, Any]) -> list[str]:
+    """The slots of ``fields`` the build alone writes, a channel entry's as ``<side>.<slot>``."""
+    computed = set(fields) & COMPUTED_SLOTS[kind]
+    if kind == "wiring":
+        for side in (INPUTS, READS):
+            entries = fields.get(side)
+            for entry in entries if isinstance(entries, list) else []:
+                if isinstance(entry, Mapping):
+                    computed |= {f"{side}.{slot}" for slot in set(entry) & COMPUTED_ENTRY_SLOTS}
+    return sorted(computed)
 
 
 @dataclass(slots=True)
@@ -471,11 +499,11 @@ class _Combiner:
         for address, seed in sorted(self.sources.seeds.items()):
             target = self.records.get(("channel", address))
             if target is not None:
-                self._state(target, AUTHORED, "seeds.yaml", {"simulation": seed})
+                self._state(target, AUTHORED, source_tree.path("behaviours"), {"simulation": seed})
         for model, measurement in sorted(self.sources.measurement.items()):
             target = self.records.get(("model", model))
             if target is not None:
-                rel = f"measurement/{model}.yaml"
+                rel = source_tree.keyed_file("measurement", model)
                 self._state(target, AUTHORED, rel, {"measurement": measurement})
 
     # --- fixes ------------------------------------------------------------------
@@ -495,8 +523,8 @@ class _Combiner:
                     "fix-duplicate",
                     fix,
                     [FIXES_FILE],
-                    f"fixes.yaml has {ops} for it",
-                    "keep one fix per record in fixes.yaml",
+                    f"{FIXES_FILE} has {ops} for it",
+                    f"keep one fix per record in {FIXES_FILE}",
                 )
         return kept
 
@@ -525,12 +553,15 @@ class _Combiner:
         wiring = record.pop("wiring", None) if fix.kind == "model" else None
         adds = [(fix.kind, fix.id, record)]
         if fix.kind == "wiring":
-            model, _, address = fix.id.partition("/")
-            if record.setdefault("address", address) != address or not model:
+            model = fix.id.partition("/")[0]
+            wid, _unplaced = source_wiring_id(model, record, self.sources.channel_nodes)
+            if wid != fix.id or not model:
                 self._shape_error(
                     f"{FIXES_FILE}.fixes.{fix.position}.id",
-                    f"wiring id {fix.id} is not <model>/<address of the record>",
-                    "write the id as <model>/<address>",
+                    f"wiring id {fix.id} is not <model>/<node>/<quantity> of the record",
+                    f"write the id as {wid}"
+                    if model
+                    else "write the id as <model>/<node>/<quantity>",
                 )
                 return
             if ("model", model) not in self.records:
@@ -539,21 +570,21 @@ class _Combiner:
                     fix,
                     [FIXES_FILE],
                     f"model {model} does not exist",
-                    "add the model or remove the fix from fixes.yaml",
+                    f"add the model or remove the fix from {FIXES_FILE}",
                 )
                 return
         for entry in wiring if isinstance(wiring, list) else []:
-            wired = entry.get("address") if isinstance(entry, dict) else None
-            if not isinstance(wired, str):
+            if not isinstance(entry, dict):
                 self._shape_error(
                     f"{FIXES_FILE}.fixes.{fix.position}.record.wiring",
-                    "has an entry without a string `address`",
-                    "add `address`",
+                    "has an entry that is not a mapping",
+                    "write each wiring record as a mapping",
                 )
                 return
-            adds.append(("wiring", f"{fix.id}/{wired}", dict(entry)))
+            wid, _unplaced = source_wiring_id(fix.id, entry, self.sources.channel_nodes)
+            adds.append(("wiring", wid, dict(entry)))
         for kind, rid, fields in adds:
-            computed = sorted(set(fields) & COMPUTED_SLOTS[kind])
+            computed = _computed_slots(kind, fields)
             if computed:
                 self._error(
                     "fix-computed",
@@ -592,7 +623,7 @@ class _Combiner:
                 fix,
                 [FIXES_FILE, *files],
                 f"`{fix.op}` targets a record only {AUTHORED} sources state",
-                f"edit data/facility/{files[0]}",
+                f"edit {source_tree.display_path(files[0])}",
             )
             return None
         return target
@@ -602,9 +633,27 @@ class _Combiner:
         prefix = ""
         if fix.kind == "wiring":
             model, _, address = fix.id.partition("/")
-            prefix = f"{model}/"
+            named = sorted(
+                record.id
+                for record in self._live("wiring")
+                if record.id.partition("/")[0] == model
+                and any(
+                    address in record_addresses({side: value})
+                    for side in (INPUTS, READS)
+                    for value in record.current(side)
+                )
+            )
+            if named:
+                self._error(
+                    "fix-missing",
+                    fix,
+                    [FIXES_FILE],
+                    f"no wiring {fix.id} exists; {address} is a channel of wiring {named[0]}",
+                    f"point the fix at wiring {named[0]}",
+                )
+                return
         moved = None
-        if fix.kind in ("channel", "wiring"):
+        if fix.kind == "channel":
             for (kind, rid), record in sorted(self.records.items()):
                 if kind != "channel":
                     continue
@@ -617,7 +666,7 @@ class _Combiner:
                 fix,
                 [FIXES_FILE],
                 f"no {fix.kind} {fix.id} exists",
-                "remove the fix from fixes.yaml",
+                f"remove the fix from {FIXES_FILE}",
             )
             return
         self._error(
@@ -632,7 +681,7 @@ class _Combiner:
         target = self._check_target(fix)
         if target is None:
             return
-        computed = sorted(set(fix.fields) & COMPUTED_SLOTS[fix.kind])
+        computed = _computed_slots(fix.kind, fix.fields)
         if computed:
             self._error(
                 "fix-computed",
@@ -700,18 +749,33 @@ class _Combiner:
         return _same(was, current)
 
     def _apply_drops(self, drops: list[_Fix]) -> None:
+        gone = {
+            fix.id for fix in drops if fix.kind == "channel" and ("channel", fix.id) in self.records
+        }
+        if gone:
+            # A wiring record every channel of which was dropped goes with them.
+            # A channel's drop comes before a model's in (kind, id) order, so it
+            # is the one that names the record.
+            for record in list(self._live("wiring")):
+                named = {
+                    address
+                    for side in (INPUTS, READS)
+                    for value in record.current(side)
+                    for address in record_channels({side: value})
+                }
+                if named and named <= gone:
+                    first = min(
+                        (f for f in drops if f.kind == "channel" and f.id in named),
+                        key=lambda f: f.id,
+                    )
+                    self._remove(("wiring", record.id), first)
         for fix in sorted(drops, key=lambda f: (f.kind, f.id)):
             if (fix.kind, fix.id) not in self.records:
                 continue
             self._remove((fix.kind, fix.id), fix)
-            if fix.kind in ("channel", "model"):
+            if fix.kind == "model":
                 for kind, rid in sorted(self.records):
-                    if kind != "wiring":
-                        continue
-                    model, _, address = rid.partition("/")
-                    if (fix.kind == "channel" and address == fix.id) or (
-                        fix.kind == "model" and model == fix.id
-                    ):
+                    if kind == "wiring" and rid.partition("/")[0] == fix.id:
                         self._remove((kind, rid), fix)
         for fix in drops:
             referrers = sorted(set(self._referrers(fix.kind, fix.id)))
@@ -747,6 +811,11 @@ class _Combiner:
                     if any(isinstance(s, dict) and s.get("device") == rid for s in slices or []):
                         yield f"wiring {wiring.id} (slices)"
             yield from self._relation_referrers("device", rid)
+        elif kind == "channel":
+            for wiring in self._live("wiring"):
+                for side in (INPUTS, READS):
+                    if any(rid in record_addresses({side: v}) for v in wiring.current(side)):
+                        yield f"wiring {wiring.id} ({side})"
         elif kind == "place":
             yield from self._on_referrers("place", rid)
             for device in self._live("device"):
@@ -762,12 +831,8 @@ class _Combiner:
                     isinstance(s, dict) and s.get("model") == rid for s in place.current("span")
                 ):
                     yield f"place {place.id} (span)"
-            for scenario in self.sources.scenarios:
-                faults = scenario.get("faults")
-                if isinstance(faults, dict) and rid in faults:
-                    yield f"scenarios/{scenario['name']}.yaml (faults)"
             if rid in self.sources.measurement:
-                yield f"measurement/{rid}.yaml"
+                yield source_tree.keyed_file("measurement", rid)
         elif kind == "group":
             for model, measurement in sorted(self.sources.measurement.items()):
                 groups = measurement.get("groups")
@@ -776,7 +841,7 @@ class _Combiner:
                     and isinstance(groups, dict)
                     and any(rid in group_families(value) for value in groups.values())
                 ):
-                    yield f"measurement/{model}.yaml (groups)"
+                    yield f"{source_tree.keyed_file('measurement', model)} (groups)"
             yield from self._relation_referrers("group", rid)
 
     def _relation_referrers(self, kind: str, rid: str) -> Iterator[str]:
@@ -815,7 +880,7 @@ class _Combiner:
                         "layer-conflict",
                         record.id,
                         record.files(),
-                        f"add a `set` fix for `{name}` to fixes.yaml",
+                        f"add a `set` fix for `{name}` to {FIXES_FILE}",
                         record_kind=record.kind,
                         detail=f"`{name}` differs: {shown}",
                     )
@@ -837,7 +902,7 @@ class _Combiner:
                     record.id,
                     record.files(),
                     f"state `{name}.{key}` alike in each source, or add a `set` fix for "
-                    f"`{name}` to fixes.yaml",
+                    f"`{name}` to {FIXES_FILE}",
                     record_kind=record.kind,
                     detail=f"`{name}.{key}` differs: {shown}",
                 )
@@ -854,7 +919,7 @@ class _Combiner:
                     record.id,
                     record.files(),
                     f"state the entry alike in each source, or add a `set` fix for `{name}` "
-                    "to fixes.yaml",
+                    f"to {FIXES_FILE}",
                     record_kind=record.kind,
                     detail=f"`{name}` states two contents for key {key}: {layers}",
                 )
@@ -882,7 +947,7 @@ class _Combiner:
                 ),
                 remedy=(
                     "state the same members in each source, or add a `set` fix for "
-                    "`members` to fixes.yaml"
+                    f"`members` to {FIXES_FILE}"
                 ),
             )
         )
@@ -924,24 +989,41 @@ class _Combiner:
     def _emit(self) -> dict[str, Any]:
         merged = {key: self._merged(record) for key, record in sorted(self.records.items())}
         devices = {rid: fields for (kind, rid), (fields, _) in merged.items() if kind == "device"}
-        for (kind, _rid), (fields, defaults) in merged.items():
-            if kind == "channel":
+        further = _further_addresses(merged)
+        for (kind, rid), (fields, defaults) in merged.items():
+            if kind == "channel" and rid not in further:
                 _channel_defaults(fields, defaults)
                 _channel_description(fields, defaults, devices)
             elif kind == "group" and "kind" not in fields:
                 fields["kind"] = DEFAULT_GROUP_KIND
                 defaults.add("kind")
-        channels = {rid: fields for (kind, rid), (fields, _) in merged.items() if kind == "channel"}
+        for rid, own in further.items():
+            fields, defaults = merged[("channel", rid)]
+            _further_kind(fields, defaults, merged[("channel", own)][0])
+        channels = {
+            rid: fields
+            for (kind, rid), (fields, _) in merged.items()
+            if kind == "channel" and rid not in further
+        }
         derived = derive_pairs(channels)
         for (kind, rid), (fields, defaults) in merged.items():
-            if kind == "channel" and fields["role"] == "setpoint" and "pair" not in fields:
+            if kind != "channel" or rid in further:
+                continue
+            if fields["role"] == "setpoint" and "pair" not in fields:
                 fields["pair"] = derived.get(rid, rid)
                 defaults.add("pair")
         rules = {("channel", rid): [(PAIR_RULE, ("pair",))] for rid in derived}
-        for (kind, rid), (fields, defaults) in merged.items():
+        nodes = {
+            rid: fields.get("on")
+            for (kind, rid), (fields, _) in merged.items()
+            if kind == "channel"
+        }
+        for (kind, _rid), (fields, defaults) in merged.items():
             if kind == "wiring":
-                channel = merged.get(("channel", rid.partition("/")[2]))
-                on = channel[0].get("on") if channel is not None else None
+                on, _reason = shared_node(fields, nodes)
+                if on is not None and "on" not in fields:
+                    fields["on"] = on
+                    defaults.add("on")
                 device = on.get("device") if isinstance(on, dict) else None
                 _slice_devices(device, fields, defaults)
         emitted = {
@@ -1023,7 +1105,7 @@ class _Combiner:
         if hand is not None and not isinstance(hand, dict):
             return
         hand = hand or {}
-        files = [f"measurement/{name}.yaml"]
+        files = [source_tree.keyed_file("measurement", name)]
         listed = {str(kind) for kind in model["measurement"]["kinds"]}
         patched: dict[str, tuple[str, Any]] = {}
         stopped = False
@@ -1127,6 +1209,39 @@ def _by_name(table: str, added: Iterable[Mapping[str, Any]] = ()) -> list[dict[s
     return sorted(copy.deepcopy(rows), key=lambda row: str(row.get("name")))
 
 
+def _further_addresses(
+    merged: Mapping[tuple[str, str], tuple[dict[str, Any], set[str]]],
+) -> dict[str, str]:
+    """Each further address of a wired channel (under ``also``), mapped to that channel's ``address``.
+
+    Only a name that is a channel and no entry's own ``address``, of an entry
+    whose ``address`` is a channel, is mapped; the first entry naming it wins.
+    """
+    wiring = [fields for (kind, _rid), (fields, _) in merged.items() if kind == "wiring"]
+    owned = {address for fields in wiring for address in record_channels(fields)}
+    further: dict[str, str] = {}
+    for fields in wiring:
+        for _side, _position, entry in channel_entries(fields):
+            addresses = entry_addresses(entry)
+            if not addresses or ("channel", addresses[0]) not in merged:
+                continue
+            own, *names = addresses
+            for name in names:
+                if name not in owned and ("channel", name) in merged:
+                    further.setdefault(name, str(own))
+    return further
+
+
+def _further_kind(fields: dict[str, Any], defaults: set[str], record: Mapping[str, Any]) -> None:
+    """Write a further address's kind from its record's channel, each slot recorded as a default."""
+    for slot in ADDRESS_KIND:
+        if slot not in fields and slot in record:
+            fields[slot] = copy.deepcopy(record[slot])
+            defaults.add(slot)
+    if "on" not in fields:
+        defaults.add("on")
+
+
 def _channel_defaults(fields: dict[str, Any], defaults: set[str]) -> None:
     """Fill a channel's schema defaults, each recorded as a default."""
     if "role" not in fields:
@@ -1177,7 +1292,7 @@ def _channel_description(
 
 
 def _slice_devices(device: Any, fields: dict[str, Any], defaults: set[str]) -> None:
-    """Give each slice without a ``device`` the channel's device."""
+    """Give each slice without a ``device`` the device the record is on."""
     slices = fields.get("slices")
     if device is None or not isinstance(slices, list):
         return

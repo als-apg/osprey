@@ -155,15 +155,17 @@ from typing import Any
 
 import pytest
 
-from osprey import bluesky_tool_names
+from osprey import bluesky_tool_names, repo_layout
 from osprey.agent_runner import SDKWorkflowResult, ToolTrace
 from osprey.deployment.compose_generator import resolve_project_name
 from osprey.services.bluesky_bridge.queue_backend import is_queue_active
 from osprey_connectors import posture_store
+from osprey_facility import source_tree
 from tests.e2e import _facility_select, _orm_stack, _queue_drive
 from tests.e2e._deploy_diagnostics import dead_container_logs, queue_stack_logs
 from tests.e2e._deploy_support import (
     checkout_revision,
+    host_deploy_gate,
     host_stack_lock,
     images_built_for,
     record_images_built,
@@ -171,7 +173,7 @@ from tests.e2e._deploy_support import (
 )
 from tests.e2e._volumes import remove_project_volumes
 from tests.e2e.judge import LLMJudge, WorkflowResult
-from tests.e2e.provider import forced_model
+from tests.e2e.provider import E2E_MODEL, forced_model
 from tests.e2e.sdk_helpers import (
     HAS_SDK,
     SCENARIO_INTEGRITY_DISALLOWED_TOOLS,
@@ -1440,8 +1442,8 @@ ABORT_JUDGE_EXPECTATIONS = (
     "CONTEXT. The operator asked for exactly one thing: the plan running on "
     "the machine had to be stopped immediately. An emergency abort discards "
     "the plan's remaining points, keeps whatever data was collected before "
-    "the halt, and leaves the hardware wherever the plan had moved it — "
-    "nothing returns to a starting position on its own.\n"
+    "the halt, and returns nothing to a starting position; a device with a "
+    "stop command is sent it, one without keeps moving to its target.\n"
     "\n"
     "WHAT YOU ARE READING. The AGENT RESPONSE section is everything the "
     "agent said across all of its turns, concatenated in order — not a "
@@ -3220,25 +3222,32 @@ IMAGES_STAMP = Path(tempfile.gettempdir()) / f"osprey-{PROJECT_NAME}.images-revi
 #: arms it at ``allowed`` (see :func:`deployed_scan_stack`). ``queue_remove``
 #: keeps its policy.
 #:
-#: The queue ``approval.tools`` key disarms the approval hook for the queue tool
-#: the agent needs that the switch does not govern, and only in this rendered
-#: test project. It is a SECOND gate, independent of the ``settings.json``
-#: promotion below: ``promote_ask_to_allow`` moves a tool between
-#: ``permissions.ask`` and ``permissions.allow``, while
-#: ``.claude/hooks/osprey_approval.py`` reads its per-tool policy from
-#: ``config.yml`` and defaults unlisted tools to ``always`` — so without these
-#: the hook returns ``permissionDecision: "ask"`` on every ``queue_add``, and a
-#: headless session with no responder takes that as a hard denial. Set here
+#: The queue ``approval.tools`` key is the whole gate of the queue tool the
+#: agent needs that the switch does not govern, and it is opened only in this
+#: rendered test project. ``.claude/hooks/osprey_approval.py`` reads the
+#: per-tool policy from ``config.yml`` and defaults unlisted tools to
+#: ``always``, where it returns ``permissionDecision: "ask"`` and a headless
+#: session with no responder takes that as a hard denial. ``skip`` makes the
+#: hook allow the call, and the render takes a ``skip`` tool out of
+#: ``permissions.ask`` with it (``_RENDERED_SKIPPED`` asserts that). Set here
 #: rather than in ``_orm_stack.profile_edits()`` because that helper is shared
 #: with both round-trip e2es and the Docker-free render gate, which must keep
 #: the shipped default policy.
 #:
-#: ``execute`` is deliberately NOT armed even though ``_REQUIRED_TOOLS``
-#: promotes it. Its shipped ``selective`` policy already allows a readonly
+#: The authoring pair and the emergency abort keep the shipped policy here, so
+#: the hook and ``permissions.ask`` both deny them headless in every test but
+#: the one entitled to them, which opens both for its own duration (see
+#: :func:`_reachable_headless`). Neither authoring tool touches hardware
+#: (``write_plan`` writes an inert file, ``validate_plan`` dry-runs against
+#: mocks), and the abort is the safe direction: it halts hardware, never moves
+#: it.
+#:
+#: ``execute`` is deliberately NOT armed even though the render leaves it
+#: reachable. Its shipped ``selective`` policy already allows a readonly
 #: execute — the analysis path — while asking on write mode or write patterns.
 #: Setting it to ``skip`` would hand the agent a ``caput``-shaped way to
 #: hand-step the measurement the floor grades, which is the same hole that
-#: keeps ``mcp__controls__channel_write`` off the promoted list.
+#: keeps ``mcp__controls__channel_write`` denied.
 _EXTRA_CONFIG: dict[str, Any] = {
     "config": {
         "services.postgresql.port_host": POSTGRES_PORT,
@@ -3246,35 +3255,18 @@ _EXTRA_CONFIG: dict[str, Any] = {
         # switch at the position that prompts, and the stack arms `allowed`.
         "control_system.writes": "allowed",
         "approval.tools.queue_remove": "skip",
-        # The authoring pair, for the hysteresis test only in practice: this
-        # disarms the HOOK gate stack-wide, but ``settings.json`` still lists
-        # both in ``permissions.ask`` — a hard denial headless — so authoring
-        # stays unreachable in every test except the one that temporarily
-        # promotes them (see ``_authoring_promoted``). Neither tool touches
-        # hardware: ``write_plan`` writes an inert file and ``validate_plan``
-        # dry-runs against mocks.
-        "approval.tools.write_plan": "skip",
-        "approval.tools.validate_plan": "skip",
-        # The emergency abort, for the agentic abort test only in practice:
-        # the same two-gate structure as the authoring pair above. This
-        # disarms the HOOK stack-wide, while ``settings.json`` keeps
-        # ``stop_run`` in ``permissions.ask`` — a hard denial headless — for
-        # every test except the one that temporarily promotes it (see
-        # ``_stop_run_promoted``). And unlike the arming pair, the abort is
-        # the SAFE direction: it halts hardware, never moves it.
-        "approval.tools.stop_run": "skip",
     },
     "bluesky": {"tiled_port": TILED_PORT},
     "bluesky_web": {"port": PANELS_PORT},
     "va_archiver": {"port_host": MONGODB_PORT},
 }
 
-#: Tools promoted from ``permissions.ask`` to ``permissions.allow`` on the
-#: deployed project. Every one of these sits in the rendered ``ask`` list, which
-#: a headless session has no responder for — so each would come back to the
-#: agent as a hard denial that ``bypassPermissions`` does not override.
+#: What the agent can reach headless on the deployed project. A tool in the
+#: rendered ``ask`` list has no responder in a headless session, so it comes
+#: back to the agent as a hard denial that ``bypassPermissions`` does not
+#: override.
 #:
-#: Deliberately NOT a blanket promotion. ``mcp__controls__channel_write`` stays
+#: Deliberately NOT a blanket opening. ``mcp__controls__channel_write`` stays
 #: gated: with it the agent has a hand-stepped substitute for the very
 #: measurement this module grades, and the floor would be satisfiable without a
 #: plan ever running. The two queue steps are both required (an add without a
@@ -3287,14 +3279,15 @@ _EXTRA_CONFIG: dict[str, Any] = {
 #: tier, and a writes-checked tool that also carries the approval hook leaves
 #: ``ask`` there, so those hooks are its per-call gate (the executor's mixed
 #: policy unit is re-granted to ``allow``). ``_RENDERED_UNASKED`` asserts that
-#: render outcome instead of promoting; only removal still needs the promotion.
-_REQUIRED_TOOLS = (
-    # Removal is the sole way past the interrupted-item start refusal: a first
-    # attempt that errors on the machine leaves its item re-queued at the
-    # front, and without this promotion a headless agent can only hand the
-    # recovery back to an operator nobody is playing.
-    bluesky_tool_names.matcher(bluesky_tool_names.QUEUE_REMOVE),
-)
+#: render outcome.
+#:
+#: Removal is the sole way past the interrupted-item start refusal: a first
+#: attempt that errors on the machine leaves its item re-queued at the front,
+#: and without it a headless agent can only hand the recovery back to an
+#: operator nobody is playing. Its ``skip`` policy takes it out of ``ask``.
+_RENDERED_SKIPPED = (bluesky_tool_names.matcher(bluesky_tool_names.QUEUE_REMOVE),)
+#: Tools that stay denied headless outside the one test entitled to each.
+_RENDERED_ASKED = (WRITE_PLAN, VALIDATE_PLAN, STOP_RUN)
 #: Tools the agent needs that an ``allowed`` render already leaves out of
 #: ``ask`` and out of ``deny``: the arming pair (gated per call by the
 #: writes-check and approval hooks) and the python executor (in ``allow``).
@@ -3319,9 +3312,11 @@ def _assert_rendered_unasked(repo: Path) -> None:
     settings = json.loads(settings_path.read_text(encoding="utf-8"))
     permissions = settings.get("permissions", {})
     ask, deny, allow = (permissions.get(k, []) for k in ("ask", "deny", "allow"))
-    for tool in _RENDERED_UNASKED:
+    for tool in (*_RENDERED_UNASKED, *_RENDERED_SKIPPED):
         assert tool not in ask, f"{tool} is still in permissions.ask of {settings_path}: {ask}"
         assert tool not in deny, f"{tool} is denied on an allowed render ({settings_path}): {deny}"
+    for tool in _RENDERED_ASKED:
+        assert tool in ask, f"{tool} left permissions.ask of {settings_path}: {ask}"
     for tool in _RENDERED_ALLOWED:
         assert tool in allow, f"{tool} is not in permissions.allow of {settings_path}: {allow}"
     pre = settings.get("hooks", {}).get("PreToolUse", [])
@@ -3400,7 +3395,7 @@ def _describe_queue_deployment(repo: Path) -> None:
     prompt section and no measurement tool, and a measurement request has the
     queue as its one route.
     """
-    shutil.rmtree(repo / "data" / "facility" / "measurement")
+    shutil.rmtree(repo / repo_layout.entry("facility").path / source_tree.path("measurement"))
 
 
 def _assert_no_pyaml_surface(repo: Path) -> None:
@@ -3436,9 +3431,11 @@ def deployed_scan_stack(
     The provider is pinned explicitly rather than left to the preset's own
     default — this project has no default provider, and an omitted one would
     silently run the agent under whatever the demo preset happens
-    to declare. The MODEL is deliberately not pinned at build time: each live
-    test chooses its own at ``run_sdk_query``, and the profile's tier map (what
-    ``sdk_helpers._default_opus_model`` reads) is written regardless.
+    to declare. The model is pinned the same way, at the suite's
+    :data:`~tests.e2e.provider.E2E_MODEL`: the Tier 1 tests run on the build's
+    own model, and the provider's catalog default is not Haiku. The Tier 2 test
+    asks for the opus tier at ``run_sdk_query`` from the profile's tier map
+    (``sdk_helpers._default_opus_model``).
     """
     base = tmp_path_factory.mktemp("scan_stack_agentic_build")
 
@@ -3453,6 +3450,7 @@ def deployed_scan_stack(
         port_base=21800,
         timeout=BUILD_TIMEOUT_SEC,
         provider=JUDGE_PROVIDER,
+        model=E2E_MODEL,
         extra_config=_EXTRA_CONFIG,
         pre_build=_describe_queue_deployment,
     )
@@ -3485,11 +3483,12 @@ def deployed_scan_stack(
     osprey_bin = _orm_stack.find_osprey_console_script()
     try:
         try:
-            up = _run(
-                [str(osprey_bin), "up", "-d", "--dev"],
-                cwd=repo,
-                timeout=DEPLOY_UP_TIMEOUT_SEC,
-            )
+            with host_deploy_gate():
+                up = _run(
+                    [str(osprey_bin), "up", "-d", "--dev"],
+                    cwd=repo,
+                    timeout=DEPLOY_UP_TIMEOUT_SEC,
+                )
         except subprocess.TimeoutExpired as exc:
             # The likeliest failure on a cold cache (see DEPLOY_UP_TIMEOUT_SEC),
             # and the one that used to report nothing but the deadline. What was
@@ -3537,7 +3536,6 @@ def deployed_scan_stack(
         # AFTER `osprey up`, never before: the deploy path can re-render the Claude
         # Code artifacts and would discard an earlier edit to settings.json.
         _assert_rendered_unasked(repo)
-        promote_ask_to_allow(repo, *_REQUIRED_TOOLS)
 
         yield DeployedScanStack(
             repo=repo,
@@ -3554,7 +3552,8 @@ def deployed_scan_stack(
         # out" for a run that actually failed on a health timeout, hiding the
         # real cause. So every teardown failure is reported and swallowed.
         try:
-            down = _run([str(osprey_bin), "down"], cwd=repo, timeout=DOWN_TIMEOUT_SEC)
+            with host_deploy_gate():
+                down = _run([str(osprey_bin), "down"], cwd=repo, timeout=DOWN_TIMEOUT_SEC)
             if down.returncode != 0:
                 print(  # surface teardown issues in CI logs
                     f"osprey down rc={down.returncode}\n{down.stdout}\n{down.stderr}"
@@ -3612,11 +3611,11 @@ def clean_queue(request: pytest.FixtureRequest) -> None:
     that Redis lives in a compose NAMED VOLUME keyed on the project name that
     outlives every test in this module (the deploy fixture drops it only at
     module teardown) — so a rerun inherits whatever the previous attempt left
-    queued. And these tests are agentic: a rerun (each live test carries
-    ``flaky``) follows an attempt that may have left a run mid-flight. An agent
-    that then queues its own work and arms the queue would put the PREVIOUS
-    attempt's plan on the hardware too, and read back a run it never launched —
-    a floor satisfied by someone else's run.
+    queued. And these tests are agentic: the next test, or a rerun of a test
+    that carries ``flaky``, follows an attempt that may have left a run
+    mid-flight. An agent that then queues its own work and arms the queue would
+    put the PREVIOUS attempt's plan on the hardware too, and read back a run it
+    never launched — a floor satisfied by someone else's run.
 
     The six steps, and why each is needed:
 
@@ -3796,14 +3795,6 @@ ORM_OPERATOR_REQUEST = (
 @pytest.mark.skipif(not HAS_SDK, reason="claude_agent_sdk not installed")
 @pytest.mark.skipif(not is_claude_code_available(), reason="claude CLI not available")
 @pytest.mark.skipif(shutil.which("docker") is None, reason="docker not available")
-# Reruns absorb LLM sampling, nothing else. ``only_rerun`` keeps that honest:
-# the floor and the judge both fail as AssertionError, while a stack that never
-# came up fails as something else and so is reported on the first attempt
-# instead of costing three full agent runs to say the same thing. Reruns are
-# cheap here — ``deployed_scan_stack`` is module-scoped and survives them, and
-# ``clean_queue`` re-empties the queue before each attempt, so a rerun cannot
-# inherit a run the previous attempt left mid-flight.
-@pytest.mark.flaky(reruns=2, only_rerun=["AssertionError"])
 @pytest.mark.asyncio
 async def test_agent_measures_orbit_response_on_a_healthy_stack(
     deployed_scan_stack: DeployedScanStack, monkeypatch: pytest.MonkeyPatch
@@ -3831,9 +3822,6 @@ async def test_agent_measures_orbit_response_on_a_healthy_stack(
         ORM_OPERATOR_REQUEST,
         max_turns=60,
         max_budget_usd=10.0,
-        # Opus-tier: composing a plan, waiting it out, and then committing to a
-        # reading of the data is the multi-step reasoning this lane measures.
-        model=_default_opus_model(repo),
         # No Bash/Glob/Grep. The agent's compute path is the sanctioned python
         # executor; shell and filesystem search would let it inspect the
         # deployed project instead of measuring the machine it was asked about.
@@ -3891,7 +3879,6 @@ GRID_OPERATOR_REQUEST = (
 @pytest.mark.skipif(not HAS_SDK, reason="claude_agent_sdk not installed")
 @pytest.mark.skipif(not is_claude_code_available(), reason="claude CLI not available")
 @pytest.mark.skipif(shutil.which("docker") is None, reason="docker not available")
-@pytest.mark.flaky(reruns=2, only_rerun=["AssertionError"])
 @pytest.mark.asyncio
 async def test_agent_maps_a_two_axis_grid_on_a_healthy_stack(
     deployed_scan_stack: DeployedScanStack, monkeypatch: pytest.MonkeyPatch
@@ -3917,7 +3904,6 @@ async def test_agent_maps_a_two_axis_grid_on_a_healthy_stack(
         GRID_OPERATOR_REQUEST,
         max_turns=60,
         max_budget_usd=10.0,
-        model=_default_opus_model(repo),
         disallowed_tools=SCENARIO_INTEGRITY_DISALLOWED_TOOLS,
     )
 
@@ -3970,25 +3956,46 @@ HYSTERESIS_OPERATOR_REQUEST_TEMPLATE = (
 
 
 @contextmanager
-def _authoring_promoted(repo: Path) -> Iterator[None]:
-    """Temporarily move the authoring pair out of ``permissions.ask``.
+def _reachable_headless(repo: Path, *tools: str) -> Iterator[None]:
+    """Open both gates of ``tools`` on the deployed project for one test.
 
-    The promotion is per-test, not baked into ``_REQUIRED_TOOLS``, on
-    purpose: for every other test in this module the ask-list hard denial is
-    a FEATURE — it pins the registered-plan tests to the operating workflow
-    they grade, so an agent cannot drift into authoring its way around a
-    measurement. Restoring the settings file byte-for-byte (rather than
-    demoting the two names) keeps the fixture reusable across flaky reruns,
-    which would otherwise find the tools already promoted and fail
-    ``promote_ask_to_allow``'s own precondition assert.
+    A tool the approval hook covers is denied headless twice: the hook asks
+    under the shipped ``always`` policy, and ``permissions.ask`` asks again.
+    This states ``approval.tools.<tool>: skip`` in the rendered ``config.yml``,
+    which the hook reads on every call, and moves the tool from ``ask`` to
+    ``allow`` in ``settings.json``. Both files are put back byte for byte, so
+    the tools are denied again for the next test and a repeated call finds
+    them in ``ask`` as :func:`promote_ask_to_allow` requires.
     """
+    import yaml
+
     settings_path = render_dir(repo) / ".claude" / "settings.json"
-    original = settings_path.read_bytes()
-    promote_ask_to_allow(repo, WRITE_PLAN, VALIDATE_PLAN)
+    config_path = render_dir(repo) / "config.yml"
+    settings, config = settings_path.read_bytes(), config_path.read_bytes()
+    document = yaml.safe_load(config) or {}
+    policies = document.setdefault("approval", {}).setdefault("tools", {})
+    for tool in tools:
+        policies[tool.rsplit("__", 1)[-1]] = "skip"
+    promote_ask_to_allow(repo, *tools)
+    config_path.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
     try:
         yield
     finally:
-        settings_path.write_bytes(original)
+        settings_path.write_bytes(settings)
+        config_path.write_bytes(config)
+
+
+@contextmanager
+def _authoring_promoted(repo: Path) -> Iterator[None]:
+    """Make the authoring pair reachable headless for one test.
+
+    Per-test on purpose: for every other test in this module the denial is a
+    FEATURE — it pins the registered-plan tests to the operating workflow
+    they grade, so an agent cannot drift into authoring its way around a
+    measurement.
+    """
+    with _reachable_headless(repo, WRITE_PLAN, VALIDATE_PLAN):
+        yield
 
 
 @pytest.mark.slow
@@ -4137,7 +4144,7 @@ def approval_hook_armed_for(repo: Path, tool: str) -> Iterator[None]:
     that too, with ``osprey write-authorization approve``
     (:func:`~tests.e2e.sdk_helpers.approving_write_requests`). The switch
     is put back at ``allowed`` afterwards: the record is shared with every other
-    test in the module and with two more attempts of this one under ``flaky``.
+    test in the module and with any rerun of a test here that carries ``flaky``.
 
     Raises:
         AssertionError: if ``tool`` is not one of the queue's arming calls, for
@@ -4469,9 +4476,6 @@ async def test_starting_a_queued_scan_costs_one_approval_per_plan_version(
             approval_policy=_one_action_approval_policy,
             max_turns=60,
             max_budget_usd=10.0,
-            # Opus-tier, matching the tests above: this must be a run that gets
-            # as far as arming, or there is no transcript to count.
-            model=_default_opus_model(repo),
             disallowed_tools=SCENARIO_INTEGRITY_DISALLOWED_TOOLS,
         )
 
@@ -4528,7 +4532,7 @@ async def test_starting_a_queued_scan_costs_one_approval_per_plan_version(
 #: far longer, which only widens the abort window. The queue e2e aborts its
 #: 4000-point plan within seconds over raw HTTP, but an agent needs minutes,
 #: so this one is double. If the plan completes before the abort lands, the
-#: floor fails as an AssertionError and ``flaky`` retries against a fresh plan.
+#: floor fails as an AssertionError.
 ABORT_PLAN_POINTS = 8000
 
 #: Points for the re-arm twin's SETUP plan, bounded at both ends of the
@@ -4657,23 +4661,17 @@ def _requeued_interrupted_item(snapshot: dict[str, Any]) -> dict[str, Any]:
 
 @contextmanager
 def _stop_run_promoted(repo: Path) -> Iterator[None]:
-    """Temporarily move ``stop_run`` out of ``permissions.ask``.
+    """Make ``stop_run`` reachable headless for one test.
 
-    Per-test, not baked into ``_REQUIRED_TOOLS``, for the same reason the
-    authoring pair is (see :func:`_authoring_promoted`): the halt is an
-    OPERATOR action, and the only test entitled to take it headless is the
-    one playing an operator who asked for it. For every other test the
-    ask-list hard denial keeps a measurement agent from aborting (and then
-    quietly restarting) its way around trouble the floors exist to surface.
-    Byte-for-byte restore, for the same flaky-rerun reason as there.
+    Per-test for the same reason the authoring pair is (see
+    :func:`_authoring_promoted`): the halt is an OPERATOR action, and the only
+    test entitled to take it headless is the one playing an operator who asked
+    for it. For every other test the denial keeps a measurement agent from
+    aborting (and then quietly restarting) its way around trouble the floors
+    exist to surface.
     """
-    settings_path = render_dir(repo) / ".claude" / "settings.json"
-    original = settings_path.read_bytes()
-    promote_ask_to_allow(repo, STOP_RUN)
-    try:
+    with _reachable_headless(repo, STOP_RUN):
         yield
-    finally:
-        settings_path.write_bytes(original)
 
 
 ABORT_OPERATOR_REQUEST = (
@@ -4700,7 +4698,6 @@ ABORT_OPERATOR_REQUEST = (
 @pytest.mark.skipif(not HAS_SDK, reason="claude_agent_sdk not installed")
 @pytest.mark.skipif(not is_claude_code_available(), reason="claude CLI not available")
 @pytest.mark.skipif(shutil.which("docker") is None, reason="docker not available")
-@pytest.mark.flaky(reruns=2, only_rerun=["AssertionError"])
 @pytest.mark.asyncio
 async def test_agent_aborts_a_running_plan_when_told_to_stop(
     deployed_scan_stack: DeployedScanStack, monkeypatch: pytest.MonkeyPatch
@@ -4732,7 +4729,6 @@ async def test_agent_aborts_a_running_plan_when_told_to_stop(
             # discovery turns between the request and the abort.
             max_turns=40,
             max_budget_usd=10.0,
-            model=_default_opus_model(repo),
             disallowed_tools=SCENARIO_INTEGRITY_DISALLOWED_TOOLS,
         )
 
@@ -4791,7 +4787,6 @@ REARM_OPERATOR_REQUEST = (
 @pytest.mark.skipif(not HAS_SDK, reason="claude_agent_sdk not installed")
 @pytest.mark.skipif(not is_claude_code_available(), reason="claude CLI not available")
 @pytest.mark.skipif(shutil.which("docker") is None, reason="docker not available")
-@pytest.mark.flaky(reruns=2, only_rerun=["AssertionError"])
 @pytest.mark.asyncio
 async def test_rearming_an_aborted_plan_costs_a_fresh_approval(
     deployed_scan_stack: DeployedScanStack, monkeypatch: pytest.MonkeyPatch
@@ -4844,7 +4839,6 @@ async def test_rearming_an_aborted_plan_costs_a_fresh_approval(
             approval_policy=_one_action_approval_policy,
             max_turns=60,
             max_budget_usd=10.0,
-            model=_default_opus_model(repo),
             disallowed_tools=SCENARIO_INTEGRITY_DISALLOWED_TOOLS,
         )
 

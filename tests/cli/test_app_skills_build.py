@@ -9,22 +9,29 @@ import pytest
 import yaml
 
 from osprey.deployment.web_terminals.render_naming import render_project
+from tests.apps._contract import with_contract
 from tests.cli._lifecycle_build import invoke_build
 from tests.fixtures.lifecycle_repo import EXEMPLAR_DIRNAME, build_exemplar_repo
 
-KNOB: dict[str, Any] = {
-    "name": "knob",
-    "containers": {
-        "knob": {
-            "runtime": "osprey",
-            "command": ["python", "-m", "knob_app.server"],
-            "health": "/health",
+KNOB: dict[str, Any] = with_contract(
+    {
+        "name": "knob",
+        "containers": {
+            "knob": {
+                "runtime": "osprey",
+                "command": ["python", "-m", "knob_app.server"],
+                "health": "/health",
+            },
         },
-    },
-    "skills": ["knob-tune"],
-}
+        "skills": ["knob-tune"],
+    }
+)
 
 SKILL_MD = "---\nname: knob-tune\ndescription: Tune the knob.\n---\n\nTurn it gently.\n"
+
+
+# Every login but the quiet one shows the application.
+SHOWN = ["host", "tier:readwrite", "tier:readonly", "tier:admin", "tier:asker"]
 
 
 def _skill_dir(repo: Path, skill: str) -> Path:
@@ -51,10 +58,9 @@ def skills_repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
     stray.mkdir(parents=True)
     (stray / "SKILL.md").write_text("---\nname: knob-stray\ndescription: d\n---\n", "utf-8")
     with (repo / "profile.yml").open("a", encoding="utf-8") as profile:
-        profile.write("\n" + yaml.safe_dump({"apps": {"knob": {}}}, sort_keys=False))
+        profile.write("\n" + yaml.safe_dump({"apps": {"knob": {"shown": SHOWN}}}, sort_keys=False))
     (repo / "tiers" / "quiet.yml").write_text(
-        "name: Quiet\nconfig:\n  control_system.writes: asked\napps:\n  knob:\n    shown: false\n",
-        encoding="utf-8",
+        "name: Quiet\nconfig:\n  control_system.writes: asked\n", encoding="utf-8"
     )
     (repo / "tiers" / "asker.yml").write_text(
         "name: Asker\nconfig:\n  control_system.writes: asked\n", encoding="utf-8"

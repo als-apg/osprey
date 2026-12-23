@@ -22,9 +22,9 @@ import pytest
 import yaml
 
 from osprey.cli.templates.manifest import calculate_file_checksums
+from osprey.settings_registry import registry
 from osprey_connectors.config import (
     _RUNTIME_STATE_DIR,
-    _RUNTIME_WRITE_PATH_KEYS,
     ConfigBuilder,
 )
 from osprey_connectors.config import (
@@ -105,7 +105,7 @@ class TestRuntimeWritePathValidation:
     def test_unset_keys_report_nothing(self, tmp_path):
         assert find_runtime_write_paths_under_data({}, tmp_path) == []
 
-    @pytest.mark.parametrize("key", _RUNTIME_WRITE_PATH_KEYS)
+    @pytest.mark.parametrize("key", registry().runtime_write_path_keys())
     def test_each_key_is_checked(self, tmp_path, key):
         config: dict = {}
         cursor = config

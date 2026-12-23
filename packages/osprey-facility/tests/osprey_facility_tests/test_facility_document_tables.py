@@ -58,7 +58,7 @@ def _write_tree(root: Path, tree: dict[str, Any]) -> Path:
 def _built(tmp_path: Path, signals: list[dict[str, Any]] | None) -> dict[str, Any]:
     tree = _plain_tree()
     if signals is not None:
-        tree["signals.yaml"] = signals
+        tree["vocabulary/signals.yaml"] = signals
         for channel in tree["records/channels.yaml"]:
             if channel["id"] == "Q1:RB":
                 channel["signal"] = signals[0]["name"]
@@ -66,7 +66,7 @@ def _built(tmp_path: Path, signals: list[dict[str, Any]] | None) -> dict[str, An
 
 
 def test_the_document_carries_the_current_header(tmp_path: Path) -> None:
-    assert FACILITY_HEADER == "osprey.facility.facility/4"
+    assert FACILITY_HEADER == "osprey.facility.facility/6"
     assert _built(tmp_path, None)["schema"] == FACILITY_HEADER
 
 

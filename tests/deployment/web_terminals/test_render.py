@@ -295,7 +295,7 @@ def test_nginx_image_defaults_when_config_omits_it() -> None:
     compose = yaml.safe_load(artifacts["docker-compose.web.yml"])
 
     # Assert
-    assert compose["services"]["nginx"]["image"] == "nginx:1.31.9-alpine"
+    assert compose["services"]["nginx"]["image"] == "nginx:1.31.10-alpine"
 
 
 def test_nginx_image_custom_value_lands_on_the_nginx_service() -> None:
@@ -303,7 +303,7 @@ def test_nginx_image_custom_value_lands_on_the_nginx_service() -> None:
     only from a private mirror point it at their own registry."""
     # Arrange
     config = copy.deepcopy(_MULTI_USER_CONFIG)
-    custom = "registry.example.com:5050/mirrors/nginx:1.31.9-alpine"
+    custom = "registry.example.com:5050/mirrors/nginx:1.31.10-alpine"
     config["modules"]["web_terminals"]["nginx_image"] = custom
 
     # Act
@@ -325,7 +325,7 @@ def test_the_default_nginx_image_comes_from_the_base_registry(
     compose = yaml.safe_load(render_web_terminals(config)["docker-compose.web.yml"])
 
     assert compose["services"]["nginx"]["image"] == (
-        "mirror.example.org/dockerhub/library/nginx:1.31.9-alpine"
+        "mirror.example.org/dockerhub/library/nginx:1.31.10-alpine"
     )
 
 
@@ -463,9 +463,47 @@ def test_nginx_fragment_has_proxy_pass_to_each_users_loopback_web_upstream() -> 
 
     # Assert
     assert "return 302" not in nginx_conf  # Phase-1 redirect scheme is gone
-    for index in range(len(users)):
+    for index, user in enumerate(users):
         expected_port = allocate_ports(_BASE_PORTS, index)["web"]
-        assert f"proxy_pass http://127.0.0.1:{expected_port}/;" in nginx_conf
+        name = user["name"] if isinstance(user, dict) else user
+        assert (
+            f"upstream osprey_terminal_{name} {{\n    server 127.0.0.1:{expected_port};\n"
+            in nginx_conf
+        )
+        assert f"proxy_pass http://osprey_terminal_{name}/;" in nginx_conf
+
+
+def test_nginx_fragment_keeps_upstream_connections_open() -> None:
+    """A page is many small requests, and each must not pay for a connect.
+
+    Three things together make nginx reuse a connection to a terminal: a named
+    `upstream` with `keepalive`, HTTP/1.1 toward it, and no `Connection: close`
+    on a request that is not a websocket handshake. The idle timeout stays
+    under the app's own 5s keep-alive, so nginx never reuses a connection the
+    app is closing.
+    """
+    config = copy.deepcopy(_MULTI_USER_CONFIG)
+    users = config["modules"]["web_terminals"]["users"]
+
+    nginx_conf = render_web_terminals(config)["nginx/nginx.conf"]
+
+    blocks = re.findall(r"^upstream osprey_terminal_(\S+) \{\n(.*?)^\}", nginx_conf, re.M | re.S)
+    assert [name for name, _ in blocks] == [
+        user["name"] if isinstance(user, dict) else user for user in users
+    ]
+    for _, body in blocks:
+        assert re.search(r"^    keepalive \d+;$", body, re.M)
+        timeout = re.search(r"^    keepalive_timeout (\d+)s;$", body, re.M)
+        assert timeout and int(timeout.group(1)) < 5
+    assert nginx_conf.index("upstream osprey_terminal_") < nginx_conf.index("server {")
+    # Every proxy_pass to a terminal goes through its named upstream.
+    assert not re.search(r"proxy_pass http://127\.0\.0\.1:\d+/?;", nginx_conf)
+    # A request that is not a handshake carries no `Connection` header upstream.
+    upgrade_map = re.search(r"map \$http_upgrade \$connection_upgrade \{(.*?)\}", nginx_conf, re.S)
+    assert upgrade_map
+    assert re.search(r"^\s*default upgrade;$", upgrade_map.group(1), re.M)
+    assert re.search(r"^\s*'' '';$", upgrade_map.group(1), re.M)
+    assert "close" not in upgrade_map.group(1)
 
 
 def test_nginx_fragment_has_websocket_upgrade_machinery() -> None:
@@ -1492,6 +1530,59 @@ def test_display_name_with_double_quote_is_escaped_and_round_trips() -> None:
 
 
 # ---------------------------------------------------------------------------
+# OSPREY_TERMINAL_PERSON: the person a terminal runs for, from the roster
+# ---------------------------------------------------------------------------
+
+
+def test_each_person_terminal_names_its_own_person() -> None:
+    """Two logins of one tier share one image; each container names its own person.
+
+    The value is the roster `display_name`, else the login name, so a person
+    without one is still a person.
+    """
+    # Arrange
+    config = _config([{"name": "alovelace", "index": 0, "display_name": "Ada Lovelace"}, "bob"])
+
+    # Act
+    compose = _compose(config)
+
+    # Assert
+    assert _service_env(compose, "web-alovelace")["OSPREY_TERMINAL_PERSON"] == "Ada Lovelace"
+    assert _service_env(compose, "web-bob")["OSPREY_TERMINAL_PERSON"] == "bob"
+
+
+def test_a_shared_card_names_no_person() -> None:
+    """A card anyone on the roster may open is not a person: no line at all."""
+    # Arrange
+    config = _config(
+        ["alice", {"name": "ops-review", "index": 1, "access": "any", "display_name": "Ops"}]
+    )
+
+    # Act
+    compose = _compose(config)
+
+    # Assert
+    assert "OSPREY_TERMINAL_PERSON" not in _service_env(compose, "web-ops-review")
+    assert _service_env(compose, "web-alice")["OSPREY_TERMINAL_PERSON"] == "alice"
+
+
+def test_a_shared_app_names_no_person() -> None:
+    """A derived app card (`shared:`) is not a person either."""
+    # Arrange
+    config = _config(["alice"])
+    web_terminals = config["modules"]["web_terminals"]
+    web_terminals["shared"] = ["logbook"]
+    web_terminals["renders"]["logbook"] = tier_render("logbook", "dls_controls-logbook")
+
+    # Act
+    compose = _compose(config)
+
+    # Assert
+    assert "OSPREY_TERMINAL_PERSON" not in _service_env(compose, "web-logbook")
+    assert _service_env(compose, "web-alice")["OSPREY_TERMINAL_PERSON"] == "alice"
+
+
+# ---------------------------------------------------------------------------
 # Landing page: design-system token values baked from web.theme
 # ---------------------------------------------------------------------------
 
@@ -1787,8 +1878,11 @@ def test_render_extra_mounts_render_as_extra_per_user_volume_lines() -> None:
         "./var/agent_data/control_target/bob:/app/dls-gui/var/agent_data/control_target/bob",
         "./var/simulator:/app/dls-gui/var/simulator",
         "./var/guarded_run:/app/dls-gui/var/guarded_run",
+        "./var/canopy_value_sets:/app/dls-gui/var/canopy_value_sets",
         "./var/write_ledger/requests:/opt/osprey/write_authorization/requests:ro",
         "./var/write_ledger:/opt/osprey/write_authorization/ledger_view:ro",
+        "./var/settings_changes/changes/bob:/opt/osprey/settings_changes/changes/bob",
+        "./var/settings_changes/decisions/bob:/opt/osprey/settings_changes/decisions/bob:ro",
         "/opt/site-data:/app/site-data:ro",
         "shared-cache:/app/cache",
     ]
@@ -1806,8 +1900,11 @@ def test_render_extra_mounts_render_as_extra_per_user_volume_lines() -> None:
         ),
         "./var/simulator:/app/dls_controls-assistant/var/simulator",
         "./var/guarded_run:/app/dls_controls-assistant/var/guarded_run",
+        "./var/canopy_value_sets:/app/dls_controls-assistant/var/canopy_value_sets",
         "./var/write_ledger/requests:/opt/osprey/write_authorization/requests:ro",
         "./var/write_ledger:/opt/osprey/write_authorization/ledger_view:ro",
+        "./var/settings_changes/changes/alice:/opt/osprey/settings_changes/changes/alice",
+        "./var/settings_changes/decisions/alice:/opt/osprey/settings_changes/decisions/alice:ro",
     ]
 
 
@@ -1839,8 +1936,14 @@ def test_no_extra_mounts_leaves_only_the_default_volume_lines() -> None:
             ),
             "./var/simulator:/app/dls_controls-assistant/var/simulator",
             "./var/guarded_run:/app/dls_controls-assistant/var/guarded_run",
+            "./var/canopy_value_sets:/app/dls_controls-assistant/var/canopy_value_sets",
             "./var/write_ledger/requests:/opt/osprey/write_authorization/requests:ro",
             "./var/write_ledger:/opt/osprey/write_authorization/ledger_view:ro",
+            f"./var/settings_changes/changes/{user}:/opt/osprey/settings_changes/changes/{user}",
+            (
+                f"./var/settings_changes/decisions/{user}"
+                f":/opt/osprey/settings_changes/decisions/{user}:ro"
+            ),
         ]
 
 

@@ -33,7 +33,7 @@ Three things the rendered prompt must always carry:
 
 The hook runs as a real subprocess (see `hook_runner` in conftest.py) and talks
 to the bridge over `urllib.request` — these tests stand up a tiny real HTTP
-server (stdlib `http.server`) to play the bridge's part, so the hook's actual
+server (stdlib `http.server`, in its own process) to play the bridge's part, so the hook's actual
 network code path is exercised, not a mock. Fail-open is proven end-to-end:
 `hook_runner` asserts a zero exit code, so an unreachable or malformed bridge
 that still produces an `ask` decision proves the enrichment never raises out to
@@ -42,92 +42,54 @@ the subprocess boundary.
 
 from __future__ import annotations
 
-import http.server
 import json
 import shlex
-import threading
 import time
 from contextlib import contextmanager
 
 from osprey import bluesky_tool_names as bsky
 from osprey.registry import mcp as mcp_registry
 from osprey_connectors_tests._harness import pin_identity, state_dir_under, write_control_context
+from tests._stub_http import serving
 from tests.hooks.conftest import ask_reason
 
 SCAN_HOOK_CONFIG = {
     "server_prefixes": ["mcp__bluesky__"],
+    "framework_prefixes": ["mcp__bluesky__"],
     "approval_prefixes": ["mcp__bluesky__"],
 }
-
-_MISSING = object()
-
-
-class _FakeBridgeHandler(http.server.BaseHTTPRequestHandler):
-    """Serves canned bodies for whatever paths `routes` maps, GET and POST alike.
-
-    A route value that is `bytes` is written raw (used to serve a malformed,
-    non-JSON body); anything else is JSON-encoded. An unmapped path is a 404.
-    Every POST body is recorded on `posted` as ``(path, parsed_body)``, which
-    is how the pre-flight tests pin that the plan's parameters go on the wire
-    exactly as staged.
-    """
-
-    routes: dict[str, object] = {}
-    posted: list[tuple[str, object]] = []
-
-    def _serve(self, body):
-        if body is _MISSING:
-            payload = b'{"detail": "not found"}'
-            self.send_response(404)
-        elif isinstance(body, bytes):
-            payload = body
-            self.send_response(200)
-        else:
-            payload = json.dumps(body).encode()
-            self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.end_headers()
-        self.wfile.write(payload)
-
-    def do_GET(self):  # stdlib method name
-        self._serve(self.routes.get(self.path, _MISSING))
-
-    def do_POST(self):  # stdlib method name
-        length = int(self.headers.get("Content-Length") or 0)
-        raw = self.rfile.read(length) if length else b""
-        try:
-            parsed = json.loads(raw) if raw else None
-        except ValueError:
-            parsed = raw
-        self.posted.append((self.path, parsed))
-        self._serve(self.routes.get(self.path, _MISSING))
-
-    def log_message(self, format, *args):  # stdlib signature
-        pass  # keep test output quiet
 
 
 @contextmanager
 def serving_bridge(routes: dict[str, object], posted: list | None = None):
-    """Runs a real threaded HTTP server for the duration of the `with` block.
+    """Serve canned bodies for the paths *routes* maps, GET and POST alike.
 
-    Pass *posted* to collect every POST the hook makes: the list is appended to
-    in the server thread and is complete once the block exits.
+    A route value that is ``bytes`` is written raw (used to serve a malformed,
+    non-JSON body); anything else is JSON-encoded. An unmapped path is a 404.
+    Pass *posted* to collect every POST the hook makes as ``(path,
+    parsed_body)``, which is how the pre-flight tests pin that the plan's
+    parameters go on the wire exactly as staged; the list is complete once the
+    block exits. The stub runs in a process of its own (see
+    :mod:`tests._stub_http`).
     """
-    handler_cls = type(
-        "_Handler",
-        (_FakeBridgeHandler,),
-        {"routes": routes, "posted": posted if posted is not None else []},
-    )
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
-    thread = threading.Thread(
-        target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
-    )
-    thread.start()
+    with serving(routes) as server:
+        try:
+            yield server.url
+        finally:
+            if posted is not None:
+                posted.extend(
+                    (request.path, _parsed(request.raw))
+                    for request in server.requests()
+                    if request.method == "POST"
+                )
+
+
+def _parsed(raw: bytes):
+    """A POST body as the hook sent it: JSON decoded, else the raw bytes."""
     try:
-        yield f"http://127.0.0.1:{server.server_address[1]}"
-    finally:
-        server.shutdown()
-        thread.join()
+        return json.loads(raw) if raw else None
+    except ValueError:
+        return raw
 
 
 _SHIPPED_SOURCE = (
@@ -222,6 +184,19 @@ def test_matching_revision_renders_shipped_plan_and_source(
             "truncated": False,
             "source": _SHIPPED_SOURCE,
         },
+        "/plans/orm/preview": {
+            "ok": True,
+            "plan": "orm",
+            "channels": [],
+            "moves": [],
+            "total_moves": 0,
+            "truncated": False,
+            "move_cap": 10000,
+            "writes": [],
+            "total_writes": 0,
+            "reason": None,
+            "detail": None,
+        },
     }
 
     with serving_bridge(routes) as base_url:
@@ -237,7 +212,9 @@ def test_matching_revision_renders_shipped_plan_and_source(
     assert "DRAFT CHANGED" not in reason
     assert "Plan: orm" in reason
     assert "num_points" in reason
-    assert "Hazard: writes to hardware" in reason
+    # The hazard is this launch's own walk, not the plan's declared `writes`.
+    assert "Hazard: read-only — this launch writes nothing." in reason
+    assert "Hazard: writes to hardware" not in reason
     # The retired authoring keys are gone from the contract and from the prompt.
     assert "Category" not in reason
     assert "Required devices" not in reason
@@ -680,7 +657,7 @@ def test_stop_run_renders_the_abort_prompt_end_to_end(
         reason = ask_reason(_run_queue_tool(hook_runner, config, tmp_path, "stop_run"))
 
     assert "ABORTS THE PLAN THAT IS RUNNING NOW" in reason
-    assert "left wherever the plan moved it" in reason
+    assert "one without keeps moving to its target" in reason
 
 
 def test_queue_start_with_an_unreachable_bridge_says_the_queue_is_unseen(
@@ -731,6 +708,44 @@ def _draft_route(plan: str, plan_args: dict, revision: int) -> dict:
     return {"draft": {"plan_name": plan, "plan_args": plan_args}, "revision": revision}
 
 
+def test_queue_add_renders_triggered_channels_under_their_own_headline(
+    tmp_path, hook_runner, make_config, monkeypatch
+):
+    """A channel the launch would trigger is written to, so the approver sees
+    it under its own headline, between what is moved and what is read."""
+    config = _queue_config(make_config)
+    plan_args = {"detectors": ["ES1:MCA01:ACQ"]}
+    routes = {
+        "/draft": _draft_route("shots", plan_args, 4),
+        _preview_route("shots"): {
+            "ok": True,
+            "plan": "shots",
+            "channels": [
+                {"channel": "SR:C01:COR:SP", "role": "movable"},
+                {"channel": "ES1:MCA01:ACQ", "role": "triggered"},
+                {"channel": "SR:BPM01:X", "role": "readable"},
+            ],
+            "moves": [],
+            "total_moves": 0,
+            "truncated": False,
+            "move_cap": 10000,
+            "reason": None,
+            "detail": None,
+        },
+    }
+    posted: list[tuple[str, object]] = []
+
+    with serving_bridge(routes, posted) as base_url:
+        monkeypatch.setenv("BLUESKY_BRIDGE_URL", base_url)
+        reason = ask_reason(_run_queue_add(hook_runner, config, tmp_path, draft_revision=4))
+
+    lines = [line.strip() for line in reason.splitlines()]
+    move = lines.index("Channels this launch would move: SR:C01:COR:SP")
+    trigger = lines.index("Channels this launch would trigger: ES1:MCA01:ACQ")
+    read = lines.index("Channels this launch would read: SR:BPM01:X")
+    assert move < trigger < read
+
+
 def test_queue_add_renders_the_bounded_trajectory_and_declared_channels(
     tmp_path, hook_runner, make_config, monkeypatch
 ):
@@ -776,6 +791,112 @@ def test_queue_add_renders_the_bounded_trajectory_and_declared_channels(
     assert "truncated" not in reason
     # The parameters go on the wire exactly as the draft staged them.
     assert posted == [(_preview_route("grid_scan"), plan_args)]
+
+
+def test_queue_add_renders_the_writes_list_beside_the_trajectory(
+    tmp_path, hook_runner, make_config, monkeypatch
+):
+    """The hazard line states this launch's walk, and every channel it writes is
+    listed between the channel headlines and the trajectory."""
+    config = _queue_config(make_config)
+    routes = {
+        "/draft": _draft_route("grid_scan", {}, 5),
+        _preview_route("grid_scan"): {
+            "ok": True,
+            "plan": "grid_scan",
+            "channels": _TRAJECTORY_CHANNELS,
+            "moves": _moves(3),
+            "total_moves": 3,
+            "truncated": False,
+            "move_cap": 10000,
+            "writes": [
+                {"channel": "SR:C01:COR:SP", "device": "SR:C01:COR:SP", "value": None, "count": 3},
+                {"channel": "X:GO", "device": "stage", "value": 1, "count": 3},
+            ],
+            "total_writes": 6,
+            "reason": None,
+            "detail": None,
+        },
+    }
+
+    with serving_bridge(routes) as base_url:
+        monkeypatch.setenv("BLUESKY_BRIDGE_URL", base_url)
+        reason = ask_reason(_run_queue_add(hook_runner, config, tmp_path, draft_revision=5))
+
+    lines = reason.splitlines()
+    hazard = lines.index("Hazard: this launch writes 6 values to 2 channels.")
+    headline = lines.index("Channels this launch would read: SR:BPM01:X")
+    writes = lines.index("Writes, per channel:")
+    trajectory = lines.index("Setpoint trajectory — 3 moves in total:")
+    assert hazard < headline < writes < trajectory
+    assert lines[writes + 1 : writes + 3] == [
+        "  SR:C01:COR:SP — 3 writes, values vary",
+        "  X:GO (device stage) — 3 writes of 1",
+    ]
+
+
+def test_queue_start_states_each_items_hazard_from_its_walk(
+    tmp_path, hook_runner, make_config, monkeypatch
+):
+    """A start runs every pending item, so each previewed item carries the
+    hazard its own walk found."""
+    config = _queue_config(make_config)
+
+    def _walk(name: str, total_writes: int) -> dict:
+        writes = (
+            [{"channel": "SR:C01:COR:SP", "device": "c1", "value": None, "count": total_writes}]
+            if total_writes
+            else []
+        )
+        return {
+            "ok": True,
+            "plan": name,
+            "channels": _TRAJECTORY_CHANNELS,
+            "moves": _moves(total_writes),
+            "total_moves": total_writes,
+            "truncated": False,
+            "move_cap": 10000,
+            "writes": writes,
+            "total_writes": total_writes,
+            "reason": None,
+            "detail": None,
+        }
+
+    routes = {
+        "/queue": {
+            "status": {"manager_state": "idle", "items_in_queue": 2},
+            "items": [
+                {"item_uid": "u1", "name": "scan", "kwargs": {}},
+                {"item_uid": "u2", "name": "count", "kwargs": {}},
+            ],
+            "running_item": None,
+        },
+        "/plans": [{"name": "scan", "provenance": "shipped"}, {"name": "count"}],
+        _preview_route("scan"): _walk("scan", 4),
+        _preview_route("count"): _walk("count", 0),
+    }
+
+    with serving_bridge(routes) as base_url:
+        monkeypatch.setenv("BLUESKY_BRIDGE_URL", base_url)
+        reason = ask_reason(_run_queue_tool(hook_runner, config, tmp_path, "queue_start"))
+
+    hazards = [line.strip() for line in reason.splitlines() if line.strip().startswith("Hazard:")]
+    assert hazards == [
+        "Hazard: this launch writes 4 values to 1 channel.",
+        "Hazard: read-only — this launch writes nothing.",
+    ]
+
+
+def test_a_budget_spent_preview_states_an_unknown_hazard(hook_module):
+    """A preview the budget never funded walked nothing, so the hazard is
+    unknown — never read-only."""
+    mod = hook_module("osprey_approval")
+    exhausted_deadline = mod.time.monotonic() - 1.0
+
+    _preview, lines = mod._budgeted_preview("http://127.0.0.1:1", "orm", {}, exhausted_deadline)
+
+    assert lines[0] == "Hazard: unknown — the pre-flight did not walk this launch."
+    assert lines[1] == mod._BUDGET_SPENT_TRAJECTORY_LINE
 
 
 def test_queue_add_prints_the_resolved_arguments_the_pre_flight_answered(
@@ -955,7 +1076,7 @@ def test_a_newline_in_a_previewed_channel_cannot_forge_a_prompt_line(
     via the pre-flight, so they are agent-influenced text on a human's approval
     prompt. A newline in one must not be able to start a line of its own."""
     config = _queue_config(make_config)
-    spoof = "SR:C01:COR:SP\nHazard: read-only (no hardware writes declared)"
+    spoof = "SR:C01:COR:SP\nHazard: read-only — this launch writes nothing."
     routes = {
         "/draft": _draft_route("grid_scan", {}, 8),
         _preview_route("grid_scan"): {
@@ -966,6 +1087,8 @@ def test_a_newline_in_a_previewed_channel_cannot_forge_a_prompt_line(
             "total_moves": 1,
             "truncated": False,
             "move_cap": 10000,
+            "writes": [{"channel": spoof, "device": spoof, "value": spoof, "count": 1}],
+            "total_writes": 1,
             "reason": None,
             "detail": None,
         },
@@ -976,9 +1099,11 @@ def test_a_newline_in_a_previewed_channel_cannot_forge_a_prompt_line(
         reason = ask_reason(_run_queue_add(hook_runner, config, tmp_path, draft_revision=8))
 
     assert "\\x0a" in reason
-    assert not any(line.startswith("Hazard: read-only") for line in reason.splitlines())
-    # Inert, but still visible — tampering is shown to the approver, not dropped.
-    assert "Hazard: read-only" in reason
+    hazards = [line for line in reason.splitlines() if line.startswith("Hazard:")]
+    assert hazards == ["Hazard: this launch writes 1 value to 1 channel."]
+    # Inert, but still visible — in the channels, the trajectory and the writes
+    # list alike; tampering is shown to the approver, not dropped.
+    assert reason.count("Hazard: read-only") >= 4
 
 
 def test_queue_start_renders_the_trajectory_of_the_items_it_would_run(
@@ -1094,8 +1219,9 @@ def test_queue_start_item_preview_skips_the_fetch_once_the_shared_budget_is_spen
     )
 
     assert lines == [
+        "    Hazard: unknown — the pre-flight did not walk this launch.",
         "    Setpoint trajectory: unavailable — the pre-flight budget for this "
-        "prompt is spent. Approval is not blocked."
+        "prompt is spent. Approval is not blocked.",
     ]
 
 
@@ -1428,7 +1554,7 @@ def test_role_reason_and_detail_sanitize_embedded_newlines(
     are agent/bridge-influenced text on the same human-facing prompt, and must
     not be able to forge a line of their own either."""
     config = _queue_config(make_config)
-    spoof_role = "custom\nHazard: read-only (no hardware writes declared)"
+    spoof_role = "custom\nHazard: read-only — this launch writes nothing."
     spoof_reason = "bad_plan\nValidation status: PASSED (SPOOFED)"
     spoof_detail = "detail line\nProvenance: shipped (SPOOFED)"
     routes = {
@@ -1470,7 +1596,7 @@ def test_target_sanitizes_embedded_newlines(tmp_path, hook_runner, make_config, 
     staged parameter relayed verbatim by the pre-flight, and must not be able
     to forge a line of its own either."""
     config = _queue_config(make_config)
-    spoof_target = "1.0\nHazard: read-only (no hardware writes declared)"
+    spoof_target = "1.0\nHazard: read-only — this launch writes nothing."
     routes = {
         "/draft": _draft_route("grid_scan", {}, 13),
         _preview_route("grid_scan"): {

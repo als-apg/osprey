@@ -73,7 +73,7 @@ def render(root: Path, *, for_s: float = FOR_S, tick_s: float | None = None) -> 
         _channel(HEAT_SP, role="setpoint"),
     ]
     documents = {
-        "served_models.json": {"models": ["texture"]},
+        "simulated_models.json": {"models": ["texture"]},
         "addresses.json": {"channels": sorted(c["address"] for c in channels), "status": []},
         "variables.json": {
             "code": "T",
@@ -81,7 +81,7 @@ def render(root: Path, *, for_s: float = FOR_S, tick_s: float | None = None) -> 
                 {
                     "name": "texture",
                     "engine": "texture",
-                    "served": True,
+                    "simulated": True,
                     "settings": {},
                     "deck": None,
                     "wiring": [],
@@ -89,14 +89,14 @@ def render(root: Path, *, for_s: float = FOR_S, tick_s: float | None = None) -> 
             ],
             "channels": channels,
         },
-        "seeds.json": {
-            "seeds": {
+        "behaviours.json": {
+            "behaviours": {
                 STATUS: {
-                    "nominal": "DONE",
+                    "start": "DONE",
                     "responds": {"to": MOVE, "for_s": for_s, "value": "MOVING"},
                 },
-                POSITION_SP: {"nominal": 1.0},
-                HEAT_SP: {"nominal": 20.0},
+                POSITION_SP: {"start": 1.0},
+                HEAT_SP: {"start": 20.0},
             }
         },
         "scenarios.json": {"scenarios": [{"name": "nominal"}]},

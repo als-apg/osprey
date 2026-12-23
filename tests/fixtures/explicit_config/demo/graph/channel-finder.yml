@@ -153,7 +153,7 @@ control_system:
   connector:
     epics:
       timeout_s: 5.0
-    live_standin:
+    standin:
       gateways:
         read_only:
           address: localhost
@@ -191,7 +191,7 @@ deployed_services: []
 execution:
   execution_method: subprocess
 facility_knowledge:
-  bundle_path: data/facility/knowledge
+  bundle_path: facility/knowledge
 file_paths:
   registry_exports_dir: registry_exports
 health:
@@ -225,7 +225,7 @@ modules:
       - label: Shared logins
         type: shared
       notices:
-      - data/landing/working-safely.md
+      - web/landing/working-safely.md
     shared:
     - logbook
     - knowledge
@@ -253,7 +253,7 @@ scaffold:
 services:
   graphdb:
     ttl_path: ./data/graph/facility.ttl
-  live_standin:
+  standin:
     port: 10090
   postgresql:
     database_name: ariel
@@ -294,6 +294,4 @@ web:
       vole_bytes_max: 268435456
     channel-finder:
       enabled: true
-  scaffold_gallery:
-    write_enabled: false
   theme: light

@@ -34,6 +34,7 @@ from typing import Any
 
 import pytest
 
+from osprey.cli.templates.claude_code import EVERYONE_MARKER
 from tests._vocabulary import (
     FACILITY_CONTEXT_KEYS,
     FACILITY_MASK,
@@ -70,7 +71,7 @@ MCP_SERVERS: tuple[str, ...] = (
 DISPATCH = "dispatch"
 
 #: Every application the presets ship; each one's tool server is a source of its own.
-APPLICATIONS: tuple[str, ...] = ("orbit-bump",)
+APPLICATIONS: tuple[str, ...] = ("lattice", "panel-builder")
 
 SOURCES = MCP_SERVERS + (DISPATCH, "ariel_search") + APPLICATIONS
 
@@ -267,7 +268,9 @@ def rendered_texts(built_demo) -> dict[TextKey, str]:
     """The markdown each render root hands the agent, keyed by its path under the root.
 
     Each text is masked with the facility strings of its own render root. A path
-    rendered differently across roots carries every distinct rendering.
+    rendered differently across roots carries every distinct rendering. A
+    helper's text is its own, before :data:`EVERYONE_MARKER`: what follows is
+    the text every reader is given, which ``CLAUDE.md`` carries too.
     """
     renderings: dict[str, set[str]] = {}
     build_dir = built_demo.build_dir
@@ -276,8 +279,11 @@ def rendered_texts(built_demo) -> dict[TextKey, str]:
         strings = render_root_facility_strings(root)
         for path in (root / "CLAUDE.md", *claude_dir.rglob("*.md")):
             if path.is_file():
+                text = path.read_text(encoding="utf-8")
+                if path.parent == claude_dir / "agents":
+                    text = text.split(EVERYONE_MARKER, 1)[0]
                 renderings.setdefault(path.relative_to(root).as_posix(), set()).add(
-                    mask_facility_text(path.read_text(encoding="utf-8"), strings)
+                    mask_facility_text(text, strings)
                 )
     assert "CLAUDE.md" in renderings, f"no rendered CLAUDE.md under {build_dir}"
     return {

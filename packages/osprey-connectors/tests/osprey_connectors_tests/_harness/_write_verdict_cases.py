@@ -24,7 +24,7 @@ row stages the same way for either side:
 * a controls server's report (``report``: ``server`` ``live`` or ``dead``, and
   the ``targets`` metadata it publishes) is written beside the host record
   through :func:`~osprey_connectors_tests._harness._control_context_fixtures.write_server_report`,
-  so a row's ``kind`` comes from the published ``machine_kind`` (C-KIND).
+  so a row's ``kind`` comes from the published ``target_kind`` (C-KIND).
 
 The loader fails on a row whose reason is not a member of
 :data:`~osprey_connectors.refusals.REASONS`, and on a member no row expects —
@@ -120,7 +120,7 @@ _POSITIONS = frozenset({"asked", "allowed"})
 _RECORD_STATUSES = frozenset({"ok", "corrupt", "foreign_schema"})
 _TREE_RECORD_STATUSES = frozenset({"ok", "corrupt", "foreign_schema", "dir_only", "planted_link"})
 _TREE_BINDS = frozenset({"provisioned", "unprovisioned", "relative"})
-_KINDS = frozenset({"real", "rehearsal", "simulator"})
+_KINDS = frozenset({"real", "rehearsal", "virtual"})
 _BACKSTOP_ONLY_KEYS = frozenset({"section", "section_from", "env", "record", "tree"})
 _REPORT_SERVERS = frozenset({"live", "dead"})
 

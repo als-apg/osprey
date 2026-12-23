@@ -1,0 +1,14 @@
+[build-system]
+build-backend = "mesonpy"
+requires = ["meson-python>=0.15", "setuptools-scm>=8"]
+
+[project]
+name = "linac-kernel"
+description = "Horizontal transfer matrices of a straight linac, multiplied by GSL."
+requires-python = ">=3.10"
+# meson.build takes its version from version.py, which asks setuptools-scm.
+dynamic = ["version"]
+
+[tool.setuptools_scm]
+# The package sits inside its machine repository, not at a repository root.
+search_parent_directories = true

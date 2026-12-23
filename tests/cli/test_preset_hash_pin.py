@@ -37,16 +37,16 @@ PINNED_PRESET_HASHES: dict[str, str] = {
     # A digest moves whenever its preset's resolved content does, and the commit
     # that moves it says why. A comment is not resolved content, and neither is
     # a key the hash pops before digesting, so editing either moves nothing.
-    "demo": ("sha256:922c1ef4698306f142b53635e4558198534879249174b8597ba1ff1b40667a4e"),
-    "hello-world": ("sha256:93890612a70173a6dde7f0a912b929738732a61b157186262377da32d869f9cf"),
-    "tiers/admin": ("sha256:197ef2a65251887b0af8a2a03dac1494b366d2bb3fdabe42c5f8227fdc729736"),
+    "demo": ("sha256:f69b3674849e2e8a5b0b52c7b5d64e9dd88c16dda853e5d1d6e8d7c6ea4ea8b3"),
+    "hello-world": ("sha256:0a4c3a2f80c2a202fef4c2229ffaa67be304bc684726047b4c660ec7f088f064"),
+    "tiers/admin": ("sha256:7a009940d0ae68c4c5861ec25cce491982376ae5cadf9fc8917739a456a9eddd"),
     "tiers/readonly": ("sha256:8d24dbff3b01876824e3fc10ac61595d9e841feddf632064894ceef7e5031a81"),
     "tiers/readwrite": ("sha256:b9d4b4bbc15d569649062636055ae0a9997948679b7ec84228991e287b7df2a3"),
     "tiers/channel-finder": (
-        "sha256:fae0acda4aeea5d60ce3815317c71cdeb521c94b8fe386da5b6dac9146dccb5f"
+        "sha256:b61862fa071d48b103689c307dcb48403648e7b10a490387c6f1e935aab75d52"
     ),
-    "tiers/knowledge": ("sha256:807cebbe516e4e0d58b291d64d502e893823b1408d48c3f38926aef81fc69d9c"),
-    "tiers/logbook": ("sha256:615bbc1fe3ad1d3e6101531664e48100159a95bf98178cbdc7daa190f72cb4f1"),
+    "tiers/knowledge": ("sha256:909972ecd11bfe99ae18a729cca7f9723085eb7ba10c64c3fb9a4f9548e5fb25"),
+    "tiers/logbook": ("sha256:4eaa7c73e6a0df332800ab8f0d395982afd3e67288e157bb79ab25e5c8061226"),
 }
 
 
@@ -54,7 +54,8 @@ PINNED_PRESET_HASHES: dict[str, str] = {
 # application's ``.provenance``. An application is deploy-visible source as a
 # preset is: moving its digest reports every copy in a deployment as drifted.
 PINNED_APP_TREE_DIGESTS: dict[str, str] = {
-    "orbit-bump": ("sha256:16252d7985ac14b8f7668c9296a517057ce925f661afb8d7d3bb374b4da4e779"),
+    "lattice": ("sha256:c62f0301493b5109a555cf6e9666b4099b67841ad97834070331239d96cbfcfc"),
+    "panel-builder": ("sha256:1393b8cf6fef34978556f7db013b6beb75cc5cd74c31b421c1ee4d53bd3f0169"),
 }
 
 
@@ -81,7 +82,8 @@ def test_every_bundled_preset_hash_is_unchanged():
 
 def test_every_bundled_application_tree_is_pinned_and_unchanged():
     """Every application the presets ship is classified here, at its pinned digest."""
-    actual = {path.name: app_tree_digest(path) for path in PRESET_APPS_DIR.iterdir()}
+    shipped = PRESET_APPS_DIR.iterdir() if PRESET_APPS_DIR.is_dir() else ()
+    actual = {path.name: app_tree_digest(path) for path in shipped}
     assert actual == PINNED_APP_TREE_DIGESTS
 
 

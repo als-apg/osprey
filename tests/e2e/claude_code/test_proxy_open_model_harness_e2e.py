@@ -38,6 +38,7 @@ from claude_agent_sdk import (
 )
 
 from osprey.agent_runner.launcher import agent_cli_path
+from osprey.agent_runner.primitives import SDK_MESSAGE_MAX_BYTES
 from osprey.cli.templates.scaffolding import _DEFAULT_CLAUDE_CLI_VERSION
 from osprey.infrastructure.proxy.lifecycle import start_proxy, stop_proxy
 
@@ -82,6 +83,7 @@ async def _drive_harness(upstream_base: str, upstream_key: str, model: str, prov
     options = ClaudeAgentOptions(
         model=model,
         cli_path=agent_cli_path({"cli_version": _DEFAULT_CLAUDE_CLI_VERSION}),
+        max_buffer_size=SDK_MESSAGE_MAX_BYTES,
         permission_mode="bypassPermissions",
         max_turns=6,
         mcp_servers={"controls": server},

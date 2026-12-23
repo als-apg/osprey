@@ -27,6 +27,7 @@ from osprey.runtime.session import (
     ControlSession,
     SessionEnvironmentError,
     SessionUnservableError,
+    served_target,
 )
 from osprey_connectors import control_context, posture_store, types
 from osprey_connectors.control_system import _base as connector_base
@@ -48,21 +49,21 @@ VA_SECTION = {
 
 #: A deployment whose baseline is the stand-in, with a virtual accelerator beside it.
 STANDIN_WITH_VA_SECTION = {
-    "type": types.LIVE_STANDIN,
+    "type": types.STANDIN,
     "connector": {
-        types.LIVE_STANDIN: {},
+        types.STANDIN: {},
         types.VIRTUAL_ACCELERATOR: {"response_delay_ms": 0},
     },
 }
 
 #: A stand-in baseline with one real machine and no virtual accelerator.
 STANDIN_WITH_LIVE_SECTION = {
-    "type": types.LIVE_STANDIN,
-    "connector": {types.LIVE_STANDIN: {}, types.EPICS: {"response_delay_ms": 0}},
+    "type": types.STANDIN,
+    "connector": {types.STANDIN: {}, types.EPICS: {"response_delay_ms": 0}},
 }
 
 #: A stand-in with no simulator beside it and no real machine named: ``live`` has no answer.
-STANDIN_ONLY_SECTION = {"type": types.LIVE_STANDIN, "connector": {types.LIVE_STANDIN: {}}}
+STANDIN_ONLY_SECTION = {"type": types.STANDIN, "connector": {types.STANDIN: {}}}
 
 
 class _CountingFake(FakeConnector):
@@ -267,6 +268,7 @@ class TestOpen:
         assert binding.connector_type == types.VIRTUAL_ACCELERATOR
         assert binding.display_name
         assert binding.id == "va@7"
+        assert served_target() == binding.target
         await session.close()
 
     async def test_the_connector_is_built_for_the_target_and_stamped_with_it(self, mock_va):
@@ -379,7 +381,7 @@ class TestWriteBudgetAndProcessMark:
         monkeypatch.setattr(sys, "argv", ["/tmp/some_server.py"])
         monkeypatch.setenv("OSPREY_EXECUTION_MODE", "readonly")
         refused = posture_store.WriteVerdict(
-            allowed=False, reason="readonly_run", target="va", kind="simulator"
+            allowed=False, reason="readonly_run", target="va", kind="virtual"
         )
         before = connector_base._verdict_refusal("TEST:CHANNEL:SP", 1.0, refused)
         assert "readonly execution mode" in before.error_message
@@ -405,6 +407,7 @@ class TestFallback:
         assert binding.state == "fallback"
         assert binding.id == "fallback"
         assert (binding.target, binding.generation) == ("va", None)
+        assert served_target() == binding.target
         assert (await session.read("TEST:CHANNEL")).value is not None
         await session.close()
 
@@ -425,6 +428,7 @@ class TestFallback:
             session = await _opened()
 
         assert (session.binding.target, session.binding.state) == ("va", "fallback")
+        assert served_target() == "va"
         await session.close()
 
     @pytest.mark.usefixtures("state_dir")
@@ -436,6 +440,7 @@ class TestFallback:
 
         binding = session.binding
         assert (binding.target, binding.state) == ("live", "fallback")
+        assert served_target() == "live"
         assert binding.connector_type == types.EPICS
         await session.close()
 
@@ -706,7 +711,7 @@ class TestWritesAreRefused:
         result = session.refuse("TEST:CHANNEL:SP", 1.0, "switching", origin=None)
 
         assert (result.outcome, result.reason) == ("target_changed", "switching")
-        assert result.message == refusal_phrase("switching", "simulator")
+        assert result.message == refusal_phrase("switching", "virtual")
         assert calls == []
         await session.close()
 
@@ -841,7 +846,7 @@ class TestMoved:
         write_record(epics_gateways, target="va", generation=3, switch={"va": "asked"})
         session = await _opened()
 
-        assert session.connector._selected_role == "write_access"
+        assert session.connector.selected_gateway_role == "write_access"
         assert session.connector._role_refusal("SR:SP", 1.0) is None
         assert session.moved() is False
         await session.close()

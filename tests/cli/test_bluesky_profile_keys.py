@@ -21,7 +21,6 @@ import pytest
 import yaml
 from click.testing import CliRunner
 
-from osprey.cli import build_profile_presets
 from osprey.cli.build_profile_load import (
     _KNOWN_BLUESKY_KEYS,
     _parse_profile,
@@ -41,9 +40,6 @@ AUTHORED_PORT = default_port("bluesky") + 1000
 
 #: The tiled catalog's port in the same hand-pinned deployment.
 AUTHORED_TILED_PORT = AUTHORED_PORT + 1
-
-
-pytestmark = pytest.mark.usefixtures("facility_data_tree")
 
 
 def _write_yaml(path: Path, body: dict[str, Any]) -> Path:
@@ -78,7 +74,7 @@ def test_every_valid_key_is_accepted_and_read() -> None:
             "settle_timeout_s": 30.0,
             "settle_tolerance": 0.001,
             "live_max_runs": 4,
-            "live_max_rows_per_run": 200,
+            "live_max_bytes_per_run": 200,
         },
     }
 
@@ -95,13 +91,16 @@ def test_every_valid_key_is_accepted_and_read() -> None:
         settle_timeout_s=30.0,
         settle_tolerance=0.001,
         live_max_runs=4,
-        live_max_rows_per_run=200,
+        live_max_bytes_per_run=200,
     )
 
 
 def test_empty_block_still_takes_the_defaults() -> None:
-    """The check rejects unknown keys, it does not require any."""
-    profile = _parse_profile({"name": "x", "data": "data", "bluesky": {}})
+    """The check rejects unknown keys, it does not require any.
+
+    An unstated key takes the dataclass default the bridge falls back to.
+    """
+    profile = _parse_profile({"name": "x", "bluesky": {}})
 
     assert profile.bluesky == BlueskyConfig()
 
@@ -130,17 +129,17 @@ def test_empty_block_still_takes_the_defaults() -> None:
         pytest.param("settle_tolerance", -1e-9, id="settle-tolerance-negative"),
         pytest.param("settle_tolerance", True, id="settle-tolerance-bool"),
         pytest.param("settle_tolerance", "abc", id="settle-tolerance-string"),
-        # Retaining zero runs or zero rows evicts everything the moment it lands.
+        # Retaining zero runs or zero bytes evicts everything the moment it lands.
         *(
             pytest.param(key, value, id=f"{key.replace('_', '-')}-{kind}")
-            for key in ("live_max_runs", "live_max_rows_per_run")
+            for key in ("live_max_runs", "live_max_bytes_per_run")
             for value, kind in ((0, "zero"), (-5, "negative"), (True, "bool"), ("abc", "string"))
         ),
     ],
 )
 def test_a_numeric_bluesky_key_rejects_a_value_of_the_wrong_kind(key: str, value: Any) -> None:
     with pytest.raises(BuildProfileError) as excinfo:
-        _parse_profile({"name": "x", "data": "data", "bluesky": {key: value}})
+        _parse_profile({"name": "x", "bluesky": {key: value}})
 
     message = str(excinfo.value)
     assert f"bluesky.{key}" in message
@@ -149,34 +148,16 @@ def test_a_numeric_bluesky_key_rejects_a_value_of_the_wrong_kind(key: str, value
 
 def test_device_page_size_accepts_one() -> None:
     """The floor is inclusive — a one-device page is small, not invalid."""
-    profile = _parse_profile({"name": "x", "data": "data", "bluesky": {"device_page_size": 1}})
+    profile = _parse_profile({"name": "x", "bluesky": {"device_page_size": 1}})
 
     assert profile.bluesky is not None
     assert profile.bluesky.device_page_size == 1
 
 
-def test_settle_keys_default_when_unstated() -> None:
-    """Unstated settle keys take the dataclass defaults the bridge falls back to."""
-    profile = _parse_profile({"name": "x", "data": "data", "bluesky": {}})
-
-    assert profile.bluesky is not None
-    assert profile.bluesky.settle_timeout_s == BlueskyConfig.settle_timeout_s
-    assert profile.bluesky.settle_tolerance == BlueskyConfig.settle_tolerance
-
-
-def test_live_buffer_caps_default_when_unstated() -> None:
-    """Unstated caps take the dataclass defaults the bridge falls back to."""
-    profile = _parse_profile({"name": "x", "data": "data", "bluesky": {}})
-
-    assert profile.bluesky is not None
-    assert profile.bluesky.live_max_runs == BlueskyConfig.live_max_runs
-    assert profile.bluesky.live_max_rows_per_run == BlueskyConfig.live_max_rows_per_run
-
-
 def test_settle_keys_read_an_authored_integer_as_a_float() -> None:
     """`settle_timeout_s: 30` is a number, and reaches the config typed as one."""
     profile = _parse_profile(
-        {"name": "x", "data": "data", "bluesky": {"settle_timeout_s": 30, "settle_tolerance": 0}}
+        {"name": "x", "bluesky": {"settle_timeout_s": 30, "settle_tolerance": 0}}
     )
 
     assert profile.bluesky is not None
@@ -188,20 +169,10 @@ def test_settle_keys_read_an_authored_integer_as_a_float() -> None:
 # ── unknown keys are rejected ────────────────────────────────────────────────
 
 
-def test_unknown_bluesky_key_is_rejected_naming_the_key() -> None:
-    """The offender is named, so the operator knows which line to delete."""
-    with pytest.raises(BuildProfileError) as excinfo:
-        _parse_profile({"name": "x", "data": "data", "bluesky": {"zzz_nonsense": 1}})
-
-    message = str(excinfo.value)
-    assert "'zzz_nonsense'" in message
-    assert "bluesky" in message
-
-
 def test_typo_gets_its_nearest_match_suggested() -> None:
     """A near-miss spelling carries the fix, not just the complaint."""
     with pytest.raises(BuildProfileError) as excinfo:
-        _parse_profile({"name": "x", "data": "data", "bluesky": {"tiled_enabld": True}})
+        _parse_profile({"name": "x", "bluesky": {"tiled_enabld": True}})
 
     message = str(excinfo.value)
     assert "'tiled_enabld'" in message
@@ -214,7 +185,6 @@ def test_all_unknown_bluesky_keys_are_named_in_one_error() -> None:
         _parse_profile(
             {
                 "name": "x",
-                "data": "data",
                 "bluesky": {"zzz_nonsense": 1, "prt": AUTHORED_PORT, "tiled": True},
             }
         )
@@ -228,7 +198,7 @@ def test_all_unknown_bluesky_keys_are_named_in_one_error() -> None:
 def test_error_lists_the_valid_bluesky_keys() -> None:
     """The message carries the whole closed set the block may spell."""
     with pytest.raises(BuildProfileError) as excinfo:
-        _parse_profile({"name": "x", "data": "data", "bluesky": {"zzz_nonsense": 1}})
+        _parse_profile({"name": "x", "bluesky": {"zzz_nonsense": 1}})
 
     message = str(excinfo.value)
     assert "valid keys are:" in message
@@ -243,9 +213,9 @@ def test_error_style_matches_the_top_level_check() -> None:
     that message is ever reworded, this check must move with it.
     """
     with pytest.raises(BuildProfileError) as block_err:
-        _parse_profile({"name": "x", "data": "data", "bluesky": {"zzz_nonsense": 1}})
+        _parse_profile({"name": "x", "bluesky": {"zzz_nonsense": 1}})
     with pytest.raises(BuildProfileError) as top_err:
-        _parse_profile({"name": "x", "data": "data", "zzz_nonsense": 1})
+        _parse_profile({"name": "x", "zzz_nonsense": 1})
 
     block = str(block_err.value)
     top = str(top_err.value)
@@ -258,24 +228,14 @@ def test_error_style_matches_the_top_level_check() -> None:
     )
 
 
-def test_stale_demo_runner_key_fails_loudly() -> None:
-    """Regression pin for a retired knob.
-
-    ``bluesky.demo_runner`` names a runner OSPREY does not have. A profile
-    carrying it must stop the build rather than be quietly ignored — an
-    unhonored key has to announce itself.
-    """
-    with pytest.raises(BuildProfileError) as excinfo:
-        _parse_profile({"name": "x", "data": "data", "bluesky": {"demo_runner": "mock"}})
-
-    assert "'demo_runner'" in str(excinfo.value)
-
-
 def test_unknown_key_survives_a_file_load(tmp_path: Path) -> None:
-    """The check is on the parse path every profile file takes."""
-    profile = _write_yaml(
-        tmp_path / "p.yml", {"name": "p", "data": "data", "bluesky": {"demo_runner": True}}
-    )
+    """The check is on the parse path every profile file takes.
+
+    ``bluesky.demo_runner`` is a retired knob: it names a runner OSPREY does not
+    have. A profile carrying it must stop the build rather than be quietly
+    ignored — an unhonored key has to announce itself.
+    """
+    profile = _write_yaml(tmp_path / "p.yml", {"name": "p", "bluesky": {"demo_runner": True}})
 
     with pytest.raises(BuildProfileError, match="'demo_runner'"):
         load_profile(profile)
@@ -283,9 +243,7 @@ def test_unknown_key_survives_a_file_load(tmp_path: Path) -> None:
 
 def test_profile_validate_exits_non_zero(tmp_path: Path) -> None:
     """The CLI surfaces it as a usage error, not a warning in the log."""
-    profile = _write_yaml(
-        tmp_path / "p.yml", {"name": "p", "data": "data", "bluesky": {"demo_runner": True}}
-    )
+    profile = _write_yaml(tmp_path / "p.yml", {"name": "p", "bluesky": {"demo_runner": True}})
 
     result = CliRunner().invoke(profile_validate, [str(profile)])
 
@@ -303,7 +261,7 @@ def test_parent_declared_key_is_not_unknown_from_a_child(
     _write_yaml(fake_presets / "base.yml", {"name": "base", "bluesky": {"port": AUTHORED_PORT}})
     child = _write_yaml(
         tmp_path / "child.yml",
-        {"name": "child", "data": "data", "extends": "base", "bluesky": {"tiled_enabled": True}},
+        {"name": "child", "extends": "base", "bluesky": {"tiled_enabled": True}},
     )
 
     profile, _dir = resolve_build_profile(child, None)
@@ -316,9 +274,7 @@ def test_parent_declared_key_is_not_unknown_from_a_child(
 def test_unknown_key_in_an_extends_parent_is_rejected(fake_presets: Path, tmp_path: Path) -> None:
     """Inheritance is not a laundering path for the block either."""
     _write_yaml(fake_presets / "base.yml", {"name": "base", "bluesky": {"demo_runner": True}})
-    child = _write_yaml(
-        tmp_path / "child.yml", {"name": "child", "data": "data", "extends": "base"}
-    )
+    child = _write_yaml(tmp_path / "child.yml", {"name": "child", "extends": "base"})
 
     with pytest.raises(BuildProfileError, match="'demo_runner'"):
         resolve_build_profile(child, None)
@@ -333,12 +289,6 @@ def test_unknown_key_from_a_set_pair_is_rejected(fake_presets: Path) -> None:
 
 
 # ── the shipped presets survive the promotion ────────────────────────────────
-
-
-def test_every_bundled_preset_still_resolves() -> None:
-    """Every top-level bundled preset resolves with the promoted block."""
-    for name in build_profile_presets.list_presets():
-        resolve_build_profile(None, name)
 
 
 @pytest.fixture(scope="module")

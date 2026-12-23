@@ -49,8 +49,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -88,7 +89,7 @@ UNMAPPED_OWNER = "carol"
 #: term passes and the rows reach the owner and the switch.
 _TARGET = "va"
 #: The machine kind :func:`refusal_phrase` names for :data:`_TARGET`.
-_KIND = "simulator"
+_KIND = "virtual"
 _CHANNEL = "SR:QUAD:STRENGTH"
 _DEVICE_NAME = "quadrupole"
 _PLAN_NAME = "two_step_write_plan"
@@ -136,11 +137,12 @@ class _RecordingInProcessConnector(VAInProcessConnector):
         self.puts: list[tuple[str, Any]] = []
         self.after_first_put: Callable[[], None] | None = None
 
-    def _put(self, channel_address: str, value: Any) -> None:
-        super()._put(channel_address, value)
-        self.puts.append((channel_address, value))
-        if len(self.puts) == 1 and self.after_first_put is not None:
+    def _put(self, values_by_address: Mapping[str, Any]) -> float:
+        t_s = super()._put(values_by_address)
+        self.puts.extend(values_by_address.items())
+        if len(self.puts) == len(values_by_address) and self.after_first_put is not None:
             self.after_first_put()
+        return t_s
 
 
 class _Params(BaseModel):
@@ -164,7 +166,7 @@ def _two_step_write_plan(devices: Any, params: Any) -> Iterator[Any]:
     yield from bps.mv(devices[params.motor], params.second)
 
 
-_SESSION_SOURCE = f'''PLAN_METADATA = {{"name": {_PLAN_NAME!r}}}
+_SESSION_SOURCE = f'''PLAN_METADATA = {{"name": {_PLAN_NAME!r}, "writes": True}}
 
 from bluesky import plan_stubs as bps
 from pydantic import BaseModel, ConfigDict
@@ -327,6 +329,7 @@ def _catalog_wrapper(device: ConnectorSettable) -> Callable[..., Iterator[Any]]:
             "schema": _Params,
             "plan": staticmethod(_two_step_write_plan),
             "description": "A stub plan that drives one channel twice.",
+            "metadata": SimpleNamespace(writes=True),
         },
     )()
     return qserver_startup._make_plan_function(spec, devices={_DEVICE_NAME: device})

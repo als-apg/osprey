@@ -30,7 +30,7 @@ LA = ZoneInfo("America/Los_Angeles")  # non-UTC facility; -7h (PDT) / -8h (PST)
 
 def _make_project(tmp_path: Path) -> Path:
     """Stage a project whose render holds a simulator view, with a non-UTC facility timezone."""
-    scenarios = TEMPLATE_FACILITY / "scenarios"
+    scenarios = TEMPLATE_FACILITY / "simulation" / "scenarios"
     write_scenarios_view(tmp_path, facility_scenarios(scenarios), scenarios)
     config = {
         # URI is never dialed: _seed_logbook is stubbed below.
@@ -48,7 +48,7 @@ def test_default_anchor_seeds_logbook_in_facility_zone(tmp_path, monkeypatch):
 
     async def _fake_seed(_ariel_config, entries, _pictures, *, store_deadline_s=None):  # noqa: ARG001 - the signature it stands in for
         captured["entries"] = entries
-        return len(entries), True
+        return len(entries), True, 0
 
     monkeypatch.setattr("osprey.simulation.apply._seed_logbook", _fake_seed)
     # Pin the facility zone regardless of host config-loading quirks.
@@ -96,7 +96,7 @@ def test_deploy_time_entries_and_calendar_events_name_one_instant(tmp_path, monk
     project = _make_project(tmp_path)
 
     async def _no_seed(_ariel_config, entries, _pictures, *, store_deadline_s=None):  # noqa: ARG001 - the signature it stands in for
-        return len(entries), True
+        return len(entries), True, 0
 
     monkeypatch.setattr("osprey.simulation.apply._seed_logbook", _no_seed)
     monkeypatch.setattr("osprey.simulation.apply.get_facility_timezone", lambda: LA, raising=False)

@@ -65,7 +65,7 @@ def test_a_v3_facility_file_means_no_facility_records_and_a_warning(
     assert _records_at(caplog) is None
     lines = [r for r in caplog.records if str(path) in r.getMessage()]
     assert [r.levelno for r in lines] == [logging.WARNING]
-    assert "this reader reads osprey.facility.facility/4" in lines[0].getMessage()
+    assert "this reader reads osprey.facility.facility/6" in lines[0].getMessage()
     assert "rebuild with osprey build" in lines[0].getMessage()
 
 

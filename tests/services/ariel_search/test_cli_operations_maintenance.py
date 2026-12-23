@@ -992,14 +992,14 @@ class TestRunQuickstart:
 
         scenarios = (
             Path(__file__).resolve().parents[3]
-            / "src/osprey/templates/facilities/example/scenarios"
+            / "src/osprey/templates/facilities/example/simulation/scenarios"
         )
         write_scenarios_view(tmp_path, facility_scenarios(scenarios), scenarios)
         config = {"ariel": dict(_DB)}
         (tmp_path / "config.yml").write_text(yaml.safe_dump(config))
 
         async def _no_seed(_ariel_config, _entries, _pictures, *, store_deadline_s=None):  # noqa: ARG001 - the signature it stands in for
-            return 0, False
+            return 0, False, 0
 
         monkeypatch.setattr("osprey.simulation.apply._seed_logbook", _no_seed)
         apply_scenarios(tmp_path, ["rf-thermal"], seed_archive=False)

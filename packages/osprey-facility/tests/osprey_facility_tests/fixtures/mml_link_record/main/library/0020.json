@@ -1,0 +1,132 @@
+{
+ "record": "osprey-mml-record/1",
+ "value": {
+  "class": "struct",
+  "elements": [
+   [
+    {
+     "class": "double",
+     "data": [
+      "4034000000000000"
+     ],
+     "size": [
+      1,
+      1
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "zzl_put"
+     ],
+     "size": [
+      1,
+      7
+     ]
+    },
+    {
+     "class": "cell",
+     "data": [
+      {
+       "class": "char",
+       "rows": [
+        "ZZ:M:READ"
+       ],
+       "size": [
+        1,
+        9
+       ]
+      },
+      {
+       "class": "cell",
+       "data": [
+        {
+         "class": "double",
+         "data": [
+          "4035000000000000"
+         ],
+         "size": [
+          1,
+          1
+         ]
+        },
+        {
+         "class": "double",
+         "data": [
+          "401c000000000000"
+         ],
+         "size": [
+          1,
+          1
+         ]
+        },
+        {
+         "class": "double",
+         "data": [
+          "4000000000000000",
+          "4010000000000000",
+          "4018000000000000"
+         ],
+         "size": [
+          1,
+          3
+         ]
+        },
+        {
+         "class": "char",
+         "rows": [
+          "text 2"
+         ],
+         "size": [
+          1,
+          6
+         ]
+        },
+        {
+         "class": "double",
+         "data": [
+          "3ff0000000000000",
+          "4000000000000000",
+          "4008000000000000"
+         ],
+         "size": [
+          1,
+          3
+         ]
+        }
+       ],
+       "size": [
+        5,
+        1
+       ]
+      }
+     ],
+     "size": [
+      1,
+      2
+     ]
+    },
+    {
+     "class": "double",
+     "data": [
+      "0000000000000000"
+     ],
+     "size": [
+      1,
+      1
+     ]
+    }
+   ]
+  ],
+  "fields": [
+   "n",
+   "name",
+   "args",
+   "outputs"
+  ],
+  "size": [
+   1,
+   1
+  ]
+ }
+}

@@ -1,7 +1,7 @@
 """The file-backed paradigms' terminology tables are rendered from the build's facts.
 
-Three partials — ``_terminology/{hierarchical,in_context,middle_layer}.md.j2``
-— tell the channel-finder subagent what a facility's devices are called. A
+The terminology parts of three modes —
+``_pieces/channel-finder/terminology-{hierarchical,in-context,middle-layer}*`` — tell the channel-finder subagent what a facility's devices are called. A
 framework prompt cannot know a facility's vocabulary, and a wrong device token
 returns no rows and no error, so the rows have one source: the device classes
 the build writes into ``data/facility_facts.json``, read into the render context
@@ -18,9 +18,9 @@ as ``facility_facts``. This file holds the three file-backed paradigms to that:
   middle-layer word;
 * a build that holds no device class gets the one-line statement saying so, and
   no device token at all — never a quiet fallback to the demo machine's words;
-* the ``.j2`` sources carry none of the tokens and name no config key, so the
+* the parts' sources carry none of the tokens and name no config key, so the
   only route into a rendered prompt is the facts; and
-* no partial under ``_terminology/`` names a protocol word, with the demo facts
+* no terminology part names a protocol word, with the demo facts
   or with none.
 
 The guards run against the terminology section alone. The rest of
@@ -39,13 +39,18 @@ from typing import Any
 import pytest
 import yaml
 
-from osprey.cli.templates.claude_code import _middle_layer_families, build_claude_code_context
+from osprey.cli.templates.claude_code import (
+    EVERYONE_MARKER,
+    _middle_layer_families,
+    build_claude_code_context,
+    framework_helper_text,
+)
 from osprey.cli.templates.manager import TemplateManager
 from osprey.facility.views.channel_finder import hierarchical_document, middle_layer_families
 from osprey.facility.views.facts import FACTS_FILE, zero_source_facts
 from osprey_facility import FACILITY_FILE
 from osprey_facility.records import FacilityRecords
-from tests._preset_data import bundle_data_root
+from tests._preset_data import bundle_source_root
 from tests._vocabulary import PROTOCOL_WORDS, facility_strings, mask_facility_text
 
 
@@ -66,7 +71,7 @@ def _create_project(manager: TemplateManager, facts: Path | None, **kwargs) -> P
 
     bundle = kwargs.setdefault("data_bundle", "demo")
     preset = bundle.replace("_", "-")
-    kwargs.setdefault("data_root", bundle_data_root(bundle))
+    kwargs.setdefault("repo_root", bundle_source_root(bundle))
     project = manager.create_project(**kwargs)
     profile, _preset_dir = resolve_build_profile(None, preset=preset)
     config_update_fields(project / "config.yml", profile.config)
@@ -107,14 +112,29 @@ _ROLE_TOKENS = re.compile(r"\b(RB|ReadBack|SP|Setpoint|Set|Control|Monitor)\b")
 FILE_BACKED_MODES = ("hierarchical", "in_context", "middle_layer")
 
 _TEMPLATE_ROOT = (
-    Path(__file__).resolve().parents[2]
-    / "src/osprey/templates/claude_code/claude/agents/_terminology"
+    Path(__file__).resolve().parents[2] / "src/osprey/templates/claude_code/claude/agents"
 )
 
-#: Every partial under ``_terminology/``, as the Jinja environment names it.
-PARTIALS = tuple(
-    f"claude_code/claude/agents/_terminology/{path.name}"
-    for path in sorted(_TEMPLATE_ROOT.glob("*.md.j2"))
+#: Where the file-backed modes' terminology parts live.
+_PIECE_ROOT = _TEMPLATE_ROOT / "_pieces" / "channel-finder"
+
+
+def _mode_source(mode: str) -> str:
+    """Every terminology part of *mode*, authored and generated, as one source text."""
+    parts = sorted(_PIECE_ROOT.glob(f"terminology-{mode.replace('_', '-')}*"))
+    assert parts, f"no terminology parts for {mode}"
+    return "\n".join(path.read_text(encoding="utf-8") for path in parts)
+
+
+#: Every terminology part, as the Jinja environment names it: the channel
+#: finder's own parts, and the graph terminology both graph helpers read.
+PARTIALS = (
+    *(
+        f"claude_code/claude/agents/_pieces/channel-finder/{path.name}"
+        for path in sorted(_PIECE_ROOT.glob("terminology-*"))
+    ),
+    "claude_code/claude/agents/_pieces/facility-knowledge-graph/terminology.md",
+    "claude_code/claude/agents/_shared/graph-terminology.md",
 )
 
 #: Device tokens of the demo machine. None may appear as literal template text,
@@ -162,6 +182,11 @@ def _forbidden_hits(text: str) -> list[str]:
     rather than a substring of ordinary prose.
     """
     return [token for token in FORBIDDEN_TOKENS if re.search(rf"\b{token}\b", text)]
+
+
+def _own_text(path: Path) -> str:
+    """A rendered helper's own text: everything before the text every reader is given."""
+    return path.read_text(encoding="utf-8").split(EVERYONE_MARKER, 1)[0]
 
 
 def _project(
@@ -406,14 +431,12 @@ def test_no_middle_layer_word_outside_the_middle_layer_mode(tmp_path, built_demo
     _manager, project_dir = _project(
         tmp_path, f"cf-words-{mode}", mode, _demo_facts_path(built_demo)
     )
-    rendered = (project_dir / ".claude" / "agents" / "channel-finder.md").read_text(
-        encoding="utf-8"
-    )
+    rendered = _own_text(project_dir / ".claude" / "agents" / "channel-finder.md")
 
     hit = _MIDDLE_LAYER_WORDS.search(rendered)
     assert hit is None, f"{mode}: the channel finder names {hit.group(0)!r}"
     for path in ("data/facility_facts.md", ".claude/agents/facility-knowledge-graph.md"):
-        text = (built_demo.build_dir / path).read_text(encoding="utf-8")
+        text = _own_text(built_demo.build_dir / path)
         hit = _MIDDLE_LAYER_WORDS.search(text)
         assert hit is None, f"{path} names {hit.group(0)!r}"
 
@@ -425,8 +448,8 @@ def test_the_middle_layer_mode_leaves_the_other_sources_in_product_words(
     page = (built_demo.build_dir / "data/facility_facts.md").read_text(encoding="utf-8")
     assert _MIDDLE_LAYER_WORDS.search(page) is None
     for mode in ("in_context", "hierarchical"):
-        source = (_TEMPLATE_ROOT / f"{mode}.md.j2").read_text(encoding="utf-8")
-        assert _MIDDLE_LAYER_WORDS.search(source) is None, f"_terminology/{mode}.md.j2"
+        source = _mode_source(mode)
+        assert _MIDDLE_LAYER_WORDS.search(source) is None, f"terminology parts of {mode}"
 
 
 def test_a_cell_names_each_family_as_the_index_files_it_under_each_system():
@@ -489,17 +512,17 @@ def test_a_build_with_no_device_class_renders_the_zero_class_line(tmp_path, mode
 
 
 def test_no_device_class_leaves_no_device_token_anywhere_in_the_prompt(tmp_path):
-    """The guard covers the whole agent file, not only its terminology table.
+    """The guard covers the agent's whole own text, not only its terminology table.
 
     A subagent reads the file top to bottom, so a token the table no longer
     claims is still a token the agent will try, and a family that does not
-    exist here returns no rows and no error.
+    exist here returns no rows and no error. The text every reader is given,
+    after :data:`EVERYONE_MARKER`, is the main session's identity and safety
+    text, guarded where it is authored, not here.
     """
     _manager, project_dir = _project(tmp_path, "cf-whole-file", "middle_layer", None)
 
-    rendered = (project_dir / ".claude" / "agents" / "channel-finder.md").read_text(
-        encoding="utf-8"
-    )
+    rendered = _own_text(project_dir / ".claude" / "agents" / "channel-finder.md")
     assert _forbidden_hits(rendered) == [], (
         "the rendered channel-finder prompt names device tokens the build's facts did not put there"
     )
@@ -510,11 +533,19 @@ def test_no_device_class_leaves_no_device_token_anywhere_in_the_prompt(tmp_path)
 # ---------------------------------------------------------------------------
 
 
-def test_the_agent_source_spells_no_device_token():
-    """The agent template itself is a source of tokens exactly like the partials."""
-    source = (_TEMPLATE_ROOT.parent / "channel-finder.md.j2").read_text(encoding="utf-8")
+@pytest.mark.parametrize(
+    "source_path",
+    [
+        _TEMPLATE_ROOT / "channel-finder.md.j2",
+        *sorted(_PIECE_ROOT.iterdir()),
+    ],
+    ids=lambda path: path.name,
+)
+def test_the_agent_source_spells_no_device_token(source_path):
+    """The agent's row and its pieces are sources of tokens exactly like the partials."""
+    source = source_path.read_text(encoding="utf-8")
     assert _forbidden_hits(source) == [], (
-        "channel-finder.md.j2 spells a device token itself. The vocabulary has "
+        f"{source_path.name} spells a device token itself. The vocabulary has "
         "one source — the build's facts, through `facility_facts`."
     )
 
@@ -522,12 +553,12 @@ def test_the_agent_source_spells_no_device_token():
 @pytest.mark.parametrize("mode", FILE_BACKED_MODES)
 def test_the_partial_source_spells_no_device_token_and_no_config_key(mode):
     """Tokens may only arrive through the facts, never as template text."""
-    source = (_TEMPLATE_ROOT / f"{mode}.md.j2").read_text(encoding="utf-8")
+    source = _mode_source(mode)
     assert _forbidden_hits(source) == [], (
-        f"_terminology/{mode}.md.j2 spells a device token itself. The vocabulary "
+        f"the terminology parts of {mode} spell a device token themselves. The vocabulary "
         "has one source — the build's facts, through `facility_facts`."
     )
-    assert "`facility." not in source, f"_terminology/{mode}.md.j2 names a config key"
+    assert "`facility." not in source, f"the terminology parts of {mode} name a config key"
 
 
 @pytest.mark.parametrize("partial", PARTIALS)
@@ -559,8 +590,9 @@ def test_the_scaffold_render_equals_the_builds_agent_file(tmp_path, built_demo, 
     """``osprey scaffold diff agents/channel-finder`` finds nothing to report.
 
     The scaffold command renders the agent template from
-    ``build_claude_code_context`` and diffs it against the file on disk, so the
-    two renders must agree byte for byte, terminology table included.
+    ``build_claude_code_context``, assembles it as the build places a helper
+    (:func:`framework_helper_text`) and diffs it against the file on disk, so
+    the two renders must agree byte for byte, terminology table included.
     """
     manager, project_dir = _project(
         tmp_path, f"cf-scaffold-{mode}", mode, _demo_facts_path(built_demo)
@@ -570,10 +602,40 @@ def test_the_scaffold_render_equals_the_builds_agent_file(tmp_path, built_demo, 
     ctx = build_claude_code_context(manager.template_root, manager.jinja_env, project_dir, config)
     rendered = manager.jinja_env.get_template("claude_code/claude/agents/channel-finder.md.j2")
 
+    placed = framework_helper_text(
+        project_dir,
+        ".claude/agents/channel-finder.md",
+        rendered.render(**ctx),
+        manager.jinja_env,
+        ctx,
+    )
     assert (
-        rendered.render(**ctx).encode("utf-8")
+        placed.encode("utf-8")
         == (project_dir / ".claude" / "agents" / "channel-finder.md").read_bytes()
     )
+
+
+#: The opening each consumer of the graph terminology reads before the shared body:
+#: the graph helper's structural one, and the channel finder's.
+_GRAPH_TERMINOLOGY_OPENINGS = {
+    True: ("facility-knowledge-graph", "helper-facility-knowledge-graph-terminology"),
+    False: ("channel-finder", "helper-channel-finder-graph-terminology"),
+}
+#: The one body both consumers read.
+_GRAPH_TERMINOLOGY_BODY = "helper-graph-terminology"
+
+
+def _graph_terminology(structural: bool) -> str:
+    """The graph terminology as one consumer reads it: its opening, then the shared body."""
+    from osprey.agent_runner.build_artifacts.catalog import instruction_pieces
+    from osprey.cli.templates.claude_code import compose_pieces
+
+    helper, opening = _GRAPH_TERMINOLOGY_OPENINGS[structural]
+    catalog = instruction_pieces()
+    order = catalog.order(f"helper:{helper}")
+    assert order.index(_GRAPH_TERMINOLOGY_BODY) == order.index(opening) + 1, order
+    pieces = [catalog.get(opening), catalog.get(_GRAPH_TERMINOLOGY_BODY)]
+    return compose_pieces(TemplateManager().jinja_env, pieces, {})
 
 
 @pytest.mark.parametrize("structural", (False, True))
@@ -589,11 +651,7 @@ def test_the_graph_partial_states_names_places_and_routes(structural):
     from osprey.services.graph_store.prompt_snapshot import RECORD_NAME_MATCH_RULE
     from tests._vocabulary import hardcoded_vocabulary_hits
 
-    rendered = (
-        TemplateManager()
-        .jinja_env.get_template("claude_code/claude/agents/_terminology/graph.md.j2")
-        .render(graph_terminology_structural=structural)
-    )
+    rendered = _graph_terminology(structural)
 
     assert f"`{RECORD_NAME_MATCH_RULE}`" in rendered
     assert "`(d)-[:LOCATEDIN]->(p)`" in rendered
@@ -631,11 +689,7 @@ def test_the_graph_partial_states_the_relation_rules(structural):
     """Relation edges, their twins, groups and claims, in both branches."""
     from osprey.facility.views.graph import RELATION_PREDICATES
 
-    rendered = (
-        TemplateManager()
-        .jinja_env.get_template("claude_code/claude/agents/_terminology/graph.md.j2")
-        .render(graph_terminology_structural=structural)
-    )
+    rendered = _graph_terminology(structural)
 
     for rule in RELATION_RULES:
         assert rule in rendered, rule
@@ -656,7 +710,7 @@ def test_the_graph_partial_states_the_relation_rules(structural):
 
 
 def test_the_channel_finder_names_the_resolved_place():
-    source = (_TEMPLATE_ROOT.parent / "channel-finder.md.j2").read_text(encoding="utf-8")
+    source = (_PIECE_ROOT / "graph.md").read_text(encoding="utf-8")
     prose = " ".join(source.split())
     assert "A device can have two `LOCATEDIN`" in prose
     assert "the place carrying the device's `placePath`" in prose

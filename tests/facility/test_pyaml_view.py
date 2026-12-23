@@ -67,9 +67,9 @@ def test_a_periodic_model_references_its_lattice_beside_the_configuration(
     assert simulator == {
         "type": "pyaml.lattice.simulator",
         "name": "design",
-        "lattice": f"${{path:{LATTICE_FILE}}}",
+        "lattice": f"$path({LATTICE_FILE})",
     }
-    deck = tmp_path / "data" / "facility" / "decks" / "sr.json"
+    deck = tmp_path / "facility" / "simulation" / "decks" / "sr.json"
     lattice = (directory / "SR" / LATTICE_FILE).read_text(encoding="utf-8")
     assert lattice == polynomial_kicks(deck, [])
 
@@ -90,7 +90,7 @@ def test_pyaml_loads_the_periodic_model_with_a_design_holder_and_the_line_withou
     line = Accelerator.load(str(directory / "LINE" / CONFIGURATION_FILE))
     assert sr.design is not None
     # The split quadrupole's integrated strength: K = 1.0 on two slices of 0.25 m.
-    assert sr.design.magnet.get("QF:SP").strength.get() == pytest.approx(0.5)
+    assert sr.design.magnet.get("SR_QF").strength.get() == pytest.approx(0.5)
     assert line.design is None
     assert line.live is not None
 
@@ -99,8 +99,10 @@ def test_no_file_is_included_and_every_path_reference_is_written(tmp_path: Path)
     directory, _ = write_view(tmp_path, measured_tree())
     for model in ("SR", "LINE"):
         text = (directory / model / CONFIGURATION_FILE).read_text(encoding="utf-8")
-        assert "${file:" not in text
-        for target in re.findall(r"\$\{path:([^}]+)\}", text):
+        assert "$include(" not in text
+        targets = re.findall(r"\$path\(([^)]+)\)", text)
+        assert targets or model == "LINE", "the ring names its lattice"
+        for target in targets:
             assert (directory / model / target).is_file(), target
 
 
@@ -120,7 +122,7 @@ def test_every_name_in_the_configuration_resolves_back_through_the_mapping(
     from pyaml_cs_osprey.names import UnmappedName
 
     tree = measured_tree()
-    tree["measurement/LINE.yaml"]["groups"]["vcor"] = vcor
+    tree["simulation/measurement/LINE.yaml"]["groups"]["vcor"] = vcor
     inputs = view_inputs(tmp_path, tree)
     directory, _ = write_view(tmp_path / "view", tree)
     for model in ("SR", "LINE"):
@@ -132,13 +134,14 @@ def test_every_name_in_the_configuration_resolves_back_through_the_mapping(
             names.array_name(role): tuple(group_families(value))
             for role, value in groups_named.items()
         }
+        named |= {array: (group,) for group, array in names.group_arrays.items()}
         assert {array["name"]: names.array_groups(array["name"]) for array in arrays} == named
         for device in configuration["devices"]:
             name = device["name"]
             if "model" in device:
                 address = names.magnet_address(name)
                 assert parse_reference(device["model"]["powerconverter"]).address == address
-            elif device["type"] == "pyaml.diagnostics.bpm.bpm":
+            elif device["type"] == "pyaml.diagnostics.bpm":
                 assert names.bpm_name(names.bpm_device(name)) == name
             elif device["type"] == "pyaml.rf.rf_plant":
                 assert names.rf_plant_name(names.rf_address(name)) == name
@@ -156,24 +159,24 @@ def test_a_served_model_without_a_measurement_file_is_named_in_a_note(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     tree = measured_tree()
-    del tree["measurement/LINE.yaml"]
+    del tree["simulation/measurement/LINE.yaml"]
     directory, written = write_view(tmp_path, tree)
     assert not (directory / "LINE").exists()
     assert {path.parent.name for path in written} == {"SR"}
     captured = capsys.readouterr()
-    assert "pyAML view omitted for LINE: no measurement/LINE.yaml" in captured.err
+    assert "pyAML view omitted for LINE: no simulation/measurement/LINE.yaml" in captured.err
     assert captured.out == ""
 
 
 def test_a_render_with_no_measured_model_does_not_carry_the_view(tmp_path: Path) -> None:
     tree = measured_tree()
-    del tree["measurement/LINE.yaml"]
-    del tree["measurement/SR.yaml"]
+    del tree["simulation/measurement/LINE.yaml"]
+    del tree["simulation/measurement/SR.yaml"]
     wanted, reason = pyaml_view_wanted(view_inputs(tmp_path, tree))
     assert wanted is False
     assert reason == (
-        "pyAML view omitted for LINE: no measurement/LINE.yaml; "
-        "pyAML view omitted for SR: no measurement/SR.yaml"
+        "pyAML view omitted for LINE: no simulation/measurement/LINE.yaml; "
+        "pyAML view omitted for SR: no simulation/measurement/SR.yaml"
     )
 
 

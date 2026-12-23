@@ -344,6 +344,10 @@ def _shape_repo(repo: Path) -> None:
     # render's `project` / `project_path` from the profile's `project_name` and
     # its file from the tier's name, so the profile spells no catalog.
     terminals["default_tier"] = RENDER
+    # The lane attaches a raw terminal, which the preset keeps off. Opened for
+    # the whole deployment rather than by the tier: the build refuses a default
+    # tier that holds more than the deployment around it.
+    profile["config"]["web.terminal"] = True
     # The shared logins' files give way below, so the roster names none of them.
     terminals["shared"] = []
     profile_path.write_text(yaml.safe_dump(profile, sort_keys=False), encoding="utf-8")
@@ -893,15 +897,15 @@ def lane(terminal: Terminal) -> LaneChannels:
     """The lane's channels, taken once from the view the deployment built."""
     view = repo_view(terminal.repo)
     channel = seeded_readback(view)
-    seed = view.seed(channel)
-    assert seed is not None and "nominal" in seed, f"{channel} has no seeded nominal"
+    seed = view.behaviour(channel)
+    assert seed is not None and "start" in seed, f"{channel} has no seeded nominal"
     write_target, write_readback, _model = bounded_corrector(terminal.repo)
     value_range = view.channel(write_target).value_range
     assert value_range is not None, f"{write_target} has no band"
     low, high = value_range
     return LaneChannels(
         channel=channel,
-        nominal=float(seed["nominal"]),
+        nominal=float(seed["start"]),
         envelope=view.motion_envelope(channel),
         write_target=write_target,
         write_readback=write_readback,
@@ -1016,7 +1020,7 @@ def test_a_cell_cannot_load_a_client_library_while_a_runtime_write_lands(
     left loaded, and a runtime write after the refusals still lands.
     """
     assert terminal.session_id and terminal.first_target
-    # The baseline target is the only one whose limits make the setpoint writable.
+    # The default target is the only one whose limits make the setpoint writable.
     assert terminal.first_target == "va", terminal.first_target
     _wait_for_switch_to_settle(terminal, "va")
     # A fresh login's switch is off; the chip's turn-on is what arms this card.

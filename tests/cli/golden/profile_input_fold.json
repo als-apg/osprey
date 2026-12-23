@@ -1,0 +1,114 @@
+{
+  "hello-world": {
+    "inputs": [
+      {
+        "key": "profile.yml",
+        "label": null,
+        "digest": null
+      },
+      {
+        "key": "facility/",
+        "label": "facility",
+        "digest": "156a5b92441e1bea4bea82f13438e1b205ff0463560e1e42f5ac031f0b75a183"
+      },
+      {
+        "key": "agent/mcp_servers/",
+        "label": "convention:mcp_servers",
+        "digest": "b114bd3f0234a577c3fee6dedef252d098e4dc7b0b75f945e65a41670dd2ce8d"
+      },
+      {
+        "key": "agent/rules/",
+        "label": "convention:rules",
+        "digest": "81c620bc7abcb36211b2a5322d93618b2d33fa8044de3fe0f3a334265730c1ee"
+      }
+    ],
+    "profile_hash": "sha256:8e8bce14bf14d2e5da20fcc931d9fde8f15a350fe13b302c2da41fb87da77d1e",
+    "preset_hash": "sha256:0a4c3a2f80c2a202fef4c2229ffaa67be304bc684726047b4c660ec7f088f064"
+  },
+  "demo": {
+    "inputs": [
+      {
+        "key": "profile.yml",
+        "label": null,
+        "digest": null
+      },
+      {
+        "key": "facility/",
+        "label": "facility",
+        "digest": "b2f08e7346f19ec8ce5b2536d4c27ed44083c970757d1cd477ec26da085c2d0c"
+      },
+      {
+        "key": "web/canopy/library/",
+        "label": "web:canopy-library",
+        "digest": "1be836f1314c045dcdb530646fb49069bebe9617ee1dec3bf88b99616220fb45"
+      },
+      {
+        "key": "web/canopy/collections/",
+        "label": "web:canopy-collections",
+        "digest": "a0c8ff449aff5240a00d1c7745d86d28eb8a6d95b838f2a84e1a530abadde7e8"
+      },
+      {
+        "key": "web/canopy/theme/",
+        "label": "web:canopy-theme",
+        "digest": "679870fb6e49b1498ad6ff8aff355a503368a33055d2ccfdab6141f898373df8"
+      },
+      {
+        "key": "web/landing/",
+        "label": "web:landing",
+        "digest": "49f95eaba39f15f5561e42e8078b352988ce2724f59da946530b7fd2febd988e"
+      },
+      {
+        "key": "agent/rules/",
+        "label": "convention:rules",
+        "digest": "81c620bc7abcb36211b2a5322d93618b2d33fa8044de3fe0f3a334265730c1ee"
+      },
+      {
+        "key": "agent/context/",
+        "label": "convention:web-terminal-context",
+        "digest": "52e22b7259546db89c85f00661745a750e24def4038ea30b7579387fc0d4501d"
+      },
+      {
+        "key": "triggers.yml",
+        "label": "triggers",
+        "digest": "8956e9d9a00bab590acb4e1e058c61d06d6c107dbcf509e52ecbbeda40d06bab"
+      },
+      {
+        "key": "tiers/admin.yml",
+        "label": "tier",
+        "digest": "1c4f4261d40a9dd43a4a8eefb75d16559c5964506f18da5f017f03690f4dd457"
+      },
+      {
+        "key": "tiers/channel-finder.yml",
+        "label": "tier",
+        "digest": "884696765ed16484fa522f384a6f16b78d8248f5ae80316bc25eb18503962b8d"
+      },
+      {
+        "key": "tiers/knowledge.yml",
+        "label": "tier",
+        "digest": "ba6afef6a295473325cff9b7e673b83c12d7e47d99e7d12f8ae914dde5e5738d"
+      },
+      {
+        "key": "tiers/logbook.yml",
+        "label": "tier",
+        "digest": "8a6c371f259738d4b6ecce0cc884979438d7704036df33796ee57b5a8d216527"
+      },
+      {
+        "key": "tiers/readonly.yml",
+        "label": "tier",
+        "digest": "4a3fc33447686419e1028453b4122bc1cf119b513e85816c5bde501e94157401"
+      },
+      {
+        "key": "tiers/readwrite.yml",
+        "label": "tier",
+        "digest": "63dbd2d7f4c556bdd25f7a8e30b0d5189e9eb99b6d87ebc50ca2983882c82219"
+      },
+      {
+        "key": "apps/panel-builder/",
+        "label": "app:panel-builder",
+        "digest": "89da7d213c7d2b9fcf3d59c02559d3263be1b618db6c92b794b52019e0ab9e50"
+      }
+    ],
+    "profile_hash": "sha256:ed1bdf4cc3cf9d3dfbba402f0573cc314a9afbf029795d5c3eb12d53ee302dec",
+    "preset_hash": "sha256:f69b3674849e2e8a5b0b52c7b5d64e9dd88c16dda853e5d1d6e8d7c6ea4ea8b3"
+  }
+}

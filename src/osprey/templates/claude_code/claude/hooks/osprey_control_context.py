@@ -45,7 +45,7 @@ something the agent's own context does not already hold:
 target: va  gen: 2
 writes: live=off va=asked
 positions: off="the next write is refused until the chip moves the switch" asked="a person approves the next write" allowed="the login's switch position approves the next write; limits still apply"
-machines: live="Live — writes move hardware" va="Simulator — nothing moves"
+machines: live="Live — writes move hardware" va="Virtual — nothing moves"
 ```
 
 At a session start (``startup``, ``resume``, ``clear`` and ``compact`` alike:
@@ -59,7 +59,7 @@ a machine's words moved since the last emission for this session, marked
 target: live  gen: 3  (was va)
 writes: live=allowed (was off) va=asked
 positions: off="the next write is refused until the chip moves the switch" asked="a person approves the next write" allowed="the login's switch position approves the next write; limits still apply"
-machines: live="Live — writes move hardware" va="Simulator — nothing moves"
+machines: live="Live — writes move hardware" va="Virtual — nothing moves"
 ```
 
 An unchanged prompt injects nothing. Nothing in the block asks the agent to do
@@ -97,12 +97,29 @@ A record file that exists but cannot be read at all still emits — with
 — because that is exactly the state the agent must not assume away. No record
 file at all stays silent: there is nothing to describe.
 
+## A login's start the switch refused
+
+A login file may name the target its sessions start on
+(``control_system.target_switch.start``); the record's owner asks for it with an
+ordinary switch request when it opens a record nobody has switched. When the
+switch refused it, the login is still on the deployment default, and one more
+line says so, right under the target line:
+
+```
+start: live  refused:operator_ack_missing
+```
+
+It appears only while all of these hold: the render names a start, the record
+is at generation 0 and not on it, and the record's ``last_switch`` is a refusal
+of that start. Any switch since (generation 1 or more) removes it. It is part of
+the remembered state, so a refusal that lands under a session marks the block.
+
 ## The machine words
 
 ``machines`` names each target by the words the operator sees for it, keyed by
 the same raw key: ``"Live — writes move hardware"``, ``"Rehearsal —
-nothing moves"`` or ``"Simulator — nothing moves"``. The kind comes from the
-controls server's published report (``osprey_target_state.published_machine_kind``), so the
+nothing moves"`` or ``"Virtual — nothing moves"``. The kind comes from the
+controls server's published report (``osprey_target_state.published_target_kind``), so the
 stand-in reads ``Rehearsal — nothing moves`` only while this deployment has it
 stood up; a ``standin`` that is not reads as the real machine.
 
@@ -191,7 +208,7 @@ _RECORD_UNAVAILABLE = "record_unavailable"
 MACHINE_WORDS = {
     "real": "Live — writes move hardware",
     "rehearsal": "Rehearsal — nothing moves",
-    "simulator": "Simulator — nothing moves",
+    "virtual": "Virtual — nothing moves",
 }
 
 #: What the target line says when the record exists but cannot be read.
@@ -242,7 +259,7 @@ def _writes_word(verdict):
 def _machine_words(hook_input, target, kind):
     """The owner-facing words for *target*, from its published kind."""
     if kind not in MACHINE_WORDS:
-        kind = _target_state.published_machine_kind(target, hook_input=hook_input)
+        kind = _target_state.published_target_kind(target, hook_input=hook_input)
     return MACHINE_WORDS.get(kind, MACHINE_WORDS["real"])
 
 
@@ -255,8 +272,39 @@ def _record_unreadable(hook_input):
     return status == "unreadable"
 
 
+_START_LEAF = "start"
+
+
+def _login_start(section):
+    """The start a rendered ``control_system`` section names, or ``None``."""
+    block = section.get("target_switch") if isinstance(section, dict) else None
+    value = block.get(_START_LEAF) if isinstance(block, dict) else None
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def _refused_start(hook_input, section, record):
+    """``"<start>  refused:<reason>"`` while the login's start was refused, else ``None``.
+
+    Read from the record's raw ``last_switch``, which the twin's parser does
+    not carry: only a refusal of this login's start, on a record nobody has
+    switched and that is not on the start, says the login is not where it starts.
+    """
+    start = _login_start(section)
+    if start is None or record is None:
+        return None
+    if record.get("generation") != 0 or record.get("target") == start:
+        return None
+    raw = _target_state.read_json_file(_target_state.record_path(hook_input) or "")
+    last = raw.get("last_switch") if isinstance(raw, dict) else None
+    if not isinstance(last, dict) or last.get("status") != WRITES_REFUSED:
+        return None
+    if last.get("target") != start:
+        return None
+    return f"{start}  {WRITES_REFUSED}:{last.get('reason') or UNKNOWN}"
+
+
 def current_state(hook_input):
-    """``{target, generation, writes, machines}``, or ``None`` with no record.
+    """``{target, generation, writes, machines}`` (and ``start``), or ``None`` with no record.
 
     ``writes`` and ``machines`` are keyed by the raw target key. Each write
     word is the twin's verdict for this login; a record file that exists but
@@ -274,19 +322,25 @@ def current_state(hook_input):
     writes = {}
     machines = {}
     for target in sorted(_target_state.session_types(section)):
-        verdict = _target_state.write_verdict(section, target, owner=login, hook_input=hook_input)
+        verdict = _target_state.write_verdict(
+            section, target, owner=login, hook_input=hook_input, config=config
+        )
         if record is None and verdict.reason == _SWITCH_OFF_REASON:
             # A record the reader rejected is not a record with the switch off.
             writes[target] = f"{WRITES_REFUSED}:{_RECORD_UNAVAILABLE}"
         else:
             writes[target] = _writes_word(verdict)
         machines[target] = _machine_words(hook_input, target, verdict.kind)
-    return {
+    state = {
         "target": UNKNOWN if record is None else record.get("target"),
         "generation": UNKNOWN if record is None else record.get("generation"),
         "writes": writes,
         "machines": machines,
     }
+    start = _refused_start(hook_input, section, record)
+    if start is not None:
+        state["start"] = start
+    return state
 
 
 def _remembered(session_id):
@@ -326,6 +380,8 @@ def render_block(state, previous=None):
     if changed and previous.get("target") != state["target"]:
         target_line += f"  (was {previous.get('target')})"
     lines.append(target_line)
+    if state.get("start"):
+        lines.append(f"start: {state['start']}")
     words = []
     old_writes = previous.get("writes", {}) if changed else {}
     for target, word in state["writes"].items():

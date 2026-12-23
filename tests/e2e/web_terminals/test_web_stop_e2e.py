@@ -13,7 +13,7 @@ an agent.
    host record's group, which is shared and ends through its lease.
 2. **The command.** ``osprey web stop`` exits 0 and prints ``Stopped`` only
    after the server has exited: at the moment it returns, the pid is gone and
-   the PID file with it.
+   the PID file with it. That holds too while a page's event stream is open.
 """
 
 from __future__ import annotations
@@ -178,3 +178,38 @@ def test_web_stop_says_stopped_after_the_server_and_its_children_are_gone(
         assert "Stopped" in stopped.stdout, stopped
         assert pid_gone, f"`osprey web stop` returned while the server (PID {pid}) still ran"
         assert pid_file_gone, "`osprey web stop` returned 0 and left the PID file"
+
+
+def test_web_stop_ends_a_server_with_an_open_browser_event_stream(
+    tmp_path: Path, record_port: int, reserve_port
+) -> None:
+    """An open page holds the file-event stream, which never ends on its own.
+
+    Without a drain bound the server waits on that stream forever after SIGTERM,
+    and ``osprey web stop`` gives up after its wait with the server still running.
+    """
+    port = reserve_port()
+    with _detached_server(tmp_path, record_port, port) as (repo, login_url, pid):
+        base_url = f"http://{_HOST}:{port}"
+        with httpx.Client(follow_redirects=False, timeout=_HTTP_TIMEOUT) as client:
+            exchange = client.get(login_url)
+            assert exchange.status_code == 303, f"token exchange did not 303: {exchange}"
+            # The stream every open page holds; it never completes on its own.
+            with client.stream(
+                "GET", f"{base_url}/api/files/events", params={"client_id": "stop-e2e"}
+            ) as events:
+                assert events.status_code == 200, f"the event stream answered {events}"
+                stopped = subprocess.run(
+                    [sys.executable, "-m", "osprey.cli.main", "web", "stop"],
+                    cwd=str(repo),
+                    env=_launcher_env(),
+                    capture_output=True,
+                    text=True,
+                    timeout=_STOP_COMMAND_TIMEOUT,
+                )
+        pid_gone = _pid_gone(pid)
+
+        assert stopped.returncode == 0, f"`osprey web stop` exited {stopped.returncode}: {stopped}"
+        assert "Stopped" in stopped.stdout, stopped
+        assert pid_gone, f"`osprey web stop` returned while the server (PID {pid}) still ran"
+        assert not (repo / PID_FILE).exists(), "`osprey web stop` returned 0 and left the PID file"

@@ -921,6 +921,16 @@
     },
     {
       "aliases": [],
+      "description": "Command that starts one acquisition of a detector.",
+      "name": "acquire_command"
+    },
+    {
+      "aliases": [],
+      "description": "Whether an acquisition runs.",
+      "name": "acquire_status"
+    },
+    {
+      "aliases": [],
       "description": "Compressed-air-pressure (pneumatic actuator supply) readback.",
       "name": "air_pressure_status"
     },
@@ -1334,6 +1344,16 @@
       "name": "modulator_state_command"
     },
     {
+      "aliases": [],
+      "description": "Command that starts a move to the position setpoint.",
+      "name": "move_command"
+    },
+    {
+      "aliases": [],
+      "description": "Whether a move runs, has ended or failed.",
+      "name": "move_status"
+    },
+    {
       "aliases": [
         "normalized strength readback",
         "K readback",
@@ -1434,6 +1454,16 @@
       ],
       "description": "Stored offset subtracted from a measured position.",
       "name": "position_offset"
+    },
+    {
+      "aliases": [],
+      "description": "Measured position of a stage.",
+      "name": "position_readback"
+    },
+    {
+      "aliases": [],
+      "description": "Commanded position of a stage.",
+      "name": "position_setpoint"
     },
     {
       "aliases": [],
@@ -1737,6 +1767,11 @@
       ],
       "description": "Generic device status (on/off/fault/enabled/disabled).",
       "name": "status"
+    },
+    {
+      "aliases": [],
+      "description": "Command that ends a running move.",
+      "name": "stop_command"
     },
     {
       "aliases": [],

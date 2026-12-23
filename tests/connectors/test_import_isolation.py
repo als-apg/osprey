@@ -21,6 +21,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.connectors._opcua_floor import NEEDS_OPCUA
 from tests.facility.served_tree import served_tree
 
 SRC = str(Path(__file__).resolve().parents[2] / "src")
@@ -74,7 +75,7 @@ def test_limits_validator_reaches_for_no_control_system_client():
         "    {'FOO': ChannelLimitsConfig(channel_address='FOO', max_step=5.0, writable=True)},"
         "    {'mode': 'exclusive'}, {});"
         "v.validate('FOO', 1.0, read_current=lambda _a: 0.0);"
-        "bad = sorted({'epics', 'p4p', 'tango', 'caproto', 'doocs4py'} & set(sys.modules));"
+        "bad = sorted({'epics', 'p4p', 'tango', 'caproto', 'doocs4py', 'asyncua'} & set(sys.modules));"
         "assert not bad, f'the limits validator imported a control-system client: {bad}';"
         "print('CLEAN')"
     )
@@ -124,12 +125,35 @@ def test_identity_imports_no_osprey_module():
 @pytest.mark.parametrize(
     ("driver", "type_name", "registry", "connector_module"),
     [
-        ("tango", "tango", "control_system", "control_system._tango_connector"),
-        ("doocs4py", "doocs", "control_system", "control_system._doocs_connector"),
-        ("doocs4py", "doocs_archiver", "archiver", "archiver._doocs_archiver_connector"),
-        ("pymongo", "mongodb_archiver", "archiver", "archiver._mongodb_archiver_connector"),
+        pytest.param(
+            "tango", "tango", "control_system", "control_system._tango_connector", id="tango"
+        ),
+        pytest.param(
+            "asyncua",
+            "opcua",
+            "control_system",
+            "control_system._opcua_connector",
+            id="opcua",
+            marks=NEEDS_OPCUA,
+        ),
+        pytest.param(
+            "doocs4py", "doocs", "control_system", "control_system._doocs_connector", id="doocs"
+        ),
+        pytest.param(
+            "doocs4py",
+            "doocs_archiver",
+            "archiver",
+            "archiver._doocs_archiver_connector",
+            id="doocs_archiver",
+        ),
+        pytest.param(
+            "pymongo",
+            "mongodb_archiver",
+            "archiver",
+            "archiver._mongodb_archiver_connector",
+            id="mongodb_archiver",
+        ),
     ],
-    ids=["tango", "doocs", "doocs_archiver", "mongodb_archiver"],
 )
 def test_builtin_registration_needs_no_driver(driver, type_name, registry, connector_module):
     """A built-in registers on a machine where its driver cannot be imported.
@@ -242,3 +266,52 @@ def test_write_door_imports_no_osprey_module():
         "print('CLEAN')"
     )
     _run_clean(code)
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "lume-base imports beamphysics in lume/variables/particle_group.py at module "
+        "scope, and lume.model imports the lume.variables package, so every LUMEModel "
+        "pays for h5py, scipy.stats and matplotlib. Drop this marker with the lume-base "
+        "release that imports ParticleGroup where ParticleGroupVariable validates."
+    ),
+)
+def test_the_in_process_simulator_imports_no_plotting_or_hdf5_stack(tmp_path):
+    """Serving the simulator in process loads the model stack and nothing beside it."""
+    view = served_tree(tmp_path / "served", ["T:Q1:CUR:SP"])
+    code = textwrap.dedent(
+        """
+        import asyncio
+        import sys
+
+        from osprey_connectors.control_system._va_in_process_connector import (
+            VAInProcessConnector,
+        )
+
+
+        async def main():
+            connector = VAInProcessConnector()
+            await connector.connect({"simulator_view": sys.argv[1]})
+            values = await connector.read_multiple_channels(["T:Q1:CUR:SP"])
+            assert "T:Q1:CUR:SP" in values, values
+            await connector.disconnect()
+
+
+        asyncio.run(main())
+        assert "lume.model" in sys.modules, "the simulator was never built"
+        unused = ("beamphysics", "pmd_beamphysics", "matplotlib", "h5py", "scipy", "PIL")
+        bad = sorted(set(unused) & {m.split(".")[0] for m in sys.modules})
+        assert not bad, f"the in-process simulator imported: {bad}"
+        print("CLEAN")
+        """
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code, str(view)],
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+        timeout=120,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "CLEAN" in result.stdout

@@ -41,10 +41,13 @@ import pytest
 import yaml
 from click.testing import CliRunner
 
+from osprey import repo_layout
+from osprey.agent_runner.build_artifacts.catalog import instruction_pieces
 from osprey.cli.deploy_scaffold import scaffold_deploy_files
 from osprey.cli.deploy_scaffold_templates import CI_MARKER, VERIFY_MARKER
 from osprey.cli.main import cli
 from osprey.cli.scaffold_cmd import scaffold
+from osprey.cli.templates.claude_code import bundled_base_fact, piece_form
 from osprey.cli.templates.manifest import MANIFEST_FILENAME
 from osprey.deployment.image_facts import IMAGE_PYTHON
 from osprey.deployment.upstream_images import UPSTREAM_IMAGES
@@ -181,7 +184,7 @@ def test_the_verb_needs_no_arguments_inside_the_repo(
     Position-independence is the resolver's contract, and it is what lets the
     emitted pipeline run the same commands a laptop does.
     """
-    monkeypatch.chdir(repo / "data" / "facility" / "knowledge")
+    monkeypatch.chdir(repo / repo_layout.entry("facility").path / "knowledge")
 
     result = runner.invoke(scaffold, ["ci"])
 
@@ -766,8 +769,10 @@ def test_a_claim_moves_the_artifact_from_the_build_zone_into_the_source_zone(
     result = runner.invoke(scaffold, ["claim", "rules/safety", "--repo", str(built_repo)])
 
     assert result.exit_code == 0, result.output
-    claimed = built_repo / "rules" / "safety.md"
-    assert claimed.read_text(encoding="utf-8") == "# my safety rules\n"
+    claimed = built_repo / "agent" / "rules" / "safety.md"
+    # A rule is an instruction piece: its claim keeps the text under based_on.
+    based_on = bundled_base_fact(instruction_pieces().get("safety"))
+    assert claimed.read_text(encoding="utf-8") == piece_form("# my safety rules\n", based_on)
     assert not rendered.exists()
     assert "osprey build" in result.output
 
@@ -779,12 +784,12 @@ def test_a_claim_needs_no_arguments_inside_the_repo(
     rendered = built_repo / "build" / ".claude" / "rules" / "safety.md"
     rendered.parent.mkdir(parents=True)
     rendered.write_text("# my safety rules\n", encoding="utf-8")
-    monkeypatch.chdir(built_repo / "data")
+    monkeypatch.chdir(built_repo / repo_layout.entry("facility").path)
 
     result = runner.invoke(scaffold, ["claim", "rules/safety"])
 
     assert result.exit_code == 0, result.output
-    assert (built_repo / "rules" / "safety.md").is_file()
+    assert (built_repo / "agent" / "rules" / "safety.md").is_file()
 
 
 @pytest.mark.parametrize(

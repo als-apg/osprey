@@ -19,11 +19,12 @@ from lume.model import LUMEModel
 from lume.variables import ScalarVariable, Variable
 
 from osprey_connectors.simulation.composite import Composite
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_connectors.simulation.texture import TextureModel
 from osprey_connectors.simulation.view import (
     ADDRESSES_FILE,
+    BEHAVIOURS_FILE,
     SCHEMAS,
-    SEEDS_FILE,
     VARIABLES_FILE,
     SimulatorView,
     ViewSchemaError,
@@ -75,15 +76,15 @@ def _documents() -> tuple[dict[str, Any], dict[str, Any]]:
     ]
     variables = {"code": "T", "models": [], "channels": channels}
     seeds = {
-        "seeds": {
+        "behaviours": {
             STATUS: {
-                "nominal": "DONE",
+                "start": "DONE",
                 "responds": {"to": MOVE, "for_s": FOR_S, "value": "MOVING"},
                 "gate": {"inputs": {INTERLOCK: "TRIPPED"}, "gated": "FAULT"},
             },
-            POSITION_SP: {"nominal": 1.0},
-            HEAT_SP: {"nominal": 20.0},
-            INTERLOCK: {"nominal": "OK"},
+            POSITION_SP: {"start": 1.0},
+            HEAT_SP: {"start": 20.0},
+            INTERLOCK: {"start": "OK"},
         }
     }
     return variables, seeds
@@ -107,7 +108,7 @@ def _write_view(tmp_path: Path, variables: dict[str, Any], seeds: dict[str, Any]
             "status": [],
         },
         VARIABLES_FILE: variables,
-        SEEDS_FILE: seeds,
+        BEHAVIOURS_FILE: seeds,
     }
     for name, document in documents.items():
         (tmp_path / name).write_text(
@@ -122,15 +123,13 @@ def _with_further_address(variables: dict[str, Any]) -> None:
         {
             "name": "M",
             "engine": "stub",
-            "served": True,
+            "simulated": True,
             "settings": {},
             "deck": None,
             "wiring": [
                 {
                     "id": "w1",
-                    "address": PHYSICS_SP,
-                    "also": [FURTHER],
-                    "direction": "write",
+                    "inputs": [{"address": PHYSICS_SP, "also": [FURTHER]}],
                     "engine_role": "setpoint",
                     "plane": None,
                     "refresh": "pass",
@@ -145,29 +144,29 @@ def _with_further_address(variables: dict[str, Any]) -> None:
 
 
 def _no_to(_variables: dict[str, Any], seeds: dict[str, Any]) -> str:
-    del seeds["seeds"][STATUS]["responds"]["to"]
-    return SEEDS_FILE
+    del seeds["behaviours"][STATUS]["responds"]["to"]
+    return BEHAVIOURS_FILE
 
 
 def _no_time(_variables: dict[str, Any], seeds: dict[str, Any]) -> str:
-    seeds["seeds"][STATUS]["responds"]["for_s"] = 0
-    return SEEDS_FILE
+    seeds["behaviours"][STATUS]["responds"]["for_s"] = 0
+    return BEHAVIOURS_FILE
 
 
 def _to_a_readback(_variables: dict[str, Any], seeds: dict[str, Any]) -> str:
-    seeds["seeds"][STATUS]["responds"]["to"] = POSITION_RB
-    return SEEDS_FILE
+    seeds["behaviours"][STATUS]["responds"]["to"] = POSITION_RB
+    return BEHAVIOURS_FILE
 
 
 def _to_a_further_address(variables: dict[str, Any], seeds: dict[str, Any]) -> str:
     _with_further_address(variables)
-    seeds["seeds"][STATUS]["responds"]["to"] = FURTHER
-    return SEEDS_FILE
+    seeds["behaviours"][STATUS]["responds"]["to"] = FURTHER
+    return BEHAVIOURS_FILE
 
 
 def _on_a_followed_readback(_variables: dict[str, Any], seeds: dict[str, Any]) -> str:
-    seeds["seeds"][HEAT_RB] = {"responds": {"to": MOVE, "for_s": FOR_S, "value": 0.0}}
-    return SEEDS_FILE
+    seeds["behaviours"][HEAT_RB] = {"responds": {"to": MOVE, "for_s": FOR_S, "value": 0.0}}
+    return BEHAVIOURS_FILE
 
 
 def _on_a_followed_readback_named_by_its_further_address(
@@ -178,15 +177,13 @@ def _on_a_followed_readback_named_by_its_further_address(
         {
             "name": "M",
             "engine": "stub",
-            "served": True,
+            "simulated": True,
             "settings": {},
             "deck": None,
             "wiring": [
                 {
                     "id": "w1",
-                    "address": PHYSICS_RB,
-                    "also": [FURTHER_RB],
-                    "direction": "read",
+                    "reads": [{"address": PHYSICS_RB, "also": [FURTHER_RB]}],
                     "engine_role": "readback",
                     "plane": None,
                     "refresh": "pass",
@@ -199,8 +196,8 @@ def _on_a_followed_readback_named_by_its_further_address(
         _channel(FURTHER_RB, owner="M"),
     ]
     variables["channels"][4]["pair"] = FURTHER_RB
-    seeds["seeds"][PHYSICS_RB] = {"responds": {"to": MOVE, "for_s": FOR_S, "value": 0.0}}
-    return SEEDS_FILE
+    seeds["behaviours"][PHYSICS_RB] = {"responds": {"to": MOVE, "for_s": FOR_S, "value": 0.0}}
+    return BEHAVIOURS_FILE
 
 
 def _started_by_a_readback(variables: dict[str, Any], _seeds: dict[str, Any]) -> str:
@@ -220,14 +217,13 @@ def _serve_the_position_by_a_model(variables: dict[str, Any], *, engine: str, se
         {
             "name": "M",
             "engine": engine,
-            "served": served,
+            "simulated": served,
             "settings": {},
             "deck": None,
             "wiring": [
                 {
                     "id": "w1",
-                    "address": POSITION_SP,
-                    "direction": "write",
+                    "inputs": [{"address": POSITION_SP}],
                     "engine_role": "setpoint",
                     "plane": None,
                     "refresh": "pass",
@@ -299,7 +295,9 @@ def test_started_by_on_a_setpoint_of_an_unserved_model_reads(tmp_path: Path) -> 
     _serve_the_position_by_a_model(variables, engine="stub", served=False)
     view = _write_view(tmp_path, variables, seeds)
 
-    model = TextureModel(view.document(VARIABLES_FILE), view.document(SEEDS_FILE), clock=lambda: T0)
+    model = TextureModel(
+        view.document(VARIABLES_FILE), view.document(BEHAVIOURS_FILE), clock=lambda: T0
+    )
     model.set({POSITION_SP: 4.0})
     model.set({MOVE: 1})
 
@@ -308,11 +306,11 @@ def test_started_by_on_a_setpoint_of_an_unserved_model_reads(tmp_path: Path) -> 
 
 def test_a_view_without_the_new_keys_reads_as_before(tmp_path: Path) -> None:
     variables, seeds = _documents()
-    del seeds["seeds"][STATUS]["responds"]
+    del seeds["behaviours"][STATUS]["responds"]
     del variables["channels"][2]["started_by"]
     view = _write_view(tmp_path, variables, seeds)
 
-    assert view.document(SEEDS_FILE)["seeds"][STATUS]["nominal"] == "DONE"
+    assert view.document(BEHAVIOURS_FILE)["behaviours"][STATUS]["start"] == "DONE"
     assert view.channel(POSITION_SP).pair == POSITION_RB
 
 
@@ -320,7 +318,7 @@ def test_a_view_with_both_keys_reads(tmp_path: Path) -> None:
     variables, seeds = _documents()
     view = _write_view(tmp_path, variables, seeds)
 
-    assert view.document(SEEDS_FILE)["seeds"][STATUS]["responds"]["to"] == MOVE
+    assert view.document(BEHAVIOURS_FILE)["behaviours"][STATUS]["responds"]["to"] == MOVE
     assert view.document(VARIABLES_FILE)["channels"][2]["started_by"] == MOVE
 
 
@@ -549,7 +547,7 @@ class _Plain(LUMEModel):
     def __init__(self, wiring: Any) -> None:
         self._variables: dict[str, Variable] = {
             str(entry["address"]): ScalarVariable(name=str(entry["address"]), read_only=False)
-            for entry in wiring
+            for entry in wired_channels(wiring)
         }
         self.inputs: dict[str, float] = dict.fromkeys(self._variables, 0.0)
 
@@ -583,14 +581,13 @@ def _physics_command(variables: dict[str, Any]) -> None:
         {
             "name": "M",
             "engine": "plain",
-            "served": True,
+            "simulated": True,
             "settings": {},
             "deck": None,
             "wiring": [
                 {
                     "id": "w1",
-                    "address": MOVE,
-                    "direction": "write",
+                    "inputs": [{"address": MOVE}],
                     "engine_role": "setpoint",
                     "plane": None,
                     "refresh": "pass",
@@ -610,13 +607,13 @@ def _composite_view(
     view = tmp_path / "view"
     view.mkdir()
     documents = {
-        "served_models.json": {"models": [m["name"] for m in variables["models"]]},
+        "simulated_models.json": {"models": [m["name"] for m in variables["models"]]},
         ADDRESSES_FILE: {
             "channels": sorted(channel["address"] for channel in variables["channels"]),
             "status": [],
         },
         VARIABLES_FILE: variables,
-        SEEDS_FILE: seeds,
+        BEHAVIOURS_FILE: seeds,
         "scenarios.json": {"scenarios": [{"name": "nominal"}, *(scenarios or [])]},
     }
     for name, document in documents.items():

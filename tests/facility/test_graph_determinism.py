@@ -77,9 +77,11 @@ ALL_SETTINGS = [
 #: ``tests/facility/golden/demo_census.json``, as they stand at that commit, which never
 #: changes; copied here so the comparison needs no git history, and lowered by what the
 #: synthetic transfer line the example has since dropped held: 542 triples, 20 devices,
-#: 5 groups and 40 channels.
-BASE_TRIPLES_LOADED = 45163
-BASE_FACILITY_COUNTS = {"devices": 1080, "groups": 76, "channels": 4765}
+#: 5 groups and 40 channels; raised by what the rebuilt booster adds: 1904 triples,
+#: 84 devices, 2 groups and 74 channels, and by what end station ES1 adds: 115 triples,
+#: 2 devices, 2 groups and 10 channels.
+BASE_TRIPLES_LOADED = 45278
+BASE_FACILITY_COUNTS = {"devices": 1082, "groups": 78, "channels": 4775}
 
 
 def _at_base(path: str) -> str:

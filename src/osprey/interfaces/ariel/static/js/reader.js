@@ -247,7 +247,7 @@ function openTab(container, id) {
   grid.style.display = tab ? 'none' : '';
   panel.hidden = !tab;
   if (!tab) return;
-  panel.innerHTML = renderLoading(`Loading ${tab.label}...`);
+  panel.innerHTML = renderLoading(`Loading ${tab.label}`);
   place(ctx, tab.render, panel, open.isCurrent);
 }
 
@@ -299,7 +299,7 @@ export async function showInReader(container, entryId, options = {}) {
   const token = state.loads.begin();
   state.callbacks = { onAttachmentOpen, onAttachmentClose, onSelectEntry, onFollowUp };
   bindDelegation(container);
-  container.innerHTML = renderLoading('Loading entry...');
+  container.innerHTML = renderLoading('Loading entry');
 
   /** @type {any} */
   let entry;

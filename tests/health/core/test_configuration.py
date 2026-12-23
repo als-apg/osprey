@@ -46,6 +46,7 @@ _CANONICAL_NAMES = (
     "ariel_modules",
     "channel_directory",
     "channel_directory_alarm_feed",
+    "archiver_management",
 )
 
 
@@ -79,7 +80,7 @@ class TestCoreRegistry:
     def test_canonical_names_present_without_import(self):
         assert set(CORE_CATEGORY_NAMES) == set(_CANONICAL_NAMES)
         assert set(CORE_CATEGORIES) == set(_CANONICAL_NAMES)
-        assert len(CORE_CATEGORIES) == 27
+        assert len(CORE_CATEGORIES) == 28
 
     def test_contains(self):
         assert "configuration" in CORE_CATEGORIES

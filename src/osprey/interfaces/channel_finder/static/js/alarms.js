@@ -191,7 +191,7 @@ export function mountAlarms(container) {
     renderInspector();
   });
 
-  renderState(part('.alarms-state'), { icon: 'bell', message: 'Reading the alarm feed' });
+  renderState(part('.alarms-state'), { loading: true, message: 'Reading the alarm feed' });
   // A tick waits for a list read still in flight: the route may take longer
   // than the poll to answer, and a newer read would drop that answer.
   view.timer = window.setInterval(() => {

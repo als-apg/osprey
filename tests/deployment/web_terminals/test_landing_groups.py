@@ -1,7 +1,7 @@
 """The landing page's groups, and the one title a shared card carries everywhere.
 
 `landing.groups` lists sections of three types — `users` (the people), `shared`
-(one card per `shared:` login; the retired `apps` spelling reads the same) and
+(one card per `shared:` login) and
 `links` — rendered in the order the operator wrote them. Omitted, it is people
 then shared logins. A shared card is titled by its login file's `name:` in
 three places that must agree: its landing card, its browser tab
@@ -130,16 +130,6 @@ def test_default_groups_are_people_then_shared_logins_in_a_tray() -> None:
     ]
     assert _cards_in_section(html, "Terminals") == PEOPLE
     assert _cards_in_section(html, "Shared logins") == [TITLES[app] for app in APPS]
-
-
-def test_the_retired_apps_group_type_reads_as_shared() -> None:
-    # Act
-    retired = _landing(_config([{"type": "users"}, {"type": "apps"}]))
-    current = _landing(_config([{"type": "users"}, {"type": "shared"}]))
-
-    # Assert
-    assert _sections(retired) == _sections(current)
-    assert _cards_in_section(retired, "Shared logins") == [TITLES[app] for app in APPS]
 
 
 def test_groups_render_in_operator_order_with_their_own_labels() -> None:

@@ -3,8 +3,9 @@
 The build loop renders one project per layer file; the content hash folds
 every layer file; the staleness fingerprint digests every layer file by name.
 All three read :func:`~osprey.cli.profile_root.layer_files`, so an edit to any
-layer — a login in ``tiers/`` or a file in the retired layer directory — moves the hash the
-deploy-side check reads, and nothing the build renders goes unfingerprinted.
+login in ``tiers/`` moves the hash the deploy-side check reads, and nothing the
+build renders goes unfingerprinted. A file in the retired layer directory is
+listed too, so the build and the hash can refuse it.
 """
 
 from __future__ import annotations
@@ -23,7 +24,6 @@ from osprey.cli.build_profile_merge import compute_profile_hash, layer_fold_labe
 from osprey.cli.profile_root import ProfileKind, layer_files
 from osprey.deployment.staleness import MATERIAL_PREFIX, profile_fingerprint
 from osprey.deployment.web_terminals.render_naming import RENDER_KIND_TIER
-from osprey.utils import workspace
 from osprey.utils.workspace import (
     APPS_DIRNAME,
     LAYER_DIR_KINDS,
@@ -77,20 +77,27 @@ def test_fold_label_refuses_a_path_outside_a_layer_directory(tmp_path: Path) -> 
 
 _WINDOW_CLOSED_PROBE = textwrap.dedent(
     """
-    import importlib.util, json, logging, sys
+    import dataclasses, json, logging, sys
     from pathlib import Path
 
-    # Load the layout leaf with its retired map emptied -- the one edit that
-    # closes the deprecation window -- before anything that reads it.
-    source, retired_map, layer = sys.argv[1], sys.argv[2], Path(sys.argv[3])
+    from osprey import repo_layout
+
+    # Delete the retired path from its row -- the one edit that closes the
+    # deprecation window -- before anything that reads the layout is imported.
+    retired, layer = sys.argv[1], Path(sys.argv[2])
     root = layer.parent.parent
-    text = Path(source).read_text(encoding="utf-8")
-    assert text.count(retired_map) == 1, retired_map
-    spec = importlib.util.spec_from_loader("osprey.utils.workspace", loader=None)
-    module = importlib.util.module_from_spec(spec)
-    module.__file__ = source
-    sys.modules[spec.name] = module
-    exec(compile(text.replace(retired_map, "{}"), source, "exec"), module.__dict__)
+    assert "osprey.utils.workspace" not in sys.modules
+    holders = [row for row in repo_layout.ROOT_ENTRIES if retired in row.retired_paths]
+    assert len(holders) == 1, retired
+    repo_layout.ROOT_ENTRIES = tuple(
+        dataclasses.replace(
+            row, retired_paths=tuple(p for p in row.retired_paths if p != retired)
+        )
+        if row in holders
+        else row
+        for row in repo_layout.ROOT_ENTRIES
+    )
+    repo_layout.check_layout(repo_layout.ROOT_ENTRIES, repo_layout.ROOT_CHILDREN)
 
     records = []
     handler = logging.Handler()
@@ -117,15 +124,13 @@ def test_closing_the_window_is_deleting_the_retired_map_entry(tmp_path: Path) ->
     (root / RETIRED_LAYER_DIRNAME).mkdir(parents=True)
     (root / RETIRED_LAYER_DIRNAME / "operator.yml").write_text("name: operator\n")
     (root / "profile.yml").write_text("name: repo\n")
-    retired_map = f'{{"{RETIRED_LAYER_DIRNAME}": TIERS_DIRNAME}}'
 
     result = subprocess.run(
         [
             sys.executable,
             "-c",
             _WINDOW_CLOSED_PROBE,
-            workspace.__file__,
-            retired_map,
+            RETIRED_LAYER_DIRNAME,
             str(root / RETIRED_LAYER_DIRNAME / "operator.yml"),
         ],
         capture_output=True,
@@ -201,20 +206,28 @@ def test_build_loop_and_hash_fold_see_the_same_set(
         "tiers/readwrite.yml",
         "tiers/logbook.yml",
         "tiers/knowledge.yml",
-        *(f"{retired}/operator.yml" for retired in RETIRED_LAYER_DIRS),
     )
 
     built = [path for _, path in _layer_files(root)]
 
     assert built == _folded_layers(monkeypatch, root)
-    assert len(built) == 4 + len(RETIRED_LAYER_DIRS)
+    assert len(built) == 4
 
 
-def test_build_loop_refuses_a_tier_and_a_render_of_one_name(tmp_path: Path) -> None:
-    root = _repo(tmp_path, "tiers/readonly.yml", f"{RETIRED_LAYER_DIRNAME}/readonly.yml")
+def test_build_loop_refuses_two_layers_of_one_name(tmp_path: Path) -> None:
+    root = _repo(tmp_path, "tiers/readonly.yml", "tiers/readonly.yaml")
 
     with pytest.raises(BuildProfileError, match="share the name 'readonly'"):
         _layer_files(root)
+
+
+@pytest.mark.parametrize("retired", sorted(RETIRED_LAYER_DIRS))
+def test_build_loop_and_hash_refuse_a_retired_layer_directory(tmp_path: Path, retired: str) -> None:
+    root = _repo(tmp_path, "tiers/readonly.yml", f"{retired}/operator.yml")
+
+    with pytest.raises(BuildProfileError, match="Run `osprey init --revalidate`"):
+        _layer_files(root)
+    assert compute_profile_hash(root / "profile.yml") is None
 
 
 def test_build_loop_refuses_a_symlinked_layer_from_another_repo(tmp_path: Path) -> None:
@@ -235,7 +248,6 @@ def test_build_loop_refuses_a_symlinked_layer_from_another_repo(tmp_path: Path) 
     [
         "tiers/logbook.yml",
         "tiers/readonly.yml",
-        *(f"{retired}/operator.yml" for retired in RETIRED_LAYER_DIRS),
     ],
 )
 def test_editing_one_layer_moves_hash_and_fingerprint(tmp_path: Path, layer: str) -> None:
@@ -243,7 +255,6 @@ def test_editing_one_layer_moves_hash_and_fingerprint(tmp_path: Path, layer: str
         tmp_path,
         "tiers/logbook.yml",
         "tiers/readonly.yml",
-        *(f"{retired}/operator.yml" for retired in RETIRED_LAYER_DIRS),
     )
     profile = root / "profile.yml"
 
@@ -277,7 +288,6 @@ def test_fingerprint_digests_one_key_per_layer_file(tmp_path: Path) -> None:
         tmp_path,
         "tiers/logbook.yml",
         "tiers/readonly.yml",
-        *(f"{retired}/operator.yml" for retired in RETIRED_LAYER_DIRS),
     )
 
     fingerprint = profile_fingerprint(root / "profile.yml")

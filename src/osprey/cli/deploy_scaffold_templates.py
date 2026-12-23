@@ -24,21 +24,28 @@ one is passed in at emission time rather than guessed at here.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 import osprey
+from osprey.deployment.build_cache import CACHE_FROM_ENV, CACHE_TO_ENV, KEY_PLACEHOLDER
 from osprey.deployment.deployment_record import (
     COMPOSE_PROJECT_KEY,
     DEPLOYMENT_RECORD_RELPATH,
     RUNTIME_KEY,
 )
+from osprey.deployment.engine_image import (
+    ENGINE_IMAGE_CONTEXT,
+    ENGINE_RECORD_FILE,
+    FORCE_ENGINE_BUILD_ENV,
+)
 from osprey.deployment.web_terminals.env_production import USERS_ENV_FILENAME
 from osprey.deployment.web_terminals.ports import resolve_nginx_port
 from osprey.docs_links import DEPLOY_DOCS_URL
 from osprey.port_layout import PORT_BASE_CONFIG_KEY, default_port, resolve_port_base
+from osprey.repo_layout import child, child_display_path, entry
 from osprey.utils.shell_resolver import resolve_shell_command
 from osprey.version import pins_prerelease
 from osprey_connectors.errors import BuildProfileError
@@ -80,17 +87,21 @@ VERIFY_MARKER: str = "deploy/verify"
 SYSTEMD_MARKER: str = "deploy/systemd"
 BOOT_HOOK_MARKER: str = "deploy/boot-hook"
 
-#: What the emitted unit is called. Fixed rather than chosen at emission time:
-#: the unit's own header tells the operator which file to copy and which name to
-#: pass ``systemctl``, and a name the caller could change is a name that header
-#: could get wrong.
-SYSTEMD_UNIT_NAME: str = "osprey.service"
+#: Where the emitted unit is written, relative to the repo root, and what it is
+#: called. Two values because they answer two questions: the unit's header
+#: tells the operator which FILE to copy (the row's path, wherever it sits in
+#: the repo) and which NAME to pass ``systemctl`` (the file's own name, which is
+#: all systemd knows it by once it is copied into the user unit directory).
+#: Fixed rather than chosen at emission time: a name the caller could change is
+#: a name that header could get wrong.
+SYSTEMD_UNIT_PATH: str = entry("osprey.service").path
+SYSTEMD_UNIT_NAME: str = PurePosixPath(SYSTEMD_UNIT_PATH).name
 
 #: What the emitted boot hook is called, fixed for the same reason the unit's
 #: name is: the script's own header tells the operator the ``@reboot`` line to
 #: paste into their crontab, and a name the caller could change is a name that
 #: line could get wrong.
-BOOT_HOOK_OUTPUT_NAME: str = "osprey-boot-hook.sh"
+BOOT_HOOK_OUTPUT_NAME: str = child("scripts", "boot-hook").path
 
 #: How long systemd may wait for ``osprey up -d``. A oneshot gets 90 seconds by
 #: default, which a start that pulls images first will exceed — and a start
@@ -155,11 +166,17 @@ DEPLOY_SSH_KEY_VAR: str = "DEPLOY_SSH_KEY"
 PROFILE_PATH: str = PROFILE_FILENAME
 BUILD_DIR: str = BUILD_OUTPUT_DIR
 STATE_DIR_PATH: str = STATE_DIR
-VERIFY_PATH: str = "scripts/verify.sh"
+VERIFY_PATH: str = child_display_path("scripts", "verify-script")
 #: The one group every health check has: the deployment's containers. It runs
 #: first, because a container that is down explains the endpoint failures below it.
 CONTAINERS_GROUP_ID: str = "containers"
-BOOT_HOOK_PATH: str = f"scripts/{BOOT_HOOK_OUTPUT_NAME}"
+BOOT_HOOK_PATH: str = child_display_path("scripts", "boot-hook")
+#: The facility's own CI file the pipeline includes, and the directory whose
+#: ``<name>/Dockerfile`` subdirectories get an image-build job. Read from the
+#: rows, like every other path above, so the pipeline names the files where
+#: the repo actually keeps them.
+CI_EXTRA_PATH: str = entry("ci-extra.yml").path
+SERVICES_DIR_PATH: str = entry("services").path
 
 #: What ``osprey users env --output`` writes on the deploy host, at the repo
 #: root where compose reads it. Aliased from the writer's own constant rather
@@ -179,6 +196,44 @@ PROBE_HOST: str = "localhost"
 #: one the app's auth gate lets through unauthenticated, for exactly this kind
 #: of liveness question.
 TERMINAL_LIVENESS_PATH: str = "/health"
+
+# --- the engine image of a deployment that declares engine packages --------------
+
+#: The docker client a declaring pipeline's render job installs onto the images'
+#: own Python, on the major line of ``ci_dind``'s daemon: the static release from
+#: download.docker.com, for the runner's ``uname -m``.
+DOCKER_CLI_VERSION: str = "29.1.3"
+
+#: The buildx plugin installed beside that client. The engine image build reads
+#: and writes a registry layer cache, which only BuildKit does.
+BUILDX_VERSION: str = "0.30.1"
+
+#: The virtual accelerator's build context name, which is also the cache key its
+#: image builds read and write (:mod:`osprey.deployment.build_cache`).
+VA_CONTEXT: str = ENGINE_IMAGE_CONTEXT.name
+
+#: The rendered VA build context the images job builds, an artifact of the render
+#: job.
+VA_RENDERED_CONTEXT: str = f"{BUILD_DIR}/services/{VA_CONTEXT}"
+
+#: The rendered VA compose fragment, whose ``build.args`` are the identity's.
+VA_RENDERED_COMPOSE: str = f"{VA_RENDERED_CONTEXT}/docker-compose.yml"
+
+#: The VA's compose service in that fragment.
+VA_COMPOSE_SERVICE: str = VA_CONTEXT.replace("_", "-")
+
+#: The render's engine image record; its ``image`` is the tag the images job pushes.
+ENGINE_RECORD_PATH: str = f"{BUILD_DIR}/{ENGINE_RECORD_FILE}"
+
+#: The registry repository holding the engine image's layer cache, one tag per
+#: cache key.
+ENGINE_CACHE_REPO: str = "$REGISTRY/osprey-build-cache"
+
+#: The switch that has a host build its images rather than use prebuilt ones.
+PREBUILT_IMAGES_ENV: str = "OSPREY_PREBUILT_IMAGES"
+
+#: The images job that builds and pushes the engine image.
+ENGINE_IMAGE_JOB: str = f"image:{VA_CONTEXT}"
 
 
 @dataclass(frozen=True)
@@ -259,9 +314,17 @@ class CIContext:
         image_platform: The platform ``images.platform`` states, which the
             facility-owned service images are built for; ``None`` builds them
             for the runner's own.
+        declares_engines: Whether the machine tree declares engine packages
+            (``simulation/engines.yaml``). ``osprey build`` then runs the
+            declared engines inside the virtual accelerator's image, so the
+            render job gets a docker daemon and builds that image, and in
+            registry mode the images stage pushes it.
+        engine_submodules: Whether the declaring render job checks out
+            submodules: the profile names a ``machine:`` root, which lives in
+            the project directory as a submodule.
         runs_verify_on_up: Whether ``osprey up`` runs the health check itself.
             True only with the web tier enabled — the post-up hook that runs
-            ``scripts/verify.sh`` sits on the deploy's web-terminal branch, so
+            ``ops/scripts/verify.sh`` sits on the deploy's web-terminal branch, so
             a backend-only deployment gets no health report unless one is run.
             The pipeline says which of the two it is, and ships no verify job
             either way.
@@ -282,6 +345,8 @@ class CIContext:
     environment_url: str | None = None
     runs_verify_on_up: bool = False
     image_platform: str | None = None
+    declares_engines: bool = False
+    engine_submodules: bool = False
 
     def upstream_image(self, name: str) -> str:
         """The upstream image catalogue's entry *name*, as the pipeline pulls it."""
@@ -292,7 +357,14 @@ class CIContext:
     @property
     def has_images_stage(self) -> bool:
         """Whether anything is built or pulled between validate and deploy."""
-        return bool(self.registry_url) and bool(self.service_images or self.external_projects)
+        return bool(self.registry_url) and bool(
+            self.service_images or self.external_projects or self.declares_engines
+        )
+
+    @property
+    def pushes_engine_image(self) -> bool:
+        """Whether the images stage builds and pushes the engine image."""
+        return bool(self.registry_url) and self.declares_engines
 
     @property
     def requirement_pins_prerelease(self) -> bool:
@@ -512,10 +584,27 @@ def render(
         boot_hook_log_dir=BOOT_HOOK_LOG_DIR,
         users_env_name=USERS_ENV_NAME,
         unit_name=SYSTEMD_UNIT_NAME,
+        unit_path=SYSTEMD_UNIT_PATH,
+        ci_extra_path=CI_EXTRA_PATH,
+        services_dir=SERVICES_DIR_PATH,
         docs_url=DEPLOY_DOCS_URL,
         deployment_record=DEPLOYMENT_RECORD_RELPATH.as_posix(),
         record_runtime_key=RUNTIME_KEY,
         record_project_key=COMPOSE_PROJECT_KEY,
+        docker_cli_version=DOCKER_CLI_VERSION,
+        buildx_version=BUILDX_VERSION,
+        va_context=VA_CONTEXT,
+        va_rendered_context=VA_RENDERED_CONTEXT,
+        va_rendered_compose=VA_RENDERED_COMPOSE,
+        va_compose_service=VA_COMPOSE_SERVICE,
+        engine_record=ENGINE_RECORD_PATH,
+        engine_cache_repo=ENGINE_CACHE_REPO,
+        engine_image_job=ENGINE_IMAGE_JOB,
+        prebuilt_images_env=PREBUILT_IMAGES_ENV,
+        force_engine_build_env=FORCE_ENGINE_BUILD_ENV,
+        cache_from_env=CACHE_FROM_ENV,
+        cache_to_env=CACHE_TO_ENV,
+        cache_key=KEY_PLACEHOLDER,
     )
 
 
@@ -547,6 +636,7 @@ def build_ci_context(
     from .build_profile_load import config_image_platform
 
     registry_url = deploy.registry.url if deploy.registry else None
+    declares_engines, engine_submodules = _engine_declaration(profile, profile_dir)
     return CIContext(
         facility_name=str(profile.get("name", repo_name)),
         osprey_version=osprey_version or osprey.__version__,
@@ -571,7 +661,52 @@ def build_ci_context(
         environment_url=_environment_url(profile),
         runs_verify_on_up=_web_terminals(profile) is not None,
         image_platform=config_image_platform(profile.get("config")),
+        declares_engines=declares_engines,
+        engine_submodules=engine_submodules,
     )
+
+
+def _engine_declaration(profile: dict[str, Any], profile_dir: Path) -> tuple[bool, bool]:
+    """Whether the deployment declares engine packages, and names its machine root.
+
+    The machine root is the one :meth:`BuildProfile.resolved_facility_roots`
+    resolves: ``machine:`` when the profile names one, else the deployment's own
+    facility tree. Only the declaration file's presence is read here; ``osprey
+    validate`` in the pipeline checks what it says.
+
+    Args:
+        profile: The resolved raw profile dict.
+        profile_dir: The deployment repo's root.
+
+    Returns:
+        ``(declares_engines, engine_submodules)`` — the second true only for a
+        declaring deployment whose profile names ``machine:``.
+
+    Raises:
+        BuildProfileError: A declaring machine root lies outside the deployment
+            repo. The render job's docker daemon sees the project directory and
+            nothing else, so the engine calls could not reach it.
+    """
+    from osprey_facility.engine_packages import DECLARATION_FILE
+
+    raw_machine = profile.get("machine")
+    machine = raw_machine if isinstance(raw_machine, str) and raw_machine.strip() else None
+    named = machine is not None
+    root = (
+        profile_dir / machine
+        if machine is not None
+        else profile_dir.joinpath(*entry("facility").path.split("/"))
+    )
+    if not (root / DECLARATION_FILE).is_file():
+        return False, False
+    if named and not root.resolve().is_relative_to(profile_dir.resolve()):
+        raise BuildProfileError(
+            f"`machine: {machine}` declares engine packages ({DECLARATION_FILE}) from "
+            "outside the deployment repo, where the pipeline's docker daemon cannot "
+            "reach it. Keep the machine repository inside the deployment repo (a "
+            "submodule) and point `machine:` at it there."
+        )
+    return True, named
 
 
 def _environment_url(profile: dict[str, Any]) -> str | None:
@@ -798,7 +933,9 @@ def service_image_names(profile: dict[str, Any], profile_dir: Path) -> list[str]
     if not isinstance(declared, dict):
         return []
     return [
-        name for name in declared if (profile_dir / "services" / str(name) / "Dockerfile").is_file()
+        name
+        for name in declared
+        if (profile_dir / entry("services").path / str(name) / "Dockerfile").is_file()
     ]
 
 

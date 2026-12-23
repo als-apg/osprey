@@ -1,4 +1,4 @@
-"""The build-time guards on deployment-editing privilege (setup tool, Config panel, gallery writes).
+"""The build-time guards on deployment-editing privilege (setup tool, raw terminal).
 
 Three surfaces answer one question — can this render edit the deployment it
 runs in — from three different inputs, and these tests pin all three plus the
@@ -41,7 +41,7 @@ from osprey.deployment.web_terminals.lint import (
 from osprey.deployment.web_terminals.roster import (
     ALL_PRIVILEGES,
     PRIVILEGE_CONFIG_PANEL,
-    PRIVILEGE_SCAFFOLD_WRITES,
+    PRIVILEGE_RAW_TERMINAL,
     PRIVILEGE_SETUP_TOOL,
     auth_is_enforced,
     deployment_wide_privileged_exposure_problems,
@@ -54,9 +54,6 @@ from osprey.utils.workspace import TIERS_DIRNAME
 from tests._renders import tier_render
 
 SETUP_TOOL = "mcp__osprey_workspace__setup_patch"
-
-#: The third door closed, for tests whose subject is the other two.
-GALLERY_OFF = {"web.scaffold_gallery.write_enabled": False}
 
 DEFAULT_TIER_CODE = "web_terminals.privileged_default_tier"
 SHARED_CARD_CODE = "web_terminals.shared_card_privileged"
@@ -82,7 +79,7 @@ class TestRenderPrivileges:
     @pytest.mark.parametrize(
         "panel_enabled",
         [
-            # The floor the bundled base sets: tool denied, panel and gallery writes off.
+            # The floor the bundled base sets: tool denied, panel off.
             pytest.param(False, id="base-tier"),
             # The server honours `"false"`; reading it as truthy would refuse a safe config.
             pytest.param("false", id="quoted-boolean"),
@@ -94,31 +91,38 @@ class TestRenderPrivileges:
                 {
                     "claude_code.permissions.deny": [SETUP_TOOL],
                     "web.config_panel.enabled": panel_enabled,
-                    **GALLERY_OFF,
                 }
             )
             == ()
         )
 
     def test_admin_tier_holds_every_door(self):
-        """A tier that lifts the deny and turns the panel and gallery writes back on."""
+        """A tier that lifts the deny and turns the panel and terminal on."""
         assert (
             tier_privileges(
                 {
                     "claude_code.permissions.deny": [SETUP_TOOL],
                     "claude_code.permissions.remove_deny": [SETUP_TOOL],
                     "web.config_panel.enabled": True,
-                    "web.scaffold_gallery.write_enabled": True,
+                    "web.terminal": True,
                 }
             )
             == ALL_PRIVILEGES
         )
 
-    def test_gallery_writes_left_on_are_the_third_privilege(self):
-        """The server ships gallery writes ON, so a render silent on the key holds them."""
+    def test_the_config_panel_turned_on_is_no_privilege(self):
+        """The panel shows the admin's switches and audit list; it edits nothing."""
+        assert (
+            tier_privileges(
+                {"claude_code.permissions.deny": [SETUP_TOOL], "web.config_panel.enabled": True}
+            )
+            == ()
+        )
+
+    def test_the_terminal_turned_on_is_a_privilege(self):
         assert tier_privileges(
-            {"claude_code.permissions.deny": [SETUP_TOOL], "web.config_panel.enabled": False}
-        ) == (PRIVILEGE_SCAFFOLD_WRITES,)
+            {"claude_code.permissions.deny": [SETUP_TOOL], "web.terminal": True}
+        ) == (PRIVILEGE_RAW_TERMINAL,)
 
     def test_nested_spelling_reads_the_same_as_dotted(self):
         """A privilege check must not depend on which equivalent spelling was used."""
@@ -126,13 +130,11 @@ class TestRenderPrivileges:
             "claude_code": {"permissions": {"deny": [SETUP_TOOL]}},
             "web": {
                 "config_panel": {"enabled": False},
-                "scaffold_gallery": {"write_enabled": False},
             },
         }
         dotted = {
             "claude_code.permissions.deny": [SETUP_TOOL],
             "web.config_panel.enabled": False,
-            **GALLERY_OFF,
         }
         assert tier_privileges(nested) == tier_privileges(dotted) == ()
 
@@ -143,7 +145,6 @@ class TestRenderPrivileges:
                 {
                     "claude_code.permissions": {"deny": [SETUP_TOOL]},
                     "web.config_panel": {"enabled": False},
-                    "web.scaffold_gallery": {"write_enabled": False},
                 }
             )
             == ()
@@ -155,51 +156,44 @@ class TestRenderPrivileges:
             "claude_code": {"permissions": {"deny": [SETUP_TOOL]}},
             "web": {
                 "config_panel": {"enabled": False},
-                "scaffold_gallery": {"write_enabled": False},
             },
         }
         assert tier_privileges(rendered) == ()
 
-    def test_absent_config_panel_key_is_the_panel_privilege(self):
-        """The template ships the panel ON, so saying nothing is holding it."""
-        assert tier_privileges({"claude_code.permissions.deny": [SETUP_TOOL], **GALLERY_OFF}) == (
-            PRIVILEGE_CONFIG_PANEL,
-        )
+    def test_absent_switch_keys_hold_no_switch_door(self):
+        """The server keeps the panel and terminal shut when unstated."""
+        assert tier_privileges({"claude_code.permissions.deny": [SETUP_TOOL]}) == ()
 
     def test_absent_deny_is_the_setup_privilege(self):
         """A project that never gated the tool still has it."""
-        assert tier_privileges({"web.config_panel.enabled": False, **GALLERY_OFF}) == (
-            PRIVILEGE_SETUP_TOOL,
-        )
+        assert tier_privileges({"web.config_panel.enabled": False}) == (PRIVILEGE_SETUP_TOOL,)
 
-    def test_empty_layers_hold_every_door(self):
-        """Nothing said about any key is the un-gated default on every door."""
-        assert tier_privileges() == ALL_PRIVILEGES
+    def test_empty_layers_hold_only_the_setup_tool(self):
+        """Nothing said: the tool is not denied, and every switch door stays shut."""
+        assert tier_privileges() == (PRIVILEGE_SETUP_TOOL,)
 
-    def test_unreadable_panel_value_leaves_the_panel_on(self):
-        """The server discards it and keeps its default, which is ON — so this does too."""
+    def test_unreadable_terminal_value_leaves_the_terminal_on(self):
+        """An unreadable switch value leans toward more privilege, not less."""
         assert tier_privileges(
             {
                 "claude_code.permissions.deny": [SETUP_TOOL],
-                "web.config_panel.enabled": 3,
-                **GALLERY_OFF,
+                "web.terminal": 3,
             }
-        ) == (PRIVILEGE_CONFIG_PANEL,)
+        ) == (PRIVILEGE_RAW_TERMINAL,)
 
     def test_delta_layered_over_host_lifts_the_floor(self):
         """The profile-time composition: the host denies, the delta beside it lifts."""
         host = {
             "claude_code.permissions.deny": [SETUP_TOOL],
             "web.config_panel.enabled": False,
-            **GALLERY_OFF,
         }
         delta = {
             "claude_code.permissions.remove_deny": [SETUP_TOOL],
-            "web.config_panel.enabled": True,
+            "web.terminal": True,
         }
         assert tier_privileges(host, delta) == (
             PRIVILEGE_SETUP_TOOL,
-            PRIVILEGE_CONFIG_PANEL,
+            PRIVILEGE_RAW_TERMINAL,
         )
 
     def test_delta_that_lifts_nothing_keeps_the_floor(self):
@@ -207,7 +201,6 @@ class TestRenderPrivileges:
         host = {
             "claude_code.permissions.deny": [SETUP_TOOL],
             "web.config_panel.enabled": False,
-            **GALLERY_OFF,
         }
         assert tier_privileges(host, {"control_system.writes_enabled": True}) == ()
 
@@ -216,7 +209,6 @@ class TestRenderPrivileges:
         host = {
             "claude_code.permissions.deny": ["Bash"],
             "web.config_panel.enabled": False,
-            **GALLERY_OFF,
         }
         delta = {"claude_code.permissions.deny": [SETUP_TOOL]}
         assert tier_privileges(host, delta) == ()
@@ -229,7 +221,6 @@ class TestRenderPrivileges:
                     "claude_code.permissions.deny": ["mcp__osprey_workspace__*"],
                     "claude_code.permissions.remove_deny": [SETUP_TOOL],
                     "web.config_panel.enabled": False,
-                    **GALLERY_OFF,
                 }
             )
             == ()
@@ -244,13 +235,12 @@ class TestRenderPrivileges:
             {
                 "claude_code.permissions.deny": SETUP_TOOL,
                 "web.config_panel.enabled": False,
-                **GALLERY_OFF,
             }
         ) == (PRIVILEGE_SETUP_TOOL,)
 
     def test_non_mapping_layer_says_nothing(self):
-        """An unreadable layer contributes no deny — and no false reassurance."""
-        assert tier_privileges(None, "not a config") == ALL_PRIVILEGES
+        """An unreadable layer contributes no deny and opens no switch."""
+        assert tier_privileges(None, "not a config") == (PRIVILEGE_SETUP_TOOL,)
 
 
 def _bundled_layer_config(name: str) -> dict[str, Any]:
@@ -282,7 +272,7 @@ class TestShippedPresetPrivileges:
         assert tier_privileges(*layers) == ()
 
     def test_admin_tier_holds_every_door(self):
-        """The one bundled layer that opens the gallery's writes."""
+        """The one bundled layer that lifts the setup tool and the terminal."""
         resolved, _dir = resolve_build_profile(None, "demo")
         assert tier_privileges(resolved.config, _bundled_layer_config("tiers/admin")) == (
             ALL_PRIVILEGES
@@ -669,16 +659,17 @@ def _delta_repo(tmp_path: Path, *, admin_access: Any) -> dict[str, Any]:
 
 
 def _floorless(config: dict[str, Any]) -> dict[str, Any]:
-    """Strip the base tier's deny floor and panel default from a profile config.
+    """Strip the base tier's deny floor and open every door in a profile config.
 
-    THE repro behind the second review's first critical finding, and one an
-    operator reaches by deleting two lines: with no floor every render sits at
-    the baseline, so a rule that asked "what does this render hold BEYOND its
-    baseline" answered "nothing" about a render holding everything.
+    THE repro behind the second review's first critical finding: with no floor
+    every render sits at the baseline, so a rule that asked "what does this
+    render hold BEYOND its baseline" answered "nothing" about a render holding
+    everything. An absent door key is closed, so the profile opens each one.
     """
     config = copy.deepcopy(config)
     config.pop("claude_code.permissions.deny", None)
-    config.pop("web.config_panel.enabled", None)
+    config["web.config_panel.enabled"] = True
+    config["web.terminal"] = True
     return config
 
 
@@ -871,7 +862,7 @@ _LIFTED_RENDER: dict[str, Any] = {
 }
 #: A render holding none of them.
 _FLOORED_RENDER: dict[str, Any] = {
-    "web": {"config_panel": {"enabled": False}, "scaffold_gallery": {"write_enabled": False}},
+    "web": {"config_panel": {"enabled": False}},
     "claude_code": {"permissions": {"deny": [SETUP_TOOL]}},
 }
 
@@ -983,7 +974,6 @@ def _rendered_repo(tmp_path: Path, *, admin_config: dict[str, Any], access: Any)
                 "claude_code": {"permissions": {"deny": [SETUP_TOOL]}},
                 "web": {
                     "config_panel": {"enabled": False},
-                    "scaffold_gallery": {"write_enabled": False},
                 },
             },
         ),
@@ -999,7 +989,7 @@ def _rendered_repo(tmp_path: Path, *, admin_config: dict[str, Any], access: Any)
         # against, so the floor has to be here for there to be a tier split at
         # all — which is exactly what a rendered demo project has.
         "claude_code": {"permissions": {"deny": [SETUP_TOOL]}},
-        "web": {"config_panel": {"enabled": False}, "scaffold_gallery": {"write_enabled": False}},
+        "web": {"config_panel": {"enabled": False}},
         "modules": {
             "web_terminals": {
                 "enabled": True,
@@ -1072,7 +1062,7 @@ def _registry_repo(tmp_path: Path, *, access: Any) -> dict[str, Any]:
     (tmp_path / "build").mkdir(exist_ok=True)
     return {
         "claude_code": {"permissions": {"deny": [SETUP_TOOL]}},
-        "web": {"config_panel": {"enabled": False}, "scaffold_gallery": {"write_enabled": False}},
+        "web": {"config_panel": {"enabled": False}},
         "modules": {
             "web_terminals": {
                 "enabled": True,
@@ -1102,7 +1092,7 @@ PRIVILEGED_RENDER = {
 }
 FLOORED_RENDER = {
     "claude_code": {"permissions": {"deny": [SETUP_TOOL]}},
-    "web": {"config_panel": {"enabled": False}, "scaffold_gallery": {"write_enabled": False}},
+    "web": {"config_panel": {"enabled": False}},
 }
 
 
@@ -1304,18 +1294,15 @@ class TestRenderedProjectBelt:
         """The posture sentence is built from the same baseline reading as the
         remedy that may follow it, so one message cannot claim a floor in one
         sentence and name it as missing in the next. Here the base denies the
-        setup tool and gallery writes but leaves the Config panel on for every
-        render."""
+        setup tool but turns the raw terminal on for every render."""
         monkeypatch.chdir(tmp_path)
         config = _rendered_repo(tmp_path, admin_config=PRIVILEGED_RENDER, access="any")
-        del config["web"]["config_panel"]
+        config["web"]["terminal"] = True
         _unrender(tmp_path, "ca-admin")
         message = _messages(lint_web_terminals(config), UNKNOWN_PRIVILEGE_CODE)[0]
-        assert (
-            f"floors {PRIVILEGE_SETUP_TOOL} and {PRIVILEGE_SCAFFOLD_WRITES} for its base tier"
-            in message
-        )
-        assert f"leaves {PRIVILEGE_CONFIG_PANEL} open to every render" in message
+        floored = privilege_phrase([PRIVILEGE_SETUP_TOOL])
+        assert f"floors {floored} for its base tier" in message
+        assert f"leaves {PRIVILEGE_RAW_TERMINAL} open to every render" in message
         assert "floors every door" not in message
         assert "floors no door" not in message
 
@@ -1447,13 +1434,13 @@ class TestProfileConfigWarnings:
 class TestPrivilegePhrase:
     def test_every_privilege_reads_as_a_sentence(self):
         assert privilege_phrase(ALL_PRIVILEGES) == (
-            f"{PRIVILEGE_SETUP_TOOL}, {PRIVILEGE_CONFIG_PANEL} and {PRIVILEGE_SCAFFOLD_WRITES}"
+            f"{PRIVILEGE_SETUP_TOOL} and {PRIVILEGE_RAW_TERMINAL}"
         )
 
-    def test_two_privileges_read_as_a_sentence(self):
-        assert privilege_phrase([PRIVILEGE_SETUP_TOOL, PRIVILEGE_CONFIG_PANEL]) == (
-            f"{PRIVILEGE_SETUP_TOOL} and {PRIVILEGE_CONFIG_PANEL}"
-        )
+    def test_three_privileges_read_as_a_sentence(self):
+        assert privilege_phrase(
+            [PRIVILEGE_SETUP_TOOL, PRIVILEGE_CONFIG_PANEL, PRIVILEGE_RAW_TERMINAL]
+        ) == (f"{PRIVILEGE_SETUP_TOOL}, {PRIVILEGE_CONFIG_PANEL} and {PRIVILEGE_RAW_TERMINAL}")
 
     def test_one_privilege_is_itself(self):
         assert privilege_phrase([PRIVILEGE_CONFIG_PANEL]) == PRIVILEGE_CONFIG_PANEL

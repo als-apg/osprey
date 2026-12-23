@@ -173,7 +173,7 @@ export function createGraphView({ onPage, onLocation }) {
   function load() {
     if (graph) return Promise.resolve(graph);
     if (loading) return loading;
-    renderState(stageEl, { icon: 'refresh', message: 'Loading the graph' });
+    renderState(stageEl, { loading: true, message: 'Loading the graph' });
     loading = (async () => {
       try {
         const resp = await fetch('/api/graph');

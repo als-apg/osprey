@@ -31,6 +31,25 @@ orbit -- lives here, and every bit of it is read from the wiring record (its
 * :class:`TurnStateVariable` and :class:`TurnArrayVariable` -- a turn-by-turn
   ring's model state (``armed`` and the last shot's read-outs; ``turn_x``,
   ``turn_y``, ``turn_sum``), read-only, each reading the turn state its model binds it to.
+* :class:`InputVariable` -- a written channel naming no element, holding
+  what is written: an input of the setpoints that name it.
+
+**A setpoint's value is the weighted sum of its inputs.** An input is a
+written channel and a weight, a number or the address of another written
+channel (:class:`WeightedInput`). The setpoint carries its inputs
+(:attr:`CalibratedSetpoint.inputs`), holds no value of its own and converts
+whatever value it is handed; the model that owns it adds the inputs up on
+every write that touches one of them. One channel may feed several setpoints,
+which is how the windings of a combined-function magnet share their supplies.
+
+A wiring record lists its written channels under ``inputs``; the first, at
+weight 1, is the quantity's own setpoint and each further entry adds to it
+(:func:`weighted_inputs`). The setpoint built from
+a record carries the address as its name, so the one variable is both the
+written channel and the setpoint it feeds, and it serves what was written to
+it. A setpoint named for none of its inputs is no channel: it is not written
+by its name, it reads as its sum, and with more than one input nothing maps
+its value back to a channel, so its calibration needs no inverse.
 
 :func:`variable_from_wiring` picks the class from the engine block; the
 engine's build constructs the RF switch itself, from the model's lattice.
@@ -100,6 +119,7 @@ from osprey.simulation.engines.pyat_turn_settings import (
     SETTING_SIGNALS,
     SHOT_SIGNALS,
     SIGNALS,
+    kick_start,
     kick_words,
 )
 from osprey_connectors.simulation.engines import (
@@ -229,11 +249,43 @@ def _slice_curves(record: Any) -> tuple[Calibration | None, ...]:
     return tuple(curves)
 
 
+def slice_factors(record: Any) -> tuple[float, ...]:
+    """Each slice's own ``factor``, in slice order; 1 where a slice states none.
+
+    A record naming ``element`` is one slice of factor 1.
+
+    Raises:
+        ValueError: a slice states a factor that is not a finite number above
+            0. A factor states no sign: a magnet wound the other way is a
+            negative ``weight``.
+    """
+    factors: list[float] = []
+    for piece in field(record, "slices") or (None,):
+        factor = field(piece, "factor")
+        if factor is None:
+            factors.append(1.0)
+            continue
+        if (
+            isinstance(factor, bool)
+            or not isinstance(factor, (int, float))
+            or not math.isfinite(factor)
+            or factor <= 0
+        ):
+            raise ValueError(
+                f"wiring {_record_id(record)}: slice {field(piece, 'element')} states factor "
+                f"{factor!r}; give a finite number above 0, 1 for a magnet as designed"
+            )
+        factors.append(float(factor))
+    return tuple(factors)
+
+
 def _element_bindings(record: Any) -> list[ElementBinding]:
     """One element binding per slice of a record, on its engine attribute.
 
     A record naming ``element`` is one slice of weight 1; a slice stating no
-    weight weighs 1. The first slice is the one a read comes from.
+    weight weighs 1. A binding's weight is what the element takes of the
+    record's value: the slice's ``weight`` times its ``factor``
+    (:func:`slice_factors`). The first slice is the one a read comes from.
     """
     block = field(record, "engine")
     attribute = field(block, "attribute")
@@ -253,10 +305,67 @@ def _element_bindings(record: Any) -> list[ElementBinding]:
             element_name=element,
             attribute=str(attribute),
             index=None if index is None else int(index),
-            weight=1.0 if weight is None else float(weight),
+            weight=(1.0 if weight is None else float(weight)) * factor,
         )
-        for element, weight in pieces
+        for (element, weight), factor in zip(pieces, slice_factors(record), strict=True)
     ]
+
+
+@dataclass(frozen=True)
+class WeightedInput:
+    """One input of a setpoint: a written channel and what its value is multiplied by.
+
+    Attributes:
+        address: The written channel whose value the input adds.
+        weight: What the value is multiplied by: a number, or the address of
+            a written channel whose value is the weight.
+    """
+
+    address: str
+    weight: float | str = 1.0
+
+
+def weighted_inputs(record: Any) -> tuple[WeightedInput, ...]:
+    """The inputs a written channel entry states under ``inputs``; its own address when it states none.
+
+    The entry is a written one of
+    :func:`~osprey_connectors.simulation.engines.wired_channels`.
+
+    Raises:
+        ValueError: ``inputs`` is not a list, an entry names no address or
+            one named before, or a weight is neither a finite number nor an
+            address.
+    """
+    stated = field(record, "inputs")
+    if stated is None:
+        return (WeightedInput(address=str(field(record, "address"))),)
+    if not isinstance(stated, (list, tuple)) or not stated:
+        raise ValueError(f"wiring {_record_id(record)}: inputs is not a list of inputs")
+    terms: list[WeightedInput] = []
+    for entry in stated:
+        address = field(entry, "address")
+        if not isinstance(address, str) or not address:
+            raise ValueError(f"wiring {_record_id(record)}: an input names no address")
+        if any(term.address == address for term in terms):
+            raise ValueError(f"wiring {_record_id(record)}: input {address} is named twice")
+        weight = field(entry, "weight")
+        if weight is None:
+            weight = 1.0
+        elif isinstance(weight, str) and weight:
+            pass
+        elif (
+            isinstance(weight, bool)
+            or not isinstance(weight, (int, float))
+            or not math.isfinite(weight)
+        ):
+            raise ValueError(
+                f"wiring {_record_id(record)}: input {address} states weight {weight!r}; "
+                "give a finite number or the address of a written record"
+            )
+        else:
+            weight = float(weight)
+        terms.append(WeightedInput(address=address, weight=weight))
+    return tuple(terms)
 
 
 def _scalar_fields(record: Any, overrides: Mapping[str, Any], *, writable: bool) -> dict[str, Any]:
@@ -290,6 +399,14 @@ class CalibratedSetpoint(PyATWritableScalarVariable):
     ``1/n`` for a piece that takes an equal share of a divisible one, and
     negative for a magnet wound the other way.
 
+    **What a slice factor means.** A magnet that gives more or less than its
+    design at the same setpoint states that as its slice's ``factor``, a
+    finite number above 0. It multiplies what a write puts on the element
+    beside the weight, and a read divides it out again. The deck states the
+    design: the setpoint's start value is the first element's value over the
+    first weight, the factor left out, and the built lattice holds that start
+    value through every factor.
+
     **What a slice curve means.** A magnet a supply feeds in series converts
     the current the supply delivers through its own curve, which its slice
     states; a slice stating none converts through ``calibration``. The first
@@ -312,6 +429,16 @@ class CalibratedSetpoint(PyATWritableScalarVariable):
         slice_curves: Each binding's own hardware-to-physics conversion, in
             binding order, ``None`` for one converting through
             ``calibration``; empty when every binding does.
+        inputs: The written channels the setpoint's value is the weighted
+            sum of, at least one. A setpoint built with none is the channel
+            of its own name at weight 1. The variable converts the value it
+            is handed; the owning model hands it the sum.
+        read_only: ``True`` for a setpoint that is no channel
+            (:attr:`is_channel`), which is how it is built unless stated: a
+            write names its inputs, never the setpoint.
+        default_value: The start value of a setpoint that is a channel. A
+            setpoint that is none states no value: it starts at the sum of
+            its inputs' start values.
     """
 
     # A misspelled field is a mistake, not an extra to ignore: a dropped
@@ -325,12 +452,78 @@ class CalibratedSetpoint(PyATWritableScalarVariable):
     energy_scaling: EnergyScaling = "none"
     deck_energy_gev: float
     slice_curves: tuple[Calibration | None, ...] = ()
+    inputs: tuple[WeightedInput, ...] = ()
+
+    @model_validator(mode="before")
+    @classmethod
+    def _read_the_inputs(cls, data: Any) -> Any:
+        """State the inputs of a setpoint built with none, and what follows from them."""
+        if not isinstance(data, dict):
+            return data
+        data = dict(data)
+        if not data.get("inputs"):
+            data["inputs"] = (WeightedInput(address=str(data.get("name"))),)
+        # An entry is a WeightedInput, or the mapping a dump of one gives.
+        addresses = {field(entry, "address") for entry in data["inputs"]}
+        data.setdefault("read_only", data.get("name") not in addresses)
+        return data
+
+    @model_validator(mode="after")
+    def _check_default_value(self) -> CalibratedSetpoint:
+        """Require a channel's start value, and refuse one on a setpoint that is no channel.
+
+        This takes the place of the check of the same name on the base class,
+        which asks every writable for the value ``reset()`` writes back. A
+        setpoint that is no channel is never written by its name, by
+        ``reset()`` or by anything else.
+        """
+        if self.is_channel:
+            if self.default_value is None:
+                raise ValueError(
+                    f"writable variable {self.name!r} needs a float default_value: "
+                    "it is what reset() writes back to the lattice"
+                )
+            return self
+        if self.default_value is not None:
+            raise ValueError(
+                f"{self.name}: states default_value {self.default_value!r} and is none of its "
+                "inputs; its value is the sum of its inputs, so state none"
+            )
+        if not self.read_only:
+            raise ValueError(
+                f"{self.name}: states read_only False and is none of its inputs; "
+                "a write names its inputs, so leave read_only out"
+            )
+        return self
 
     @model_validator(mode="after")
     def _require_a_way_back(self) -> CalibratedSetpoint:
-        """Refuse a calibration with no way back to hardware units."""
-        check_inverse(self.calibration, self.inverse)
+        """Refuse a calibration with no way back to hardware units, where one is used."""
+        if not self.mixed:
+            check_inverse(self.calibration, self.inverse)
         return self
+
+    @property
+    def is_channel(self) -> bool:
+        """Whether the setpoint is one of its own inputs: the written channel of its name."""
+        return any(entry.address == self.name for entry in self.inputs)
+
+    @property
+    def mixed(self) -> bool:
+        """Whether the value mixes several channels and is none of them.
+
+        Nothing maps a mixed value back to one channel, so its calibration
+        needs no inverse.
+        """
+        return len(self.inputs) > 1 and not self.is_channel
+
+    @property
+    def follows_its_own_channel(self) -> bool:
+        """Whether the one input is the channel of the setpoint's name, at weight 1.
+
+        What is written to the name is then the value, with nothing to add up.
+        """
+        return self.inputs == (WeightedInput(address=self.name),)
 
     @model_validator(mode="after")
     def _read_back_through_the_record(self) -> CalibratedSetpoint:
@@ -382,6 +575,7 @@ class CalibratedSetpoint(PyATWritableScalarVariable):
             energy_scaling=_energy_scaling(record),
             deck_energy_gev=deck_energy_gev,
             slice_curves=_slice_curves(record),
+            inputs=weighted_inputs(record),
             **_scalar_fields(record, scalar_fields, writable=True),
         )
 
@@ -1248,8 +1442,8 @@ class TurnSetpointVariable(PyATLatticeScalarVariable):
         Args:
             record: The wiring record: ``address``, the engine block's
                 ``signal``, the monitor ``element`` when it names one, and the
-                computed ``default`` -- the signal's start value when it
-                states none.
+                computed ``default`` -- the signal's start value, or a
+                pulsed kick's ``start``, when it states none.
             **scalar_fields: ``ScalarVariable`` fields, each winning over the
                 one the record states.
 
@@ -1258,12 +1452,54 @@ class TurnSetpointVariable(PyATLatticeScalarVariable):
         """
         fields = _scalar_fields(record, scalar_fields, writable=True)
         signal = str(field(field(record, "engine"), "signal"))
-        fields.setdefault("default_value", SIGNALS.get(signal, 0.0))
         element = field(record, "element")
+        start = kick_start(record) if signal == PULSED_KICK else SIGNALS.get(signal, 0.0)
+        fields.setdefault("default_value", start)
         if signal == PULSED_KICK:
             plane, scale, pulse = kick_words(record)
             fields.update(plane=plane, scale=scale, pulse=pulse)
         return cls(signal=signal, monitor=None if element is None else str(element), **fields)
+
+    def snapshot_targets(self, simulator: PyATSimulator) -> list[SnapshotTarget]:  # noqa: ARG002
+        """Nothing: a write touches no lattice quantity."""
+        return []
+
+    def _set(self, simulator: PyATSimulator, value: float) -> None:
+        """Do nothing to the lattice; the model retains the value."""
+
+    def _get(self, simulator: PyATSimulator) -> float:
+        """Refuse. The model serves the value it retains.
+
+        Raises:
+            NotImplementedError: always.
+        """
+        raise NotImplementedError(f"{self.name!r} holds what is written; read it from the model")
+
+
+class InputVariable(PyATLatticeScalarVariable):
+    """A written channel naming no element, holding what is written.
+
+    It touches no element and no ring quantity; the model serves it from the
+    value it retains, and adds it into every setpoint that names it as an
+    input. It starts at its record's ``default``, 0 where the record states
+    none.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    @classmethod
+    def from_wiring(cls, record: Any, **scalar_fields: Any) -> InputVariable:
+        """Build the input one wiring record describes.
+
+        Args:
+            record: The wiring record: ``address``, the computed ``unit`` and
+                ``default``.
+            **scalar_fields: ``ScalarVariable`` fields, each winning over the
+                one the record states.
+        """
+        fields = _scalar_fields(record, scalar_fields, writable=True)
+        fields.setdefault("default_value", 0.0)
+        return cls(**fields)
 
     def snapshot_targets(self, simulator: PyATSimulator) -> list[SnapshotTarget]:  # noqa: ARG002
         """Nothing: a write touches no lattice quantity."""
@@ -1438,6 +1674,7 @@ __all__ = [
     "EV_PER_GEV",
     "CalibratedSetpoint",
     "EnergyVariable",
+    "InputVariable",
     "KickVariable",
     "MonitorVariable",
     "PILOT_TONE_SIGNAL",
@@ -1452,8 +1689,11 @@ __all__ = [
     "TurnArrayVariable",
     "TurnSetpointVariable",
     "TurnStateVariable",
+    "WeightedInput",
     "pilot_tone_on",
     "rf_on",
     "turn_variable_from_wiring",
+    "slice_factors",
     "variable_from_wiring",
+    "weighted_inputs",
 ]

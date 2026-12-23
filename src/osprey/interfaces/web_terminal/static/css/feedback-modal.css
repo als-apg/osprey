@@ -2,7 +2,7 @@
  *
  * Sibling of the command palette's overlay (palette.css) and layered at the
  * same --z-modal: only one of the two is ever open, and both must sit above the
- * settings drawer (z-index 101) and the settings warning modal (--z-sticky).
+ * settings drawer (z-index 101).
  *
  * Every value here is a design-system token — the interface is in the
  * zero-tolerance set of tests/interfaces/design_system/test_hygiene.py, and

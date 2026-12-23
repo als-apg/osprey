@@ -12,8 +12,8 @@
 #
 # The repository is the deployment. One directory, four zones:
 #
-#   SOURCE   tracked, yours to edit — profile.yml, providers.yml, data/,
-#            tiers/, web-terminal-context/, services/, the CI files
+#   SOURCE   tracked, yours to edit — profile.yml, providers.yml, facility/,
+#            tiers/, agent/context/, ops/services/, the CI files
 #   SECRETS  .env — git-ignored, durable: provider keys you set, plus the
 #            service tokens `osprey up` mints
 #   OUTPUT   build/ — git-ignored, 100% disposable. Every `osprey build`
@@ -24,7 +24,7 @@
 #   +--------------+  osprey   +--------------+  osprey  +----------------+
 #   |    SOURCE    |  build    |    build/    |    up    |   DEPLOYMENT   |
 #   | profile.yml  +---------->| config.yml   +--------->| agent CLI/web  |
-#   | data/  ...   |           | .mcp.json  … |          | + containers   |
+#   | facility/ …  |           | .mcp.json  … |          | + containers   |
 #   +--------------+           +--------------+          +----------------+
 #          ^                                                     |
 #          +---- edit -> osprey build -> osprey up --------------+
@@ -90,17 +90,6 @@ hooks:
   - focus-validate    # Strip stale artifact IDs from focus_state.txt on each prompt
   - panels-context    # Inject the web terminal panel inventory into agent context
 
-rules:
-  - safety              # Core safety rules: never write without approval
-  - error-handling      # Standard error handling and retry guidance
-  - artifacts           # Rules for saving diagnostic and tuning artifacts
-  - facility            # Facility-level conventions (naming, units, logbook)
-  - workflows           # Approved workflow patterns (scan, ramp, restore)
-  - timezone            # Always localise timestamps to facility timezone
-  - python-execution    # Rules governing Python executor sandbox usage
-  - data-visualization  # Rules for producing control-room-ready plots
-  - control-system-safety  # EPICS PV safety: alarm limits, soft-IOC guards
-
 skills:
   - diagnose        # Run a structured fault-diagnosis workflow
   - setup-mode      # Toggle between interactive and automated operating modes
@@ -149,14 +138,14 @@ va_archiver:
   # from the facility file; a stated line is an override checked against it.
 
 # ── Facility-owned compose services ──────────────────────────────────────────
-# One entry per directory under `services/`. `template:` is profile-relative
+# One entry per directory under `ops/services/`. `template:` is profile-relative
 # (or `osprey.<name>` for a packaged one); everything under `config:` is
 # written into the built project's `services.<name>` block. Declaring a
 # service here also appends it to `deployed_services`, and any entry whose
 # directory carries a Dockerfile gets its own image-build job in the pipeline.
 services:
   facility-mcp:
-    template: services/facility-mcp
+    template: ops/services/facility-mcp
     config:
       # The facility band is the last hundred ports of the deployment's block
       # (`deployment.port_base` + 900 .. + 999) and nothing the framework
@@ -260,14 +249,11 @@ config:
   # `allowed`, each login's own write switch for each machine decides the next
   # write, so allowing writes arms no machine by itself.
   control_system.writes: allowed
-  # Extra tools the kill switch refuses while writes are off. Framework write
-  # tools are covered automatically; list your own servers' write tools here.
-  # control_system.write_tools: [mcp__my_server__dangerous_write]
   # Operator-facing names for the control targets on the web terminal's
-  # control-target chip. Defaults: "Live", "Rehearsal", "Simulator".
+  # control-target chip. Defaults: "Live", "Rehearsal", "Virtual".
   # control_system.target_display_names.live: Live
   # control_system.target_display_names.standin: Rehearsal
-  # control_system.target_display_names.va: Simulator
+  # control_system.target_display_names.va: Virtual
   # Limits are optional. `enabled: false` = no limits at all. `mode:
   # exclusive` = only channels in the limits file can be written. `mode:
   # optional` = channels in the file are held to their limits, every other
@@ -298,9 +284,9 @@ config:
 
   # Channel Access timeout in seconds.
   control_system.connector.virtual_accelerator.timeout_s: 5.0
-  # Where the simulator runs: `served` is its container over Channel Access; `in_process` is inside this process, with no container.
-  # control_system.connector.virtual_accelerator.serving: served
-  # Milliseconds each read and write takes when the simulator is served in process; unread when served.
+  # Where the virtual accelerator runs: `container` runs it in its own container, over Channel Access; `in_process` runs it inside this process, with no container.
+  # control_system.connector.virtual_accelerator.serving: container
+  # Milliseconds each read and write takes when the virtual accelerator runs in process; unread in its container.
   # control_system.connector.virtual_accelerator.response_delay_ms: 10
   # The build derives `probe_channel`, the channel the target switch reads, from
   # the facility file; a stated line is an override checked against it.
@@ -444,10 +430,10 @@ config:
   # to the words the logbook prose contains, so a search typed in shorthand
   # finds the entries about it. Plain dictionary matching, every rewrite
   # reported back as `expanded_terms`. The build turns it on when the facility
-  # ships data/facility/ariel/vocabulary.yml. The file is read once at startup;
+  # ships facility/ariel/vocabulary.yml. The file is read once at startup;
   # a broken one fails loudly there (panel in CONFIGURATION INVALID mode,
   # search 503, MCP server refuses to start). Check edits with
-  # `osprey ariel vocab-check data/facility/ariel/vocabulary.yml`.
+  # `osprey ariel vocab-check facility/ariel/vocabulary.yml`.
   # Whether a search that expresses no preference gets expansion. The
   # per-request `expand_query` argument overrides it either way.
   ariel.vocabulary.expand_by_default: true
@@ -533,7 +519,7 @@ config:
   # facility_knowledge server, `osprey knowledge` and the KNOWLEDGE tab.
   # Relative to the project root. Replace with your own bundle once you have
   # customised the example content.
-  facility_knowledge.bundle_path: data/facility/knowledge
+  facility_knowledge.bundle_path: facility/knowledge
   # osprey:panel-port okf
   # The KNOWLEDGE tab's own web server. It launches when `okf` is in
   # `web_panels:` above, on this deployment's knowledge slot. Uncomment to
@@ -562,10 +548,6 @@ config:
   claude_code.permissions.deny:
     - mcp__osprey_workspace__setup_patch
   web.config_panel.enabled: false
-  # The scaffold gallery stays READABLE at every tier — browsing the prompt and
-  # skill library is ordinary work. What this turns off is writing to it: the
-  # gallery's edit, create and delete surfaces are shared deployment state.
-  web.scaffold_gallery.write_enabled: false
   # Every agent runs the main model unless it is pinned here. Pin one of
   # Claude Code's alias names, or the model one agent runs, to a model id the
   # provider serves.
@@ -621,7 +603,7 @@ config:
   # or a pre-baked image on an air-gapped host.
   services.graphdb.image: neo4j:5.26-community
   # Corpus to seed the store from, relative to the build directory. This is
-  # the graph view the build writes from data/facility/, so graph answers and
+  # the graph view the build writes from facility/, so graph answers and
   # channel search describe the same facility. The build fills this key with
   # the graph view when it is left out.
   services.graphdb.ttl_path: ./data/graph/facility.ttl
@@ -698,12 +680,12 @@ config:
   # Each file below becomes one collapsible section at the bottom of the
   # landing page, in this order. The file's `# H1` is the section label, so
   # adding a section means adding a markdown file and listing it here.
-  # `data/landing/working-safely.md` ships with this preset and is yours to
+  # `web/landing/working-safely.md` ships with this preset and is yours to
   # rewrite; add your own for local procedures, contacts or shift handover.
   # Drop this key entirely and you get OSPREY's built-in safety notice
   # instead; set it to [] for no notices at all.
   modules.web_terminals.landing.notices:
-    - data/landing/working-safely.md
+    - web/landing/working-safely.md
   modules.web_terminals.landing.footer: OSPREY multi-user web terminal stack. Experimental system. Proceed with caution.
   modules.web_terminals.landing.groups:
     - type: users
@@ -753,7 +735,6 @@ deploy:
   # rendered config's `modules.web_terminals.image_source`.
   image_source: local
 
-data: data
 # Minimum OSPREY release that understands this profile's keys. Builds below it abort.
 requires_osprey_version: '>=2026.8.0'
 # true builds its own services stack; false attaches to another project's.

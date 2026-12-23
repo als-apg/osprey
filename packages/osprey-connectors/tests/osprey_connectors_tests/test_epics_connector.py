@@ -152,6 +152,26 @@ class TestConnect:
         ]
 
     @pytest.mark.asyncio
+    @pytest.mark.usefixtures("clean_epics_env")
+    async def test_a_connector_holds_the_process_for_its_control_target_until_disconnect(
+        self, monkeypatch
+    ):
+        """What makes a connect for another control target refusable while this one lives."""
+        _patch_writes_enabled(monkeypatch, False)
+        install_fake_aioca(monkeypatch)
+
+        connector = EPICSConnector()
+        connector._control_target = "va"
+        await connector.connect({"gateways": {"read_only": {"address": "gw", "port": 5070}}})
+
+        assert connector._ca.holders == [(connector, "va")]
+        assert connector._ca.released == []
+
+        await connector.disconnect()
+
+        assert connector._ca.released == [connector]
+
+    @pytest.mark.asyncio
     @pytest.mark.usefixtures("clean_epics_env", "fake_aioca")
     async def test_name_server_branch_sets_and_clears_env(self, monkeypatch):
         """use_name_server routes via EPICS_CA_NAME_SERVERS and clears CA_ADDR_LIST."""

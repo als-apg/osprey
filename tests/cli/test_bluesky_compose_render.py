@@ -24,13 +24,9 @@ import pytest
 import yaml
 from jinja2 import Environment, FileSystemLoader
 
-from osprey.bluesky_bridge_connection import LANE_KEYS, lane_control_identity
 from osprey.deployment.compose_generator import resolve_upstream_images
-from osprey.deployment.control_identity import (
-    CONTROL_IDENTITY_CONTAINER_DIR,
-    CONTROL_IDENTITY_CONTAINER_PATH,
-)
 from osprey.port_layout import DEFAULT_PORT_BASE, default_port, layout_ports
+from tests._queueserver_context import queueserver_context
 
 # Rooted at the templates/ PROJECT root, not services/, because service
 # templates import the shared axis macros as "services/_*.j2" — the spelling
@@ -40,20 +36,6 @@ _TEMPLATES_ROOT = Path(__file__).resolve().parents[2] / "src" / "osprey" / "temp
 TEMPLATE_DIR = _TEMPLATES_ROOT / "services"
 _LOADER_ROOTS = [str(_TEMPLATES_ROOT), str(TEMPLATE_DIR)]
 BLUESKY_TEMPLATE = "bluesky/docker-compose.yml.j2"
-
-
-def _control_identity_context() -> dict[str, Any]:
-    """The two control-identity keys ``_inject_project_metadata`` injects, for hand-built ctx.
-
-    Every bluesky lane's queueserver renames root to its lane identity before
-    ``start-re-manager`` runs, so the template reads both keys with no fallback:
-    a context without them is not a render any deploy produces.
-    """
-    return {
-        "control_identity_container_path": CONTROL_IDENTITY_CONTAINER_PATH,
-        "control_identity_container_dir": CONTROL_IDENTITY_CONTAINER_DIR,
-        "lane_control_identities": {lane: lane_control_identity(lane) for lane in LANE_KEYS},
-    }
 
 
 def _image_defaults(project_name: str) -> dict[str, str]:
@@ -195,7 +177,7 @@ def _render(
         # ``<key> | default(osprey_ports.<slot>, true)``, so a context without
         # this table is not a render any deploy produces.
         "osprey_ports": layout_ports(DEFAULT_PORT_BASE),
-        **_control_identity_context(),
+        **queueserver_context(),
         **_write_ledger_context(),
     }
     if limits_mount is not None:
@@ -264,16 +246,22 @@ def test_startup_code_is_loaded_as_a_script_never_as_a_module(
     assert "--startup-module" not in argv
 
 
-def test_startup_script_path_is_resolved_from_the_installed_package(
+def test_startup_script_is_staged_from_the_installed_package(
     rendered: dict[str, Any],
 ) -> None:
-    """Hardcoding a site-packages path would break on any interpreter bump and
-    would miss the `--dev` wheel overlay. `$$` is compose's escape for a
-    literal `$`, so the subshell runs in the container, not at render time."""
+    """The manager loads a copy of the installed script, staged in a directory
+    of its own at container start: upstream drops every module loaded from the
+    script's directory once the script has run, and the installed script's
+    directory is the bridge package. Hardcoding a site-packages path would break
+    on any interpreter bump and would miss the `--dev` wheel overlay. `$$` is
+    compose's escape for a literal `$`, so the subshell runs in the container,
+    not at render time."""
     argv = _manager_argv(rendered)
-    assert "$$(python -c" in argv
-    assert "osprey.services.bluesky_bridge.qserver_startup" in argv
-    assert "m.__file__" in argv
+    assert (
+        '--startup-script "$$(python -c '
+        "'from osprey.services.bluesky_bridge.qserver_startup import stage_startup_script; "
+        "print(stage_startup_script())')\""
+    ) in argv
 
 
 def test_queueserver_points_at_the_internal_redis(rendered: dict[str, Any]) -> None:
@@ -431,8 +419,8 @@ def test_document_plane_secrets_do_not_cross_containers(rendered: dict[str, Any]
     bridge = rendered["services"]["bluesky-bridge"]
     queueserver = rendered["services"]["queueserver"]
 
-    assert "./data/.runtime/bluesky_curve/bridge:/app/curve:ro" in bridge["volumes"]
-    assert "./data/.runtime/bluesky_curve/queueserver:/app/curve:ro" in queueserver["volumes"]
+    assert "./var/runtime/bluesky_curve/bridge:/app/curve:ro" in bridge["volumes"]
+    assert "./var/runtime/bluesky_curve/queueserver:/app/curve:ro" in queueserver["volumes"]
     # Neither container can even see the other's certificate directory.
     assert not any("bluesky_curve/queueserver" in str(v) for v in bridge["volumes"])
     assert not any("bluesky_curve/bridge" in str(v) for v in queueserver["volumes"])
@@ -575,33 +563,43 @@ def test_shipped_permissions_pass_upstream_and_admit_catalog_plans() -> None:
     assert sorted(allowed_devices["primary"]) == ["bpm1", "corr1"]
 
 
-def test_shipped_permissions_allow_only_preview_plan() -> None:
+def test_shipped_permissions_allow_only_preview_plan_and_describe_devices() -> None:
     """`function_execute` runs arbitrary callables in the worker namespace,
     outside the plan path and outside the connector's reference monitor, so
-    this must stay closed except for one deliberate, read-only exception.
+    this must stay closed except for two deliberate, read-only exceptions.
 
     Proved with queueserver's own `check_if_function_allowed` rather than by
     reading the YAML shape, so the assertion tracks upstream's actual
     resolution (root-as-preliminary-filter, allow/forbid pattern matching)
-    instead of our assumptions about it. `preview_plan_in_namespace` and
-    `collect_channel_moves` are sibling worker-namespace callables that share
-    `preview_plan`'s prefix; both must stay denied, which also pins that the
-    entry is an exact-match literal, not an unanchored substring or regex."""
+    instead of our assumptions about it. `preview_plan_in_namespace`,
+    `describe_devices_in_namespace` and `walk_launch` are sibling
+    worker-namespace callables that share the allowed names' prefixes; all
+    must stay denied, which also pins that each entry is an exact-match
+    literal, not an unanchored substring or regex."""
     from bluesky_queueserver.manager.profile_ops import (
         check_if_function_allowed,
         load_user_group_permissions,
     )
 
+    from osprey.services.bluesky_bridge import qserver_startup
+
     permissions = load_user_group_permissions(
         str(TEMPLATE_DIR / "bluesky" / "user_group_permissions.yaml")
     )
+    allowed = (qserver_startup.preview_plan, qserver_startup.describe_devices)
+    denied = (
+        qserver_startup.preview_plan_in_namespace,
+        qserver_startup.describe_devices_in_namespace,
+        qserver_startup.walk_launch,
+    )
     for group in ("root", "primary"):
-        assert check_if_function_allowed(
-            "preview_plan", group_name=group, user_group_permissions=permissions
-        )
-        for other in ("preview_plan_in_namespace", "collect_channel_moves"):
+        for function in allowed:
+            assert check_if_function_allowed(
+                function.__name__, group_name=group, user_group_permissions=permissions
+            )
+        for function in denied:
             assert not check_if_function_allowed(
-                other, group_name=group, user_group_permissions=permissions
+                function.__name__, group_name=group, user_group_permissions=permissions
             )
 
 
@@ -897,7 +895,7 @@ def test_redis_image_honours_a_config_override() -> None:
                 "deployed_services": ["bluesky"],
                 "services": {"bluesky": {"redis_image": context_image}},
                 "osprey_ports": layout_ports(DEFAULT_PORT_BASE),
-                **_control_identity_context(),
+                **queueserver_context(),
             }
         )
     )
@@ -1046,7 +1044,7 @@ def test_dev_guard_keys_on_the_build_arg_the_compose_template_passes() -> None:
                 "deployed_services": ["bluesky"],
                 "services": {"bluesky": {}},
                 "osprey_ports": layout_ports(DEFAULT_PORT_BASE),
-                **_control_identity_context(),
+                **queueserver_context(),
                 "dev_mode": True,
             }
         )
@@ -1073,7 +1071,7 @@ def test_dev_guard_keys_on_the_build_arg_the_compose_template_passes() -> None:
                 "deployed_services": ["bluesky"],
                 "services": {"bluesky": {}},
                 "osprey_ports": layout_ports(DEFAULT_PORT_BASE),
-                **_control_identity_context(),
+                **queueserver_context(),
             }
         )
     )

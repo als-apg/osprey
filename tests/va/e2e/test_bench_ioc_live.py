@@ -656,7 +656,7 @@ class TestASwitchToTheBenchMachine:
         assert summary["generation"] == 1
         assert summary["connector_type"] == "epics"
         assert summary["probe_channel"] == PROBE_CHANNEL
-        assert payload["access_details"]["baseline_target"] == "va"
+        assert payload["access_details"]["default_target"] == "va"
         # The evidence, off the wire: the same address, the value only the
         # bench IOC serves.
         assert (await reading(manager, PROBE_CHANNEL)).value == pytest.approx(BENCH_PROBE_VALUE)
@@ -1122,7 +1122,7 @@ class TestWhenTheBenchMachineGoesAway:
             assert roster["summary"]["target"] == "live"
             assert roster["summary"]["generation"] == generation
             assert roster["summary"]["connector_host_alive"] is True
-            assert roster["summary"]["baseline_target"] == "va"
+            assert roster["summary"]["default_target"] == "va"
 
 
 # ---------------------------------------------------------------------------

@@ -16,8 +16,9 @@ from lume.variables import ScalarVariable, Variable
 from osprey_connectors.simulation import composite as composite_module
 from osprey_connectors.simulation.channel_faults import STUCK
 from osprey_connectors.simulation.composite import Composite
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_connectors.simulation.view import REFRESH, SCHEMAS
-from tests._simulator_view import view_channel
+from tests._simulator_view import view_channel, view_record
 from tests.connectors._view_records import activate
 
 PASS, PERIODIC, FAST, EVENT = REFRESH
@@ -36,7 +37,7 @@ class TimedModel(LUMEModel):
     def __init__(self, wiring: list[Mapping[str, Any]], active: Mapping[str, Any]) -> None:
         self._variables: dict[str, Variable] = {}
         self._defaults: dict[str, float] = {}
-        for entry in wiring:
+        for entry in wired_channels(wiring):
             address = str(entry["address"])
             writable = entry.get("direction") == "write"
             self._variables[address] = ScalarVariable(name=address, read_only=not writable)
@@ -155,10 +156,9 @@ def _described(role: str, refresh: str) -> dict[str, Any]:
 
 def _view(path: Path, *, engine: str = "timed", scenarios: list[dict[str, Any]] | None = None):
     wiring = [
-        {"id": "1", "address": "M:REQ", "direction": "write", "default": 0.0}
-        | _described("setpoint", PASS),
-        {"id": "2", "address": "M:FAST", "direction": "read"} | _described("output", FAST),
-        {"id": "3", "address": "M:STEP", "direction": "read"} | _described("output", EVENT),
+        view_record("1", "M:REQ", "write", default=0.0) | _described("setpoint", PASS),
+        view_record("2", "M:FAST", "read") | _described("output", FAST),
+        view_record("3", "M:STEP", "read") | _described("output", EVENT),
     ]
     channels = [
         view_channel("M:REQ", "M", role="setpoint", writable=True),
@@ -167,7 +167,7 @@ def _view(path: Path, *, engine: str = "timed", scenarios: list[dict[str, Any]] 
         view_channel("T:SP", role="setpoint", writable=True),
     ]
     documents = {
-        "served_models.json": {"models": ["M", "texture"]},
+        "simulated_models.json": {"models": ["M", "texture"]},
         "addresses.json": {
             "channels": sorted(channel["address"] for channel in channels),
             "status": ["T:SIM:M:STATUS"],
@@ -178,7 +178,7 @@ def _view(path: Path, *, engine: str = "timed", scenarios: list[dict[str, Any]] 
                 {
                     "name": "M",
                     "engine": engine,
-                    "served": True,
+                    "simulated": True,
                     "settings": {},
                     "deck": None,
                     "wiring": wiring,
@@ -186,7 +186,7 @@ def _view(path: Path, *, engine: str = "timed", scenarios: list[dict[str, Any]] 
                 {
                     "name": "texture",
                     "engine": "texture",
-                    "served": True,
+                    "simulated": True,
                     "settings": {},
                     "deck": None,
                     "wiring": [],
@@ -194,7 +194,7 @@ def _view(path: Path, *, engine: str = "timed", scenarios: list[dict[str, Any]] 
             ],
             "channels": sorted(channels, key=lambda channel: channel["address"]),
         },
-        "seeds.json": {"seeds": {"T:SP": {"nominal": 5.0}}},
+        "behaviours.json": {"behaviours": {"T:SP": {"start": 5.0}}},
         "scenarios.json": {"scenarios": [{"name": "nominal"}, *(scenarios or [])]},
     }
     view = path / "simulator"
@@ -353,7 +353,7 @@ def test_a_rebuild_drops_pending_deadlines_and_advances_the_new_child(tmp_path: 
     assert composite.get("M:FAST") == 0.0
 
 
-def test_a_reset_mid_sequence_is_followed_by_an_advance_and_no_client_write(
+def test_a_reset_mid_sequence_rebuilds_then_advances_and_makes_no_client_write(
     tmp_path: Path,
 ) -> None:
     clock = _Clock()
@@ -365,7 +365,8 @@ def test_a_reset_mid_sequence_is_followed_by_an_advance_and_no_client_write(
 
     composite.reset()
 
-    assert CALLS == [("advance", T0 + 0.2)]
+    assert [called for called, _ in CALLS] == ["build", "advance"]
+    assert CALLS[-1] == ("advance", T0 + 0.2)
     assert composite.next_deadline() is None
     assert composite.get("M:FAST") == 0.0
 
@@ -396,7 +397,7 @@ def test_a_child_without_the_time_contract_is_never_advanced(
     assert composite.next_deadline() is None
     assert composite.emitted() == frozenset()
     assert composite.get("M:FAST") == 0.0
-    assert [called for called, _ in CALLS] == ["build"]
+    assert [called for called, _ in CALLS] == ["build", "build"]
 
 
 # -- without evolve ------------------------------------------------------------
@@ -417,7 +418,7 @@ def test_a_composite_that_does_not_evolve_never_calls_the_time_contract(tmp_path
     assert composite.get("M:REQ") == 4.0
     assert composite.next_deadline() is None
     assert composite.emitted() == frozenset()
-    assert [called for called, _ in CALLS] == ["build", "build"]
+    assert [called for called, _ in CALLS] == ["build", "build", "build"]
 
 
 def test_evolve_is_off_by_default(tmp_path: Path) -> None:

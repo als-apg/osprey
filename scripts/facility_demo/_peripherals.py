@@ -34,6 +34,8 @@ from typing import Any
 
 import _tree
 
+from osprey_facility import source_tree
+
 SECTORS = range(1, 13)
 
 #: The facility-added device classes, each the child of a vocabulary class.
@@ -317,12 +319,12 @@ def _ion_pumps() -> tuple[list, list, dict]:
                 ),
             ]
             pressure = _ion_pump_pressure_torr(n)
-            seeds[f"{head}:CURRENT:RB"] = {"nominal": round(pressure * 1e9 * 0.8, 3)}
-            seeds[f"{head}:PRESSURE:RB"] = {"nominal": pressure, "clamp": [0.0, None]}
-            seeds[f"{head}:STATUS:FAULT"] = {"nominal": "FALSE"}
-            seeds[f"{head}:STATUS:ON"] = {"nominal": "TRUE"}
-            seeds[f"{head}:VOLTAGE:RB"] = {"nominal": 5.0}
-            seeds[f"{head}:VOLTAGE:SP"] = {"nominal": 5.0}
+            seeds[f"{head}:CURRENT:RB"] = {"start": round(pressure * 1e9 * 0.8, 3)}
+            seeds[f"{head}:PRESSURE:RB"] = {"start": pressure, "clamp": [0.0, None]}
+            seeds[f"{head}:STATUS:FAULT"] = {"start": "FALSE"}
+            seeds[f"{head}:STATUS:ON"] = {"start": "TRUE"}
+            seeds[f"{head}:VOLTAGE:RB"] = {"start": 5.0}
+            seeds[f"{head}:VOLTAGE:SP"] = {"start": 5.0}
     return devices, channels, seeds
 
 
@@ -405,11 +407,11 @@ def _gauges() -> tuple[list, list, dict]:
             ]
             torr = 3.2e-10 if where == "arc" else 5.5e-10
             torr = round(torr * (1 + 0.15 * math.sin(2.3 * sector + len(name))), 13)
-            seeds[f"{head}:PRESSURE:RB"] = {"nominal": torr, "clamp": [0.0, None]}
-            seeds[f"{head}:RESET:SP"] = {"nominal": "FALSE"}
-            seeds[f"{head}:STATUS:ON"] = {"nominal": "TRUE"}
-            seeds[f"{head}:STATUS:TRIP"] = {"nominal": "FALSE"}
-            seeds[f"{head}:STATUS:VALID"] = {"nominal": "TRUE"}
+            seeds[f"{head}:PRESSURE:RB"] = {"start": torr, "clamp": [0.0, None]}
+            seeds[f"{head}:RESET:SP"] = {"start": "FALSE"}
+            seeds[f"{head}:STATUS:ON"] = {"start": "TRUE"}
+            seeds[f"{head}:STATUS:TRIP"] = {"start": "FALSE"}
+            seeds[f"{head}:STATUS:VALID"] = {"start": "TRUE"}
     return devices, channels, seeds
 
 
@@ -514,17 +516,17 @@ def _valves() -> tuple[list, list, dict]:
                     value_type="bool",
                 ),
             ]
-            seeds[f"{head}:CONTROL:CLOSE"] = {"nominal": "TRUE"}
-            seeds[f"{head}:CONTROL:OPEN"] = {"nominal": "TRUE"}
-            seeds[f"{head}:OPEN:SP"] = {"nominal": "TRUE"}
+            seeds[f"{head}:CONTROL:CLOSE"] = {"start": "TRUE"}
+            seeds[f"{head}:CONTROL:OPEN"] = {"start": "TRUE"}
+            seeds[f"{head}:OPEN:SP"] = {"start": "TRUE"}
             seeds[f"{head}:POSITION:CLOSED"] = {
-                "nominal": "FALSE",
+                "start": "FALSE",
                 "gate": {"inputs": {f"{head}:POSITION:OPEN": "FALSE"}, "gated": "TRUE"},
             }
-            seeds[f"{head}:POSITION:OPEN"] = {"nominal": "TRUE"}
-            seeds[f"{head}:STATUS:FAULT"] = {"nominal": "FALSE"}
-            seeds[f"{head}:STATUS:MOVING"] = {"nominal": "FALSE"}
-            seeds[f"{head}:STATUS:READY"] = {"nominal": "TRUE"}
+            seeds[f"{head}:POSITION:OPEN"] = {"start": "TRUE"}
+            seeds[f"{head}:STATUS:FAULT"] = {"start": "FALSE"}
+            seeds[f"{head}:STATUS:MOVING"] = {"start": "FALSE"}
+            seeds[f"{head}:STATUS:READY"] = {"start": "TRUE"}
     return devices, channels, seeds
 
 
@@ -619,11 +621,11 @@ def _insertion_devices() -> tuple[list, list, dict]:
                 value_type="bool",
             ),
         ]
-        seeds[f"{head}:FF:ENABLE"] = {"nominal": "TRUE"}
-        seeds[f"{head}:GAP:RB"] = {"nominal": gap}
-        seeds[f"{head}:GAP:SP"] = {"nominal": gap}
-        seeds[f"{head}:STATUS:GRANT"] = {"nominal": "TRUE" if grant else "FALSE"}
-        seeds[f"{head}:STATUS:MOVING"] = {"nominal": "FALSE"}
+        seeds[f"{head}:FF:ENABLE"] = {"start": "TRUE"}
+        seeds[f"{head}:GAP:RB"] = {"start": gap}
+        seeds[f"{head}:GAP:SP"] = {"start": gap}
+        seeds[f"{head}:STATUS:GRANT"] = {"start": "TRUE" if grant else "FALSE"}
+        seeds[f"{head}:STATUS:MOVING"] = {"start": "FALSE"}
         if epu:
             channels += [
                 _channel(
@@ -645,8 +647,8 @@ def _insertion_devices() -> tuple[list, list, dict]:
                     pair=f"{head}:OFFSET:RB",
                 ),
             ]
-            seeds[f"{head}:OFFSET:RB"] = {"nominal": offset}
-            seeds[f"{head}:OFFSET:SP"] = {"nominal": offset}
+            seeds[f"{head}:OFFSET:RB"] = {"start": offset}
+            seeds[f"{head}:OFFSET:SP"] = {"start": offset}
     return devices, channels, seeds
 
 
@@ -693,7 +695,7 @@ def _shutters() -> tuple[list, list, dict]:
                 )
             )
             closed = n % CLOSED_SHUTTER_EVERY == 0
-            seeds[address] = {"nominal": "FALSE" if closed else "TRUE"}
+            seeds[address] = {"start": "FALSE" if closed else "TRUE"}
     return devices, channels, seeds
 
 
@@ -763,9 +765,9 @@ def _thermocouples() -> tuple[list, list, dict]:
                     precision=1,
                 ),
             ]
-            seeds[f"{head}:LIMIT:RB"] = {"nominal": TC_LIMIT_C}
-            seeds[f"{head}:STATUS:OVERTEMP"] = {"nominal": "FALSE"}
-            seeds[f"{head}:TEMPERATURE:RB"] = {"nominal": _tc_temperature(name)}
+            seeds[f"{head}:LIMIT:RB"] = {"start": TC_LIMIT_C}
+            seeds[f"{head}:STATUS:OVERTEMP"] = {"start": "FALSE"}
+            seeds[f"{head}:TEMPERATURE:RB"] = {"start": _tc_temperature(name)}
     return devices, channels, seeds
 
 
@@ -844,11 +846,11 @@ def _scrapers() -> tuple[list, list, dict]:
                 value_type="bool",
             ),
         ]
-        seeds[f"{head}:POSITION:RB"] = {"nominal": insertion}
-        seeds[f"{head}:POSITION:SP"] = {"nominal": insertion}
-        seeds[f"{head}:STATUS:HOMED"] = {"nominal": "TRUE"}
-        seeds[f"{head}:STATUS:LIMIT"] = {"nominal": "FALSE"}
-        seeds[f"{head}:STATUS:MOVING"] = {"nominal": "FALSE"}
+        seeds[f"{head}:POSITION:RB"] = {"start": insertion}
+        seeds[f"{head}:POSITION:SP"] = {"start": insertion}
+        seeds[f"{head}:STATUS:HOMED"] = {"start": "TRUE"}
+        seeds[f"{head}:STATUS:LIMIT"] = {"start": "FALSE"}
+        seeds[f"{head}:STATUS:MOVING"] = {"start": "FALSE"}
     return devices, channels, seeds
 
 
@@ -882,7 +884,7 @@ def _tunnel() -> tuple[list, list, dict]:
                 precision=1,
             )
         )
-        seeds[address] = {"nominal": round(24.2 + 0.6 * math.sin(0.9 * sector), 2)}
+        seeds[address] = {"start": round(24.2 + 0.6 * math.sin(0.9 * sector), 2)}
     for sector in AHU_SECTORS:
         device = f"SR/AHU{sector:02d}"
         address = f"SR:ENV:AHU:{sector:02d}:VALVE:RB"
@@ -907,7 +909,7 @@ def _tunnel() -> tuple[list, list, dict]:
                 precision=0,
             )
         )
-        seeds[address] = {"nominal": round(45.0 + 12.0 * math.sin(1.1 * sector), 1)}
+        seeds[address] = {"start": round(45.0 + 12.0 * math.sin(1.1 * sector), 1)}
     return devices, channels, seeds
 
 
@@ -992,13 +994,13 @@ def _harmonic_cavities() -> tuple[list, list, dict]:
             ),
         ]
         tuner = round(12.4 + 0.7 * n, 2)
-        seeds[f"{head}:FLOW:RB"] = {"nominal": round(18.5 + 0.6 * n, 1)}
-        seeds[f"{head}:POWER:RB"] = {"nominal": round(4.2 + 0.4 * n, 1)}
-        seeds[f"{head}:STATUS:LOOP"] = {"nominal": "TRUE"}
-        seeds[f"{head}:STATUS:TEMP_OK"] = {"nominal": "TRUE"}
-        seeds[f"{head}:TEMPERATURE:RB"] = {"nominal": round(36.0 + 0.8 * n, 1)}
-        seeds[f"{head}:TUNER:RB"] = {"nominal": tuner}
-        seeds[f"{head}:TUNER:SP"] = {"nominal": tuner}
+        seeds[f"{head}:FLOW:RB"] = {"start": round(18.5 + 0.6 * n, 1)}
+        seeds[f"{head}:POWER:RB"] = {"start": round(4.2 + 0.4 * n, 1)}
+        seeds[f"{head}:STATUS:LOOP"] = {"start": "TRUE"}
+        seeds[f"{head}:STATUS:TEMP_OK"] = {"start": "TRUE"}
+        seeds[f"{head}:TEMPERATURE:RB"] = {"start": round(36.0 + 0.8 * n, 1)}
+        seeds[f"{head}:TUNER:RB"] = {"start": tuner}
+        seeds[f"{head}:TUNER:SP"] = {"start": tuner}
     return devices, channels, seeds
 
 
@@ -1021,7 +1023,7 @@ def _septa() -> tuple[list, list, dict]:
                 value_type="int",
             )
         )
-        seeds[address] = {"nominal": INTERLOCK_HEALTHY}
+        seeds[address] = {"start": INTERLOCK_HEALTHY}
     return [], channels, seeds
 
 
@@ -1050,7 +1052,7 @@ def radiation_seeds() -> dict[str, dict[str, Any]]:
         gamma = GAMMA_MREM_PER_HR[sector]
         for kind, rate in (("GAMMA", gamma), ("NEUTRON", round(gamma * NEUTRON_FRACTION, 3))):
             for tail in ("INST", "AVG_1MIN", "AVG_1HR"):
-                out[f"SR:DIAG:{kind}:{n:02d}:DOSE_RATE:{tail}"] = {"nominal": rate}
+                out[f"SR:DIAG:{kind}:{n:02d}:DOSE_RATE:{tail}"] = {"start": rate}
     return out
 
 
@@ -1153,8 +1155,8 @@ def write_sources(tree: Path) -> None:
     """Merge the peripherals into the facility tree ``tree``.
 
     The devices, channels and groups go into ``records/``, the facility-added classes
-    into ``classes.yaml`` (written whole), and each channel's ``nominal`` (and the
-    valves' closed-switch ``gate``) into ``seeds.yaml``; the radiation monitors move to
+    into ``vocabulary/classes.yaml`` (written whole), and each channel's ``nominal`` (and
+    the valves' closed-switch ``gate``) into ``simulation/behaviours.yaml``; the radiation monitors move to
     their sectors. Every other record keeps its text.
     """
     import _injector
@@ -1177,8 +1179,9 @@ def write_sources(tree: Path) -> None:
         "id",
         ordered=True,
     )
-    (tree / "classes.yaml").write_text(_tree.dump(list(CLASSES)), encoding="utf-8")
-    committed = _injector.reseed.load(tree / "seeds.yaml")
+    (tree / source_tree.path("classes")).write_text(_tree.dump(list(CLASSES)), encoding="utf-8")
+    seeds_path = tree / source_tree.path("behaviours")
+    committed = _injector.reseed.load(seeds_path)
     for address, entry in seeds.items():
         kept = {k: v for k, v in committed.get(address, {}).items() if k not in entry}
         committed[address] = {**kept, **entry}
@@ -1191,4 +1194,4 @@ def write_sources(tree: Path) -> None:
         for address in sorted(committed)
         if committed[address]
     }
-    (tree / "seeds.yaml").write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
+    seeds_path.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")

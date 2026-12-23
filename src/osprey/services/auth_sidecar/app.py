@@ -169,6 +169,17 @@ class ThrottleParameters(TypedDict):
     forget_after: float
 
 
+ENV_LANDING_CONTEXT = "OSPREY_AUTH_LANDING_CONTEXT"
+"""Where the landing page's build-time context sits inside the container.
+
+Set only when the deployment renders ``landing.visibility: signed_in``: the
+build writes the context the static landing page was rendered from (groups,
+notices, footer, theme) to a file it mounts read-only, and names that file
+here. Its presence is the switch. Unset, the sidecar serves no landing page and
+the card logins answer as they always have.
+"""
+
+
 ENV_WEB_THEME = "OSPREY_WEB_THEME"
 ENV_WEB_APP_NAME = "OSPREY_WEB_APP_NAME"
 """What the login page wears, in the deployment's own vocabulary.
@@ -292,7 +303,7 @@ _FALSE_VALUES = frozenset({"0", "false", "no", "off"})
 # and *only* that case is skipped: an ImportError raised from inside a module
 # that does exist propagates, so a broken route can never degrade into a
 # silently missing one.
-_ROUTE_MODULES = ("verify", "history", "login", "logout", "oidc", "entry")
+_ROUTE_MODULES = ("verify", "history", "login", "logout", "oidc", "entry", "home")
 _ROUTES_PACKAGE = f"{__package__}.routes"
 
 
@@ -523,6 +534,9 @@ class AuthSettings:
             default.
         web_app_name: The facility name shown above the login page's wordmark.
             Empty when the deployment names none.
+        landing_context_path: The landing context file named by
+            :data:`ENV_LANDING_CONTEXT`, or ``""`` when the landing page is
+            public. Non-empty means the landing page sits behind sign-in.
         throttle_initial_delay: The login throttle's first window after a
             wrong password, seconds; the audit-ledger window does not read it.
         throttle_multiplier: The login throttle's growth factor per further
@@ -582,6 +596,7 @@ class AuthSettings:
     reader_subjects: Mapping[str, str] = field(default_factory=dict)
     web_theme: str = ""
     web_app_name: str = ""
+    landing_context_path: str = ""
     throttle_initial_delay: float = DEFAULT_INITIAL_DELAY
     throttle_multiplier: float = DEFAULT_MULTIPLIER
     throttle_max_delay: float = DEFAULT_MAX_DELAY
@@ -694,6 +709,7 @@ class AuthSettings:
             reader_subjects=reader_subjects,
             web_theme=(source.get(ENV_WEB_THEME) or "").strip(),
             web_app_name=(source.get(ENV_WEB_APP_NAME) or "").strip(),
+            landing_context_path=(source.get(ENV_LANDING_CONTEXT) or "").strip(),
             throttle_initial_delay=_throttle_number(
                 source.get(ENV_THROTTLE_INITIAL_DELAY), DEFAULT_INITIAL_DELAY
             ),

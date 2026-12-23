@@ -41,12 +41,12 @@ Ctrl-C (or `docker stop`) shuts the IOC down cleanly.
 
 - **Bind-mount the render's data root `build/data/`** to `/data` in the
   container. The IOC serves the simulator view at `/data/simulator/`
-  (`VA_DATA_DIR` names a different root): `served_models.json`,
-  `addresses.json`, `variables.json`, `seeds.json`, `scenarios.json` and the
+  (`VA_DATA_DIR` names a different root): `simulated_models.json`,
+  `addresses.json`, `variables.json`, `behaviours.json`, `scenarios.json` and the
   decks of the lattice-backed models, re-rendered from the project's
-  `data/facility/` on every build. Read-only; the IOC never writes it, and a
+  `facility/` on every build. Read-only; the IOC never writes it, and a
   missing view file refuses the boot by its path.
-- **Set `VA_INSTANCE`** to `virtual_accelerator` or `live_standin`.
+- **Set `VA_INSTANCE`** to `virtual_accelerator` or `standin`.
   **Required** — a missing or unknown value refuses the boot. The value is
   written into the composite's log records and the model RPC's `status`
   reply. The compose blocks `osprey build` renders set it on each instance.
@@ -57,19 +57,32 @@ Ctrl-C (or `docker stop`) shuts the IOC down cleanly.
   never the single file:** `sim apply` atomic-renames a new `active_scenarios`
   into place, and a directory mount lets that inode swap through, so the
   composite sees the change on its next pass with no restart. With
-  `VA_STATE_DIR` unset the IOC serves `nominal` alone.
+  `VA_STATE_DIR` unset the IOC serves `nominal` alone. The live stand-in has
+  a scenario set of its own: mount `var/agent_data/simulation/standin/` for
+  it, at the same container path.
 - **Bind-mount the repo's `var/simulator/`** read-write to `/var/simulator`
   for the virtual accelerator, or `var/simulator/standin/` for the live
   stand-in. It is the one directory the IOC writes: the composite appends each
   physics model's log records to `<model>.log` there, so a reader tells the
   two machines apart by where a record sits.
-- **`VA_POLL_INTERVAL_S`** is the period of the runner's own passes, in
-  seconds, greater than zero (the compose block fills it from
+- **`VA_TICK_S`** is the pause between the runner's periodic
+  passes, in seconds, greater than zero (the compose block fills it from
   `simulation.tick_s`); unset, the default tick applies.
-  **`VA_FAST_INTERVAL_S`** is the fast period of the timed passes between
+  **`VA_FAST_TICK_S`** is the fast period of the timed passes between
   ticks, in seconds, greater than zero (filled from `simulation.fast_tick_s`);
   unset, the default `0.1` applies. **`VA_MODEL_WRITE_TOKEN`**
   arms model RPC writes; unset refuses them.
+- **`VA_TRANSPORTS`** names the transports served: `ca,pva`, the default, or
+  `ca` for Channel Access alone, which creates no PVAccess server and so
+  serves no model RPC. Any other value refuses the boot.
+- **`VA_PUT_RECORD`** names a file every Channel Access put is recorded in:
+  one line when the put arrives, with the value received, and one with its
+  verdict and the value applied, so a refused put shows as a refusal although
+  its client was told the put succeeded. A refused put carries no applied
+  value. A PVAccess put is not recorded, and the record's header says so. **`VA_PUT_RECORD_MARKER`** names the
+  address whose puts set the marker state each line carries. Unset, the
+  default, nothing is recorded. The compose block does not pass either: a
+  test harness that starts the IOC itself sets them.
 - **Port `5064/tcp`**, Channel Access name-server mode
   (`EPICS_CA_NAME_SERVERS=<host>:5064`, `EPICS_CA_AUTO_ADDR_LIST=NO` on the
   connecting client) — the one host↔container CA configuration proven to
@@ -104,7 +117,7 @@ Ctrl-C (or `docker stop`) shuts the IOC down cleanly.
 Every channel of the simulator view's `addresses.json`, and one status channel
 per served physics model, on Channel Access and PVAccess; the container has no
 namespace of its own. Which models are served is the view's
-`served_models.json`, from the profile's `simulation.models`.
+`simulated_models.json`, from the profile's `simulation.models`.
 
 ## Image contents and why they're pinned this way
 
@@ -169,6 +182,14 @@ report and would fail outright. The host resolves the version and passes it as
 container. A build that omits the arg still succeeds but honestly reports an
 unknown version rather than a plausible wrong one.
 
+`osprey-connectors` and `osprey-facility` release on their own calendar tags,
+and the framework requires each at a floor on that stream, so each needs its
+own number: `--build-arg OSPREY_CONNECTORS_VERSION=...` and
+`--build-arg OSPREY_FACILITY_VERSION=...`, as printed by
+`scripts/va/member_version.py osprey-connectors` and
+`scripts/va/member_version.py osprey-facility`. The build refuses to start the
+member install without them.
+
 The VA modules under `src/osprey/services/virtual_accelerator/` ship with the
 `src/` copy and the `osprey-connectors` workspace member with the `packages/`
 copy, both of which the `Containerfile` installs, so no extra copy step exists.
@@ -185,7 +206,7 @@ scripts/va/build_and_boot_check.sh [--tag TAG] [DATA_ROOT]
 
 Stages the build context, builds the image and boots a container serving a
 simulator view. `DATA_ROOT` is a render's data root, `<project>/build/data`;
-the script refuses one without `simulator/served_models.json`. With no
+the script refuses one without `simulator/simulated_models.json`. With no
 `DATA_ROOT` it renders the demo view from the packaged example facility,
 `src/osprey/templates/facilities/example`, the way `osprey build` does. Either
 way it serves a copy of the view under the `still` scenario, so a served

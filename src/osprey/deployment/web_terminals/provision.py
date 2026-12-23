@@ -34,7 +34,9 @@ from osprey.deployment.compose_generator import (
     compose_provider_env,
     control_target_tree_dir,
     derived_compose_dirs,
+    ensure_canopy_screen_set_dirs,
     ensure_control_target_dir,
+    ensure_settings_changes_dirs,
     ensure_shared_corpus_dir,
     ensure_spool_dir,
     ensure_state_dir,
@@ -44,6 +46,7 @@ from osprey.deployment.compose_generator import (
     resolve_repo_root,
 )
 from osprey.deployment.compose_watch import watched_compose_up
+from osprey.deployment.image_pull import run_pulling
 from osprey.deployment.runtime_helper import (
     ComposeProvider,
     get_container_image_id,
@@ -295,8 +298,8 @@ def render_problem(config: dict, repo_root: Path | str) -> str | None:
 #:   where the answer would decide something. "Cannot tell" is not "harmless"
 #:   on the one path where the answer is about to become a running container.
 #: * ``auth_seeded_password`` — a login that still accepts a password the
-#:   profile publishes, on an origin browsers reach from somewhere other than
-#:   this machine.
+#:   profile publishes, or its own username, on an origin browsers reach from
+#:   somewhere other than this machine.
 _UP_BLOCKING_LINT_CODES = frozenset(
     {
         "web_terminals.shared_card_privileged",
@@ -651,7 +654,8 @@ def _report_unshown_mints(credentials: AuthCredentialsResult) -> None:
         f"and only the hash is stored in {credentials.env_auth_path}",
         "set a password you choose with `osprey users passwd <user>`, or put "
         "OSPREY_AUTH_PW_<USER> in .env before the first deploy and it will be hashed "
-        "in instead of a random one being minted",
+        "in instead of a random one being minted (a `password:` on the user's "
+        "roster entry does the same with a published one)",
     )
 
 
@@ -1396,7 +1400,16 @@ def _force_recreate_services(
     """
     cmd = web_cmd + ["up", "-d", "--force-recreate", *services]
     logger.debug(f"Running command:\n    {' '.join(cmd)}")
-    run_captured(cmd, env=run_env, spool_name="compose-force-recreate", repo_root=repo_root)
+    # Safe to run again: Docker Compose makes every image present before it
+    # recreates anything, so an attempt the registry failed left the services
+    # as they were; a provider that had recreated one already recreates it
+    # once more.
+    run_pulling(
+        cmd,
+        functools.partial(
+            run_captured, env=run_env, spool_name="compose-force-recreate", repo_root=repo_root
+        ),
+    )
     _report_step(f"recreated {', '.join(services)}")
 
 
@@ -1630,6 +1643,17 @@ def deploy_up_web_terminals(
         ensure_spool_dir(repo_root, identity, relative_to=repo_root)
         ensure_state_dir(repo_root, identity, relative_to=repo_root)
 
+    # The settings-change request store, and each roster login's two
+    # directories in it: every terminal binds its own, an admin's binds the
+    # sides whole.
+    ensure_settings_changes_dirs(repo_root, _roster_identities(config), relative_to=repo_root)
+
+    # The screen sets the profile declares: every terminal that shows the
+    # screen viewer binds each one read-only, and podman refuses a bind whose
+    # source is missing. The start verbs are as-built, so a directory removed
+    # since the build is made again here.
+    ensure_canopy_screen_set_dirs(repo_root, config)
+
     # The control-context tree, and one directory in it per roster user: the
     # other per-identity bind this stack is about to declare, provisioned here
     # for the same reason and at the same point as the spool and state
@@ -1775,12 +1799,16 @@ def deploy_up_web_terminals(
         services_cmd.append("-d")
         logger.debug(f"Running command:\n    {' '.join(services_cmd)}")
         with watched_compose_up(services_cmd, config=config, env=run_env) as bounds:
-            run_captured(
+            run_pulling(
                 services_cmd,
-                env=run_env,
-                spool_name="compose-services-up",
-                repo_root=repo_root,
-                **bounds,
+                functools.partial(
+                    run_captured,
+                    env=run_env,
+                    spool_name="compose-services-up",
+                    repo_root=repo_root,
+                    **bounds,
+                ),
+                timeout=bounds.get("timeout"),
             )
         _report_step("backend services started")
 
@@ -1806,14 +1834,27 @@ def deploy_up_web_terminals(
         # to add; never run `pull` unconditionally here again.
         pull_cmd = web_cmd + ["pull"]
         logger.debug(f"Running command:\n    {' '.join(pull_cmd)}")
-        run_captured(pull_cmd, env=run_env, spool_name="compose-web-pull", repo_root=repo_root)
+        run_pulling(
+            pull_cmd,
+            functools.partial(
+                run_captured, env=run_env, spool_name="compose-web-pull", repo_root=repo_root
+            ),
+        )
         _report_step("pulled web-terminal images")
 
     up_cmd = web_cmd + ["up", "-d"]
     logger.debug(f"Running command:\n    {' '.join(up_cmd)}")
     with watched_compose_up(up_cmd, config=config, env=run_env) as bounds:
-        run_captured(
-            up_cmd, env=run_env, spool_name="compose-web-up", repo_root=repo_root, **bounds
+        run_pulling(
+            up_cmd,
+            functools.partial(
+                run_captured,
+                env=run_env,
+                spool_name="compose-web-up",
+                repo_root=repo_root,
+                **bounds,
+            ),
+            timeout=bounds.get("timeout"),
         )
     _report_step("web-terminal stack started")
 

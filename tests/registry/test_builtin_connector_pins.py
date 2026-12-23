@@ -24,7 +24,7 @@ Pinning those lists to the factory tuples is what carries a new built-in from
 the factory into every text that enumerates them.
 
 A name in one table and not the other is therefore not a tidiness problem: it
-is a connector that works on some entry points and not others. ``live_standin``
+is a connector that works on some entry points and not others. ``standin``
 was exactly that — registered by the factory's tuple since the stand-in shipped
 as a third control target, absent from the provider, and so unreachable from
 any sandbox stamped ``OSPREY_CONTROL_TARGET=standin``.
@@ -87,7 +87,7 @@ class TestBuiltinConnectorParity:
 
     def test_the_stand_in_is_among_them(self) -> None:
         """Named on its own, so the parity pin cannot go green while empty."""
-        assert types.LIVE_STANDIN in _provider_names("control_system")
+        assert types.STANDIN in _provider_names("control_system")
 
     def test_the_stand_in_entry_names_the_epics_connector(self) -> None:
         """Served by ``EPICSConnector``, keyed apart from ``epics``.
@@ -98,7 +98,7 @@ class TestBuiltinConnectorParity:
         out of it. An entry named ``epics`` would hand the stand-in the
         facility's authored block and the facility's arming.
         """
-        entry = _provider_entry(types.LIVE_STANDIN)
+        entry = _provider_entry(types.STANDIN)
 
         assert entry.connector_type == "control_system"
         assert entry.module_path == "osprey_connectors.control_system._epics_connector"
@@ -106,18 +106,37 @@ class TestBuiltinConnectorParity:
         assert entry.name != types.EPICS
 
     def test_the_provider_entry_loads_the_class_the_factory_registers(self) -> None:
-        """The lazy module path/class name pair actually resolves, and to the
-        same class ``register_builtin_connectors()`` puts under that key."""
-        import importlib
-
-        entry = _provider_entry(types.LIVE_STANDIN)
-        loaded = getattr(importlib.import_module(entry.module_path), entry.class_name)
+        """The entry's loader resolves, and to the same class
+        ``register_builtin_connectors()`` puts under that key."""
+        entry = _provider_entry(types.STANDIN)
+        assert entry.loader is not None
+        loaded = entry.loader()
 
         with isolated_connector_registries(clear=True):
             from osprey_connectors.factory import register_builtin_connectors
 
             register_builtin_connectors()
-            assert ConnectorFactory._control_system_connectors[types.LIVE_STANDIN] is loaded
+            assert ConnectorFactory._control_system_connectors[types.STANDIN] is loaded
+
+    def test_every_entry_loads_the_class_its_names_describe(self) -> None:
+        """The relayed module path and class name (export, debug log) are the
+        loaded class's own, row by row."""
+        entries = FrameworkRegistryProvider().get_registry_config().connectors
+
+        assert entries
+        for entry in entries:
+            assert entry.loader is not None, entry.name
+            loaded = entry.loader()
+            assert (loaded.__module__, loaded.__name__) == (entry.module_path, entry.class_name)
+
+    def test_an_entry_survives_a_pickle_round_trip_equal(self) -> None:
+        """The loader is a bound method, compared by identity; it is not part of
+        the registration's value."""
+        import pickle
+
+        entry = _provider_entry(types.EPICS)
+
+        assert pickle.loads(pickle.dumps(entry)) == entry
 
 
 class TestChoiceListsMatchTheFactoryBuiltins:
@@ -140,7 +159,7 @@ class TestChoiceListsMatchTheFactoryBuiltins:
         stand-in is settable and not initable.
         """
         assert set(_BUILTIN_CONTROL_SYSTEMS) - set(types.CLI_CONTROL_SYSTEM_TYPES) == {
-            types.LIVE_STANDIN
+            types.STANDIN
         }
 
 
@@ -182,8 +201,8 @@ class TestRegistryInitializationRegistersTheStandIn:
         """The bug: the sandbox's own setup step leaves the type unregistered."""
         from osprey_connectors.control_system._epics_connector import EPICSConnector
 
-        assert types.LIVE_STANDIN in ConnectorFactory.list_control_systems()
-        assert ConnectorFactory._control_system_connectors[types.LIVE_STANDIN] is EPICSConnector
+        assert types.STANDIN in ConnectorFactory.list_control_systems()
+        assert ConnectorFactory._control_system_connectors[types.STANDIN] is EPICSConnector
 
     @pytest.mark.usefixtures("framework_registry")
     def test_every_builtin_control_system_is_registered(self) -> None:
@@ -194,9 +213,9 @@ class TestRegistryInitializationRegistersTheStandIn:
     @pytest.mark.usefixtures("framework_registry")
     @pytest.mark.asyncio
     async def test_the_stand_in_resolves_after_initialize_registry(self) -> None:
-        """Resolving ``live_standin`` succeeds, and is stamped with its own type.
+        """Resolving ``standin`` succeeds, and is stamped with its own type.
 
-        Previously this raised ``Unknown control system type: 'live_standin'``
+        Previously this raised ``Unknown control system type: 'standin'``
         before any posture was read, which is what a run stamped
         ``OSPREY_CONTROL_TARGET=standin`` died on.
         """
@@ -206,17 +225,113 @@ class TestRegistryInitializationRegistersTheStandIn:
         # and opens no CA context, so nothing here reaches a network.
         connector = await ConnectorFactory.create_control_system_connector(
             {
-                "type": types.LIVE_STANDIN,
-                "connector": {types.LIVE_STANDIN: {"timeout_s": 1.0}},
+                "type": types.STANDIN,
+                "connector": {types.STANDIN: {"timeout_s": 1.0}},
             },
             control_target=types.TARGET_STANDIN,
         )
 
         assert isinstance(connector, EPICSConnector)
-        assert connector._connector_type == types.LIVE_STANDIN
+        assert connector._connector_type == types.STANDIN
         assert connector._control_target == types.TARGET_STANDIN
 
         await connector.disconnect()
+
+
+def _private_connectors_module(name: str) -> bool:
+    """Whether *name* is a module inside ``osprey_connectors`` with a private component."""
+    parts = name.split(".")
+    return parts[0] == "osprey_connectors" and any(part.startswith("_") for part in parts[1:])
+
+
+class TestBuiltinRegistrationImportsNoPrivateModule:
+    """The framework reaches the built-in classes through the connectors' public table.
+
+    The modules the built-ins live in are private to ``osprey-connectors`` and are
+    not forwarded when its implementation moves, so the registry must not import
+    them by path; ``BuiltinConnector.load()`` is the public way to the class.
+
+    Observed on the import calls themselves, attributed to their caller: the
+    connectors package importing its own modules inside ``load()`` is expected,
+    and whether a module is already in ``sys.modules`` depends on what ran earlier
+    on the worker, so a ``sys.modules`` diff could not tell the two apart.
+    """
+
+    def test_initialize_connectors_imports_no_private_connectors_module(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Both spellings are watched: ``importlib.import_module`` and
+        ``__import__`` (which an ``import`` statement also goes through)."""
+        import builtins
+        import importlib
+        import sys
+
+        from osprey.registry.initializers import initialize_connectors
+
+        real_import_module = importlib.import_module
+        real_import = builtins.__import__
+        framework_private_imports: list[tuple[str, str]] = []
+
+        def record(names: list[str]) -> None:
+            caller = sys._getframe(2).f_globals.get("__name__", "")
+            if caller.startswith("osprey_connectors"):
+                return
+            framework_private_imports.extend(
+                (caller, name) for name in names if _private_connectors_module(name)
+            )
+
+        def spy_import_module(name: str, package: str | None = None):
+            record([name])
+            return real_import_module(name, package)
+
+        def spy_import(name, globals=None, locals=None, fromlist=(), level=0):
+            if level == 0:
+                record([name, *(f"{name}.{item}" for item in fromlist or ())])
+            return real_import(name, globals, locals, fromlist, level)
+
+        monkeypatch.setattr(importlib, "import_module", spy_import_module)
+        monkeypatch.setattr(builtins, "__import__", spy_import)
+        config = FrameworkRegistryProvider().get_registry_config()
+
+        with isolated_connector_registries(clear=True):
+            initialize_connectors(config=config, registries={}, excluded_provider_names=[])
+            registered = {
+                **ConnectorFactory._control_system_connectors,
+                **ConnectorFactory._archiver_connectors,
+            }
+        monkeypatch.undo()
+
+        assert framework_private_imports == []
+        shipped = factory.BUILTIN_CONNECTORS
+        assert {b.name: registered.get(b.name) for b in shipped} == {
+            b.name: b.load() for b in shipped
+        }
+
+    def test_a_loader_that_disagrees_with_the_names_is_refused(self) -> None:
+        """A registration derived from a built-in keeps its loader; renaming its
+        module path and class must not register the built-in class silently."""
+        import dataclasses
+
+        from osprey.registry.base import RegistryConfig
+        from osprey.registry.initializers import initialize_connectors
+        from osprey_connectors.errors import RegistryError
+
+        derived = dataclasses.replace(
+            _provider_entry(types.EPICS),
+            name="app_conn",
+            module_path="app.mod",
+            class_name="AppConn",
+        )
+
+        with (
+            isolated_connector_registries(clear=True),
+            pytest.raises(RegistryError, match="EPICSConnector.*app\\.mod\\.AppConn"),
+        ):
+            initialize_connectors(
+                config=RegistryConfig(connectors=[derived]),
+                registries={},
+                excluded_provider_names=[],
+            )
 
 
 class TestProviderSeesOnlyTheTwoConnectorKinds:

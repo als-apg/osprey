@@ -63,7 +63,6 @@ def _profile(deploy: dict[str, Any] | None, config: dict[str, Any] | None) -> di
         "name": "Demo",
         "project_name": "demo",
         "extends": "hello-world",
-        "data": "data",
     }
     if deploy is not None:
         raw["deploy"] = deploy
@@ -94,10 +93,10 @@ def test_the_registry_default_is_propagated_just_as_explicitly() -> None:
     deploy = _parsed(DEPLOY_BLOCK)
     config = {"modules.web_terminals": dict(WEB_TERMINALS)}
 
-    assert deploy_config_overrides(deploy, config) == {
-        IMAGE_SOURCE_CONFIG_KEY: "registry",
-        REGISTRY_URL_CONFIG_KEY: DEPLOY_BLOCK["registry"]["url"],
-    }
+    overrides = deploy_config_overrides(deploy, config)
+
+    assert overrides[IMAGE_SOURCE_CONFIG_KEY] == "registry"
+    assert overrides[REGISTRY_URL_CONFIG_KEY] == DEPLOY_BLOCK["registry"]["url"]
 
 
 def test_a_profile_with_no_deploy_block_contributes_nothing() -> None:
@@ -203,7 +202,6 @@ def _build_project(
 ) -> dict:
     """Write *profile_body* at the repo root, one file per tier, and build in place."""
     profile = tmp_path / "profile.yml"
-    (tmp_path / "data").mkdir(exist_ok=True)
     profile.write_text(yaml.safe_dump(profile_body, sort_keys=False), encoding="utf-8")
     for tier in tiers:
         tier_file = tmp_path / "tiers" / f"{tier}.yml"

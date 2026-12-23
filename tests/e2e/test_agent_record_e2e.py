@@ -1244,15 +1244,25 @@ def _restart_and_rewrite_keep_counts(stack: Stack, checks: list[tuple[str, set[s
     _read_replay_once(stack)
 
 
-def _day_exported_on_host(stack: Stack, today: date) -> date:
-    """Close *today*, the day the case started writing, with the jobs clock;
-    its Parquet file and mark on the host, once."""
-    if datetime.now(UTC).date() != today:
-        pytest.fail(
-            f"the case crossed UTC midnight (started {today}): its facts span two"
-            " arrival days, so the one-day export cannot be judged; re-run it"
-        )
-    stack.env[JOBS_CLOCK_ENV] = (today + timedelta(days=1)).isoformat()
+def _day_exported_on_host(stack: Stack, first_days: tuple[date, date]) -> date:
+    """Close every day the case wrote on, with the jobs clock; each one's
+    Parquet file and mark on the host, once.
+
+    The record files a fact under the UTC day it arrived, and the case writes
+    for minutes: one that runs past UTC midnight has facts on two days. The
+    jobs clock is set past the later one, so both are closed and judged.
+
+    *first_days* is the UTC day read just before the case's first write and
+    just after its first read of it: the first facts arrived on one of them.
+    Deployment, which runs for minutes before, files nothing, so a midnight
+    during it moves the first day; one during that short step may leave the
+    first facts on either day.
+
+    Returns:
+        The first exported day, which holds the case's first facts.
+    """
+    last = datetime.now(UTC).date()
+    stack.env[JOBS_CLOCK_ENV] = (last + timedelta(days=1)).isoformat()
     # `up` recreates agent-record with the clock passed through; its start-up
     # jobs export every closed day before health reports them ready.
     _up(stack)
@@ -1262,33 +1272,47 @@ def _day_exported_on_host(stack: Stack, today: date) -> date:
     export = health["export"]
     assert export.get("last_error") is None, export
     assert export.get("lag_days") == 0, export
-    assert export.get("last_exported_day") == today.isoformat(), export
-    assert today in exported_days(stack.archive_root)
-
-    day_dir = stack.archive_root / today.isoformat()
-    parquet = day_dir / EXPORT_SUBDIR / EXPORT_FILE
-    try:
-        exported = parquet.is_file()
-    except PermissionError:
-        exported = False
-    assert exported, (
-        f"no Parquet file for {today} the host can read: {parquet}\n{_listing(day_dir)}"
-    )
-    lines = [json.loads(x) for x in (day_dir / MANIFEST_NAME).read_text().splitlines() if x]
-    marks = [x for x in lines if x.get("kind") == "agent_record_day"]
-    assert len(marks) == 1 and marks[0]["day"] == today.isoformat(), lines
-    files = [
-        x for x in lines if x.get("kind") == "file" and x.get("path", "").endswith(EXPORT_FILE)
-    ]
-    assert len(files) == 1, lines
-    assert files[0]["sha256"] == hashlib.sha256(parquet.read_bytes()).hexdigest(), files
-    assert marks[0]["rows"] == files[0]["rows"] > 0, lines
-    assert lines.index(marks[0]) > lines.index(files[0]), "the day mark is not last"
+    exported = sorted(exported_days(stack.archive_root))
+    assert exported and exported[0] in first_days, (first_days, exported)
+    if first_days[0] == first_days[1]:
+        assert exported[0] == first_days[0], (first_days, exported)
+    started_on = exported[0]
+    assert all(started_on <= day <= last for day in exported), (started_on, last, exported)
+    assert export.get("last_exported_day") == exported[-1].isoformat(), export
+    for day in exported:
+        # The case wrote from its first day on; a later day may hold nothing.
+        _assert_day_archived(stack, day, holds_facts=day == started_on)
 
     rerun = httpx.post(f"{stack.url}/jobs/export", auth=stack.operator_auth(), timeout=120)
     assert rerun.status_code == 200, rerun.text
     assert rerun.json().get("exported") == [], f"a day was exported twice: {rerun.json()}"
-    return today
+    return started_on
+
+
+def _assert_day_archived(stack: Stack, day: date, *, holds_facts: bool) -> None:
+    """*day*'s one day mark in the manifest, last. A day with facts has its
+    Parquet file, readable on the host, and one file line counting the same
+    rows; a day without has the mark at no rows and no file."""
+    day_dir = stack.archive_root / day.isoformat()
+    parquet = day_dir / EXPORT_SUBDIR / EXPORT_FILE
+    lines = [json.loads(x) for x in (day_dir / MANIFEST_NAME).read_text().splitlines() if x]
+    marks = [x for x in lines if x.get("kind") == "agent_record_day"]
+    assert len(marks) == 1 and marks[0]["day"] == day.isoformat(), lines
+    files = [
+        x for x in lines if x.get("kind") == "file" and x.get("path", "").endswith(EXPORT_FILE)
+    ]
+    if not holds_facts and marks[0]["rows"] == 0:
+        assert files == [] and not parquet.exists(), lines
+        return
+    try:
+        exported = parquet.is_file()
+    except PermissionError:
+        exported = False
+    assert exported, f"no Parquet file for {day} the host can read: {parquet}\n{_listing(day_dir)}"
+    assert len(files) == 1, lines
+    assert files[0]["sha256"] == hashlib.sha256(parquet.read_bytes()).hexdigest(), files
+    assert marks[0]["rows"] == files[0]["rows"] > 0, lines
+    assert lines.index(marks[0]) > lines.index(files[0]), "the day mark is not last"
 
 
 def _listing(directory: Path) -> str:
@@ -1486,7 +1510,6 @@ def test_embedded_record_on_hello_world(tmp_path: Path, monkeypatch: pytest.Monk
     """hello-world on the embedded record: every fact once with its person,
     through a restart, a rewrite and an outage; every reader; health; the
     archived day; reset; and a profile with retired keys built as directed."""
-    started_on = datetime.now(UTC).date()
     host = _transcript(str(uuid.uuid4()))
     dispatched = _transcript(str(uuid.uuid4()))
     repo = tmp_path / PROJECT_NAME
@@ -1501,6 +1524,7 @@ def test_embedded_record_on_hello_world(tmp_path: Path, monkeypatch: pytest.Monk
     ) as stack:
         # Started first: health calls it stopped ``STOPPED_AFTER_S`` after the
         # record started, having committed nothing from it.
+        before_first_write = datetime.now(UTC).date()
         stalled_identity = "e2e-stalled-writer"
         stalled = _stall_a_writer(stack, stalled_identity)
 
@@ -1512,6 +1536,7 @@ def test_embedded_record_on_hello_world(tmp_path: Path, monkeypatch: pytest.Monk
         found = _read_replay_once(
             stack, {host.session: host_expected, dispatched.session: dispatch_expected}
         )[host.session]
+        first_days = (before_first_write, datetime.now(UTC).date())
         _assert_attributed(found, host_expected, identity=HOST_IDENTITY, person=HOST_IDENTITY)
         assert {KIND_THINKING, KIND_TOOL_CALL, KIND_SUBAGENT, KIND_DEBUG} <= {
             e["kind"] for e in found.values()
@@ -1534,7 +1559,7 @@ def test_embedded_record_on_hello_world(tmp_path: Path, monkeypatch: pytest.Monk
         started = _containers_named(RECORD_STORE_CONTAINER)
         assert started == [], f"an embedded deployment started a store container: {started}"
 
-        day = _day_exported_on_host(stack, started_on)
+        day = _day_exported_on_host(stack, first_days)
         _reset_keeps_then_purges(stack, day, reread=(host.session, host_expected))
 
     assert _real_claude_entries(repo) == before, "the deployment wrote into the real ~/.claude"
@@ -1544,16 +1569,17 @@ def test_clickhouse_record_on_demo(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     """demo on the ClickHouse record: every fact once with its
     person, on-behalf and dispatched runs included, through a store outage on health, a restart and a rewrite; the history page; the
     archived day; reset."""
-    started_on = datetime.now(UTC).date()
     host = _transcript(str(uuid.uuid4()))
     repo = tmp_path / PROJECT_NAME
     before = _real_claude_entries(repo)
 
     with _deployed(tmp_path, monkeypatch, preset=DEMO, transcript=host) as stack:
         assert _containers_named(RECORD_STORE_CONTAINER), "no record store container"
+        before_first_write = datetime.now(UTC).date()
         spooled = _write_spool_line(stack, monkeypatch, host.session)
         expected = host.keys(HOST_IDENTITY) | {spooled}
         found = _read_replay_once(stack, {host.session: expected})[host.session]
+        first_days = (before_first_write, datetime.now(UTC).date())
         _assert_attributed(found, expected, identity=HOST_IDENTITY, person=HOST_IDENTITY)
         assert {KIND_THINKING, KIND_TOOL_CALL, KIND_SUBAGENT, KIND_DEBUG} <= {
             e["kind"] for e in found.values()
@@ -1567,7 +1593,7 @@ def test_clickhouse_record_on_demo(tmp_path: Path, monkeypatch: pytest.MonkeyPat
         _restart_and_rewrite_keep_counts(stack, [(host.session, expected)])
         _history_page(stack)
 
-        day = _day_exported_on_host(stack, started_on)
+        day = _day_exported_on_host(stack, first_days)
         _reset_keeps_then_purges(stack, day, reread=(host.session, expected))
 
     assert _real_claude_entries(repo) == before, "the deployment wrote into the real ~/.claude"

@@ -30,6 +30,7 @@ from claude_agent_sdk.types import RateLimitInfo
 from osprey.agent_runner.events import (
     ApiErrorEvent,
     DeltaEvent,
+    PromptTakenEvent,
     ResultEvent,
     SystemEvent,
     TextEvent,
@@ -206,16 +207,28 @@ def test_system_messages_and_their_subclasses_keep_subtype_and_data() -> None:
     )
 
 
-def test_stream_rate_limit_and_plain_user_text_translate_to_nothing() -> None:
+def test_stream_rate_limit_and_user_blocks_translate_to_nothing() -> None:
     stream = StreamEvent(uuid="u", session_id="s", event={"type": "content_block_delta"})
     rate = RateLimitEvent(rate_limit_info=RateLimitInfo(status="allowed"), uuid="u", session_id="s")
-    user_text = UserMessage(content="just text")
     user_blocks = UserMessage(
         content=[TextBlock(text="t"), ThinkingBlock(thinking="x", signature="s")]
     )
 
-    for message in (stream, rate, user_text, user_blocks):
+    for message in (stream, rate, user_blocks):
         assert translate_message(message) == []
+
+
+def test_an_echoed_prompt_says_the_agent_took_it_in() -> None:
+    """The CLI echoes a prompt where the agent takes it in, under the uuid it was sent with."""
+    echoed = UserMessage(content="and the tunes?", uuid="m-1")
+
+    assert translate_message(echoed) == [PromptTakenEvent(message_id="m-1", text="and the tunes?")]
+
+
+def test_a_subagent_prompt_is_not_a_prompt_the_agent_took_in() -> None:
+    inside = UserMessage(content="look this up", parent_tool_use_id="toolu_agent")
+
+    assert translate_message(inside) == []
 
 
 def _stream(event: dict[str, Any], parent: str | None = None) -> StreamEvent:

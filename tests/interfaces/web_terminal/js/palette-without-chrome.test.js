@@ -38,8 +38,13 @@ function paletteRow(label) {
  * dependency builder — the point of the test is what THAT assembles. The page
  * holds nothing but the trigger, and the module graph is fresh.
  */
-async function openPalette() {
+async function openPalette({ theme = '' } = {}) {
   vi.resetModules();
+  if (theme) {
+    const manager = await import('/design-system/js/theme-manager.js');
+    manager.initTheme({ role: 'hub' });
+    manager.setTheme(theme);
+  }
   const trigger = document.createElement('button');
   trigger.id = 'command-palette-btn';
   document.body.append(trigger);
@@ -51,6 +56,8 @@ async function openPalette() {
 
 afterEach(() => {
   document.body.innerHTML = '';
+  document.documentElement.removeAttribute('data-theme');
+  window.localStorage.clear();
   delete document.documentElement.dataset.landingUrl;
   delete document.documentElement.dataset.agentSurface;
   delete document.documentElement.dataset.terminal;
@@ -134,34 +141,31 @@ describe('Open activity log', () => {
   });
 });
 
-describe('Code review rules', () => {
-  /** A settings drawer holding the Review tab and no scaffold gallery. */
-  function drawerWithReviewTab() {
-    const drawer = document.createElement('div');
-    drawer.id = 'settings-drawer';
-    const tab = document.createElement('button');
-    tab.className = 'drawer-tab';
-    tab.dataset.tab = 'tab-review';
-    tab.textContent = 'Review';
-    drawer.append(tab);
-    document.body.append(drawer);
-  }
+describe('Appearance', () => {
+  test('offers the toggle, named for the other mode, and the three choices', async () => {
+    await openPalette({ theme: 'dark' });
 
-  test('is offered with no scaffold gallery mounted, and reads no gallery', async () => {
-    drawerWithReviewTab();
-    const fetchMock = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({}) }));
-    vi.stubGlobal('fetch', fetchMock);
-
-    await openPalette();
-
-    expect(paletteLabels()).toContain('Code review rules');
-    const urls = fetchMock.mock.calls.map((call) => String(/** @type {unknown[]} */ (call)[0]));
-    expect(urls.filter((url) => url.includes('/api/scaffold'))).toEqual([]);
+    const labels = paletteLabels();
+    expect(labels).toContain('Switch to light theme');
+    expect(labels).toEqual(
+      expect.arrayContaining(['Appearance: Match system', 'Appearance: Light', 'Appearance: Dark'])
+    );
   });
 
-  test('is not offered where the drawer has no Review tab', async () => {
-    await openPalette();
+  test('the toggle switches the theme', async () => {
+    await openPalette({ theme: 'dark' });
 
-    expect(paletteLabels()).not.toContain('Code review rules');
+    paletteRow('Switch to light theme')?.click();
+
+    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+  });
+
+  test('a choice pins that mode', async () => {
+    await openPalette({ theme: 'light' });
+    expect(paletteLabels()).toContain('Switch to dark theme');
+
+    paletteRow('Appearance: Dark')?.click();
+
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
   });
 });

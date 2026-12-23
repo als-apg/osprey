@@ -1,0 +1,212 @@
+{
+ "record": "osprey-mml-record/1",
+ "value": {
+  "class": "struct",
+  "elements": [
+   [
+    {
+     "class": "double",
+     "data": [
+      "4022000000000000"
+     ],
+     "size": [
+      1,
+      1
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "generic_entry:generic/stb_setpv.m"
+     ],
+     "size": [
+      1,
+      33
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "<copy>/generic/stb_setpv.m:3"
+     ],
+     "size": [
+      1,
+      28
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "<copy>/machine/stb_ask.m:7"
+     ],
+     "size": [
+      1,
+      26
+     ]
+    },
+    {
+     "class": "cell",
+     "data": [
+      {
+       "class": "char",
+       "rows": [
+        "<copy>/generic/stb_setpv.m:3"
+       ],
+       "size": [
+        1,
+        28
+       ]
+      },
+      {
+       "class": "char",
+       "rows": [
+        "<copy>/machine/stb_ask.m:7"
+       ],
+       "size": [
+        1,
+        26
+       ]
+      },
+      {
+       "class": "char",
+       "rows": [
+        "<copy>/machine/stb_main.m:9"
+       ],
+       "size": [
+        1,
+        27
+       ]
+      },
+      {
+       "class": "char",
+       "rows": [
+        "<harness>/osprey/packages/osprey-facility/src/osprey_facility/layers/mml/matlab/observe/mml_observe_entry.m:26"
+       ],
+       "size": [
+        1,
+        110
+       ]
+      }
+     ],
+     "size": [
+      1,
+      4
+     ]
+    },
+    {
+     "class": "struct",
+     "elements": [
+      [
+       {
+        "class": "char",
+        "rows": [
+         "SYN:Answers"
+        ],
+        "size": [
+         1,
+         11
+        ]
+       },
+       {
+        "class": "cell",
+        "data": [
+         {
+          "class": "char",
+          "rows": [
+           "Proceed"
+          ],
+          "size": [
+           1,
+           7
+          ]
+         },
+         {
+          "class": "double",
+          "data": [
+           "4000000000000000"
+          ],
+          "size": [
+           1,
+           1
+          ]
+         },
+         {
+          "class": "double",
+          "data": [],
+          "size": [
+           0,
+           0
+          ]
+         },
+         {
+          "class": "double",
+          "data": [
+           "0000000000000000"
+          ],
+          "size": [
+           1,
+           1
+          ]
+         },
+         {
+          "class": "cell",
+          "data": [
+           {
+            "class": "char",
+            "rows": [
+             "2"
+            ],
+            "size": [
+             1,
+             1
+            ]
+           },
+           {
+            "class": "char",
+            "rows": [
+             "3"
+            ],
+            "size": [
+             1,
+             1
+            ]
+           }
+          ],
+          "size": [
+           1,
+           2
+          ]
+         }
+        ],
+        "size": [
+         1,
+         5
+        ]
+       }
+      ]
+     ],
+     "fields": [
+      "channel",
+      "value"
+     ],
+     "size": [
+      1,
+      1
+     ]
+    }
+   ]
+  ],
+  "fields": [
+   "n",
+   "breakpoint",
+   "site",
+   "source",
+   "stack",
+   "inputs"
+  ],
+  "size": [
+   1,
+   1
+  ]
+ }
+}

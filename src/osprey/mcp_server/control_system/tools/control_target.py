@@ -327,7 +327,7 @@ def target_rows(
     rows: dict[str, dict[str, Any]] = {}
     # The configured targets and never CONTROL_TARGETS: the constant is the
     # vocabulary of machines that can exist, and looping it would hand a
-    # deployment with no `control_system.connector.live_standin` block a
+    # deployment with no `control_system.connector.standin` block a
     # `standin` row describing a soft IOC nobody stood up. `configured_targets`
     # takes the section rather than the whole config, and answers a missing or
     # malformed one with the baseline alone.
@@ -354,7 +354,7 @@ def target_rows(
             "active": target == control_target,
             "is_baseline": target == baseline,
             "label": display.get("label", ""),
-            "real_machine": bool(display.get("real_machine", False)),
+            "target_kind": str(display.get("target_kind") or "real"),
             "available_now": availability.available_now,
             "reason": availability.reason,
             "detail": availability.detail,
@@ -481,7 +481,7 @@ async def control_target() -> str:
     rows = target_rows(
         context.config.raw,
         control_target=status["target"],
-        baseline=status["baseline_target"],
+        baseline=status["default_target"],
         probe_snapshot=snapshot,
         config_path=_config_file(context),
     )
@@ -492,12 +492,12 @@ async def control_target() -> str:
             "description": (
                 f"This login is on the {status['target']!r} target "
                 f"(generation {status['generation']}); "
-                f"the deployment baseline is {status['baseline_target']!r}."
+                f"the deployment baseline is {status['default_target']!r}."
             ),
             "summary": {
                 "target": status["target"],
                 "generation": status["generation"],
-                "baseline_target": status["baseline_target"],
+                "default_target": status["default_target"],
                 "connector_host_alive": status["child_alive"],
                 "switchable_targets": sorted(
                     name for name, row in rows.items() if row["available_now"]
@@ -1031,7 +1031,7 @@ def _binding_payload(
             },
             "access_details": {
                 "selected_role": status["selected_role"],
-                "baseline_target": status["baseline_target"],
+                "default_target": status["default_target"],
                 "child_pid": status["child_pid"],
                 "connector_host_alive": status["child_alive"],
                 "drain_timeout_s": status["drain_timeout_s"],

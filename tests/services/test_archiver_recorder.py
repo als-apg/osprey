@@ -143,7 +143,7 @@ def _write_config(
         },
     }
     blocks = (("virtual_accelerator", va_gateway), ("epics", live_gateway))
-    for block, gateway in (*blocks, ("live_standin", standin_gateway)):
+    for block, gateway in (*blocks, ("standin", standin_gateway)):
         if gateway is None:
             continue
         address, port = gateway
@@ -159,8 +159,8 @@ def _write_config(
         config["services"]["virtual_accelerator"] = {"port": va_port}
         config["deployed_services"].append("virtual_accelerator")
     if standin_port is not None:
-        config["services"]["live_standin"] = {"port": standin_port}
-        config["deployed_services"].append("live_standin")
+        config["services"]["standin"] = {"port": standin_port}
+        config["deployed_services"].append("standin")
     config.update(extra)
     path.write_text(yaml.safe_dump(config), encoding="utf-8")
     return path
@@ -904,7 +904,7 @@ async def test_a_stand_in_beside_the_virtual_accelerator_changes_nothing(tmp_pat
     assert writer.samples[0][1] == {"SR:BPM01:X": 1.5}
 
 
-@pytest.mark.parametrize("baseline", ["live_standin", "epics", "mock"])
+@pytest.mark.parametrize("baseline", ["standin", "epics", "mock"])
 async def test_the_simulator_is_recorded_whatever_machine_the_sessions_start_on(
     tmp_path: Path, baseline: str
 ) -> None:
@@ -1241,7 +1241,7 @@ async def test_a_channel_named_like_a_document_field_is_stored_and_read_back(
     _write_manifest(
         collection,
         {"schema_version": 2},
-        seeded_at=timestamp - timedelta(hours=1),
+        generated_until=timestamp - timedelta(hours=1),
         report=SeedReport(channels=1),
     )
     samples = {
@@ -1273,14 +1273,14 @@ async def test_a_channel_named_like_a_document_field_is_stored_and_read_back(
             start_date=timestamp - timedelta(seconds=5),
             end_date=timestamp + timedelta(seconds=5),
         )
-        availability = await connector.check_availability([*samples, "seeded_at"])
+        availability = await connector.check_availability([*samples, "generated_until"])
         metadata = await connector.get_metadata("fingerprint")
     finally:
         await connector.disconnect()
 
     read = dict(zip(frame["channel"], frame["value"], strict=True))
     assert read == samples
-    assert availability == {**dict.fromkeys(samples, True), "seeded_at": False}
+    assert availability == {**dict.fromkeys(samples, True), "generated_until": False}
     assert metadata.is_archived is True
     assert metadata.archival_start.replace(tzinfo=UTC) == timestamp
 
@@ -1409,7 +1409,7 @@ def test_control_system_type_reads_the_file_each_time(tmp_path: Path) -> None:
 #: kwargs: sessions open on the stand-in, and both the simulator and the
 #: stand-in are built — the simulator on the port the ``va`` block is filled from.
 _STANDIN_BASELINE = {
-    "control_system_type": "live_standin",
+    "control_system_type": "standin",
     "standin_gateway": ("127.0.0.1", 5074),
     "standin_port": 5074,
 }
@@ -1421,7 +1421,7 @@ _STANDIN_BASELINE = {
         pytest.param({}, RecordingFacts("virtual_accelerator", True), id="the-plain-simulator"),
         pytest.param(
             _STANDIN_BASELINE,
-            RecordingFacts("live_standin", True),
+            RecordingFacts("standin", True),
             id="the-demo-shape-opens-on-its-stand-in",
         ),
         pytest.param(
@@ -1482,7 +1482,7 @@ def test_recording_facts_answer_for_the_machine_this_archive_records(
     """Both facts out of one parse, and the gate decided by the `va` target's own
     derived endpoint — the same resolver the roster and the switch use — judged
     against the simulator the deployment published, never by the type and
-    never from the `epics` or `live_standin` blocks."""
+    never from the `epics` or `standin` blocks."""
     config_path = _write_config(tmp_path / "config.yml", **config_kwargs)
 
     assert read_recording_facts(config_path) == expected
@@ -1565,3 +1565,436 @@ def test_the_template_mounts_a_directory_so_editor_saves_are_seen() -> None:
         "directory mount reads as an oversight and gets narrowed to the one "
         "file, which silently breaks the flip for editors that save by rename"
     )
+
+
+# ---------------------------------------------------------------------------
+# The archive's size rule for waveforms, as the seed applies it
+# ---------------------------------------------------------------------------
+
+#: An image of 4 x 6 elements, and what ``va_archiver`` says of a waveform's size.
+IMAGE = "CAM:image"
+IMAGE_SHAPE = [4, 6]
+
+
+def _image_view(view: Path) -> None:
+    """A view of one number, one image and one line of four."""
+    _addresses(view, ["T:RB", IMAGE, "dev/screen/profile"])
+    channels = [
+        view_channel("T:RB", value_type="float"),
+        view_channel(IMAGE, value_type="waveform", shape=IMAGE_SHAPE),
+        view_channel("dev/screen/profile", value_type="waveform", shape=[4]),
+    ]
+    document = {"schema": VARIABLES_SCHEMA, "code": "demo", "channels": channels}
+    (view / "variables.json").write_text(json.dumps(document), encoding="utf-8")
+
+
+def _rule_config(path: Path, **rule) -> Path:
+    config = yaml.safe_load(_write_config(path).read_text(encoding="utf-8"))
+    config["va_archiver"].update(rule)
+    path.write_text(yaml.safe_dump(config), encoding="utf-8")
+    return path
+
+
+def test_a_waveform_above_the_limit_is_not_recorded_by_default(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    _image_view(tmp_path)
+    config = _rule_config(tmp_path / "config.yml", waveform_max_elements=23)
+
+    with caplog.at_level(logging.INFO):
+        channels = resolve_channel_addresses(tmp_path, config_path=config)
+
+    assert channels.left_out == (IMAGE,)
+    assert channels.waveforms == ("dev/screen/profile",)
+    assert channels.scalars == ("T:RB",)
+    assert list(channels.stored) == ["dev/screen/profile"]
+    assert (
+        f"waveform {IMAGE} (24 elements, shape [4, 6]) is above "
+        "va_archiver.waveform_max_elements (23) and is left out of the archive"
+    ) in caplog.text
+    assert "dev/screen/profile" not in caplog.text
+
+
+def test_a_waveform_at_the_limit_is_recorded_whole(tmp_path: Path) -> None:
+    _image_view(tmp_path)
+    config = _rule_config(tmp_path / "config.yml", waveform_max_elements=24)
+
+    channels = resolve_channel_addresses(tmp_path, config_path=config)
+
+    assert channels.left_out == ()
+    assert channels.waveforms == (IMAGE, "dev/screen/profile")
+    assert not channels.stored[IMAGE].reduced
+
+
+def test_a_waveform_above_the_limit_is_recorded_as_block_means_on_request(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    _image_view(tmp_path)
+    config = _rule_config(
+        tmp_path / "config.yml", waveform_max_elements=23, waveform_oversize="downsample"
+    )
+
+    with caplog.at_level(logging.INFO):
+        channels = resolve_channel_addresses(tmp_path, config_path=config)
+
+    assert channels.left_out == ()
+    assert channels.waveforms == (IMAGE, "dev/screen/profile")
+    assert channels.stored[IMAGE].metadata() == {
+        "shape": [4, 6],
+        "stored_shape": [2, 3],
+        "factors": [2, 2],
+        "values": "mean",
+    }
+    assert "is archived as block means: factors [2, 2], stored shape [2, 3]" in caplog.text
+
+
+def test_the_recorder_applies_the_rule_the_seed_applies(tmp_path: Path) -> None:
+    from osprey_connectors.simulation.archive import SeedKnobs
+
+    _image_view(tmp_path)
+    rule = {"waveform_max_elements": 23, "waveform_oversize": "downsample"}
+    config = _rule_config(tmp_path / "config.yml", **rule)
+
+    channels = resolve_channel_addresses(tmp_path, config_path=config)
+
+    knobs = SeedKnobs.from_config(yaml.safe_load(config.read_text(encoding="utf-8")))
+    assert channels.stored == {
+        IMAGE: knobs.stored_waveform(IMAGE, IMAGE_SHAPE),
+        "dev/screen/profile": knobs.stored_waveform("dev/screen/profile", [4]),
+    }
+
+
+def test_a_rule_the_archive_cannot_honour_stops_the_recorder_naming_the_file(
+    tmp_path: Path,
+) -> None:
+    _image_view(tmp_path)
+    config = _rule_config(tmp_path / "config.yml", waveform_oversize="crop")
+
+    with pytest.raises(RecorderConfigError, match="waveform_oversize") as excinfo:
+        resolve_channel_addresses(tmp_path, config_path=config)
+
+    assert str(config) in str(excinfo.value)
+    assert "osprey build" in str(excinfo.value)
+
+
+def test_a_left_out_channel_must_be_a_waveform() -> None:
+    with pytest.raises(ValueError, match="not waveform channels"):
+        ChannelSet(["T:RB", IMAGE], waveforms=[IMAGE], left_out=["T:RB"])
+
+
+class _RuleWriter(_FakeWriter):
+    """A fake writer that keeps each instant's traces and how they are to be stored."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.calls: list[tuple[dict, dict]] = []
+        self.instants: list[datetime] = []
+
+    def write_waveforms(self, timestamp, traces, stored=None) -> None:
+        self.instants.append(timestamp)
+        self.calls.append((dict(traces), dict(stored or {})))
+
+
+async def test_the_recorder_reads_only_what_it_stores_and_hands_the_rule_on(
+    tmp_path: Path,
+) -> None:
+    _image_view(tmp_path)
+    config = _rule_config(
+        tmp_path / "config.yml", waveform_max_elements=23, waveform_oversize="downsample"
+    )
+    channels = resolve_channel_addresses(tmp_path, config_path=config)
+    frame = np.arange(24, dtype=np.uint16).reshape(4, 6)
+    asked: list[str] = []
+
+    async def read(addresses):
+        asked.extend(addresses)
+        values = {"T:RB": 1.0, IMAGE: frame, "dev/screen/profile": np.ones(4)}
+        return {a: values[a] for a in addresses}
+
+    writer = _RuleWriter()
+    recorder = Recorder(
+        settings=_settings(), addresses=channels, writer=writer, config_path=config, reader=read
+    )
+
+    await recorder.tick(datetime(2026, 8, 10, 12, 0, 0, tzinfo=UTC))
+
+    ((traces, stored),) = writer.calls
+    assert stored == dict(channels.stored)
+    # The frame arrives flat and in the type it was read in: the store reduces
+    # it before anything is copied to float or listed.
+    assert traces[IMAGE].dtype == np.uint16
+    assert traces[IMAGE].tolist() == frame.reshape(-1).tolist()
+    assert set(asked) == {"T:RB", IMAGE, "dev/screen/profile"}
+
+
+async def test_a_left_out_waveform_is_never_read(tmp_path: Path) -> None:
+    _image_view(tmp_path)
+    config = _rule_config(tmp_path / "config.yml", waveform_max_elements=23)
+    channels = resolve_channel_addresses(tmp_path, config_path=config)
+    asked: list[str] = []
+
+    async def read(addresses):
+        asked.extend(addresses)
+        return {a: (1.0 if a == "T:RB" else np.ones(4)) for a in addresses}
+
+    writer = _RuleWriter()
+    recorder = Recorder(
+        settings=_settings(), addresses=channels, writer=writer, config_path=config, reader=read
+    )
+
+    await recorder.tick(datetime(2026, 8, 10, 12, 0, 0, tzinfo=UTC))
+
+    assert IMAGE not in asked
+    assert [list(traces) for traces, _ in writer.calls] == [["dev/screen/profile"]]
+    assert all(IMAGE not in values for _, values in writer.samples)
+
+
+def test_a_reduced_trace_is_stored_as_the_seed_stores_it(
+    archive_collection, waveform_handle
+) -> None:
+    from osprey_connectors.simulation.archive import SeedKnobs
+
+    settings, collection, password = archive_collection
+    timestamp = datetime(2026, 8, 10, 12, 1, 0, tzinfo=UTC)
+    plan = SeedKnobs(waveform_max_elements=23, waveform_oversize="downsample").stored_waveform(
+        IMAGE, IMAGE_SHAPE
+    )
+    frame = np.arange(24, dtype=np.uint16)
+
+    writer = ArchiveWriter(settings, password)
+    writer.connect()
+    try:
+        writer.write_waveforms(timestamp, {IMAGE: frame}, {IMAGE: plan})
+        reduced = waveform_handle.find_one({"date": timestamp, IMAGE: {"$exists": True}})
+        # The same instant written whole drops the statement of the reduction.
+        writer.write_waveforms(timestamp, {IMAGE: frame})
+        whole = waveform_handle.find_one({"date": timestamp, IMAGE: {"$exists": True}})
+    finally:
+        writer.close()
+
+    expected = waveform_document(
+        IMAGE, timestamp, frame, expire_at=expiry_for(timestamp, settings), stored=plan
+    )
+    assert reduced[IMAGE] == expected[IMAGE] == [3.5, 5.5, 7.5, 15.5, 17.5, 19.5]
+    assert reduced["reduction"] == expected["reduction"] == plan.metadata()
+    assert whole[IMAGE] == frame.astype(float).tolist()
+    assert "reduction" not in whole
+    assert waveform_handle.count_documents({"date": timestamp}) == 1
+
+
+# ---------------------------------------------------------------------------
+# The waveform cadence, as the seed follows it
+# ---------------------------------------------------------------------------
+
+
+def test_the_recorder_takes_the_waveform_cadence_from_the_config(tmp_path: Path) -> None:
+    unstated = load_settings(_write_config(tmp_path / "a.yml"))
+    stated = load_settings(_rule_config(tmp_path / "b.yml", waveform_reduced_cadence_sec=3600))
+
+    assert unstated.waveform_reduced_cadence_sec is None
+    assert unstated.waveform_grid_s == unstated.tail_cadence_sec == 60
+    assert stated.waveform_grid_s == 3600
+    assert _settings().waveform_grid_s == 60
+
+
+def test_a_waveform_cadence_off_the_tail_grid_stops_the_recorder(tmp_path: Path) -> None:
+    config = _rule_config(tmp_path / "config.yml", waveform_reduced_cadence_sec=90)
+
+    with pytest.raises(
+        RecorderConfigError, match=r"waveform_reduced_cadence_sec \(90\).*whole multiple"
+    ):
+        load_settings(config)
+
+
+async def test_waveforms_stored_whole_are_recorded_at_the_tail_cadence_whatever_the_key_says(
+    tmp_path: Path,
+) -> None:
+    """No waveform is above the limit, so none is reduced: each is stored at
+    every instant of the tail cadence, and its expiry is the retention span,
+    as the seed stamps it."""
+    _image_view(tmp_path)
+    config = _rule_config(tmp_path / "config.yml", waveform_reduced_cadence_sec=3600)
+    channels = resolve_channel_addresses(tmp_path, config_path=config)
+    settings = _settings(waveform_reduced_cadence_sec=3600)
+
+    async def read(addresses):
+        values = {"T:RB": 1.0, IMAGE: np.zeros(24), "dev/screen/profile": np.ones(4)}
+        return {a: values[a] for a in addresses}
+
+    writer = _RuleWriter()
+    recorder = Recorder(
+        settings=settings, addresses=channels, writer=writer, config_path=config, reader=read
+    )
+
+    hour = datetime(2026, 8, 10, 12, 0, 0, tzinfo=UTC)
+    for offset in (0, 10, 60, 600, 1800, 3600):
+        await recorder.tick(hour + timedelta(seconds=offset))
+
+    assert writer.instants == [
+        hour + timedelta(seconds=offset) for offset in (0, 60, 600, 1800, 3600)
+    ]
+    assert all(sorted(traces) == [IMAGE, "dev/screen/profile"] for traces, _ in writer.calls)
+    assert expiry_for(hour, settings) == hour + timedelta(days=settings.retention_days)
+
+
+async def test_only_a_reduced_waveform_is_recorded_at_the_reduced_cadence(tmp_path: Path) -> None:
+    """The image, stored as block means, is read and stored on the hour; the
+    line, stored whole, at every instant of the tail cadence, as the seed
+    stores them."""
+    from osprey_connectors.simulation.archive import SeedKnobs
+
+    _image_view(tmp_path)
+    rule = {
+        "waveform_max_elements": 23,
+        "waveform_oversize": "downsample",
+        "waveform_reduced_elements": 2,
+        "waveform_reduced_cadence_sec": 3600,
+    }
+    config = _rule_config(tmp_path / "config.yml", **rule)
+    channels = resolve_channel_addresses(tmp_path, config_path=config)
+    settings = load_settings(config)
+    asked: list[list[str]] = []
+
+    async def read(addresses):
+        waveforms = [a for a in addresses if a != "T:RB"]
+        if waveforms:
+            asked.append(waveforms)
+        values = {"T:RB": 1.0, IMAGE: np.zeros(24), "dev/screen/profile": np.ones(4)}
+        return {a: values[a] for a in addresses}
+
+    writer = _RuleWriter()
+    recorder = Recorder(
+        settings=settings, addresses=channels, writer=writer, config_path=config, reader=read
+    )
+
+    hour = datetime(2026, 8, 10, 12, 0, 0, tzinfo=UTC)
+    for offset in (0, 10, 60, 600, 1800, 3600):
+        await recorder.tick(hour + timedelta(seconds=offset))
+
+    line = ["dev/screen/profile"]
+    assert asked == [[IMAGE, *line], line, line, line, [IMAGE, *line]]
+    assert [sorted(traces) for traces, _ in writer.calls] == [sorted(names) for names in asked]
+    assert writer.instants == [
+        hour + timedelta(seconds=offset) for offset in (0, 60, 600, 1800, 3600)
+    ]
+    assert channels.stored[IMAGE].stored_shape == (1, 2)
+
+    # The grid of each channel is the one the seed stores its traces on.
+    knobs = SeedKnobs.from_config(yaml.safe_load(config.read_text(encoding="utf-8")))
+    assert channels.on_reduced_grid == (IMAGE,)
+    assert knobs.waveform_on_reduced_grid(channels.stored[IMAGE])
+    assert not knobs.waveform_on_reduced_grid(channels.stored["dev/screen/profile"])
+    assert settings.trace_grid_s(True) == knobs.waveform_grid_s == 3600
+    assert settings.trace_grid_s() == knobs.tail_cadence_sec == 60
+
+
+@pytest.mark.parametrize(("target", "stored_shape"), [(6, (2, 3)), (24, (4, 6))])
+async def test_an_image_is_recorded_by_its_dimensions_where_the_block_says_so(
+    tmp_path: Path, target: int, stored_shape: tuple[int, int]
+) -> None:
+    """The image is far below the limit. Reduced, or small enough to be
+    stored whole, it is read and stored on the hour; the line at every
+    instant of the tail cadence, as the seed stores them."""
+    _image_view(tmp_path)
+    config = _rule_config(
+        tmp_path / "config.yml",
+        waveform_reduce_images=True,
+        waveform_reduced_elements=target,
+        waveform_reduced_cadence_sec=3600,
+    )
+    channels = resolve_channel_addresses(tmp_path, config_path=config)
+    asked: list[list[str]] = []
+
+    async def read(addresses):
+        waveforms = [a for a in addresses if a != "T:RB"]
+        if waveforms:
+            asked.append(waveforms)
+        values = {"T:RB": 1.0, IMAGE: np.zeros(24), "dev/screen/profile": np.ones(4)}
+        return {a: values[a] for a in addresses}
+
+    recorder = Recorder(
+        settings=load_settings(config),
+        addresses=channels,
+        writer=_RuleWriter(),
+        config_path=config,
+        reader=read,
+    )
+
+    hour = datetime(2026, 8, 10, 12, 0, 0, tzinfo=UTC)
+    for offset in (0, 60, 1800, 3600):
+        await recorder.tick(hour + timedelta(seconds=offset))
+
+    line = ["dev/screen/profile"]
+    assert asked == [[IMAGE, *line], line, line, [IMAGE, *line]]
+    assert channels.stored[IMAGE].stored_shape == stored_shape
+    assert channels.on_reduced_grid == (IMAGE,)
+
+
+def test_a_channel_set_without_the_grid_slows_the_waveforms_it_reduces() -> None:
+    """As a rule from before images were stored by their dimensions answers."""
+    from osprey_connectors.simulation.archive import StoredWaveform
+
+    stored = {
+        IMAGE: StoredWaveform((4, 6), (2, 2)),
+        "dev/screen/profile": StoredWaveform((4,), (1,)),
+    }
+    channels = ChannelSet(
+        ["T:RB", IMAGE, "dev/screen/profile"], [IMAGE, "dev/screen/profile"], stored=stored
+    )
+
+    assert channels.on_reduced_grid == (IMAGE,)
+
+
+async def test_no_read_is_made_at_an_instant_no_waveform_is_due(tmp_path: Path) -> None:
+    _addresses(tmp_path, ["T:RB", IMAGE])
+    channels_json = [
+        view_channel("T:RB", value_type="float"),
+        view_channel(IMAGE, value_type="waveform", shape=IMAGE_SHAPE),
+    ]
+    document = {"schema": VARIABLES_SCHEMA, "code": "demo", "channels": channels_json}
+    (tmp_path / "variables.json").write_text(json.dumps(document), encoding="utf-8")
+    config = _rule_config(
+        tmp_path / "config.yml",
+        waveform_max_elements=23,
+        waveform_oversize="downsample",
+        waveform_reduced_cadence_sec=3600,
+    )
+    channels = resolve_channel_addresses(tmp_path, config_path=config)
+    asked: list[list[str]] = []
+
+    async def read(addresses):
+        asked.append(list(addresses))
+        return {a: (1.0 if a == "T:RB" else np.zeros(24)) for a in addresses}
+
+    writer = _RuleWriter()
+    recorder = Recorder(
+        settings=load_settings(config),
+        addresses=channels,
+        writer=writer,
+        config_path=config,
+        reader=read,
+    )
+
+    await recorder.tick(datetime(2026, 8, 10, 12, 1, 0, tzinfo=UTC))
+
+    assert asked == [["T:RB"]]
+    assert writer.calls == []
+
+
+def test_the_key_that_slowed_every_waveform_stops_the_recorder(tmp_path: Path) -> None:
+    _image_view(tmp_path)
+    config = tmp_path / "config.yml"
+    _write_config(config)
+    rendered = yaml.safe_load(config.read_text(encoding="utf-8"))
+    rendered["va_archiver"]["waveform_cadence_sec"] = 3600
+    config.write_text(yaml.safe_dump(rendered), encoding="utf-8")
+
+    for refused in (
+        lambda: load_settings(config),
+        lambda: resolve_channel_addresses(tmp_path, config_path=config),
+    ):
+        with pytest.raises(RecorderConfigError) as excinfo:
+            refused()
+        assert "waveform_cadence_sec is now" in str(excinfo.value)
+        assert "waveform_reduced_cadence_sec" in str(excinfo.value)
+        assert "osprey build" in str(excinfo.value)

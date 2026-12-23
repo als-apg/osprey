@@ -193,3 +193,19 @@ test("each snapshot passes on the chat's model, and no agent passes on the defau
   }
   expect(models).toEqual(['claude-x', null, null, 'claude-default', null, null]);
 });
+
+test('a switch made in any tab passes on the new model and draws nothing', () => {
+  const { follower, entries } = mount();
+  /** @type {Array<string | null>} */
+  const models = [];
+  const stop = onChat('model', ({ model }) => models.push(model));
+  try {
+    follower.frame({ type: 'hello', seq: 0, in_flight: false, pending: [], model: 'claude-x' });
+    follower.frame({ type: 'model', seq: 1, model: 'claude-y' });
+  } finally {
+    stop();
+  }
+  expect(models).toEqual(['claude-x', 'claude-y']);
+  expect(entries()).toEqual([]);
+  expect(follower.following()).toBe(false);
+});

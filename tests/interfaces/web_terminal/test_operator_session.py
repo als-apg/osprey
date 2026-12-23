@@ -40,6 +40,7 @@ from osprey.agent_runner import (
     ToolUseEvent,
 )
 from osprey.agent_runner.clean_env import build_clean_env
+from osprey.agent_runner.primitives import SDK_MESSAGE_MAX_BYTES
 from osprey.agent_runner.write_tools import read_only_disallowed_tools
 from osprey.interfaces.web_terminal.chat_session_pool import (
     UNREAD_IDLE_FACTOR,
@@ -53,6 +54,7 @@ from osprey.interfaces.web_terminal.operator_session import (
     _event_to_wire,
     _is_side_effect_tool,
     _read_render,
+    _session_groups,
     _standing_rules,
     format_tool_name,
     validate_project_directory,
@@ -390,6 +392,7 @@ _TWO_TARGETS_RENDER = (
 #: The render's write list, a facility-custom server among it.
 _CARD_HOOK_CONFIG = {
     "server_prefixes": ["mcp__controls__", "mcp__python__", "mcp__magnets__"],
+    "framework_prefixes": ["mcp__controls__", "mcp__python__"],
     "write_tools": ["mcp__controls__channel_write", "mcp__python__execute", "mcp__magnets__.*"],
 }
 
@@ -426,7 +429,7 @@ class TestCardTarget:
         directory = state_dir_under(root)
         directory.mkdir(parents=True, exist_ok=True)
         pid = os.getpid()
-        payload = {"server_pid": pid, "targets": {"standin": {"machine_kind": kind}}}
+        payload = {"server_pid": pid, "targets": {"standin": {"target_kind": kind}}}
         (directory / f"server_{pid}.json").write_text(json.dumps(payload), encoding="utf-8")
 
     async def _card(self, project: Path, tool: str, tool_input: dict) -> dict:
@@ -442,7 +445,7 @@ class TestCardTarget:
                 None,
                 {
                     "key": "live",
-                    "machine_kind": "real",
+                    "target_kind": "real",
                     "kind_words": "Live — writes move hardware",
                 },
                 id="real",
@@ -452,7 +455,7 @@ class TestCardTarget:
                 "rehearsal",
                 {
                     "key": "standin",
-                    "machine_kind": "rehearsal",
+                    "target_kind": "rehearsal",
                     "kind_words": "Rehearsal — nothing moves",
                 },
                 id="rehearsal",
@@ -462,7 +465,7 @@ class TestCardTarget:
                 None,
                 {
                     "key": "standin",
-                    "machine_kind": "real",
+                    "target_kind": "real",
                     "kind_words": "Live — writes move hardware",
                 },
                 id="standin-not-vouched-for",
@@ -472,10 +475,10 @@ class TestCardTarget:
                 None,
                 {
                     "key": "va",
-                    "machine_kind": "simulator",
-                    "kind_words": "Simulator — nothing moves",
+                    "target_kind": "virtual",
+                    "kind_words": "Virtual — nothing moves",
                 },
-                id="simulator",
+                id="virtual",
             ),
         ],
     )
@@ -498,7 +501,7 @@ class TestCardTarget:
         card = await self._card(tmp_path, "mcp__magnets__set_current", {})
 
         assert card["target"]["key"] == "live"
-        assert card["target"]["machine_kind"] == "real"
+        assert card["target"]["target_kind"] == "real"
 
     async def test_an_unplaceable_write_still_asks_and_names_no_machine(self, tmp_path, root):
         directory = state_dir_under(root)
@@ -686,6 +689,49 @@ class TestStandingRules:
             "mcp__facilityx__probe", _session_allow("mcp__facilityx__probe"), surface
         )
         assert [rule.destination for rule in rules] == ["session"]
+
+    def test_a_session_group_is_allowed_whole_for_the_session(self):
+        """One answer covers the declared group, although each tool is on the surface."""
+        group = ("mcp__canopy__new_screen", "mcp__canopy__add_node")
+        surface = ["mcp__canopy__new_screen", "mcp__canopy__add_node", "mcp__canopy__*"]
+        rules = _standing_rules("mcp__canopy__add_node", [], surface, group)
+        assert [(rule.type, rule.behavior, rule.destination) for rule in rules] == [
+            ("addRules", "allow", "session")
+        ]
+        assert [r.tool_name for rule in rules for r in rule.rules] == list(group)
+        # A tool outside the group gets nothing from it.
+        other = "mcp__canopy__delete_draft"
+        assert _standing_rules(other, _session_allow(other), surface, ()) == []
+
+    def test_a_whole_tool_rule_is_sent_without_a_null_content(self):
+        """The CLI applies none of an update whose rule says ``"ruleContent": null``."""
+        tool = "mcp__osprey_workspace__channel_find"
+        surface: list[str] = []
+        group = ("mcp__canopy__new_screen", "mcp__canopy__add_node")
+        for rules in (
+            _standing_rules(tool, _session_allow(tool), surface),
+            _standing_rules(group[0], [], surface, group),
+        ):
+            (update,) = rules
+            sent = update.to_dict()
+            assert sent["destination"] == "session" and sent["behavior"] == "allow"
+            assert all(set(rule) == {"toolName"} for rule in sent["rules"]), sent
+        scoped = PermissionRuleValue(tool_name="Read", rule_content="//repo/**")
+        (update,) = _standing_rules(
+            "Read",
+            [PermissionUpdate(type="addRules", rules=[scoped], behavior="allow")],
+            surface,
+        )
+        assert update.to_dict()["rules"] == [{"toolName": "Read", "ruleContent": "//repo/**"}]
+
+    def test_the_session_groups_are_read_from_the_hook_config(self):
+        tools = ["mcp__canopy__new_screen", "mcp__canopy__add_node"]
+        groups = _session_groups(
+            {"session_ask_groups": [{"label": "draft edits", "tools": tools}, 7, {"tools": "x"}]}
+        )
+        assert groups == {tool: ("draft edits", tuple(tools)) for tool in tools}
+        assert _session_groups({}) == {}
+        assert _session_groups({"session_ask_groups": "new_screen"}) == {}
 
     def test_a_malformed_entry_covers_nothing_and_does_not_raise(self):
         tool = "mcp__osprey_workspace__channel_find"
@@ -894,12 +940,14 @@ class TestOperatorSession:
                 sink("Some other CLI line")
                 sink(
                     "Ignoring 98 permissions.allow entries from .claude/settings.json: this "
-                    "workspace has not been trusted. Run Claude Code interactively here once."
+                    "workspace has not been trusted. Run Claude Code interactively here once "
+                    'and accept the trust dialog, or set projects["/an/enclosing/checkout"]'
+                    ".hasTrustDialogAccepted: true in /home/dev/.claude.json."
                 )
             warnings = [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
             assert len(warnings) == 1
             assert str(tmp_path) in warnings[0]
-            assert "hasTrustDialogAccepted" in warnings[0]
+            assert 'projects["/an/enclosing/checkout"].hasTrustDialogAccepted' in warnings[0]
         finally:
             await session.stop()
 
@@ -2457,12 +2505,14 @@ class TestOperatorChatLaunchParity:
             mcp_servers="/tmp/.mcp.json",
             strict_mcp_config=True,
             cli_path=STUB_AGENT_CLI,
+            max_buffer_size=SDK_MESSAGE_MAX_BYTES,
             include_partial_messages=True,
             can_use_tool=session._can_use_tool,
             stderr=session._record_stderr,
             # The stub CLI takes --thinking-display, so the launch passes the
-            # default display.
-            extra_args={"thinking-display": "summarized"},
+            # default display. The chat has each prompt echoed where the agent
+            # takes it in, which is how a queued message leaves the queue.
+            extra_args={"thinking-display": "summarized", "replay-user-messages": None},
             **identity,
         )
         assert options.env["PATH"] == "/usr/bin"
@@ -2641,6 +2691,33 @@ class TestTheConversationMoves:
             assert session.transcript_id == "t-2"
         assert [f["type"] for f in cleared] == ["turn_start", "session_reset", "result"]
         assert [unnumbered(f) for f in cleared][1] == {"type": "session_reset"}
+
+    @pytest.mark.asyncio
+    async def test_a_model_picked_in_the_old_conversation_does_not_follow_it(self):
+        """A pick lasts for its conversation: the new one is back on the default model."""
+
+        class _Switching(_TurnScriptedClient):
+            def __init__(self, *turns) -> None:
+                super().__init__(*turns)
+                self.models: list[str] = []
+
+            async def set_model(self, model=None):
+                self.models.append(model)
+
+        client = _Switching(
+            [system_message("init", {"session_id": "t-1"}), result_message(session_id="t-1")],
+            [result_message(session_id="t-2")],
+        )
+        default = "osprey.interfaces.web_terminal.operator_session.default_chat_model"
+        with patch(default, return_value="claude-sonnet-5"):
+            async with _started_session(client) as session:
+                await collect_turn(session, "hello")
+                await session.set_model("claude-opus-5-5")
+                cleared = await collect_turn(session, "/clear")
+                assert session.model == "claude-sonnet-5"
+        assert client.models == ["claude-opus-5-5", "claude-sonnet-5"]
+        assert [f["type"] for f in cleared] == ["turn_start", "session_reset", "model", "result"]
+        assert unnumbered(cleared[2]) == {"type": "model", "model": "claude-sonnet-5"}
 
     @pytest.mark.asyncio
     async def test_a_result_on_the_same_transcript_is_not_a_move(self):

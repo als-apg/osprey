@@ -18,7 +18,7 @@ import keyword
 import posixpath
 import sys
 import tomllib
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -27,15 +27,12 @@ from urllib.parse import unquote, urlparse
 
 from osprey.apps.errors import AppManifestError, Violation
 from osprey.apps.manifest import AppManifest, launch_token_env
-from osprey.bluesky_tool_names import QUEUE_CONTROL_TOOLS, QUEUE_TOOLS
 from osprey.utils.workspace import PROFILE_FILENAME
 
 if TYPE_CHECKING:
     from osprey.apps.origin import AppOrigin
 
 __all__ = [
-    "HOOK_DISPATCHED_TOOLS",
-    "QUEUE_TOOL_PREFIX",
     "TAKEN_PACKAGES",
     "AppSelection",
     "LoginSelection",
@@ -51,30 +48,12 @@ __all__ = [
     "validate",
 ]
 
-#: Built-in tools the approval hook dispatches on their short name alone, whatever
-#: server they come from. An application tool spelled the same would be read as
-#: the built-in. Restated from ``osprey_approval.py`` (a hook script this package
-#: cannot import); ``tests/apps/test_manifest_rules.py`` pins them to the hook.
-HOOK_DISPATCHED_TOOLS: tuple[str, ...] = (
-    "execute",
-    "execute_file",
-    "pyaml_measure",
-    "channel_write",
-)
-
 #: Import names an application's package may not take: a package so named would shadow
 #: the module it is named for.
 TAKEN_PACKAGES: frozenset[str] = frozenset(sys.stdlib_module_names) | {
     "osprey",
     "osprey_connectors",
 }
-
-#: The prefix that makes a tool lane-addressed: the hooks carve such tools out of
-#: the posture gates (``_QUEUE_TOOL_PREFIX`` and ``_LANE_ADDRESSED_TOOL`` in
-#: ``osprey_approval.py``, ``_is_lane_addressed`` in ``osprey_writes_check.py``,
-#: which reads ``hook_config.json``'s ``lane_addressed_tools``). Restated from
-#: ``osprey_approval.py``; the test pins the spelling to the hook.
-QUEUE_TOOL_PREFIX = "queue_"
 
 #: Every field an approval binds is spelled with this prefix; the approval itself
 #: records :data:`APPROVED_TARGET`, so an entry may require it without binding it.
@@ -233,6 +212,7 @@ def validate(
         found.extend(_check_app(manifest, reserved, container_owner, panel_owner, seen_names))
         if manifest.containers:
             found.extend(_check_audit_identity(manifest, reserved, identity_owner))
+    found.extend(_check_screens_sections(manifests))
     found.extend(_check_arming(manifests, logins))
     if found:
         raise AppManifestError.from_violations(found)
@@ -310,6 +290,29 @@ def _violation(m: AppManifest, field: str, rule: str, message: str) -> Violation
     )
 
 
+def _check_screens_sections(manifests: Iterable[AppManifest]) -> list[Violation]:
+    """A Screens sidebar section id belongs to one application.
+
+    The viewer keys its sidebar by the id, and one login may show every
+    application of the deployment.
+    """
+    found: list[Violation] = []
+    owner: dict[str, str] = {}
+    for m in manifests:
+        for index, section in enumerate(m.panel.screens_sections if m.panel else ()):
+            if owner.setdefault(section.id, m.name) != m.name:
+                found.append(
+                    _violation(
+                        m,
+                        f"panel.screens_sections.{index}.id",
+                        "screens_section_id_unique",
+                        f"{section.id!r} is already a Screens section of application "
+                        f"{owner[section.id]!r}",
+                    )
+                )
+    return found
+
+
 def _check_app(
     m: AppManifest,
     reserved: Reserved,
@@ -360,6 +363,19 @@ def _check_app(
                 f"{at}.drives_target",
                 "drives_target_runtime",
                 "a container that drives the target runs runtime: osprey",
+            )
+        if container.reads_target and container.runtime != "osprey":
+            refuse(
+                f"{at}.reads_target",
+                "reads_target_runtime",
+                "a container that reads the target runs runtime: osprey",
+            )
+        if container.reads_target and container.drives_target:
+            refuse(
+                f"{at}.reads_target",
+                "reads_target_drives_target",
+                "a container sets one of drives_target: true or reads_target: true; "
+                "one that drives the target reads it too",
             )
         if container.control_identity and not container.drives_target:
             refuse(
@@ -461,24 +477,7 @@ def _check_tools(m: AppManifest, reserved: Reserved) -> list[Violation]:
             "OSPREY module",
         )
 
-    named = [(f"tools.read.{i}", name) for i, name in enumerate(tools.read)]
-    named += [(f"tools.approval.{i}.tool", e.tool) for i, e in enumerate(tools.approval)]
-    for field, name in named:
-        if name in HOOK_DISPATCHED_TOOLS:
-            refuse(
-                field,
-                "builtin_tool_name",
-                f"{name!r} is a built-in tool the approval hook handles by name",
-            )
-        elif (
-            name in QUEUE_CONTROL_TOOLS or name in QUEUE_TOOLS or name.startswith(QUEUE_TOOL_PREFIX)
-        ):
-            refuse(
-                field,
-                "queue_tool_name",
-                f"{name!r} is a queue tool name ({QUEUE_TOOL_PREFIX}*), which the write "
-                "gates address by lane",
-            )
+    _check_confirm(m, refuse)
 
     get_routes = {r.path for r in m.panel.agent_routes if r.method == "GET"} if m.panel else set()
     for index, entry in enumerate(tools.approval):
@@ -568,6 +567,63 @@ def _check_tools(m: AppManifest, reserved: Reserved) -> list[Violation]:
                     "nor a field its bind produces",
                 )
     return out
+
+
+def _check_confirm(m: AppManifest, refuse: Callable[[str, str, str], None]) -> None:
+    """The rules of ``tools.confirm``: one class per tool, a write route of its own, bound digests."""
+    tools = m.tools
+    assert tools is not None
+    elsewhere = {*tools.read, *(entry.tool for entry in tools.approval)}
+    agent_routes = {(r.method, r.path) for r in m.panel.agent_routes} if m.panel else set()
+    seen: set[str] = set()
+    for index, entry in enumerate(tools.confirm):
+        at = f"tools.confirm.{index}"
+        if entry.tool in elsewhere or entry.tool in seen:
+            refuse(
+                f"{at}.tool",
+                "confirm_tool_once",
+                f"{entry.tool} is listed more than once; a confirm tool is named in "
+                "tools.confirm alone, and once",
+            )
+        seen.add(entry.tool)
+        route = entry.route
+        if route is not None:
+            if m.panel is None:
+                refuse(
+                    f"{at}.route",
+                    "confirm_route_panel",
+                    f"{entry.tool} calls a route of the panel's backend, and the application "
+                    "has no panel",
+                )
+            if not route.is_write:
+                refuse(
+                    f"{at}.route",
+                    "confirm_route_method",
+                    f"{entry.tool} names the {route.method} route {route.path}; a confirm "
+                    "route is a write route, and a read route belongs in panel.agent_routes",
+                )
+            if (route.method, route.path) in agent_routes:
+                refuse(
+                    f"{at}.route",
+                    "confirm_route_once",
+                    f"{route.method} {route.path} is also in panel.agent_routes; a route is "
+                    "either a confirm tool's or opened by the login's write tier, never both",
+                )
+        bound: set[str] = set()
+        for i, digest in enumerate(entry.bind.input_digests):
+            field = f"{at}.bind.input_digests.{i}.field"
+            name = digest.field
+            if not name.startswith(APPROVED_PREFIX) or name == APPROVED_TARGET:
+                refuse(
+                    field,
+                    "bound_field_name",
+                    f"{entry.tool} binds {name!r}; a confirm tool's bound field is named "
+                    f"{APPROVED_PREFIX}* and is not {APPROVED_TARGET}, which names a control "
+                    "target the call does not act on",
+                )
+            elif name in bound:
+                refuse(field, "bound_twice", f"{entry.tool} binds {name!r} more than once")
+            bound.add(name)
 
 
 def _inside(into: str) -> bool:

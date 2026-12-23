@@ -352,11 +352,11 @@ def test_known_role_and_dispatch_tiers_are_clean() -> None:
 
 def test_build_lint_view_writes_the_dispatch_tier_where_the_build_does() -> None:
     # Act
-    view = build_lint_view(None, {"x": 1}, None, dispatch_tier="readonly")
+    view = build_lint_view(None, {"x": 1}, None, dispatch_tier="readonly", groups=())
 
     # Assert
     assert view["services.dispatch_worker.tier"] == "readonly"
-    assert "services.dispatch_worker.tier" not in build_lint_view(None, {"x": 1}, None)
+    assert "services.dispatch_worker.tier" not in build_lint_view(None, {"x": 1}, None, groups=())
 
 
 def test_profile_validation_names_a_dispatch_tier_with_no_tier_file(tmp_path: Path) -> None:
@@ -375,10 +375,10 @@ def test_profile_validation_names_a_dispatch_tier_with_no_tier_file(tmp_path: Pa
 
     # Act
     errors = deploy_aware_config_errors(
-        None, config, profile_root=tmp_path, project_name="demo", dispatch_tier="ghost"
+        None, config, profile_root=tmp_path, project_name="demo", dispatch_tier="ghost", groups=()
     )
     clean = deploy_aware_config_errors(
-        None, config, profile_root=tmp_path, project_name="demo", dispatch_tier="viewer"
+        None, config, profile_root=tmp_path, project_name="demo", dispatch_tier="viewer", groups=()
     )
 
     # Assert
@@ -466,25 +466,25 @@ def test_a_seal_refusal_travels_as_the_reason(
 
 def test_a_shared_login_on_a_host_that_opens_the_web_doors_holds_neither() -> None:
     """Lint judges shared renders as the build seals them, so the seal must
-    close the Config panel and gallery writes whatever the host or login spells."""
+    close the Config panel and the raw terminal whatever the host or login spells."""
     from osprey.cli.build_profile_merge import render_document
-    from osprey.deployment.web_terminals.roster import PRIVILEGE_CONFIG_PANEL, tier_privileges
+    from osprey.deployment.web_terminals.roster import PRIVILEGE_RAW_TERMINAL, tier_privileges
 
     host = {
         "config": {
             "web": {"config_panel": {"enabled": True}},
-            "web.scaffold_gallery.write_enabled": True,
+            "web.terminal": True,
             "modules.web_terminals.shared": ["logbook"],
         }
     }
     app = {
         "name": "Logbook",
         "lists": "own",
-        "config": {"web.scaffold_gallery": {"write_enabled": True}},
+        "config": {"web": {"terminal": True}},
     }
     config = render_document(host, app, "tiers/logbook.yml")["config"]
 
     assert config["web.config_panel.enabled"] is False
-    assert config["web.scaffold_gallery.write_enabled"] is False
-    assert "web" not in config and "web.scaffold_gallery" not in config
-    assert PRIVILEGE_CONFIG_PANEL not in tier_privileges(config)
+    assert config["web.terminal"] is False
+    assert "web" not in config
+    assert PRIVILEGE_RAW_TERMINAL not in tier_privileges(config)

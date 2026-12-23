@@ -1,0 +1,17 @@
+{
+ "prompts": [
+  {"name": "waitfor", "kind": "wait"},
+  {"name": "pause", "kind": "pass"},
+  {"name": "drawnow", "kind": "pass"}
+ ],
+ "answers": [
+  {"site": "machine/stb_kinds.m:3", "answer": "second"},
+  {"site": "machine/stb_kinds.m:4", "answer": {"item": 3}},
+  {"site": "machine/stb_kinds.m:5", "answer": {"item": 2}},
+  {"site": "machine/stb_kinds.m:8", "answer": {"sequence": ["first", "second", {"value": "Maybe"}]}},
+  {"site": "machine/stb_kinds.m:14", "answer": {"panel": {"GainEdit": "2.5", "SpeedMenu": "fast", "RampBox": 1}}},
+  {"site": "machine/stb_kinds.m:16", "answer": {"panel": {"GainEdit": "3"}}},
+  {"site": "machine/stb_kinds.m:24", "answer": {"stop": {"after_passes": 3, "control": "StopButton"}}},
+  {"site": "machine/stb_kinds.m:30", "answer": {"bogus": 1}}
+ ]
+}

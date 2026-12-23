@@ -208,8 +208,4 @@ tbody tr:hover {
   to { opacity: 1; }
 }
 
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
 .animate-fade-in { animation: fadeIn var(--duration-base) ease; }

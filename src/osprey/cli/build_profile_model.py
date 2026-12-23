@@ -14,15 +14,15 @@ import warnings
 from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import yaml
 
+from osprey import repo_layout
 from osprey.agent_record.config import (
     AgentRecordConfig,
     agent_record_errors,
 )
-from osprey.agent_runner.build_artifacts.catalog import DEFAULT_CLAUDE_MD_TEMPLATE
 from osprey.build.modes import VALID_CHANNEL_FINDER_MODES
 from osprey.deployment.graphdb_service import (
     GRAPHDB_SERVICE_NAME,
@@ -54,7 +54,6 @@ from .build_profile_archiver import (
 from .build_profile_deploy import DeployConfig
 from .build_profile_health import health_url_key_errors
 from .build_profile_presets import (
-    is_bundled_preset_dir,
     resolve_service_template,
     resolve_triggers_path,
 )
@@ -65,6 +64,7 @@ from .build_profile_schema import (
     AppEntry,
     BlueskyConfig,
     BlueskyWebConfig,
+    ChangeProposalsConfig,
     DispatchConfig,
     EnvConfig,
     EnvironmentConfig,
@@ -85,22 +85,31 @@ from .build_profile_schema import (
     env_names_errors,
     http_errors,
     listens_errors,
+    mounts_errors,
     network_mode_errors,
     optimizer_errors,
     osprey_declares_binding,
 )
 from .build_profile_va_faults import (
-    live_standin_errors,
     pva_port_errors,
     standin_baseline_errors,
+    standin_errors,
 )
 from .derived_keys import derived_key_errors
 from .profile_conventions import library_selection, validate_convention_sources
+
+if TYPE_CHECKING:
+    from osprey.apps.errors import Violation
+    from osprey.apps.rules import LoginSelection
 
 DISPATCH_PAIR_SERVICES = ("event_dispatcher", "dispatch_worker")
 """The two services the ``dispatch:`` block deploys as one unit. They share a
 network by construction, so ``dispatch.network:`` is their only network knob
 and a per-half ``network:`` is rejected rather than honored."""
+
+SERVER_FLEET_SERVICE = "server_fleet"
+"""Service key of the server fleet service, the one bundled service with a
+``mounts`` axis: its roster sources read the facility's own records."""
 
 SERVICE_AXES = frozenset({"path", "image", "port", "network", "http", "listens", "bind_env", "env"})
 """The generic keys any ``services.<name>`` block may carry, whatever the service.
@@ -120,6 +129,9 @@ _GRAPHDB_CONFIG_PREFIX = f"services.{GRAPHDB_SERVICE_NAME}"
 
 _QMD_CONFIG_PREFIX = f"services.{QMD_SERVICE_NAME}"
 """Dotted-key spelling of the qmd sidecar's block on a profile's ``config:`` surface."""
+
+LIVE_SWITCHES_SERVICE = "live_switches"
+"""The live-switches service's key in ``services:`` and its layout slot's name."""
 
 _CHANNEL_FINDER_SERVER_ENABLED_KEY = "claude_code.servers.channel-finder.enabled"
 """The switch a render flips to take the channel finder out of its render."""
@@ -162,7 +174,7 @@ predicate that decides whether the band is published at all, and
 ``dispatch_bus`` is claimed from the same block, under that predicate and the
 bus transport. ``va_standin`` is
 the very port the ledger's consumer is testing — seeding it would make
-``live_standin: true``, which resolves to exactly that slot, collide with
+``standin: true``, which resolves to exactly that slot, collide with
 itself. ``bluesky_second_lane`` is opt-in and derived, and is claimed from the
 lane it is derived from. ``facility`` is the band a deployment spends on its
 own services, so the framework publishes nothing there to claim.
@@ -175,6 +187,7 @@ _SLOT_CLAIM_ALIASES: dict[str, tuple[str, ...]] = {
     "bluesky_web": ("bluesky_web.port",),
     "optimizer": ("optimizer.port",),
     "optimizer_web": ("optimizer_web.port",),
+    "change_proposals": ("change_proposals.port",),
     "mongo": ("va_archiver.port_host",),
 }
 """Ledger keys that move a layout slot under a name other than the slot's own.
@@ -418,17 +431,6 @@ class BuildProfile:
     compose itself would use. ``None`` only for a document no repo holds — a
     bundled preset — which ``osprey build`` refuses to render.
     """
-    data: str | None = None
-    """Facility data tree this profile carries, as a path relative to the
-    profile directory that resolves inside the repository (``data`` for a
-    materialized profile). The build copies this tree and no other:
-    it is the whole source of the project's ``data/``, with no packaged
-    fallback behind it, so :meth:`validate` requires it of every profile file.
-    ``None`` only for a bundled preset, which has no profile directory to
-    anchor it against (``--preset`` refuses the key outright) and whose tree
-    ``osprey init`` materializes. The resolution point for both the validator
-    and the build is :meth:`resolved_data_root`.
-    """
     machine: str | None = None
     """The deployment's machine root (``machine:``), as a path relative to the
     profile directory naming a facility directory, typically inside a git
@@ -437,8 +439,8 @@ class BuildProfile:
     Set, the build reads every machine fact (identity, classes, records,
     models, decks, seeds, limits, scenarios) from that directory and only the
     deployment's own content (``knowledge/``, ``ariel/``, ``benchmarks/``)
-    from ``<data>/facility``. Unset, ``<data>/facility`` plays both roles, as
-    for every deployment before the key existed. Root-only: a login may
+    from the ``facility/`` tree beside the profile. Unset, that tree plays
+    both roles. Root-only: a login may
     not restate it, because the machine a deployment drives is deployment-wide.
     :meth:`validate` checks only that it is a non-empty string; the location
     itself is checked by :meth:`resolved_facility_roots`, which build,
@@ -491,7 +493,6 @@ class BuildProfile:
     )
     python_env: str = "project"  # "project" | "build" | absolute path to Python executable
     hooks: list[str] = field(default_factory=list)
-    rules: list[str] = field(default_factory=list)
     skills: list[str] = field(default_factory=list)
     agents: list[str] = field(default_factory=list)
     output_styles: list[str] = field(default_factory=list)
@@ -509,13 +510,6 @@ class BuildProfile:
     build time by :func:`panel_preset_errors`; the retired list-of-ids form is
     refused with the layout to write instead.
     """
-    claude_md_template: str = DEFAULT_CLAUDE_MD_TEMPLATE
-    """Bundled `templates/claude_code/<filename>` to render as CLAUDE.md;
-    "CLAUDE.md.j2" when the profile names none. Lets a preset pick an alternate render
-    (e.g. "CLAUDE.logbook.md.j2" for the logbook-research bundle). This is the
-    one channel for the rendered CLAUDE.md: the project copy is build-owned, so
-    the ``project/`` mirror rejects a hand-written one.
-    """
     artifact_server: dict[str, Any] = field(default_factory=dict)
     """Overrides merged into config.yml's ``artifact_server`` block (the
     artifacts-gallery server). Supported subkeys: ``host``, ``port``,
@@ -529,6 +523,7 @@ class BuildProfile:
     bluesky_web: BlueskyWebConfig | None = None
     optimizer: OptimizerConfig | None = None
     optimizer_web: OptimizerWebConfig | None = None
+    change_proposals: ChangeProposalsConfig | None = None
     nextcloud_bridge: NextcloudBridgeProfileConfig | None = None
     gchat_bridge: GChatBridgeProfileConfig | None = None
     teams_bridge: TeamsBridgeProfileConfig | None = None
@@ -553,17 +548,17 @@ class BuildProfile:
     """
     apps: dict[str, AppEntry] = field(default_factory=dict)
     """The applications this deployment runs (``apps:``), by the name of their
-    ``apps/<name>/`` directory. Listing one turns it on; a login render carries
-    the deployment's entries merged with the login's ``shown`` choices."""
+    ``apps/<name>/`` directory. Listing one turns it on; its line says which
+    renders show it. A login render carries the deployment's entries unchanged."""
     lists: ListsMode = DEFAULT_LISTS_MODE
     """How a login's selection lists relate to the deployment's (``lists:``);
-    spelled in a login file only. Decides whether a listed application is
-    shown by default (:meth:`app_shown`)."""
+    spelled in a login file only. Decides whether a listed application whose
+    line has no ``shown`` is shown on this login by default."""
     watchdogs: WatchdogsBlock = field(default_factory=dict)
     """The deployment's watchdogs (``watchdogs:``), as the author spelled them.
 
     A name-keyed map, empty for a profile that declares none. Each watchdog's
-    files live in ``watchdogs/<name>/`` beside the profile; the block's rules are
+    files live in ``agent/watchdogs/<name>/``; the block's rules are
     :func:`~osprey.services.watchdog.config.watchdog_errors`'.
     """
     provenance: ProfileProvenance | None = None
@@ -604,57 +599,7 @@ class BuildProfile:
         """
         self.inherited_preset: str | None = None
 
-    def resolved_data_root(self, profile_dir: Path) -> Path | None:
-        """Resolve the profile's ``data:`` tree against its profile directory.
-
-        The single anchoring point shared by :meth:`validate` and the build, so
-        the tree the validator checks is the tree the build copies.
-
-        Args:
-            profile_dir: Directory holding the profile file.
-
-        Returns:
-            The resolved data root, or ``None`` when the profile declares no
-            ``data:`` (or declares it with a non-string value, which
-            :meth:`validate` reports).
-        """
-        if not isinstance(self.data, str) or not self.data.strip():
-            return None
-        return (profile_dir / self.data).resolve()
-
-    def app_shown(self, name: str) -> bool:
-        """Whether this render's card shows application *name*.
-
-        An unlisted application is never shown. A listed one is shown when its
-        entry says so, and otherwise by the ``lists:`` default: shown under
-        ``add``, hidden under ``own``.
-
-        Args:
-            name: The application's name.
-
-        Returns:
-            Whether the card shows it.
-        """
-        entry = self.apps.get(name)
-        if entry is None:
-            return False
-        if entry.shown is not None:
-            return entry.shown
-        return self.lists == "add"
-
-    def app_panel_hidden(self, name: str) -> bool:
-        """Whether this render keeps application *name*'s panel off the sidebar.
-
-        Args:
-            name: The application's name.
-
-        Returns:
-            True only when its entry says ``panel_hidden: true``.
-        """
-        entry = self.apps.get(name)
-        return entry is not None and entry.panel_hidden is True
-
-    def _validate_apps(self, profile_dir: Path) -> list[str]:
+    def _validate_apps(self, profile_dir: Path) -> tuple[list[str], tuple[Violation, ...]]:
         """Return validation errors for the ``apps:`` block, closed against the manifests.
 
         Every listed name must be an application under ``apps/<name>/`` or one an
@@ -667,29 +612,42 @@ class BuildProfile:
             profile_dir: The profile root, whose ``apps/`` holds the applications.
 
         Returns:
-            Human-readable error messages; empty when the block is valid.
-
-        Raises:
-            AppManifestError: A listed application's manifest is refused; :meth:`validate`
-                keeps its violations whole, so each is printed with its rule as
-                ``osprey app check`` prints it, never folded into a profile error.
+            The human-readable error messages, and the violations of every listed
+            application whose manifest is refused. :meth:`validate` keeps the
+            violations whole, so each is printed with its rule as ``osprey app
+            check`` prints it, never folded into a profile error. A refused
+            application is checked no further and is not reported as naming no
+            application; the others are checked as usual. A ``corpora`` name the
+            profile's ``services.qmd.corpora`` cannot serve is a violation too
+            (:func:`~osprey.apps.loader.corpus_violations`). Both empty when the
+            block is valid.
         """
         if not self.apps:
-            return []
-        from osprey.apps.loader import MANIFEST_FILE
+            return [], ()
+        from osprey.apps.errors import AppManifestError
+        from osprey.apps.loader import MANIFEST_FILE, corpus_violations
         from osprey.apps.loader import load as load_apps
         from osprey.apps.origin import installed_apps
 
         from .application_material import application_dirs
 
         installed = installed_apps()
-        manifests = {m.name: m for m in load_apps(profile_dir, self.apps, installed=installed)}
+        refused: tuple[Violation, ...] = ()
+        try:
+            loaded = load_apps(profile_dir, self.apps, installed=installed)
+        except AppManifestError as exc:
+            loaded = list(exc.loaded)
+            refused = exc.violations
+        manifests = {m.name: m for m in loaded}
+        refused_names = {v.app for v in refused}
 
         errors: list[str] = []
         dirs = application_dirs(profile_dir)
         found = [d.name for d in dirs if (d / MANIFEST_FILE).is_file()]
         known = ", ".join(sorted({*found, *installed})) or "none"
         for name, entry in sorted(self.apps.items()):
+            if name in refused_names:
+                continue
             manifest = manifests.get(name)
             if manifest is None:
                 errors.append(
@@ -697,8 +655,8 @@ class BuildProfile:
                     f"no installed package declares one (applications here: {known})."
                 )
                 continue
-            if entry.access is not None:
-                errors.extend(self._app_access_errors(name, entry.access))
+            for member, access in sorted((entry.access or {}).items(), key=lambda i: str(i[0])):
+                errors.extend(self._app_access_errors(name, member, access))
             if entry.config and not manifest.containers:
                 errors.append(
                     f"apps.{name}.config is read by no part of {name}: its app.yml declares "
@@ -716,17 +674,29 @@ class BuildProfile:
                     errors.extend(network_mode_errors(axes.network, f"{where}.network"))
                 if axes.env is not None:
                     errors.extend(env_names_errors(axes.env, f"{where}.env"))
-        return errors
+                if axes.mounts is not None:
+                    if manifest.containers[key].runtime is None:
+                        errors.append(
+                            f"{where}.mounts is for a runtime: osprey container; {key} runs "
+                            "its own image, whose compose fragment states its binds."
+                        )
+                    else:
+                        errors.extend(mounts_errors(axes.mounts, f"{where}.mounts"))
+        unservable = corpus_violations(
+            manifests.values(), _config_service_block(self.config, QMD_SERVICE_NAME)
+        )
+        return errors, (*refused, *unservable)
 
-    def resolved_facility_roots(self, profile_dir: Path) -> FacilityRoots | None:
+    def resolved_facility_roots(self, profile_dir: Path) -> FacilityRoots:
         """Resolve where this deployment reads machine facts and its own content.
 
         The one resolution point for ``machine:``, shared by the build,
         ``osprey facility`` and ``osprey validate``. The content root is always
-        ``<data>/facility``; the machine root is the same directory unless
-        ``machine:`` names another one.
+        the facility row beside the profile (``<profile dir>/facility``); the
+        machine root is the same directory unless ``machine:`` names another
+        one.
 
-        A named machine root must not overlap the ``data:`` tree in either
+        A named machine root must not overlap the content root in either
         direction, since one tree would then be read in both roles; and it
         must hold ``identity.yaml``. The identity requirement is what catches
         an uninitialised submodule (an empty directory), and it keeps the
@@ -737,48 +707,56 @@ class BuildProfile:
             profile_dir: Directory holding the profile file.
 
         Returns:
-            ``None`` when the profile declares no ``data:``; a single-tree
-            :class:`FacilityRoots` when it declares no ``machine:``; otherwise
-            the machine root and ``<data>/facility``.
+            A single-tree :class:`FacilityRoots` when the profile declares no
+            ``machine:``; otherwise the machine root and the content root.
 
         Raises:
             FacilityBuildError: ``profile-invalid`` when the machine root and
-                the data tree overlap, ``machine-missing`` when the machine
+                the content root overlap, ``machine-missing`` when the machine
                 root holds no ``identity.yaml``.
         """
-        data_root = self.resolved_data_root(profile_dir)
-        if data_root is None:
-            return None
-        content = data_root / "facility"
+        facility_in_repo = repo_layout.entry("facility").path
+        content = profile_dir.joinpath(*facility_in_repo.split("/"))
         if not isinstance(self.machine, str) or not self.machine.strip():
             return FacilityRoots.single(content)
         machine = (profile_dir / self.machine).resolve()
-        if machine.is_relative_to(data_root) or data_root.is_relative_to(machine):
+        resolved_content = content.resolve()
+        if machine.is_relative_to(resolved_content) or resolved_content.is_relative_to(machine):
             raise FacilityBuildError(
                 "profile-invalid",
                 self.machine,
-                [self.machine, self.data or ""],
-                "point `machine:` at a directory outside the `data:` tree, and "
-                "`data:` at one outside the machine root",
+                [self.machine, facility_in_repo],
+                f"point `machine:` at a directory outside the deployment's "
+                f"`{facility_in_repo}/` tree, and not at a directory holding it",
                 record_kind="path",
                 detail=(
-                    f"the machine root {self.machine!r} and the data tree {self.data!r} "
-                    "overlap, so one directory would be read both as machine facts and "
-                    "as the deployment's own data"
+                    f"the machine root {self.machine!r} and the deployment's "
+                    f"{facility_in_repo}/ tree overlap, so one directory would be read "
+                    "both as machine facts and as the deployment's own content"
                 ),
             )
         identity = machine / "identity.yaml"
         if not identity.is_file():
-            hint = ""
-            if (machine / "data" / "facility").is_dir():
+            named = self.machine.rstrip("/")
+            # A machine repository is another deployment root on its own
+            # release: its facility sits at the facility row's path, or at
+            # that row's former location on a release before the move.
+            spellings = (facility_in_repo, *repo_layout.former_locations(facility_in_repo))
+            found = next(
+                (rel for rel in spellings if machine.joinpath(*rel.split("/")).is_dir()), None
+            )
+            if found is not None:
                 hint = (
-                    f"; {self.machine}/data/facility exists, so `machine:` likely names "
-                    f"the repository top instead of its facility directory: state "
-                    f"`machine: {self.machine.rstrip('/')}/data/facility`"
+                    f"; {named}/{found} exists, so `machine:` likely names the repository "
+                    f"top instead of its facility directory: state `machine: {named}/{found}`"
+                )
+            else:
+                hint = "; a machine repository holds it at " + " or ".join(
+                    f"`<machine>/{rel}`" for rel in spellings
                 )
             raise FacilityBuildError(
                 "machine-missing",
-                f"{self.machine.rstrip('/')}/identity.yaml",
+                f"{named}/identity.yaml",
                 [self.machine],
                 "point `machine:` at the machine repository's facility directory "
                 "(the one holding identity.yaml); for a git submodule, run "
@@ -791,15 +769,16 @@ class BuildProfile:
             )
         return FacilityRoots(machine=machine, content=content)
 
-    def _app_access_errors(self, name: str, access: Any) -> list[str]:
-        """Why ``apps.<name>.access`` cannot be read, through the roster's one parser.
+    def _app_access_errors(self, name: str, member: str, access: Any) -> list[str]:
+        """Why ``apps.<name>.access.<member>`` cannot be read, through the roster's one parser.
 
         Args:
             name: The application's name.
-            access: The authored value.
+            member: The member the access set is keyed by.
+            access: The authored access set.
 
         Returns:
-            One message naming the login, the application and the value, or none.
+            One message naming the application, the member and the value, or none.
         """
         from osprey.deployment.web_terminals.roster import (
             APP_ENTRY_KIND,
@@ -811,7 +790,7 @@ class BuildProfile:
                 {"kind": APP_ENTRY_KIND, "name": name, "login": self.name, "access": access}
             )
         except ValueError as exc:
-            return [str(exc)]
+            return [f"{exc} (the access set of member {member!r})"]
         return []
 
     def _is_known_panel_id(self, pid: str, app_panels: Collection[str] = ()) -> bool:
@@ -819,8 +798,8 @@ class BuildProfile:
 
         A panel is shown when the profile selects it (``web_panels``), it is
         universal (always served), or it is in ``app_panels``, the panels of the
-        applications this render's card shows (:meth:`_shown_app_panels`), which
-        the build adds to the selection. Not "built-in": a built-in the profile
+        applications the render shows (:meth:`shown_app_panels`), which the
+        build adds to the selection. Not "built-in": a built-in the profile
         does not select renders no tab, and a ``default_panel`` naming one would
         fall back to the workspace silently. Shared by the ``default_panel`` and
         ``panel_presets`` member validation so both reject the same ids with the
@@ -829,26 +808,47 @@ class BuildProfile:
         """
         return pid in UNIVERSAL_PANELS or pid in self.web_panels or pid in app_panels
 
-    def _shown_app_panels(self, profile_dir: Path) -> frozenset[str]:
-        """The panel ids of the applications this render's card shows.
+    def _listed_app_panels(self, profile_dir: Path) -> frozenset[str]:
+        """The panel ids of every application the deployment lists.
 
         Read from each manifest's ``panel.id``, the id the build's projection adds
-        to the selection. A manifest that does not load contributes none; its
-        refusal is :meth:`_validate_apps`'.
+        to a render's tabs. A ``door_only`` panel is no tab and is left out. A
+        manifest that does not load contributes none; its refusal is
+        :meth:`_validate_apps`'. Which render shows which of them is decided per
+        render group, where the selection is known.
         """
-        return frozenset(self.shown_app_panels(profile_dir))
+        return frozenset(
+            pid
+            for pid, (_app, _label, door_only) in self._app_panels(
+                profile_dir, list(self.apps)
+            ).items()
+            if not door_only
+        )
 
-    def shown_app_panels(self, profile_dir: Path) -> dict[str, tuple[str, str]]:
-        """The panels of the applications this render's card shows.
+    def shown_app_panels(
+        self, profile_dir: Path, selection: LoginSelection
+    ) -> dict[str, tuple[str, str, bool]]:
+        """The panels of the applications one render shows.
 
         Args:
             profile_dir: The profile root the applications are loaded from.
+            selection: The render's selection; an application it shows and
+                this profile lists contributes its panel.
 
         Returns:
-            ``panel id -> (application name, panel label)``. A manifest that
-            does not load contributes none; its refusal is :meth:`_validate_apps`'.
+            ``panel id -> (application name, panel label, door only)``, of the
+            applications that load. A refused manifest contributes none; its
+            refusal is :meth:`_validate_apps`'.
         """
-        shown = [name for name in self.apps if self.app_shown(name)]
+        shown = [
+            name
+            for name in self.apps
+            if (choice := selection.apps.get(name)) is not None and choice.shown
+        ]
+        return self._app_panels(profile_dir, shown)
+
+    def _app_panels(self, profile_dir: Path, shown: list[str]) -> dict[str, tuple[str, str, bool]]:
+        """The panels of the named applications, from their manifests."""
         if not shown:
             return {}
         from osprey.apps.errors import AppManifestError
@@ -856,9 +856,13 @@ class BuildProfile:
 
         try:
             manifests = load_apps(profile_dir, shown)
-        except AppManifestError:
-            return {}
-        return {m.panel.id: (m.name, m.panel.label) for m in manifests if m.panel is not None}
+        except AppManifestError as exc:
+            manifests = list(exc.loaded)
+        return {
+            m.panel.id: (m.name, m.panel.label, m.panel.door_only)
+            for m in manifests
+            if m.panel is not None
+        }
 
     def _validate_environment(self) -> list[str]:
         """Return validation errors for the ``environment:`` block (empty when clean).
@@ -1089,6 +1093,30 @@ class BuildProfile:
             else:
                 errors.extend(network_mode_errors(value, key))
 
+        return errors
+
+    def _validate_fleet_mounts(self) -> list[str]:
+        """Return validation errors for ``services.server_fleet.mounts``.
+
+        The server fleet service runs the deployment's roster sources, and a
+        source reads the facility's own records: a file on a share, a boot tree.
+        ``mounts`` binds those host paths into the service's container, read-only,
+        under the rules of an application container's ``mounts``
+        (:func:`mounts_errors`). Every spelling is read: the ``services:`` block,
+        the dotted ``config:`` key, and the block nested under ``config:``.
+        """
+        key = f"services.{SERVER_FLEET_SERVICE}.mounts"
+        errors: list[str] = []
+        for name, value, _key in self._service_axis_declarations("mounts"):
+            if name == SERVER_FLEET_SERVICE:
+                errors.extend(mounts_errors(value, key))
+        if isinstance(self.config, dict):
+            nested: Any = self.config
+            for part in ("services", SERVER_FLEET_SERVICE):
+                nested = nested.get(part) if isinstance(nested, dict) else None
+            for spelled in (nested, self.config.get(f"services.{SERVER_FLEET_SERVICE}")):
+                if isinstance(spelled, dict) and "mounts" in spelled:
+                    errors.extend(mounts_errors(spelled["mounts"], key))
         return errors
 
     def _validate_http_axis(self) -> list[str]:
@@ -1375,6 +1403,9 @@ class BuildProfile:
         if self.optimizer_web is not None:
             claimed["optimizer_web.port"] = self.optimizer_web.port
 
+        if self.change_proposals is not None:
+            claimed["change_proposals.port"] = self.change_proposals.port
+
         if self.dispatch is not None:
             d = self.dispatch
             claimed["dispatch.dispatcher_port"] = d.dispatcher_port
@@ -1553,7 +1584,29 @@ class BuildProfile:
             return self._renders_graphdb_block()
         if service == QMD_SERVICE_NAME:
             return self._renders_qmd_block()
+        if service == LIVE_SWITCHES_SERVICE:
+            return self._renders_live_switches_block()
         return self._renders_service_block(service)
+
+    def _renders_live_switches_block(self) -> bool:
+        """Whether the build may inject the live-switches service.
+
+        No profile key names it: the build injects it for a roster deployment
+        with an admin access level. The access levels live in their own files,
+        which this model does not read, so every roster deployment claims the
+        slot: a port that could be published is never left uncounted.
+        """
+        from osprey.deployment.web_terminals.roster import has_web_terminal_roster
+
+        from .build_profile_emit import effective_web_terminals
+
+        web_terminals = effective_web_terminals(self.config)
+        try:
+            return has_web_terminal_roster({"modules": {"web_terminals": web_terminals}})
+        except ValueError:
+            # A roster that does not read is validate's finding to raise; it
+            # renders no terminal, so no service and no port.
+            return False
 
     def _layout_seed(self, claimed: dict[str, int], base: int) -> dict[str, int]:
         """Return the layout ports this profile spends but never spells.
@@ -1827,7 +1880,7 @@ class BuildProfile:
         errors.extend(
             watchdog_errors(
                 self.watchdogs,
-                base_dir=profile_dir,
+                watchdogs_dir=repo_layout.watchdogs_source_dir(profile_dir),
                 write_tools=write_tools,
                 hook_selection=library_selection(
                     "hooks", self.hooks if isinstance(self.hooks, list) else []
@@ -1882,7 +1935,7 @@ class BuildProfile:
         """
         from osprey.stores.type_registry import load_extension_types
 
-        from .profile_conventions import PROJECT_MIRROR_DIR
+        from .profile_conventions import PROJECT_MIRROR_DIR, convention_source
 
         block = self.artifact_server
         if not isinstance(block, dict):
@@ -1903,7 +1956,7 @@ class BuildProfile:
                 load_extension_types(
                     validate=True,
                     config={"artifact_server": block},
-                    project_root=profile_dir / PROJECT_MIRROR_DIR,
+                    project_root=profile_dir / convention_source(PROJECT_MIRROR_DIR),
                 )
             except ValueError as exc:
                 _header, _, body = str(exc).partition("\n  - ")
@@ -1978,13 +2031,10 @@ class BuildProfile:
         # The one conditionally derived key, judged here where the condition
         # (whether this deployment serves web terminals) is known.
         errors.extend(health_url_key_errors(self.config))
-        from osprey.apps.errors import AppManifestError, AppsRefusedError, Violation
+        from osprey.apps.errors import AppsRefusedError
 
-        refused: tuple[Violation, ...] = ()
-        try:
-            errors.extend(self._validate_apps(profile_dir))
-        except AppManifestError as manifest_refusal:
-            refused = manifest_refusal.violations
+        app_errors, refused = self._validate_apps(profile_dir)
+        errors.extend(app_errors)
 
         if (
             self.channel_finder_mode is not None
@@ -2057,35 +2107,6 @@ class BuildProfile:
         # (`refuse_inputs_outside_repository`); here only existence and shape
         # are checked.
         #
-        # It is also required. ``data:`` is the ONLY source of the project's
-        # ``data/`` tree — the build copies it and nothing else — so a profile
-        # that names none states a deployment with no channel databases, drive
-        # limits or seeds to build from. A bundled preset is exempt: it is
-        # resolved out of the packaged presets directory and has no profile
-        # directory to anchor a tree against (``--preset`` refuses ``data:``
-        # outright), and it is ``osprey init`` that materializes the tree and
-        # writes the key into the profile it emits. A layer needs no
-        # exemption: it resolves over the ``profile.yml`` it lives under, and
-        # inherits that file's ``data:`` before this runs.
-        if self.data is None:
-            if not is_bundled_preset_dir(profile_dir):
-                errors.append(
-                    "data is required: it names the facility data tree this deployment "
-                    "builds from, as a path relative to profile.yml (a materialized "
-                    "profile says `data: data`). Run `osprey init <dir> --preset <name>` "
-                    "to materialize a profile and its tree, or add `data: <dir>` naming "
-                    "the tree this profile already carries."
-                )
-        elif not isinstance(self.data, str) or not self.data.strip():
-            errors.append(f"data must be a non-empty directory path (got {self.data!r})")
-        else:
-            data_root = self.resolved_data_root(profile_dir)
-            assert data_root is not None  # narrows for type-checkers
-            if not data_root.exists():
-                errors.append(f"data directory not found: {self.data} (resolved: {data_root})")
-            elif not data_root.is_dir():
-                errors.append(f"data must be a directory: {self.data} (resolved: {data_root})")
-
         # ``machine:`` is only shape-checked here; whether the location holds a
         # machine is resolved_facility_roots' job, which raises the facility
         # stop the build and ``osprey validate`` both report.
@@ -2134,6 +2155,7 @@ class BuildProfile:
         errors.extend(self._validate_network_axis())
         errors.extend(self._validate_env_axis())
         errors.extend(self._validate_http_axis())
+        errors.extend(self._validate_fleet_mounts())
         errors.extend(self._validate_bind_axis(profile_dir))
 
         # Validate lifecycle steps
@@ -2275,7 +2297,12 @@ class BuildProfile:
         # like `default_panel: areil`, and a built-in the profile never selected,
         # both of which would silently fall back to the frontend
         # DEFAULT_PANEL_FALLBACK at runtime.
-        app_panels = self._shown_app_panels(profile_dir)
+        # Whether this render shows an application is decided per render
+        # group, against its selection; here any listed application's panel
+        # is a known tab. A refused application's panel id is unknown (its
+        # manifest did not load); the id it defaults to, the application's
+        # name, is taken as known so the refusal is the one finding it draws.
+        app_panels = self._listed_app_panels(profile_dir) | {v.app for v in refused}
 
         def known_panel(pid: str) -> bool:
             return self._is_known_panel_id(pid, app_panels)
@@ -2481,10 +2508,10 @@ class BuildProfile:
             # profile already spends and with the simulation's own gateways.
             # Its rules live beside the block (see build_profile_va_faults) and
             # are reported from here, the way the archiver's are.
-            if va.live_standin is not None:
+            if va.standin is not None:
                 errors.extend(
-                    live_standin_errors(
-                        va.live_standin,
+                    standin_errors(
+                        va.standin,
                         va.port,
                         claimed,
                         self.config,
@@ -2520,6 +2547,11 @@ class BuildProfile:
                     "deployment runs"
                 )
 
+        if self.change_proposals is not None and not (1 <= self.change_proposals.port <= 65535):
+            errors.append(
+                f"change_proposals.port must be in 1..65535 (got {self.change_proposals.port})"
+            )
+
         # Validate the archiver store's knobs, and its agreement with the rest
         # of the profile — see va_archiver_errors for why the rules live beside
         # the block but are reported from here.
@@ -2534,7 +2566,7 @@ class BuildProfile:
 
         errors.extend(self._channel_directory_errors())
 
-        # The honesty rule's build-time site: a simulated machine may not be
+        # The honesty rule's build-time site: a simulated facility may not be
         # paired with an archiver that invents its history. Checked against the
         # resolved `config:` rather than the block, because a profile can reach
         # the pairing by declaring no block at all — which is the common way in.

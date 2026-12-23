@@ -1,0 +1,165 @@
+{
+ "record": "osprey-mml-record/1",
+ "value": {
+  "class": "struct",
+  "elements": [
+   [
+    {
+     "class": "double",
+     "data": [
+      "4026000000000000"
+     ],
+     "size": [
+      1,
+      1
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "generic_entry"
+     ],
+     "size": [
+      1,
+      13
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "<copy>/generic/obs_gen_set.m:3"
+     ],
+     "size": [
+      1,
+      30
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [],
+     "size": [
+      0,
+      0
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [],
+     "size": [
+      0,
+      0
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [],
+     "size": [
+      0,
+      0
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [],
+     "size": [
+      0,
+      0
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [],
+     "size": [
+      0,
+      0
+     ]
+    },
+    {
+     "class": "cell",
+     "data": [
+      {
+       "class": "char",
+       "rows": [
+        "<copy>/generic/obs_gen_set.m:3"
+       ],
+       "size": [
+        1,
+        30
+       ]
+      },
+      {
+       "class": "char",
+       "rows": [
+        "<copy>/machine/obs_main.m:11"
+       ],
+       "size": [
+        1,
+        28
+       ]
+      },
+      {
+       "class": "char",
+       "rows": [
+        "<harness>/osprey/packages/osprey-facility/src/osprey_facility/layers/mml/matlab/observe/mml_observe_entry.m:26"
+       ],
+       "size": [
+        1,
+        110
+       ]
+      }
+     ],
+     "size": [
+      1,
+      3
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "generic_entry:generic/obs_gen_set.m"
+     ],
+     "size": [
+      1,
+      35
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "obs_recorder"
+     ],
+     "size": [
+      1,
+      12
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [],
+     "size": [
+      0,
+      0
+     ]
+    }
+   ]
+  ],
+  "fields": [
+   "n",
+   "kind",
+   "site",
+   "catch",
+   "handler",
+   "class",
+   "identifier",
+   "message",
+   "stack",
+   "breakpoint",
+   "recorder",
+   "recorder_error"
+  ],
+  "size": [
+   1,
+   1
+  ]
+ }
+}

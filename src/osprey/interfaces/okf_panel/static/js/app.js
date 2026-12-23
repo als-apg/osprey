@@ -533,7 +533,7 @@ function requireEl(id) {
     undrawnLoad = () => loadConcept(id);
     showContentsFor('page');
     showOpenPage({ id, title: conceptTitles.get(id) ?? id });
-    showReaderState({ icon: 'refresh', message: 'Loading the page' });
+    showReaderState({ loading: true, message: 'Loading the page' });
     let resp = null;
     let doc = null;
     try {
@@ -629,7 +629,7 @@ function requireEl(id) {
     showContentsFor('browse');
     highlightStructure();
     showOpenPage(null);
-    showReaderState({ icon: 'refresh', message: 'Loading the overview' });
+    showReaderState({ loading: true, message: 'Loading the overview' });
 
     let data = null;
     try {

@@ -384,7 +384,7 @@ export function startTerminal(
   if (wsConnection) return Promise.resolve();
   if (!term) return Promise.resolve();
   // The PTY opens only on the terminal surface: in chat, or on a deployment
-  // with `web.terminal: false` (where the server refuses the socket too), no
+  // without `web.terminal: true` (where the server refuses the socket too), no
   // caller — a session pick, a settings apply, a restart — opens one.
   if (!isTerminalSurface()) return Promise.resolve();
 

@@ -42,7 +42,7 @@ names another one explicitly.
    osprey health             # Check system health
    osprey channel-finder     # Channel finder CLI
    osprey knowledge          # Facility knowledge bundles and graph corpus
-   osprey facility           # Check and show the facility description under data/facility/
+   osprey facility           # Check and show the facility description under facility/
    osprey app                # Make and check a deployment's apps
    osprey sim                # Simulation scenario commands
    osprey ariel              # ARIEL logbook search service
@@ -103,7 +103,8 @@ output, and durable state:
    DIRECTORY/
      profile.yml                    the manifest; everything the preset configures
      providers.yml                  the model-provider catalog `provider:` picks from
-     data/ tiers/ apps/ triggers.yml  the material it names — yours to edit
+     facility/ web/                 the facility tree and the web content — yours to edit
+     tiers/ apps/ triggers.yml      the material the profile names — yours to edit
      .env                           provider keys, seeded from your shell
      build/                         rendered by `osprey build`; gitignored
      var/                           agent memory and audit log; gitignored
@@ -131,13 +132,13 @@ deployment onto another thousand-port block, e.g. ``--set port_base=42000`` —
 handy for a second stack beside one already on the default 10000 block).
 
 ``--force`` — Re-materialize the source zone of an existing deployment
-repository, discarding edits to ``profile.yml``, ``data/``, ``tiers/``,
-``apps/``, ``triggers.yml``, ``web-terminal-context/``, ``watchdogs/``, and
-``.env.example``. In ``providers.yml`` the entries OSPREY ships are reset to the
-packaged values and the ones you added are kept. Never touches ``.env``,
+repository, discarding edits to ``profile.yml``, ``facility/``, ``web/``, ``tiers/``,
+``apps/``, ``triggers.yml``, ``agent/context/``, ``.env.example``,
+``agent/watchdogs/``, and ``agent/code_review/``, and rewriting ``.osprey/``. In ``providers.yml`` the entries OSPREY ships are reset to the
+packaged values and the ones you added are kept. Never touches ``users/``, ``.env``,
 ``.git``, ``var/``, ``build/``, ``.gitignore``, ``.env.shared``, ``README.md``,
-``ci-extra.yml``, the CI file, ``scripts/verify.sh``, ``mcp_servers/``, or
-``rules/``.
+``ops/ci-extra.yml``, the CI file, ``ops/scripts/verify.sh``, ``agent/mcp_servers/``,
+or ``agent/rules/``.
 
 ``--reset`` — Start over on a name used before. Deleting a deployment's
 directory leaves its containers and data volumes behind, because they are keyed
@@ -146,25 +147,32 @@ and its first ``osprey up`` refuses to start while an old store would reject
 the freshly minted credential. ``--reset`` makes the removal
 ``osprey reset --yes`` makes (the containers, data volumes and images, and,
 when the repository still exists, the agent's memory, ``build/`` and the tokens
-minted into ``.env``), then re-materializes the source zone as ``--force`` does.
+minted into ``.env``), then re-materializes the source zone as ``--force`` does,
+so ``users/`` is kept here too.
 **The data is lost, and nothing asks you to confirm.** It refuses up front when
 no container runtime answers. To keep the old data instead, pass
 ``--reuse-stores`` to ``osprey up``.
 
 ``--no-git`` — Skip ``git init`` and the initial commit.
 
+.. _cli-osprey-init-revalidate:
+
 ``--revalidate [--preset NAME]`` — Bring an existing deployment repository to
 this OSPREY in place: the current profile vocabulary, what the presets changed
 since the repository last took them, the provider entries and keys OSPREY
 added since (every value already in ``providers.yml`` is kept), and, while the
 profile's lists name nothing by path, the repo's own
-skills, agents, rules, output styles and hooks named by path in ``profile.yml``
+skills, agents, output styles and hooks named by path in ``profile.yml``
 and each ``lists: own`` login (a bare entry the repo ships a file for becomes its path), so
 every render keeps what it carried.
 A preset change is applied only where your file still holds the preset's old
 value: an added key, panel or step you lack is added, and a removed or changed
 one you kept is removed or updated. Anything you changed yourself is left
-alone, and a key, entry or provider you deleted is not added back. What it does
+alone, and a key, entry or provider you deleted is not added back. When a
+preset has gained a bundled application, revalidate adds the entry to your
+``apps:`` block and copies the application into ``apps/<name>/``, the same way
+``osprey init`` does. If you already have a directory of that name, revalidate
+keeps yours and says so under "left for you". What it does
 not apply but you may want is printed once, under "left for you". Drop any
 change you do not want from the diff before you commit: it is not offered
 again. ``--preset NAME`` switches the profile to that preset and fills in what
@@ -177,13 +185,40 @@ is re-emitted from the bundled login, an edited one keeps its lines and gains
 ``lists: own`` and, unless it states its writes, ``control_system.writes:
 never``; where the ``tiers/`` file already exists, the output says to merge the
 two by hand. A ``landing.groups`` entry ``type: apps`` becomes
-``type: shared``; until then it reads as ``shared`` for one release.
+``type: shared``; until then the build refuses it.
+An ``apps:`` block in a login file, and an application line in a retired
+spelling (a ``true`` or ``false`` for ``shown`` or ``panel_hidden``, one
+``access`` list for every login), become the application's line in
+``profile.yml``, written so every render keeps the applications it showed; a
+line it cannot write is left in place and named under "left for you".
 Your deployment's own selections — the roster, the shared logins, the default
 tier, role tiers, the landing groups — are left for you and named in the
 output. Retired write keys are rewritten to the tier key
 ``control_system.writes`` in every layer (:ref:`write-safety-upgrade`), and
-retired per-tool policies for switch-governed tools are removed. Prints
-a diff to review and commit.
+retired per-tool policies for switch-governed tools are removed. The retired
+scaffold gallery write switch is deleted from every file, and the output names
+each file. Prints a diff to review and commit.
+
+A repository at a retired layout is moved to the current one (``git mv`` where
+tracked), and the lines that name a moved path are rewritten. What stays with
+you is printed under "Left for you to do by hand"; that includes the commands
+for a facility tree in another repository, such as a mounted machine repository
+(:ref:`upgrade order <machine-repository-upgrade>`). The retired paths and what
+the run leaves to you are under :ref:`profile-root-migration`.
+
+A facility tree that states its wiring one record per address, which the
+build refuses, is rewritten to one record per quantity
+(:ref:`facility-models-and-decks`): ``simulation/models.yaml``, each
+``imported/<layer>/models.yaml`` and the wiring fixes of
+``provenance/fixes.yaml``. Text outside the rewritten records is left as it
+was, and the comment of a record that joins another stays with the joined
+record. A calibration or an ``also`` that one file states for an address
+another file wires becomes a wiring fix. A wired channel on no device or
+place is given a device named ``<model>/<address>``; the output lists each
+with its channels, for you to rename. For a facility tree in another
+repository the output names the command to run there,
+``python -m osprey_facility.wiring_rewrite <facility directory>``. Records the
+run cannot rewrite stop it with the reason for each, and nothing is changed.
 
 The step is one-way: an older OSPREY refuses the revalidated repository. To go
 back, check out the repository as it was before the commit and install the
@@ -228,7 +263,7 @@ a database file.
 
 One shorthand stands in for a longer key path: ``connector=`` writes
 ``config.control_system.type``. It takes the built-in types ``epics``,
-``virtual_accelerator``, ``doocs``, ``tango`` and ``live_standin``; whether the
+``virtual_accelerator``, ``doocs``, ``tango``, ``opcua`` and ``standin``; whether the
 simulator runs in process is set by
 ``config.control_system.connector.virtual_accelerator.serving``. (Control
 systems beyond the bundled ones are reachable through custom connector
@@ -259,12 +294,16 @@ Check the deployment profile without building.
 
 With no argument, validates the deployment repository enclosing the working
 directory. ``TARGET`` names a different profile to check instead — a login
-file under ``tiers/``, or a directory holding a ``profile.yml``.
+file under ``tiers/``, a person file under ``users/``, or a directory holding a
+``profile.yml``.
 
 Resolves ``extends:`` chains and runs the full consistency check — convention
-directories, the ``data:`` tree, service templates, lifecycle steps, env vars —
+directories, the facility tree, service templates, lifecycle steps, env vars,
+every login file under ``tiers/`` and every person file under ``users/`` —
 then lints the declared web stack against the config a build would render. Every
-problem found is reported, not just the first. Exits 0 when the profile is
+problem found is reported, not just the first, in the words ``osprey build``
+uses. A person file must name a person on the roster and set only what a
+person file may (:ref:`profile-layer-scope`). Exits 0 when the profile is
 valid, 2 with the accumulated errors when it is not, so a CI job can gate on it.
 
 The profile is yours to edit, so no difference from the preset ``osprey init``
@@ -276,6 +315,7 @@ wrote it from is refused or listed, in ``profile.yml``, a login file, or
 
    osprey validate
    osprey validate tiers/readonly.yml
+   osprey validate users/alice.yml
    osprey validate --repo ~/my-assistant
 
 osprey config
@@ -346,11 +386,12 @@ source a deployment is built from — see :doc:`/how-to/build-profiles`.
    osprey profile artifacts
    osprey profile card
    osprey profile panels
+   osprey profile renders
 
 ``osprey profile validate TARGET``
    Check a profile without building anything. ``TARGET`` is a directory holding
    a ``profile.yml`` or a path to a profile file. Resolves ``extends:`` chains
-   and reports every problem found — convention directories, the ``data:``
+   and reports every problem found — convention directories, the facility
    tree, service templates, lifecycle steps, env vars. Exits 0 when valid, 2
    with the accumulated errors when not. Inside a deployment repository, plain
    ``osprey validate`` checks that repository without naming a target.
@@ -360,7 +401,7 @@ source a deployment is built from — see :doc:`/how-to/build-profiles`.
    ``--preset NAME`` for ``osprey init``.
 
 ``osprey profile artifacts``
-   List every artifact the six profile lists can name — hooks, rules, skills,
+   List every artifact the five profile lists can name — hooks, skills,
    agents, output styles, and web panels — with a one-line description of
    each. The same menu appears as commented entries in an emitted profile.
 
@@ -373,10 +414,12 @@ source a deployment is built from — see :doc:`/how-to/build-profiles`.
    objects on stdout and every warning on stderr.
 
 ``osprey profile panels [--json] [--html FILE] [--repo DIRECTORY]``
-   Print which login shows which panel: one row per panel, one column for the
-   deployment's own profile and for every file under ``tiers/``. A cell is
+   Print which render shows which panel: one row per panel, one column for the
+   host render and for every render a build makes from ``tiers/`` (a card's
+   own render included), with the cards each column stands for. A cell is
    ``DEFAULT`` (the tab the login opens on), ``tab``, ``menu`` (selected but
-   hidden, so reachable from the panel menu only) or ``-``. It reads each
+   hidden, so reachable from the panel menu only), ``door`` (an application's
+   ``door_only`` panel, which is served to the application and has no tab) or ``-``. It reads each
    login's resolved profile, the way the build does; nothing is built.
    ``--json`` prints the table as one document in which every cell names the
    file whose line selects the panel and the file whose line hides it.
@@ -384,6 +427,20 @@ source a deployment is built from — see :doc:`/how-to/build-profiles`.
    selecting a cell says which file decides it. A login that selects the
    ``roster`` panel reads the same page inside the web terminal, as of the
    last build.
+
+``osprey profile renders [--json] [--repo DIRECTORY]``
+   List every render a build makes: the host, each tier's render, each card's
+   own render (:ref:`how-to-apps-logins`), each shared login, and each person
+   with a file in ``users/`` (:ref:`multi-user-person-file`).
+   A row names the render, its kind (``host``, ``base``, ``derived``,
+   ``shared``, ``person``), tier, cards, project, render directory, and the local and
+   registry image it runs. It reads the repository; nothing is built, so a
+   pipeline can take the list before ``osprey build``. A variable that
+   ``image_tag`` names must be set, or the command refuses. ``--json`` prints
+   one JSON array of objects with the keys ``name``, ``kind``, ``tier``,
+   ``cards``, ``project``, ``build_context``, ``local_image`` and
+   ``registry_image``; a pipeline that pushes the terminal images reads it
+   (:ref:`multi-user-registry-images`).
 
 .. code-block:: bash
 
@@ -404,7 +461,7 @@ Render this deployment repository's ``build/`` from its profile.
 
 Run it with no arguments, anywhere inside a deployment repository. It walks up
 to the repository's ``profile.yml`` and renders the whole output zone from it:
-``config.yml``, the OSPREY agent artifacts, the data tree, the service templates
+``config.yml``, the OSPREY agent artifacts, ``data/``, the service templates
 and the compose files that deploy them.
 
 ``build/`` is derived in full and holds nothing durable — your keys are in
@@ -415,6 +472,11 @@ previous build exactly as it was and still able to stop the stack it started.
 
 It renders files, never containers: rebuild while the stack is up and the change
 takes effect at the next ``osprey up`` or ``osprey restart``.
+
+Before rendering, in every mode, it refuses an application the ``apps:`` block
+names whose ``contract`` number differs from this OSPREY's, or whose Python
+imports OSPREY outside the modules apps may use, or a module or name that does
+not exist (:doc:`/reference/contracts/app-contract`).
 
 ``-s, --stream`` — Stream lifecycle step output in real time.
 
@@ -431,6 +493,10 @@ a build whose output runs somewhere other than where it was made.
 
 ``--dev`` — Render a dev build: bake the local osprey checkout into the service
 images instead of the published release. ``osprey up --dev`` starts it.
+
+``--force-engine-build`` — Build the virtual-accelerator image carrying the
+declared engine packages even where a registry or prebuilt one would be pulled
+(also ``OSPREY_FORCE_ENGINE_BUILD=1``).
 
 ``--repo DIRECTORY`` — Deployment repository to act on (default: the nearest
 ``profile.yml`` at or above the working directory).
@@ -458,6 +524,10 @@ It starts what the last ``osprey build`` rendered and re-renders nothing from
 on disk. It reads ``profile.yml`` for one thing: a fingerprint. If the profile
 has changed since the build, ``up`` refuses and says what moved, because
 starting would deploy something other than what the profile now describes.
+It also refuses a build whose ``config.yml`` carries no protected-path list,
+such as one made before the list existed: run ``osprey build``. Started with
+``--as-built``, the python executor runs no agent code until the next build
+(:ref:`python-executor-protected-paths`).
 
 One exception, by design: a deployment with web terminals re-renders that stack
 at every start — its compose file, nginx config, landing page, and any login
@@ -494,7 +564,7 @@ osprey checkout instead of the published release. Needs a dev build
 ``--build`` — Re-render ``build/`` from ``profile.yml`` first, then start it.
 
 ``--as-built`` — Start ``build/`` as it was rendered, even though ``profile.yml``
-has moved on.
+has moved on or the build lacks the protected-path list.
 
 ``--keep-archiver-base`` — Keep the existing archiver history even when the
 profile's retention/cadence knobs no longer match it. Without it, changed knobs
@@ -589,9 +659,11 @@ What survives, the plan lists before you confirm:
 - ``var/archive/`` — the archive: the record's daily exports, with the artifact
   and Bluesky copies beside them;
 - ``var/state/`` — each identity's locks, leases and markers;
+- ``var/runtime/`` — the Bluesky document-plane certificates ``osprey up``
+  minted, which the next start keeps rather than rotating;
 - everything in ``.env`` that a deploy did not mint — your provider keys.
 
-The source zone is never touched: ``profile.yml``, ``data/``, ``tiers/``,
+The source zone is never touched: ``profile.yml``, ``facility/``, ``web/``, ``tiers/``,
 ``apps/``, ``triggers.yml`` and ``.git`` are exactly what they were.
 
 Reset refuses, touching nothing, while a host ``osprey web``, ``chat`` or
@@ -648,7 +720,8 @@ these verbs act on that roster, which lives in the profile. Every verb takes
      - What it does
      - Also accepts
    * - ``remove USER``
-     - Retire one person: remove their web-terminal workspace.
+     - Retire one person: remove their web-terminal workspace, and delete
+       their person file ``users/<USER>.yml`` when they have one.
      - ``--archive``, ``--purge``, ``-y/--yes``
    * - ``prune``
      - Remove workspaces for people no longer on the roster.
@@ -688,12 +761,16 @@ these verbs act on that roster, which lives in the profile. Every verb takes
 ``osprey users list`` joins the rendered roster, shared logins and each
 render's ``control_system.writes`` by the rules the render and the login service
 apply.
+When anyone has a person file, the table gains an ``own file`` column, marked
+``(not built yet)`` where the last build did not render it.
 ``--live`` adds container state and last sign-in from the running stack; off the
 host, or with the stack down, those read as a dash. Sign-ins come from the agent
 record, in UTC, so a dash there means the record holds none, not that the person
 never signed in. The grid appears only under
 ``password`` and ``oidc``, the two methods that enforce ``access``; under
 ``none`` and ``token`` the command says what opens a card instead.
+
+``osprey users remove`` also deletes the person's file ``users/<name>.yml``.
 
 ``osprey users login-url`` builds the URL from that user's operator secret in
 the repository's ``.env``, which ``osprey up`` mints for every roster user in
@@ -744,7 +821,9 @@ osprey write-authorization
 ==========================
 
 Approve, list and revoke a program's bounded write authorization without a web
-terminal (see :ref:`how-to-write-from-a-program`). Inside a deployment repo, or
+terminal (see :ref:`how-to-write-from-a-program`). A queued Bluesky plan at
+*asked* files its request here too: ``list`` shows it, and ``approve`` lets the
+plan run (:doc:`/how-to/bluesky/queue`). Inside a deployment repo, or
 with ``--repo DIRECTORY``, the verbs act on the deployment's control-context
 tree as the login a request names, and read the requests from
 ``var/write_ledger/requests`` and, for a program run on the host, from each
@@ -1125,7 +1204,10 @@ Options: ``--project PATH``, ``-v, --verbose``
 ``osprey channel-finder benchmark --model PROVIDER/WIRE_ID [--queries SPEC] [--runs-per-query N] [--concurrency N] [--output-dir DIR] [--queries-path PATH] [-v]``
    Run the benchmark harness against a channel-finder pipeline using a
    LiteLLM-form model id (e.g. ``anthropic/claude-haiku-4-5``). Saves per-run
-   JSON results for accuracy/cost analysis.
+   JSON results for accuracy/cost analysis under ``--output-dir``. The default
+   is ``data/benchmarks/results/`` beside the loaded ``config.yml``, which is
+   ``build/data/benchmarks/results/`` on a host; the next ``osprey build``
+   wipes it. Pass ``--output-dir`` to keep the results.
 
 A graph-mode project has no channel database file: ``validate`` and ``preview``
 say so and point at ``osprey build && osprey up`` and the ``read_cypher`` tool,
@@ -1169,7 +1251,7 @@ up`` seeds the store from that view. See
 
 .. code-block:: bash
 
-   osprey knowledge seed-from-ttl data/facility/knowledge
+   osprey knowledge seed-from-ttl facility/knowledge
    osprey knowledge validate
 
 .. _cli-osprey-app:
@@ -1190,10 +1272,24 @@ is :doc:`/how-to/apps/index`.
    package would be a Python keyword or shadow a standard-library or OSPREY module
    is refused, and whatever exists at ``apps/NAME/`` unless ``--force`` replaces it.
 
+``osprey app add NAME [--repo DIRECTORY]``
+   Copy an application that ships with OSPREY, such as ``panel-builder`` or
+   ``lattice``, into ``apps/NAME/`` of a deployment you already have. You get
+   the same copy that ``osprey init`` makes when a preset lists the
+   application. The command also adds ``NAME: {}`` to the ``apps:`` block of
+   ``profile.yml`` and records the copy, so a later ``osprey init
+   --revalidate`` tells you when OSPREY's version of the application has
+   changed. If ``profile.yml`` already lists the application and the directory
+   is missing, the command copies the directory and leaves your entry as you
+   wrote it. It never overwrites a directory: when ``apps/NAME/`` exists, the
+   command stops and changes nothing. A name that OSPREY does not ship is
+   refused, and the message lists the names you can use.
+
 ``osprey app check [--repo DIRECTORY]``
    Run what ``osprey build`` checks of the applications the ``apps:`` block of
-   ``profile.yml`` names, then the import boundary over each of their Python
-   packages, that ``panel/index.html`` passes the panel validator's rules (the
+   ``profile.yml`` names — the contract number, the manifest and the import
+   rules over each of their Python packages — then that ``panel/index.html``
+   passes the panel validator's rules (the
    three design-system sheets, the theme boot script, the font sheet, no raw hex
    colour, the page-ready mark, no module of its own loaded ``async``), ESLint
    over ``panel/`` when it holds JS, and
@@ -1213,13 +1309,14 @@ is :doc:`/how-to/apps/index`.
 osprey facility
 ===============
 
-Check and show the facility description under ``data/facility/`` and import
-an export into it. See :doc:`/how-to/import-mml-export` for the import end to end.
+Check and show the facility description under ``facility/``, import
+an export into it and write another program's configuration from it. See :doc:`/how-to/import-mml-export` for the import end to end.
 The operator screens drawn from the built facility are written by
-``osprey-panels``, a command of its own: see :ref:`reference-osprey-panels`.
+``osprey-panels``, a command of its own that is installed from a checkout: see
+:ref:`reference-osprey-panels`.
 
 ``osprey facility validate [--repo DIRECTORY] [--all-limits]``
-   Run every check ``osprey build`` makes of ``data/facility/`` and render the
+   Run every check ``osprey build`` makes of ``facility/`` and render the
    facility views against the repo's main profile in a temporary directory.
    Nothing is written into the repo. A clean tree reports two limits findings
    on stderr, each a ``limits:`` count line and one indented line per
@@ -1247,7 +1344,7 @@ The operator screens drawn from the built facility are written by
    modulo the deck's length, and both ``osprey build`` and this command print
    one ``facility: place-wrapped: device <id> — …; fix: …`` warning per device
    on stderr; the exit code is unchanged.
-   Each link of a knowledge page under ``data/facility/knowledge`` that the
+   Each link of a knowledge page under ``facility/knowledge`` that the
    facility file does not hold, a ``device_id`` that is no device id or a
    ``facility:`` link in the body that names no channel or device (or, as
    ``facility:place/<id>``, no place), prints one
@@ -1326,12 +1423,12 @@ The operator screens drawn from the built facility are written by
 
 ``osprey facility import``
    Group for the importers that write an export as sources under
-   ``data/facility/imported/``; the importers are ``mml``, ``list`` and
-   ``relations``.
+   ``facility/imported/``; the importers are ``mml``, ``pyaml``, ``list``
+   and ``relations``.
 
 ``osprey facility import mml EXPORT... [--repo DIRECTORY]``
    Write MML exports as the mml layer's sources under
-   ``data/facility/imported/mml/`` and seed each authored file that does not
+   ``facility/imported/mml/`` and seed each authored file that does not
    exist yet. ``EXPORT`` is an export's ``<stem>.ao.json``; give every export
    the mapping names. Each export's deck is held to the lattice fingerprint
    the export states: a deck with another element count, family-name digest
@@ -1344,14 +1441,14 @@ The operator screens drawn from the built facility are written by
    states no fingerprint prints one ``import mml: deck unchecked:`` line.
    The mapping is then checked against the exports: a
    problem prints one ``<key>: <message>`` line per problem, then
-   ``<n> problems in data/facility/imported/mml/mapping.yaml; fix each and
+   ``<n> problems in facility/imported/mml/mapping.yaml; fix each and
    check again.`` (``1 problem`` for one), writes nothing and exits 1. A system
    the mapping names and no given export carries is one such line,
    ``models.<system>: <system> is no exported system``. A mapping with the
    wrong structure, or a profile that does not resolve, prints a one-line
    failure with its cause and exits 1. Before it reads an export, the import runs one step that every format runs.
    Hand-written records of a kind the format writes print
-   ``import mml: data/facility/ holds hand-written <kinds> records, which this
+   ``import mml: facility/ holds hand-written <kinds> records, which this
    import writes:``, each file, and a remedy, then exit 1 with nothing changed.
    A facility that already holds an imported layer is not refused: records
    written by hand beside a layer stay.
@@ -1359,16 +1456,35 @@ The operator screens drawn from the built facility are written by
    ``import mml: replaced the bundled <name> facility (<n> files)``, everything
    else stays, the knowledge indexes are regenerated, and a blank
    ``knowledge/index.md`` is left when no page remains. The mml format
-   writes channel, device, group, model, deck, seed, limit, identity and
+   writes channel, device, group, model, deck, behaviour, limit, identity and
    measurement records.
 
 ``osprey facility import mml --print-exporter``
    Print the MATLAB exporter the mml layer ships. Needs neither a repo nor an
    export.
 
+``osprey facility import pyaml CONFIGURATION [--allow-partial] [--repo DIRECTORY]``
+   Write a pyAML configuration as the pyaml layer's sources under
+   ``facility/imported/pyaml/`` and seed the limit, identity and measurement
+   files that do not exist yet. Each magnet is a device named as the configuration
+   names it, magnets on one setpoint share its wiring record, a setpoint and
+   its readback are one record, and every array
+   is a group. ``CONFIGURATION`` is the configuration's top
+   file (``.yaml``, ``.yml`` or ``.json``); pyAML reads the files it includes
+   and the lattice its simulator names relative to it. The import prints three
+   groups: ``mapped:``, ``left empty:`` (what the facility file holds that
+   pyAML does not state) and ``could not express: <n>``, each element, key or
+   value with its reason. A non-zero count prints ``import pyaml: not-expressed: ...``,
+   writes nothing and exits 1; with ``--allow-partial`` the rest is written
+   and the group stays printed. A configuration pyAML cannot read, or one
+   that names no simulator, exits 1 with nothing written. Before it writes,
+   the import runs the same step as the mml import under the prefix
+   ``import pyaml:``. The pyaml format writes channel, device, group, model,
+   deck, limit, identity and measurement records.
+
 ``osprey facility import list FILE [--repo DIRECTORY]``
    Write a CSV channel list as the list layer's sources,
-   ``data/facility/imported/list/channels.yaml``, one channel record per row.
+   ``facility/imported/list/channels.yaml``, one channel record per row.
    It runs the same step as the mml import under the prefix ``import list:``,
    refuses only hand-written channel and device records, and seeds the knowledge
    stub. ``FILE`` is UTF-8 CSV whose header row names
@@ -1379,7 +1495,7 @@ The operator screens drawn from the built facility are written by
    whose first row names no ``address`` column holds one address per line.
    ``s`` and ``model`` are the position of the row's device: for each device a
    row names, the import writes ``id``, ``s`` where stated and ``model`` when
-   stated, to ``data/facility/imported/list/devices.yaml``, and no other
+   stated, to ``facility/imported/list/devices.yaml``, and no other
    device field, so the device merges with one another source declares, or is
    created holding only its id and position. A list naming no device leaves
    no ``devices.yaml``. ``osprey build`` places a device with an ``s`` by the
@@ -1399,7 +1515,7 @@ The operator screens drawn from the built facility are written by
 
 ``osprey facility import relations TABLE --layer NAME [--names FILE] [--places FILE] [--members FILE] [--stub-unknown] [--repo DIRECTORY]``
    Write relation tables as the sources of the layer ``NAME`` under
-   ``data/facility/imported/<NAME>/``. ``TABLE`` holds the claims;
+   ``facility/imported/<NAME>/``. ``TABLE`` holds the claims;
    ``--names``, ``--places`` and ``--members`` name the three optional tables
    the claims lean on. The tables and their columns are in
    :ref:`how-to-describe-your-facility-relations`. A device end the facility
@@ -1416,61 +1532,126 @@ The operator screens drawn from the built facility are written by
    and exits 1. A profile that does not resolve prints a one-line failure and
    exits 1. A profile that states ``machine:`` imports into that machine root.
 
+``osprey facility export``
+   Group for the writers of another program's configuration from the facility
+   description; the one writer is ``mml``.
+
+``osprey facility export mml --ring TEXT --mode TEXT --out DIRECTORY [--part <A|B|C|D>]... [--repo DIRECTORY]``
+   Write a configuration in the mml format into ``DIRECTORY``, which is
+   created when absent. Every value is formed from the model alone: the
+   command needs no MATLAB and writes nothing into the facility. ``--ring``
+   and ``--mode`` name the ownership table read under the machine root,
+   ``mml-export/ownership/<ring>-<mode>-<part>.csv``, which states the owner
+   and the fact of each value. ``--part`` names a part to write and may be
+   repeated; without it all four are written: ``A``, the state a start-up
+   leaves, ``B``, the data files it reads, ``C``, the values its functions
+   read at their sites, and ``D``, the files of the hardware set-up writes.
+   ``config.json`` in ``DIRECTORY`` is the manifest of
+   what was written, and each part comes with a table of its values' owners.
+   Two runs on one model write the same bytes. The command writes no file and
+   exits 1 when the model does not state a value (each value path and its
+   fact path are named), when a guarded value disagrees with its guard, when
+   a table is absent, or while the profile does not resolve.
+
 .. _cli-osprey-sim:
 
 osprey sim
 ==========
 
-List, inspect and apply the scenarios of a simulated deployment. The scenarios
-are authored under ``data/facility/scenarios/`` and served from the simulator
+List, inspect, apply and reset the scenarios of a simulated deployment. The scenarios
+are authored under ``facility/simulation/scenarios/`` and served from the simulator
 view the build writes under ``build/data/simulator/``; a repo with no build, or
 a build with no simulator view, exits 1 with ``run 'osprey build' first``.
-``osprey sim`` alone prints its help, naming the three verbs. All three verbs
+``osprey sim`` alone prints its help, naming the four verbs. All four verbs
 take ``--repo DIRECTORY``; without it, the nearest ``profile.yml`` at or above
 the current directory is used.
 
-``osprey sim list [--repo DIRECTORY]``
+``osprey sim list [--target <va|standin>] [--repo DIRECTORY]``
    Print one line per scenario of the view, sorted by name:
    ``<marker> <name>  (logbook: yes|no)``, where the marker is ``*`` for a
    scenario in the active set and a space otherwise, and ``logbook`` says
    whether the scenario narrates logbook entries. The scenario's description
    follows on its own indented line when it has one. ``nominal`` is always in
-   the active set.
+   the active set. Each simulator instance has an active set of its own:
+   ``--target`` names whose is marked, ``va`` or ``standin`` (the live
+   stand-in), and defaults to the default target when that is one of the two,
+   else ``va``. When ``--target`` is given, or the deployment runs both
+   instances, a first line ``active set of <target>:`` names it. The stand-in
+   on a deployment that runs none exits 1, whether named with ``--target`` or
+   reached as the default target. On a render made before instances had sets
+   of their own, both follow the ``va`` set until ``osprey build`` and ``osprey up`` are run: the first line
+   is ``active set of both simulator instances:``, and ``--target standin``
+   exits 1 naming the two commands.
 
 ``osprey sim status [--target <live|va|standin>] [--repo DIRECTORY]``
    Print one ``<model>: <status>`` line per served physics model, sorted by
-   name, where the status is ``ok``, ``no deck`` for a model that names no deck
+   name, where the status is ``ok``, ``no_deck`` for a model that names no deck
    and wires no channel (it is not built, by design, and its channels are the
-   texture's), or ``FAILED:`` followed by the model's error text. The command
-   exits 1 when any model failed, after printing every line. One
-   ``log: <absolute path>`` line per model follows, naming the log the
-   simulator appends to under ``var/simulator/``, each followed by any
-   scenario-overlap records from that log. ``--target`` selects the control
+   behaviour model's), or ``FAILED:`` followed by the model's error text. The command
+   exits 1 when any model failed, after printing every line. A line
+   ``not run here: <models> (their channels stay at their start values)``
+   follows when the facility declares simulated models this deployment does
+   not run. One ``log: <absolute path>`` line per model comes last, naming
+   the log the simulator appends to under ``var/simulator/``, each followed by
+   any scenario-overlap records from that log. ``--target`` selects the control
    target to report on and defaults to the deployment's own; a target the
    deployment does not configure exits 1. With the simulator served in process
    the status comes from the composite this process holds; on any other target it
    is read from the model's status channel, ``<code>:SIM:<model>:STATUS``,
-   through that target's connector.
+   through that target's connector. On a deployment that runs both simulator
+   instances, a line ``active scenarios on <target>: <names>`` comes first
+   when the target is one of them (``on both simulator instances`` while the
+   render still shares one set between them).
 
-``osprey sim apply NAMES... [--no-seed] [--no-seed-logbook] [--no-seed-archiver] [--yes] [--now ISO8601] [--repo DIRECTORY]``
+``osprey sim apply NAMES... [--target <va|standin>] [--no-seed] [--no-seed-logbook] [--no-seed-archiver] [--yes] [--now ISO8601] [--repo DIRECTORY]``
    Make ``NAMES`` the active scenario set, with ``nominal`` always included,
-   and seed their stored data: the ARIEL logbook is purged and reseeded from
-   the set's logbook entries, and the affected windows of the stored archive
-   are rewritten from the set's archiver events. The set is judged on the
-   simulator view before anything is written: two scenarios that write one
-   target are refused, naming that target, and the command exits 1.
+   put the instance into its start state as ``osprey sim reset`` does, also
+   when the set is already active, and seed their stored data: the ARIEL logbook is purged and reseeded from
+   the set's logbook entries, and the stored archive is rebuilt: its generated
+   history is recomputed under the set up to the apply time, and its recorded
+   history is deleted. A store no deploy has seeded is left alone without a
+   prompt, and the command says so. The past sessions earlier scenarios laid down in the Web
+   Terminal are replaced with the set's, none when it states none; sessions
+   the operators started are kept. The set is judged on the simulator view
+   before anything is written: two scenarios that write one
+   target are refused, naming that target, and the command exits 1. A step
+   that fails after the set is active exits 1 naming what changed and the
+   command that finishes the apply.
    ``--no-seed-logbook`` leaves the logbook untouched, ``--no-seed-archiver``
-   the stored archive, and ``--no-seed`` both. ``--yes`` (``-y``) skips the
-   confirmation prompts before the purge and the archive rewrite. ``--now``
-   freezes the apply-time anchor to an ISO-8601 instant so seeded logbook
+   the stored archive, and ``--no-seed`` both and the past sessions.
+   ``--yes`` (``-y``) skips the confirmation prompts before the purge and the
+   archive rebuild. ``--now`` freezes the apply-time anchor to an ISO-8601 instant so seeded logbook
    dates are reproducible; a naive value takes the facility timezone, and the
    ``OSPREY_SIM_NOW`` environment variable is read when the option is absent.
-   It never adds or removes the scenario sessions a first deploy laid down.
+   The archive rebuild runs as a one-shot job in the virtual accelerator's
+   image and writes to the running store, so the deployment has to be up
+   (``osprey up``).
+   ``--target`` names the simulator instance whose set is replaced, with the
+   default ``osprey sim list`` has; the other instance keeps its set. The
+   stored data follows the ``va`` set: on ``standin`` the command changes
+   telemetry only, seeds nothing and replaces no session whatever the flags,
+   and says so. That is also what the command does without ``--target`` on a
+   deployment whose own target is the stand-in; ``--target va`` changes the
+   set the stored data follows. While the render still shares one set between
+   both instances, the command changes that set, says both follow it, and refuses
+   ``--target standin``.
+
+``osprey sim reset [--target <va|standin>] [--repo DIRECTORY]``
+   Put a simulator instance into its start state: every model is rebuilt at
+   the active scenarios and every client write is dropped, in the container
+   and in process alike. The active set and its apply time stay, and nothing
+   stored is touched. The command prints ``✓ Reset: <names>``, or
+   ``✓ Reset on <target>: <names>`` when ``--target`` is given or the
+   deployment runs both instances, and a note saying so. ``--target`` resolves as for ``osprey sim apply``. An instance
+   no set was ever applied to exits 1 naming the ``osprey sim apply`` command
+   that gives it one.
 
 .. code-block:: bash
 
    osprey sim list
    osprey sim apply rf-thermal demo-history
+   osprey sim apply --target standin rf-thermal
+   osprey sim reset
    osprey sim status
 
 osprey ariel
@@ -1575,7 +1756,7 @@ database that refuses the connection fails at once.
 
    osprey ariel quickstart
    osprey ariel search "RF cavity fault"
-   osprey ariel vocab-check data/facility/ariel/vocabulary.yml
+   osprey ariel vocab-check facility/ariel/vocabulary.yml
 
 osprey web
 ==========
@@ -1720,18 +1901,18 @@ All subcommands accept a common flag:
 ``osprey scaffold ci [--force]``
    Emit this repository's CI pipeline and health check from the profile's
    ``deploy:`` block: the pipeline at the repository root and the post-deploy
-   health check at ``scripts/verify.sh``. Run it again whenever the block
+   health check at ``ops/scripts/verify.sh``. Run it again whenever the block
    changes. Re-running is safe — a file whose content already matches is left
    untouched, stamp included, so an OSPREY upgrade alone produces no diff. A
    file the scaffolder did not write is reported and left alone unless
-   ``--force`` is given. ``ci-extra.yml`` is never touched: it is yours, and the
+   ``--force`` is given. ``ops/ci-extra.yml`` is never touched: it is yours, and the
    pipeline includes it. The health check exits 0 unless run with ``--strict``,
    which exits 1 when a container or a probe is flagged.
 
 ``osprey scaffold systemd [--force]``
    Emit the files that start this deployment at boot: a systemd user unit,
-   ``osprey.service`` at the repository root, and a boot hook,
-   ``scripts/osprey-boot-hook.sh``, plus the commands to install the unit. The unit runs
+   ``ops/osprey.service``, and a boot hook, ``ops/scripts/osprey-boot-hook.sh``,
+   plus the commands to install the unit. The unit runs
    ``osprey up -d`` from this repository and ``osprey down`` on stop, with both
    the repository and the ``osprey`` program written in as full paths — systemd
    starts a unit with no working directory and a short ``PATH``. Run it on the
@@ -1757,7 +1938,7 @@ All subcommands accept a common flag:
 ``osprey scaffold pull PRESET[:PATH] [--list] [--force] [--with-content] [--repo DIRECTORY]``
    Copy a preset's packaged content into this repo, each file at the same path,
    for you to edit and commit: ``demo`` copies the whole app
-   template, ``demo:data/facility/knowledge`` one subtree of it.
+   template, ``demo:facility/knowledge`` one subtree of it.
    ``--list`` prints every path the preset offers and copies nothing. The
    knowledge base arrives as its ``index.md`` files alone, rebuilt from what
    landed; ``--with-content`` brings its documents too. A file that is already
@@ -1770,11 +1951,14 @@ All subcommands accept a common flag:
 
 ``osprey scaffold claim NAME``
    Move an artifact out of ``build/`` and into the repository's profile, into
-   the convention directory for its kind (``rules/safety.md``,
-   ``skills/orbit-check/``, ``services/postgresql/``, ``hooks/my-guard``). A
+   the convention directory for its kind (``agent/rules/safety.md``,
+   ``agent/skills/orbit-check/``, ``ops/services/postgresql/``,
+   ``agent/hooks/my-guard``). A
    file moves as a file; skills and services move as whole directories. The
    build copy is *moved*, not copied — it lives in one place until the next
-   ``osprey build`` renders it again.
+   ``osprey build`` renders it again. A rule is the exception: it is written
+   as its text under a ``based_on`` line naming the OSPREY text it was taken
+   from, and every build places it where OSPREY's text was.
 
    Refused, with the reason: a **generated** artifact rather than an authored one —
    ``CLAUDE.md``, ``.claude/settings.json``, ``.mcp.json``,

@@ -36,7 +36,8 @@ disagree with it, and the disagreement is the bypass.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+import logging
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, overload
@@ -80,6 +81,8 @@ _AUTH_PREFIX = (*_CONNECTION_PREFIX, "auth")
 #: ``build_profile_archiver.KNOBS_CONFIG_PREFIX``).
 _KNOBS_PREFIX = ("va_archiver",)
 
+logger = logging.getLogger(__name__)
+
 
 class RecorderConfigError(RuntimeError):
     """The deployment's config cannot back a recorder.
@@ -117,6 +120,32 @@ class RecorderSettings:
     retention_days: int
     #: A CA file to trust for the store (``tls.ca_bundle``); ``None`` keeps TLS off.
     ca_bundle: str | None = None
+    #: Seconds between recorded traces of a waveform stored as block means
+    #: (``waveform_reduced_cadence_sec``); ``None`` is the tail cadence, as the
+    #: seed reads it.
+    waveform_reduced_cadence_sec: int | None = None
+
+    @property
+    def waveform_grid_s(self) -> int:
+        """Seconds between recorded traces of a waveform stored as block means.
+
+        The reduced cadence, or the tail cadence where it is not stated. A
+        waveform stored whole is recorded at the tail cadence either way
+        (:meth:`trace_grid_s`).
+        """
+        if self.waveform_reduced_cadence_sec is None:
+            return self.tail_cadence_sec
+        return self.waveform_reduced_cadence_sec
+
+    def trace_grid_s(self, on_reduced_grid: bool = False) -> int:
+        """Seconds between recorded traces of one waveform.
+
+        Args:
+            on_reduced_grid: Whether the seed's rule puts the waveform on the
+                grid of the reduced ones (:attr:`ChannelSet.on_reduced_grid`):
+                :attr:`waveform_grid_s` then, the tail cadence otherwise.
+        """
+        return self.waveform_grid_s if on_reduced_grid else self.tail_cadence_sec
 
 
 def load_settings(config_path: Path) -> RecorderSettings:
@@ -172,7 +201,36 @@ def load_settings(config_path: Path) -> RecorderSettings:
         poll_sec=_int_key(knobs, "recorder_poll_sec", _KNOBS_PREFIX, config_path),
         hot_span_hours=_int_key(knobs, "hot_span_hours", _KNOBS_PREFIX, config_path),
         retention_days=_int_key(knobs, "retention_days", _KNOBS_PREFIX, config_path),
+        waveform_reduced_cadence_sec=_waveform_reduced_cadence(knobs, config_path),
     )
+
+
+def _waveform_reduced_cadence(knobs: dict[str, Any], config_path: Path) -> int | None:
+    """``waveform_reduced_cadence_sec`` where the config states it, held to the tail grid.
+
+    Raises:
+        RecorderConfigError: It is not a whole multiple of the tail cadence, so a
+            trace would be recorded at an instant the seed stores none at. Also
+            when the config states ``waveform_cadence_sec``, the key that set
+            one cadence for every waveform: the seed refuses it too.
+    """
+    if knobs.get("waveform_cadence_sec") is not None:
+        raise RecorderConfigError(
+            f"cannot record: {config_path}: {_KNOBS_PREFIX}.waveform_cadence_sec is now "
+            "waveform_reduced_cadence_sec, the cadence of a waveform stored as block means. "
+            "Rename the key in the build profile's `va_archiver` block and rebuild the "
+            "project with `osprey build`."
+        )
+    if knobs.get("waveform_reduced_cadence_sec") is None:
+        return None
+    cadence = _int_key(knobs, "waveform_reduced_cadence_sec", _KNOBS_PREFIX, config_path)
+    tail = _int_key(knobs, "recorder_tail_cadence_sec", _KNOBS_PREFIX, config_path)
+    if cadence < 1 or cadence % tail:
+        raise RecorderConfigError(
+            f"{config_path}: {_KNOBS_PREFIX}.waveform_reduced_cadence_sec ({cadence}) must be a "
+            f"whole multiple of recorder_tail_cadence_sec ({tail})"
+        )
+    return cadence
 
 
 @dataclass(frozen=True)
@@ -240,16 +298,42 @@ class ChannelSet(Sequence[str]):
     into the per-timestamp snapshot documents, a waveform channel is a trace
     and goes into the waveform collection beside them, one document per
     channel per instant. Neither is ever written into the other's documents.
+
+    The archive's size rule (``va_archiver.waveform_max_elements``,
+    ``waveform_oversize`` and ``waveform_reduced_elements``) decides how a
+    waveform is stored. ``stored`` holds
+    its answer per waveform channel, and a waveform channel it leaves out is
+    in ``left_out`` and in neither partition: it is not recorded.
+    ``on_reduced_grid`` holds the waveform channels the rule records at the
+    cadence of the reduced waveforms; where it is not given, they are the
+    ones ``stored`` reduces.
     """
 
-    def __init__(self, addresses: Sequence[str], waveforms: Sequence[str] = ()) -> None:
+    def __init__(
+        self,
+        addresses: Sequence[str],
+        waveforms: Sequence[str] = (),
+        *,
+        stored: Mapping[str, Any] | None = None,
+        left_out: Sequence[str] = (),
+        on_reduced_grid: Sequence[str] | None = None,
+    ) -> None:
         self._addresses = tuple(addresses)
         traced = set(waveforms)
         unknown = traced.difference(self._addresses)
         if unknown:
             raise ValueError(f"waveform channels not in the channel set: {sorted(unknown)}")
-        self._waveforms = tuple(a for a in self._addresses if a in traced)
+        omitted = set(left_out)
+        if not omitted <= traced:
+            raise ValueError(f"left out, but not waveform channels: {sorted(omitted - traced)}")
+        self._waveforms = tuple(a for a in self._addresses if a in traced - omitted)
+        self._left_out = tuple(a for a in self._addresses if a in omitted)
         self._scalars = tuple(a for a in self._addresses if a not in traced)
+        self._stored = {a: plan for a, plan in (stored or {}).items() if a in self._waveforms}
+        if on_reduced_grid is None:
+            on_reduced_grid = [a for a, plan in self._stored.items() if plan.reduced]
+        slowed = set(on_reduced_grid)
+        self._on_reduced_grid = tuple(a for a in self._waveforms if a in slowed)
 
     @property
     def scalars(self) -> tuple[str, ...]:
@@ -260,6 +344,31 @@ class ChannelSet(Sequence[str]):
     def waveforms(self) -> tuple[str, ...]:
         """The channels recorded as traces, in view order."""
         return self._waveforms
+
+    @property
+    def left_out(self) -> tuple[str, ...]:
+        """The waveform channels the archive's size rule leaves out, in view order."""
+        return self._left_out
+
+    @property
+    def stored(self) -> Mapping[str, Any]:
+        """How each recorded waveform is stored, where the size rule was applied.
+
+        The values are what ``SeedKnobs.stored_waveform`` of
+        ``osprey_connectors.simulation.archive`` returns; the store hands them
+        to ``waveform_document``.
+        """
+        return self._stored
+
+    @property
+    def on_reduced_grid(self) -> tuple[str, ...]:
+        """The waveform channels recorded at the cadence of the reduced waveforms.
+
+        Each waveform stored as block means and, where the rule stores images
+        by their dimensions, each image; ``SeedKnobs.waveform_on_reduced_grid``
+        says which. Every other waveform is recorded at the tail cadence.
+        """
+        return self._on_reduced_grid
 
     @overload
     def __getitem__(self, index: int) -> str: ...
@@ -276,7 +385,12 @@ class ChannelSet(Sequence[str]):
 
     def __eq__(self, other: object) -> bool:
         if isinstance(other, ChannelSet):
-            return self._addresses == other._addresses and self._waveforms == other._waveforms
+            return (
+                self._addresses == other._addresses
+                and self._waveforms == other._waveforms
+                and self._left_out == other._left_out
+                and self._stored == other._stored
+            )
         if isinstance(other, list | tuple):
             return list(self._addresses) == list(other)
         return NotImplemented
@@ -287,7 +401,9 @@ class ChannelSet(Sequence[str]):
         return f"ChannelSet({list(self._addresses)!r}, waveforms={list(self._waveforms)!r})"
 
 
-def resolve_channel_addresses(data_dir: Path | None = None) -> ChannelSet:
+def resolve_channel_addresses(
+    data_dir: Path | None = None, config_path: Path | None = None
+) -> ChannelSet:
     """The addresses to record, in the order the simulator view lists them.
 
     The source is the ``channels`` list of the build's simulator view,
@@ -306,14 +422,25 @@ def resolve_channel_addresses(data_dir: Path | None = None) -> ChannelSet:
     or a view with no ``variables.json`` at all — carries the default value
     type, which is a number.
 
+    With ``config_path``, the archive's size rule is applied as the seed
+    applies it, so the recorded history continues the seeded one: a waveform
+    above ``va_archiver.waveform_max_elements`` is left out or recorded as
+    block means, as ``va_archiver.waveform_oversize`` says, an image is
+    recorded by its dimensions under ``va_archiver.waveform_reduce_images``,
+    and one log line names each such channel with its size, the limit and
+    the factors.
+
     Args:
         data_dir: The simulator view's directory; :data:`DEFAULT_DATA_DIR`
             when ``None``.
+        config_path: The rendered ``config.yml`` whose ``va_archiver`` block
+            states the size rule; ``None`` records every waveform whole.
 
     Raises:
         RecorderConfigError: if ``addresses.json`` cannot be read or holds no
             ``channels`` list of strings, or if ``variables.json`` is present
-            but unreadable.
+            but unreadable, or if the size rule in ``config_path`` is invalid
+            or cannot store one of the view's waveforms.
     """
     root = Path(data_dir) if data_dir is not None else Path(DEFAULT_DATA_DIR)
     path = root / ADDRESSES_FILE
@@ -331,7 +458,59 @@ def resolve_channel_addresses(data_dir: Path | None = None) -> ChannelSet:
             f"`channels` list of addresses. Rebuild the project with `osprey build`."
         )
     addresses = list(view.channels())
-    return ChannelSet(addresses, _waveform_addresses(view, addresses, root))
+    waveforms = _waveform_addresses(view, addresses, root)
+    if config_path is None:
+        return ChannelSet(addresses, waveforms)
+    stored, left_out, slowed = _stored_waveforms(view, waveforms, config_path)
+    return ChannelSet(
+        addresses, waveforms, stored=stored, left_out=left_out, on_reduced_grid=slowed
+    )
+
+
+def _stored_waveforms(
+    view: SimulatorView, waveforms: Sequence[str], config_path: Path
+) -> tuple[dict[str, Any], list[str], list[str] | None]:
+    """How the size rule stores each waveform, the ones it leaves out, the ones it slows.
+
+    The last is ``None`` where the installed rule does not say (an
+    osprey-connectors from before it could store an image by its dimensions):
+    the slowed waveforms are then the reduced ones.
+
+    The rule is the seed's own, ``SeedKnobs`` of the config's ``va_archiver``
+    block, so the two writers of the archive cannot come to differ on it.
+    """
+    from osprey_connectors.simulation.archive import SeedKnobs
+
+    stored: dict[str, Any] = {}
+    left_out: list[str] = []
+    slowed: list[str] | None = None
+    try:
+        knobs = SeedKnobs.from_config(_load_mapping(config_path))
+        # An osprey-connectors from before the size rule has none to apply:
+        # every waveform is recorded whole, as that seed stores it.
+        if not hasattr(knobs, "stored_waveform"):
+            return stored, left_out, slowed
+        on_reduced_grid = getattr(knobs, "waveform_on_reduced_grid", None)
+        if on_reduced_grid is not None:
+            slowed = []
+        for address in waveforms:
+            shape = list(view.channel(address).shape or ())
+            plan = knobs.stored_waveform(address, shape)
+            note = knobs.waveform_note(address, shape)
+            if note is not None:
+                logger.info("%s", note)
+            if plan is None:
+                left_out.append(address)
+            else:
+                stored[address] = plan
+                if on_reduced_grid is not None and slowed is not None and on_reduced_grid(plan):
+                    slowed.append(address)
+    except ValueError as exc:
+        raise RecorderConfigError(
+            f"cannot record: {config_path}: {exc}. Fix the build profile's `va_archiver` "
+            "block and rebuild the project with `osprey build`."
+        ) from exc
+    return stored, left_out, slowed
 
 
 def _waveform_addresses(view: SimulatorView, addresses: Sequence[str], root: Path) -> list[str]:

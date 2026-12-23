@@ -8,6 +8,7 @@
 
 import { initTheme } from '/design-system/js/theme-manager.js';
 import { markPageReady } from '/design-system/js/page-ready.js';
+import { renderState } from '/design-system/js/panel-state.js';
 import { applyEmbedded } from '/design-system/js/frame-params.js';
 import { showToast } from '/design-system/js/toast.js';
 import { createLatestRequest } from '/design-system/js/latest-request.js';
@@ -81,6 +82,9 @@ async function init() {
   _initialized = true;
   try {
     initToolbar();
+    // Until the first view mounts, the page says that it is loading.
+    const container = document.getElementById('view-container');
+    if (container) renderState(container, { loading: true, message: 'Loading' });
     // Load pipeline info
     try {
       const info = await fetchJSON('/api/info');

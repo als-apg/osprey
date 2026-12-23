@@ -686,7 +686,8 @@ export function abortControl(state) {
   }
   return {
     note: running
-      ? 'Click again to abort: the rest of the running plan is dropped, and hardware stays where it is.'
+      ? 'Click again to abort: the rest of the running plan is dropped. ' +
+        'A device with a stop command is sent it; one without keeps moving to its target.'
       : 'No plan is running in the last frame seen; the abort is still sent and the bridge answers.',
     running,
   };
@@ -892,8 +893,8 @@ export function abortButtonClass(confirmArmed) {
  *
  * `writeOutcomeTone` reserves green for outcomes that cannot move hardware,
  * which an abort technically satisfies — and green would still be wrong. A
- * successful abort means a plan was destroyed and the machine is sitting at
- * whatever position it stopped at; that is a moment to register, not to
+ * successful abort means a plan was destroyed and a device without a stop
+ * command may still be moving; that is a moment to register, not to
  * celebrate.
  *
  * @returns {'warn'}
@@ -910,20 +911,23 @@ export function abortOutcomeTone() {
  * did, and substituting a local sentence for it is how a panel ends up
  * describing an event differently from the agent.
  *
- * `abort_pending` is reported as still unwinding, never as a failure: the
- * bridge only sets it on a body whose `aborted` is true.
+ * `abort_pending` means the bridge waited for the run to end after the abort
+ * and did not see it end, so the message never claims the plan was dropped:
+ * it may still be running.
  *
  * @param {any} body
  * @returns {string}
  */
 export function abortSuccessMessage(body) {
+  const pending = body && typeof body === 'object' && body.abort_pending === true;
   const parts = [
-    'Abort sent — the running plan was stopped where it was. Hardware is left ' +
-      'wherever the plan stopped; check positions before anything else runs.',
+    pending
+      ? 'Abort sent, but the plan had not ended when the bridge stopped waiting: ' +
+        'it may still be running. Check the queue.'
+      : 'Abort sent — the rest of the running plan was dropped.',
+    'A device with a stop command is sent it; one without keeps moving to its ' +
+      'target. Check positions before anything else runs.',
   ];
-  if (body && typeof body === 'object' && body.abort_pending === true) {
-    parts.push('The manager is still unwinding the run.');
-  }
   const msg = body && typeof body === 'object' ? body.msg : null;
   if (typeof msg === 'string' && msg.trim() !== '') parts.push(`Manager: ${msg}`);
   return parts.join(' ');
@@ -1211,7 +1215,7 @@ export function describeProgress(progress) {
  * `detail.code` is the discriminator and `detail.detail` is the sentence to
  * show the operator VERBATIM — it is the bridge's own wording, and it carries
  * the remedy (the
- * `osprey set config.control_system.connector.virtual_accelerator.serving=served`
+ * `osprey set config.control_system.connector.virtual_accelerator.serving=container`
  * flip command for a deployment serving the simulator in process, which
  * arming header is missing on `launch_token_invalid`). Rewording it here
  * would put a second, drifting copy of the bridge's policy in the panel.

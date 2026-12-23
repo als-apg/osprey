@@ -337,9 +337,13 @@ class _FakeAgent:
 
     def __init__(self):
         self.interrupts = 0
+        self.models: list[str] = []
 
     async def interrupt(self):
         self.interrupts += 1
+
+    async def set_model(self, model):
+        self.models.append(model)
 
 
 class _FakeChatSession(OperatorSession):
@@ -504,15 +508,55 @@ class TestChatStreamRoute:
         assert session.in_flight is False
         assert session.quiesce_calls == 0
 
-    def test_turn_in_progress_returns_409(self):
+    def test_a_prompt_sent_while_a_turn_runs_is_queued(self):
         session = _FakeChatSession([{"type": "result", "is_error": False}])
         session.acquire_turn()  # a turn is already held
         registry = _FakeRegistry(session=session, pooled_key="c1")
         client = TestClient(_make_chat_app(registry))
 
         resp = client.post("/api/chat", json={"prompt": "x", "chat_id": "c1"})
+
+        assert resp.status_code == 202
+        queued = resp.json()["queued"]
+        assert (queued["text"], queued["state"]) == ("x", "queued")
+        assert session.prompts == []  # no turn of its own
+        assert client.get("/api/chat/c1/queue").json() == {"items": [queued]}
+
+    def test_a_slash_command_sent_while_a_turn_runs_is_refused_with_its_reason(self):
+        session = _FakeChatSession([{"type": "result", "is_error": False}])
+        session.acquire_turn()
+        client = TestClient(_make_chat_app(_FakeRegistry(session=session, pooled_key="c1")))
+
+        resp = client.post("/api/chat", json={"prompt": "/compact", "chat_id": "c1"})
+
         assert resp.status_code == 409
-        assert resp.json()["detail"]["error"] == "turn_in_progress"
+        assert resp.json()["detail"]["error"] == "command_needs_idle"
+        assert session.queued == []
+
+    def test_a_queue_only_prompt_that_finds_no_turn_starts_none(self):
+        session = _FakeChatSession([{"type": "result", "is_error": False}])
+        client = TestClient(_make_chat_app(_FakeRegistry(session=session, pooled_key="c1")))
+
+        resp = client.post("/api/chat", json={"prompt": "x", "chat_id": "c1", "queue_only": True})
+
+        assert resp.status_code == 409
+        assert resp.json()["detail"]["error"] == "no_turn_running"
+        assert session.prompts == []
+
+    def test_a_queued_prompt_is_taken_back_once(self):
+        session = _FakeChatSession([{"type": "result", "is_error": False}])
+        session.acquire_turn()
+        client = TestClient(_make_chat_app(_FakeRegistry(session=session, pooled_key="c1")))
+        queued = client.post("/api/chat", json={"prompt": "x", "chat_id": "c1"}).json()["queued"]
+
+        first = client.delete(f"/api/chat/c1/queue/{queued['id']}")
+        again = client.delete(f"/api/chat/c1/queue/{queued['id']}")
+
+        assert first.status_code == 200
+        assert first.json()["item"]["text"] == "x"
+        assert again.status_code == 404
+        assert again.json()["detail"]["error"] == "not_queued"
+        assert client.get("/api/chat/c1/queue").json() == {"items": []}
 
     def test_an_accepted_prompt_marks_the_files_it_carries_as_sent(self, tmp_path, monkeypatch):
         """The attachment block's paths under this chat's uploads go into its sent manifest,
@@ -909,6 +953,101 @@ class TestChatEventsRoute:
         assert frames[0]["model"] == "claude-sonnet-4-5"
 
 
+_SERVED = ["claude-sonnet-5", "claude-opus-5-5", "claude-haiku-4-5"]
+
+
+class _LazyRegistry(_FakeRegistry):
+    """A registry whose chat has no agent until its first prompt spawns one."""
+
+    def get_chat_session(self, chat_id):
+        return self.pooled.get(chat_id)
+
+
+def _model_app(registry) -> FastAPI:
+    """A chat app whose provider serves :data:`_SERVED`, the first being the default."""
+    app = _make_chat_app(registry)
+    app.state.chat_models = list(_SERVED)
+    app.state.chat_default_model = _SERVED[0]
+    return app
+
+
+class TestChatModelRoutes:
+    """GET /api/chat/models and POST /api/chat/{chat_id}/model."""
+
+    def test_the_models_are_the_served_ones_with_the_default(self):
+        client = TestClient(_model_app(_FakeRegistry(session=None)))
+
+        body = client.get("/api/chat/models").json()
+
+        assert body == {"models": _SERVED, "default": "claude-sonnet-5"}
+
+    def test_a_live_chat_switches_at_once_and_its_feeds_are_told(self):
+        session = _FakeChatSession([])
+        session._model = "claude-sonnet-5"
+        feed, _hello = session.subscribe()
+        client = TestClient(_model_app(_FakeRegistry(session=session, pooled_key="c1")))
+
+        resp = client.post("/api/chat/c1/model", json={"model": "claude-opus-5-5"})
+
+        assert resp.status_code == 200
+        assert session._agent.models == ["claude-opus-5-5"]
+        assert session.model == "claude-opus-5-5"
+        frame = feed.get_nowait()
+        assert (frame["type"], frame["model"]) == ("model", "claude-opus-5-5")
+        # The switch held the guard only while it was on its way.
+        assert session.in_flight is False
+
+    def test_a_model_the_provider_does_not_serve_is_refused(self):
+        session = _FakeChatSession([])
+        client = TestClient(_model_app(_FakeRegistry(session=session, pooled_key="c1")))
+
+        resp = client.post("/api/chat/c1/model", json={"model": "gpt-4o"})
+
+        assert resp.status_code == 400
+        assert resp.json()["detail"]["error"] == "unknown_model"
+        assert session._agent.models == []
+
+    def test_a_switch_waits_while_the_agent_answers(self):
+        session = _FakeChatSession([])
+        session.acquire_turn()
+        session._turn_open = True
+        client = TestClient(_model_app(_FakeRegistry(session=session, pooled_key="c1")))
+
+        resp = client.post("/api/chat/c1/model", json={"model": "claude-opus-5-5"})
+
+        assert resp.status_code == 409
+        assert resp.json()["detail"]["error"] == "turn_in_progress"
+        assert session._agent.models == []
+
+    def test_a_chat_with_no_agent_starts_its_agent_on_the_pick(self):
+        """Picked before the first prompt: the feed names it, and the prompt runs on it."""
+        session = _FakeChatSession([{"type": "result", "is_error": False}])
+        session._model = "claude-sonnet-5"
+        client = TestClient(_model_app(_LazyRegistry(session=session)))
+
+        picked = client.post("/api/chat/c1/model", json={"model": "claude-opus-5-5"})
+        polled = client.get("/api/chat/c1/events")
+        sent = client.post("/api/chat", json={"prompt": "hello", "chat_id": "c1"})
+
+        assert picked.status_code == 200
+        assert polled.status_code == 204
+        assert polled.headers[chat_module.CHAT_MODEL_HEADER] == "claude-opus-5-5"
+        assert sent.status_code == 200
+        assert session._agent.models == ["claude-opus-5-5"]
+        assert session.prompts == ["hello"]
+        # The pick is spent: another chat, or this one after a new start, gets the default.
+        assert client.app.state.chat_pending_models == {}
+
+    def test_a_pick_for_a_deleted_chat_is_forgotten(self):
+        client = TestClient(_model_app(_LazyRegistry(session=None)))
+
+        client.post("/api/chat/c1/model", json={"model": "claude-opus-5-5"})
+        client.delete("/api/chat/c1")
+        polled = client.get("/api/chat/c1/events")
+
+        assert polled.headers[chat_module.CHAT_MODEL_HEADER] == "claude-sonnet-5"
+
+
 # ===========================================================================
 # Full route-level scenario matrix (task chat-route-integration-tests)
 # ===========================================================================
@@ -1156,12 +1295,12 @@ class TestChatAtomicity:
 
             # Exactly one SDK client was ever built — both joined one creation.
             assert len(make.created) == 1
-            streaming = [r for r in results if not isinstance(r, Exception)]
-            conflicts = [r for r in results if isinstance(r, HTTPException)]
-            # The guard then serialises them: one turn runs, the other 409s.
+            assert not [r for r in results if isinstance(r, Exception)]
+            streaming = [r for r in results if r.status_code == 200]
+            queued = [r for r in results if r.status_code == 202]
+            # The guard then serialises them: one turn runs, the other is queued behind it.
             assert len(streaming) == 1
-            assert len(conflicts) == 1 and conflicts[0].status_code == 409
-            assert conflicts[0].detail["error"] == "turn_in_progress"
+            assert len(queued) == 1
 
             await _collect_sse(streaming[0])  # drain the winner to release its guard
             await registry.cleanup_all()
@@ -1170,79 +1309,27 @@ class TestChatAtomicity:
 class TestChatStatusMapIntegration:
     """Matrix 3 & 4: the wait on a turn in flight, and 429 (all busy) on real sessions."""
 
-    async def test_second_prompt_waits_for_the_turn_in_flight(self):
-        """The second prompt is queued behind the first, not refused.
+    async def test_second_prompt_joins_the_queue_of_the_turn_in_flight(self):
+        """The second prompt is queued behind the first: answered at once, not held open.
 
-        Taking the key for the chat when the chat already holds
-        it and is working is a wait: the hand-off polls the chat until it is
-        idle and then hands back the very same child. This replaces the
-        immediate 409 the route used to answer — that refusal survives only as
-        the guard's backstop for a turn that starts inside the gap between the
-        wait ending and the guard being taken (``test_turn_in_progress_returns_409``).
+        The request neither waits for the turn to end nor is refused. The
+        prompt is the session's from here on, in its queue, and the same child
+        takes it in.
         """
         with _seam(_stall_responder()) as make:
             registry = OperatorRegistry()
             req = _req(registry)
             session, token = await _inflight_session(req, "c", make)
 
-            second = asyncio.ensure_future(
-                chat_module.chat(req, chat_module.ChatRequest(prompt="second", chat_id="c"))
+            resp = await asyncio.wait_for(
+                chat_module.chat(req, chat_module.ChatRequest(prompt="second", chat_id="c")),
+                timeout=2.0,
             )
-            for _ in range(5):
-                await asyncio.sleep(0.05)
-            assert not second.done()  # still waiting on the turn in flight
-            assert len(make.created) == 1  # and waiting on the pooled chat, not a new one
 
-            # End the parked turn: the guard goes first, so the wait sees idle.
-            session.release_turn(token)
-            make.created[0].interrupted.set()
+            assert resp.status_code == 202
+            assert [item["text"] for item in session.queued] == ["second"]
+            assert len(make.created) == 1  # queued on the pooled chat, not a new one
 
-            resp = await _settled(second)
-            assert resp.media_type == "text/event-stream"
-            assert len(make.created) == 1  # the same child answers the second prompt
-
-            await registry.cleanup_all()
-
-    async def test_a_third_prompt_arriving_mid_wait_is_refused(self):
-        """Two overlapping acquires of one key: the newcomer is not queued.
-
-        The first prompt is working and the second is inside the hand-off's
-        wait, holding the key's pending slot. A third arrival has no way in —
-        the slot names another connection — so the attach grace runs out and
-        it is refused, rather than stacking a second unbounded wait on one
-        key. The refusal is the same one the terminal answers with a 4409
-        close, so the client already knows the slug.
-        """
-        with _seam(_stall_responder()) as make:
-            registry = OperatorRegistry()
-            req = _req(registry)
-            _fast_handoff_clock(req.app)
-            session, token = await _inflight_session(req, "c", make)
-
-            waiting = asyncio.ensure_future(
-                chat_module.chat(req, chat_module.ChatRequest(prompt="second", chat_id="c"))
-            )
-            # The second request takes the key's pending slot once it reaches the
-            # hand-off's wait; the third must arrive only after that, whatever the
-            # second ran through on its way there.
-            pending = handoff_module.get_state(req.app).pending
-            for _ in range(500):
-                if pending or waiting.done():
-                    break
-                await asyncio.sleep(0.01)
-            assert pending, "the second prompt never took the key's pending slot"
-            assert not waiting.done()
-
-            with pytest.raises(HTTPException) as ei:
-                await chat_module.chat(req, chat_module.ChatRequest(prompt="third", chat_id="c"))
-
-            assert ei.value.status_code == 409
-            assert ei.value.detail["error"] == "session_attached_elsewhere"
-            assert len(make.created) == 1  # neither latecomer built anything
-
-            waiting.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await waiting
             session.release_turn(token)
             make.created[0].interrupted.set()
             await registry.cleanup_all()

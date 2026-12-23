@@ -33,8 +33,8 @@ class ALSAPGProviderAdapter(LiteLLMDelegatingProvider):
     # another gateway at runtime (accepts the URL with or without /v1).
     base_url_env_var = "ALS_APG_BASE_URL"
     models_probe = "bearer"
-    default_model_id = "claude-sonnet-5"
-    health_check_model_id = "claude-haiku-4-5-20251001"
+    default_model_id = "claude-sonnet-5-5"
+    health_check_model_id = "claude-haiku-5-5"
 
     # API key acquisition information
     api_key_url = None

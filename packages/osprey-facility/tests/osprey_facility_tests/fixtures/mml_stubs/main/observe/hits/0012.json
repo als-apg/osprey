@@ -1,0 +1,191 @@
+{
+ "record": "osprey-mml-record/1",
+ "value": {
+  "class": "struct",
+  "elements": [
+   [
+    {
+     "class": "double",
+     "data": [
+      "4028000000000000"
+     ],
+     "size": [
+      1,
+      1
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "caught"
+     ],
+     "size": [
+      1,
+      6
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "<harness>/osprey/packages/osprey-facility/src/osprey_facility/layers/mml/matlab/stubs/mml_stub_prompt.m:46"
+     ],
+     "size": [
+      1,
+      106
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "<copy>/machine/stb_unanswered.m:4"
+     ],
+     "size": [
+      1,
+      33
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "<copy>/machine/stb_unanswered.m:3"
+     ],
+     "size": [
+      1,
+      33
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "copy"
+     ],
+     "size": [
+      1,
+      4
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "mml_stub:prompt"
+     ],
+     "size": [
+      1,
+      15
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "the prompt input at <copy>/machine/stb_unanswered.m:4 has no answer"
+     ],
+     "size": [
+      1,
+      67
+     ]
+    },
+    {
+     "class": "cell",
+     "data": [
+      {
+       "class": "char",
+       "rows": [
+        "<harness>/osprey/packages/osprey-facility/src/osprey_facility/layers/mml/matlab/stubs/mml_stub_prompt.m:46"
+       ],
+       "size": [
+        1,
+        106
+       ]
+      },
+      {
+       "class": "char",
+       "rows": [
+        "<session>/stubs/input.m:3"
+       ],
+       "size": [
+        1,
+        25
+       ]
+      },
+      {
+       "class": "char",
+       "rows": [
+        "<copy>/machine/stb_unanswered.m:4"
+       ],
+       "size": [
+        1,
+        33
+       ]
+      },
+      {
+       "class": "char",
+       "rows": [
+        "<copy>/machine/stb_main.m:10"
+       ],
+       "size": [
+        1,
+        28
+       ]
+      },
+      {
+       "class": "char",
+       "rows": [
+        "<harness>/osprey/packages/osprey-facility/src/osprey_facility/layers/mml/matlab/observe/mml_observe_entry.m:26"
+       ],
+       "size": [
+        1,
+        110
+       ]
+      }
+     ],
+     "size": [
+      1,
+      5
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [],
+     "size": [
+      0,
+      0
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [],
+     "size": [
+      0,
+      0
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [],
+     "size": [
+      0,
+      0
+     ]
+    }
+   ]
+  ],
+  "fields": [
+   "n",
+   "kind",
+   "site",
+   "catch",
+   "handler",
+   "class",
+   "identifier",
+   "message",
+   "stack",
+   "breakpoint",
+   "recorder",
+   "recorder_error"
+  ],
+  "size": [
+   1,
+   1
+  ]
+ }
+}

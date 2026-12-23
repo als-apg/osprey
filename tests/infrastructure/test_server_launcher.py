@@ -351,13 +351,19 @@ class TestEnsureWebServerDispatch:
         fake = MagicMock()
         monkeypatch.setitem(server_launcher._launchers, "artifact", fake)
         ensure_web_server("artifact")
-        fake.ensure_running.assert_called_once_with(share_panel_token=False)
+        fake.ensure_running.assert_called_once_with(share_panel_token=False, wait_for_release=True)
 
     def test_passes_the_shared_panel_token_request_on(self, monkeypatch):
         fake = MagicMock()
         monkeypatch.setitem(server_launcher._launchers, "artifact", fake)
         ensure_web_server("artifact", share_panel_token=True)
-        fake.ensure_running.assert_called_once_with(share_panel_token=True)
+        fake.ensure_running.assert_called_once_with(share_panel_token=True, wait_for_release=True)
+
+    def test_passes_the_callers_choice_not_to_wait_on(self, monkeypatch):
+        fake = MagicMock()
+        monkeypatch.setitem(server_launcher._launchers, "artifact", fake)
+        ensure_web_server("artifact", share_panel_token=True, wait_for_release=False)
+        fake.ensure_running.assert_called_once_with(share_panel_token=True, wait_for_release=False)
 
 
 @pytest.mark.real_server_launch
@@ -372,7 +378,8 @@ class TestSharedPanelTokenOnLaunch:
             patch("osprey.infrastructure.server_launcher.threading.Thread") as thread_cls,
             patch("osprey.infrastructure.server_launcher._sleep"),
             patch.object(launcher, "_is_running", return_value=True),
-            patch("uvicorn.run"),
+            patch("uvicorn.Server"),
+            patch("uvicorn.Config"),
             patch(
                 "osprey_connectors.workspace.resolve_shared_data_root",
                 return_value="/the/data/root",
@@ -1488,3 +1495,255 @@ class TestLateHealthIsWatchedNotWrittenOff:
         assert launcher._launched is True
         targets = [c.kwargs.get("target") for c in thread_cls.call_args_list]
         assert launcher._await_late_health in targets
+
+
+# ---------------------------------------------------------------------------
+# A caller that has no use for the answer does not wait for it
+# ---------------------------------------------------------------------------
+
+
+class TestAHeldPortDoesNotHoldUpACallerThatDidNotAskToWait:
+    """An artifact save is complete without the gallery, so it waits on nobody's port.
+
+    Where the terminal serves the gallery, every agent-side process finds the
+    port held on its first save. The grace window a held port is owed, and the
+    verdict after it, are then settled on a thread of their own: the same
+    waits, the same launch when the port frees, the same refusal when it does
+    not — none of them on the caller.
+    """
+
+    @staticmethod
+    def _call(launcher, sleep, *, bindable=False, **kwargs):
+        """One ``ensure_running`` on a held port; return what it started and asked."""
+        with (
+            patch.object(launcher, "_port_is_bindable", return_value=bindable),
+            patch.object(launcher, "_port_answers_connect", return_value=False),
+            patch.object(launcher, "_probe_status") as probe,
+            patch.object(launcher, "_launch_in_thread") as launch,
+            patch("osprey.infrastructure.server_launcher.threading.Thread") as thread_cls,
+            patch("osprey.infrastructure.server_launcher._sleep", sleep),
+        ):
+            launcher.ensure_running(**kwargs)
+        return thread_cls, probe, launch
+
+    @staticmethod
+    def _settle(launcher, thread_cls, sleep, *, bindable, probe=None):
+        """Run the thread body the call handed off, as its thread would."""
+        (call,) = thread_cls.call_args_list
+        with (
+            patch.object(launcher, "_port_is_bindable", side_effect=bindable),
+            patch.object(launcher, "_operator_secret", return_value=None),
+            patch.object(launcher, "_probe_status", side_effect=probe or _probes(401)),
+            patch.object(launcher, "_launch_in_thread") as launch,
+            patch("osprey.infrastructure.server_launcher._sleep", sleep),
+            patch("osprey.infrastructure.server_launcher.logger.warning") as warn,
+        ):
+            call.kwargs["target"](*call.kwargs["args"])
+        return launch, warn
+
+    def test_the_caller_takes_no_wait_and_asks_the_listener_nothing(self, reserve_port):
+        launcher = _make_launcher("127.0.0.1", reserve_port())
+        sleep = MagicMock()
+
+        thread_cls, probe, launch = self._call(launcher, sleep, wait_for_release=False)
+
+        sleep.assert_not_called()
+        probe.assert_not_called()
+        launch.assert_not_called()
+        thread_cls.return_value.start.assert_called_once_with()
+        assert thread_cls.call_args.kwargs["daemon"] is True
+
+    def test_the_handed_off_window_is_the_whole_window_and_ends_in_the_same_refusal(
+        self, reserve_port
+    ):
+        """A port that never frees is refused in the words a waiting caller reads."""
+        launcher = _make_launcher("127.0.0.1", reserve_port())
+        sleep = MagicMock()
+        thread_cls, _, _ = self._call(launcher, sleep, wait_for_release=False)
+
+        launch, warn = self._settle(
+            launcher, thread_cls, sleep, bindable=lambda *_a: False, probe=_probes(200)
+        )
+
+        assert [c.args[0] for c in sleep.call_args_list] == (
+            [launcher._release_grace_interval] * launcher._release_grace_attempts
+        )
+        launch.assert_not_called()
+        assert "held by a listener this process cannot attribute to itself" in _rendered(warn)
+        assert launcher._launched is False
+        assert launcher._refused_once is True
+
+    def test_a_port_freed_inside_the_handed_off_window_is_launched_on(self, reserve_port):
+        """The departing predecessor the window exists for is still waited out."""
+        port = reserve_port()
+        launcher = _make_launcher("127.0.0.1", port)
+        sleep = MagicMock()
+        thread_cls, _, _ = self._call(launcher, sleep, wait_for_release=False)
+
+        launch, warn = self._settle(launcher, thread_cls, sleep, bindable=[False, True])
+
+        assert sleep.call_count == 2
+        launch.assert_called_once_with("127.0.0.1", port)
+        warn.assert_not_called()
+
+    def test_a_second_call_while_the_first_is_being_settled_starts_nothing(self, reserve_port):
+        launcher = _make_launcher("127.0.0.1", reserve_port())
+        sleep = MagicMock()
+        self._call(launcher, sleep, wait_for_release=False)
+
+        thread_cls, probe, _ = self._call(launcher, sleep, wait_for_release=False)
+
+        thread_cls.assert_not_called()
+        probe.assert_not_called()
+        sleep.assert_not_called()
+
+    def test_a_call_that_finds_another_deciding_returns_at_once(self, reserve_port):
+        """A save never queues behind a caller that is paying the window itself."""
+        launcher = _make_launcher("127.0.0.1", reserve_port())
+        sleep = MagicMock()
+        returned = threading.Event()
+
+        def _save():
+            launcher.ensure_running(wait_for_release=False)
+            returned.set()
+
+        with (
+            patch.object(launcher, "_port_is_bindable", return_value=False) as bind,
+            patch("osprey.infrastructure.server_launcher._sleep", sleep),
+        ):
+            with launcher._lock:
+                saver = threading.Thread(target=_save)
+                saver.start()
+                came_back = returned.wait(30)
+            saver.join()
+
+        assert came_back, "the call waited for the lock another caller held"
+        bind.assert_not_called()
+        sleep.assert_not_called()
+
+    def test_a_settled_refusal_is_not_settled_again_on_the_next_call(self, reserve_port):
+        launcher = _make_launcher("127.0.0.1", reserve_port())
+        sleep = MagicMock()
+        thread_cls, _, _ = self._call(launcher, sleep, wait_for_release=False)
+        self._settle(launcher, thread_cls, sleep, bindable=lambda *_a: False)
+        sleep.reset_mock()
+
+        thread_cls, probe, _ = self._call(launcher, sleep, wait_for_release=False)
+
+        thread_cls.assert_not_called()
+        probe.assert_not_called()
+        sleep.assert_not_called()
+
+    def test_a_free_port_is_launched_on_by_the_caller_itself(self, reserve_port):
+        port = reserve_port()
+        launcher = _make_launcher("127.0.0.1", port)
+
+        thread_cls, _, launch = self._call(
+            launcher, MagicMock(), bindable=True, wait_for_release=False
+        )
+
+        launch.assert_called_once_with("127.0.0.1", port)
+        thread_cls.assert_not_called()
+
+    def test_a_caller_that_waits_still_gets_the_verdict_before_it_returns(self, reserve_port):
+        launcher = _make_launcher("127.0.0.1", reserve_port())
+        sleep = MagicMock()
+
+        thread_cls, probe, _ = self._call(launcher, sleep)
+
+        assert sleep.call_count == launcher._release_grace_attempts
+        probe.assert_called()
+        thread_cls.assert_not_called()
+        assert launcher._refused_once is True
+
+
+# ---------------------------------------------------------------------------
+# The launch window ends when the launched server serves
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.real_server_launch
+class TestTheLaunchWindowEndsWhenTheServerServes:
+    """The window after a launch is bounded as before and over as soon as it can be.
+
+    What ends it is this launch's own server reporting its bind done and then
+    answering ``/health``. An answer on the port before that is somebody else's.
+    """
+
+    @staticmethod
+    def _launch(launcher, *, started, answers=True, alive=True):
+        """Run the launch window against a server whose ``started`` reads *started*."""
+        sleeps: list[float] = []
+        server = SimpleNamespace(started=False, run=lambda: None)
+
+        def _sleep(seconds):
+            sleeps.append(seconds)
+            server.started = started(len(sleeps))
+
+        def _thread(*, target, **_kwargs):
+            thread = MagicMock()
+            thread.is_alive.return_value = alive
+            if target != launcher._await_late_health:
+                # Builds the server; its stand-in ``run`` returns at once.
+                thread.start.side_effect = target
+            return thread
+
+        with (
+            patch("uvicorn.Server", return_value=server),
+            patch("uvicorn.Config"),
+            patch("osprey.infrastructure.server_launcher.threading.Thread", _thread),
+            patch("osprey.infrastructure.server_launcher._sleep", _sleep),
+            patch.object(launcher, "_is_running", return_value=answers) as health,
+            patch("osprey.infrastructure.server_launcher.logger.warning") as warn,
+            patch("osprey.infrastructure.server_launcher.logger.info") as info,
+        ):
+            launcher._launch_in_thread("127.0.0.1", 4321)
+        return sleeps, health, warn, info
+
+    def test_a_server_that_is_up_at_once_costs_one_short_wait(self, reserve_port):
+        launcher = _make_launcher("127.0.0.1", reserve_port())
+
+        sleeps, _, warn, info = self._launch(launcher, started=lambda _n: True)
+
+        assert len(sleeps) == 1
+        assert sleeps[0] < 0.1
+        assert launcher._launched is True
+        assert "health check passed" in _lines(info)[-1]
+        warn.assert_not_called()
+
+    def test_the_window_ends_at_the_first_look_that_finds_it_serving(self, reserve_port):
+        launcher = _make_launcher("127.0.0.1", reserve_port())
+
+        sleeps, _, _, info = self._launch(launcher, started=lambda n: n >= 3)
+
+        assert len(sleeps) == 3
+        assert "health check passed" in _lines(info)[-1]
+
+    def test_the_window_is_bounded_as_it_was(self, reserve_port):
+        """A server that never serves is watched on, not waited for any longer."""
+        launcher = _make_launcher("127.0.0.1", reserve_port())
+
+        sleeps, _, warn, info = self._launch(launcher, started=lambda _n: False)
+
+        assert sum(sleeps) == pytest.approx(1.5)
+        assert launcher._launched is True
+        assert "still checking" in _lines(info)[-1]
+        warn.assert_not_called()
+
+    def test_an_answer_before_our_own_bind_is_not_our_server(self, reserve_port):
+        """A responder already on the port does not end the window for this launch."""
+        launcher = _make_launcher("127.0.0.1", reserve_port())
+
+        _, health, _, info = self._launch(launcher, started=lambda _n: False, answers=True)
+
+        health.assert_not_called()
+        assert not any("health check passed" in line for line in _lines(info))
+
+    def test_a_server_thread_that_exits_is_the_same_warning(self, reserve_port):
+        launcher = _make_launcher("127.0.0.1", reserve_port())
+
+        sleeps, _, warn, _ = self._launch(launcher, started=lambda _n: True, alive=False)
+
+        assert len(sleeps) == 1
+        assert "thread exited before health check passed" in _rendered(warn)
+        assert launcher._launched is False

@@ -21,9 +21,10 @@ properties asserted here:
 - **Never clobber.** A file that does not parse is left byte-for-byte alone;
   losing an operator's OAuth state to a seed step would be strictly worse
   than showing the prompts.
-- **Deterministic trust key.** Trust is recorded against the resolved render
-  directory — the cwd every launcher starts Claude Code in — exactly as
-  Claude Code keys it for a non-git directory.
+- **The trust key is the one Claude Code reads.** Trust is recorded against
+  the directory the CLI looks a session in the render up under: the render
+  itself, or the deployment repository when that is a git repository. A
+  repository reaching beyond the deployment is never marked.
 - **Provider-conditional key approval.** Only a provider whose auth reaches
   Claude Code as ``ANTHROPIC_API_KEY`` triggers the CLI's key-approval
   prompt, so only that shape is seeded; token-auth proxies get nothing.
@@ -50,6 +51,7 @@ from osprey.agent_runner.claude_state import (
     is_untrusted_allow_rules_notice,
     seed_claude_state,
     seed_workspace_trust,
+    workspace_trust_root,
 )
 
 # ── fixtures ─────────────────────────────────────────────────────────────────
@@ -337,6 +339,129 @@ def test_host_trust_warns_when_it_overrides_a_recorded_false(render_dir, config_
     assert any("recorded untrusted" in r.getMessage() for r in caplog.records)
 
 
+# ── which directory carries the trust ────────────────────────────────────────
+
+
+def _deployment(tmp_path: Path) -> tuple[Path, Path]:
+    """A deployment repo with its render one level down: ``(repo, render)``."""
+    repo = tmp_path / "deployment"
+    render = repo / "build"
+    render.mkdir(parents=True)
+    (render / RENDER_MANIFEST).write_text("{}")
+    return repo, render
+
+
+def _trusted(config_dir: Path) -> list[str]:
+    projects = _state(config_dir).get("projects", {})
+    return [path for path, entry in projects.items() if entry.get("hasTrustDialogAccepted")]
+
+
+def test_a_render_outside_any_repository_is_its_own_trust_root(tmp_path):
+    _, render = _deployment(tmp_path)
+
+    assert workspace_trust_root(render) == render
+
+
+def test_a_deployment_that_is_a_repository_is_the_trust_root(tmp_path):
+    """``osprey init`` makes the deployment a git repository, and the CLI keys trust on it."""
+    repo, render = _deployment(tmp_path)
+    (repo / ".git").mkdir()
+
+    assert workspace_trust_root(render) == repo
+
+
+def test_a_deployment_checked_out_as_a_submodule_is_the_trust_root(tmp_path):
+    repo, render = _deployment(tmp_path)
+    module = tmp_path / ".git" / "modules" / "deployment"
+    module.mkdir(parents=True)
+    (repo / ".git").write_text(f"gitdir: {module}\n")
+
+    assert workspace_trust_root(render) == repo
+
+
+def test_a_git_entry_inside_the_render_keeps_the_render_the_trust_root(tmp_path):
+    repo, render = _deployment(tmp_path)
+    (repo / ".git").mkdir()
+    (render / ".git").mkdir()
+
+    assert workspace_trust_root(render) == render
+
+
+def test_a_repository_enclosing_the_deployment_is_the_trust_root(tmp_path):
+    (tmp_path / ".git").mkdir()
+    _, render = _deployment(tmp_path)
+
+    assert workspace_trust_root(render) == tmp_path
+
+
+def test_a_linked_worktree_has_its_main_repository_for_trust_root(tmp_path):
+    repo, render = _deployment(tmp_path)
+    git_dir = tmp_path / "main" / ".git" / "worktrees" / "deployment"
+    git_dir.mkdir(parents=True)
+    (git_dir / "commondir").write_text("../..\n")
+    (repo / ".git").write_text(f"gitdir: {git_dir}\n")
+
+    assert workspace_trust_root(render) == tmp_path / "main"
+
+
+def test_host_trust_marks_the_deployment_repository_and_not_the_render(tmp_path, config_dir):
+    repo, render = _deployment(tmp_path)
+    (repo / ".git").mkdir()
+
+    assert seed_workspace_trust(render, env={"CLAUDE_CONFIG_DIR": str(config_dir)}) is True
+
+    assert _state(config_dir) == {"projects": {str(repo): {"hasTrustDialogAccepted": True}}}
+
+
+def test_host_trust_never_marks_a_repository_enclosing_the_deployment(tmp_path, config_dir, caplog):
+    """A deployment kept as a folder of a larger checkout: that checkout is not ours to trust."""
+    (tmp_path / ".git").mkdir()
+    _, render = _deployment(tmp_path)
+
+    with caplog.at_level(logging.WARNING):
+        assert seed_workspace_trust(render, env={"CLAUDE_CONFIG_DIR": str(config_dir)}) is False
+
+    assert not (config_dir / CLAUDE_STATE_FILENAME).exists()
+    assert any(f"repository {tmp_path}," in r.getMessage() for r in caplog.records)
+
+
+def test_host_trust_says_nothing_once_the_operator_trusts_the_enclosing_repository(
+    tmp_path, config_dir, caplog
+):
+    (tmp_path / ".git").mkdir()
+    _, render = _deployment(tmp_path)
+    state_file = config_dir / CLAUDE_STATE_FILENAME
+    state_file.write_text(
+        json.dumps({"projects": {str(tmp_path): {"hasTrustDialogAccepted": True}}})
+    )
+    before = state_file.read_text()
+
+    with caplog.at_level(logging.WARNING):
+        assert seed_workspace_trust(render, env={"CLAUDE_CONFIG_DIR": str(config_dir)}) is False
+
+    assert state_file.read_text() == before
+    assert caplog.records == []
+
+
+def test_first_run_seed_marks_the_deployment_repository(tmp_path, config_dir):
+    repo, render = _deployment(tmp_path)
+    (repo / ".git").mkdir()
+
+    _seed(render, config_dir)
+
+    assert _trusted(config_dir) == [str(repo)]
+
+
+def test_first_run_seed_keeps_its_other_keys_when_no_directory_can_be_trusted(tmp_path, config_dir):
+    (tmp_path / ".git").mkdir()
+    _, render = _deployment(tmp_path)
+
+    seeded = _seed(render, config_dir)
+
+    assert seeded == ["onboarding marked complete"]
+    assert _state(config_dir) == {"hasCompletedOnboarding": True}
+
+
 # ── the per-user volume that holds this state ────────────────────────────────
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -499,3 +624,164 @@ def test_the_pinned_cli_prints_the_notice_in_the_recognised_form(tmp_path: Path)
     if state_file.exists():
         projects = json.loads(state_file.read_text()).get("projects", {})
         assert not any(entry.get("hasTrustDialogAccepted") for entry in projects.values())
+
+
+# ── the directory the pinned CLI reads trust from ────────────────────────────
+
+
+def _pinned_cli() -> Path:
+    """The pinned Claude Code binary; a host without it fails the test, never skips it."""
+    from osprey.agent_runner.errors import AgentCliUnavailableError
+    from osprey.agent_runner.launcher import agent_cli_path
+    from osprey.cli.templates.scaffolding import _DEFAULT_CLAUDE_CLI_VERSION
+
+    try:
+        return Path(agent_cli_path({"cli_version": _DEFAULT_CLAUDE_CLI_VERSION}))
+    except AgentCliUnavailableError as exc:
+        pytest.fail(f"this check needs the pinned Claude Code and must not skip:\n{exc}")
+
+
+def _allow_rules_notice_of_a_session_in(render: Path, config: Path, home: Path) -> str | None:
+    """Start the pinned CLI headless in *render* and return its untrusted notice, if any.
+
+    The CLI settles which settings apply before it reports the session started,
+    so the run is ended at its first line of output and the notice, when there
+    is one, is already on stderr. No model is reached.
+    """
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "HOME": str(home),
+        "CLAUDE_CONFIG_DIR": str(config),
+        "ANTHROPIC_API_KEY": "sk-test",
+        "ANTHROPIC_BASE_URL": "http://127.0.0.1:9",
+        "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    }
+    proc = subprocess.Popen(
+        [
+            str(_pinned_cli()),
+            "-p",
+            "hi",
+            "--max-turns",
+            "1",
+            "--setting-sources=project",
+            "--output-format=stream-json",
+            "--verbose",
+        ],
+        cwd=render,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    timer = threading.Timer(60, proc.kill)
+    timer.start()
+    try:
+        assert proc.stdout is not None
+        started = proc.stdout.readline()
+    finally:
+        timer.cancel()
+        proc.kill()
+    _, stderr = proc.communicate()
+    assert '"subtype":"init"' in started, f"the CLI never started a session:\n{stderr}"
+    notices = [line for line in stderr.splitlines() if is_untrusted_allow_rules_notice(line)]
+    return notices[0] if notices else None
+
+
+def _git(*args: str, cwd: Path) -> None:
+    identity = {
+        "GIT_AUTHOR_NAME": "t",
+        "GIT_AUTHOR_EMAIL": "t@example.org",
+        "GIT_COMMITTER_NAME": "t",
+        "GIT_COMMITTER_EMAIL": "t@example.org",
+    }
+    subprocess.run(
+        ["git", *args], cwd=cwd, check=True, capture_output=True, env={**os.environ, **identity}
+    )
+
+
+def _plain_folder(deployment: Path) -> None:
+    deployment.mkdir(parents=True)
+
+
+def _own_repository(deployment: Path) -> None:
+    deployment.mkdir(parents=True)
+    _git("init", "--quiet", cwd=deployment)
+
+
+def _submodule_checkout(deployment: Path) -> None:
+    deployment.parent.mkdir(parents=True)
+    _git("init", "--quiet", cwd=deployment.parent)
+    module = deployment.parent / ".git" / "modules" / deployment.name
+    module.parent.mkdir()
+    _git("init", "--quiet", f"--separate-git-dir={module}", str(deployment), cwd=deployment.parent)
+
+
+def _folder_of_a_larger_repository(deployment: Path) -> None:
+    deployment.mkdir(parents=True)
+    _git("init", "--quiet", cwd=deployment.parent)
+
+
+def _linked_worktree(deployment: Path) -> None:
+    main = deployment.parent / "main"
+    main.mkdir(parents=True)
+    _git("init", "--quiet", cwd=main)
+    _git("commit", "--quiet", "--allow-empty", "-m", "first", cwd=main)
+    _git("worktree", "add", "--quiet", str(deployment), cwd=main)
+
+
+def _session_render(tmp_path: Path, layout) -> tuple[Path, Path, Path]:
+    """A render with one allow rule under *layout*: ``(render, config dir, home)``."""
+    deployment = (tmp_path / "checkout" / "deployment").resolve()
+    layout(deployment)
+    render = deployment / "build"
+    (render / ".claude").mkdir(parents=True)
+    (render / ".claude" / "settings.json").write_text(
+        json.dumps({"permissions": {"allow": ["Read(/data/**)"]}})
+    )
+    (render / RENDER_MANIFEST).write_text("{}")
+    config = tmp_path / "config"
+    config.mkdir()
+    home = tmp_path / "home"
+    home.mkdir()
+    return render, config, home
+
+
+@pytest.mark.usefixtures("real_agent_cli")
+@pytest.mark.parametrize("layout", [_plain_folder, _own_repository, _submodule_checkout])
+def test_the_pinned_cli_applies_the_allow_list_of_a_seeded_render(tmp_path: Path, layout) -> None:
+    """The seed marks the directory the pinned CLI reads trust from.
+
+    Which directory that is depends on the git layout around the render and is
+    observed, not documented, so this runs the real binary for each layout a
+    deployment is trusted in: a CLI bump that keys trust differently must fail
+    here instead of sending every allowed tool to the approval card.
+    """
+    render, config, home = _session_render(tmp_path, layout)
+
+    assert seed_workspace_trust(render, env={"CLAUDE_CONFIG_DIR": str(config)}) is True
+
+    assert _allow_rules_notice_of_a_session_in(render, config, home) is None
+
+
+@pytest.mark.usefixtures("real_agent_cli")
+@pytest.mark.parametrize("layout", [_folder_of_a_larger_repository, _linked_worktree])
+def test_the_pinned_cli_reads_trust_from_outside_a_deployment_the_seed_refuses(
+    tmp_path: Path, layout
+) -> None:
+    """Where the seed marks nothing, the CLI does look outside the deployment.
+
+    The other half of the observation above: were the CLI to key these layouts
+    on the deployment after all, the seed would be refusing a directory it
+    could mark, and the deployment's allow list would be off for no reason.
+    """
+    render, config, home = _session_render(tmp_path, layout)
+
+    assert seed_workspace_trust(render, env={"CLAUDE_CONFIG_DIR": str(config)}) is False
+
+    notice = _allow_rules_notice_of_a_session_in(render, config, home)
+    assert notice is not None
+    named = re.search(r'projects\["(.+?)"\]', notice)
+    assert named is not None, notice
+    assert Path(named.group(1)) == workspace_trust_root(render)
+    assert not workspace_trust_root(render).is_relative_to(render.parent)

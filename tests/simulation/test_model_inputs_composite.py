@@ -32,7 +32,7 @@ from osprey.facility.views.outputs import render_facility_outputs
 from osprey.simulation.engines import pyat as pyat_engine
 from osprey_connectors.simulation import composite as composite_module
 from osprey_connectors.simulation.composite import Composite
-from osprey_connectors.simulation.engines import ENGINE_GROUP
+from osprey_connectors.simulation.engines import ENGINE_GROUP, wired_channels
 from osprey_facility.build import LATER_STAGES
 from osprey_facility.validate import run_stages
 from tests._builds import FRAMEWORK_CHECKS
@@ -58,7 +58,7 @@ class StubModel(LUMEModel):
         self.name = name
         self._variables: dict[str, Variable] = {
             str(entry["address"]): ScalarVariable(name=str(entry["address"]), read_only=True)
-            for entry in wiring
+            for entry in wired_channels(wiring)
         }
         self.value = 0.0
 
@@ -168,8 +168,8 @@ def _model(name: str, engine: str, address: str, inputs: list[Any] | None) -> di
     model: dict[str, Any] = {
         "name": name,
         "engine": engine,
-        "deck": f"decks/{name}.json",
-        "wiring": [{"address": address, "element": "BPM1", "engine": {"axis": "x"}}],
+        "deck": f"simulation/decks/{name}.json",
+        "wiring": [{"reads": [{"address": address}], "element": "BPM1", "engine": {"axis": "x"}}],
     }
     if inputs is not None:
         model["inputs"] = inputs
@@ -181,9 +181,14 @@ def _simulator_view(tmp_path: Path, *, with_inputs: bool) -> Path:
     inputs = [{"address": PRODUCED, "engine": SHOT}] if with_inputs else None
     files: dict[str, Any] = {
         "records/channels.yaml": [
-            {"id": address, "unit": "mm"} for address in (PRODUCED, CONSUMED)
+            {"id": address, "unit": "mm", "on": {"device": f"{model}/BPM1"}}
+            for model, address in ((PRODUCER, PRODUCED), (CONSUMER, CONSUMED))
         ],
-        "models.yaml": [
+        "records/devices.yaml": [
+            {"id": f"{model}/BPM1", "class": "BeamPositionMonitor"}
+            for model in (PRODUCER, CONSUMER)
+        ],
+        "simulation/models.yaml": [
             _model(PRODUCER, "producer", PRODUCED, None),
             _model(CONSUMER, "consumer", CONSUMED, inputs),
         ],
@@ -193,7 +198,7 @@ def _simulator_view(tmp_path: Path, *, with_inputs: bool) -> Path:
         path = facility_dir / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
-    for model in files["models.yaml"]:
+    for model in files["simulation/models.yaml"]:
         _save_deck(facility_dir / model["deck"])
     report = run_stages(
         facility_dir, project_name="p", later=LATER_STAGES, extra_checks=FRAMEWORK_CHECKS
@@ -270,7 +275,10 @@ def test_a_reset_is_delivered_as_a_baseline(tmp_path: Path) -> None:
     clock.t_s = T0 + 2.0
     composite.advance()
 
-    assert _names()[:3] == [("advance", PRODUCER), ("take_inputs", CONSUMER), ("advance", CONSUMER)]
+    assert _names()[:5] == [
+        ("build", PRODUCER), ("advance", PRODUCER),
+        ("build", CONSUMER), ("take_inputs", CONSUMER), ("advance", CONSUMER),
+    ]  # fmt: skip
     assert _takes() == [([_pair(1.0)], T0 + 1.0, True), ([_pair(2.0)], T0 + 2.0, False)]
 
 
@@ -291,5 +299,6 @@ def test_a_facility_without_inputs_keeps_name_order_and_makes_no_delivery(
         ("build", CONSUMER), ("advance", CONSUMER),
         ("build", PRODUCER), ("advance", PRODUCER),
         ("advance", CONSUMER), ("advance", PRODUCER),
-        ("advance", CONSUMER), ("advance", PRODUCER),
+        ("build", CONSUMER), ("advance", CONSUMER),
+        ("build", PRODUCER), ("advance", PRODUCER),
     ]  # fmt: skip

@@ -123,13 +123,13 @@ def test_every_other_deploy_proceeds_untouched(config):
 # ---------------------------------------------------------------------------
 
 STANDIN_MOCK_NESTED = {
-    "control_system": {"type": "live_standin", "writes_enabled": True},
+    "control_system": {"type": "standin", "writes_enabled": True},
     # The stand-in is a second container of the virtual-accelerator service,
     # so this is what a deployment standing one up actually lists.
     "deployed_services": ["virtual_accelerator", "bluesky"],
     "archiver": {"type": "mock_archiver"},
 }
-STANDIN_ARCHIVER_UNSET = {"control_system": {"type": "live_standin"}}
+STANDIN_ARCHIVER_UNSET = {"control_system": {"type": "standin"}}
 
 
 @pytest.mark.parametrize(
@@ -144,7 +144,7 @@ def test_a_stand_in_is_refused_under_its_own_name(config):
         _refuse_invented_history(config)
     message = str(excinfo.value)
 
-    assert "'live_standin'" in message
+    assert "'standin'" in message
     # Not the machine this deployment does not run. The shared reason sentence
     # names both kinds in prose; what must not appear is the *type* the
     # operator would then go hunting for in `control_system:`.
@@ -159,7 +159,7 @@ def test_the_virtual_accelerator_is_still_named_when_it_is_the_one_refused():
     message = str(excinfo.value)
 
     assert "'virtual_accelerator'" in message
-    assert "'live_standin'" not in message
+    assert "'standin'" not in message
 
 
 def test_an_attached_project_deploying_no_va_container_is_still_refused():

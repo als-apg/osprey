@@ -126,7 +126,7 @@ temp/
 *.tiff
 *.ico
 # The demo template's CANOPY screens ship their images.
-!src/osprey/templates/apps/demo/data/canopy/library/screens/**/images/*.jpg
+!src/osprey/templates/apps/demo/web/canopy/library/screens/**/images/*.jpg
 
 # Landing-page demo video: recorded takes are never committed; the docs build
 # downloads the MP4s from the release manifest.json names. The posters and
@@ -150,8 +150,8 @@ _agent_data/*
 .agents/plugins/*
 !.agents/plugins/marketplace.json
 
-# Local coding-agent guidance (kept out of git; see /CLAUDE.md below)
-AGENTS.md
+# A developer's own agent notes; the shared ones are AGENTS.md, which CLAUDE.md imports
+CLAUDE.local.md
 
 # Sample logbook data (large JSONL files)
 logbook_*.jsonl
@@ -166,7 +166,6 @@ docs/build/
 # Development services and applications (keep locally but not in git)
 /.claude
 _ISSUES
-/CLAUDE.md
 .mcp.json
 
 # Git worktrees
@@ -186,7 +185,6 @@ src/osprey/interfaces/web_terminal/static/vendor/*
 !src/osprey/interfaces/web_terminal/static/vendor/dock-engine.d.mts
 src/osprey/interfaces/ariel/static/vendor/
 src/osprey/interfaces/bluesky_web/panels/bluesky/vendor/
-src/osprey/interfaces/optimizer_web/panels/optimizer/vendor/
 # The okf panel's own vendored marked.min.js is tracked; only DOMPurify is fetched.
 src/osprey/interfaces/okf_panel/static/vendor/purify.min.js
 tests/e2e/claude_code/benchmark_results/
@@ -216,6 +214,8 @@ packages/osprey-connectors/src/osprey_connectors/_version.py
 packages/osprey-facility/src/osprey_facility/_version.py
 packages/osprey-optimizer/src/osprey_optimizer/_version.py
 packages/osprey-panels/src/osprey_panels/_version.py
+packages/osprey-pyorbit/src/osprey_pyorbit/_version.py
+packages/osprey-dt4acc/src/osprey_dt4acc/_version.py
 packages/pyaml-cs-osprey/src/pyaml_cs_osprey/_version.py
 
 # feature-scaffolding logs (not committed)

@@ -3,13 +3,15 @@
  *
  * The page ships its own glyphs as empty `svg[data-icon]` placeholders, sized
  * by `.osprey-ic` from the first paint, and its key hints as `[data-chord]`
- * elements. This module fills both. It imports icons.js and platform.js and
- * nothing else, so the page's first module (boot-shell.js) can draw the chrome
- * long before the application's own module graph has arrived.
+ * elements. This module fills both. It imports icons.js, platform.js and the
+ * leaf key-bindings.js and nothing else, so the page's first module
+ * (boot-shell.js) can draw the chrome long before the application's own module
+ * graph has arrived.
  */
 
 import { icon } from '/design-system/js/icons.js';
 import { isMacPlatform } from '/design-system/js/platform.js';
+import { hintFor } from './key-bindings.js';
 
 /**
  * Fill every empty `svg[data-icon]` under `root` with the named design-system
@@ -31,7 +33,9 @@ export function hydrateIcons(root = document) {
 
 /**
  * Write each `[data-chord]` key hint under `root` for this platform: `⌘` on
- * macOS, `Ctrl+` elsewhere, then the key the attribute names.
+ * macOS, `Ctrl+` elsewhere, then the key the attribute names. A
+ * `[data-binding]` hint names a binding of key-bindings.js and reads as that
+ * binding's hint, for a chord the prefix rule cannot spell (`⌘⇧L`).
  * @param {ParentNode} [root]
  * @returns {void}
  */
@@ -39,5 +43,10 @@ export function paintChords(root = document) {
   const prefix = isMacPlatform() ? '⌘' : 'Ctrl+';
   for (const el of root.querySelectorAll('[data-chord]')) {
     el.textContent = `${prefix}${/** @type {HTMLElement} */ (el).dataset.chord}`;
+  }
+  for (const el of root.querySelectorAll('[data-binding]')) {
+    el.textContent = hintFor(
+      /** @type {string} */ (/** @type {HTMLElement} */ (el).dataset.binding)
+    );
   }
 }

@@ -47,19 +47,103 @@ def _make_limits_config(tmp_path, channels_db, enabled=True, mode="exclusive"):
     )
 
 
-def test_limits_violation_blocks_write(tmp_path, hook_runner):
-    """Write exceeding channel limits is blocked."""
-    config = _make_limits_config(
-        tmp_path,
-        {"TEST:PV": {"min_value": 0.0, "max_value": 100.0, "writable": True}},
-    )
+@pytest.mark.parametrize(
+    "channels_db, tool_name, tool_input, hook_config",
+    [
+        # Write exceeding channel limits is blocked.
+        pytest.param(
+            {"TEST:PV": {"min_value": 0.0, "max_value": 100.0, "writable": True}},
+            "mcp__controls__channel_write",
+            {"operations": [{"channel": "TEST:PV", "value": 999.0}]},
+            None,
+            id="limits_violation_blocks_write",
+        ),
+        # Deferring the step check (see test_max_step_is_left_to_the_writer)
+        # defers nothing else: bounds still deny here.
+        pytest.param(
+            {"TEST:PV": {"min_value": 0.0, "max_value": 100.0, "max_step": 1.0, "writable": True}},
+            "mcp__controls__channel_write",
+            {"operations": [{"channel": "TEST:PV", "value": 999.0}]},
+            None,
+            id="max_step_channel_still_gets_every_other_check",
+        ),
+        # An `extends: controls` clone's channel_write is limits-checked too.
+        # `build_extended_server` rewrites this hook's matcher to
+        # `mcp__<clone>__channel_write`, so the hook already ran on these calls. Keyed
+        # on the framework server's own literal name it exited 0 and reported nothing
+        # — which in a transcript is indistinguishable from a write that passed.
+        pytest.param(
+            {"TEST:PV": {"min_value": 0.0, "max_value": 100.0, "writable": True}},
+            "mcp__ring__channel_write",
+            {"operations": [{"channel": "TEST:PV", "value": 999.0}]},
+            {"server_prefixes": ["mcp__ring__"]},
+            id="clone_channel_write_is_validated",
+        ),
+        # No prefixes to read still resolves a short name from the tool's shape:
+        # `short_tool_name` falls back to the `mcp__<server>__<tool>` split, so a
+        # render whose hook_config could not be read still validates the write
+        # rather than waving it through.
+        pytest.param(
+            {"TEST:PV": {"min_value": 0.0, "max_value": 100.0, "writable": True}},
+            "mcp__ring__channel_write",
+            {"operations": [{"channel": "TEST:PV", "value": 999.0}]},
+            None,
+            id="clone_is_validated_without_a_hook_config",
+        ),
+        # Unlisted channels are blocked when mode is exclusive (default).
+        pytest.param(
+            {"KNOWN:PV": {"min_value": 0.0, "max_value": 100.0, "writable": True}},
+            "mcp__controls__channel_write",
+            {"operations": [{"channel": "UNKNOWN:PV", "value": 50.0}]},
+            None,
+            id="unlisted_channel_blocked_by_default",
+        ),
+        # Channel marked writable=false is blocked.
+        pytest.param(
+            {"READONLY:PV": {"min_value": 0.0, "max_value": 100.0, "writable": False}},
+            "mcp__controls__channel_write",
+            {"operations": [{"channel": "READONLY:PV", "value": 50.0}]},
+            None,
+            id="non_writable_channel_blocked",
+        ),
+        # If any operation in a batch violates limits, the entire batch is blocked.
+        pytest.param(
+            {
+                "PV:A": {"min_value": 0.0, "max_value": 100.0, "writable": True},
+                "PV:B": {"min_value": 0.0, "max_value": 10.0, "writable": True},
+            },
+            "mcp__controls__channel_write",
+            {
+                "operations": [
+                    {"channel": "PV:A", "value": 50.0},  # OK
+                    {"channel": "PV:B", "value": 999.0},  # Violation
+                ]
+            },
+            None,
+            id="multiple_operations_any_violation_blocks",
+        ),
+        # Single-write form (channel + value at top level, no operations array)
+        # is validated.
+        pytest.param(
+            {"TEST:PV": {"min_value": 0.0, "max_value": 100.0, "writable": True}},
+            "mcp__controls__channel_write",
+            {"channel": "TEST:PV", "value": 999.0},
+            None,
+            id="single_write_form_supported",
+        ),
+    ],
+)
+def test_limits_hook_denies(tmp_path, hook_runner, channels_db, tool_name, tool_input, hook_config):
+    """Every write that breaks the deployment-wide limits posture is denied."""
+    config = _make_limits_config(tmp_path, channels_db)
 
     result = hook_runner(
         "osprey_limits.py",
-        "mcp__controls__channel_write",
-        {"operations": [{"channel": "TEST:PV", "value": 999.0}]},
+        tool_name,
+        tool_input,
         config_path=config,
         cwd=tmp_path,
+        hook_config=hook_config,
     )
 
     assert result is not None
@@ -89,25 +173,6 @@ def test_max_step_is_left_to_the_writer(tmp_path, hook_runner):
     )
 
     assert result is None
-
-
-def test_max_step_channel_still_gets_every_other_check(tmp_path, hook_runner):
-    """Deferring the step check defers nothing else: bounds still deny here."""
-    config = _make_limits_config(
-        tmp_path,
-        {"TEST:PV": {"min_value": 0.0, "max_value": 100.0, "max_step": 1.0, "writable": True}},
-    )
-
-    result = hook_runner(
-        "osprey_limits.py",
-        "mcp__controls__channel_write",
-        {"operations": [{"channel": "TEST:PV", "value": 999.0}]},
-        config_path=config,
-        cwd=tmp_path,
-    )
-
-    assert result is not None
-    assert result["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 
 def test_valid_value_passes(tmp_path, hook_runner):
@@ -166,32 +231,6 @@ def test_non_write_tools_pass(tmp_path, hook_runner):
     assert result is None  # Read tools pass through
 
 
-def test_clone_channel_write_is_validated(tmp_path, hook_runner):
-    """An `extends: controls` clone's channel_write is limits-checked too.
-
-    `build_extended_server` rewrites this hook's matcher to
-    `mcp__<clone>__channel_write`, so the hook already ran on these calls. Keyed
-    on the framework server's own literal name it exited 0 and reported nothing
-    — which in a transcript is indistinguishable from a write that passed.
-    """
-    config = _make_limits_config(
-        tmp_path,
-        {"TEST:PV": {"min_value": 0.0, "max_value": 100.0, "writable": True}},
-    )
-
-    result = hook_runner(
-        "osprey_limits.py",
-        "mcp__ring__channel_write",
-        {"operations": [{"channel": "TEST:PV", "value": 999.0}]},
-        config_path=config,
-        cwd=tmp_path,
-        hook_config={"server_prefixes": ["mcp__ring__"]},
-    )
-
-    assert result is not None
-    assert result["hookSpecificOutput"]["permissionDecision"] == "deny"
-
-
 def test_clone_channel_read_still_passes(tmp_path, hook_runner):
     """Short-name keying must not start denying a clone's reads."""
     config = _make_limits_config(
@@ -209,96 +248,6 @@ def test_clone_channel_read_still_passes(tmp_path, hook_runner):
     )
 
     assert result is None
-
-
-def test_clone_is_validated_without_a_hook_config(tmp_path, hook_runner):
-    """No prefixes to read still resolves a short name from the tool's shape.
-
-    `short_tool_name` falls back to the `mcp__<server>__<tool>` split, so a
-    render whose hook_config could not be read still validates the write rather
-    than waving it through.
-    """
-    config = _make_limits_config(
-        tmp_path,
-        {"TEST:PV": {"min_value": 0.0, "max_value": 100.0, "writable": True}},
-    )
-
-    result = hook_runner(
-        "osprey_limits.py",
-        "mcp__ring__channel_write",
-        {"operations": [{"channel": "TEST:PV", "value": 999.0}]},
-        config_path=config,
-        cwd=tmp_path,
-    )
-
-    assert result is not None
-    assert result["hookSpecificOutput"]["permissionDecision"] == "deny"
-
-
-def test_unlisted_channel_blocked_by_default(tmp_path, hook_runner):
-    """Unlisted channels are blocked when mode is exclusive (default)."""
-    config = _make_limits_config(
-        tmp_path,
-        {"KNOWN:PV": {"min_value": 0.0, "max_value": 100.0, "writable": True}},
-        mode="exclusive",
-    )
-
-    result = hook_runner(
-        "osprey_limits.py",
-        "mcp__controls__channel_write",
-        {"operations": [{"channel": "UNKNOWN:PV", "value": 50.0}]},
-        config_path=config,
-        cwd=tmp_path,
-    )
-
-    assert result is not None
-    assert result["hookSpecificOutput"]["permissionDecision"] == "deny"
-
-
-def test_non_writable_channel_blocked(tmp_path, hook_runner):
-    """Channel marked writable=false is blocked."""
-    config = _make_limits_config(
-        tmp_path,
-        {"READONLY:PV": {"min_value": 0.0, "max_value": 100.0, "writable": False}},
-    )
-
-    result = hook_runner(
-        "osprey_limits.py",
-        "mcp__controls__channel_write",
-        {"operations": [{"channel": "READONLY:PV", "value": 50.0}]},
-        config_path=config,
-        cwd=tmp_path,
-    )
-
-    assert result is not None
-    assert result["hookSpecificOutput"]["permissionDecision"] == "deny"
-
-
-def test_multiple_operations_any_violation_blocks(tmp_path, hook_runner):
-    """If any operation in a batch violates limits, the entire batch is blocked."""
-    config = _make_limits_config(
-        tmp_path,
-        {
-            "PV:A": {"min_value": 0.0, "max_value": 100.0, "writable": True},
-            "PV:B": {"min_value": 0.0, "max_value": 10.0, "writable": True},
-        },
-    )
-
-    result = hook_runner(
-        "osprey_limits.py",
-        "mcp__controls__channel_write",
-        {
-            "operations": [
-                {"channel": "PV:A", "value": 50.0},  # OK
-                {"channel": "PV:B", "value": 999.0},  # Violation
-            ]
-        },
-        config_path=config,
-        cwd=tmp_path,
-    )
-
-    assert result is not None
-    assert result["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 
 # -- Edge cases (gap fill) --
@@ -329,26 +278,6 @@ def test_value_at_an_exact_limit_passes(tmp_path, hook_runner, value):
     )
 
     assert result is None  # Exact boundary should pass
-
-
-def test_single_write_form_supported(tmp_path, hook_runner):
-    """Single-write form (channel + value, not operations array) is validated."""
-    config = _make_limits_config(
-        tmp_path,
-        {"TEST:PV": {"min_value": 0.0, "max_value": 100.0, "writable": True}},
-    )
-
-    # Single-write form: channel + value at top level (no operations array)
-    result = hook_runner(
-        "osprey_limits.py",
-        "mcp__controls__channel_write",
-        {"channel": "TEST:PV", "value": 999.0},
-        config_path=config,
-        cwd=tmp_path,
-    )
-
-    assert result is not None
-    assert result["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 
 def test_single_write_form_valid_passes(tmp_path, hook_runner):

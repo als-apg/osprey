@@ -47,7 +47,14 @@ from osprey.bluesky_bridge_connection import (
 from osprey.cli.profile_conventions import SETUP_PATCH_TOOL
 from osprey.deployment.control_identity import validate_identity
 from osprey.deployment.graphdb_service import resolve_graphdb_service_config
-from osprey.deployment.web_terminals.render_naming import RENDER_KIND_SHARED, RENDER_KIND_TIER
+from osprey.deployment.web_terminals.render_naming import (
+    RENDER_KIND_GROUP,
+    RENDER_KIND_PERSON,
+    RENDER_KIND_SHARED,
+    RENDER_KIND_TIER,
+    render_kind_conflict,
+    render_project,
+)
 from osprey.profiles.sidecar_panels import SIDECAR_PANELS
 from osprey.profiles.web_panels import panel_spec_enabled
 from osprey.registry.mcp import FRAMEWORK_SERVERS
@@ -308,6 +315,17 @@ BLUESKY_PANEL_ID = "bluesky"
 
 #: The optimizer-web sidecar's tab, granted the same way as :data:`BLUESKY_PANEL_ID`.
 OPTIMIZER_PANEL_ID = "optimizer"
+
+#: The change-proposals service's panel entry. Only an admin access level's
+#: render declares it, as a door-only entry no rail or list shows, so its grant
+#: names exactly the cards whose terminal acts as the admin.
+CHANGE_PROPOSALS_PANEL_ID = "change-proposals"
+
+#: The live-switches service's panel entry, declared like
+#: :data:`CHANGE_PROPOSALS_PANEL_ID`: door-only, in admin renders only. Equal to
+#: :data:`osprey.interfaces.live_switches.SERVICE_NAME`, the name the terminal's
+#: relay dials the service by.
+LIVE_SWITCHES_PANEL_ID = "live-switches"
 
 
 def config_declares_panel(config: Any, panel_id: str) -> bool:
@@ -826,14 +844,29 @@ def served_render_names(
     then ``default_tier``, then the roles, then the dispatch tier — each name
     once, at its first appearance. A reader that reports sorts.
 
-    The kind is ``"shared"`` for a name only ``shared:`` names and ``"tier"``
-    for every other: a name that both a tier source and ``shared:`` name is a
-    tier here, and the refusal that a card renders from one file reports the
-    collision (:func:`resolve_cards`).
+    A person's render is the derived group whose catalog entry lists the
+    card under ``cards`` (:func:`card_groups`), served as ``"group"``; the
+    person's tier (:func:`effective_tier`) is served as ``"tier"`` beside it
+    either way, because the tier's base group always exists and is the render
+    a login's tier is read from
+    (:func:`~osprey.deployment.web_terminals.login_tiers.build_login_tiers`).
+
+    A rendered subtree adds one more source last: every person render its
+    projection lists (``modules.web_terminals.renders.<p>`` with ``kind:
+    person``, which only the build writes). A person with their own settings
+    file runs that render, so it is built, verified and granted like any other;
+    the authored view lists no person render.
+
+    The kind is ``"group"`` for a derived group, ``"shared"`` for a name only
+    ``shared:`` names, ``"person"`` for a person render, and ``"tier"`` for
+    every other: a name that both a tier source and ``shared:`` name is a tier
+    here, and the refusal that a card
+    renders from one file reports the collision (:func:`resolve_cards`).
 
     Args:
         web_terminals: The ``modules.web_terminals`` subtree, as authored or
-            as rendered; the renders projection is not read.
+            as rendered; of the renders catalog only the ``kind: group``
+            entries' ``cards`` lists and the ``kind: person`` entries are read.
         dispatch_tier: The dispatch workers' tier name, or ``None``. Anything
             that is not a non-empty string names nothing.
         strict: ``True`` — the binding surfaces — raises on an
@@ -845,7 +878,8 @@ def served_render_names(
             that raised would hide every other one.
 
     Returns:
-        ``{render name: RENDER_KIND_TIER | RENDER_KIND_SHARED}``.
+        ``{render name: RENDER_KIND_TIER | RENDER_KIND_GROUP |
+        RENDER_KIND_SHARED | RENDER_KIND_PERSON}``.
 
     Raises:
         ValueError: Only when *strict*; see above.
@@ -861,6 +895,7 @@ def served_render_names(
             # query carries on against an empty table.
             roles = {}
     default_tier = subtree.get("default_tier")
+    groups = card_groups(subtree.get("renders"))
 
     served: dict[str, str] = {}
 
@@ -871,6 +906,10 @@ def served_render_names(
             served[name] = kind
 
     for user in authored_people(subtree):
+        name = user if isinstance(user, str) else as_dict(user).get("name")
+        group = groups.get(name) if isinstance(name, str) else None
+        if group is not None:
+            serve(group, RENDER_KIND_GROUP)
         serve(effective_tier(user, roles, default_tier, strict=strict), RENDER_KIND_TIER)
     for entry in roster_entries(subtree, strict=False):
         if is_app_entry(entry):
@@ -879,6 +918,18 @@ def served_render_names(
     for tier in roles.values():
         serve(tier, RENDER_KIND_TIER)
     serve(dispatch_tier, RENDER_KIND_TIER)
+    projection = subtree.get("renders")
+    if isinstance(projection, Mapping):
+        for name, render in projection.items():
+            # Never over a name an earlier source already claimed: the
+            # build refuses a person who shares a name with an access level
+            # or a shared login.
+            if (
+                isinstance(render, Mapping)
+                and render.get("kind") == RENDER_KIND_PERSON
+                and name not in served
+            ):
+                serve(name, RENDER_KIND_PERSON)
     return served
 
 
@@ -893,8 +944,10 @@ class ServedRender:
 
     #: The render's name: a login file's stem.
     name: str
-    #: ``RENDER_KIND_TIER`` or ``RENDER_KIND_SHARED`` — how the served set
-    #: uses the render: a person's tier, or a card ``shared:`` names.
+    #: ``RENDER_KIND_TIER``, ``RENDER_KIND_GROUP``, ``RENDER_KIND_SHARED`` or
+    #: ``RENDER_KIND_PERSON`` — how the served set uses the render: a tier, a
+    #: derived group a person's card runs, a card ``shared:`` names, or one
+    #: person's own render.
     kind: str
     #: The image tag prefix the projection names, or ``None``.
     project: str | None
@@ -1115,7 +1168,8 @@ class PanelRosterGrant:
     :ivar names_single_user_operator: Whether, on a deployment with no
         web-terminal roster, the deployment-wide secret is accepted under the
         single-user operator's name (``deployment.host_identity``). Every
-        application row does; among the built-ins only the OPTIMIZER does.
+        application row does; among the built-ins the OPTIMIZER and the
+        change-proposals service do.
     :ivar loopback_only: Whether the service publishes on loopback whatever
         ``deployment.bind_address`` says, as an application container does.
         ``False`` for a service that publishes on the deployment's interface:
@@ -1155,6 +1209,14 @@ class PanelGrant(TypedDict):
 BUILTIN_PANEL_ROSTER_GRANTS: Mapping[str, PanelRosterGrant] = {
     BLUESKY_PANEL_ID: PanelRosterGrant(service="bluesky_web"),
     OPTIMIZER_PANEL_ID: PanelRosterGrant(service="optimizer_web", names_single_user_operator=True),
+    # Published on loopback whatever the bind address, so the single-user
+    # operator's alias holds on every interface.
+    CHANGE_PROPOSALS_PANEL_ID: PanelRosterGrant(
+        service="change_proposals", names_single_user_operator=True, loopback_only=True
+    ),
+    # Only a roster deployment with an admin runs it, so no single-user
+    # operator is ever named.
+    LIVE_SWITCHES_PANEL_ID: PanelRosterGrant(service="live_switches", loopback_only=True),
 }
 
 
@@ -1325,8 +1387,9 @@ def _panel_roster_grants(
 def _card_renders(config: Any) -> list[tuple[str, str | None]]:
     """Each roster card and the render its terminal runs, in roster order.
 
-    A shared card runs its own render; a person runs the render their entry or
-    role binds them to, else ``default_tier``.
+    A shared card runs its own render; a person runs the derived group whose
+    catalog entry lists the card (:func:`card_groups`), else the tier their
+    entry or role binds them to, else ``default_tier``.
 
     :param config: The parsed deploy config.
     :return: ``(card name, render name or None)`` pairs; empty with no roster.
@@ -1348,13 +1411,50 @@ def _card_renders(config: Any) -> list[tuple[str, str | None]]:
     default_tier = web_terminals.get("default_tier")
     if not isinstance(default_tier, str) or not default_tier:
         default_tier = None
+    groups = card_groups(web_terminals.get("renders"))
     return [
         (
             entry["name"],
-            entry["app"] if is_app_entry(entry) else refs.get(entry["name"]) or default_tier,
+            entry["app"]
+            if is_app_entry(entry)
+            else groups.get(entry["name"]) or refs.get(entry["name"]) or default_tier,
         )
         for entry in cards
     ]
+
+
+def card_groups(renders_catalog: Any) -> dict[str, str]:
+    """Each card the renders catalog puts on a derived group, and that group.
+
+    The catalog (``modules.web_terminals.renders``) is the one persisted
+    account of the groups: a derived group is a ``kind: group`` entry whose
+    ``cards`` lists its member card names. A card a base group (``kind:
+    tier``) lists runs its tier and is not in this map. Malformed entries are
+    skipped — lint's finding, not a read's; a card two groups list is put on
+    the first, in catalog order.
+
+    Args:
+        renders_catalog: The ``modules.web_terminals.renders`` mapping, in any
+            shape.
+
+    Returns:
+        ``{card name: group name}``.
+    """
+    out: dict[str, str] = {}
+    if not isinstance(renders_catalog, Mapping):
+        return out
+    for group, entry in renders_catalog.items():
+        if not isinstance(group, str) or not group:
+            continue
+        if not isinstance(entry, Mapping) or entry.get("kind") != RENDER_KIND_GROUP:
+            continue
+        cards = entry.get("cards")
+        if not isinstance(cards, list):
+            continue
+        for card in cards:
+            if isinstance(card, str) and card:
+                out.setdefault(card, group)
+    return out
 
 
 def has_web_terminal_roster(config: Any) -> bool:
@@ -1869,13 +1969,27 @@ def normalize_users(users_raw: Any, *, strict: bool = True) -> list[dict[str, An
 
     Raises:
         ValueError: Under ``strict``, for an ``access`` value
-            :func:`resolve_access_principals` does not recognise. The message
-            names the entry and the value.
+            :func:`resolve_access_principals` does not recognise, or for an
+            entry named after a reserved word (:data:`RESERVED_CARD_NAMES`).
+            The message names the entry and the value. Lenient drops the entry.
     """
     if not isinstance(users_raw, list):
         return []
     normalized: list[dict[str, Any]] = []
     for position, entry in enumerate(users_raw):
+        # A card named after a word of the access grammar would make a bare
+        # member ambiguous: `[self]` could mean the owner or the card `self`.
+        # The words are reserved, so a bare word in an access set is never
+        # ambiguous and a misspelt keyword is refused as an unknown card.
+        reserved = entry if isinstance(entry, str) else as_dict(entry).get("name")
+        if isinstance(reserved, str) and reserved in RESERVED_CARD_NAMES:
+            if strict:
+                raise ValueError(
+                    f"modules.web_terminals.users entry {reserved!r} uses a reserved name. "
+                    "'self', 'roster' and 'host' are words of the access grammar and "
+                    "cannot name a card; rename the entry"
+                )
+            continue
         if isinstance(entry, str):
             normalized.append({"name": entry, "index": position})
         elif isinstance(entry, dict):
@@ -1943,7 +2057,21 @@ _ACCESS_ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklm
 
 # Quoted in every refusal below, so an operator who trips one learns the whole
 # vocabulary rather than only which member was wrong.
-_ACCESS_MEMBERS = "'self', 'roster', 'user:<id>', 'domain:<domain>' or 'tier:<tier>'"
+_ACCESS_MEMBERS = "'self', 'roster', a card name, 'user:<id>', 'domain:<domain>' or 'tier:<tier>'"
+
+# The same, for a member of an app line (`apps.<n>.shown`, and the keys of its
+# `panel_hidden` and `access` mappings), where `host` is legal and `self` and
+# `domain:` are not.
+_SHOWN_MEMBERS = "'host', 'roster', a card name, 'user:<id>' or 'tier:<tier>'"
+
+#: The member of an app line that names the host render. Legal only on app
+#: lines: it names a render, not people, so an access set refuses it.
+HOST_MEMBER = "host"
+
+#: The words of the access grammar. No card may carry one of them as its name,
+#: so a bare word in an access set is either one of these or a card name, and
+#: never both.
+RESERVED_CARD_NAMES = frozenset({"self", "roster", HOST_MEMBER})
 
 #: The prefix of a principal naming every roster login of one tier.
 TIER_PRINCIPAL_PREFIX = "tier:"
@@ -1998,7 +2126,19 @@ def _access_entry_label(entry: Mapping[str, Any]) -> str:
     return "an unnamed modules.web_terminals.users entry"
 
 
-def _access_principal(member: Any, entry_label: str) -> str:
+def is_card_member(principal: str) -> bool:
+    """Whether a resolved principal is a bare card-name member.
+
+    The parser returns a card name as the bare word itself, so the kind is read
+    off the spelling: no prefix, and not one of :data:`RESERVED_CARD_NAMES`.
+    Whether the card exists is :func:`check_card_members`' question.
+    """
+    return ":" not in principal and principal not in RESERVED_CARD_NAMES
+
+
+def _access_principal(
+    member: Any, entry_label: str, *, shown: bool = False, own_name: str | None = None
+) -> str:
     """Resolve one member of an authored ``access`` list into a principal.
 
     Args:
@@ -2006,31 +2146,65 @@ def _access_principal(member: Any, entry_label: str) -> str:
             to be a string.
         entry_label: :func:`_access_entry_label`'s naming of the entry, opening
             every refusal so the operator knows which entry to edit.
+        shown: Parse a member of an app line (``shown``, and the keys of
+            ``panel_hidden`` and ``access``) rather than of an access value:
+            ``host`` is legal, ``self`` and ``domain:`` are refused.
+        own_name: The name of the roster card whose ``access`` this is. A bare
+            member equal to it is that card's owner, and resolves to ``self``.
 
     Returns:
-        The resolved principal: ``"self"``, ``"roster"``, the ``user:`` member
-        byte-exact, or a ``domain:`` member with its domain ASCII-lower-cased.
+        The resolved principal: ``"self"``, ``"roster"``, ``"host"`` (shown
+        mode only), a bare card name, the ``user:`` member byte-exact, or a
+        ``domain:`` member with its domain ASCII-lower-cased.
 
     Raises:
-        ValueError: For a non-string member, a bare word that is neither
-            ``self`` nor ``roster``, the reserved ``group:`` prefix, an unknown
-            prefix, a ``user:``/``domain:`` member carrying a ``$`` (which
-            docker compose would interpolate away in transit), or a known
-            prefix carrying a malformed value.
+        ValueError: For a non-string member, a bare word carrying whitespace or
+            a ``$``, ``host`` in an access value, ``self`` or ``domain:`` on an
+            app line, the reserved ``group:`` prefix, an unknown prefix, a
+            ``user:``/``domain:`` member carrying a ``$`` (which docker compose
+            would interpolate away in transit), or a known prefix carrying a
+            malformed value.
     """
+    vocabulary = _SHOWN_MEMBERS if shown else _ACCESS_MEMBERS
     if not isinstance(member, str):
         raise ValueError(
             f"{entry_label} has an access member "
-            f"{member!r}, which is not a string. Members are written as {_ACCESS_MEMBERS}"
+            f"{member!r}, which is not a string. Members are written as {vocabulary}"
         )
-    if member in ("self", "roster"):
+    if member == HOST_MEMBER:
+        if shown:
+            return member
+        raise ValueError(
+            f"{entry_label} has an access member {member!r}, which names the host render "
+            "and not people. 'host' is written only on an app's shown line and as a key "
+            f"of its panel_hidden and access. Members are written as {vocabulary}"
+        )
+    if member == "self":
+        if not shown:
+            return member
+        raise ValueError(
+            f"{entry_label} has a member 'self', which names a card's own tier and has no "
+            "meaning on an app line. Name the cards, tiers or 'roster' the app is for "
+            f"({vocabulary})"
+        )
+    if member == "roster":
         return member
     prefix, separator, value = member.partition(":")
     if not separator:
+        if not member or any(character.isspace() or character == "$" for character in member):
+            raise ValueError(
+                f"{entry_label} has an access member "
+                f"{member!r}, which is not a card name. A bare member names a card in "
+                f"the roster, written without spaces or '$' ({vocabulary})"
+            )
+        if own_name is not None and member == own_name:
+            return "self"
+        return member
+    if shown and prefix == "domain":
         raise ValueError(
-            f"{entry_label} has an access member "
-            f"{member!r}, which names no principal kind. Only 'self' and 'roster' are "
-            f"written bare; every other member carries a prefix ({_ACCESS_MEMBERS})"
+            f"{entry_label} has a member {member!r}. 'domain:' admits identities and "
+            "selects no card, so an app line cannot name it. Name the cards, tiers or "
+            f"'roster' the app is for ({vocabulary})"
         )
     if prefix == "group":
         raise ValueError(
@@ -2100,7 +2274,7 @@ def _access_principal(member: Any, entry_label: str) -> str:
     unknown = f"{prefix}:"
     raise ValueError(
         f"{entry_label} has an access member {member!r} "
-        f"with an unknown prefix {unknown!r}. Members are written as {_ACCESS_MEMBERS}"
+        f"with an unknown prefix {unknown!r}. Members are written as {vocabulary}"
     )
 
 
@@ -2190,7 +2364,90 @@ def resolve_access_principals(entry: Mapping[str, Any]) -> frozenset[str]:
             "(or drop the key) to keep the entry owner-only, or list the principals that "
             "may open it"
         )
-    return frozenset(_access_principal(member, entry_label) for member in authored)
+    # A roster card naming itself means its owner: resolving that to `self`
+    # here keeps `entry_is_shared` and the wire value roster-free.
+    name = entry.get("name")
+    own_name = name if isinstance(name, str) and name and not is_app_entry(entry) else None
+    return frozenset(
+        _access_principal(member, entry_label, own_name=own_name) for member in authored
+    )
+
+
+def parse_shown_member(member: Any, label: str) -> str:
+    """Resolve one member of an app line: an entry of ``apps.<n>.shown``, or a
+    key of its ``panel_hidden`` or ``access`` mapping.
+
+    The same parser as :func:`resolve_access_principals`, in its app-line mode:
+    ``host``, ``roster``, a bare card name, ``user:<id>`` and ``tier:<tier>``
+    are legal; ``self`` and ``domain:`` are refused. Roster-free, like the
+    access parser: :func:`check_card_members` judges whether a card exists.
+
+    Args:
+        member: The authored member, of any type.
+        label: Names the line in a refusal, e.g. ``"apps.logbook.shown"``.
+
+    Returns:
+        The resolved member.
+
+    Raises:
+        ValueError: For a member the app-line vocabulary does not recognise.
+    """
+    return _access_principal(member, label, shown=True)
+
+
+def resolve_shown_members(members: Any, label: str) -> frozenset[str]:
+    """Resolve an authored ``apps.<n>.shown`` list into its set of members.
+
+    An empty list is legal and selects nobody.
+
+    Args:
+        members: The authored value.
+        label: Names the line in a refusal.
+
+    Returns:
+        The resolved members, deduplicated.
+
+    Raises:
+        ValueError: When the value is not a list, or for any member
+            :func:`parse_shown_member` refuses.
+    """
+    if not isinstance(members, list):
+        raise ValueError(
+            f"{label} is {members!r}, which is not a list of members. Write the members "
+            f"the app is shown to ({_SHOWN_MEMBERS}), or [] for nobody"
+        )
+    return frozenset(parse_shown_member(member, label) for member in members)
+
+
+def check_card_members(
+    principals: Iterable[str], roster_names: Iterable[str], *, where: str | None = None
+) -> None:
+    """Refuse a bare card-name member that names no card in the roster.
+
+    The parser takes any bare word that is not a reserved one as a card name,
+    so a typo (``slef``, ``Roster``, a departed colleague) would otherwise
+    expand to nobody without a word. This is the one roster-aware check of
+    those members; every expander and lint call it.
+
+    Args:
+        principals: A resolved principal set or app line.
+        roster_names: The names of every card: person cards in ``users:`` and
+            shared logins in ``shared:``.
+        where: Names the set in the refusal (default: "An access set").
+
+    Raises:
+        ValueError: Naming every unknown card member, sorted.
+    """
+    known = set(roster_names)
+    unknown = sorted(m for m in principals if is_card_member(m) and m not in known)
+    if not unknown:
+        return
+    names = ", ".join(repr(name) for name in unknown)
+    raise ValueError(
+        f"{where or 'An access set'} names {names}, which is no card in the roster. A "
+        "bare member names a card in modules.web_terminals.users or shared:; the words "
+        "'self', 'roster' and 'host' are the only other bare members"
+    )
 
 
 def access_wire_value(principals: frozenset[str]) -> str:
@@ -2419,6 +2676,209 @@ def authored_people(web_terminals: Any) -> list[Any]:
     return list(users) if isinstance(users, list) else []
 
 
+#: The roster-entry key holding a login's published starting password. The one
+#: per-person key that is a deploy input rather than part of the rendered
+#: roster: :func:`normalize_users` never carries it and
+#: :func:`without_roster_passwords` keeps it out of every ``config.yml``.
+ROSTER_PASSWORD_KEY = "password"  # noqa: S105 -- names a profile key, holds no secret
+
+_USERS_PATH = "modules.web_terminals.users"
+
+
+def roster_password_problem(value: Any) -> str | None:
+    """Why ``value`` cannot be a roster entry's ``password``, or ``None`` when it can.
+
+    A password is a non-empty string once surrounding whitespace is trimmed,
+    which is what the deploy hashes. YAML reads an unquoted ``1234`` as a
+    number and ``yes`` as a boolean, so anything but a string is refused
+    instead of being turned into text nobody typed.
+    """
+    if not isinstance(value, str):
+        return f"must be a string, got {type(value).__name__} (quote it)"
+    if not value.strip():
+        return "is empty"
+    return None
+
+
+def published_roster_passwords(web_terminals: Any) -> dict[str, str]:
+    """The starting password each roster person's entry publishes, by username.
+
+    Read off the authored ``users:`` entries of a profile's
+    ``modules.web_terminals`` subtree. An entry without the key, a bare-string
+    entry and a value :func:`roster_password_problem` refuses publish nothing;
+    lint reports the refused ones. Values are trimmed, as the deploy hashes
+    them. A name listed twice keeps its first entry's value, the entry every
+    other reader resolves.
+
+    Args:
+        web_terminals: The ``modules.web_terminals`` subtree as the profile
+            authors it. A rendered ``config.yml`` carries no passwords, so its
+            subtree answers with an empty mapping.
+
+    Returns:
+        ``{username: password}`` for the entries that publish one.
+    """
+    published: dict[str, str] = {}
+    for entry in authored_people(web_terminals):
+        if not isinstance(entry, dict) or ROSTER_PASSWORD_KEY not in entry:
+            continue
+        name = entry.get("name")
+        value = entry[ROSTER_PASSWORD_KEY]
+        if not isinstance(name, str) or name in published:
+            continue
+        if roster_password_problem(value) is None:
+            published[name] = value.strip()
+    return published
+
+
+def without_roster_passwords(config: Any) -> Any:
+    """``config`` with every roster entry's ``password`` removed.
+
+    For the one writer that turns a profile's ``config:`` block into a rendered
+    ``config.yml``. A published password is a deploy input: ``osprey up`` reads
+    it from the profile and stores its hash in ``.env.auth``. The rendered
+    config is mounted into every terminal and service container, so the
+    plaintext never goes there.
+
+    Every spelling of the roster is covered: the dotted
+    ``modules.web_terminals.users`` key, the ``modules.web_terminals`` subtree,
+    and a nested ``modules:`` mapping. The input is never mutated; a config
+    with no roster password is returned as it was passed.
+
+    Args:
+        config: A flat or nested bag of config keys.
+
+    Returns:
+        The same keys, minus each roster entry's ``password``.
+    """
+    return _without_roster_passwords(config, "")
+
+
+def _without_roster_passwords(node: Any, path: str) -> Any:
+    """:func:`without_roster_passwords` for the node at dotted ``path``."""
+    if path == _USERS_PATH:
+        if not isinstance(node, list):
+            return node
+        if not any(isinstance(entry, dict) and ROSTER_PASSWORD_KEY in entry for entry in node):
+            return node
+        return [
+            {key: value for key, value in entry.items() if key != ROSTER_PASSWORD_KEY}
+            if isinstance(entry, dict)
+            else entry
+            for entry in node
+        ]
+    if not isinstance(node, Mapping):
+        return node
+    changed = False
+    stripped: dict[Any, Any] = {}
+    for key, value in node.items():
+        child = f"{path}.{key}" if path else str(key)
+        # Only a key that still leads to the roster is walked.
+        if child == _USERS_PATH or _USERS_PATH.startswith(f"{child}."):
+            cleaned = _without_roster_passwords(value, child)
+            changed = changed or cleaned is not value
+            stripped[key] = cleaned
+        else:
+            stripped[key] = value
+    return stripped if changed else node
+
+
+def profile_text_without_roster_passwords(text: str) -> str:
+    """A profile file's text with every roster entry's ``password`` cut out.
+
+    :func:`without_roster_passwords` for a file that is copied rather than
+    rendered: the copy of a profile an image is built from. Only the key and
+    its value are removed; every other byte stays, so comments, key order and
+    anything a round trip through a YAML writer would normalize are untouched.
+    A profile may repeat a key, which the build reads as its last value, and a
+    writer would keep only one of them. A text with no roster password is
+    returned as it was passed.
+
+    The same three spellings of the roster are covered, under the top-level
+    ``config:`` key a profile, a variant overlay and a login file all use.
+
+    Args:
+        text: The file's text.
+
+    Returns:
+        The text without the passwords.
+
+    Raises:
+        ValueError: The text is not YAML, or what was cut does not leave
+            exactly the same document minus the passwords (a roster reached
+            only through an alias or a merge key).
+    """
+    import yaml
+
+    try:
+        root = yaml.compose(text, Loader=yaml.SafeLoader)
+    except yaml.YAMLError as exc:
+        raise ValueError(str(exc)) from exc
+    cuts: list[tuple[int, int, str]] = []
+    if isinstance(root, yaml.MappingNode):
+        for key, value in root.value:
+            if isinstance(key, yaml.ScalarNode) and key.value == "config":
+                _collect_password_cuts(value, "", cuts)
+    if not cuts:
+        return text
+    stripped = text
+    for start, end, replacement in sorted(cuts, reverse=True):
+        stripped = stripped[:start] + replacement + stripped[end:]
+
+    try:
+        before = yaml.safe_load(text)
+        after = yaml.safe_load(stripped)
+    except yaml.YAMLError as exc:
+        raise ValueError(str(exc)) from exc
+    expected = dict(before)
+    expected["config"] = without_roster_passwords(before.get("config"))
+    if after != expected or published_in_config(after.get("config")):
+        raise ValueError(
+            "a roster entry's `password` could not be removed cleanly; declare "
+            f"`{_USERS_PATH}` without aliases or merge keys"
+        )
+    return stripped
+
+
+def published_in_config(config: Any) -> bool:
+    """Whether any roster entry in ``config`` still carries a ``password`` key."""
+    return without_roster_passwords(config) is not config
+
+
+def _collect_password_cuts(node: Any, path: str, cuts: list[tuple[int, int, str]]) -> None:
+    """Record the text span of each roster ``password`` pair under ``node``."""
+    import yaml
+
+    if path == _USERS_PATH:
+        if not isinstance(node, yaml.SequenceNode):
+            return
+        for entry in node.value:
+            if not isinstance(entry, yaml.MappingNode):
+                continue
+            pairs = entry.value
+            for position, (key, value) in enumerate(pairs):
+                if not (isinstance(key, yaml.ScalarNode) and key.value == ROSTER_PASSWORD_KEY):
+                    continue
+                start, end = key.start_mark.index, value.end_mark.index
+                if position + 1 < len(pairs):
+                    # Up to the next key, which then sits where this one did.
+                    cuts.append((start, pairs[position + 1][0].start_mark.index, ""))
+                elif position:
+                    # The last key: from the end of the value before it.
+                    cuts.append((min(pairs[position - 1][1].end_mark.index, start), end, ""))
+                else:
+                    cuts.append((start, end, "" if entry.flow_style else "{}"))
+        return
+    if not isinstance(node, yaml.MappingNode):
+        return
+    for key, value in node.value:
+        if not isinstance(key, yaml.ScalarNode):
+            continue
+        child = f"{path}.{key.value}" if path else key.value
+        if child == _USERS_PATH or _USERS_PATH.startswith(f"{child}."):
+            _collect_password_cuts(value, child, cuts)
+
+
 def roster_people(web_terminals: Any, *, strict: bool = True) -> list[dict[str, Any]]:
     """The people of a ``modules.web_terminals`` subtree, normalized.
 
@@ -2520,41 +2980,105 @@ def shared_app_name(item: Any) -> str | None:
     return item if isinstance(item, str) and item else None
 
 
-def expand_tier_principals(
-    principals: frozenset[str], cards: Iterable[Mapping[str, Any]]
-) -> frozenset[str]:
-    """Replace each ``tier:<name>`` principal with that tier's people.
+def _card_tier(card: Mapping[str, Any]) -> Any:
+    """The tier a card runs, which ``self`` and ``tier:`` key on.
 
-    The login service compares identities and knows no tiers, so a ``tier:``
-    member is spelled out at render as one ``user:<oidc_subject>`` per roster
-    person whose resolved render is that tier. A person with no ``oidc_subject``
+    ``card['tier']``, which :func:`resolve_cards` sets on every card; the
+    render is the card's group and is not a tier.
+    """
+    return card.get("tier")
+
+
+def _card_identities(
+    names: Iterable[str],
+    cards: Iterable[Mapping[str, Any]],
+    *,
+    method: str | None,
+    claim: str | None,
+) -> set[str]:
+    """Spell bare card-name members as the ``user:`` identities they admit.
+
+    The identity is what the sidecar forwards for that person: the roster name
+    under ``password``, the ``oidc_subject`` in its
+    :func:`~osprey.services.auth_sidecar.identity_headers.canonical_identity`
+    spelling under ``oidc``. Under any other method nobody is forwarded, and a
+    shared card names no person, so neither admits anyone.
+    """
+    wanted = set(names)
+    out: set[str] = set()
+    for card in cards:
+        if is_app_entry(card) or card.get("name") not in wanted:
+            continue
+        if method == "password":
+            out.add(f"user:{card['name']}")
+        elif method == "oidc":
+            subject = card.get("oidc_subject")
+            if isinstance(subject, str) and subject:
+                out.add("user:" + canonical_identity(subject, claim=claim))
+    return out
+
+
+def _card_names(cards: Iterable[Mapping[str, Any]]) -> set[str]:
+    """Every card name the roster carries, people and shared logins alike."""
+    return {card["name"] for card in cards if isinstance(card.get("name"), str)}
+
+
+def expand_tier_principals(
+    principals: frozenset[str],
+    cards: Iterable[Mapping[str, Any]],
+    *,
+    method: str | None = None,
+    claim: str | None = None,
+) -> frozenset[str]:
+    """Replace each ``tier:<name>`` and bare card-name principal with people.
+
+    The login service compares identities and knows no tiers and no cards, so a
+    ``tier:`` member is spelled out at render as one ``user:<oidc_subject>`` per
+    roster person whose tier is that tier. A person with no ``oidc_subject``
     has no identity to admit and contributes nothing; lint reports a tier that
-    contributes nobody at all. Every other principal passes through.
+    contributes nobody at all. A bare card name is spelled as that person's
+    identity (see :func:`_card_identities`), after :func:`check_card_members`
+    has refused any name the roster does not carry. Every other principal
+    passes through.
 
     Args:
         principals: A resolved principal set.
-        cards: :func:`resolve_cards`' output (``name``, ``render``,
-            ``oidc_subject``, ``kind``).
+        cards: :func:`resolve_cards`' output (``name``, ``tier`` or
+            ``render``, ``oidc_subject``, ``kind``).
+        method: The deployment's parsed ``auth.method``; decides how a card
+            name is spelled. ``None`` spells none.
+        claim: The ID-token claim the deployment maps on (``None``: ``sub``).
 
     Returns:
-        The set with every ``tier:`` member replaced.
+        The set with every ``tier:`` and card-name member replaced.
+
+    Raises:
+        ValueError: For a card name the roster does not carry.
     """
+    cards = list(cards)
+    named = {member for member in principals if is_card_member(member)}
     tiers = {
         member[len(TIER_PRINCIPAL_PREFIX) :]
         for member in principals
         if member.startswith(TIER_PRINCIPAL_PREFIX)
     }
-    if not tiers:
+    if not tiers and not named:
         return principals
+    check_card_members(named, _card_names(cards))
     members = {
         f"user:{card['oidc_subject']}"
         for card in cards
         if not is_app_entry(card)
-        and card.get("render") in tiers
+        and _card_tier(card) in tiers
         and isinstance(card.get("oidc_subject"), str)
         and card["oidc_subject"]
     }
-    kept = {member for member in principals if not member.startswith(TIER_PRINCIPAL_PREFIX)}
+    members |= _card_identities(named, cards, method=method, claim=claim)
+    kept = {
+        member
+        for member in principals
+        if not member.startswith(TIER_PRINCIPAL_PREFIX) and member not in named
+    }
     return frozenset(kept | members)
 
 
@@ -2571,10 +3095,10 @@ def expand_login_principals(
     The terminal compares the identity the sidecar forwards and knows no roster,
     no tier and no claim, so every member that names people by their place in
     the roster is spelled out here, at build, as one ``user:<identity>`` per
-    person: ``self`` is each person whose card runs *login*, ``roster`` every
-    person, ``tier:`` as :func:`expand_tier_principals` spells it. A person's
-    identity is what the sidecar forwards for them: under ``oidc`` the
-    ``oidc_subject`` in its
+    person: ``self`` is each person whose card's tier is *login*, ``roster``
+    every person, ``tier:`` as :func:`expand_tier_principals` spells it, a bare
+    card name that card's person. A person's identity is what the sidecar
+    forwards for them: under ``oidc`` the ``oidc_subject`` in its
     :func:`~osprey.services.auth_sidecar.identity_headers.canonical_identity`
     spelling (authored ``user:`` members take the same spelling), under
     ``password`` the roster name; under any other method nobody is forwarded,
@@ -2583,16 +3107,22 @@ def expand_login_principals(
     Args:
         principals: A resolved principal set.
         cards: :func:`resolve_cards`' output.
-        login: The login whose ``apps:`` entry carries the set.
+        login: The tier whose ``apps:`` entry carries the set.
         method: The deployment's parsed ``auth.method``.
         claim: The ID-token claim the deployment maps on (``None``: ``sub``).
 
     Returns:
         A set of ``user:`` and ``domain:`` members only.
+
+    Raises:
+        ValueError: For a card name the roster does not carry
+            (:func:`check_card_members`).
     """
     cards = list(cards)
     people = [card for card in cards if not is_app_entry(card)]
     tiers = frozenset(m for m in principals if m.startswith(TIER_PRINCIPAL_PREFIX))
+    named = frozenset(m for m in principals if is_card_member(m))
+    check_card_members(named, _card_names(cards))
 
     def spelled(member: str) -> str:
         if method != "oidc" or not member.startswith("user:"):
@@ -2611,14 +3141,15 @@ def expand_login_principals(
 
     out = {spelled(m) for m in principals if m.startswith(("user:", "domain:"))}
     if "self" in principals:
-        out |= identities(card for card in people if card.get("render") == login)
+        out |= identities(card for card in people if _card_tier(card) == login)
     if "roster" in principals:
         out |= identities(people)
+    out |= _card_identities(named, cards, method=method, claim=claim)
     if method == "oidc":
         out |= {spelled(m) for m in expand_tier_principals(tiers, cards)}
     elif tiers:
         tier_names = {m[len(TIER_PRINCIPAL_PREFIX) :] for m in tiers}
-        out |= identities(card for card in people if card.get("render") in tier_names)
+        out |= identities(card for card in people if _card_tier(card) in tier_names)
     return frozenset(out)
 
 
@@ -2743,16 +3274,19 @@ def login_titles_in(tiers_dir: Any) -> dict[str, str]:
 
 # ── Deployment-editing privilege ─────────────────────────────────────────────
 #
-# Three config keys decide whether a render can edit the deployment it runs
-# in, listed once in :data:`DEPLOYMENT_EDIT_DOORS`: the agent's own setup tool
+# Two config keys decide whether a render can edit the deployment it runs in,
+# listed in :data:`DEPLOYMENT_EDIT_DOORS`: the agent's own setup tool
 # (``claude_code.permissions.deny``, read through
-# :func:`~osprey.cli.profile_conventions.is_setup_patch_capable`), the
-# browser's Config panel (``web.config_panel.enabled``) and the scaffold
-# gallery's writes (``web.scaffold_gallery.write_enabled``). They are doors
-# onto one capability — the agent edits ``config.yml`` through the tool, a
-# person edits the same file through the panel, and the gallery authors the
-# rules, skills and agents the deployment's agent reads — so everything below
-# treats holding ANY of them as privileged.
+# :func:`~osprey.cli.profile_conventions.is_setup_patch_capable`) and the raw
+# terminal (``web.terminal``). They are doors onto one capability — the agent
+# edits ``config.yml`` through the tool, and the terminal is a shell beside
+# it — so everything below treats holding EITHER as privileged.
+#
+# The same table carries the admin-login marker (``web.config_panel.enabled``),
+# which edits nothing: it shows the admin's switches and audit list. It is not
+# a privilege here, so no guard counts it, but a shared login and a headless
+# tier still keep it closed, because a switch that turns a check off belongs to
+# one named admin and not to everyone a card admits.
 #
 # The judgement lives in this neutral module because three commands ask it at
 # three different altitudes, from three shapes of input, and they must not
@@ -2776,11 +3310,11 @@ def login_titles_in(tiers_dir: Any) -> dict[str, str]:
 #: list entry.
 PRIVILEGE_SETUP_TOOL = "the agent's deployment-editing setup tool"
 
-#: How the Config-panel privilege is named inside a guard message.
-PRIVILEGE_CONFIG_PANEL = "the web Config panel"
+#: How the admin-login marker is named inside a shared-login message.
+PRIVILEGE_CONFIG_PANEL = "the admin login's switches"
 
-#: How the scaffold-gallery privilege is named inside a guard message.
-PRIVILEGE_SCAFFOLD_WRITES = "the scaffold gallery's writes"
+#: How the raw-terminal privilege is named inside a guard message.
+PRIVILEGE_RAW_TERMINAL = "the raw terminal"
 
 
 #: The bundled tier every remedy below points at. Quoted rather than described
@@ -2794,25 +3328,29 @@ UNPRIVILEGED_TIER_EXAMPLE = "readonly"
 _DENY_KEY = "claude_code.permissions.deny"
 _REMOVE_DENY_KEY = "claude_code.permissions.remove_deny"
 _CONFIG_PANEL_KEY = "web.config_panel.enabled"
-_SCAFFOLD_WRITES_KEY = "web.scaffold_gallery.write_enabled"
+_RAW_TERMINAL_KEY = "web.terminal"
 
 
 @dataclass(frozen=True)
 class DeploymentEditDoor:
-    """One config key through which a render can edit the deployment it runs in.
+    """One config key a shared login and a headless tier must keep closed.
 
     Attributes:
         key: The door's dotted config key.
         closed: What closes it. ``False`` for a switch the server reads as a
-            boolean (the door is open unless every spelling says ``False``);
-            a tool name for a permissions list, which closes the door by
-            containing it.
+            boolean (the door is closed unless a spelling turns it on); a tool
+            name for a permissions list, which closes the door by containing
+            it.
         privilege: How holding the door open is named in a guard message.
+        edits: Whether an open door edits the deployment. Only such a door is
+            a privilege (:func:`tier_privileges`); the admin-login marker edits
+            nothing.
     """
 
     key: str
     closed: bool | str
     privilege: str
+    edits: bool = True
 
     @property
     def is_switch(self) -> bool:
@@ -2820,8 +3358,12 @@ class DeploymentEditDoor:
         return isinstance(self.closed, bool)
 
 
-#: Every door onto editing the deployment, in the order guard messages name
-#: them. The one list read by the shared-card rule (through
+#: Every door a shared login and a headless tier must keep closed, in the order
+#: guard messages name them. Most edit the deployment. The admin-login marker
+#: (``web.config_panel.enabled``) edits nothing, so it is not a privilege
+#: (``edits=False``), but it opens the admin switches -- safety checks a login
+#: may turn off -- which a shared login would hand to everyone it admits, so it
+#: stays closed there all the same. The one list read by the shared-card rule (through
 #: :func:`tier_privileges`), the shared-login seal
 #: (:func:`osprey.cli.build_profile_merge.seal_login_render`), its check
 #: (:func:`osprey.deployment.web_terminals.lint.lint_shared_render`) and the
@@ -2829,8 +3371,8 @@ class DeploymentEditDoor:
 #: (:func:`osprey.cli.build_profile_schema.headless_refused_flags`).
 DEPLOYMENT_EDIT_DOORS: tuple[DeploymentEditDoor, ...] = (
     DeploymentEditDoor(_DENY_KEY, SETUP_PATCH_TOOL, PRIVILEGE_SETUP_TOOL),
-    DeploymentEditDoor(_CONFIG_PANEL_KEY, False, PRIVILEGE_CONFIG_PANEL),
-    DeploymentEditDoor(_SCAFFOLD_WRITES_KEY, False, PRIVILEGE_SCAFFOLD_WRITES),
+    DeploymentEditDoor(_CONFIG_PANEL_KEY, False, PRIVILEGE_CONFIG_PANEL, edits=False),
+    DeploymentEditDoor(_RAW_TERMINAL_KEY, False, PRIVILEGE_RAW_TERMINAL),
 )
 
 #: Every privilege :func:`tier_privileges` can report, in its order. Read by
@@ -2840,7 +3382,9 @@ DEPLOYMENT_EDIT_DOORS: tuple[DeploymentEditDoor, ...] = (
 #: :func:`privileges_beyond_baseline`), so a guard whose whole subject is the
 #: split has nothing to say about that deployment — including when it cannot
 #: read a render at all.
-ALL_PRIVILEGES: tuple[str, ...] = tuple(door.privilege for door in DEPLOYMENT_EDIT_DOORS)
+ALL_PRIVILEGES: tuple[str, ...] = tuple(
+    door.privilege for door in DEPLOYMENT_EDIT_DOORS if door.edits
+)
 
 # The words the SERVER accepts for `web.config_panel.enabled`
 # (`osprey.interfaces.web_terminal.config_view.coerce_config_flag`), restated rather
@@ -2916,10 +3460,10 @@ def _switch_flag(value: Any) -> bool:
 
     A real boolean is honoured as written and a quoted boolean word with it
     (``"false"`` is a human writing a boolean). Anything else is a value the
-    server itself discards in favour of the shipped default, which for both
-    switch doors is ON — so it is read as ON here too, rather than as a quiet
-    OFF that would let an unreadable value walk a privileged tier past the
-    guard.
+    server discards in favour of its closed default; it is read as ON here
+    all the same, because a guard that leans toward reporting a privilege
+    refuses a config nobody can read, and one that leaned the other way would
+    let an unreadable value walk a privileged tier past it.
     """
     if isinstance(value, bool):
         return value
@@ -2955,14 +3499,11 @@ def render_capability_document(*layers: Any) -> dict[str, Any]:
             ``remove_deny`` (the render already applied it), which reduces the
             subtraction to a no-op rather than needing a separate path.
 
-    :func:`osprey.cli.build_cmd._profile_setup_patch_capable` calls this with
-    the one layer it holds, and answers a narrower question with the result
-    (may the image chown ``build/config.yml`` to the agent's user). It used to
-    assemble its own document from its own reading of the spellings, and the
-    two readings drifted: it never learned the ``claude_code.permissions:``
-    split point, so a profile that denied the setup tool that way was reported
-    capable by the container and denied by the guard. One reader is the fix —
-    the verdict already came from one predicate, and now the document does too.
+    Every caller that asks whether a render holds the setup door — the guards
+    here, the shared-render lint, the person layer — goes through this one
+    reader rather than assembling its own document, so no caller can miss a
+    spelling (the ``claude_code.permissions:`` split point included) that
+    another reads.
 
     Returns:
         A document with both lists present, ready for
@@ -2982,15 +3523,14 @@ def tier_privileges(*layers: Any) -> tuple[str, ...]:
     """The deployment-editing privileges the render these layers describe holds.
 
     The one answer behind every guard in this module and behind lint's belt
-    check: every door in :data:`DEPLOYMENT_EDIT_DOORS`, reported together so a
-    message can name what an operator actually gets.
+    check: every door in :data:`DEPLOYMENT_EDIT_DOORS` that edits, reported
+    together so a message can name what an operator actually gets.
 
-    The Config panel and the gallery's writes are ON unless a layer turns them
-    off — that is the server's shipped default, so a render that never
-    mentions a key has that door open, and reading an unmentioned key as "off"
-    would walk exactly the tier this guards past it. Later layers win over
-    earlier ones; a single layer that spells a key twice is read as ON unless
-    *every* spelling turns it off, which is the same lean.
+    A switch door is OFF unless a layer turns it on — that is the server's
+    default, so a render that never mentions a key has that door closed.
+    Later layers win over earlier ones; a single layer that spells a key twice
+    is read as ON unless *every* spelling turns it off, which leans toward
+    reporting the privilege.
 
     Args:
         *layers: Config documents, base first — see
@@ -3004,8 +3544,10 @@ def tier_privileges(*layers: Any) -> tuple[str, ...]:
 
     privileges: list[str] = []
     for door in DEPLOYMENT_EDIT_DOORS:
+        if not door.edits:
+            continue
         if door.is_switch:
-            open_ = True
+            open_ = False
             for layer in layers:
                 declarations = [_switch_flag(value) for value in _declared_values(layer, door.key)]
                 if declarations:
@@ -3046,14 +3588,13 @@ def privileges_beyond_baseline(held: Sequence[str], baseline: Sequence[str]) -> 
       belt exists to prevent.
 
     :func:`tier_privileges` answers an absolute question — can this document
-    reach the setup tool, is the Config panel live — and every way of not having
+    reach the setup tool, is the raw terminal offered — and every way of not having
     gated a surface reads as holding it, because that is the truth about the
-    render. Refusing a build on that answer alone would refuse nearly every
-    deployment in existence: the base tier's deny floor and
-    ``web.config_panel.enabled: false`` are new, so a profile written before them
-    opens every door for every render it has, and its ``default_tier``
-    would fail a gate whose remedy ("point it at a tier that holds none of them") it
-    has no such tier to satisfy.
+    render. Refusing a build on that answer alone would refuse deployments that
+    never drew a split: a profile without the base tier's deny floor holds the
+    setup tool in every render it has, and its ``default_tier`` would fail a
+    gate whose remedy ("point it at a tier that holds none of them") it has no
+    such tier to satisfy.
 
     What these guards actually protect is the privilege SPLIT a deployment
     declared: a base that floors a capability and a tier that lifts it back for
@@ -3066,7 +3607,7 @@ def privileges_beyond_baseline(held: Sequence[str], baseline: Sequence[str]) -> 
     The deliberate consequence, and the cost of being shippable: a deployment
     that floors nothing draws no ``default_tier`` finding even when every
     tier it has can edit it. That much is the *base tier's* to fix — it is what
-    the shipped base's deny floor and panel default exist for. What it is NOT
+    the shipped base's deny floor and the closed web gates exist for. What it is NOT
     is a licence to serve such a render without a login; see the second bullet
     above.
 
@@ -3745,7 +4286,8 @@ def _render_ref_by_name(
 REGISTRY_MODE_MISSING_URL: str = (
     "modules.web_terminals.image_source is 'registry' (the default) but registry.url is not "
     "set, so no web-terminal image can be named; set the profile's deploy.registry.url, or "
-    "registry.url in its config: block"
+    "images.registry (the registry every image of the deployment is pulled from) or "
+    "registry.url (the web tier's own) in its config: block"
 )
 
 #: The refusal the render, the deploy preflight, the render image build and
@@ -3818,19 +4360,41 @@ def resolve_cards(
     ``modules.web_terminals.image_tag`` (``<tag>`` below, default ``latest``);
     local ``:local`` images are unaffected by that field:
 
-    * **Default tier** (resolved ``render`` equals ``default_tier``, and
+    A person's ``tier`` is that resolved reference. Its ``render`` is the
+    derived group whose catalog entry (``kind: group``) lists the card under
+    ``cards`` (:func:`card_groups`), else the tier: ``render == tier`` for a
+    card in its tier's base group. No caller passes a card→group map; the
+    catalog alone decides. The group entry supplies the card's ``project``,
+    ``extra_mounts`` and ``seed_base``, and names its image:
+
+    * **Default tier's base group** (``render`` equals ``default_tier``, and
       a catalog entry exists for it): registry mode uses the un-suffixed
       ``<registry_url>/web-terminal:<tag>`` image; local mode builds
       ``<render.project>:local`` like every other render.
       ``container_project_dir`` is ``/app/<project>`` from the catalog entry,
       exactly as for any other tier: the image is built FROM that project.
-    * **Non-default tier**: registry mode uses
+    * **Any other render** (a non-default tier, or any derived group,
+      including the default tier's): registry mode uses
       ``<registry_url>/web-terminal-<render>:<tag>``; local mode uses
       ``<render.project>:local`` (same rule as the default tier) — the
       render image is tagged by its render alone, since the render name
       contributes nothing to the image beyond the tag;
       ``container_project_dir`` is derived from the render's own
       ``/app/<project>``.
+
+    * **A person with their own settings file** (the rendered catalog lists
+      ``renders.<name>`` with ``kind: person`` and ``tier`` equal to the
+      resolved access level): ``render`` stays the access level — principals,
+      ``self``, grants, reports and ``login_tiers`` all read it — and the card
+      adds ``own_render`` (the person's name), the render it actually runs.
+      ``project``, ``container_project_dir``, ``extra_mounts`` and
+      ``seed_base`` come from the person's entry, and the image is named from
+      ``own_render`` alone: ``<registry_url>/web-terminal-<name>:<tag>`` in
+      registry mode — never the default tier's un-suffixed image, even for a
+      person on the default tier — and ``<person.project>:local`` locally. A
+      person entry bound to another access level than the roster resolves is
+      a build older than the roster: the strict path refuses it, the lenient
+      path resolves the card from its access level alone.
 
     The resolution stays total: an empty ``registry_url`` still yields a
     leading-slash image name, and :func:`render_web_terminals` is where registry
@@ -3851,7 +4415,8 @@ def resolve_cards(
             ``renders`` catalog or no default tier (in any image
             source), a render reference naming a catalog entry that doesn't
             exist, an in-effect catalog entry with no ``project``, a shared
-            app whose render cannot be named, or a name that is both a tier
+            app whose render cannot be named, a group entry whose ``tier``
+            is not the card's tier, or a name that is both a tier
             and a shared app raises ``ValueError``. When ``False`` (lifecycle verbs, lint, reports), the
             same conditions yield the unresolved entry — ``image``,
             ``project`` and ``container_project_dir`` ``None`` — so a
@@ -3859,18 +4424,22 @@ def resolve_cards(
             ``decommission``/``prune``/``nuke``.
 
     Returns:
-        One ``{"name", "index", "render", "image", "project",
+        One ``{"name", "index", "tier", "render", "image", "project",
         "container_project_dir", "extra_mounts", "seed_base"}`` dict per
         :func:`roster_entries` entry, in the same order: each surviving
         :func:`normalize_users` entry, then each shared app, whose dict adds
         ``"kind": "app"``, ``"app"``, ``"display_name"`` and ``"access": "any"``. ``render``
         is the resolved catalog key; it is ``None`` only on the lenient path.
+        ``tier`` is the person's resolved tier (``render`` when on no derived
+        group); a shared app's is its own name, the one render it runs.
         ``extra_mounts`` is the render's ``extra_mounts`` list
         (compose volume strings applied to every user of that render),
         defaulting to ``[]``. ``seed_base`` is the catalog entry's
         ``seed_base`` (a bool; anything else is defensively coerced to
         ``True``), and ``True`` for an unresolved lenient entry — it controls whether the shared base context is prepended when
-        seeding this entry's ``CLAUDE.md``. Optional ``"display_name"``,
+        seeding this entry's context. An ``"own_render"`` key is added only
+        for a person who runs their own render (see above). Optional
+        ``"display_name"``,
         ``"theme"`` and ``"tour"`` keys are added — carried through from
         :func:`normalize_users` — only when the entry declared a non-empty string
         one (render emits them as ``OSPREY_WEB_APP_NAME``, ``OSPREY_WEB_THEME``
@@ -3890,11 +4459,6 @@ def resolve_cards(
     Raises:
         ValueError: See ``strict`` above.
     """
-    from osprey.deployment.web_terminals.render_naming import (
-        RENDER_KIND_TIER,
-        render_kind_conflict,
-    )
-
     entries = roster_entries(web_terminals, strict=strict, shared_titles=shared_titles)
     normalized = [entry for entry in entries if not is_app_entry(entry)]
     apps = [entry for entry in entries if is_app_entry(entry)]
@@ -3902,6 +4466,7 @@ def resolve_cards(
 
     renders_raw = web_terminals.get("renders")
     renders_catalog: dict[str, Any] = renders_raw if isinstance(renders_raw, dict) else {}
+    group_by_card = card_groups(renders_catalog)
     # Every login render is a candidate for a person's access level; a name
     # `shared:` lists joins the tier-or-shared refusal below.
     tier_renders = {
@@ -3959,19 +4524,20 @@ def resolve_cards(
         return entry
 
     def _unresolved_entry(
-        name: str, index: int, tier: str | None, source: dict[str, Any]
+        name: str, index: int, tier: str | None, render: str | None, source: dict[str, Any]
     ) -> dict[str, Any]:
         """The lenient answer for an entry that does not resolve.
 
         A lenient caller (lifecycle verbs, lint, reports) gets every roster
-        name back, with ``render`` carried for logging. What the entry runs is
+        name back, with ``tier`` and ``render`` carried for logging. What the entry runs is
         unknown, so ``image``, ``project`` and ``container_project_dir`` are
         ``None`` instead of naming a directory no image has."""
         return _with_optional_fields(
             {
                 "name": name,
                 "index": index,
-                "render": tier,
+                "tier": tier,
+                "render": render,
                 "image": None,
                 "project": None,
                 "container_project_dir": None,
@@ -4003,31 +4569,74 @@ def resolve_cards(
             if conflict is not None:
                 if strict:
                     raise ValueError(f"user {name!r}: {conflict}")
-                resolved.append(_unresolved_entry(name, index, render_ref, entry))
+                resolved.append(_unresolved_entry(name, index, render_ref, render_ref, entry))
                 continue
 
-        catalog_entry = tier_renders.get(render_ref) if render_ref is not None else None
+        # The card's render: the derived group the catalog lists it under,
+        # else its tier (the tier's base group).
+        render = group_by_card.get(name) or render_ref
+        if render is not None and render != render_ref:
+            catalog_entry = renders_catalog.get(render)
+            group_tier = catalog_entry.get("tier") if isinstance(catalog_entry, dict) else None
+            if group_tier != render_ref:
+                if strict:
+                    raise ValueError(
+                        f"user {name!r} is on render group {render!r}, whose tier is "
+                        f"{group_tier!r}, but the roster binds them to tier {render_ref!r}; "
+                        "rebuild with `osprey build`"
+                    )
+                resolved.append(_unresolved_entry(name, index, render_ref, render, entry))
+                continue
+        else:
+            catalog_entry = tier_renders.get(render_ref) if render_ref is not None else None
         if not isinstance(catalog_entry, dict):
             if strict:
                 raise ValueError(
-                    f"user {name!r} references render {render_ref!r}, which has "
+                    f"user {name!r} references render {render!r}, which has "
                     "no entry in modules.web_terminals.renders"
                 )
             # Lenient: a stale or bad reference never blocks a lifecycle verb.
-            resolved.append(_unresolved_entry(name, index, render_ref, entry))
+            resolved.append(_unresolved_entry(name, index, render_ref, render, entry))
             continue
 
         project = catalog_entry.get("project")
         if not isinstance(project, str) or not project:
             if strict:
                 raise ValueError(
-                    f"modules.web_terminals.renders[{render_ref!r}] has no project; "
+                    f"modules.web_terminals.renders[{render!r}] has no project; "
                     "osprey build writes it for a render with a build_profile, and a "
                     "render whose image is built elsewhere states the project its "
                     "image was built from"
                 )
-            resolved.append(_unresolved_entry(name, index, render_ref, entry))
+            resolved.append(_unresolved_entry(name, index, render_ref, render, entry))
             continue
+
+        # A person with their own settings file runs their own render, built
+        # from their access level with their group's applications: identity
+        # and knobs come from that entry, while `tier` and `render` stay the
+        # access level and the group every grant is keyed by.
+        own_render: str | None = None
+        person_entry = renders_catalog.get(name)
+        if isinstance(person_entry, dict) and person_entry.get("kind") == RENDER_KIND_PERSON:
+            person_project = person_entry.get("project")
+            if person_entry.get("tier") != render_ref:
+                if strict:
+                    raise ValueError(
+                        f"modules.web_terminals.renders[{name!r}] is built from access "
+                        f"level {person_entry.get('tier')!r}, but the roster gives {name!r} "
+                        f"{render_ref!r}; run `osprey build` so the person's render "
+                        "follows the roster"
+                    )
+            elif not isinstance(person_project, str) or not person_project:
+                if strict:
+                    raise ValueError(
+                        f"modules.web_terminals.renders[{name!r}] has no project; "
+                        "osprey build writes it for every person render"
+                    )
+            else:
+                own_render = name
+                catalog_entry = person_entry
+                project = person_project
 
         # Render-level host mounts, applied to every user of this render. A
         # non-list drops to []; individual non-string/empty entries are dropped
@@ -4048,7 +4657,10 @@ def resolve_cards(
         if not isinstance(seed_base, bool):
             seed_base = True
 
-        is_default = render_ref == default_tier_name
+        # Only the default tier's base group takes the un-suffixed image; a
+        # derived group of the default tier, and a person's own render, is its
+        # own image like any other.
+        is_default = render == default_tier_name and own_render is None
 
         if image_source == "local":
             # A render image IS its render — the render name never reaches
@@ -4062,24 +4674,24 @@ def resolve_cards(
         elif is_default:
             image = default_tier_image
         else:
-            image = f"{registry_url}/web-terminal-{render_ref}:{image_tag}"
+            image = f"{registry_url}/web-terminal-{own_render or render}:{image_tag}"
 
         container_project_dir = f"/app/{project}"
 
-        entry_resolved = _with_optional_fields(
-            {
-                "name": name,
-                "index": index,
-                "render": render_ref,
-                "image": image,
-                "project": project,
-                "container_project_dir": container_project_dir,
-                "extra_mounts": extra_mounts,
-                "seed_base": seed_base,
-            },
-            entry,
-        )
-        resolved.append(entry_resolved)
+        card: dict[str, Any] = {
+            "name": name,
+            "index": index,
+            "tier": render_ref,
+            "render": render,
+            "image": image,
+            "project": project,
+            "container_project_dir": container_project_dir,
+            "extra_mounts": extra_mounts,
+            "seed_base": seed_base,
+        }
+        if own_render is not None:
+            card["own_render"] = own_render
+        resolved.append(_with_optional_fields(card, entry))
 
     resolved.extend(
         _resolve_app_card(
@@ -4129,18 +4741,13 @@ def _resolve_app_card(
         ValueError: Under *strict*, when the app is also a tier or its render
             cannot be named.
     """
-    from osprey.deployment.web_terminals.render_naming import (
-        RENDER_KIND_SHARED,
-        render_kind_conflict,
-        render_project,
-    )
-
     name = app_entry["name"]
     card: dict[str, Any] = {
         "kind": app_entry["kind"],
         "app": app_entry["app"],
         "name": name,
         "index": app_entry["index"],
+        "tier": name,
         "render": name,
         "image": None,
         "project": None,

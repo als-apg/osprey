@@ -437,8 +437,14 @@ def deployed_stack(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Deploye
         # enqueue validates against exists only once the RE worker environment
         # is open, and the bridge opens that off the readiness path. See
         # `_queue_drive.wait_for_worker_environment`.
+        # The plan tests read the queue's posture to decide whether to start it,
+        # and the bridge arms an autostart deployment only after the environment
+        # opens, so they also wait for the flag the config asks for.
         try:
             _queue_drive.wait_for_worker_environment(BRIDGE_URL)
+            _queue_drive.wait_for_queue_posture(
+                BRIDGE_URL, armed=_queue_drive.configured_autostart(repo)
+            )
         except AssertionError as exc:
             pytest.fail(f"{exc}\n{queue_stack_logs(_orm_stack.project_prefix(PROJECT_NAME))}")
 

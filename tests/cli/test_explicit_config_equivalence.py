@@ -15,8 +15,8 @@ What "the same" means
 ---------------------
 A **cell** is one ``(preset, channel_finder_mode)`` pair, listed in
 ``cells.json``. Per cell the CLI is invoked exactly as the freeze invoked it —
-same verbs, same ``--set channel_finder_mode=``, same fixed project name, same
-``*_API_KEY``-stripped environment — but with no baseline export and no
+same verbs, same ``--set apps={}`` and ``--set channel_finder_mode=``, same
+fixed project name, same ``*_API_KEY``-stripped environment — but with no baseline export and no
 ``PYTHONPATH`` shadowing, so it renders through whatever is checked out. The
 captured documents are masked by :func:`freeze.mask_document`, which is imported
 rather than re-implemented: the fixture and the assertion cannot drift into
@@ -97,6 +97,7 @@ import yaml
 from tests.fixtures.explicit_config.freeze import (
     FIXTURE_ROOT,
     LOGIN_TIERS_FILE,
+    NO_APPLICATION_EDIT,
     PROJECT_NAME,
     STAGED_DIR,
     UNSET_MODE_DIR,
@@ -247,6 +248,75 @@ def _catalog_addition_deltas(*documents: str) -> tuple[Delta, ...]:
     )
 
 
+#: Each demo render's member cards, as the root's catalog lists them: every card
+#: of a tier file whose apps select it as a whole lands in that tier's base group.
+_DEMO_RENDER_CARDS: dict[str, tuple[str, ...]] = {
+    "admin": ("carol",),
+    "channel-finder": ("channel-finder",),
+    "knowledge": ("knowledge",),
+    "logbook": ("logbook",),
+    "readonly": ("bob",),
+    "readwrite": ("alice",),
+}
+
+
+def _render_group_catalog_deltas() -> tuple[Delta, ...]:
+    """The render-group facts the root catalog states for each demo render.
+
+    Renders are derived per group of identical app selection, so every catalog
+    entry names the tier file it renders (``build_profile``), its tier and its
+    member cards. The demo names no individual on an app line, so each group is
+    its tier file's base group and the render names are unchanged.
+
+    Returns:
+        Three deltas per demo render, all on the root document.
+    """
+    return tuple(
+        delta
+        for render, cards in _DEMO_RENDER_CARDS.items()
+        for delta in (
+            Delta(
+                document="root",
+                path=f"modules.web_terminals.renders.{render}.build_profile",
+                fixture=ABSENT,
+                live=f"tiers/{render}.yml",
+            ),
+            Delta(
+                document="root",
+                path=f"modules.web_terminals.renders.{render}.cards",
+                fixture=ABSENT,
+                live=list(cards),
+            ),
+            Delta(
+                document="root",
+                path=f"modules.web_terminals.renders.{render}.tier",
+                fixture=ABSENT,
+                live=render,
+            ),
+        )
+    )
+
+
+#: The demo renders that carry the plan lane's block: the root and the tiers
+#: whose login can queue plans.
+_DEMO_LANE_RENDERS = ("root", "admin", "readonly", "readwrite")
+
+
+def _lane_target_deltas() -> tuple[Delta, ...]:
+    """The plan lane's target the build now writes: ``va``, the deployed simulator.
+
+    The demo's single lane is addressed at its virtual accelerator, so the build
+    writes the machine that wiring reaches into every render carrying the lane.
+
+    Returns:
+        The deltas of every render that carries the lane block.
+    """
+    return tuple(
+        Delta(document=document, path="services.bluesky.target", live="va")
+        for document in _DEMO_LANE_RENDERS
+    )
+
+
 def _canopy_theme_deltas(*documents: str) -> tuple[Delta, ...]:
     """The CANOPY theme setting the demo preset states, which each of *documents* gains.
 
@@ -261,7 +331,7 @@ def _canopy_theme_deltas(*documents: str) -> tuple[Delta, ...]:
             document=document,
             path="web.panels.canopy.theme_file",
             fixture=ABSENT,
-            live="data/canopy/theme/osprey.json",
+            live="web/canopy/theme/osprey.json",
         )
         for document in documents
     )
@@ -279,7 +349,7 @@ _DEMO_DEPLOYED_SERVICES = (
     "bluesky",
     "bluesky_web",
     "virtual_accelerator",
-    "live_standin",
+    "standin",
     "mongodb",
     "archiver_recorder",
 )
@@ -314,10 +384,153 @@ def _server_fleet_deltas(*documents: str) -> tuple[Delta, ...]:
                     document=document,
                     path="deployed_services",
                     fixture=list(_DEMO_DEPLOYED_SERVICES),
-                    live=[*_DEMO_DEPLOYED_SERVICES, "server_fleet"],
+                    live=[*_DEMO_LIVE_DEPLOYED_SERVICES, "server_fleet"],
                 )
             )
     return tuple(deltas)
+
+
+#: The demo root's live ``deployed_services`` before the server fleet: the live
+#: switches injector places ``live_switches`` after the web terminals' bluesky panel.
+_DEMO_LIVE_DEPLOYED_SERVICES = (
+    *_DEMO_DEPLOYED_SERVICES[: _DEMO_DEPLOYED_SERVICES.index("bluesky_web") + 1],
+    "live_switches",
+    *_DEMO_DEPLOYED_SERVICES[_DEMO_DEPLOYED_SERVICES.index("bluesky_web") + 1 :],
+)
+
+
+def _live_switches_deltas() -> tuple[Delta, ...]:
+    """The live switches service the demo preset deploys, and its admin-only panel.
+
+    The root deploys the service and names its panel switched off; the admin
+    render alone switches the panel on. The root's ``deployed_services`` gain is
+    declared once, with the server fleet's, in :func:`_server_fleet_deltas`.
+
+    Returns:
+        The deltas of the root and admin documents.
+    """
+    url = "${LIVE_SWITCHES_URL:-http://localhost:10087}"
+    deltas = [
+        Delta(document="root", path="services.live_switches.path", live="./services/live_switches"),
+        Delta(document="root", path="services.live_switches.port", live=10087),
+    ]
+    for document, enabled in (("root", False), ("admin", True)):
+        deltas.append(
+            Delta(document=document, path="web.panels.live-switches.door_only", live=True)
+        )
+        deltas.append(
+            Delta(document=document, path="web.panels.live-switches.enabled", live=enabled)
+        )
+        deltas.append(Delta(document=document, path="web.panels.live-switches.url", live=url))
+    return tuple(deltas)
+
+
+#: The protected-path set ``osprey build`` writes into every render, per preset:
+#: the inputs the preset's profile names, in its own spelling.
+_PROTECTED_PATHS: dict[str, list[str]] = {
+    "hello-world": ["agent/mcp_servers", "agent/rules", "facility", "profile.yml"],
+    "demo": [
+        "agent/context",
+        "agent/rules",
+        "facility",
+        "facility/knowledge",
+        "profile.yml",
+        "tiers/admin.yml",
+        "tiers/channel-finder.yml",
+        "tiers/knowledge.yml",
+        "tiers/logbook.yml",
+        "tiers/readonly.yml",
+        "tiers/readwrite.yml",
+        "triggers.yml",
+        "var/ariel_mirror",
+        "web/canopy/collections",
+        "web/canopy/library",
+        "web/canopy/theme",
+        "web/canopy/theme/osprey.json",
+        "web/landing",
+        "web/landing/working-safely.md",
+    ],
+}
+
+
+def _protected_paths_deltas(preset: str, *documents: str) -> tuple[Delta, ...]:
+    """The protected-path set each of *documents* gains, the same set in every one.
+
+    Args:
+        preset: The preset the cell builds.
+        documents: The rendered documents the cell emits.
+
+    Returns:
+        The deltas of every document.
+    """
+    return tuple(
+        Delta(document=document, path="protected_paths", live=_PROTECTED_PATHS[preset])
+        for document in documents
+    )
+
+
+def _rule_copy_ownership_deltas(*documents: str) -> tuple[Delta, ...]:
+    """The ownership entry each of *documents* loses now that no rule is copied.
+
+    The demo's ``agent/rules/facility.md`` is an instruction piece the build
+    places into the instructions, not a file it copies into the render, so the
+    render no longer registers ``rules/facility`` as the deployment's own.
+
+    Args:
+        documents: The rendered documents the cell emits.
+
+    Returns:
+        The deltas of every document.
+    """
+    return tuple(
+        Delta(
+            document=document, path="scaffold.user_owned", fixture=["rules/facility"], live=ABSENT
+        )
+        for document in documents
+    )
+
+
+def _privilege_gate_deltas(preset: str, *documents: str) -> tuple[Delta, ...]:
+    """The privilege gates a preset states now that an absent gate is closed.
+
+    hello-world turns the Config panel and the raw terminal on; demo already
+    pinned the first false and now pins the terminal too, which
+    its ``admin`` tier lifts.
+
+    Args:
+        preset: The preset the cell builds.
+        documents: The rendered documents the cell emits.
+
+    Returns:
+        The deltas of every document.
+    """
+    if preset == "hello-world":
+        return tuple(
+            Delta(document=document, path=path, live=True)
+            for document in documents
+            for path in (
+                "web.config_panel.enabled",
+                "web.terminal",
+            )
+        )
+    return tuple(
+        Delta(document=document, path="web.terminal", live=document == "admin")
+        for document in documents
+    )
+
+
+def _waveform_size_rule_deltas(*documents: str) -> tuple[Delta, ...]:
+    """The archive's size rule for waveforms, rendered at its defaults.
+
+    A render with a ``va_archiver`` block carries the block's two keys of the
+    rule beside its cadences: the largest waveform archived as it is, and what
+    happens to a larger one.
+    """
+    return tuple(
+        Delta(document=document, path=f"va_archiver.{key}", fixture=ABSENT, live=value)
+        for document in documents
+        for key, value in (("waveform_max_elements", 500_000), ("waveform_oversize", "omit"))
+    )
 
 
 #: Every leaf each cell is allowed to differ from its frozen fixture by, keyed by
@@ -326,12 +539,23 @@ def _server_fleet_deltas(*documents: str) -> tuple[Delta, ...]:
 #: spell a delta. The fixtures stay frozen at the baseline: the render-identity
 #: proof is the baseline render plus exactly these leaves.
 CELL_DELTAS: dict[str, tuple[Delta, ...]] = {
-    "hello-world/unset": _catalog_addition_deltas("root"),
+    "hello-world/unset": (
+        *_catalog_addition_deltas("root"),
+        *_protected_paths_deltas("hello-world", "root"),
+        *_privilege_gate_deltas("hello-world", "root"),
+    ),
     **{
         f"demo/{mode}": (
             *_catalog_addition_deltas(*_DEMO_RENDERS),
             *_canopy_theme_deltas(*_DEMO_RENDERS),
             *_server_fleet_deltas(*_DEMO_RENDERS),
+            *_live_switches_deltas(),
+            *_protected_paths_deltas("demo", *_DEMO_RENDERS),
+            *_rule_copy_ownership_deltas(*_DEMO_RENDERS),
+            *_privilege_gate_deltas("demo", *_DEMO_RENDERS),
+            *_waveform_size_rule_deltas(*_DEMO_RENDERS),
+            *_render_group_catalog_deltas(),
+            *_lane_target_deltas(),
         )
         for mode in ("in_context", "hierarchical", "middle_layer", "graph")
     },
@@ -345,9 +569,10 @@ STAGED_LOGIN_DELTAS: dict[str, dict[str, tuple[Any, Any]]] = {}
 
 #: Build-relative ``config.yml`` documents a cell's build gains over the count
 #: its freeze recorded, keyed by cell directory — the completeness twin of
-#: :data:`CELL_DELTAS`. Every demo cell stages the server fleet service's copy.
+#: :data:`CELL_DELTAS`. Every demo cell stages the server fleet's and the live
+#: switches service's copies.
 BUILD_CONFIG_GAINS: dict[str, tuple[str, ...]] = {
-    f"demo/{mode}": ("services/server_fleet/config.yml",)
+    f"demo/{mode}": ("services/server_fleet/config.yml", "services/live_switches/config.yml")
     for mode in ("in_context", "hierarchical", "middle_layer", "graph")
 }
 
@@ -525,6 +750,7 @@ class CellRenderer:
         env = _cli_env([])
 
         init_args = ["init", PROJECT_NAME, "--preset", cell.preset, "--no-git"]
+        init_args += ["--set", NO_APPLICATION_EDIT]
         if cell.mode is not None:
             init_args += ["--set", f"channel_finder_mode={cell.mode}"]
         result = _run_cli(init_args, cwd=scratch, env=env)
@@ -813,12 +1039,17 @@ def _write_build_config(build: Path, relative: str, document: Mapping[str, Any])
 
 
 def test_a_service_copy_is_compared_without_its_login_map(tmp_path: Path) -> None:
-    """Only ``build/services/*`` copies may carry the map; it is frozen apart from them."""
+    """Only ``build/services/*`` copies may carry the map; it is frozen apart from them.
+
+    The lane's copy holds the highest tier a login in the map holds, the worker's
+    the root's own; each is the root's document otherwise.
+    """
     root = {"project_name": PROJECT_NAME, "control_system": {"writes": "allowed"}}
     staged = {**root, "control_system": {"writes": "allowed", "login_tiers": {"a": "never"}}}
+    lane = {**root, "control_system": {"writes": "never", "login_tiers": {"a": "never"}}}
     build = tmp_path / "build"
     _write_build_config(build, "config.yml", root)
-    _write_build_config(build, "services/bluesky/config.yml", staged)
+    _write_build_config(build, "services/bluesky/config.yml", lane)
     _write_build_config(build, "services/dispatch_worker/config.yml", staged)
 
     assert verify_capture_is_complete(tmp_path, {"root": root}) == [

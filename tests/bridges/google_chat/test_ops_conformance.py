@@ -92,7 +92,7 @@ PLOT_URL = "https://storage.googleapis.com/test-bucket/plots/1.png"
 # make loud, since the corruption it causes is intermittent and load-dependent.
 COLLABORATORS = {"_cfg", "_client", "_publisher", "_doc_publisher", "_media"}
 LOCKS = {"_media_lock", "_stash_lock"}
-STASH = {"_stashed_urls"}
+STASH = {"_stashed_urls", "_cards"}
 ROSTER = {"_roster"}
 
 
@@ -315,7 +315,8 @@ def test_the_stash_and_the_roster_are_the_only_state_the_instance_holds():
     """The engine shares ONE instance across the subscriber thread and the drain thread.
 
     So the instance dict must hold nothing but the injected collaborators, their locks,
-    and the two documented cross-call maps (the stash, and the room roster, which owns
+    and the documented cross-call maps (the stash, the acks kept for their progress
+    cards, and the room roster, which owns
     its lock and its bounds): any per-dispatch field (a "current space", a
     cached entry) would be written by one thread and read by another, and the corruption
     would be intermittent and load-dependent. Asserted structurally, since a race cannot
@@ -323,8 +324,8 @@ def test_the_stash_and_the_roster_are_the_only_state_the_instance_holds():
 
     The held objects are themselves safe to share: ``GoogleChatBridgeConfig`` is frozen,
     ``ChatClient`` serializes its own HTTP leg, the publishers are pure functions of their
-    arguments, and both mutable pieces — the memoized media session and the stash — sit
-    behind the two locks.
+    arguments, and the mutable pieces — the memoized media session, the stash and the
+    kept acks — sit behind the two locks.
     """
     ops, _ = make_ops()
     assert set(vars(ops)) == COLLABORATORS | LOCKS | STASH | ROSTER
@@ -342,6 +343,8 @@ def test_a_full_dispatch_adds_no_instance_state_and_rebinds_nothing():
 
     ops.post_ack(entry)
     ops.download_inputs(entry)
+    ops.post_progress(entry, {"status": "running", "steps": 1})
+    ops.post_progress(entry, {"status": "completed", "steps": 1})
     ops.post_answer(entry, completed())
     assert ops.deliver_files(entry, completed()) == {"a1": PLOT_URL}
     ops.coalesce_key(entry)
@@ -354,6 +357,8 @@ def test_a_full_dispatch_adds_no_instance_state_and_rebinds_nothing():
     # Popped, not merely read: the map is gone once the engine has taken it, so an
     # answered run leaves nothing behind on an instance that lives as long as the process.
     assert ops._stashed_urls == {}
+    # And the ack is forgotten once its run has ended.
+    assert ops._cards == {}
 
 
 def test_the_stash_cannot_grow_past_its_bound():

@@ -53,17 +53,19 @@ from tests import _canopy_contract, _scoped_temp, _wallclock_files
 from tests._agent_cli import STUB_AGENT_CLI
 from tests._builds import (  # noqa: F401 - the session's shared builds
     built_demo,
+    built_demo_app,
     built_demo_hierarchical,
-    built_demo_orbit_bump,
     built_demo_watchdog_on,
     offline_build_env,
 )
+from tests._container_support import lengthen_docker_api_timeout
 from tests._session_database import (  # noqa: F401 - the session's shared Postgres container
     pgvector_container_url,
 )
 from tests.e2e import refusals
 
 if TYPE_CHECKING:
+    from tests._archive_job import RecordedArchiveJob
     from tests._graphdb_container import WatchedStore
 
 # ===================================================================
@@ -538,6 +540,29 @@ def module_spool_zone(_isolate_module_spool_zone: SpoolZone) -> SpoolZone:
 # ===================================================================
 # Auto-reset Registry and Config Between Tests
 # ===================================================================
+
+
+@pytest.fixture(autouse=True, scope="function")
+def no_site_proxy_in_the_test_process(request):
+    """Unit tests see no site proxy exported by the shell that runs them.
+
+    Every compose invocation hands the proxy the environment declares to every
+    container (``osprey.deployment.proxy_env``), so on a proxied host an
+    exported ``HTTPS_PROXY`` would add an override to every argv a test pins.
+    The e2e suite keeps its environment: it makes real outbound calls.
+    """
+    if "tests/e2e/" in request.node.nodeid:
+        yield
+        return
+    exported = {
+        name: os.environ.pop(name)
+        for name in ("HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY")
+        if name in os.environ
+    }
+    try:
+        yield
+    finally:
+        os.environ.update(exported)
 
 
 @pytest.fixture(autouse=True, scope="function")
@@ -1153,6 +1178,7 @@ def pytest_configure(config):
     setup, which reads it. See the harness's _run_temp.py.
     """
     _harness.pytest_configure(config)
+    lengthen_docker_api_timeout()
 
     # A shared fixture's temporary directories go when its scope ends, not when
     # the session does. See tests/_scoped_temp.py.
@@ -1442,6 +1468,24 @@ class GraphIndexCache:
 
     entries: dict[str, Path] = field(default_factory=dict)
     """Digest of the corpus TEXT -> the index built from it, inside :attr:`directory`."""
+
+
+@pytest.fixture
+def archive_jobs_in_process() -> Iterator[list["RecordedArchiveJob"]]:
+    """Run every built project's archive job in the test process.
+
+    A deployment starts the job in the virtual accelerator's image through its
+    compose project. A test that reaches the job through ``apply_scenarios`` or
+    ``osprey sim apply`` and names no runner of its own gets the job's real
+    operations in process instead (:mod:`tests._archive_job`). Yields the jobs
+    handed out, each holding the requests it was given.
+    """
+    from tests._archive_job import project_archive_jobs_in_process
+
+    # A patch of its own: a test that undoes its ``monkeypatch`` part way
+    # through still reaches the job in process afterwards.
+    with pytest.MonkeyPatch.context() as patch:
+        yield project_archive_jobs_in_process(patch)
 
 
 @pytest.fixture(scope="session")

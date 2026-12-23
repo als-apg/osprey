@@ -1732,9 +1732,16 @@ _EXPECTED_PANEL_ROUTES = {
     ("POST", "/api/panel-op/open-arrangement"),
     ("POST", "/api/agent-activity"),
     ("POST", "/api/agent-turn"),
+    # A turn start in a transcript; the answer says whether the build changed.
+    ("POST", "/api/agent-build"),
     # The trigger hook's door. Reading and answering flags stay operator tier.
     ("POST", "/api/watchdog/prompt"),
     ("POST", "/api/focus"),
+    # The draft tool's two ways in: stage one judged line in its own login's
+    # tray, and list the rows that login may propose. Everything else under the
+    # settings-changes prefix stays operator tier.
+    ("POST", "/api/settings-changes/draft-line"),
+    ("GET", "/api/settings-changes/draftable"),
     # The proxy hop to the event dispatcher's MCP transport — the one entry
     # that is not panel arrangement. Its own properties are pinned below;
     # listing it here keeps this set an exhaustive statement of the tier.
@@ -1752,6 +1759,10 @@ _EXPECTED_PANEL_HOP_ROUTES = {
     ("DELETE", "/panel/canopy/mcp"),
 }
 
+#: A note handle and a topic-note handle in the form the note routes take.
+_NOTE_HANDLE = "0" * 64 + ":0"
+_TOPIC_NOTE_HANDLE = "topic:" + "0" * 64
+
 #: Routes that must stay operator-only. Each is a real route in the tree (see
 #: ``web_terminal/routes/`` and ``artifacts/app.py``) picked because a panel
 #: token reaching it would be an escalation: config writes, scaffold creation,
@@ -1768,8 +1779,9 @@ _EXPECTED_OPERATOR_ROUTES = [
     ("POST", "/api/scaffold/untracked/register"),
     ("GET", "/api/claude-memory"),
     ("POST", "/api/claude-memory"),
-    ("PUT", "/api/claude-memory/CLAUDE.md"),
-    ("DELETE", "/api/claude-memory/CLAUDE.md"),
+    ("PUT", f"/api/claude-memory/{_NOTE_HANDLE}"),
+    ("DELETE", f"/api/claude-memory/{_NOTE_HANDLE}"),
+    ("DELETE", f"/api/claude-memory/{_TOPIC_NOTE_HANDLE}"),
     ("POST", "/api/chat"),
     ("POST", "/api/terminal/posture"),
     ("GET", "/api/terminal/posture"),
@@ -1810,6 +1822,19 @@ _EXPECTED_OPERATOR_ROUTES = [
     ("GET", "/ws/operator"),
     ("DELETE", "/api/artifacts/abc"),
     ("GET", "/api/artifacts"),
+    # The person's own tray acts: listing and removing a staged line, sending,
+    # withdrawing, the sent requests and clearing finished lines. The draft
+    # tool stages and discovers only; it never sends or withdraws.
+    ("GET", "/api/settings-changes/draft"),
+    ("DELETE", "/api/settings-changes/draft/approval.tools.channel_read"),
+    ("POST", "/api/settings-changes/send"),
+    ("POST", "/api/settings-changes/withdraw"),
+    ("GET", "/api/settings-changes/mine"),
+    ("POST", "/api/settings-changes/clear-finished"),
+    # Exact match: no other spelling under the prefix is opened.
+    ("POST", "/api/settings-changes/draft-line/"),
+    ("PUT", "/api/settings-changes/draft-line"),
+    ("POST", "/api/settings-changes/draftable"),
 ]
 
 
@@ -2538,6 +2563,34 @@ class TestAnnouncedOriginFollowsTheConfiguredOne:
 
         assert url.startswith("http://127.0.0.1:8765/?token=")
 
+    def test_the_declared_origin_carries_the_mount_prefix(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Behind a stripping front door the browser's URL includes the mount.
+
+        ``jupyter-server-proxy`` serves this app at
+        ``<JUPYTERHUB_SERVICE_PREFIX>proxy/<port>/``; a link to the origin's
+        root would land on the hub, not on this app.
+        """
+        monkeypatch.delenv(common_middleware.TERMINAL_USER_ENV, raising=False)
+        monkeypatch.setenv(common_middleware.EXTERNAL_ORIGIN_ENV, "https://hub.example.org")
+        monkeypatch.setenv(common_middleware.URL_PREFIX_ENV, "/jupyter/user/alice/proxy/8765/")
+
+        url = web_auth.mint_and_announce("127.0.0.1", 8765)
+
+        assert url.startswith("https://hub.example.org/jupyter/user/alice/proxy/8765/?token=")
+
+    def test_the_bind_url_never_carries_the_mount_prefix(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The bind address reaches the app directly, where nothing strips a prefix."""
+        monkeypatch.delenv(common_middleware.EXTERNAL_ORIGIN_ENV, raising=False)
+        monkeypatch.setenv(common_middleware.URL_PREFIX_ENV, "/jupyter/user/alice/proxy/8765")
+
+        url = web_auth.mint_and_announce("127.0.0.1", 8765)
+
+        assert url.startswith("http://127.0.0.1:8765/?token=")
+
 
 # --------------------------------------------------------------------------- #
 # The holder's memory, and the dispatcher-side carriers it takes over
@@ -2657,7 +2710,7 @@ _JUDGED = PanelRegistry(
         "knowledge-panel": ApplicationPanel(
             "knowledge", (("GET", "/api/search"), ("POST", "/api/draft"))
         ),
-        "orbit": ApplicationPanel("orbit-bump", (("GET", "/api/state"),)),
+        "orbit": ApplicationPanel("corrector-trim", (("GET", "/api/state"),)),
     },
 )
 
@@ -2694,7 +2747,7 @@ def test_judge_grants_resolve_applications_to_their_panels() -> None:
     """A server is named for its application, not its panel: the registry maps between them."""
     grants = _grants()
     assert grants.panels_serving(["knowledge"]) == frozenset({"knowledge-panel"})
-    assert grants.panels_serving(["knowledge", "orbit-bump"]) == frozenset(
+    assert grants.panels_serving(["knowledge", "corrector-trim"]) == frozenset(
         {"knowledge-panel", "orbit"}
     )
     assert grants.panels_serving(["controls", "no-such-app"]) == frozenset()

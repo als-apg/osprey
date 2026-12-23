@@ -5,6 +5,7 @@ Docker or Podman compose.
 """
 
 import contextlib
+import dataclasses
 import functools
 import hashlib
 import ipaddress
@@ -16,7 +17,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import AbstractContextManager
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
@@ -25,6 +26,7 @@ from typing import Any, NamedTuple
 
 import yaml
 
+from osprey import repo_layout
 from osprey.agent_record.config import HISTORY_SERVICE, history_page_deployed
 from osprey.bluesky_bridge_connection import LANE_ONE, SECOND_LANE_KEYS, lane_env_prefix
 from osprey.cli import output
@@ -40,10 +42,13 @@ from osprey.deployment.compose_generator import (
     REPO_ID_LABEL,
     _copy_local_framework_for_override,
     _dedupe_compose_files,
+    archiver_store_deployed,
     claude_projects_volumes,
     compose_base_cmd,
     compose_provider_env,
     configured_ariel_mirror_path,
+    provision_live_switches,
+    render_shares_scenario_state,
     rendered_checkout,
     repo_identity,
     resolve_image_defaults,
@@ -52,6 +57,7 @@ from osprey.deployment.compose_generator import (
     resolve_repo_root,
     resolve_site_build_args,
     resolve_site_image_axes,
+    simulator_log_mount_sources,
 )
 from osprey.deployment.compose_watch import ContainerState, watched_compose_up
 from osprey.deployment.container_ownership import (
@@ -80,6 +86,7 @@ from osprey.deployment.errors import (
     DeploymentRecordError,
     DeployStepFailedError,
     DevModeUnavailableError,
+    EngineImageError,
     NoRenderedBuildError,
     ServicesNotRunningError,
 )
@@ -97,6 +104,8 @@ from osprey.deployment.host_ports import (
     read_host_network_ports,
     write_host_network_ports,
 )
+from osprey.deployment.image_pull import run_pulling
+from osprey.deployment.proxy_env import PROXY_ENV_NAMES
 from osprey.deployment.qmd_service import preflight_qmd_corpora, preflight_qmd_models_dir
 from osprey.deployment.runtime_helper import (
     PODMAN_COMPOSE_PROVIDER_REMEDY,
@@ -105,6 +114,7 @@ from osprey.deployment.runtime_helper import (
     buildkit_missing,
     copy_transcripts_once,
     detect_compose_provider,
+    get_image_id,
     get_runtime_command,
     podman_compose_provider_advisory,
     runtime_env,
@@ -130,10 +140,11 @@ from osprey.deployment.web_terminals.provision import (
     deploy_up_web_terminals,
     preflight_web_terminals,
 )
-from osprey.deployment.web_terminals.render import PROXY_ENV_NAMES, web_stack_service_names
+from osprey.deployment.web_terminals.render import web_stack_service_names
 from osprey.deployment.web_terminals.render_images import (
     build_render_images,
     dispatch_worker_tier_image,
+    mark_image_built,
     render_build_session,
     verify_renders,
 )
@@ -143,7 +154,7 @@ from osprey.deployment.web_terminals.roster import (
     single_user_operator_services,
 )
 from osprey.deployment.wheel_build import _staged_dev_artifact_paths
-from osprey.utils.workspace import RUNTIME_DATA_DIR_NAME, container_image_context
+from osprey.utils.workspace import container_image_context
 from osprey_connectors.config import config_anchored_at, load_project_config
 from osprey_connectors.dotenv import (
     ENV_CHAIN_FILENAMES,
@@ -229,6 +240,12 @@ _SERVICE_TOKEN_VARS: dict[str, tuple[str, ...]] = {
     # refuses startup instead of minting a value nothing outside the container
     # can learn — the mint here is what makes the deployed panel reachable.
     "bluesky_web": ("OSPREY_TERMINAL_SECRET",),
+    # The same operator credential for the two settings services' web gates.
+    # Both declare OSPREY_TERMINAL_BIND_HOST, and on a roster deployment no
+    # single-user operator supplies the variable, so without the mint the
+    # container refuses startup and restarts forever.
+    "change_proposals": ("OSPREY_TERMINAL_SECRET",),
+    "live_switches": ("OSPREY_TERMINAL_SECRET",),
     # The gate on the optimizer's routes that move hardware. The service
     # refuses those routes while it is empty, so the mint is what arms them.
     "optimizer": ("OPTIMIZER_LAUNCH_TOKEN",),
@@ -516,17 +533,16 @@ def _bluesky_curve_dir(lane_key: str = _BLUESKY_LANE_ONE) -> Path:
 
     Relative to the project directory, and fixed by the read-only mounts the
     bluesky compose template declares
-    (``./data/.runtime/<lane>_curve/<side>`` -> ``/app/curve``) together with
+    (``./var/runtime/<lane>_curve/<side>`` -> ``/app/curve``) together with
     the certificate paths it hardcodes into each container's environment, so
     this function and that template are one contract: change either and the
     bridge refuses to bind its proxy.
 
-    Under ``data/.runtime/`` — the reserved runtime-output subpath
-    (:data:`~osprey.utils.workspace.RUNTIME_DATA_DIR_NAME`) that the
-    build-drift fold never hashes and the build never stages. Certificates are
-    minted by ``osprey up`` itself, so anywhere else in ``data/`` every
-    successful start would mark its own build OUT OF DATE and the scaffolded
-    ``osprey up -d`` boot unit would refuse to start after a reboot (#716).
+    Under the state zone's ``runtime`` child
+    (:data:`~osprey.utils.workspace.RUNTIME_DIR_RELPATH`): ``osprey up`` mints
+    the certificates itself, and the state zone is never hashed, never staged
+    and never in an image, so a successful start never marks its own build out
+    of date and the private keys never leave the host.
 
     Per lane rather than shared, and that is the point: a single keypair would
     authenticate either lane's publisher to either lane's proxy, so a plan
@@ -539,22 +555,8 @@ def _bluesky_curve_dir(lane_key: str = _BLUESKY_LANE_ONE) -> Path:
     Returns:
         The lane's certificate directory, relative to the project directory.
     """
-    return Path("data") / RUNTIME_DATA_DIR_NAME / f"{lane_key}_curve"
-
-
-def _legacy_bluesky_curve_dir(lane_key: str = _BLUESKY_LANE_ONE) -> Path:
-    """Where releases before the ``data/.runtime/`` carve-out minted a lane's set.
-
-    Kept only so :func:`_migrate_legacy_curve_dir` can find and relocate
-    existing material; nothing reads or writes this path otherwise.
-
-    Args:
-        lane_key: A lane's ``services.<lane>`` key.
-
-    Returns:
-        The pre-#716 certificate directory, relative to the project directory.
-    """
-    return Path("data") / f"{lane_key}_curve"
+    var_dir = Path(repo_layout.entry("var").path)
+    return repo_layout.child_path(var_dir, "var", "runtime") / f"{lane_key}_curve"
 
 
 # Control-plane (RE Manager 0MQ control socket) CURVE keypair. Unlike the
@@ -820,10 +822,9 @@ def _ensure_service_tokens(
     #     source for the compose DOCUMENT, so every `environment: - X=${X}`
     #     entry — how most services here receive their secrets — resolves
     #     through it;
-    #   * the dispatch worker additionally gets the file entire, via
-    #     `env_file: ./.env` in its compose template — resolved against the
-    #     pinned compose project directory, which IS the repo root, so it is
-    #     this same file and not a copy inside the render.
+    #   * services that list the chain read it via `env_file:`, and the
+    #     dispatch worker reads `.env.dispatch-worker`, generated from the
+    #     chain's values, so a `$` here reaches the worker on that route too.
     #
     # Measured on Docker Compose v2.34: `h0rse$battery` substitutes to `h0rse`,
     # and `secret$HOME` to the deploy host's home path with NO warning at all.
@@ -850,8 +851,9 @@ def _ensure_service_tokens(
             raise ComposeInterpolationError(offenders, env_path)
 
     # The rest of the chain rides the SAME two routes: `.env.shared` is one of
-    # the `--env-file` fragments on the docker shape and a member of the
-    # worker's `env_file:` list, so a `$` there is mangled exactly like one in
+    # the `--env-file` fragments on the docker shape, a member of the
+    # `env_file:` list of every service that lists the chain, and a source of
+    # `.env.dispatch-worker`, so a `$` there is mangled exactly like one in
     # `.env`. The podman shape re-scans the chain in
     # _write_env_merged_for_compose, but that runs only on the podman branch —
     # this scan is the one every provider gets. (`.env` is re-scanned as a
@@ -1376,61 +1378,6 @@ def _bluesky_curve_paths(project_dir: Path, lane_key: str = _BLUESKY_LANE_ONE) -
     }
 
 
-def _ensure_runtime_output_dir(project_dir: Path) -> None:
-    """Create ``data/.runtime/`` with a self-ignoring ``.gitignore`` inside it.
-
-    The scaffolded project ``.gitignore`` carries ``/data/.runtime/``, but a
-    repo scaffolded before the carve-out only ignores the legacy certificate
-    spelling — after migration its key material would sit untracked, one
-    ``git add -A`` away from being committed. A ``.gitignore`` of ``*`` inside
-    the directory itself covers every repo without editing any file the
-    operator owns. It never touches the build fingerprint: the whole subtree
-    is what the fold skips.
-
-    Args:
-        project_dir: Project directory (the parent of the project ``.env``).
-    """
-    runtime_dir = project_dir / "data" / RUNTIME_DATA_DIR_NAME
-    runtime_dir.mkdir(parents=True, exist_ok=True)
-    gitignore = runtime_dir / ".gitignore"
-    if not gitignore.is_file():
-        gitignore.write_text("*\n", encoding="utf-8")
-
-
-def _migrate_legacy_curve_dir(project_dir: Path, lane_key: str) -> None:
-    """Relocate a lane's pre-#716 certificate set into ``data/.runtime/``.
-
-    A move, never a re-mint: the existing keys are what a running stack's
-    bridge and queueserver have pinned, and rotation is exactly what
-    :func:`_ensure_bluesky_document_plane_certs` promises never to do. After
-    the move the normal presence check finds the set complete and keeps it.
-
-    No-op when there is nothing at the legacy path, and — deliberately — when
-    material already exists at BOTH paths: existing material at the new
-    location wins, and deleting the legacy copy is not provisioning's call.
-    That half-state cannot arise from this code (the move is atomic on one
-    filesystem); reaching it takes a hand-copy, and a hand-copy is a human's
-    to clean up. The stale legacy directory keeps reading as data drift until
-    they do, which is the honest report.
-
-    Args:
-        project_dir: Project directory (the parent of the project ``.env``).
-        lane_key: The lane's ``services.<lane>`` key.
-    """
-    legacy = project_dir / _legacy_bluesky_curve_dir(lane_key)
-    target = project_dir / _bluesky_curve_dir(lane_key)
-    if not legacy.is_dir() or target.exists():
-        return
-
-    os.replace(legacy, target)
-    logger.key_info(
-        f"Relocated the bluesky document-plane CURVE certificates from {legacy} to "
-        f"{target}: runtime-minted material lives under data/{RUNTIME_DATA_DIR_NAME}/, "
-        "which the build-drift check does not treat as build input. The keys "
-        "themselves are unchanged."
-    )
-
-
 def _ensure_bluesky_document_plane_certs(config: dict, env_path: Path | None = None) -> None:
     """Generate the document plane's CURVE certificates into the project tree.
 
@@ -1501,22 +1448,6 @@ def _ensure_bluesky_lane_document_plane_certs(lane_key: str, project_dir: Path) 
     """
     paths = _bluesky_curve_paths(project_dir, lane_key)
     curve_dir = _bluesky_curve_dir(lane_key)
-
-    try:
-        _ensure_runtime_output_dir(project_dir)
-        _migrate_legacy_curve_dir(project_dir, lane_key)
-    except OSError:
-        logger.warning(
-            "Could not relocate the pre-existing bluesky CURVE certificates for lane "
-            "%s into %s. Leaving the existing material where it is rather than minting "
-            "a replacement set beside it — rotating keys under a running stack is the "
-            "one thing provisioning must never do. Move the directory by hand and "
-            "rerun `osprey up`.",
-            lane_key,
-            curve_dir,
-            exc_info=True,
-        )
-        return
 
     certs = ("proxy_secret", "publisher_secret", "proxy_public", "publisher_public")
     present = [name for name in certs if paths[name].is_file()]
@@ -2396,6 +2327,98 @@ def _compose_build_selection(
     return ComposeBuildSelection(build=tuple(build), held=held)
 
 
+#: The variable every service on the virtual accelerator's image reads its image from.
+_VA_IMAGE_VAR = "OSPREY_VA_IMAGE"
+
+#: A rendered ``image:`` compose refuses to start without: ``${NAME:?message}``.
+_IMAGE_REQUIRED_LINE = re.compile(r"\$\{(?P<name>[A-Za-z_][A-Za-z0-9_]*):\?[^}]*\}")
+
+
+def _check_engine_images(
+    config: dict, compose_files: Sequence[str | Path], repo_root: Path | str, env: Mapping[str, str]
+) -> None:
+    """Refuse a start whose VA-image services run an image without the declared engines.
+
+    A deployment that declares engine packages runs them in the virtual
+    accelerator's image alone, and its build records the engines in
+    ``build/engine-packages.json``. Every service whose rendered ``image:`` reads
+    ``OSPREY_VA_IMAGE`` — the virtual accelerator and live stand-in instances, the
+    archiver recorder, ``model_solver`` — runs that image or an override of it,
+    resolved here as compose resolves it: the start environment first, then the
+    ``.env`` chain, an empty value counting as unset.
+
+    The image a buildable service builds under its own rendered default is the
+    build's to answer for, and so is every service running that same image;
+    every other one — an override, an instance's own image, anything on a
+    prebuilt host — is pulled when absent and checked once
+    (:func:`~osprey.deployment.engine_image.check_declared_engines`). Without a
+    record nothing is checked.
+
+    :param config: Loaded deploy config.
+    :param compose_files: The rendered compose documents handed to compose.
+    :param repo_root: The compose project directory, holding ``build/`` and ``.env``.
+    :param env: The environment the start hands compose.
+    :raises EngineImageError: When the record is unreadable, or an image cannot
+        be had or does not carry a declared engine.
+    """
+    from osprey.deployment.engine_image import ENGINE_RECORD_FILE, check_declared_engines
+
+    root = Path(repo_root)
+    record_file = root / BUILD_DIRNAME / ENGINE_RECORD_FILE
+    if not record_file.exists():
+        return
+    try:
+        record = json.loads(record_file.read_text(encoding="utf-8"))
+        declared = {str(name): str(dist) for name, dist in record["engines"].items()}
+        source = str(record.get("source") or "the engine declaration")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        raise EngineImageError(
+            f"{BUILD_DIRNAME}/{ENGINE_RECORD_FILE}, which names the engines this "
+            "deployment's images must carry, is unreadable",
+            "run `osprey build`, then re-run `osprey up`",
+        ) from None
+
+    value = env.get(_VA_IMAGE_VAR) or merge_chain(root).get(_VA_IMAGE_VAR) or ""
+    prebuilt = _resolve_prebuilt_images(config)
+    built: set[str] = set()
+    others: list[str] = []
+    for compose_file in compose_files:
+        path = Path(compose_file)
+        services = rendered_compose_services(path if path.is_absolute() else root / path)
+        for service in (services or {}).values():
+            line = service.get("image") if isinstance(service, Mapping) else None
+            if not isinstance(line, str):
+                continue
+            defaulted = _IMAGE_OVERRIDE_LINE.fullmatch(line)
+            if defaulted is not None and defaulted["name"] == _VA_IMAGE_VAR:
+                image = value or defaulted["default"]
+                if (
+                    not prebuilt
+                    and isinstance(service.get("build"), Mapping)
+                    and image == defaulted["default"]
+                ):
+                    built.add(image)
+                    continue
+            elif (required := _IMAGE_REQUIRED_LINE.fullmatch(line)) is not None and required[
+                "name"
+            ] == _VA_IMAGE_VAR:
+                if not value:
+                    continue  # compose refuses the start itself, naming the variable
+                image = value
+            else:
+                continue
+            if image not in others:
+                others.append(image)
+
+    checked = [image for image in others if image not in built]
+    if not checked:
+        return
+    runtime = get_runtime_command(config)[0]
+    platform = resolve_image_platform(config)
+    for image in checked:
+        check_declared_engines(image, declared, platform=platform, runtime=runtime, source=source)
+
+
 #: Env-var spellings for "on" and "off", matching the other framework switches.
 _TRUTHY = {"1", "true", "yes", "on"}
 _FALSY = {"0", "false", "no", "off"}
@@ -2635,7 +2658,7 @@ def _unreleased_pin_problem(
     try:
         _resolve_pip_spec(dev_mode=False)
     except UnreleasedVersionPinError as exc:
-        return (f"{exc.summary}: {exc.reason}", exc.remedy)
+        return (exc.head, exc.remedy)
     return None
 
 
@@ -2707,7 +2730,7 @@ def _build_project_image(
     env: dict,
     build_context: Path | str | None = None,
     compose_files: Sequence[str] | None = None,
-) -> None:
+) -> str | None:
     """Build the project image the dispatch worker, the ARIEL sync service and the record archive run.
 
     None of those compose services has a ``build:`` block (a second builder for
@@ -2777,15 +2800,28 @@ def _build_project_image(
             ):
                 _report_group("images")
                 _report_step("skipped image build (prebuilt images)")
-            return
+            return None
         if "dispatch_worker" in services:
             _report_fact(
                 f"Dispatch worker uses image {_worker_image_target(config, env)!r} "
                 f"(OSPREY_WORKER_IMAGE / pinned services.dispatch_worker.image). "
                 f"Skipping the {resolve_image_defaults(config)['worker']} build."
             )
-        return
+        return None
+    return build_deployment_image(config, dev_mode, env, build_context)
 
+
+def build_deployment_image(
+    config: dict, dev_mode: bool, env: dict, build_context: Path | str | None = None
+) -> str:
+    """Build the deployment's own image and return its tag.
+
+    The project image :func:`_build_project_image` gates, and the image every
+    login's image is built FROM
+    (:func:`osprey.deployment.web_terminals.render_images.build_render_images`).
+    See :func:`_build_project_image` for *build_context* and the dev wheel.
+    """
+    project_image = str(resolve_image_defaults(config)["worker"])
     runtime = get_runtime_command(config)[0]
     project_root = str(
         Path(build_context) if build_context is not None else resolve_repo_root(config)
@@ -2843,6 +2879,7 @@ def _build_project_image(
         # Same reason, for the third thing this build stages: the context here
         # is the deployment repo itself.
         clear_staged_site_ca(cmd, project_root)
+    return project_image
 
 
 #: The merged env chain, written under the render zone for the delivery shapes
@@ -3163,11 +3200,10 @@ def _profile_document(repo_root: Path | str) -> dict:
     """This deployment's profile as THIS host builds it, or an empty mapping.
 
     The one tolerant reader behind every deploy-time probe that asks the profile
-    a question (:func:`pinned_env_keys`, :func:`_required_env_problems`). Read
-    off the repo's own file rather than the preset it was materialized from, for
-    the same reason
-    :func:`osprey.deployment.web_terminals.auth_credentials._profile_env_defaults`
-    does: only the repo's file is honestly "what this deployment declared". No
+    a question (:func:`pinned_env_keys`, :func:`_required_env_problems`,
+    :func:`osprey.deployment.web_terminals.auth_credentials.published_passwords`).
+    Read off the repo's own file rather than the preset it was materialized
+    from: only the repo's file is honestly "what this deployment declared". No
     ``extends:`` chain is resolved, because an emitted profile is already flat
     and a deployment root that hand-writes one keeps its parent's declarations
     unread.
@@ -3524,26 +3560,25 @@ def _preflight_pinned_overrides(repo_root: Path | str) -> list[str]:
     )
 
 
-#: The lowercase spelling of each proxy name the web-terminal stack is handed:
-#: the one curl honours and site documentation hands out.
+#: The lowercase spelling of each proxy name a container is handed: the one
+#: curl honours and site documentation hands out.
 _LOWERCASE_PROXY_NAMES = tuple(name.lower() for name in PROXY_ENV_NAMES)
 
 
-def _warn_lowercase_proxy_names(repo_root: Path | str, config: dict) -> list[tuple[str, str]]:
-    """Warn (never rewrite) when the chain spells a proxy name the web stack cannot see.
+def _warn_lowercase_proxy_names(repo_root: Path | str) -> list[tuple[str, str]]:
+    """Warn (never rewrite) when the chain spells a proxy name only in lowercase.
 
-    Every container in the web-terminal stack, the login service and each
-    per-user terminal, is handed ``HTTP_PROXY``, ``HTTPS_PROXY`` and
-    ``NO_PROXY`` from the chain, each under that name and its lowercase twin,
-    both interpolated from the UPPERCASE name. Neither reads the chain
-    wholesale: the login service's ``env_file`` is ``.env.auth``, and a
-    terminal's is ``.env.users``, a closed allowlist. A value the chain holds
-    only under the lowercase name therefore reaches no container of the stack
-    under either spelling, and nothing notices: the stack starts, the health
-    check is green, and the outbound calls fail. ``no_proxy`` is the sharp case:
-    a lowercase bypass list beside an uppercase proxy hands a container a proxy
-    with no exceptions, and an on-site host is then asked for through a relay
-    that refuses internal addresses.
+    Every container the deployment starts is handed ``HTTP_PROXY``,
+    ``HTTPS_PROXY`` and ``NO_PROXY`` from the chain, each under that name and
+    its lowercase twin, both interpolated from the UPPERCASE name
+    (:mod:`osprey.deployment.proxy_env`). A value the chain holds only under
+    the lowercase name therefore reaches no container that does not read the
+    chain wholesale, the login service and every per-user terminal among them,
+    and nothing notices: the stack starts, the health check is green, and the
+    outbound calls fail. ``no_proxy`` is the sharp case: a lowercase bypass
+    list beside an uppercase proxy hands a container a proxy with no
+    exceptions, and an on-site host is then asked for through a relay that
+    refuses internal addresses.
 
     Reading the lowercase names from the chain as well is not the fix: two
     chain names for one setting can disagree, and one container would then be
@@ -3553,20 +3588,15 @@ def _warn_lowercase_proxy_names(repo_root: Path | str, config: dict) -> list[tup
 
     Advisory, and the value is left as written, on the same grounds as
     ``_warn_on_invalid_proxy_env`` in the resolver: a rename the operator did
-    not make would surprise every other consumer of the name. Scoped to a
-    deployment that renders the web-terminal stack, because that is where this
-    passthrough is the only delivery. **Names only, never values.**
+    not make would surprise every other consumer of the name. **Names only,
+    never values.**
 
     :param repo_root: The deployment repo holding the chain.
-    :param config: The rendered config, for the web-terminal gate.
     :return: ``(file, name)`` per lowercase name holding a value whose
         uppercase twin holds none anywhere in the chain, naming the file that
         set it (the local file when both do, since that is the line that wins).
         Empty when there is nothing to say.
     """
-    if not _web_terminals_enabled(config):
-        return []
-
     root = Path(repo_root).expanduser().absolute()
     shared_path = root / ENV_SHARED_FILENAME
     local_path = root / COMPOSE_ENV_FILENAME
@@ -3581,11 +3611,11 @@ def _warn_lowercase_proxy_names(repo_root: Path | str, config: dict) -> list[tup
         where = COMPOSE_ENV_FILENAME if lower in local else ENV_SHARED_FILENAME
         findings.append((where, lower))
         logger.warning(
-            "%s sets %s, and nothing in the chain gives %s a value. The web-terminal "
-            "stack is handed each proxy setting under both spellings, taken from the "
-            "uppercase name only, so its outbound fetches will not see this value: the "
-            "stack will start, and every call that needs the proxy will fail. Rename it "
-            "to %s. The value is left as written.",
+            "%s sets %s, and nothing in the chain gives %s a value. Every container "
+            "is handed each proxy setting under both spellings, taken from the "
+            "uppercase name only, so a container that does not read the chain itself "
+            "will not see this value: the stack will start, and every call that needs "
+            "the proxy will fail. Rename it to %s. The value is left as written.",
             where,
             lower,
             lower.upper(),
@@ -3825,8 +3855,9 @@ def _preflight_env_chain_drift(compose_files: list[str], repo_root: Path | str) 
     """Refuse the deploy when the chain on disk is not the chain that was rendered.
 
     Membership is a **build-time** decision. The rendered documents name the
-    chain files that existed when the project was built — in the worker's
-    ``env_file:`` list, and in what the interpolation delivery was shaped for —
+    chain files that existed when the project was built — in the ``env_file:``
+    list of every service that lists the chain, and in what the interpolation
+    delivery was shaped for —
     so a file added or removed afterwards changes nothing about what the stack
     reads. Adding ``.env.shared`` to a repo built without one does not put its
     values into the containers; removing it from a repo built with one points a
@@ -4781,19 +4812,23 @@ def _archiver_store_deployed(config: dict) -> bool:
     below: a project that reads a store someone *else* runs (an attached
     facility project, which sets ``va_archiver.host``) must never have its
     history seeded or reseeded by a local deploy.
+
+    A deployment that states it keeps no history (``archiver.type:
+    no_archiver``) has no archiver store: a ``mongodb`` service it deploys is
+    there for another database, and is started with the stack and never seeded.
     """
-    return _ARCHIVER_STORE_SERVICE in (config.get("deployed_services") or [])
+    return bool(archiver_store_deployed(config))
 
 
 def _preflight_archiver_pymongo(config: dict) -> None:
     """Abort a store-deploying run that cannot talk to the store it deploys.
 
     pymongo is a core dependency, but an environment can still be missing it —
-    a partial install, a stale venv — and without it the seeder cannot run. The
-    only place that would otherwise become visible is minutes later, after the
-    project image has been built and the store container is already up. Checking
-    here, beside the token mint, turns that into an immediate error naming the
-    install.
+    a partial install, a stale venv — and without it this process cannot read
+    the store's seed manifest, which is how a start decides whether the store
+    needs seeding. The only place that would otherwise become visible is after
+    the store container is already up. Checking here, beside the token mint,
+    turns that into an immediate error naming the install.
 
     The reason names ``sys.executable`` rather than only the package, because
     the environment is the whole confusion: see
@@ -4811,7 +4846,7 @@ def _preflight_archiver_pymongo(config: dict) -> None:
         raise ArchiverClientMissingError(
             reason=(
                 "This project deploys the archiver store (services.mongodb), and "
-                "OSPREY seeds its history from this process — "
+                "OSPREY reads the store's seed manifest from this process — "
                 f"{sys.executable} — not from the project's build/.venv and not "
                 "in the project image. pymongo is not importable there. A "
                 "`dependencies:` entry in the build profile installs it into "
@@ -4824,40 +4859,32 @@ def _preflight_archiver_pymongo(config: dict) -> None:
         ) from exc
 
 
-def _archiver_seed_inputs(config: dict, project_dir: Path):
-    """The archive composite one base seed is built from.
+def _archive_seed_state(
+    config: dict, project_dir: Path
+) -> tuple[list[str], list[str], float | None]:
+    """What a base seed is decided and requested from, read without a model.
 
-    Every import here is function-local. The seeder pulls in numpy and the
-    simulation package, and hoisting either into this module's import path would
-    put a scientific-stack import on every deploy-verb invocation, archiver
-    or not.
+    The channel set is the render's simulator view's, the same view the Virtual
+    Accelerator serves, so the seeded history covers precisely the channels the
+    live half serves; it is the set the archive composite archives, read here
+    from the view alone. The active set and anchor are the ones the scenario
+    state file records. That file lives outside the render the archive job
+    reads, so they are resolved here and stated in the job's request.
 
-    The channel set and every value come from the render's simulator view, the
-    same view the Virtual Accelerator serves, so the seeded history covers
-    precisely the channels the live half serves and holds what it serves at
-    each instant. The composite is built at the active set and anchor the
-    scenario state file records. A render with no simulator view is a refusal:
-    a seed of a namespace the deployment does not serve is indistinguishable,
-    in the archive, from history.
+    A render with no simulator view is a refusal: a seed of a namespace the
+    deployment does not serve is indistinguishable, in the archive, from
+    history.
 
-    The store is the virtual accelerator's own past on every deployment. A
-    live stand-in built beside the simulator is shown the facility's archive,
-    never this store, so nothing about it reaches the seed. A monitor the
-    served lattice computes is centred on the orbit its physics model solves,
-    because the composite reads each physics channel's held value from that
-    model.
-
-    :returns: The archive composite
-        (:class:`~osprey_connectors.simulation.archive.ArchiveComposite`); the
-        caller closes it.
+    :returns: The archived channel addresses, sorted; the active scenario
+        names; and the anchor in epoch seconds, ``None`` when no set was ever
+        activated.
     :raises RuntimeError: The render carries no simulator view.
     :raises ViewSchemaError: The render's view is from an older build.
     """
     from osprey.simulation.apply import persisted_scenario_anchor
-    from osprey_connectors.simulation.archive import build
+    from osprey.simulation.targets import HISTORY_TARGET, target_state_dir
     from osprey_connectors.simulation.state import read_active_state
-    from osprey_connectors.simulation.view import SimulatorView
-    from osprey_connectors.workspace import resolve_simulation_state_dir
+    from osprey_connectors.simulation.view import BEHAVIOURS_FILE, SimulatorView
 
     view = SimulatorView.find(project_dir)
     if view is None:
@@ -4866,12 +4893,291 @@ def _archiver_seed_inputs(config: dict, project_dir: Path):
             f"{SimulatorView.path_for_project(project_dir)}. "
             "Run `osprey build`; the seed never invents a namespace."
         )
-    names, _ = read_active_state(resolve_simulation_state_dir(config, project_dir))
+    names, _ = read_active_state(target_state_dir(config, project_dir, HISTORY_TARGET))
     anchor = persisted_scenario_anchor(config, project_dir)
-    return build(view, names, anchor_s=None if anchor is None else anchor.timestamp())
+    # The archive composite leaves out a channel whose seed states `counts`:
+    # the posts it counts are of the running simulation, not of its history.
+    seeds = view.document(BEHAVIOURS_FILE)["behaviours"]
+    addresses = sorted(
+        address for address in view.channels() if "counts" not in (seeds.get(address) or {})
+    )
+    return addresses, list(names), None if anchor is None else anchor.timestamp()
 
 
-def _reapply_active_scenarios(config: dict, project_dir: Path) -> None:
+def _va_image_build_services(
+    compose_files: Sequence[str | Path], repo_root: Path | str, env: Mapping[str, str]
+) -> dict[str, tuple[str, str]]:
+    """The compose services whose build produces the image the archive job runs.
+
+    The job runs the image ``OSPREY_VA_IMAGE`` names, or the rendered default
+    of the virtual accelerator's own ``image:`` line. A service builds that
+    image when its line reads the same variable, it carries a ``build:`` block
+    and no override holds it out of the build
+    (:func:`_compose_build_selection`).
+
+    :returns: Each such service with the image its build tags and the compose
+        file that defines it, in ``-f`` then document order.
+    """
+    root = Path(repo_root)
+    selection = _compose_build_selection(compose_files, root, env)
+    builders: dict[str, tuple[str, str]] = {}
+    for compose_file in compose_files:
+        path = Path(compose_file)
+        services = rendered_compose_services(path if path.is_absolute() else root / path)
+        for name, service in (services or {}).items():
+            line = service.get("image") if isinstance(service, Mapping) else None
+            match = _IMAGE_OVERRIDE_LINE.fullmatch(line) if isinstance(line, str) else None
+            if (
+                match is not None
+                and match["name"] == _VA_IMAGE_VAR
+                and str(name) in selection.build
+            ):
+                builders.setdefault(str(name), (match["default"], str(compose_file)))
+    return builders
+
+
+class _DeployArchiveJob:
+    """The archive job of one deployment, as a start or a host verb runs it.
+
+    Called with a request, it returns the job's result
+    (:func:`~osprey.deployment.archive_job.run_archive_job`). What an
+    operation needs decides its invocation: the plots run over the job's own
+    compose file and need nothing of the deployment running; the seed and the
+    rewrite run over the deployment's files too, on the store's network.
+
+    The job depends on the virtual accelerator's image and on nothing else, so
+    the first run makes sure the host holds that image, by the rule a start's
+    own build follows: ``--dev`` builds it, because the image has to carry the
+    wheel just baked, and anything else builds it only when the host does not
+    hold it, as compose's build-on-up would. A deployment that runs a virtual
+    accelerator container has compose build it from the context its render
+    staged; one that runs none has the same recipe built outside compose
+    (:func:`~osprey.deployment.engine_image.build_va_image`). A host whose
+    images arrive prebuilt builds nothing, and neither does a deployment whose
+    ``OSPREY_VA_IMAGE`` names another image, or one that declares engine
+    packages and runs no container: ``osprey build`` made that image.
+    """
+
+    def __init__(
+        self,
+        config: dict,
+        compose_files: Sequence[str],
+        job_file: str,
+        env: Mapping[str, str],
+        project_dir: Path,
+        provider: ComposeProvider | None,
+        dev_mode: bool = False,
+    ) -> None:
+        self._dev_mode = dev_mode
+        self._config = config
+        self._compose_files = list(compose_files)
+        self._env = env
+        self._project_dir = project_dir
+        self._job_file = job_file
+        self._provider = provider
+        self._run_env = runtime_env(config, {**env, **compose_provider_env(provider, project_dir)})
+        self._image_ready = False
+
+    def _base_cmd(self, files: Sequence[str]) -> list[str]:
+        """The compose argv base over *files*.
+
+        Resolved at each run rather than when the start begins: building it
+        writes the provider-shaped files an invocation reads, which a start
+        that never runs the job has no use for.
+        """
+        env_file_args = (
+            _env_file_args(self._project_dir, self._provider)
+            if (self._project_dir / COMPOSE_ENV_FILENAME).exists()
+            else []
+        )
+        return compose_base_cmd(
+            get_runtime_command(self._config),
+            files,
+            self._project_dir,
+            env_file_args,
+            self._provider,
+        )
+
+    def __call__(
+        self,
+        request: Mapping[str, Any],
+        *,
+        on_progress: Callable[[Mapping[str, Any]], None] | None = None,
+    ) -> dict[str, Any]:
+        from osprey.deployment.archive_job import (
+            ArchiveJobInvocation,
+            needs_store,
+            run_archive_job,
+        )
+
+        self.ensure_image()
+        files = [*self._compose_files, self._job_file] if needs_store(request) else [self._job_file]
+        invocation = ArchiveJobInvocation(
+            tuple(self._base_cmd(files)), self._run_env, self._project_dir
+        )
+        return run_archive_job(invocation, request, on_progress=on_progress)
+
+    def ensure_image(self) -> None:
+        """Make sure the host holds the image the job runs, once per job.
+
+        Every run does this first. A caller that has something to undo around a
+        run calls it ahead of that, so a build that fails has disturbed nothing.
+        """
+        if self._image_ready:
+            return
+        self._build_image()
+        # Only once the build has gone through: a run that could not build
+        # leaves the next run to try again.
+        self._image_ready = True
+
+    def _build_image(self) -> None:
+        """Build the image the job runs, when this deployment is the one that builds it."""
+        from osprey.deployment.engine_image import ENGINE_RECORD_FILE, build_va_image
+
+        if _resolve_prebuilt_images(self._config):
+            return
+        root = self._project_dir
+        services = rendered_compose_services(root / self._job_file) or {}
+        lines = [
+            service.get("image") for service in services.values() if isinstance(service, Mapping)
+        ]
+        match = next(
+            (
+                m
+                for line in lines
+                if isinstance(line, str) and (m := _IMAGE_OVERRIDE_LINE.fullmatch(line))
+            ),
+            None,
+        )
+        if match is None or match["name"] != _VA_IMAGE_VAR:
+            return
+        image = match["default"]
+        named = self._env.get(_VA_IMAGE_VAR) or merge_chain(root).get(_VA_IMAGE_VAR) or ""
+        if named and named != image:
+            return
+        runtime = get_runtime_command(self._config)[0]
+        if not self._dev_mode and get_image_id(runtime, image, self._run_env) is not None:
+            return
+
+        builders = {
+            service: defined_in
+            for service, (built, defined_in) in _va_image_build_services(
+                self._compose_files, root, self._env
+            ).items()
+            if built == image
+        }
+        if not builders:
+            # No container of this deployment builds the image. One that
+            # declares engine packages had `osprey build` make it.
+            if (root / BUILD_DIRNAME / ENGINE_RECORD_FILE).exists():
+                return
+            build_va_image(root, self._config, dev_mode=self._dev_mode)
+            _report_step("virtual accelerator image built for the archive job")
+            return
+
+        # Over the files that define the builders alone: the build reads their
+        # context and args, and nothing of the rest of the deployment has to
+        # be in a state compose accepts.
+        build_files = list(dict.fromkeys(builders.values()))
+        build_cmd = self._base_cmd(build_files) + ["build", *builders]
+        logger.debug(f"Running command:\n    {' '.join(build_cmd)}")
+        # The context holds the site CA only while a build reads it; a start
+        # stages it again ahead of its own builds.
+        stage_service_site_ca(self._config, self._compose_files, root)
+        try:
+            with (report := compose_build_step_reporter()):
+                run_image_build(
+                    build_cmd,
+                    functools.partial(
+                        run_captured,
+                        env=self._run_env,
+                        spool_name="compose-build-archive-job",
+                        repo_root=root,
+                        on_line=report,
+                    ),
+                )
+        finally:
+            clear_staged_service_site_ca(self._compose_files, root)
+        _report_step("virtual accelerator image built for the archive job")
+
+
+def _deploy_archive_job(
+    config: dict,
+    compose_files: Sequence[str],
+    env: Mapping[str, str],
+    project_dir: Path,
+    provider: ComposeProvider | None,
+    dev_mode: bool = False,
+) -> _DeployArchiveJob | None:
+    """The archive job of this start, or ``None`` when its render holds none.
+
+    :param config: Raw deploy config.
+    :param compose_files: The compose files this start hands to compose.
+    :param env: The environment the start hands compose.
+    :param project_dir: The deployment repo root.
+    :param provider: The compose provider this start resolved.
+    :param dev_mode: Whether ``--dev`` was passed.
+    """
+    from osprey.deployment.archive_job import archive_job_compose_file
+
+    job_file = archive_job_compose_file(config, project_dir)
+    if job_file is None:
+        return None
+    return _DeployArchiveJob(
+        config, compose_files, job_file, env, project_dir, provider, dev_mode=dev_mode
+    )
+
+
+def _with_archive_job_file(
+    config: Mapping[str, Any], compose_files: Sequence[str], repo_root: Path | str
+) -> list[str]:
+    """``compose_files`` and, when the render holds one, the archive job's own file."""
+    from osprey.deployment.archive_job import archive_job_compose_file
+
+    job_file = archive_job_compose_file(config, repo_root)
+    return [*compose_files, *([job_file] if job_file else [])]
+
+
+def project_archive_job(project_dir: Path | str, config: Mapping[str, Any]) -> _DeployArchiveJob:
+    """The archive job of a built project, started through its own compose invocation.
+
+    For a verb that holds only a deployment's repo root and its as-built
+    config, ``osprey sim apply`` among them. The invocation is built from what
+    the build left in ``build/``, shaped for the compose provider of the runtime
+    the config names, exactly as a start's is. The image is built only when the
+    host does not hold it; a start is what bakes a ``--dev`` wheel into it.
+
+    :param project_dir: The deployment repo root.
+    :param config: The deployment's as-built config.
+    :returns: The job: called with a request, it returns the job's result.
+    :raises ArchiveJobError: The render holds no archive job.
+    """
+    from osprey.deployment.archive_job import ArchiveJobError, archive_job_compose_file
+
+    root = Path(project_dir)
+    config = dict(config)
+    job_file = archive_job_compose_file(config, root)
+    if job_file is None:
+        raise ArchiveJobError(
+            f"The render in {root / BUILD_DIRNAME} holds no archive job. The job does the "
+            "work that takes the machine's model, in the virtual accelerator's image, and "
+            "`osprey build` renders it wherever a deployment has work for it: a store it "
+            "runs, or a session history that declares a plot.\n"
+            "Run `osprey build`, then `osprey up`, in the deployment that runs the store."
+        )
+    return _DeployArchiveJob(
+        config,
+        as_built_compose_files(config, root),
+        job_file,
+        dict(os.environ),
+        root,
+        _compose_provider(config),
+    )
+
+
+def _reapply_active_scenarios(
+    config: dict, project_dir: Path, archive_job: _DeployArchiveJob
+) -> None:
     """Re-apply the active scenario set onto a freshly rebuilt base.
 
     A reseed rewrites the whole base series, which erases the event windows the
@@ -4882,9 +5188,11 @@ def _reapply_active_scenarios(config: dict, project_dir: Path) -> None:
     The set is the one the scenario state file records, re-applied at the anchor
     it records. A render with no simulator view has no scenarios to re-apply.
 
-    The logbook is deliberately left alone: a knob change rebuilds the archive,
-    not the narrative, and purging ARIEL's entries here would destroy history
-    this deploy was never asked to touch.
+    The base was just rebuilt here, so only the set's event windows are
+    rewritten onto it. The logbook and the past sessions are deliberately left
+    alone: a knob change rebuilds the archive, not the narrative, and purging
+    ARIEL's entries here would destroy history this deploy was never asked to
+    touch.
 
     A failure here is not recoverable by retrying the deploy, and the error says
     so. By this point the seeder has written the manifest, so the next
@@ -4894,6 +5202,7 @@ def _reapply_active_scenarios(config: dict, project_dir: Path) -> None:
     multi-minute seed to redo work that succeeded. The one step that failed is
     the one the operator is told to re-run.
 
+    :param archive_job: This start's archive job, which rewrites the windows.
     :raises RuntimeError: if the re-apply fails, naming the command that fixes it.
     """
     from osprey.simulation.apply import (
@@ -4901,15 +5210,15 @@ def _reapply_active_scenarios(config: dict, project_dir: Path) -> None:
         persisted_scenario_anchor,
         view_scenarios,
     )
+    from osprey.simulation.targets import HISTORY_TARGET, target_state_dir
     from osprey_connectors.simulation.state import read_active_state, resolve_active_scenarios
-    from osprey_connectors.workspace import resolve_simulation_state_dir
 
     if view_scenarios(project_dir) is None:
         logger.debug("No simulator view in this project; no scenarios to re-apply after the reseed")
         return
 
     names = resolve_active_scenarios(
-        read_active_state(resolve_simulation_state_dir(config, project_dir))[0]
+        read_active_state(target_state_dir(config, project_dir, HISTORY_TARGET))[0]
     )
     # The anchor the running world is already on: re-anchoring here would slide
     # the live VA's events, the logbook and the archive's windows to a T0 nobody
@@ -4920,8 +5229,11 @@ def _reapply_active_scenarios(config: dict, project_dir: Path) -> None:
             project_dir,
             names,
             seed_logbook=False,
+            seed_sessions=False,
+            rebuild=False,
             now=anchor,
             store_deadline_s=_ARIEL_STORE_DEADLINE_S,
+            archive_job=archive_job,
         )
     except Exception as exc:
         # `nominal` leads the set and is implicit, so the recovery command names
@@ -4954,9 +5266,9 @@ def _wait_for_archiver_store(
     """Block until the staged store answers, or fail with what it was asked.
 
     The compose healthcheck already gates the recorder on the same condition;
-    this is the host side of it, and it probes with the credentials the seeder is
-    about to use — so an authentication failure surfaces here, with the variable
-    named, rather than as an unexplained seeding error.
+    this is the host side of it, and it probes with the password the archive job
+    is about to be handed — so an authentication failure surfaces here, with the
+    variable named, rather than as an unexplained seeding error.
 
     :param collection: The archive collection, for its client.
     :param deadline: :func:`time.monotonic` instant to give up at.
@@ -5024,26 +5336,26 @@ def _wait_for_archiver_store(
 
 
 def _seed_progress_reporter():
-    """A :func:`~osprey_connectors.simulation.archive.seed_base` progress callback.
+    """A callback for the progress events of the archive job's base seed.
 
     Each firing becomes a step line under the verb's open phase, so a first
     deploy's multi-minute seed reports as it goes instead of stalling silently.
-    Rate-limited rather than per-chunk: the callback fires once per chunk, which
-    on a large archive is many times a second, and the point is to prove the step
-    is moving — not to narrate every insert. The channel count and the seeded
-    span are fixed for the run and already announced before seeding starts, so
-    the line carries the one quantity that grows.
+    Rate-limited rather than per-event: the job reports far more often than a
+    deploy log wants, and the point is to prove the step is moving — not to
+    narrate every insert. The channel count and the seeded span are fixed for
+    the run and already announced before seeding starts, so the line carries
+    the one quantity that grows.
     """
     last = [time.monotonic()]
 
-    def report(seed_report) -> None:
+    def report(event: Mapping[str, Any]) -> None:
         now = time.monotonic()
         if now - last[0] < _ARCHIVER_PROGRESS_INTERVAL_S:
             return
         last[0] = now
         _report_step(
-            f"seeding archive: {seed_report.documents:,} documents written "
-            f"across {seed_report.channels:,} channels"
+            f"seeding archive: {int(event['documents']):,} documents written "
+            f"across {int(event['channels']):,} channels"
         )
 
     return report
@@ -5052,15 +5364,17 @@ def _seed_progress_reporter():
 def _archiver_store_connection(config: dict, project_dir: Path) -> dict | None:
     """Connection parameters for the store this deploy is bringing up.
 
-    Delegates to :func:`~osprey.simulation.apply.archiver_store_connection` so the
-    deploy-time seeder and ``osprey sim apply`` open one store the same way, then
+    What this process opens the store with, to wait for it and to read its seed
+    manifest. Delegates to :func:`~osprey.simulation.apply.archiver_store_connection`
+    so a start and ``osprey sim apply`` resolve one store the same way, then
     fills in the one difference between the two callers. ``sim apply`` reads the
     password from the project ``.env`` and never from the ambient environment,
     because it is routinely run from somewhere else and must not pick up a
     foreign deployment's credential. ``osprey up`` is the process that hands
     compose its environment: when the password is exported rather than written to
-    ``.env``, the exported value is what the store container is created with, so
-    it is also what the seeder must authenticate with.
+    ``.env``, the exported value is what the store container is created with and
+    what the archive job's container is handed, so it is also what this process
+    must authenticate with.
 
     :returns: The parameters, or ``None`` when the project declares no connection
         block for the store it deploys — nothing can be seeded, and saying so is
@@ -5085,16 +5399,23 @@ def _stage_archiver_store(
     keep_base=False,
     provider=None,
     scenarios_activated=False,
+    archive_job=None,
 ) -> None:
-    """Start the archiver store on its own and seed its base history.
+    """Start the archiver store on its own and have its base history seeded.
 
     Staged ahead of the full bring-up for one reason: the recorder writes into a
     collection the seeder creates, with the indexes and the compressor the seeder
     chooses. Starting both at once would race the collection into existence with
     whatever options the first writer happened to imply.
 
-    What happens depends on what the store's seed manifest says about the knobs
-    now in force:
+    This process orchestrates and the archive job does the work. Every seeded
+    value is read from the deployment's model, whose engine is installed in the
+    virtual accelerator's image alone, so the seed and the scenario rewrite run
+    there (:mod:`osprey.simulation.archive_job`). What is decided here needs no
+    model: the store's seed manifest is compared with the fingerprint of the
+    knobs now in force, over the channel set the simulator view lists.
+
+    What happens depends on what that comparison says:
 
     * **match** — the store already holds the archive this profile describes.
       Nothing is written, and the deploy continues immediately.
@@ -5114,6 +5435,7 @@ def _stage_archiver_store(
     absent path lets run into a collection being dropped underneath it. Stopping
     a service that was never started is a no-op, and neither deploy branch needs
     anything undone afterwards: the full ``up`` that follows starts it again.
+    The quiesce is this process's step and the drop is the job's, in that order.
 
     :param config: Raw deploy config.
     :param compose_files: Rendered compose file paths for this deploy.
@@ -5125,16 +5447,19 @@ def _stage_archiver_store(
         docker shape.
     :param scenarios_activated: Whether this deploy just activated the
         ``simulation.default_scenarios`` set (see :func:`_activate_default_scenarios`).
-    :raises RuntimeError: if the store cannot be reached or authenticated.
+    :param archive_job: This start's archive job (:func:`_deploy_archive_job`);
+        ``None`` resolves it here.
+    :raises RuntimeError: if the store cannot be reached or authenticated, the
+        render holds no archive job, or the job fails.
     """
-    from osprey.simulation.apply import archiver_collection
+    from osprey.simulation.apply import archive_compression, archiver_collection
+    from osprey.simulation.archive_job import seed_base_request
     from osprey_connectors.simulation.archive import (
         SeedKnobs,
+        SeedReport,
         SeedState,
         compare_fingerprint,
-        seed_base,
         seed_fingerprint,
-        waveform_collection,
     )
 
     store = _archiver_store_connection(config, project_dir)
@@ -5151,10 +5476,19 @@ def _stage_archiver_store(
             f"neither in {project_dir / '.env'} nor in this environment, so the seeder "
             "cannot authenticate against the store it is about to start."
         )
+    if archive_job is None:
+        archive_job = _deploy_archive_job(config, compose_files, env, project_dir, provider)
+    if archive_job is None:
+        raise RuntimeError(
+            "This project deploys the archiver store, but its render holds no archive job, "
+            "which seeds the store's history in the virtual accelerator's image. Run "
+            "`osprey build`, then re-run `osprey up`."
+        )
 
     knobs = SeedKnobs.from_config(config)
-    services = config.get("services") or {}
-    compression = str((services.get(_ARCHIVER_STORE_SERVICE) or {}).get("compression") or "zstd")
+    compression = archive_compression(config)
+    addresses, names, anchor_s = _archive_seed_state(config, project_dir)
+    fingerprint = seed_fingerprint(knobs, addresses, compression=compression)
 
     run_env = runtime_env(config, {**env, **compose_provider_env(provider, project_dir)})
     # The invocation contract, same as _start_stack: one provider-shaped base,
@@ -5175,97 +5509,108 @@ def _stage_archiver_store(
     up_cmd = base_cmd + ["up", "-d", _ARCHIVER_STORE_SERVICE]
     logger.debug(f"Running command:\n    {' '.join(up_cmd)}")
     with watched_compose_up(up_cmd, config=config, env=run_env) as bounds:
-        run_captured(
-            up_cmd, env=run_env, spool_name="archiver-store-up", repo_root=project_dir, **bounds
+        run_pulling(
+            up_cmd,
+            functools.partial(
+                run_captured,
+                env=run_env,
+                spool_name="archiver-store-up",
+                repo_root=project_dir,
+                **bounds,
+            ),
+            timeout=bounds.get("timeout"),
         )
     _report_step("archiver store started")
 
-    # Assembled while the store boots, and before the health budget starts: this
-    # builds the archive composite, one solve per physics model, and charging
-    # that time against the store's start-up allowance would make a slow solve
-    # look like an unreachable server.
-    with _archiver_seed_inputs(config, project_dir) as archive:
-        fingerprint = seed_fingerprint(knobs, archive.addresses, compression=compression)
+    store_hint = f"{store['username']}@{store['host']}:{store['port']}"
+    with archiver_collection(store) as collection:
+        _wait_for_archiver_store(
+            collection, time.monotonic() + _ARCHIVER_HEALTH_TIMEOUT_S, store_hint
+        )
+        comparison = compare_fingerprint(collection, fingerprint)
 
-        store_hint = f"{store['username']}@{store['host']}:{store['port']}"
-        with archiver_collection(store) as collection:
-            _wait_for_archiver_store(
-                collection, time.monotonic() + _ARCHIVER_HEALTH_TIMEOUT_S, store_hint
+    if comparison.state is SeedState.MATCH:
+        _report_step("archive already seeded, skipping the base seed")
+        if scenarios_activated:
+            _reapply_active_scenarios(config, project_dir, archive_job)
+        return
+
+    if comparison.state is SeedState.MISMATCH:
+        _report_knob_diff(comparison)
+        if keep_base:
+            logger.warning(
+                "Keeping the existing base (--keep-archiver-base). The stored history "
+                "still describes the OLD knobs, so archiver reads will not match what "
+                "this profile declares."
             )
-            comparison = compare_fingerprint(collection, fingerprint)
+            return
+        _report_fact(
+            "Rebuilding the base series. Recorded history is discarded with it. The "
+            "recorder's samples share the collection being dropped. Pass "
+            "--keep-archiver-base to skip this."
+        )
 
-            if comparison.state is SeedState.MATCH:
-                _report_step("archive already seeded, skipping the base seed")
-                if scenarios_activated:
-                    # Rare enough (once per deployment) that holding this idle
-                    # client across the rewrite costs nothing worth restructuring for.
-                    _reapply_active_scenarios(config, project_dir)
-                return
+    # The image the job runs, before the recorder is stopped for it: a build
+    # that fails leaves the recorder writing into the store it had.
+    archive_job.ensure_image()
 
-            if comparison.state is SeedState.MISMATCH:
-                _report_knob_diff(comparison)
-                if keep_base:
-                    logger.warning(
-                        "Keeping the existing base (--keep-archiver-base). The stored history "
-                        "still describes the OLD knobs, so archiver reads will not match what "
-                        "this profile declares."
-                    )
-                    return
-                _report_fact(
-                    "Rebuilding the base series. Recorded history is discarded with it. The "
-                    "recorder's samples share the collection being dropped. Pass "
-                    "--keep-archiver-base to skip this."
-                )
-
-            if _ARCHIVER_RECORDER_DEPLOY_NAME in (config.get("deployed_services") or []):
-                stop_cmd = base_cmd + ["stop", _ARCHIVER_RECORDER_SERVICE]
-                logger.debug(f"Running command:\n    {' '.join(stop_cmd)}")
-                quiesce = run_captured(
-                    stop_cmd,
-                    env=run_env,
-                    spool_name="archiver-recorder-stop",
-                    repo_root=project_dir,
-                    check=False,
-                )
-                _report_step("archiver recorder quiesced")
-                # Not fatal — the rebuild is still the right thing to do — but a
-                # recorder that would not stop is writing into the collection about
-                # to be dropped, so the breach of the quiesce invariant has to be
-                # visible rather than swallowed by a return code nobody reads.
-                if quiesce.returncode != 0:
-                    logger.warning(
-                        f"Could not stop `{_ARCHIVER_RECORDER_SERVICE}` (exit "
-                        f"{quiesce.returncode}). If it is still running it may write "
-                        "samples into the collection being rebuilt; check "
-                        "`osprey status` if the reseeded archive looks wrong."
-                    )
-
-            # Both collections, still inside the quiesce: the recorder writes traces
-            # into the waveform sibling as well, and a base rebuilt beside a stale
-            # waveform history would serve two worlds.
-            collection.drop()
-            waveform_store = {**store, "collection": waveform_collection(store["collection"])}
-            with archiver_collection(waveform_store) as waveforms:
-                waveforms.drop()
-            # Before the work, not after it: this is the only warning an operator
-            # gets that the next thing to happen is measured in minutes.
-            _report_step(
-                f"seeding the archive base: {len(archive.addresses):,} channels over "
-                f"{knobs.retention_days} days (minutes on a first deploy)"
+    if _ARCHIVER_RECORDER_DEPLOY_NAME in (config.get("deployed_services") or []):
+        stop_cmd = base_cmd + ["stop", _ARCHIVER_RECORDER_SERVICE]
+        logger.debug(f"Running command:\n    {' '.join(stop_cmd)}")
+        quiesce = run_captured(
+            stop_cmd,
+            env=run_env,
+            spool_name="archiver-recorder-stop",
+            repo_root=project_dir,
+            check=False,
+        )
+        _report_step("archiver recorder quiesced")
+        # Not fatal — the rebuild is still the right thing to do — but a
+        # recorder that would not stop is writing into the collection about
+        # to be dropped, so the breach of the quiesce invariant has to be
+        # visible rather than swallowed by a return code nobody reads.
+        if quiesce.returncode != 0:
+            logger.warning(
+                f"Could not stop `{_ARCHIVER_RECORDER_SERVICE}` (exit "
+                f"{quiesce.returncode}). If it is still running it may write "
+                "samples into the collection being rebuilt; check "
+                "`osprey status` if the reseeded archive looks wrong."
             )
-            report = seed_base(
-                collection,
-                archive,
-                knobs,
-                t0=datetime.now(UTC),
-                compression=compression,
-                progress=_seed_progress_reporter(),
-            )
-            _report_step(f"archive base: {report.describe()}")
 
-    # Outside the store connection: re-applying opens its own, and holding this
-    # one across it would keep an idle client alive for the whole rewrite.
-    _reapply_active_scenarios(config, project_dir)
+    # Before the work, not after it: this is the only warning an operator
+    # gets that the next thing to happen is measured in minutes.
+    _report_step(
+        f"seeding the archive base: {len(addresses):,} channels over "
+        f"{knobs.retention_days} days (minutes on a first deploy)"
+    )
+    # Still inside the quiesce: the job drops both collections, the samples and
+    # their waveform sibling, and writes the base and then its manifest.
+    seeded = archive_job(
+        seed_base_request(
+            names,
+            anchor_s,
+            t0=datetime.now(UTC),
+            knobs=dataclasses.asdict(knobs),
+            compression=compression,
+        ),
+        on_progress=_seed_progress_reporter(),
+    )
+    report = SeedReport(
+        documents=int(seeded["documents"]),
+        channels=int(seeded["channels"]),
+        start=_utc_instant(seeded.get("start_s")),
+        end=_utc_instant(seeded.get("end_s")),
+        elapsed_s=float(seeded["elapsed_s"]),
+        chunks=int(seeded["chunks"]),
+    )
+    _report_step(f"archive base: {report.describe()}")
+
+    _reapply_active_scenarios(config, project_dir, archive_job)
+
+
+def _utc_instant(epoch_s: float | None) -> datetime | None:
+    """An instant the archive job reported in epoch seconds, as a UTC datetime."""
+    return None if epoch_s is None else datetime.fromtimestamp(float(epoch_s), UTC)
 
 
 # ---------------------------------------------------------------------------
@@ -5444,8 +5789,16 @@ def _stage_ariel_store(
     up_cmd = base_cmd + ["up", "-d", _ARIEL_STORE_SERVICE]
     logger.debug(f"Running command:\n    {' '.join(up_cmd)}")
     with watched_compose_up(up_cmd, config=config, env=run_env) as bounds:
-        run_captured(
-            up_cmd, env=run_env, spool_name="ariel-store-up", repo_root=project_dir, **bounds
+        run_pulling(
+            up_cmd,
+            functools.partial(
+                run_captured,
+                env=run_env,
+                spool_name="ariel-store-up",
+                repo_root=project_dir,
+                **bounds,
+            ),
+            timeout=bounds.get("timeout"),
         )
     _report_step("ARIEL store started")
 
@@ -5490,23 +5843,78 @@ def _stage_ariel_store(
         )
 
 
-def _activate_default_scenarios(config: dict, project_dir: Path) -> tuple[str, ...]:
+def _draws_session_plots(config: dict, project_dir: Path) -> bool:
+    """Whether this start's default activation lays down a session history with a plot.
+
+    ``False`` for defaults that cannot be read: the activation refuses those
+    itself, and reports why.
+    """
+    from osprey.simulation.apply import default_set_draws_plots
+
+    try:
+        return default_set_draws_plots(config, project_dir)
+    except Exception:
+        return False
+
+
+def _activate_default_scenarios(
+    config: dict, project_dir: Path, archive_job: _DeployArchiveJob | None = None
+) -> tuple[str, ...]:
     """Activate ``simulation.default_scenarios`` when the deployment never chose a set.
 
     Run before the archiver and ARIEL stages, which then seed the history and the
-    narrative of the set written here. Never fatal: a deployment whose defaults
-    cannot be activated still comes up on ``nominal``, and the warning names the
-    command that activates them.
+    narrative of the set written here. A second simulator instance the
+    deployment runs is given its own start set after it
+    (:func:`_activate_instance_scenarios`). A deployment whose defaults cannot be
+    activated still comes up on ``nominal``, and the warning names the command
+    that activates them. One failure is fatal: the image that draws the plots
+    of the set's session history does not build.
 
     :param config: Raw deploy config.
     :param project_dir: The deployment repo root.
-    :returns: The activated set, or ``()`` when nothing was activated.
+    :param archive_job: This start's archive job, which renders the plots of an
+        activated set's session history; ``None`` when the render holds none.
+    :returns: The set activated on the target the stored data follows, or ``()``
+        when nothing was activated there.
+    :raises DeploymentError: When the archive job's image does not build for a
+        default set whose session history holds a plot.
     """
     from osprey.simulation.apply import activate_default_scenarios
+    from osprey.simulation.targets import (
+        HISTORY_TARGET,
+        active_scenarios,
+        deployed_simulator_targets,
+        target_state_dir,
+    )
+    from osprey_connectors.simulation.state import ACTIVE_SCENARIOS_FILENAME
 
+    # Read before anything is activated: a second instance that ran before this
+    # deploy, on a deployment whose history target already holds a set, followed
+    # that set until now. An instance that is new to the deployment followed
+    # nothing, whatever the history target holds.
+    history_state = target_state_dir(config, project_dir, HISTORY_TARGET)
+    followed = (
+        active_scenarios(config, project_dir, HISTORY_TARGET)
+        if (history_state / ACTIVE_SCENARIOS_FILENAME).is_file()
+        else None
+    )
+    others = [t for t in deployed_simulator_targets(config) if t != HISTORY_TARGET]
+    # The compose file is written by `osprey build` alone. A render made before
+    # instances had sets of their own mounts one state into both, so nothing is
+    # handed over until the deployment is built again.
+    shared = bool(others) and render_shares_scenario_state(config, project_dir)
+    # A session history is laid down by the first activation alone, and its
+    # plots are drawn in the job's image. So an image that does not build stops
+    # the start here, ahead of the activation, with the build's own error: the
+    # next start still finds no set chosen and lays the history down in full.
+    if archive_job is not None and _draws_session_plots(config, project_dir):
+        archive_job.ensure_image()
     try:
         active = activate_default_scenarios(
-            config, project_dir, store_deadline_s=_ARIEL_STORE_DEADLINE_S
+            config,
+            project_dir,
+            store_deadline_s=_ARIEL_STORE_DEADLINE_S,
+            archive_job=archive_job,
         )
     except Exception as exc:  # reported, never fatal (see docstring)
         logger.warning(
@@ -5514,10 +5922,103 @@ def _activate_default_scenarios(config: dict, project_dir: Path) -> tuple[str, .
             f"so this deployment runs `nominal` only. Run `osprey sim apply <names>` from "
             f"{project_dir} to choose a set. Cause: {exc}"
         )
-        return ()
+        active = ()
     if active:
         _report_step(f"scenarios active by default: {', '.join(active)}")
+    for target in others:
+        if shared:
+            _report_step(
+                f"{target} follows the {HISTORY_TARGET} scenario set: this render mounts one "
+                "scenario state into both simulator instances. Run `osprey build`, then "
+                "`osprey up`, to give each instance a set of its own"
+            )
+            continue
+        ran_before = _instance_ran_before(project_dir, target)
+        _activate_instance_scenarios(config, project_dir, target, followed if ran_before else None)
     return active
+
+
+def _instance_ran_before(project_dir: Path, target: str) -> bool:
+    """Whether a second simulator instance has served on this deployment before.
+
+    The record is the instance's own model-log directory: its container
+    appends a log per model there, and nothing else writes to it. An instance
+    that is newly deployed, or whose first start never got as far as serving,
+    has left none.
+    """
+    from osprey.simulation.targets import SIMULATOR_SERVICES
+
+    source = simulator_log_mount_sources().get(SIMULATOR_SERVICES[target])
+    if source is None:
+        return False
+    try:
+        return any((Path(project_dir) / source).iterdir())
+    except OSError:
+        return False
+
+
+def _activate_instance_scenarios(
+    config: dict, project_dir: Path, target: str, followed: list[str] | None
+) -> None:
+    """Give a second simulator instance its own start set when it holds no set yet.
+
+    Each simulator instance has an active scenario set of its own. An instance
+    with no state file starts in the set ``simulation.default_scenarios`` names
+    for it, telemetry only: the stored data follows the history target. On a
+    deployment that was already running, the instance read the history target's
+    set until this deploy, and one line says which set it runs now and which it
+    followed. The instance is given a state file even when its start set is
+    empty, so that line is printed by one deploy and no later one.
+    Never fatal, as :func:`_activate_default_scenarios` is not.
+
+    :param config: Raw deploy config.
+    :param project_dir: The deployment repo root.
+    :param target: The simulator target of the instance.
+    :param followed: The names the history target's state file held before this
+        deploy, or ``None`` when it had no state file or the instance had not
+        served on this deployment before.
+    """
+    from osprey.simulation.apply import (
+        activate_default_scenarios,
+        apply_scenarios,
+        view_scenarios,
+    )
+    from osprey.simulation.targets import HISTORY_TARGET, target_state_dir
+    from osprey_connectors.simulation.state import (
+        ACTIVE_SCENARIOS_FILENAME,
+        DEFAULT_SCENARIO,
+        resolve_active_scenarios,
+    )
+
+    state_file = target_state_dir(config, project_dir, target) / ACTIVE_SCENARIOS_FILENAME
+    if state_file.is_file() or view_scenarios(project_dir) is None:
+        return
+    try:
+        active = activate_default_scenarios(
+            config, project_dir, target=target, store_deadline_s=_ARIEL_STORE_DEADLINE_S
+        )
+        if not active:
+            active = apply_scenarios(
+                project_dir, [], target=target, store_deadline_s=_ARIEL_STORE_DEADLINE_S
+            ).active
+    except Exception as exc:  # reported, never fatal (see docstring)
+        logger.warning(
+            f"The default scenarios of the {target} instance could not be activated, so it "
+            f"runs `nominal` only. Run `osprey sim apply --target {target} <names>` from "
+            f"{project_dir} to choose a set. Cause: {exc}"
+        )
+        return
+    if followed is None:
+        if set(active) - {DEFAULT_SCENARIO}:
+            _report_step(f"scenarios active by default on {target}: {', '.join(active)}")
+        return
+    before = resolve_active_scenarios(followed)
+    restore = " ".join(name for name in before if name != DEFAULT_SCENARIO) or DEFAULT_SCENARIO
+    _report_step(
+        f"{target} now holds a scenario set of its own: {', '.join(active)}. Until this deploy "
+        f"it followed the {HISTORY_TARGET} set ({', '.join(before)}); "
+        f"`osprey sim apply --target {target} {restore}` puts that set back"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -5832,12 +6333,16 @@ def _stage_agent_record_clickhouse(
     up_cmd = base_cmd + ["up", "-d", CLICKHOUSE_SERVICE]
     logger.debug(f"Running command:\n    {' '.join(up_cmd)}")
     with watched_compose_up(up_cmd, config=config, env=run_env) as bounds:
-        run_captured(
+        run_pulling(
             up_cmd,
-            env=run_env,
-            spool_name="agent-record-clickhouse-up",
-            repo_root=project_dir,
-            **bounds,
+            functools.partial(
+                run_captured,
+                env=run_env,
+                spool_name="agent-record-clickhouse-up",
+                repo_root=project_dir,
+                **bounds,
+            ),
+            timeout=bounds.get("timeout"),
         )
     _report_step("agent record store started")
     clickhouse_stage.stage(clickhouse_stage.compose_executor(base_cmd, run_env), password)
@@ -5899,8 +6404,16 @@ def _stage_graphdb_store(
     up_cmd = base_cmd + ["up", "-d", GRAPHDB_SERVICE_NAME]
     logger.debug(f"Running command:\n    {' '.join(up_cmd)}")
     with watched_compose_up(up_cmd, config=config, env=run_env) as bounds:
-        run_captured(
-            up_cmd, env=run_env, spool_name="graphdb-store-up", repo_root=project_dir, **bounds
+        run_pulling(
+            up_cmd,
+            functools.partial(
+                run_captured,
+                env=run_env,
+                spool_name="graphdb-store-up",
+                repo_root=project_dir,
+                **bounds,
+            ),
+            timeout=bounds.get("timeout"),
         )
     _report_step("graph store started")
 
@@ -6098,6 +6611,22 @@ def _ensure_dispatch_bus_keys(config: dict, repo_root: Path | str) -> None:
         _report_fact(f"dispatch bus key files updated: {', '.join(rewritten)}")
     if report.removed:
         _report_fact(f"dispatch bus key files removed: {', '.join(report.removed)}")
+
+
+def _ensure_dispatch_worker_env(config: dict, repo_root: Path | str) -> None:
+    """Regenerate ``.env.dispatch-worker`` from the env chain, and say when it changed.
+
+    A no-op without dispatch workers.
+
+    Raises:
+        DispatchWorkerEnvError: No chain and no file, or (local image-source
+            mode) a referenced variable the chain does not set.
+    """
+    from osprey.deployment.dispatch_worker_env import ensure_dispatch_worker_env
+
+    report = ensure_dispatch_worker_env(config, repo_root, require_file=True)
+    if report.written and report.path is not None:
+        _report_fact(f"dispatch worker env file updated: {report.path.name}")
 
 
 def _collect_unmet_preconditions(
@@ -6452,7 +6981,20 @@ def _start_stack_record(
     cmd = [*base_cmd, "up", "-d", "--no-build", RECORD_SERVICE]
     logger.debug(f"Running command:\n    {' '.join(cmd)}")
     with _stack_takes_over_host_record(config, repo_root):
-        run_captured(cmd, env=run_env, spool_name="compose-up-agent-record", repo_root=repo_root)
+        # Run again inside the lock when the registry failed the worker image's
+        # pull in passing: nothing was started, the host-local agent-record is
+        # already stopped, and a start that failed here would leave the record
+        # with no process at all until the next ensure. A host session's ensure
+        # waits on the lock for at most the two delays longer.
+        run_pulling(
+            cmd,
+            functools.partial(
+                run_captured,
+                env=run_env,
+                spool_name="compose-up-agent-record",
+                repo_root=repo_root,
+            ),
+        )
     _report_step("agent-record started; the stack holds the record")
 
 
@@ -6649,11 +7191,11 @@ def _start_stack(
     # doomed by a contradicted pin aborts having provisioned nothing.
     _preflight_pinned_overrides(repo_root)
     # Advisory sibling on the same chain: a proxy name spelled in lowercase
-    # misses the whole web-terminal stack, which is handed each proxy setting
-    # from its uppercase name only. Warned here, beside the refusals that read
-    # the same two files, so the file and the variable are named while the
-    # operator still has them in front of them.
-    _warn_lowercase_proxy_names(repo_root, config)
+    # misses every container that does not read the chain itself, because each
+    # is handed the proxy settings from the uppercase names only. Warned here,
+    # beside the refusals that read the same two files, so the file and the
+    # variable are named while the operator still has them in front of them.
+    _warn_lowercase_proxy_names(repo_root)
 
     # Self-provision fail-closed service tokens into .env (before the --env-file
     # check below) so a fresh deploy is secure by default. The dispatch worker
@@ -6685,7 +7227,7 @@ def _start_stack(
 
     # Provision the bluesky plan stack's 0MQ key material before compose mounts
     # it: the RE manager's control-socket keypair into .env, and the document
-    # plane's CURVE certificates into data/.runtime/<lane>_curve/. Both are no-ops
+    # plane's CURVE certificates into var/runtime/<lane>_curve/. Both are no-ops
     # without the bluesky service, and both are additive (existing material
     # always wins) so a redeploy never rotates keys under a running stack.
     # Neither is gated on the connector -- see
@@ -6714,6 +7256,17 @@ def _start_stack(
     # credential files and for the same reasons: a provisioning step, files
     # each container's own env_file names, digests that recreate their owner.
     _ensure_dispatch_bus_keys(config, repo_root)
+
+    # The live-switch store the live-switches service binds read-write, and
+    # each admin's directory in it, made again on every start: an up-only host
+    # never meets a bind source the container runtime creates root-owned.
+    provision_live_switches(config, repo_root)
+
+    # The dispatch workers' env file, regenerated from the chain on every start
+    # so a rotated value reaches them, ahead of the web-terminal branch: the
+    # file is keyed to the workers, not to the terminals or their image source.
+    # A host with no chain and no file never ran `osprey build`; that refuses.
+    _ensure_dispatch_worker_env(config, repo_root)
 
     # Refuse a chain that is not the one this project was rendered against:
     # membership is fixed at build time, so a file added or removed since then
@@ -6820,6 +7373,20 @@ def _start_stack(
         compose_files=compose_files,
     )
 
+    # The archive job of this start, when its render holds one: the store's
+    # seed, the scenario rewrite and a session history's plots all run in it.
+    archive_job = _deploy_archive_job(
+        config, compose_files, env, Path(repo_root), provider, dev_mode=dev_mode
+    )
+
+    # Every service on the virtual accelerator's image must run one that carries
+    # the engines this deployment declares, the archive job among them. Ahead of
+    # the branch below, so the web-terminal start is checked as the plain one
+    # is, and ahead of any build.
+    _check_engine_images(
+        config, _with_archive_job_file(config, compose_files, repo_root), repo_root, env
+    )
+
     # Fail-fast web-terminal preflight (render + credential gate)
     # BEFORE the minutes-long image build below: a deploy that is doomed to
     # abort on a missing provider secret must say so in seconds, not after
@@ -6847,7 +7414,7 @@ def _start_stack(
     # A deployment that never chose a scenario set starts in the one its profile
     # names, activated before the two stages below so the archive and the
     # logbook are seeded with that set's history and narrative.
-    activated = _activate_default_scenarios(config, Path(repo_root))
+    activated = _activate_default_scenarios(config, Path(repo_root), archive_job)
 
     if _archiver_store_deployed(config):
         _stage_archiver_store(
@@ -6858,6 +7425,7 @@ def _start_stack(
             keep_base=keep_archiver_base,
             provider=provider,
             scenarios_activated=bool(activated),
+            archive_job=archive_job,
         )
 
     # Same placement and the same reason for ARIEL's store: the schema has to
@@ -6896,7 +7464,9 @@ def _start_stack(
     # Handed the compose files this start hands to compose, so the image list
     # and the stack read one service set: an attached project's render holds
     # no agent-record, and the build counts only the services it does hold.
-    _build_project_image(config, dev_mode, env, build_context, compose_files=compose_files)
+    project_image = _build_project_image(
+        config, dev_mode, env, build_context, compose_files=compose_files
+    )
 
     # And the agent record's ClickHouse store, when it is the record's backend:
     # its schema and agent-record's account must exist before agent-record
@@ -6916,6 +7486,10 @@ def _start_stack(
     # built just below are not built again by the web stack's own pass.
     build_session = render_build_session()
     build_session.__enter__()
+    # The project image is the deployment's image every tier image is built
+    # FROM: built just above, it is not built again for the tiers.
+    if project_image is not None:
+        mark_image_built(project_image)
 
     # Whatever stops the start -- a failed build, a refused `up`, an interrupt
     # -- the contexts give the bundle back: they hold it only while a build
@@ -7094,8 +7668,16 @@ def _start_stack(
         logger.debug(f"Running command:\n    {' '.join(cmd)}")
         if detached:
             with watched_compose_up(cmd, config=config, env=run_env) as bounds:
-                run_captured(
-                    cmd, env=run_env, spool_name="compose-up", repo_root=repo_root, **bounds
+                run_pulling(
+                    cmd,
+                    functools.partial(
+                        run_captured,
+                        env=run_env,
+                        spool_name="compose-up",
+                        repo_root=repo_root,
+                        **bounds,
+                    ),
+                    timeout=bounds.get("timeout"),
                 )
             _report_step("containers started")
             log_endpoint_summary(config, compose_files)
@@ -7706,12 +8288,12 @@ def _start_as_built(
 def _warn_on_timezone_drift(config: dict) -> None:
     """Promote a host-vs-facility timezone divergence at the start of an up.
 
-    The same divergence :func:`osprey_connectors.config._warn_on_tz_drift`
-    records when a timestamp is first stamped — but that record is a library
-    warning the altitude gate keeps off the terminal while a lifecycle verb
-    runs, and it fires minutes into the start, wherever the first timestamp
-    happens to be minted. The operator-facing copy of it belongs to the verb:
-    stated once, up front, from the same two values.
+    The same divergence ``osprey_connectors.config`` records when a timestamp
+    is first stamped — but that record is a library warning the altitude gate
+    keeps off the terminal while a lifecycle verb runs, and it fires minutes
+    into the start, wherever the first timestamp happens to be minted. The
+    operator-facing copy of it belongs to the verb: stated once, up front, from
+    the same two values.
 
     Only an explicit ``system.timezone`` counts, for the connectors check's
     reason: the implicit UTC default would make every host with ``$TZ`` set

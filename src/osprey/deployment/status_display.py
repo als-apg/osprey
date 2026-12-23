@@ -53,6 +53,7 @@ from osprey.deployment.errors import DeploymentError, DeploymentRecordError, NoC
 from osprey.deployment.runtime_helper import get_ps_command
 from osprey.deployment.staleness import BUILD_DIRNAME
 from osprey.deployment.web_terminals.naming import web_container_name
+from osprey.repo_layout import display_path
 from osprey_connectors.config import load_project_config
 from osprey_connectors.logger import get_logger
 from osprey_connectors.types import TIER_WORDS
@@ -1117,7 +1118,7 @@ def _print_agent_section(repo_root, build_dir, config, *, show_agents):
                     elif agent_model_id == spec.default_model_id:
                         origin = "main model"
                     else:
-                        origin = f"agents/{agent_name}.md"
+                        origin = display_path("agents", f"{agent_name}.md")
                     rows.append(
                         (
                             agent_name,
@@ -1437,7 +1438,7 @@ def _fresh_standin_kind(state_dir, now):
     if newest is None:
         return "real"
     meta = newest.targets.get("standin")
-    if isinstance(meta, dict) and meta.get("machine_kind") == "rehearsal":
+    if isinstance(meta, dict) and meta.get("target_kind") == "rehearsal":
         return "rehearsal"
     return "real"
 
@@ -1457,13 +1458,13 @@ def _target_cell(target, state_dir, *, now=None):
     """
     from datetime import UTC, datetime
 
-    from osprey_connectors.types import CONTROL_TARGETS, TARGET_STANDIN, published_machine_kind
+    from osprey_connectors.types import CONTROL_TARGETS, TARGET_STANDIN, published_target_kind
     from osprey_connectors.write_target import KIND_BANNERS
 
     if target not in CONTROL_TARGETS:
         return target
     if target != TARGET_STANDIN:
-        kind = published_machine_kind(target)
+        kind = published_target_kind(target)
     elif state_dir is None:
         kind = "real"
     else:

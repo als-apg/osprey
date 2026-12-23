@@ -1,7 +1,13 @@
 // The panel: shows the backend's state of the one channel, refreshed on a timer.
 // Its address is relative: the page is served under the terminal's /panel/<id>/.
+//
+// Loading follows the one rule of every panel. While the panel waits for its
+// first state it shows the shared loading state (`renderState` with
+// `loading: true`). A refresh of a state that is on view shows nothing and
+// keeps the value until the new one is in.
 
 import { markPageReady } from '/design-system/js/page-ready.js';
+import { clearState, renderState } from '/design-system/js/panel-state.js';
 
 const STATE_URL = 'api/state';
 const REFRESH_MS = 2000;
@@ -29,11 +35,20 @@ function field(root, name) {
 }
 
 /**
+ * Show that the panel waits for its first state.
+ * @param {Element} root
+ */
+export function showLoading(root) {
+  renderState(field(root, 'loading'), { loading: true, message: 'Loading' });
+}
+
+/**
  * Show why there is no state, leaving the last one on view.
  * @param {Element} root
  * @param {string} message
  */
 export function showError(root, message) {
+  clearState(field(root, 'loading'));
   const error = field(root, 'error');
   error.textContent = message;
   error.hidden = false;
@@ -49,6 +64,8 @@ export function showState(root, state) {
     showError(root, state.error);
     return;
   }
+  clearState(field(root, 'loading'));
+  field(root, 'card').hidden = false;
   field(root, 'channel').textContent = state.channel ?? '';
   field(root, 'readback').textContent = state.readback == null ? '' : String(state.readback);
   const target = field(root, 'target');
@@ -76,6 +93,7 @@ const panel = document.getElementById('scaffold-state');
 if (panel) {
   // The page is ready to drive once the first refresh has drawn, whatever it drew;
   // index.html declares the mark pending until then.
+  showLoading(panel);
   void refresh(panel).finally(() => markPageReady());
   setInterval(() => void refresh(panel), REFRESH_MS);
 }

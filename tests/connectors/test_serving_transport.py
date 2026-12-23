@@ -1,8 +1,8 @@
 """Where the simulator runs, and the one wire fact every check reads from it.
 
 ``control_system.type: virtual_accelerator`` is the simulator in both venues;
-``control_system.connector.virtual_accelerator.serving`` says whether it is
-served from its container or in this process. Every check that asks "does this
+``control_system.connector.virtual_accelerator.serving`` says whether it
+runs in its container or in this process. Every check that asks "does this
 speak Channel Access" or "does this dial a network" reads
 :func:`~osprey_connectors.types.connector_transport`, never the type word.
 """
@@ -17,25 +17,26 @@ import pytest
 
 from osprey_connectors import types
 from osprey_connectors.types import (
+    CONTAINER,
     DOOCS,
     EPICS,
     IN_PROCESS,
-    LIVE_STANDIN,
-    SERVED,
+    STANDIN,
     TANGO,
     TARGET_LIVE,
     TARGET_VA,
     TRANSPORT_CA,
     TRANSPORT_IN_PROCESS,
     VIRTUAL_ACCELERATOR,
-    baseline_target,
     connector_transport,
+    default_target,
     resolve_serving,
     resolve_target,
     speaks_channel_access,
     switch_capable,
     talks_to_network,
 )
+from tests.connectors._opcua_floor import NEEDS_OPCUA
 
 DOTTED = "my_pkg.module.MyConnector"
 
@@ -51,23 +52,32 @@ ROWS = [
     pytest.param({}, IN_PROCESS, TRANSPORT_IN_PROCESS, False, False, id="empty"),
     pytest.param({"type": None}, IN_PROCESS, TRANSPORT_IN_PROCESS, False, False, id="blank-type"),
     pytest.param(
-        {"connector": {VIRTUAL_ACCELERATOR: {"serving": SERVED}}},
+        {"connector": {VIRTUAL_ACCELERATOR: {"serving": CONTAINER}}},
         IN_PROCESS,
         TRANSPORT_IN_PROCESS,
         False,
         False,
         id="no-type-leaf-unread",
     ),
-    pytest.param(_va(), SERVED, TRANSPORT_CA, True, True, id="va-default-served"),
+    pytest.param(_va(), CONTAINER, TRANSPORT_CA, True, True, id="va-default-container"),
     pytest.param(
         _va(IN_PROCESS), IN_PROCESS, TRANSPORT_IN_PROCESS, False, False, id="va-in-process"
     ),
-    pytest.param(_va(SERVED), SERVED, TRANSPORT_CA, True, True, id="va-served"),
-    pytest.param({"type": EPICS}, SERVED, TRANSPORT_CA, True, True, id="epics"),
-    pytest.param({"type": LIVE_STANDIN}, SERVED, TRANSPORT_CA, True, True, id="live-standin"),
-    pytest.param({"type": DOOCS}, SERVED, "doocs", False, True, id="doocs"),
-    pytest.param({"type": TANGO}, SERVED, "tango", False, True, id="tango"),
-    pytest.param({"type": DOTTED}, SERVED, None, False, True, id="dotted"),
+    pytest.param(_va(CONTAINER), CONTAINER, TRANSPORT_CA, True, True, id="va-container"),
+    pytest.param({"type": EPICS}, CONTAINER, TRANSPORT_CA, True, True, id="epics"),
+    pytest.param({"type": STANDIN}, CONTAINER, TRANSPORT_CA, True, True, id="standin"),
+    pytest.param({"type": DOOCS}, CONTAINER, "doocs", False, True, id="doocs"),
+    pytest.param({"type": TANGO}, CONTAINER, "tango", False, True, id="tango"),
+    pytest.param(
+        {"type": "opcua"},
+        CONTAINER,
+        "opcua",
+        False,
+        True,
+        id="opcua",
+        marks=NEEDS_OPCUA,
+    ),
+    pytest.param({"type": DOTTED}, CONTAINER, None, False, True, id="dotted"),
 ]
 
 
@@ -80,8 +90,8 @@ def test_the_venue_decides_the_wire(section, serving, transport, ca, network):
 
 
 def test_an_unknown_serving_value_is_refused():
-    with pytest.raises(ValueError, match=r"serving.*'served'.*'in_process'"):
-        resolve_serving(_va("container"))
+    with pytest.raises(ValueError, match=r"serving.*'container'.*'in_process'"):
+        resolve_serving(_va("mock"))
 
 
 def test_the_type_argument_overrides_the_section_type():
@@ -94,7 +104,7 @@ def test_the_type_argument_overrides_the_section_type():
     "section", [None, {}, _va(IN_PROCESS)], ids=["no-type", "empty", "va-in-process"]
 )
 def test_the_in_process_simulator_baselines_on_va(section):
-    assert baseline_target(section) == TARGET_VA
+    assert default_target(section) == TARGET_VA
 
 
 def test_in_process_simulator_beside_a_live_block_is_switchable():
@@ -111,7 +121,10 @@ def test_retired_message_names_the_new_spelling():
         "osprey set connector=virtual_accelerator "
         "config.control_system.connector.virtual_accelerator.serving=in_process"
     ) in message
-    assert types.RETIRED_CONTROL_SYSTEM_TYPES == {"mock": VIRTUAL_ACCELERATOR}
+    assert types.RETIRED_CONTROL_SYSTEM_TYPES == {
+        "mock": VIRTUAL_ACCELERATOR,
+        "live_standin": STANDIN,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -181,7 +194,7 @@ def test_an_unbuilt_connector_names_no_transport():
 
 #: The modules that may compare a type to the simulator's: the vocabulary that
 #: computes the transport, the factory that picks the venue from it, the
-#: derivation's port fill for the served venue, and the two hooks' literal
+#: derivation's port fill for the container venue, and the two hooks' literal
 #: tables.
 _TYPE_COMPARISON_HOMES = {
     "packages/osprey-connectors/src/osprey_connectors/types.py",

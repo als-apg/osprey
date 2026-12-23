@@ -1,0 +1,132 @@
+{
+ "record": "osprey-mml-record/1",
+ "value": {
+  "class": "struct",
+  "elements": [
+   [
+    {
+     "class": "double",
+     "data": [
+      "4000000000000000"
+     ],
+     "size": [
+      1,
+      1
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "lcaGet"
+     ],
+     "size": [
+      1,
+      6
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "SYN:D1"
+     ],
+     "size": [
+      1,
+      6
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [],
+     "size": [
+      0,
+      0
+     ]
+    },
+    {
+     "class": "double",
+     "data": [
+      "4010000000000000"
+     ],
+     "size": [
+      1,
+      1
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "<copy>/machine/stb_defaults.m:12"
+     ],
+     "size": [
+      1,
+      32
+     ]
+    },
+    {
+     "class": "cell",
+     "data": [
+      {
+       "class": "char",
+       "rows": [
+        "<copy>/machine/stb_defaults.m:12"
+       ],
+       "size": [
+        1,
+        32
+       ]
+      },
+      {
+       "class": "char",
+       "rows": [
+        "<harness>/osprey/packages/osprey-facility/src/osprey_facility/layers/mml/matlab/observe/mml_observe_entry.m:26"
+       ],
+       "size": [
+        1,
+        110
+       ]
+      }
+     ],
+     "size": [
+      1,
+      2
+     ]
+    },
+    {
+     "class": "double",
+     "data": [
+      "3ff0000000000000"
+     ],
+     "size": [
+      1,
+      1
+     ]
+    },
+    {
+     "class": "double",
+     "data": [
+      "4010000000000000"
+     ],
+     "size": [
+      1,
+      1
+     ]
+    }
+   ]
+  ],
+  "fields": [
+   "n",
+   "link",
+   "channel",
+   "type",
+   "elements",
+   "site",
+   "stack",
+   "count",
+   "last"
+  ],
+  "size": [
+   1,
+   1
+  ]
+ }
+}

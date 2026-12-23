@@ -12,8 +12,10 @@ from __future__ import annotations
 import httpx
 import pytest
 
+from osprey.health.core import web_panels as web_panels_module
 from osprey.health.core.web_panels import CATEGORY, web_panels
 from osprey.health.models import CheckResult, Status
+from osprey.interfaces._loop_delay import StallSummary
 from osprey.interfaces.web_terminal.sidecar_status import (
     SidecarStatus,
     status_path,
@@ -411,6 +413,42 @@ class TestMisplacedConfigKeys:
         rows = await _run(_cfg({"ariel": True, "okf": True}, ariel={"auto_launch": False}))
         assert rows["web_panels.ariel"].value == "misconfigured"
         assert rows["web_panels.okf"].value == "up"
+
+
+class TestEventLoopRow:
+    """The web terminal's own row: stalls of its event loop in the last hour."""
+
+    @staticmethod
+    def _stalls(monkeypatch, summary):
+        monkeypatch.setattr(web_panels_module, "recent_stalls", lambda: summary)
+
+    async def test_outside_a_web_terminal_there_is_no_row(self, monkeypatch):
+        self._stalls(monkeypatch, None)
+        rows = await _run(_cfg({"artifacts": True}))
+        assert "web_panels.event_loop" not in rows
+
+    async def test_a_watched_loop_without_stalls_is_ok(self, monkeypatch):
+        self._stalls(monkeypatch, StallSummary(0, 0.0))
+        row = (await _run(_cfg({"artifacts": True})))["web_panels.event_loop"]
+        assert row.status is Status.OK
+        assert row.message == "Web terminal: event loop not held in the last 60 min"
+        assert row.value == "no stalls"
+
+    async def test_stalls_are_a_warning_with_count_and_longest(self, monkeypatch):
+        self._stalls(monkeypatch, StallSummary(3, 3.44))
+        row = (await _run(_cfg({"artifacts": True})))["web_panels.event_loop"]
+        assert row.status is Status.WARNING
+        assert row.message == "Web terminal: 3 stalls in the last 60 min, longest 3.4 s"
+        assert row.value == "3 stalls, longest 3.4 s"
+
+    async def test_one_stall_reads_in_the_singular(self, monkeypatch):
+        self._stalls(monkeypatch, StallSummary(1, 0.8))
+        row = (await _run(_cfg({"artifacts": True})))["web_panels.event_loop"]
+        assert row.message == "Web terminal: 1 stall in the last 60 min, longest 0.8 s"
+
+    async def test_the_row_is_reported_when_no_panel_is_configured(self, monkeypatch):
+        self._stalls(monkeypatch, StallSummary(0, 0.0))
+        assert set(await _run({})) == {"web_panels.event_loop"}
 
 
 class TestRegistration:

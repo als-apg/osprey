@@ -38,7 +38,7 @@ import yaml
 
 from osprey.cli.templates import claude_code
 from osprey.cli.templates.manager import TemplateManager
-from tests._preset_data import bundle_data_root
+from tests._preset_data import bundle_source_root
 
 _HOOK_CONFIG_TEMPLATE = "claude_code/claude/hooks/hook_config.json.j2"
 
@@ -53,12 +53,15 @@ _EXPECTED_KEYS = {
     "control_system_write_tools",
     "facility_write_tools",
     "governed_tools",
+    "framework_prefixes",
     "mixed_read_write_tools",
     "lane_addressed_tools",
     "measurement",
     "app_approvals",
+    "app_confirms",
     "app_error_types",
     "plan_mode_denied_tools",
+    "session_ask_groups",
 }
 
 
@@ -92,7 +95,7 @@ def _create_project(tmp_path):
             project_name=name,
             output_dir=tmp_path,
             data_bundle="demo",
-            data_root=bundle_data_root(),
+            repo_root=bundle_source_root(),
             context={"channel_finder_mode": "hierarchical", **(context or {})},
             force=True,
         )
@@ -141,18 +144,16 @@ def _regenerate(manager, project_dir):
 # A representative multi-server render: a framework write server whose
 # matchers are exact tool names (controls), a mixed read/write server
 # (python), an `extends` clone of that mixed server (python2), a second
-# framework write server (bluesky), and a facility-custom server whose
-# writes_check matcher is the registry's per-server REGEX rather than an exact
-# tool name (sitectl) — which lands in `write_tools` as-is, for the hooks'
-# wildcard-aware `is_write_tool` to honour.
+# framework write server (bluesky), and a facility-custom server that declares
+# its one write (sitectl), which lands in `write_tools` by its exact name.
 _MULTI_SERVER = {
     "bluesky": {"enabled": True},
     "python2": {"extends": "python", "enabled": True},
     "sitectl": {
         "command": "node",
         "args": ["sitectl.js"],
+        "writes": ["set_point"],
         "permissions": {"ask": ["set_point"]},
-        "hooks": {"pre_tool_use": ["writes_check", "approval"]},
     },
 }
 
@@ -214,10 +215,16 @@ def test_the_build_path_never_covers_more_than_the_file_that_ships(tmp_path):
     built = json.loads((project_dir / ".claude" / "hooks" / "hook_config.json").read_text())
     rebuilt = _regenerate(manager, project_dir)
 
+    def listed(config: dict, key: str) -> set:
+        # The session groups are `{label, tools}` rows: what one covers is its tools.
+        if key == "session_ask_groups":
+            return {tool for group in config[key] for tool in group["tools"]}
+        return set(config[key])
+
     assert set(built) == set(rebuilt) == _EXPECTED_KEYS
     for key in _EXPECTED_KEYS:
-        assert set(built[key]) <= set(rebuilt[key]), (
-            f"the build path lists {sorted(set(built[key]) - set(rebuilt[key]))} under "
+        assert listed(built, key) <= listed(rebuilt, key), (
+            f"the build path lists {sorted(listed(built, key) - listed(rebuilt, key))} under "
             f"{key!r}, which the file that ships does not"
         )
     assert rebuilt["write_tools"], "no write tools rendered — the comparison is vacuous"
@@ -249,7 +256,7 @@ def test_keys_are_unconditional_in_both_writes_states(tmp_path, writes_enabled):
         "mcp__python2__execute",
         "mcp__python2__execute_file",
     ]
-    assert "mcp__sitectl__.*" in config["write_tools"]
+    assert "mcp__sitectl__set_point" in config["write_tools"]
     assert "mcp__sitectl__" in config["server_prefixes"]
 
 
@@ -279,6 +286,24 @@ def test_server_prefixes_names_every_enabled_server(tmp_path):
     ):
         assert expected in prefixes
     assert len(prefixes) == len(set(prefixes)), "duplicate server prefix"
+
+
+def test_framework_prefixes_name_the_framework_servers_and_their_clones_alone(tmp_path):
+    """The hooks know a framework tool by these prefixes and by nothing else.
+
+    A clone made with ``extends`` serves the framework's tools under its own
+    name, so it is listed; a facility server is not, so its ``set_point`` (or an
+    ``execute`` of its own) is never read as the framework's.
+    """
+    manager, project_dir = _create_project(tmp_path)
+    _reconfigure(project_dir, claude_code_servers=_MULTI_SERVER)
+    config = _regenerate(manager, project_dir)
+
+    prefixes = config["framework_prefixes"]
+    for expected in ("mcp__controls__", "mcp__python__", "mcp__python2__", "mcp__bluesky__"):
+        assert expected in prefixes
+    assert "mcp__sitectl__" not in prefixes
+    assert set(prefixes) <= set(config["server_prefixes"])
 
 
 def test_server_prefixes_excludes_disabled_servers(tmp_path):
@@ -333,7 +358,7 @@ def test_mixed_read_write_tools_empty_when_no_mixed_server_enabled(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def test_write_tools_still_carries_exact_names_and_the_custom_regex(tmp_path):
+def test_write_tools_still_carries_exact_names_and_the_declared_facility_tool(tmp_path):
     """The pre-existing key is unchanged by the three additions."""
     manager, project_dir = _create_project(tmp_path)
     _reconfigure(project_dir, claude_code_servers=_MULTI_SERVER)
@@ -343,10 +368,8 @@ def test_write_tools_still_carries_exact_names_and_the_custom_regex(tmp_path):
     assert "mcp__controls__channel_write" in write_tools
     assert "mcp__python__execute" in write_tools
     assert "mcp__python2__execute" in write_tools
-    # The registry's per-server regex for a custom server: the hooks' wildcard-
-    # aware `is_write_tool` gates every tool on that server off it, and
-    # read_only_disallowed_tools is built from the same entry.
-    assert "mcp__sitectl__.*" in write_tools
+    # A facility server's declared write, by its exact name.
+    assert "mcp__sitectl__set_point" in write_tools
 
 
 # ---------------------------------------------------------------------------
@@ -385,17 +408,22 @@ _DECLARING_SERVERS = {
         "writes": ["set_value"],
         "permissions": {"allow": ["get_value", "set_value"]},
     },
-    "sitectl": _MULTI_SERVER["sitectl"],
+    "sitectl": {
+        "command": "node",
+        "args": ["sitectl.js"],
+        "permissions": {"ask": ["set_point"]},
+        "hooks": {"pre_tool_use": ["approval"]},
+    },
 }
 
 
 def test_facility_write_tools_is_exact_for_a_declaring_server(tmp_path):
-    """Declared tools exactly, a list-less server whole; no framework tool."""
+    """Declared tools exactly; a list-less server and framework tools contribute nothing."""
     manager, project_dir = _create_project(tmp_path)
     _reconfigure(project_dir, claude_code_servers=_DECLARING_SERVERS)
     config = _regenerate(manager, project_dir)
 
-    assert config["facility_write_tools"] == ["mcp__plc__set_value", "mcp__sitectl__.*"]
+    assert config["facility_write_tools"] == ["mcp__plc__set_value"]
     assert "mcp__plc__set_value" in config["write_tools"]
     assert not any(t.startswith("mcp__plc__get") for t in config["write_tools"])
 
@@ -404,7 +432,7 @@ def test_facility_write_tools_is_the_producer_output_verbatim(tmp_path, monkeypa
     """The template computes nothing: it renders what the registry produced."""
     import osprey.registry.mcp as registry
 
-    produced = ["mcp__plc__set_value", "mcp__unrelated__.*"]
+    produced = ["mcp__plc__set_value", "mcp__unrelated__poke"]
     monkeypatch.setattr(registry, "facility_write_tools", lambda servers: list(produced))
     manager, project_dir = _create_project(tmp_path)
     _reconfigure(project_dir, claude_code_servers=_DECLARING_SERVERS)
@@ -491,6 +519,7 @@ def test_absent_servers_key_renders_empty_lists_silently():
     assert set(config) == _EXPECTED_KEYS
     assert config.pop("measurement") == {}
     assert config.pop("app_approvals") == {}
+    assert config.pop("app_confirms") == {}
     assert config.pop("app_error_types") == {}
     assert all(value == [] for value in config.values())
 
@@ -503,6 +532,7 @@ def test_rendered_file_is_valid_json_on_a_bare_render():
     assert set(config) == _EXPECTED_KEYS
     assert config.pop("measurement") == {}
     assert config.pop("app_approvals") == {}
+    assert config.pop("app_confirms") == {}
     assert config.pop("app_error_types") == {}
     for value in config.values():
         assert isinstance(value, list)

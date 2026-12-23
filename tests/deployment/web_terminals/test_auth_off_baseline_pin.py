@@ -85,12 +85,22 @@ exceptions:
      the ``./var/guarded_run`` bind on every per-user container. A guarded run keeps its per-target lock
      there, shared with every other container that runs the agent; nothing
      about it depends on a login.
+  8b. **the saved-value-set emitter and bind** — ``OSPREY_CANOPY_VALUE_SETS_DIR``
+     and the ``./var/canopy_value_sets`` bind on every per-user container. A
+     screen's saved values are kept there per control target and shared by
+     every terminal; nothing about it depends on a login.
   8a. **the write-authorization binds** — ``OSPREY_WRITE_REQUESTS_DIR`` with the
      read-only ``./var/write_ledger/requests`` bind, and
      ``OSPREY_WRITE_LEDGER_VIEW_DIR`` with the read-only ``./var/write_ledger``
      bind, on every per-user container. The approve card reads programs'
      requests, and the chip their self-issued grants and ledgers; nothing about
      it depends on a login.
+  8c. **the settings-change request store** — ``OSPREY_SETTINGS_CHANGES_DIR``,
+     ``OSPREY_SETTINGS_ADMINS`` and the login's own ``changes/<login>``
+     (read-write) and ``decisions/<login>`` (read-only) binds of
+     ``./var/settings_changes`` on every per-user container. Named from the
+     login only; an admin's wider binds come from its access level, not from
+     an account or claim.
   9. **the render badge** — every user card names the render it runs, here
      the default tier every roster states. It names the image's project
      tier, carries no account, role or claim, and renders the same under
@@ -116,6 +126,17 @@ exceptions:
       driven; the landing page runs no script, so it is in the markup. It is
       the one landing line reworded rather than added, renders the same under
       every method and carries no account, role or claim.
+  18. **the kept upstream connections** — one ``upstream`` block per terminal
+      with ``keepalive``, which each terminal's ``proxy_pass`` now names in
+      place of the address the block holds, and an empty ``Connection`` header
+      in place of ``close`` on a request that is no websocket handshake. nginx
+      reaches the same address with the same requests; it only stops opening a
+      connection for each one. It renders the same under every method and
+      carries no account, role or claim.
+  19. **the signed-in person** — ``OSPREY_TERMINAL_PERSON`` on every person's
+      container: the roster ``display_name``, else the login name, which the
+      session is told at start. It renders the same under every method and
+      carries no account, role or claim.
 
 Everything else — every volume, header, ``location`` block, comment and blank
 line, and every port *site* (see the mask below) — must be untouched, with one
@@ -275,6 +296,9 @@ _PORT_SITES: tuple[re.Pattern[str], ...] = (
     # `osprey_terminal_session_9100` — the cookie name nginx sets and the
     # `$cookie_osprey_terminal_session_9100` variable that reads it back.
     re.compile(r"osprey_terminal_session_(?P<port>\d+)"),
+    # `server 127.0.0.1:9100;` — the address inside a terminal's `upstream`
+    # block (exception 18), the port `proxy_pass` used to spell itself.
+    re.compile(r"^\s*server\s+[^\s:;]+:(?P<port>\d+);", re.MULTILINE),
 )
 
 
@@ -499,6 +523,14 @@ _ALLOWED_COMPOSE_LINES = Counter(
         # Count 2 = alice + bob.
         "      - OSPREY_GUARDED_RUN_DIR=/app/dls_controls-assistant/var/guarded_run": 2,
         "      - ./var/guarded_run:/app/dls_controls-assistant/var/guarded_run": 2,
+        # The saved-value-set directory, an exception to SC6 of the same kind:
+        # every terminal serves its viewer the sets a screen saved, from the
+        # one directory the deployment shares, so the bind is unconditional.
+        # It carries no account, role or claim. Count 2 = alice + bob.
+        (
+            "      - OSPREY_CANOPY_VALUE_SETS_DIR=/app/dls_controls-assistant/var/canopy_value_sets"
+        ): 2,
+        ("      - ./var/canopy_value_sets:/app/dls_controls-assistant/var/canopy_value_sets"): 2,
         # No new privileges — the ELEVENTH exception to SC6. nginx and every
         # terminal run with it whatever the method, and it carries no account,
         # role or claim. Count 3 = nginx + alice + bob.
@@ -550,6 +582,25 @@ _ALLOWED_COMPOSE_LINES = Counter(
         "      - OSPREY_WRITE_LEDGER_VIEW_DIR=/opt/osprey/write_authorization/ledger_view": 2,
         "      - ./var/write_ledger/requests:/opt/osprey/write_authorization/requests:ro": 2,
         "      - ./var/write_ledger:/opt/osprey/write_authorization/ledger_view:ro": 2,
+        # The settings-change request store — the SEVENTEENTH exception to
+        # SC6. Every terminal is named the store's root and the deployment's
+        # settings admins (none in this roster), and binds its own login's
+        # requests read-write and the decisions on them read-only, whatever
+        # the method: one login's own directories, no account, role or claim.
+        # Count 2 = alice + bob.
+        "      - OSPREY_SETTINGS_CHANGES_DIR=/opt/osprey/settings_changes": 2,
+        "      - OSPREY_SETTINGS_ADMINS=": 2,
+        "      - ./var/settings_changes/changes/alice:/opt/osprey/settings_changes/changes/alice": 1,
+        "      - ./var/settings_changes/decisions/alice:"
+        "/opt/osprey/settings_changes/decisions/alice:ro": 1,
+        "      - ./var/settings_changes/changes/bob:/opt/osprey/settings_changes/changes/bob": 1,
+        "      - ./var/settings_changes/decisions/bob:"
+        "/opt/osprey/settings_changes/decisions/bob:ro": 1,
+        # The person each terminal runs for, which the session is told at
+        # start. From the roster name (no display_name here), rendered the same
+        # under every method; no account, role or claim. Count 1 each.
+        '      - "OSPREY_TERMINAL_PERSON=alice"': 1,
+        '      - "OSPREY_TERMINAL_PERSON=bob"': 1,
     }
 )
 
@@ -620,6 +671,17 @@ _REWORDED_NGINX_LINES = frozenset(
 #: may be replaced in the `token` render.
 _REPLACED_NGINX_LINES = frozenset({"    server_name _;"})
 
+#: The two lines the kept upstream connections (SC6 exception 18) replace, as
+#: the port mask leaves them: each terminal's `proxy_pass`, which now names its
+#: `upstream` block, and the `Connection: close` of a request that is no
+#: websocket handshake. These lines — and ONLY these — may be replaced for it.
+_REROUTED_NGINX_LINES = frozenset(
+    {
+        "        proxy_pass http://127.0.0.1:<port>/;",
+        "    '' close;",
+    }
+)
+
 #: The terminal-starting page's one response line. Read out of the tracked
 #: golden rather than spelled here: the page carries the deployment's palette
 #: and a script, `test_golden_render.py` already holds those bytes to the
@@ -653,7 +715,7 @@ _ALLOWED_NGINX_LINES = Counter(
         "    server_name _;": 1,
         "    access_log /dev/stdout osprey_sanitized;": 1,
         "    return 301 http://dls-deploy.dls.example.org:<port>$request_uri;": 1,
-        "}": 1,
+        # Its closing brace is counted with the `upstream` blocks' two below.
         # The terminal-starting page — the TENTH exception to SC6. Each of
         # the two proxying locations sends nginx's own 502 to one named
         # location, which answers with a 503 waiting page. difflib pairs the
@@ -666,6 +728,18 @@ _ALLOWED_NGINX_LINES = Counter(
         '        add_header Cache-Control "no-store" always;': 1,
         _STARTING_PAGE_RETURN: 1,
         "    }": 1,
+        # The kept upstream connections — the EIGHTEENTH exception to SC6. One
+        # `upstream` block per terminal (alice + bob), the `proxy_pass` that
+        # names it, and the empty `Connection` of a plain request.
+        "upstream osprey_terminal_alice {": 1,
+        "upstream osprey_terminal_bob {": 1,
+        "    server 127.0.0.1:<port>;": 2,
+        "    keepalive 16;": 2,
+        "    keepalive_timeout 4s;": 2,
+        "}": 3,
+        "        proxy_pass http://osprey_terminal_alice/;": 1,
+        "        proxy_pass http://osprey_terminal_bob/;": 1,
+        "    '' '';": 1,
     }
 )
 
@@ -864,6 +938,10 @@ def test_the_frozen_baseline_really_predates_the_feature() -> None:
         assert line in nginx, (
             f"the frozen baseline lacks the catch-all name it is said to carry: {line!r}"
         )
+    for line in _REROUTED_NGINX_LINES:
+        assert line in _masked(nginx), (
+            f"the frozen baseline lacks the direct upstream line it is said to carry: {line!r}"
+        )
     for line in _REWORDED_NGINX_LINES:
         assert line in nginx, (
             f"the frozen baseline lacks the pre-retirement comment it is said to carry: {line!r}"
@@ -1007,7 +1085,7 @@ def test_no_pre_feature_line_is_removed_or_reworded() -> None:
             | _RETIRED_COMPOSE_LINES
             | _RETIRED_PANEL_COMPOSE_LINES
             if name == "docker-compose.web.yml"
-            else _REPLACED_NGINX_LINES | _REWORDED_NGINX_LINES
+            else _REPLACED_NGINX_LINES | _REWORDED_NGINX_LINES | _REROUTED_NGINX_LINES
             if name == "nginx.conf"
             else _REWORDED_LANDING_LINES
         )

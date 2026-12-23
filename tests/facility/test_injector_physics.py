@@ -32,6 +32,7 @@ import numpy as np
 import pytest
 import yaml
 
+from osprey_connectors.simulation.engines import wired_channels
 from tests.facility.conftest import BuiltProject
 
 pytestmark = pytest.mark.slow
@@ -129,9 +130,11 @@ class Served:
         self.wiring: dict[str, dict[str, Any]] = {
             record["address"]: record
             for model in yaml.safe_load(
-                (build_dir / "data" / "facility" / "models.yaml").read_text(encoding="utf-8")
+                (build_dir / "data" / "facility" / "simulation" / "models.yaml").read_text(
+                    encoding="utf-8"
+                )
             )
-            for record in model.get("wiring") or ()
+            for record in wired_channels(model.get("wiring") or ())
         }
 
     def tick(self) -> None:
@@ -153,7 +156,11 @@ class Served:
         return means, sigmas
 
     def one_mrad(self, setpoint: str) -> float:
-        """The current ``setpoint`` reads after a 1 mrad kick, by its wiring calibration."""
+        """The current ``setpoint`` reads after a 1 mrad kick, by its wiring calibration.
+
+        The kick goes the way that keeps the current inside the setpoint's
+        ``value_range``: a write outside it is refused.
+        """
         from osprey_connectors.simulation.engines import (
             curve_from_record,
             to_hardware,
@@ -162,7 +169,11 @@ class Served:
 
         curve = curve_from_record(self.wiring[setpoint]["calibration"]["curve"])
         current = float(self.composite.held([setpoint])[setpoint])
-        return to_hardware(curve, None, to_physics(curve, current) + KICK_RAD)
+        low, high = self.channels[setpoint].get("value_range") or (None, None)
+        kicked = to_hardware(curve, None, to_physics(curve, current) + KICK_RAD)
+        if (low is not None and kicked < low) or (high is not None and kicked > high):
+            kicked = to_hardware(curve, None, to_physics(curve, current) - KICK_RAD)
+        return kicked
 
     def float_readbacks(self, sections: tuple[str, ...]) -> list[str]:
         return sorted(

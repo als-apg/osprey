@@ -168,9 +168,12 @@ _DANGEROUS_PATTERNS: list[tuple[str, str]] = [
     ("tango", "tango module"),
     ("DeviceProxy", "Tango DeviceProxy"),
     ("write_attribute", "Tango write_attribute()"),
-    # OPC-UA
+    # OPC UA - asyncua, and its deprecated predecessor python-opcua
+    ("asyncua", "asyncua module"),
     ("opcua", "opcua module"),
-    ("set_value", "OPC-UA set_value()"),
+    ("set_value", "OPC UA set_value()"),
+    ("write_value", "OPC UA write_value()"),
+    ("call_method", "OPC UA call_method()"),
     # LabVIEW
     ("labview", "labview module"),
     ("SetControlValue", "LabVIEW SetControlValue()"),

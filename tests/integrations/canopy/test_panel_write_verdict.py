@@ -185,7 +185,7 @@ def _verdict_for(row: dict) -> WriteVerdict:
         allowed=verdict["allowed"],
         reason=verdict["reason"],
         target="va",
-        kind="simulator",
+        kind="virtual",
         position=verdict["position"],
         detail=HOLD_DETAIL if verdict["reason"] == "session_held" else None,
     )
@@ -215,7 +215,7 @@ class TestTheClaimTable:
     def test_a_hold_names_its_source(self):
         row = CLAIM_ROWS["session_held"]
         claim = _expected(row, _verdict_for(row))
-        assert claim["reason"] == f"{refusal_phrase('session_held', 'simulator')} {HOLD_DETAIL}"
+        assert claim["reason"] == f"{refusal_phrase('session_held', 'virtual')} {HOLD_DETAIL}"
 
     def test_the_record_moving_outranks_every_verdict(self):
         verdict = _verdict_for(CLAIM_ROWS["session_held"])
@@ -233,7 +233,7 @@ class TestTheClaimTable:
 
     @pytest.mark.parametrize("reason", ["owner_unknown", "owner_foreign", "launch_pinned"])
     def test_any_other_refusal_is_locked_with_its_reason(self, reason):
-        verdict = WriteVerdict(allowed=False, reason=reason, target="va", kind="simulator")
+        verdict = WriteVerdict(allowed=False, reason=reason, target="va", kind="virtual")
         session = SimpleNamespace(
             target_moving=False, binding=SimpleNamespace(state="bound"), verdict=verdict
         )

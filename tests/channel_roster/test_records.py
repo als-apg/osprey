@@ -208,15 +208,22 @@ class TestRosterResult:
         result = RosterResult(
             records=(
                 _record("Q1:ON", "write", readback="Q1:STATE", command=True, timeout_s=5.0),
-                _record("Q1:RESET", "write", readback="Q1:STATE", command=True, timeout_s=1.0),
+                _record(
+                    "Q1:RESET",
+                    "write",
+                    readback="Q1:STATE",
+                    command=True,
+                    timeout_s=1.0,
+                    start_s=0.25,
+                ),
                 _record("Q1:STATE", "read", idle="OFF"),
             ),
             source=_FACILITY,
         )
 
-        assert CommandCompletion._fields == ("command", "status", "idle", "timeout_s")
-        assert result.completion("Q1:ON") == ("Q1:ON", "Q1:STATE", "OFF", 5.0)
-        assert result.completion("Q1:RESET") == ("Q1:RESET", "Q1:STATE", "OFF", 1.0)
+        assert CommandCompletion._fields == ("command", "status", "idle", "timeout_s", "start_s")
+        assert result.completion("Q1:ON") == ("Q1:ON", "Q1:STATE", "OFF", 5.0, None)
+        assert result.completion("Q1:RESET") == ("Q1:RESET", "Q1:STATE", "OFF", 1.0, 0.25)
 
     def test_completion_is_none_without_a_bound_or_an_idle_status(self) -> None:
         result = RosterResult(
@@ -232,6 +239,35 @@ class TestRosterResult:
         )
 
         assert [result.completion(a) for a in (*result.addresses, "NOWHERE")] == [None] * 7
+
+    def test_completion_does_not_walk_the_records_again(self) -> None:
+        """A caller asks every setpoint in turn, so each answer is one lookup."""
+
+        class _WalkedOnce(tuple):
+            walks = 0
+
+            def __iter__(self):
+                type(self).walks += 1
+                return super().__iter__()
+
+        result = RosterResult(
+            records=(
+                _record("Q1:ON", "write", readback="Q1:STATE", command=True, timeout_s=5.0),
+                _record("Q1:STATE", "read", idle="OFF"),
+            ),
+            source=_FACILITY,
+        )
+        object.__setattr__(result, "records", _WalkedOnce(result.records))
+
+        for _ in range(3):
+            assert result.completion("Q1:ON") == ("Q1:ON", "Q1:STATE", "OFF", 5.0, None)
+        assert _WalkedOnce.walks == 0
+
+    def test_the_address_index_is_no_part_of_a_roster_s_identity(self) -> None:
+        records = (_record("A", "read"),)
+        one = RosterResult(records=records, source=_FACILITY)
+        assert one == RosterResult(records=records, source=_FACILITY)
+        assert "_by_address" not in repr(one)
 
     def test_records_are_normalised_to_a_tuple(self) -> None:
         result = RosterResult(records=[_record("A", "read")], source=_FACILITY)

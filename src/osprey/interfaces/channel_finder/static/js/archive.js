@@ -70,7 +70,7 @@ async function read() {
   if (!view) return;
   const current = view;
   const token = current.reads.begin();
-  if (!current.summary) showState({ icon: 'database', message: 'Reading the archive' });
+  if (!current.summary) showState({ loading: true, message: 'Reading the archive' });
   /** @type {ArchiveSummary} */
   let summary;
   try {

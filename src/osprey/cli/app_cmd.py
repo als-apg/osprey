@@ -1,10 +1,13 @@
 """Make and check a deployment's applications without building anything.
 
 ``osprey app new`` copies the shipped example under a new name and lists it in the profile.
+``osprey app add`` copies an application that ships beside the presets, as ``osprey init``
+copies the ones a preset lists.
 ``osprey app check`` reports what ``osprey build`` reports of them, through the same
 :func:`osprey.apps.loader.check_deployment`, then what only the application's own source
 can tell (:func:`app_violations`), for an application under ``apps/`` and one an installed
-package ships alike: the import boundary over each of its Python packages, the panel
+package ships alike: the import boundary over each of its Python packages
+(:func:`osprey.apps.boundary.check_apps`, which ``osprey build`` runs too), the panel
 validator's rules over ``panel/``, ESLint over ``panel/`` when it holds JS, and Vitest over
 ``tests/**/*.test.{js,mjs}`` when that matches a file. A
 deployment repository has no JS toolchain, so the command installs the one pinned in
@@ -30,10 +33,9 @@ from typing import NoReturn
 import click
 from ruamel.yaml import YAML, YAMLError
 
-from osprey.apps.boundary import check_package
+from osprey.apps.boundary import CheckedApp, check_apps, checked_apps
 from osprey.apps.errors import AppManifestError, AppsRefusedError, Violation, refusal_lines
-from osprey.apps.manifest import APP_NAME_PATTERN, AppManifest
-from osprey.apps.origin import AppOrigin, origin_of
+from osprey.apps.manifest import APP_NAME_PATTERN
 from osprey.apps.rules import shadows_installed, taken_package
 from osprey.interfaces.design_system.panels.validator import PanelConsequence, validate_entry
 from osprey.utils.config_writer import load_config_document
@@ -41,7 +43,7 @@ from osprey.utils.workspace import APPS_DIRNAME
 
 from .application_material import app_build_output
 from .output import fail, report
-from .repo_resolver import PROFILE_FILENAME, find_repo_root, repo_option
+from .repo_resolver import PROFILE_FILENAME, repo_option
 
 _OSPREY_DIR = Path(__file__).resolve().parents[1]
 #: The scaffold ``osprey app new`` copies; every app-scoped identifier in it is the
@@ -66,30 +68,6 @@ class _ToolchainUnavailable(Exception):
 
 
 @dataclasses.dataclass(frozen=True)
-class CheckedApp:
-    """One application the per-application checks judge.
-
-    Attributes:
-        name: The application's name, which its violations carry.
-        origin: Where its directory is; a report names a file through
-            :meth:`~osprey.apps.origin.AppOrigin.display`.
-    """
-
-    name: str
-    origin: AppOrigin
-
-    @property
-    def directory(self) -> Path:
-        """The application's directory."""
-        return self.origin.directory
-
-
-def checked_apps(manifests: Iterable[AppManifest], root: Path) -> list[CheckedApp]:
-    """Each of *manifests* with the directory it was read from, under deployment *root*."""
-    return [CheckedApp(manifest.name, origin_of(manifest, root)) for manifest in manifests]
-
-
-@dataclasses.dataclass(frozen=True)
 class AppFindings:
     """What only the applications' own source can tell.
 
@@ -105,12 +83,16 @@ class AppFindings:
 def app_violations(apps: Sequence[CheckedApp]) -> AppFindings:
     """What only an application's own source can tell, for each of *apps*.
 
-    The import boundary, the panel validator's rules, and the application's JS checks:
-    what ``osprey app check`` adds to the build's checks.
+    The import boundary (:func:`osprey.apps.boundary.check_apps`, which ``osprey build``
+    runs too; its notes are printed here), the panel validator's rules, and the
+    application's JS checks.
     """
+    boundary, notes = check_apps(apps)
+    for note in notes:
+        report(note)
     panel_refused, panel_reported = _panel_findings(apps)
     return AppFindings(
-        violations=[*_boundary_violations(apps), *panel_refused, *_js_violations(apps)],
+        violations=[*boundary, *panel_refused, *_js_violations(apps)],
         reported=panel_reported,
     )
 
@@ -134,6 +116,8 @@ def new(name: str, repo: Path | None, force: bool) -> None:
     is refused, and so is the name of an application an installed package ships. Whatever
     exists at apps/NAME/ is left alone unless --force replaces it.
     """
+    from osprey.repo_retired import deployment_root
+
     from .build_profile import write_back_cli_overrides
 
     package = name.replace("-", "_")
@@ -151,7 +135,7 @@ def new(name: str, repo: Path | None, force: bool) -> None:
     shadowing = shadows_installed([name], installed_apps())
     if shadowing:
         raise click.UsageError(shadowing[0].message)
-    root = find_repo_root(repo)
+    root = deployment_root(repo)
     profile_path = root / PROFILE_FILENAME
     listed = _listed_apps(profile_path)
     target = root / APPS_DIRNAME / name
@@ -174,6 +158,72 @@ def new(name: str, repo: Path | None, force: bool) -> None:
     report(
         f"✓ {APPS_DIRNAME}/{name}/ written from the {template} scaffold and listed; "
         "run `osprey app check`."
+    )
+
+
+@app.command("add")
+@click.argument("name")
+@repo_option
+def add(name: str, repo: Path | None) -> None:
+    """Copy the bundled application NAME into apps/NAME/ and list it.
+
+    The applications OSPREY ships beside its presets, such as panel-builder and lattice,
+    are the ones `osprey init` copies when a preset lists them. This command takes one
+    into a deployment that exists already: it copies the application with its .provenance
+    sidecar, adds NAME: {} to the profile's apps: block, and records the copy so that
+    `osprey init --revalidate` treats it like one init made. An entry the profile lists
+    already is kept, which repairs a profile that names an application the repository does
+    not hold. A NAME that is not bundled is refused with the bundled names, and so is one
+    whose directory exists: apps/NAME/ is never overwritten.
+    """
+    from osprey.repo_retired import deployment_root
+    from osprey_connectors.errors import BuildProfileError
+
+    from .build_profile import write_back_cli_overrides
+    from .build_profile_merge import compute_preset_hash
+    from .build_profile_updates import (
+        bundled_app_dir,
+        bundled_app_names,
+        copy_bundled_app,
+        record_copied_app,
+    )
+    from .init_revalidate import _resolve_preset
+
+    root = deployment_root(repo)
+    profile_path = root / PROFILE_FILENAME
+    listed = _listed_apps(profile_path)
+    try:
+        preset = _resolve_preset(load_config_document(profile_path), None, profile_path)
+    except BuildProfileError as error:
+        raise click.UsageError(str(error)) from error
+    if preset is None:
+        raise click.UsageError(
+            f"{PROFILE_FILENAME} records no preset this OSPREY ships, so the copy cannot say "
+            "where it came from; run `osprey init --revalidate --preset NAME` first."
+        )
+    bundled = bundled_app_names(preset)
+    if name not in bundled:
+        raise click.UsageError(
+            f"{name} is not a bundled application; the bundled ones are "
+            f"{', '.join(bundled) or '(none)'}. `osprey app new {name}` starts one of your own."
+        )
+    target = root / APPS_DIRNAME / name
+    if os.path.lexists(target):
+        raise click.UsageError(
+            f"{APPS_DIRNAME}/{name}/ exists and is left as it is; move it away first if you "
+            "want the bundled application in its place."
+        )
+    copy_bundled_app(bundled_app_dir(preset, name), target, preset, compute_preset_hash(preset))
+    if name not in listed:
+        write_back_cli_overrides(profile_path, (f"apps.{name}={{}}",))
+    try:
+        record_copied_app(root, name)
+    except BuildProfileError as error:
+        raise click.UsageError(str(error)) from error
+    _ignore_vendor_files(root / ".gitignore")
+    report(
+        f"✓ {APPS_DIRNAME}/{name}/ copied from the {preset} preset and "
+        f"{'already listed' if name in listed else 'listed'}; run `osprey validate`."
     )
 
 
@@ -231,15 +281,17 @@ def check(ctx: click.Context, repo: Path | None) -> None:
     and its violations name the distribution.
 
     Reports every violation with its application, field and rule, and adds the import
-    boundary, each panel's rules and each application's own JS checks. The JS checks
+    boundary (which `osprey build` runs too), each panel's rules and each application's
+    own JS checks. The JS checks
     execute the application's JS tests, with no secret of this shell's environment.
     Exits 1 on any violation; a finding of a panel rule that only reports is printed and
     does not fail the check.
     """
     from osprey.apps.loader import check_deployment
+    from osprey.repo_retired import deployment_root
     from osprey_connectors.errors import BuildProfileError
 
-    root = find_repo_root(repo)
+    root = deployment_root(repo)
     try:
         deployment = check_deployment(root)
     except AppManifestError as error:
@@ -280,51 +332,6 @@ def _refuse(ctx: click.Context, violations: Sequence[Violation]) -> NoReturn:
         report(line)
     fail(count)
     ctx.exit(1)
-
-
-def _boundary_violations(apps: Iterable[CheckedApp]) -> list[Violation]:
-    """The import boundary over each importable package of each application.
-
-    A deployment application's packages are its top-level directories holding an
-    ``__init__.py``; an installed application's directory is itself its package.
-    """
-    found: list[Violation] = []
-    for checked in apps:
-        origin = checked.origin
-        if origin.installed:
-            found += [
-                dataclasses.replace(
-                    violation,
-                    source=origin.display(_below(violation.source, checked.directory.name)),
-                )
-                for violation in check_package(checked.directory, app=checked.name)
-            ]
-            continue
-        packages = _packages(checked.directory)
-        if not packages:
-            report(f"{origin.display()}/: no Python package, no import boundary to check")
-        found += [
-            dataclasses.replace(violation, source=origin.display(violation.source or ""))
-            for package in packages
-            for violation in check_package(package, app=checked.name)
-        ]
-    return found
-
-
-def _below(source: str | None, top: str) -> str:
-    """*source*, a path under the directory *top*, relative to that directory."""
-    return (source or "").removeprefix(f"{top}/")
-
-
-def _packages(app_dir: Path) -> list[Path]:
-    """The top-level directories of an application that hold an ``__init__.py``."""
-    return [
-        entry
-        for entry in sorted(app_dir.iterdir(), key=lambda path: path.name)
-        if not entry.name.startswith(".")
-        and entry.name != "__pycache__"
-        and (entry / "__init__.py").is_file()
-    ]
 
 
 def _panel_findings(apps: Iterable[CheckedApp]) -> tuple[list[Violation], list[Violation]]:

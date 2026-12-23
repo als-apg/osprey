@@ -41,7 +41,7 @@ interpreter — the one the framework's servers run under. ``${VAR}`` is left
 alone for the shell or the container to resolve at run time. A Python module
 launched with ``-m`` has to be importable by that interpreter: either declare
 its package under the profile's ``dependencies:`` so it is installed into the
-project venv, or ship it in the profile's ``mcp_servers/`` directory and reach
+project venv, or ship it in the profile's ``agent/mcp_servers/`` directory and reach
 it with ``PYTHONPATH: "{project_root}/build/_mcp_servers"`` (see
 :ref:`profile-mcp-servers`).
 
@@ -76,8 +76,8 @@ named ``my-server`` with ``allow: [safe_tool]`` becomes the permission entry
    re-renders ``config.yml``, ``.mcp.json`` and ``.claude/settings.json`` from
    it, so a server written straight into ``claude_code.servers`` in the
    rendered file is gone the next time you build. (``claude_code.servers.*`` is
-   a protected key family for that reason — the setup tools and the web
-   terminal's config panel refuse to write it.)
+   a protected key family for that reason — the agent's setup tool refuses
+   to write it.)
 
 To turn off a framework-provided server you do not need, use the profile's
 ``config:`` overlay — a framework server has no ``mcp_servers:`` entry of its
@@ -94,9 +94,10 @@ own to edit:
    ``hooks: {pre_tool_use: [<preset>, ...]}`` attaches a hook preset (such as
    ``approval``) to every tool of the server. ``writes:`` lists the server's
    write tools by bare name; the build gates each one with the writes-check and
-   approval hooks, and a read-only run blocks them. A key the entry does not
-   define is ignored with a warning that names the release from which it is
-   refused.
+   approval hooks, and a read-only run blocks them. Tool names are free, even
+   one a framework server uses: the hooks tell framework tools by full name
+   (``mcp__python__execute``), so an ``execute`` listed under ``writes:`` is
+   gated as this server's write tool. A key the entry does not define is refused.
 
    One preset is narrower than attaching it to a whole server suggests:
    ``limits`` validates only ``channel_write``-shaped input — a call carrying a

@@ -238,7 +238,7 @@ FAMILY_ALPHA = 1e-4
 #: The noise container's runner tick, so :data:`SAMPLES` reads take a minute.
 NOISE_TICK_S = 0.25
 #: The session container's runner tick, ``DEFAULT_TICK_S``: it is booted
-#: without ``VA_POLL_INTERVAL_S``.
+#: without ``VA_TICK_S``.
 SESSION_TICK_S = 1.0
 #: How long an apply may take to reach the session container: the composite
 #: sees the new state on the runner pass after the file changes, and a desktop
@@ -312,13 +312,13 @@ class View:
     def channel(self, address: str) -> Channel:
         return self.reader.channel(address)
 
-    def seed(self, address: str) -> Mapping[str, Any]:
-        return self.reader.seed(address) or {}
+    def behaviour(self, address: str) -> Mapping[str, Any]:
+        return self.reader.behaviour(address) or {}
 
     def moving(self, address: str) -> bool:
         """Whether ``address`` serves with motion under the active set."""
         return (
-            declares_motion(self.seed(address))
+            declares_motion(self.behaviour(address))
             and self.reader.motion_envelope(address, active=self.active) != 0.0
         )
 
@@ -329,12 +329,12 @@ class View:
         top-off seed, the tooth depth: the terms of ``motion_envelope`` with z
         in place of its fixed sigma count.
         """
-        seed = self.seed(address)
+        seed = self.behaviour(address)
         drift = seed.get("drift") or {}
         shape = topoff.topoff_record(seed)
         tooth = topoff.tooth_depth(shape) if shape is not None else 0.0
         held = topoff.held_value(seed)
-        sigma = _noise_sigma(seed.get("noise"), held if held is not None else seed.get("nominal"))
+        sigma = _noise_sigma(seed.get("noise"), held if held is not None else seed.get("start"))
         return z * sigma + abs(float(drift.get("amplitude") or 0.0)) + tooth
 
     def labels(self, address: str) -> list[str]:
@@ -349,7 +349,7 @@ class View:
 def _facility_noisy_count() -> int:
     """How many channels of the preset's view carry a seed that declares noise or drift."""
     view = e2e_conftest.PRESET_VIEW
-    count = sum(declares_motion(view.seed(address)) for address in view.channels())
+    count = sum(declares_motion(view.behaviour(address)) for address in view.channels())
     assert count > 0, "no seed of the preset's view declares noise or drift"
     return count
 
@@ -624,7 +624,7 @@ def test_a_scenario_switch_returns_every_paired_texture_setpoint_to_its_seed(
         and channel.value_type == "float"
         and channel.pair not in (None, address)
     }
-    seeds = {address: float(view.seed(address)["nominal"]) for address in pairs}
+    seeds = {address: float(view.behaviour(address)["start"]) for address in pairs}
     written = {
         address: seed + 0.1 * abs(seed) + 1.0
         for address, seed in seeds.items()
@@ -639,7 +639,22 @@ def test_a_scenario_switch_returns_every_paired_texture_setpoint_to_its_seed(
     before = _read(e2e_conftest.CA_PORT, list(written))
     _switch(va_container, e2e_conftest.BURST_SCENARIO_NAME)
     try:
-        after = _read(e2e_conftest.CA_PORT, [*pairs, *pairs.values()])
+        # The container posts a pass a slice at a time, so the burst gauge
+        # `_switch` waits on can be served a slice ahead of these channels.
+        deadline = time.monotonic() + SWITCH_BOUND_S
+        while True:
+            after = _read(e2e_conftest.CA_PORT, [*pairs, *pairs.values()])
+            if (
+                all(
+                    after[setpoint]["value"] == seed
+                    and abs(after[pairs[setpoint]]["value"] - seed)
+                    <= view.motion_band(pairs[setpoint], z)
+                    for setpoint, seed in seeds.items()
+                )
+                or time.monotonic() >= deadline
+            ):
+                break
+            time.sleep(0.2)
         held = mock.held([*pairs, *pairs.values()])
     finally:
         _switch(va_container, "nominal")
@@ -685,7 +700,8 @@ def test_a_failed_scenario_reads_with_the_composites_severity(
     va_container: e2e_conftest.VaProject, session_view: View
 ) -> None:
     """A channel of the failed model reads ``udf``'s severity on the wire and
-    in process alike; every other channel reads none."""
+    in process alike; every other channel reads the severity of its value under
+    its alarm limits, none without limits."""
     _to_nominal(va_container)
     applied = va_container.sim_apply(e2e_conftest.UNSTABLE_SCENARIO_NAME)
     assert applied.returncode == 0, applied.stdout + applied.stderr
@@ -694,15 +710,32 @@ def test_a_failed_scenario_reads_with_the_composites_severity(
         while _lane_status() == "ok":
             assert time.monotonic() < deadline, "the container never failed the physics model"
             time.sleep(0.2)
-        wire = _read(e2e_conftest.CA_PORT, session_view.addresses)
         mock = _composite(session_view, va_container.state_dir)
         failed = mock.output_severity(session_view.addresses)
         mock_status = mock.status(e2e_conftest.LANE_MODEL)
+        # The container posts a pass a slice at a time, so the lane status
+        # can be served a slice ahead of the failed model's channels.
+        while True:
+            wire = _read(e2e_conftest.CA_PORT, session_view.addresses)
+            if (
+                all(wire[address]["severity"] == UDF_SEVERITY for address in failed)
+                or time.monotonic() >= deadline
+            ):
+                break
+            time.sleep(0.2)
     finally:
         _to_nominal(va_container)
 
+    def under_limits(address: str) -> int:
+        alarm = mock.limit_alarm(address, wire[address]["value"])
+        return 0 if alarm is None else alarm.severity
+
     expected = {
-        address: UDF_SEVERITY if address in failed else 0 for address in session_view.addresses
+        address: UDF_SEVERITY if address in failed else under_limits(address)
+        for address in session_view.addresses
+    }
+    in_limit_alarm = {
+        address for address in expected if address not in failed and expected[address]
     }
     differing = {
         address: (expected[address], wire[address]["severity"])
@@ -712,6 +745,7 @@ def test_a_failed_scenario_reads_with_the_composites_severity(
 
     assert failed and mock_status != "ok"
     assert differing == {}
+    assert in_limit_alarm, "the facility seeds a channel beyond a warning limit"
 
 
 # ---------------------------------------------------------------------------
@@ -747,7 +781,7 @@ def noisy_va() -> Iterator[NoisyVa]:
             f"127.0.0.1:{port}:{e2e_conftest.CONTAINER_CA_PORT}/tcp",
             *e2e_conftest.data_root_run_args(root),
             "-e",
-            f"VA_POLL_INTERVAL_S={NOISE_TICK_S}",
+            f"VA_TICK_S={NOISE_TICK_S}",
             *e2e_conftest.DEMO_NAMESPACE_RUN_ARGS,
             e2e_conftest.IMAGE,
         ]

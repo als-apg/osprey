@@ -15,7 +15,7 @@ import time
 import uuid
 from collections.abc import Callable, Sequence
 from contextlib import AsyncExitStack, suppress
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, TypeGuard
@@ -27,6 +27,7 @@ from osprey.agent_runner import (
     AgentSession,
     ApiErrorEvent,
     DeltaEvent,
+    PromptTakenEvent,
     ResultEvent,
     SystemEvent,
     TextEvent,
@@ -39,9 +40,11 @@ from osprey.agent_runner import (
 )
 from osprey.agent_runner.claude_state import is_untrusted_allow_rules_notice
 from osprey.agent_runner.clean_env import add_panel_token, build_clean_env
+from osprey.agent_runner.primitives import resolve_chat_models
 from osprey.agent_runner.sdk_context import (
     PermissionResultAllow,
     PermissionResultDeny,
+    PermissionRuleValue,
     PermissionUpdate,
     build_system_prompt,
 )
@@ -49,7 +52,7 @@ from osprey.agent_runner.write_tools import load_approval_prefixes, read_only_di
 from osprey.audit.posture import OSPREY_AGENT_DATA_ROOT
 from osprey.build.claude_code_telemetry import terminal_session_env
 from osprey.interfaces.web_auth import get_web_credentials
-from osprey.interfaces.web_terminal import process_tree
+from osprey.interfaces.web_terminal import chat_queue_store, process_tree
 from osprey.interfaces.web_terminal.chat_session_pool import ChatSessionPool
 from osprey.interfaces.web_terminal.process_tree import ProcessGroup, TreeEnding
 from osprey.interfaces.web_terminal.session_key import is_posture_key
@@ -441,6 +444,19 @@ def default_chat_model(project_dir: str) -> str | None:
         return None
 
 
+def chat_models(project_dir: str) -> list[str]:
+    """The models a chat in *project_dir* can switch to. BLOCKING; never raises.
+
+    See :func:`~osprey.agent_runner.primitives.resolve_chat_models`. Empty when
+    the config cannot be read: the chat then offers no switch.
+    """
+    try:
+        return resolve_chat_models(Path(project_dir))
+    except Exception:
+        logger.debug("Could not resolve the chat models of %s", project_dir, exc_info=True)
+        return []
+
+
 def _read_render(project_dir: str) -> _RenderFacts:
     """The render facts of *project_dir*. BLOCKING; never raises.
 
@@ -611,12 +627,69 @@ def _is_side_effect_tool(tool_name: str, side_effect_tools: Sequence[str]) -> bo
     return False
 
 
-def _standing_rules(
-    tool_name: str, suggestions: list[Any], side_effect_tools: Sequence[str]
-) -> list[Any]:
-    """The CLI's suggested allow rules for *tool_name*, scoped to this session only.
+if PermissionUpdate is not None:
 
-    Never for a tool on the side-effect surface, so one that acts on the machine is
+    class _SessionAllow(PermissionUpdate):
+        """Allow rules for this session, as the CLI accepts them.
+
+        The SDK writes a rule with no content as ``"ruleContent": null``, and the
+        CLI then applies none of the update: a rule naming a whole tool, which is
+        every MCP tool's rule, must leave the key out.
+        """
+
+        def to_dict(self) -> dict[str, Any]:
+            result = super().to_dict()
+            result["rules"] = [
+                {key: value for key, value in rule.items() if value is not None}
+                for rule in result.get("rules") or []
+            ]
+            return result
+
+else:
+    _SessionAllow = None  # type: ignore[misc]
+
+
+def _session_allow_update(rules: list[Any]) -> Any:
+    """One update adding *rules* as allow rules for this session only."""
+    return _SessionAllow(type="addRules", rules=rules, behavior="allow", destination="session")
+
+
+def _session_groups(hook_config: dict[str, Any]) -> dict[str, tuple[str, tuple[str, ...]]]:
+    """The render's session-approvable tools, each mapped to its group's label and tools.
+
+    Read from ``session_ask_groups`` in the render's hook_config, the list the
+    approval hook steps aside for. A malformed entry names nothing, so its tools
+    keep their per-call ask.
+    """
+    groups = hook_config.get("session_ask_groups")
+    out: dict[str, tuple[str, tuple[str, ...]]] = {}
+    for group in groups if isinstance(groups, list) else []:
+        if not isinstance(group, dict):
+            continue
+        tools = group.get("tools")
+        label = group.get("label")
+        if not isinstance(tools, list) or not all(isinstance(t, str) and t for t in tools):
+            continue
+        members = tuple(tools)
+        for tool in members:
+            out[tool] = (label if isinstance(label, str) else "", members)
+    return out
+
+
+def _standing_rules(
+    tool_name: str,
+    suggestions: list[Any],
+    side_effect_tools: Sequence[str],
+    session_tools: Sequence[str] = (),
+) -> list[Any]:
+    """The allow rules "Allow for this session" adds for *tool_name*, scoped to this session.
+
+    For a tool in a session-approvable group (*session_tools*, the group's
+    members, see :func:`_session_groups`) that is one rule per member, so one
+    answer covers the group: the deployment declared those tools one decision.
+
+    For any other tool it is the CLI's suggested rules. Never for a tool on the
+    side-effect surface, so one that acts on the machine is
     approved per call every time. Never saved either: a suggestion aimed at the
     project's or the user's settings is narrowed to the session, so nothing an
     operator clicks in the chat outlives it. Never wider than the tool asked about
@@ -624,6 +697,12 @@ def _standing_rules(
     naming *tool_name* itself, so a suggestion that would also cover a server's
     other tools, or another tool, adds nothing.
     """
+    if tool_name in session_tools:
+        if _SessionAllow is None or PermissionRuleValue is None:
+            return []
+        return [
+            _session_allow_update([PermissionRuleValue(tool_name=tool) for tool in session_tools])
+        ]
     if _is_side_effect_tool(tool_name, side_effect_tools):
         return []
     kept = []
@@ -639,7 +718,7 @@ def _standing_rules(
             if getattr(rule, "tool_name", None) == tool_name
         ]
         if rules:
-            kept.append(replace(suggestion, rules=rules, destination="session"))
+            kept.append(_session_allow_update(rules))
     return kept
 
 
@@ -835,6 +914,22 @@ def validate_project_directory(cwd: str) -> list[str]:
     return warnings
 
 
+#: A queued message's state: it waits for the agent to take it in.
+QUEUE_WAITING = "queued"
+#: A queued message's state: the agent stopped or ended before taking it in.
+QUEUE_HELD = "held"
+
+#: Stands for the guard of a turn the CLI opened for queued messages while the
+#: turn before it had not let its own guard go yet. No real guard has this value.
+_NO_GUARD = -1
+
+#: How long the agent process gets to confirm that it gave a queued message back.
+_WITHDRAW_TIMEOUT_S = 3.0
+
+#: How long a cancelled reader gets to end before it is cancelled again.
+_PUMP_CANCEL_RETRY_S = 0.5
+
+
 class TurnInProgressError(RuntimeError):
     """Raised by :meth:`OperatorSession.acquire_turn` when a turn is already active.
 
@@ -993,6 +1088,18 @@ class OperatorSession:
         # The model that answers in this chat, as a tab is shown it: the
         # deployment's default until the child reports the one it runs on.
         self._model: str | None = None
+        # The deployment's model, which a new conversation in this chat starts on.
+        self._default_model: str | None = None
+        # Messages sent while a turn runs, oldest first, each ``{"id", "text",
+        # "state"}``. ``queued``: the message waits for the agent, which takes it
+        # in after its running tool calls. ``held``: the agent stopped or ended
+        # before it took the message in; it stays here until the operator takes
+        # it back. What an earlier agent process left is held from the start.
+        self._queued: list[dict[str, str]] = [
+            {**item, "state": QUEUE_HELD} for item in chat_queue_store.read(self._session_key)
+        ]
+        # The ids of the queued messages the agent process has been handed.
+        self._queued_sent: set[str] = set()
         # Monotonic timestamp of the last turn boundary. Initialized at
         # creation and re-stamped when a turn's reader completes; the chat
         # registry (issue: chat-registry) uses it as its idle predicate.
@@ -1029,9 +1136,19 @@ class OperatorSession:
         return False
 
     @property
+    def model(self) -> str | None:
+        """The model that answers in this chat; ``None`` until one is known."""
+        return self._model
+
+    @property
     def in_flight(self) -> bool:
         """True while a turn's epoch token is held (used by idle/eviction logic)."""
         return self._active_token is not None
+
+    @property
+    def turn_running(self) -> bool:
+        """True while a turn is open or about to open, or the CLI answers on its own."""
+        return self._turn_open or self._pending_turn or self._in_response
 
     @property
     def is_busy(self) -> bool:
@@ -1111,8 +1228,9 @@ class OperatorSession:
         # project's settings and hooks raise reaches ``_can_use_tool``, which
         # puts it in front of the operator on a write-enabled render.
         self._render = await asyncio.to_thread(_read_render, self._cwd)
+        self._default_model = await asyncio.to_thread(default_chat_model, self._cwd)
         if self._model is None:
-            self._model = await asyncio.to_thread(default_chat_model, self._cwd)
+            self._model = self._default_model
         # The side-effect surface, read from the render the child runs in, plus every
         # prefix the render's approval hook asks about: the hook asks on each call, so
         # a standing allow there would do nothing or skip its ask. If either cannot be
@@ -1145,6 +1263,7 @@ class OperatorSession:
                 can_use_tool=self._can_use_tool,
                 stderr=self._record_stderr,
                 include_partial_messages=True,
+                replay_user_messages=True,
             )
         )
         self._agent = agent
@@ -1160,10 +1279,9 @@ class OperatorSession:
             logger.warning(
                 "Claude Code is ignoring the permissions.allow list of %s because it is "
                 "not a trusted workspace, so every read-only tool will ask for approval. "
-                'Set projects["%s"].hasTrustDialogAccepted: true in Claude Code\'s '
-                ".claude.json (the web terminal does this at startup on a host).",
+                "The directory to trust is the one the CLI names: %s",
                 self._cwd,
-                Path(self._cwd).resolve(),
+                line,
             )
             return
         logger.debug("Claude Code stderr: %s", line)
@@ -1196,13 +1314,19 @@ class OperatorSession:
             if writes and not self._render.tier_allows:
                 from osprey_connectors.refusals import refusal_text
 
-                machine = target["machine_kind"] if target else None
+                machine = target["target_kind"] if target else None
                 return PermissionResultDeny(message=refusal_text("tier_never", machine))
         plan = tool_input.get("plan")
         if kind == "plan" and not (isinstance(plan, str) and plan.strip()):
             return PermissionResultDeny(message=_NO_PLAN_MESSAGE)
+        session_label, session_tools = _session_groups(self._render.hook_config).get(
+            tool_name, ("", ())
+        )
         standing = _standing_rules(
-            tool_name, getattr(context, "suggestions", None) or [], self._side_effect_tools
+            tool_name,
+            getattr(context, "suggestions", None) or [],
+            self._side_effect_tools,
+            session_tools,
         )
         request_id = uuid.uuid4().hex
         frame = {
@@ -1221,6 +1345,9 @@ class OperatorSession:
             "target": target,
             # Whether "Allow for this session" is offered (see _standing_rules).
             "can_allow_session": bool(standing),
+            # What that allow covers when it covers a declared group of tools
+            # ("draft edits"); None when it covers this tool alone.
+            "session_allow_label": (session_label or None) if standing else None,
         }
         future: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
         self._permissions[request_id] = _PendingAsk(future, tool_input, frame, standing)
@@ -1340,6 +1467,7 @@ class OperatorSession:
             "pending": [pending.frame for pending in self._permissions.values()],
             "context": self._last_context,
             "model": self._model,
+            "queued": self.queued,
         }
         return feed, hello
 
@@ -1368,6 +1496,148 @@ class OperatorSession:
     async def post_notice(self, frame: dict[str, Any]) -> None:
         """Send a frame that did not come from the agent down this session's feeds."""
         await self._emit(frame)
+
+    # ---- Messages queued while a turn runs ---- #
+
+    @property
+    def queued(self) -> list[dict[str, str]]:
+        """The messages waiting for the agent or held back from it, oldest first."""
+        return [dict(item) for item in self._queued]
+
+    async def enqueue(self, text: str) -> dict[str, str]:
+        """Queue *text* behind the running turn, and tell every feed.
+
+        The message is handed to the agent process at once. The CLI gives it to
+        the agent after the tool calls then running, inside the same turn, or
+        as a turn of its own when the running one makes no further tool call.
+        While a permission request waits on the operator the turn makes no
+        progress, so the message is taken in after that decision. A message
+        queued before the turn's own prompt has gone out follows it.
+
+        Args:
+            text: The operator's message.
+
+        Returns:
+            The queued entry: its ``id``, ``text`` and ``state``.
+
+        Raises:
+            RuntimeError: When no agent runs for the chat.
+        """
+        agent = self._connected_agent
+        if agent is None:
+            raise RuntimeError("Session not started")
+        item = {"id": str(uuid.uuid4()), "text": text, "state": QUEUE_WAITING}
+        self._queued.append(item)
+        if self.turn_running:
+            await self._hand_over(agent, item)
+        await self._queue_changed()
+        return dict(item)
+
+    async def take_back(self, message_id: str) -> dict[str, str] | None:
+        """Remove a message from the queue before the agent takes it in.
+
+        Args:
+            message_id: The queued entry's id.
+
+        Returns:
+            The entry removed, or ``None`` when nothing waits under
+            *message_id*: the agent already has the message, or it was taken
+            back before.
+        """
+        item = next((entry for entry in self._queued if entry["id"] == message_id), None)
+        if item is None:
+            return None
+        if message_id in self._queued_sent and not await self._withdraw(message_id):
+            # The agent has it, or is taking it in: its echo settles the entry.
+            return None
+        if item not in self._queued:
+            return None
+        self._queued.remove(item)
+        self._queued_sent.discard(message_id)
+        await self._queue_changed()
+        return dict(item)
+
+    async def _hand_over(self, agent: AgentSession, item: dict[str, str]) -> None:
+        """Write a queued message to the agent process; one that cannot be written is held."""
+        try:
+            await agent.submit(item["text"], message_id=item["id"])
+        except Exception:
+            logger.warning(
+                "Chat %s: a queued message could not be handed to the agent",
+                self._session_key,
+                exc_info=True,
+            )
+            item["state"] = QUEUE_HELD
+        else:
+            self._queued_sent.add(item["id"])
+
+    async def _withdraw(self, message_id: str) -> bool:
+        """Take a handed-over message back from the agent process; False when it is too late.
+
+        A process that is gone took nothing in, so its messages count as withdrawn.
+        """
+        agent = self._connected_agent
+        if agent is None or not self.is_active:
+            return True
+        try:
+            return await asyncio.wait_for(agent.withdraw(message_id), timeout=_WITHDRAW_TIMEOUT_S)
+        except Exception:
+            logger.debug("Chat %s: withdraw failed", self._session_key, exc_info=True)
+            return False
+
+    async def _hold_queued(self, *, withdraw: bool) -> None:
+        """Keep every waiting message from the agent: the turn was stopped, or the agent is gone.
+
+        With *withdraw*, each is first taken back from the agent process; one
+        the agent already has stays as it is and is settled by its echo.
+        """
+        changed = False
+        for item in list(self._queued):
+            if item["state"] != QUEUE_WAITING:
+                continue
+            handed_over = item["id"] in self._queued_sent
+            if withdraw and handed_over and not await self._withdraw(item["id"]):
+                continue
+            item["state"] = QUEUE_HELD
+            self._queued_sent.discard(item["id"])
+            changed = True
+        if changed:
+            await self._queue_changed()
+
+    async def _queue_changed(self, delivered: dict[str, str] | None = None) -> None:
+        """Store the queue and send it whole to every feed.
+
+        *delivered* names the message the agent just took in, so a client draws
+        it in the log at the point where it reached the agent.
+        """
+        chat_queue_store.write(
+            self._session_key, [{"id": item["id"], "text": item["text"]} for item in self._queued]
+        )
+        frame: dict[str, Any] = {"type": "queue", "items": self.queued}
+        if delivered is not None:
+            frame["delivered"] = {"id": delivered["id"], "text": delivered["text"]}
+        await self._emit(frame)
+
+    async def _prompt_taken(self, event: PromptTakenEvent) -> None:
+        """The agent took a prompt in: a queued one leaves the queue here."""
+        item = next((entry for entry in self._queued if entry["id"] == event.message_id), None)
+        if item is None:
+            return
+        self._queued.remove(item)
+        self._queued_sent.discard(item["id"])
+        self._unprompted = 0
+        await self._queue_changed(delivered=item)
+
+    async def _open_queued_turn(self) -> None:
+        """The CLI answers queued messages in a response of its own: that is a turn.
+
+        No request waits on this turn, so its guard is held the way an orphaned
+        turn's is and freed when the turn ends. A guard still held by the turn
+        that just ended is left to its owner.
+        """
+        self._orphan_token = self.acquire_turn() if self._active_token is None else _NO_GUARD
+        self._turn_prompt = None
+        await self._open_turn(None)
 
     # ---- Turn lifecycle ---- #
 
@@ -1440,6 +1710,16 @@ class OperatorSession:
             self._pending_turn = False
             self._close_turn()
             raise
+        # Messages queued while this prompt was on its way out follow it.
+        behind = [
+            item
+            for item in self._queued
+            if item["state"] == QUEUE_WAITING and item["id"] not in self._queued_sent
+        ]
+        for item in behind:
+            await self._hand_over(agent, item)
+        if any(item["state"] == QUEUE_HELD for item in behind):
+            await self._queue_changed()
 
     def _track_background(self, event: AgentEvent) -> dict[str, Any] | None:
         """Follow the background agents this turn starts and the reports that end them.
@@ -1541,9 +1821,14 @@ class OperatorSession:
                         self._response_unprompted = (
                             not self._turn_open and not self._unanswered_prompts
                         )
-                        if not self._turn_open:
+                        if not self._turn_open and self._queued_sent:
+                            await self._open_queued_turn()
+                        elif not self._turn_open:
                             self._unprompted += 1
                             await self._emit({"type": "turn_start", "prompt": None})
+                    if isinstance(event, PromptTakenEvent):
+                        await self._prompt_taken(event)
+                        continue
                     done = self._track_background(event)
                     if done is not None:
                         await self._emit(done)
@@ -1562,6 +1847,7 @@ class OperatorSession:
                         # result so the turn's consumer sees it too, and the
                         # page draws the boundary where the old log ends.
                         await self._emit({"type": "session_reset"})
+                        await self._restore_default_model(agent)
                     if frame["type"] == "result":
                         saw_result = True
                         if self._background and self._turn_open:
@@ -1607,6 +1893,8 @@ class OperatorSession:
             }
         # Not active from here: a prompt that arrives now gets a new child.
         self._stream_ended = True
+        # What the agent never took in is kept, and shown as not sent.
+        await self._hold_queued(withdraw=False)
         # A stream can fail with the child alive, and its background agents with it.
         if child_gone or self.process_exited is True:
             self._abandoned_background.clear()
@@ -1655,6 +1943,24 @@ class OperatorSession:
         )
         self._transcript_id = reported
         return moved
+
+    async def _restore_default_model(self, agent: AgentSession) -> None:
+        """Put a conversation the child started on its own (``/clear``) on the default model.
+
+        A model picked with :meth:`set_model` lasts for the conversation it was
+        picked in; the child outlives that conversation, so the pick is undone
+        here. A switch the CLI refuses leaves the pick and is logged.
+        """
+        default = self._default_model
+        if default is None or default == self._model:
+            return
+        try:
+            await agent.set_model(default)
+        except Exception:
+            logger.warning("Could not restore the default model %s", default, exc_info=True)
+            return
+        self._model = default
+        await self._emit({"type": "model", "model": default})
 
     async def _emit_context(self, agent: AgentSession) -> None:
         """Send the context window's reading as a response ends, when the CLI gives one.
@@ -1805,12 +2111,56 @@ class OperatorSession:
             return
         self.release_turn(token)
 
-    async def interrupt(self) -> None:
+    async def set_model(self, model: str, *, turn_token: int | None = None) -> None:
+        """Switch the model that answers in this chat, between turns.
+
+        The conversation goes on with *model* from the next prompt, and every
+        feed is told with a ``model`` frame. A conversation the child moves to
+        on its own (``/clear``) goes back to the deployment's model (see
+        :meth:`_restore_default_model`), and so does a new child.
+
+        Args:
+            model: The model id to answer with.
+            turn_token: The guard of a turn the caller holds and has not yet
+                run: the switch then goes ahead of that turn's prompt.
+
+        Raises:
+            TurnInProgressError: When a turn is in flight or the CLI is
+                answering on its own; the switch waits for the agent to be idle.
+            RuntimeError: When no agent runs for the chat.
+            AgentRunError: When the agent SDK fails to deliver the request.
+        """
+        agent = self._connected_agent
+        if agent is None:
+            raise RuntimeError("no agent runs for this chat")
+        if self._turn_open or self._pending_turn or self._in_response:
+            raise TurnInProgressError("a turn is in flight for this session")
+        if turn_token is not None and turn_token == self._active_token:
+            await agent.set_model(model)
+        else:
+            # The guard keeps a prompt from starting while the switch is on its way.
+            token = self.acquire_turn()
+            try:
+                await agent.set_model(model)
+            finally:
+                self.release_turn(token)
+        self._model = model
+        await self._emit({"type": "model", "model": model})
+
+    async def interrupt(self, *, send_queued: bool = False) -> None:
         """Signal-only interrupt: forward the runner's interrupt if connected.
 
         Never touches the turn guard — the pump closes the turn when the
         interrupt's result arrives, and whoever holds the guard releases it.
+
+        Args:
+            send_queued: Leave the queued messages with the agent process: the
+                CLI then answers them in a turn of their own once the
+                interrupted one has ended. Without it they are held back, since
+                an operator who stops the agent has not asked it to go on.
         """
+        if not send_queued:
+            await self._hold_queued(withdraw=True)
         self._deny_pending()
         idle = self._idle_wait
         await self._stop_background()
@@ -1855,6 +2205,7 @@ class OperatorSession:
         closes it too: the outcome is stopped only once the response has ended
         and no other turn has opened.
         """
+        await self._hold_queued(withdraw=True)
         denied = self._deny_pending()
         if not (
             self._turn_open or self._pending_turn or self._in_response or self._unanswered_prompts
@@ -1994,10 +2345,14 @@ class OperatorSession:
         """
         await self.cancel()
         pump = self._pump_task
-        if pump is not None and not pump.done():
+        # Cancelled until it is done: on Python 3.11 a ``wait_for`` whose inner
+        # call completes as the cancel arrives returns its result and drops the
+        # cancellation, and the reader would then read on with nothing to end it.
+        while pump is not None and not pump.done():
             pump.cancel()
-            with suppress(asyncio.CancelledError, Exception):
-                await pump
+            await asyncio.wait({pump}, timeout=_PUMP_CANCEL_RETRY_S)
+        # Nothing reads the agent from here: what it has not taken in is kept.
+        await self._hold_queued(withdraw=False)
 
         # Read while the child is alive and before the runner closes: a process
         # the agent started in a session of its own keeps its parent link only

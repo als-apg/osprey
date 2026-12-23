@@ -24,6 +24,7 @@
  */
 
 import { createLatestRequest } from '/design-system/js/latest-request.js';
+import { loadingBar } from '/design-system/js/loading.js';
 import { withPrefix } from './api.js';
 import { formatActivity, formatRelativeTime } from './activity-format.js';
 
@@ -90,12 +91,14 @@ export function createActivityHistory({ mount, labelOf: panelLabel }) {
   /**
    * Replace the popover body with a single status line (loading, empty, error).
    * @param {string} text
+   * @param {boolean} [loading] the line waits for the history: the loading bar under it
    */
-  function showHistoryMessage(text) {
+  function showHistoryMessage(text, loading = false) {
     const el = ensurePopover();
     const msg = document.createElement('div');
     msg.className = 'activity-history-message';
     msg.textContent = text;
+    if (loading) msg.append(loadingBar());
     el.replaceChildren(msg);
   }
 
@@ -207,7 +210,7 @@ export function createActivityHistory({ mount, labelOf: panelLabel }) {
     const token = opens.begin();
 
     const el = ensurePopover();
-    showHistoryMessage('Loading…');
+    showHistoryMessage('Loading', true);
     document.body.appendChild(el);
     mount.setAttribute('aria-expanded', 'true');
     placeHistory();

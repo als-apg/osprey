@@ -18,11 +18,17 @@ What the lanes hold:
   next approved measurement lists nothing extra and writes no old value back.
   For the bipolar and unipolar orbit response and the tune response stepped by
   group.
-* **A stopped run lists what it moved.** A measurement whose sandbox gets
-  ``SIGINT`` once a stepped setpoint reads displaced stops through pyAML's own
-  abort path and answers a stopped result whose ``moved`` lists each setpoint
-  with its value before the call. ``SIGINT`` is the stop: the executor's own
-  cancel sends it, and it lands deterministically on the served machine.
+* **A stopped bipolar run puts its setpoint back and says so.** A bipolar
+  orbit response whose sandbox gets ``SIGINT`` once a stepped setpoint reads
+  displaced stops through pyAML's own abort path, which writes that setpoint
+  back, and answers a stopped result whose ``moved`` lists each setpoint with
+  its value before the call and whose ``restored`` names each one written
+  back. ``SIGINT`` is the stop: the executor's own cancel sends it, and it
+  lands deterministically on the served machine.
+* **A tune correction brings the tune back.** One quadrupole is detuned by an
+  approved write; ``pyaml_correct`` computes the correction back to the tune
+  read before, ``pyaml_apply`` writes it under approval, and the tune read
+  after lies within a tenth of the detune of the tune before.
 * **What is refused.** A measurement on a held target fails busy at its run,
   naming the holder; a call no hook stamped; a pyAML write from ``execute``; a view whose bytes
   differ from the facts record; a measurement while writes are off.
@@ -62,11 +68,11 @@ pytestmark = [
 
 # Floor for this module's own test count -- a guard against a refactor that
 # leaves the file importable but empty, which would otherwise pass silently.
-# Three killed runs, the stopped run, the held target, the unstamped call, the
-# pyAML write from execute, the edited view, writes off and the render's
-# targets; the guard test itself is the eleventh item, so a floor of 10 reds on
-# the loss of a single lane.
-MIN_COLLECTED_TESTS = 10
+# Three killed runs, the stopped run, the tune correction, the held target, the
+# unstamped call, the pyAML write from execute, the edited view, writes off and
+# the render's targets; the guard test itself is the twelfth item, so a floor of
+# 11 reds on the loss of a single lane.
+MIN_COLLECTED_TESTS = 11
 
 #: The model measured: the lane model.
 MODEL = e2e_conftest.LANE_MODEL
@@ -208,7 +214,7 @@ async def test_a_killed_measurement_leaves_the_machine_where_it_stopped(
     attempted = answer.error["details"]["written_channels"]
     displaced = {address: value for address, value in left.items() if value != home[address]}
     assert displaced and set(displaced) <= set(attempted) <= set(stepped), answer.text
-    assert "left where the run stopped" in answer.error["error_message"], answer.text
+    assert "did not report which it wrote back" in answer.error["error_message"], answer.text
     try:
         _assert_still_displaced(deployment, left)
         following = gm.ask(deployment, "pyaml_measure", _next_input(deployment))
@@ -226,7 +232,7 @@ async def test_a_killed_measurement_leaves_the_machine_where_it_stopped(
         await _put_back(deployment, home)
 
 
-async def test_a_stopped_measurement_lists_each_setpoint_it_moved_with_its_value_before(
+async def test_a_stopped_bipolar_measurement_puts_its_setpoint_back_and_says_so(
     deployment: gm.Deployment, session: Path
 ) -> None:
     del session
@@ -254,7 +260,75 @@ async def test_a_stopped_measurement_lists_each_setpoint_it_moved_with_its_value
         for address, before in moved.items():
             assert before == pytest.approx(home[address], abs=1e-12), address
         assert "GUARDED_RUN_RESTORE" not in answer.text
-        _assert_still_displaced(deployment, left)
+        # The helper signals only once a setpoint reads displaced; pyAML's abort
+        # path then writes it back before the call answers.
+        assert answer.result["restored"] == list(moved), answer.text
+        assert left == pytest.approx(home, abs=1e-12), "every setpoint is back where it began"
+    finally:
+        await _put_back(deployment, home)
+
+
+# ---------------------------------------------------------------------------
+# A tune correction: detune, correct, apply
+# ---------------------------------------------------------------------------
+
+#: The quadrupole change that detunes the machine, relative to its setpoint.
+DETUNE = 0.02
+
+#: The residual tune error a correction may leave, relative to the detune.
+RESIDUAL = 0.1
+
+
+async def _tune() -> list[float]:
+    """The tune the tune monitor reads, as ``pyaml_correct`` reads it; nothing is written."""
+    answer = await gm.call("pyaml_correct", {"tool": "tune", "target": [0.0, 0.0], "model": MODEL})
+    assert answer.error is None and answer.result is not None, answer.text
+    return [float(value) for value in answer.result["present"]]
+
+
+async def _write(deployment: gm.Deployment, values: dict[str, Any]) -> None:
+    code = f"import osprey.runtime\nosprey.runtime.write_channels({values!r})\n"
+    asked, answer = await gm.approved(
+        deployment,
+        "execute",
+        {"code": code, "description": "detune", "execution_mode": "readwrite"},
+    )
+    del asked
+    assert answer.error is None, answer.text
+
+
+async def test_a_tune_correction_brings_the_detuned_tune_back(
+    deployment: gm.Deployment, session: Path
+) -> None:
+    del session
+    quads = _stepped(deployment, "trm")
+    _assert_still(deployment, quads)
+    home = gm.ca_read(deployment.port, quads)
+    tune = await _tune()
+    first = quads[0]
+    detuned_setpoints = {**home, first: home[first] * (1.0 + DETUNE)}
+    try:
+        await _write(deployment, {first: detuned_setpoints[first]})
+        detuned = await _tune()
+        detune = [d - t for d, t in zip(detuned, tune, strict=True)]
+        size = max(abs(x) for x in detune)
+        assert size > 1.0e-4, f"the write did not move the tune: {detune}"
+
+        computed = await gm.call("pyaml_correct", {"tool": "tune", "target": tune, "model": MODEL})
+        assert computed.error is None and computed.result is not None, computed.text
+        record = computed.result
+        assert gm.ca_read(deployment.port, quads) == detuned_setpoints, "pyaml_correct wrote"
+        assert {row["address"] for row in record["setpoints"]} <= set(quads)
+
+        asked, applied = await gm.approved(deployment, "pyaml_apply", {"record": record["record"]})
+        assert f"Record: {record['record']}\n" in asked.reason
+        assert f"Setpoints written: {len(record['setpoints'])}\n" in asked.reason
+        assert applied.error is None and applied.result is not None, applied.text
+        assert applied.result["completed"] is True, applied.text
+
+        corrected = await _tune()
+        residual = [abs(a - b) for a, b in zip(corrected, tune, strict=True)]
+        assert max(residual) <= RESIDUAL * size, (corrected, tune, detune)
     finally:
         await _put_back(deployment, home)
 
@@ -299,16 +373,32 @@ async def test_a_call_no_approval_prompt_stamped_is_refused_before_anything_runs
     assert gm.ca_read(deployment.port, [address]) == home
 
 
+def _magnet_on(view: Path, address: str) -> str:
+    """The view's name of the magnet ``address`` drives: pyAML names it after its device."""
+    import yaml
+
+    from pyaml_cs_osprey.catalog import parse_reference
+
+    (name,) = [
+        str(device["name"])
+        for device in yaml.safe_load(view.read_text(encoding="utf-8"))["devices"]
+        if "powerconverter" in (device.get("model") or {})
+        and parse_reference(device["model"]["powerconverter"]).address == address
+    ]
+    return name
+
+
 async def test_a_pyaml_write_from_execute_is_refused_with_no_put(
     deployment: gm.Deployment, session: Path
 ) -> None:
     del session
     address = _stepped(deployment, "orm")[0]
     home = gm.ca_read(deployment.port, [address])
+    name = _magnet_on(deployment.pyaml_view(MODEL), address)
     code = (
         "from pyaml.accelerator import Accelerator\n"
         f"sr = Accelerator.load({str(deployment.pyaml_view(MODEL))!r})\n"
-        f"magnet = sr.live.magnet.get(name={address!r})\n"
+        f"magnet = sr.live.magnet.get(name={name!r})\n"
         "magnet.strength.set(magnet.strength.get() + 1.0e-5)\n"
     )
     asked = gm.ask(

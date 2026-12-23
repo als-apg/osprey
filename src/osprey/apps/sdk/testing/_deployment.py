@@ -37,6 +37,7 @@ from typing import Any
 
 import yaml
 
+from osprey import repo_layout
 from osprey.apps.sdk.testing._build import init_repo, invoke_build
 from osprey.apps.sdk.testing._facility import plain_tree, write_tree
 from osprey.utils.workspace import APPS_DIRNAME, BUILD_DIR_NAME, PROFILE_FILENAME, TIERS_DIRNAME
@@ -71,7 +72,7 @@ def synthetic_deployment(
     Args:
         root: The repository to create; it must not exist yet.
         apps: Each application's name and the directory holding its ``app.yml``.
-        facility: The ``data/facility`` tree, in the shape
+        facility: The ``facility/`` tree, in the shape
             :func:`~osprey.apps.sdk.testing.write_tree` writes; ``None`` is
             :func:`~osprey.apps.sdk.testing.plain_tree`. The measurement kinds
             built are the ones its measurement files list.
@@ -93,7 +94,7 @@ def synthetic_deployment(
     if made.exit_code != 0:
         raise AssertionError(f"osprey init failed:\n{made.output}")
 
-    tree = root / "data" / "facility"
+    tree = root / repo_layout.entry("facility").path
     shutil.rmtree(tree)
     write_tree(tree, copy.deepcopy(dict(plain_tree() if facility is None else facility)))
 
@@ -220,6 +221,10 @@ class RenderedTree:
                 this reader does not read; the message names the rebuild.
         """
         from osprey.apps.sdk import read_facts
+        from osprey.deployment.web_terminals.render_groups import (
+            deployment_profiles,
+            derive_render_groups,
+        )
         from osprey.deployment.web_terminals.render_naming import render_projection
         from osprey_connectors.workspace import rendered_config_path
         from osprey_facility.reading import load_facility
@@ -227,7 +232,10 @@ class RenderedTree:
 
         build_dir = root / BUILD_DIR_NAME
         host = _load(rendered_config_path(root))
-        renders = render_projection(root, str(host["project_name"]))
+        # Computed from the repository, as `osprey profile renders` does: a
+        # build without web terminals writes no catalog into its config.
+        groups = derive_render_groups(*deployment_profiles(root))
+        renders = render_projection(root, str(host["project_name"]), groups)
         configs = {
             login: root / entry["project_path"] / "config.yml" for login, entry in renders.items()
         }
@@ -508,11 +516,12 @@ def _write_served_config(render: Path, container: str, tiers: Mapping[str, str])
     The copy is named for the container and the map, so two serves of one
     login at different tiers each keep their own file.
     """
-    from osprey.deployment.compose_generator import with_login_tiers
+    from osprey.deployment.compose_generator import with_login_tiers, with_shared_container_tier
 
     digest = hashlib.sha256(json.dumps([container, sorted(tiers.items())]).encode()).hexdigest()
     path = render.with_name(f"config.served-{digest[:12]}.yml")
-    document = with_login_tiers(_load(render), tiers)
+    # As the build stages a backend's config: the map, and the highest tier in it.
+    document = with_shared_container_tier(with_login_tiers(_load(render), tiers), dict(tiers))
     path.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
     return path
 
@@ -543,10 +552,14 @@ def _mounts(root: Path, volumes: list[Any]) -> list[tuple[str, Path]]:
 
 
 def _host_value(value: str, mounts: list[tuple[str, Path]]) -> str:
-    """*value* with each colon-separated container path read as the host path that backs it."""
-    if not value.startswith("/"):
+    """*value* with each colon-separated container path read as the host path that backs it.
+
+    A ``<name>=<path>`` entry (``OSPREY_APP_CORPORA``) keeps its name.
+    """
+    if not value.startswith("/") and "=/" not in value:
         return value
-    return ":".join(_host_path(part, mounts) for part in value.split(":"))
+    entries = (part.rpartition("=") for part in value.split(":"))
+    return ":".join(f"{name}{equals}{_host_path(path, mounts)}" for name, equals, path in entries)
 
 
 def _host_path(path: str, mounts: list[tuple[str, Path]]) -> str:

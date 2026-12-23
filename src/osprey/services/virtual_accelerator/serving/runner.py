@@ -11,21 +11,55 @@ package (``lume_pva_apg``) it builds on. It is reached lazily
 (``serving.runner``, never an eager re-export) precisely so that importing
 the serving package stays cheap; see the package docstring.
 
-**Timed passes.** A view holding a ``fast`` or ``event`` channel gets one
-scheduler thread beside the base class's ticker. It queues a timed pass at
+**Limit alarms.** A channel whose seed states ``alarm_limits`` is posted in
+the alarm its value is in, on both transports, from the composite's one rule
+(``Composite.limit_alarm``) applied to the value posted: on PVAccess as each
+value is packed, on Channel Access as the driver is given it. An undefined
+condition and a refused put's alarm are stated after and stand above it.
+
+**The pass thread.** One thread, :data:`SCHEDULER_THREAD`, queues every
+periodic and timed pass, when the
+:class:`~osprey_connectors.simulation.passes.PassScheduler` the in-process
+simulator drives too says it is due; the base class's ticker is not started.
+
+**Timed passes.** In a view holding a ``fast`` or ``event`` channel, or a
+waveform posted at a rate, the pass thread queues a timed pass at
 the earlier of the next fast period and the composite's next deadline, never
 more than one at a time, as a jobs-only queue item: the run loop runs the job
 and no pass of its own. The job advances the composite, reads the names the
 composite emitted and, when the fast period fell due, the ``fast`` names, and
 posts them with a forced Channel
-Access event (:mod:`~osprey.services.virtual_accelerator.serving.publication`).
+Access event (:mod:`~osprey_connectors.simulation.passes`).
 Every other pass posts the two classes changed-only, except the names it
 drained as emitted, so a step is published once, by whichever pass advanced
 over it.
 
-**Sliced posts.** A pass over a large view takes longer to post than the fast
-period lasts, and the run loop runs one item at a time. So in a view with a
-timed channel a pass posts :data:`POST_SLICE` values at a time, the timed and
+**Streams.** A waveform whose seed states ``stream`` is posted at its rate
+at an unchanged value: the composite emits it when a post is due, the pass
+that drains it posts it with a forced Channel Access event, and its next post
+is the composite's deadline, so such a view gets timed passes too. The
+array PVAccess carries is numbered: its ``uniqueId`` is the stream's posts
+since the last reset, the number a channel counting the stream reads, and its
+``dataTimeStamp`` the post's time.
+
+**Periodic passes.** The run loop runs one item at a time, and a pass over
+a large view takes longer than a client should wait for its put. So a
+periodic pass is a chain of slices, each a jobs-only queue item of its own:
+a slice reads :data:`POST_SLICE` channels, posts those a client does not hold
+yet and queues the next slice behind whatever arrived meanwhile. A write, a
+timed pass or a model RPC call queued during a periodic pass therefore waits
+for one slice, never for the pass, and a put is completed by its own write
+pass. Each channel is read once per pass and posted from that read; a write
+served between two slices is seen by the slices after it. The pass is
+recorded once, when its last slice has posted, and a slice that fails ends
+it as a failed pass. The pass thread starts the next periodic pass one tick
+after the last one ended, so however long a pass takes the loop rests a tick
+between two.
+
+**Sliced posts.** Any other pass that posts a large view -- start-up, a
+reset, a write to a channel whose reach is unknown -- reads it whole and takes
+longer to post than the fast period lasts. So in a view with a
+timed channel such a pass posts :data:`POST_SLICE` values at a time, the timed and
 forced names first, and between slices runs a timed pass if one fell due. The
 names one drain of the composite's emission returned are one step, so they all
 go in the first slice, however many there are. A
@@ -42,9 +76,9 @@ anything else, which is served next as it was queued, so nothing is served
 out of its arrival order. A merged pass that fails is rolled back and its
 writes are served one cycle each, so every put gets its own verdict.
 
-**Stopped IOCs.** The addresses of the simulated IOCs the composite's active
-scenarios stop (``stopped_servers``) are withheld on both transports, as a
-stopped IOC withholds them: on Channel Access the server no longer answers a
+**Unreachable channels.** The addresses the composite's active scenarios
+make ``unreachable`` (under ``channel_faults``) are withheld on both
+transports, as a stopped IOC withholds its channels: on Channel Access the server no longer answers a
 search for them and drops every channel already attached, so a held client
 sees its channel disconnect and a read of it fails as unreachable; on
 PVAccess the shared PV is closed, so a read waits and times out. Nothing is
@@ -53,12 +87,41 @@ ends they are served again with their current value, posted on both
 transports by the pass that notices. The change is noticed by the next
 publishing pass, a tick at the latest. Channel Access records are dropped
 and rebuilt on the server's own thread, between two of its processing
-calls; the pass waits for that swap and takes the new stopped set only once
+calls; the pass waits for that swap and takes the new unreachable set only once
 it is done, so a swap that fails or does not run in time fails the pass and
 the next pass makes the whole change again. A put whose pass completes after
 its record was dropped is not completed: the record, and with it the
 client's channel, is gone, so the driver skips the post and the completion
 of a name it no longer serves.
+
+**The put record.** A runner given a put record
+(:mod:`~osprey.services.virtual_accelerator.serving.put_record`) records every
+Channel Access put at the entry of its driver's ``write``, before the put is
+refused or queued, and closes it with the verdict of its pass.
+Without one, the default, the driver's ``write`` is the base class's and
+nothing is recorded.
+
+**The step clock.** A runner ticks a
+:class:`~osprey.services.virtual_accelerator.serving.step_clock.StepClock`
+once per periodic pass, as the pass's first slice starts, never on a timed
+pass or a write pass. The clock follows the composite's active scenarios:
+before the tick it has the composite take up any change of them, which starts
+the count at zero, so the restart always lands before the tick, whichever
+pass would have seen the change first. While the active scenarios select the
+``passes`` clock, every value a pass posts carries the step clock's instant,
+taken once per post as the values are read, so the reads between two ticks
+carry one; on the ``wall`` clock a post carries the wall clock's instant, as it
+always did. The put record and the scheduling of passes stay on the wall
+clock.
+
+While the active scenarios have the clock count writes, the runner counts
+every client put that reaches the run loop, as its pass starts and whether
+the pass then succeeds or fails; puts taken into one pass are counted
+together. When the count moves the step, the runner first reads every served
+name at the new step and posts those a client does not hold yet, then runs
+the put's pass, so the put completes with every reading of the new step
+posted. A put refused before it is queued, a model RPC write and the
+runner's own passes count nothing.
 
 Every model access happens on the run loop's thread. The composite is not
 thread-safe, so a model RPC call taken on a p4p worker thread is answered by
@@ -77,12 +140,15 @@ from collections.abc import Callable, Collection
 from functools import partial
 from pathlib import Path
 from queue import Empty
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
-from lume.variables import StrVariable
+from lume.variables import NDVariable, StrVariable
 from lume_pva_apg.runner import Runner
+from p4p import Value
 from p4p.server.thread import SharedPV
 
+from osprey.services.virtual_accelerator.serving.alarm_codes import ca_alarm, pva_alarm
+from osprey.services.virtual_accelerator.serving.array_put import filled, miscount
 from osprey.services.virtual_accelerator.serving.health import write_document
 from osprey.services.virtual_accelerator.serving.model_rpc import REPLY_TYPE, RPC_PV
 from osprey.services.virtual_accelerator.serving.model_rpc_handler import (
@@ -91,44 +157,76 @@ from osprey.services.virtual_accelerator.serving.model_rpc_handler import (
     pva_endpoint,
 )
 from osprey.services.virtual_accelerator.serving.model_surface import ModelSurface
-from osprey.services.virtual_accelerator.serving.publication import (
-    changed_outputs,
-    forced_names,
-    next_wake,
-    timed_pass_names,
-    untimed_outputs,
+from osprey.services.virtual_accelerator.serving.put_record import (
+    INDEX_OUT_OF_RANGE,
+    READ_ONLY,
+    REFUSED_BY_DRIVER,
+    UNKNOWN_NAME,
+    PutRecord,
+    PutRecorder,
+)
+from osprey.services.virtual_accelerator.serving.record_names import (
+    VALUE_FIELD,
+    serve_value_field_names,
 )
 from osprey.services.virtual_accelerator.serving.runner_config import (
     HEALTH_KEYS,
     apply_safety,
-    event_addresses,
-    fast_addresses,
-    pass_readback,
-    periodic_addresses,
     server_health_addresses,
-    write_records,
+)
+from osprey.services.virtual_accelerator.serving.step_clock import StepClock
+from osprey_connectors.simulation.passes import (
+    Due,
+    PassRoster,
+    PassScheduler,
+    changed_outputs,
+    forced_names,
+    readback,
+    timed_pass_names,
+    untimed_outputs,
 )
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from lume.model import LUMEModel
 
+    from osprey_connectors.simulation.alarms import LimitAlarm
+    from osprey_connectors.simulation.composite import Composite
     from osprey_connectors.simulation.view import SimulatorView
 
 LOG = logging.getLogger(__name__)
 
-#: The name of the thread that queues timed passes.
-SCHEDULER_THREAD = "osprey-va-timed-passes"
+#: The name of the thread that queues every periodic and timed pass.
+SCHEDULER_THREAD = "osprey-va-passes"
 
-#: How many values one slice of a pass's post carries in a view with a timed
-#: channel: few enough that a slice posts well inside the default fast period.
+#: How many channels one slice of a periodic pass reads and posts, and how
+#: many values one slice of any other pass's post carries in a view with a
+#: timed channel: few enough that a slice takes well under the default fast
+#: period, so that is the longest a queued write or timed pass waits for one.
 POST_SLICE = 2000
 
-#: How long a pass waits for the CA server's thread to swap a stopped IOC's records.
+#: The longest the pass thread sleeps before it looks again, so a stop or a
+#: moved deadline that set no wake is seen within it.
+_PASS_POLL_S = 1.0
+
+#: How often a pass thread failure that keeps recurring is logged again, with
+#: the count of rounds it failed since.
+_REPEAT_LOG_S = 60.0
+
+#: How long the CA server's thread processes before it looks again for what the
+#: run loop handed it. A put the run loop completed is told to its client by
+#: that thread's next processing call, so this is the longest a served put
+#: waits to be acknowledged.
+_CA_PROCESS_S = 0.01
+
+#: How long a pass waits for the CA server's thread to swap unreachable channels' records.
 _CA_JOB_TIMEOUT_S = 5.0
 
 
 class ModelRunner(Runner):
     """Serves a composite's channels on both transports, and its model RPC on PVA.
+
+    ``pvaccess=False`` serves Channel Access alone: no PVAccess server is
+    created and the model RPC is not served.
 
     The configuration is ``Runner.generate_config`` over the composite with
     the view's write safety applied
@@ -138,12 +236,13 @@ class ModelRunner(Runner):
     pass of physics settings alone reads back only the settings, their
     readbacks and what their models compute from their settings, the one
     part of the composite a setting changes
-    (:func:`~osprey.services.virtual_accelerator.serving.runner_config.pass_readback`).
+    (:meth:`~osprey_connectors.simulation.passes.PassRoster.readback`).
     Of what it reads, a write pass publishes the written channels and those
     whose value or undefined condition changed since they were last
-    published. A tick reads them all and publishes the same way, together
-    with the channels of a write refused since they were last published, so
-    a refused put's alarm lasts until the next tick. Any other pass with no
+    published. A periodic pass reads them all, a slice at a time, and
+    publishes the same way, together with the channels of a write refused
+    since they were last published, so a refused put's alarm lasts until the
+    next periodic pass (:meth:`_periodic_slice`). Any other pass with no
     input values -- start-up, a reset -- reads and publishes them all.
     The writes queued when a write's cycle starts share its pass
     (:meth:`_run_cycle`).
@@ -162,21 +261,30 @@ class ModelRunner(Runner):
 
     _cycle_requested_names: tuple[str, ...]
 
-    #: When the ``fast`` names were last posted by a timed pass.
+    #: When the ``fast`` names were last posted by a timed pass, on the monotonic clock.
     _fast_posted_at: float = 0.0
-    #: When a timed pass run between the slices of a post last posted them.
+    #: When a timed pass run between the slices of a post last posted them, likewise.
     _fast_sliced_at: float = 0.0
     #: Whether a sliced post is under way, so a timed pass run between its
     #: slices posts whole.
     _slicing: bool = False
-    #: The addresses withheld because their simulated IOC is stopped.
+    #: The addresses withheld because an active scenario makes them unreachable.
     _stopped: frozenset[str] = frozenset()
+    #: The waveforms the view's seeds post at a rate.
+    _streams: frozenset[str] = frozenset()
+    #: What ties the put record to the driver's writes; ``None`` records nothing.
+    _put_recorder: PutRecorder | None = None
+    #: When each pass is due, and the one record of whether a periodic pass is
+    #: queued or under way; held under ``_tick_lock``.
+    _passes: PassScheduler
+    #: The composite's next deadline as it gave it, on the wall clock.
+    _deadline_at: float | None = None
 
     # The stock driver comes with the CA extra; a stand-in runner without it serves no CA.
     if getattr(Runner, "CaDriver", None) is not None:
 
         class CaDriver(Runner.CaDriver):
-            """The stock driver, quiet for a name whose record a stopped IOC dropped.
+            """The stock driver, quiet for a name whose record was dropped as unreachable.
 
             A put whose pass completes after its record was dropped would post to
             and complete a record that is gone; its client's channel went with
@@ -189,8 +297,18 @@ class ModelRunner(Runner):
                 return reason not in manager.pvs[self.port]
 
             def setParam(self, reason: str, value: Any, timestamp: Any = None) -> None:
-                if not self._dropped(reason):
-                    super().setParam(reason, value, timestamp)
+                """The stock post, then the alarm ``value`` is in under its channel's limits.
+
+                The stock driver recomputes a record's alarm from each value it
+                is given and knows no limits; an undefined condition or a
+                refused put is stated after this call and stands above it.
+                """
+                if self._dropped(reason):
+                    return
+                super().setParam(reason, value, timestamp)
+                alarm = self.runner._limit_alarm(self.runner.pv_to_var.get(reason), value)
+                if alarm is not None:
+                    self.setParamStatus(reason, *ca_alarm(alarm))
 
             def updatePV(self, reason: str) -> None:
                 if not self._dropped(reason):
@@ -199,6 +317,19 @@ class ModelRunner(Runner):
             def callbackPV(self, reason: str) -> None:
                 if not self._dropped(reason):
                     super().callbackPV(reason)
+
+            def write(self, reason: str, value: Any) -> Any:
+                """The stock write, recorded at its entry when the runner keeps a put record."""
+                recorder = self.runner._put_recorder
+                if recorder is None:
+                    return super().write(reason, value)
+                return recorder.write(
+                    reason,
+                    value,
+                    write=super().write,
+                    native_type=self.runner._ca_native_type(reason),
+                    cause=self.runner._ca_refusal_cause,
+                )
 
         ca_driver_cls = CaDriver
 
@@ -213,6 +344,9 @@ class ModelRunner(Runner):
         health_file: Path | None = None,
         failed_pass_tolerance: int | None = None,
         fast_interval_s: float = 0.1,
+        put_record: PutRecord | None = None,
+        step_clock: StepClock | None = None,
+        pvaccess: bool = True,
     ) -> None:
         """Serve ``composite``, built from the simulator view ``view``.
 
@@ -221,8 +355,8 @@ class ModelRunner(Runner):
             view: the simulator view.
             model_write_token: the secret a model RPC write must present, or
                 ``None`` to refuse every model write. Never logged.
-            tick_interval_s: the period of the runner's own passes, or
-                ``None`` for none.
+            tick_interval_s: the tick: how long after one periodic pass ends
+                the next starts, or ``None`` for no periodic pass.
             instance: the instance name the model RPC's ``status`` reports,
                 or ``None`` for the host this server answers as.
             health_file: where the health record is rewritten, atomically,
@@ -235,6 +369,16 @@ class ModelRunner(Runner):
             fast_interval_s: the fast period in seconds, the longest a timed
                 pass waits for the next; used only when the view holds a
                 ``fast`` or ``event`` channel.
+            put_record: the record every Channel Access put is written to at
+                the entry of the driver's ``write``, or ``None``, the
+                default, to record nothing.
+            step_clock: the step clock that follows ``composite``, ticked once
+                per periodic pass, or ``None`` for one of the runner's own,
+                which posts on the wall clock.
+            pvaccess: whether PVAccess is served beside Channel Access.
+                ``False`` creates no PVAccess server, so the process opens no
+                PVAccess socket and the model RPC, which PVAccess alone
+                carries, is not served.
 
         Raises:
             ValueError: ``fast_interval_s`` is not a number greater than zero.
@@ -248,16 +392,15 @@ class ModelRunner(Runner):
                 f"the fast period must be a number greater than zero, got {fast_interval_s!r}"
             )
         self._fast_interval_s = float(fast_interval_s)
+        self._step_clock = StepClock() if step_clock is None else step_clock
+        self._put_recorder = PutRecorder(put_record) if put_record is not None else None
         self._view = view
-        self._instance = instance
         self._health_file = health_file
-        self._model_write_token = model_write_token
-        self._periodic = periodic_addresses(view)
-        self._server_health = server_health_addresses(view)
         texture_reach = getattr(composite, "texture_reach", None)
-        self._setting_records = write_records(
-            view, texture_reach() if callable(texture_reach) else {}
-        )
+        roster = PassRoster.of(view, texture_reach() if callable(texture_reach) else None)
+        self._periodic = roster.periodic
+        self._server_health = server_health_addresses(view)
+        self._setting_records = roster.writes
         self._written: frozenset[str] = frozenset()
         self._write_pass = False
         self._served: dict[str, Any] = {}
@@ -265,17 +408,23 @@ class ModelRunner(Runner):
         self._pass_started = False
         self._passes_run = 0
         self._first_pass_error: str | None = None
-        self._fast = fast_addresses(view)
-        self._timed_names = self._fast | event_addresses(view)
+        self._fast = roster.fast
+        self._streams = roster.streams
+        self._timed_names = roster.timed
         self._needs_timed = bool(self._timed_names)
         self._forced: frozenset[str] = frozenset()
         self._last_ok: bool | None = None
+        #: The composite's next deadline on the monotonic clock the passes run on.
         self._deadline: float | None = None
+        self._deadline_at = None
         self._timed_lock = threading.Lock()
         self._timed_pending = False
         self._scheduler: threading.Thread | None = None
         self._scheduler_stop: threading.Event | None = None
         self._rearm = threading.Event()
+        #: Set while no periodic pass is queued or under way.
+        self._periodic_idle = threading.Event()
+        self._periodic_idle.set()
         self._stopped = frozenset()
         #: Jobs the Channel Access server's thread runs between processing calls.
         self._ca_jobs: queue.SimpleQueue[Callable[[], None]] = queue.SimpleQueue()
@@ -289,7 +438,29 @@ class ModelRunner(Runner):
             if failed_pass_tolerance is not None
             else HEALTH_KEYS["failed_pass_tolerance"]
         )
+        if not pvaccess:
+            config["protocol"] = ["ca"]
+        # Built here, not with the model RPC channel: the health record every
+        # publishing pass writes is the surface's, on either set of transports.
+        # Without PVAccess there is no endpoint, and no ``status`` to report it.
+        # The base class types its model as a LUMEModel; the model this runner
+        # serves is the composite over the view, which is what the surface reads.
+        self._surface = ModelSurface.for_view(
+            cast("Composite", composite),
+            view,
+            instance=instance if instance is not None else instance_name(),
+            endpoint=pva_endpoint() if pvaccess else "",
+            model_write_token=model_write_token,
+            failed_pass_tolerance=config["failed_pass_tolerance"],
+        )
+        serve_value_field_names()
         super().__init__(model=composite, config=config)
+        self._passes = PassScheduler(
+            self._tick_interval_s,
+            self._fast_interval_s,
+            timed=self._needs_timed,
+            now=time.monotonic(),
+        )
 
     def first_pass(self) -> str | None:
         """Run the start-up publishing pass; the error it failed on, or ``None``.
@@ -324,6 +495,7 @@ class ModelRunner(Runner):
         while following is not None:
             item = following
             merged, following = self._queued_writes(item)
+            self._count_writes(1 + len(merged) if item["values"] else 0)
             if not merged:
                 self._serve(item)
                 continue
@@ -405,11 +577,20 @@ class ModelRunner(Runner):
         self._write_health(error)
 
     def _write_health(self, error: str | None) -> None:
-        """Record ``error`` as the latest pass outcome and rewrite the health file."""
+        """Record ``error`` as the latest pass outcome and rewrite the health file.
+
+        A health file that cannot be written is logged in one line and the
+        pass goes on: the record is still held for ``status``, and the run
+        loop, which every pass shares, pays no more for it.
+        """
         self._last_ok = error is None
         document = self._surface.record_pass(error)
-        if self._health_file is not None:
+        if self._health_file is None:
+            return
+        try:
             write_document(self._health_file, document)
+        except OSError as exc:
+            LOG.error("Health record not written: %s", exc)
 
     def _cycle_snapshot_names(self, written: Collection[str], reset: bool) -> list[str]:
         """Snapshot only what a pass writes; the whole settable state for one that resets.
@@ -449,7 +630,7 @@ class ModelRunner(Runner):
         roster: list[str] = super()._cycle_output_names()
         if not self._write_pass:
             return roster
-        changed = pass_readback(self._setting_records, self._written)
+        changed = readback(self._setting_records, self._written)
         return [
             name
             for name in roster
@@ -457,11 +638,23 @@ class ModelRunner(Runner):
         ]
 
     def _post_outputs(self, out_values: dict[str, Any], ts: float) -> None:
+        """Post the values of a pass the base class ran: a write pass, start-up or a reset."""
+        self._publish(out_values, ts, written=self._written if self._write_pass else None)
+
+    def _publish(
+        self,
+        out_values: dict[str, Any],
+        ts: float,
+        *,
+        written: frozenset[str] | None,
+        periodic: bool = False,
+    ) -> None:
         """Post a pass's values; a write pass posts only what a client does not hold yet.
 
-        A write pass posts the written channels and those whose value or
-        undefined condition changed since they were last posted, and a tick
-        posts the changed ones alone; any other pass posts every value but
+        A write pass, one with ``written``, posts the written channels and
+        those whose value or undefined condition changed since they were last
+        posted, and a ``periodic`` slice posts the changed ones alone; any
+        other pass posts every value but
         the ``fast`` and ``event`` ones, which it posts only when changed.
         Either way the names the composite emitted
         are drained here, read when the pass did not, posted, and forced as a
@@ -469,8 +662,11 @@ class ModelRunner(Runner):
         published their step, so no timed pass posts it again. A name is
         recorded as posted only once the base class has published the pass,
         so a pass that fails before it publishes leaves the record as the
-        wire is.
+        wire is. On the ``passes`` clock the post carries the step clock's
+        instant, taken here, once, before anything this pass does further can
+        take up a change of the active set.
         """
+        ts = self._stamp(ts)
         emitted = self._drain_emitted()
         missing = sorted(name for name in emitted if name not in out_values)
         if missing:
@@ -478,8 +674,7 @@ class ModelRunner(Runner):
             self._cycle_requested_names = (*self._cycle_requested_names, *missing)
         faulted = self._read_faulted()
         posting = out_values
-        tick = self._pass_is_tick and not self._write_pass
-        if tick or self._write_pass or self._timed_names or emitted:
+        if periodic or written is not None or self._timed_names or emitted:
             udf_now = self._evaluate_severity(list(out_values))
             posting = untimed_outputs(
                 out_values,
@@ -488,8 +683,8 @@ class ModelRunner(Runner):
                 emitted - faulted,
                 udf_now,
                 self._udf,
-                written=self._written if self._write_pass else None,
-                tick=tick,
+                written=written,
+                tick=periodic,
             )
         self._post_forced(posting, ts, forced_names((), emitted, faulted), emitted)
         self._note_deadline()
@@ -541,9 +736,8 @@ class ModelRunner(Runner):
     def _post_slice(self, values: dict[str, Any], ts: float, forced: frozenset[str]) -> None:
         """Post ``values`` through the base class, forcing ``forced``; record them as served.
 
-        A stopped IOC's addresses are left out; those whose IOC is no longer
-        stopped are served again first and posted, forced, with their current
-        value.
+        Unreachable addresses are left out; those that are reachable again are
+        served again first and posted, forced, with their current value.
         """
         restarted = self._follow_stopped()
         if restarted:
@@ -561,9 +755,46 @@ class ModelRunner(Runner):
             self._forced = frozenset()
         self._served.update(values)
 
+    def _stamp(self, ts: float) -> float:
+        """The time stamp a post read at ``ts`` carries: the step clock's instant on ``passes``."""
+        return self._step_clock.stamp(ts)
+
+    def _tick_step_clock(self) -> None:
+        """Count one tick of the step, after any change of the active set is taken up.
+
+        A change of the active set starts the count at zero. The model takes it
+        up at its next call, which may be this pass's own read, after the tick,
+        or an earlier pass's, before it; the clock has its model take it up
+        before it counts, which puts the restart before the tick in every
+        case, so the first periodic pass after it always reads the count one.
+        """
+        self._step_clock.tick()
+
+    def _count_writes(self, count: int) -> None:
+        """Count ``count`` client puts about to be served; post a new step's readings first.
+
+        Only a step clock that counts writes counts them. When the step
+        changes, every served name is read at the new step and those a client
+        does not hold yet are posted, before the puts' pass runs and so before
+        they complete; the pass itself is run as any write pass is. A read
+        that fails is recorded as a failed pass and the puts are served all
+        the same.
+        """
+        if not count or not self._step_clock.wrote(count):
+            return
+        try:
+            roster = Runner._cycle_output_names(self)
+            self._cycle_requested_names = tuple(roster)
+            values = self.model.get(roster) if roster else {}
+            self._publish(values, time.time(), written=None, periodic=True)
+        except Exception as exc:
+            error = str(exc) or type(exc).__name__
+            LOG.exception("Pass of a new step failed: (%s)", error)
+            self._write_health(error)
+
     def _timed_between_slices(self) -> frozenset[str]:
         """Run a timed pass if one is due; the names it posted, else none."""
-        now = time.time()
+        now = time.monotonic()
         fast_due = now - self._fast_posted_at >= self._fast_interval_s
         if not fast_due and (self._deadline is None or self._deadline > now):
             return frozenset()
@@ -577,7 +808,7 @@ class ModelRunner(Runner):
         return posted
 
     def _read_stopped(self) -> frozenset[str]:
-        """The served addresses whose simulated IOC an active scenario stops; none for a model without."""
+        """The served addresses an active scenario makes ``unreachable``; none for a model without."""
         stopped = getattr(self.model, "stopped", None)
         if not callable(stopped):
             return frozenset()
@@ -585,9 +816,9 @@ class ModelRunner(Runner):
         return names.intersection(self.model.supported_variables)
 
     def _follow_stopped(self) -> frozenset[str]:
-        """Withhold the newly stopped addresses, serve the restarted ones again; the restarted.
+        """Withhold the newly unreachable addresses, serve the reachable ones again; the latter.
 
-        The Channel Access swap runs first, and the stopped set is taken only
+        The Channel Access swap runs first, and the unreachable set is taken only
         once it has: a swap that raises leaves the runner on the old set, so
         the next pass makes the whole change again.
 
@@ -614,7 +845,9 @@ class ModelRunner(Runner):
         self._served = {
             name: value for name, value in self._served.items() if name not in restarted
         }
-        LOG.info("Stopped IOC addresses withheld: %d (%d restarted)", len(stopped), len(restarted))
+        LOG.info(
+            "Unreachable addresses withheld: %d (%d served again)", len(stopped), len(restarted)
+        )
         return restarted
 
     def _swap_ca_records(
@@ -683,9 +916,13 @@ class ModelRunner(Runner):
             raise outcome["error"]
 
     def _run_pcaspy(self) -> None:
-        """Run the CA server, and between its processing calls the jobs queued for its thread."""
+        """Run the CA server, and between its processing calls the jobs queued for its thread.
+
+        Each call processes for :data:`_CA_PROCESS_S`, which bounds how long a
+        completed put waits for its acknowledgement.
+        """
         while True:
-            self.ca_server.process(0.1)
+            self.ca_server.process(_CA_PROCESS_S)
             while True:
                 try:
                     job = self._ca_jobs.get_nowait()
@@ -711,19 +948,90 @@ class ModelRunner(Runner):
         The composite keeps its active channel faults by address; a fault
         with a ``read`` changes the reading. A model without them has none.
         """
-        faulted = getattr(self.model, "_faulted", None) or {}
+        faulted = getattr(self.model, "faulted", None) or {}
         return frozenset(
             address for address, fault in faulted.items() if getattr(fault, "read", None)
         )
 
     def _note_deadline(self) -> None:
-        """Take the composite's next deadline on the run loop; wake the scheduler if it moved."""
+        """Take the composite's next deadline on the run loop; wake the scheduler if it moved.
+
+        The composite gives it on its own clock, the wall clock; it is kept on
+        the monotonic clock the passes are scheduled on, as far ahead of now
+        as the composite has it.
+        """
         if not self._needs_timed:
             return
         next_deadline = getattr(self.model, "next_deadline", None)
         deadline = next_deadline() if callable(next_deadline) else None
-        if deadline != self._deadline:
-            self._deadline = deadline
+        if deadline == self._deadline_at:
+            return
+        self._deadline_at = deadline
+        if deadline is None:
+            self._deadline = None
+        else:
+            model_now = getattr(self.model, "now", None)
+            wall = model_now() if callable(model_now) else time.time()
+            self._deadline = time.monotonic() + (deadline - wall)
+        self._rearm.set()
+
+    def _start_periodic(self) -> bool:
+        """Queue the first slice of a periodic pass; false while one is queued or under way.
+
+        The scheduler is told the pass started before the slice is queued, so
+        the pass's end, which the run loop may reach before this returns,
+        always comes after its start.
+        """
+        with self._tick_lock:
+            passes = self._passes
+            if passes.periodic_running:
+                return False
+            passes.periodic_started()
+            self._periodic_idle.clear()
+        try:
+            self._enqueue({}, jobs=[self._periodic_slice])
+        except BaseException:
+            # The slice never reached the queue, so no slice will end the pass.
+            with self._tick_lock:
+                passes.periodic_ended(time.monotonic())
+                self._periodic_idle.set()
+            raise
+        return True
+
+    def _periodic_slice(self, roster: list[str] | None = None, start: int = 0) -> None:
+        """One slice of a periodic pass, run on the run loop as a job.
+
+        Reads :data:`POST_SLICE` names of ``roster`` from ``start`` and posts
+        those a client does not hold yet; the first slice takes the roster,
+        every served name. While names remain it queues the next slice, which
+        runs after whatever was queued meanwhile; the last slice records the
+        pass. Nothing is written, so nothing is cached or rolled back. Its own
+        errors are caught here, since the run loop only logs a job's: a slice
+        that fails ends the pass and records it as failed.
+        """
+        error: str | None = None
+        try:
+            if roster is None:
+                self._tick_step_clock()
+                roster = Runner._cycle_output_names(self)
+            names = roster[start : start + POST_SLICE]
+            self._cycle_requested_names = tuple(names)
+            ts = time.time()
+            self._publish(self.model.get(names) if names else {}, ts, written=None, periodic=True)
+            if start + POST_SLICE < len(roster):
+                self._enqueue({}, jobs=[partial(self._periodic_slice, roster, start + POST_SLICE)])
+                return
+        except Exception as exc:
+            error = str(exc) or type(exc).__name__
+            LOG.exception("Periodic pass failed: (%s)", error)
+        try:
+            self._passes_run += 1
+            self._write_health(error)
+        finally:
+            with self._tick_lock:
+                self._passes.periodic_ended(time.monotonic())
+                self._periodic_idle.set()
+            # The pass thread counts the next tick from now.
             self._rearm.set()
 
     def _timed_pass(self, fast_due: bool = True) -> None:
@@ -733,7 +1041,7 @@ class ModelRunner(Runner):
         finds the ``fast`` names posted between slices less than half a period
         ago, and leaves them to the next period.
         """
-        if fast_due and time.time() - self._fast_sliced_at < self._fast_interval_s / 2:
+        if fast_due and time.monotonic() - self._fast_sliced_at < self._fast_interval_s / 2:
             fast_due = False
         try:
             self._run_timed(fast_due)
@@ -774,10 +1082,11 @@ class ModelRunner(Runner):
                     if name not in faulted or name in changed
                 }
             self._cycle_requested_names = tuple(values)
-            self._post_forced(values, time.time(), forced_names(fast, emitted, faulted), emitted)
+            ts = self._stamp(time.time())
+            self._post_forced(values, ts, forced_names(fast, emitted, faulted), emitted)
             posted = frozenset(values)
             if fast_due:
-                self._fast_posted_at = time.time()
+                self._fast_posted_at = time.monotonic()
             self._note_deadline()
         except Exception as exc:
             error = str(exc) or type(exc).__name__
@@ -786,60 +1095,142 @@ class ModelRunner(Runner):
             self._write_health(error)
         return posted
 
-    def _queue_timed_pass(self, fast_due: bool) -> None:
-        """Queue one timed pass, unless one is already waiting."""
+    def _queue_timed_pass(self, fast_due: bool) -> bool:
+        """Queue one timed pass, unless one is already waiting; whether it queued one."""
         with self._timed_lock:
             if self._timed_pending:
-                return
+                return False
             self._timed_pending = True
-        self._enqueue({}, jobs=[partial(self._timed_pass, fast_due)])
+        try:
+            self._enqueue({}, jobs=[partial(self._timed_pass, fast_due)])
+        except BaseException:
+            with self._timed_lock:
+                self._timed_pending = False
+            raise
+        return True
+
+    def _queue_due_passes(self, now: float, passes: PassScheduler | None = None) -> float | None:
+        """Queue the passes due at ``now``, a monotonic instant; the instant the next falls due.
+
+        One round of the pass thread: a periodic pass unless one is queued or
+        under way, and a timed pass unless one is waiting. The passes run on
+        the run loop, in the order they were queued.
+
+        Args:
+            now: The instant, on the monotonic clock.
+            passes: The scheduler the calling pass thread was started with, or
+                ``None`` for the runner's own.
+
+        Returns:
+            The instant the next pass falls due, or ``None`` when ``passes`` is
+            no longer the runner's scheduler: a restart replaced it, and the
+            thread that holds it ends.
+        """
+        deadline = self._deadline
+        with self._tick_lock:
+            current = self._passes
+            if passes is not None and passes is not current:
+                return None
+            due: Due = current.due(now, deadline)
+        if due.periodic:
+            self._start_periodic()
+        if due.timed and self._queue_timed_pass(due.fast):
+            with self._tick_lock:
+                if self._passes is current:
+                    current.timed_ran(now, fast=due.fast)
+        with self._timed_lock:
+            pending = self._timed_pending
+        with self._tick_lock:
+            return self._passes.wake(now, deadline, timed=not pending)
+
+    def _queued_jobs(self, job: Callable[..., None]) -> bool:
+        """Whether an item in the queue holds ``job``, bare or partly applied."""
+        with self.queue.mutex:
+            items = list(self.queue.queue)
+        return any(
+            getattr(queued, "func", queued) == job
+            for item in items
+            for queued in item.get("jobs", ())
+        )
 
     def _start_ticker(self) -> None:
-        """Start the base class's ticker, and the timed-pass scheduler when the view needs one.
+        """Start the pass thread, the one thread that queues every periodic and timed pass.
 
-        A view with neither a ``fast`` nor an ``event`` channel starts no
-        scheduler. The stop event is held in the thread's closure, as the
-        ticker's is, so a restart cannot leave an old thread waiting on an
-        event nobody will set.
+        The base class's ticker is not started: the
+        :class:`~osprey_connectors.simulation.passes.PassScheduler` the
+        in-process simulator drives says when each pass is due here too. A
+        periodic pass is queued a tick after the last one ended, as a chain of
+        slices; a timed pass, never more than one at a time, at the fast
+        period and at the composite's deadline. A runner with no tick and no
+        timed channel starts no thread. The stop event is held in the
+        thread's closure, so a restart cannot leave an old thread waiting on
+        an event nobody will set.
         """
-        super()._start_ticker()
-        if not self._needs_timed:
+        if self._tick_interval_s is None and not self._needs_timed:
             return
         scheduler, stop = self._scheduler, self._scheduler_stop
         if scheduler is not None and scheduler.is_alive():
             if stop is not None and not stop.is_set():
                 return
             scheduler.join(timeout=self._ticker_join_timeout())
+        # Started on the run loop's thread before it serves, so no job runs
+        # now: a pass is pending only while its job is still queued. A run loop
+        # left by an interrupt may have lost the item it had taken off.
         with self._timed_lock:
-            self._timed_pending = False
+            self._timed_pending = self._queued_jobs(self._timed_pass)
+        passes = PassScheduler(
+            self._tick_interval_s,
+            self._fast_interval_s,
+            timed=self._needs_timed,
+            now=time.monotonic(),
+        )
+        with self._tick_lock:
+            if self._queued_jobs(self._periodic_slice):
+                passes.periodic_started()
+            else:
+                self._periodic_idle.set()
+            self._passes = passes
         stop = threading.Event()
         rearm = self._rearm
-        period = self._fast_interval_s
 
         def schedule() -> None:
-            # Fast passes fall on a grid one period apart, so the rate holds
-            # however long each pass takes; a grid fallen a period behind
-            # starts again from now.
-            grid = time.time()
+            failing: str | None = None
+            failed = repeats = 0
+            logged_at = 0.0
             while True:
                 rearm.clear()
                 if stop.is_set():
                     return
-                with self._timed_lock:
-                    pending = self._timed_pending
-                if pending:
-                    rearm.wait(max(period, 1.0))
-                    continue
-                now = time.time()
-                fast_due = grid + period
-                due = next_wake(grid, period, self._deadline)
-                if due > now:
-                    rearm.wait(due - now)
-                    continue
-                is_fast = fast_due <= now
-                if is_fast:
-                    grid = fast_due if fast_due > now - period else now
-                self._queue_timed_pass(is_fast)
+                now = time.monotonic()
+                try:
+                    wake = self._queue_due_passes(now, passes)
+                except Exception as exc:
+                    # The one thread that queues every periodic and timed pass:
+                    # a failed round is logged and the next one tried after the
+                    # usual wait. A failure that recurs is logged once with its
+                    # traceback, then counted.
+                    error = f"{type(exc).__name__}: {exc}"
+                    failed += 1
+                    if error != failing:
+                        failing, repeats, logged_at = error, 0, now
+                        LOG.exception("Pass thread round failed: (%s); trying again", error)
+                    else:
+                        repeats += 1
+                        if now - logged_at >= _REPEAT_LOG_S:
+                            LOG.error(
+                                "Pass thread round failed: (%s); %d more since last logged",
+                                error,
+                                repeats,
+                            )
+                            repeats, logged_at = 0, now
+                    wake = now + _PASS_POLL_S
+                else:
+                    if wake is None:
+                        return
+                    if failed:
+                        LOG.info("Pass thread rounds succeed again after %d failed", failed)
+                        failing, failed, repeats = None, 0, 0
+                rearm.wait(min(wake - now, _PASS_POLL_S))
 
         scheduler = threading.Thread(target=schedule, name=SCHEDULER_THREAD, daemon=True)
         self._scheduler_stop = stop
@@ -847,19 +1238,24 @@ class ModelRunner(Runner):
         scheduler.start()
 
     def _stop_ticker(self) -> None:
-        """Stop the timed-pass scheduler, if there is one, then the base class's ticker."""
+        """Stop the pass thread, if there is one, and wait for it to end.
+
+        The references are dropped only once the thread is dead; a thread
+        still alive after the bounded join is logged and kept, so the next
+        :meth:`_start_ticker` sees it stopping and joins it again.
+        """
         scheduler, stop = self._scheduler, self._scheduler_stop
-        if scheduler is not None:
-            if stop is not None:
-                stop.set()
-            self._rearm.set()
-            scheduler.join(timeout=self._ticker_join_timeout())
-            if scheduler.is_alive():
-                LOG.warning("timed-pass scheduler did not stop within its join timeout")
-            else:
-                self._scheduler = None
-                self._scheduler_stop = None
-        super()._stop_ticker()
+        if scheduler is None:
+            return
+        if stop is not None:
+            stop.set()
+        self._rearm.set()
+        scheduler.join(timeout=self._ticker_join_timeout())
+        if scheduler.is_alive():
+            LOG.warning("pass thread did not stop within its join timeout")
+            return
+        self._scheduler = None
+        self._scheduler_stop = None
 
     def _reset_to_cached_state(self) -> None:
         """Restore the cached state only when the pass failed after ``model.set`` succeeded.
@@ -874,29 +1270,185 @@ class ModelRunner(Runner):
         else:
             super()._reset_to_cached_state()
 
+    def _enqueue(
+        self,
+        values: dict[str, Any],
+        done: Callable[[str | None], None] | None = None,
+        reset: bool = False,
+        **kwargs: Any,
+    ) -> None:
+        """Queue an item; a put the driver is handing on is closed in the record by its pass."""
+        if self._put_recorder is not None:
+            done = self._put_recorder.enqueue(values, done)
+        cause = self._array_miscount(values)
+        if cause is not None:
+            # Refused here: the pass gives a PVAccess array its channel's shape
+            # before the model sees it, and one that cannot take it ends the pass.
+            LOG.warning("Put refused: %s", cause)
+            if done is not None:
+                done(cause)
+            return
+        super()._enqueue(values, done, reset, **kwargs)
+
+    def _array_miscount(self, values: dict[str, Any]) -> str | None:
+        """Why a PVAccess array among ``values`` cannot be held by its channel, if one cannot."""
+        for name, item in values.items():
+            value = item.get("value") if isinstance(item, dict) else item
+            if not isinstance(value, Value):
+                continue
+            variable = self.model.supported_variables.get(name)
+            shape = getattr(variable, "shape", None)
+            if not isinstance(variable, NDVariable) or shape is None or len(shape) != 1:
+                continue
+            try:
+                raw = value["value"]
+            except (KeyError, TypeError):
+                continue
+            cause = miscount(raw, shape[0])
+            if cause is not None:
+                return f"{name}: {cause}"
+        return None
+
+    def _clamp_write(self, variable: Any, value: Any) -> Any:
+        """A short put to a numeric array filled to its length, then the stock hook.
+
+        Both wires call this where a put enters the server, before it is
+        queued and before it is echoed, so the model and the client are given
+        the one value. A PVAccess put is filled through its ``value`` field,
+        in place. The stock hook clamps nothing here: ``clamp_writes`` is off,
+        so an out-of-band value reaches the composite, which refuses it.
+        """
+        shape = getattr(variable, "shape", None)
+        if isinstance(variable, NDVariable) and shape is not None and len(shape) == 1:
+            if isinstance(value, Value):
+                try:
+                    raw = value["value"]
+                except (KeyError, TypeError):
+                    raw = None
+                else:
+                    whole = filled(raw, shape[0], variable.dtype)
+                    if whole is not raw:
+                        value["value"] = whole
+            else:
+                value = filled(value, shape[0], variable.dtype)
+        return super()._clamp_write(variable, value)
+
+    def _limit_alarm(self, name: str | None, value: Any) -> LimitAlarm | None:
+        """The alarm ``value`` is in under ``name``'s alarm limits; ``None`` without limits."""
+        if name is None:
+            return None
+        return cast("LimitAlarm | None", self.model.limit_alarm(name, value))
+
+    def _pack_value(self, pv: str, value: Any | None, ts: float | None = None) -> Value:
+        """The base class's value, in the alarm ``value`` is in under its channel's limits.
+
+        A value in no limit alarm keeps the alarm its handler packed, and an
+        undefined condition is stated over either by the base class. The
+        message is written on every post of a channel with limits, so a value
+        back inside them no longer names the limit it left.
+        """
+        packed = super()._pack_value(pv, value, ts)
+        if pv in self._streams:
+            self._number_post(pv, packed)
+        alarm = self._limit_alarm(pv, value)
+        if alarm is None:
+            return packed
+        severity, status, message = pva_alarm(alarm)
+        packed["alarm"]["message"] = message
+        if severity:
+            packed["alarm"]["severity"] = severity
+            packed["alarm"]["status"] = status
+        return packed
+
+    def _number_post(self, name: str, packed: Value) -> None:
+        """Write the number of the post into the packed array of the stream ``name``.
+
+        ``uniqueId`` is the stream's posts since the last reset, the number a
+        channel that counts it reads, and ``dataTimeStamp`` the post's time.
+        A model that counts no posts leaves both as the handler packed them.
+        """
+        stream_posts = getattr(self.model, "stream_posts", None)
+        posts = stream_posts([name]).get(name) if callable(stream_posts) else None
+        if posts is None:
+            return
+        stamp = packed["timeStamp"]
+        try:
+            packed["uniqueId"] = int(posts)
+            packed["dataTimeStamp"]["secondsPastEpoch"] = stamp["secondsPastEpoch"]
+            packed["dataTimeStamp"]["nanoseconds"] = stamp["nanoseconds"]
+        except KeyError:
+            # Not the array type: the handler packed a type without the fields.
+            return
+
+    def _ca_native_type(self, reason: str) -> dict[str, Any] | None:
+        """The type and element count the Channel Access record ``reason`` is served with."""
+        spec = self.pvdb.get(reason)
+        if spec is None:
+            return None
+        return {"type": spec.get("type", "float"), "count": spec.get("count", 1)}
+
+    def _ca_refusal_cause(self, reason: str, value: Any) -> str:
+        """Why the driver's ``write`` refused ``(reason, value)``, for the put record.
+
+        The driver returns ``False`` for three refusals and names none of
+        them, so the cause is read here from what it tests, in its order.
+        """
+        name = self.pv_to_var.get(reason)
+        if name is None:
+            return UNKNOWN_NAME
+        variable = self.model.supported_variables.get(name)
+        if variable is not None and variable.read_only:
+            return READ_ONLY
+        spec = self.pvdb.get(reason, {})
+        if spec.get("type") == "enum":
+            try:
+                inside = 0 <= value < len(spec.get("enums", ()))
+            except TypeError:
+                inside = False
+            if not inside:
+                return INDEX_OUT_OF_RANGE
+        return REFUSED_BY_DRIVER
+
     def _add_pv(self, pv: str, var: Any, ro: bool, prefix: str, handler: Any) -> None:
-        """Add ``var``'s PVs; a text IOC health address is a CA ``DBF_STRING``.
+        """Add ``var``'s PVs; a text channel is served in the form the view states.
 
         The base class serves every text variable on Channel Access as a char
-        array. An IOC health text address stands in for a ``stringin`` record,
-        so it is served as one and every reader gets its text; any other text
-        channel keeps the char array.
+        array of one fixed length. A string record or field is a CA
+        ``DBF_STRING``, and a client that puts a string to a char array has
+        its text read as a number. So a text channel the view states without
+        ``shape`` is served as a ``DBF_STRING``, as is an IOC health text
+        address, which stands in for a ``stringin`` record; one that states
+        ``shape`` is long text, a char array of that length. A text variable
+        the view has no channel for keeps the base class's form.
+
+        On PVAccess the variable's channel is also provided under its value
+        field name, as the same object, so both names are one channel there
+        too; on Channel Access the name table answers it.
         """
         super()._add_pv(pv, var, ro, prefix, handler)
-        if var.name in self._server_health and isinstance(var, StrVariable) and pv in self.pvdb:
+        provided = self.providers.get(f"{prefix}{pv}")
+        if provided is not None and not pv.endswith(VALUE_FIELD):
+            self.providers[f"{prefix}{pv}{VALUE_FIELD}"] = provided
+        if not isinstance(var, StrVariable) or pv not in self.pvdb:
+            return
+        if var.name in self._server_health:
             self.pvdb[pv] = {"type": "string", "asyn": True}
+            return
+        try:
+            shape = self._view.channel(var.name).shape
+        except KeyError:
+            return
+        if shape is None:
+            self.pvdb[pv] = {"type": "string", "asyn": True}
+        else:
+            self.pvdb[pv] = {**self.pvdb[pv], "count": shape[0]}
 
     def _create_model_info(self) -> None:
-        """Serve the model RPC channel beside the base class's model info."""
+        """Serve the model RPC channel beside the base class's model info.
+
+        The base class calls this only when PVAccess is served.
+        """
         super()._create_model_info()
-        self._surface = ModelSurface.for_view(
-            self.model,
-            self._view,
-            instance=self._instance if self._instance is not None else instance_name(),
-            endpoint=pva_endpoint(),
-            model_write_token=self._model_write_token,
-            failed_pass_tolerance=self.config["failed_pass_tolerance"],
-        )
         channel = SharedPV(initial=REPLY_TYPE.wrap(""))
         channel.rpc(
             RpcFrontDoor(

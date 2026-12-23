@@ -194,8 +194,13 @@ def _serve(spec: dict[str, Any], conn: Any) -> None:
         def counted(item: dict[str, Any]) -> None:
             with lock:
                 cycles["total"] += 1
-                cycles["jobs"] += bool(item.get("jobs"))
-                cycles["tick"] += bool(item.get("tick"))
+                # A periodic pass is a chain of jobs-only items, one a slice.
+                periodic = any(
+                    getattr(job, "func", job) == runner._periodic_slice
+                    for job in item.get("jobs", ())
+                )
+                cycles["jobs"] += bool(item.get("jobs")) and not periodic
+                cycles["tick"] += periodic
             run_cycle(item)
 
         runner._run_cycle = counted  # type: ignore[method-assign]
@@ -453,7 +458,8 @@ def test_a_view_without_timed_classes_runs_no_pass_beyond_the_global_tick(
         time.sleep(3 * TICK_S + 0.5)
         after = server.ask("cycles")
 
-    assert SCHEDULER_THREAD not in threads
+    # The one pass thread queues the periodic passes, and no timed pass.
+    assert SCHEDULER_THREAD in threads
     assert after["jobs"] == before["jobs"] == 0
     assert after["total"] - before["total"] == after["tick"] - before["tick"]
     assert after["tick"] - before["tick"] <= 4

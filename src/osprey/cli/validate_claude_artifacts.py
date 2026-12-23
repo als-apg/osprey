@@ -30,6 +30,7 @@ from typing import Any
 
 import yaml
 
+from osprey.repo_layout import display_path
 from osprey.utils.tool_rules import matches_denylist
 
 #: Where the block opens and closes: ``---``, trailing spaces or tabs found here so that
@@ -221,7 +222,7 @@ def validate_agent_tools_against_permissions(project_dir: Path) -> list[str]:
 def agent_file_models(agents_dir: Path) -> dict[str, str | None]:
     """Map each agent file's stem to the model its frontmatter names.
 
-    Reads a render's ``.claude/agents/`` or a repo's own ``agents/``. A file with
+    Reads a render's ``.claude/agents/`` or a repo's own ``agent/agents/``. A file with
     no ``model:`` line, or no frontmatter, maps to ``None``.
 
     Args:
@@ -276,7 +277,7 @@ def agent_model_pin_errors(
         runs = files[agent]
         if runs != model_id:
             errors.append(
-                f"{key}: {model_id} is not what agents/{agent}.md runs "
+                f"{key}: {model_id} is not what {display_path('agents', f'{agent}.md')} runs "
                 f"({runs or 'it has no model: line'}). That file is the deployment's own, "
                 "so set model: there or remove the pin."
             )

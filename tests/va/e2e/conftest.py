@@ -20,7 +20,7 @@ rendered from the Demo preset (never the repo's own copy --
 ``osprey sim apply`` mutates ``active_scenarios`` and this suite adds its own
 synthetic scenarios), so the fixture is free to write into it. What gets
 rendered is the layout ``osprey build`` writes for a project: the simulator
-view under ``data/simulator/``, from the preset's ``data/facility``. Every
+view under ``data/simulator/``, from the preset's ``facility/``. Every
 container of this suite starts in the suite set (:data:`SUITE_SCENARIOS`),
 which serves the monitor readings without their declared motion, and every set
 the suite applies keeps it. The container serves as the instance
@@ -63,11 +63,13 @@ import pytest
 import yaml
 
 from osprey.services.virtual_accelerator.entrypoint import READY_MARKER
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_connectors.simulation.view import VIEW_RELPATH, SimulatorView
 from osprey_connectors_tests._harness._ports import hold_ports, reserved_port
 from osprey_facility.records import FacilityRecords
 from tests._builds import FRAMEWORK_CHECKS
 from tests._facility_file import demo_facility_document
+from tests._simulator_view import channel_record
 from tests.e2e._deploy_support import find_osprey_console_script
 from tests.e2e._facility_select import LaneSelection, lane_selection, second_model
 
@@ -165,7 +167,7 @@ def _render_view(facility: Path, root: Path, doc: Any = None) -> tuple[Any, Simu
 
 
 def _render_preset() -> tuple[Any, SimulatorView]:
-    """The preset's ``data/facility``, built and rendered once per process.
+    """The preset's ``facility/``, built and rendered once per process.
 
     The render lands in a per-process temp directory removed at exit.
     """
@@ -221,7 +223,7 @@ def stage_demo_data_dir(root: Path) -> Path:
 
     The layout the IOC reads is the one ``osprey build`` writes for a project:
     the simulator view under ``<root>/simulator/``. It is rendered from a copy
-    of the preset's ``data/facility`` that also carries this suite's synthetic
+    of the preset's ``facility/`` that also carries this suite's synthetic
     additions, so each is one the container's composite and ``osprey sim
     apply`` both know:
 
@@ -270,18 +272,18 @@ def stage_demo_data_dir(root: Path) -> Path:
                 {KICK_CORRECTOR: KICK_CURRENT},
             ),
         ):
-            (facility / "scenarios" / f"{name}.yaml").write_text(
+            (facility / "simulation" / "scenarios" / f"{name}.yaml").write_text(
                 yaml.safe_dump({"description": description, "overrides": overrides}),
                 encoding="utf-8",
             )
-        (facility / "scenarios" / f"{SEEDED_READOUT_SCENARIO_NAME}.yaml").write_text(
+        (facility / "simulation" / "scenarios" / f"{SEEDED_READOUT_SCENARIO_NAME}.yaml").write_text(
             yaml.safe_dump(
                 {
                     "description": "e2e-only synthetic scenario: one monitor's readout offset "
                     "and gain, so a container booted with it reads that monitor differently "
                     "from one booted without it.",
-                    "faults": {
-                        LANE_MODEL: {
+                    "errors": {
+                        "channels": {
                             SEEDED_READOUT_BPM: {
                                 "offset": SEEDED_READOUT_OFFSET,
                                 "gain": SEEDED_READOUT_GAIN,
@@ -293,7 +295,7 @@ def stage_demo_data_dir(root: Path) -> Path:
             encoding="utf-8",
         )
         monitors = _monitor_addresses(facility)
-        (facility / "scenarios" / f"{STILL_MONITORS_SCENARIO_NAME}.yaml").write_text(
+        (facility / "simulation" / "scenarios" / f"{STILL_MONITORS_SCENARIO_NAME}.yaml").write_text(
             yaml.safe_dump(
                 {
                     "description": "e2e-only synthetic scenario: every monitor reading serves "
@@ -315,8 +317,8 @@ def stage_demo_data_dir(root: Path) -> Path:
                     ]
                 )
             )
-        with (facility / "seeds.yaml").open("a", encoding="utf-8") as seeds:
-            seeds.write(yaml.safe_dump({STRING_CHANNEL: {"nominal": STRING_NOMINAL}}))
+        with (facility / "simulation" / "behaviours.yaml").open("a", encoding="utf-8") as seeds:
+            seeds.write(yaml.safe_dump({STRING_CHANNEL: {"start": STRING_NOMINAL}}))
         _, view = _render_view(facility, root)
     served_lane = lane_selection(view)
     assert served_lane == LANE, (
@@ -337,7 +339,7 @@ def stage_demo_data_dir(root: Path) -> Path:
 def _monitor_addresses(facility: Path) -> list[str]:
     """The monitor readings the facility's models wire, sorted.
 
-    A monitor reading is an address whose wiring record in ``models.yaml``
+    A monitor reading is an address whose wiring record in ``simulation/models.yaml``
     the model's engine describes as a ``monitor``, or as an ``output`` of one
     plane (a tune or a chromaticity). The source states no direction, so each
     record is described as a reading; a setting record then describes as its
@@ -348,14 +350,16 @@ def _monitor_addresses(facility: Path) -> list[str]:
     from osprey_connectors.simulation.engines import ENGINE_GROUP
     from osprey_facility import TEXTURE
 
-    models = yaml.safe_load((facility / "models.yaml").read_text(encoding="utf-8")) or []
+    models = (
+        yaml.safe_load((facility / "simulation" / "models.yaml").read_text(encoding="utf-8")) or []
+    )
     monitors: set[str] = set()
     for model in models:
         if model.get("engine") == TEXTURE or not model.get("wiring"):
             continue
         describe = metadata.entry_points(group=ENGINE_GROUP)[str(model["engine"])].load()
-        for record in model["wiring"]:
-            described = describe.describe({**record, "direction": "read"})
+        for record in wired_channels(model["wiring"]):
+            described = describe.describe(channel_record({**record, "direction": "read"}))
             if described["engine_role"] == "monitor" or (
                 described["engine_role"] == "output" and described["plane"] is not None
             ):
@@ -486,11 +490,11 @@ SEEDED_READOUT_GAIN = 1.05
 #: either, so a value written there is the value read back.
 TEXTURE_ECHO_SETPOINT = "SR:VAC:ION-PUMP:02:VOLTAGE:SP"
 TEXTURE_ECHO_READBACK = "SR:VAC:ION-PUMP:02:VOLTAGE:RB"
-_echo_seed = PRESET_VIEW.seed(TEXTURE_ECHO_SETPOINT)
+_echo_seed = PRESET_VIEW.behaviour(TEXTURE_ECHO_SETPOINT)
 assert _echo_seed is not None, f"{TEXTURE_ECHO_SETPOINT} carries no seed"
 #: The value a planted journal writes to the echo setpoint: four fifths of its
 #: seed, away from its start value.
-TEXTURE_PLANTED_VALUE = 0.8 * float(_echo_seed["nominal"])
+TEXTURE_PLANTED_VALUE = 0.8 * float(_echo_seed["start"])
 
 #: The operating point the substrate comparison is taken at: a horizontal and
 #: a vertical corrector of the lane model no lane drives, so the closed orbit
@@ -691,6 +695,16 @@ class VaProject:
                 *scenario_names,
                 "--no-seed",
             ],
+            cwd=self.project_dir,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+
+    def sim_reset(self, timeout: float = 30.0) -> subprocess.CompletedProcess:
+        """``osprey sim reset`` the repo's simulator, keeping its active set."""
+        return subprocess.run(
+            [str(find_osprey_console_script()), "sim", "reset"],
             cwd=self.project_dir,
             capture_output=True,
             text=True,

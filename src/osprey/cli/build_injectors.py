@@ -29,7 +29,7 @@ import yaml
 from osprey.agent_record.config import HISTORY_SERVICE, history_page_deployed
 from osprey.apps.errors import AppManifestError, Violation
 from osprey.apps.projection import APP_CONFIG_FILE, project_deployment, project_login
-from osprey.bluesky_bridge_connection import LANE_KEYS, SECOND_LANE_KEYS
+from osprey.bluesky_bridge_connection import LANE_KEYS, LANE_ONE, SECOND_LANE_KEYS
 from osprey.cli.build_profile_presets import bundled_services_dir, resolve_service_template
 from osprey.cli.build_profile_schema import (
     AppEntry,
@@ -37,7 +37,12 @@ from osprey.cli.build_profile_schema import (
     ServiceDef,
     osprey_declares_binding,
 )
-from osprey.deployment.compose_generator import AGENT_RECORD_TEMPLATE_DIR, TEMPLATE_FILENAME
+from osprey.deployment.compose_generator import (
+    AGENT_RECORD_TEMPLATE_DIR,
+    ARCHIVE_JOB_TEMPLATE_DIR,
+    SERVICES_DIR,
+    TEMPLATE_FILENAME,
+)
 from osprey.deployment.graphdb_service import (
     DEFAULT_TTL_PATH,
     GRAPHDB_SERVICE_NAME,
@@ -49,7 +54,13 @@ from osprey.deployment.host_binding import (
     LISTENS_KEY,
     osprey_owns_binding,
 )
+from osprey.deployment.web_terminals.roster import (
+    CHANGE_PROPOSALS_PANEL_ID,
+    LIVE_SWITCHES_PANEL_ID,
+)
+from osprey.interfaces.change_proposals import PREPARE_BUDGET_S
 from osprey.optimizer_connection import OPTIMIZER_PANEL_READ_TIMEOUT_S
+from osprey.repo_layout import entry as root_entry
 from osprey.utils.config_writer import (
     anchored_append,
     anchored_put,
@@ -61,7 +72,7 @@ from osprey.utils.facility import facility_name as identity_name
 from osprey_connectors import types as connector_types
 from osprey_connectors.errors import BuildProfileError
 from osprey_connectors.logger import get_logger
-from osprey_connectors.standin import LIVE_STANDIN_PORT_KEY
+from osprey_connectors.standin import STANDIN_PORT_KEY
 
 if TYPE_CHECKING:
     from osprey.apps.agents import AppAgent
@@ -81,6 +92,7 @@ if TYPE_CHECKING:
     )
     from osprey.cli.build_profile_archiver import VAArchiverConfig
     from osprey.cli.build_profile_model import BuildProfile
+    from osprey.cli.build_profile_schema import ChangeProposalsConfig
 
 logger = get_logger("build")
 
@@ -271,16 +283,27 @@ def _copy_shared_service_partials(dest_services_root: Path) -> int:
 #: to the injector that writes the block. No injector derives them: `env` is a
 #: name list, `network` is the attachment the service's template renders,
 #: `http` is what the deploy summary prints, and `listens` / `bind_env` say what
-#: the service binds on the host network. Everything else an injector puts there
+#: the service binds on the host network. The image keys name the image a
+#: container runs in place of the one OSPREY builds or pins, and the compose
+#: templates read them off the block. Everything else an injector puts there
 #: it derives from its own profile block (a port, a trigger, a path), so
 #: replacing the block wholesale is right for those and wrong for these.
-_AUTHORED_SERVICE_KEYS = ("env", "network", "http", LISTENS_KEY, BIND_ENV_KEY)
+_AUTHORED_SERVICE_KEYS = (
+    "env",
+    "network",
+    "http",
+    LISTENS_KEY,
+    BIND_ENV_KEY,
+    "image",
+    "tiled_image",
+    "redis_image",
+)
 
-#: Service key of the second virtual accelerator a deployment stands up as its
-#: ``live`` target. Derived from the dotted path every READER of the stand-in
+#: Service key of the second simulator a deployment stands up as its
+#: ``standin`` target. Derived from the dotted path every READER of the stand-in
 #: walks, so the writer here and the honesty predicate that decides whether an
 #: endpoint is a stand-in cannot end up naming different keys.
-_LIVE_STANDIN_SERVICE_KEY = LIVE_STANDIN_PORT_KEY.split(".")[1]
+_STANDIN_SERVICE_KEY = STANDIN_PORT_KEY.split(".")[1]
 
 #: The same service under the name its CONTAINER answers to. Compose service
 #: keys are the hyphenated form of the config key — the VA compose template
@@ -288,15 +311,15 @@ _LIVE_STANDIN_SERVICE_KEY = LIVE_STANDIN_PORT_KEY.split(".")[1]
 #: the name in-network consumers dial over Channel Access. Derived from the
 #: config key rather than typed out, so the two spellings of one service cannot
 #: drift apart.
-_LIVE_STANDIN_COMPOSE_SERVICE = _LIVE_STANDIN_SERVICE_KEY.replace("_", "-")
+_STANDIN_COMPOSE_SERVICE = _STANDIN_SERVICE_KEY.replace("_", "-")
 
 #: Service keys that deliberately deploy ANOTHER service's compose template
-#: instead of shipping one of their own. ``live_standin`` is a second INSTANCE
+#: instead of shipping one of their own. ``standin`` is a second INSTANCE
 #: of the virtual accelerator — one template directory, one ``path``, two
 #: containers — so :func:`_copy_service_templates` resolves its source through
-#: the service it shares rather than warning that a `services/live_standin/`
+#: the service it shares rather than warning that a `services/standin/`
 #: template it was never meant to have is missing.
-_SHARED_SERVICE_TEMPLATE = {_LIVE_STANDIN_SERVICE_KEY: "virtual_accelerator"}
+_SHARED_SERVICE_TEMPLATE = {_STANDIN_SERVICE_KEY: "virtual_accelerator"}
 
 
 def _compose_bind_source(path: str) -> str:
@@ -397,7 +420,7 @@ def _copy_service_templates(project_path: Path) -> int:
         logger.warning("Service templates directory not found. Skipping the service copy.")
         return 0
 
-    dest_services_root = project_path / "services"
+    dest_services_root = project_path / SERVICES_DIR
     dest_services_root.mkdir(exist_ok=True)
     _copy_shared_service_partials(dest_services_root)
 
@@ -432,6 +455,11 @@ def _copy_service_templates(project_path: Path) -> int:
     if AGENT_RECORD_TEMPLATE_DIR not in names:
         names.append(AGENT_RECORD_TEMPLATE_DIR)
         deployed.append(AGENT_RECORD_TEMPLATE_DIR)
+    # The archive job's template travels with every project, like the agent
+    # record's: whether its compose file is rendered is decided at the render,
+    # from the store the deployment runs and the plots its facility declares.
+    if ARCHIVE_JOB_TEMPLATE_DIR not in names:
+        names.append(ARCHIVE_JOB_TEMPLATE_DIR)
 
     if not names:
         return 0
@@ -517,7 +545,7 @@ def _inject_profile_services(
 
     config = load_config_document(config_path)
 
-    dest_services_root = project_path / "services"
+    dest_services_root = project_path / SERVICES_DIR
     dest_services_root.mkdir(exist_ok=True)
     _copy_shared_service_partials(dest_services_root)
     owned = _user_owned_services(project_path)
@@ -620,7 +648,7 @@ def write_app_configs(
         services: The projected entries, each naming its application.
     """
     for key, service in services.items():
-        target = project_path / "services" / key / APP_CONFIG_FILE
+        target = project_path / SERVICES_DIR / key / APP_CONFIG_FILE
         target.parent.mkdir(parents=True, exist_ok=True)
         settings = build_profile.apps[service.config["app"]].config
         target.write_text(yaml.safe_dump(settings, sort_keys=False), encoding="utf-8")
@@ -711,7 +739,7 @@ def _declare_bundled_host_bindings(
             owned = osprey_owns_binding(
                 bundled,
                 template=service.template,
-                claimed=(profile_dir / "services" / str(key)).is_dir(),
+                claimed=(profile_dir / root_entry("services").path / str(key)).is_dir(),
             )
         entry = BUNDLED_HOST_BINDINGS.get(bundled)
         if entry is None or not owned:
@@ -727,6 +755,22 @@ def _declare_bundled_host_bindings(
 
     if wrote:
         save_config_document(config_path, config)
+
+
+def _trigger_source_types(triggers_doc: Any) -> list[str]:
+    """The ``source:`` of every trigger in a loaded triggers document.
+
+    Read leniently: a document or an entry of the wrong shape names no source
+    here, and the dispatcher's own loader is what refuses it.
+    """
+    triggers = triggers_doc.get("triggers") if isinstance(triggers_doc, dict) else None
+    if not isinstance(triggers, list):
+        return []
+    return [
+        entry["source"]
+        for entry in triggers
+        if isinstance(entry, dict) and isinstance(entry.get("source"), str)
+    ]
 
 
 def _inject_dispatch(
@@ -747,7 +791,9 @@ def _inject_dispatch(
     could not reach each other, the second because the two halves are one
     feature reading one deployment's environment. Neither is authorable on a
     half: profile validation refuses that spelling, because this function
-    rewrites both blocks wholesale. On the host network the addresses
+    rewrites both blocks wholesale. The dispatcher is also handed the variables
+    its triggers' sources read (``host_env`` on a trigger source), which the
+    triggers file settles and the profile does not restate. On the host network the addresses
     the build emits change with it — the dispatcher reaches a worker at
     ``localhost``, not at a compose DNS name — so step 1a also rewrites the
     copied triggers file's ``dispatch_target``, and the worker's per-index port
@@ -772,6 +818,7 @@ def _inject_dispatch(
 
     from osprey.cli.build_profile_presets import resolve_triggers_path
     from osprey.cli.build_profile_schema import DEFAULT_NETWORK_MODE, dispatch_tier_errors
+    from osprey.dispatch.source_registry import source_host_env
 
     # The default is spelled twice on purpose (here and on ``DispatchConfig``):
     # every read site of a build knob says what an omitted knob means, so this
@@ -848,7 +895,7 @@ def _inject_dispatch(
     # 2. Copy bundled compose templates (located the same way as service templates).
     pkg_services = bundled_services_dir()
 
-    dest_services_root = project_path / "services"
+    dest_services_root = project_path / SERVICES_DIR
     dest_services_root.mkdir(exist_ok=True)
     _copy_shared_service_partials(dest_services_root)
     owned = _user_owned_services(project_path)
@@ -893,6 +940,13 @@ def _inject_dispatch(
     # config.yml is byte-for-byte what it was before the knob existed, and the
     # templates' macro renders nothing.
     declared_env = [name for name in (dispatch.env or []) if isinstance(name, str)]
+    # What the triggers' own sources read from the environment, which the
+    # dispatcher alone needs handed to it: the workers list the whole env chain
+    # as their `env_file:`, and the dispatcher is handed named variables only.
+    dispatcher_env = list(declared_env)
+    for name in source_host_env(_trigger_source_types(triggers_doc)):
+        if name not in dispatcher_env:
+            dispatcher_env.append(name)
     worker_config: dict[str, Any] = {
         "path": "./services/dispatch_worker",
         "worker_count": dispatch.worker_count,
@@ -902,8 +956,9 @@ def _inject_dispatch(
         "inactivity_sec": dispatch.inactivity_sec,
         "max_turns": dispatch.max_turns,
     }
+    if dispatcher_env:
+        dispatcher_config["env"] = dispatcher_env
     if declared_env:
-        dispatcher_config["env"] = list(declared_env)
         worker_config["env"] = list(declared_env)
     # The tier the workers run, by name: the image it maps to is resolved where
     # every other render's image is, never spelled here. Written only when set,
@@ -1015,20 +1070,20 @@ def _inject_dispatch(
 #: Channel Access, the one the queue worker can build devices over
 #: (:func:`~osprey_connectors.types.speaks_channel_access`), and each value is
 #: the target that type is the baseline of
-#: (:func:`~osprey_connectors.types.baseline_target`), so a type added to either
+#: (:func:`~osprey_connectors.types.default_target`), so a type added to either
 #: upstream reaches the lane renderer without a second edit here. ``DOOCS``
 #: falls out for the reason it was left out by hand: a lane the worker cannot
 #: execute over is not a lane to render. The simulator served in process keeps
 #: its row, because its type is the served one's; the baseline check refuses it
 #: by its transport.
 #:
-#: ``LIVE_STANDIN`` is in because the stand-in is a control target in its own
+#: ``STANDIN`` is in because the stand-in is a control target in its own
 #: right — a soft IOC this deployment runs for itself, with its own connector
 #: block — and not a way of spelling ``live``. A deployment baselined on it
 #: gets a lane that says ``standin``, which is what keeps ``live`` meaning the
 #: facility's own machine on the very deployments that run both.
 _LANE_TARGET_BY_CONTROL_SYSTEM_TYPE = {
-    cs_type: connector_types.baseline_target({"type": cs_type})
+    cs_type: connector_types.default_target({"type": cs_type})
     for cs_type in connector_types.SET_CONTROL_SYSTEM_TYPES
     if connector_types.speaks_channel_access({"type": cs_type})
 }
@@ -1099,7 +1154,7 @@ def _standin_lane_ca_name_servers(virtual_accelerator: VAConfig | None) -> str:
     no-edit story on a profile that sets both the stand-in and
     ``bluesky.second_lane``.
 
-    Read from the PROFILE rather than from ``services.live_standin`` in the
+    Read from the PROFILE rather than from ``services.standin`` in the
     rendered config, because ``_inject_bluesky`` runs BEFORE ``_inject_va``
     writes that block (see the injector order in
     ``build_cmd._inject_services``) — the same reason the VA block is handed to
@@ -1122,15 +1177,15 @@ def _standin_lane_ca_name_servers(virtual_accelerator: VAConfig | None) -> str:
             no container to address. Refused here rather than written as a
             dangling dial, which would deploy and connect to nothing.
     """
-    if virtual_accelerator is None or virtual_accelerator.live_standin is None:
+    if virtual_accelerator is None or virtual_accelerator.standin is None:
         raise BuildProfileError(
             f"A bluesky {_SECOND_LANE_SERVICE_KEY[connector_types.TARGET_STANDIN]!r} lane "
-            f"queues plans against the co-deployed {_LIVE_STANDIN_COMPOSE_SERVICE} soft "
+            f"queues plans against the co-deployed {_STANDIN_COMPOSE_SERVICE} soft "
             f"IOC, and this profile deploys none. Set "
-            f"'virtual_accelerator.live_standin' to the port it should listen on, or "
+            f"'virtual_accelerator.standin' to the port it should listen on, or "
             f"baseline the deployment on a control system it has."
         )
-    return f"{_LIVE_STANDIN_COMPOSE_SERVICE}:{virtual_accelerator.live_standin}"
+    return f"{_STANDIN_COMPOSE_SERVICE}:{virtual_accelerator.standin}"
 
 
 def _rendered_control_system_type(config: Any) -> str:
@@ -1213,12 +1268,9 @@ _LANE_SERVICE_KEYS = LANE_KEYS
 def _refuse_unknown_lane_targets(config: Any) -> None:
     """Refuse a lane whose ``target`` names no control target at all.
 
-    The one lane-target mistake no runtime signal can repair. A target that
-    does not RESOLVE is a deployment that has not described its machine yet,
-    and the bridge handles it by falling back to the deployment baseline — but
-    a target that is not one of :data:`~osprey_connectors.types.CONTROL_TARGETS`
-    is a typo, and a typo resolves to the baseline forever while the author goes
-    on believing the lane serves what they wrote.
+    A target that is not one of :data:`~osprey_connectors.types.CONTROL_TARGETS`
+    is a typo: no lane could serve it, and the author would go on believing the
+    lane serves what they wrote.
 
     Raises:
         BuildProfileError: A lane block declares a target outside
@@ -1235,9 +1287,138 @@ def _refuse_unknown_lane_targets(config: Any) -> None:
             continue
         raise BuildProfileError(
             f"services.{lane_key}.target is {declared!r}, which is not a control "
-            f"target. A bluesky plan lane serves one of {valid}, spelled exactly. "
-            f"The build derives this key from the deployment baseline, so drop it "
-            f"or spell the target you meant."
+            f"target. A bluesky plan lane serves one of {valid}, spelled exactly."
+        )
+
+
+def _single_lane_wired_target(config: Any, virtual_accelerator: VAConfig | None) -> str | None:
+    """The machine the compose file points a single lane at, or ``None`` when the build cannot see it.
+
+    The lane's ``target`` is written from this, so every reader that names the
+    lane's machine names the one its worker actually reaches. The compose
+    template addresses the single lane at the co-deployed virtual accelerator
+    when one is deployed, whatever ``control_system.type`` says, so that lane
+    serves ``va``. A lane whose connector does not speak Channel Access reaches
+    what the deployment's own connector reaches, the baseline. A Channel Access
+    lane with no simulator gets no address from the template; its caller
+    requires a host address and a declared target, or refuses. (The stand-in
+    baseline is decided by its caller.)
+
+    Args:
+        config: The loaded config.yml mapping.
+        virtual_accelerator: The profile's ``virtual_accelerator:`` block, or
+            ``None`` when the profile deploys no VA service.
+    """
+    if not _speaks_channel_access(config):
+        return connector_types.default_target(config.get("control_system"))
+    if virtual_accelerator is not None:
+        return connector_types.TARGET_VA
+    return None
+
+
+#: Host variables that, passed through ``services.bluesky.env``, give a lane
+#: its Channel Access address from outside the build.
+_HOST_CA_ADDRESSING = ("EPICS_CA_NAME_SERVERS", "EPICS_CA_ADDR_LIST")
+
+
+def _declared_lane_targets(config: Any) -> dict[str, str]:
+    """``{lane key: target}`` the deployer wrote, read before the lane blocks are rebuilt.
+
+    A deployer declares a lane's machine as ``services.<lane>.target`` in the
+    profile's ``config:``; the build renders ``config.yml`` anew and merges
+    that in before any injector runs, so what stands on a lane block here is
+    the declaration and nothing else.
+    """
+    services = config.get("services") or {}
+    if not hasattr(services, "get"):
+        return {}
+    declared: dict[str, str] = {}
+    for lane_key in _LANE_SERVICE_KEYS:
+        block = services.get(lane_key)
+        target = block.get("target") if isinstance(block, Mapping) else None
+        if target is not None:
+            declared[lane_key] = str(target)
+    return declared
+
+
+def _host_ca_addressing(config: Any) -> list[str]:
+    """The Channel Access variables the single lane takes from the host."""
+    block = (config.get("services") or {}).get("bluesky")
+    names = block.get("env") if isinstance(block, Mapping) else None
+    if not isinstance(names, list):
+        return []
+    return [name for name in names if name in _HOST_CA_ADDRESSING]
+
+
+def _required_lane_target(declared: str | None, reason: str) -> str:
+    """The target a lane the build cannot see the machine of declares, or a refusal."""
+    if declared is not None:
+        return declared
+    valid = ", ".join(repr(target) for target in connector_types.CONTROL_TARGETS)
+    raise BuildProfileError(
+        f"The bluesky plan lane {reason}, so the build cannot know which machine it "
+        f"runs plans on. Declare it: set services.bluesky.target to one of {valid} "
+        f"in the profile's config:."
+    )
+
+
+def _unaddressed_lane_refusal() -> BuildProfileError:
+    valid = ", ".join(repr(target) for target in connector_types.CONTROL_TARGETS)
+    return BuildProfileError(
+        "The bluesky plan lane has no Channel Access address: this deployment runs "
+        "no virtual accelerator or stand-in for it to reach. Deploy one, or pass the "
+        "facility gateway through with services.bluesky.env: [EPICS_CA_NAME_SERVERS] "
+        f"and declare the machine it reaches as services.bluesky.target (one of {valid})."
+    )
+
+
+def _refuse_doubled_ca_addressing(
+    config: Any,
+    lanes: list[tuple[str, dict[str, Any]]],
+    virtual_accelerator: VAConfig | None,
+) -> None:
+    """Refuse a host Channel Access address on a lane the build addresses itself.
+
+    The compose template writes ``EPICS_CA_NAME_SERVERS`` on a lane with a
+    ``ca_name_servers`` dial (the stand-in, both lanes of a pair) and on every
+    lane beside a deployed virtual accelerator. A passthrough of the same
+    variable, or of ``EPICS_CA_ADDR_LIST``, gives that lane a second address,
+    and which machine it reaches would depend on which one the container reads.
+    """
+    services = config.get("services") or {}
+    for lane_key, block in lanes:
+        address = block.get("ca_name_servers")
+        if address is None and virtual_accelerator is not None:
+            address = f"virtual-accelerator:{virtual_accelerator.port}"
+        if address is None:
+            continue
+        authored = services.get(lane_key) if hasattr(services, "get") else None
+        names = authored.get("env") if isinstance(authored, Mapping) else None
+        doubled = [n for n in names or [] if n in _HOST_CA_ADDRESSING]
+        if not doubled:
+            continue
+        raise BuildProfileError(
+            f"services.{lane_key}.env passes {', '.join(doubled)} through from the host, "
+            f"and this build addresses the lane itself (EPICS_CA_NAME_SERVERS={address}). "
+            f"Two sources for one lane's Channel Access address leave its machine to "
+            f"whichever the container reads. Drop {', '.join(doubled)} from "
+            f"services.{lane_key}.env."
+        )
+
+
+def _refuse_contradicted_lane_targets(
+    declared: Mapping[str, str], lanes: list[tuple[str, dict[str, Any]]]
+) -> None:
+    """Refuse a declared lane target the build's own wiring contradicts, naming both."""
+    for lane_key, block in lanes:
+        wanted = declared.get(lane_key)
+        wired = block.get("target")
+        if wanted is None or wanted == wired:
+            continue
+        raise BuildProfileError(
+            f"services.{lane_key}.target declares {wanted!r}, but this build wires the "
+            f"lane to {wired!r}: that is the machine its Channel Access address "
+            f"reaches. Drop the key, or change the wiring."
         )
 
 
@@ -1326,8 +1507,8 @@ def _facility_plan_keys(bluesky: BlueskyConfig) -> dict[str, Any]:
         keys["settle_tolerance"] = bluesky.settle_tolerance
     if bluesky.live_max_runs != BlueskyConfig.live_max_runs:
         keys["live_max_runs"] = bluesky.live_max_runs
-    if bluesky.live_max_rows_per_run != BlueskyConfig.live_max_rows_per_run:
-        keys["live_max_rows_per_run"] = bluesky.live_max_rows_per_run
+    if bluesky.live_max_bytes_per_run != BlueskyConfig.live_max_bytes_per_run:
+        keys["live_max_bytes_per_run"] = bluesky.live_max_bytes_per_run
     return keys
 
 
@@ -1351,7 +1532,7 @@ def _inject_bluesky(
     sets ``bluesky.second_lane``, in which case it deploys two: one per
     control-system target, so a session switched away from the deployment
     baseline still has a lane to queue plans on. Lane 1 keeps the ``bluesky``
-    service key and serves the baseline target; lane 2 is a sibling block named
+    service key and serves the default target; lane 2 is a sibling block named
     for the target it serves (a key from
     :data:`~osprey.bluesky_bridge_connection.SECOND_LANE_KEYS`), on its own
     derived port. Tiled is the one shared component and stays on lane 1.
@@ -1387,7 +1568,7 @@ def _inject_bluesky(
             control target at all, if ``second_lane`` is set on a deployment
             whose baseline control-system type is not a switch target, if the
             VA lane it would render has no virtual accelerator to address, or
-            if a ``standin`` lane has no ``virtual_accelerator.live_standin``
+            if a ``standin`` lane has no ``virtual_accelerator.standin``
             port to dial.
     """
 
@@ -1399,7 +1580,7 @@ def _inject_bluesky(
         logger.warning("No package template for bluesky service at %s", src_dir)
         return
 
-    dest_services_root = project_path / "services"
+    dest_services_root = project_path / SERVICES_DIR
     dest_services_root.mkdir(exist_ok=True)
     _copy_shared_service_partials(dest_services_root)
     # ONE template directory serves every lane: the lanes differ in their config
@@ -1417,6 +1598,7 @@ def _inject_bluesky(
     config = load_config_document(config_path)
 
     _refuse_unknown_lane_targets(config)
+    declared = _declared_lane_targets(config)
 
     # No ``image`` key: the service builds the local bluesky-bridge image on
     # first ``osprey up``. Override with OSPREY_BLUESKY_BRIDGE_IMAGE, or
@@ -1482,10 +1664,8 @@ def _inject_bluesky(
         # `_SECOND_LANE_TARGET` pairs it with. Both carry `target` — a lane's
         # identity is fixed here, at render time, and the bridge reads it rather
         # than inferring a control target it is never told about. `target` and
-        # the addressing keys are the LANE-SCOPED ones: a single-lane block on
-        # any other baseline still carries neither (the stand-in case below is
-        # the one exception, and the comment there says why). The facility
-        # plan keys are NOT lane-scoped.
+        # the addressing keys are the LANE-SCOPED ones. The facility plan keys
+        # are NOT lane-scoped.
         baseline = _baseline_lane_target(config, virtual_accelerator)
         second = _SECOND_LANE_TARGET[baseline]
         second_config: dict[str, Any] = {
@@ -1502,19 +1682,41 @@ def _inject_bluesky(
             if addressing is not None:
                 lane_config["ca_name_servers"] = addressing()
         lanes.append((_SECOND_LANE_SERVICE_KEY[second], second_config))
-    elif _rendered_control_system_type(config) == connector_types.LIVE_STANDIN:
-        # The one single-lane deploy that DOES declare its target. A lane with no
-        # `target` is addressed by the compose template's fallback, and that
-        # fallback is the co-deployed virtual accelerator — the right machine on
-        # every baseline that has served a single lane so far, and the wrong one
-        # here: a stand-in deployment runs TWO soft IOCs, and its single lane
+    elif bluesky.external is not None:
+        # The worker is a facility-run RE Manager outside this compose file,
+        # so no address written here says which machine it runs plans on,
+        # whatever the deployment's own wiring (a stand-in included) names.
+        svc_config["target"] = _required_lane_target(
+            declared.get(LANE_ONE), "is bluesky.external, a worker outside this deployment"
+        )
+    elif _rendered_control_system_type(config) == connector_types.STANDIN:
+        # The one single lane that needs a dial as well as a target. Without a
+        # dial the compose template addresses a lane at the co-deployed virtual
+        # accelerator, which is the wrong machine here: a stand-in deployment
+        # runs TWO soft IOCs, and its single lane
         # would quietly queue plans against the simulator while the bridge
         # reported the stand-in. Writing the target and the dial is what points
-        # the lane at the machine the baseline names; every other baseline's
-        # single lane still renders byte-for-byte what it always has.
+        # the lane at the machine the baseline names.
         svc_config["target"] = connector_types.TARGET_STANDIN
         svc_config["ca_name_servers"] = lane_addressing[connector_types.TARGET_STANDIN]()
+    else:
+        # Every other single lane serves the machine its compose wiring
+        # reaches: the co-deployed simulator whatever the baseline names, the
+        # baseline when the connector is not Channel Access, or, when the host
+        # supplies the address, the machine the deployer declares.
+        wired = _single_lane_wired_target(config, virtual_accelerator)
+        if wired is None:
+            from_host = _host_ca_addressing(config)
+            if not from_host:
+                raise _unaddressed_lane_refusal()
+            wired = _required_lane_target(
+                declared.get(LANE_ONE),
+                f"takes its Channel Access address from the host ({', '.join(from_host)})",
+            )
+        svc_config["target"] = wired
 
+    _refuse_doubled_ca_addressing(config, lanes, virtual_accelerator)
+    _refuse_contradicted_lane_targets(declared, lanes)
     _warn_underivable_lane_targets(config, lanes)
 
     deployed = config.get("deployed_services", []) or []
@@ -1547,8 +1749,8 @@ def _inject_bluesky(
             "    Standin:    dials the co-deployed %s container on port %d — the "
             "stand-in is this deployment's own soft IOC, so there is nothing to "
             "supply and nothing for `osprey up` to refuse over.",
-            _LIVE_STANDIN_COMPOSE_SERVICE,
-            virtual_accelerator.live_standin if virtual_accelerator else None,
+            _STANDIN_COMPOSE_SERVICE,
+            virtual_accelerator.standin if virtual_accelerator else None,
         )
     if connector_types.TARGET_LIVE in lane_targets:
         logger.debug(
@@ -1663,14 +1865,14 @@ def _inject_va(va: VAConfig, project_path: Path) -> None:
        template into ``<project>/services/virtual_accelerator/``.
     2. Write ``services.virtual_accelerator`` config + register it in
        ``deployed_services`` (so ``find_service_config`` resolves it,
-       mirroring ``_inject_bluesky``) — plus a second ``services.live_standin``
-       instance of the same service when ``va.live_standin`` names a port.
+       mirroring ``_inject_bluesky``) — plus a second ``services.standin``
+       instance of the same service when ``va.standin`` names a port.
        Instance 1's block carries ``pva_port`` only when the profile names one.
     3. Make sure the deployed soft-IOC has a target block pointing at it —
        ``control_system.connector.virtual_accelerator.gateways`` — when the
        config carries none (see :func:`_ensure_va_connector_gateways`, which
        never touches an existing one). The stand-in's own target block,
-       ``control_system.connector.live_standin``, is derived earlier on the
+       ``control_system.connector.standin``, is derived earlier on the
        override path (:mod:`osprey.cli.build_profile_standin`); the facility's
        ``epics`` block is the ``live`` target and is never written here.
     4. Print a post-build hint (simulator view prerequisite + image note).
@@ -1693,7 +1895,7 @@ def _inject_va(va: VAConfig, project_path: Path) -> None:
         logger.warning("No package template for virtual_accelerator service at %s", src_dir)
         return
 
-    dest_services_root = project_path / "services"
+    dest_services_root = project_path / SERVICES_DIR
     dest_services_root.mkdir(exist_ok=True)
     _copy_shared_service_partials(dest_services_root)
     dest_dir = dest_services_root / "virtual_accelerator"
@@ -1723,7 +1925,7 @@ def _inject_va(va: VAConfig, project_path: Path) -> None:
     # ``osprey up``. Override with OSPREY_VA_IMAGE, or set
     # ``services.virtual_accelerator.image`` here, to use a prebuilt/published image.
     config.setdefault("services", {})
-    # ``live_standin`` is a second INSTANCE of this one service, not a service
+    # ``standin`` is a second INSTANCE of this one service, not a service
     # of its own: same ``path``, same template directory, same image — a second
     # soft-IOC container on its own Channel Access port, reached as the
     # deployment's ``standin`` target. The compose template reads the instance
@@ -1732,11 +1934,11 @@ def _inject_va(va: VAConfig, project_path: Path) -> None:
     if va.pva_port is not None:
         primary["pva_port"] = va.pva_port
     instances: list[tuple[str, dict[str, Any]]] = [("virtual_accelerator", primary)]
-    if va.live_standin is not None:
+    if va.standin is not None:
         instances.append(
             (
-                _LIVE_STANDIN_SERVICE_KEY,
-                {"path": "./services/virtual_accelerator", "port": va.live_standin},
+                _STANDIN_SERVICE_KEY,
+                {"path": "./services/virtual_accelerator", "port": va.standin},
             )
         )
 
@@ -1760,26 +1962,26 @@ def _inject_va(va: VAConfig, project_path: Path) -> None:
 
     # 4. Post-build hint.
     logger.debug("  ✓ Injected Virtual Accelerator soft-IOC (CA port %d)", va.port)
-    if va.live_standin is not None:
+    if va.standin is not None:
         # The container prefix comes from the same resolver the compose
         # template's `container_name` is rendered from, so the name printed
         # here is the name `docker ps` will show.
         from osprey.deployment.compose_generator import resolve_project_name
 
         logger.debug(
-            "    Stand-in:   a second soft-IOC runs as container %s-live-standin "
+            "    Stand-in:   a second soft-IOC runs as container %s-standin "
             "on 127.0.0.1:%d and is this deployment's `standin` target — a third "
-            "target beside the sandbox VA and `live`, so the rehearsal costs the "
+            "target beside `va` and `live`, so the rehearsal costs the "
             "machine nothing.",
             resolve_project_name(config),
-            va.live_standin,
+            va.standin,
         )
         logger.debug(
             "    Targets:    rehearse on it with `control_target_set standin`; "
             "`control_target_set live` reaches the `epics` gateways your facility "
             "authored, and still asks for this profile's own operator "
             "acknowledgment. A deployment may start on the "
-            "stand-in with `osprey set connector=live_standin`."
+            "stand-in with `osprey set connector=standin`."
         )
     if wrote_gateways:
         logger.debug(
@@ -1790,7 +1992,8 @@ def _inject_va(va: VAConfig, project_path: Path) -> None:
         )
     logger.debug(
         "    Data:       requires <project>/data/simulator/addresses.json "
-        "(the build writes it from data/facility/; without it the IOC exits)."
+        f"(the build writes it from {root_entry('facility').path}/; "
+        "without it the IOC exits)."
     )
     logger.debug(
         "    Images:     `osprey up` builds the virtual-accelerator image "
@@ -1855,7 +2058,7 @@ def _inject_bluesky_web(bluesky_web: BlueskyWebConfig, project_path: Path) -> No
         logger.warning("No package template for bluesky_web service at %s", src_dir)
         return
 
-    dest_services_root = project_path / "services"
+    dest_services_root = project_path / SERVICES_DIR
     dest_services_root.mkdir(exist_ok=True)
     _copy_shared_service_partials(dest_services_root)
     dest_dir = dest_services_root / "bluesky_web"
@@ -1950,7 +2153,7 @@ def _inject_optimizer_web(optimizer_web: OptimizerWebConfig, project_path: Path)
         logger.warning("No package template for the optimizer_web service at %s", src_dir)
         return
 
-    dest_services_root = project_path / "services"
+    dest_services_root = project_path / SERVICES_DIR
     dest_services_root.mkdir(exist_ok=True)
     _copy_shared_service_partials(dest_services_root)
     _refresh_service_dir(
@@ -2018,6 +2221,154 @@ def _inject_optimizer_web(optimizer_web: OptimizerWebConfig, project_path: Path)
     )
 
 
+#: How much longer than one preparation's budget the admin terminal's panel
+#: proxy waits on the change-proposals service, so the service's own typed
+#: answer (or its timed-out refusal) reaches the page instead of the proxy's 502.
+CHANGE_PROPOSALS_PROXY_MARGIN_S = 10.0
+
+#: The ``web.panels.change-proposals.read_timeout_s`` the build writes (an
+#: explicit one in the profile's ``config:`` wins).
+CHANGE_PROPOSALS_PANEL_READ_TIMEOUT_S = PREPARE_BUDGET_S + CHANGE_PROPOSALS_PROXY_MARGIN_S
+
+
+def _inject_door_only_service(
+    project_path: Path,
+    service: str,
+    panel_id: str,
+    port: int,
+    url_env: str,
+    panel_extra: Mapping[str, Any] | None = None,
+) -> bool:
+    """Copy *service*'s bundled template and register it with its door-only panel entry.
+
+    Writes ``services.<service>`` and adds it to ``deployed_services``, then the
+    ``web.panels.<panel_id>`` entry at the service root: ``url`` (``url_env``
+    with the local port as its default), ``door_only`` and every *panel_extra*
+    key. An explicit value from a config override wins; only an absent key is
+    filled, since ``null`` is an explicit choice too (an empty ``url`` excepted).
+
+    Returns:
+        Whether the config was registered; ``False`` with no bundled template or
+        no ``config.yml``.
+    """
+    src_dir = bundled_services_dir() / service
+    if not src_dir.is_dir():
+        logger.warning("No package template for the %s service at %s", service, src_dir)
+        return False
+
+    dest_services_root = project_path / SERVICES_DIR
+    dest_services_root.mkdir(exist_ok=True)
+    _copy_shared_service_partials(dest_services_root)
+    _refresh_service_dir(
+        src_dir, dest_services_root / service, service, _user_owned_services(project_path)
+    )
+
+    config_path = project_path / "config.yml"
+    if not config_path.exists():
+        logger.warning("config.yml not found. Skipping the %s config registration.", service)
+        return False
+
+    config = load_config_document(config_path)
+
+    config.setdefault("services", {})
+    anchored_put(
+        config["services"],
+        service,
+        _carry_authored_keys(
+            config["services"], service, {"path": f"./services/{service}", "port": port}
+        ),
+    )
+    deployed = config.get("deployed_services", []) or []
+    if service not in [str(s) for s in deployed]:
+        anchored_append(deployed, service)
+    config["deployed_services"] = deployed
+
+    default_url = f"${{{url_env}:-http://localhost:{port}}}"
+    defaults = {"door_only": True, **(panel_extra or {})}
+    panels = config.setdefault("web", {}).setdefault("panels", {})
+    panel_cfg = panels.get(panel_id)
+    if panel_cfg is None:
+        anchored_put(panels, panel_id, {"url": default_url, **defaults})
+    else:
+        if not panel_cfg.get("url"):
+            anchored_put(panel_cfg, "url", default_url)
+        for key, value in defaults.items():
+            if key not in panel_cfg:
+                anchored_put(panel_cfg, key, value)
+
+    save_config_document(config_path, config)
+    return True
+
+
+def _inject_change_proposals(change_proposals: ChangeProposalsConfig, project_path: Path) -> None:
+    """Wire the change-proposals service and its door-only panel entry into a built project.
+
+    The same steps as :func:`_inject_optimizer_web`: copy the bundled
+    ``templates/services/change_proposals/`` compose template, write
+    ``services.change_proposals`` and register it in ``deployed_services``,
+    and register the ``web.panels.change-proposals`` entry at the service root:
+    ``door_only`` (proxied, listed nowhere), no label, and ``read_timeout_s``
+    lifting the panel proxy's 30 s bound above one preparation's budget (an
+    explicit ``url``, ``door_only`` or ``read_timeout_s`` from a config override
+    wins). No profile selects the entry: the build switches it on in an admin
+    access level's render only, so in every other render it stays off and
+    declares nothing.
+
+    Args:
+        change_proposals: Validated change-proposals configuration from the build profile.
+        project_path: Root of the built project.
+    """
+    if not _inject_door_only_service(
+        project_path,
+        "change_proposals",
+        CHANGE_PROPOSALS_PANEL_ID,
+        change_proposals.port,
+        "CHANGE_PROPOSALS_URL",
+        {"read_timeout_s": CHANGE_PROPOSALS_PANEL_READ_TIMEOUT_S},
+    ):
+        return
+
+    logger.debug("  ✓ Injected the change-proposals service (port %d)", change_proposals.port)
+    logger.debug(
+        "    Forge:      name it in .env (CHANGE_PROPOSALS_FORGE, CHANGE_PROPOSALS_FORGE_URL, "
+        "CHANGE_PROPOSALS_PROJECT, CHANGE_PROPOSALS_TOKEN)."
+    )
+    logger.debug(
+        "    Images:     `osprey up` builds the change-proposals image locally. Use `--dev` "
+        "to bake in your local osprey checkout; set OSPREY_CHANGE_PROPOSALS_IMAGE to use a "
+        "published image."
+    )
+
+
+def _inject_live_switches(project_path: Path, *, port: int) -> None:
+    """Wire the live-switches service and its door-only panel entry into a built project.
+
+    The same steps as :func:`_inject_change_proposals`: copy the bundled
+    ``templates/services/live_switches/`` compose template, write
+    ``services.live_switches`` and register it in ``deployed_services``, and
+    register the ``web.panels.live-switches`` entry at the service root:
+    ``door_only`` (proxied, listed nowhere) and no label (an explicit ``url`` or
+    ``door_only`` from a config override wins). No profile key turns it on: the
+    build injects it for a roster deployment with an admin access level, and
+    switches the entry on in an admin's render only.
+
+    Args:
+        project_path: Root of the built project.
+        port: The service's port, the layout's ``live_switches`` slot.
+    """
+    if not _inject_door_only_service(
+        project_path, "live_switches", LIVE_SWITCHES_PANEL_ID, port, "LIVE_SWITCHES_URL"
+    ):
+        return
+
+    logger.debug("  ✓ Injected the live-switches service (port %d)", port)
+    logger.debug(
+        "    Images:     `osprey up` builds the live-switches image locally. Use `--dev` "
+        "to bake in your local osprey checkout; set OSPREY_LIVE_SWITCHES_IMAGE to use a "
+        "published image."
+    )
+
+
 def _inject_nextcloud_bridge(
     nextcloud_bridge: NextcloudBridgeProfileConfig, project_path: Path
 ) -> None:
@@ -2055,7 +2406,7 @@ def _inject_nextcloud_bridge(
         logger.warning("No package template for nextcloud_bridge service at %s", src_dir)
         return
 
-    dest_services_root = project_path / "services"
+    dest_services_root = project_path / SERVICES_DIR
     dest_services_root.mkdir(exist_ok=True)
     _copy_shared_service_partials(dest_services_root)
     dest_dir = dest_services_root / "nextcloud_bridge"
@@ -2155,7 +2506,7 @@ def _inject_gchat_bridge(gchat_bridge: GChatBridgeProfileConfig, project_path: P
         logger.warning("No package template for gchat_bridge service at %s", src_dir)
         return
 
-    dest_services_root = project_path / "services"
+    dest_services_root = project_path / SERVICES_DIR
     dest_services_root.mkdir(exist_ok=True)
     _copy_shared_service_partials(dest_services_root)
     dest_dir = dest_services_root / "gchat_bridge"
@@ -2176,8 +2527,8 @@ def _inject_gchat_bridge(gchat_bridge: GChatBridgeProfileConfig, project_path: P
     # <project>-gchat-bridge image on first ``osprey up`` (the template's
     # own ``| default`` supplies that tag). Override with
     # OSPREY_GCHAT_BRIDGE_IMAGE, or set ``services.gchat_bridge.image`` here, to
-    # use a prebuilt/published image. ``mentions`` is written on every build, so
-    # the template always has a value.
+    # use a prebuilt/published image. ``mentions`` and ``progress_card`` are
+    # written on every build, so the template always has a value.
     config.setdefault("services", {})
     config["services"]["gchat_bridge"] = _carry_authored_keys(
         config["services"],
@@ -2186,6 +2537,7 @@ def _inject_gchat_bridge(gchat_bridge: GChatBridgeProfileConfig, project_path: P
             "path": "./services/gchat_bridge",
             "trigger": gchat_bridge.trigger,
             "mentions": gchat_bridge.mentions,
+            "progress_card": gchat_bridge.progress_card,
         },
     )
     deployed = config.get("deployed_services", []) or []
@@ -2258,7 +2610,7 @@ def _inject_teams_bridge(teams_bridge: TeamsBridgeProfileConfig, project_path: P
         logger.warning("No package template for teams_bridge service at %s", src_dir)
         return
 
-    dest_services_root = project_path / "services"
+    dest_services_root = project_path / SERVICES_DIR
     dest_services_root.mkdir(exist_ok=True)
     _copy_shared_service_partials(dest_services_root)
     dest_dir = dest_services_root / "teams_bridge"
@@ -2368,7 +2720,7 @@ def _inject_slack_bridge(slack_bridge: SlackBridgeProfileConfig, project_path: P
         logger.warning("No package template for slack_bridge service at %s", src_dir)
         return
 
-    dest_services_root = project_path / "services"
+    dest_services_root = project_path / SERVICES_DIR
     dest_services_root.mkdir(exist_ok=True)
     _copy_shared_service_partials(dest_services_root)
     dest_dir = dest_services_root / "slack_bridge"
@@ -2470,7 +2822,7 @@ def _inject_va_archiver(va_archiver: VAArchiverConfig, project_path: Path) -> No
     #    with a different command — so there is nothing to build here either.
     pkg_services = bundled_services_dir()
 
-    dest_services_root = project_path / "services"
+    dest_services_root = project_path / SERVICES_DIR
     dest_services_root.mkdir(exist_ok=True)
     _copy_shared_service_partials(dest_services_root)
     owned = _user_owned_services(project_path)
@@ -2491,7 +2843,7 @@ def _inject_va_archiver(va_archiver: VAArchiverConfig, project_path: Path) -> No
     config = load_config_document(config_path)
 
     # Only the keys the compose templates read: how the store publishes itself,
-    # who it creates, and how it compresses. They restate profile knobs the
+    # who it creates, how it compresses and how much memory it may take. They restate profile knobs the
     # agent-side connection block also carries — one profile value rendered into
     # the two places that read it, which is derivation rather than a second home
     # for the fact. No ``image`` key on either service: the store falls to the
@@ -2508,6 +2860,7 @@ def _inject_va_archiver(va_archiver: VAArchiverConfig, project_path: Path) -> No
                 "port_host": va_archiver.port_host,
                 "username": va_archiver.username,
                 "compression": va_archiver.compression,
+                "memory": va_archiver.memory,
             },
         ),
     )
@@ -2608,7 +2961,7 @@ def _inject_optimizer(optimizer: OptimizerConfig, project_path: Path) -> None:
         logger.warning("No package template for the optimizer service at %s", src_dir)
         return
 
-    dest_services_root = project_path / "services"
+    dest_services_root = project_path / SERVICES_DIR
     dest_services_root.mkdir(exist_ok=True)
     _copy_shared_service_partials(dest_services_root)
     _refresh_service_dir(
@@ -2661,6 +3014,70 @@ def _inject_optimizer(optimizer: OptimizerConfig, project_path: Path) -> None:
         )
 
 
+def _inject_model_solver(project_path: Path, *, declares_engines: bool) -> bool:
+    """Wire the model solver into a built project that declares engine packages.
+
+    Injected exactly when the deployment declares engine packages
+    (``simulation/engines.yaml``) and ``virtual_accelerator`` is in the
+    project's ``deployed_services``: the solver runs the VA image, the one
+    place the declared engines are installed, and answers for the models the
+    VA serves. Otherwise nothing is written and the render is untouched.
+
+    1. Copy the bundled ``templates/services/model_solver/`` compose template
+       into ``<project>/services/model_solver/``.
+    2. Write ``services.model_solver`` (``path`` and ``port``) and register it
+       in ``deployed_services``. An authored port is kept; else the layout's
+       ``model_solver`` slot at this deployment's port base, the port
+       :func:`osprey.services.model_solver.model_solver_endpoints` resolves.
+
+    Args:
+        project_path: Root of the built project.
+        declares_engines: Whether the deployment declares engine packages.
+
+    Returns:
+        Whether the service was injected.
+    """
+    from osprey.services.model_solver import SERVICE_KEY, solver_port
+
+    config_path = project_path / "config.yml"
+    if not declares_engines or not config_path.exists():
+        return False
+    config = load_config_document(config_path)
+    deployed = config.get("deployed_services", []) or []
+    if "virtual_accelerator" not in [str(s) for s in deployed]:
+        return False
+
+    src_dir = bundled_services_dir() / SERVICE_KEY
+    if not src_dir.is_dir():
+        logger.warning("No package template for the model solver at %s", src_dir)
+        return False
+    dest_services_root = project_path / SERVICES_DIR
+    dest_services_root.mkdir(exist_ok=True)
+    _copy_shared_service_partials(dest_services_root)
+    _refresh_service_dir(
+        src_dir,
+        dest_services_root / SERVICE_KEY,
+        SERVICE_KEY,
+        _user_owned_services(project_path),
+    )
+
+    config.setdefault("services", {})
+    port = solver_port(config)
+    block: dict[str, Any] = {"path": f"./services/{SERVICE_KEY}", "port": port}
+    anchored_put(
+        config["services"],
+        SERVICE_KEY,
+        _carry_authored_keys(config["services"], SERVICE_KEY, block),
+    )
+    if SERVICE_KEY not in [str(s) for s in deployed]:
+        anchored_append(deployed, SERVICE_KEY)
+    config["deployed_services"] = deployed
+    save_config_document(config_path, config)
+
+    logger.debug("  ✓ Injected the model solver (127.0.0.1:%d)", port)
+    return True
+
+
 #: The server fleet service's ``services:`` key; its compose service is ``server-fleet``.
 SERVER_FLEET_SERVICE = "server_fleet"
 
@@ -2678,7 +3095,8 @@ def _inject_server_fleet(project_path: Path) -> bool:
     2. Write ``services.server_fleet`` (``path`` and ``port``) and register it in
        ``deployed_services``. An authored port is kept; else the layout's
        ``server_fleet`` slot at this deployment's port base, the port
-       :func:`osprey.server_fleet_connection.fleet_url` resolves.
+       :func:`osprey.server_fleet_connection.fleet_url` resolves. Authored
+       ``mounts`` are kept too: what the deployment's roster sources read.
 
     Its role (it reads the target) is the bundled template's
     (``compose_generator.BUNDLED_SERVICE_ROLES``), which stages its
@@ -2704,7 +3122,7 @@ def _inject_server_fleet(project_path: Path) -> bool:
     if not src_dir.is_dir():
         logger.warning("No package template for the server fleet service at %s", src_dir)
         return False
-    dest_services_root = project_path / "services"
+    dest_services_root = project_path / SERVICES_DIR
     dest_services_root.mkdir(exist_ok=True)
     _copy_shared_service_partials(dest_services_root)
     _refresh_service_dir(
@@ -2720,6 +3138,8 @@ def _inject_server_fleet(project_path: Path) -> bool:
     if not port:
         port = default_port(SERVER_FLEET_SERVICE, base=resolve_port_base(config))
     block: dict[str, Any] = {"path": f"./services/{SERVER_FLEET_SERVICE}", "port": int(port)}
+    if isinstance(previous, Mapping) and previous.get("mounts"):
+        block["mounts"] = previous["mounts"]
     anchored_put(
         config["services"],
         SERVER_FLEET_SERVICE,

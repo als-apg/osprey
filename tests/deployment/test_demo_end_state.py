@@ -33,9 +33,13 @@ import pytest
 import yaml
 from click.testing import CliRunner
 
+from osprey.deployment import container_lifecycle
 from osprey.deployment.compose_generator import _dispatch_worker_corpus_mounts
 from osprey.deployment.web_terminals import env_production, render_images, roster
-from osprey.deployment.web_terminals.artifacts import resolve_render_inputs
+from osprey.deployment.web_terminals.artifacts import (
+    config_is_settings_admin,
+    resolve_render_inputs,
+)
 from osprey.deployment.web_terminals.env_production import ensure_env_production
 from osprey.deployment.web_terminals.lint import lint_shared_render, lint_web_terminals
 from osprey.deployment.web_terminals.render_naming import RENDER_KIND_SHARED
@@ -60,18 +64,18 @@ from osprey.deployment.web_terminals.roster import (
 )
 from tests._builds import copy_build
 from tests.cli.test_tier_app_presets import _build_layered_stack
+from tests.fixtures.lifecycle_repo import LISTED_APP
 
 #: Each fixture reads a real build of the flagship preset — seconds, not
 #: milliseconds — because the end state is a property of what a build writes.
 pytestmark = pytest.mark.slow
 
-#: The three deployment-editing doors a host may open, as ``osprey init --set``
-#: spells them: the setup tool (an empty deny list), the Config panel and the
-#: gallery's writes.
+#: The doors a host may open, as ``osprey init --set`` spells them: the setup
+#: tool (an empty deny list), the admin login's switches and the raw terminal.
 OPEN_DOORS = (
     "config.claude_code.permissions.deny=[]",
     "config.web.config_panel.enabled=true",
-    "config.web.scaffold_gallery.write_enabled=true",
+    "config.web.terminal=true",
 )
 
 #: The served set of the shipped demo: its three tiers and its
@@ -257,6 +261,12 @@ def test_one_list(
         lambda runtime, context, tag, *rest: ["docker", "build", tag],
     )
     monkeypatch.setattr(render_images, "run_captured", lambda cmd, **kw: built_tags.append(cmd[-1]))
+    deployments: list[Path] = []
+    monkeypatch.setattr(
+        container_lifecycle,
+        "build_deployment_image",
+        lambda config, dev_mode, env, context: deployments.append(Path(context)),
+    )
 
     # The grant walk.
     resolve_render_inputs(config, stack)
@@ -269,12 +279,14 @@ def test_one_list(
     ensure_env_production(config, stack)
     assert set(env_seen) == SERVED
 
-    # The image build, dry: one local image per served render.
+    # The image build, dry: the deployment's image once, from its own container
+    # repo, then one local image per served render on top of it.
     cards = resolve_cards(config["modules"]["web_terminals"], config.get("registry") or {})
     monkeypatch.chdir(stack)
     render_images.build_render_images(config, cards, False, dict(os.environ))
     projects = {render.project for render in served.values()}
     assert sorted(built_tags) == sorted(f"{project}:local" for project in projects)
+    assert [context.name for context in deployments] == [config["project_name"]]
 
     # Lint's per-render reader at the rendered altitude.
     roster_seen.clear()
@@ -304,6 +316,8 @@ def test_reach(stack: Path, config: dict, served: dict[str, roster.ServedRender]
             config_channel_directory_ca_bundles(cfg)
         ),
         "stop_grace_renders": lambda cfg: config_stop_period(cfg) > 0,
+        "canopy_renders": lambda cfg: roster.config_declares_panel(cfg, "canopy"),
+        "settings_admin_renders": config_is_settings_admin,
     }
     keyed = {"launch_token_renders", "application_token_renders"}
     assert set(predicates) | keyed == set(grants)
@@ -408,18 +422,18 @@ def test_no_retired_key(stack: Path, config: dict, served: dict[str, roster.Serv
         assert RETIRED_KEYS.isdisjoint(_keys(document)), where
 
 
-# --- the bundled example application ----------------------------------------------------------
+# --- an application on the preset --------------------------------------------------------------
 #
-# The preset turns no application on; these read the build with orbit bump
-# turned on at init (``tests/_builds.py``).
+# The preset turns no application on; these read the build with the scaffold
+# application added by ``osprey app new`` (``tests/_builds.py``).
 
-APP = "orbit-bump"
-WRITE_TOOL = f"mcp__{APP}__apply_bump"
+APP = LISTED_APP
+WRITE_TOOL = f"mcp__{APP}__set_channel"
 
 
 @pytest.fixture(scope="module")
-def app_stack(built_demo_orbit_bump) -> Path:
-    return built_demo_orbit_bump.repo
+def app_stack(built_demo_app) -> Path:
+    return built_demo_app.repo
 
 
 @pytest.fixture(scope="module")
@@ -434,9 +448,9 @@ def app_served(app_config: dict) -> dict[str, roster.ServedRender]:
     return renders
 
 
-def test_the_shipped_preset_runs_no_application(stack: Path, config: dict) -> None:
-    assert not (stack / "apps").exists()
-    assert not config.get("apps")
+def test_the_shipped_preset_runs_only_the_bundled_panel_builder(stack: Path, config: dict) -> None:
+    assert [entry.name for entry in (stack / "apps").iterdir()] == ["panel-builder"]
+    assert list(config["apps"]) == ["panel-builder"]
 
 
 def test_the_example_runs_on_the_bridge_against_the_simulator(
@@ -450,7 +464,7 @@ def test_the_example_runs_on_the_bridge_against_the_simulator(
     assert environment["EPICS_CA_NAME_SERVERS"].startswith("virtual-accelerator:")
     assert environment["EPICS_CA_AUTO_ADDR_LIST"] == "NO"
     assert "writes_enabled" not in environment
-    assert environment["OSPREY_APP_STATE_DIRS"].endswith("var/orbit-bump")
+    assert environment["OSPREY_APP_STATE_DIRS"].endswith(f"var/{APP}")
 
 
 def test_the_example_judges_a_write_by_the_staged_login_map(

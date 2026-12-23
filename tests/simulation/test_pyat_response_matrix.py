@@ -18,6 +18,7 @@ import pytest
 
 from osprey.facility.views.simulator import simulator_wiring
 from osprey.simulation.engines import pyat as engine
+from osprey_connectors.simulation.engines import record_addresses, wired_channels
 from osprey_facility.records import FacilityRecords
 
 MODEL = "SR"
@@ -46,7 +47,7 @@ def _lattice_ordered_monitors(deck: Path, wiring: list[dict[str, Any]]) -> list[
     """Every wired monitor readback, by (element lattice index, x before y)."""
     lattice = at.load_lattice(str(deck))
     index = {element.FamName: position for position, element in enumerate(lattice)}
-    records = [record for record in wiring if _is_monitor(record)]
+    records = [record for record in wired_channels(wiring) if _is_monitor(record)]
     records.sort(key=lambda record: (index[record["element"]], record["engine"]["axis"]))
     return [record["address"] for record in records]
 
@@ -79,7 +80,7 @@ class TestRows:
 
         result = _matrix(demo, [CORRECTOR_X], 0.5, wiring=wiring)
 
-        assert dropped["address"] not in result.rows
+        assert not set(record_addresses(dropped)) & set(result.rows)
         assert result.matrix.shape == (SR_MONITORS - 1, 1)
 
     def test_columns_follow_the_corrector_order(self, demo):
@@ -108,7 +109,9 @@ class TestPositions:
     def test_every_orbit_row_carries_its_monitor_elements_lattice_index(self, demo):
         result = _matrix(demo, [CORRECTOR_X], 0.5)
         index = _lattice_index(demo["deck"])
-        element = {record["address"]: record.get("element") for record in demo["wiring"]}
+        element = {
+            record["address"]: record.get("element") for record in wired_channels(demo["wiring"])
+        }
 
         assert result.row_positions == [index[element[row]] for row in result.rows]
         assert result.row_positions == sorted(result.row_positions)
@@ -116,7 +119,9 @@ class TestPositions:
     def test_every_orbit_column_carries_its_corrector_elements_lattice_index(self, demo):
         result = _matrix(demo, [CORRECTOR_Y, CORRECTOR_X], 0.5)
         index = _lattice_index(demo["deck"])
-        element = {record["address"]: record.get("element") for record in demo["wiring"]}
+        element = {
+            record["address"]: record.get("element") for record in wired_channels(demo["wiring"])
+        }
 
         assert result.column_positions == [index[element[column]] for column in result.columns]
 
@@ -148,7 +153,7 @@ class TestCalibration:
             if _is_monitor(record):
                 # The hardware reading is monitor_gain times metres.
                 scaled["calibration"] = _linear(1.0 / monitor_gain, 0.0)
-            elif record["address"] == CORRECTOR_X:
+            elif CORRECTOR_X in record_addresses(record):
                 # The hardware setting is corrector_gain times radians.
                 scaled["calibration"] = _linear(1.0 / corrector_gain, 0.0)
             calibrated.append(scaled)
@@ -279,7 +284,7 @@ LINE_WIRING: list[dict[str, Any]] = [
     *(
         {
             "id": f"LINE/BPM_{cell}:{axis.upper()}",
-            "address": f"BPM_{cell}:{axis.upper()}",
+            "reads": [{"address": f"BPM_{cell}:{axis.upper()}"}],
             "direction": "read",
             "element": f"BPM_{cell}",
             "engine": {"axis": axis},
@@ -289,7 +294,7 @@ LINE_WIRING: list[dict[str, Any]] = [
     ),
     {
         "id": f"LINE/{LINE_KICK}",
-        "address": LINE_KICK,
+        "inputs": [{"address": LINE_KICK}],
         "direction": "write",
         "element": "COR_1",
         "engine": {"attribute": "KickAngle", "index": 0},
@@ -323,6 +328,34 @@ class TestSinglePass:
         assert abs(matrix[rows.index("BPM_3:X"), 0]) > 0.0
 
 
+class TestAMagnetsOwnFactor:
+    def test_the_response_is_taken_on_the_deck_as_its_magnets_deliver_it(self, line, tmp_path):
+        focusing = {
+            "id": "LINE/QF_2:SP",
+            "inputs": [{"address": "QF_2:SP"}],
+            "direction": "write",
+            "slices": [{"element": "QF_2", "weight": 1.0, "factor": 1.3}],
+            "engine": {"attribute": "PolynomB", "index": 1},
+            "default": 1.2,
+        }
+        lattice = at.load_lattice(str(line))
+        for element in lattice:
+            if element.FamName == "QF_2":
+                element.PolynomB[1] *= 1.3
+                element.K = element.PolynomB[1]
+        delivered = tmp_path / "delivered.json"
+        at.save_lattice(lattice, str(delivered))
+
+        def answer(deck: Path, wiring: list[dict[str, Any]]) -> np.ndarray:
+            return engine.response_matrix(
+                deck, wiring, LINE_SETTINGS, [LINE_KICK], {LINE_KICK: 1.0e-4}
+            ).matrix
+
+        with_factor = answer(line, [*LINE_WIRING, focusing])
+        np.testing.assert_allclose(with_factor, answer(delivered, LINE_WIRING), rtol=1e-9)
+        assert not np.allclose(with_factor, answer(line, LINE_WIRING), rtol=1e-3)
+
+
 # -- the first-turn trajectory response -----------------------------------------
 
 INJECTION = "INJ"
@@ -342,7 +375,7 @@ def _turn_record(element: str, plane: str) -> dict[str, Any]:
     """A monitor's turn-buffer record, as a turn-by-turn ring wires it."""
     return {
         "id": f"{element}:TBT:{plane.upper()}",
-        "address": f"{element}:TBT:{plane.upper()}",
+        "reads": [{"address": f"{element}:TBT:{plane.upper()}"}],
         "element": element,
         "direction": "read",
         "engine": {"signal": f"turn_{plane}"},
@@ -361,7 +394,8 @@ def _turn_wiring(demo: dict[str, Any], leave_out: tuple[str, ...] = ()) -> list[
     records = [
         _turn_record(element, plane) for element in _monitor_elements(demo) for plane in ("y", "x")
     ]
-    return [*demo["wiring"], *(record for record in records if record["address"] not in leave_out)]
+    kept = (r for r in records if not set(record_addresses(r)) & set(leave_out))
+    return [*demo["wiring"], *kept]
 
 
 def _trajectory(
@@ -410,7 +444,7 @@ def _first_turn(
 
     lattice = at.load_lattice(str(demo["deck"]))
     simulator = PyATSimulator(lattice)
-    by_address = {record["address"]: record for record in demo["wiring"]}
+    by_address = {record["address"]: record for record in wired_channels(demo["wiring"])}
     for address, kick in kicks.items():
         variable = variable_from_wiring(
             by_address[address], deck_energy_gev=float(lattice.energy) / EV_PER_GEV
@@ -501,7 +535,9 @@ class TestTrajectory:
 
     def test_column_positions_count_from_the_injection_element(self, demo):
         index = _lattice_index(demo["deck"])
-        element = {record["address"]: record.get("element") for record in demo["wiring"]}
+        element = {
+            record["address"]: record.get("element") for record in wired_channels(demo["wiring"])
+        }
         monitors = _monitor_elements(demo)
         start = monitors[len(monitors) // 2]
 
@@ -670,3 +706,100 @@ class TestTrajectory:
         )
 
         np.testing.assert_array_equal(default.matrix, orbit.matrix)
+
+
+# -- a pulsed magnet's start value in the first-turn response -------------------
+
+KICK = "SR:INJ:KICKER:SP"
+KICKER = "HCM01"
+KICK_SCALE = 1.0e-4
+
+
+def _kick_record(**words: Any) -> dict[str, Any]:
+    """A pulsed magnet's setting on a corrector element of the demo deck."""
+    return {
+        "id": f"SR/{KICK}",
+        "inputs": [{"address": KICK}],
+        "element": KICKER,
+        "direction": "write",
+        "engine": {"signal": "pulsed_kick", "plane": "x", "scale": KICK_SCALE, **words},
+    }
+
+
+def _kicked_deck(demo: dict[str, Any], folder: Path, angle: float) -> Path:
+    """The demo deck with ``angle`` added to the kick the kicker element holds."""
+    lattice = at.load_lattice(str(demo["deck"]))
+    element = lattice[_lattice_index(demo["deck"])[KICKER]]
+    held = np.array(getattr(element, "KickAngle", (0.0, 0.0)), dtype=float)
+    element.KickAngle = held + np.array([angle, 0.0])
+    path = folder / f"kicked{Path(demo['deck']).suffix}"
+    at.save_lattice(lattice, str(path))
+    return path
+
+
+class TestAPulsedMagnetsStartValue:
+    STEPS = {CORRECTOR_X: 0.01, CORRECTOR_Y: 0.01}
+
+    def test_the_first_turn_is_tracked_with_the_start_kick(self, demo, monkeypatch):
+        from osprey.simulation.engines import pyat_turns
+
+        seen: list[Any] = []
+        track = pyat_turns.single_particle
+
+        def spy(*args: Any, **kwargs: Any) -> Any:
+            seen.append(list(kwargs["pulsed"]))
+            return track(*args, **kwargs)
+
+        monkeypatch.setattr(pyat_turns, "single_particle", spy)
+        wiring = [*_turn_wiring(demo), _kick_record(start=3.0, pulse=[1.0, 0.5])]
+        _trajectory(demo, _turn_settings(demo), {CORRECTOR_X: 0.01}, wiring)
+
+        assert len(seen) == 3  # the unstepped turn and the two arms
+        for (kick,) in seen:
+            assert kick.element == _lattice_index(demo["deck"])[KICKER]
+            assert (kick.plane, kick.pulse) == (0, (1.0, 0.5))
+            assert kick.angle == pytest.approx(3.0 * KICK_SCALE)
+
+    def test_the_answer_is_that_of_a_deck_holding_the_kick_on_its_first_turn(self, demo, tmp_path):
+        settings = _turn_settings(demo)
+        wiring = [*_turn_wiring(demo), _kick_record(start=5.0)]
+
+        started = _trajectory(demo, settings, self.STEPS, wiring)
+        held = _trajectory(
+            {**demo, "deck": _kicked_deck(demo, tmp_path, 5.0 * KICK_SCALE)}, settings, self.STEPS
+        )
+
+        assert started.unsolved == {}
+        assert started.rows == held.rows
+        np.testing.assert_allclose(started.matrix, held.matrix, rtol=1e-9, atol=1e-12)
+
+    def test_a_start_kick_decides_whether_the_particle_passes(self, demo):
+        settings = _turn_settings(demo, aperture={"x": 0.01, "y": 0.01})
+
+        passed = _trajectory(demo, settings, self.STEPS, [*_turn_wiring(demo), _kick_record()])
+        lost = _trajectory(
+            demo, settings, self.STEPS, [*_turn_wiring(demo), _kick_record(start=500.0)]
+        )
+
+        assert passed.unsolved == {}
+        assert lost.columns == []
+        (text,) = {text.split(" (with no corrector")[0] for text in lost.unsolved.values()}
+        assert "lost on the first turn at element" in text
+
+    @pytest.mark.parametrize("words", [{}, {"start": 0.0}], ids=["unstated", "zero"])
+    def test_without_a_start_kick_the_answer_is_unchanged(self, demo, words):
+        settings = _turn_settings(demo)
+
+        plain = _trajectory(demo, settings, self.STEPS)
+        wired = _trajectory(
+            demo, settings, self.STEPS, [*_turn_wiring(demo), _kick_record(**words)]
+        )
+
+        np.testing.assert_array_equal(wired.matrix, plain.matrix)
+        assert wired.columns == plain.columns
+
+    def test_the_orbit_response_does_not_see_the_start_kick(self, demo):
+        plain = _matrix(demo, [CORRECTOR_X], 0.5)
+        wired = _matrix(demo, [CORRECTOR_X], 0.5, wiring=[*demo["wiring"], _kick_record(start=5.0)])
+
+        np.testing.assert_array_equal(wired.matrix, plain.matrix)

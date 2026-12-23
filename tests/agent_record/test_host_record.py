@@ -29,6 +29,7 @@ import subprocess
 import sys
 import threading
 import time
+import types
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -309,7 +310,26 @@ def test_a_refused_host_login_ends_the_wait_at_once(tmp_path):
 
 @pytest.mark.usefixtures("claude_dir")
 def test_a_later_timeout_never_replaces_the_answer_a_probe_had(tmp_path, monkeypatch):
-    monkeypatch.setattr(hr, "_PROBE_TIMEOUT_S", 0.3)
+    # The first probe is the one that has to be answered, so it gets a budget no
+    # loaded host exhausts and its duration is taken off the clock the wait reads;
+    # every later probe times out against a server that holds its answer back.
+    real_probe = hr._probe
+    spent: list[float] = []
+
+    def probe(*args):
+        if spent:
+            monkeypatch.setattr(hr, "_PROBE_TIMEOUT_S", 0.3)
+            return real_probe(*args)
+        monkeypatch.setattr(hr, "_PROBE_TIMEOUT_S", 60.0)
+        begun = time.monotonic()
+        try:
+            return real_probe(*args)
+        finally:
+            spent.append(time.monotonic() - begun)
+
+    clock = types.SimpleNamespace(monotonic=lambda: time.monotonic() - sum(spent), sleep=time.sleep)
+    monkeypatch.setattr(hr, "_probe", probe)
+    monkeypatch.setattr(hr, "time", clock)
     answered: list[int] = []
     app = FastAPI()
 

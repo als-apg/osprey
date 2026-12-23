@@ -19,6 +19,7 @@ from osprey.deployment.web_terminals.roster import (
     access_wire_value,
     bluesky_server_enabled,
     ca_bundle_mounts,
+    check_card_members,
     config_archiver_ca_bundles,
     config_archiver_credential_envs,
     config_channel_directory_ca_bundles,
@@ -35,9 +36,12 @@ from osprey.deployment.web_terminals.roster import (
     control_identity_problems,
     effective_tier,
     entry_is_shared,
+    expand_login_principals,
+    expand_tier_principals,
     freeze_user_indices,
     image_tag_problem,
     normalize_users,
+    parse_shown_member,
     phoebus_server_runs,
     renders_needing_archiver_ca_bundles,
     renders_needing_archiver_credentials,
@@ -52,6 +56,7 @@ from osprey.deployment.web_terminals.roster import (
     resolve_access_principals,
     resolve_authorization_roles,
     resolve_cards,
+    resolve_shown_members,
     settings_json_denies,
     shared_card_privileged_problems,
 )
@@ -434,6 +439,7 @@ def _unresolved(name: str, index: int, render: str | None) -> dict[str, Any]:
     return {
         "name": name,
         "index": index,
+        "tier": render,
         "render": render,
         "image": None,
         "project": None,
@@ -532,6 +538,7 @@ def test_resolve_cards_registry_default_tier_names_its_directory_by_its_project(
     assert entry == {
         "name": "alice",
         "index": 0,
+        "tier": "assistant",
         "render": "assistant",
         "image": "registry.example.org/osprey/web-terminal:latest",
         "project": "demo-project-assistant",
@@ -581,6 +588,7 @@ def test_resolve_cards_default_tier_keeps_unsuffixed_registry_image() -> None:
         {
             "name": "alice",
             "index": 0,
+            "tier": "cli",
             "render": "cli",
             "image": "registry.example.org/osprey/web-terminal:latest",
             "project": "demo-project-assistant",
@@ -632,6 +640,7 @@ def test_resolve_cards_non_default_tier_registry_mode_suffixes_image() -> None:
         {
             "name": "gmartino",
             "index": 0,
+            "tier": "gui",
             "render": "gui",
             "image": "registry.example.org/osprey/web-terminal-gui:latest",
             "project": "demo-project-gui-assistant",
@@ -775,6 +784,7 @@ def test_resolve_cards_exposes_an_optional_card_key_when_set(key: str, value: st
         {
             "name": "alice",
             "index": 0,
+            "tier": "assistant",
             "render": "assistant",
             "image": "registry.example.org/osprey/web-terminal:latest",
             "project": "demo-project-assistant",
@@ -1339,7 +1349,7 @@ def test_normalize_users_drops_every_owner_only_spelling() -> None:
         assert result == [{"name": "control", "index": 3}], repr(spelling)
 
 
-@pytest.mark.parametrize("spelling", ["ANY", "Any", True, 1, "", ["any"], ["group:ops"], []])
+@pytest.mark.parametrize("spelling", ["ANY", "Any", True, 1, "", ["host"], ["group:ops"], []])
 def test_normalize_users_refuses_an_unreadable_access(spelling: Any) -> None:
     """A value the vocabulary does not recognise stops the normalization by
     default, naming the entry. It must never normalize into an owner-only card:
@@ -1566,11 +1576,10 @@ def test_resolve_access_principals_refuses_a_value_outside_the_authored_forms(
 @pytest.mark.parametrize(
     "member",
     [
-        "own",
-        "any",
-        "everyone",
-        "SELF",
         " self",
+        "al ice",
+        "$alice",
+        "host",
         "tenant:example",
         ":example.com",
         "user:",
@@ -1587,8 +1596,10 @@ def test_resolve_access_principals_refuses_a_value_outside_the_authored_forms(
     ],
 )
 def test_resolve_access_principals_refuses_a_malformed_member(member: str) -> None:
-    """Every member is typed: bare `self`/`roster`, or a known prefix carrying a
-    well-formed value. Anything else names the entry and the member."""
+    """Every member is typed: bare `self`/`roster`, a card-shaped bare word, or a
+    known prefix carrying a well-formed value. `host` names a render, not
+    people, so an access value refuses it. Anything else names the entry and
+    the member."""
     with pytest.raises(ValueError, match="'control'") as excinfo:
         resolve_access_principals({"name": "control", "index": 3, "access": [member]})
 
@@ -1623,7 +1634,7 @@ def test_resolve_access_principals_names_group_as_not_supported_yet() -> None:
         ({"index": 3, "access": ["group:operators"]}, "index 3"),
         ({"name": "", "index": 3, "access": "maybe"}, "index 3"),
         ({"access": []}, "an unnamed"),
-        ({"name": 7, "index": 3, "access": ["everyone"]}, "index 3"),
+        ({"name": 7, "index": 3, "access": ["host"]}, "index 3"),
     ],
 )
 def test_resolve_access_principals_names_a_nameless_entry_by_position(
@@ -1701,7 +1712,7 @@ def test_entry_is_shared_is_false_for_an_entry_that_never_mentions_access() -> N
     assert entry_is_shared({"name": "alice", "index": 0}) is False
 
 
-@pytest.mark.parametrize("authored", ["ANY", "own ", True, 1, ["any"], ["group:ops"], []])
+@pytest.mark.parametrize("authored", ["ANY", "own ", True, 1, ["host"], ["group:ops"], []])
 def test_entry_is_shared_refuses_an_unreadable_access(authored: Any) -> None:
     """The predicate raises rather than answering `False`. Reading an
     unrecognised value as an own card is the fail-open: the guards would pass a
@@ -3958,3 +3969,292 @@ def test_control_identity_builders_tolerate_a_non_list_roster() -> None:
     for raw in (None, "alice", {"name": "alice"}):
         assert control_identity_problems(raw) == []
         assert control_identity_collision_warnings(raw) == []
+
+
+# ---------------------------------------------------------------------------
+# A roster entry's published password
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("value", [1234, True, None, ["a"], {"a": "b"}])
+def test_roster_password_problem_refuses_a_non_string(value: Any) -> None:
+    assert "must be a string" in (renders_module.roster_password_problem(value) or "")
+
+
+@pytest.mark.parametrize("value", ["", "  "])
+def test_roster_password_problem_refuses_an_empty_string(value: str) -> None:
+    assert renders_module.roster_password_problem(value) == "is empty"
+
+
+def test_roster_password_problem_accepts_a_string() -> None:
+    assert renders_module.roster_password_problem("alice") is None
+
+
+def test_published_roster_passwords_reads_only_the_usable_entries() -> None:
+    web_terminals = {
+        "users": [
+            {"name": "alice", "index": 0, "password": "  alice  "},
+            {"name": "bob", "index": 1},
+            "carol",
+            {"name": "dave", "index": 3, "password": 1234},
+            {"name": "erin", "index": 4, "password": ""},
+            {"name": "alice", "index": 5, "password": "second-entry"},
+        ]
+    }
+
+    assert renders_module.published_roster_passwords(web_terminals) == {"alice": "alice"}
+
+
+@pytest.mark.parametrize("web_terminals", [None, {}, {"users": "alice"}, {"users": None}])
+def test_published_roster_passwords_of_no_roster_is_empty(web_terminals: Any) -> None:
+    assert renders_module.published_roster_passwords(web_terminals) == {}
+
+
+_PUBLISHING_USERS = [
+    {"name": "alice", "index": 0, "password": "alice"},
+    "bob",
+    {"name": "carol", "index": 2},
+]
+_STRIPPED_USERS = [{"name": "alice", "index": 0}, "bob", {"name": "carol", "index": 2}]
+
+
+@pytest.mark.parametrize(
+    ("config", "expected"),
+    [
+        (
+            {"modules.web_terminals.users": _PUBLISHING_USERS, "system.timezone": "UTC"},
+            {"modules.web_terminals.users": _STRIPPED_USERS, "system.timezone": "UTC"},
+        ),
+        (
+            {"modules.web_terminals": {"enabled": True, "users": _PUBLISHING_USERS}},
+            {"modules.web_terminals": {"enabled": True, "users": _STRIPPED_USERS}},
+        ),
+        (
+            {"modules": {"web_terminals": {"users": _PUBLISHING_USERS}}},
+            {"modules": {"web_terminals": {"users": _STRIPPED_USERS}}},
+        ),
+        (
+            {"modules": {"web_terminals.users": _PUBLISHING_USERS}},
+            {"modules": {"web_terminals.users": _STRIPPED_USERS}},
+        ),
+    ],
+    ids=["dotted", "subtree", "nested", "mixed"],
+)
+def test_without_roster_passwords_covers_every_spelling_of_the_roster(
+    config: dict[str, Any], expected: dict[str, Any]
+) -> None:
+    import copy
+
+    before = copy.deepcopy(config)
+
+    assert renders_module.without_roster_passwords(config) == expected
+    assert config == before, "the input is never mutated"
+
+
+def test_without_roster_passwords_leaves_other_password_keys_alone() -> None:
+    """Only the roster's key is a published login password."""
+    config = {
+        "modules.web_terminals.users": [{"name": "alice", "index": 0}],
+        "services": {"postgresql": {"password": "${PG_PASSWORD}"}},
+        "modules": {"web_terminals": {"auth": {"password": "kept"}}},
+    }
+
+    assert renders_module.without_roster_passwords(config) is config
+
+
+# --- Bare card names, the host member and the card's tier --------------------
+
+
+def _people_cards() -> list[dict[str, Any]]:
+    """Resolved cards as the expanders read them: two people of the `admin`
+    tier (one rendered into a group whose name is not the tier), one operator,
+    and a shared app card."""
+    return [
+        {
+            "name": "alice",
+            "index": 0,
+            "render": "admin",
+            "tier": "admin",
+            "oidc_subject": "alice-sub",
+        },
+        {
+            "name": "bob",
+            "index": 1,
+            "render": "admin-logbook",
+            "tier": "admin",
+            "oidc_subject": "bob-sub",
+        },
+        {
+            "name": "carol",
+            "index": 2,
+            "render": "operator",
+            "tier": "operator",
+            "oidc_subject": "carol-sub",
+        },
+        {"name": "logbook", "index": 3, "render": "logbook", "tier": "logbook", "kind": "app"},
+    ]
+
+
+@pytest.mark.parametrize("member", ["alice", "own", "any", "SELF", "Roster", "slef"])
+def test_resolve_access_principals_reads_a_bare_word_as_a_card_name(member: str) -> None:
+    """A bare word that is not `self`, `roster` or `host` is a card-name member.
+    The parser stays roster-free: whether the card exists is not its question,
+    so a misspelt keyword parses here and is refused by `check_card_members`."""
+    principals = resolve_access_principals({"name": "control", "index": 3, "access": [member]})
+
+    assert principals == frozenset({member})
+
+
+@pytest.mark.parametrize(
+    ("method", "expected"),
+    [("password", "user:alice"), ("oidc", "user:alice-sub")],
+)
+def test_expand_login_principals_spells_a_card_name_as_its_identity(
+    method: str, expected: str
+) -> None:
+    """A card name admits that person under the identity the sidecar forwards:
+    the roster name under password, the OIDC subject under oidc."""
+    resolved = expand_login_principals(
+        frozenset({"alice"}), _people_cards(), login="admin", method=method
+    )
+
+    assert resolved == frozenset({expected})
+
+
+@pytest.mark.parametrize(
+    ("method", "expected"),
+    [("password", "user:alice"), ("oidc", "user:alice-sub")],
+)
+def test_expand_tier_principals_spells_a_card_name_as_its_identity(
+    method: str, expected: str
+) -> None:
+    """The render's expander spells a card name the same way, so the auth
+    sidecar never sees a bare name; other members pass through."""
+    resolved = expand_tier_principals(
+        frozenset({"alice", "domain:example.org"}), _people_cards(), method=method
+    )
+
+    assert resolved == frozenset({expected, "domain:example.org"})
+
+
+def test_expand_tier_principals_without_a_method_never_passes_a_card_name_through() -> None:
+    """With no method nobody is forwarded, so a card name admits nobody, and it
+    must still never reach the wire unexpanded."""
+    resolved = expand_tier_principals(frozenset({"alice", "roster"}), _people_cards())
+
+    assert resolved == frozenset({"roster"})
+
+
+def test_a_shared_card_name_admits_no_person() -> None:
+    """A shared card is a card in the roster, so naming it is not refused, but
+    it belongs to no person and admits nobody in an access set."""
+    resolved = expand_login_principals(
+        frozenset({"logbook"}), _people_cards(), login="admin", method="password"
+    )
+
+    assert resolved == frozenset()
+
+
+@pytest.mark.parametrize("member", ["slef", "Roster", "dave"])
+def test_check_card_members_refuses_an_unknown_card(member: str) -> None:
+    """A misspelt keyword or a departed colleague is refused by name rather
+    than expanding to nobody."""
+    with pytest.raises(ValueError, match="no card in the roster") as excinfo:
+        check_card_members(frozenset({member, "roster"}), ["alice", "logbook"])
+
+    assert repr(member) in str(excinfo.value)
+
+
+def test_check_card_members_accepts_people_shared_cards_and_keywords() -> None:
+    """Known cards and every prefixed or reserved member pass."""
+    check_card_members(
+        frozenset({"alice", "logbook", "self", "roster", "host", "tier:admin", "user:x"}),
+        ["alice", "logbook"],
+    )
+
+
+@pytest.mark.parametrize("expander", ["login", "tier"])
+def test_the_expanders_refuse_an_unknown_card(expander: str) -> None:
+    """Both expanders ask `check_card_members` before spelling anything."""
+    with pytest.raises(ValueError, match="'slef'"):
+        if expander == "login":
+            expand_login_principals(
+                frozenset({"slef"}), _people_cards(), login="admin", method="password"
+            )
+        else:
+            expand_tier_principals(frozenset({"slef"}), _people_cards(), method="password")
+
+
+@pytest.mark.parametrize(
+    "member", ["host", "roster", "alice", "tier:admin", "user:alice@example.org"]
+)
+def test_parse_shown_member_accepts_the_app_line_vocabulary(member: str) -> None:
+    """An app line names the host render, cards, tiers and identities."""
+    assert parse_shown_member(member, "apps.logbook.shown") == member
+
+
+@pytest.mark.parametrize("member", ["self", "domain:example.org", "group:ops", " alice", 7])
+def test_parse_shown_member_refuses_self_domain_and_group(member: Any) -> None:
+    """`self` has no meaning on an app line, `domain:` selects no card, and
+    `group:` stays refused everywhere. The refusal names the line."""
+    with pytest.raises(ValueError, match="apps.logbook.shown"):
+        parse_shown_member(member, "apps.logbook.shown")
+
+
+def test_resolve_shown_members_reads_a_list_and_allows_nobody() -> None:
+    """`shown: []` selects nobody; a non-list is refused."""
+    assert resolve_shown_members([], "apps.x.shown") == frozenset()
+    assert resolve_shown_members(["host", "alice", "host"], "apps.x.shown") == frozenset(
+        {"host", "alice"}
+    )
+    with pytest.raises(ValueError, match="apps.x.shown"):
+        resolve_shown_members(True, "apps.x.shown")
+
+
+def test_resolve_access_principals_still_refuses_group() -> None:
+    """`group:` stays reserved in an access value too."""
+    with pytest.raises(ValueError, match="not supported yet"):
+        resolve_access_principals({"name": "control", "index": 3, "access": ["group:ops"]})
+
+
+def test_a_cards_own_name_in_its_access_parses_as_self() -> None:
+    """A card naming itself means its owner, so the owner-only set and the
+    shared predicate read it exactly as `[self]`."""
+    own = {"name": "control", "index": 3, "access": ["control"]}
+    with_alice = {"name": "control", "index": 3, "access": ["control", "alice"]}
+
+    assert resolve_access_principals(own) == frozenset({"self"})
+    assert entry_is_shared(own) is False
+    assert resolve_access_principals(with_alice) == frozenset({"self", "alice"})
+    assert entry_is_shared(with_alice) is True
+
+
+@pytest.mark.parametrize("name", ["self", "roster", "host"])
+def test_normalize_users_refuses_a_card_with_a_reserved_name(name: str) -> None:
+    """A card named after a grammar word would make a bare member ambiguous.
+    Strict refuses it by name; lenient drops it and keeps its neighbours."""
+    with pytest.raises(ValueError, match="reserved name"):
+        normalize_users([{"name": name, "index": 0}])
+    with pytest.raises(ValueError, match="reserved name"):
+        normalize_users([name])
+
+    assert normalize_users(["alice", {"name": name, "index": 1}], strict=False) == [
+        {"name": "alice", "index": 0}
+    ]
+
+
+def test_self_and_tier_expansion_read_the_cards_tier() -> None:
+    """`self` and `tier:` key on the card's tier, never its render: bob runs
+    the `admin-logbook` render but his tier is `admin`, the tier alice runs as
+    its base render."""
+    cards = _people_cards()
+
+    by_self = expand_login_principals(frozenset({"self"}), cards, login="admin", method="password")
+    by_tier_login = expand_login_principals(
+        frozenset({"tier:admin"}), cards, login="operator", method="password"
+    )
+    by_tier_render = expand_tier_principals(frozenset({"tier:admin"}), cards)
+
+    assert by_self == frozenset({"user:alice", "user:bob"})
+    assert by_tier_login == frozenset({"user:alice", "user:bob"})
+    assert by_tier_render == frozenset({"user:alice-sub", "user:bob-sub"})

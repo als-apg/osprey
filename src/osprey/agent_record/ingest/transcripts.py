@@ -203,7 +203,26 @@ def parse_line(
         return _user_entries(parsed, content)
     if line_type == "assistant" and isinstance(content, list) and content:
         return _assistant_entries(parsed, message, content)
+    if line_type == "attachment":
+        queued = _queued_prompt(obj.get("attachment"))
+        if queued is not None:
+            return [parsed.entry(KIND_PROMPT, 0, {"text": queued})]
     return parsed.debug(line_type)
+
+
+def _queued_prompt(attachment: Any) -> str | None:
+    """The text of a prompt the agent took in between two tool calls, else ``None``.
+
+    A prompt sent while a turn runs reaches the agent inside that turn, and
+    Claude Code records it as a ``queued_command`` attachment instead of a user
+    line.
+    """
+    if not isinstance(attachment, Mapping) or attachment.get("type") != "queued_command":
+        return None
+    if attachment.get("commandMode") not in (None, "prompt"):
+        return None
+    prompt = attachment.get("prompt")
+    return prompt if isinstance(prompt, str) and prompt else None
 
 
 def _user_entries(line: _Line, content: Any) -> list[Entry]:

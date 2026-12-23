@@ -6,7 +6,7 @@ scenario seeds its ``poison`` fault, with :data:`SR_ERROR` as its error text.
 No real engine runs, so a test reads model status without a lattice.
 
 :func:`add_deck_models` adds two more stub models the way a facility states
-them: ``AR``, which wires a readback over a deck the view no longer holds (so
+them: ``RING2``, which wires a readback over a deck the view no longer holds (so
 it fails, as a model whose deck was taken away does), and ``BR``, which names
 no deck and wires nothing (so it is not built, by design).
 """
@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import importlib.metadata
 import json
+import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import SimpleNamespace
@@ -24,10 +25,9 @@ import pytest
 from lume.model import LUMEModel
 from lume.variables import ScalarVariable, Variable
 
-from osprey_connectors.simulation import composite as composite_module
 from osprey_connectors.simulation.engines import ENGINE_GROUP
 from osprey_connectors.simulation.view import SCHEMAS
-from tests._simulator_view import view_channel, write_scenarios_view
+from tests._simulator_view import view_channel, view_record, write_scenarios_view
 
 #: The rendered config of a deployment serving the view's simulator in process.
 IN_PROCESS_CONFIG = """\
@@ -40,14 +40,14 @@ control_system:
       serving: in_process
 """
 
-#: The error text ``SR`` fails with while a scenario seeds its ``poison`` fault.
+#: The error text ``SR`` fails with while a scenario seeds its ``poison`` error.
 SR_ERROR = "closed orbit is not finite at 3 monitors"
 
 #: A scenario that fails ``SR``.
 SR_BROKEN = {
     "name": "sr-broken",
     "description": "SR cannot find a closed orbit.",
-    "faults": {"SR": {"writes": {"poison": 1.0}}},
+    "errors": {"SR": {"targets": {"poison": {"dose": 1.0}}, "stated": ["places.SR"]}},
 }
 
 #: The scenario every view lists.
@@ -83,24 +83,28 @@ def _build(model: str, wiring: Any, deck: Any, settings: Any, active: Any = None
     del model, wiring, settings
     if deck is not None:
         Path(deck).read_bytes()
-    if (active or {}).get("poison"):
+    if (active or {}).get("poison/dose"):
         raise RuntimeError(SR_ERROR)
     return _StubModel()
 
 
 _STUB = SimpleNamespace(build=_build)
+#: The module name the ``stub`` engine's entry point loads :data:`_STUB` from.
+_STUB_MODULE = "_osprey_cli_stub_engine"
 
 
 def register_stub_engine(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Serve engine ``stub`` from this module in the composite's entry-point lookup."""
+    """Register this module's ``stub`` engine beside every engine this Python registers."""
+    monkeypatch.setitem(sys.modules, _STUB_MODULE, _STUB)
     real = importlib.metadata.entry_points
+    stub = importlib.metadata.EntryPoint(name="stub", value=_STUB_MODULE, group=ENGINE_GROUP)
 
     def entry_points(**selection: Any) -> Any:
-        if selection == {"group": ENGINE_GROUP, "name": "stub"}:
-            return [SimpleNamespace(load=lambda: _STUB)]
-        return real(**selection)
+        if selection.get("group") != ENGINE_GROUP:
+            return real(**selection)
+        return importlib.metadata.EntryPoints((*real(**selection), stub)).select(**selection)
 
-    monkeypatch.setattr(composite_module, "metadata", SimpleNamespace(entry_points=entry_points))
+    monkeypatch.setattr(importlib.metadata, "entry_points", entry_points)
 
 
 def write_simulator_view(
@@ -117,35 +121,35 @@ def write_simulator_view(
     """
     channels = [view_channel(_BPM, "SR"), view_channel(_TEXTURE_SP, role="setpoint")]
     documents = {
-        "served_models.json": {"models": ["SR", "texture"]},
+        "simulated_models.json": {"models": ["SR", "texture"]},
         "addresses.json": {
             "channels": sorted(channel["address"] for channel in channels),
-            "status": ["ca:SIM:SR:STATUS"],
+            "status": ["erf:SIM:SR:STATUS"],
         },
         "variables.json": {
-            "code": "ca",
+            "code": "erf",
             "models": [
                 {
                     "name": "SR",
                     "engine": "stub",
-                    "served": True,
+                    "simulated": True,
                     "settings": {},
                     "deck": None,
                     "wiring": [
-                        {
-                            "id": "0",
-                            "address": _BPM,
-                            "direction": "read",
-                            "engine_role": "monitor",
-                            "plane": "x",
-                            "refresh": "pass",
-                        }
+                        view_record(
+                            "0",
+                            _BPM,
+                            "read",
+                            engine_role="monitor",
+                            plane="x",
+                            refresh="pass",
+                        )
                     ],
                 },
                 {
                     "name": "texture",
                     "engine": "texture",
-                    "served": True,
+                    "simulated": True,
                     "settings": {},
                     "deck": None,
                     "wiring": [],
@@ -153,7 +157,7 @@ def write_simulator_view(
             ],
             "channels": sorted(channels, key=lambda channel: channel["address"]),
         },
-        "seeds.json": {"seeds": {_TEXTURE_SP: {"nominal": 5.0}}},
+        "behaviours.json": {"behaviours": {_TEXTURE_SP: {"start": 5.0}}},
     }
     view = build / "data" / "simulator"
     view.mkdir(parents=True, exist_ok=True)
@@ -167,39 +171,39 @@ def write_simulator_view(
     return view
 
 
-#: The readback ``AR`` wires, over its deck.
-AR_READBACK = "AR:DIAG:BPM:01:POSITION:X"
+#: The readback ``RING2`` wires, over its deck.
+RING2_READBACK = "RING2:DIAG:BPM:01:POSITION:X"
 
 
 def add_deck_models(view: Path) -> None:
-    """Add ``AR``, whose deck is missing, and ``BR``, which names no deck, to ``view``."""
+    """Add ``RING2``, whose deck is missing, and ``BR``, which names no deck, to ``view``."""
     variables = json.loads((view / "variables.json").read_text(encoding="utf-8"))
     variables["channels"] = sorted(
-        [*variables["channels"], view_channel(AR_READBACK, "AR")],
+        [*variables["channels"], view_channel(RING2_READBACK, "RING2")],
         key=lambda channel: channel["address"],
     )
     variables["models"] = [
         {
-            "name": "AR",
+            "name": "RING2",
             "engine": "stub",
-            "served": True,
+            "simulated": True,
             "settings": {},
-            "deck": "decks/AR.json",
+            "deck": "decks/RING2.json",
             "wiring": [
-                {
-                    "id": "1",
-                    "address": AR_READBACK,
-                    "direction": "read",
-                    "engine_role": "monitor",
-                    "plane": "x",
-                    "refresh": "pass",
-                }
+                view_record(
+                    "1",
+                    RING2_READBACK,
+                    "read",
+                    engine_role="monitor",
+                    plane="x",
+                    refresh="pass",
+                )
             ],
         },
         {
             "name": "BR",
             "engine": "stub",
-            "served": True,
+            "simulated": True,
             "settings": {},
             "deck": None,
             "wiring": [],
@@ -208,9 +212,9 @@ def add_deck_models(view: Path) -> None:
     ]
     (view / "variables.json").write_text(json.dumps(variables), encoding="utf-8")
     addresses = json.loads((view / "addresses.json").read_text(encoding="utf-8"))
-    addresses["channels"] = sorted([*addresses["channels"], AR_READBACK])
-    addresses["status"] = ["ca:SIM:AR:STATUS", "ca:SIM:BR:STATUS", *addresses["status"]]
+    addresses["channels"] = sorted([*addresses["channels"], RING2_READBACK])
+    addresses["status"] = ["erf:SIM:RING2:STATUS", "erf:SIM:BR:STATUS", *addresses["status"]]
     (view / "addresses.json").write_text(json.dumps(addresses), encoding="utf-8")
-    served = json.loads((view / "served_models.json").read_text(encoding="utf-8"))
-    served["models"] = ["AR", "BR", *served["models"]]
-    (view / "served_models.json").write_text(json.dumps(served), encoding="utf-8")
+    served = json.loads((view / "simulated_models.json").read_text(encoding="utf-8"))
+    served["models"] = ["RING2", "BR", *served["models"]]
+    (view / "simulated_models.json").write_text(json.dumps(served), encoding="utf-8")

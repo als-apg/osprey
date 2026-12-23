@@ -114,13 +114,36 @@
           "agent_record_login_digest": str | None,
                                         # its sha256, the `agent_record_digest_label` label;
                                         #   None (a render outside the deploy path) emits none.
+          "settings_changes_mounts": [str, ...],
+                                        # this login's finished binds of the settings-change
+                                        #   request store: its own `changes/<login>` read-write
+                                        #   and `decisions/<login>` read-only; an admin's
+                                        #   `changes/` read-only (its own nested read-write) and
+                                        #   `decisions/` read-write. Built by
+                                        #   render._settings_changes_mounts().
+          "live_switches_mounts": [str, ...],
+                                        # an admin's one read-only bind of its own
+                                        #   live-switch directory; [] for every other
+                                        #   login. Built by render._live_switches_mounts().
+          "live_switches_dir": str | None,
+                                        # where an admin's terminal sees that directory;
+                                        #   None for every other login, which then gets
+                                        #   no `live_switches_env` line.
+          "screen_set_mounts": [str, ...],
+                                        # one read-only bind per screen set the deploy config
+                                        #   declares (`web.panels.canopy.screen_sets`), into
+                                        #   this user's screen library; empty when its project
+                                        #   does not show the screen viewer or none is declared.
+                                        #   Built by compose_generator.canopy_screen_set_mounts().
           "extra_mounts": [str, ...],   # resolved by resolve_cards() from the render's
                                         #   `extra_mounts` -> extra per-user `volumes:` lines
                                         #   (compose volume strings, e.g. "/opt/data:/app/data:ro").
                                         #   Empty list (the default) emits none.
           "display_name": str | None,   # optional window/tab title -> OSPREY_WEB_APP_NAME;
                                         #   None (the default) emits NO env line — see below
-          "web": int,        # web_base_port + index -> OSPREY_WEB_PORT / OSPREY_TERMINAL_WEB_PORT
+          "person": str | None,         # display_name, else the login name -> OSPREY_TERMINAL_PERSON;
+                                        #   None on a shared card or app (no line)
+          "web": int,       # web_base_port + index -> OSPREY_WEB_PORT / OSPREY_TERMINAL_WEB_PORT
           "panel_env": [     # ONE entry per FRAMEWORK_WEB_SERVERS companion family,
             {"name": str,    #   derived by render.py from the registry's port_env_var
              "port": int},   #   + `<family>_base_port + index` (ports.PANEL_ENV_VARS)
@@ -141,7 +164,7 @@
 
     facility_bundle_source: str, required (may be "")
       The deployment's facility-knowledge bundle on the HOST, spelled as a compose
-      bind source (`./data/facility/knowledge`, or an absolute path verbatim).
+      bind source (`./facility/knowledge`, or an absolute path verbatim).
       ONE directory for every user — the corpus is shared, not copied per user —
       paired with each service's own `container_bundle_dir` target. `""` when the
       deployment configures no `facility_knowledge.bundle_path`, which emits no
@@ -173,6 +196,40 @@
       keeps its per-target lock. Always set: every terminal runs
       the agent.
 
+    value_sets_source: str, required
+      The deployment's saved-value-set directory on the HOST
+      (`var/canopy_value_sets`), spelled as a compose bind source, and paired
+      with each service's `<container_project_dir>/<value_sets_relpath>`
+      target, where the terminal keeps the sets a screen saves, one directory
+      per control target. Always set: a terminal serves them to its viewer.
+
+    value_sets_relpath: str, required
+      `var/canopy_value_sets`, the target's spelling under each service's
+      `container_project_dir`.
+
+    value_sets_env: str, required
+      The variable that names the mount's target to the entrypoint.
+
+    settings_changes_env: str, required
+      The variable naming the settings-change request store's root to the
+      terminal (`OSPREY_SETTINGS_CHANGES_DIR`); every terminal has one.
+
+    settings_changes_container_dir: str, required
+      That root inside the container, which each service's
+      `settings_changes_mounts` nest under.
+
+    settings_admins_env: str, required
+      The variable listing the deployment's settings admins
+      (`OSPREY_SETTINGS_ADMINS`), set on every terminal alike.
+
+    settings_admins: str, required (may be "")
+      The roster logins whose access level sets `web.config_panel.enabled`,
+      comma-separated and sorted; "" when the roster has no admin.
+
+    live_switches_env: str, required
+      The variable naming an admin terminal's own live-switch directory
+      (`OSPREY_LIVE_SWITCHES_DIR`), set only where `live_switches_dir` is.
+
     ariel_mirror_gid: str, required (may be "")
       Group id of that host directory, for the same `group_add:` reason as
       `facility_bundle_gid` below. Like the bundle, the mirror is ALSO named
@@ -190,8 +247,9 @@
       supplementary groups from that file and discards the runtime grant; the
       runtime half is what carries access when that join never runs (a container
       started with `--user`, or an image with no OSPREY entrypoint). Reasoning at
-      the `group_add:` line itself. `""` (directory not provisioned yet, or a
-      platform with no gids) emits no `group_add` rather than a guess.
+      the `group_add:` line itself. `""` (directory not provisioned yet, a
+      platform with no gids, or rootless podman, where a host gid names another
+      group inside the container) emits no `group_add` rather than a guess.
 
     nginx_port: int, required
       Host port nginx publishes for the landing page + per-user redirects.
@@ -778,6 +836,11 @@ services:
       - OSPREY_STATE_DIR={{ auth_container_state_dir }}
       - OSPREY_AUTH_METHOD={{ auth_method }}
       - OSPREY_AUTH_SESSION_LIFETIME={{ auth_session_lifetime }}
+{%- if landing_signed_in %}
+      {#- `landing.visibility: signed_in`: the sidecar serves the landing page
+          from the context the build wrote, bound read-only below. #}
+      - OSPREY_AUTH_LANDING_CONTEXT={{ landing_context_container_path }}
+{%- endif %}
 {%- if auth_throttle.initial_delay is defined %}
       - OSPREY_AUTH_THROTTLE_INITIAL_DELAY={{ auth_throttle.initial_delay }}
 {%- endif %}
@@ -1010,6 +1073,9 @@ services:
          root-owned-bind-source reason. #}
       - {{ auth_spool_mount_source }}:{{ auth_container_spool_dir }}
       - {{ auth_state_mount_source }}:{{ auth_container_state_dir }}
+{%- if landing_signed_in %}
+      - ./build/auth/landing-context.json:{{ landing_context_container_path }}:ro
+{%- endif %}
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://{{ bind_host }}:{{ auth_port }}/health').status==200 else 1)\""]
       interval: 15s
@@ -1135,6 +1201,18 @@ services:
          their group off them. #}
       - {{ write_requests_env }}={{ write_requests_container_dir }}
       - {{ write_ledger_view_env }}={{ write_ledger_view_container_dir }}
+      {#- WHERE this terminal keeps its settings-change requests and reads the
+         decisions on them (the binds below), and WHO the deployment's settings
+         admins are: the same on every terminal, so a regular login knows
+         whether a request has anyone to go to. #}
+      - {{ settings_changes_env }}={{ settings_changes_container_dir }}
+      - {{ settings_admins_env }}={{ settings_admins }}
+{%- if svc.live_switches_dir %}
+      {#- WHERE an admin's terminal reads its own live switches: its login's
+         directory of the store, bound read-only below. Only the live-switches
+         service writes it. #}
+      - {{ live_switches_env }}={{ svc.live_switches_dir }}
+{%- endif %}
 {%- if facility_bundle_source and svc.container_bundle_dir %}
       {#- The bundle mount's target, named for the same entrypoint contract: the
          root phase is to iterate exactly the directories these two variables
@@ -1161,6 +1239,9 @@ services:
       {#- The guarded-run mount's target, for the same contract: the lock
          under it is written by the DROPPED user. #}
       - OSPREY_GUARDED_RUN_DIR={{ svc.container_project_dir }}/var/guarded_run
+      {#- The saved-value-set mount's target, for the same contract: a set is
+         stored by the DROPPED user. #}
+      - {{ value_sets_env }}={{ svc.container_project_dir }}/{{ value_sets_relpath }}
       - OSPREY_TERMINAL_LANDING_URL={{ landing_url }}
       - OSPREY_TERMINAL_BIND_HOST={{ bind_host }}
       - OSPREY_TERMINAL_WEB_PORT={{ svc.web }}
@@ -1267,6 +1348,13 @@ services:
          splits the parsed string on the first `=`. app.py reads
          OSPREY_WEB_APP_NAME in preference to config web.app_name. #}
       - {{ ("OSPREY_WEB_APP_NAME=" ~ svc.display_name) | tojson }}
+{%- endif %}
+{%- if svc.person %}
+      {#- The person this terminal runs for: the roster display_name, else
+         the login name. Absent on a shared card or app, which is no one
+         person's. The panels-context hook names it to the agent at session
+         start. Quoted like OSPREY_WEB_APP_NAME above. #}
+      - {{ ("OSPREY_TERMINAL_PERSON=" ~ svc.person) | tojson }}
 {%- endif %}
 {%- if svc.theme %}
       {#- This user's default web UI theme: a theme family ("desy") or a
@@ -1527,8 +1615,8 @@ services:
 
          If you are here because a concept you baked into a render image is not
          showing up: this line is why. The render image may ship its own
-         `data/facility/knowledge/` — `osprey build` renders one into the project
-         — and this bind mount covers that directory entirely. The container sees
+         `facility/knowledge/` — the image is built from the whole repo — and
+         this bind mount covers that directory entirely. The container sees
          the DEPLOYMENT's bundle at that path and nothing of the image's own.
 
          That is the intended behaviour, not an accident of mount ordering. The
@@ -1624,6 +1712,20 @@ services:
       # group-writable, and the entrypoint joins its group
       # (OSPREY_GUARDED_RUN_DIR above).
       - {{ guarded_run_source }}:{{ svc.container_project_dir }}/var/guarded_run
+      # The DEPLOYMENT's saved value sets, read-write: what a screen's save
+      # press keeps, one directory per control target, shared with every
+      # other terminal so a set saved on one console is restored on another.
+      # The deploy provisions it setgid + group-writable, and the entrypoint
+      # joins its group ({{ value_sets_env }} above).
+      - {{ value_sets_source }}:{{ svc.container_project_dir }}/{{ value_sets_relpath }}
+{%- for mount in svc.screen_set_mounts %}
+{%- if loop.first %}
+      # The DEPLOYMENT's declared screen sets, READ-ONLY: screens the host
+      # holds outside the repository, each served as one folder of this
+      # terminal's screen library. The deploy creates a missing directory.
+{%- endif %}
+      - {{ mount }}
+{%- endfor %}
       # The holders' requests for a program's write authorization, READ-ONLY:
       # a program writes them into the deployment's write ledger, and this
       # terminal shows the ones that name its login on the approve card. The
@@ -1636,6 +1738,19 @@ services:
       # grant whose lease lapsed or whose steps are spent. Grants, ledgers,
       # leases and requests only; the same group as the requests directory above.
       - {{ write_ledger_view_source }}:{{ write_ledger_view_container_dir }}:ro
+      # The settings-change request store: this login's own requests,
+      # read-write, and the decisions on them, read-only; an admin reads every
+      # login's requests and writes the decisions. The deploy provisions each
+      # directory setgid + group-writable, outside the render, so a rebuild
+      # keeps it.
+{%- for mount in svc.settings_changes_mounts %}
+      - {{ mount }}
+{%- endfor %}
+{%- for mount in svc.live_switches_mounts %}
+      {#- An admin's own live-switch directory, read-only: the record its
+         terminal reads, never writes. #}
+      - {{ mount }}
+{%- endfor %}
 {%- for mount in svc.extra_mounts %}
       - {{ mount }}
 {%- endfor %}

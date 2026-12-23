@@ -40,6 +40,7 @@ from osprey.services.bluesky_bridge.plan_fields import (
     MovableChannel,
     MovableChannels,
     ReadableChannels,
+    TriggeredChannels,
 )
 from osprey.services.bluesky_bridge.plan_loader import FacilityPlans
 from osprey.services.bluesky_bridge.plan_types import PlanSpec
@@ -76,6 +77,14 @@ class _NoRoleParams(BaseModel):
 class _FlatParams(BaseModel):
     correctors: MovableChannels
     monitors: ReadableChannels
+
+
+class _TriggeringParams(BaseModel):
+    """Every role, readable declared first, so the labels' order is the route's."""
+
+    monitors: ReadableChannels
+    detectors: TriggeredChannels
+    correctors: MovableChannels
 
 
 class _DefaultedParams(BaseModel):
@@ -157,6 +166,12 @@ def _summary(**overrides: Any) -> dict[str, Any]:
         "total_moves": 2,
         "truncated": False,
         "move_cap": 10000,
+        "writes": [
+            {"channel": "SR:COR1:SP", "device": "COR1", "value": 0.5, "count": 1},
+            {"channel": "SR:COR2:SP", "device": "COR2", "value": 1.5, "count": 1},
+        ],
+        "total_writes": 2,
+        "stop_writes": [{"channel": "SR:COR1:STOP", "device": "COR1", "value": 1}],
         **overrides,
     }
 
@@ -175,6 +190,7 @@ def _catalog(monkeypatch):
             "flat_scan": _spec("flat_scan", _FlatParams),
             "mystery": _spec("mystery", _NoRoleParams),
             "defaulted": _spec("defaulted", _DefaultedParams),
+            "shots": _spec("shots", _TriggeringParams),
         }
     )
     monkeypatch.setattr(plan_loader, "get_facility_plans", lambda: plans)
@@ -226,6 +242,9 @@ def _preview(client: TestClient, name: str = "grid_scan", params: Any = _PARAMS)
         "total_moves",
         "truncated",
         "move_cap",
+        "writes",
+        "total_writes",
+        "stop_writes",
         "reason",
         "detail",
         "retryable",
@@ -267,6 +286,20 @@ def test_a_summary_carries_the_trajectory_and_the_declared_channels(bridge) -> N
     ]
 
 
+def test_a_summary_relays_the_writes_list_and_its_total(bridge) -> None:
+    client, _manager = bridge(_accepted(), [_completed(_summary())])
+
+    body = _preview(client)
+
+    assert body["ok"] is True
+    assert body["writes"] == [
+        {"channel": "SR:COR1:SP", "device": "COR1", "value": 0.5, "count": 1},
+        {"channel": "SR:COR2:SP", "device": "COR2", "value": 1.5, "count": 1},
+    ]
+    assert body["total_writes"] == 2
+    assert body["stop_writes"] == [{"channel": "SR:COR1:STOP", "device": "COR1", "value": 1}]
+
+
 def test_a_flat_declaration_is_read_the_same_way(bridge) -> None:
     client, _manager = bridge(_accepted(), [_completed(_summary())])
 
@@ -276,6 +309,21 @@ def test_a_flat_declaration_is_read_the_same_way(bridge) -> None:
     assert body["channels"] == [
         {"channel": "COR9", "role": "movable"},
         {"channel": "BPM9", "role": "readable"},
+    ]
+
+
+def test_the_preview_labels_a_triggered_channel(bridge) -> None:
+    client, _manager = bridge(_accepted(), [_completed(_summary())])
+
+    body = _preview(
+        client, "shots", {"monitors": ["BPM1"], "detectors": ["MCA1"], "correctors": ["COR1"]}
+    )
+
+    # Moved, then triggered, then read: what a launch writes leads the list.
+    assert body["channels"] == [
+        {"channel": "COR1", "role": "movable"},
+        {"channel": "MCA1", "role": "triggered"},
+        {"channel": "BPM1", "role": "readable"},
     ]
 
 
@@ -585,6 +633,44 @@ def test_a_summary_missing_its_moves_is_a_reason(bridge, payload: dict[str, Any]
     assert body["retryable"] is False
 
 
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"writes": None},
+        {"stop_writes": None},
+        {"total_writes": None},
+        {"total_writes": "lots"},
+        # `bool` is an `int` subclass, and the one that is never a count.
+        {"total_writes": True},
+    ],
+)
+def test_a_summary_missing_its_writes_is_a_reason(bridge, overrides: dict[str, Any]) -> None:
+    payload = {key: value for key, value in _summary(**overrides).items() if value is not None}
+    client, _manager = bridge(_accepted(), [_completed(payload)])
+
+    body = _preview(client)
+
+    assert body["ok"] is False
+    assert body["reason"] == PREVIEW_REASON_FAILED
+    assert body["detail"] == "The pre-flight answered without the writes it would make."
+    assert body["total_writes"] is None
+
+
+@pytest.mark.parametrize(
+    "summary",
+    [{"ok": False, "error": "ValidationError: axes", "moves": []}, "not a summary"],
+)
+def test_an_unavailable_answer_states_no_write_total(bridge, summary: Any) -> None:
+    client, _manager = bridge(_accepted(), [_completed(summary)])
+
+    body = _preview(client)
+
+    assert body["ok"] is False
+    assert body["writes"] == []
+    assert body["total_writes"] is None
+    assert body["stop_writes"] == []
+
+
 def test_a_plan_that_does_not_build_carries_the_workers_own_reason(bridge) -> None:
     failed = {
         "ok": False,
@@ -775,3 +861,16 @@ def test_a_body_carrying_nothing_previews_the_plan_with_no_parameters(bridge, co
     assert response.status_code == 200, response.text
     assert response.json()["ok"] is True
     assert _items(manager)[0]["args"] == ["grid_scan", {}]
+
+
+def test_the_read_routes_count_a_triggered_channel_among_the_recorded_ones() -> None:
+    """The run records what it triggers, so the figure and the statistics read
+    a triggered channel after the readable ones, never as an x axis."""
+    spec = _spec("shots", _TriggeringParams)
+
+    movable, recorded = app_module._role_channels(
+        spec, {"monitors": ["BPM1"], "detectors": ["MCA1", "BPM1"], "correctors": ["COR1"]}
+    )
+
+    assert movable == ["COR1"]
+    assert recorded == ["BPM1", "MCA1"]

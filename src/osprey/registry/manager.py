@@ -340,9 +340,9 @@ def resolve_registry_path(
     ``project_root``.
 
     A relative spelling is the documented one, and the anchor it means is the
-    deployment — the same anchor ``data/``, ``plans/`` and ``health.plugins``
-    use. Falling back to ``project_root`` is what makes that true for a caller
-    with no ``base_path`` to offer: every runtime reader reaches the registry
+    deployment — the same anchor ``plans/`` and ``health.plugins`` use. Falling
+    back to ``project_root`` is what makes that true for a caller with no
+    ``base_path`` to offer: every runtime reader reaches the registry
     through ``get_registry()`` with no config path, and anchoring on the
     working directory instead loaded a deployment's own registry from the repo
     root and nowhere else.
@@ -492,6 +492,22 @@ def initialize_registry(
             registry.export_registry_to_json(str(export_dir))
         except Exception as e:
             logger.warning(f"Failed to auto-export registry data: {e}")
+
+
+def register_registry_connectors(config_path: str | None = None) -> None:
+    """Register the connectors the registry names with ``ConnectorFactory``, and nothing else.
+
+    For a process that builds connectors but needs no other part of the
+    registry: the controls server. Its connector-host children load no registry
+    and are handed these names by their parent.
+
+    :param config_path: Optional config file path for registry creation.
+    :raises RegistryError: If a connector fails to load.
+    """
+    from .initializers import initialize_connectors
+
+    registry = get_registry(config_path=config_path)
+    initialize_connectors(config=registry.config, registries={}, excluded_provider_names=[])
 
 
 def reset_registry() -> None:

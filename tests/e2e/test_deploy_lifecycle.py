@@ -13,8 +13,8 @@ throwaway.
 Each fixture below is a three-zone deployment repo: ``profile.yml`` at the root
 marks it, ``.env`` beside it is its secret store, ``var/`` holds durable state,
 and ``build/`` holds the render the start verbs read. That render is the
-committed fixture config rather than a build's output, stamped with the
-provenance the drift gate expects — see :func:`_seed_repo`.
+committed fixture config rather than a build's output, given the protected-path
+list and the provenance stamp the start gate expects — see :func:`_seed_repo`.
 
 It proves LIFECYCLE MECHANICS (containers/volumes get created, reconciled,
 seeded, retained/purged/archived, pruned, and torn down correctly) — not the
@@ -76,6 +76,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from osprey import repo_layout
 from osprey.deployment.compose_generator import (
     QMD_CORPUS_ROOT,
     QMD_OKF_COLLECTION,
@@ -88,8 +89,11 @@ from osprey.deployment.web_terminals.ports import FAMILY_BASE_FIELDS
 from osprey.deployment.web_terminals.roster import normalize_users
 from osprey.services.qmd.client import QMDClient
 from osprey.utils import config_writer
+from osprey.utils.workspace import container_image_context
+from osprey_facility import source_tree
 from tests._container_support import RuntimeContainer, wait_until_ready
 from tests._renders import tier_render
+from tests.cli._lifecycle_build import with_protected_paths
 from tests.e2e._deploy_support import (
     RUNTIME,
     container_id,
@@ -136,8 +140,6 @@ FIXTURES_DIR = Path(__file__).parent / "fixtures"
 CONFIG_FIXTURE = FIXTURES_DIR / "multi_user_config.yml"
 STUB_DOCKERFILE = FIXTURES_DIR / "Dockerfile.web_terminal_stub"
 
-_BASE_MD_MARKER = "osprey-e2e-mus-p3 fixture CLAUDE.md base"
-_BASE_MD_CONTENT = f"# {_BASE_MD_MARKER}\n\nSeeded by tests/e2e/test_deploy_lifecycle.py.\n"
 
 DEPLOY_UP_TIMEOUT_SEC = 180
 #: Seconds the shared-bundle qmd test may take, setup included. Its longest
@@ -408,13 +410,10 @@ def _seed_repo(
     """
     build_dir = dest / BUILD_DIRNAME
     build_dir.mkdir(parents=True)
-    (build_dir / "config.yml").write_text(config_text, encoding="utf-8")
-
-    # The per-user overlay tree seeding.py reads is build output, so it sits
-    # under build/ (seeding._context_dir).
-    context_dir = build_dir / "docker" / "web-terminal-context"
-    context_dir.mkdir(parents=True)
-    (context_dir / "base.md").write_text(_BASE_MD_CONTENT, encoding="utf-8")
+    # Every build writes the protected-path list into the config it renders,
+    # and `osprey up` refuses a render without one. The fixture profile names
+    # no path, so the list a hand-placed config carries is the empty one.
+    (build_dir / "config.yml").write_text(with_protected_paths(config_text), encoding="utf-8")
 
     (dest / "profile.yml").write_text(f"name: {name}\n", encoding="utf-8")
 
@@ -494,14 +493,13 @@ def test_deploy_lifecycle_full_sequence(repo: Path) -> None:
         )
 
         # --------------------------------------------------------------
-        # C3 — seed: CLAUDE.md present; a user-installed (non-managed)
-        # skill dir survives a reseed.
+        # C3 — seed: the text is built into CLAUDE.md, so the seed leaves no
+        # context rule in the render zone the agent runs in; a user-installed
+        # (non-managed) skill dir survives a reseed.
         # --------------------------------------------------------------
-        claude_md = runtime_cli(
-            "exec", _web_container("alice"), "cat", "/data/claude-config/CLAUDE.md"
-        )
-        assert claude_md.returncode == 0, format_failure("cat alice's CLAUDE.md", claude_md)
-        assert _BASE_MD_MARKER in claude_md.stdout
+        context_rule = f"/app/{PROJECT}-assistant/build/.claude/rules/web-terminal-context.md"
+        rule = runtime_cli("exec", _web_container("alice"), "test", "-e", context_rule)
+        assert rule.returncode != 0, format_failure("the retired context rule is gone", rule)
 
         skill_dir = f"/app/{PROJECT}-assistant/.claude/skills/user-installed"
         make_skill = runtime_cli(
@@ -591,7 +589,10 @@ def test_deploy_lifecycle_full_sequence(repo: Path) -> None:
         assert tarfile.is_tarfile(claude_tarball)
         with tarfile.open(claude_tarball) as tf:
             names = {Path(n).name for n in tf.getnames()}
-        assert "CLAUDE.md" in names, f"archived claude-config tarball missing CLAUDE.md: {names}"
+        # The volume's content: the transcript store's mount point. The seeded
+        # context lives in the render zone, not here.
+        assert "projects" in names, f"archived claude-config tarball missing projects/: {names}"
+        assert "CLAUDE.md" not in names, f"retired user-scope CLAUDE.md archived: {names}"
 
         assert not volume_exists(dave_claude_vol), "archive must remove the volume after archiving"
         assert not volume_exists(dave_agent_vol), "archive must remove the volume after archiving"
@@ -1043,6 +1044,7 @@ HETERO_DEFAULT_PROJECT = "e2ehet-assistant"
 HETERO_ALT_PROJECT = "e2ehet-alt"
 HETERO_DEFAULT_TAG = f"{HETERO_DEFAULT_PROJECT}:local"
 HETERO_ALT_TAG = f"{HETERO_ALT_PROJECT}:local"
+HETERO_DEPLOYMENT_TAG = f"{HETERO_PROJECT}:local"
 
 # The .env fixture content: one var the generated .env.users MUST carry
 # (the LLM key, copied unconditionally), and three it must NEVER carry
@@ -1190,13 +1192,20 @@ def _make_hetero_repo(tmp_path: Path) -> Path:
         tmp_path / "render-alt", HETERO_ALT_PROJECT, f"/app/{HETERO_ALT_PROJECT}"
     )
 
-    return _seed_repo(
+    repo = _seed_repo(
         tmp_path / "project",
         yaml.safe_dump(_hetero_config_dict(default_tier_path, alt_render_path), sort_keys=False),
         name=HETERO_PROJECT_NAME,
         env_text=_HETERO_ENV_CONTENT,
         write_users_env=False,
     )
+    # `up` builds the deployment's image first, from the context a real build
+    # writes, because every render's image is built FROM it (#3322). The stub
+    # renders above don't use it, so a stand-in will do.
+    deployment = container_image_context(repo, HETERO_PROJECT) / BUILD_DIRNAME
+    deployment.mkdir(parents=True)
+    (deployment / "Dockerfile").write_text("FROM alpine:3.20\n", encoding="utf-8")
+    return repo
 
 
 def _container_image(name: str) -> str | None:
@@ -1398,7 +1407,7 @@ def test_deploy_lifecycle_heterogeneous_local_mode_up(tmp_path: Path) -> None:
         for user in HETERO_USERS:
             for volume in resolve_user_volume_names({"project_name": HETERO_PROJECT_NAME}, user):
                 runtime_cli("volume", "rm", volume)
-        for tag in (HETERO_DEFAULT_TAG, HETERO_ALT_TAG):
+        for tag in (HETERO_DEFAULT_TAG, HETERO_ALT_TAG, HETERO_DEPLOYMENT_TAG):
             runtime_cli("rmi", "-f", tag)
 
 
@@ -1536,7 +1545,7 @@ QMD_IMAGE = os.environ.get("OSPREY_QMD_IMAGE") or "osprey-qmd:local-validate"
 
 #: `facility_knowledge.bundle_path` for this scenario, relative to the repo
 #: root exactly as a facility config spells it.
-BUNDLE_REL = "data/facility/knowledge"
+BUNDLE_REL = f"{repo_layout.entry('facility').path}/{source_tree.path('knowledge')}"
 
 #: The project the fixture catalog's default tier names, and where the
 #: scenario renders that render's config.yml (relative to the repo root).
@@ -1670,6 +1679,19 @@ def _image_user_gid(image: str, user: str) -> int | None:
     return int(value) if value.isdigit() else None
 
 
+def _seed_shared_bundle(repo: Path) -> Path:
+    """Author the shared bundle in *repo* and build; the bundle directory.
+
+    The bundle sits in the facility tree, which a build reads: an operator who
+    authors it builds before starting, and ``osprey up`` refuses a render older
+    than it. The stamp is this fixture's build.
+    """
+    bundle_dir = repo / BUNDLE_REL
+    shutil.copytree(BUNDLE_SEED_DIR, bundle_dir)
+    _stamp_build_manifest(repo)
+    return bundle_dir
+
+
 def _retarget_bundle_group_if_vacuous(bundle_dir: Path, probe_gid: int) -> None:
     """Make sure the shared corpus group is one the image does not already grant.
 
@@ -1759,8 +1781,7 @@ def test_deploy_lifecycle_shared_bundle_and_qmd_sidecar(repo: Path) -> None:
     # Seed the corpus BEFORE `up`: the sidecar's entrypoint refuses to open its
     # port on an empty index, so an unseeded bundle would fail as a health
     # timeout rather than as the thing it is.
-    bundle_dir = repo / BUNDLE_REL
-    shutil.copytree(BUNDLE_SEED_DIR, bundle_dir)
+    bundle_dir = _seed_shared_bundle(repo)
 
     # The gid the container-side membership probe must NOT be looking for, read
     # off the image rather than assumed. See _retarget_bundle_group_if_vacuous.

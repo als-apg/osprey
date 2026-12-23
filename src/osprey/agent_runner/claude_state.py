@@ -32,7 +32,9 @@ in place. Three of the four keys are documented ground
 (``projects[<path>].hasTrustDialogAccepted`` is the documented manual-trust
 mechanism; ``theme`` never needs seeding because skipping onboarding lands on
 Claude Code's default); ``customApiKeyResponses`` is observed app state, so
-that one seed is best-effort by design.
+that one seed is best-effort by design. Which ``<path>`` the CLI reads for a
+session in the render is observed too, and :func:`workspace_trust_root` is the
+one place that states it.
 
 The contract, asserted in ``tests/agent_runner/test_claude_state.py``:
 
@@ -55,6 +57,7 @@ from pathlib import Path
 from osprey.agent_runner.launcher import pinned_cli_version, project_claude_code_config
 from osprey_connectors.logger import get_logger
 from osprey_connectors.safety_file import atomic_replace
+from osprey_connectors.workspace import repo_root_for_config
 
 logger = get_logger("agent_runner.claude_state")
 
@@ -125,9 +128,9 @@ def seed_claude_state(
 
     Args:
         render_dir: The rendered project directory — the cwd every launcher
-            starts Claude Code in, and therefore the exact path Claude Code
-            keys workspace trust on (the render ships no ``.git``, so trust is
-            keyed on the directory itself, not a repository root).
+            starts Claude Code in. Trust is marked on its
+            :func:`workspace_trust_root` when that is the render or its
+            deployment repo, and on nothing otherwise.
         env: The environment to resolve ``CLAUDE_CONFIG_DIR``/``HOME`` and the
             provider's key from. Defaults to ``os.environ``; injectable for
             tests.
@@ -165,11 +168,12 @@ def seed_claude_state(
         state["lastOnboardingVersion"] = cli_version
         seeded.append(f"onboarding version {cli_version}")
 
-    projects = state.setdefault("projects", {})
-    entry = projects.setdefault(str(render_dir), {})
-    if "hasTrustDialogAccepted" not in entry:
-        entry["hasTrustDialogAccepted"] = True
-        seeded.append(f"workspace trust for {render_dir}")
+    trust_root = _markable_trust_root(render_dir, state)
+    if trust_root is not None:
+        entry = state.setdefault("projects", {}).setdefault(str(trust_root), {})
+        if "hasTrustDialogAccepted" not in entry:
+            entry["hasTrustDialogAccepted"] = True
+            seeded.append(f"workspace trust for {trust_root}")
 
     digest = _api_key_digest(render_dir, env)
     if digest is not None:
@@ -189,15 +193,17 @@ def seed_claude_state(
 
 
 def seed_workspace_trust(project_dir: Path, *, env: Mapping[str, str] | None = None) -> bool:
-    """Mark *project_dir* trusted in Claude Code's state file, and nothing else.
+    """Mark the render *project_dir* trusted in Claude Code's state file, and nothing else.
 
     The host web terminal's half of :func:`seed_claude_state`: a developer's own
-    state file keeps its onboarding and key choices, and gains trust for exactly
-    the render the server launches Claude Code in. Only a directory holding
-    :data:`RENDER_MANIFEST` is marked. A recorded ``false`` for that path is
-    overwritten with a warning — the render's allow list is the deployment's
-    decision — while every other key and project entry is left as it was. Never
-    clobbers a file that does not parse.
+    state file keeps its onboarding and key choices, and gains trust for the
+    render the server launches Claude Code in. Only a directory holding
+    :data:`RENDER_MANIFEST` qualifies, and the entry marked is its
+    :func:`workspace_trust_root` when that is the render or its deployment repo,
+    and nothing otherwise. A recorded ``false`` for that path is overwritten
+    with a warning — the render's allow list is the deployment's decision —
+    while every other key and project entry is left as it was. Never clobbers a
+    file that does not parse.
 
     Args:
         project_dir: The render directory the agent CLI runs in.
@@ -218,15 +224,93 @@ def seed_workspace_trust(project_dir: Path, *, env: Mapping[str, str] | None = N
     state, ok = _load_state(target)
     if not ok:
         return False
-    entry = state.setdefault("projects", {}).setdefault(str(render), {})
+    trust_root = _markable_trust_root(render, state)
+    if trust_root is None:
+        return False
+    entry = state.setdefault("projects", {}).setdefault(str(trust_root), {})
     recorded = entry.get("hasTrustDialogAccepted")
     if recorded is True:
         return False
     if recorded is False:
-        logger.warning("%s was recorded untrusted in %s; marking it trusted", render, target)
+        logger.warning("%s was recorded untrusted in %s; marking it trusted", trust_root, target)
     entry["hasTrustDialogAccepted"] = True
     _write_state(target, state)
+    logger.info("Marked %s trusted for Claude Code", trust_root)
     return True
+
+
+def workspace_trust_root(render_dir: Path) -> Path:
+    """The directory Claude Code reads workspace trust from for a session in *render_dir*.
+
+    Claude Code does not look a session up under its working directory. It
+    reads ``projects[<path>]`` for the nearest directory at or above the working
+    directory that holds a ``.git`` entry of any kind, and for the working
+    directory itself only when no such directory exists; a linked worktree is
+    read under its main repository instead. Trust recorded for any other path,
+    a parent included, does not count. Observed in the pinned CLI, not
+    documented; ``tests/agent_runner/test_claude_state.py`` runs the pinned CLI
+    over each layout to prove it still holds.
+
+    Args:
+        render_dir: The render directory the agent CLI runs in.
+
+    Returns:
+        That directory: the render, the deployment repo holding it, or a
+        repository enclosing both.
+    """
+    render = Path(render_dir).resolve()
+    repository = next((d for d in (render, *render.parents) if (d / ".git").exists()), None)
+    if repository is None:
+        return render
+    return _main_repository(repository) or repository
+
+
+def _main_repository(worktree: Path) -> Path | None:
+    """The main repository of a linked git worktree; ``None`` for any other directory.
+
+    A linked worktree's ``.git`` is a file naming its git directory, and that
+    directory names the main repository's in a ``commondir`` file. A submodule's
+    and a ``--separate-git-dir`` repository's git directories hold no such file.
+    """
+    pointer = worktree / ".git"
+    if not pointer.is_file():
+        return None
+    try:
+        text = pointer.read_text(encoding="utf-8", errors="replace").strip()
+        if not text.startswith("gitdir:"):
+            return None
+        git_dir = worktree / text.removeprefix("gitdir:").strip()
+        common = (git_dir / (git_dir / "commondir").read_text(encoding="utf-8").strip()).resolve()
+    except OSError:
+        return None
+    return common.parent if common.name == ".git" else common
+
+
+def _markable_trust_root(render: Path, state: dict) -> Path | None:
+    """The directory a seed may mark trusted for *render*, if it may mark any.
+
+    ``osprey init`` makes a deployment a git repository, so on a host the
+    :func:`workspace_trust_root` is usually the deployment repo, one level above
+    the render. That is marked: the deployment is what the operator asked OSPREY
+    to run. A repository reaching beyond the deployment is not — a deployment
+    kept as a folder of a larger checkout, or in a linked worktree of one, would
+    have OSPREY trust a tree it did not render, up to a home directory under
+    version control. Such a render gets its allow list only once the operator
+    trusts that repository themselves, and until then a warning names it.
+    """
+    root = workspace_trust_root(render)
+    if root in (render, repo_root_for_config(render / "config.yml")):
+        return root
+    if state.get("projects", {}).get(str(root), {}).get("hasTrustDialogAccepted") is not True:
+        logger.warning(
+            "Not marking %s trusted: Claude Code reads its trust from the git repository %s, "
+            "which holds more than this deployment. The render's allow list stays off until "
+            "that repository is trusted in Claude Code, or the deployment is a git repository "
+            "of its own.",
+            render,
+            root,
+        )
+    return None
 
 
 def is_untrusted_allow_rules_notice(line: str) -> bool:

@@ -93,14 +93,11 @@ def _document_tier(config: Any) -> str | None:
 
     ``control_system.writes`` when the block spells it (any spelling, deeper
     key winning), through :func:`~osprey_connectors.types.tier_writes` so only
-    the literal ``asked`` and ``allowed`` arm; else what its retired ``writes_enabled``
-    leaves amount to (:func:`~.build_profile_document.retired_write_answer`,
-    the rewrite the normalizer applies — a layer handed to the card may be a
-    raw parse); else ``None``, a block that says nothing about the posture.
+    the literal ``asked`` and ``allowed`` arm; else ``None``, a block that says
+    nothing about the posture.
     """
     from osprey_connectors.types import tier_writes
 
-    from .build_profile_document import retired_write_answer
     from .build_profile_emit import effective_config_subtree
 
     if not isinstance(config, Mapping):
@@ -108,7 +105,7 @@ def _document_tier(config: Any) -> str | None:
     section = effective_config_subtree(config, ("control_system",))
     if "writes" in section:
         return tier_writes({"writes": section["writes"]})
-    return retired_write_answer(dict(config))
+    return None
 
 
 def _write_rights(
@@ -546,7 +543,6 @@ def _agent_group(
         f"{len(entries)} {noun}"
         for entries, noun in (
             (profile.hooks, "hooks"),
-            (profile.rules, "rules"),
             (profile.skills, "skills"),
             (profile.agents, "agents"),
         )
@@ -568,7 +564,7 @@ def _machine_group(profile: BuildProfile) -> CardGroup | None:
     if profile.virtual_accelerator is not None:
         port = profile.virtual_accelerator.port
         control.append([("EPICS ", None), (f":{port}", Styles.ACCENT)])
-        standin_port = profile.virtual_accelerator.live_standin
+        standin_port = profile.virtual_accelerator.standin
         if standin_port is not None:
             control.append([("live stand-in ", None), (f":{standin_port}", Styles.ACCENT)])
     if control:

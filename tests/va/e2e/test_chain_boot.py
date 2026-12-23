@@ -135,13 +135,13 @@ def _channels(served: Any, name: str) -> list[str]:
 
 def test_the_view_serves_both_models_of_the_chain(served: Any) -> None:
     """The render the container mounts names each model of the tree as served."""
-    names = served.tree.view.served()
+    names = served.tree.view.simulated()
 
     assert MODELS == _chain().MODELS
     assert set(MODELS) <= set(names)
     for name in MODELS:
         model = _model(served, name)
-        assert model.served, name
+        assert model.simulated, name
         assert model.deck is not None and model.deck.is_file(), name
 
 
@@ -190,8 +190,9 @@ def _measuring(served: Any) -> gm.Deployment:
     The chain renders the facility outputs alone; this adds what a build
     renders beside them for an agent: a ``config.yml`` naming the container
     the chain booted as its one control target, armed for writes, every
-    guarded tool asking, and the approval hook with the ``measurement`` block
-    the build writes for it.
+    guarded tool asking, the protected-path list the python executor refuses
+    to run without, and the approval hook with the ``measurement`` block the
+    build writes for it.
     """
     import json
     import shutil as files
@@ -199,6 +200,7 @@ def _measuring(served: Any) -> gm.Deployment:
     import yaml
 
     from osprey.facility.views.facts import FACTS_FILE, hook_measurement
+    from osprey.utils.workspace import PROTECTED_PATHS_CONFIG_KEY
 
     repo = served.tree.repo
     render = repo / "build"
@@ -225,6 +227,9 @@ def _measuring(served: Any) -> gm.Deployment:
         },
         "approval": {"enabled": True, "default_policy": "always"},
         "python_executor": {"execution_timeout_seconds": gm.EXECUTION_TIMEOUT_S},
+        # The chain's profile names no path beyond the facility tree, which
+        # the guard holds by name.
+        PROTECTED_PATHS_CONFIG_KEY: [],
     }
     (render / "config.yml").write_text(yaml.safe_dump(config), encoding="utf-8")
     hooks = render / gm.APPROVAL_HOOK.parent
@@ -237,6 +242,7 @@ def _measuring(served: Any) -> gm.Deployment:
         json.dumps(
             {
                 "server_prefixes": ["mcp__python__"],
+                "framework_prefixes": ["mcp__python__"],
                 "approval_prefixes": ["mcp__python__"],
                 "measurement": hook_measurement(facts, render),
             }

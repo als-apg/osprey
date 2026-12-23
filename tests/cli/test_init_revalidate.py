@@ -9,8 +9,9 @@ holds the five retired layer-directory files exactly as that release emitted
 them (header, no provenance block) and the logbook and knowledge context
 slots. Every other file of the repo — README, data tree, provider catalog, the
 ``channel-finder`` shared login the previous release had no word for — is the current
-exemplar's own, because the rewrite never touches it. So the gate is exact: the
-rewritten repo is the new exemplar, byte for byte.
+exemplar's own, because the rewrite never touches it; only the facility tree's
+files sit at their retired paths, which the rewrite moves. So the gate is
+exact: the rewritten repo is the new exemplar, byte for byte.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
+from osprey import repo_layout
 from osprey.cli.build_profile_document import (
     RETIRED_CATALOG_KEY,
     RETIRED_DEFAULT_TIER_KEY,
@@ -31,6 +33,7 @@ from osprey.cli.build_profile_document import (
 )
 from osprey.cli.init_cmd import init
 from osprey.cli.init_revalidate import RETIRED_PRESETS, _content_hash, _text_hash
+from osprey_facility import source_tree
 from tests._retired_layout import RETIRED_LAYER_DIRNAME
 from tests.fixtures.lifecycle_repo import exemplar_source_files, expand_sentinels
 
@@ -77,13 +80,55 @@ def _git(root: Path, *args: str) -> str:
     ).stdout
 
 
+#: The exemplar's facility tree, relative to the repo.
+_FACILITY = f"{repo_layout.entry('facility').path}/"
+
+
+def _facility_spelling(rel: str, *, retired: bool) -> str:
+    """*rel* with its facility path in the retired layout, or in the current one."""
+    if not rel.startswith(_FACILITY):
+        return rel
+    inner = rel[len(_FACILITY) :]
+    for old, new, _content in source_tree.retired_moves():
+        source, target = (new, old) if retired else (old, new)
+        if inner == source or inner.startswith(f"{source}/"):
+            return _FACILITY + target + inner[len(source) :]
+    return rel
+
+
+def _root_spelling(rel: str) -> str:
+    """*rel* at the root path its entry moved from, when its entry moved."""
+    for move in repo_layout.retired_moves():
+        if rel == move.new or rel.startswith(f"{move.new}/"):
+            return move.old + rel[len(move.new) :]
+    return rel
+
+
+#: The hand steps a root move leaves: the previous release keeps its convention
+#: directories and its CI extra at the root, a moved tree is rebuilt on the
+#: host, and the moved CI extra's own paths are checked by hand.
+_ROOT_MOVE_HOST_STEPS = [
+    "# Host steps, once the files moved:",
+    "# osprey build",
+    "# Check by hand; the paths inside these are not rewritten:",
+    f"# {repo_layout.entry('ci-extra.yml').path}",
+]
+
+
+def _only_host_steps_left(output: str) -> bool:
+    """Nothing is left by hand but the host steps of the root moves."""
+    _, found, tail = output.partition("Left for you to do by hand:\n")
+    left = [" ".join(line.split()) for line in tail.splitlines() if line.strip()]
+    return not found or left == _ROOT_MOVE_HOST_STEPS
+
+
 def _previous_release_repo(dest: Path, *, git: bool = False) -> Path:
     """Lay the previous release's repo at *dest* (see the module docstring)."""
     dest.mkdir(parents=True, exist_ok=True)
     for rel, text in exemplar_source_files().items():
         if rel.startswith(_MIGRATED):
             continue
-        path = dest / rel
+        path = dest / _root_spelling(_facility_spelling(rel, retired=True))
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
     for source in FIXTURE.rglob("*"):
@@ -144,7 +189,10 @@ _KEPT_CEILING = ("  control_system.writes: asked\n", "  control_system.writes: a
 
 def revalidated_exemplar() -> dict[str, str]:
     """The new exemplar as the previous release's repo revalidates to it."""
-    files = exemplar_source_files()
+    files = {
+        _facility_spelling(rel, retired=False): text
+        for rel, text in exemplar_source_files().items()
+    }
     asked, allowed = _KEPT_CEILING
     assert files["profile.yml"].count(asked) == 1
     files["profile.yml"] = files["profile.yml"].replace(asked, allowed)
@@ -162,10 +210,23 @@ _RETIRED_PROFILE_SWAPS: tuple[tuple[str, str], ...] = (
         "  - target-state      # Stdlib reader for the control-target state file (helper, not wired to an event)\n"
         "  - hook-config       # Inject project config.yml path into every tool call env\n",
     ),
-    #: The facility rule at its previous-release path, outside rules/.
+    #: The retired `rules:` selection, the facility rule at its previous-release
+    #: path outside rules/.
     (
-        "  - rules/facility      # Facility-level conventions (naming, units, logbook)\n",
-        "  - facility            # Facility-level conventions (naming, units, logbook)\n",
+        "skills:\n  - diagnose        # Run a structured fault-diagnosis workflow\n",
+        "rules:\n"
+        "  - safety              # Core safety rules: never write without approval\n"
+        "  - error-handling      # Standard error handling and retry guidance\n"
+        "  - artifacts           # Rules for saving diagnostic and tuning artifacts\n"
+        "  - facility            # Facility-level conventions (naming, units, logbook)\n"
+        "  - workflows           # Approved workflow patterns (scan, ramp, restore)\n"
+        "  - timezone            # Always localise timestamps to facility timezone\n"
+        "  - python-execution    # Rules governing Python executor sandbox usage\n"
+        "  - data-visualization  # Rules for producing control-room-ready plots\n"
+        "  - control-system-safety  # EPICS PV safety: alarm limits, soft-IOC guards\n"
+        "  - test-ioc-safety     # Test-IOC port isolation (EPICS-family control systems only)\n"
+        "\n"
+        "skills:\n  - diagnose        # Run a structured fault-diagnosis workflow\n",
     ),
     #: The retired write-posture keys and their stanzas.
     (
@@ -255,10 +316,23 @@ _RETIRED_PROFILE_SWAPS: tuple[tuple[str, str], ...] = (
         "  # move a magnet.\n",
     ),
     (
-        '  # control-target chip. Defaults: "Live", "Rehearsal", "Simulator".\n'
+        '  # control-target chip. Defaults: "Live", "Rehearsal", "Virtual".\n'
         "  # control_system.target_display_names.live: Live\n",
         '  # control-target chip. Defaults: "Real machine", "Rehearsal", "Simulator".\n'
         "  # control_system.target_display_names.live: Real machine\n",
+    ),
+    (
+        "  # control_system.target_display_names.va: Virtual\n",
+        "  # control_system.target_display_names.va: Simulator\n",
+    ),
+    #: The previous venue comment, which spelled the container venue `served`.
+    (
+        "  # Where the virtual accelerator runs: `container` runs it in its own container, over Channel Access; `in_process` runs it inside this process, with no container.\n"
+        "  # control_system.connector.virtual_accelerator.serving: container\n"
+        "  # Milliseconds each read and write takes when the virtual accelerator runs in process; unread in its container.\n",
+        "  # Where the simulator runs: `served` is its container over Channel Access; `in_process` is inside this process, with no container.\n"
+        "  # control_system.connector.virtual_accelerator.serving: served\n"
+        "  # Milliseconds each read and write takes when the simulator is served in process; unread when served.\n",
     ),
     #: The retired roster keys and render catalog; the previous release had no apps.
     (
@@ -281,8 +355,9 @@ _RETIRED_PROFILE_SWAPS: tuple[tuple[str, str], ...] = (
         "        persona: readonly\n",
     ),
     (
-        '        display_name: "Read-Only View (Bob)"\n',
+        '        display_name: "Read-Only View (Bob)"\n        password: bob\n',
         '        display_name: "Read-Only View (Bob)"\n'
+        "        password: bob\n"
         "      # Not a person: a second product running beside them. Same machinery as\n"
         "      # any other entry — its own container, ports and volumes — but what is\n"
         "      # behind the card is the ARIEL logbook assistant, not a control terminal.\n"
@@ -308,8 +383,9 @@ _RETIRED_PROFILE_SWAPS: tuple[tuple[str, str], ...] = (
         "        persona: admin\n",
     ),
     (
-        '        display_name: "Deployment Admin (Carol)"\n',
+        '        display_name: "Deployment Admin (Carol)"\n        password: carol\n',
         '        display_name: "Deployment Admin (Carol)"\n'
+        "        password: carol\n"
         "    personas:\n"
         "      # `osprey build` builds one of these per file in personas/, into build/.\n"
         "      # `osprey up` builds nothing: if one is missing it stops and says so.\n"
@@ -387,7 +463,7 @@ def test_the_diff_is_printed(tmp_path: Path) -> None:
     assert "+++ b/tiers/logbook.yml" in output
     assert "+++ b/tiers/readonly.yml" in output
     assert "-requires_osprey_version: '>=2026.9.0'" in output
-    assert "Left for you to do by hand" not in output
+    assert _only_host_steps_left(output)
 
 
 def test_retired_layer_dir_is_moved_with_git_mv(tmp_path: Path) -> None:
@@ -422,7 +498,7 @@ def test_web_terminal_context_of_moved_cards_is_removed(tmp_path: Path) -> None:
 
     _revalidate(root)
 
-    slots = sorted(p.name for p in (root / "web-terminal-context").iterdir())
+    slots = sorted(p.name for p in (root / "agent" / "context").iterdir())
     assert slots == ["alice", "bob", "carol"]
 
 
@@ -504,8 +580,14 @@ def test_an_edited_tier_retired_tier_is_kept_as_written(tmp_path: Path) -> None:
 
     result = _revalidate(root)
 
+    assert result.exit_code == 0, result.output
     assert (root / "tiers" / "readwrite.yml").read_text(encoding="utf-8") == edited
     assert "tiers/readwrite.yml was made from `control-assistant-readwrite`" in result.output
+    # The edit writes `web_panels` twice, which the in-place rewrite will not
+    # touch, so the retired write keys are left for the operator by name.
+    assert "tiers/readwrite.yml spells the retired `writes_enabled` keys but could not be" in (
+        " ".join(result.output.split())
+    )
 
 
 def test_catalog_knobs_move_to_the_top_of_the_tier_file(tmp_path: Path) -> None:
@@ -561,21 +643,24 @@ def test_variant_overlays_are_rewritten(tmp_path: Path) -> None:
     )
 
 
-def test_one_key_spelled_both_ways_is_refused_and_nothing_is_touched(tmp_path: Path) -> None:
+def test_one_key_spelled_both_ways_with_two_values_is_refused_and_nothing_is_touched(
+    tmp_path: Path,
+) -> None:
     root = _previous_release_repo(tmp_path / "als-exemplar")
     profile = root / "profile.yml"
+    text = profile.read_text(encoding="utf-8")
+    retired = f"        {RETIRED_TIER_KEY}: readonly\n"
+    assert retired in text
     profile.write_text(
-        profile.read_text(encoding="utf-8").replace(
-            f"        {RETIRED_TIER_KEY}: readonly\n", "        tier: readonly\n"
-        ),
-        encoding="utf-8",
+        text.replace(retired, retired + "        tier: admin\n", 1), encoding="utf-8"
     )
     before = _repo_files(root)
 
     result = CliRunner().invoke(init, [str(root), "--revalidate"])
 
     assert result.exit_code == 2
-    assert f"users[].{RETIRED_TIER_KEY}" in result.output and "users[].tier" in result.output
+    assert f"].{RETIRED_TIER_KEY}`" in result.output and "].tier`" in result.output
+    assert "delete `modules.web_terminals.users[name=" in result.output
     assert _repo_files(root) == before
 
 
@@ -677,7 +762,7 @@ def test_a_run_stopped_after_the_app_was_written_is_finished_by_the_next(tmp_pat
     result = _revalidate(root)
 
     assert result.exit_code == 0, result.output
-    assert "Left for you to do by hand" not in result.output
+    assert _only_host_steps_left(result.output)
     _assert_is_the_new_exemplar(root)
 
 
@@ -750,9 +835,14 @@ def test_a_comment_only_edit_keeps_a_logbook_retired_tier_a_tier(tmp_path: Path)
 
     result = _revalidate(root)
 
-    assert (root / "tiers" / "logbook.yml").read_text(encoding="utf-8") == edited.replace(
-        _LOGBOOK_RETIRED_KEYS, "  control_system.writes: never\n"
+    # The retired instruction keys go with their comment blocks; the rest
+    # is the edited file.
+    expected = edited.replace(_LOGBOOK_RETIRED_KEYS, "  control_system.writes: never\n")
+    expected = re.sub(
+        r"# The logbook-research persona.*?claude_md_template: [^\n]*\n\n", "", expected, flags=re.S
     )
+    expected = re.sub(r"  rules:\n(    [^\n]*\n)+", "", expected)
+    assert (root / "tiers" / "logbook.yml").read_text(encoding="utf-8") == expected
     assert not (root / "apps" / "logbook.yml").exists()
     assert "        tier: logbook\n" in (root / "profile.yml").read_text(encoding="utf-8")
     assert "tiers/logbook.yml was made from `control-assistant-logbook`" in result.output
@@ -789,7 +879,7 @@ def test_a_catalog_entry_built_from_another_file_renames_that_file(tmp_path: Pat
     result = _revalidate(root)
 
     assert result.exit_code == 0, result.output
-    assert "Left for you to do by hand" not in result.output
+    assert _only_host_steps_left(result.output)
     _assert_is_the_new_exemplar(root)
 
 
@@ -852,7 +942,7 @@ def test_a_logbook_retired_tier_under_another_name_becomes_the_logbook_login(
     result = _revalidate(root)
 
     assert result.exit_code == 0, result.output
-    assert "Left for you to do by hand" not in result.output
+    assert _only_host_steps_left(result.output)
     _assert_is_the_new_exemplar(root)
 
 
@@ -895,7 +985,7 @@ def test_an_unrelated_mention_of_a_migrated_login_is_not_reported(tmp_path: Path
 
     result = _revalidate(root)
 
-    assert "Left for you to do by hand" not in result.output
+    assert _only_host_steps_left(result.output)
 
 
 def test_dropping_the_catalog_keeps_a_flow_list_before_it_on_one_line(tmp_path: Path) -> None:
@@ -907,7 +997,7 @@ def test_dropping_the_catalog_keeps_a_flow_list_before_it_on_one_line(tmp_path: 
     root = _previous_release_repo(tmp_path / "als-exemplar")
     profile = root / "profile.yml"
     text = profile.read_text(encoding="utf-8")
-    carol = '        display_name: "Deployment Admin (Carol)"\n'
+    carol = "        password: carol\n"
     catalog = f"    {RETIRED_CATALOG_KEY}:\n"
     assert text.count(carol + catalog) == 1
     profile.write_text(

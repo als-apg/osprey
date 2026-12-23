@@ -92,7 +92,7 @@ export function revealShell(doc = document) {
     doc.querySelector('[data-boot-bar][data-progress]')
   );
   if (bar) {
-    bar.style.setProperty('--boot-progress', '1');
+    bar.style.setProperty('--osprey-loading-progress', '1');
     bar.setAttribute('aria-valuenow', '100');
   }
   root.setAttribute(BOOT_ATTRIBUTE, 'revealed');

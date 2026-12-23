@@ -34,9 +34,8 @@ class TestDataVisualizerAgent:
     # -------------------------------------------------------------------
 
     # Multi-step agentic pipeline (archiver -> data-visualizer ->
-    # create_interactive_plot -> HTML artifact) on Haiku. Same stochastic-miss
-    # class as the other pipeline tests; rerun absorbs the rare LLM
-    # nondeterminism while the strict viz/artifact assertions still gate.
+    # create_interactive_plot -> HTML artifact) on Haiku, scored on the first
+    # attempt like every Tier 1 test.
     @pytest.mark.agentic(
         tier=1,
         title="Plot archived data by reference",
@@ -49,7 +48,6 @@ class TestDataVisualizerAgent:
             "errors"
         ),
     )
-    @pytest.mark.flaky(reruns=2, reruns_delay=5)
     @pytest.mark.slow
     @pytest.mark.requires_api
     @pytest.mark.requires_als_apg
@@ -157,16 +155,14 @@ class TestDataVisualizerAgent:
     # -------------------------------------------------------------------
 
     # Multi-step agentic pipeline (archiver -> data-visualizer ->
-    # create_interactive_plot -> HTML artifact) on Haiku. Same stochastic-miss
-    # class as the other pipeline tests; rerun absorbs the rare LLM
-    # nondeterminism while the strict viz/artifact assertions still gate.
+    # create_interactive_plot -> HTML artifact) on Haiku, scored on the first
+    # attempt like every Tier 1 test.
     @pytest.mark.agentic(
         tier=1,
         title="Chart two BPMs over time",
         asks="Read two BPMs from the archiver over four hours and chart both over time.",
         passes_if="the data visualizer writes an interactive HTML chart of both",
     )
-    @pytest.mark.flaky(reruns=2, reruns_delay=5)
     @pytest.mark.slow
     @pytest.mark.requires_api
     @pytest.mark.requires_als_apg

@@ -184,3 +184,105 @@ def test_a_login_that_selects_the_roster_shows_it_and_no_other_does(repo: Path) 
         if render["panels"]["roster"]["state"] != STATE_OFF
     }
     assert shown == {"tiers/admin.yml"}
+
+
+def _panel_builder_profile(repo: Path) -> Path:
+    """The profile of *repo*, which carries the panel-builder application the demo preset lists.
+
+    Its panel is door-only.
+    """
+    assert (repo / "apps" / "panel-builder" / "app.yml").is_file()
+    return repo / "profile.yml"
+
+
+def test_a_door_only_application_panel_is_a_door_and_never_a_tab(repo: Path) -> None:
+    from osprey.cli.profile_panels import STATE_DOOR
+
+    _panel_builder_profile(repo)
+
+    matrix = panel_matrix(repo)
+    assert {"id": "panel-builder", "label": "Panel Builder"} in matrix["panels"]
+    states = {render["file"]: render["panels"]["panel-builder"] for render in matrix["renders"]}
+    assert states["profile.yml"] == {
+        "state": STATE_DOOR,
+        "selected_in": "profile.yml",
+        "hidden_in": None,
+    }
+    assert {cell["state"] for cell in states.values()} <= {STATE_DOOR, STATE_OFF}
+    row = next(line for line in format_panel_matrix(matrix) if line.startswith("Panel Builder"))
+    assert "door" in row and "tab" not in row
+    assert "door reached by its application, no tab" in "\n".join(format_panel_matrix(matrix))
+    assert 'class="door"' in panel_matrix_html(matrix)
+
+
+def test_a_door_only_panel_is_no_default_panel(repo: Path) -> None:
+    from osprey.cli.build_profile import resolve_build_profile
+    from osprey.cli.build_profile_model import BuildProfileError
+
+    profile_yml = _panel_builder_profile(repo)
+    resolve_build_profile(profile_yml, None)
+    text = profile_yml.read_text(encoding="utf-8")
+    assert "\ndefault_panel:" in text
+    lines = [
+        "default_panel: panel-builder" if line.startswith("default_panel:") else line
+        for line in text.splitlines()
+    ]
+    profile_yml.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    with pytest.raises(BuildProfileError) as refused:
+        resolve_build_profile(profile_yml, None)
+    assert "Unknown default_panel 'panel-builder'" in str(refused.value)
+    assert "names no application" not in str(refused.value)
+
+
+def _show_panel_builder_to(repo: Path, members: list[str]) -> None:
+    """Write ``apps.panel-builder.shown: <members>`` into the root profile."""
+    profile_yml = repo / "profile.yml"
+    text = profile_yml.read_text(encoding="utf-8")
+    assert "\napps:\n  panel-builder: {}\n" in text
+    shown = ", ".join(members)
+    profile_yml.write_text(
+        text.replace(
+            "\napps:\n  panel-builder: {}\n",
+            f"\napps:\n  panel-builder:\n    shown: [{shown}]\n",
+            1,
+        ),
+        encoding="utf-8",
+    )
+
+
+def test_a_derived_group_is_a_column_that_lists_its_cards(repo: Path) -> None:
+    _show_panel_builder_to(repo, ["host", "alice"])
+
+    matrix = panel_matrix(repo)
+
+    (derived,) = [
+        r for r in matrix["renders"] if r["tier"] == "readwrite" and r["name"] != "readwrite"
+    ]
+    base = next(r for r in matrix["renders"] if r["name"] == "readwrite")
+    assert derived["cards"] == ["alice"]
+    assert derived["logins"] == ["alice"]
+    assert derived["file"] == "tiers/readwrite.yml"
+    assert "alice" not in base["cards"]
+    assert derived["panels"]["panel-builder"]["state"] != STATE_OFF
+    assert base["panels"]["panel-builder"]["state"] == STATE_OFF
+    who = "\n".join(format_panel_matrix(matrix))
+    assert f"  {derived['name']}: alice" in who
+
+
+def test_the_host_column_comes_first_and_carries_no_tier(repo: Path) -> None:
+    host = panel_matrix(repo)["renders"][0]
+    assert host["file"] == "profile.yml"
+    assert host["tier"] is None and host["cards"] == []
+
+
+def test_json_renders_carry_tier_and_cards(repo: Path) -> None:
+    _show_panel_builder_to(repo, ["host", "alice"])
+
+    result = CliRunner().invoke(profile, ["panels", "--repo", str(repo), "--json"])
+
+    assert result.exit_code == 0, result.output
+    renders = json.loads(result.output)["renders"]
+    assert all("tier" in r and "cards" in r for r in renders)
+    assert any(r["cards"] == ["alice"] and r["tier"] == "readwrite" for r in renders)
+    bob = next(r for r in renders if "bob" in r["cards"])
+    assert bob["name"] == "readonly" and bob["tier"] == "readonly"

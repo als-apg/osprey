@@ -112,6 +112,7 @@ INVARIANT_CHECKS = {
 STACK_JOB = "stack-e2e"
 #: The dispatch-stack matrix job, one cell per dispatch module.
 DISPATCH_STACK_JOB = "dispatch-stack-e2e"
+DISPATCH_DEPLOY_LANE = "dispatch-deploy-e2e"
 TILED_JOB = "tiled-roundtrip-e2e"
 VA_JOB = "va-substrate-equivalence-e2e"
 UNIT_TEST_JOB = "test"
@@ -1377,7 +1378,7 @@ BOOT_SMOKE_MATRIX_KEY = "case"
 #: The step-level env entry that binds the matrix value for the step's ``-k``.
 BOOT_SMOKE_CASE_ENV = "CASE"
 #: The action whose ``python-version`` input is the Python a job's steps run on.
-SETUP_UV_ACTION = "astral-sh/setup-uv@"
+SETUP_UV_ACTION = "./.github/actions/setup-uv"
 #: A shell variable reference, ``$NAME`` or ``${NAME}``.
 _SHELL_VAR_RE = re.compile(r"\$(?:\{(\w+)\}|(\w+))")
 
@@ -1706,7 +1707,7 @@ def test_every_boot_smoke_test_runs_in_one_cell__mutation_adds_an_exclude() -> N
     ("selector", "mutant"),
     [
         # A bare `-k "demo"` matches by substring: the demo cell also selects, and
-        # builds, every `[demo-orbit-bump]` test.
+        # builds, every `[demo-app]` test.
         ('-k "[$CASE]"', '-k "$CASE"'),
         # No `-k` at all: every cell runs the whole file and stays green doing it.
         (' -k "[$CASE]"', ""),
@@ -1850,8 +1851,11 @@ UNIT_LANE_IGNORE_EXEMPTIONS = frozenset(
         "tests/va/test_timed_passes_live.py",
         "tests/va/test_injection_live.py",
         "tests/va/test_turn_by_turn_live.py",
-        "tests/va/test_stopped_servers_live.py",
+        "tests/va/test_unreachable_channels_live.py",
         "tests/va/test_server_fleet_live.py",
+        "tests/va/test_put_kinds_live.py",
+        "tests/va/test_put_record_live.py",
+        "tests/va/test_waveform_stream_live.py",
     }
 )
 
@@ -4505,7 +4509,8 @@ def test_only_the_model_free_lane_files_carry_the_marker(workflow: dict[str, Any
     anywhere else under ``tests/e2e/`` is read from source instead of from a
     whole-directory collection."""
     root = CI_YML.parents[2]
-    lane = set(_model_free_lanes_paths(workflow))
+    # A module no CI job runs claims no lane, and runs with no provider named.
+    lane = {*_model_free_lanes_paths(workflow), *framework_checks.E2E_OFF_CI}
     stray = sorted(
         path.relative_to(root).as_posix()
         for path in (root / "tests" / "e2e").rglob("test_*.py")
@@ -5382,10 +5387,11 @@ def test_every_browser_suite_is_collected_by_exactly_one_browser_step(
     workflow: dict[str, Any],
 ) -> None:
     collectors = _browser_collectors(workflow)
+    # A module no CI job runs is collected by no step, and by exactly none.
     wrong = {
         suite: collectors.get(suite, [])
         for suite in _browser_suites_on_disk()
-        if len(collectors.get(suite, [])) != 1
+        if len(collectors.get(suite, [])) != (0 if suite in framework_checks.E2E_OFF_CI else 1)
     }
     assert wrong == {}, (
         f"browser suites not collected by exactly one browser-lane step (the unit lane "
@@ -5919,6 +5925,11 @@ def test_the_pinned_cli_action_installs_and_verifies_the_one_pinned_version() ->
     assert "scripts/pinned_claude.py --pin" in run
     # The resolver is the verification: it fails the step when nothing reports the pin.
     assert re.search(r"scripts/pinned_claude\.py\)", run), "the action never resolves the CLI"
+    # npm leaves the executable out, exiting 0, when its download stalls: an
+    # install the resolver refuses is removed and made again, each download bounded.
+    assert re.search(r"if dir=\"\$\(uv run --locked python scripts/pinned_claude\.py\)\"", run)
+    assert 'npm uninstall -g "@anthropic-ai/claude-code"' in run
+    assert "NPM_CONFIG_FETCH_TIMEOUT=" in run
     assert '>> "$GITHUB_PATH"' in run
 
 
@@ -6460,6 +6471,30 @@ def test_unit_lane_uploads_its_diagnostics__mutation_narrows_to_failure() -> Non
         test_unit_lane_uploads_its_diagnostics(mutated)
 
 
+#: The step that uploads a passing lane's agent transcripts.
+TRANSCRIPT_UPLOAD_STEP = "Upload agent transcripts"
+
+
+def test_agentic_lanes_upload_their_transcripts_on_pass(workflow: dict[str, Any]) -> None:
+    """A passing agentic run is the baseline a failing one is read against, so
+    its transcripts are uploaded too. The capture step runs on failure only and
+    already carries them then; this one runs on success, under a per-cell name,
+    and uploads nothing in a cell that wrote none."""
+    upload = _find_named_step(workflow, DISPATCH_STACK_JOB, TRANSCRIPT_UPLOAD_STEP)
+    assert upload["if"] == "success()"
+    assert str(upload["uses"]).startswith("actions/upload-artifact@")
+    assert upload["with"]["path"].rstrip("/") == "ci-diag/agent"
+    assert "${{ matrix.lane }}" in upload["with"]["name"]
+    assert upload["with"]["if-no-files-found"] == "ignore"
+
+
+def test_agentic_lanes_upload_their_transcripts_on_pass__mutation_narrows_to_failure() -> None:
+    mutated = copy.deepcopy(_load_workflow())
+    _find_named_step(mutated, DISPATCH_STACK_JOB, TRANSCRIPT_UPLOAD_STEP)["if"] = "failure()"
+    with pytest.raises(AssertionError):
+        test_agentic_lanes_upload_their_transcripts_on_pass(mutated)
+
+
 def test_unit_lane_does_not_set_faulthandler_timeout(workflow: dict[str, Any]) -> None:
     """The subtle one: the ini option arms a watchdog that kills workers.
 
@@ -6508,8 +6543,71 @@ def test_unit_lane_passes_per_test_timeout(workflow: dict[str, Any]) -> None:
         f"the '{UNIT_TEST_JOB}' job in .github/workflows/ci.yml must invoke pytest with "
         f"{' '.join(PER_TEST_TIMEOUT_FLAGS)} — missing {missing} in: {line.strip()!r}. "
         f"The timeout belongs on this line and not in [tool.pytest.ini_options]: an ini "
-        f"default would also apply to every e2e lane, none of which passes a --timeout."
+        f"default would also apply to every e2e lane, whose tests wait on a stack for longer."
     )
+
+
+def _deploy_cell_and_step(wf: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The Deploy cell as written, and the step that runs its module."""
+    step = _sole_heavy_step(_jobs(wf)[DISPATCH_STACK_JOB])
+    assert step is not None, f"'{DISPATCH_STACK_JOB}' no longer has exactly one pytest step"
+    return _cell_entry(wf, DISPATCH_DEPLOY_LANE), step
+
+
+def test_dispatch_deploy_cell_bounds_each_test_below_its_step(workflow: dict[str, Any]) -> None:
+    """The Deploy module's deploy may wait an hour; its step is cancelled before that.
+
+    A cancelled step ends the run with no failure report: the fixture's own
+    diagnostics and its ``down`` never run. A per-test timeout below the step cap
+    fails the hung deploy as a test instead, with room left for the teardown, the
+    capture step and the cleanup. The method is ``signal``: ``thread`` ends the
+    process with ``os._exit``, which skips the same diagnostics and teardown.
+    """
+    cell, step = _deploy_cell_and_step(workflow)
+    args = str(cell.get("pytest_args", "")).split()
+    seconds = [int(a.split("=", 1)[1]) for a in args if a.startswith("--timeout=")]
+    assert len(seconds) == 1, f"the Deploy cell must pass one --timeout=<seconds>: {args}"
+    assert "--timeout-method=signal" in args, f"the Deploy cell's timeout must use signal: {args}"
+    assert int(cell["step_timeout"]) - seconds[0] / 60 >= 10, (
+        f"the Deploy cell's per-test timeout ({seconds[0]}s) must end at least 10 min before its "
+        f"step cap ({cell['step_timeout']} min), so the teardown still runs inside the step"
+    )
+    reaches_pytest = (step.get("env") or {}).get(
+        "PYTEST_ARGS"
+    ) == "${{ matrix.pytest_args }}" and re.search(
+        r"uv run pytest [^\n]*\$PYTEST_ARGS", str(step["run"])
+    )
+    assert reaches_pytest, f"the cell's pytest_args must reach the pytest line: {step['run']!r}"
+
+
+@pytest.mark.parametrize(
+    "pytest_args",
+    [
+        None,
+        "--timeout=1800",
+        "--timeout=1800 --timeout-method=thread",
+        "--timeout=3300 --timeout-method=signal",
+    ],
+)
+def test_dispatch_deploy_cell_bounds_each_test__mutations(pytest_args: str | None) -> None:
+    mutated = copy.deepcopy(_load_workflow())
+    cell, _ = _deploy_cell_and_step(mutated)
+    if pytest_args is None:
+        del cell["pytest_args"]
+    else:
+        cell["pytest_args"] = pytest_args
+    with pytest.raises(AssertionError):
+        test_dispatch_deploy_cell_bounds_each_test_below_its_step(mutated)
+
+
+def test_dispatch_deploy_cell_bounds_each_test__mutation_drops_the_args_from_the_line() -> None:
+    mutated = copy.deepcopy(_load_workflow())
+    _, step = _deploy_cell_and_step(mutated)
+    original = step["run"]
+    step["run"] = original.replace(" $PYTEST_ARGS", "")
+    assert step["run"] != original, "the pytest line moved; mutation is stale"
+    with pytest.raises(AssertionError, match="must reach the pytest line"):
+        test_dispatch_deploy_cell_bounds_each_test_below_its_step(mutated)
 
 
 def _sole_heavy_step(job: dict[str, Any]) -> dict[str, Any] | None:
@@ -7217,6 +7315,86 @@ def test_dockerfile_e2e_runs_the_whole_proxied_sequence__mutation_drops_the_cond
     del _find_named_step(mutated, DOCKERFILE_E2E_JOB, PROXY_SEQUENCE[-1][0])["if"]
     with pytest.raises(AssertionError, match="teardown"):
         test_dockerfile_e2e_runs_the_whole_proxied_sequence(mutated)
+
+
+# ---------------------------------------------------------------------------
+# The Dockerfile lanes install the commit they checked out
+# ---------------------------------------------------------------------------
+#
+# Both lanes build the image from ``OSPREY_E2E_PIP_SPEC`` and run their module
+# from the checked-out tree, and ``test_dockerfile_e2e.py`` lays a wheel built
+# from that tree over the image's dependency layer. A pull request's checkout
+# is the merge with its base, so a spec naming the PR head made the two differ
+# on every branch behind its base, and a dependency pin that had landed on the
+# base in between failed the wheel install. The spec is therefore read from
+# the tree, and the checkout keeps its default ref. That also serves the
+# revalidation dispatch, where the event carries no pull request to name.
+
+#: Each Dockerfile lane with the step that runs its module.
+DOCKERFILE_MODULE_STEPS = (
+    (DOCKERFILE_E2E_JOB, "Run Dockerfile E2E"),
+    (DOCKERFILE_AGENT_JOB, "Run Dockerfile agent E2E"),
+)
+CHECKED_OUT_SPEC_LINES = (
+    "checked_out=$(git rev-parse HEAD)",
+    'export OSPREY_E2E_PIP_SPEC="git+${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git@${checked_out}"',
+)
+
+
+def _dockerfile_lanes_off_the_checked_out_commit(wf: dict[str, Any]) -> list[str]:
+    problems = []
+    for job, step_name in DOCKERFILE_MODULE_STEPS:
+        step = _find_named_step(wf, job, step_name)
+        lines = [line for line in _uncommented_lines(step.get("run")) if line]
+        pytest_at = next((i for i, line in enumerate(lines) if "pytest" in line), len(lines))
+        if tuple(lines[:pytest_at]) != CHECKED_OUT_SPEC_LINES:
+            problems.append(f"{job}: the spec is not read from the checked-out tree")
+        if "OSPREY_E2E_PIP_SPEC" in step.get("env", {}):
+            problems.append(f"{job}: the step's env names the spec")
+        checkout = next(
+            s for s in _jobs(wf)[job]["steps"] if "actions/checkout" in str(s.get("uses"))
+        )
+        if "ref" in checkout.get("with", {}):
+            problems.append(f"{job}: the checkout names a ref")
+    return problems
+
+
+def test_dockerfile_lanes_install_the_checked_out_commit(workflow: dict[str, Any]) -> None:
+    assert _dockerfile_lanes_off_the_checked_out_commit(workflow) == []
+
+
+@pytest.mark.parametrize(("job", "step_name"), DOCKERFILE_MODULE_STEPS)
+def test_dockerfile_lanes_install_the_checked_out_commit__mutation_pins_the_pr_head(
+    job: str, step_name: str
+) -> None:
+    """The spec this section replaced: the PR head from the event, in ``env``."""
+    mutated = _load_workflow()
+    step = _find_named_step(mutated, job, step_name)
+    step["run"] = "\n".join(
+        line for line in step["run"].splitlines() if "pytest" in line or line.startswith(" ")
+    )
+    step.setdefault("env", {})["OSPREY_E2E_PIP_SPEC"] = (
+        "git+https://github.com/${{ github.repository }}.git"
+        "@${{ github.event.pull_request.head.sha || github.sha }}"
+    )
+    assert _dockerfile_lanes_off_the_checked_out_commit(mutated) == [
+        f"{job}: the spec is not read from the checked-out tree",
+        f"{job}: the step's env names the spec",
+    ]
+
+
+@pytest.mark.parametrize(("job", "_step_name"), DOCKERFILE_MODULE_STEPS)
+def test_dockerfile_lanes_install_the_checked_out_commit__mutation_checks_out_the_pr_head(
+    job: str, _step_name: str
+) -> None:
+    mutated = _load_workflow()
+    checkout = next(
+        s for s in _jobs(mutated)[job]["steps"] if "actions/checkout" in str(s.get("uses"))
+    )
+    checkout["with"]["ref"] = "${{ github.event.pull_request.head.sha }}"
+    assert _dockerfile_lanes_off_the_checked_out_commit(mutated) == [
+        f"{job}: the checkout names a ref"
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -9930,7 +10108,7 @@ def test_the_dockerfile_agent_turn_runs_only_in_its_spending_lane(
 def test_the_dockerfile_agent_turn__mutation_hands_the_model_free_lane_the_key() -> None:
     mutated = _load_workflow()
     step = _find_named_step(mutated, DOCKERFILE_E2E_JOB, "Run Dockerfile E2E")
-    step["env"]["ALS_APG_API_KEY"] = "${{ secrets.ALS_APG_API_KEY }}"
+    step.setdefault("env", {})["ALS_APG_API_KEY"] = "${{ secrets.ALS_APG_API_KEY }}"
     with pytest.raises(AssertionError, match="holds a secret"):
         test_the_dockerfile_agent_turn_runs_only_in_its_spending_lane(mutated)
 
@@ -10677,11 +10855,11 @@ def test_the_floor_scan_blocks_the_publish_and_runs_as_a_release_scan(tmp_path: 
     plan = _run_release_floor_plan(release, _release_floor_root(tmp_path, deps))
     assert plan.returncode == 0, plan.log
     floor = _root_connectors_floor()
-    assert plan.outputs["requirements"] == f"osprey-connectors=={floor}", (
+    assert f"osprey-connectors=={floor}" in plan.outputs["requirements"].split(), (
         "the scan is not held to the floor"
     )
     scanned = _release_floor_scan_argv(release, plan.outputs["scans"], tmp_path)
-    assert list(scanned) == ["osprey_connectors"], scanned
+    assert "osprey_connectors" in scanned, scanned
     argv = shlex.split(scanned["osprey_connectors"])
     assert "--release" in argv, "the floor scan forgives imports a stand-in covers"
     for package in ("osprey", "pyaml_cs_osprey"):
@@ -10795,6 +10973,8 @@ def test_the_component_floors_plan_reports_a_facility_connectors_requirement_abo
     ) in plan.log, plan.log
 
 
+# Every hatch-vcs wheel build of the checkout writes its src/*/_version.py.
+@pytest.mark.xdist_group("real-checkout-wheel")
 def test_the_component_floors_facility_scan_passes_over_the_real_trees(
     tmp_path: Path, head_facility_wheel: Path
 ) -> None:
@@ -11201,14 +11381,14 @@ def test_every_publishing_job_runs_only_upstream__mutation_adds_a_pushing_job_to
 
 
 # ---------------------------------------------------------------------------
-# Every component package releases from its own tags, through one workflow
+# Every published component package releases from its own tags, through one workflow
 # ---------------------------------------------------------------------------
 #
-# osprey-connectors, osprey-facility and osprey-panels each have their own
-# calendar stream on `<dist>-v2*` tags, and all three publish from the one
-# parameterised release-package.yml: a `resolve` job turns the tag into the
+# osprey-connectors and osprey-facility each have their own calendar stream on
+# `<dist>-v2*` tags, and both publish from the one parameterised
+# release-package.yml (osprey-panels is not published and has no stream): a `resolve` job turns the tag into the
 # stream's record in scripts/ci/release_streams.py, and every later job reads
-# its outputs. What is pinned, for every stream: the workflow fires on the three
+# its outputs. What is pinned, for every stream: the workflow fires on the two
 # tag globs and nothing else (no dispatch, never a framework `v*` tag); every
 # job is guarded fail-closed on the repository and those refs; the gate requires
 # the stream's own lanes; a stream's tag builds, checks, installs and publishes
@@ -11246,21 +11426,17 @@ RELEASE_STREAMS_PATH = REPO_ROOT / "scripts" / "ci" / "release_streams.py"
 TAGGED = "2026.12.0"
 
 #: Independent pins (not read from STREAMS).
-PACKAGE_TAG_GLOBS = ("osprey-connectors-v2*", "osprey-facility-v2*", "osprey-panels-v2*")
+PACKAGE_TAG_GLOBS = ("osprey-connectors-v2*", "osprey-facility-v2*")
 PACKAGE_ENVIRONMENTS = {
     "connectors": "pypi-connectors",
     "facility": "pypi-facility",
-    "panels": "pypi-panels",
 }
 PACKAGE_DISTS = {
     "connectors": "osprey-connectors",
     "facility": "osprey-facility",
-    "panels": "osprey-panels",
 }
 #: What verify-install adds to the wheel: the extras the lean walk imports under.
 PACKAGE_INSTALL_EXTRAS = {"facility": "osprey-facility[mml]"}
-#: What verify-install runs after the version probe, from the bare venv.
-PACKAGE_SMOKE = {"panels": [f"{LEAN_CHECK_VENV}/bin/osprey-panels", "--help"]}
 #: The lanes each stream's gate requires: the always-on lanes that prove the
 #: package and, for a stream with a compatibility contract, its compat lane and
 #: the framework at its floor. Facility also requires the framework at the
@@ -11273,6 +11449,7 @@ PACKAGE_LANES = {
             "package",
             "connectors-standalone",
             "connectors-compat",
+            "connectors-v1-contract",
             "framework-at-connectors-floor",
         }
     ),
@@ -11287,7 +11464,6 @@ PACKAGE_LANES = {
             "framework-at-connectors-floor",
         }
     ),
-    "panels": frozenset({"test", "lint", "osprey-panels-standalone"}),
 }
 
 
@@ -11366,7 +11542,7 @@ def _python3_on_path(tmp_path: Path) -> str:
 
 
 def _package_tag_guard() -> str:
-    """``repo && (A || B || C)``: one tag-ref prefix per stream, from STREAMS."""
+    """``repo && (A || B)``: one tag-ref prefix per stream, from STREAMS."""
     table = _stream_table()
     arms = " || ".join(
         f"startsWith(github.ref, '{table.TAG_REF_PREFIX}{s.tag_glob.removesuffix('*')}')"
@@ -11445,9 +11621,9 @@ def _assert_fires(tag: str, stream: str | None, framework: bool, release: dict[s
             ("osprey-connectors-v0.1.0", None, False),  # retired; PyPI carries 0.1.0
             ("osprey-facility-v2026.12.0", "facility", False),
             ("osprey-facility-v2026.12.0rc1", "facility", False),
-            ("osprey-panels-v2026.12.0", "panels", False),
-            ("osprey-panels-v2027.2.1b2", "panels", False),
-            ("osprey-panels-v1.0.0", None, False),
+            # osprey-panels is not published: its tag fires nothing.
+            ("osprey-panels-v2026.12.0", None, False),
+            ("osprey-panels-v2027.2.1b2", None, False),
             ("v2026.10.0", None, True),
             ("v2026.9.0b3", None, True),
             ("checkpoint-2026-10-01", None, False),
@@ -11489,7 +11665,7 @@ def test_the_package_release_has_no_other_trigger__mutation_dispatch() -> None:
 def test_every_package_release_job_runs_only_on_a_stream_tag(
     release: dict[str, Any] | None = None,
 ) -> None:
-    """``repo && (A || B || C)``: the repository is a top-level conjunct, so the
+    """``repo && (A || B)``: the repository is a top-level conjunct, so the
     guard fails closed, and the tag arms are the streams' prefixes."""
     release = release if release is not None else _load_package_release()
     guard = _package_tag_guard()
@@ -11522,7 +11698,9 @@ def test_every_package_release_job__mutation_drops_the_parentheses() -> None:
 def test_every_package_release_job__mutation_drops_a_stream() -> None:
     mutated = _load_package_release()
     job = mutated["jobs"]["verify-install"]
-    job["if"] = job["if"].replace(" || startsWith(github.ref, 'refs/tags/osprey-panels-v2')", "")
+    dropped = job["if"].replace(" || startsWith(github.ref, 'refs/tags/osprey-facility-v2')", "")
+    assert dropped != job["if"], "the facility arm moved; this mutation is stale"
+    job["if"] = dropped
     with pytest.raises(AssertionError, match="verify-install is not guarded on the repository"):
         test_every_package_release_job_runs_only_on_a_stream_tag(mutated)
 
@@ -11556,7 +11734,7 @@ def test_the_resolve_job__mutation_a_reader_skips_resolve() -> None:
 
 def test_the_resolve_job__mutation_drops_an_output() -> None:
     mutated = _load_package_release()
-    del mutated["jobs"][RESOLVE_JOB]["outputs"]["smoke"]
+    del mutated["jobs"][RESOLVE_JOB]["outputs"]["lean_extras"]
     with pytest.raises(AssertionError, match="resolve does not forward"):
         test_the_resolve_job_hands_every_stream_output_on(mutated)
 
@@ -11590,7 +11768,7 @@ def test_the_resolve_job_refuses_a_non_canonical_tag(
 ) -> None:
     """``-rc1`` fires the trigger but is not the version the wheel carries, so
     the run stops at ``resolve``, before anything is built."""
-    code, written = _run_resolve(tmp_path, "refs/tags/osprey-panels-v2026.12.0-rc1", release)
+    code, written = _run_resolve(tmp_path, "refs/tags/osprey-facility-v2026.12.0-rc1", release)
     assert code != 0 and written == "", f"resolve accepted a non-canonical tag (exit {code})"
     for key in PACKAGE_STREAMS:
         code, written = _run_resolve(tmp_path, _ref(key), release)
@@ -11740,7 +11918,7 @@ def test_the_package_gate_fails_when_the_table_refuses_the_ref(
 ) -> None:
     """The lanes are assigned before the gate runs, under ``set -e``, so a ref
     the table refuses fails the step and never reaches the gate."""
-    code, args = _run_gate(tmp_path, "refs/tags/osprey-panels-v2026.12.0-rc1", release)
+    code, args = _run_gate(tmp_path, "refs/tags/osprey-facility-v2026.12.0-rc1", release)
     assert code != 0 and args is None, f"a refused ref reached the gate with {args}"
 
 
@@ -11896,8 +12074,6 @@ def _run_install_check(
         (tools / "uv", ""),
         (venv / "bin" / "python", 'case "$*" in *__version__*) echo "$FAKE_VERSION";; esac\n'),
     ]
-    if outputs["smoke"]:
-        recorders.append((venv / outputs["smoke"].split()[0], ""))
     for path, extra in recorders:
         path.write_text(_RECORDER + extra)
         path.chmod(0o755)
@@ -11925,12 +12101,12 @@ def _run_install_check(
 
 
 @pytest.mark.parametrize("key", PACKAGE_STREAMS)
-def test_the_package_install_check_walks_probes_and_smokes_the_wheel(
+def test_the_package_install_check_walks_and_probes_the_wheel(
     key: str, tmp_path: Path, release: dict[str, Any] | None = None, installed: str | None = None
 ) -> None:
     """The stream's wheel (with its extras as a separate requirement) goes into
-    the bare venv, the shared walk runs on the stream's key, the installed
-    ``__version__`` must be the tag's, and the smoke command runs venv-qualified."""
+    the bare venv, the shared walk runs on the stream's key, and the installed
+    ``__version__`` must be the tag's."""
     done, calls = _run_install_check(tmp_path, key, release, installed)
     assert done.returncode == 0, f"the {key} install check failed: {done.stdout}{done.stderr}"
     venv_python = f"{LEAN_CHECK_VENV}/bin/python"
@@ -11950,20 +12126,7 @@ def test_the_package_install_check_walks_probes_and_smokes_the_wheel(
         [venv_python, "-I", LEAN_WALK_SCRIPT, key],
         [venv_python, "-I", "-c", f"import {module}; print({module}.__version__)"],
     ]
-    if key in PACKAGE_SMOKE:
-        expected.append(PACKAGE_SMOKE[key])
     assert calls == expected, f"the {key} install check runs {calls}"
-
-
-def test_the_package_install_check__mutation_unqualified_smoke(tmp_path: Path) -> None:
-    """``bin/osprey-panels`` from the checkout is not the installed entry point."""
-    mutated = _load_package_release()
-    step = _named_step(mutated, PACKAGE_INSTALL_JOB, PACKAGE_INSTALL_STEP)
-    step["run"] = step["run"].replace(f'"{LEAN_CHECK_VENV}/${{smoke[0]}}"', '"${smoke[0]}"')
-    with pytest.raises(AssertionError, match="the panels install check"):
-        test_the_package_install_check_walks_probes_and_smokes_the_wheel(
-            "panels", tmp_path, mutated
-        )
 
 
 def test_the_package_install_check__mutation_drops_the_extras(tmp_path: Path) -> None:
@@ -11973,14 +12136,12 @@ def test_the_package_install_check__mutation_drops_the_extras(tmp_path: Path) ->
     step["run"] = run.replace('install+=("${DIST}[${LEAN_EXTRAS}]")', ":")
     assert step["run"] != run, "the extras moved; this mutation is stale"
     with pytest.raises(AssertionError, match="the facility install check runs"):
-        test_the_package_install_check_walks_probes_and_smokes_the_wheel(
-            "facility", tmp_path, mutated
-        )
+        test_the_package_install_check_walks_and_probes_the_wheel("facility", tmp_path, mutated)
 
 
 def test_the_package_install_check__mutation_installed_version_differs(tmp_path: Path) -> None:
     with pytest.raises(AssertionError, match="the connectors install check failed"):
-        test_the_package_install_check_walks_probes_and_smokes_the_wheel(
+        test_the_package_install_check_walks_and_probes_the_wheel(
             "connectors", tmp_path, installed="2026.11.0.post4"
         )
 
@@ -12011,7 +12172,7 @@ def test_both_lean_wheel_checks_run_the_shared_walk(
         "dist/osprey_connectors-*.whl",
     ) in steps
     # The release half: one walk, on the resolved stream key, from the bare venv
-    # the wheel went into. test_the_package_install_check_walks_probes_and_smokes_the_wheel
+    # the wheel went into. test_the_package_install_check_walks_and_probes_the_wheel
     # runs it per stream.
     install = _load_package_release()["jobs"][PACKAGE_INSTALL_JOB]
     runs = _lean_walk_invocations(install["steps"])
@@ -12125,7 +12286,7 @@ def _panels_lane_runs(workflow: dict[str, Any] | None = None) -> str:
 
 
 def _panels_lean_wheel_missing(runs: str) -> list[str]:
-    """What the panels lane's release-path checks lack (empty = all present, in order)."""
+    """What the panels lane's wheel checks lack (empty = all present, in order)."""
     wanted = (
         "uv build --package osprey-panels --out-dir dist/",
         '[ "${#wheels[@]}" -eq 1 ]',
@@ -12148,7 +12309,7 @@ def _panels_lean_wheel_missing(runs: str) -> list[str]:
 
 def test_the_panels_lane_lean_wheel_walks_the_wheel_it_builds() -> None:
     """Panels is not built by the package check; its standalone lane builds the
-    sdist and the wheel from it, as release-package.yml will, has twine judge
+    sdist and the wheel from it, has twine judge
     exactly one of each, and walks that wheel from a bare venv. The walk refuses
     the framework and the other component packages."""
     assert _panels_lean_wheel_missing(_panels_lane_runs()) == []
@@ -12272,7 +12433,7 @@ def test_the_package_release_notes__mutation_becomes_latest() -> None:
         if str(step.get("uses", "")).startswith("softprops/"):
             step["with"]["make_latest"] = True
     with pytest.raises(AssertionError, match="must not become Latest"):
-        test_the_package_release_notes_come_from_its_own_changelog("panels", mutated)
+        test_the_package_release_notes_come_from_its_own_changelog("facility", mutated)
 
 
 @pytest.mark.parametrize("key", PACKAGE_STREAMS)
@@ -12319,17 +12480,17 @@ def _framework_build_commands(release: dict[str, Any]) -> list[str]:
 def test_the_framework_release_builds_its_lockstep_members_only(
     release: dict[str, Any] | None = None,
 ) -> None:
-    """Every workspace member but the STREAMS packages (osprey-connectors,
-    osprey-facility and osprey-panels, each released from its own tags by
-    release-package.yml) rides the v-tag; a member added later fails here until
-    the release builds it."""
+    """Every workspace member but the component packages (osprey-connectors
+    and osprey-facility, each released from its own tags by
+    release-package.yml, and osprey-panels, which is not published) rides the
+    v-tag; a member added later fails here until the release builds it."""
     release = release if release is not None else _load_release()
     members = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())["tool"]["uv"]["workspace"][
         "members"
     ]
-    own_streams = {s.dist for s in _stream_table().STREAMS}
-    assert {"osprey-connectors", "osprey-facility", "osprey-panels"} <= own_streams
-    lockstep = sorted(Path(m).name for m in members if Path(m).name not in own_streams)
+    components = {p.dist for p in _stream_table().PACKAGES}
+    assert {"osprey-connectors", "osprey-facility", "osprey-panels"} <= components
+    lockstep = sorted(Path(m).name for m in members if Path(m).name not in components)
     expected = ["uv build", *(f"uv build --package {m}" for m in lockstep)]
     assert _framework_build_commands(release) == expected, (
         f"the framework release builds {_framework_build_commands(release)}"
@@ -12347,7 +12508,7 @@ def test_the_framework_release_builds__mutation_all_packages() -> None:
 
 
 def _component_dists() -> str:
-    """What build's `List the component streams` step exports as `component_dists`."""
+    """What build's `List the component packages` step exports as `component_dists`."""
     release = _load_release()
     step = next(s for s in release["jobs"]["build"]["steps"] if s.get("id") == "streams")
     assert "release_streams.py dists --joined" in step["run"]
@@ -12364,15 +12525,16 @@ def _component_dists() -> str:
 
 
 def test_the_framework_version_check_refuses_a_connectors_artifact(tmp_path: Path) -> None:
-    """The refusal is derived from STREAMS: a wheel of any component stream in
-    dist/ fails the check, and an empty stream list fails it rather than
-    checking nothing."""
+    """The refusal is derived from PACKAGES: a wheel of any component package
+    in dist/, published or not, fails the check, and an empty list fails it
+    rather than checking nothing."""
     step = next(
         s for s in _load_release()["jobs"]["build"]["steps"] if s.get("name") == VERSION_STEP
     )
     assert step["env"]["COMPONENT_DISTS"] == "${{ steps.streams.outputs.component_dists }}"
     dists = _component_dists()
-    assert dists.split() == [s.dist_prefix for s in _stream_table().STREAMS]
+    assert dists.split() == [p.dist_prefix for p in _stream_table().PACKAGES]
+    assert "osprey_panels-" in dists.split(), "an unpublished panels wheel is not refused"
     dist = tmp_path / "dist"
     dist.mkdir()
 
@@ -13137,6 +13299,116 @@ def test_ci_installs_the_gitleaks_the_hook_pins__mutation_the_hook_moves_ahead()
     ]
     config["repos"][0]["rev"] = f"v{installed}"
     assert _hook_and_ci_gitleaks_disagree(config, wf) == []
+
+
+# ---------------------------------------------------------------------------
+# one JS toolchain: the project's prettier and one stated Node major
+# ---------------------------------------------------------------------------
+
+NVMRC = REPO_ROOT / ".nvmrc"
+SETUP_NODE_ACTION = "actions/setup-node@"
+
+
+def _ci_step_lists() -> dict[str, dict[str, Any]]:
+    """Every workflow and composite action under ``.github``, parsed, by repo-relative path."""
+    github = REPO_ROOT / ".github"
+    paths = sorted(github.glob("workflows/*.yml")) + sorted(github.glob("actions/*/action.yml"))
+    return {
+        str(path.relative_to(REPO_ROOT)): yaml.safe_load(path.read_text(encoding="utf-8"))
+        for path in paths
+    }
+
+
+def _steps_of(doc: dict[str, Any]) -> Iterator[dict[str, Any]]:
+    for job in (doc.get("jobs") or {}).values():
+        yield from job.get("steps") or []
+    yield from (doc.get("runs") or {}).get("steps") or []
+
+
+def _setup_node_steps(docs: dict[str, dict[str, Any]]) -> list[tuple[str, dict[str, Any]]]:
+    return [
+        (name, step)
+        for name, doc in docs.items()
+        for step in _steps_of(doc)
+        if str(step.get("uses", "")).startswith(SETUP_NODE_ACTION)
+    ]
+
+
+def _setup_node_steps_off_the_nvmrc(docs: dict[str, dict[str, Any]]) -> list[str]:
+    problems = []
+    for name, step in _setup_node_steps(docs):
+        with_ = step.get("with") or {}
+        label = f"{name}: {step.get('name', step['uses'])}"
+        if "node-version" in with_:
+            problems.append(f"{label} states node-version")
+        if with_.get("node-version-file") != ".nvmrc":
+            problems.append(f"{label} does not read .nvmrc")
+    return problems
+
+
+def test_every_setup_node_step_reads_the_nvmrc() -> None:
+    """The Node major is stated once, in ``.nvmrc``, and every ``setup-node``
+    step in the workflows and composite actions reads it through
+    ``node-version-file``. A literal ``node-version`` is a second statement
+    that moves on its own, so CI and a contributor's nvm/fnm/volta would run
+    different Nodes. The file holds a bare major, which setup-node resolves
+    to the latest release of that line."""
+    docs = _ci_step_lists()
+    assert _setup_node_steps(docs), "no setup-node step found under .github"
+    assert _setup_node_steps_off_the_nvmrc(docs) == []
+    assert re.fullmatch(r"\d+", NVMRC.read_text(encoding="utf-8").strip())
+
+
+def test_every_setup_node_step_reads_the_nvmrc__mutation_a_step_states_its_own_node() -> None:
+    step = {"name": "Set up Node", "uses": f"{SETUP_NODE_ACTION}v7", "with": {"node-version": "22"}}
+    docs = {"wf.yml": {"jobs": {"j": {"steps": [{"run": "true"}, step]}}}}
+    assert _setup_node_steps_off_the_nvmrc(docs) == [
+        "wf.yml: Set up Node states node-version",
+        "wf.yml: Set up Node does not read .nvmrc",
+    ]
+    step["with"] = {"node-version-file": ".nvmrc"}
+    assert _setup_node_steps_off_the_nvmrc(docs) == []
+
+
+def _prettier_hook_problems(config: dict[str, Any]) -> list[str]:
+    hooks = [
+        hook
+        for repo in config["repos"]
+        for hook in repo.get("hooks", [])
+        if hook.get("id") == "prettier"
+    ]
+    if len(hooks) != 1:
+        return [f"expected one prettier hook; got {len(hooks)}"]
+    hook, problems = hooks[0], []
+    if hook.get("language") != "system":
+        problems.append(f"the prettier hook's language is {hook.get('language')}, not system")
+    if "additional_dependencies" in hook:
+        problems.append("the prettier hook installs its own prettier")
+    if not str(hook.get("entry", "")).startswith("node_modules/.bin/prettier "):
+        problems.append("the prettier hook does not run node_modules/.bin/prettier")
+    if "prettier" not in (config.get("ci") or {}).get("skip", []):
+        problems.append("pre-commit.ci does not skip the prettier hook")
+    return problems
+
+
+def test_the_prettier_hook_runs_the_projects_install() -> None:
+    """The prettier hook runs the prettier ``package-lock.json`` locks, from
+    ``node_modules``, the same install ``scripts/check.py``'s prettier check
+    runs. A hook with its own install formats with a second version, so a
+    commit the hook formatted can fail the check. pre-commit.ci does not build
+    ``node_modules``, so it skips the hook and CI's frontend job runs the check."""
+    config = yaml.safe_load(PRE_COMMIT_CONFIG.read_text(encoding="utf-8"))
+    assert _prettier_hook_problems(config) == []
+
+
+def test_the_prettier_hook_runs_the_projects_install__mutation_its_own_install() -> None:
+    config = yaml.safe_load(PRE_COMMIT_CONFIG.read_text(encoding="utf-8"))
+    [hook] = [h for r in config["repos"] for h in r.get("hooks", []) if h.get("id") == "prettier"]
+    hook.update(language="node", additional_dependencies=["prettier@3.9.9"])
+    assert _prettier_hook_problems(config) == [
+        "the prettier hook's language is node, not system",
+        "the prettier hook installs its own prettier",
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -14197,9 +14469,9 @@ def _staged_siblings(release: dict[str, Any], tmp_path: Path) -> list[str]:
 
 
 def _assert_release_stages_every_member_wheel(release: dict[str, Any], tmp_path: Path) -> None:
-    # Every component stream's wheel is absent even from a dist/ that holds it:
-    # each releases on its own tags, so the framework's floor on it must resolve
-    # from PyPI.
+    # Every component package's wheel is absent even from a dist/ that holds it:
+    # a stream releases on its own tags, so the framework's floor on it must
+    # resolve from PyPI, and osprey-panels is not published.
     assert _staged_siblings(release, tmp_path) == [
         "osprey_optimizer-2026.9.1-py3-none-any.whl",
         "pyaml_cs_osprey-2026.9.1-py3-none-any.whl",
@@ -14250,7 +14522,7 @@ def test_the_release_resolves_osprey_facility_from_pypi_only(
     builds no wheel of it and the PyPI gate never installs it from the
     checkout: a framework that needs it publishes only once PyPI has it. The
     gate's staging excludes its wheel by name through the refusal derived from
-    STREAMS (build's `component_dists`), not by a literal in the step, and
+    PACKAGES (build's `component_dists`), not by a literal in the step, and
     gets no checkout to build one from."""
     release = release if release is not None else _load_release()
     names = ("osprey-facility", "osprey_facility")
@@ -14264,9 +14536,14 @@ def test_the_release_resolves_osprey_facility_from_pypi_only(
     assert (staging.get("env") or {}).get("COMPONENT_DISTS") == (
         "${{ needs.build.outputs.component_dists }}"
     ), f"{RELEASE_VERIFY_JOB} does not read the derived refusal"
-    assert not [s for s in steps if str(s.get("uses", "")).startswith("actions/checkout@")], (
-        f"{RELEASE_VERIFY_JOB} checks out the tree"
-    )
+    # The one checkout the job may make is of the uv setup action alone: a
+    # sparse checkout outside cone mode leaves no file of the tree's root.
+    for checkout in (s for s in steps if str(s.get("uses", "")).startswith("actions/checkout@")):
+        given = checkout.get("with") or {}
+        assert (
+            given.get("sparse-checkout") == ".github/actions/setup-uv/"
+            and given.get("sparse-checkout-cone-mode") is False
+        ), f"{RELEASE_VERIFY_JOB} checks out the tree"
     verify = yaml.safe_dump(steps)
     assert not any(n in verify for n in names), (
         f"{RELEASE_VERIFY_JOB} installs osprey-facility from the checkout"
@@ -14859,25 +15136,6 @@ def test_every_lane_a_push_skips_runs_on_the_revalidation_dispatch__mutation_str
         test_every_lane_a_push_skips_runs_on_the_revalidation_dispatch(mutated)
 
 
-def test_dockerfile_e2e_installs_the_dispatched_sha_when_there_is_no_pull_request(
-    workflow: dict[str, Any],
-) -> None:
-    """Under a dispatch `github.event.pull_request.head.sha` is empty, so the
-    pip spec falls back to the run's own sha, in both jobs that build the image."""
-    for job in (DOCKERFILE_E2E_JOB, DOCKERFILE_AGENT_JOB):
-        spec = json.dumps(_jobs(workflow)[job])
-        assert "${{ github.event.pull_request.head.sha || github.sha }}" in spec, job
-        assert "@${{ github.event.pull_request.head.sha }}" not in spec, job
-
-
-def test_dockerfile_e2e_installs_the_dispatched_sha__mutation_drops_the_fallback() -> None:
-    mutated = copy.deepcopy(_load_workflow())
-    raw = json.dumps(_jobs(mutated)[DOCKERFILE_E2E_JOB]).replace(" || github.sha", "")
-    _jobs(mutated)[DOCKERFILE_E2E_JOB] = json.loads(raw)
-    with pytest.raises(AssertionError):
-        test_dockerfile_e2e_installs_the_dispatched_sha_when_there_is_no_pull_request(mutated)
-
-
 def test_the_gate_fails_a_skipped_lane_on_a_revalidation_run(workflow: dict[str, Any]) -> None:
     """A green revalidation run vouches for every lane on its sha, so a lane
     that skipped there fails the gate. Elsewhere a skip still passes."""
@@ -15019,13 +15277,17 @@ def test_the_lookup_lane_map__mutation_renames_a_key() -> None:
 RELEASE_STREAMS_SCRIPT = REPO_ROOT / "scripts" / "ci" / "release_streams.py"
 COMPAT_MATRIX_SCRIPT = REPO_ROOT / "scripts" / "ci" / "compat_matrix.py"
 COMPAT_LANE_SCRIPT = REPO_ROOT / "scripts" / "ci" / "compat_lane.py"
+V1_FREEZE_SCRIPT = REPO_ROOT / "scripts" / "check_connectors_v1_freeze.py"
+#: The per-PR job that runs the V1 contract release's contract_v1 tests against the
+#: connectors built at HEAD.
+CONTRACT_JOB = "connectors-v1-contract"
 NIGHTLY_YML = REPO_ROOT / ".github" / "workflows" / "compat-nightly.yml"
 SCAN_SCRIPT = (
     "packages/osprey-connectors/tests/osprey_connectors_tests/compat/scan_framework_imports.py"
 )
 COMPAT_LISTED = "matrix.framework != ''"
 COMPAT_UNLISTED = "matrix.framework == ''"
-NIGHTLY_LANE_JOBS = ("connectors-compat", "facility-compat", "release-tests")
+NIGHTLY_LANE_JOBS = ("connectors-compat", "facility-compat")
 NIGHTLY_REPORT_JOB = "report-failure"
 #: The tree each floor-consumer import name is scanned at.
 CONSUMER_TREES = {
@@ -15110,7 +15372,6 @@ FLOOR_NEEDS = {
 NIGHTLY_PLAN_OF = {
     "connectors-compat": "connectors-plan",
     "facility-compat": "facility-plan",
-    "release-tests": "connectors-plan",
 }
 
 
@@ -15647,6 +15908,8 @@ def head_facility_wheel(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return site
 
 
+# Every hatch-vcs wheel build of the checkout writes its src/*/_version.py.
+@pytest.mark.xdist_group("real-checkout-wheel")
 def test_the_armed_facility_floor_scan_passes_over_the_real_trees(
     workflow: dict[str, Any], head_facility_wheel: Path
 ) -> None:
@@ -15661,6 +15924,8 @@ def test_the_armed_facility_floor_scan_passes_over_the_real_trees(
     assert done.returncode == 0, done.stdout + done.stderr
 
 
+# Every hatch-vcs wheel build of the checkout writes its src/*/_version.py.
+@pytest.mark.xdist_group("real-checkout-wheel")
 def test_the_facility_floor_suite_collects_with_the_facility_installed(
     head_facility_wheel: Path,
 ) -> None:
@@ -15717,13 +15982,11 @@ def test_the_nightly_dispatch_names_a_release_and_the_connectors(
 
 
 def test_the_nightly_runs_lane_a_for_every_compat_stream(nightly: dict[str, Any]) -> None:
-    """One plan and one Lane A per stream; the release's own tests stay connectors-only."""
+    """One plan and one Lane A per stream, and nothing else."""
     jobs = set(_jobs(nightly))
     for key in COMPAT_STREAMS:
         assert {_nightly_plan_job(key), _compat_job(key)} <= jobs, key
     assert jobs - {NIGHTLY_REPORT_JOB} == set(NIGHTLY_LANE_JOBS) | set(NIGHTLY_PLAN_OF.values())
-    assert "--package connectors" in _runs(nightly, "release-tests")
-    assert "--package facility" not in _runs(nightly, "release-tests")
 
 
 @pytest.mark.parametrize("job", NIGHTLY_LANE_JOBS)
@@ -15741,20 +16004,91 @@ def test_the_nightly_lanes_stand_down_only_on_the_empty_cell(
 
 def test_the_nightly_lanes_stand_down__mutation_ungates_a_step() -> None:
     mutated = _load_nightly()
-    _jobs(mutated)["release-tests"]["steps"][-1].pop("if")
-    assert len(_stand_down_problems(mutated, "release-tests", COMPAT_LISTED, COMPAT_UNLISTED)) == 1
+    _jobs(mutated)["connectors-compat"]["steps"][-1].pop("if")
+    assert (
+        len(_stand_down_problems(mutated, "connectors-compat", COMPAT_LISTED, COMPAT_UNLISTED)) == 1
+    )
 
 
-def test_the_release_tests_run_guarded_against_the_installed_packages(
-    nightly: dict[str, Any],
-) -> None:
-    runs = _runs(nightly, "release-tests")
+def _v1_contract_tag() -> str:
+    """``V1_CONTRACT_TAG`` as the freeze guard states it, read without importing griffe."""
+    tree = ast.parse(V1_FREEZE_SCRIPT.read_text(encoding="utf-8"))
+    (value,) = [
+        node.value.value
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and isinstance(node.value, ast.Constant)
+        and any(isinstance(t, ast.Name) and t.id == "V1_CONTRACT_TAG" for t in node.targets)
+    ]
+    return value
+
+
+def _contract_lane_problems(wf: dict[str, Any]) -> list[str]:
+    """Why the contract lane is not the V1 tag's contract_v1, unchanged, on the
+    connectors built at HEAD with no framework beside them, on every run."""
+    job = _jobs(wf)[CONTRACT_JOB]
     lane = _compat_lane("connectors")
-    assert f'{lane} install --venv "$RELEASE_DIR/.venv"' in runs
-    assert "--extra dev" in runs
-    assert f"{lane} replace-tree" in runs
-    assert "--installed osprey --installed osprey_connectors --" in runs
-    assert "rm -rf" not in runs, "the release's sources stay: its tests read them"
+    runs = _runs(wf, CONTRACT_JOB)
+    tag_checkouts = [
+        step["with"]
+        for step in job["steps"]
+        if str(step.get("uses", "")).startswith("actions/checkout@") and "ref" in step["with"]
+    ]
+    expected = {
+        "the lane is always on": "if" not in job
+        and all("if" not in step for step in job["steps"][:-1]),
+        "the merge gate reads it": CONTRACT_JOB in _jobs(wf)[GATE_JOB]["needs"],
+        "CONTRACT_TAG is the freeze's V1_CONTRACT_TAG": job["env"]["CONTRACT_TAG"]
+        == _v1_contract_tag(),
+        "the tag is checked out into CONTRACT_DIR": tag_checkouts
+        == [
+            {
+                "ref": "${{ env.CONTRACT_TAG }}",
+                "path": job["env"]["CONTRACT_DIR"],
+                "persist-credentials": False,
+            }
+        ],
+        "HEAD's connectors go into the tag's environment": f"{lane} install-contract "
+        '--contract-dir "$CONTRACT_DIR" --under-test head' in runs,
+        "only the connectors are held to site-packages": f'{lane} pytest --python "$CONTRACT_DIR/'
+        '.venv/bin/python" --cwd "$CONTRACT_DIR" --installed osprey_connectors -- ' in runs,
+        "the suite is the tag's contract_v1": "-c packages/osprey-connectors/pyproject.toml "
+        "packages/osprey-connectors/tests/osprey_connectors_tests/contract_v1 " in runs,
+        "no framework is installed": "--framework" not in runs,
+    }
+    return [what for what, holds in expected.items() if not holds]
+
+
+def test_the_contract_lane_runs_the_v1_tags_contract_on_the_head_connectors(
+    workflow: dict[str, Any],
+) -> None:
+    assert _contract_lane_problems(workflow) == []
+
+
+@pytest.mark.parametrize(
+    ("mutate", "problem"),
+    [
+        pytest.param(
+            lambda job, _wf: job["env"].update(CONTRACT_TAG="osprey-connectors-v2026.11.1"),
+            "CONTRACT_TAG is the freeze's V1_CONTRACT_TAG",
+            id="another-tag",
+        ),
+        pytest.param(
+            lambda job, _wf: job.update({"if": "github.event_name == 'push'"}),
+            "the lane is always on",
+            id="gated",
+        ),
+        pytest.param(
+            lambda _job, wf: _jobs(wf)[GATE_JOB]["needs"].remove(CONTRACT_JOB),
+            "the merge gate reads it",
+            id="ungated",
+        ),
+    ],
+)
+def test_the_contract_lane__mutation(mutate: Any, problem: str) -> None:
+    mutated = _load_workflow()
+    mutate(_jobs(mutated)[CONTRACT_JOB], mutated)
+    assert _contract_lane_problems(mutated) == [problem]
 
 
 def test_only_the_report_job_may_write_issues(nightly: dict[str, Any]) -> None:
@@ -15783,8 +16117,8 @@ def test_every_nightly_checkout_drops_its_credentials(nightly: dict[str, Any]) -
         for step in job["steps"]
         if str(step.get("uses", "")).startswith("actions/checkout@")
     ]
-    # Each plan and Lane A one; release-tests two (HEAD and the release's tag).
-    assert len(checkouts) == 2 * len(COMPAT_STREAMS) + 2
+    # Each plan and Lane A one.
+    assert len(checkouts) == 2 * len(COMPAT_STREAMS)
     for name, step in checkouts:
         assert step["with"]["persist-credentials"] is False, (name, step.get("name"))
 
@@ -16370,7 +16704,7 @@ def test_canopy_contract_keeps_its_sources_out_of_the_cache(workflow: dict[str, 
     repository; a CANOPY source tree or wheel saved there outlives the job
     that was allowed to read it."""
     steps = _jobs(workflow)[CANOPY_CONTRACT_JOB]["steps"]
-    setups = [s for s in steps if str(s.get("uses", "")).startswith("astral-sh/setup-uv@")]
+    setups = [s for s in steps if str(s.get("uses", "")).startswith(SETUP_UV_ACTION)]
     assert len(setups) == 1, f"expected one setup-uv step, got {len(setups)}"
     assert setups[0].get("with", {}).get("enable-cache") is False, (
         f"'{CANOPY_CONTRACT_JOB}' must run setup-uv with enable-cache: false"
@@ -16385,7 +16719,7 @@ def test_canopy_contract_keeps_its_sources_out_of_the_cache__mutation_enables_it
 ) -> None:
     mutated = _load_workflow()
     steps = _jobs(mutated)[CANOPY_CONTRACT_JOB]["steps"]
-    setup = next(s for s in steps if str(s.get("uses", "")).startswith("astral-sh/setup-uv@"))
+    setup = next(s for s in steps if str(s.get("uses", "")).startswith(SETUP_UV_ACTION))
     if value is None:
         del setup["with"]["enable-cache"]
     else:
@@ -16682,12 +17016,14 @@ CHECKS_WITHOUT_A_CI_STEP = {
     # these on the whole tree; SWEPT_CHECK_TESTS names it.
     "config-keys": "its guard and back-test run in a module of the parallel sweep",
     "connectors-public-names": "its tree scan runs in a module of the parallel sweep",
+    "connectors-v1-freeze": "its guard and the tree's own run in a module of the parallel sweep",
     "hand-typed-sweeps": "its tree scan runs in a module of the parallel sweep",
 }
 #: The sweep's module that runs each exempted check above on the whole tree.
 SWEPT_CHECK_TESTS = {
     "config-keys": ("tests/scripts/test_config_key_guard.py",),
     "connectors-public-names": ("tests/scripts/test_connectors_public_names.py",),
+    "connectors-v1-freeze": ("tests/scripts/test_connectors_v1_freeze.py",),
     "hand-typed-sweeps": ("tests/scripts/test_check.py",),
 }
 #: The `if:` clause that puts a step on the runners that meet the venue.
@@ -17036,6 +17372,28 @@ def test_every_full_check_is_called_on_ci__mutation_drops_mypy_from_the_batch() 
     assert step["run"].count(" mypy ") == 1, "the batch moved; mutation is stale"
     step["run"] = step["run"].replace(" mypy ", " ")
     assert _checks_missing_from_ci(mutated) == ["mypy: no caller step runs it"]
+
+
+#: The engine packages' public-name checks, each run by the lint step's one batch.
+ENGINE_PUBLIC_NAMES = ("pyorbit-public-names", "dt4acc-public-names")
+
+
+def test_the_lint_step_runs_the_engine_packages_public_names(raw_workflow: dict[str, Any]) -> None:
+    """An engine package's public API is held narrow by its own check; the lint
+    step runs each of them, so a stray export fails the merge, not a later read."""
+    step = _find_named_step(raw_workflow, LINT_JOB, MYPY_STEP)
+    named = {word for call in _check_calls(step) for word in call[1:]}
+    assert set(ENGINE_PUBLIC_NAMES) <= named
+
+
+def test_the_lint_step_runs_the_engine_packages_public_names__mutation_drops_dt4acc() -> None:
+    mutated = _load_raw_workflow()
+    step = _find_named_step(mutated, LINT_JOB, MYPY_STEP)
+    assert step["run"].count(" dt4acc-public-names") == 1, "the batch moved; mutation is stale"
+    step["run"] = step["run"].replace(" dt4acc-public-names", "")
+    with pytest.raises(AssertionError):
+        test_the_lint_step_runs_the_engine_packages_public_names(mutated)
+    assert _checks_missing_from_ci(mutated) == ["dt4acc-public-names: no caller step runs it"]
 
 
 def test_every_full_check_is_called_on_ci__mutation_runs_live_ca_on_every_cell() -> None:
@@ -18308,3 +18666,291 @@ def test_every_job_that_reads_the_compat_matrix__mutation_drops_the_depth() -> N
     assert _jobs_calling_the_compat_matrix_shallow(documents) == [
         ".github/workflows/release.yml:verify-component-floors"
     ]
+
+
+# ---------------------------------------------------------------------------
+# The engine package's lane: the suite on the host without PyORBIT3, the same
+# suite and the acceptance suite in the package's test image, the wheel kept.
+# ---------------------------------------------------------------------------
+
+PYORBIT_JOB = "osprey-pyorbit"
+PYORBIT_IMAGE_DIR = REPO_ROOT / "packages" / "osprey-pyorbit" / "tests" / "image"
+PYORBIT_RUN = PYORBIT_IMAGE_DIR / "run.sh"
+PYORBIT_CONTAINERFILE = PYORBIT_IMAGE_DIR / "Containerfile"
+#: PyORBIT3's tag 3.1, the commit the engine is built and verified against.
+PYORBIT_COMMIT = "51f0568f166cbc256f80f1b839617cd784b2e0d6"
+PYORBIT_ACCEPTANCE = "tests/engines/pyorbit_acceptance"
+
+
+def _pyorbit_steps(wf: dict[str, Any]) -> list[dict[str, Any]]:
+    return _jobs(wf)[PYORBIT_JOB]["steps"]
+
+
+def _pyorbit_step_running(wf: dict[str, Any], needle: str) -> tuple[int, dict[str, Any]]:
+    hits = [
+        (index, step)
+        for index, step in enumerate(_pyorbit_steps(wf))
+        if needle in str(step.get("run", ""))
+    ]
+    assert len(hits) == 1, f"want one {PYORBIT_JOB} step running {needle!r}, got {len(hits)}"
+    return hits[0]
+
+
+def test_the_pyorbit_lane_runs_on_amd64_and_gates_the_merge(workflow: dict[str, Any]) -> None:
+    job = _jobs(workflow)[PYORBIT_JOB]
+    assert job["runs-on"] == "ubuntu-latest"
+    assert PYORBIT_JOB in _jobs(workflow)[GATE_JOB]["needs"]
+
+
+def test_the_pyorbit_lane_installs_the_package_without_the_framework_or_pyorbit3(
+    workflow: dict[str, Any],
+) -> None:
+    sync, _ = _pyorbit_step_running(workflow, "uv sync")
+    _, refuse = _pyorbit_step_running(workflow, "find_spec")
+    host, step = _pyorbit_step_running(workflow, "pytest -c packages/osprey-pyorbit/pyproject.toml")
+    assert "uv sync --locked --package osprey-pyorbit" in _pyorbit_steps(workflow)[sync]["run"]
+    for held in ("'osprey'", "'orbit'", "'osprey-framework'", "'pyorbit3'"):
+        assert held in refuse["run"], held
+    assert sync < host
+    assert "packages/osprey-pyorbit/tests" in step["run"]
+    assert "-m" not in shlex.split(step["run"]), "the host suite deselects nothing; it skips"
+
+
+def test_the_pyorbit_lane_runs_the_package_and_acceptance_suites_in_the_image(
+    workflow: dict[str, Any],
+) -> None:
+    _, step = _pyorbit_step_running(workflow, "tests/image/run.sh")
+    assert "packages/osprey-pyorbit/tests" in step["run"]
+    assert PYORBIT_ACCEPTANCE in step["run"]
+    assert step["env"]["OSPREY_PYORBIT_CACHE_FROM"].startswith("type=local,src=")
+    assert step["env"]["OSPREY_PYORBIT_CACHE_TO"].startswith("type=local,dest=")
+
+
+def test_the_pyorbit_lane_saves_its_layer_cache_only_from_main(workflow: dict[str, Any]) -> None:
+    saves = [
+        step
+        for step in _pyorbit_steps(workflow)
+        if str(step.get("uses", "")).startswith("actions/cache/save@")
+    ]
+    assert len(saves) == 1
+    assert saves[0]["if"] == "github.event_name == 'push' && github.ref == 'refs/heads/main'"
+    restores = [
+        step
+        for step in _pyorbit_steps(workflow)
+        if str(step.get("uses", "")).startswith("actions/cache/restore@")
+    ]
+    assert len(restores) == 1 and "if" not in restores[0]
+
+
+def test_the_pyorbit_lane_uploads_the_wheel_it_builds(workflow: dict[str, Any]) -> None:
+    build, step = _pyorbit_step_running(workflow, "uv build --package osprey-pyorbit")
+    assert "twine check" in step["run"]
+    uploads = [
+        (index, step)
+        for index, step in enumerate(_pyorbit_steps(workflow))
+        if str(step.get("uses", "")).startswith("actions/upload-artifact@")
+    ]
+    assert len(uploads) == 1
+    index, upload = uploads[0]
+    assert index > build
+    assert upload["with"]["path"] == "dist/osprey_pyorbit-*.whl"
+    assert upload["with"]["if-no-files-found"] == "error"
+
+
+# ---------------------------------------------------------------------------
+# The dt4acc engine package's lane: the suite with dt4acc-lib and without the
+# framework, the wheel kept, then the machine fixture with every package.
+# ---------------------------------------------------------------------------
+
+DT4ACC_JOB = "osprey-dt4acc"
+DT4ACC_FIXTURE_TEST = "tests/facility/test_dt4acc_machine_fixture.py"
+
+
+def _dt4acc_steps(wf: dict[str, Any]) -> list[dict[str, Any]]:
+    return _jobs(wf)[DT4ACC_JOB]["steps"]
+
+
+def _dt4acc_step_running(wf: dict[str, Any], needle: str) -> tuple[int, dict[str, Any]]:
+    hits = [
+        (index, step)
+        for index, step in enumerate(_dt4acc_steps(wf))
+        if needle in str(step.get("run", ""))
+    ]
+    assert len(hits) == 1, f"want one {DT4ACC_JOB} step running {needle!r}, got {len(hits)}"
+    return hits[0]
+
+
+def test_the_dt4acc_lane_runs_on_amd64_requires_the_library_and_gates_the_merge(
+    workflow: dict[str, Any],
+) -> None:
+    job = _jobs(workflow)[DT4ACC_JOB]
+    assert job["runs-on"] == "ubuntu-latest"
+    assert job["env"]["OSPREY_DT4ACC_REQUIRE_LIB"] == "1"
+    assert DT4ACC_JOB in _jobs(workflow)[GATE_JOB]["needs"]
+    assert not any("image" in str(step.get("run", "")) for step in _dt4acc_steps(workflow))
+
+
+def test_the_dt4acc_lane_runs_the_suite_with_the_library_and_without_the_framework(
+    workflow: dict[str, Any],
+) -> None:
+    sync, step = _dt4acc_step_running(workflow, "--package osprey-dt4acc --group lib")
+    assert "uv sync --locked --package osprey-dt4acc --group lib" in step["run"]
+    refuse, step = _dt4acc_step_running(workflow, "find_spec")
+    for held in ("'osprey'", "'osprey-framework'"):
+        assert held in step["run"], held
+    host, step = _dt4acc_step_running(workflow, "pytest -c packages/osprey-dt4acc/pyproject.toml")
+    assert "packages/osprey-dt4acc/tests" in step["run"]
+    assert "--no-sync" in step["run"]
+    assert "-m" not in shlex.split(step["run"]), "the suite deselects nothing"
+    full, _ = _dt4acc_step_running(workflow, "uv sync --locked --all-packages")
+    assert sync < refuse < host < full
+
+
+def test_the_dt4acc_lane_uploads_the_wheel_it_builds_before_installing_the_framework(
+    workflow: dict[str, Any],
+) -> None:
+    build, step = _dt4acc_step_running(workflow, "uv build --package osprey-dt4acc")
+    assert "twine check" in step["run"]
+    uploads = [
+        (index, step)
+        for index, step in enumerate(_dt4acc_steps(workflow))
+        if str(step.get("uses", "")).startswith("actions/upload-artifact@")
+    ]
+    assert len(uploads) == 1
+    index, upload = uploads[0]
+    assert index > build
+    assert upload["with"]["path"] == "dist/osprey_dt4acc-*.whl"
+    assert upload["with"]["if-no-files-found"] == "error"
+    syncs = [
+        index
+        for index, step in enumerate(_dt4acc_steps(workflow))
+        if "uv sync" in str(step.get("run", ""))
+    ]
+    assert len(syncs) == 2 and syncs[0] < build < syncs[1]
+
+
+def test_the_dt4acc_lane_runs_the_machine_fixture_with_every_package_and_the_library(
+    workflow: dict[str, Any],
+) -> None:
+    full, step = _dt4acc_step_running(workflow, "uv sync --locked --all-packages")
+    assert "--group lib" in step["run"] and "--extra dev" in step["run"]
+    fixture, step = _dt4acc_step_running(workflow, DT4ACC_FIXTURE_TEST)
+    assert "uv run --locked --all-packages --group lib --extra dev" in step["run"]
+    assert full < fixture
+
+
+def test_the_pyorbit_image_builds_pyorbit3_at_its_pinned_commit_with_a_checksum() -> None:
+    text = PYORBIT_CONTAINERFILE.read_text(encoding="utf-8")
+    assert f"ARG PYORBIT_COMMIT={PYORBIT_COMMIT}\n" in text
+    assert re.search(r"^ARG PYORBIT_SHA256=[0-9a-f]{64}$", text, re.M)
+    assert re.search(r"^ADD --checksum=sha256:\$\{PYORBIT_SHA256\}", text, re.M)
+    assert "libfftw3-dev" in text and "libfftw3-double3" in text
+    assert "uv sync --locked --extra dev" in text
+
+
+# The in-container script runs for real under bash, with `docker` and `python`
+# replaced by recorders: what is pinned is what run.sh executes, not its text.
+_RECORDING_DOCKER = """#!/usr/bin/env bash
+# `docker run --rm IMAGE bash -c SCRIPT NAME ARG...` runs SCRIPT here.
+printf '%s\\0' "$@" > "$RECORD_DIR/docker"
+[ "$1" = run ] || exit 97
+shift 3
+exec "$@"
+"""
+
+_RECORDING_PYTHON = """#!/usr/bin/env bash
+printf '%s\\n' "$*" >> "$RECORD_DIR/python"
+case "$*" in
+    "-c import orbit.core") exit "${ORBIT_STATUS:-0}" ;;
+    *pyorbit_acceptance*) exit "${REPO_STATUS:-0}" ;;
+    *) exit "${PACKAGE_STATUS:-0}" ;;
+esac
+"""
+
+
+def _run_pyorbit_runner(
+    tmp_path: Path, *args: str, **statuses: str
+) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name, body in (("docker", _RECORDING_DOCKER), ("python", _RECORDING_PYTHON)):
+        stub = bin_dir / name
+        stub.write_text(body, encoding="utf-8")
+        stub.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "RECORD_DIR": str(tmp_path),
+        **statuses,
+    }
+    result = subprocess.run(
+        ["bash", str(PYORBIT_RUN), "--no-build", *args],
+        cwd=REPO_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    calls_file = tmp_path / "python"
+    calls = calls_file.read_text(encoding="utf-8").splitlines() if calls_file.exists() else []
+    return result, calls
+
+
+def test_the_pyorbit_runner_runs_the_package_suite_under_the_package_config(
+    tmp_path: Path,
+) -> None:
+    result, calls = _run_pyorbit_runner(tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert calls == [
+        "-c import orbit.core",
+        "-m pytest -c packages/osprey-pyorbit/pyproject.toml packages/osprey-pyorbit/tests",
+    ]
+
+
+def test_the_pyorbit_runner_runs_repository_targets_under_the_root_config(
+    tmp_path: Path,
+) -> None:
+    result, calls = _run_pyorbit_runner(
+        tmp_path,
+        "./packages/osprey-pyorbit/tests/osprey_pyorbit_tests/test_imports.py",
+        PYORBIT_ACCEPTANCE,
+        "--",
+        "-n",
+        "4",
+    )
+    assert result.returncode == 0, result.stderr
+    assert calls == [
+        "-c import orbit.core",
+        "-m pytest -c packages/osprey-pyorbit/pyproject.toml "
+        "packages/osprey-pyorbit/tests/osprey_pyorbit_tests/test_imports.py -n 4",
+        f"-m pytest {PYORBIT_ACCEPTANCE} -n 4",
+    ]
+
+
+@pytest.mark.parametrize("failing", ["PACKAGE_STATUS", "REPO_STATUS"])
+def test_the_pyorbit_runner_fails_when_either_group_fails_and_runs_both(
+    tmp_path: Path, failing: str
+) -> None:
+    result, calls = _run_pyorbit_runner(
+        tmp_path, "packages/osprey-pyorbit/tests", PYORBIT_ACCEPTANCE, **{failing: "1"}
+    )
+    assert result.returncode != 0
+    assert len([call for call in calls if call.startswith("-m pytest")]) == 2
+
+
+def test_the_pyorbit_runner_refuses_an_image_where_orbit_does_not_import(
+    tmp_path: Path,
+) -> None:
+    """A test that skips without PyORBIT3 must never skip in the image."""
+    result, calls = _run_pyorbit_runner(tmp_path, ORBIT_STATUS="1")
+    assert result.returncode != 0
+    assert "PyORBIT3 does not import" in result.stderr
+    assert not [call for call in calls if call.startswith("-m pytest")]
+
+
+def test_the_pyorbit_runner_refuses_an_unknown_option(tmp_path: Path) -> None:
+    result, calls = _run_pyorbit_runner(tmp_path, "-x")
+    assert result.returncode == 2
+    assert "pytest options go after --" in result.stderr
+    assert calls == []

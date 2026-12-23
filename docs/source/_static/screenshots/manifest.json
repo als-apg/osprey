@@ -29,6 +29,11 @@
     "kind": "static",
     "osprey_version": "2026.9.0b3.post6981+gce771a4c5.d20261111"
   },
+  "lattice_panel": {
+    "captured_utc": "2026-11-10T22:20:48.579669+00:00",
+    "kind": "static",
+    "osprey_version": "2026.9.0b3.post6849+gc2c5062ce.d20261110"
+  },
   "multi_user_landing": {
     "captured_utc": "2026-11-11T16:54:14.780352+00:00",
     "kind": "static",
@@ -43,6 +48,11 @@
     "captured_utc": "2026-11-11T16:53:48.719524+00:00",
     "kind": "static",
     "osprey_version": "2026.9.0b3.post6981+gce771a4c5.d20261111"
+  },
+  "settings_frame": {
+    "captured_utc": "2026-12-17T16:31:41.534293+00:00",
+    "kind": "static",
+    "osprey_version": "2026.11.1.post1590+g435c03e9b.d20261217"
   },
   "sign_in": {
     "captured_utc": "2026-11-11T16:54:16.456070+00:00",

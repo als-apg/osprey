@@ -10,12 +10,12 @@ in-process; with it, it reads an existing one, such as the
 
 Inputs, all read through the simulator view's reader:
 
-* ``scenarios.json`` -- the scenario's polarity faults;
-* ``variables.json`` -- the faulted model's deck, settings and wiring;
-* ``seeds.json`` -- each monitor's absolute noise;
+* ``scenarios.json`` -- the scenario's polarity errors;
+* ``variables.json`` -- that model's deck, settings and wiring;
+* ``behaviours.json`` -- each monitor's absolute noise;
 * ``decks/<model>.json`` -- the lattice the model solves.
 
-Output: ``<FACILITY_DIR>/scenarios/bpm-polarity/plots/corrector_bump_test.png``,
+Output: ``<FACILITY_DIR>/simulation/scenarios/bpm-polarity/plots/corrector_bump_test.png``,
 each monitor's reading against a kick of the corrector upstream of the reversed
 monitor, over the monitors of the lattice segment holding it. Model slopes come
 from the model's closed-orbit response through its wiring and calibration; the
@@ -43,6 +43,7 @@ from typing import Any
 import numpy as np
 
 from osprey_connectors.simulation.view import VIEW_RELPATH, Binding, SimulatorView
+from osprey_facility import source_tree
 from osprey_facility.records import FacilityRecords
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -131,10 +132,10 @@ def bump_test(view: SimulatorView, scenario: str = SCENARIO) -> BumpTest:
     reversed_by_model = {
         model: {
             address: -1
-            for address, fault in (faults.get("writes") or {}).items()
-            if fault.get("polarity") == -1
+            for address, error in (errors.get("targets") or {}).items()
+            if error.get("polarity") == -1
         }
-        for model, faults in (entry.get("faults") or {}).items()
+        for model, errors in (entry.get("errors") or {}).items()
     }
     reversed_by_model = {model: found for model, found in reversed_by_model.items() if found}
     if len(reversed_by_model) != 1:
@@ -148,7 +149,7 @@ def bump_test(view: SimulatorView, scenario: str = SCENARIO) -> BumpTest:
         raise ValueError(f"{model_name} names no deck")
     deck = model.deck
     settings = model.settings
-    wiring = [binding.record for binding in model.bindings]
+    wiring = list(model.wiring)
     by_address = {binding.address: binding for binding in model.bindings}
 
     lattice = at.load_lattice(str(deck))
@@ -215,7 +216,7 @@ def bump_test(view: SimulatorView, scenario: str = SCENARIO) -> BumpTest:
             )
         metres = METRES_PER_UNIT[unit]
         slope = float(matrix[rows.index(monitor), 0] / rad_per_unit) * metres  # m/rad == um/urad
-        noise = (view.seed(monitor) or {}).get("noise") or {}
+        noise = (view.behaviour(monitor) or {}).get("noise") or {}
         if "relative" in noise:
             raise ValueError(f"{monitor} carries relative noise; the picture needs absolute")
         noise_um = float(noise.get("absolute", 0.0)) * metres * 1e6
@@ -272,7 +273,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--simulator", type=Path, default=None, metavar="VIEW_DIR")
     args = parser.parse_args(argv)
     facility_dir: Path = args.facility_dir
-    path = facility_dir / "scenarios" / SCENARIO / PICTURE
+    path = facility_dir / source_tree.keyed_dir("scenarios", SCENARIO) / PICTURE
     if args.simulator is not None:
         draw_bump_test(bump_test(SimulatorView.open(args.simulator)), path)
     else:

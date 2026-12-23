@@ -1,0 +1,29 @@
+- A kind the model's measurement file does not allow is refused, naming the group or instrument it needs.
+
+### Step sizes
+
+- Each step comes from the model's measurement file, under the step key its kind lists above.
+- The tool shrinks a step until no setpoint's largest single write exceeds half its `max_step` in `data/facility/limits.yaml`; the result names the setpoint that bounded it in `delta_limited_by` (`rf_limited_by` for the RF).
+- A setpoint with no `max_step` in limits.yaml is stepped by the measurement file's value.
+
+### A group stepped as one knob
+
+- `by: group` moves every magnet of the group by the same integrated strength, once, from its present setting. Group stepping is unipolar: an omitted modulation is unipolar, and `modulation: bipolar` is refused.
+- The group step is sized so the tune or chromaticity moves no more than under the strongest single-magnet step of the view's `trm.json` or `crm.json`, and no magnet moves by more than one magnet's step; then each member is held to half its `max_step`.
+- `delta_basis` says what sized it: `tune excursion`, `chromaticity excursion`, `magnet step` or `max_step`.
+- The group column is per unit integrated strength: the sum of its members' magnet-by-magnet columns.
+- `crm` by group needs the view's `crm.json`, written whenever every member of the sextupole group has a modelled column; a group with an unmodelled member has none and refuses it.
+
+### Bipolar or unipolar
+
+- Bipolar is the default. The MATLAB Middle Layer measures tune and chromaticity responses unipolar because of magnet hysteresis: choose `unipolar` when a magnet must approach its setting from one side.
+
+### The result
+
+- `rows` and `columns` name each reading and each stepped setpoint by its address and device id; `deltas` gives each step by address, or by array name for a group.
+- The matrix is in the file `data_file` names and in the artifact `artifact_id` names; the result carries its `shape`, never the matrix.
+- A result with `completed` false stopped part-way: report every entry of `moved` (address, device, value before the call) to the operator. `restored` lists the addresses written back to that value; say so for each, and that every other one is where the run left it.
+- A measurement that reaches the execution timeout is killed: its error names only the channels it attempted, without their values before the call. Read them and report them to the operator.
+- `missing` names what was not measured with the run's text: name every entry to the operator (see the Partial answers rule).
+
+---

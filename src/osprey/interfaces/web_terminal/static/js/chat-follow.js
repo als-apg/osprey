@@ -44,6 +44,7 @@ import { endsTurn, isResponseFrame } from './chat-frames.js';
  * @property {() => void} restart - a new feed opens: no turn followed, no frame seen yet
  * @property {() => void} logChanged - the log changed under any transcript read in
  *   flight: this tab sent a prompt, or the console was cleared
+ * @property {() => void} reread - redraw the log from the transcript
  * @property {() => boolean} following - whether a turn this tab did not send is drawing
  */
 
@@ -209,6 +210,11 @@ export function createTurnFollower(host) {
       return;
     }
     if (typeof event.seq === 'number') lastSeq = event.seq;
+    if (event.type === 'model') {
+      // The chat switched models between turns (in any tab): only the tag hears it.
+      emitChat('model', { model: typeof event.model === 'string' ? event.model : null });
+      return;
+    }
     if (event.type === 'turn_start') {
       // A turn starts only once the one before it is over. One still drawn as
       // running lost its end to a dropped feed: it is closed here, and the new
@@ -253,6 +259,8 @@ export function createTurnFollower(host) {
     logChanged() {
       log = logs.begin();
     },
+    /** Something reached the log's conversation out of sight: read the transcript again. */
+    reread: () => void rereadTranscript(),
     following: () => mirroring !== null,
   };
 }

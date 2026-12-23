@@ -24,6 +24,7 @@ from osprey.services.python_executor.execution.net_guard import render_net_guard
 # patched when the script imports their module, not before it runs.
 from osprey.services.python_executor.write_surface import (
     _ARMED_BLOCKED,
+    _ARMED_BY_REQUEST,
     _ARMED_CA_PROVIDER,
     _ARMED_CHECKED,
     _ARMED_RPC,
@@ -31,6 +32,8 @@ from osprey.services.python_executor.write_surface import (
     _CLIENT_LIBRARY_SYMBOLS,
     _CLIENT_LOADER_ROWS,
     _FRAMEWORK_WRITE_TARGETS,
+    _OPCUA_CALL_REQUESTS,
+    _OPCUA_WRITE_REQUESTS,
     _READONLY_WRITE_TARGETS,
     CLIENT_PACKAGES,
 )
@@ -122,15 +125,24 @@ TANGO_COMMAND_REFUSAL = (
     "Tango command refused in a limits-checked run: a command carries no value to bound"
 )
 
+#: Refusal an OPC UA method call raises in a limits-checked readwrite run: a
+#: method call is an action on the server with arbitrary arguments, not a
+#: channel value a limit could bound.
+OPCUA_METHOD_REFUSAL = (
+    "OPC UA method call refused in a limits-checked run: a method call carries no value to bound"
+)
+
 #: The rpc refusal texts the armed block receives, keyed by dotted prefix. The
 #: block picks the text keyed by the longest prefix of ``dotted.attr``, so these
-#: four keys cover every row of :data:`_ARMED_RPC`; a row they did not cover
-#: would make the install raise rather than refuse with nothing to say.
+#: keys cover every row of :data:`_ARMED_RPC`; a row they did not cover would
+#: make the install raise rather than refuse with nothing to say.
 ARMED_RPC_REFUSALS: dict[str, str] = {
     "p4p": PVA_RPC_REFUSAL,
     "pvaccess": PVA_RPC_REFUSAL,
     "tango": TANGO_COMMAND_REFUSAL,
     "PyTango": TANGO_COMMAND_REFUSAL,
+    "asyncua": OPCUA_METHOD_REFUSAL,
+    "opcua": OPCUA_METHOD_REFUSAL,
 }
 
 
@@ -162,6 +174,9 @@ def armed_contract(*, refuse_rpc: bool) -> dict:
         "ca_provider_targets": _armed_rows(
             {row: reason for row, reason in _ARMED_CHECKED.items() if row[0] in _ARMED_CA_PROVIDER}
         ),
+        "request_targets": _armed_rows(_ARMED_BY_REQUEST),
+        "write_requests": dict(_OPCUA_WRITE_REQUESTS),
+        "call_requests": dict(_OPCUA_CALL_REQUESTS),
     }
 
 
@@ -224,6 +239,7 @@ class ExecutionWrapper:
         permitted_roots: Iterable[str | Path] = (),
         perimeter_denied_ports: Iterable[int] = (),
         secret_roots: Iterable[str | Path] = (),
+        tool: str | None = None,
     ):
         """
         Initialize the wrapper.
@@ -275,8 +291,15 @@ class ExecutionWrapper:
                 (:meth:`_get_net_guard`); a non-empty set puts the guard in
                 front of user code in **every** execution mode, because the
                 perimeter is orthogonal to the write posture.
+            tool: The executor tool the run was admitted for, written into a
+                readwrite run's lock context as a literal
+                (:attr:`~osprey_connectors.run_lock.ActionContext.tool`). Passed
+                by the executor that checked the call, never by the script.
+                ``None`` names no tool, and a hold that names none accepts no
+                pyAML write.
         """
         self.limits_validator = limits_validator
+        self.tool = tool
         self.execution_mode = execution_mode
         self.protected_roots = tuple(str(root) for root in protected_roots)
         self.permitted_roots = tuple(str(root) for root in permitted_roots)
@@ -758,7 +781,8 @@ if not _execution_dir.exists():
                     '''Limits-check put() on one p4p Context class.
 
                     rpc() is not touched here: the armed raw-put block refuses
-                    it in a limits-checked run, beside the Tango commands.
+                    it in a limits-checked run, beside the Tango commands and
+                    the OPC UA method calls.
                     '''
                     if hasattr(_context_cls, 'put'):
                         _original_p4p_put = _context_cls.put
@@ -1091,9 +1115,12 @@ if not _execution_dir.exists():
         otherwise refuses with :data:`RAW_CLIENT_WRITE_MARKER`. A pvaPy channel
         opened on Channel Access is refused the same way, since its put is a raw
         Channel Access write (:data:`_ARMED_CA_PROVIDER`); one opened on
-        PVAccess is left to :meth:`_get_pva_limits_guard`. With a limits
-        validator the rpc rows of :data:`_ARMED_RPC` refuse as well: an rpc or a
-        Tango command carries no value a limit could bound.
+        PVAccess is left to :meth:`_get_pva_limits_guard`. An OPC UA request
+        funnel is answered by the request it is handed
+        (:data:`_ARMED_BY_REQUEST`). With a limits
+        validator the rpc rows of :data:`_ARMED_RPC` refuse as well: an rpc, a
+        Tango command or an OPC UA method call carries no value a limit could
+        bound.
 
         It occupies the readonly guard's slot — exactly one of the two is
         emitted — and is independent of the limits validator, which only
@@ -1297,23 +1324,24 @@ if not _execution_dir.exists():
         Empty when readonly: a readonly run takes no lock. Runs first inside
         the user-code ``try``, so whatever it raises is the run's recorded
         failure and the user code never starts. The control target's
-        :func:`~osprey.runtime.guarded_run.lock` is entered and held until the
+        :func:`~osprey_connectors.run_lock.lock` is entered and held until the
         run's record is saved (see :meth:`_get_cleanup_and_export`); another
         holder makes it raise
-        :class:`~osprey.runtime.guarded_run.OspreyRunBusy`, which the record
+        :class:`~osprey_connectors.run_lock.OspreyRunBusy`, which the record
         marks with :data:`FAILURE_KIND_GUARDED_RUN_BUSY`. The entered context
         is kept in ``_osprey_run_lock``, set only once the entry succeeded.
 
         The lock is entered with one
-        :class:`~osprey.runtime.guarded_run.ActionContext`: the process's
-        stamped target (:func:`~osprey.runtime.guarded_run.guarded_run_target`),
+        :class:`~osprey_connectors.run_lock.ActionContext`: the process's
+        stamped target (:func:`~osprey_connectors.run_lock.guarded_run_target`),
         the owner :func:`~osprey_connectors.posture_store.current_owner` names
         (``None`` for :data:`~osprey_connectors.posture_store.NO_OWNER`),
         that same target as the one the run was admitted on — the executor
         checked any approval against it before spawning, and no approval field
         reaches the sandbox — and ``limits_off`` from that target's limits
-        posture (:func:`~osprey.runtime.guarded_run.target_limits_off`), the
-        one answer the lock accepts. An interpreter that cannot import
+        posture (:func:`~osprey_connectors.run_lock.target_limits_off`), the
+        one answer the lock accepts, and the tool the executor admitted the
+        run for (:attr:`tool`), as a literal. An interpreter that cannot import
         ``osprey.runtime`` or ``osprey_connectors`` cannot take the lock either,
         and runs without it.
         """
@@ -1324,11 +1352,11 @@ if not _execution_dir.exists():
                 f"""
                 # The control target's lock, held until the record is saved.
                 try:
-                    from osprey.runtime.guarded_run import ActionContext as _OspreyActionContext
-                    from osprey.runtime.guarded_run import OspreyRunBusy as _OspreyRunBusy
-                    from osprey.runtime.guarded_run import guarded_run_target as _osprey_target
-                    from osprey.runtime.guarded_run import lock as _osprey_lock
-                    from osprey.runtime.guarded_run import (
+                    from osprey_connectors.run_lock import ActionContext as _OspreyActionContext
+                    from osprey_connectors.run_lock import OspreyRunBusy as _OspreyRunBusy
+                    from osprey_connectors.run_lock import guarded_run_target as _osprey_target
+                    from osprey_connectors.run_lock import lock as _osprey_lock
+                    from osprey_connectors.run_lock import (
                         target_limits_off as _osprey_limits_off,
                     )
                     from osprey_connectors.posture_store import NO_OWNER as _OSPREY_NO_OWNER
@@ -1347,6 +1375,7 @@ if not _execution_dir.exists():
                             owner=None if _osprey_acting is _OSPREY_NO_OWNER else _osprey_acting,
                             approved_target=_osprey_stamped,
                             limits_off=_osprey_limits_off(_osprey_stamped),
+                            tool={self.tool!r},
                         ),
                     )
                     del _osprey_stamped, _osprey_acting

@@ -331,7 +331,7 @@ async def test_config_typo_advises_the_config_key_not_the_health_endpoint(ariel_
 
     suggestions = envelope["suggestions"]
     assert any("search_modules.hybrid.settings.rerank" in s for s in suggestions)
-    assert any("config.yml" in s for s in suggestions)
+    assert any("under `config:` in profile.yml" in s for s in suggestions)
     assert not any("curl" in s for s in suggestions)
     assert not any("/health" in s for s in suggestions)
 
@@ -356,7 +356,7 @@ async def test_config_fault_without_a_key_still_points_at_the_settings_block(ari
 
     suggestions = _exc_ctx["envelope"]["suggestions"]
     assert any("search_modules.hybrid.settings" in s for s in suggestions)
-    assert any("config.yml" in s for s in suggestions)
+    assert any("under `config:` in profile.yml" in s for s in suggestions)
     assert not any("curl" in s for s in suggestions)
 
 

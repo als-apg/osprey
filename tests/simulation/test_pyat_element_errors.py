@@ -2,7 +2,7 @@
 
 A series supply feeds many magnets from one address, so a magnet's own error
 is keyed by its served deck element name, ``<element>/<field>``, never by the
-address. The engine declares the slots (``fault_variables``), the scenario
+address. The engine declares the slots (``error_variables``), the scenario
 check holds a scenario to them, and ``build`` seeds them once: the
 misalignment as the element's transforms, the multipole as a delta that every
 later setpoint write keeps. An element no wiring record binds carries the
@@ -29,12 +29,14 @@ from osprey.simulation.engines.pyat_faults import (
     MULTIPOLE_INDICES,
     ErrorElementsError,
     error_elements,
-    fault_variables,
+    error_variables,
     multipole_field,
 )
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_facility.build import build_facility
 from osprey_facility.errors import FacilityBuildError
 from osprey_facility.records import FacilityRecords
+from osprey_facility.scenario_errors import scenario_errors
 from tests._builds import FRAMEWORK_CHECKS
 from tests.facility._synthetic_trees import plain_tree, write_tree
 
@@ -44,25 +46,39 @@ SETTING = {"attribute": "PolynomB", "index": 1}
 
 SERIES = [
     {
-        "address": "SF:SP",
+        "inputs": [{"address": "SF:SP"}],
         "direction": "write",
         "slices": [{"element": "SF_1"}, {"element": "SF_2"}, {"element": "SF_3"}],
         "engine": {"attribute": "PolynomB", "index": 2},
     },
     {
-        "address": "HCM:SP",
+        "inputs": [{"address": "HCM:SP"}],
         "direction": "write",
         "element": "HCM1",
         "engine": {"attribute": "KickAngle", "index": 0},
     },
-    {"address": "BPM1:X", "direction": "read", "element": "BPM1", "engine": {"axis": "x"}},
-    {"address": "BPM1:Y", "direction": "read", "element": "BPM1", "engine": {"axis": "y"}},
-    {"address": "TUNE:X", "direction": "read", "engine": {"axis": "x", "attribute": "tune"}},
+    {
+        "reads": [{"address": "BPM1:X"}],
+        "direction": "read",
+        "element": "BPM1",
+        "engine": {"axis": "x"},
+    },
+    {
+        "reads": [{"address": "BPM1:Y"}],
+        "direction": "read",
+        "element": "BPM1",
+        "engine": {"axis": "y"},
+    },
+    {
+        "reads": [{"address": "TUNE:X"}],
+        "direction": "read",
+        "engine": {"axis": "x", "attribute": "tune"},
+    },
 ]
 
 
 def _element_slots(wiring: list[dict[str, Any]], settings: Any = None) -> dict[str, Any]:
-    roster = fault_variables(wiring, settings)
+    roster = error_variables(wiring, settings)
     return {n: s for n, s in roster.items() if s.scope == ELEMENT_SCOPE}
 
 
@@ -81,7 +97,7 @@ def test_every_magnet_on_a_series_supply_carries_its_own_slots() -> None:
         for index in MULTIPOLE_INDICES:
             assert f"{element}/dB{index}" in slots
             assert f"{element}/dA{index}" in slots
-    assert "SF:SP/dx" not in fault_variables(SERIES)
+    assert "SF:SP/dx" not in error_variables(SERIES)
 
 
 def test_misalignments_are_bounded_and_multipoles_finite_only() -> None:
@@ -104,14 +120,26 @@ def test_a_monitor_and_an_optics_reading_carry_no_element_error() -> None:
     slots = _element_slots(SERIES)
 
     assert not any(slot.element == "BPM1" for slot in slots.values())
-    assert fault_variables(SERIES)["BPM1:X/roll"].scope == pyat_faults.ADDRESS_SCOPE
+    roll = error_variables(SERIES)["BPM1/roll"]
+    assert (roll.scope, roll.element) == (pyat_faults.MONITOR_SCOPE, "BPM1")
+    assert "BPM1:X/roll" not in error_variables(SERIES)
     assert {slot.element for slot in slots.values()} == {"SF_1", "SF_2", "SF_3", "HCM1"}
 
 
 def test_an_element_named_like_a_wired_address_carries_none() -> None:
     wiring = [
-        {"address": "Q1", "direction": "write", "element": "Q1", "engine": dict(SETTING)},
-        {"address": "Q2:SP", "direction": "write", "element": "Q2", "engine": dict(SETTING)},
+        {
+            "inputs": [{"address": "Q1"}],
+            "direction": "write",
+            "element": "Q1",
+            "engine": dict(SETTING),
+        },
+        {
+            "inputs": [{"address": "Q2:SP"}],
+            "direction": "write",
+            "element": "Q2",
+            "engine": dict(SETTING),
+        },
     ]
 
     slots = _element_slots(wiring)
@@ -122,7 +150,11 @@ def test_an_element_named_like_a_wired_address_carries_none() -> None:
 
 # -- the roster, with elements the settings declare ---------------------------------
 
-ENERGY = {"address": "BEND:SP", "direction": "write", "engine": {"attribute": "energy"}}
+ENERGY = {
+    "inputs": [{"address": "BEND:SP"}],
+    "direction": "write",
+    "engine": {"attribute": "energy"},
+}
 
 
 def test_a_declared_element_no_record_binds_carries_the_slots_of_a_bound_one() -> None:
@@ -151,8 +183,8 @@ def test_a_declared_element_without_multipoles_takes_a_misalignment_only() -> No
     ids=["none", "empty", "empty-block", "other-keys", "empty-list"],
 )
 def test_a_model_declaring_no_error_elements_has_the_roster_of_its_wiring(settings: Any) -> None:
-    assert fault_variables(SERIES, settings) == fault_variables(SERIES)
-    assert list(fault_variables(SERIES, settings)) == list(fault_variables(SERIES))
+    assert error_variables(SERIES, settings) == error_variables(SERIES)
+    assert list(error_variables(SERIES, settings)) == list(error_variables(SERIES))
 
 
 def test_an_element_both_bound_and_declared_carries_the_union_of_slots() -> None:
@@ -177,7 +209,7 @@ def test_a_declared_monitor_or_an_element_named_like_an_address_is_refused(eleme
     settings = _declaring({"element": "SF_1"}, {"element": element, "multipoles": True})
 
     with pytest.raises(ErrorElementsError) as refused:
-        fault_variables(SERIES, settings)
+        error_variables(SERIES, settings)
 
     assert f"pyat.error_elements names {element}, which can carry no element error" in str(
         refused.value
@@ -214,7 +246,7 @@ def test_a_malformed_error_elements_list_gives_no_roster() -> None:
     twice = _declaring({"element": "B1"}, {"element": "B1", "multipoles": True})
 
     with pytest.raises(ErrorElementsError, match=r"\[1\] names element B1 a second time"):
-        fault_variables([], twice)
+        error_variables([], twice)
 
 
 @pytest.mark.parametrize(
@@ -237,57 +269,89 @@ def test_a_multipole_field_names_its_polynomial_and_index(field: str, expected: 
 # -- the scenario check, through the build -----------------------------------------
 
 
-def _tree(faults: dict[str, Any], settings: dict[str, Any] | None = None) -> dict[str, Any]:
+def _tree(errors: dict[str, Any], settings: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Model ``optics`` wiring Q1 and the monitor BPM1, both at place SR, one scenario."""
     tree = plain_tree()
-    tree["models.yaml"] = [
+    tree["records/places.yaml"] = [{"id": "SR"}]
+    for device in tree["records/devices.yaml"]:
+        device["place"] = "SR"
+    tree["simulation/models.yaml"] = [
         {
             "name": "optics",
             "engine": "pyat",
             **({} if settings is None else {"settings": settings}),
             "wiring": [
-                {"address": "Q1:SP", "element": "Q1", "engine": dict(SETTING)},
-                {"address": "BPM1:X", "element": "BPM1", "engine": {"axis": "x"}},
+                {"inputs": [{"address": "Q1:SP"}], "element": "Q1", "engine": dict(SETTING)},
+                {"reads": [{"address": "BPM1:X"}], "element": "BPM1", "engine": {"axis": "x"}},
             ],
         }
     ]
-    tree["scenarios/seeded.yaml"] = {"faults": {"optics": faults}}
+    tree["simulation/scenarios/seeded.yaml"] = {"errors": errors}
     return tree
 
 
+def _resolved(document: dict[str, Any]) -> dict[str, Any]:
+    """The one scenario's error targets on model ``optics``."""
+    (scenario,) = document["scenarios"]
+    return scenario_errors(document, scenario)["optics"]["targets"]
+
+
+Q1_FIELDS = {"dx": 1.0e-4, "roll": -2.0e-4, "dB2": 0.5, "dA1": 1.0e-3}
+
+
 @pytest.mark.parametrize(
-    "faults",
-    [
-        {"Q1/dx": 1.0e-4, "Q1/roll": -2.0e-4, "Q1/dB2": 0.5, "Q1/dA1": 1.0e-3},
-        {"Q1": {"dx": 1.0e-4, "dB2": 0.5}},
-    ],
-    ids=["engine-names", "element-map"],
+    "errors",
+    [{"devices": {"SR/Q1": Q1_FIELDS}}, {"elements": {"SR": {"Q1": Q1_FIELDS}}}],
+    ids=["device", "element"],
 )
-def test_a_scenario_seeds_element_errors(tmp_path: Path, faults: dict[str, Any]) -> None:
+def test_a_scenario_seeds_element_errors(tmp_path: Path, errors: dict[str, Any]) -> None:
     document = build_facility(
-        write_tree(tmp_path / "facility", _tree(faults)),
+        write_tree(tmp_path / "facility", _tree(errors)),
         project_name="demo",
         extra_checks=FRAMEWORK_CHECKS,
     )
 
-    assert [s["faults"] for s in document["scenarios"]] == [{"optics": faults}]
+    assert [s["errors"] for s in document["scenarios"]] == [errors]
+    assert _resolved(document) == {"Q1": Q1_FIELDS}
 
 
 @pytest.mark.parametrize(
-    ("faults", "kind", "names"),
+    ("errors", "kind", "names"),
     [
-        ({"Q1/dx": 0.5}, "seed-invalid", "faults.optics.Q1/dx` 0.5 lies above"),
-        ({"Q1": {"roll": -1.0}}, "seed-invalid", "faults.optics.Q1.roll` -1 lies below"),
-        ({"Q1/dz": 1.0e-4}, "engine-invalid", "faults.optics.Q1/dz names no channel"),
-        ({"BPM1/dx": 1.0e-4}, "engine-invalid", "faults.optics.BPM1/dx names no channel"),
-        ({"Q1/dB12": 1.0}, "engine-invalid", "faults.optics.Q1/dB12 names no channel"),
+        (
+            {"devices": {"SR/Q1": {"dx": 0.5}}},
+            "behaviour-invalid",
+            "`errors.devices.SR/Q1.dx` 0.5 lies above",
+        ),
+        (
+            {"elements": {"SR": {"Q1": {"roll": -1.0}}}},
+            "behaviour-invalid",
+            "`errors.elements.SR.Q1.roll` -1 lies below",
+        ),
+        (
+            {"devices": {"SR/Q1": {"dz": 1.0e-4}}},
+            "value-invalid",
+            "`errors.devices.SR/Q1.dz` is not an error field of Q1",
+        ),
+        (
+            {"devices": {"SR/BPM1": {"dx": 1.0e-4}}},
+            "value-invalid",
+            "`errors.devices.SR/BPM1.dx` is an element error on the monitor BPM1",
+        ),
+        (
+            {"devices": {"SR/Q1": {"dB12": 1.0}}},
+            "value-invalid",
+            "`errors.devices.SR/Q1.dB12` is not an error field of Q1",
+        ),
     ],
+    ids=["above", "below", "unknown-field", "monitor", "multipole-order"],
 )
 def test_a_scenario_element_error_outside_the_roster_stops(
-    tmp_path: Path, faults: dict[str, Any], kind: str, names: str
+    tmp_path: Path, errors: dict[str, Any], kind: str, names: str
 ) -> None:
     with pytest.raises(FacilityBuildError) as stopped:
         build_facility(
-            write_tree(tmp_path / "facility", _tree(faults)),
+            write_tree(tmp_path / "facility", _tree(errors)),
             project_name="demo",
             extra_checks=FRAMEWORK_CHECKS,
         )
@@ -296,51 +360,62 @@ def test_a_scenario_element_error_outside_the_roster_stops(
     assert names in str(stopped.value)
 
 
-@pytest.mark.parametrize(
-    "faults",
-    [
-        {"BEND_1/dB2": 0.5, "BEND_1/dx": 1.0e-4, "BEND_2/roll": 2.0e-4},
-        {"BEND_1": {"dB2": 0.5, "dA1": 1.0e-3}, "BEND_2": {"dy": -1.0e-4}},
-    ],
-    ids=["engine-names", "element-map"],
-)
-def test_a_scenario_seeds_errors_on_elements_the_settings_declare(
-    tmp_path: Path, faults: dict[str, Any]
-) -> None:
+def test_a_scenario_seeds_errors_on_elements_the_settings_declare(tmp_path: Path) -> None:
     settings = _declaring({"element": "BEND_1", "multipoles": True}, {"element": "BEND_2"})
-    tree = _tree(faults, settings)
+    declared = {
+        "BEND_1": {"dB2": 0.5, "dA1": 1.0e-3, "dx": 1.0e-4},
+        "BEND_2": {"dy": -1.0e-4, "roll": 2.0e-4},
+    }
+    errors = {"elements": {"SR": declared}}
 
     document = build_facility(
-        write_tree(tmp_path / "facility", tree), project_name="demo", extra_checks=FRAMEWORK_CHECKS
+        write_tree(tmp_path / "facility", _tree(errors, settings)),
+        project_name="demo",
+        extra_checks=FRAMEWORK_CHECKS,
     )
 
-    assert [s["faults"] for s in document["scenarios"]] == [{"optics": faults}]
+    assert [s["errors"] for s in document["scenarios"]] == [errors]
+    assert _resolved(document) == declared
 
 
 @pytest.mark.parametrize(
-    ("faults", "kind", "names"),
+    ("element", "kind", "names"),
     [
-        ({"BEND_1/dx": 0.5}, "seed-invalid", "faults.optics.BEND_1/dx` 0.5 lies above"),
-        ({"BEND_2/dB2": 0.5}, "engine-invalid", "faults.optics.BEND_2/dB2 names no channel"),
-        ({"BEND_2": {"dB2": 0.5}}, "value-invalid", "faults.optics.BEND_2.dB2 is not a fault"),
-        ({"BEND_3/dx": 1.0e-4}, "engine-invalid", "faults.optics.BEND_3/dx names no channel"),
+        (
+            {"BEND_1": {"dx": 0.5}},
+            "behaviour-invalid",
+            "`errors.elements.SR.BEND_1.dx` 0.5 lies above",
+        ),
+        (
+            {"BEND_2": {"dB2": 0.5}},
+            "value-invalid",
+            "`errors.elements.SR.BEND_2.dB2` is not an error field of BEND_2",
+        ),
+        (
+            {"BEND_3": {"dx": 1.0e-4}},
+            "value-invalid",
+            "`errors.elements.SR.BEND_3.dx`: BEND_3 carries no error of model optics",
+        ),
     ],
-    ids=["bound", "no-multipoles", "no-multipoles-map", "undeclared"],
+    ids=["bound", "no-multipoles", "undeclared"],
 )
 def test_a_declared_element_holds_a_scenario_to_the_slots_it_declares(
-    tmp_path: Path, faults: dict[str, Any], kind: str, names: str
+    tmp_path: Path, element: dict[str, Any], kind: str, names: str
 ) -> None:
     settings = _declaring({"element": "BEND_1", "multipoles": True}, {"element": "BEND_2"})
 
     with pytest.raises(FacilityBuildError) as stopped:
         build_facility(
-            write_tree(tmp_path / "facility", _tree(faults, settings)),
+            write_tree(tmp_path / "facility", _tree({"elements": {"SR": element}}, settings)),
             project_name="demo",
             extra_checks=FRAMEWORK_CHECKS,
         )
 
     assert stopped.value.kind == kind
     assert names in str(stopped.value)
+
+
+SEEDED = {"devices": {"SR/Q1": {"dx": 1.0e-4}}}
 
 
 @pytest.mark.parametrize(
@@ -357,11 +432,11 @@ def test_the_scenario_check_refuses_a_declaration_as_the_build_does(
 ) -> None:
     settings = _declaring(*items)
     with pytest.raises(ErrorElementsError) as built:
-        fault_variables(_tree({})["models.yaml"][0]["wiring"], settings)
+        error_variables(_tree({})["simulation/models.yaml"][0]["wiring"], settings)
 
     with pytest.raises(FacilityBuildError) as stopped:
         build_facility(
-            write_tree(tmp_path / "facility", _tree({"Q1/dx": 1.0e-4}, settings)),
+            write_tree(tmp_path / "facility", _tree(SEEDED, settings)),
             project_name="demo",
             extra_checks=FRAMEWORK_CHECKS,
         )
@@ -369,7 +444,7 @@ def test_the_scenario_check_refuses_a_declaration_as_the_build_does(
     assert (stopped.value.kind, stopped.value.record_id) == ("engine-invalid", "optics")
     assert stopped.value.detail == str(built.value)
     assert detail in stopped.value.detail
-    assert "Q1/dx" not in str(stopped.value)
+    assert "errors.devices" not in str(stopped.value)
 
 
 @pytest.mark.parametrize("element", ["BPM1", "Q1:SP"], ids=["monitor", "address"])
@@ -381,11 +456,11 @@ def test_a_refused_declaration_stops_the_build_once_with_or_without_a_scenario(
     from osprey_facility.validate import run_stages
 
     settings = _declaring({"element": element})
-    tree = _tree({"Q1/dx": 1.0e-4}, settings)
+    tree = _tree(SEEDED, settings)
     if not named:
-        del tree["scenarios/seeded.yaml"]
+        del tree["simulation/scenarios/seeded.yaml"]
     with pytest.raises(ErrorElementsError) as built:
-        fault_variables(tree["models.yaml"][0]["wiring"], settings)
+        error_variables(tree["simulation/models.yaml"][0]["wiring"], settings)
 
     report = run_stages(
         write_tree(tmp_path / "facility", tree),
@@ -404,15 +479,18 @@ def test_a_refused_declaration_stops_the_build_once_with_or_without_a_scenario(
 def test_an_error_on_an_unbound_element_stops_a_model_that_does_not_declare_it(
     tmp_path: Path,
 ) -> None:
+    errors = {"elements": {"SR": {"BEND_1": {"dB2": 0.5}}}}
     with pytest.raises(FacilityBuildError) as stopped:
         build_facility(
-            write_tree(tmp_path / "facility", _tree({"BEND_1/dB2": 0.5})),
+            write_tree(tmp_path / "facility", _tree(errors)),
             project_name="demo",
             extra_checks=FRAMEWORK_CHECKS,
         )
 
-    assert stopped.value.kind == "engine-invalid"
-    assert "faults.optics.BEND_1/dB2 names no channel" in str(stopped.value)
+    assert stopped.value.kind == "value-invalid"
+    assert "`errors.elements.SR.BEND_1.dB2`: BEND_1 carries no error of model optics" in str(
+        stopped.value
+    )
 
 
 # -- the engine build, over the demo deck -------------------------------------------
@@ -428,14 +506,15 @@ def demo(built_demo: Any) -> dict[str, Any]:
     facility = built_demo.facility
     (model,) = [entry for entry in facility["models"] if entry["name"] == MODEL]
     wiring = simulator_wiring(FacilityRecords(facility), MODEL)
-    roster = fault_variables(wiring)
+    roster = error_variables(wiring)
+    channels = wired_channels(wiring)
     return {
         "wiring": wiring,
         "deck": built_demo.facility_dir / model["deck"],
         "settings": model.get("settings"),
         "quad": roster[f"{QUADRUPOLE}/cal_factor"].element,
-        "monitors": [e["address"] for e in wiring if engine._is_monitor_reading(e)],
-        "default": next(e for e in wiring if e["address"] == QUADRUPOLE)["default"],
+        "monitors": [e["address"] for e in channels if engine._is_monitor_reading(e)],
+        "default": next(e for e in channels if e["address"] == QUADRUPOLE)["default"],
     }
 
 
@@ -452,7 +531,7 @@ def _orbit(model: Any, demo: dict[str, Any]) -> dict[str, float]:
 
 
 def test_the_roster_declares_the_demo_quadrupole_errors(demo: dict[str, Any]) -> None:
-    roster = fault_variables(demo["wiring"])
+    roster = error_variables(demo["wiring"])
 
     assert roster[f"{demo['quad']}/dx"].scope == ELEMENT_SCOPE
     assert f"{demo['quad']}/dB1" in roster
@@ -701,7 +780,7 @@ def test_a_malformed_error_elements_list_fails_the_build(
 
 
 def test_a_declared_monitor_element_fails_the_build_by_name(demo: dict[str, Any]) -> None:
-    monitor = fault_variables(demo["wiring"])[f"{demo['monitors'][0]}/offset"].element
+    monitor = error_variables(demo["wiring"])[f"{demo['monitors'][0]}/offset"].element
 
     with pytest.raises(ErrorElementsError, match=rf"pyat\.error_elements names {monitor}, "):
         _build(_declared(demo, {"element": monitor}))
@@ -741,11 +820,13 @@ def _config(project: Path, defaults: list[str]) -> dict[str, Any]:
 def test_a_default_scenario_seeds_element_errors_at_boot(
     built_demo: Any, demo: dict[str, Any], tmp_path: Path
 ) -> None:
-    from osprey.simulation.apply import activate_default_scenarios, resolve_simulation_state_dir
+    from osprey.simulation.apply import activate_default_scenarios
     from osprey_connectors.simulation.composite import Composite
+    from osprey_connectors.workspace import resolve_simulation_state_dir
 
-    seeded = {"faults": {MODEL: {"writes": {f"{demo['quad']}/dx": 1.0e-4}}}}
-    broken = {"faults": {MODEL: {"writes": {f"{demo['quad']}/dB1": 50.0}}}}
+    stated = [f"elements.{MODEL}.{demo['quad']}"]
+    seeded = {"errors": {MODEL: {"targets": {demo["quad"]: {"dx": 1.0e-4}}, "stated": stated}}}
+    broken = {"errors": {MODEL: {"targets": {demo["quad"]: {"dB1": 50.0}}, "stated": stated}}}
     view = _demo_view(built_demo, tmp_path, {"seeded": seeded, "broken": broken})
     reading = demo["monitors"][0]
     plain = Composite(view, clock=lambda: 1_760_000_000.0).get(reading)

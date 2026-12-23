@@ -7,8 +7,9 @@ logging on stderr, config primed, the audit middleware), with two additions:
 
 * at start-up, every tool the server registers must be declared in the
   rendered config of the application ``OSPREY_APP_NAME`` names, in
-  ``apps.<app>.tools.read`` or as an ``apps.<app>.approval`` entry; one that
-  is in neither refuses the start, naming the tool and the config key;
+  ``apps.<app>.tools.read`` or as an ``apps.<app>.approval`` or
+  ``apps.<app>.confirm`` entry; one that is in none refuses the start, naming
+  the tool and the config key;
 * every call answers an application error type: an :class:`ApprovalRefused`
   the tool does not catch answers ``<app>.refused``, and
   ``make_error("unreachable", ...)`` answers ``<app>.unreachable``.
@@ -38,7 +39,7 @@ UNREACHABLE = "unreachable"
 
 
 def _declared(config: Mapping[str, Any], app: str) -> set[str]:
-    """Every tool the rendered *config* declares for *app*: ``tools.read`` and ``approval``."""
+    """Every tool the rendered *config* declares for *app*: ``tools.read``, ``approval``, ``confirm``."""
     node = config.get("apps")
     node = node.get(app) if isinstance(node, Mapping) else None
     if not isinstance(node, Mapping):
@@ -46,9 +47,11 @@ def _declared(config: Mapping[str, Any], app: str) -> set[str]:
     tools = node.get("tools")
     read = tools.get("read") if isinstance(tools, Mapping) else None
     approval = node.get("approval")
+    confirm = node.get("confirm")
     return {
         *(name for name in read or () if isinstance(name, str)),
         *(approval if isinstance(approval, Mapping) else ()),
+        *(confirm if isinstance(confirm, Mapping) else ()),
     }
 
 
@@ -63,9 +66,10 @@ def _refuse_undeclared(server: FastMCP, app: str, config: Mapping[str, Any]) -> 
             app,
             f"apps.{app}.tools.read",
             "undeclared_tool",
-            f"the tool server registers {names}, which is in neither apps.{app}.tools.read "
-            f"nor apps.{app}.approval of the rendered config; declare it in the "
-            "application's tools.read or tools.approval, or remove it from the server",
+            f"the tool server registers {names}, which is in none of apps.{app}.tools.read, "
+            f"apps.{app}.approval and apps.{app}.confirm of the rendered config; declare it "
+            "in the application's tools.read, tools.approval or tools.confirm, or remove it "
+            "from the server",
         )
 
 
@@ -137,7 +141,8 @@ def serve_tools(
     every framework MCP server runs, through
     :func:`~osprey.mcp_server.startup.run_mcp_server`. The application is the
     one ``OSPREY_APP_NAME`` names; its declared tools are the rendered
-    config's ``apps.<app>.tools.read`` and ``apps.<app>.approval`` entries.
+    config's ``apps.<app>.tools.read``, ``apps.<app>.approval`` and
+    ``apps.<app>.confirm`` entries.
 
     Args:
         register: Registers the application's tools on the server the SDK
@@ -149,8 +154,8 @@ def serve_tools(
 
     Raises:
         AppManifestError: ``OSPREY_APP_NAME`` is unset, or the server registers
-            a tool the rendered config declares in neither ``tools.read`` nor
-            ``approval``.
+            a tool the rendered config declares in none of ``tools.read``,
+            ``approval`` and ``confirm``.
     """
     from osprey.mcp_server.startup import run_mcp_server
 

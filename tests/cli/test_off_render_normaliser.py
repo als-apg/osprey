@@ -46,6 +46,7 @@ from tests.cli._off_render import (
 
 SCM_VERSION = "2026.9.0b3.post5815+g359ca32b2.d20261107"
 CONNECTORS_VERSION = "2026.11.4.post78+g359ca32b2"
+FACILITY_VERSION = "2026.11.2.post1+g359ca32b2"
 
 VERSION_FORMS = [
     f'        OSPREY_VERSION: "{SCM_VERSION}"\n',
@@ -53,6 +54,8 @@ VERSION_FORMS = [
     '        OSPREY_VERSION: "0.0.0+unknown"\n',
     f"        OSPREY_CONNECTORS_VERSION={CONNECTORS_VERSION}\n",
     '        OSPREY_CONNECTORS_VERSION: "0.0.0+unbuilt"\n',
+    f"        OSPREY_FACILITY_VERSION={FACILITY_VERSION}\n",
+    '        OSPREY_FACILITY_VERSION: "0.0.0+unbuilt"\n',
     f"#   emitted by OSPREY {SCM_VERSION}\n",
 ]
 

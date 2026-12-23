@@ -44,7 +44,7 @@ from osprey.registry.mcp import (
     FRAMEWORK_AGENTS,
 )
 from tests._builds import copy_build
-from tests._preset_data import bundle_data_root
+from tests._preset_data import bundle_source_root
 from tests.cli._lifecycle_build import invoke_build
 from tests.cli._template_projects import create_project_with_manifest, graph_permission_entries
 
@@ -105,7 +105,7 @@ def _build_demo(tmp_path_factory) -> Path:
         output_dir=out_dir,
         data_bundle="demo",
         context={"channel_finder_mode": "hierarchical"},
-        data_root=bundle_data_root("demo"),
+        repo_root=bundle_source_root("demo"),
     )
     return _apply_preset_config(manager, project, "demo")
 
@@ -118,7 +118,7 @@ def _build_hello_world(tmp_path_factory) -> Path:
         project_name="hw-contract",
         output_dir=out_dir,
         data_bundle="hello_world",
-        data_root=bundle_data_root("hello_world"),
+        repo_root=bundle_source_root("hello_world"),
     )
     return _apply_preset_config(manager, project, "hello-world")
 
@@ -329,6 +329,7 @@ _FRAMEWORK_AGENT_EXPECTED: dict[str, dict[str, list[str]]] = {
             "mcp__ariel__entry_get",
             "mcp__ariel__capabilities",
             "mcp__ariel__attachment_view",
+            "mcp__osprey_workspace__facility_description",
             "mcp__osprey_workspace__submit_response",
         ],
         "disallowedTools": [
@@ -358,6 +359,7 @@ _FRAMEWORK_AGENT_EXPECTED: dict[str, dict[str, list[str]]] = {
             "mcp__ariel__sql_query",
             "mcp__ariel__entries_by_ids",
             "mcp__ariel__attachment_view",
+            "mcp__osprey_workspace__facility_description",
             "mcp__osprey_workspace__submit_response",
         ],
         "disallowedTools": [
@@ -502,17 +504,18 @@ def test_narrowed_skill_selection_renders_only_the_selected_skills(tmp_path):
         context={"channel_finder_mode": "hierarchical"},
         artifacts={
             "hooks": ["memory-guard"],
-            "rules": ["safety", "timezone"],
             "skills": ["session-report"],
             "output_styles": ["control-operator"],
             "web_panels": ["ariel"],
         },
-        data_root=bundle_data_root("demo"),
+        repo_root=bundle_source_root("demo"),
     )
 
     skills_dir = project / ".claude" / "skills"
     rendered = sorted(p.name for p in skills_dir.iterdir()) if skills_dir.exists() else []
-    assert rendered == ["session-report"]
+    # `artifacts`, `diagnose` and (controls on) `control-system-connections`
+    # ship with the always-on rules that name them.
+    assert rendered == ["artifacts", "control-system-connections", "diagnose", "session-report"]
 
 
 # ---------------------------------------------------------------------------
@@ -531,7 +534,7 @@ def test_overlay_agent_frontmatter_preserved(tmp_path):
         output_dir=tmp_path,
         data_bundle="demo",
         context={"channel_finder_mode": "hierarchical"},
-        data_root=bundle_data_root("demo"),
+        repo_root=bundle_source_root("demo"),
     )
 
     # Drop a custom agent file with a known frontmatter shape.
@@ -589,7 +592,7 @@ def test_extends_phoebus2_rendered_artifacts(tmp_path, monkeypatch):
         output_dir=tmp_path,
         data_bundle="demo",
         context={"channel_finder_mode": "hierarchical"},
-        data_root=bundle_data_root("demo"),
+        repo_root=bundle_source_root("demo"),
     )
 
     from osprey.utils.config_writer import config_update_fields
@@ -676,7 +679,7 @@ def test_hook_config_write_tools_dedupe(tmp_path):
         project_name="write-tools-dedupe",
         output_dir=tmp_path,
         data_bundle="hello_world",
-        data_root=bundle_data_root("hello_world"),
+        repo_root=bundle_source_root("hello_world"),
     )
 
     baseline = _read_hook_config(project)["write_tools"]
@@ -728,7 +731,7 @@ def test_hook_config_with_no_enabled_servers(tmp_path):
         project_name="no-servers",
         output_dir=tmp_path,
         data_bundle="hello_world",
-        data_root=bundle_data_root("hello_world"),
+        repo_root=bundle_source_root("hello_world"),
     )
 
     enabled = _server_names_from_prefixes(_read_hook_config(project))
@@ -757,6 +760,8 @@ def test_hook_config_with_no_enabled_servers(tmp_path):
         # The tools the write switch's position decides for; with every server
         # off there is none.
         "governed_tools": [],
+        # No framework server runs, so the hooks read no tool as the framework's.
+        "framework_prefixes": [],
         "mixed_read_write_tools": [],
         # Not a per-server list: it names the tools the writes-check hook leaves
         # to their own lane gate, and renders whether or not any server is on.
@@ -765,9 +770,12 @@ def test_hook_config_with_no_enabled_servers(tmp_path):
         "measurement": {},
         # Nor an application.
         "app_approvals": {},
+        "app_confirms": {},
         "app_error_types": {},
         # With every server off no tool acts, so plan mode refuses nothing.
         "plan_mode_denied_tools": [],
+        # No server, so no group of session-approvable tools.
+        "session_ask_groups": [],
     }, f"all-disabled build should render empty lists; got {hook_cfg}"
 
 
@@ -788,7 +796,7 @@ def test_hook_config_lane_addressed_tools_come_from_the_registry(tmp_path):
         project_name="lane-addressed-tools",
         output_dir=tmp_path,
         data_bundle="hello_world",
-        data_root=bundle_data_root("hello_world"),
+        repo_root=bundle_source_root("hello_world"),
     )
 
     hook_cfg = _read_hook_config(project)
@@ -940,7 +948,7 @@ def test_crown_jewel_invariant_catches_missing_tool(tmp_path):
         output_dir=tmp_path,
         data_bundle="demo",
         context={"channel_finder_mode": "hierarchical"},
-        data_root=bundle_data_root("demo"),
+        repo_root=bundle_source_root("demo"),
     )
 
     bogus = project / ".claude" / "agents" / "bogus.md"
@@ -974,7 +982,7 @@ def test_crown_jewel_invariant_rejects_wildcards(tmp_path):
         output_dir=tmp_path,
         data_bundle="demo",
         context={"channel_finder_mode": "hierarchical"},
-        data_root=bundle_data_root("demo"),
+        repo_root=bundle_source_root("demo"),
     )
 
     wild = project / ".claude" / "agents" / "wild.md"
@@ -1028,9 +1036,8 @@ def test_build_command_fails_on_violation(tmp_path, caplog):
     """
     profile_dir = tmp_path / "broken-deployment"
     profile_dir.mkdir()
-    (profile_dir / "data").mkdir()
-    agents_dir = profile_dir / "agents"
-    agents_dir.mkdir()
+    agents_dir = profile_dir / "agent" / "agents"
+    agents_dir.mkdir(parents=True)
     (agents_dir / "bogus.md").write_text(
         textwrap.dedent(
             """\
@@ -1055,7 +1062,6 @@ def test_build_command_fails_on_violation(tmp_path, caplog):
                 # The preset carries the posture floor and the bundle; only the
                 # unbacked agent tool below is what this build should die on.
                 "extends": "hello-world",
-                "data": "data",
                 "provider": "anthropic",
                 "model": "claude-haiku-4-5",
                 "agents": ["agents/bogus"],
@@ -1076,9 +1082,10 @@ def test_build_command_fails_on_violation(tmp_path, caplog):
     # The validator's diagnostic is logged, so it reaches the operator on
     # stderr rather than stdout. click's Result.output mixes both streams and
     # cannot distinguish them, so assert on the record itself.
-    assert "bogus" in caplog.text or "phantom_tool" in caplog.text, (
-        f"build should name the violation; got records:\n"
-        f"{[record.getMessage()[:120] for record in caplog.records]}"
+    # Agent and tool in ONE record: other records may name the agent's file.
+    messages = [record.getMessage() for record in caplog.records]
+    assert any("bogus" in m and "mcp__nonexistent__phantom_tool" in m for m in messages), (
+        f"build should name the violation; got records:\n{[m[:120] for m in messages]}"
     )
 
 
@@ -1567,7 +1574,7 @@ def _render_profile_project(tmp_path_factory, profile_path: Path, label: str) ->
         output_dir=tmp_path_factory.mktemp("floor_build"),
         data_bundle=bundle,
         context={"channel_finder_mode": "hierarchical"},
-        data_root=bundle_data_root(bundle),
+        repo_root=bundle_source_root(bundle),
     )
     config_update_fields(project / "config.yml", profile.config)
     manager.regenerate_claude_code(project)
@@ -1635,7 +1642,7 @@ def test_admin_render_lifts_the_setup_patch_deny(tier_floor_projects):
 def test_tier_floor_web_keys_render_into_config(tier_floor_projects):
     """The browser-side half of the floor lands in the rendered config.yml.
 
-    The web tier reads these two keys at runtime, so a profile that pins them
+    The web tier reads these keys at runtime, so a profile that pins them
     is only as good as the config.yml the build writes. Both renders are
     asserted in one place because the pair is the contract: the base off, the
     admin tier on, from the same base preset.
@@ -1646,11 +1653,11 @@ def test_tier_floor_web_keys_render_into_config(tier_floor_projects):
     """
     base_web = _rendered_config(tier_floor_projects["base"])["web"]
     assert base_web["config_panel"]["enabled"] is False
-    assert base_web["scaffold_gallery"]["write_enabled"] is False
+    assert base_web["terminal"] is False
 
     admin_web = _rendered_config(tier_floor_projects["admin"])["web"]
     assert admin_web["config_panel"]["enabled"] is True
-    assert admin_web["scaffold_gallery"]["write_enabled"] is True
+    assert admin_web["terminal"] is True
 
 
 # Hook helper files: shipped with the hooks that need them, wired nowhere
@@ -1685,9 +1692,8 @@ def test_hook_helper_files_ship_with_their_hooks_but_are_never_wired(tmp_path):
             # matches `Write` refuses to build at all, and a test that pins
             # copied-vs-wired needs a profile that builds.
             "hooks": ["approval", "memory-guard"],
-            "rules": ["safety"],
         },
-        data_root=bundle_data_root("demo"),
+        repo_root=bundle_source_root("demo"),
     )
 
     helpers = (
@@ -1782,7 +1788,7 @@ def _project_with_hooks(
         output_dir=tmp_path,
         data_bundle="demo",
         context={"channel_finder_mode": "hierarchical"},
-        data_root=bundle_data_root("demo"),
+        repo_root=bundle_source_root("demo"),
         artifacts=_selection_without(manager, *dropped),
     )
     profile, _profile_dir = resolve_build_profile(None, preset="demo")
@@ -1979,7 +1985,7 @@ def test_a_sibling_data_directory_grants_no_read_permission(tmp_path):
         project_name="hw-textbooks",
         output_dir=out_dir,
         data_bundle="hello_world",
-        data_root=bundle_data_root("hello_world"),
+        repo_root=bundle_source_root("hello_world"),
     )
     _apply_preset_config(manager, project, "hello-world")
 
@@ -2032,7 +2038,7 @@ def test_rendered_prompts_name_only_registered_workspace_tools(built_demo_projec
 @pytest.mark.parametrize(
     "template",
     [
-        "CLAUDE.md.j2",
+        "claude/rules/logbook-assistant.md",
         "claude/rules/artifacts.md",
         "claude/agents/data-visualizer.md.j2",
         "claude/skills/session-report/SKILL.md",
@@ -2043,10 +2049,20 @@ def test_artifact_prompts_call_only_registered_workspace_tools(template):
     """Bare backticked artifact calls in the prompt templates are registered tools.
 
     The ariel-gated CLAUDE.md lines do not render on the preset, so the
-    template source is scanned directly.
+    template source is scanned directly; a rule that is a head piece with
+    parts is scanned as the head and every part.
     """
+    from osprey.agent_runner.build_artifacts.catalog import instruction_pieces
+
     root = Path(__file__).parents[2] / "src" / "osprey" / "templates" / "claude_code"
-    text = (root / template).read_text(encoding="utf-8")
+    sources = [template]
+    if template == "claude/rules/logbook-assistant.md":
+        pieces = instruction_pieces()
+        assert pieces.get("logbook-assistant").source == template
+        parts = [p.source for p in pieces.all() if p.name.startswith("logbook-assistant-")]
+        assert parts, "the logbook-assistant rule has no parts"
+        sources += parts
+    text = "\n".join((root / source).read_text(encoding="utf-8") for source in sources)
     calls = {name for name in _BACKTICKED_CALL.findall(text) if name.startswith("artifact_")}
     # Bare backticked names too, minus the id parameters (`artifact_id`, `artifact_ids`).
     calls |= {

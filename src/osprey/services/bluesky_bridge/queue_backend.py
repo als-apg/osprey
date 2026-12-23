@@ -275,6 +275,12 @@ REASON_UNKNOWN_DEVICE = "unknown_device"
 REASON_PLAN_REGISTRY_UNREADABLE = "plan_registry_unreadable"
 REASON_STALE_DRAFT_REVISION = "stale_draft_revision"
 REASON_DRAFT_REVISION_ALREADY_LAUNCHED = "draft_revision_already_launched"
+# An add the manager did not answer, on a queue that could not be read after
+# it: the item may or may not be queued, so the revision stays reserved.
+REASON_ENQUEUE_OUTCOME_UNKNOWN = "enqueue_outcome_unknown"
+# An add into a queue that runs by itself, from a caller that holds the launch
+# token and did not state that a person confirmed the request.
+REASON_CONFIRMATION_REQUIRED = "confirmation_required"
 REASON_SESSION_PLAN_UNVALIDATED = "session_plan_unvalidated"
 REASON_SESSION_PLAN_NOT_IN_NAMESPACE = "session_plan_not_in_namespace"
 REASON_PLAN_NAME_MISMATCH = "plan_name_mismatch"
@@ -334,6 +340,8 @@ REFUSAL_REASONS: Mapping[str, ReasonRecord] = MappingProxyType(
         REASON_PLAN_REGISTRY_UNREADABLE: ReasonRecord(503, True),
         REASON_STALE_DRAFT_REVISION: ReasonRecord(409, False),
         REASON_DRAFT_REVISION_ALREADY_LAUNCHED: ReasonRecord(409, False),
+        REASON_ENQUEUE_OUTCOME_UNKNOWN: ReasonRecord(504, False),
+        REASON_CONFIRMATION_REQUIRED: ReasonRecord(409, False),
         REASON_SESSION_PLAN_UNVALIDATED: ReasonRecord(409, False),
         REASON_SESSION_PLAN_NOT_IN_NAMESPACE: ReasonRecord(409, False),
         REASON_PLAN_NAME_MISMATCH: ReasonRecord(409, False),
@@ -367,7 +375,7 @@ DEFAULT_LANE = "bluesky"
 # The one-line flip that turns a browse-only deployment into an executing one.
 # Carried in the capability detail so the refusal tells the operator exactly
 # what to do rather than only what went wrong.
-FLIP_COMMAND = "osprey set config.control_system.connector.virtual_accelerator.serving=served"
+FLIP_COMMAND = "osprey set config.control_system.connector.virtual_accelerator.serving=container"
 
 # Same exception set `_resolve_control_system_type` treats as "no readable
 # config" — see `_resolve_connector_type` for why this module probes for it
@@ -421,25 +429,6 @@ def _resolve_lane_transport(connector_type: str) -> str | None:
         return TRANSPORT_IN_PROCESS
 
 
-def _baseline_lane_target() -> str:
-    """The target a lane with no declared one serves: the deployment baseline.
-
-    ``va`` for the simulator in either venue, ``standin`` for the live
-    stand-in, and ``live`` for everything else. That is
-    not this module's rule to invent: it is exactly what
-    ``target_banner.resolve_baseline_target`` answers host-side, and the host is
-    what refuses ``queue_add`` when the recorded control target differs from the
-    lane's. Two rules would let a deployment be refused over a mismatch neither
-    side really has. The host module itself lives in the controls MCP server, which
-    the bridge image does not carry, so this reads the one predicate both of
-    them share — :func:`osprey_connectors.types.baseline_target` — rather than
-    respelling it; a test still pins the two answers equal.
-    """
-    from osprey_connectors import types as connector_types
-
-    return connector_types.baseline_target(_control_system_section())
-
-
 def _control_system_section() -> dict[str, Any]:
     """The mounted config's ``control_system:`` mapping, or an empty one.
 
@@ -480,9 +469,9 @@ def resolve_lane_connector_type() -> tuple[str, str | None]:
     deployment's own ``control_system.type`` are two different facts and a
     two-lane deployment is exactly where they disagree:
 
-    1. The lane declares NO target — every single-lane deployment — so
-       ``control_system.type`` is the whole answer, unchanged from before the
-       lane axis existed.
+    1. The lane declares NO target — an older render, or a config the bridge
+       cannot read — so ``control_system.type`` is the answer. Such a lane
+       cannot execute plans (see :func:`require_lane_target`).
     2. The lane declares a target that RESOLVES on this deployment: that type.
        It is also the key of the block the connector's settings come from, so
        a VA lane beside a live baseline is built from
@@ -553,7 +542,7 @@ def lane_tier_allows(section: Any) -> bool:
     return backstop_verdict(section).allowed and resolve_lane_connector_type()[1] is None
 
 
-def resolve_lane_identity() -> tuple[str, str]:
+def resolve_lane_identity() -> tuple[str, str | None]:
     """This bridge's lane and the control target that lane serves.
 
     STATIC, and deliberately so. Both halves come from things fixed when the
@@ -567,21 +556,35 @@ def resolve_lane_identity() -> tuple[str, str]:
     which it alone can see. A lane identity that moved on a switch would make
     the two layers disagree about a fact only one of them is entitled to.
 
+    The build writes every lane's target or refuses the render, so a lane with
+    none is an older render or an unreadable config. Its target is ``None``,
+    never a guess: :func:`require_lane_target` refuses what needs one.
+
     Never raises: a lane identity is part of a fail-closed record, so an
-    unreadable config yields the same answer an unswitchable deployment gets
-    rather than a half-built capability.
+    unreadable config yields a lane with no target rather than a half-built
+    capability.
 
     Returns:
-        ``(lane, lane_target)`` — the lane's service key, and ``live``/``va``.
+        ``(lane, lane_target)`` — the lane's service key, and the target its
+        block declares, or ``None`` when it declares none.
     """
     lane = os.environ.get(LANE_ENV) or DEFAULT_LANE
-    declared = _declared_lane_target(lane)
-    if declared is not None:
-        return lane, declared
-    # No declared target is the single-lane deployment: it has never had a
-    # reason to name a target, because it serves the only one the deployment
-    # has.
-    return lane, _baseline_lane_target()
+    return lane, _declared_lane_target(lane)
+
+
+def require_lane_target(action: str) -> str:
+    """This lane's target, or a refusal of *action* naming the missing key.
+
+    Raises:
+        RuntimeError: The lane's block declares no target.
+    """
+    lane, target = resolve_lane_identity()
+    if target is None:
+        raise RuntimeError(
+            f"refusing to {action}: services.{lane}.target is not set, so the machine "
+            f"this lane runs plans on is not known. Rebuild the project."
+        )
+    return target
 
 
 class QueueBackendError(Exception):
@@ -709,9 +712,10 @@ class Capability:
         lane: The plan lane this bridge is — its own service key
             (``bluesky``/``bluesky_va``/``bluesky_live``).
         lane_target: The control target that lane serves, one of
-            :data:`~osprey_connectors.types.CONTROL_TARGETS`. Fixed at render time;
-            see :func:`resolve_lane_identity` for why it can never be the
-            DEPLOYMENT's target.
+            :data:`~osprey_connectors.types.CONTROL_TARGETS`, or ``None`` when its
+            block declares none (and then the lane cannot execute). Fixed at
+            render time; see :func:`resolve_lane_identity` for why it can never
+            be the DEPLOYMENT's target.
         lane_degraded: ``None`` on a lane whose declared target resolves to a
             connector type this deployment configured, which is every lane that
             is fully described. Otherwise the sentence naming what the lane
@@ -725,7 +729,7 @@ class Capability:
     reason: str
     detail: str
     lane: str
-    lane_target: str
+    lane_target: str | None
     lane_degraded: str | None = None
 
     def __post_init__(self) -> None:
@@ -1019,6 +1023,42 @@ class QueueBackend:
         """Recent completed items, newest last, as the manager holds them."""
         return await self._call("history_get")
 
+    async def find_run_item(self, run_id: str) -> dict[str, Any] | None:
+        """The item that carries *run_id*, wherever the manager holds it, or ``None``.
+
+        Looks through the pending items, the running item and then the
+        history, each read with ``reload=True`` so a cached answer cannot hide
+        an item. The queue is read first: an item that leaves it before the
+        history is read was already in it when the queue was read.
+
+        Raises:
+            QueueBackendError: The manager could not be read, so whether it
+                holds the item is not known.
+        """
+        queue_state = await self._call("queue_get", reload=True)
+        candidates = [*(queue_state.get("items") or []), queue_state.get("running_item")]
+        history = await self._call("history_get", reload=True)
+        candidates.extend(history.get("items") or [])
+        for item in candidates:
+            if isinstance(item, dict) and run_id_of(item) == run_id:
+                return item
+        return None
+
+    async def held_item(self, run_id: str) -> dict[str, Any] | None:
+        """The pending or running item that carries *run_id*, or ``None``.
+
+        Read with ``reload=True``. History is not searched: a finished or
+        aborted run's history entry is not held by the queue.
+
+        Raises:
+            QueueBackendError: The manager could not be read.
+        """
+        queue_state = await self._call("queue_get", reload=True)
+        for item in [*(queue_state.get("items") or []), queue_state.get("running_item")]:
+            if isinstance(item, dict) and run_id_of(item) == run_id:
+                return item
+        return None
+
     async def clear_history(self) -> dict[str, Any]:
         """Drop every history entry. The running item and the queue are untouched.
 
@@ -1254,8 +1294,12 @@ class QueueBackend:
            would not answer this read would not answer ``re_abort`` either.
         5. ``re_abort`` — the plan's remaining points are discarded and the
            queue is left stopped.
-        6. One final ``status(reload=True)`` purely to report the state. A
-           failure here is swallowed: the abort has already been accepted, and
+        6. ``status(reload=True)`` polled over the same bounded window until
+           the manager leaves the active state, purely to report it. An
+           ordinary unwind settles inside the window; a manager still active
+           at its end is still running the plan (one that swallowed the abort,
+           say), and the answer reports that rather than a settled abort. A
+           failed read is swallowed: the abort has already been accepted, and
            turning a reporting failure into a 503 would tell the operator the
            machine did not stop when it did.
 
@@ -1268,8 +1312,9 @@ class QueueBackend:
         Returns:
             ``{"aborted": True, "abort_pending", "paused_first", "manager_state",
             "msg", "stopped_item"}``. ``abort_pending`` is True when the manager
-            had not yet settled out of an active state at the moment of the
-            final read — the abort is accepted and unwinding, not finished.
+            was still active when the window of step 6 closed, or its state
+            could not be read: the abort was accepted but the plan has not
+            been seen to end, and it may still be running.
             ``msg`` is the manager's own sentence, relayed rather than
             rewritten. ``stopped_item`` is the manager's own object for the
             plan this abort stopped, or ``None`` when step 4 did not name one;
@@ -1312,13 +1357,7 @@ class QueueBackend:
 
         result = await self._call("re_abort")
 
-        try:
-            final_state = (await self.status(reload=True)).get("manager_state")
-        except QueueBackendError as exc:  # pragma: no cover - narrow race
-            # The abort is already accepted. Reporting is best-effort; a raise
-            # here would report a delivered halt as a failure.
-            logger.warning("abort accepted but the follow-up status read failed: %s", exc)
-            final_state = None
+        final_state = await self._settle_after_abort()
 
         return {
             "aborted": True,
@@ -1328,6 +1367,41 @@ class QueueBackend:
             "msg": str(result.get("msg") or ""),
             "stopped_item": stopped_item,
         }
+
+    async def _settle_after_abort(self) -> str | None:
+        """Wait for the manager to leave the active state after ``re_abort``.
+
+        Polls ``status(reload=True)`` every ``abort_poll_interval`` for up to
+        ``abort_pause_polls`` polls, the same bounded window the pause gets.
+        An ordinary unwind settles inside it; a manager still active at its
+        end is still running the plan, and the answer must say so rather than
+        read as a settled abort.
+
+        Returns:
+            The first non-active manager state seen, the last state read when
+            the window closed with the manager still active, or ``None`` when
+            a status read failed. A failure is logged, never raised: the abort
+            is already accepted, and a raise here would report a delivered
+            halt as a failure.
+        """
+        state: str | None = None
+        for _ in range(self._abort_pause_polls):
+            await asyncio.sleep(self._abort_poll_interval)
+            try:
+                status = await self.status(reload=True)
+            except QueueBackendError as exc:
+                logger.warning("abort accepted but the follow-up status read failed: %s", exc)
+                return None
+            state = status.get("manager_state")
+            if not is_queue_active(status):
+                return state
+        if state is not None:
+            logger.warning(
+                "abort accepted but the manager is still %r after %gs; the plan may still be running",
+                state,
+                self._abort_pause_polls * self._abort_poll_interval,
+            )
+        return state
 
     async def _running_item_for_abort(self) -> dict[str, Any] | None:
         """The paused plan, for naming it afterwards. Never raises.
@@ -1647,6 +1721,17 @@ class QueueBackend:
         from osprey_connectors.types import TRANSPORT_CA, TRANSPORT_IN_PROCESS
 
         lane, lane_target = resolve_lane_identity()
+        if lane_target is None:
+            return Capability(
+                can_execute=False,
+                reason=REASON_CONFIG_UNREADABLE,
+                lane=lane,
+                lane_target=None,
+                detail=(
+                    f"services.{lane}.target is not set, so the bridge does not know "
+                    "which machine this lane runs plans on. Rebuild the project."
+                ),
+            )
         if _resolve_connector_type() is None:
             return Capability(
                 can_execute=False,

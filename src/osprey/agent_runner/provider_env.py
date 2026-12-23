@@ -198,6 +198,9 @@ MANAGED_ENV_VARS = frozenset(
         "ANTHROPIC_DEFAULT_FABLE_MODEL",
         "ANTHROPIC_SMALL_FAST_MODEL",
         "CLAUDE_CODE_SUBAGENT_MODEL",
+        # The served model's context window, from the entry's context_window: a
+        # stale value sizes compaction for a model the agent is not running.
+        "CLAUDE_CODE_MAX_CONTEXT_TOKENS",
         # Backend selectors — no OSPREY provider sets these; Bedrock and friends
         # are reached through a proxy base_url, never Claude Code's native backend.
         "CLAUDE_CODE_USE_BEDROCK",
@@ -872,6 +875,30 @@ def _declared_supports_images(provider_name: str, api_providers: Mapping[str, An
     )
 
 
+def _declared_context_window(provider_name: str, api_providers: Mapping[str, Any]) -> int | None:
+    """The ``context_window`` a provider entry declares, or ``None`` when it says nothing.
+
+    The catalog loader refuses a bad value; this check stays for an
+    ``api.providers`` block that reaches a launch without passing through the
+    catalog, as :func:`_declared_supports_images` does.
+
+    Raises:
+        ValueError: If the entry declares a value that is not a positive whole number.
+    """
+    from osprey.profiles.providers import is_context_window
+
+    entry = api_providers.get(provider_name) if api_providers else None
+    if not isinstance(entry, Mapping) or "context_window" not in entry:
+        return None
+    value = entry["context_window"]
+    if is_context_window(value):
+        return value
+    raise ValueError(
+        f"api.providers.{provider_name}.context_window is {value!r}; expected a positive "
+        f"whole number of tokens."
+    )
+
+
 def _dropped_alias_keys(aliases: Mapping[str, Any]) -> tuple[str, ...]:
     """The keys of an alias map that are not Claude Code alias names.
 
@@ -1300,6 +1327,13 @@ class ClaudeCodeModelResolver:
         # ANTHROPIC_MODEL: override any shell-level value so the project's
         # main model is authoritative.
         env_block["ANTHROPIC_MODEL"] = main_model
+
+        # The served window of a model Claude Code does not know. Unset, it
+        # assumes 200,000 tokens and compacts too late for a smaller window.
+        # Claude Code ignores it for a Claude model, whose window it knows.
+        context_window = _declared_context_window(provider_name, api_providers)
+        if context_window is not None:
+            env_block["CLAUDE_CODE_MAX_CONTEXT_TOKENS"] = str(context_window)
 
         # ── Proxy detection ───────────────────────────────────────
         from osprey.infrastructure.proxy.lifecycle import is_proxy_needed

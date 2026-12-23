@@ -9,7 +9,6 @@
 extends: hello-world
 name: Six Logins
 project_name: six-logins
-data: data
 
 skills:
   - diagnose
@@ -27,8 +26,11 @@ mcp_servers:
     url: http://127.0.0.1:8095/mcp
     writes: []
 
+# The host, the roster logins and the controls login show it; the other
+# shared logins do not.
 apps:
   controls-admin-like:
+    shown: [host, roster, controls]
     services:
       controls-admin:
         network: host

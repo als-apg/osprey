@@ -51,9 +51,9 @@ from osprey_connectors_tests._harness import state_dir_under
 from tests.mcp_server._report_root import state_root as state_root
 
 TARGETS_META = {
-    "live": {"label": "Example storage ring", "endpoint": "gw:5064", "real_machine": True},
-    "va": {"label": "Virtual accelerator", "endpoint": "localhost:5074", "real_machine": False},
-    "standin": {"label": "Live stand-in", "endpoint": "localhost:5084", "real_machine": False},
+    "live": {"label": "Example storage ring", "endpoint": "gw:5064"},
+    "va": {"label": "Virtual accelerator", "endpoint": "localhost:5074"},
+    "standin": {"label": "Live stand-in", "endpoint": "localhost:5084"},
 }
 
 #: The report's whole vocabulary, in ``ServerReport``'s terms. A writer that
@@ -497,7 +497,7 @@ class TestWriteServerRecord:
 
         targets = target_state.read(1234)["targets"]
         assert set(targets) == set(target_state.TARGET_NAMES)
-        assert targets["va"] == {"label": "", "endpoint": "", "real_machine": False}
+        assert targets["va"] == {"label": "", "endpoint": ""}
 
     def test_children_known_at_start_are_recorded(self):
         target_state.write_server_record(TARGETS_META, server_pid=1234, children=[901, 901, 902])
@@ -857,7 +857,6 @@ class TestPublishTargets:
         "live": {
             "label": "Example storage ring",
             "endpoint": "gw:5065",
-            "real_machine": True,
             "selected_role": "read_only",
         },
         "va": {"label": "Virtual accelerator", "endpoint": "localhost:5074"},
@@ -879,8 +878,8 @@ class TestPublishTargets:
 
         targets = target_state.read()["targets"]
         assert set(targets) == set(target_state.TARGET_NAMES)
-        assert targets["va"] == {"label": "", "endpoint": "", "real_machine": False}
-        assert targets["standin"] == {"label": "", "endpoint": "", "real_machine": False}
+        assert targets["va"] == {"label": "", "endpoint": ""}
+        assert targets["standin"] == {"label": "", "endpoint": ""}
 
     @pytest.mark.usefixtures("started")
     def test_the_sibling_blocks_survive(self):

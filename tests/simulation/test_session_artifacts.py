@@ -36,16 +36,18 @@ from osprey_facility.sessions import (
     parse_sessions,
     resolve,
 )
+from tests._archive_job import seeded_session_artifacts
 from tests._builds import FRAMEWORK_CHECKS
 
 TEMPLATE_FACILITY = Path(__file__).resolve().parents[2] / "src/osprey/templates/facilities/example"
-SCENARIO_FILE = TEMPLATE_FACILITY / "scenarios" / "demo-history.yaml"
+SCENARIO_FILE = TEMPLATE_FACILITY / "simulation" / "scenarios" / "demo-history.yaml"
 VIEW_CONFIG: dict[str, Any] = {"control_system": {"type": "virtual_accelerator"}}
 
 DCCT = "SR:DIAG:DCCT:01:CURRENT:RB"
 SR07 = "SR:VAC:GAUGE:SR07:PRESSURE:RB"
 ANCHOR = datetime(2026, 11, 5, 12, 0, 0, tzinfo=UTC)
 NAMES = ["demo-history"]
+SCENARIO = "demo-history"
 
 
 @pytest.fixture(scope="module")
@@ -79,7 +81,7 @@ def _sessions(anchor: datetime = ANCHOR):
 
 @pytest.fixture(scope="module")
 def payloads(project: Path) -> dict[tuple[str, str], ArtifactPayload]:
-    return render_session_artifacts(project, NAMES, _sessions(), ANCHOR)
+    return seeded_session_artifacts(project, NAMES, SCENARIO, _sessions(), ANCHOR)
 
 
 def _figure_traces(html: str) -> list[dict[str, Any]]:
@@ -216,7 +218,7 @@ def test_the_pressure_jumps_within_a_sample_and_pumps_down_slowly(payloads) -> N
 def test_the_current_does_not_recover_until_top_off_refills_it(payloads) -> None:
     """One step down at the burst, flat until the next top-off cycle, then a shot-limited climb."""
     seconds, current, _pressure, at = _loss_traces(payloads)
-    period = 31.0  # the DCCT's top-off period in seeds.yaml
+    period = 31.0  # the DCCT's top-off period in behaviours.yaml
     refill = (seconds[at] // period + 1) * period
     before = min(current[:at])
     assert before - current[at] > 15.0
@@ -270,7 +272,7 @@ def test_the_plot_samples_are_the_archive_samples(project: Path, payloads) -> No
 
 
 def test_the_same_anchor_renders_identical_bytes(project: Path, payloads) -> None:
-    again = render_session_artifacts(project, NAMES, _sessions(), ANCHOR)
+    again = seeded_session_artifacts(project, NAMES, SCENARIO, _sessions(), ANCHOR)
 
     assert again == payloads
     assert {key: p.fields() for key, p in again.items()} == {
@@ -280,7 +282,7 @@ def test_the_same_anchor_renders_identical_bytes(project: Path, payloads) -> Non
 
 def test_another_anchor_moves_the_plot(project: Path, payloads) -> None:
     later = datetime(2026, 11, 6, 12, 0, 0, tzinfo=UTC)
-    moved = render_session_artifacts(project, NAMES, _sessions(later), later)
+    moved = seeded_session_artifacts(project, NAMES, SCENARIO, _sessions(later), later)
 
     key = ("sector-7-beam-loss", "loss-plot")
     assert moved[key].content != payloads[key].content

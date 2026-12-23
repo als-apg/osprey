@@ -154,7 +154,7 @@ def _two_channel_scenario_measurement() -> dict[str, Any]:
         {
             "name": "optics",
             "engine": "pyat",
-            "deck": "decks/optics/lattice.m",
+            "deck": "simulation/decks/optics/lattice.m",
             "measurement": {
                 "kinds": ["orm"],
                 "groups": {"bpm": ["BPM"], "hcor": ["HCM"], "vcor": ["VCM"]},
@@ -170,10 +170,9 @@ def _two_channel_scenario_measurement() -> dict[str, Any]:
         {
             "name": "warm",
             "overrides": {"DEMO:ONE": 1.5},
-            "faults": {},
             "logbook": [],
             "still": ["DEMO:TWO"],
-            "channel_faults": {"DEMO:ONE": "frozen"},
+            "channel_faults": {"frozen": ["DEMO:ONE"]},
         }
     ]
     return document

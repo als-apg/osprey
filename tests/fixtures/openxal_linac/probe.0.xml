@@ -1,0 +1,17 @@
+<?xml version = '1.0' encoding = 'UTF-8'?>
+<probe time="27.9.2017 9:58:15" type="xal.model.probe.EnvelopeProbe">
+    <comment author="" date="2017-09-27" text="Default probe"/>
+    <algorithm type="xal.model.alg.EnvelopeTracker" ver="4">
+        <tracker calcRfGapPhase="true" debug="false" update="1"/>
+        <options emitgrowth="false" scheff="true" stepsize="0.01" useSpacecharge="true"/>
+    </algorithm>
+    <state id="" type="xal.model.probe.traj.EnvelopeProbeState">
+        <species Er="9.3827202900E8" q="1.0"/>
+        <location W="3621785.3" elem="" s="0.0" t="0.0"/>
+        <beam I="0.0" f="352.21e6"/>
+        <envelope
+            alphaX="-0.051805615" betaX="0.20954703" emitX="3.269287860499322e-5"
+            alphaY="-0.30984478" betaY="0.37074849" emitY="3.253954993516753e-5"
+            alphaZ="-0.48130325" betaZ="0.92564505" emitZ="4.6030118341948327e-5"/>
+    </state>
+</probe>

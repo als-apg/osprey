@@ -751,7 +751,10 @@ class ArtifactStore(BaseStore[ArtifactEntry]):
 
             # A save can come from any of a session's MCP servers, and none of
             # them can hand the others the token the gallery it starts verifies.
-            ensure_web_server("artifact", share_panel_token=True)
+            # The save is complete without the gallery, so it does not wait on a
+            # port another process holds: where the terminal serves the gallery,
+            # that is the first save of every agent-side process.
+            ensure_web_server("artifact", share_panel_token=True, wait_for_release=False)
         except Exception as exc:
             logger.warning("Artifact server auto-launch failed: %s", exc, exc_info=True)
 

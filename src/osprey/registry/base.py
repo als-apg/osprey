@@ -7,7 +7,9 @@ are represented as frozen metadata for lazy loading by the registry manager.
 """
 
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import Any
 
 
 @dataclass
@@ -102,6 +104,11 @@ class ConnectorRegistration:
     :type class_name: str
     :param description: Human-readable description
     :type description: str
+    :param loader: Returns the connector class, used instead of importing
+        ``module_path``. Set for the connectors ``osprey-connectors`` ships, whose
+        modules are private to it; *module_path* and *class_name* then describe
+        the class it returns, and a class they do not name is refused.
+    :type loader: Callable[[], type] | None
 
     Examples:
         Control system connector registration::
@@ -140,6 +147,7 @@ class ConnectorRegistration:
     module_path: str
     class_name: str
     description: str
+    loader: Callable[[], type[Any]] | None = field(default=None, compare=False)
 
 
 @dataclass

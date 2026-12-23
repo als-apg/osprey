@@ -2,11 +2,10 @@
 /* OSPREY Web Terminal — Command Palette Registry Builder
  *
  * Pure, dependency-injected builder that turns live app data into a flat,
- * grouped list of command-palette items (Settings files / Settings / Panels /
- * Layouts / Actions, in that order). Everything it needs — the /api/config
- * snapshot, the Settings drawer's file list, panel/preset getters, action
- * closures, and the navigation callbacks (revealArtifact / revealSetting /
- * showPanel / focusPanel / applyPreset) — is passed in via
+ * grouped list of command-palette items (Settings / Panels / Layouts /
+ * Actions, in that order). Everything it needs — the /api/config snapshot,
+ * panel/preset getters, action closures, and the navigation callbacks
+ * (revealSetting / showPanel / focusPanel / applyPreset) — is passed in via
  * `deps`, so this module imports only the design system's newest-request rule,
  * touches no DOM, and is unit-testable in isolation. The caller (palette.js)
  * rebuilds the registry each time the palette opens, then fuzzy-filters the
@@ -23,23 +22,20 @@ import { createLatestRequest } from '/design-system/js/latest-request.js';
  * A navigable palette item, or a non-navigable Settings status decoration.
  *
  * Navigable items carry `run` (invoked on selection) and `searchText` (scored
- * by the fuzzy matcher). Panel rows also carry `names`: the whole words that
- * name their panel (label, id, domain synonyms), lower-cased, so a query that
- * IS one of them can put the Panels group first (palette.js). Settings status rows are static decorations with
+ * by the fuzzy matcher). Settings status rows are static decorations with
  * neither — the UI renders them and excludes them from keyboard navigation.
  *
  * @typedef {(
  *   {
- *     group: 'Settings files' | 'Settings' | 'Panels' | 'Layouts' | 'Actions',
+ *     group: 'Settings' | 'Panels' | 'Layouts' | 'Actions',
  *     label: string,
  *     detail?: string,
  *     searchText: string,
- *     names?: string[],
  *     run: () => void,
  *   }
  *   |
  *   {
- *     group: 'Settings files' | 'Settings',
+ *     group: 'Settings',
  *     status: 'loading' | 'error',
  *     label: string,
  *   }
@@ -57,11 +53,6 @@ import { createLatestRequest } from '/design-system/js/latest-request.js';
  *     | { state: 'loading' }
  *     | { state: 'error' }
  *   ),
- *   artifacts?: (
- *     { state: 'ok', entries: Array<SettingsFile> }
- *     | { state: 'loading' }
- *     | { state: 'error' }
- *   ),
  *   getHiddenPanels?: () => Array<{ id: string, label: string }>,
  *   getVisiblePanels?: () => Array<{ id: string, label: string }>,
  *   getPopoutPanels?: () => Array<{ id: string, label: string }>,
@@ -76,21 +67,7 @@ import { createLatestRequest } from '/design-system/js/latest-request.js';
  *   applyPreset?: (name: string) => void,
  *   resetLayout?: () => void,
  *   revealSetting?: (dotKey: string) => void,
- *   revealArtifact?: (name: string, tabId: string) => void,
- *   loadArtifacts?: () => Promise<Array<SettingsFile>>,
  * }} PaletteDeps
- */
-
-/**
- * One file the Settings drawer's galleries show, as the gallery labels it.
- * @typedef {{
- *   name: string,
- *   label: string,
- *   category: string,
- *   tabId: string,
- *   tabLabel: string,
- *   description: string,
- * }} SettingsFile
  */
 
 /**
@@ -131,18 +108,6 @@ function panelSearchText(verb, panel, verbAliases) {
   return [verb, panel.label, panel.id, verbAliases, PANEL_SYNONYMS[panel.id]]
     .filter(Boolean)
     .join(' ');
-}
-
-/**
- * The whole words that name a panel: its label, its id and its domain
- * synonyms, lower-cased. A query equal to one of them names the panel.
- *
- * @param {{ id: string, label: string }} panel
- * @returns {string[]}
- */
-function panelNames(panel) {
-  const synonyms = (PANEL_SYNONYMS[panel.id] ?? '').split(' ');
-  return [panel.label, panel.id, ...synonyms].filter(Boolean).map((name) => name.toLowerCase());
 }
 
 /**
@@ -228,41 +193,6 @@ function buildSettings(deps) {
 }
 
 /**
- * Build the Settings files group: one row per file the drawer's galleries
- * show, labelled as its card is, whose `run` opens it through the injected
- * `revealArtifact`. Absent `revealArtifact` (no galleries to land in) there is
- * no group at all; loading/error emit a single decoration like Settings.
- *
- * searchText leads with the canonical name: the matcher's word boundaries are
- * `.`, `_` and `-`, so `code-review/rules` first is what ranks the rules row
- * top for "code review".
- *
- * @param {PaletteDeps} deps
- * @returns {Item[]}
- */
-function buildSettingsFiles(deps) {
-  const revealArtifact = deps.revealArtifact;
-  if (typeof revealArtifact !== 'function') return [];
-  const artifacts = deps.artifacts;
-  if (!artifacts || artifacts.state === 'loading') {
-    return [{ group: 'Settings files', status: 'loading', label: 'Loading settings files…' }];
-  }
-  if (artifacts.state === 'error') {
-    return [{ group: 'Settings files', status: 'error', label: 'Settings files unavailable' }];
-  }
-  const entries = Array.isArray(artifacts.entries) ? artifacts.entries : [];
-  return entries.map((entry) => ({
-    group: /** @type {const} */ ('Settings files'),
-    label: entry.label,
-    detail: [entry.tabLabel, entry.category].filter(Boolean).join(' · '),
-    searchText: [entry.name, entry.label, entry.category, entry.tabLabel, entry.description]
-      .filter(Boolean)
-      .join(' '),
-    run: () => revealArtifact(entry.name, entry.tabId),
-  }));
-}
-
-/**
  * Build the Panels group: a "Show <label>" item per hidden panel, a
  * "Focus <label>" item per visible (non-active) panel, an "Open <label> in
  * new window" item (pane-window.js) per panel that can leave for a window, a
@@ -302,7 +232,6 @@ function buildPanels(deps) {
       group: 'Panels',
       label: `Show ${panel.label}`,
       searchText: panelSearchText('show', panel),
-      names: panelNames(panel),
       run: () => {
         if (typeof showPanel === 'function') {
           showPanel(id);
@@ -317,7 +246,6 @@ function buildPanels(deps) {
       group: 'Panels',
       label: `Focus ${panel.label}`,
       searchText: panelSearchText('focus', panel),
-      names: panelNames(panel),
       run: () => {
         if (typeof focusPanel === 'function') {
           focusPanel(id);
@@ -334,7 +262,6 @@ function buildPanels(deps) {
       // The label's words go last: a fuzzy query ("elog") must not thread
       // through "open" into another panel's synonyms.
       searchText: `${panelSearchText('window', panel, POPOUT_ALIASES)} open in new window`,
-      names: panelNames(panel),
       run: () => {
         if (typeof popoutPanel === 'function') {
           popoutPanel(id);
@@ -349,7 +276,6 @@ function buildPanels(deps) {
       group: 'Panels',
       label: `Reattach ${panel.label}`,
       searchText: panelSearchText('reattach', panel, POPOUT_ALIASES),
-      names: panelNames(panel),
       run: () => {
         if (typeof reattachPanel === 'function') {
           reattachPanel(id);
@@ -365,7 +291,6 @@ function buildPanels(deps) {
         group: 'Panels',
         label: `Open ${panel.label} in a new tile`,
         searchText: panelSearchText('open', panel, BESIDE_ALIASES),
-        names: panelNames(panel),
         run: () => {
           openPanelBeside(id);
         },
@@ -438,7 +363,7 @@ function buildActions(deps) {
 
 /**
  * Build the full command-palette registry from injected app data. Returns a
- * flat array grouped Settings files → Settings → Panels → Layouts → Actions;
+ * flat array grouped Settings → Panels → Layouts → Actions;
  * within each group, source order is preserved. Deterministic for a given
  * input, and never throws on absent optional deps (missing getters default to
  * empty).
@@ -448,13 +373,7 @@ function buildActions(deps) {
  */
 export function buildRegistry(deps) {
   const d = deps || {};
-  return [
-    ...buildSettingsFiles(d),
-    ...buildSettings(d),
-    ...buildPanels(d),
-    ...buildLayouts(d),
-    ...buildActions(d),
-  ];
+  return [...buildSettings(d), ...buildPanels(d), ...buildLayouts(d), ...buildActions(d)];
 }
 
 // ---- Async providers: Sessions and Artifacts ----

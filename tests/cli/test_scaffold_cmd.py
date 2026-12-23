@@ -130,12 +130,12 @@ class TestResolveClaimTarget:
     @pytest.mark.parametrize(
         ("name", "project_rel", "profile_rel"),
         [
-            ("rules/safety", ".claude/rules/safety.md", "rules/safety.md"),
+            ("rules/safety", ".claude/rules/safety.md", "agent/rules/safety.md"),
             # A hook is known by its filename: ``settings.json`` wires it by name.
             (
                 "hooks/osprey_cf_feedback_capture.py",
                 ".claude/hooks/osprey_cf_feedback_capture.py",
-                "hooks/osprey_cf_feedback_capture.py",
+                "agent/hooks/osprey_cf_feedback_capture.py",
             ),
         ],
         ids=["markdown-artifact", "hook-by-filename-not-by-stem"],
@@ -152,13 +152,13 @@ class TestResolveClaimTarget:
         """A nested command is `commands/osprey/scan`, never the basename."""
         target = resolve_claim_target("commands/osprey/scan")
         assert target.project_rel == ".claude/commands/osprey/scan.md"
-        assert target.profile_rel == "commands/osprey/scan.md"
+        assert target.profile_rel == "agent/commands/osprey/scan.md"
 
     @pytest.mark.parametrize(
         ("name", "project_rel", "profile_rel"),
         [
-            ("skills/orbit-check", ".claude/skills/orbit-check", "skills/orbit-check"),
-            ("services/postgresql", "services/postgresql", "services/postgresql"),
+            ("skills/orbit-check", ".claude/skills/orbit-check", "agent/skills/orbit-check"),
+            ("services/postgresql", "services/postgresql", "ops/services/postgresql"),
         ],
         ids=["skill", "service"],
     )
@@ -181,7 +181,7 @@ class TestResolveClaimTarget:
             # change. Refusing is only half an answer — an operator who cannot claim
             # ``settings.json`` needs to be told that ``claude_code.permissions`` is
             # what they were reaching for.
-            ("claude-md", "claude_md_template"),
+            ("CLAUDE.md", "`agent/rules/`"),
             ("settings-json", "claude_code.permissions"),
             ("mcp-json", "mcp_servers:"),
         ],
@@ -285,12 +285,17 @@ class TestResolveClaimTarget:
         registered under a name nothing recognizes — and for a hook, under a
         filename ``settings.json`` does not invoke.
         """
+        from osprey import repo_layout
         from osprey.cli.build_persistence import ownership_canonical
         from osprey.cli.profile_conventions import ConventionCopy
 
         target = resolve_claim_target(name)
         copy = ConventionCopy(
-            category=target.profile_rel.split("/", 1)[0],
+            category=next(
+                row.key
+                for row in repo_layout.ROOT_ENTRIES
+                if target.profile_rel == row.path or target.profile_rel.startswith(f"{row.path}/")
+            ),
             source=Path("/unused"),
             destination=target.project_rel,
             is_directory=target.is_directory,
@@ -310,21 +315,31 @@ class TestPublishedResolution:
         """Answers for an artifact that exists in neither place, and moves nothing."""
         slot = profile_slot_for(pair.project, "rules/safety")
 
-        assert slot == pair.profile / "rules" / "safety.md"
+        assert slot == pair.profile / "agent" / "rules" / "safety.md"
         assert not slot.exists()
-        assert not (pair.profile / "rules").exists()
+        assert not (pair.profile / "agent" / "rules").exists()
 
     def test_slot_follows_a_claimed_artifact(self, pair):
-        """The gallery's case: after a claim, the profile copy is the live one."""
+        """The gallery's case: after a claim, the profile copy is the live one.
+
+        A rule is an instruction piece: its claim writes the text in piece form,
+        under the base fact of the bundled source it was taken from.
+        """
+        from osprey.agent_runner.build_artifacts.catalog import instruction_pieces
+        from osprey.cli.templates.claude_code import bundled_base_fact, piece_form
+
         pair.artifact(".claude/rules/safety.md", "# custom\n")
         outcome = claim_into_profile(pair.project, "rules/safety")
 
         assert profile_slot_for(pair.project, "rules/safety") == outcome.profile_path
-        assert outcome.profile_path.read_text(encoding="utf-8") == "# custom\n"
+        based_on = bundled_base_fact(instruction_pieces().get("safety"))
+        assert outcome.profile_path.read_text(encoding="utf-8") == piece_form(
+            "# custom\n", based_on
+        )
 
     def test_slot_accepts_either_hook_spelling(self, pair):
         assert profile_slot_for(pair.project, "hooks/cf-feedback-capture") == (
-            pair.profile / "hooks" / "osprey_cf_feedback_capture.py"
+            pair.profile / "agent" / "hooks" / "osprey_cf_feedback_capture.py"
         )
 
     def test_slot_is_none_without_a_profile(self, pair):
@@ -358,20 +373,20 @@ class TestClaimIntoProfile:
     """``claim_into_profile`` moves the artifact and touches nothing else."""
 
     def test_file_moves_into_the_profile(self, pair):
-        pair.artifact(".claude/rules/safety.md", "# custom safety\n")
+        pair.artifact(".claude/commands/review.md", "# custom review\n")
 
-        outcome = claim_into_profile(pair.project, "rules/safety")
+        outcome = claim_into_profile(pair.project, "commands/review")
 
-        assert outcome.profile_path == pair.profile / "rules" / "safety.md"
-        assert outcome.profile_path.read_text(encoding="utf-8") == "# custom safety\n"
-        assert not (pair.project / ".claude" / "rules" / "safety.md").exists()
+        assert outcome.profile_path == pair.profile / "agent" / "commands" / "review.md"
+        assert outcome.profile_path.read_text(encoding="utf-8") == "# custom review\n"
+        assert not (pair.project / ".claude" / "commands" / "review.md").exists()
 
     def test_nested_command_creates_its_profile_parents(self, pair):
         pair.artifact(".claude/commands/osprey/scan.md", "# scan\n")
 
         outcome = claim_into_profile(pair.project, "commands/osprey/scan")
 
-        assert outcome.profile_path == pair.profile / "commands" / "osprey" / "scan.md"
+        assert outcome.profile_path == pair.profile / "agent" / "commands" / "osprey" / "scan.md"
         assert outcome.profile_path.is_file()
 
     def test_skill_moves_as_a_whole_directory(self, pair):
@@ -381,7 +396,7 @@ class TestClaimIntoProfile:
 
         outcome = claim_into_profile(pair.project, "skills/orbit-check")
 
-        moved = pair.profile / "skills" / "orbit-check"
+        moved = pair.profile / "agent" / "skills" / "orbit-check"
         assert outcome.profile_path == moved
         assert outcome.target.is_directory
         assert (moved / "SKILL.md").read_text(encoding="utf-8") == "# orbit check\n"
@@ -421,7 +436,7 @@ class TestClaimIntoProfile:
 
         assert outcome.is_layer
         assert outcome.profile_root == pair.profile
-        assert outcome.profile_path == pair.profile / "rules" / "safety.md"
+        assert outcome.profile_path == pair.profile / "agent" / "rules" / "safety.md"
 
 
 class TestClaimRefusals:
@@ -429,9 +444,9 @@ class TestClaimRefusals:
 
     def test_nonexistent_artifact(self, pair):
         with pytest.raises(ScaffoldClaimError) as exc:
-            claim_into_profile(pair.project, "rules/safety")
+            claim_into_profile(pair.project, "commands/review")
         assert "Nothing to claim" in str(exc.value)
-        assert not (pair.profile / "rules").exists()
+        assert not (pair.profile / "agent" / "commands").exists()
 
     def test_nonexistent_but_catalog_known_artifact_says_so(self, pair):
         with pytest.raises(ScaffoldClaimError) as exc:
@@ -440,8 +455,8 @@ class TestClaimRefusals:
 
     def test_already_in_the_profile(self, pair):
         pair.artifact(".claude/rules/safety.md", "# same\n")
-        (pair.profile / "rules").mkdir()
-        (pair.profile / "rules" / "safety.md").write_text("# same\n", encoding="utf-8")
+        (pair.profile / "agent" / "rules").mkdir(parents=True)
+        (pair.profile / "agent" / "rules" / "safety.md").write_text("# same\n", encoding="utf-8")
 
         with pytest.raises(ScaffoldClaimError) as exc:
             claim_into_profile(pair.project, "rules/safety")
@@ -449,24 +464,28 @@ class TestClaimRefusals:
         assert "already in the profile" in str(exc.value)
         # Neither copy was disturbed.
         assert (pair.project / ".claude" / "rules" / "safety.md").is_file()
-        assert (pair.profile / "rules" / "safety.md").read_text(encoding="utf-8") == "# same\n"
+        assert (pair.profile / "agent" / "rules" / "safety.md").read_text(
+            encoding="utf-8"
+        ) == "# same\n"
 
     def test_destination_collision_reports_the_difference(self, pair):
         pair.artifact(".claude/rules/safety.md", "# project version\n")
-        (pair.profile / "rules").mkdir()
-        (pair.profile / "rules" / "safety.md").write_text("# profile version\n", encoding="utf-8")
+        (pair.profile / "agent" / "rules").mkdir(parents=True)
+        (pair.profile / "agent" / "rules" / "safety.md").write_text(
+            "# profile version\n", encoding="utf-8"
+        )
 
         with pytest.raises(ScaffoldClaimError) as exc:
             claim_into_profile(pair.project, "rules/safety")
 
         assert "differs" in str(exc.value)
-        assert (pair.profile / "rules" / "safety.md").read_text(
+        assert (pair.profile / "agent" / "rules" / "safety.md").read_text(
             encoding="utf-8"
         ) == "# profile version\n"
 
     def test_directory_collision_is_refused(self, pair):
         pair.artifact(".claude/skills/orbit-check/SKILL.md", "# project\n")
-        existing = pair.profile / "skills" / "orbit-check"
+        existing = pair.profile / "agent" / "skills" / "orbit-check"
         existing.mkdir(parents=True)
         (existing / "SKILL.md").write_text("# profile\n", encoding="utf-8")
 
@@ -544,24 +563,26 @@ class TestClaimRefusals:
         where an operator-facing message belongs, and a tuple here would let
         that regress silently.
         """
-        pair.artifact(".claude/rules/safety.md", "# irreplaceable\n")
-        # `rules` is a FILE in the profile, so the slot's parent cannot be made.
-        (pair.profile / "rules").write_text("not a directory\n", encoding="utf-8")
+        pair.artifact(".claude/commands/review.md", "# irreplaceable\n")
+        # `commands` is a FILE in the profile, so the slot's parent cannot be made.
+        (pair.profile / "agent").mkdir(exist_ok=True)
+        (pair.profile / "agent" / "commands").write_text("not a directory\n", encoding="utf-8")
 
         with pytest.raises(ScaffoldClaimError) as exc:
-            claim_into_profile(pair.project, "rules/safety")
+            claim_into_profile(pair.project, "commands/review")
 
         message = str(exc.value)
-        assert str(pair.profile / "rules") in message
+        assert str(pair.profile / "agent" / "commands") in message
         assert "Nothing was moved" in message
-        assert (pair.project / ".claude" / "rules" / "safety.md").read_text(
+        assert (pair.project / ".claude" / "commands" / "review.md").read_text(
             encoding="utf-8"
         ) == "# irreplaceable\n"
 
     def test_unwritable_destination_reports_through_the_cli(self, pair):
         """The CLI must print the reason, not exit silently on a traceback."""
         pair.artifact(".claude/rules/safety.md", "# irreplaceable\n")
-        (pair.profile / "rules").write_text("not a directory\n", encoding="utf-8")
+        (pair.profile / "agent").mkdir(exist_ok=True)
+        (pair.profile / "agent" / "rules").write_text("not a directory\n", encoding="utf-8")
 
         result = CliRunner().invoke(scaffold, ["claim", "rules/safety", "--repo", str(pair.repo)])
 
@@ -577,18 +598,18 @@ class TestClaimRefusals:
         and then break every later build of that profile — with the project
         copy already gone.
         """
-        outside = tmp_path / "shared-safety.md"
+        outside = tmp_path / "shared-review.md"
         outside.write_text("# shared\n", encoding="utf-8")
-        rules = pair.project / ".claude" / "rules"
-        rules.mkdir(parents=True)
-        (rules / "safety.md").symlink_to(outside)
+        commands = pair.project / ".claude" / "commands"
+        commands.mkdir(parents=True)
+        (commands / "review.md").symlink_to(outside)
 
         with pytest.raises(ScaffoldClaimError) as exc:
-            claim_into_profile(pair.project, "rules/safety")
+            claim_into_profile(pair.project, "commands/review")
 
         assert "symlink" in str(exc.value)
-        assert (rules / "safety.md").is_symlink()
-        assert not (pair.profile / "rules" / "safety.md").exists()
+        assert (commands / "review.md").is_symlink()
+        assert not (pair.profile / "agent" / "commands" / "review.md").exists()
 
     def test_a_skill_containing_an_escaping_symlink_is_refused(self, pair, tmp_path):
         outside = tmp_path / "shared-reference.md"
@@ -601,7 +622,7 @@ class TestClaimRefusals:
 
         assert "reference.md" in str(exc.value)
         assert (pair.project / ".claude" / "skills" / "orbit-check").is_dir()
-        assert not (pair.profile / "skills" / "orbit-check").exists()
+        assert not (pair.profile / "agent" / "skills" / "orbit-check").exists()
 
     def test_a_skills_internal_symlink_is_left_alone(self, pair):
         """The build permits a link resolving inside the profile, so a claim must too."""
@@ -615,8 +636,8 @@ class TestClaimRefusals:
     def test_a_broken_symlink_in_the_slot_counts_as_occupied(self, pair, tmp_path):
         """`exists()` follows links, so a broken one must not read as a free slot."""
         pair.artifact(".claude/rules/safety.md", "# project\n")
-        (pair.profile / "rules").mkdir()
-        (pair.profile / "rules" / "safety.md").symlink_to(tmp_path / "gone")
+        (pair.profile / "agent" / "rules").mkdir(parents=True)
+        (pair.profile / "agent" / "rules" / "safety.md").symlink_to(tmp_path / "gone")
 
         with pytest.raises(ScaffoldClaimError) as exc:
             claim_into_profile(pair.project, "rules/safety")
@@ -632,13 +653,15 @@ class TestClaimCommand:
     """``osprey scaffold claim`` — exit codes and operator-facing reporting."""
 
     def test_successful_claim_reports_the_destination(self, pair):
-        pair.artifact(".claude/rules/safety.md")
+        pair.artifact(".claude/commands/review.md")
 
-        result = CliRunner().invoke(scaffold, ["claim", "rules/safety", "--repo", str(pair.repo)])
+        result = CliRunner().invoke(
+            scaffold, ["claim", "commands/review", "--repo", str(pair.repo)]
+        )
 
         assert result.exit_code == 0, result.output
         assert "Moved" in result.output
-        assert (pair.profile / "rules" / "safety.md").is_file()
+        assert (pair.profile / "agent" / "commands" / "review.md").is_file()
 
     def test_no_profile_exits_non_zero(self, pair):
         _write_manifest(pair.project, {"source": "preset"})
@@ -657,15 +680,23 @@ class TestClaimCommand:
         assert result.exit_code != 0
         assert "Unknown artifact" in result.output
 
-    def test_claim_on_a_real_build_moves_the_rule_out_of_the_project(self, repo_dir, project_dir):
+    def test_claim_on_a_real_build_writes_the_rule_piece_into_the_profile(
+        self, repo_dir, project_dir
+    ):
+        """A render holds no rule file; the claim writes the rendered piece under based_on."""
+        from osprey.agent_runner.build_artifacts.catalog import instruction_pieces
+        from osprey.cli.templates.claude_code import bundled_base_fact
+
         profile_root = repo_dir
-        assert (project_dir / ".claude" / "rules" / "safety.md").is_file()
+        assert not (project_dir / ".claude" / "rules").exists()
 
         result = CliRunner().invoke(scaffold, ["claim", "rules/safety", "--repo", str(repo_dir)])
 
         assert result.exit_code == 0, result.output
-        assert (profile_root / "rules" / "safety.md").is_file()
-        assert not (project_dir / ".claude" / "rules" / "safety.md").exists()
+        text = (profile_root / "agent" / "rules" / "safety.md").read_text(encoding="utf-8")
+        based_on = bundled_base_fact(instruction_pieces().get("safety"))
+        assert text.startswith(f"---\nbased_on: {based_on}\n---\n\n")
+        assert not (project_dir / ".claude" / "rules").exists()
         # No YAML edit: ownership comes back from the build's convention scan.
         config = yaml.safe_load((project_dir / "config.yml").read_text(encoding="utf-8"))
         assert "rules/safety" not in config.get("scaffold", {}).get("user_owned", [])
@@ -692,7 +723,7 @@ class TestPromptsList:
         result = runner.invoke(scaffold, ["list", "--repo", str(repo_dir)])
         assert result.exit_code == 0
         assert "Build Artifacts" in result.output
-        assert "claude-md" in result.output
+        assert "settings-json" in result.output
         assert "agents/channel-finder" in result.output
         assert "hooks/error-guidance" in result.output
 
@@ -718,7 +749,7 @@ class TestPromptsList:
         rows at the terminal width, so any assertion on a longer phrase would be
         a coin toss. The row's content is pinned on ``_owned_row`` below.
         """
-        skill = pair.profile / "skills" / "orbit-check"
+        skill = pair.profile / "agent" / "skills" / "orbit-check"
         skill.mkdir(parents=True)
         (skill / "SKILL.md").write_text("# orbit\n", encoding="utf-8")
         update_config_add_user_owned(pair.project, "skills/orbit-check")
@@ -734,8 +765,10 @@ class TestOwnedRow:
     """What ``list`` says about one user-owned name."""
 
     def test_profile_supplied_ownership(self, pair):
-        (pair.profile / "rules").mkdir()
-        (pair.profile / "rules" / "facility-ops.md").write_text("# ops\n", encoding="utf-8")
+        (pair.profile / "agent" / "rules").mkdir(parents=True)
+        (pair.profile / "agent" / "rules" / "facility-ops.md").write_text(
+            "# ops\n", encoding="utf-8"
+        )
 
         name, project_rel, origin = _owned_row(pair.profile, "rules/facility-ops")
 
@@ -756,7 +789,7 @@ class TestOwnedRow:
         assert _owned_row(pair.profile, "skills/diagnose")[1] == ".claude/skills/diagnose"
 
     def test_a_name_with_no_convention_falls_back_to_the_catalog_path(self, pair):
-        assert _owned_row(pair.profile, "claude-md")[1] == "CLAUDE.md"
+        assert _owned_row(pair.profile, "settings-json")[1] == ".claude/settings.json"
 
 
 class TestPromptsDiff:
@@ -774,23 +807,23 @@ class TestPromptsDiff:
 
     def test_diff_no_changes(self, repo_dir, project_dir):
         # Ownership as a build derives it: registered in config.yml, file in place.
-        update_config_add_user_owned(project_dir, "rules/safety")
+        update_config_add_user_owned(project_dir, "output-styles/control-operator")
         result = CliRunner().invoke(
             scaffold,
-            ["diff", "rules/safety", "--repo", str(repo_dir)],
+            ["diff", "output-styles/control-operator", "--repo", str(repo_dir)],
         )
         assert result.exit_code == 0, result.output
         assert "no differences" in result.output
 
     def test_diff_shows_changes(self, repo_dir, project_dir):
-        update_config_add_user_owned(project_dir, "rules/safety")
+        update_config_add_user_owned(project_dir, "output-styles/control-operator")
 
-        safety_file = project_dir / ".claude" / "rules" / "safety.md"
-        safety_file.write_text("# Modified safety rules\nCustom content.\n")
+        style_file = project_dir / ".claude" / "output-styles" / "control-operator.md"
+        style_file.write_text("# Modified style\nCustom content.\n")
 
         result = CliRunner().invoke(
             scaffold,
-            ["diff", "rules/safety", "--repo", str(repo_dir)],
+            ["diff", "output-styles/control-operator", "--repo", str(repo_dir)],
         )
         assert result.exit_code == 0
         assert "---" in result.output  # unified diff header
@@ -813,11 +846,18 @@ class TestPromptsUnclaim:
         assert "rules/safety" not in user_owned
 
     def test_unclaim_removes_manifest_entry(self, repo_dir, project_dir):
-        from osprey.agent_runner.build_artifacts.ownership import update_manifest_add_user_owned
         from osprey.cli.templates.manager import TemplateManager
+        from osprey.cli.templates.manifest import build_user_owned_manifest
 
         update_config_add_user_owned(project_dir, "rules/safety")
-        update_manifest_add_user_owned(project_dir, TemplateManager(), {}, "rules/safety")
+        manager = TemplateManager()
+        manifest_path = project_dir / MANIFEST_FILENAME
+        manifest = json.loads(manifest_path.read_text())
+        manifest["user_owned"] = build_user_owned_manifest(
+            manager.template_root, manager.jinja_env, project_dir, {"user_owned": ["rules/safety"]}
+        )
+        manifest_path.write_text(json.dumps(manifest))
+        assert "rules/safety" in manifest["user_owned"]
 
         CliRunner().invoke(
             scaffold,
@@ -829,13 +869,13 @@ class TestPromptsUnclaim:
 
     def test_unclaim_keeps_file(self, repo_dir, project_dir):
         """Unclaim keeps the file in place (user decides what to do)."""
-        update_config_add_user_owned(project_dir, "rules/safety")
+        update_config_add_user_owned(project_dir, "output-styles/control-operator")
         CliRunner().invoke(
             scaffold,
-            ["unclaim", "rules/safety", "--repo", str(repo_dir)],
+            ["unclaim", "output-styles/control-operator", "--repo", str(repo_dir)],
         )
 
-        assert (project_dir / ".claude" / "rules" / "safety.md").exists()
+        assert (project_dir / ".claude" / "output-styles" / "control-operator.md").exists()
 
     @pytest.mark.usefixtures("project_dir")
     def test_unclaim_not_owned_errors(self, repo_dir):
@@ -849,8 +889,10 @@ class TestPromptsUnclaim:
 
     def test_unclaim_says_when_the_profile_still_supplies_it(self, pair):
         """Releasing config ownership does not stop the profile re-registering it."""
-        (pair.profile / "rules").mkdir()
-        (pair.profile / "rules" / "safety.md").write_text("# from profile\n", encoding="utf-8")
+        (pair.profile / "agent" / "rules").mkdir(parents=True)
+        (pair.profile / "agent" / "rules" / "safety.md").write_text(
+            "# from profile\n", encoding="utf-8"
+        )
         update_config_add_user_owned(pair.project, "rules/safety")
 
         result = CliRunner().invoke(scaffold, ["unclaim", "rules/safety", "--repo", str(pair.repo)])
@@ -1076,3 +1118,12 @@ def test_main_cli_lists_scaffold_not_prompts():
     for line in result.stdout.splitlines():
         stripped = line.strip()
         assert not stripped.startswith("prompts "), f"legacy 'prompts' command leaked: {line!r}"
+
+
+@pytest.mark.parametrize("name", ["rules/safety", "skills/orbit-check", "services/postgresql"])
+def test_claim_help_names_where_each_example_lands(name: str) -> None:
+    """The help's destinations are the ones the claim resolves to."""
+    target = resolve_claim_target(name)
+    destination = target.profile_rel + ("/" if target.is_directory else "")
+    help_text = " ".join(CliRunner().invoke(scaffold, ["claim", "--help"]).output.split())
+    assert destination in help_text

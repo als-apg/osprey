@@ -17,7 +17,7 @@ export const BUILTIN_PANEL_LABELS = Object.freeze({
   ariel: 'LOGBOOK',
   'channel-finder': 'CHANNELS',
   jupyter: 'JUPYTER',
-  canopy: 'CANOPY',
+  canopy: 'SCREENS',
   okf: 'KNOWLEDGE',
   'system-health': 'Health',
 });
@@ -40,7 +40,7 @@ export const SIDECAR_PANELS = Object.freeze([
   }),
   Object.freeze({
     id: 'canopy',
-    label: 'CANOPY',
+    label: 'SCREENS',
     icon: 'layers',
     description: 'Machine screens and Trace, which the agent reads and authors',
     configEndpoint: '/api/panels/canopy/server',

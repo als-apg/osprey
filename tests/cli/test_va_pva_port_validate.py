@@ -27,14 +27,10 @@ CONFIG_REFUSAL = (
 )
 
 
-pytestmark = pytest.mark.usefixtures("facility_data_tree")
-
-
 def _va_profile(va: dict[str, Any] | None = None, **extra: Any) -> BuildProfile:
     """A minimal profile deploying a virtual accelerator with block ``va``."""
     raw: dict[str, Any] = {
         "name": "pva",
-        "data": "data",
         "virtual_accelerator": {"port": 5064, **(va or {})},
         **extra,
     }
@@ -85,9 +81,9 @@ def test_pva_port_that_is_not_a_number_is_refused(tmp_path: Path, value: Any) ->
 
 def test_pva_port_on_the_standin_port_is_refused_once(tmp_path: Path) -> None:
     """A pvAccess/stand-in collision is one fault, reported by one rule."""
-    profile = _va_profile({"pva_port": 5074, "live_standin": 5074})
+    profile = _va_profile({"pva_port": 5074, "standin": 5074})
     assert validation_errors(profile, tmp_path) == [
-        "virtual_accelerator.pva_port must differ from virtual_accelerator.live_standin (both 5074)"
+        "virtual_accelerator.pva_port must differ from virtual_accelerator.standin (both 5074)"
     ]
 
 

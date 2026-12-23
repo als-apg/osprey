@@ -29,12 +29,16 @@ this process, the seeding.
 The second turn asks to open "that entry" in the logbook panel. The operator
 names the entry, not the picture, yet the conversation is about the plot, so
 ``entry_open`` must carry the plot's ``attachment_id`` as well as the entry id.
+An agent that already opened the entry in the first turn has done what the
+follow-up asks, and no panel runs here to confirm a second call, so the call
+counts in either turn.
 
 Prerequisites: a provider named by ``OSPREY_E2E_PROVIDER`` (resolved through
-``tests/e2e/provider.py``) whose route carries images, and Docker for the
-database container. Under ``GITHUB_ACTIONS`` a missing database fails rather
-than skips; a provider whose route carries no images skips everywhere, since
-that is a property of the provider and not a missing service.
+``tests/e2e/provider.py``) and Docker for the database container. Under
+``GITHUB_ACTIONS`` a missing database fails rather than skips. A provider whose
+route carries no images is not skipped: reading the plot is what the case
+tests, so a model that is never shown it fails. An OpenAI-protocol provider
+carries images once its ``providers.yml`` entry sets ``supports_images: true``.
 """
 
 from __future__ import annotations
@@ -53,9 +57,9 @@ import pytest
 import yaml
 
 from tests._container_support import is_docker_available, start_or_fail, stop_quietly
-from tests.e2e.agentic_tiers import not_applicable
 from tests.e2e.provider import e2e_provider
 from tests.e2e.sdk_helpers import init_project, render_dir, run_sdk_query
+from tests.e2e.tool_errors import tool_answer
 
 #: The plot fixtures' directory.
 FIXTURES = Path(__file__).parent / "fixtures" / "ariel_picture"
@@ -101,22 +105,6 @@ FOLLOW_UP = "Open that entry in the logbook panel."
 #: Ollama raises, which is not this feature's, so records are told apart by path.
 _FEATURE_PATH_PARTS = ("/ariel_search/attachments/", "/ariel_search/enhancement/")
 _FEATURE_PATH_SUFFIXES = ("search/image_lane.py", "search/fusion.py")
-
-
-def _effective_supports_images(provider: str) -> bool:
-    """Whether *provider*'s route carries images, as the translation proxy decides it.
-
-    The packaged catalog entry's own ``supports_images`` when it declares one,
-    else the adapter class's; an unregistered provider carries none.
-    """
-    from osprey.models.provider_registry import get_provider_registry
-    from osprey.profiles.providers import load_provider_catalog
-
-    entry = load_provider_catalog(None).entries.get(provider) or {}
-    if isinstance(entry, dict) and "supports_images" in entry:
-        return bool(entry["supports_images"])
-    provider_class = get_provider_registry().get_provider(provider)
-    return bool(getattr(provider_class, "supports_images", False))
 
 
 def _no_database(reason: str) -> None:
@@ -331,13 +319,18 @@ def assert_viewed_in_logbook_turn(
 
 
 def assert_no_ariel_errors(traces: list[Any]) -> None:
-    """Assert no ARIEL tool result carried an error envelope (an absent qmd sidecar excepted)."""
+    """Assert no ARIEL tool result carried an error envelope.
+
+    Two are excepted: an absent qmd sidecar, and what a working tool answers to
+    the request it was handed (:func:`tests.e2e.tool_errors.tool_answer`).
+    """
     ariel_errors = [
         t
         for t in traces
         if t.name.startswith("mcp__ariel__")
         and (t.is_error or error_envelope(t.result))
         and not absent_qmd_sidecar(t)
+        and not tool_answer(t)
     ]
     assert not ariel_errors, "ARIEL tool results carried errors: " + "; ".join(
         f"{t.name}: {(t.result or '')[:300]}" for t in ariel_errors
@@ -373,11 +366,10 @@ async def run_picture_case(
 
     See the module docstring for what each assertion proves.
     """
+    # A provider whose route carries no images still runs: the proxy hands the
+    # model a note in place of the plot, and reading the plot is the capability
+    # under test, so a model that cannot see it fails.
     provider = e2e_provider()
-    if not _effective_supports_images(provider):
-        pytest.skip(
-            not_applicable("no vision", f"provider {provider} does not carry images on its route")
-        )
 
     db_uri = _start_logbook_db(request)
     # init_project pins ariel.database.uri to this and checks the render names it.
@@ -431,8 +423,11 @@ async def run_picture_case(
 
     assert follow.result is not None, "no ResultMessage received for the follow-up"
     assert not follow.result.is_error, f"the follow-up turn ended in error: {follow_final}"
-    opens = [t for t in follow.tool_traces if t.name == OPEN_TOOL]
-    assert opens, f"entry_open was never called on the follow-up. Tools: {follow.tool_names}"
+    opens = [t for t in [*traces, *follow.tool_traces] if t.name == OPEN_TOOL]
+    assert opens, (
+        "entry_open was never called, in the first turn or on the follow-up. "
+        f"Tools: {result.tool_names} then {follow.tool_names}"
+    )
     assert any(
         (t.input or {}).get("entry_id") == entry_id
         and (t.input or {}).get("attachment_id") == attachment_id

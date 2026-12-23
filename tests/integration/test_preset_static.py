@@ -94,6 +94,18 @@ def _extract_mcp_tool_names(py_file: Path) -> set[str]:
                 and target.value.id in {"mcp", "server"}
             ):
                 out.add(node.name)
+    # A tool a module adds in its ``register(server)`` call: ``server.tool(fn, name="<tool>")``.
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "tool"
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id in {"mcp", "server"}
+        ):
+            for kw in node.keywords:
+                if kw.arg == "name" and isinstance(kw.value, ast.Constant):
+                    out.add(str(kw.value.value))
     return out
 
 
@@ -369,19 +381,22 @@ def _flatten(node: object, prefix: str = "") -> list[tuple[str, object]]:
     return out
 
 
+def _shipped_apps() -> set[str]:
+    """The applications that ship beside the presets; the folder is absent when there are none."""
+    apps_dir = PRESETS_DIR / "apps"
+    return {path.name for path in apps_dir.iterdir()} if apps_dir.is_dir() else set()
+
+
 def test_every_listed_application_ships_beside_the_preset() -> None:
     """A preset's ``apps:`` block names only applications the package carries.
 
-    Orbit bump ships with OSPREY and no preset turns it on.
+    The lattice panel and the panel-builder app ship with OSPREY. The demo
+    preset turns panel-builder on and no preset turns lattice on.
     """
-    apps_dir = PRESETS_DIR / "apps"
-    shipped = {path.name for path in apps_dir.iterdir()}
-    listed = {name for preset in _all_presets() for name in preset_apps(preset)}
-    assert shipped == {"orbit-bump"}
-    assert listed == set()
-    for name in shipped:
-        assert (apps_dir / name / "app.yml").is_file()
-        assert (apps_dir / name / "pyproject.toml").is_file()
+    shipped = _shipped_apps()
+    listed = {preset: set(preset_apps(preset)) for preset in _all_presets()}
+    assert shipped == {"lattice", "panel-builder"}
+    assert listed == {"demo": {"panel-builder"}, "hello-world": set()}
 
 
 @pytest.mark.parametrize("layer", _all_layers())
@@ -389,4 +404,5 @@ def test_no_login_spells_the_arming_of_an_application(layer: str) -> None:
     """A login arms an application by its tier; its file spells no arming and no policy."""
     document = _load_preset_raw(layer)[0]
     assert not (document.get("apps") or {})
-    assert not [key for key, _ in _flatten(document) if "mcp__orbit-bump__" in key]
+    spelled = [f"mcp__{name}__" for name in _shipped_apps()]
+    assert not [key for key, _ in _flatten(document) if any(tool in key for tool in spelled)]

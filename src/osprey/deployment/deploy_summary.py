@@ -91,6 +91,8 @@ _HTTP_SERVICES = {
     "bluesky-web",
     "optimizer",
     "optimizer-web",
+    "change-proposals",
+    "live-switches",
 }
 
 # What each port of a multi-port service IS: the word a merged row puts in front
@@ -144,7 +146,10 @@ _SERVICE_SLOTS = {
     "bluesky-va-bridge": "bluesky",
     "bluesky-live-bridge": "bluesky",
     "virtual-accelerator": "va_standin",
-    "live-standin": "va_standin",
+    "standin": "va_standin",
+    "model-solver": "model_solver",
+    "change-proposals": "change_proposals",
+    "live-switches": "live_switches",
     GRAPHDB_SERVICE_NAME: "graphdb_bolt",
     "postgresql": "postgres",
     "mongodb": "mongo",
@@ -1050,9 +1055,9 @@ class ClosingFacts:
     :param landing_url: The landing page's address, or ``None`` for a
         deployment that runs no web terminals.
     :param logins: ``(username, password)`` pairs safe to print -- the roster
-        logins still carrying the password ``profile.yml`` declared. Empty
-        whenever the operator owns the credentials; see
-        :func:`~osprey.deployment.web_terminals.auth_credentials.seeded_logins`.
+        logins still accepting the password their entry publishes in
+        ``profile.yml``. Empty whenever the operator owns the credentials; see
+        :func:`~osprey.deployment.web_terminals.auth_credentials.seeded_logins_report`.
     :param token_login_users: Roster users who can only be reached by opening
         their own ``?token=`` URL, in roster order. The whole roster when
         ``auth.method`` is ``token`` (the default) and nobody under any other
@@ -1074,8 +1079,8 @@ class ClosingFacts:
     logins: tuple[tuple[str, str], ...]
     token_login_users: tuple[str, ...] = ()
     landing_url_is_external_origin: bool = True
-    #: Roster users whose ``.env`` still carries the profile-declared password
-    #: while the deployed ``.env.auth`` hash was minted from something else.
+    #: Roster users whose entry publishes a password the deployed ``.env.auth``
+    #: hash refuses, because the hash was made from something else.
     #: Their login line would be a lie, so the card prints the rotate verb for
     #: them instead. See
     #: :func:`~osprey.deployment.web_terminals.auth_credentials.seeded_logins_report`.
@@ -1138,7 +1143,7 @@ def _external_origin_is_derivable(config: dict) -> bool:
 
 
 def _seeded_logins(root: Path, config: dict) -> SeededLoginsReport:
-    """The profile-seeded logins of this deployment's roster, in roster order.
+    """The logins of this deployment's roster that publish their password, in roster order.
 
     Gated on there being a login to have: with ``auth.method`` at anything but
     ``password`` no OSPREY-held credential exists (``none``/``token`` have no

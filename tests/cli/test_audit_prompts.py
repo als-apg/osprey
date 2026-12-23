@@ -30,7 +30,10 @@ class TestBuildAuditPrompt:
 
     def test_contains_system_instructions(self):
         prompt = build_audit_prompt("project", Path("/tmp/test"), "file1.py\nfile2.py")
-        assert "channel_write" in prompt
+        # Everything ahead of the one placeholder the builder fills in.
+        instructions, placeholder, _ = AUDIT_SYSTEM_INSTRUCTIONS.partition("{schema}")
+        assert placeholder
+        assert instructions in prompt
 
     def test_contains_file_listing(self):
         prompt = build_audit_prompt("project", Path("/tmp/test"), "foo.py\nbar.yml")

@@ -30,7 +30,7 @@
  *   whether a deployment may execute; it asks, and when the bridge refuses it
  *   shows the bridge's own sentence VERBATIM — that sentence carries the
  *   remedy (which token is missing, or the
- *   `osprey set config.control_system.connector.virtual_accelerator.serving=served`
+ *   `osprey set config.control_system.connector.virtual_accelerator.serving=container`
  *   flip command for a deployment serving the simulator in process).
  *
  * @module panel
@@ -156,6 +156,11 @@ const resultsView = createResultsView({
     figurePanels: byId('figure-panels'),
     figureNote: byId('figure-note'),
     removeButton: /** @type {HTMLButtonElement} */ (byId('run-remove-btn')),
+    cellPlot: byId('cell-plot'),
+    cellPlotPanels: byId('cell-plot-panels'),
+    cellPlotPrev: /** @type {HTMLButtonElement} */ (byId('cell-plot-prev')),
+    cellPlotNext: /** @type {HTMLButtonElement} */ (byId('cell-plot-next')),
+    cellPlotClose: /** @type {HTMLButtonElement} */ (byId('cell-plot-close')),
   },
   onPollingChange(polling) {
     if (polling === resultsPolling) return;

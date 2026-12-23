@@ -76,11 +76,6 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from osprey.runtime.guarded_run import (
-    GUARDED_RUN_DIR,
-    LOCK_FILE_NAME,
-    guarded_run_dir,
-)
 from osprey_connectors.control_system import values_match
 from osprey_connectors.logger import get_logger
 from osprey_connectors.safety_file import SHARED_FILE_MODE, atomic_replace, ensure_shared_dir
@@ -106,15 +101,13 @@ __all__ = [
     "read_channels",
     "write_channels",
     "settle",
+    "settle_bounds",
     "channel_limits",
     "record_writes",
     "values_match",
     "cleanup_runtime",
     "ControlTargetChangedError",
     "SwitchInProgressError",
-    "GUARDED_RUN_DIR",
-    "LOCK_FILE_NAME",
-    "guarded_run_dir",
 ]
 
 #: The target stamp this process was launched with. The same two literals are
@@ -349,13 +342,13 @@ def _stop_pool_loop() -> None:
 async def _pooled_connector_locked(target: str | None) -> Any:
     """The pool's connector for *target*, building the pool on first need.
 
-    An unstamped cell is served the deployment's baseline target, the machine
+    An unstamped cell is served the deployment's default target, the machine
     it would read with no switch made: ``va`` on a deployment serving the
     simulator in process. The lock must be held already.
     """
     global _connector_pool
 
-    from osprey_connectors.types import baseline_target
+    from osprey_connectors.types import default_target
 
     section = _control_system_section()
     if _connector_pool is None:
@@ -368,7 +361,7 @@ async def _pooled_connector_locked(target: str | None) -> Any:
         _connector_pool = ConnectorHostPool(
             section, config_file=str(resolve_config_path()), **options
         )
-    key = target if target is not None else baseline_target(section)
+    key = target if target is not None else default_target(section)
     logger.debug("Taking the connector for target %s from the connector-host pool", key)
     return await _connector_pool.connector(key)
 
@@ -381,11 +374,11 @@ def _pooled_writes_allowed(target: str | None) -> bool:
     its signature cache: one stat when it has not changed. Never raises.
     """
     from osprey_connectors import posture_store
-    from osprey_connectors.types import baseline_target
+    from osprey_connectors.types import default_target
 
     try:
         section = _control_system_section()
-        key = target if target is not None else baseline_target(section)
+        key = target if target is not None else default_target(section)
     except Exception:
         logger.debug("No write verdict for the pooled connector", exc_info=True)
         return False
@@ -525,8 +518,8 @@ async def _get_connector():
     target instead of for the config's baseline type, and the same target is
     stamped onto the instance so the reference monitor inside it reads the
     session posture for the target this run was launched against. An unstamped
-    process is built for the deployment's baseline target
-    (:func:`osprey_connectors.types.baseline_target`), the machine the pooled
+    process is built for the deployment's default target
+    (:func:`osprey_connectors.types.default_target`), the machine the pooled
     path serves it as, so its writes are decided by that machine's switch.
 
     A sandbox reaches the build once and reuses it for its whole life. A
@@ -580,7 +573,7 @@ async def _get_connector():
 
         if _runtime_connector is None:
             from osprey_connectors.factory import ConnectorFactory
-            from osprey_connectors.types import baseline_target
+            from osprey_connectors.types import default_target
 
             config = _target_connector_config()
             if config is None:
@@ -591,12 +584,10 @@ async def _get_connector():
                     stamp[0],
                     config["type"],
                 )
-            # An unstamped process is on the deployment's baseline target, as the
+            # An unstamped process is on the deployment's default target, as the
             # pooled path serves it: the monitor then decides its writes by that
             # machine's switch rather than refusing a machine it cannot name.
-            target = (
-                stamp[0] if stamp[0] is not None else baseline_target(_control_system_section())
-            )
+            target = stamp[0] if stamp[0] is not None else default_target(_control_system_section())
             _runtime_connector = await ConnectorFactory.create_control_system_connector(
                 config=config, control_target=target
             )
@@ -1121,6 +1112,33 @@ def settle(demands: "Mapping[str, float]", *, timeout_s: float | None = None) ->
         _run_async(_settle_async(landings, wait))
 
 
+def settle_bounds(demands: "Mapping[str, float]") -> dict[str, float]:
+    """How close each setpoint must read to its value to count as holding it.
+
+    Synchronous function - no 'await' needed. The bound is the one
+    :func:`settle` waits for: the setpoint's ``tolerance`` in the render's
+    facility file, else on the simulator its readback's motion band. A
+    setpoint with neither is left out.
+
+    Args:
+        demands: Setpoint address to a value in the channel's unit.
+
+    Returns:
+        Each setpoint that has a bound, mapped to it.
+
+    Raises:
+        FileNotFoundError: No deployment config is found, or the render has no
+            facility file.
+        ValueError: An address is no setpoint in the facility file, or the
+            facility file cannot be read.
+
+    Examples:
+        >>> from osprey.runtime import settle_bounds
+        >>> bounds = settle_bounds({"MAGNET:H01": 5.0})
+    """
+    return {landing.setpoint: landing.bound for landing in _landings(demands)}
+
+
 async def _settle_async(landings: "list[Landing]", timeout_s: float) -> None:
     """Internal async implementation of :func:`settle`."""
     import osprey_connectors.settle as settle_step
@@ -1146,7 +1164,7 @@ def _landings(demands: "Mapping[str, float]") -> "list[Landing]":
         if channel is None or channel.get("role") != "setpoint":
             raise ValueError(f"{address} is no setpoint in {path}")
         own = records.record_address(address)
-        held = records.record("channel", own) or channel
+        held = records.channel(address) or channel
         pair = held.get("pair")
         readback = str(pair) if pair and pair != own else address
         if simulated is None:

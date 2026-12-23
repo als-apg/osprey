@@ -29,6 +29,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -45,6 +46,8 @@ from osprey.simulation.apply import (
     event_window,
     persisted_scenario_anchor,
     preflight_archive_rewrite,
+    rewrite_event_windows,
+    seed_archiver,
 )
 from osprey_connectors.archiver._field_names import field_name
 from osprey_connectors.simulation.archive import (
@@ -65,6 +68,10 @@ from tests._simulator_view import write_scenarios_view, write_texture_view
 # own worker. A new test that takes ``mongo_store`` goes in a marked class.
 STORE_BACKED = pytest.mark.xdist_group("docker")
 
+# The rewrite is the archive job's work. A deployment runs the job in the virtual
+# accelerator's image; here it runs in process, on the same request and answer.
+pytestmark = pytest.mark.usefixtures("archive_jobs_in_process")
+
 PRESSURE = "SR:VAC:IP07:PRESSURE"
 TEMPERATURE = "SR:RF:CAV01:TEMP:BODY"
 FAULT = "SR:VAC:IP07:STATUS:FAULT"
@@ -84,9 +91,9 @@ SPIKE_REACH_S = 4 * SPIKE_WIDTH_S
 
 #: The simulator view's channels, held still so only an event moves them.
 CHANNELS = {
-    PRESSURE: {"nominal": 1e-9},
-    TEMPERATURE: {"nominal": 25.0},
-    FAULT: {"value_type": "bool", "nominal": "FALSE"},
+    PRESSURE: {"start": 1e-9},
+    TEMPERATURE: {"start": 25.0},
+    FAULT: {"value_type": "bool", "start": "FALSE"},
 }
 
 
@@ -264,7 +271,7 @@ def project(tmp_path, mongo_store):
 
 #: A channel whose address carries a field name, and a scenario moving it.
 DOTTED = "SR:VAC:IP07.RBV"
-DOTTED_CHANNELS = {**CHANNELS, DOTTED: {"nominal": 1e-9}}
+DOTTED_CHANNELS = {**CHANNELS, DOTTED: {"start": 1e-9}}
 
 
 def _dotted_machine() -> dict:
@@ -330,9 +337,17 @@ def _snapshot(collection) -> dict:
     }
 
 
-def _apply(root: Path, names: list[str], *, at: datetime = T0):
-    """Activate a set with the logbook left alone (no ARIEL in this project)."""
-    return apply_scenarios(root, names, seed_logbook=False, now=at)
+def _apply(root: Path, names: list[str], *, at: datetime = T0) -> SimpleNamespace:
+    """Activate a set, then rewrite only its event windows in the stored archive.
+
+    The window rewrite on its own, as a deploy re-applies the active set onto a
+    base it has just rebuilt. ``osprey sim apply`` rebuilds the whole archive
+    (:class:`TestApplyRebuildsTheArchive`), and that rebuild ends in this same
+    rewrite.
+    """
+    result = apply_scenarios(root, names, seed_logbook=False, seed_archive=False, now=at)
+    config = yaml.safe_load((root / "config.yml").read_text())
+    return SimpleNamespace(active=result.active, archiver=seed_archiver(root, config, names, at))
 
 
 def _window(offset: float, *, shrink: float = 0.0) -> tuple[datetime, datetime]:
@@ -1418,3 +1433,157 @@ class TestPreflight:
 
         assert store is not None
         assert store["database"] == UNREACHABLE_STORE["database"]
+
+
+# ---------------------------------------------------------------------------
+# osprey sim apply: the stored archive rebuilt for the set
+# ---------------------------------------------------------------------------
+
+#: An apply an hour after the archive was seeded: recorded history lies between.
+T1 = T0 + timedelta(hours=1)
+
+#: Marks a sample the recorder took, which a seed never writes.
+RECORDED_FIELD = "recorded_by_test"
+
+
+@STORE_BACKED
+class TestApplyRebuildsTheArchive:
+    """An apply on ``va`` rebuilds the stored archive for the applied set.
+
+    Generated history is recomputed under the set up to the apply time, which
+    becomes the generated-until instant, and every sample recorded before the
+    apply is gone. The store's shape is the deployment's, so the next ``osprey
+    up`` finds it matching and leaves it alone.
+    """
+
+    def _record(self, collection, at: datetime) -> None:
+        collection.insert_one({DATE_FIELD: at, PRESSURE: 7e-9, RECORDED_FIELD: True})
+
+    def test_the_generated_until_instant_is_the_apply_time(self, project):
+        root, collection = project
+
+        result = apply_scenarios(root, ["burst"], seed_logbook=False, rebuild=True, now=T1)
+
+        assert result.archiver.skipped is None
+        generated_until = collection.find_one({"_id": MANIFEST_ID})["generated_until"]
+        assert generated_until.replace(tzinfo=UTC) == T1
+
+    def test_the_summary_counts_the_generated_history_and_the_rewritten_windows(self, project):
+        root, _collection = project
+
+        result = apply_scenarios(root, ["burst"], seed_logbook=False, rebuild=True, now=T1)
+
+        summary = result.archiver.describe()
+        assert result.archiver.generated > 0
+        assert result.archiver.updated > 0
+        assert f"{result.archiver.generated:,} documents of generated history" in summary
+        assert f"rewrote {result.archiver.updated:,} " in summary
+
+    def test_samples_recorded_before_the_apply_are_gone(self, project):
+        root, collection = project
+        self._record(collection, T0 + timedelta(minutes=10))
+
+        apply_scenarios(root, ["burst"], seed_logbook=False, rebuild=True, now=T1)
+
+        assert collection.count_documents({RECORDED_FIELD: True}) == 0
+
+    def test_generated_history_ends_at_the_apply_time(self, project):
+        root, collection = project
+
+        apply_scenarios(root, ["nominal"], seed_logbook=False, rebuild=True, now=T1)
+
+        newest = collection.find_one({DATE_FIELD: {"$exists": True}}, sort=[(DATE_FIELD, -1)])
+        assert newest[DATE_FIELD].replace(tzinfo=UTC) <= T1
+        assert newest[DATE_FIELD].replace(tzinfo=UTC) > T1 - timedelta(
+            seconds=KNOBS.hot_cadence_sec
+        )
+        oldest = collection.find_one({DATE_FIELD: {"$exists": True}}, sort=[(DATE_FIELD, 1)])
+        assert oldest[DATE_FIELD].replace(tzinfo=UTC) >= T1 - timedelta(days=KNOBS.retention_days)
+
+    def test_the_sets_event_is_in_the_rebuilt_history(self, project):
+        root, collection = project
+
+        apply_scenarios(root, ["burst"], seed_logbook=False, rebuild=True, now=T1)
+
+        centre = T1 + timedelta(seconds=SPIKE_OFFSET_S)
+        peak = max(
+            document[PRESSURE]
+            for document in collection.find(
+                {
+                    DATE_FIELD: {
+                        "$gte": centre - timedelta(seconds=60),
+                        "$lte": centre + timedelta(seconds=60),
+                    }
+                }
+            )
+            if PRESSURE in document
+        )
+        assert peak > 2e-9, "the rebuilt history does not hold the set's spike"
+        assert collection.find_one({"_id": MANIFEST_ID})["touched_windows"], "no window recorded"
+
+    def test_an_earlier_sets_event_is_gone(self, project):
+        root, collection = project
+        apply_scenarios(root, ["burst"], seed_logbook=False, rebuild=True, now=T0)
+
+        apply_scenarios(root, ["nominal"], seed_logbook=False, rebuild=True, now=T1)
+
+        values = {
+            document[PRESSURE]
+            for document in collection.find({PRESSURE: {"$exists": True}})
+            if not document.get(DENSIFIED_FIELD)
+        }
+        assert values == {1e-9}
+        assert collection.count_documents({DENSIFIED_FIELD: True}) == 0
+
+    def test_the_rebuilt_store_matches_what_the_deployment_seeds(self, project):
+        """The next ``osprey up`` compares the manifest with the deployment's
+        fingerprint; a rebuild that wrote another shape would be rebuilt again."""
+        from osprey_connectors.simulation.archive import (
+            SeedState,
+            compare_fingerprint,
+            seed_fingerprint,
+        )
+        from osprey_connectors.simulation.view import SimulatorView
+
+        root, collection = project
+
+        apply_scenarios(root, ["burst"], seed_logbook=False, rebuild=True, now=T1)
+
+        view = SimulatorView.find(root)
+        assert view is not None
+        fingerprint = seed_fingerprint(KNOBS, sorted(view.channels()), compression="zstd")
+        assert compare_fingerprint(collection, fingerprint).state is SeedState.MATCH
+
+    def test_opting_out_leaves_recorded_history_in_place(self, project):
+        root, collection = project
+        self._record(collection, T0 + timedelta(minutes=10))
+        before = _snapshot(collection)
+
+        result = apply_scenarios(root, ["burst"], seed_logbook=False, seed_archive=False, now=T1)
+
+        assert result.archiver is None
+        assert _snapshot(collection) == before
+
+
+def test_a_store_whose_manifest_states_seeded_at_is_refused_with_the_remedy(
+    tmp_path: Path,
+) -> None:
+    """``seeded_at`` is now ``generated_until``: an older store is not read."""
+    manifest = {"_id": MANIFEST_ID, "fingerprint": {}, "seeded_at": T0, "touched_windows": []}
+
+    with pytest.raises(ValueError) as refused:
+        rewrite_event_windows(
+            None,
+            None,  # type: ignore[arg-type]
+            manifest,
+            project_dir=tmp_path,
+            config={},
+            names=[],
+            anchor_s=T0.timestamp(),
+        )
+
+    message = str(refused.value)
+    assert "seeded_at" in message
+    assert "generated_until" in message
+    assert "osprey sim apply" in message
+    assert "osprey up" in message

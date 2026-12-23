@@ -123,7 +123,7 @@ HELPER_CHECKOUT_PATH = ".docs-ci"
 HELPER_SPARSE_DIR = "scripts/ci"
 
 CHECKOUT_ACTION = "actions/checkout"
-SETUP_UV_ACTION = "astral-sh/setup-uv"
+SETUP_UV_ACTION = "./.github/actions/setup-uv"
 DEPLOY_ACTION = "peaceiris/actions-gh-pages"
 
 #: ``fetch-depth: 0`` on the build checkout — the helper shells out to

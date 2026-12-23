@@ -17,9 +17,10 @@ from pathlib import Path
 
 import pytest
 
-import osprey.runtime.guarded_run as guarded_run
+import osprey_connectors.run_lock as run_lock
 from osprey.runtime import ENV_CONTROL_TARGET
-from osprey.runtime.guarded_run import (
+from osprey.utils.workspace import STATE_DIR_NAME
+from osprey_connectors.run_lock import (
     _FILE_MODE,
     ENV_CONTROL_IDENTITY,
     GUARDED_RUN_DIR,
@@ -29,7 +30,6 @@ from osprey.runtime.guarded_run import (
     OspreyRunBusy,
     lock,
 )
-from osprey.utils.workspace import STATE_DIR_NAME
 from osprey_connectors.types import CONTROL_TARGETS
 from osprey_connectors.workspace import reset_config_cache
 from tests._guarded_run import (
@@ -44,7 +44,7 @@ from tests._guarded_run import (
 
 PAGE = Path(__file__).parents[2] / "docs/source/reference/contracts/guarded-run.rst"
 
-ALICE_LIVE = ActionContext(target="live", owner="alice", approved_target="live")
+ALICE_LIVE = ActionContext(target="live", owner="alice", approved_target="live", tool="execute")
 
 
 def _table(caption: str, text: str | None = None) -> list[list[str]]:
@@ -142,11 +142,13 @@ def test_the_record_keys_are_the_ones_a_held_lock_writes(monkeypatch: pytest.Mon
     assert None not in named.values()
 
 
-def test_an_unread_record_field_reads_the_documented_word():
+def test_a_field_the_record_does_not_name_has_no_line():
     text = PAGE.read_text(encoding="utf-8")
-    word = re.search(r"a key reads ``(\w+)`` when", text)
-    assert word is not None
-    assert str(OspreyRunBusy("d")).count(word.group(1)) == 5
+    assert "a key the record does not name has no line" in text
+    assert str(OspreyRunBusy("d")).splitlines() == [
+        "the target is busy: another guarded run is running on it",
+        "lock d",
+    ]
 
 
 Trigger = Callable[[pytest.MonkeyPatch], None]
@@ -157,8 +159,9 @@ def _enter(target: str = "live") -> None:
         pass
 
 
-def _second_run(_: pytest.MonkeyPatch) -> None:
-    with lock("live"), lock("live"):
+def _second_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(ENV_CONTROL_IDENTITY, "osprey-ops")
+    with lock("live", context=ALICE_LIVE), lock("live"):
         pass
 
 
@@ -225,12 +228,17 @@ def _replaced(monkeypatch: pytest.MonkeyPatch) -> None:
         st = real_fstat(fd)
         return os.stat_result((*st[:3], 0, *st[4:10]))
 
-    monkeypatch.setattr(guarded_run.os, "fstat", nameless)
+    monkeypatch.setattr(run_lock.os, "fstat", nameless)
     _enter()
 
 
 def _unknown_target(_: pytest.MonkeyPatch) -> None:
     _enter("nowhere")
+
+
+def _relative_lock_dir(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(run_lock.LOCK_DIR_ENV_VAR, "locks")
+    _enter()
 
 
 def _no_repo_root(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -275,7 +283,15 @@ TRIGGERS: list[tuple[str, str, Trigger, Callable[[], list[str | None]]]] = [
         "Second run on a held target",
         "second-run",
         _second_run,
-        lambda: [_target_dir(), str(os.getpid()), None, "unknown", "live", "unknown"],
+        lambda: [
+            "live",
+            "a script",
+            "alice",
+            None,
+            str(os.getpid()),
+            "osprey-ops",
+            _target_dir(),
+        ],
     ),
     (
         "Another target while the process holds one",
@@ -307,13 +323,13 @@ TRIGGERS: list[tuple[str, str, Trigger, Callable[[], list[str | None]]]] = [
         lambda: [_lock_file(), "2"],
     ),
     (
-        "Link at ``guarded_run`` or the target's directory",
+        "Link at the target's directory, or at ``guarded_run`` in the repo default",
         "linked-target-directory",
         _linked(0),
         lambda: [_target_dir()],
     ),
     (
-        "Link at ``guarded_run`` or the target's directory",
+        "Link at the target's directory, or at ``guarded_run`` in the repo default",
         "linked-guarded-run",
         _linked(1),
         lambda: [str(lock_path("live").parents[1])],
@@ -331,14 +347,25 @@ TRIGGERS: list[tuple[str, str, Trigger, Callable[[], list[str | None]]]] = [
         _unknown_target,
         lambda: ["'nowhere'"],
     ),
+    (
+        "Relative lock directory",
+        "relative-lock-dir",
+        _relative_lock_dir,
+        lambda: [run_lock.LOCK_DIR_ENV_VAR, "locks"],
+    ),
     ("No deployment repo root", "no-repo-root", _no_repo_root, lambda: [None]),
     (
         "Directory cannot be created",
         "uncreatable",
         _uncreatable,
-        lambda: [_target_dir(), None],
+        lambda: [f"{STATE_DIR_NAME}/{GUARDED_RUN_DIR}", _target_dir(), None],
     ),
-    ("Directory not writable", "unwritable", _unwritable, lambda: [_target_dir()]),
+    (
+        "Directory not writable",
+        "unwritable",
+        _unwritable,
+        lambda: [f"{STATE_DIR_NAME}/{GUARDED_RUN_DIR}", _target_dir()],
+    ),
 ]
 
 
@@ -348,7 +375,8 @@ def test_the_planted_kinds_are_the_runtime_tests_ones():
 
 
 def _refusals() -> dict[str, str]:
-    return {row[0]: _literals(row[1])[0] for row in _table("Refusals")}
+    """Each case's text; a text of several lines is one literal per line."""
+    return {row[0]: "\n".join(_literals(row[1])) for row in _table("Refusals")}
 
 
 def test_the_refusals_table_and_the_triggers_name_the_same_cases():

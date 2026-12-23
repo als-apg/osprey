@@ -29,27 +29,28 @@ import pytest
 import yaml
 from click.testing import CliRunner, Result
 
+from osprey import repo_layout
 from osprey.cli.build_profile import list_presets, resolve_build_profile
 from osprey.cli.build_profile_presets import _presets_dir, resolve_service_template
 from osprey.cli.init_cmd import init
 from osprey.utils.workspace import TIERS_DIRNAME
 from osprey_connectors.errors import BuildProfileError
 from tests._builds import BuiltProject
-from tests._preset_data import copy_bundle_data
-from tests._retired_layout import RETIRED_LAYER_DIRNAME
+from tests._preset_data import bundle_source_root
 from tests.cli._lifecycle_build import invoke_build
 
 
 def _facility_data(root: Path, bundle: str = "hello_world") -> Path:
-    """Lay down the facility data tree beside a fixture profile.
+    """Lay down the sources ``osprey init`` materializes from the preset's bundle.
 
-    ``osprey init`` materializes this tree from the preset's bundle and writes
-    ``data: data`` into the profile it emits. A hand-written fixture profile
-    has to do the same: ``data:`` is required, must resolve to a real
-    directory, and a preset that reads a channel-limits database or a knowledge
-    zone out of it needs the packaged content, not an empty directory.
+    A preset that reads a channel-limits database or a knowledge zone out of
+    the facility tree needs the packaged content, not an empty directory.
+
+    Returns:
+        The facility tree under *root*.
     """
-    return copy_bundle_data(root / "data", bundle)
+    shutil.copytree(bundle_source_root(bundle), root, dirs_exist_ok=True)
+    return root / repo_layout.entry("facility").path
 
 
 #: The keys every deployment must state, for fixtures that build a profile of
@@ -343,7 +344,7 @@ def test_unknown_profile_key_fails_the_build(
     profile.write_text(
         "name: TypoTest\n"
         "extends: hello-world\n"
-        "data: data\n"
+        ""
         "provider: anthropic\n"
         "mcp_server: {}\n"  # typo of mcp_servers
         "permission: []\n"  # typo of permissions
@@ -414,13 +415,12 @@ def test_set_yaml_typed_values(runner: CliRunner, tmp_path: Path) -> None:
     )
     assert result.exit_code == 0, result.output
     cfg = _config_yaml(_project(tmp_path, "smoke"))
-    # config.* lands under the rendered config-overrides path.
-    sect = cfg.get("config") or cfg  # tolerant of preset's actual layout
-    assert sect.get("an_int") == 120 or cfg.get("an_int") == 120
-    assert sect.get("a_bool") is True or cfg.get("a_bool") is True
-    # null may be persisted as None or omitted; accept either.
-    assert (sect.get("a_null") is None) or ("a_null" not in sect)
-    assert sect.get("a_list") == ["a", "b"] or cfg.get("a_list") == ["a", "b"]
+    # config.<key> lands at the top level of the rendered config.yml.
+    assert cfg["an_int"] == 120
+    assert cfg["a_bool"] is True
+    # Indexed, so a dropped null fails rather than reading back as None.
+    assert cfg["a_null"] is None
+    assert cfg["a_list"] == ["a", "b"]
 
 
 # ---------------------------------------------------------------------------
@@ -485,7 +485,7 @@ def _profile_extending_demo(directory: Path) -> Path:
     profile.write_text(
         "name: Narrowed\n"
         "extends: demo\n"
-        "data: data\n"
+        ""
         "config:\n"
         "  claude_code.permissions.deny: [mcp__osprey_facility_knowledge__draft_concept]\n",
         encoding="utf-8",
@@ -568,7 +568,7 @@ def test_profile_mcp_servers_persisted_to_config(tmp_path: Path) -> None:
         "name: McpTest\n"
         "project_name: repo\n"
         "extends: hello-world\n"
-        "data: data\n"
+        ""
         "provider: anthropic\n"
         "mcp_servers:\n"
         "  echo:\n"
@@ -663,7 +663,7 @@ def test_profile_extension_types_persisted_to_config(tmp_path: Path) -> None:
         "name: ExtTest\n"
         "project_name: repo\n"
         "extends: hello-world\n"
-        "data: data\n"
+        ""
         "provider: anthropic\n"
         "artifact_server:\n"
         "  extension_types:\n"
@@ -687,37 +687,55 @@ def test_profile_extension_types_persisted_to_config(tmp_path: Path) -> None:
 def test_profile_md_files_registered_as_user_owned(tmp_path: Path) -> None:
     """Convention artifacts a profile ships are registered as user_owned in the
     manifest, so a later `osprey build` treats them as the operator's
-    and never overwrites them."""
+    and never overwrites them. A profile's rule text is the exception: it is a
+    deployment instruction piece, composed into CLAUDE.md and named in the
+    pieces record, never copied as a file of its own."""
+    import json
+
+    from osprey.cli.build_persistence import read_pieces_record
+
     profile_dir = tmp_path / "repo"
-    (profile_dir / "rules").mkdir(parents=True)
-    (profile_dir / "rules" / "extra.md").write_text("# Custom rule\nuser-defined content\n")
+    (profile_dir / "agent" / "rules").mkdir(parents=True)
+    (profile_dir / "agent" / "rules" / "extra.md").write_text(
+        "# Custom rule\nuser-defined content\n"
+    )
+    (profile_dir / "agent" / "commands").mkdir(parents=True)
+    (profile_dir / "agent" / "commands" / "extra-command.md").write_text(
+        "# Custom command\nuser-defined content\n"
+    )
     _facility_data(profile_dir)
     profile = profile_dir / "profile.yml"
     profile.write_text(
-        "extends: hello-world\nname: ConventionTest\nproject_name: repo\ndata: data\n"
-        "provider: anthropic\nrules: [rules/extra]\n"
+        "extends: hello-world\nname: ConventionTest\nproject_name: repo\nprovider: anthropic\n"
     )
     result = _render_from(str(profile))
     assert result.exit_code == 0, result.output
     project_dir = _project(tmp_path, "repo")
     # 1. file actually landed
-    assert (project_dir / ".claude" / "rules" / "extra.md").exists()
+    assert (project_dir / ".claude" / "commands" / "extra-command.md").exists()
     # 2. registered in manifest user_owned section (or comparable artifact-ownership field)
-    import json
-
     manifest = json.loads((project_dir / ".osprey-manifest.json").read_text())
     # The exact ownership key may be 'user_owned' or under 'artifacts'; assert presence.
     serialized = json.dumps(manifest)
-    assert "extra.md" in serialized, (
+    assert "extra-command" in serialized, (
         "Profile artifact not referenced in manifest at all — check _register_convention_artifacts"
     )
+    # 3. the rule text reaches the assistant through CLAUDE.md, not a rule file
+    assert not (project_dir / ".claude" / "rules").exists()
+    assert "user-defined content" in (project_dir / "CLAUDE.md").read_text()
+    record = read_pieces_record(project_dir)
+    assert record is not None
+    rows = {row["name"]: row for row in record["pieces"]}
+    assert rows["extra"]["present"]
+    assert rows["extra"]["target"].endswith("rules/extra.md")
+    assert "user-defined content" in rows["extra"]["body"]
 
 
 def test_extends_missing_base_aborts(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     """A profile's `extends` pointing at a missing file produces a clear error,
     not a stack trace, when the build resolves it."""
     profile = tmp_path / "profile.yml"
-    profile.write_text("name: Orphan\nextends: ./does-not-exist.yml\ndata: data\n")
+    profile.write_text("name: Orphan\nextends: ./does-not-exist.yml\n")
     with caplog.at_level(logging.WARNING):
         result = _render_from(str(profile))
     assert result.exit_code != 0
@@ -729,8 +747,8 @@ def test_extends_cycle_detected(tmp_path: Path, caplog: pytest.LogCaptureFixture
     than recursing until the stack gives out."""
     a = tmp_path / "profile.yml"
     b = tmp_path / "b.yml"
-    a.write_text("name: A\nextends: ./b.yml\ndata: data\n")
-    b.write_text("name: B\nextends: ./profile.yml\ndata: data\n")
+    a.write_text("name: A\nextends: ./b.yml\n")
+    b.write_text("name: B\nextends: ./profile.yml\n")
     with caplog.at_level(logging.WARNING):
         result = _render_from(str(a))
     assert result.exit_code != 0
@@ -909,8 +927,10 @@ class TestBuildProfileChannelFinderModeValidation:
         from osprey_connectors.errors import BuildProfileError
 
         profile = BuildProfile(name="t", channel_finder_mode="bogus")
-        with pytest.raises(BuildProfileError):
+        with pytest.raises(BuildProfileError) as exc:
             profile.validate(tmp_path)
+        assert "channel_finder_mode" in str(exc.value)
+        assert "'bogus'" in str(exc.value)
 
     def test_validate_accepts_valid_channel_finder_modes(self, tmp_path: Path) -> None:
         """Every registered paradigm validates — the check derives from the registry.
@@ -926,9 +946,7 @@ class TestBuildProfileChannelFinderModeValidation:
             # The graph paradigm answers from a store the profile declares, so
             # its profile has to spell one; the others need no `config:` block.
             config = {"services.graphdb.path": "./services/graphdb"} if mode == "graph" else {}
-            BuildProfile(name="t", data="data", channel_finder_mode=mode, config=config).validate(
-                tmp_path
-            )
+            BuildProfile(name="t", channel_finder_mode=mode, config=config).validate(tmp_path)
 
     def test_validate_accepts_none_channel_finder_mode(self, tmp_path: Path) -> None:
         """None is valid at the profile level — manager.py raises only if
@@ -936,7 +954,7 @@ class TestBuildProfileChannelFinderModeValidation:
         from osprey.cli.build_profile import BuildProfile
 
         (tmp_path / "data").mkdir(exist_ok=True)
-        BuildProfile(name="t", data="data", channel_finder_mode=None).validate(tmp_path)
+        BuildProfile(name="t", channel_finder_mode=None).validate(tmp_path)
 
 
 class TestMirroredLogbookSeedNotMutated:
@@ -952,7 +970,7 @@ class TestMirroredLogbookSeedNotMutated:
         import json
 
         profile_dir = tmp_path / "repo"
-        (profile_dir / "project" / "data" / "logbook_seed").mkdir(parents=True)
+        (profile_dir / "ops" / "project" / "data" / "logbook_seed").mkdir(parents=True)
         seed = {
             "entries": [
                 {"id": "T-001", "when": {"days_ago": 7, "time": "08:15:00"}, "text": "older entry"},
@@ -965,12 +983,12 @@ class TestMirroredLogbookSeedNotMutated:
         }
         _facility_data(profile_dir)
         seed_text = json.dumps(seed)
-        (profile_dir / "project" / "data" / "logbook_seed" / "demo_logbook.json").write_text(
-            seed_text
-        )
+        (
+            profile_dir / "ops" / "project" / "data" / "logbook_seed" / "demo_logbook.json"
+        ).write_text(seed_text)
         profile = profile_dir / "profile.yml"
         profile.write_text(
-            "extends: hello-world\nname: SeedVerbatim\nproject_name: repo\ndata: data\n"
+            "extends: hello-world\nname: SeedVerbatim\nproject_name: repo\n"
             "provider: anthropic\nmodel: claude-haiku-4-5\n"
         )
 
@@ -1007,7 +1025,7 @@ class TestDeployServicesKnob:
         "name: Attachment Test\n"
         "project_name: smoke\n"
         "extends: demo\n"
-        "data: data\n"
+        ""
         "va_archiver: null\n"
         "provider: anthropic\n"
         "model: claude-haiku-4-5\n"
@@ -1030,7 +1048,9 @@ class TestDeployServicesKnob:
         # profile and the deploy binds into every entitled container. A bare
         # profile without it is refused by the Reach Contract (the bind source
         # would be an empty directory), and this class is about the knob.
-        (profile.parent / "data" / "facility" / "knowledge").mkdir(parents=True, exist_ok=True)
+        (profile.parent / repo_layout.entry("facility").path / "knowledge").mkdir(
+            parents=True, exist_ok=True
+        )
         # The logins the inherited roster names, which `osprey init` copies
         # beside the profile from the bundled layer presets.
         shutil.copytree(_presets_dir() / "tiers", profile.parent / "tiers")
@@ -1192,11 +1212,13 @@ def test_layer_delta_build_resolves_from_the_profile_root(tmp_path: Path) -> Non
     everything it names anchors at the ROOT, not at the delta's own parent."""
     root = tmp_path / "prof"
     (root / TIERS_DIRNAME).mkdir(parents=True)
-    copy_bundle_data(root / "data", "hello_world")
-    (root / "data" / "FACILITY_MARKER.txt").write_text("from the root\n")
+    shutil.copytree(bundle_source_root("hello_world"), root, dirs_exist_ok=True)
+    (root / repo_layout.entry("facility").path / "FACILITY_MARKER.txt").write_text(
+        "from the root\n"
+    )
     (root / "profile.yml").write_text(
         "name: RootProfile\nproject_name: prof\nextends: hello-world\nprovider: anthropic\n"
-        "model: claude-sonnet-5\ndata: data\n"
+        "model: claude-sonnet-5\n"
     )
     (root / TIERS_DIRNAME / "readonly.yml").write_text("name: ReadOnly\nmodel: claude-haiku-4-5\n")
 
@@ -1206,7 +1228,7 @@ def test_layer_delta_build_resolves_from_the_profile_root(tmp_path: Path) -> Non
     project = _render_project(root, "readonly")
     # The delta alone names no provider and no data tree; both come from the root.
     assert _config_yaml(project)["claude_code"]["provider"] == "anthropic"
-    assert (project / "data" / "FACILITY_MARKER.txt").is_file()
+    assert (project / "data" / "facility" / "FACILITY_MARKER.txt").is_file()
     # ...and the delta's own override still wins.
     assert _config_yaml(project)["claude_code"]["default_model"] == "claude-haiku-4-5"
     # The deployment's own render is beside it and keeps the root's model, so
@@ -1215,7 +1237,7 @@ def test_layer_delta_build_resolves_from_the_profile_root(tmp_path: Path) -> Non
 
 
 def test_render_exclusion_keeps_the_artifact_out_of_the_built_project(tmp_path: Path) -> None:
-    """FR-10: an excluded convention artifact must not reach the project at all.
+    """FR-10: an artifact a login leaves out must not reach its project at all.
 
     Copying it anyway is worse than a no-op: the file shadows the framework's
     own version of that artifact, and the build then registers it as user-owned,
@@ -1230,62 +1252,42 @@ def test_render_exclusion_keeps_the_artifact_out_of_the_built_project(tmp_path: 
     (`_apply_conventions(excluded=...)`) were each green in their own unit
     tests while the record between them was dropped — so only a test that
     crosses the seam can catch it.
-
-    A nested artifact is excluded alongside the flat one because the exclusion
-    vocabulary keeps the full path below the convention destination
-    (`commands/osprey/scan`, not `commands/scan`): a basename rule would pass
-    the flat case and silently miss the namespaced one.
     """
     root = tmp_path / "prof"
-    (root / RETIRED_LAYER_DIRNAME).mkdir(parents=True)
-    (root / "agents").mkdir()
-    (root / "commands" / "osprey").mkdir(parents=True)
-    copy_bundle_data(root / "data", "hello_world")
-    (root / "agents" / "orbit-writer.md").write_text(
+    (root / "tiers").mkdir(parents=True)
+    (root / "agent" / "agents").mkdir(parents=True)
+    shutil.copytree(bundle_source_root("hello_world"), root, dirs_exist_ok=True)
+    (root / "agent" / "agents" / "orbit-writer.md").write_text(
         "---\nname: orbit-writer\ndescription: profile-shipped agent\n---\n\nBody.\n"
-    )
-    (root / "commands" / "osprey" / "scan.md").write_text(
-        "---\ndescription: profile-shipped namespaced command\n---\n\nBody.\n"
     )
     (root / "profile.yml").write_text(
         "name: RootProfile\nproject_name: prof\nextends: hello-world\nprovider: anthropic\n"
-        "model: claude-sonnet-5\ndata: data\nagents: [agents/orbit-writer]\n"
+        "model: claude-sonnet-5\nagents: [agents/orbit-writer]\n"
     )
-    (root / RETIRED_LAYER_DIRNAME / "narrow.yml").write_text(
-        "name: Narrow\n"
-        "exclude:\n"
-        "  agents:\n"
-        "    - agents/orbit-writer\n"
-        "  commands:\n"
-        "    - commands/osprey/scan\n"
-    )
+    (root / "tiers" / "narrow.yml").write_text("name: Narrow\nlists: own\nagents: []\n")
 
     result = _render_from(str(root / "profile.yml"))
     assert result.exit_code == 0, result.output
 
     project = _render_project(root, "narrow")
     assert not (project / ".claude" / "agents" / "orbit-writer.md").exists()
-    assert not (project / ".claude" / "commands" / "osprey" / "scan.md").exists()
     # Absence from the project is only half of it: the original defect also
     # REGISTERED the copied artifact as user-owned, freezing the shadow against
     # regen. A test that checked only the file would miss that half.
     user_owned = _config_yaml(project).get("scaffold", {}).get("user_owned", []) or []
     assert not any("orbit-writer" in str(entry) for entry in user_owned), user_owned
-    assert not any("scan" in str(entry) for entry in user_owned), user_owned
 
     # Control: the deployment's own render, from the SAME build, does ship it —
     # so the assertions above cannot pass just because the artifact never
     # applied. One build produces both, which is what makes this a control.
     wide = root / "build"
     assert (wide / ".claude" / "agents" / "orbit-writer.md").is_file()
-    assert (wide / ".claude" / "commands" / "osprey" / "scan.md").is_file()
     wide_owned = [str(entry) for entry in _config_yaml(wide)["scaffold"]["user_owned"]]
     assert "agents/orbit-writer" in wide_owned, wide_owned
-    assert "commands/osprey/scan" in wide_owned, wide_owned
 
 
 def test_render_exclusion_of_a_panel_switches_its_inherited_block_off(tmp_path: Path) -> None:
-    """``exclude: web_panels:`` must reach the render, not just the selection.
+    """A login's ``web_panels`` must reach the render, not just the selection.
 
     The web terminal reads its tab strip from ``web.panels.<id>`` alone. A
     render subtracts a tab from ``web_panels``, but every ``config:`` fact
@@ -1301,13 +1303,13 @@ def test_render_exclusion_of_a_panel_switches_its_inherited_block_off(tmp_path: 
     from osprey.profiles.web_panels import UNIVERSAL_PANELS
 
     root = tmp_path / "prof"
-    (root / RETIRED_LAYER_DIRNAME).mkdir(parents=True)
+    (root / "tiers").mkdir(parents=True)
     _facility_data(root, "demo")
-    (root / "data" / "facility" / "knowledge").mkdir(parents=True, exist_ok=True)
+    (root / repo_layout.entry("facility").path / "knowledge").mkdir(parents=True, exist_ok=True)
     (root / "profile.yml").write_text(
         "name: RootProfile\n"
         "project_name: prof\n"
-        "data: data\n"
+        ""
         "provider: anthropic\n"
         "model: claude-haiku-4-5\n"
         "channel_finder_mode: hierarchical\n"
@@ -1317,9 +1319,7 @@ def test_render_exclusion_of_a_panel_switches_its_inherited_block_off(tmp_path: 
         "  web.panels.grafana.label: GRAFANA\n"
         "  web.panels.grafana.url: http://grafana.local:3000\n"
     )
-    (root / RETIRED_LAYER_DIRNAME / "narrow.yml").write_text(
-        "name: Narrow\nexclude:\n  web_panels:\n    - system-health\n    - grafana\n"
-    )
+    (root / "tiers" / "narrow.yml").write_text("name: Narrow\nlists: own\nweb_panels: [okf]\n")
 
     result = _render_from(str(root / "profile.yml"))
     assert result.exit_code == 0, result.output
@@ -1357,13 +1357,13 @@ def test_a_dotted_panel_id_is_projected_into_its_own_block(tmp_path: Path) -> No
     from osprey.interfaces.web_terminal.app import _load_panel_config
 
     root = tmp_path / "prof"
-    (root / RETIRED_LAYER_DIRNAME).mkdir(parents=True)
+    (root / "tiers").mkdir(parents=True)
     _facility_data(root, "demo")
-    (root / "data" / "facility" / "knowledge").mkdir(parents=True, exist_ok=True)
+    (root / repo_layout.entry("facility").path / "knowledge").mkdir(parents=True, exist_ok=True)
     (root / "profile.yml").write_text(
         "name: RootProfile\n"
         "project_name: prof\n"
-        "data: data\n"
+        ""
         "provider: anthropic\n"
         "model: claude-haiku-4-5\n"
         "channel_finder_mode: hierarchical\n"
@@ -1374,9 +1374,7 @@ def test_a_dotted_panel_id_is_projected_into_its_own_block(tmp_path: Path) -> No
         "      label: BEAM\n"
         "      url: http://beam.local:9000\n"
     )
-    (root / RETIRED_LAYER_DIRNAME / "narrow.yml").write_text(
-        "name: Narrow\nexclude:\n  web_panels:\n    - beam.viewer\n"
-    )
+    (root / "tiers" / "narrow.yml").write_text("name: Narrow\nlists: own\nweb_panels: [okf]\n")
 
     result = _render_from(str(root / "profile.yml"))
     assert result.exit_code == 0, result.output

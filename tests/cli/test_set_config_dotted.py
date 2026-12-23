@@ -145,12 +145,32 @@ def test_the_set_spelling_is_the_write_back_spelling(tmp_path: Path) -> None:
     profile = tmp_path / "profile.yml"
     profile.write_text("name: X\nconfig:\n  approval.enabled: true\n", encoding="utf-8")
 
-    written = write_back_cli_overrides(profile, set_pairs=("config.approval.tools.execute=skip",))
+    written = write_back_cli_overrides(
+        profile, set_pairs=("config.approval.tools.channel_read=skip",)
+    )
 
-    assert written == ["config.approval.tools.execute"]
+    assert written == ["config.approval.tools.channel_read"]
     config = yaml.safe_load(profile.read_text(encoding="utf-8"))["config"]
-    assert config["approval.tools.execute"] == "skip"
+    assert config["approval.tools.channel_read"] == "skip"
     assert config["approval.enabled"] is True
+
+
+def test_the_write_back_refuses_a_governed_tools_policy(tmp_path: Path) -> None:
+    """A governed write's per-tool policy is retired on the command line as in a file."""
+    from osprey.cli.build_profile_resolve import write_back_cli_overrides
+    from osprey_connectors.errors import BuildProfileError
+
+    profile = tmp_path / "profile.yml"
+    profile.write_text("name: X\nconfig:\n  approval.enabled: true\n", encoding="utf-8")
+    before = profile.read_bytes()
+
+    with pytest.raises(BuildProfileError) as excinfo:
+        write_back_cli_overrides(profile, set_pairs=("config.approval.tools.execute=skip",))
+
+    message = str(excinfo.value)
+    assert message.startswith("--set: `approval.tools.execute` is retired")
+    assert "drop the pair" in message
+    assert profile.read_bytes() == before
 
 
 # ── what a stated key outranks ───────────────────────────────────────────────
@@ -266,19 +286,18 @@ def test_a_top_level_dotted_key_edits_one_leaf() -> None:
 
 def test_a_literal_key_inherited_from_a_parent_is_shadowed_too(tmp_path: Path) -> None:
     """The prune runs post-``extends``: a parent's key is inherited content."""
-    (tmp_path / "data").mkdir()
     child = tmp_path / "profile.yml"
-    child.write_text("name: Child\nextends: demo\ndata: data\n", encoding="utf-8")
+    child.write_text("name: Child\nextends: demo\n", encoding="utf-8")
     inherited, _dir = resolve_build_profile(child, None)
     assert CONNECTOR_CONFIG_KEY in inherited.config
 
     profile, _dir = resolve_build_profile(
         child,
         None,
-        set_pairs=("config.control_system={type: live_standin}",),
+        set_pairs=("config.control_system={type: standin}",),
     )
 
-    assert profile.config["control_system"] == {"type": "live_standin"}
+    assert profile.config["control_system"] == {"type": "standin"}
     assert CONNECTOR_CONFIG_KEY not in profile.config
 
 
@@ -334,16 +353,16 @@ def test_the_conflict_is_caught_when_the_edit_is_parsed() -> None:
     "pair",
     [
         # The preset's own literal key is what the shorthand exists to override.
-        "connector=live_standin",
+        "connector=standin",
         # No shorthand needed: the dotted key replaces the preset's own entry.
-        "config.control_system.type=live_standin",
+        "config.control_system.type=standin",
     ],
     ids=["shorthand-alone", "literal-type-key"],
 )
 def test_a_set_pair_for_the_connector_reaches_the_render(pair: str) -> None:
     profile, _dir = resolve_build_profile(None, "demo", set_pairs=(pair,))
 
-    assert profile.config[CONNECTOR_CONFIG_KEY] == "live_standin"
+    assert profile.config[CONNECTOR_CONFIG_KEY] == "standin"
 
 
 # ── the CLI surface: init, set, and the render they feed ─────────────────────

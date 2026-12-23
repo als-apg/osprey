@@ -95,7 +95,7 @@ def _gateways(port):
 def control_system_section(*, writes=None, with_live=True):
     """The three-target render every test here starts from.
 
-    ``epics`` is the facility's own machine, ``live_standin`` the co-deployed
+    ``epics`` is the facility's own machine, ``standin`` the co-deployed
     stand-in, ``virtual_accelerator`` the simulator — three connector blocks,
     therefore three configured targets. *writes* is the tier key: ``None``
     leaves it out, which with no ``writes_enabled`` leaf anywhere is the
@@ -104,12 +104,12 @@ def control_system_section(*, writes=None, with_live=True):
     this render does not configure.
     """
     connector = {
-        "live_standin": {"gateways": _gateways(STANDIN_PORT)},
+        "standin": {"gateways": _gateways(STANDIN_PORT)},
         "virtual_accelerator": {"gateways": _gateways(5064)},
     }
     if with_live:
         connector["epics"] = {"gateways": _gateways(5064)}
-    section = {"type": "live_standin", "connector": connector}
+    section = {"type": "standin", "connector": connector}
     if writes is not None:
         section["writes"] = writes
     return section
@@ -127,10 +127,10 @@ def write_config(tmp_path, section=None, *, name="config.yml"):
             {
                 "control_system": ALLOWED if section is None else section,
                 "services": {
-                    "live_standin": {"port": STANDIN_PORT},
+                    "standin": {"port": STANDIN_PORT},
                     "virtual_accelerator": {"port": 5064},
                 },
-                "deployed_services": ["virtual_accelerator", "live_standin"],
+                "deployed_services": ["virtual_accelerator", "standin"],
             }
         ),
         encoding="utf-8",
@@ -761,7 +761,7 @@ class TestWideningLocks:
             post_switch(client, target="va", state=state),
             403,
             reason="readonly_run",
-            phrase=refusal_phrase("readonly_run", "simulator"),
+            phrase=refusal_phrase("readonly_run", "virtual"),
         )
         assert switch_now() == {}
 

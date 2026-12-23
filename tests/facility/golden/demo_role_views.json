@@ -1,8 +1,8 @@
 {
-  "_reproduce": "Frozen: no command rewrites this golden; it was captured from the demo build at 8f22637c06, the last /3 build, whose views unioned the vocabulary's signal roles with the document's.",
+  "_reproduce": "No command rewrites this golden. It was captured from the demo build at 8f22637c06, the last /3 build, whose views unioned the vocabulary's signal roles with the document's, and is edited by hand in the commit that changes the example facility's records (the transfer line taken out, end station ES1 added); see tests/facility/test_facility_document_tables.py.",
   "_description": "What the facts view and the channel-finder role descriptions give for the demo build. A build that writes the effective signal-role table into the document must give the same.",
   "facts": {
-    "channel_count": 4765,
+    "channel_count": 4775,
     "device_classes": {
       "AcceleratingCavity": {
         "aliases": [
@@ -111,6 +111,17 @@
         "aliases": [],
         "count": 1,
         "groups": []
+      },
+      "Detector": {
+        "aliases": [
+          "MCA",
+          "detector",
+          "multichannel analyzer"
+        ],
+        "count": 1,
+        "groups": [
+          "ES1/MCA"
+        ]
       },
       "Dipole": {
         "aliases": [
@@ -353,6 +364,17 @@
           "LN/SOL"
         ]
       },
+      "Stage": {
+        "aliases": [
+          "motor stage",
+          "sample stage",
+          "stage"
+        ],
+        "count": 1,
+        "groups": [
+          "ES1/STAGE"
+        ]
+      },
       "SubHarmonicBuncher": {
         "aliases": [],
         "count": 2,
@@ -427,11 +449,11 @@
       }
     },
     "hierarchy_levels": [
-      "machine",
+      "system",
       "sector"
     ],
     "identity": {
-      "code": "ca",
+      "code": "erf",
       "description": "A fictional multi-purpose user facility bundled with OSPREY as its example.",
       "name": "Example Research Facility"
     },
@@ -914,9 +936,9 @@
       },
       "SR": {
         "files": {
-          "crm.json": "9dfd8f364ddc7295b9a9fd1dbc141ea5fe621b43a3d3c1f36f8f1317da461a9b",
+          "crm.json": "fef0d462a5d4e8c4dd48d8f4b8976e345863b2269616a7cb7efd4c3cf6a120eb",
           "lattice.json": "1c1184e570e40787268a53a7b6a36ef83bc99ce29cd8d43adfa0f9502a3f7010",
-          "trm.json": "c687adb2bc9cf7de8c33ff5e41b044a3a996c1ebdd87fe7381161f2d153e18c7"
+          "trm.json": "d688220297865514d50b0a8ca956039fbd8e775d6415fd65639a32dac44fc262"
         },
         "instruments": {
           "rf": "SR:RF:CAVITY:01:FREQUENCY:SP",
@@ -1970,37 +1992,42 @@
       {
         "engine": "pyat",
         "name": "BR",
-        "served": true,
+        "periodic": true,
+        "simulated": true,
         "solve": "periodic"
       },
       {
         "engine": "pyat",
         "name": "BTS",
-        "served": true,
+        "periodic": false,
+        "simulated": true,
         "solve": "single_pass"
       },
       {
         "engine": "pyat",
         "name": "LTB",
-        "served": true,
+        "periodic": false,
+        "simulated": true,
         "solve": "single_pass"
       },
       {
         "engine": "pyat",
         "name": "SR",
-        "served": true,
+        "periodic": true,
+        "simulated": true,
         "solve": "periodic"
       },
       {
         "engine": "texture",
         "name": "texture",
-        "served": true,
+        "periodic": null,
+        "simulated": true,
         "solve": null
       }
     ],
     "place_levels": [
       "building",
-      "machine",
+      "system",
       "row",
       "sector",
       "girder",
@@ -2020,7 +2047,7 @@
           "VCorrector": 16
         },
         "id": "BR",
-        "level": "machine",
+        "level": "system",
         "names": [
           "booster ring"
         ]
@@ -2036,12 +2063,23 @@
           "VCorrector": 9
         },
         "id": "BTS",
-        "level": "machine",
+        "level": "system",
         "names": [
           "BTS",
           "booster to storage",
           "booster-to-storage transfer line",
           "storage ring injection line"
+        ]
+      },
+      {
+        "devices": {
+          "Detector": 1,
+          "Stage": 1
+        },
+        "id": "ES1",
+        "level": "system",
+        "names": [
+          "end station 1"
         ]
       },
       {
@@ -2057,7 +2095,7 @@
           "VCorrector": 4
         },
         "id": "GTL",
-        "level": "machine",
+        "level": "system",
         "names": [
           "GTL",
           "electron gun line",
@@ -2114,7 +2152,7 @@
           "VCorrector": 2
         },
         "id": "LN",
-        "level": "machine",
+        "level": "system",
         "names": [
           "LN",
           "injector linac",
@@ -2133,7 +2171,7 @@
           "VCorrector": 7
         },
         "id": "LTB",
-        "level": "machine",
+        "level": "system",
         "names": [
           "LTB",
           "booster injection line",
@@ -2165,7 +2203,7 @@
           "Valve": 24
         },
         "id": "SR",
-        "level": "machine",
+        "level": "system",
         "names": [
           "storage ring"
         ]
@@ -2417,7 +2455,181 @@
         "names": []
       }
     ],
-    "schema": "osprey.facility.facility_facts/3",
+    "schema": "osprey.facility.facility_facts/4",
+    "served_quantities": {
+      "BTS": [
+        {
+          "accepted": true,
+          "address": "BTS:DIAG:BPM:01:POSITION:X",
+          "quantity": "bpm_x",
+          "s": 3.348013,
+          "s_source": null
+        },
+        {
+          "accepted": true,
+          "address": "BTS:DIAG:BPM:01:POSITION:Y",
+          "quantity": "bpm_y",
+          "s": 3.348013,
+          "s_source": null
+        },
+        {
+          "accepted": true,
+          "address": "BTS:DIAG:BPM:02:POSITION:X",
+          "quantity": "bpm_x",
+          "s": 13.346031000000002,
+          "s_source": null
+        },
+        {
+          "accepted": true,
+          "address": "BTS:DIAG:BPM:02:POSITION:Y",
+          "quantity": "bpm_y",
+          "s": 13.346031000000002,
+          "s_source": null
+        },
+        {
+          "accepted": true,
+          "address": "BTS:DIAG:BPM:03:POSITION:X",
+          "quantity": "bpm_x",
+          "s": 21.530388000000006,
+          "s_source": null
+        },
+        {
+          "accepted": true,
+          "address": "BTS:DIAG:BPM:03:POSITION:Y",
+          "quantity": "bpm_y",
+          "s": 21.530388000000006,
+          "s_source": null
+        },
+        {
+          "accepted": true,
+          "address": "BTS:DIAG:BPM:04:POSITION:X",
+          "quantity": "bpm_x",
+          "s": 26.906943000000002,
+          "s_source": null
+        },
+        {
+          "accepted": true,
+          "address": "BTS:DIAG:BPM:04:POSITION:Y",
+          "quantity": "bpm_y",
+          "s": 26.906943000000002,
+          "s_source": null
+        },
+        {
+          "accepted": true,
+          "address": "BTS:DIAG:BPM:05:POSITION:X",
+          "quantity": "bpm_x",
+          "s": 32.78916800000001,
+          "s_source": null
+        },
+        {
+          "accepted": true,
+          "address": "BTS:DIAG:BPM:05:POSITION:Y",
+          "quantity": "bpm_y",
+          "s": 32.78916800000001,
+          "s_source": null
+        },
+        {
+          "accepted": true,
+          "address": "BTS:DIAG:BPM:06:POSITION:X",
+          "quantity": "bpm_x",
+          "s": 35.281196000000016,
+          "s_source": null
+        },
+        {
+          "accepted": true,
+          "address": "BTS:DIAG:BPM:06:POSITION:Y",
+          "quantity": "bpm_y",
+          "s": 35.281196000000016,
+          "s_source": null
+        }
+      ],
+      "LTB": [
+        {
+          "accepted": true,
+          "address": "LTB:DIAG:BPM:01:POSITION:X",
+          "quantity": "bpm_x",
+          "s": 4.032,
+          "s_source": null
+        },
+        {
+          "accepted": true,
+          "address": "LTB:DIAG:BPM:01:POSITION:Y",
+          "quantity": "bpm_y",
+          "s": 4.032,
+          "s_source": null
+        },
+        {
+          "accepted": true,
+          "address": "LTB:DIAG:BPM:02:POSITION:X",
+          "quantity": "bpm_x",
+          "s": 4.975,
+          "s_source": null
+        },
+        {
+          "accepted": true,
+          "address": "LTB:DIAG:BPM:02:POSITION:Y",
+          "quantity": "bpm_y",
+          "s": 4.975,
+          "s_source": null
+        },
+        {
+          "accepted": true,
+          "address": "LTB:DIAG:BPM:03:POSITION:X",
+          "quantity": "bpm_x",
+          "s": 7.489999999999999,
+          "s_source": null
+        },
+        {
+          "accepted": true,
+          "address": "LTB:DIAG:BPM:03:POSITION:Y",
+          "quantity": "bpm_y",
+          "s": 7.489999999999999,
+          "s_source": null
+        },
+        {
+          "accepted": true,
+          "address": "LTB:DIAG:BPM:04:POSITION:X",
+          "quantity": "bpm_x",
+          "s": 11.552000000000001,
+          "s_source": null
+        },
+        {
+          "accepted": true,
+          "address": "LTB:DIAG:BPM:04:POSITION:Y",
+          "quantity": "bpm_y",
+          "s": 11.552000000000001,
+          "s_source": null
+        },
+        {
+          "accepted": true,
+          "address": "LTB:DIAG:BPM:05:POSITION:X",
+          "quantity": "bpm_x",
+          "s": 15.112400000000001,
+          "s_source": null
+        },
+        {
+          "accepted": true,
+          "address": "LTB:DIAG:BPM:05:POSITION:Y",
+          "quantity": "bpm_y",
+          "s": 15.112400000000001,
+          "s_source": null
+        },
+        {
+          "accepted": true,
+          "address": "LTB:DIAG:BPM:06:POSITION:X",
+          "quantity": "bpm_x",
+          "s": 16.4144,
+          "s_source": null
+        },
+        {
+          "accepted": true,
+          "address": "LTB:DIAG:BPM:06:POSITION:Y",
+          "quantity": "bpm_y",
+          "s": 16.4144,
+          "s_source": null
+        }
+      ]
+    },
     "snapshot": null,
     "unplaced_devices": {
       "Circuit": 1,
@@ -2430,12 +2642,26 @@
       "UtilityLoop": 1
     },
     "vocabulary": {
-      "paired_setpoints": 648,
+      "paired_setpoints": 651,
       "roles": {
-        "readback": 4088,
-        "setpoint": 677
+        "readback": 4094,
+        "setpoint": 681
       },
       "signals": {
+        "acquire_command": {
+          "count": 1,
+          "description": "Command that starts one acquisition of a detector.",
+          "roles": {
+            "setpoint": 1
+          }
+        },
+        "acquire_status": {
+          "count": 1,
+          "description": "Whether an acquisition runs.",
+          "roles": {
+            "readback": 1
+          }
+        },
         "beam_intensity_readback": {
           "count": 6,
           "description": "Scalar beam intensity or charge readback (e.g. BPM .VAL).",
@@ -2476,6 +2702,13 @@
           "description": "Measured cooling-water flow through a device.",
           "roles": {
             "readback": 3
+          }
+        },
+        "counts_readback": {
+          "count": 1,
+          "description": "Total counts a detector recorded in its last acquisition.",
+          "roles": {
+            "readback": 1
           }
         },
         "current_golden_readback": {
@@ -2576,6 +2809,20 @@
             "readback": 14
           }
         },
+        "move_command": {
+          "count": 1,
+          "description": "Command that starts a move to the position setpoint.",
+          "roles": {
+            "setpoint": 1
+          }
+        },
+        "move_status": {
+          "count": 1,
+          "description": "Whether a move runs, has ended or failed.",
+          "roles": {
+            "readback": 1
+          }
+        },
         "offset_readback": {
           "count": 7,
           "description": "Measured longitudinal offset (phase) of an insertion device's magnet rows.",
@@ -2623,6 +2870,20 @@
           "description": "Stored offset subtracted from a measured position.",
           "roles": {
             "readback": 144
+          }
+        },
+        "position_readback": {
+          "count": 1,
+          "description": "Measured position of a stage.",
+          "roles": {
+            "readback": 1
+          }
+        },
+        "position_setpoint": {
+          "count": 1,
+          "description": "Commanded position of a stage.",
+          "roles": {
+            "setpoint": 1
           }
         },
         "position_x_golden_readback": {
@@ -2772,11 +3033,25 @@
             "readback": 21
           }
         },
+        "spectrum_readback": {
+          "count": 1,
+          "description": "Counts per energy channel a detector recorded in its last acquisition.",
+          "roles": {
+            "readback": 1
+          }
+        },
         "status": {
           "count": 310,
           "description": "Generic device status (on/off/fault/enabled/disabled).",
           "roles": {
             "readback": 310
+          }
+        },
+        "stop_command": {
+          "count": 1,
+          "description": "Command that ends a running move.",
+          "roles": {
+            "setpoint": 1
           }
         },
         "temperature_limit_readback": {
@@ -2787,10 +3062,10 @@
           }
         },
         "temperature_readback": {
-          "count": 199,
+          "count": 200,
           "description": "Measured temperature.",
           "roles": {
-            "readback": 199
+            "readback": 200
           }
         },
         "temperature_setpoint": {
@@ -2877,6 +3152,8 @@
   },
   "channel_finder_signal_descriptions": {
     "ac_supply_ok_status": "AC-supply OK readback (120 V auxiliary supply healthy).",
+    "acquire_command": "Command that starts one acquisition of a detector.",
+    "acquire_status": "Whether an acquisition runs.",
     "air_pressure_status": "Compressed-air-pressure (pneumatic actuator supply) readback.",
     "beam_intensity_readback": "Scalar beam intensity or charge readback (e.g. BPM .VAL).",
     "beam_lifetime_readback": "Measured lifetime readback of the stored beam.",
@@ -2891,6 +3168,7 @@
     "computer_status": "Control-computer heartbeat / health readback.",
     "controlled_power_mode_status": "Controlled-power-mode readback for a main dipole supply.",
     "coolant_flow_readback": "Measured cooling-water flow through a device.",
+    "counts_readback": "Total counts a detector recorded in its last acquisition.",
     "current_golden_readback": "Stored \"golden\" current setpoint reference for a powered device.",
     "current_readback": "Measured current value read back from a powered device.",
     "current_setpoint": "Commanded current value sent to a powered device.",
@@ -2932,6 +3210,8 @@
     "magnet_voltage_readback": "Voltage readback across a magnet or its driver supply (e.g. a D.H suffix on dipoles and correctors).",
     "model_readback": "Model name a device reports of itself.",
     "modulator_state_command": "Modulator state-machine command (StateCmd; MemberOf=Boolean Control).",
+    "move_command": "Command that starts a move to the position setpoint.",
+    "move_status": "Whether a move runs, has ended or failed.",
     "normalized_strength_readback": "Normalized strength of a multipole magnet, as read back.",
     "normalized_strength_setpoint": "Commanded normalized strength of a multipole magnet (K1 in 1/m^2 for a quadrupole, K2 in 1/m^3 for a sextupole), the field over the beam rigidity.",
     "offset_readback": "Measured longitudinal offset (phase) of an insertion device's magnet rows.",
@@ -2943,6 +3223,8 @@
     "phase_setpoint": "Commanded RF phase setpoint for an RF cavity.",
     "plug_interlock_status": "Plug-interlock readback (mating-connector presence).",
     "position_offset": "Stored offset subtracted from a measured position.",
+    "position_readback": "Measured position of a stage.",
+    "position_setpoint": "Commanded position of a stage.",
     "position_x_error_readback": "Horizontal-position error readback (delta from golden reference).",
     "position_x_golden_readback": "Golden-orbit horizontal-position reference readback.",
     "position_x_readback": "Horizontal beam position readback from a beam position monitor.",
@@ -2987,7 +3269,9 @@
     "serial_number_readback": "Serial number a device reports of itself.",
     "sf6_pressure_readback": "SF6 insulating-gas pressure readback in an electron gun pressure vessel (PSI).",
     "shunt_status": "Dipole shunt-circuit state readback.",
+    "spectrum_readback": "Counts per energy channel a detector recorded in its last acquisition.",
     "status": "Generic device status (on/off/fault/enabled/disabled).",
+    "stop_command": "Command that ends a running move.",
     "temperature_hi_limit_readback": "Temperature of the high (minor) alarm limit, as read back.",
     "temperature_hi_limit_setpoint": "Temperature of the high (minor) alarm limit, as commanded.",
     "temperature_hihi_limit_readback": "Temperature of the high-high (major) alarm limit, as read back.",

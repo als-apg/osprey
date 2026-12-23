@@ -28,7 +28,7 @@ LIBRARY = (
     / "templates"
     / "apps"
     / "demo"
-    / "data"
+    / "web"
     / "canopy"
     / "library"
     / "screens"
@@ -37,9 +37,11 @@ CHANNELS = (
     ROOT / "src" / "osprey" / "templates" / "facilities" / "example" / "records" / "channels.yaml"
 )
 GENERATOR = ROOT / "scripts" / "facility_demo" / "facility_overview.py"
-ORBIT_FEEDBACK = LIBRARY / "sr" / "orbit-feedback.screen.json"
+ORBIT_FEEDBACK = LIBRARY / "storage-ring" / "orbit-feedback.screen.json"
 OVERVIEW = LIBRARY / "facility" / "overview.screen.json"
-SECTORS = [LIBRARY / "sr" / f"sector-{n:02d}.screen.json" for n in range(1, 13)]
+SECTORS = [
+    LIBRARY / "storage-ring" / "sectors" / f"sector-{n:02d}.screen.json" for n in range(1, 13)
+]
 
 #: µm in one of each length unit a BPM channel may declare.
 UM_PER = {"m": 1e6, "mm": 1e3, "um": 1.0, "µm": 1.0}

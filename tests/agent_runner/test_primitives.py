@@ -39,6 +39,28 @@ def _write_config(project_dir: Path, provider: str) -> None:
 # ---------------------------------------------------------------------------
 
 
+def test_the_sdk_message_ceiling_holds_every_picture_an_osprey_tool_returns() -> None:
+    """A picture a tool returns inline never ends the run that asked for it.
+
+    The CLI hands the SDK each message as one stream line, and a main-session
+    tool result carries its content twice: in the message and in the
+    ``tool_use_result`` echo beside it. Each picture cap, base64-encoded and
+    doubled, with the text beside it, fits under the ceiling every run is
+    given. The SDK's own default (1 MiB) does not hold a 512 KiB picture so
+    doubled.
+    """
+    import math
+
+    from osprey.imaging.formats import RENDITION_MAX_BYTES
+    from osprey.mcp_server.facility_knowledge.server import MAX_IMAGE_BLOCK_BYTES
+    from osprey.mcp_server.workspace.tools.artifact_query import _MAX_IMAGE_SIZE
+
+    text_beside = 64 * 1024
+    for cap in (_MAX_IMAGE_SIZE, MAX_IMAGE_BLOCK_BYTES, RENDITION_MAX_BYTES):
+        line = 2 * (4 * math.ceil(cap / 3)) + text_beside
+        assert line <= primitives.SDK_MESSAGE_MAX_BYTES, cap
+
+
 def test_proxy_provider_propagates_both_auth_vars(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -604,6 +626,7 @@ class TestBuildAgentOptions:
             strict_mcp_config=True,
             cli_path=STUB_AGENT_CLI,
             extra_args={"thinking-display": "summarized"},
+            max_buffer_size=primitives.SDK_MESSAGE_MAX_BYTES,
         )
 
     @pytest.mark.parametrize("config", [None, "claude_code: {}\n"], ids=["no-config", "unpinned"])
@@ -937,3 +960,43 @@ class TestBuildAgentOptions:
         assert primitives.resolve_default_model(tmp_path) == "anthropic-main"
         assert primitives.resolve_default_model(tmp_path, provider="argo") == "argo-main"
         assert seen == [None, "argo"]
+
+
+class TestResolveChatModels:
+    """The models a chat can switch to: the served ids, main model first."""
+
+    @staticmethod
+    def _spec(**fields: Any) -> Any:
+        from osprey.agent_runner.provider_env import ClaudeCodeModelSpec
+
+        return ClaudeCodeModelSpec(provider="gw", default_model_id="claude-sonnet-5", **fields)
+
+    def test_the_main_model_leads_the_served_ids_once(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        spec = self._spec(served_models=["claude-opus-5-5", "claude-sonnet-5", "gpt-6-sol"])
+        monkeypatch.setattr(primitives, "_resolve_project_spec", lambda *_a, **_k: spec)
+
+        assert primitives.resolve_chat_models(tmp_path) == [
+            "claude-sonnet-5",
+            "claude-opus-5-5",
+            "gpt-6-sol",
+        ]
+
+    def test_a_provider_that_lists_none_offers_the_alias_models(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        spec = self._spec(
+            alias_models={
+                "haiku": "claude-haiku-4-5",
+                "sonnet": "claude-sonnet-5",
+                "opus": "claude-opus-5",
+            }
+        )
+        monkeypatch.setattr(primitives, "_resolve_project_spec", lambda *_a, **_k: spec)
+
+        assert primitives.resolve_chat_models(tmp_path) == [
+            "claude-sonnet-5",
+            "claude-haiku-4-5",
+            "claude-opus-5",
+        ]

@@ -41,7 +41,7 @@ def _view(path: Path, *, health: bool = True) -> SimulatorView:
     if health:
         addresses["server_health"] = list(HEALTH)
     documents = {
-        "served_models.json": {"models": ["M", "texture"]},
+        "simulated_models.json": {"models": ["M", "texture"]},
         "addresses.json": addresses,
         "variables.json": {
             "code": "T",
@@ -49,7 +49,7 @@ def _view(path: Path, *, health: bool = True) -> SimulatorView:
                 {
                     "name": name,
                     "engine": engine,
-                    "served": True,
+                    "simulated": True,
                     "settings": {},
                     "deck": None,
                     "wiring": [],
@@ -58,7 +58,7 @@ def _view(path: Path, *, health: bool = True) -> SimulatorView:
             ],
             "channels": [view_channel(SETPOINT, role="setpoint", writable=True)],
         },
-        "seeds.json": {"seeds": {SETPOINT: {"nominal": 5.0}}},
+        "behaviours.json": {"behaviours": {SETPOINT: {"start": 5.0}}},
         "scenarios.json": {"scenarios": [{"name": "nominal"}]},
     }
     directory = path / "simulator"
@@ -70,7 +70,7 @@ def _view(path: Path, *, health: bool = True) -> SimulatorView:
     return SimulatorView.open(directory)
 
 
-def test_the_served_addresses_are_the_channels_then_status_then_ioc_health(
+def test_the_served_addresses_are_the_channels_then_status_then_server_health(
     tmp_path: Path,
 ) -> None:
     assert served_addresses(_view(tmp_path)) == [SETPOINT, STATUS, *HEALTH]

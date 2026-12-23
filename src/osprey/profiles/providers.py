@@ -24,10 +24,15 @@ from typing import Any, Literal, TypeGuard
 
 import yaml
 
+from osprey.repo_layout import entry as root_entry
 from osprey_connectors.errors import BuildProfileError
 
-#: Filename of the catalog, both packaged and in a deployment repo.
-PROVIDERS_FILENAME = "providers.yml"
+#: Where a deployment repo's catalog sits, relative to the deployment root.
+PROVIDERS_FILENAME = root_entry("providers.yml").path
+
+#: Filename of the catalog shipped inside the ``osprey.profiles`` package. A
+#: framework file, not a deployment entry: it does not follow the root row.
+PACKAGED_CATALOG_FILENAME = "providers.yml"
 
 #: Top-level key holding the entries. The file is a mapping so it has room for
 #: future file-level keys without a provider named after one of them.
@@ -45,8 +50,8 @@ VALID_API_PROTOCOLS = frozenset({"anthropic", "openai"})
 #: entry without it names no endpoint, so nothing downstream can call it.
 #: ``default_model`` and ``models`` are required too and checked by their own
 #: shape (:func:`_validate_models`). ``api_key``, ``health_model``,
-#: ``claude_code_aliases``, ``api_protocol``, ``requests_per_minute`` and
-#: ``supports_images`` are optional, and an entry may carry further keys the framework renders through
+#: ``claude_code_aliases``, ``api_protocol``, ``requests_per_minute``,
+#: ``supports_images`` and ``context_window`` are optional, and an entry may carry further keys the framework renders through
 #: without reading.
 _REQUIRED_ENTRY_KEYS = ("base_url",)
 
@@ -61,6 +66,15 @@ def is_request_cap(value: object) -> TypeGuard[int]:
     refused because YAML ``true`` loads as an ``int`` subclass. This is the one
     spelling of the rule: the catalog loader and the rendered-config reader in
     :mod:`osprey.models.config` both call it.
+    """
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+
+def is_context_window(value: object) -> TypeGuard[int]:
+    """Return whether ``value`` is a valid ``context_window``: a positive whole number of tokens.
+
+    The catalog loader and the launch-time resolver in
+    :mod:`osprey.agent_runner.provider_env` both call it.
     """
     return isinstance(value, int) and not isinstance(value, bool) and value > 0
 
@@ -84,7 +98,7 @@ class ProviderCatalog:
 
 def packaged_catalog_path() -> Path:
     """Path of the catalog shipped inside the ``osprey.profiles`` package."""
-    return Path(str(importlib.resources.files("osprey.profiles"))) / PROVIDERS_FILENAME
+    return Path(str(importlib.resources.files("osprey.profiles"))) / PACKAGED_CATALOG_FILENAME
 
 
 def load_provider_catalog(profile_dir: Path | None) -> ProviderCatalog:
@@ -206,6 +220,12 @@ def _validate_entry(path: Path, name: str, entry: Any) -> None:
             f"Provider catalog {path}: `{_PROVIDERS_KEY}.{name}.supports_images` must be "
             f"true or false, got {entry['supports_images']!r}. Delete the key to follow "
             f"the provider's own declaration."
+        )
+    if "context_window" in entry and not is_context_window(entry["context_window"]):
+        raise BuildProfileError(
+            f"Provider catalog {path}: `{_PROVIDERS_KEY}.{name}.context_window` must be "
+            f"a positive whole number of tokens, got {entry['context_window']!r}. Delete "
+            f"the key to keep Claude Code's own assumption."
         )
     _validate_models(path, name, entry)
 

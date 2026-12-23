@@ -48,7 +48,7 @@ MISSING_REVISION_BODY: dict[str, str] = {
 }
 
 
-def _owner(request: Request) -> str | None:
+def request_owner(request: Request) -> str | None:
     """The account the auth gate matched for this request, or ``None`` when it named nobody."""
     return owner_from_header(getattr(request.state, OWNER_STATE_KEY, None))
 
@@ -73,7 +73,7 @@ async def _forward_write(
     headers: dict[str, str] = {}
     if content:
         headers["content-type"] = request.headers.get("content-type", "application/json")
-    owner = _owner(request)
+    owner = request_owner(request)
     if owner:
         headers[OWNER_HEADER] = owner
     if arm:
@@ -101,7 +101,7 @@ def session(request: Request) -> dict[str, str | None]:
     Behind the gate like every relay route; an inbound ``X-Osprey-Owner`` is
     never read. ``{"owner": null}`` means the credential named no account.
     """
-    return {"owner": _owner(request)}
+    return {"owner": request_owner(request)}
 
 
 @router.post("/optimizations")

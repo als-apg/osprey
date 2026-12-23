@@ -1,12 +1,14 @@
 """Claude Code artifact rendering, regeneration, and user-ownership."""
 
+import copy
+import hashlib
 import json
 import logging
 import re
 import shutil
 import sys
 import warnings
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from fnmatch import fnmatchcase
 from functools import lru_cache
 from pathlib import Path, PurePosixPath
@@ -14,9 +16,17 @@ from typing import Any
 
 import yaml
 
+from osprey import repo_layout
 from osprey.agent_runner.build_artifacts.catalog import (
-    DEFAULT_CLAUDE_MD_TEMPLATE,
     BuildArtifactCatalog,
+    InstructionPiece,
+    InstructionPieceCatalog,
+    fill_placeholders,
+    helper_context,
+    instruction_pieces,
+    join_piece_texts,
+    joined_piece_text,
+    piece_readers,
 )
 from osprey.agent_runner.build_artifacts.ownership import framework_template_hash
 from osprey.agent_runner.launcher import resolve_thinking_display
@@ -25,10 +35,22 @@ from osprey.ariel_attachment_view import attachment_view_enabled
 from osprey.bluesky_tool_names import QUEUE_CONTROL_TOOLS
 from osprey.build.modes import VALID_CHANNEL_FINDER_MODES
 from osprey.cli.build_profile_watchdogs import enabled_watchdogs
-from osprey.cli.profile_conventions import SETUP_PATCH_TOOL, ownership_name
+from osprey.cli.profile_conventions import (
+    SETUP_PATCH_TOOL,
+    DeploymentPieces,
+    load_deployment_pieces,
+    ownership_name,
+)
 from osprey.cli.styles import console
 from osprey.cli.templates import manifest as manifest_mod
 from osprey.cli.templates._rendering import render_template
+from osprey.cli.templates.person_text import (
+    claude_md_import,
+    person_login,
+    person_text_deny,
+    person_texts,
+    place_person_texts,
+)
 from osprey.phoebus_agent_access import agent_access as phoebus_agent_access
 from osprey.services.watchdog.config import WATCHDOGS_BLOCK
 from osprey.utils.workspace import session_hold_dir
@@ -499,9 +521,10 @@ def config_derived_context(config: dict, project_dir: Path) -> dict[str, Any]:
         # Write tools the kill switch stops short of gating on the session's
         # control target: a queue operation binds to a plan lane, not to the
         # target this session points at, so the writes-check hook leaves it to
-        # the tool's own lane gate. SHORT names — an `extends` clone renames
-        # only the server prefix, and the hook compares the short name so the
-        # clone keeps the same carve-out. Sourced from the registry rather than
+        # the tool's own lane gate. SHORT names, read only for a tool served
+        # under one of `framework_prefixes`: an `extends` clone renames only the
+        # server prefix and keeps the carve-out, and an application or facility
+        # tool of the same name never takes it. Sourced from the registry rather than
         # spelled in the hook, so renaming a tool never touches that standalone
         # hook source.
         "lane_addressed_tools": list(QUEUE_CONTROL_TOOLS),
@@ -550,11 +573,12 @@ def config_derived_context(config: dict, project_dir: Path) -> dict[str, Any]:
         # terminology tables render from them.
         "facility_facts": facility_facts,
         "middle_layer_families": _middle_layer_families(facility),
-        # The gate for the pyat-specialist agent: a render that serves no model
-        # with a deck has no lattice for it to load. A plain truthiness test,
+        # The gate for the pyat-specialist agent: a render that serves no pyat
+        # model with a deck has no lattice for it to load. A plain truthiness test,
         # merged before resolve_agents runs, like the server gates above.
         "served_decks": _served_decks(facility_facts, facility),
         "simulator_dir": _simulator_dir(),
+        "pyaml_dir": _pyaml_dir(),
         "pyaml_view_present": bool(facility_facts["measurement_models"]),
         "measurement": hook_measurement(facility_facts, project_dir),
         # `ariel.attachments.view.enabled`: whether the ARIEL agents may look at
@@ -593,7 +617,9 @@ def config_derived_context(config: dict, project_dir: Path) -> dict[str, Any]:
         # Its own key for the same reason as `killswitch_deny`: settings.json.j2
         # appends it after that list and never filters it, so no `remove_deny`
         # reaches it. Config-derived, so both render paths carry it.
-        "store_deny": store_deny(config, project_dir) + watchdog_deny(config, project_dir),
+        "store_deny": person_text_deny()
+        + store_deny(config, project_dir)
+        + watchdog_deny(config, project_dir),
         # hook_config.json carries the key only when this is true.
         "watchdogs_enabled": watchdogs_enabled(config),
         # The render's read/write-MIXED tools, fully qualified — the writes
@@ -620,6 +646,12 @@ def config_derived_context(config: dict, project_dir: Path) -> dict[str, Any]:
         # shape and same reason as the two above: the real list needs resolved
         # servers, this default only keeps the key from ever being absent.
         "governed_tools": [],
+        # The server prefixes of the framework's own servers, extends clones
+        # included. Same shape and same reason as the lists above.
+        "framework_prefixes": [],
+        # The session-approvable tool groups, fully qualified. Needs resolved
+        # servers and the approval policies, like the three above.
+        "session_ask_groups": [],
         # The terminal theme `web.theme` pins, if any — settings.json.j2
         # renders it so one config key governs the look of both surfaces.
         "terminal_theme": _terminal_theme(config),
@@ -635,10 +667,18 @@ def config_derived_context(config: dict, project_dir: Path) -> dict[str, Any]:
         # hook_config.json. Read from the rendered `apps.<name>` leaves, so
         # every render path writes the same file.
         "app_approvals": _app_approvals(config),
+        # Each application confirm tool's declaration, keyed the same way: the
+        # tools the approval hook puts to a person on every call.
+        "app_confirms": _app_declarations(config, "confirm"),
         "app_error_types": _app_error_types(config),
         # The code-review hook's deadline — _build_framework_hook_rules renders it
         # as both the rule's timeout and the command's --deadline.
         "code_review_deadline_s": _code_review_deadline_s(config),
+        # The id of every panel block the render shows, and each application's
+        # read tools by full name: the brief offers an application's tools in its
+        # guidance only beside its shown panel, by the names its server serves.
+        "shown_panels": _shown_panels(config),
+        "app_read_tools": _app_read_tools(config),
         # `panel:<id>`, true for every panel block the render shows: the
         # condition a `shown_when: panel` application server carries, merged
         # before resolve_servers runs like the server gates above.
@@ -658,6 +698,17 @@ def _app_blocks(config: Mapping[str, Any]) -> list[tuple[str, Mapping[str, Any]]
     return [(str(name), block) for name, block in apps.items() if isinstance(block, Mapping)]
 
 
+def _app_read_tools(config: Mapping[str, Any]) -> dict[str, list[str]]:
+    """Every ``apps.<name>.tools.read`` list, as ``mcp__<name>__<tool>``, by application name."""
+    found: dict[str, list[str]] = {}
+    for name, block in _app_blocks(config):
+        tools = block.get("tools")
+        read = tools.get("read") if isinstance(tools, Mapping) else None
+        if isinstance(read, list) and read:
+            found[name] = [f"mcp__{name}__{tool}" for tool in read]
+    return found
+
+
 def _app_agents(config: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
     """Every ``apps.<name>.agents`` block of the render, by application name."""
     found: dict[str, Mapping[str, Any]] = {}
@@ -675,12 +726,21 @@ def _app_approvals(config: Mapping[str, Any]) -> dict[str, Any]:
 
     Each entry gains ``app``, the application name its path names.
     """
+    return _app_declarations(config, "approval")
+
+
+def _app_declarations(config: Mapping[str, Any], kind: str) -> dict[str, Any]:
+    """Every ``apps.<name>.<kind>.<tool>`` entry, keyed ``mcp__<name>__<tool>``.
+
+    *kind* is ``approval`` (the write tools) or ``confirm`` (the tools a person
+    confirms on every call). Each entry gains ``app``.
+    """
     declared: dict[str, Any] = {}
     for name, block in _app_blocks(config):
-        approval = block.get("approval")
-        if not isinstance(approval, Mapping):
+        entries = block.get(kind)
+        if not isinstance(entries, Mapping):
             continue
-        for tool, entry in approval.items():
+        for tool, entry in entries.items():
             if isinstance(entry, Mapping):
                 declared[f"mcp__{name}__{tool}"] = {"app": name, **entry}
     return declared
@@ -703,20 +763,22 @@ def _app_error_types(config: Mapping[str, Any]) -> dict[str, dict[str, str | Non
     return types
 
 
-def _shown_panel_keys(config: Mapping[str, Any]) -> dict[str, bool]:
-    """``{"panel:<id>": True}`` for every ``web.panels`` block the render shows."""
-    from osprey.apps.projection import PANEL_CONDITION_PREFIX
+def _shown_panels(config: Mapping[str, Any]) -> list[str]:
+    """The id of every ``web.panels`` block the render shows, sorted."""
     from osprey.profiles.web_panels import panel_spec_enabled
 
     web = config.get("web")
     panels = web.get("panels") if isinstance(web, Mapping) else None
     if not isinstance(panels, Mapping):
-        return {}
-    return {
-        f"{PANEL_CONDITION_PREFIX}{pid}": True
-        for pid, block in panels.items()
-        if panel_spec_enabled(block)
-    }
+        return []
+    return sorted(str(pid) for pid, block in panels.items() if panel_spec_enabled(block))
+
+
+def _shown_panel_keys(config: Mapping[str, Any]) -> dict[str, bool]:
+    """``{"panel:<id>": True}`` for every ``web.panels`` block the render shows."""
+    from osprey.apps.projection import PANEL_CONDITION_PREFIX
+
+    return {f"{PANEL_CONDITION_PREFIX}{pid}": True for pid in _shown_panels(config)}
 
 
 def _code_review_deadline_s(config: dict) -> int:
@@ -786,7 +848,20 @@ def _simulator_dir() -> str:
     return f"{BUILD_DIR_NAME}/{VIEW_RELPATH}"
 
 
-def _served_decks(facts: dict[str, Any], facility: dict[str, Any]) -> list[dict[str, str]]:
+def _pyaml_dir() -> str:
+    """The pyAML view's directory, relative to the deployment root.
+
+    Read from the view registry the render writes it by, for the same reason
+    as :func:`_simulator_dir`.
+    """
+    from osprey.facility.views import VIEWS, VIEWS_DIR
+    from osprey_connectors.workspace import BUILD_DIR_NAME
+
+    (path,) = (view.path for view in VIEWS if view.name == "pyaml")
+    return f"{BUILD_DIR_NAME}/{VIEWS_DIR}/{path}"
+
+
+def _served_decks(facts: dict[str, Any], facility: dict[str, Any]) -> list[dict[str, Any]]:
     """The decks a render serves that the pyat-specialist can load.
 
     Args:
@@ -794,28 +869,44 @@ def _served_decks(facts: dict[str, Any], facility: dict[str, Any]) -> list[dict[
         facility: The render's facility file (``{}`` when it holds none).
 
     Returns:
-        ``{"model", "path"}`` for each of the facts' served models, engine
-        other than ``texture``, whose facility-file record names a deck,
-        sorted by model; ``path`` is the file the simulator view writes the
-        deck to, relative to the deployment root, the directory
-        ``mcp__python__execute`` runs in.
+        One entry for each of the facts' served ``pyat`` models whose
+        facility-file record names a deck, sorted by model: ``model``;
+        ``path``, the file the simulator view writes the deck to, relative to
+        the deployment root, the directory ``mcp__python__execute`` runs in;
+        and ``periodic``, the facts' word on whether the model's path closes.
+        A single-pass entry also carries ``twiss_in``, the model's initial
+        conditions as the engine's ``prepare`` normalises them: every key, each
+        at its full length, as lists of floats.
+
+    Raises:
+        FacilityBuildError: a single-pass model's ``twiss_in`` is one the
+            engine refuses.
     """
     from osprey.facility.views.simulator import served_deck_path
-    from osprey_facility import TEXTURE
+    from osprey.simulation.engines.pyat import _normalise_twiss
 
-    paths = {
-        str(model.get("name")): served_deck_path(model)
+    records = {
+        str(model.get("name")): model
         for model in facility.get("models", [])
-        if isinstance(model, dict)
+        if isinstance(model, dict) and served_deck_path(model)
     }
-    return [
-        {"model": name, "path": f"{_simulator_dir()}/{paths[name]}"}
-        for name in sorted(
-            str(model["name"])
-            for model in facts.get("models", [])
-            if model.get("served") and model.get("engine") != TEXTURE and paths.get(model["name"])
-        )
-    ]
+    decks: list[dict[str, Any]] = []
+    for model in sorted(facts.get("models", []), key=lambda model: str(model["name"])):
+        name = str(model["name"])
+        record = records.get(name)
+        if not model.get("simulated") or model.get("engine") != "pyat" or record is None:
+            continue
+        entry: dict[str, Any] = {
+            "model": name,
+            "path": f"{_simulator_dir()}/{served_deck_path(record)}",
+            "periodic": model.get("periodic"),
+        }
+        if model.get("periodic") is False:
+            block = (record.get("settings") or {}).get("pyat") or {}
+            twiss = _normalise_twiss(block.get("twiss_in"), str(record["deck"]), name)
+            entry["twiss_in"] = {key: values.tolist() for key, values in twiss.items()}
+        decks.append(entry)
+    return decks
 
 
 def _middle_layer_families(facility: dict[str, Any]) -> dict[str, list[dict[str, str | None]]]:
@@ -1059,6 +1150,318 @@ def _policy_unit_of(tool: str, units: dict[str, tuple[str, frozenset[str]]]) -> 
     )
 
 
+def settings_draft_offered(
+    project_root_override: Path | str | None,
+    runtime_venv_dir: Path | str | None,
+    runtime_interpreter: str | None,
+) -> bool:
+    """Whether a render built with these arguments runs in a container.
+
+    An image render names the image's interpreter, and an explicit runtime root
+    with no local venv is rendered for another machine. Both offer the
+    settings-draft tool; a host render does not. The build records the answer in
+    the render's manifest (``creation.settings_draft_offered``) because a regen
+    over the render has none of these arguments.
+    """
+    return runtime_interpreter is not None or (
+        project_root_override is not None and runtime_venv_dir is None
+    )
+
+
+def held_back_rule_outputs(ctx: Mapping[str, Any]) -> frozenset[str]:
+    """The bundled rule outputs whose instruction piece's condition fails for *ctx*.
+
+    A bundled rule is placed by condition alone: what the login enables decides
+    it, and no profile list selects or subtracts it.
+    """
+    pieces = instruction_pieces()
+    held: set[str] = set()
+    for artifact in BuildArtifactCatalog.default().all_artifacts():
+        category, _, name = artifact.canonical_name.partition("/")
+        if category != "rules":
+            continue
+        piece = pieces.get(name)
+        if piece is not None and not pieces.holds(piece, ctx):
+            held.add(artifact.output_path)
+    return frozenset(held)
+
+
+#: Who reads ``CLAUDE.md``: the main session, so its everyone and main pieces.
+_ALWAYS_ON_AUDIENCES = frozenset({"everyone", "main"})
+#: The bundled sources of the rule pieces: composed into the instructions,
+#: never rendered as files of their own.
+_RULE_SOURCES = PurePosixPath("rules")
+_FRONTMATTER = re.compile(r"\A---\n.*?\n---\n+", re.DOTALL)
+
+#: Where a render of an earlier release held its rule files. Nothing is written
+#: there: every render removes what it finds, and the regen refuses while one of
+#: the files is the deployment's own (see :func:`refuse_owned_rule_files`).
+RETIRED_RULES_DIR = PurePosixPath(".claude/rules")
+
+
+def base_fact(text: str) -> str:
+    """The base fact of a piece source: the sha256 of its body without frontmatter.
+
+    One function for every reader that compares a deployment's copy of a piece
+    with the bundled source it was taken from (``based_on``).
+
+    Args:
+        text: The source text, frontmatter and all.
+
+    Returns:
+        The hex digest of the body.
+    """
+    return hashlib.sha256(_FRONTMATTER.sub("", text, count=1).encode("utf-8")).hexdigest()
+
+
+def bundled_base_fact(piece: InstructionPiece) -> str:
+    """The base fact (:func:`base_fact`) of a bundled piece's installed source."""
+    import osprey.templates
+
+    source = Path(osprey.templates.__file__).parent / "claude_code" / piece.source
+    return base_fact(source.read_text(encoding="utf-8"))
+
+
+def piece_form(text: str, based_on: str | None) -> str:
+    """*text* as a deployment piece file: its body under ``based_on`` frontmatter.
+
+    Args:
+        text: A rule's text; frontmatter it carries is dropped when *based_on*
+            is given, because a copy of a bundled piece states nothing but
+            what it was taken from.
+        based_on: The base fact of the bundled source, or ``None`` for a piece
+            of the deployment's own, whose text is returned as it is.
+
+    Returns:
+        The file text.
+    """
+    if based_on is None:
+        return text
+    body = _FRONTMATTER.sub("", text, count=1)
+    return f"---\nbased_on: {based_on}\n---\n\n{body}"
+
+
+def rule_piece_slot(rel_path: str) -> str:
+    """The profile slot a render rule file's text belongs in: ``agent/rules/<name>.md``."""
+    tail = PurePosixPath(rel_path).relative_to(RETIRED_RULES_DIR)
+    return repo_layout.display_path("rules", tail.as_posix())
+
+
+def _manifest_user_owned(project_dir: Path) -> list[str]:
+    """The names the render's manifest records a claim for."""
+    path = project_dir / manifest_mod.MANIFEST_FILENAME
+    try:
+        owned = json.loads(path.read_text(encoding="utf-8")).get("user_owned")
+    except (OSError, ValueError, AttributeError):
+        return []
+    return list(owned) if isinstance(owned, dict) else []
+
+
+#: The facility description an earlier release created once and never
+#: overwrote: the deployment's own whatever its ownership entries say.
+_RETIRED_FACILITY_RULE = f"{RETIRED_RULES_DIR}/facility.md"
+
+
+def _words(text: str) -> str:
+    """*text*'s body without frontmatter, its whitespace runs collapsed to one space."""
+    return " ".join(_FRONTMATTER.sub("", text, count=1).split())
+
+
+#: The digest (sha256 of :func:`_words`) of every body an earlier release seeded
+#: its facility description with: one without, one with the
+#: facility-knowledge-graph helper.
+_SEEDED_FACILITY_RULES = frozenset(
+    {
+        "7c00979772228c22eeecfad74dcdcdaf3655fc85909c57dad6dc42cf1a74f719",
+        "ef004cde96afaebd5952320d975574c3cb4d067804cfa4556b145503b2d505da",
+    }
+)
+
+
+def _is_own_facility_rule(path: Path) -> bool:
+    """Whether the render's facility description holds text other than what seeding wrote."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return True
+    digest = hashlib.sha256(_words(text).encode("utf-8")).hexdigest()
+    return digest not in _SEEDED_FACILITY_RULES
+
+
+def owned_rule_files(project_dir: Path, user_owned: Iterable[str]) -> list[str]:
+    """The rule files the render at *project_dir* holds as the deployment's own.
+
+    A file under :data:`RETIRED_RULES_DIR` is the deployment's when
+    ``scaffold.user_owned`` (*user_owned*) or the render's manifest claims it.
+    The facility description is the deployment's unless it still holds the
+    text seeding wrote: an earlier release created it once and never
+    overwrote it, so an edit there needs no claim to be the operator's.
+
+    Args:
+        project_dir: The render.
+        user_owned: The render's ``scaffold.user_owned`` names.
+
+    Returns:
+        Their render-relative paths, sorted.
+    """
+    rules = project_dir / RETIRED_RULES_DIR
+    if not rules.is_dir():
+        return []
+    ctx = {"user_owned": [*user_owned, *_manifest_user_owned(project_dir)]}
+    return sorted(
+        rel
+        for path in rules.rglob("*")
+        if path.is_file()
+        for rel in (path.relative_to(project_dir).as_posix(),)
+        if is_user_owned(rel, ctx)
+        or (rel == _RETIRED_FACILITY_RULE and _is_own_facility_rule(path))
+    )
+
+
+class OwnedRuleFileError(RuntimeError):
+    """The render holds a rule file of the deployment's own, which no render may remove."""
+
+
+def refuse_owned_rule_files(project_dir: Path, ctx: Mapping[str, Any]) -> None:
+    """Refuse to render while a rule file of the deployment's own remains.
+
+    Raises:
+        OwnedRuleFileError: Naming each file, where its text belongs, and the
+            command that moves it there.
+    """
+    owned = owned_rule_files(project_dir, ctx.get("user_owned") or [])
+    if not owned:
+        return
+    moves = "\n".join(f"  {rel} -> {rule_piece_slot(rel)}" for rel in owned)
+    raise OwnedRuleFileError(
+        f"{project_dir} holds rule files of the deployment's own in {RETIRED_RULES_DIR}/, "
+        "which nothing reads any more:\n"
+        f"{moves}\n"
+        "  Run `osprey init --revalidate`, which moves each into the profile's "
+        f"`{repo_layout.display_path('rules')}/` with `based_on`, then regenerate."
+    )
+
+
+def _remove_rule_files(project_dir: Path) -> None:
+    """Remove every file under the render's :data:`RETIRED_RULES_DIR`, and the directory."""
+    rules = project_dir / RETIRED_RULES_DIR
+    if rules.is_dir():
+        shutil.rmtree(rules)
+
+
+#: The line ``CLAUDE.md`` opens with: the file is the build's composition of
+#: the always-on pieces, and a person changes a piece, never this file.
+CLAUDE_MD_HEADER = (
+    "<!-- GENERATED BY OSPREY — do not edit manually; every `osprey build` composes this "
+    "file from the instruction pieces this login places. Change a piece's text in the "
+    "deployment's agent/rules/ or through the settings page. -->\n"
+)
+
+
+def always_on_pieces(
+    ctx: Mapping[str, Any], catalog: InstructionPieceCatalog | None = None
+) -> tuple[InstructionPiece, ...]:
+    """The pieces composed into ``CLAUDE.md`` for render context *ctx*, in catalog order.
+
+    A piece is placed when ``claude-md`` is one of its homes, everyone or the
+    main session reads it there always and its condition holds.
+
+    Args:
+        ctx: The render context the conditions read.
+        catalog: The piece catalog; the bundled one when omitted.
+
+    Returns:
+        The placed pieces, in catalog order.
+    """
+    pieces = catalog or instruction_pieces()
+    return tuple(
+        p
+        for p in pieces.placed("claude-md", ctx)
+        if _read_always(p, "claude-md")
+        and (reader := p.reader("claude-md")) is not None
+        and reader.reader in _ALWAYS_ON_AUDIENCES
+        # A person's own text is imported, never composed (person_text).
+        and person_login(p) is None
+    )
+
+
+def _read_always(piece: InstructionPiece, home: str) -> bool:
+    """Whether *piece* is read in *home* when its reader starts."""
+    reader = piece.reader(home)
+    return reader is not None and reader.read == "always"
+
+
+def _everyone_reads(piece: InstructionPiece) -> bool:
+    """Whether everyone, the main session and every helper, reads *piece* always."""
+    return any(r.reader == "everyone" and r.read == "always" for r in piece.readers)
+
+
+def render_piece(
+    jinja_env,
+    piece: InstructionPiece,
+    ctx: Mapping[str, Any],
+    texts: Mapping[str, Any] | None = None,
+) -> str:
+    """The text *piece* contributes for render context *ctx*, frontmatter removed.
+
+    A generated piece is rendered as a template when its source is one
+    (``.j2``) and copied verbatim otherwise; an authored piece is copied
+    verbatim with only its named placeholders filled. A piece with a text in
+    *texts* (a deployment's ``agent/rules/<name>.md``) is that text, copied
+    the same way.
+
+    Args:
+        jinja_env: The environment whose loader serves ``claude_code/<source>``.
+        piece: The piece to render.
+        ctx: The render context.
+        texts: The deployment's piece texts by name, each with a ``text``.
+
+    Returns:
+        The piece's text; empty when a generated piece renders nothing.
+    """
+    own = (texts or {}).get(piece.name)
+    if own is not None:
+        return fill_placeholders(_FRONTMATTER.sub("", own.text, count=1), ctx)
+    name = f"claude_code/{piece.source}"
+    if piece.kind == "authored":
+        source, _, _ = jinja_env.loader.get_source(jinja_env, name)
+        text = fill_placeholders(source, ctx)
+    elif piece.source.endswith(".j2"):
+        text = jinja_env.get_template(name).render(**ctx)
+    else:
+        text, _, _ = jinja_env.loader.get_source(jinja_env, name)
+    return _FRONTMATTER.sub("", text, count=1)
+
+
+def compose_pieces(
+    jinja_env,
+    pieces: Iterable[InstructionPiece],
+    ctx: Mapping[str, Any],
+    texts: Mapping[str, Any] | None = None,
+) -> str:
+    """Join the texts of *pieces* in order, each ending in a newline, a blank line between.
+
+    A piece whose text is blank drops out. One piece composes to its own text.
+
+    Args:
+        jinja_env: The environment whose loader serves ``claude_code/<source>``.
+        pieces: The pieces, in placement order.
+        ctx: The render context.
+        texts: The deployment's piece texts by name (:func:`render_piece`).
+
+    Returns:
+        The composed text; empty when every piece is blank.
+    """
+    return join_piece_texts(
+        (
+            piece.name,
+            piece.continues,
+            joined_piece_text(piece, render_piece(jinja_env, piece, ctx, texts)),
+        )
+        for piece in pieces
+    )
+
+
 def build_claude_code_context(
     template_root: Path,  # noqa: ARG001 - context-builder signature; this context is rebuilt from the project directory and the config
     jinja_env,  # noqa: ARG001 - context-builder signature; this context is rebuilt from the project directory and the config
@@ -1105,16 +1508,16 @@ def build_claude_code_context(
     # `None` for a project built from a profile that records no preset.
     manifest_path = project_dir / manifest_mod.MANIFEST_FILENAME
     preset = None
-    claude_md_template = DEFAULT_CLAUDE_MD_TEMPLATE
     artifacts: dict[str, list[str]] = {}
+    draft_recorded = False
     if manifest_path.exists():
         try:
             manifest_data = json.loads(manifest_path.read_text(encoding="utf-8"))
             creation = manifest_data.get("creation", {})
             manifest_mod.note_retired_creation_keys(creation)
             preset = creation.get("template")
-            claude_md_template = manifest_mod.recorded_claude_md_template(manifest_data)
             artifacts = manifest_data.get("artifacts", {})
+            draft_recorded = manifest_mod.recorded_settings_draft_offered(manifest_data)
         except (json.JSONDecodeError, OSError):
             pass
 
@@ -1126,7 +1529,10 @@ def build_claude_code_context(
             artifacts = tmpl_manifest.get("artifacts", {})
 
     # Derive feature flags from artifact selections
-    selected_hooks = watchdog_hook_selection(artifacts.get("hooks", []), watchdogs_enabled(config))
+    selected_hooks = edit_guard_hook_selection(
+        watchdog_hook_selection(artifacts.get("hooks", []), watchdogs_enabled(config)),
+        lifts_edit(config),
+    )
 
     # Everything the templates read straight out of config.yml and the build's
     # facts file, read once per render (see config_derived_context).
@@ -1157,7 +1563,6 @@ def build_claude_code_context(
             project_dir, project_root_override, runtime_venv_dir=runtime_venv_dir
         ),
         "preset": preset,
-        "claude_md_template": claude_md_template,
         "facility_name": derived["facility_facts"]["identity"]["name"],
         "system_timezone": config.get("system", {}).get("timezone", "UTC"),
         "selected_hooks": selected_hooks,
@@ -1224,11 +1629,22 @@ def build_claude_code_context(
 
     from osprey.registry.mcp import (
         facility_write_tools,
+        framework_server_prefixes,
         governed_write_tools,
         mixed_read_write_tools,
         plan_mode_denied_tools,
         resolve_agents,
         resolve_servers,
+    )
+
+    # The settings-draft tool is offered to every render that runs in a
+    # container. The build knows the destination and records it in the manifest;
+    # a regen inside the container (which knows neither) reads it back, so the
+    # two render the same permission list. A host render offers no tray, so its
+    # permission list stays without the row; the server still registers the tool
+    # only where a tray exists at run time.
+    ctx["settings_draft_offered"] = draft_recorded or settings_draft_offered(
+        project_root_override, runtime_venv_dir, runtime_interpreter
     )
 
     ctx["servers"] = resolve_servers(claude_code_config, ctx)
@@ -1261,6 +1677,11 @@ def build_claude_code_context(
     # The governed set, from its one producer, unconditionally: the hooks read
     # it under every posture, and it is a property of the tool, not of the tier.
     ctx["governed_tools"] = governed_write_tools(ctx["servers"])
+    # The framework's own server prefixes, from their one producer: the hooks
+    # recognise a framework tool (`execute`, `channel_write`, a queue tool) only
+    # under one of them, so an application or facility tool of the same name
+    # is governed as its own server's tool.
+    ctx["framework_prefixes"] = framework_server_prefixes(ctx["servers"])
 
     # Build-time index of the Bluesky plan catalog, for the bundled plans skill.
     #
@@ -1321,9 +1742,7 @@ def build_claude_code_context(
     # * `never` — no write succeeds on any machine a session here reaches, so
     #   the write-only tools are denied statically, in settings.json: the
     #   writes-check-gated framework matchers, every facility write tool
-    #   `facility_write_tools` produces (exact names; a list-less writes_check
-    #   server whole, as `mcp__<srv>`, since a `mcp__<srv>__.*` regex is not
-    #   permission syntax). The deny takes the tool out of the agent's view and
+    #   `facility_write_tools` produces (exact names). The deny takes the tool out of the agent's view and
     #   no profile `remove_deny` can lift it (see `killswitch_deny` below).
     #   Read/write-mixed tools (python's execute, execute_file) and
     #   `control_system.write_tools` entries keep their reads: they stay out of
@@ -1355,6 +1774,7 @@ def build_claude_code_context(
         FRAMEWORK_SERVERS,
         _hook_rule_to_dict,
         is_mixed_matcher,
+        rule_carries_approval,
         rule_carries_both_write_hooks,
         rule_carries_writes_check,
     )
@@ -1443,8 +1863,7 @@ def build_claude_code_context(
         if not srv.get("is_custom"):
             continue
         # A facility server. On an arming render its writes-check rules that
-        # also carry approval leave `ask`; a whole-server regex rule covers
-        # every ask entry of the server it matches.
+        # also carry approval leave `ask`.
         asked = [f"mcp__{srv['name']}__{t}" for t in srv.get("permissions_ask") or []] + list(
             srv.get("fixed_ask") or []
         )
@@ -1463,7 +1882,7 @@ def build_claude_code_context(
     if never:
         # The facility set from its one producer (C-FW), never inferred here.
         for matcher in ctx["facility_write_tools"]:
-            _deny(_permission_matcher(matcher))
+            _deny(matcher)
         # `control_system.write_tools` entries keep their reads and are never
         # denied. One leaves `ask` only when a wired writes-check rule matches
         # it — that hook is then what refuses its writes per call. An entry no
@@ -1474,6 +1893,43 @@ def build_claude_code_context(
                 continue
             if any(_hook_matcher_covers(m, tool) for m in writes_check_matchers):
                 _unask(tool)
+
+    # Approval-only tools (no writes check: nothing the switch decides). The
+    # approval hook's policy is the whole answer for these, and a static `ask`
+    # rule would outrank both of the answers that are not "ask every call":
+    #
+    # * `approval.tools.<tool>: skip` — the hook allows the call, so the tool
+    #   leaves `ask` or the prompt would still appear;
+    # * a server's session-approvable tools — they leave `ask` whatever their
+    #   policy, and the ones with no stated policy are named in
+    #   hook_config.json, where the hook steps aside for them and the chat
+    #   offers one allow for the group. A stated policy is honoured as stated.
+    approval_policy = _approval_policy_reader(config)
+    session_groups: list[dict[str, Any]] = []
+    for srv in ctx["servers"]:
+        if not srv["enabled"]:
+            continue
+        prefix = f"mcp__{srv['name']}__"
+        approval_only = [
+            rule["matcher"][len(prefix) :]
+            for rule in srv.get("hooks_pre") or []
+            if rule["matcher"].startswith(prefix)
+            and rule_carries_approval(rule["hooks"])
+            and not rule_carries_writes_check(rule["hooks"])
+        ]
+        session = [t for t in srv.get("session_ask") or [] if t in approval_only]
+        for tool in approval_only:
+            if tool in session or approval_policy(tool)[1] == "skip":
+                _unask(prefix + tool)
+        standing = [t for t in session if approval_policy(t) == (None, "always")]
+        if standing:
+            session_groups.append(
+                {
+                    "label": srv.get("session_ask_label") or "",
+                    "tools": [prefix + t for t in standing],
+                }
+            )
+    ctx["session_ask_groups"] = session_groups
 
     for tool in sorted(required_ask):
         if tool not in mixed_policy_units:
@@ -1489,38 +1945,39 @@ def build_claude_code_context(
     return ctx
 
 
-#: A list-less facility server's whole-server hook matcher, ``mcp__<srv>__.*``.
-_WHOLE_SERVER_MATCHER = re.compile(r"^(?P<server>mcp__[A-Za-z0-9_-]+?)__\.\*$")
+def _approval_policy_reader(config: Mapping[str, Any]) -> Callable[[str], tuple[Any, Any]]:
+    """A lookup of one tool's approval policy as the approval hook resolves it.
 
-
-def _permission_matcher(matcher: str) -> str:
-    """A facility write matcher spelled as Claude Code permission syntax.
-
-    ``facility_write_tools`` yields hook matchers, where a list-less server's
-    rule is the regex ``mcp__<srv>__.*``. A permission rule is an exact tool name
-    or a whole server, never a regex, so that one becomes ``mcp__<srv>``; an
-    exact ``mcp__<srv>__<tool>`` is returned unchanged.
+    Returns ``(stated, resolved)`` for a bare tool name: the ``approval.tools``
+    entry, or ``None`` when there is none, and the policy the hook acts on
+    (the entry, else ``approval.default_policy``, else ``always``). An
+    ``approval`` section that is not a mapping resolves nothing to ``skip``:
+    the hook refuses every call there.
     """
-    match = _WHOLE_SERVER_MATCHER.match(matcher)
-    return match.group("server") if match else matcher
+    approval = config.get("approval")
+    if approval is None:
+        approval = {}
+    if not isinstance(approval, Mapping):
+        return lambda tool: (None, None)
+    tools = approval.get("tools")
+    if not isinstance(tools, Mapping):
+        tools = {}
+    default = approval.get("default_policy", "always")
 
+    def read(tool: str) -> tuple[Any, Any]:
+        stated = tools.get(tool)
+        return stated, default if stated is None else stated
 
-def _whole_server_covers(matcher: str, tool: str) -> bool:
-    """Whether a whole-server hook matcher ``mcp__<srv>__.*`` covers ``tool``."""
-    match = _WHOLE_SERVER_MATCHER.match(matcher)
-    return match is not None and tool.startswith(match.group("server") + "__")
+    return read
 
 
 def _hook_matcher_covers(matcher: str, tool: str) -> bool:
     """Whether a PreToolUse hook ``matcher`` fires on ``tool``.
 
-    Claude Code reads a hook matcher as a regex over the whole tool name; an
-    exact name and the whole-server ``mcp__<srv>__.*`` are the common cases.
-    ``tool`` may itself be a whole-server ``mcp__<srv>__.*`` entry, which only
-    the identical matcher covers. A matcher that is not a valid regex covers
-    only the identical name.
+    Claude Code reads a hook matcher as a regex over the whole tool name. A
+    matcher that is not a valid regex covers only the identical name.
     """
-    if matcher == tool or _whole_server_covers(matcher, tool):
+    if matcher == tool:
         return True
     try:
         return re.fullmatch(matcher, tool) is not None
@@ -1613,7 +2070,7 @@ def compute_regen_summary(ctx: dict) -> dict:
     }
 
 
-def is_user_owned(rel_path: str, ctx: dict) -> bool:
+def is_user_owned(rel_path: str, ctx: Mapping[str, Any]) -> bool:
     """Check if a file is user-owned (regen should skip it, prune never unlink it).
 
     User-owned entries are listed in ``scaffold.user_owned`` in config.yml —
@@ -1632,22 +2089,14 @@ def is_user_owned(rel_path: str, ctx: dict) -> bool:
     write would not raise: it would quietly hand a user-owned artifact back to
     regen.
 
-    ``CLAUDE.md`` is owned under the canonical name of the render the
-    deployment renders, never under another render's name.
-
     Args:
         rel_path: Relative path from project root (e.g. ".claude/rules/safety.md")
-        ctx: Template context. Must contain ``user_owned``; ``claude_md_template``
-            picks which render's name owns ``CLAUDE.md`` (default tier when
-            absent).
+        ctx: Template context. Must contain ``user_owned``.
     """
     user_owned = ctx.get("user_owned", [])
     if not user_owned:
         return False
-    registry = BuildArtifactCatalog.default(
-        claude_md_template=ctx.get("claude_md_template") or DEFAULT_CLAUDE_MD_TEMPLATE
-    )
-    art = registry.get_by_output(rel_path)
+    art = BuildArtifactCatalog.default().get_by_output(rel_path)
     if art is not None and art.canonical_name in user_owned:
         return True
     if ownership_name(rel_path, is_directory=False) in user_owned:
@@ -1658,19 +2107,27 @@ def is_user_owned(rel_path: str, ctx: dict) -> bool:
     )
 
 
-def auto_register_user_owned(project_dir: Path, canonical_name: str):
-    """Add a canonical name to ``scaffold.user_owned`` in config.yml.
+def select_agents(ctx: dict[str, Any], allowed_outputs: Collection[str]) -> None:
+    """Narrow *ctx*'s helpers to the ones this render writes.
 
-    Used during init to mark facility.md as user-owned so regen
-    never overwrites user customizations.  Uses ruamel.yaml round-trip
-    mode to preserve comments and formatting.
+    ``agents`` keeps the helpers whose file is among *allowed_outputs*, and
+    ``enabled_agents`` is recomputed from what is left. Before this step both
+    hold every helper the registry enables, which for a login that states its
+    own lists is wider than the login's selection; a template gated on
+    ``enabled_agents`` must see the selection, or it renders for a helper the
+    login does not have. An application's agent is no template output: the
+    build copied its file, so it stays wherever the render carries it.
+
+    Args:
+        ctx: The render context, with ``agents`` resolved by the registry.
+        allowed_outputs: The output paths of the render's artifact selection.
     """
-    from osprey.utils.config_writer import config_add_to_list
-
-    config_path = project_dir / "config.yml"
-    if not config_path.exists():
-        return
-    config_add_to_list(config_path, ["scaffold", "user_owned"], canonical_name)
+    ctx["agents"] = [
+        a
+        for a in ctx["agents"]
+        if f".claude/agents/{a['name']}.md" in allowed_outputs or a.get("app")
+    ]
+    ctx["enabled_agents"] = {a["name"] for a in ctx["agents"] if a["enabled"]}
 
 
 def _installed_hooks(selected: list[str]) -> list[str]:
@@ -1718,7 +2175,11 @@ def _build_framework_hook_rules(
     Returns:
         ``(pre_rules, post_rules)`` — same dict shape as server hook rules.
     """
-    from osprey.cli.templates.artifact_library import parse_hook_frontmatter, resolve_artifact
+    from osprey.cli.templates.artifact_library import (
+        hook_events,
+        parse_hook_frontmatter,
+        resolve_artifact,
+    )
 
     pre_rules: list[tuple[int, dict]] = []  # (safety_layer, rule)
     post_rules: list[tuple[int, dict]] = []
@@ -1757,10 +2218,13 @@ def _build_framework_hook_rules(
             ],
         }
 
-        if meta["event"] == "PreToolUse":
+        # ``event:`` names one event or a comma-separated list; a hook that
+        # handles both tool events gets one rule under each.
+        events = hook_events(hook_path)
+        if "PreToolUse" in events:
             pre_rules.append((meta["safety_layer"], rule))
-        elif meta["event"] == "PostToolUse":
-            post_rules.append((meta["safety_layer"], rule))
+        if "PostToolUse" in events:
+            post_rules.append((meta["safety_layer"], copy.deepcopy(rule)))
 
     # Sort by safety_layer ascending (lower = outermost gate)
     pre_rules.sort(key=lambda x: x[0])
@@ -1814,11 +2278,31 @@ _FRAMEWORK_EVENT_HOOKS: tuple[tuple[str, str | None, tuple[tuple[str, int], ...]
     ("StopFailure", None, (("turn-state", 3), ("approval", 5))),
 )
 
+
+def _hook_output_path(short_name: str) -> str:
+    """Where the build writes a framework hook, as its catalog row places it.
+
+    Args:
+        short_name: The profile-facing short name (``approval``, ``edit-guard``).
+
+    Returns:
+        The row's ``output_path``, relative to the project root.
+
+    Raises:
+        LookupError: The catalog has no ``hooks/<short_name>`` row.
+    """
+    name = f"hooks/{short_name}"
+    artifact = BuildArtifactCatalog.default().get(name)
+    if artifact is None:
+        raise LookupError(f"the build catalog has no {name!r} row")
+    return artifact.output_path
+
+
 #: The hook that hands each prompt to the deployment's watchdogs. It follows the
 #: ``watchdogs:`` block, not the profile's ``hooks:`` list (see
 #: :func:`watchdog_hook_selection`).
 WATCHDOG_TRIGGER_HOOK = "watchdog-trigger"
-_WATCHDOG_TRIGGER_OUTPUT = ".claude/hooks/osprey_watchdog_trigger.py"
+_WATCHDOG_TRIGGER_OUTPUT = _hook_output_path(WATCHDOG_TRIGGER_HOOK)
 
 #: The hooks that stand between the agent and a control-system write: the kill
 #: switch, the human gate and the per-channel limits. A deployment that arms
@@ -1866,6 +2350,108 @@ def watchdog_hook_selection(hooks: Iterable[str], watching: bool) -> list[str]:
     """
     selection = [name for name in hooks if name != WATCHDOG_TRIGGER_HOOK]
     return [*selection, WATCHDOG_TRIGGER_HOOK] if watching else selection
+
+
+#: The hook that gates a lifted ``Edit``. It follows
+#: ``claude_code.permissions.remove_deny``, not the profile's ``hooks:`` list
+#: (see :func:`edit_guard_hook_selection`).
+EDIT_GUARD_HOOK = "edit-guard"
+_EDIT_GUARD_OUTPUT = _hook_output_path(EDIT_GUARD_HOOK)
+
+#: The tool whose lift the edit guard follows, as ``DENY_DEFAULTS`` spells it.
+_EDIT_TOOL = "Edit"
+
+
+def lifts_edit(config: Any) -> bool:
+    """Whether a config's ``claude_code.permissions.remove_deny`` lifts ``Edit``.
+
+    Membership is exact, as the render's own subtraction is
+    (:func:`_rendered_deny_list`): the entry has to be the tool's bare name.
+    A ``remove_deny`` that lifts ``Edit`` leaves no deny of it anywhere in the
+    rendered floor, because the same subtraction runs over the profile's own
+    ``deny``; the two never-filtered parts hold path-scoped and server entries
+    only.
+
+    Args:
+        config: A ``config.yml``-shaped mapping, with the permissions under
+            ``claude_code.permissions``. Anything else lifts nothing.
+    """
+    from osprey.cli.profile_conventions import permission_entries
+
+    claude_code = config.get("claude_code") if isinstance(config, Mapping) else None
+    permissions = claude_code.get("permissions") if isinstance(claude_code, Mapping) else None
+    if not isinstance(permissions, Mapping):
+        return False
+    return _EDIT_TOOL in permission_entries(permissions.get("remove_deny"))
+
+
+def edit_guard_hook_selection(hooks: Iterable[str], edit_lifted: bool) -> list[str]:
+    """A hook selection with the edit guard in it exactly when ``Edit`` is lifted.
+
+    The lift decides, never the profile's ``hooks:`` list: a deployment that
+    lifts ``Edit`` cannot leave it ungated by omitting the guard, and one that
+    keeps the deny renders no guard by naming it.
+
+    Args:
+        hooks: The selection, in short-name form.
+        edit_lifted: Whether the render's ``remove_deny`` lifts ``Edit``
+            (:func:`lifts_edit`).
+
+    Returns:
+        The selection in its order, the guard last when ``Edit`` is lifted.
+    """
+    selection = [name for name in hooks if name != EDIT_GUARD_HOOK]
+    return [*selection, EDIT_GUARD_HOOK] if edit_lifted else selection
+
+
+#: The hook that asks the person before the agent saves a note, and that holds
+#: ``Write`` and ``NotebookEdit`` to their few targets. It follows the rendered
+#: deny list, not the profile's ``hooks:`` list (see
+#: :func:`memory_guard_hook_selection`).
+MEMORY_GUARD_HOOK = "memory-guard"
+
+#: The tool whose deny the memory guard follows, as the deny list spells it.
+_WRITE_TOOL = "Write"
+
+
+def memory_guard_hook_selection(hooks: Iterable[str], write_denied: bool) -> list[str]:
+    """A hook selection with the memory guard in it whenever ``Write`` is not denied.
+
+    The deny list decides, never the profile's ``hooks:`` list: a profile that
+    leaves ``Write`` reachable cannot drop the guard that makes every note wait
+    for the person's approval. A selected guard stays when ``Write`` is denied,
+    because it also gates ``NotebookEdit``.
+
+    Args:
+        hooks: The selection, in short-name form.
+        write_denied: Whether the rendered deny list holds ``Write``.
+
+    Returns:
+        The selection in its order, the guard last when it was added.
+    """
+    selection = list(hooks)
+    if write_denied or MEMORY_GUARD_HOOK in selection:
+        return selection
+    return [*selection, MEMORY_GUARD_HOOK]
+
+
+def _with_hook_outputs(allowed_outputs: set[str] | None, hooks: Iterable[str]) -> set[str] | None:
+    """*allowed_outputs* widened by the files *hooks* ship, closure included.
+
+    For the hooks the render adds to the selection on its own (the memory
+    guard): they are absent from the manifest the outputs were resolved from, so
+    their files and the rows they require would otherwise be filtered out.
+    """
+    hooks = list(hooks)
+    if allowed_outputs is None or not hooks:
+        return allowed_outputs
+    catalog = BuildArtifactCatalog.default()
+    shipped = {
+        artifact.output_path
+        for name in catalog.closure(f"hooks/{hook}" for hook in hooks)
+        if (artifact := catalog.get(name)) is not None and not artifact.is_directory
+    }
+    return set(allowed_outputs) | shipped
 
 
 def _build_framework_event_rules(selected_hooks: Iterable[str]) -> dict[str, list[dict]]:
@@ -1917,7 +2503,7 @@ def _build_framework_event_rules(selected_hooks: Iterable[str]) -> dict[str, lis
 
 #: The command the approval hook's outcome rules run. No ``--budget``: nothing
 #: is previewed after a call has run.
-_APPROVAL_OUTCOME_COMMAND = 'python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/osprey_approval.py"'
+_APPROVAL_OUTCOME_COMMAND = f'python3 "$CLAUDE_PROJECT_DIR/{_hook_output_path("approval")}"'
 
 
 def _approval_outcome_rules(wired_servers: Iterable[dict]) -> list[dict]:
@@ -2193,6 +2779,11 @@ _DECLARED_HOOK_EXAMPLE = (
 
 
 @lru_cache(maxsize=1)
+def _hooks_dir() -> str:
+    """The repo path of the profile's hook directory, as the layout declares it."""
+    return repo_layout.entry("hooks").path
+
+
 def _framework_hook_filenames() -> frozenset[str]:
     """Filenames of the built-in hook library, whose wiring the framework owns."""
     from osprey.cli.templates.artifact_library import list_artifacts, resolve_artifact
@@ -2203,7 +2794,7 @@ def _framework_hook_filenames() -> frozenset[str]:
 def _declared_hook_filename(ref: str, event: str) -> str:
     """Validate one declared hook reference and return the bare filename.
 
-    A declaration names a file the profile ships through its ``hooks/`` channel,
+    A declaration names a file the profile ships through its ``agent/hooks/`` channel,
     so the only two accepted spellings are the filename itself
     (``facility_guard.py``) and the channel-qualified form the exclusion and
     ownership vocabularies already use (``hooks/facility_guard.py``). Anything
@@ -2216,13 +2807,14 @@ def _declared_hook_filename(ref: str, event: str) -> str:
     if not text:
         raise BuildProfileError(
             f"claude_code.hooks.{event} contains an empty hook reference. Name the "
-            f"file the profile ships in its hooks/ directory, e.g.:\n{_DECLARED_HOOK_EXAMPLE}"
+            f"file the profile ships in its {_hooks_dir()}/ directory, e.g.:\n"
+            f"{_DECLARED_HOOK_EXAMPLE}"
         )
 
     def _refuse(reason: str) -> BuildProfileError:
         return BuildProfileError(
             f"claude_code.hooks.{event} declares {text!r}: {reason}. A declaration may "
-            "only name a hook the profile ships through its hooks/ channel, as "
+            f"only name a hook the profile ships through its {_hooks_dir()}/ channel, as "
             "'facility_guard.py' or 'hooks/facility_guard.py'."
         )
 
@@ -2247,7 +2839,7 @@ def _declared_hook_filename(ref: str, event: str) -> str:
 def _build_declared_hook_rules(config: dict, project_dir: Path) -> dict[str, list[dict]]:
     """Resolve the profile's declared custom-hook wiring into settings.json rules.
 
-    Shipping a hook through the ``hooks/`` channel copies it into
+    Shipping a hook through the ``agent/hooks/`` channel copies it into
     ``.claude/hooks/``; it does not make Claude Code run it. ``claude_code.hooks``
     is the declaration that does — a config key, so it resolves through the same
     pipeline as ``claude_code.servers`` and ``claude_code.permissions``: render
@@ -2397,7 +2989,7 @@ def _vet_declared_hook(
     if name not in shipped:
         raise BuildProfileError(
             f"claude_code.hooks.{event} declares {name!r}, which the resolved "
-            "profile does not ship. Either add it to the profile's hooks/ "
+            f"profile does not ship. Either add it to the profile's {_hooks_dir()}/ "
             f"directory, or — if a render excludes 'hooks/{name}' — unwire it "
             "in that same delta by adding this line to the render's `config:`:"
             f"\n    claude_code.hooks.{event}: null\n"
@@ -2649,7 +3241,10 @@ def _lint_write_tools_are_gated(ctx: dict, fw_pre_rules: list[dict]) -> None:
     :data:`~osprey.agent_runner.tool_names.DENY_DEFAULTS`; the lint is what
     makes removing them from that floor via
     ``claude_code.permissions.remove_deny`` a build failure rather than a silent
-    widening. The ``code-review`` rule matches ``NotebookEdit`` and does not count:
+    widening. ``Edit`` is the one of the four a profile can lift with nothing of
+    its own: the lift selects the edit-guard hook
+    (:func:`edit_guard_hook_selection`), whose ``Edit`` matcher is a framework
+    rule and so gates it here. The ``code-review`` rule matches ``NotebookEdit`` and does not count:
     with review off its hook allows every edit, and :func:`_pretooluse_matchers`
     leaves it out.
 
@@ -2671,9 +3266,11 @@ def _lint_write_tools_are_gated(ctx: dict, fw_pre_rules: list[dict]) -> None:
     lint while proving only that a script runs — which is why a tool gated by
     nothing but a profile-declared matcher is allowed through with a build-time
     warning rather than silently. (Refusing outright was considered and rejected:
-    no framework hook matches ``Bash`` or ``Edit``, and ``deny`` outranks
-    ``allow``, so refusing would make a facility-gated shell unbuildable by any
-    means rather than merely loud.)
+    no framework hook matches ``Bash``, and ``deny`` outranks ``allow``, so
+    refusing would make a facility-gated shell unbuildable by any means rather
+    than merely loud. No framework hook can: a shell writes any file by other
+    means than a path a guard could read, so a path guard on it would vouch for
+    what it cannot hold.)
 
     Args:
         ctx: The render context, carrying the rendered deny floor
@@ -2694,34 +3291,36 @@ def _lint_write_tools_are_gated(ctx: dict, fw_pre_rules: list[dict]) -> None:
     the declared-gate warning above.
 
     It also carries one guard that is not about the built-ins at all: the
-    container's setup-capability check reads the profile's deny and not this
-    floor, so the two must not swap roles (see the check itself, below). It
-    lives here because this is the build's one lint that already holds the
-    rendered floor in its hand.
+    deployment-edit guards read the setup tool's deny from the profile and not
+    from this floor, so the two must not swap roles (see the check itself,
+    below). It lives here because this is the build's one lint that already
+    holds the rendered floor in its hand.
 
     Raises:
         BuildProfileError: Naming the first write-capable built-in that is
             neither hard-denied nor matched by any ``PreToolUse`` rule — or
             reporting that the setup tool has moved into
             :data:`~osprey.agent_runner.tool_names.DENY_DEFAULTS`, where the
-            container's capability check cannot see it.
+            deployment-edit guards cannot see it.
     """
-    # The container's chown of `build/config.yml` is decided one step earlier,
-    # from the PROFILE's own deny/remove_deny alone (build_cmd.
-    # _profile_setup_patch_capable) — it never sees this floor. That parity
-    # holds only while the setup tool is denied by profiles and not by
-    # DENY_DEFAULTS, so moving the deny down into the floor would leave every
-    # render reading as capable and hand every image's config.yml to the
-    # agent. Checked here rather than trusted: this is the one place that knows
-    # the floor's contents at build time.
+    # The setup tool is the host's deployment-edit door, and every guard that
+    # counts that door (the roster's tier and shared-card guards, the shared
+    # render lint, the person layer's setup door) reads it from the PROFILE's
+    # own deny/remove_deny through profile_conventions.is_setup_patch_capable —
+    # none of them sees this floor. That parity holds only while the setup
+    # tool is denied by profiles and not by DENY_DEFAULTS: moving the deny down
+    # into the floor would leave every render reading as holding the door
+    # while its settings.json denies the tool, so the guards would refuse
+    # shared logins and default tiers that hold nothing. Checked here rather
+    # than trusted: this is the one place that knows the floor's contents at
+    # build time.
     if any(fnmatchcase(SETUP_PATCH_TOOL, entry) for entry in DENY_DEFAULTS):
         raise BuildProfileError(
             f"{SETUP_PATCH_TOOL!r} is denied by the DENY_DEFAULTS floor, which the "
-            "container's setup-capability check does not read: every rendered "
-            "Dockerfile would chown build/config.yml to the agent's user while "
-            "the tool that edits it is in fact denied. Keep the deny in the "
-            "presets (claude_code.permissions.deny), or teach "
-            "build_cmd._profile_setup_patch_capable about the floor."
+            "deployment-edit guards do not read: every render would count as "
+            "holding the setup door while the tool is in fact denied. Keep the "
+            "deny in the presets (claude_code.permissions.deny), or teach "
+            "profile_conventions.is_setup_patch_capable about the floor."
         )
 
     from osprey_connectors.types import tier_allows
@@ -2820,12 +3419,706 @@ def stamp_app_agent_models(project_dir: Path, ctx: Mapping[str, Any]) -> None:
         path.write_text(head + rest, encoding="utf-8")
 
 
+#: The frontmatter line that keeps ``CLAUDE.md`` out of a helper.
+OMIT_CLAUDE_MD_LINE = "omitClaudeMd: true\n"
+_OMIT_CLAUDE_MD = re.compile(r"^omitClaudeMd:.*\n", re.MULTILINE)
+#: Opens the text every reader is given at the end of a helper file. The render
+#: rewrites everything after it, so a helper copied once and rendered again
+#: carries the text once.
+EVERYONE_MARKER = "<!-- osprey: the instructions every reader is given -->"
+
+
+def helper_everyone_pieces(
+    ctx: Mapping[str, Any], catalog: InstructionPieceCatalog | None = None
+) -> tuple[InstructionPiece, ...]:
+    """The pieces every helper's prompt carries for render context *ctx*, in catalog order.
+
+    A piece is carried when it is read always, its audience is everyone and its
+    condition holds; a main-session piece never is.
+
+    Args:
+        ctx: The render context the conditions read.
+        catalog: The piece catalog; the bundled one when omitted.
+
+    Returns:
+        The carried pieces, in catalog order.
+    """
+    pieces = catalog or instruction_pieces()
+    return tuple(p for p in pieces.all() if _everyone_reads(p) and pieces.holds(p, ctx))
+
+
+def helper_everyone_text(
+    jinja_env,
+    ctx: Mapping[str, Any],
+    catalog: InstructionPieceCatalog | None = None,
+    texts: Mapping[str, Any] | None = None,
+) -> str:
+    """The text every helper of the render for *ctx* is given after its own.
+
+    Each piece of :func:`helper_everyone_pieces` contributes its text, as
+    :func:`render_piece` gives it for *ctx*.
+
+    Args:
+        jinja_env: The environment whose loader serves ``claude_code/<source>``.
+        ctx: The render context.
+        catalog: The piece catalog; the bundled one when omitted.
+        texts: The deployment's piece texts by name (:func:`render_piece`).
+
+    Returns:
+        The joined texts, a blank line between; empty when none has text.
+    """
+    return compose_pieces(jinja_env, helper_everyone_pieces(ctx, catalog), ctx, texts)
+
+
+def assemble_helper_text(text: str, tail: str, body: str | None = None) -> str | None:
+    """One helper file's text with ``omitClaudeMd: true`` and the everyone text *tail*.
+
+    The key goes after ``name:``; a key an earlier render wrote, and everything
+    from an earlier :data:`EVERYONE_MARKER` on, are replaced, so assembling an
+    assembled file changes nothing.
+
+    Args:
+        text: The helper file as written, its frontmatter first.
+        tail: The text every reader is given (:func:`helper_everyone_text`).
+        body: The helper's own text; the file's own body when ``None``.
+
+    Returns:
+        The assembled text; ``None`` when *text* opens with no frontmatter block.
+    """
+    from osprey.cli.validate_claude_artifacts import _frontmatter_head_length
+
+    end = _frontmatter_head_length(text)
+    if end is None:
+        return None
+    head, rest = text[:end], text[end:]
+    closing, _, own = rest.partition("\n")
+    if body is None:
+        body = own.split(EVERYONE_MARKER, 1)[0]
+    head = _OMIT_CLAUDE_MD.sub("", head)
+    match = _NAME_LINE.search(head)
+    at = match.end() if match else len("---\n")
+    head = head[:at] + OMIT_CLAUDE_MD_LINE + head[at:]
+    parts = [body.strip("\n")]
+    if tail:
+        parts.append(f"{EVERYONE_MARKER}\n\n{tail.rstrip()}")
+    prompt = "\n\n".join(p for p in parts if p)
+    return f"{head}{closing}\n\n{prompt}\n"
+
+
+def recorded_everyone_text(project_dir: Path) -> str:
+    """The text every helper of the render at *project_dir* was given, from its pieces record.
+
+    The record's present rows read always by everyone, in record order, joined
+    as :func:`compose_pieces` joins them: what :func:`helper_everyone_text`
+    gave the build, deployment texts included. Empty when the render has no
+    record.
+    """
+    from osprey.cli.build_persistence import read_pieces_record
+
+    record = read_pieces_record(project_dir) or {}
+    rows = record.get("pieces")
+    catalog = instruction_pieces()
+
+    def body(row: Mapping) -> str:
+        piece = catalog.get(row.get("name") or "")
+        return joined_piece_text(piece, row["body"]) if piece is not None else row["body"]
+
+    return join_piece_texts(
+        (row.get("name") or "", row.get("continues"), body(row))
+        for row in (rows if isinstance(rows, list) else ())
+        if isinstance(row, Mapping)
+        and row.get("present") is True
+        and any(
+            isinstance(reader, Mapping)
+            and reader.get("reader") == "everyone"
+            and reader.get("read") == "always"
+            for reader in row.get("readers") or ()
+        )
+        and isinstance(row.get("body"), str)
+    )
+
+
+def helper_body_text(
+    jinja_env,
+    name: str,
+    ctx: Mapping[str, Any],
+    catalog: InstructionPieceCatalog | None = None,
+    texts: Mapping[str, Any] | None = None,
+) -> str:
+    """The own text of helper *name*: its ``helper:<name>`` pieces composed for *ctx*.
+
+    The pieces are placed and rendered with :func:`helper_context`, so a
+    condition sees which helper is composed and the hand-back label is that
+    helper's. Empty when no piece is placed.
+
+    Args:
+        jinja_env: The environment whose loader serves ``claude_code/<source>``.
+        name: The helper.
+        ctx: The render context.
+        catalog: The piece catalog; the bundled one when omitted.
+        texts: The deployment's piece texts by name (:func:`render_piece`).
+    """
+    own_ctx = helper_context(ctx, name)
+    pieces = (catalog or instruction_pieces()).placed(f"helper:{name}", own_ctx)
+    return compose_pieces(jinja_env, pieces, own_ctx, texts)
+
+
+def bundled_helper_text(
+    jinja_env,
+    name: str,
+    ctx: Mapping[str, Any],
+    catalog: InstructionPieceCatalog | None = None,
+) -> str:
+    """Bundled helper *name* as its row and its pieces give it: frontmatter, then own text.
+
+    The row template is the helper file's frontmatter; its own text is
+    :func:`helper_body_text`. Neither ``omitClaudeMd`` nor the everyone text
+    is added (:func:`assemble_helper_text` does that). Empty when the row
+    renders nothing (the helper is off).
+    """
+    row = jinja_env.get_template(f"claude_code/claude/agents/{name}.md.j2").render(**ctx)
+    if not row.strip():
+        return ""
+    body = helper_body_text(jinja_env, name, ctx, catalog)
+    return f"{row.rstrip()}\n\n{body}" if body else row
+
+
+def framework_helper_text(
+    project_dir: Path,
+    output_path: str,
+    rendered: str,
+    jinja_env=None,
+    ctx: Mapping[str, Any] | None = None,
+) -> str:
+    """A framework template's render as the build places it at *output_path*.
+
+    A helper file (``.claude/agents/<name>.md``) is assembled with
+    ``omitClaudeMd: true``, its own text composed from its pieces when
+    *jinja_env* and *ctx* are given, and the everyone text of the render's
+    pieces record (:func:`assemble_helper_text`), so a comparison with the file
+    on disk sees only what differs in the helper's own text. Any other output
+    is *rendered* unchanged.
+    """
+    path = PurePosixPath(output_path)
+    if (
+        path.name == "SKILL.md"
+        and path.parent.parent == PurePosixPath(".claude/skills")
+        and jinja_env is not None
+        and ctx is not None
+        and path.parent.name in skill_sources()
+    ):
+        return bundled_skill_text(jinja_env, path.parent.name, ctx)
+    if path.parent != PurePosixPath(".claude/agents") or path.suffix != ".md":
+        return rendered
+    body = None
+    if jinja_env is not None and ctx is not None:
+        body = helper_body_text(jinja_env, path.stem, ctx) or None
+    assembled = assemble_helper_text(rendered, recorded_everyone_text(project_dir), body)
+    return rendered if assembled is None else assembled
+
+
+def helper_file_pieces(
+    project_dir: Path,
+    ctx: Mapping[str, Any],
+    catalog: InstructionPieceCatalog | None = None,
+) -> tuple[tuple[InstructionPiece, ...], dict[str, Any]]:
+    """The helpers the render carries whose text no bundled piece composes: one authored piece each.
+
+    An application's helper is owned by ``app:<app>`` and its target is its file
+    in the application's ``agents/``; any other such helper (the deployment's
+    ``agent/agents/<name>.md``) is owned by the deployment. Each piece is the
+    helper's own text, read from the render as the build wrote it, and lives in
+    the helper's own home. A bundled helper, or an operator's claimed copy of
+    one, is not among them.
+
+    Args:
+        project_dir: The render.
+        ctx: The render context; its ``agents`` name each application helper's app.
+        catalog: The piece catalog; the bundled one when omitted.
+
+    Returns:
+        The pieces in name order, and their texts by piece name
+        (:class:`~osprey.cli.build_persistence.PieceText`).
+    """
+    from osprey.apps.agents import AGENTS_DIR
+    from osprey.repo_layout import display_path
+
+    agents_dir = project_dir / ".claude" / "agents"
+    if not agents_dir.is_dir():
+        return (), {}
+    return _owned_file_pieces(
+        ((path.stem, path) for path in sorted(agents_dir.glob("*.md"))),
+        catalog or instruction_pieces(),
+        {a["name"]: a["app"] for a in ctx.get("agents") or () if a.get("app")},
+        word="helper",
+        read="always",
+        target=lambda name, app: (
+            display_path("apps", app, AGENTS_DIR, f"{name}.md")
+            if app
+            else display_path("agents", f"{name}.md")
+        ),
+        ends_at=EVERYONE_MARKER,
+    )
+
+
+def skill_file_pieces(
+    project_dir: Path,
+    catalog: InstructionPieceCatalog | None = None,
+    app_skills: Mapping[str, str] | None = None,
+) -> tuple[tuple[InstructionPiece, ...], dict[str, Any]]:
+    """The skills the render carries whose text no bundled piece composes: one authored piece each.
+
+    An application's skill (*app_skills* maps its name to its application) is
+    owned by ``app:<app>`` and its target is its ``SKILL.md`` in the
+    application's ``skills/``; any other such skill (the deployment's or a
+    person's ``agent/skills/<name>/``) is owned by the deployment. Each piece is
+    the skill's text below its frontmatter, read from the render as the build
+    wrote it, read on demand in the skill's own home. A bundled skill, a
+    deployment piece written as a skill, or an operator's claimed copy of a
+    bundled skill is not among them.
+
+    Args:
+        project_dir: The render.
+        catalog: The render's piece catalog; the bundled one when omitted.
+        app_skills: The application skills by name, each mapped to its application.
+
+    Returns:
+        The pieces in name order, and their texts by piece name
+        (:class:`~osprey.cli.build_persistence.PieceText`).
+    """
+    from osprey.repo_layout import display_path
+
+    skills_dir = project_dir / ".claude" / "skills"
+    if not skills_dir.is_dir():
+        return (), {}
+    return _owned_file_pieces(
+        ((path.parent.name, path) for path in sorted(skills_dir.glob(f"*/{_SKILL_FILE}"))),
+        catalog or instruction_pieces(),
+        dict(app_skills or {}),
+        word="skill",
+        read="on-demand",
+        target=lambda name, app: (
+            display_path("apps", app, "skills", name, _SKILL_FILE)
+            if app
+            else display_path("skills", name, _SKILL_FILE)
+        ),
+    )
+
+
+def _owned_file_pieces(
+    files: Iterable[tuple[str, Path]],
+    catalog: InstructionPieceCatalog,
+    apps: Mapping[str, str],
+    *,
+    word: str,
+    read: str,
+    target: Callable[[str, str | None], str],
+    ends_at: str | None = None,
+) -> tuple[tuple[InstructionPiece, ...], dict[str, Any]]:
+    """One authored piece per render file of a ``<word>:<name>`` home no bundled piece composes.
+
+    *files* names each file by its helper or skill name. A file of an
+    application (*apps* maps its name to the application) is owned by
+    ``app:<app>``, any other by the deployment; *target* gives where its text
+    lives from its name and application. A piece's text is the file below its
+    frontmatter, up to *ends_at* when given.
+    """
+    from osprey.cli.build_persistence import PieceText
+    from osprey.cli.validate_claude_artifacts import _frontmatter_head_length, _normalised_text
+
+    prefix = f"{word}:"
+    placed = {home for p in catalog.all() for home in p.homes if home.startswith(prefix)}
+    taken = set(catalog.names())
+    found: list[InstructionPiece] = []
+    texts: dict[str, Any] = {}
+    for name, path in files:
+        if not path.is_file() or (f"{prefix}{name}" in placed and name not in apps):
+            continue
+        text = _normalised_text(path)
+        end = _frontmatter_head_length(text)
+        if end is None:
+            continue
+        body = text[end:].partition("\n")[2]
+        if ends_at is not None:
+            body = body.split(ends_at, 1)[0]
+        body = body.strip("\n")
+        app = apps.get(name)
+        owner = f"app:{app}" if app else "deployment"
+        where = target(name, app)
+        slug = "-".join(re.findall(r"[a-z0-9]+", name.lower())) or "unnamed"
+        piece_name = f"{word}-{slug}"
+        if piece_name in taken:
+            piece_name = f"{piece_name}-" + "-".join(re.findall(r"[a-z0-9]+", owner))
+        taken.add(piece_name)
+        found.append(
+            InstructionPiece(
+                name=piece_name,
+                kind="authored",
+                condition=None,
+                readers=piece_readers("main", read, (f"{prefix}{name}",)),
+                source=where,
+                description=f"The {name} {word}'s text, as its owner wrote it.",
+                owner=owner,
+            )
+        )
+        texts[piece_name] = PieceText(text=f"{body}\n" if body else "", target=where)
+    # The same row rules as every bundled piece.
+    homes = {p.homes[0].removeprefix(prefix) for p in found}
+    InstructionPieceCatalog(
+        found,
+        helpers=homes if word == "helper" else (),
+        skills=homes if word == "skill" else (),
+    )
+    return tuple(found), texts
+
+
+def assemble_helper_prompts(
+    project_dir: Path,
+    jinja_env,
+    ctx: Mapping[str, Any],
+    catalog: InstructionPieceCatalog | None = None,
+    texts: Mapping[str, Any] | None = None,
+) -> None:
+    """Give every helper file the render carries its prompt and ``omitClaudeMd: true``.
+
+    Every ``.claude/agents/*.md`` with a frontmatter block is a helper, whoever
+    wrote it: OSPREY, an application or the deployment. The key keeps
+    ``CLAUDE.md`` and the rule files from the helper, so its prompt is all it
+    reads: its own body, then :data:`EVERYONE_MARKER` and
+    :func:`helper_everyone_text`. A bundled helper's body is composed from its
+    ``helper:<name>`` pieces; any other body (an application's, the
+    deployment's, an operator's claimed copy) is kept as written.
+
+    Args:
+        project_dir: The render.
+        jinja_env: The environment whose loader serves ``claude_code/<source>``.
+        ctx: The render context.
+        catalog: The piece catalog; the bundled one when omitted.
+        texts: The deployment's piece texts by name (:func:`render_piece`).
+    """
+    from osprey.cli.validate_claude_artifacts import _normalised_text
+
+    agents_dir = project_dir / ".claude" / "agents"
+    if not agents_dir.is_dir():
+        return
+    pieces = catalog or instruction_pieces()
+    app_files = _app_agent_files(ctx)
+    tail = helper_everyone_text(jinja_env, ctx, pieces, texts)
+    for path in sorted(agents_dir.glob("*.md")):
+        if not path.is_file():
+            continue
+        rel = f".claude/agents/{path.name}"
+        body = None
+        if rel not in app_files and not is_user_owned(rel, ctx):
+            body = helper_body_text(jinja_env, path.stem, ctx, pieces, texts) or None
+        assembled = assemble_helper_text(_normalised_text(path), tail, body)
+        if assembled is not None:
+            path.write_text(assembled, encoding="utf-8")
+
+
+#: The file a skill directory is read through; its other files are carried as written.
+_SKILL_FILE = "SKILL.md"
+
+
+def skill_sources() -> dict[str, str]:
+    """Every bundled skill's name mapped to its row's source, relative to ``claude_code/``.
+
+    The source is the skill's row template: it supplies the skill's
+    frontmatter; the body comes from the skill's ``skill:<name>`` pieces.
+    """
+    sources: dict[str, str] = {}
+    for artifact in BuildArtifactCatalog.default().all_artifacts():
+        category, _, name = artifact.canonical_name.partition("/")
+        if category == "skills" and artifact.output_path.endswith(f"/{_SKILL_FILE}"):
+            sources[name] = artifact.template_path
+    return sources
+
+
+def _source_text(jinja_env, source: str, ctx: Mapping[str, Any]) -> str:
+    """*source* as the render writes it: a ``.j2`` template rendered, any other file verbatim."""
+    name = f"claude_code/{source}"
+    text: str
+    if source.endswith(".j2"):
+        text = jinja_env.get_template(name).render(**ctx)
+    else:
+        text, _, _ = jinja_env.loader.get_source(jinja_env, name)
+    return text
+
+
+def render_skill_text(
+    jinja_env,
+    source: str,
+    pieces: Iterable[InstructionPiece],
+    ctx: Mapping[str, Any],
+    texts: Mapping[str, Any] | None = None,
+) -> str:
+    """One skill's ``SKILL.md``: its row's frontmatter, then its pieces' bodies.
+
+    The frontmatter, with the blank lines after it, is the head of the row's
+    source as rendered for *ctx*. The skill drops out (empty text) when its
+    row renders no frontmatter or every placed piece is blank.
+
+    Args:
+        jinja_env: The environment whose loader serves ``claude_code/<source>``.
+        source: The skill row's template path, relative to ``claude_code/``.
+        pieces: The pieces placed into ``skill:<name>``, in order.
+        ctx: The render context.
+        texts: The deployment's piece texts by name (:func:`render_piece`).
+
+    Returns:
+        The skill file's text; empty when the skill is left out.
+    """
+    head = _FRONTMATTER.match(_source_text(jinja_env, source, ctx))
+    if head is None:
+        return ""
+    body = join_piece_texts(
+        (
+            piece.name,
+            piece.continues,
+            joined_piece_text(piece, render_piece(jinja_env, piece, ctx, texts)),
+        )
+        for piece in pieces
+    )
+    if not body:
+        return ""
+    return head.group(0) + body
+
+
+def _place_text(path: Path, text: str, stop: Path) -> bool:
+    """Write *text* to *path*; whether it was written.
+
+    Empty *text* means no file: *path* is removed and, when that empties it,
+    its directory (never *stop* itself).
+    """
+    if text:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        return True
+    if path.exists():
+        path.unlink()
+    parent = path.parent
+    if parent != stop and parent.is_dir() and not any(parent.iterdir()):
+        parent.rmdir()
+    return False
+
+
+def bundled_skill_text(
+    jinja_env,
+    name: str,
+    ctx: Mapping[str, Any],
+    catalog: InstructionPieceCatalog | None = None,
+    texts: Mapping[str, Any] | None = None,
+) -> str:
+    """Bundled skill *name* as the build writes it: its row's frontmatter, then its pieces.
+
+    Empty when the skill is left out for *ctx* (:func:`render_skill_text`).
+    """
+    pieces = (catalog or instruction_pieces()).placed(f"skill:{name}", ctx)
+    return render_skill_text(jinja_env, skill_sources()[name], pieces, ctx, texts)
+
+
+def render_skills(
+    project_dir: Path,
+    jinja_env,
+    ctx: Mapping[str, Any],
+    allowed_outputs: set[str] | None = None,
+    held_back: frozenset[str] = frozenset(),
+    catalog: InstructionPieceCatalog | None = None,
+    sources: Mapping[str, str] | None = None,
+    texts: Mapping[str, Any] | None = None,
+) -> int:
+    """Write each bundled skill's ``SKILL.md`` from its ``skill:<name>`` pieces.
+
+    A user-owned skill file is left as it is. A skill the manifest leaves out,
+    that is held back, or whose text is empty has no file: a copy an earlier
+    render wrote is removed, with its directory when nothing else is in it.
+
+    A deployment piece read on demand is a skill of its own: its name and
+    description, then its text (:func:`deployment_skill_text`). The manifest
+    selects only bundled skills, so it never leaves one out.
+
+    Args:
+        project_dir: The render.
+        jinja_env: The environment whose loader serves ``claude_code/<source>``.
+        ctx: The render context.
+        allowed_outputs: The manifest's outputs; ``None`` filters nothing.
+        held_back: Outputs this login's conditions leave out.
+        catalog: The piece catalog; the bundled one when omitted.
+        sources: Skill name to its row's source; :func:`skill_sources` when omitted.
+        texts: The deployment's piece texts by name (:func:`render_piece`).
+
+    Returns:
+        How many skill files were written.
+    """
+    pieces = catalog or instruction_pieces()
+    sources = sources if sources is not None else skill_sources()
+    skills_dir = project_dir / ".claude" / "skills"
+    written = 0
+    for name, source in sorted(sources.items()):
+        rel = f".claude/skills/{name}/{_SKILL_FILE}"
+        if is_user_owned(rel, ctx):
+            continue
+        dst = skills_dir / name / _SKILL_FILE
+        text = ""
+        if (allowed_outputs is None or rel in allowed_outputs) and rel not in held_back:
+            text = render_skill_text(
+                jinja_env, source, pieces.placed(f"skill:{name}", ctx), ctx, texts
+            )
+        written += _place_text(dst, text, project_dir)
+    for piece in pieces.all():
+        rel = f".claude/skills/{piece.name}/{_SKILL_FILE}"
+        if (
+            piece.owner != "deployment"
+            or not any(r.read == "on-demand" for r in piece.readers)
+            or piece.name in sources
+            or is_user_owned(rel, ctx)
+        ):
+            continue
+        dst = skills_dir / piece.name / _SKILL_FILE
+        text = deployment_skill_text(piece, ctx, texts) if pieces.holds(piece, ctx) else ""
+        written += _place_text(dst, text, project_dir)
+    return written
+
+
+def deployment_skill_text(
+    piece: InstructionPiece, ctx: Mapping[str, Any], texts: Mapping[str, Any] | None
+) -> str:
+    """The ``SKILL.md`` of a deployment piece read on demand: name, description, text.
+
+    Args:
+        piece: The deployment's piece; its home is ``skill:<name>``.
+        ctx: The render context.
+        texts: The deployment's piece texts by name; holds *piece*'s.
+
+    Returns:
+        The skill file's text; empty when the piece has no text.
+    """
+    body = render_piece(None, piece, ctx, texts)
+    if not body.strip():
+        return ""
+    head = yaml.safe_dump(
+        {"name": piece.name, "description": piece.description},
+        sort_keys=False,
+        allow_unicode=True,
+        width=10_000,
+    )
+    if not body.endswith("\n"):
+        body += "\n"
+    return f"---\n{head}---\n\n{body}"
+
+
+#: Where Claude Code reads a project's output styles from.
+OUTPUT_STYLES_DIR = Path(".claude") / "output-styles"
+
+#: The settings template, rendered after every other file under ``claude/`` so
+#: that its ``outputStyle`` can name a style the same pass has just written.
+_SETTINGS_TEMPLATE = Path("settings.json.j2")
+
+
+def _framework_output_style_paths() -> frozenset[str]:
+    """The project paths OSPREY's own output styles render to."""
+    return frozenset(output_style_sources())
+
+
+def output_style_sources() -> dict[str, str]:
+    """Every bundled output style's output path mapped to its row's source.
+
+    The source supplies the style's frontmatter; the body comes from the
+    ``output-style`` pieces.
+    """
+    return {
+        artifact.output_path: artifact.template_path
+        for artifact in BuildArtifactCatalog.default().all_artifacts()
+        if artifact.canonical_name.startswith("output-styles/")
+    }
+
+
+def render_output_styles(
+    project_dir: Path,
+    jinja_env,
+    ctx: Mapping[str, Any],
+    allowed_outputs: set[str] | None = None,
+    catalog: InstructionPieceCatalog | None = None,
+    texts: Mapping[str, Any] | None = None,
+) -> int:
+    """Write each bundled output style: its row's frontmatter, then the ``output-style`` pieces.
+
+    A user-owned style is left as it is. A style the manifest leaves out, or
+    whose text is empty, has no file: a copy an earlier render wrote is removed.
+
+    Args:
+        project_dir: The render.
+        jinja_env: The environment whose loader serves ``claude_code/<source>``.
+        ctx: The render context.
+        allowed_outputs: The manifest's outputs; ``None`` filters nothing.
+        catalog: The piece catalog; the bundled one when omitted.
+        texts: The deployment's piece texts by name (:func:`render_piece`).
+
+    Returns:
+        How many style files were written.
+    """
+    pieces = catalog or instruction_pieces()
+    written = 0
+    for rel, source in sorted(output_style_sources().items()):
+        if is_user_owned(rel, ctx):
+            continue
+        dst = project_dir / rel
+        text = ""
+        if allowed_outputs is None or rel in allowed_outputs:
+            placed = [
+                p for p in pieces.placed("output-style", ctx) if _read_always(p, "output-style")
+            ]
+            text = render_skill_text(jinja_env, source, placed, ctx, texts)
+        written += _place_text(dst, text, project_dir)
+    return written
+
+
+def output_style_name(style_file: Path) -> str:
+    """The name Claude Code knows *style_file* by.
+
+    Claude Code selects a style by this name, never by its path: the ``name``
+    in the file's frontmatter, or the file's stem when the frontmatter names
+    none.
+    """
+    from osprey.cli.validate_claude_artifacts import _parse_frontmatter
+
+    text = style_file.read_text(encoding="utf-8").removeprefix("﻿").replace("\r\n", "\n")
+    name = (_parse_frontmatter(text) or {}).get("name")
+    if isinstance(name, str) and name.strip():
+        return name.strip()
+    return style_file.stem
+
+
+def active_output_style(project_dir: Path) -> str | None:
+    """The output style a project's sessions start in, by its name; ``None`` if none.
+
+    Read from the styles the render actually holds under
+    ``.claude/output-styles/``, so the setting can only name a style that
+    exists. One style is the active one. A deployment's own style (a profile
+    copy or a claimed file) comes before OSPREY's render of one, and styles of
+    the same kind are taken in file-name order.
+    """
+    styles_dir = project_dir / OUTPUT_STYLES_DIR
+    if not styles_dir.is_dir():
+        return None
+    framework = _framework_output_style_paths()
+    rendered = sorted(
+        (path for path in styles_dir.glob("*.md") if path.is_file()),
+        key=lambda path: (
+            (OUTPUT_STYLES_DIR / path.name).as_posix() in framework,
+            path.name,
+        ),
+    )
+    return output_style_name(rendered[0]) if rendered else None
+
+
 def create_claude_code_integration(
     template_root: Path,
     jinja_env,
     project_dir: Path,
     ctx: dict,
     allowed_outputs: set[str] | None = None,
+    pieces: DeploymentPieces | None = None,
 ):
     """Create Claude Code integration files for the project.
 
@@ -2848,8 +4141,14 @@ def create_claude_code_integration(
         ctx: Template context variables
         allowed_outputs: If set, only generate files whose output path is in this set.
             When None, all files are generated (no manifest filtering).
+        pieces: The deployment's instruction pieces (``agent/rules/``): a
+            replaced body and a new piece reach ``CLAUDE.md``, the skills and
+            the helpers wherever the piece is placed. Only OSPREY's pieces
+            when omitted.
     """
     claude_code_dir = template_root / "claude_code"
+    catalog = pieces.render_catalog if pieces is not None else None
+    texts = pieces.texts if pieces is not None else None
 
     if not claude_code_dir.exists():
         console.print(
@@ -2861,6 +4160,16 @@ def create_claude_code_integration(
     # Both render paths funnel through here, so this is where the agent-data
     # root is guaranteed present regardless of which one called.
     apply_agent_data_root(ctx, project_dir)
+
+    # The memory guard follows the rendered deny list, so no profile can leave
+    # Write reachable without it; both render paths funnel through here.
+    recorded_hooks = list(ctx.get("selected_hooks") or [])
+    ctx["selected_hooks"] = memory_guard_hook_selection(
+        recorded_hooks, _WRITE_TOOL in _rendered_deny_list(ctx)
+    )
+    allowed_outputs = _with_hook_outputs(
+        allowed_outputs, [h for h in ctx["selected_hooks"] if h not in recorded_hooks]
+    )
 
     # Build framework hook rules from the frontmatter of every hook the render
     # installs: the selection and the hooks its closure ships with it.
@@ -2884,8 +4193,14 @@ def create_claude_code_integration(
     # because both funnel through here, and before any file is written so a
     # failing profile never lands a half-rendered .claude/ tree.
     _lint_write_tools_are_gated(ctx, fw_pre)
+    # Every rule file is removed below (step 2b): one of the deployment's own
+    # stops the render before anything is written.
+    refuse_owned_rule_files(project_dir, ctx)
 
     files_created = 0
+    # The bundled rules this login's condition leaves out: never rendered, and
+    # a copy an earlier render left is removed.
+    held_back = held_back_rule_outputs(ctx)
 
     # 1. Render mcp.json.j2 -> .mcp.json
     mcp_template = claude_code_dir / "mcp.json.j2"
@@ -2893,65 +4208,63 @@ def create_claude_code_integration(
         render_template(jinja_env, "claude_code/mcp.json.j2", ctx, project_dir / ".mcp.json")
         files_created += 1
 
-    # 2. Render CLAUDE.md template -> CLAUDE.md
-    # The catalog resolves CLAUDE.md to the profile's `claude_md_template:`
-    # render, and an unknown one is refused there by name.
-    instructions = BuildArtifactCatalog.default(
-        claude_md_template=ctx.get("claude_md_template") or DEFAULT_CLAUDE_MD_TEMPLATE
-    ).get_by_output("CLAUDE.md")
-    assert instructions is not None, "the default catalog always carries a CLAUDE.md render"
+    # 2. Compose CLAUDE.md from the always-on pieces this login places. Each
+    #    person's own text is a file of its own beside it, and CLAUDE.md
+    #    imports the link a container start points at the signed-in login's.
+    people = person_texts(pieces) if pieces is not None else {}
+    place_person_texts(project_dir, people)
     if not is_user_owned("CLAUDE.md", ctx):
-        render_template(
-            jinja_env,
-            f"claude_code/{instructions.template_path}",
-            ctx,
-            project_dir / "CLAUDE.md",
+        (project_dir / "CLAUDE.md").write_text(
+            CLAUDE_MD_HEADER
+            + compose_pieces(jinja_env, always_on_pieces(ctx, catalog), ctx, texts)
+            + claude_md_import(people),
+            encoding="utf-8",
         )
         files_created += 1
 
-    # 2b. Create facility.md -- user-owned artifact
-    # Create-only, and auto-registered as user-owned, so a re-render never
-    # overwrites what an operator wrote. This is the path for a render with no
-    # profile behind it: a deployment's facility description lives in the
-    # profile's own `rules/` convention directory, and the build says so with
-    # `profile_owns_facility_rule` — rendering a second copy here would leave
-    # the operator two files and no way to tell which one the agent reads.
-    facility_md = project_dir / ".claude" / "rules" / "facility.md"
-    facility_j2 = claude_code_dir / "claude" / "rules" / "facility.md.j2"
-    if ctx.get("profile_owns_facility_rule"):
-        pass  # Skip -- the profile's copy is carried in by the convention copy
-    elif allowed_outputs is not None and ".claude/rules/facility.md" not in allowed_outputs:
-        pass  # Skip -- not in manifest
-    elif is_user_owned(".claude/rules/facility.md", ctx):
-        pass  # Skip -- user owns it
-    elif not facility_md.exists() and facility_j2.exists():
-        facility_md.parent.mkdir(parents=True, exist_ok=True)
-        render_template(jinja_env, "claude_code/claude/rules/facility.md.j2", ctx, facility_md)
-        # Auto-register as user-owned so regen preserves user edits
-        auto_register_user_owned(project_dir, "rules/facility")
-        files_created += 1
+    # 2a. Compose each output style from its frontmatter and the output-style
+    #     pieces; before step 3, whose settings.json names the style written.
+    files_created += render_output_styles(
+        project_dir, jinja_env, ctx, allowed_outputs, catalog, texts
+    )
+
+    # 2b. Nothing is kept in the retired rules directory: a rule is a piece,
+    #     composed into CLAUDE.md and the helpers above and below. A file of
+    #     the deployment's own there was refused above, never removed.
+    _remove_rule_files(project_dir)
 
     # 3. Recursively copy/render claude/ -> .claude/ (dotless to dotted)
-    #    Files with .j2 extension are rendered as Jinja2 templates.
-    #    facility.md.j2 is handled above (create-only), so skip it here.
+    #    Files with .j2 extension are rendered as Jinja2 templates. The rule
+    #    sources are pieces, composed in step 2, never files of their own.
+    #    settings.json comes last: its `outputStyle` names the style this
+    #    pass leaves under .claude/output-styles/, so those are written first.
     claude_src = claude_code_dir / "claude"
+    # A bundled skill's SKILL.md is composed from its pieces in step 3a.
+    skill_files = {f"claude_code/{source}" for source in skill_sources().values()}
+    skill_files |= {f"claude_code/{source}" for source in output_style_sources().values()}
     if claude_src.exists():
-        for src_file in claude_src.rglob("*"):
+        ordered = sorted(
+            claude_src.rglob("*"),
+            key=lambda path: path.relative_to(claude_src) == _SETTINGS_TEMPLATE,
+        )
+        for src_file in ordered:
             if not src_file.is_file():
                 continue
             rel_path = src_file.relative_to(claude_src)
+            if rel_path == _SETTINGS_TEMPLATE:
+                ctx["output_style"] = active_output_style(project_dir)
 
             # Skip files in _-prefixed directories (include-only fragments)
             if any(part.startswith("_") for part in rel_path.parts[:-1]):
+                continue
+            if f"claude_code/claude/{rel_path.as_posix()}" in skill_files:
+                continue
+            if PurePosixPath(rel_path.as_posix()).is_relative_to(_RULE_SOURCES):
                 continue
 
             if src_file.suffix == ".j2":
                 output_rel = rel_path.with_suffix("")
                 dst_rel = f".claude/{output_rel}"
-
-                # Skip facility.md -- handled above (create-only semantics)
-                if str(output_rel) == "rules/facility.md":
-                    continue
 
                 # Skip user-owned files
                 if is_user_owned(dst_rel, ctx):
@@ -2963,7 +4276,9 @@ def create_claude_code_integration(
                 # file left by an earlier render pass with a wider manifest
                 # (e.g. an agent dropped from the profile's artifact
                 # selection) instead of orphaning it on disk.
-                if allowed_outputs is not None and dst_rel not in allowed_outputs:
+                if (
+                    allowed_outputs is not None and dst_rel not in allowed_outputs
+                ) or dst_rel in held_back:
                     if dst_file.exists():
                         dst_file.unlink()
                         if dst_file.parent != project_dir and not any(dst_file.parent.iterdir()):
@@ -2993,11 +4308,17 @@ def create_claude_code_integration(
 
                 # Not in manifest: remove any stale file from an earlier,
                 # wider render pass instead of orphaning it on disk. The trigger
-                # also leaves a render with no manifest filter, which would
-                # otherwise copy it with no watchdog to serve.
-                if (allowed_outputs is not None and dst_rel not in allowed_outputs) or (
-                    dst_rel == _WATCHDOG_TRIGGER_OUTPUT
-                    and WATCHDOG_TRIGGER_HOOK not in (ctx.get("selected_hooks") or [])
+                # and the edit guard also leave a render with no manifest
+                # filter, which would otherwise copy them with nothing to serve.
+                selected = ctx.get("selected_hooks") or []
+                if (
+                    (allowed_outputs is not None and dst_rel not in allowed_outputs)
+                    or dst_rel in held_back
+                    or (
+                        dst_rel == _WATCHDOG_TRIGGER_OUTPUT
+                        and WATCHDOG_TRIGGER_HOOK not in selected
+                    )
+                    or (dst_rel == _EDIT_GUARD_OUTPUT and EDIT_GUARD_HOOK not in selected)
                 ):
                     if dst_file.exists():
                         dst_file.unlink()
@@ -3006,6 +4327,16 @@ def create_claude_code_integration(
                 dst_file.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(src_file, dst_file)
             files_created += 1
+
+    # 3a. Every bundled skill: its row's frontmatter, then its skill:<name>
+    #     pieces; a skill whose pieces are all blank leaves no file behind.
+    files_created += render_skills(
+        project_dir, jinja_env, ctx, allowed_outputs, held_back, catalog, texts=texts
+    )
+
+    # 3b. Every helper the render carries reads its own prompt and nothing else;
+    #     application and deployment helpers are already on disk by now.
+    assemble_helper_prompts(project_dir, jinja_env, ctx, catalog, texts)
 
     # 4. Set hook scripts executable
     hooks_dir = project_dir / ".claude" / "hooks"
@@ -3078,6 +4409,36 @@ def check_user_owned_drift(
     return drift
 
 
+def standing_deployment_pieces(project_dir: Path, repo_root: Path | str | None) -> DeploymentPieces:
+    """The deployment pieces a regen outside a build renders.
+
+    Read from ``agent/rules/`` and ``agent/context/`` of *repo_root*, for the
+    login, the people and the web-terminal base the render's pieces record
+    names (every login's pieces when it names none), so the regen gives the
+    text the build gave.
+
+    Args:
+        project_dir: The render.
+        repo_root: The repo the render belongs to; ``None`` reads no pieces.
+
+    Returns:
+        The pieces; only OSPREY's when there is no repo to read.
+    """
+    from osprey.cli.build_persistence import read_pieces_record
+
+    record = read_pieces_record(project_dir) or {}
+    base = record.get("web_terminal_base") is True
+    if repo_root is None:
+        return DeploymentPieces.bundled(web_terminal_base=base)
+    login, people = record.get("login"), record.get("people")
+    return load_deployment_pieces(
+        Path(repo_root),
+        login=login if isinstance(login, str) else None,
+        people=[p for p in people if isinstance(p, str)] if isinstance(people, list) else (),
+        web_terminal_base=base,
+    )
+
+
 def regenerate_claude_code(
     template_root: Path,
     jinja_env,
@@ -3086,6 +4447,7 @@ def regenerate_claude_code(
     project_root_override: Path | str | None = None,
     runtime_venv_dir: Path | str | None = None,
     runtime_interpreter: str | None = None,
+    pieces: DeploymentPieces | None = None,
 ) -> dict:
     """Regenerate Claude Code artifacts from current config.yml.
 
@@ -3108,10 +4470,16 @@ def regenerate_claude_code(
         runtime_interpreter: The interpreter the regenerated artifacts must
             launch with, for a render destined for a machine whose filesystem
             cannot be probed from here — see :func:`build_claude_code_context`.
+        pieces: The deployment's instruction pieces, loaded once by the build
+            for the login it renders. When omitted they are read from
+            ``agent/rules/`` of the repo the render belongs to
+            (:func:`standing_deployment_pieces`), so a regen outside a build
+            writes the same text the build did.
 
     Returns:
         Dict with 'changed' and 'unchanged' keys (plus 'drift_warnings' and the
-        active/disabled summary on a non-dry run)
+        active/disabled summary on a non-dry run). A non-dry run also writes
+        the pieces record (``instruction-pieces.json``) at the render root.
 
     Raises:
         FileNotFoundError: If config.yml doesn't exist in project_dir
@@ -3136,6 +4504,12 @@ def regenerate_claude_code(
         runtime_venv_dir=runtime_venv_dir,
         runtime_interpreter=runtime_interpreter,
     )
+    # Every rule file is removed below, so one of the deployment's own stops
+    # the regen, dry run or not, before anything is compared or written.
+    refuse_owned_rule_files(project_dir, ctx)
+    if pieces is None:
+        pieces = standing_deployment_pieces(project_dir, project_root_override)
+    ctx.update(pieces.context())
 
     # Resolve allowed_outputs from .osprey-manifest.json artifact list.
     # Fall back to the recorded preset's own declarations for a project without
@@ -3165,8 +4539,9 @@ def regenerate_claude_code(
             **regen_manifest,
             "artifacts": {
                 **recorded,
-                "hooks": watchdog_hook_selection(
-                    recorded.get("hooks") or [], watchdogs_enabled(config)
+                "hooks": edit_guard_hook_selection(
+                    watchdog_hook_selection(recorded.get("hooks") or [], watchdogs_enabled(config)),
+                    lifts_edit(config),
                 ),
             },
         }
@@ -3175,14 +4550,8 @@ def regenerate_claude_code(
         manifest_mod.resolve_manifest_outputs(regen_manifest) if regen_manifest else None
     )
 
-    # Filter agents to allowed outputs. An application's agent is no template
-    # output: the build copied its file, so it stays wherever the render carries it.
     if allowed_outputs is not None:
-        ctx["agents"] = [
-            a
-            for a in ctx["agents"]
-            if f".claude/agents/{a['name']}.md" in allowed_outputs or a.get("app")
-        ]
+        select_agents(ctx, allowed_outputs)
 
     # Collect checksums of existing Claude Code files before regeneration.
     # When stored_artifacts are present, derive tracked files from the manifest;
@@ -3198,6 +4567,13 @@ def regenerate_claude_code(
                 rel = f".claude/agents/{agent_file.name}"
                 if rel not in claude_code_files:
                     claude_code_files.append(rel)
+    # Every file the retired rules directory holds is one this regen removes.
+    rules_dir = project_dir / RETIRED_RULES_DIR
+    if rules_dir.is_dir():
+        for rule_file in sorted(rules_dir.rglob("*")):
+            rel = rule_file.relative_to(project_dir).as_posix()
+            if rule_file.is_file() and rel not in claude_code_files:
+                claude_code_files.append(rel)
 
     old_checksums = {}
     for rel_path in claude_code_files:
@@ -3214,23 +4590,29 @@ def regenerate_claude_code(
             # Create necessary subdirectories
             (tmp_dir / ".claude").mkdir(parents=True, exist_ok=True)
             # Mirror a real regen's skip semantics: user-owned (ejected)
-            # artifacts and the create-only facility.md are never rewritten
-            # when they already exist, so seed the project's copies into the
-            # comparison dir. Without this the fresh render leaves them missing
-            # and every dry run reports a phantom "would be removed" diff.
+            # artifacts are never rewritten when they already exist, so seed
+            # the project's copies into the comparison dir. Without this the
+            # fresh render leaves them missing and every dry run reports a
+            # phantom "would be removed" diff.
             for rel_path in claude_code_files:
                 src = project_dir / rel_path
                 if not src.exists():
                     continue
-                if (
-                    rel_path == ".claude/rules/facility.md"
-                    or is_user_owned(rel_path, ctx)
-                    or rel_path in _app_agent_files(ctx)
-                ):
+                if is_user_owned(rel_path, ctx) or rel_path in _app_agent_files(ctx):
                     dst = tmp_dir / rel_path
                     dst.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(src, dst)
-            create_claude_code_integration(template_root, jinja_env, tmp_dir, ctx, allowed_outputs)
+            # The output styles the render holds decide settings.json's
+            # `outputStyle`, including the ones no regen writes (a profile's
+            # own), so the comparison dir starts with all of them. A framework
+            # style the selection no longer names is removed by the render, as
+            # in a real regen.
+            styles_dir = project_dir / OUTPUT_STYLES_DIR
+            if styles_dir.is_dir():
+                shutil.copytree(styles_dir, tmp_dir / OUTPUT_STYLES_DIR, dirs_exist_ok=True)
+            create_claude_code_integration(
+                template_root, jinja_env, tmp_dir, ctx, allowed_outputs, pieces
+            )
             stamp_app_agent_models(tmp_dir, ctx)
 
             changed = []
@@ -3253,8 +4635,17 @@ def regenerate_claude_code(
                 if not tmp_file.is_file():
                     continue
                 rel = str(tmp_file.relative_to(tmp))
-                if rel not in claude_code_files and rel not in changed:
-                    changed.append(rel)
+                if rel in claude_code_files or rel in changed:
+                    continue
+                # An output style seeded above and left as it was is no change.
+                orig_file = project_dir / rel
+                if (
+                    Path(rel).parent == OUTPUT_STYLES_DIR
+                    and orig_file.is_file()
+                    and manifest_mod.sha256_file(orig_file) == manifest_mod.sha256_file(tmp_file)
+                ):
+                    continue
+                changed.append(rel)
 
             summary = compute_regen_summary(ctx)
             return {"changed": changed, "unchanged": unchanged, **summary}
@@ -3268,8 +4659,25 @@ def regenerate_claude_code(
     # protect against an overwrite can usefully live.
 
     # Regenerate
-    create_claude_code_integration(template_root, jinja_env, project_dir, ctx, allowed_outputs)
+    create_claude_code_integration(
+        template_root, jinja_env, project_dir, ctx, allowed_outputs, pieces
+    )
     stamp_app_agent_models(project_dir, ctx)
+    # The pieces record of this render, from the same pieces and context.
+    from osprey.cli.build_persistence import pieces_record, write_pieces_record
+
+    record_arguments = pieces.record_arguments()
+    helper_pieces, helper_texts = helper_file_pieces(project_dir, ctx, pieces.render_catalog)
+    record_arguments["extra_pieces"] = (*record_arguments["extra_pieces"], *helper_pieces)
+    record_arguments["texts"] = {**record_arguments["texts"], **helper_texts}
+    skill_pieces, skill_texts = skill_file_pieces(
+        project_dir, pieces.render_catalog, pieces.app_skills
+    )
+    record_arguments["extra_pieces"] = (*record_arguments["extra_pieces"], *skill_pieces)
+    record_arguments["texts"] = {**record_arguments["texts"], **skill_texts}
+    skills_dir = project_dir / ".claude" / "skills"
+    record_arguments["skills"] = sorted(path.parent.name for path in skills_dir.glob("*/SKILL.md"))
+    write_pieces_record(project_dir, pieces_record(jinja_env, ctx, **record_arguments))
 
     # Compare checksums
     changed = []

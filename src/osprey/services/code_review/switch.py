@@ -11,7 +11,9 @@ spawns (:mod:`osprey.interfaces.web_terminal.code_review_switch`).
 The read fails closed. Only an answer that says ``"on": false`` in so many words,
 served by this process's own ancestor (the terminal that spawned the session),
 skips a review; no socket named, no answer, a timeout, an answer from any other
-process or anything malformed is answered with ``None``, and the review runs.
+process or anything malformed is answered with ``None``, and the review runs. An
+answer whose ``until`` is not a finite epoch, or has already passed, is malformed
+or stale: the switch is back on, and the review runs.
 The kernel names the serving process (``SO_PEERCRED`` on Linux, ``LOCAL_PEERPID``
 on macOS; elsewhere nothing is believed), and it must run as this account and be
 an ancestor. The agent runs as the same account and can bind a socket where the
@@ -23,6 +25,9 @@ audit trail, so a skip nobody meant shows up.
 
 from __future__ import annotations
 
+import math
+import time
+
 from osprey.services.code_review.contract import ReviewSwitchedOff
 
 #: The terminal's switch socket, published by the terminal for the sessions it spawns.
@@ -33,7 +38,9 @@ SWITCH_ANSWER_LIMIT = 4096
 
 
 def switched_off() -> ReviewSwitchedOff | None:
-    """Who switched code review off, when the terminal says it is off; otherwise ``None``.
+    """Who switched code review off, when, until when and why, when the terminal says it is off.
+
+    ``None`` otherwise, and for an off whose ``until`` is unreadable or already passed.
 
     Blocking for at most the read's timeout; async callers run it in a thread. Never raises.
     """
@@ -45,9 +52,24 @@ def switched_off() -> ReviewSwitchedOff | None:
         return None
     if not isinstance(state, dict) or state.get("on") is not False:
         return None
+    until = _epoch(state.get("until"))
+    if "until" in state and state["until"] is not None and until is None:
+        return None
+    if until is not None and until <= time.time():
+        return None
     by = state.get("off_by")
-    at = state.get("off_at")
+    reason = state.get("reason")
     return ReviewSwitchedOff(
         off_by=by if isinstance(by, str) and by.strip() else None,
-        off_at=float(at) if isinstance(at, int | float) and not isinstance(at, bool) else None,
+        off_at=_epoch(state.get("off_at")),
+        until=until,
+        reason=reason if isinstance(reason, str) and reason.strip() else None,
     )
+
+
+def _epoch(value: object) -> float | None:
+    """*value* as finite epoch seconds, or ``None`` when it is not a finite number."""
+    if not isinstance(value, int | float) or isinstance(value, bool):
+        return None
+    seconds = float(value)
+    return seconds if math.isfinite(seconds) else None

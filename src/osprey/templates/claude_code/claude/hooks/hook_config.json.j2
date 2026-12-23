@@ -5,16 +5,11 @@
   kill-switch condition — because both consumers run under a readonly session
   posture too, where that condition never applied.
 
-  `mcp__<name>__.*` is what the registry gives a facility-custom server that
-  opts into writes_check: its tool names are unknown at render time. That
-  matcher lands in `write_tools` like any other (it is also what
-  read_only_disallowed_tools is built from), and the hooks' shared
-  `is_write_tool` honours the trailing wildcard — so every tool on such a
-  server is gated, reads included. A server that declares `writes:` gets one
-  exact matcher per write tool instead, so its other tools stay reads.
+  A facility-custom server that declares `writes:` gets one exact matcher per
+  write tool in `write_tools`, so its other tools stay reads.
 
   `facility_write_tools` is the facility (custom-server) write set — those
-  exact names and whole-server matchers — as
+  exact names — as
   osprey.registry.mcp.facility_write_tools computed it; it is rendered
   verbatim, and this template derives nothing from it. Both write-target
   twins read it to send exactly those tools to `live`.
@@ -23,6 +18,14 @@
   osprey.registry.mcp.governed_write_tools computed it; rendered verbatim, and
   read by the approval hook through `is_governed`, which honours the same
   trailing wildcard as `is_write_tool`.
+
+  `framework_prefixes` is the `mcp__<server>__` prefix of every framework
+  server the render enables, `extends` clones included, as
+  osprey.registry.mcp.framework_server_prefixes computed it. The hooks read a
+  tool as a framework tool (`execute`, `channel_write`, a queue tool) only under
+  one of them (`builtin_tool_name`), so an application or facility tool of the
+  same name is its own server's tool. Absent, no tool is the framework's, and
+  every gate takes its stricter branch.
 
   `control_system_write_tools` is the subset of the project's
   `control_system.write_tools` that this render actually APPENDED to
@@ -44,12 +47,22 @@
   `app_approvals` is each application write tool's approval declaration keyed
   by its full `mcp__<app>__<tool>` name, and `app_error_types` the class and
   guidance text of each `<app>.<type>` error, both derived from the rendered
-  `apps.<name>` leaves; `{}` when the render has no application.
+  `apps.<name>` leaves; `{}` when the render has no application. `app_confirms`
+  is each application confirm tool's declaration, keyed the same way: a tool
+  that acts outside the control system, which the approval hook puts to a
+  person on every call and never runs in a dispatch job.
 
   `plan_mode_denied_tools` is every tool this render refuses while the session
   is in plan mode, derived from the registry's side-effect classification.
   osprey_plan_mode.py reads it, and the approval hook through it; an empty list
   means plan mode changes nothing.
+
+  `session_ask_groups` is each group of tools whose approval may stand for the
+  rest of a chat session, as `{label, tools}` with fully qualified names: a
+  server's session-approvable tools that have no stated approval policy. The
+  approval hook raises no ask of its own for one in a prompted session, so the
+  permission flow asks and a session allow rule can answer the next call; the
+  web terminal's chat reads the same list to offer that allow for the group.
 
   `watchdogs_enabled` is the one conditional key: `true` when the render has an
   enabled watchdog and absent otherwise, so a build with none renders what it
@@ -85,12 +98,15 @@
   "control_system_write_tools": {{ appended_extras | tojson }},
   "facility_write_tools": {{ facility_write_tools | default([], true) | tojson }},
   "governed_tools": {{ governed_tools | default([], true) | tojson }},
+  "framework_prefixes": {{ framework_prefixes | default([], true) | tojson }},
   "mixed_read_write_tools": {{ mixed_read_write_tools | default([], true) | tojson }},
   "lane_addressed_tools": {{ lane_addressed_tools | default([], true) | tojson }},
   "measurement": {{ measurement | default({}, true) | tojson }},
   "app_approvals": {{ app_approvals | default({}, true) | tojson }},
+  "app_confirms": {{ app_confirms | default({}, true) | tojson }},
   "app_error_types": {{ app_error_types | default({}, true) | tojson }},
-  "plan_mode_denied_tools": {{ plan_mode_denied_tools | default([], true) | tojson }}
+  "plan_mode_denied_tools": {{ plan_mode_denied_tools | default([], true) | tojson }},
+  "session_ask_groups": {{ session_ask_groups | default([], true) | tojson }}
 {%- if watchdogs_enabled %},
   "watchdogs_enabled": true
 {%- endif %}

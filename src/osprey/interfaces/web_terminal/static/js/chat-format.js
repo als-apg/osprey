@@ -105,10 +105,11 @@ function textOf(value) {
 
 /**
  * What the caller knows about each control target's kind: target key →
- * `machine_kind` (`real` | `rehearsal` | `simulator`), exactly as the chip
+ * `target_kind` (`real` | `rehearsal` | `virtual`), exactly as the chip
  * read it from `GET /api/terminal/posture` (or as a permission frame carried
- * it). Never derived here from the target's name: a `standin` no live server
- * vouched for is the real machine, and only GET knows which one it is.
+ * it). Never derived here from the target's name: a `standin` is a rehearsal
+ * or the real machine by the deployment's configuration, and only GET knows
+ * which one it is.
  * @typedef {Record<string, string>} TargetKinds
  */
 
@@ -166,7 +167,7 @@ function keyValueList(record, kinds) {
 /**
  * A tool's input, drawn as key and value rows. An empty input reads "(no input)".
  * An `approved_target` row reads the word for that target's kind when the
- * caller passes it in `kinds` (the `machine_kind` the chip holds from GET),
+ * caller passes it in `kinds` (the `target_kind` the chip holds from GET),
  * and the target id as given otherwise.
  * @param {unknown} input
  * @param {TargetKinds} [kinds]

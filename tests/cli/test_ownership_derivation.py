@@ -88,22 +88,23 @@ def test_empty_user_owned_owns_nothing():
 
 def test_every_ownable_class_registers(profile_dir: Path, project_path: Path):
     _write(project_path / "config.yml", yaml.safe_dump({"scaffold": {"user_owned": []}}))
-    _write(profile_dir / "rules" / "facility-ops.md")
-    _write(profile_dir / "agents" / "orbit-writer.md")
-    _write(profile_dir / "commands" / "scan.md")
-    _write(profile_dir / "output-styles" / "terse.md")
-    _write(profile_dir / "skills" / "orbit-check" / "SKILL.md")
-    _write(profile_dir / "skills" / "orbit-check" / "scripts" / "run.py", "print()\n")
-    _write(profile_dir / "services" / "beam-logger" / "docker-compose.yml", "services: {}\n")
-    _write(profile_dir / "mcp_servers" / "finder" / "server.py", "# srv\n")
+    _write(profile_dir / "agent" / "rules" / "facility-ops.md")
+    _write(profile_dir / "agent" / "agents" / "orbit-writer.md")
+    _write(profile_dir / "agent" / "commands" / "scan.md")
+    _write(profile_dir / "agent" / "output-styles" / "terse.md")
+    _write(profile_dir / "agent" / "skills" / "orbit-check" / "SKILL.md")
+    _write(profile_dir / "agent" / "skills" / "orbit-check" / "scripts" / "run.py", "print()\n")
+    _write(
+        profile_dir / "ops" / "services" / "beam-logger" / "docker-compose.yml", "services: {}\n"
+    )
+    _write(profile_dir / "agent" / "mcp_servers" / "finder" / "server.py", "# srv\n")
     _write(profile_dir / "web-terminal-context" / "alice" / "notes.md")
-    _write(profile_dir / "project" / "docs" / "runbook.md")
+    _write(profile_dir / "ops" / "project" / "docs" / "runbook.md")
 
     applied = _apply_conventions(profile_dir, project_path, ["alice"])
     registered = _register_convention_artifacts(project_path, applied)
 
     assert set(_user_owned(project_path)) == {
-        "rules/facility-ops",
         "agents/orbit-writer",
         "commands/scan",
         "output-styles/terse",
@@ -111,9 +112,11 @@ def test_every_ownable_class_registers(profile_dir: Path, project_path: Path):
         "services/beam-logger",
     }
     # MCP servers register through claude_code.servers, per-user context is
-    # roster-derived, and a mirror file landing outside .claude/ (docs/ here)
-    # has no render that could contest it.
-    assert registered == 6
+    # roster-derived, a mirror file landing outside .claude/ (docs/ here)
+    # has no render that could contest it, and an agent/rules/ instruction
+    # piece is composed into CLAUDE.md, never copied, so there is no copy to own.
+    assert registered == 5
+    assert not (project_path / ".claude" / "rules").exists()
 
 
 def test_mirror_file_landing_under_claude_is_owned(profile_dir: Path, project_path: Path):
@@ -123,7 +126,7 @@ def test_mirror_file_landing_under_claude_is_owned(profile_dir: Path, project_pa
     .claude/probes/, so without ownership the prune branches could unlink it.
     """
     _write(project_path / "config.yml", yaml.safe_dump({"scaffold": {"user_owned": []}}))
-    _write(profile_dir / "project" / ".claude" / "probes" / "custom.py", "print()\n")
+    _write(profile_dir / "ops" / "project" / ".claude" / "probes" / "custom.py", "print()\n")
 
     applied = _apply_conventions(profile_dir, project_path)
     _register_convention_artifacts(project_path, applied)
@@ -143,17 +146,17 @@ def test_mirror_may_not_write_the_hooks_subtree(profile_dir: Path, project_path:
     other standing.
     """
     _write(project_path / "config.yml", yaml.safe_dump({"scaffold": {"user_owned": []}}))
-    _write(profile_dir / "project" / ".claude" / "hooks" / "custom.py", "print()\n")
+    _write(profile_dir / "ops" / "project" / ".claude" / "hooks" / "custom.py", "print()\n")
 
     with pytest.raises(BuildProfileError) as excinfo:
         _apply_conventions(profile_dir, project_path)
 
     message = str(excinfo.value)
-    assert "project/.claude/hooks/custom.py" in message
-    assert "`hooks/`" in message
+    assert "ops/project/.claude/hooks/custom.py" in message
+    assert "`agent/hooks/`" in message
     # The migration a profile that predates the channel has to perform, stated
     # as two paths it can act on rather than as a channel name to interpret.
-    assert "Move it: project/.claude/hooks/custom.py → hooks/custom.py" in message
+    assert "Move it: ops/project/.claude/hooks/custom.py → agent/hooks/custom.py" in message
 
 
 # ── Shadow notices ───────────────────────────────────────────────────
@@ -162,23 +165,24 @@ def test_mirror_may_not_write_the_hooks_subtree(profile_dir: Path, project_path:
 def test_shadowed_file_gets_a_uniform_notice(
     profile_dir: Path, project_path: Path, caplog: pytest.LogCaptureFixture
 ):
-    _write(project_path / ".claude" / "rules" / "safety.md", "# framework\n")
-    _write(profile_dir / "rules" / "safety.md", "# profile\n")
+    style = project_path / ".claude" / "output-styles" / "control-operator.md"
+    _write(style, "# framework\n")
+    _write(profile_dir / "agent" / "output-styles" / "control-operator.md", "# profile\n")
 
     # Renderer migration (disposition row 35): the shadow notice stayed on the
     # logger and dropped to DEBUG, so `-v` is what surfaces it.
     with caplog.at_level(logging.DEBUG):
         _apply_conventions(profile_dir, project_path)
 
-    assert "overrides framework rule 'rules/safety'" in caplog.text
-    assert (project_path / ".claude" / "rules" / "safety.md").read_text() == "# profile\n"
+    assert "overrides framework output style 'output-styles/control-operator'" in caplog.text
+    assert style.read_text() == "# profile\n"
 
 
 def test_shadowed_directory_gets_a_uniform_notice(
     profile_dir: Path, project_path: Path, caplog: pytest.LogCaptureFixture
 ):
     _write(project_path / ".claude" / "skills" / "orbit-check" / "SKILL.md", "# framework\n")
-    _write(profile_dir / "skills" / "orbit-check" / "SKILL.md", "# profile\n")
+    _write(profile_dir / "agent" / "skills" / "orbit-check" / "SKILL.md", "# profile\n")
 
     # Renderer migration (disposition row 35): the shadow notice stayed on the
     # logger and dropped to DEBUG, so `-v` is what surfaces it.
@@ -191,13 +195,14 @@ def test_shadowed_directory_gets_a_uniform_notice(
 def test_unshadowed_copies_get_no_notice(
     profile_dir: Path, project_path: Path, caplog: pytest.LogCaptureFixture
 ):
-    _write(profile_dir / "rules" / "facility-ops.md")
+    _write(profile_dir / "agent" / "agents" / "orbit-writer.md")
 
     # DEBUG, not INFO: row 35 moved the notice down a level, and capturing above
     # it would pass here no matter what the build did.
     with caplog.at_level(logging.DEBUG):
-        _apply_conventions(profile_dir, project_path)
+        applied = _apply_conventions(profile_dir, project_path)
 
+    assert applied.owned_artifacts == ["agents/orbit-writer"]
     assert "overrides framework" not in caplog.text
 
 
@@ -207,24 +212,27 @@ def test_unshadowed_copies_get_no_notice(
 def test_excluded_shadow_restores_the_framework_render(
     profile_dir: Path, project_path: Path, caplog: pytest.LogCaptureFixture
 ):
-    _write(project_path / ".claude" / "rules" / "safety.md", "# framework\n")
-    _write(profile_dir / "rules" / "safety.md", "# profile\n")
-    _write(profile_dir / "rules" / "facility-ops.md")
+    style = project_path / ".claude" / "output-styles" / "control-operator.md"
+    _write(style, "# framework\n")
+    _write(profile_dir / "agent" / "output-styles" / "control-operator.md", "# profile\n")
+    _write(profile_dir / "agent" / "output-styles" / "terse.md")
 
     # DEBUG, not INFO: row 35 moved the notice down a level, and capturing above
     # it would pass here no matter what the build did.
     with caplog.at_level(logging.DEBUG):
-        applied = _apply_conventions(profile_dir, project_path, excluded={"rules/safety"})
+        applied = _apply_conventions(
+            profile_dir, project_path, excluded={"output-styles/control-operator"}
+        )
 
-    assert (project_path / ".claude" / "rules" / "safety.md").read_text() == "# framework\n"
+    assert style.read_text() == "# framework\n"
     assert "overrides framework" not in caplog.text
     # Post-exclude: the excluded artifact is neither applied nor owned.
-    assert applied.owned_artifacts == ["rules/facility-ops"]
-    assert applied.by_category.get("rules") == 1
+    assert applied.owned_artifacts == ["output-styles/terse"]
+    assert applied.by_category.get("output-styles") == 1
 
 
 def test_excluded_directory_artifact_is_skipped(profile_dir: Path, project_path: Path):
-    _write(profile_dir / "skills" / "orbit-check" / "SKILL.md")
+    _write(profile_dir / "agent" / "skills" / "orbit-check" / "SKILL.md")
 
     applied = _apply_conventions(profile_dir, project_path, excluded={"skills/orbit-check"})
 
@@ -234,7 +242,7 @@ def test_excluded_directory_artifact_is_skipped(profile_dir: Path, project_path:
 
 def test_excluded_entries_use_the_directory_spelling(profile_dir: Path, project_path: Path):
     """`exclude:` records name the convention DIRECTORY — "output-styles/terse", hyphenated."""
-    _write(profile_dir / "output-styles" / "terse.md")
+    _write(profile_dir / "agent" / "output-styles" / "terse.md")
 
     applied = _apply_conventions(profile_dir, project_path, excluded={"output-styles/terse"})
 
@@ -250,8 +258,8 @@ def test_excluding_a_namespaced_command_leaves_its_same_stem_sibling(
     A basename-derived name would collapse `commands/osprey/scan` and
     `commands/ops/scan` into one exclude key, silently dropping both.
     """
-    _write(profile_dir / "commands" / "osprey" / "scan.md")
-    _write(profile_dir / "commands" / "ops" / "scan.md")
+    _write(profile_dir / "agent" / "commands" / "osprey" / "scan.md")
+    _write(profile_dir / "agent" / "commands" / "ops" / "scan.md")
 
     applied = _apply_conventions(profile_dir, project_path, excluded={"commands/osprey/scan"})
 
@@ -263,8 +271,8 @@ def test_excluding_a_namespaced_command_leaves_its_same_stem_sibling(
 
 def test_excluded_mirror_entry_keeps_its_nested_path(profile_dir: Path, project_path: Path):
     """A `project/` mirror exclusion names the full nested path, not one segment."""
-    _write(profile_dir / "project" / "docs" / "runbook.md")
-    _write(profile_dir / "project" / "docs" / "oncall.md")
+    _write(profile_dir / "ops" / "project" / "docs" / "runbook.md")
+    _write(profile_dir / "ops" / "project" / "docs" / "oncall.md")
 
     applied = _apply_conventions(profile_dir, project_path, excluded={"project/docs/runbook.md"})
 
@@ -286,18 +294,26 @@ def _rendered_project(tmp_path: Path, name: str) -> Path:
     )
 
 
+def _shadow_framework_style(project: Path, profile: Path) -> str:
+    """Shadow one framework output style; return its name."""
+    styles = sorted((project / ".claude" / "output-styles").glob("*.md"))
+    assert styles, "rendered project should carry framework output styles"
+    _write(profile / "agent" / "output-styles" / styles[0].name, "# profile style\n")
+    return styles[0].stem
+
+
 def _shadow_framework_artifacts(project: Path, profile: Path) -> tuple[str, str]:
     """Shadow one framework agent and one framework skill; return their names."""
     agents = sorted((project / ".claude" / "agents").glob("*.md"))
     assert agents, "rendered project should carry framework agents"
     agent_name = agents[0].stem
-    _write(profile / "agents" / f"{agent_name}.md", "# profile agent\n")
+    _write(profile / "agent" / "agents" / f"{agent_name}.md", "# profile agent\n")
 
     skills = sorted(p.name for p in (project / ".claude" / "skills").iterdir() if p.is_dir())
     assert skills, "rendered project should carry framework skills"
     skill_name = skills[0]
-    _write(profile / "skills" / skill_name / "SKILL.md", "# profile skill\n")
-    _write(profile / "skills" / skill_name / "helper.py", "print('profile')\n")
+    _write(profile / "agent" / "skills" / skill_name / "SKILL.md", "# profile skill\n")
+    _write(profile / "agent" / "skills" / skill_name / "helper.py", "print('profile')\n")
     return agent_name, skill_name
 
 
@@ -316,7 +332,7 @@ def test_owned_artifacts_survive_regen(tmp_path: Path):
     """One artifact of each class claimed → a full re-render leaves it alone."""
     project = _rendered_project(tmp_path, "own-regen")
     profile = tmp_path / "profile"
-    _write(profile / "rules" / "safety.md", "# profile safety\n")
+    style_name = _shadow_framework_style(project, profile)
     agent_name, skill_name = _shadow_framework_artifacts(project, profile)
 
     applied = _apply_conventions(profile, project)
@@ -325,7 +341,7 @@ def test_owned_artifacts_survive_regen(tmp_path: Path):
     _regen(project)
 
     claude = project / ".claude"
-    assert (claude / "rules" / "safety.md").read_text() == "# profile safety\n"
+    assert (claude / "output-styles" / f"{style_name}.md").read_text() == "# profile style\n"
     assert (claude / "agents" / f"{agent_name}.md").read_text() == "# profile agent\n"
     assert (claude / "skills" / skill_name / "SKILL.md").read_text() == "# profile skill\n"
     assert (claude / "skills" / skill_name / "helper.py").is_file()
@@ -335,20 +351,25 @@ def test_prune_never_unlinks_owned_artifacts(tmp_path: Path):
     """An empty manifest prunes framework files but never owned ones."""
     project = _rendered_project(tmp_path, "own-prune")
     profile = tmp_path / "profile"
-    _write(profile / "rules" / "safety.md", "# profile safety\n")
+    style_name = _shadow_framework_style(project, profile)
     agent_name, skill_name = _shadow_framework_artifacts(project, profile)
 
     applied = _apply_conventions(profile, project)
     _register_convention_artifacts(project, applied)
 
-    pruned_probe = project / ".claude" / "rules" / "timezone.md"
+    # A framework helper nothing claimed: the prune pass's probe.
+    unowned = sorted(
+        p for p in (project / ".claude" / "agents").glob("*.md") if p.stem != agent_name
+    )
+    assert unowned, "rendered project should carry a second framework agent"
+    pruned_probe = unowned[0]
     assert pruned_probe.is_file(), "probe for the prune pass should exist pre-regen"
 
     _regen(project, allowed_outputs=set())
 
     assert not pruned_probe.exists(), "empty manifest should prune unowned files"
     claude = project / ".claude"
-    assert (claude / "rules" / "safety.md").read_text() == "# profile safety\n"
+    assert (claude / "output-styles" / f"{style_name}.md").read_text() == "# profile style\n"
     assert (claude / "agents" / f"{agent_name}.md").read_text() == "# profile agent\n"
     assert (claude / "skills" / skill_name / "SKILL.md").read_text() == "# profile skill\n"
     assert (claude / "skills" / skill_name / "helper.py").is_file()

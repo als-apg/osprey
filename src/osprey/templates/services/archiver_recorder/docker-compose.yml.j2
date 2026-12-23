@@ -18,7 +18,7 @@
 {%- import "services/_ca_bundles.j2" as ca -%}
 # The archiver-recorder service samples the live control system over Channel
 # Access and writes what it reads into the archiver store (see
-# src/osprey/services/archiver_recorder/). It is what makes deployed history
+# the osprey.services.archiver_recorder package). It is what makes deployed history
 # REAL: the base seeder materializes synthesized history once per deploy, and
 # from then on this service records the machine as it actually behaves, into
 # the same collection, on the same timeline.

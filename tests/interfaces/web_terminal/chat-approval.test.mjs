@@ -6,9 +6,12 @@
  * The card names the machine a write lands on, from the frame's `target`
  * (C-FRAME), with the same `data-target-kind` the chip sets; the stylesheet
  * owns the colour, so these tests assert the attribute and the words only.
+ *
+ * The card is answered by its buttons alone: Enter on the card or on its text
+ * answers nothing, whatever the card asks for.
  */
 
-import { test, expect, vi } from 'vitest';
+import { describe, test, expect, vi } from 'vitest';
 
 import { createApprovalCard } from '../../../src/osprey/interfaces/web_terminal/static/js/chat-approval.js';
 
@@ -37,10 +40,10 @@ const targetLine = (el) => /** @type {HTMLElement | null} */ (el.querySelector('
 test.each([
   ['real', 'live', 'Live — writes move hardware'],
   ['rehearsal', 'standin', 'Rehearsal — nothing moves'],
-  ['simulator', 'va', 'Simulator — nothing moves'],
+  ['virtual', 'va', 'Virtual — nothing moves'],
 ])('a %s write names its machine and kind', (kind, key, words) => {
   const card = createApprovalCard(
-    ask({ target: { key, machine_kind: kind, kind_words: words } }),
+    ask({ target: { key, target_kind: kind, kind_words: words } }),
     hooks()
   );
   const line = targetLine(card.el);
@@ -63,7 +66,7 @@ test('a request without a target field carries no target line', () => {
 
 test('an unknown kind reads as the real machine, words and all', () => {
   const card = createApprovalCard(
-    ask({ target: { key: 'odd', machine_kind: 'bogus', kind_words: 'Rehearsal — nothing moves' } }),
+    ask({ target: { key: 'odd', target_kind: 'bogus', kind_words: 'Rehearsal — nothing moves' } }),
     hooks()
   );
   const line = targetLine(card.el);
@@ -78,7 +81,7 @@ test('the target line sits after the reason, before the summary', () => {
       reason: 'Needs a write',
       target: {
         key: 'standin',
-        machine_kind: 'rehearsal',
+        target_kind: 'rehearsal',
         kind_words: 'Rehearsal — nothing moves',
       },
     }),
@@ -97,7 +100,7 @@ test('a plan card carries no target line', () => {
       input: { plan: 'do it' },
       target: {
         key: 'live',
-        machine_kind: 'real',
+        target_kind: 'real',
         kind_words: 'Live — writes move hardware',
       },
     }),
@@ -109,7 +112,7 @@ test('a plan card carries no target line', () => {
 test('the allow-for-session control is unchanged by a target', () => {
   const target = {
     key: 'standin',
-    machine_kind: 'rehearsal',
+    target_kind: 'rehearsal',
     kind_words: 'Rehearsal — nothing moves',
   };
   const labels = (/** @type {HTMLElement} */ el) =>
@@ -120,6 +123,15 @@ test('the allow-for-session control is unchanged by a target', () => {
     'Allow',
   ]);
   expect(labels(createApprovalCard(ask({ target }), hooks()).el)).toEqual(['Deny', 'Allow']);
+  // A declared group of tools is named on the control that allows all of it.
+  expect(
+    labels(
+      createApprovalCard(
+        ask({ can_allow_session: true, session_allow_label: 'draft edits' }),
+        hooks()
+      ).el
+    )
+  ).toEqual(['Deny', 'Allow draft edits for this session', 'Allow']);
 });
 
 test('allowing a rehearsal write posts the plain answer', async () => {
@@ -128,7 +140,7 @@ test('allowing a rehearsal write posts the plain answer', async () => {
     ask({
       target: {
         key: 'standin',
-        machine_kind: 'rehearsal',
+        target_kind: 'rehearsal',
         kind_words: 'Rehearsal — nothing moves',
       },
     }),
@@ -137,4 +149,76 @@ test('allowing a rehearsal write posts the plain answer', async () => {
   /** @type {HTMLButtonElement} */ (card.el.querySelector('.op-btn-primary')).click();
   await vi.waitFor(() => expect(h.onSettled).toHaveBeenCalled());
   expect(h.answer).toHaveBeenCalledWith({ allow: true });
+});
+
+// ---- Enter answers only from a button ---- //
+
+const plan = () => ask({ kind: 'plan', tool_name: 'ExitPlanMode', input: { plan: 'do it' } });
+
+/**
+ * What a browser does for a keypress on a focused element: the keydown goes to
+ * the element and bubbles, and a button that is not prevented from doing so is
+ * clicked by Enter.
+ * @param {Element | null} el
+ * @param {string} key
+ */
+function press(el, key) {
+  if (!(el instanceof HTMLElement)) throw new Error('nothing to press the key on');
+  const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+  el.dispatchEvent(event);
+  if (!event.defaultPrevented && key === 'Enter' && el instanceof HTMLButtonElement) el.click();
+}
+
+/** Let an answer in flight settle, so one that was sent has reached the hook. */
+const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe.each([
+  ['a tool card', ask, '.op-card-input'],
+  ['a plan card', plan, '.op-card-plan'],
+])('%s', (_name, request, textSel) => {
+  test.each([
+    ['the card', (/** @type {HTMLElement} */ el) => el],
+    ['its text', (/** @type {HTMLElement} */ el) => el.querySelector(textSel)],
+    ['its title', (/** @type {HTMLElement} */ el) => el.querySelector('.op-card-title')],
+  ])('Enter on %s answers nothing', async (_where, pick) => {
+    const h = hooks();
+    const card = createApprovalCard(request(), h);
+    document.body.append(card.el);
+    press(pick(card.el), 'Enter');
+    await settled();
+    expect(h.answer).not.toHaveBeenCalled();
+    expect(card.pending).toBe(true);
+    expect(card.el.dataset.state).toBe('pending');
+    card.el.remove();
+  });
+
+  test('Enter on the focused allow button allows', async () => {
+    const h = hooks();
+    const card = createApprovalCard(request(), h);
+    document.body.append(card.el);
+    const allow = /** @type {HTMLButtonElement} */ (card.el.querySelector('.op-btn-primary'));
+    allow.focus();
+    press(allow, 'Enter');
+    await vi.waitFor(() => expect(h.onSettled).toHaveBeenCalled());
+    expect(h.answer).toHaveBeenCalledTimes(1);
+    expect(h.answer).toHaveBeenCalledWith({ allow: true });
+    card.el.remove();
+  });
+
+  test('Escape on the card still denies', async () => {
+    const h = hooks();
+    const card = createApprovalCard(request(), h);
+    press(card.el, 'Escape');
+    await vi.waitFor(() => expect(h.onSettled).toHaveBeenCalled());
+    expect(h.answer).toHaveBeenCalledWith({ allow: false });
+  });
+
+  test('the card holds focus only when given it, and no button asks for it', () => {
+    const card = createApprovalCard(request(), hooks());
+    document.body.append(card.el);
+    expect(card.el.tabIndex).toBe(-1);
+    expect(card.el.contains(document.activeElement)).toBe(false);
+    expect(card.el.querySelector('[autofocus]')).toBeNull();
+    card.el.remove();
+  });
 });

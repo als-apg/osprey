@@ -14,7 +14,7 @@ ring channel: the storage ring's only gates are its sector valves' closed
 switches, which the peripherals generator writes, each reading closed while its
 own open switch reads not open.
 
-The committed ``seeds.yaml`` holds exactly what the generators write. In the
+The committed ``behaviours.yaml`` holds exactly what the generators write. In the
 nominal state of the built example facility no gate is active, and inserting
 any one paddle gates what the chain says it gates.
 """
@@ -37,7 +37,7 @@ from tests.facility.conftest import BuiltProject
 REPO_ROOT = Path(__file__).resolve().parents[2]
 FACILITY_DEMO = REPO_ROOT / "scripts/facility_demo"
 TREE = REPO_ROOT / "src/osprey/templates/facilities/example"
-SEEDS = TREE / "seeds.yaml"
+SEEDS = TREE / "simulation/behaviours.yaml"
 
 GUN_HV = "GTL:GUN:EGUN:01:HV_ON:RB"
 GUN_HEATER = "GTL:GUN:EGUN:01:HEATER_ON:RB"
@@ -209,7 +209,7 @@ def test_each_lamp_is_lit_by_its_own_paddle_alone():
 def test_any_paddle_sets_all_paddles_out_to_one():
     gate = gated()[PADDLE_COUNT]
 
-    assert seeds()[PADDLE_COUNT]["nominal"] == 0
+    assert seeds()[PADDLE_COUNT]["start"] == 0
     assert gate == {"inputs": dict.fromkeys(sorted(paddles()), "TRUE"), "gated": 1}
 
 
@@ -230,14 +230,14 @@ class Served:
 
         self.composite = Composite(view, model_log=False)
         self.seeds: dict[str, dict[str, Any]] = json.loads(
-            (view / "seeds.json").read_text(encoding="utf-8")
-        )["seeds"]
+            (view / "behaviours.json").read_text(encoding="utf-8")
+        )["behaviours"]
 
     def held(self, addresses: list[str]) -> dict[str, Any]:
         return self.composite.held(sorted(addresses))
 
     def nominal(self, address: str) -> Any:
-        return self.seeds[address]["nominal"]
+        return self.seeds[address]["start"]
 
 
 @pytest.fixture(scope="module")

@@ -1,24 +1,24 @@
 """A machine repository builds on its own and mounted, to the same facility.
 
-A machine repository versions one facility (``data/facility``) with the VA-only
+A machine repository versions one facility (``facility/``) with the VA-only
 profile it builds and serves by itself. A deployment mounts it, as a nested
 clone or as a git submodule, and names its facility directory with
-``machine: <mount>/data/facility``.
+``machine: <mount>/facility``.
 
 The shapes the docs describe hold on every PR:
 
 - ``osprey validate`` passes the repository's own ``extends: hello-world``
   profile, and a fresh ``git clone`` of the repository builds;
 - that standalone build and builds mounted at two paths write byte-equal
-  facility files and decks, and every render starts the scenarios the machine
-  marks ``start: true``;
+  facility files and decks, and every render starts the scenario its profile
+  states under ``simulation.default_scenarios``;
 - the repository's own top (``.git``, ``profile.yml``, ``build/``, ``var/``,
   ``.env``) reaches neither a render nor the staged image sources, and editing
   it moves neither the facility digest nor the profile hash, while a limit edit
   moves both;
 - ``osprey facility validate`` stops on a deployment file restating a machine
   record and on a mount that holds no machine (an uninitialised submodule), and
-  a standalone profile that states a start set beside the marks is refused.
+  on a machine scenario that still marks itself ``start: true``.
 
 Every repository here is ``git init``-ed, so its root holds ``.git`` the way a
 real one does.
@@ -42,8 +42,8 @@ from osprey_facility.render import FACILITY_FILE, facility_digest
 from tests.cli._lifecycle_build import invoke_build, profile_hash
 from tests.fixtures.machine_repository import (
     FACILITY_PATH,
-    MARKED_SCENARIO,
     REPOSITORY_FILES,
+    START_SCENARIO,
     add_repository_files,
     commit_all,
     git,
@@ -86,21 +86,22 @@ def _clone(source: Path, destination: Path) -> Path:
 def _deployment(parent: Path, name: str, source: Path, mount: str, *, submodule: bool) -> Path:
     """A committed deployment mounting *source* at *mount*.
 
-    Its own ``data/facility`` is empty: a mounted deployment's facility directory
+    Its own ``facility/`` is empty: a mounted deployment's facility directory
     holds only its content directories, and this one has none (a ``.gitkeep``
     keeps the directory in a clone, and dot-entries are not content). A nested clone
     keeps the working copy's ``.git``, ``build/``, ``var/`` and ``.env``; a
     submodule gets them written into its checkout after ``git submodule add``.
     """
     repo = parent / name
-    (repo / "data" / "facility").mkdir(parents=True)
-    (repo / "data" / "facility" / ".gitkeep").write_text("", encoding="utf-8")
+    (repo / FACILITY_PATH).mkdir(parents=True)
+    (repo / FACILITY_PATH / ".gitkeep").write_text("", encoding="utf-8")
     (repo / PROFILE_FILENAME).write_text(
         "extends: hello-world\n"
         "name: Mounted Deployment\n"
         f"project_name: {name}\n"
-        "data: data\n"
-        f"machine: {mount}/{FACILITY_PATH}\n",
+        f"machine: {mount}/{FACILITY_PATH}\n"
+        "config:\n"
+        f"  {DEFAULT_SCENARIOS_KEY}: [{START_SCENARIO}]\n",
         encoding="utf-8",
     )
     git_init(repo)
@@ -113,13 +114,6 @@ def _deployment(parent: Path, name: str, source: Path, mount: str, *, submodule:
         shutil.copytree(source, repo / mount, symlinks=True)
         commit_all(repo, "the deployment")
     return repo
-
-
-def _edit_config(repo: Path, key: str, value: Any) -> None:
-    profile = repo / PROFILE_FILENAME
-    data = yaml.safe_load(profile.read_text(encoding="utf-8"))
-    data.setdefault("config", {})[key] = value
-    profile.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
 
 
 def _facility_validate(repo: Path) -> Result:
@@ -213,26 +207,29 @@ def test_the_facility_file_is_byte_equal_standalone_and_mounted(built: dict[str,
 def test_the_decks_are_byte_equal_standalone_and_mounted(
     built: dict[str, Path], machine_source: Path
 ) -> None:
-    source = _files(machine_source / FACILITY_PATH / "decks")
+    source = _files(machine_source / FACILITY_PATH / "simulation" / "decks")
     standalone = built["standalone"] / BUILD_DIR_NAME / "data"
     simulator = _files(standalone / "simulator" / "decks")
 
     assert source and simulator
-    assert _files(standalone / "facility" / "decks") == source
+    assert _files(standalone / "facility" / "simulation" / "decks") == source
     for name, repo in built.items():
         for root in _render_roots(repo):
-            assert _files(root / "data" / "facility" / "decks") == source, (name, root)
+            assert _files(root / "data" / "facility" / "simulation" / "decks") == source, (
+                name,
+                root,
+            )
             assert _files(root / "data" / "simulator" / "decks") == simulator, (name, root)
 
 
-def test_every_render_starts_the_marked_scenario(built: dict[str, Path]) -> None:
+def test_every_render_starts_the_stated_scenario(built: dict[str, Path]) -> None:
     starts = {
         f"{name}:{root.relative_to(repo)}": _start_set(root)
         for name, repo in built.items()
         for root in _render_roots(repo)
     }
 
-    assert starts == dict.fromkeys(starts, [MARKED_SCENARIO])
+    assert starts == dict.fromkeys(starts, [START_SCENARIO])
 
 
 @pytest.mark.parametrize("mount", [CLONE_MOUNT, SUBMODULE_MOUNT])
@@ -256,15 +253,14 @@ def test_the_repository_top_reaches_neither_the_render_nor_the_staged_sources(
     assert (top / ".git").is_dir() is (mount == CLONE_MOUNT)
 
     # The render is the machine's facts beside the deployment's own files.
-    rendered = machine_facts | _files(repo / "data" / "facility")
+    rendered = machine_facts | _files(repo / FACILITY_PATH)
     for root in _render_roots(repo):
         assert _files(root / "data" / "facility") == rendered, root
 
     staged = build_dir / IMAGE_DIR_NAME / repo.name
     staged_mount = staged / mount
-    assert sorted(path.name for path in staged_mount.iterdir()) == ["data"]
-    assert sorted(path.name for path in (staged_mount / "data").iterdir()) == ["facility"]
-    assert _files(staged_mount / "data" / "facility") == machine_facts
+    assert sorted(path.name for path in staged_mount.iterdir()) == [FACILITY_PATH]
+    assert _files(staged_mount / FACILITY_PATH) == machine_facts
     assert not [path for path in build_dir.rglob(".git") if path != build_dir / ".git"]
     assert not [rel for rel, data in _files(build_dir).items() if SECRET.encode() in data]
 
@@ -275,7 +271,7 @@ def test_the_repository_top_reaches_neither_the_render_nor_the_staged_sources(
 def _fingerprints(repo: Path, mount: str) -> tuple[str, str]:
     machine = repo / mount / FACILITY_PATH
     return (
-        facility_digest(machine, content_dir=repo / "data" / "facility"),
+        facility_digest(machine, content_dir=repo / FACILITY_PATH),
         profile_hash(repo),
     )
 
@@ -356,7 +352,7 @@ def test_a_mounted_deployment_validates(mounted: tuple[Path, str]) -> None:
 def test_a_restated_record_stops_validate(mounted: tuple[Path, str]) -> None:
     repo, mount = mounted
     record = Path("records") / "channels.yaml"
-    restated = repo / "data" / "facility" / record
+    restated = repo / FACILITY_PATH / record
     restated.parent.mkdir(parents=True)
     shutil.copy2(repo / mount / FACILITY_PATH / record, restated)
 
@@ -364,7 +360,7 @@ def test_a_restated_record_stops_validate(mounted: tuple[Path, str]) -> None:
 
     assert result.exit_code == 1, result.output
     assert result.stderr.startswith(
-        f"facility: machine-restated: path data/facility/{record.as_posix()} — "
+        f"facility: machine-restated: path {FACILITY_PATH}/{record.as_posix()} — "
     )
     assert f"{mount}/{FACILITY_PATH}/{record.as_posix()}" in result.stderr
 
@@ -385,16 +381,17 @@ def test_an_uninitialised_submodule_stops_validate(machine_source: Path, tmp_pat
     assert "git submodule update --init" in result.stderr
 
 
-def test_a_stated_start_set_in_the_standalone_profile_is_refused(
+def test_a_machine_scenario_still_marked_start_is_refused(
     machine_source: Path, tmp_path: Path
 ) -> None:
     clone = _clone(machine_source, tmp_path / "example-machine")
-    _edit_config(clone, DEFAULT_SCENARIOS_KEY, ["nominal"])
+    scenario = clone / FACILITY_PATH / "simulation" / "scenarios" / f"{START_SCENARIO}.yaml"
+    scenario.write_text(
+        scenario.read_text(encoding="utf-8").rstrip("\n") + "\nstart: true\n", encoding="utf-8"
+    )
 
     result = _facility_validate(clone)
 
     assert result.exit_code == 1, result.output
-    last = result.stderr.splitlines()[-1]
-    assert last.startswith(f"facility: profile-invalid: path {DEFAULT_SCENARIOS_KEY} — ")
-    assert MARKED_SCENARIO in last
-    assert "start: true" in last
+    assert "`start` is no scenario key" in result.stderr
+    assert f"list `{START_SCENARIO}` under `{DEFAULT_SCENARIOS_KEY}`" in result.stderr

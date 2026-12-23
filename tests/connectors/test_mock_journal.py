@@ -2,9 +2,10 @@
 
 Only a write the mock took is journalled, under the simulation state
 directory; every connector on the same view replays what another wrote, and a
-reset or a change of the active scenarios empties the journal. An entry that is
-not a well-formed write of a writable setpoint inside its band, under the
-current active set, keeps the whole journal from being replayed.
+reset or any rewrite of the active scenarios -- the same set applied again
+included -- empties the journal. An entry that is not a well-formed write of a
+writable setpoint inside its band, under the current active set and since its
+last rewrite, keeps the whole journal from being replayed.
 """
 
 from __future__ import annotations
@@ -33,7 +34,7 @@ from tests._builds import FRAMEWORK_CHECKS
 from tests.facility.served_tree import IN_PROCESS_RENDER_CONFIG, in_process_config, served_tree
 
 REPO = Path(__file__).resolve().parents[2]
-JOURNAL = ("inprocess", "writes.json")
+JOURNAL = ("in_process", "writes.json")
 
 
 @pytest.fixture(autouse=True)
@@ -62,7 +63,7 @@ def _rebuild(view: Path) -> Path:
     from osprey_facility.build import build_facility
 
     root = view.parent.parent.parent
-    facility_dir = root / "data" / "facility"
+    facility_dir = root / "facility"
     render_dir = root / "build"
     document = build_facility(facility_dir, project_name="served", extra_checks=FRAMEWORK_CHECKS)
     render_facility_outputs(render_dir, document, IN_PROCESS_RENDER_CONFIG, facility_dir)
@@ -90,6 +91,7 @@ async def test_a_write_the_in_process_simulator_took_is_journalled(view):
     assert document["seq"] == 1
     assert [entry[:3] for entry in document["writes"]] == [[1, "A:SP", 4.5]]
     assert len(document["active_set_sha256"]) == 64
+    assert "state_stamp" in document
     await connector.disconnect()
 
 
@@ -187,8 +189,8 @@ async def test_a_reset_in_one_is_seen_by_the_other(view):
 
 async def test_a_scenario_change_empties_the_journal(view):
     root = view.parent.parent.parent
-    (root / "data" / "facility" / "scenarios").mkdir()
-    (root / "data" / "facility" / "scenarios" / "quiet.yaml").write_text(
+    (root / "facility" / "simulation" / "scenarios").mkdir(parents=True)
+    (root / "facility" / "simulation" / "scenarios" / "quiet.yaml").write_text(
         "description: A quiet machine.\n"
     )
     view = _rebuild(view)
@@ -205,8 +207,8 @@ async def test_a_scenario_change_empties_the_journal(view):
 
 async def test_a_second_connector_keeps_what_the_first_wrote_after_a_scenario_change(view):
     root = view.parent.parent.parent
-    (root / "data" / "facility" / "scenarios").mkdir()
-    (root / "data" / "facility" / "scenarios" / "quiet.yaml").write_text(
+    (root / "facility" / "simulation" / "scenarios").mkdir(parents=True)
+    (root / "facility" / "simulation" / "scenarios" / "quiet.yaml").write_text(
         "description: A quiet machine.\n"
     )
     view = _rebuild(view)
@@ -227,23 +229,129 @@ async def test_a_second_connector_keeps_what_the_first_wrote_after_a_scenario_ch
     await second.disconnect()
 
 
-async def test_a_rewrite_of_the_same_active_set_keeps_the_session_writes(view):
-    connector = await _connected(view)
-    await connector.write_channel("A:SP", 7.0)
-
+def _rewrite_state(view: Path, text: str = "") -> None:
+    """Rewrite the ``active_scenarios`` file with ``text``, at a later mtime."""
     state = simulation_state_dir(view) / "active_scenarios"
     state.parent.mkdir(parents=True, exist_ok=True)
-    state.write_text("")
-    later = state.stat().st_mtime + 5
+    before = state.stat().st_mtime if state.exists() else 0.0
+    state.write_text(text)
+    later = max(before, state.stat().st_mtime) + 5
     os.utime(state, (later, later))
 
-    assert (await connector.read_channel("A:SP")).value == 7.0
+
+async def test_a_rewrite_of_the_same_active_set_drops_the_session_writes(view):
+    connector = await _connected(view)
     other = await _connected(view)
+    await connector.write_channel("A:SP", 7.0)
     assert (await other.read_channel("A:SP")).value == 7.0
+
+    _rewrite_state(view)
+
+    assert (await connector.read_channel("A:SP")).value == 0.0
+    assert (await other.read_channel("A:SP")).value == 0.0
+    late = await _connected(view)
+    assert (await late.read_channel("A:SP")).value == 0.0
+    assert json.loads(_journal(view).read_text())["writes"] == []
+    for each in (connector, other, late):
+        await each.disconnect()
+
+
+async def test_writes_after_a_rewrite_of_the_same_set_carry_across(view):
+    first = await _connected(view)
+    second = await _connected(view)
+    await first.write_channel("A:SP", 7.0)
+
+    _rewrite_state(view)
+    await first.write_channel("A:SP", 3.0)
+
+    assert (await second.read_channel("A:SP")).value == 3.0
     writes = json.loads(_journal(view).read_text())["writes"]
-    assert [entry[:3] for entry in writes] == [[1, "A:SP", 7.0]]
+    assert [entry[1:3] for entry in writes] == [["A:SP", 3.0]]
+    await first.disconnect()
+    await second.disconnect()
+
+
+def _built(connector: VAInProcessConnector) -> dict[str, int]:
+    """The identity of each model the connector's composite holds."""
+    assert connector._composite is not None
+    return {name: id(child.model) for name, child in connector._composite._children.items()}
+
+
+async def test_a_reset_in_one_connector_rebuilds_every_model_in_the_other(view):
+    _rewrite_state(view)
+    state = simulation_state_dir(view) / "active_scenarios"
+    text, inode, mark = state.read_text(), state.stat().st_ino, state.stat().st_mtime_ns
+    first = await _connected(view)
+    second = await _connected(view)
+    await first.write_channel("A:SP", 7.0)
+    assert (await second.read_channel("A:SP")).value == 7.0
+    built = _built(second)
+
+    await first.reset()
+
+    assert (await second.read_channel("A:SP")).value == 0.0
+    rebuilt = _built(second)
+    assert rebuilt.keys() == built.keys()
+    assert all(rebuilt[name] != built[name] for name in built)
+    assert json.loads(_journal(view).read_text())["writes"] == []
+    assert (state.read_text(), state.stat().st_ino) == (text, inode)
+    assert state.stat().st_mtime_ns > mark
+    await first.disconnect()
+    await second.disconnect()
+
+
+async def test_a_write_taken_after_a_rewrite_it_did_not_look_for_is_journalled_under_it(
+    view, monkeypatch
+):
+    _rewrite_state(view)
+    first = await _connected(view)
+    second = await _connected(view)
+    await first.write_channel("A:SP", 7.0)
+    assert (await second.read_channel("A:SP")).value == 7.0
+    coerce = first._coerce
+
+    def rewritten_meanwhile(address, value):
+        # The state is rewritten after the write's look at it and before the
+        # composite takes the write, which then lands on the rebuilt models.
+        _rewrite_state(view)
+        return coerce(address, value)
+
+    monkeypatch.setattr(first, "_coerce", rewritten_meanwhile)
+    await first.write_channel("A:SP", 3.0)
+
+    assert (await first.read_channel("A:SP")).value == 3.0
+    assert (await second.read_channel("A:SP")).value == 3.0
+    writes = json.loads(_journal(view).read_text())["writes"]
+    assert [entry[1:3] for entry in writes] == [["A:SP", 3.0]]
+    await first.disconnect()
+    await second.disconnect()
+
+
+async def test_a_journal_from_before_the_last_rewrite_is_dropped_at_connect(view, caplog):
+    connector = await _connected(view)
+    await connector.write_channel("A:SP", 7.0)
     await connector.disconnect()
-    await other.disconnect()
+
+    _rewrite_state(view)
+    with caplog.at_level(logging.WARNING):
+        fresh = await _connected(view)
+        value = (await fresh.read_channel("A:SP")).value
+
+    assert value == 0.0
+    assert "writes journal rejected" not in caplog.text
+    assert json.loads(_journal(view).read_text())["writes"] == []
+    await fresh.disconnect()
+
+
+async def test_an_out_of_band_write_is_refused_and_not_clamped(view):
+    view = _limited(view)
+    connector = await _connected(view)
+
+    result = await connector.write_channel("A:SP", 30.0)
+
+    assert result.outcome is WriteOutcome.REFUSED
+    assert (await connector.read_channel("A:SP")).value == 0.0
+    await connector.disconnect()
 
 
 async def test_a_journal_that_cannot_be_written_leaves_a_write_result(view, monkeypatch, caplog):
@@ -258,6 +366,31 @@ async def test_a_journal_that_cannot_be_written_leaves_a_write_result(view, monk
 
     assert result.outcome is WriteOutcome.CONFIRMED
     assert "writes journal not updated: read-only file system" in caplog.text
+    await connector.disconnect()
+
+
+async def test_a_journal_under_the_retired_folder_is_named_and_not_read(view, caplog):
+    """Writes journalled under ``inprocess/`` before the venue rename are not carried over:
+    the connector says so once, naming the folder, and starts from the scenario set."""
+    retired = simulation_state_dir(view) / "inprocess"
+    retired.mkdir(parents=True)
+    (retired / "writes.json").write_text(
+        json.dumps({"seq": 1, "writes": [[1, "A:SP", 9.0, None]]}), encoding="utf-8"
+    )
+    with caplog.at_level(logging.WARNING):
+        connector = await _connected(view)
+
+    lines = [r.getMessage() for r in caplog.records if str(retired) in r.getMessage()]
+    assert len(lines) == 1, caplog.text
+    assert "not read" in lines[0]
+    assert not _journal(view).exists()
+    await connector.disconnect()
+
+
+async def test_no_retired_folder_logs_nothing_about_it(view, caplog):
+    with caplog.at_level(logging.WARNING):
+        connector = await _connected(view)
+    assert "inprocess" not in caplog.text
     await connector.disconnect()
 
 
@@ -347,7 +480,7 @@ async def test_a_composite_written_directly_changes_nothing_another_process_read
 def _limited(view: Path) -> Path:
     """The tree again with a locked setpoint and a band on another."""
     root = view.parent.parent.parent
-    (root / "data" / "facility" / "limits.yaml").write_text(
+    (root / "facility" / "limits.yaml").write_text(
         yaml.safe_dump(
             {
                 "records": [
@@ -360,21 +493,22 @@ def _limited(view: Path) -> Path:
     return _rebuild(view)
 
 
-def _plant(view: Path, writes: list[list], *, sha: str | None = None) -> None:
-    connector_view = view
-    path = _journal(connector_view)
+def _plant(view: Path, writes: list[list], *, epoch: dict[str, object] | None = None) -> None:
+    """Plant a journal of ``writes``, written under ``epoch`` (see :func:`_epoch`)."""
+    path = _journal(view)
     path.parent.mkdir(parents=True, exist_ok=True)
-    document = {"active_set_sha256": sha, "seq": len(writes), "writes": writes}
+    document = {**(epoch or {}), "seq": len(writes), "writes": writes}
     path.write_text(json.dumps(document))
 
 
-async def _active_sha(view: Path) -> str:
+async def _epoch(view: Path) -> dict[str, object]:
+    """The active set and state a connector of ``view`` journals under now."""
     connector = await _connected(view)
     await connector.write_channel("A:SP", 1.0)
     await connector.reset()
-    sha = json.loads(_journal(view).read_text())["active_set_sha256"]
+    document = json.loads(_journal(view).read_text())
     await connector.disconnect()
-    return sha
+    return {key: document[key] for key in ("active_set_sha256", "state_stamp")}
 
 
 @pytest.mark.parametrize(
@@ -388,8 +522,8 @@ async def _active_sha(view: Path) -> str:
 )
 async def test_a_forged_entry_is_not_replayed_and_is_logged(view, caplog, entry, reason):
     view = _limited(view)
-    sha = await _active_sha(view)
-    _plant(view, [[1, "A:SP", 5.0], [2, *entry]], sha=sha)
+    epoch = await _epoch(view)
+    _plant(view, [[1, "A:SP", 5.0], [2, *entry]], epoch=epoch)
 
     with caplog.at_level(logging.WARNING):
         connector = await _connected(view)
@@ -402,8 +536,8 @@ async def test_a_forged_entry_is_not_replayed_and_is_logged(view, caplog, entry,
 
 async def test_a_rejected_journal_is_emptied_so_later_writes_carry_across(view, caplog):
     view = _limited(view)
-    sha = await _active_sha(view)
-    _plant(view, [[1, "A:SP", 30.0]], sha=sha)
+    epoch = await _epoch(view)
+    _plant(view, [[1, "A:SP", 30.0]], epoch=epoch)
 
     with caplog.at_level(logging.WARNING):
         first = await _connected(view)
@@ -423,7 +557,7 @@ async def test_a_rejected_journal_is_emptied_so_later_writes_carry_across(view, 
 
 
 async def test_an_entry_from_another_active_set_is_not_replayed(view, caplog):
-    _plant(view, [[1, "A:SP", 5.0]], sha="0" * 64)
+    _plant(view, [[1, "A:SP", 5.0]], epoch={"active_set_sha256": "0" * 64})
 
     with caplog.at_level(logging.WARNING):
         connector = await _connected(view)
@@ -437,8 +571,8 @@ async def test_an_entry_from_another_active_set_is_not_replayed(view, caplog):
 
 
 async def test_an_entry_whose_seq_is_a_bool_is_not_replayed(view, caplog):
-    sha = await _active_sha(view)
-    _plant(view, [[True, "A:SP", 5.0]], sha=sha)
+    epoch = await _epoch(view)
+    _plant(view, [[True, "A:SP", 5.0]], epoch=epoch)
 
     with caplog.at_level(logging.WARNING):
         connector = await _connected(view)
@@ -454,8 +588,8 @@ async def test_an_entry_whose_seq_is_a_bool_is_not_replayed(view, caplog):
 async def test_a_journal_whose_second_entry_the_composite_refuses_is_logged_under_that_address(
     view, caplog
 ):
-    sha = await _active_sha(view)
-    _plant(view, [[1, "A:SP", 5.0], [2, "B:SP", "high"]], sha=sha)
+    epoch = await _epoch(view)
+    _plant(view, [[1, "A:SP", 5.0], [2, "B:SP", "high"]], epoch=epoch)
 
     with caplog.at_level(logging.WARNING):
         connector = await _connected(view)
@@ -474,16 +608,16 @@ def _with_physics_model(view: Path, name: str) -> Path:
         {
             "name": name,
             "engine": "journal-stub",
-            "served": True,
+            "simulated": True,
             "settings": {},
             "deck": None,
             "wiring": [],
         }
     )
     (view / "variables.json").write_text(json.dumps(variables))
-    served = json.loads((view / "served_models.json").read_text())
+    served = json.loads((view / "simulated_models.json").read_text())
     served["models"] = sorted([*served["models"], name])
-    (view / "served_models.json").write_text(json.dumps(served))
+    (view / "simulated_models.json").write_text(json.dumps(served))
     return view
 
 
@@ -503,7 +637,7 @@ async def test_a_rejected_journal_is_appended_to_every_physics_models_log(
     logs = tmp_path / "model-logs"
     monkeypatch.setattr(composite_module, "log_dir", lambda: logs)
     view = _with_physics_model(view, "M")
-    _plant(view, [[1, "A:SP", 5.0]], sha="0" * 64)
+    _plant(view, [[1, "A:SP", 5.0]], epoch={"active_set_sha256": "0" * 64})
 
     with caplog.at_level(logging.WARNING):
         connector = await _connected(view)
@@ -515,7 +649,7 @@ async def test_a_rejected_journal_is_appended_to_every_physics_models_log(
         {
             "address": "A:SP",
             "event": "journal-rejected",
-            "instance": "inprocess",
+            "instance": "in_process",
             "model": "M",
             "pid": os.getpid(),
             "reason": "written under another active scenario set",
@@ -534,7 +668,7 @@ async def test_a_rejected_journal_without_a_physics_model_logs_the_process_line_
 
     logs = tmp_path / "model-logs"
     monkeypatch.setattr(composite_module, "log_dir", lambda: logs)
-    _plant(view, [[1, "A:SP", 5.0]], sha="0" * 64)
+    _plant(view, [[1, "A:SP", 5.0]], epoch={"active_set_sha256": "0" * 64})
 
     with caplog.at_level(logging.WARNING):
         connector = await _connected(view)
@@ -549,8 +683,8 @@ async def test_a_rejected_journal_without_a_physics_model_logs_the_process_line_
 
 async def test_a_well_formed_entry_is_replayed(view):
     view = _limited(view)
-    sha = await _active_sha(view)
-    _plant(view, [[1, "A:SP", 5.0]], sha=sha)
+    epoch = await _epoch(view)
+    _plant(view, [[1, "A:SP", 5.0]], epoch=epoch)
 
     connector = await _connected(view)
 

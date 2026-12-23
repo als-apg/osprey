@@ -46,7 +46,7 @@ import yaml
 
 from osprey.cli.build_cmd import _attached_service_overrides
 from osprey.cli.build_injectors import SERVER_FLEET_SERVICE
-from osprey.cli.build_profile_merge import merge_layer_delta
+from osprey.cli.build_profile_merge import _deep_merge
 from osprey.cli.build_profile_ports import layout_port_fill
 from osprey.deployment.graphdb_service import DEFAULT_TTL_PATH
 from osprey.deployment.reach import REACH_CONTRACTS, render_local_keys
@@ -65,6 +65,18 @@ from tests.fixtures.explicit_config.freeze import (
 #: whose baseline ``deployed_services`` this module pins against.
 PRESET = "demo"
 MODE = "graph"
+
+#: The containers of the applications the preset lists, in listing order.
+PRESET_APP_CONTAINERS = ("panel-builder",)
+
+#: The first service an injector adds, after the profile's own and the applications'.
+FIRST_INJECTED_SERVICE = "event_dispatcher"
+
+#: The injected service the live-switches service is injected just before.
+VIRTUAL_ACCELERATOR_SERVICE = "virtual_accelerator"
+
+#: The live-switches service, injected for a roster deployment with an admin.
+LIVE_SWITCHES_SERVICE = "live_switches"
 
 #: The external graph store the attached-profile cell names. Unroutable on
 #: purpose: nothing in a build dials it.
@@ -101,12 +113,27 @@ def _expected_deployed_services() -> list[str]:
 
     The frozen baseline's list, then the server fleet: the demo preset's
     ``channel_directory.fleet`` block postdates the baseline, and its injector
-    runs last.
+    runs last. The baseline is frozen with no application, so the container of
+    the one the preset lists joins it where the build projects applications:
+    after the profile's own services, before the first injected one. The
+    live-switches service postdates the baseline too: the demo is a roster
+    deployment with an admin access level, and its injector runs just before
+    the virtual accelerator's.
 
     Returns:
         The ordered list the deploying render must carry.
     """
-    return [*(_baseline_root().get("deployed_services") or []), SERVER_FLEET_SERVICE]
+    baseline = list(_baseline_root().get("deployed_services") or [])
+    declared = baseline.index(FIRST_INJECTED_SERVICE)
+    accelerator = baseline.index(VIRTUAL_ACCELERATOR_SERVICE)
+    return [
+        *baseline[:declared],
+        *PRESET_APP_CONTAINERS,
+        *baseline[declared:accelerator],
+        LIVE_SWITCHES_SERVICE,
+        *baseline[accelerator:],
+        SERVER_FLEET_SERVICE,
+    ]
 
 
 def _preset_config() -> dict[str, Any]:
@@ -509,9 +536,7 @@ def test_a_render_override_of_deployed_services_reaches_nothing_else() -> None:
     }
     before = copy.deepcopy(root)
 
-    merged = merge_layer_delta(
-        root, {"config": {"deployed_services": ["postgresql", "mongodb", "qmd"]}}
-    )
+    merged = _deep_merge(root, {"config": {"deployed_services": ["postgresql", "mongodb", "qmd"]}})
 
     assert merged["config"]["deployed_services"] == [
         "postgresql",
@@ -522,7 +547,7 @@ def test_a_render_override_of_deployed_services_reaches_nothing_else() -> None:
     assert {
         key: value for key, value in merged["config"].items() if key != "deployed_services"
     } == {key: value for key, value in root["config"].items() if key != "deployed_services"}
-    assert root == before, "merge_layer_delta mutated the root profile"
+    assert root == before, "the merge mutated the root profile"
 
 
 def test_attached_overrides_keep_the_render_local_keys_of_a_claimed_service() -> None:

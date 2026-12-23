@@ -209,10 +209,13 @@ def container_argv(
 ) -> list[str]:
     """The argv of one review container; every container of this module is built here.
 
-    ``runtime`` is the binary (``docker``). Exactly one of ``volume`` (a user's
-    agent-data volume, mounted read-only at ``/v``, container run as the
-    runtime uid) and ``stage`` (a host stage, bind-mounted read-only at ``/s``,
-    container run as ``host_ids``) is given. With ``payload_dir`` (the staged
+    ``runtime`` is the binary (``docker`` or ``podman``). Exactly one of
+    ``volume`` (a user's agent-data volume, mounted read-only at ``/v``,
+    container run as the runtime uid) and ``stage`` (a host stage, bind-mounted
+    read-only at ``/s``, container run as ``host_ids``) is given. Under podman
+    the stage container also gets ``--userns keep-id``: in the default rootless
+    user namespace the invoking user is container uid 0, so ``host_ids`` would
+    name a subordinate uid that does not own the stage. With ``payload_dir`` (the staged
     payload inside the image) the CANOPY viewer path is passed; the widget
     catalog is the viewer's ``ir-map.json`` and the staged spec is found beside
     the viewer, so neither needs a variable of its own.
@@ -220,8 +223,8 @@ def container_argv(
     """
     if (volume is None) == (stage is None):
         raise ValueError("a review container mounts exactly one of a user volume and a host stage")
-    if runtime != "docker":
-        raise ValueError(f"push review requires docker in this release (not {runtime!r})")
+    if runtime not in ("docker", "podman"):
+        raise ValueError(f"push review runs under docker or podman (not {runtime!r})")
     uid, gid = host_ids
     user = CONTAINER_RUNTIME_UID if volume is not None else f"{uid}:{gid}"
     argv = [
@@ -258,6 +261,8 @@ def container_argv(
         argv += ["--mount", f"type=volume,src={volume},dst={VOLUME_MOUNT},readonly"]
     else:
         assert stage is not None
+        if runtime == "podman":
+            argv += ["--userns", "keep-id"]
         argv += ["--mount", f"type=bind,src={os.fspath(stage)},dst={STAGE_MOUNT},readonly"]
     if payload_dir is not None:
         argv += ["-e", f"CANOPY_VIEWER_DIST={payload_dir}/viewer"]

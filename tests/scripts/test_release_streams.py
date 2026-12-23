@@ -1,4 +1,4 @@
-"""The release-stream table resolves exactly the component tags, and agrees with the repository.
+"""The release-stream table resolves exactly the published packages' tags, and agrees with the repository.
 
 Every ref is the full ``refs/tags/...`` string ``GITHUB_REF`` carries.
 """
@@ -36,6 +36,7 @@ if "changelog_fragments" not in sys.modules:
     _cf_spec.loader.exec_module(cf)
 
 BY_KEY = {stream.key: stream for stream in rs.STREAMS}
+UNRELEASED_BY_KEY = {package.key: package for package in rs.UNRELEASED}
 
 #: GitHub's single-line output form: ``name=value``, the name an identifier,
 #: the value free of newlines; ``name<<DELIM`` is the multi-line form.
@@ -49,7 +50,6 @@ RESOLVE_NAMES = [
     "changelog",
     "tag_prefix",
     "lean_extras",
-    "smoke",
     "version",
     "prerelease",
 ]
@@ -76,8 +76,58 @@ def _parse_outputs(text: str) -> dict[str, str]:
     return outputs
 
 
-def test_the_table_holds_connectors_facility_panels_in_order():
-    assert [stream.key for stream in rs.STREAMS] == ["connectors", "facility", "panels"]
+def test_the_streams_are_connectors_and_facility_in_order():
+    assert [stream.key for stream in rs.STREAMS] == ["connectors", "facility"]
+
+
+def test_the_unreleased_packages_are_panels_pyorbit_and_dt4acc_in_order():
+    assert [package.key for package in rs.UNRELEASED] == ["panels", "pyorbit", "dt4acc"]
+    assert rs.PACKAGES == (*rs.STREAMS, *rs.UNRELEASED)
+    for package in rs.UNRELEASED:
+        assert not isinstance(package, rs.Stream)
+        for name in ("tag_prefix", "tag_glob", "environment", "changelog", "required_lanes"):
+            assert not hasattr(package, name), f"the unreleased {package.key} record carries {name}"
+        init = REPO_ROOT / package.package_dir / "src" / package.import_name / "__init__.py"
+        assert init.is_file()
+        assert not package.typed
+
+
+def test_panels_is_a_walked_package_and_no_stream():
+    panels = UNRELEASED_BY_KEY["panels"]
+    assert (panels.dist, panels.import_name) == ("osprey-panels", "osprey_panels")
+    assert panels.lean_entry_modules == ("osprey_panels", "osprey_panels.cli")
+    assert panels.lean_forbidden == frozenset(
+        {
+            *("litellm", "openai", "anthropic", "fastapi", "playwright"),
+            *("osprey", "osprey_facility", "osprey_connectors"),
+        }
+    )
+
+
+def test_pyorbit_is_a_walked_package_and_no_stream():
+    """The engine may import the engine contract and the facility package, never
+    the framework, and no module of it loads PyORBIT3 on import."""
+    pyorbit = UNRELEASED_BY_KEY["pyorbit"]
+    assert (pyorbit.dist, pyorbit.import_name) == ("osprey-pyorbit", "osprey_pyorbit")
+    assert pyorbit.package_dir == "packages/osprey-pyorbit"
+    assert pyorbit.lean_entry_modules == ("osprey_pyorbit",)
+    assert pyorbit.lean_forbidden == frozenset(
+        {*("litellm", "openai", "anthropic", "fastapi", "playwright"), "osprey", "orbit"}
+    )
+    assert not {"osprey_connectors", "osprey_facility"} & pyorbit.lean_forbidden
+
+
+def test_dt4acc_is_a_walked_package_and_no_stream():
+    """The engine may import the engine contract and the facility package, never
+    the framework, and no module of it loads dt4acc-lib or pyAT on import."""
+    dt4acc = UNRELEASED_BY_KEY["dt4acc"]
+    assert (dt4acc.dist, dt4acc.import_name) == ("osprey-dt4acc", "osprey_dt4acc")
+    assert dt4acc.package_dir == "packages/osprey-dt4acc"
+    assert dt4acc.lean_entry_modules == ("osprey_dt4acc",)
+    assert dt4acc.lean_forbidden == frozenset(
+        {*("litellm", "openai", "anthropic", "fastapi", "playwright"), "osprey", "dt4acc_lib", "at"}
+    )
+    assert not {"osprey_connectors", "osprey_facility"} & dt4acc.lean_forbidden
 
 
 EXPECTED = {
@@ -89,7 +139,6 @@ EXPECTED = {
         "changelog": "packages/osprey-connectors/CHANGELOG.md",
         "tag_prefix": "osprey-connectors-v",
         "lean_extras": "",
-        "smoke": "",
     },
     "facility": {
         "dist": "osprey-facility",
@@ -99,17 +148,6 @@ EXPECTED = {
         "changelog": "packages/osprey-facility/CHANGELOG.md",
         "tag_prefix": "osprey-facility-v",
         "lean_extras": "mml",
-        "smoke": "",
-    },
-    "panels": {
-        "dist": "osprey-panels",
-        "import_name": "osprey_panels",
-        "package_dir": "packages/osprey-panels",
-        "environment": "pypi-panels",
-        "changelog": "packages/osprey-panels/CHANGELOG.md",
-        "tag_prefix": "osprey-panels-v",
-        "lean_extras": "",
-        "smoke": "bin/osprey-panels --help",
     },
 }
 
@@ -143,17 +181,17 @@ def test_each_tag_glob_resolves_to_its_streams_fields(key, version, prerelease, 
 
 
 def test_the_table_fields_match_the_contract():
-    connectors, facility, panels = (BY_KEY[k] for k in ("connectors", "facility", "panels"))
+    connectors, facility = (BY_KEY[k] for k in ("connectors", "facility"))
     for stream in rs.STREAMS:
         assert stream.tag_glob == f"{stream.tag_prefix}2*"
-        assert stream.lean_entry_modules[0] == stream.import_name
-        assert "osprey" in stream.lean_forbidden
-        assert stream.import_name not in stream.lean_forbidden
-    assert connectors.typed and not facility.typed and not panels.typed
-    assert connectors.compat and facility.compat and not panels.compat
+    for package in rs.PACKAGES:
+        assert package.lean_entry_modules[0] == package.import_name
+        assert "osprey" in package.lean_forbidden
+        assert package.import_name not in package.lean_forbidden
+    assert connectors.typed and not facility.typed
+    assert connectors.compat and facility.compat
     assert connectors.floor_consumers == ("osprey", "pyaml_cs_osprey")
     assert facility.floor_consumers == ("osprey",)
-    assert panels.floor_consumers == ()
     assert connectors.lean_forbidden == frozenset(
         {"litellm", "openai", "anthropic", "fastapi", "playwright", "osprey"}
     )
@@ -169,8 +207,9 @@ def test_the_table_fields_match_the_contract():
 
 
 def test_records_are_frozen():
-    with pytest.raises(AttributeError):
-        rs.STREAMS[0].key = "other"  # type: ignore[misc]
+    for record in (rs.STREAMS[0], rs.UNRELEASED[0]):
+        with pytest.raises(AttributeError):
+            record.key = "other"  # type: ignore[misc]
 
 
 @pytest.mark.parametrize(
@@ -180,7 +219,7 @@ def test_records_are_frozen():
         "refs/tags/osprey-facility-v2026.12.0.RC1",
         "refs/tags/osprey-facility-v2026.01.0",
         "refs/tags/osprey-facility-v2026.12.01",
-        "refs/tags/osprey-panels-v2026.12.0rc01",
+        "refs/tags/osprey-connectors-v2026.12.0rc01",
         "refs/tags/osprey-connectors-v2026.12",
         "refs/tags/osprey-connectors-v2026.12.0.post1",
         "refs/tags/osprey-connectors-v2026.12.0+local",
@@ -215,6 +254,8 @@ def test_a_non_canonical_version_is_refused_not_normalised(ref):
         "refs/heads/osprey-facility-v2026.12.0",
         "refs/tags/osprey-connectors-v0.1.0",
         "refs/tags/osprey-optimizer-v2026.12.0",
+        "refs/tags/osprey-panels-v2026.12.0",
+        "refs/tags/osprey-panels-v2026.12.0rc1",
         "",
     ],
     ids=[
@@ -226,6 +267,8 @@ def test_a_non_canonical_version_is_refused_not_normalised(ref):
         "branch-named-like-a-tag",
         "retired-connectors",
         "unknown-package",
+        "unreleased-panels",
+        "unreleased-panels-rc",
         "empty",
     ],
 )
@@ -242,8 +285,19 @@ def test_a_ref_outside_the_tag_globs_is_refused_and_the_globs_named(ref, tmp_pat
 
 def test_in_process_refusal_raises_stream_error():
     with pytest.raises(rs.StreamError):
-        rs.stream_for("osprey-panels-v2026.12.0")
+        rs.stream_for("osprey-facility-v2026.12.0")
     assert rs.main(["resolve", "refs/heads/main"]) == 1
+
+
+@pytest.mark.parametrize("version", ["2026.12.0", "2026.12.0b1", "2027.1.3rc2"])
+def test_a_panels_tag_is_refused_like_any_unknown_ref(version):
+    """osprey-panels is not published: no command knows a panels tag."""
+    ref = f"refs/tags/osprey-panels-v{version}"
+    with pytest.raises(rs.StreamError, match="is not a component release tag") as refused:
+        rs.stream_for(ref)
+    assert "osprey-panels" not in str(refused.value).replace(ref, "")
+    for command in ("resolve", "lanes"):
+        assert rs.main([command, ref]) == 1
 
 
 EXPECTED_LANES = {
@@ -253,6 +307,7 @@ EXPECTED_LANES = {
         "package=Package Build",
         "connectors-standalone=Connectors Standalone Tests",
         "connectors-compat=Connectors Compat",
+        "connectors-v1-contract=Connectors V1 Contract Tests",
         "framework-at-connectors-floor=Framework at Connectors Floor Tests",
     ],
     "facility": [
@@ -263,11 +318,6 @@ EXPECTED_LANES = {
         "facility-compat=Facility Compat",
         "framework-at-facility-floor=Framework at Facility Floor Tests",
         "framework-at-connectors-floor=Framework at Connectors Floor Tests",
-    ],
-    "panels": [
-        "test=Test Python",
-        "lint=Lint and Code Quality",
-        "osprey-panels-standalone=Panels Standalone Tests",
     ],
 }
 
@@ -284,13 +334,16 @@ def test_lanes_prints_the_streams_id_name_lines(key):
     assert all(a and b for a, b in (line.split("=", 1) for line in EXPECTED_LANES[key]))
 
 
-def test_dists_prints_each_streams_wheel_prefix():
+def test_dists_prints_every_component_packages_wheel_prefix():
+    # Published or not: a framework release must carry none of these files.
     result = _run("dists", env={})
     assert result.returncode == 0, result.stderr
     assert result.stdout.splitlines() == [
         "osprey_connectors-",
         "osprey_facility-",
         "osprey_panels-",
+        "osprey_pyorbit-",
+        "osprey_dt4acc-",
     ]
 
 
@@ -300,7 +353,13 @@ def test_dists_joined_fits_one_name_value_line():
     value = result.stdout.rstrip("\n")
     assert "\n" not in value and "\r" not in value
     assert _parse_outputs(f"dists={value}") == {"dists": value}
-    assert shlex.split(value) == ["osprey_connectors-", "osprey_facility-", "osprey_panels-"]
+    assert shlex.split(value) == [
+        "osprey_connectors-",
+        "osprey_facility-",
+        "osprey_panels-",
+        "osprey_pyorbit-",
+        "osprey_dt4acc-",
+    ]
 
 
 def test_prefixes_and_changelogs_equal_the_changelog_trees():

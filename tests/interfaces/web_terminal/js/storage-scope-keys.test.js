@@ -18,12 +18,11 @@
  * collaborators stubbed (the hub's API, the session, the panel manager); it
  * mocks them for that block alone (vi.doMock + a fresh import).
  *
- * settings.js needs a stubbed `/health`, so it lives in the sibling
- * storage-scope-settings.test.js. The session pointer's key belongs to
- * session-pointer.js and is pinned in session-pointer.test.mjs. dock-workspace.js's
- * layout key is exercised only by the Playwright suite (its storage path runs
- * behind a live dockview instance); its derivation is the same one-line
- * `scopedStorageKey()` call as every module here.
+ * The session pointer's key belongs to session-pointer.js and is pinned in
+ * session-pointer.test.mjs. dock-workspace.js's layout key is exercised only
+ * by the Playwright suite (its storage path runs behind a live dockview
+ * instance); its derivation is the same one-line `scopedStorageKey()` call as
+ * every module here.
  */
 
 import { test, expect, describe, beforeEach, afterEach, vi } from 'vitest';
@@ -345,11 +344,8 @@ describe('tour.js', () => {
     vi.useRealTimers();
   });
 
-  /** Dismiss via the invite's "Don't show this again" checkbox + Skip. */
+  /** Answer the invite with Skip. */
   function dismissInvite() {
-    const box = document.querySelector('.tour-remember input');
-    if (!(box instanceof HTMLInputElement)) throw new Error('expected the remember checkbox');
-    box.checked = true;
     click('.tour-invite-actions .tour-btn:not(.primary)');
   }
 

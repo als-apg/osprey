@@ -96,7 +96,7 @@ tested:
     what: DuckDB runs the query unchanged over a real record export
 
   - test: tests/docs/test_measurement_kind_page.py
-    pages: [how-to/register-a-measurement-kind.rst]
+    pages: [how-to/pyaml/register-a-measurement-kind.rst]
     languages: [literalinclude]
     kind: checks
     what: each include is a file of the fixture kind package test_fixture_kind_deployment builds, and each object it selects is in it
@@ -113,6 +113,13 @@ tested:
     languages: [bash]
     kind: checks
     what: no command changes directory; every docker build names the rendered context and recipe
+
+  - test: tests/docs/test_scenario_no_effect_lines.py
+    pages: [reference/configuration/scenario-files.rst]
+    languages: [text]
+    kind: pins
+    contains: "no effect"
+    what: each no-effect line equals the line osprey sim prints for the scenario it describes
 
   - test: tests/docs/test_picture_search_docs.py
     pages: [how-to/ariel/picture-search.rst]
@@ -211,11 +218,6 @@ tested:
     kind: pins
     contains: "ANY(l IN n.altLabel"
     what: the record-name match is RECORD_NAME_MATCH_RULE verbatim
-  - test: tests/docs/test_facility_graph_pages.py
-    pages: [how-to/facility-knowledge/facility-rules.rst]
-    languages: [yaml]
-    kind: checks
-    what: rules entries resolve against the build's artifact catalog
   - test: tests/docs/test_config_page_tables.py
     pages: [reference/configuration/config.rst]
     languages: [yaml]
@@ -290,6 +292,18 @@ tested:
     kind: pins
     contains: "my-facility/"
     what: the init tree lists what `osprey init` writes for both presets
+  - test: tests/docs/test_instruction_text_examples.py
+    pages: [how-to/build-profiles.rst]
+    languages: [markdown]
+    kind: runs
+    contains: "audience: main"
+    what: the agent/rules/ file loads as a text of the deployment's own with the frontmatter the page describes
+  - test: tests/docs/test_instruction_text_examples.py
+    pages: [how-to/build-profiles.rst]
+    languages: [text]
+    kind: checks
+    contains: "instruction piece copy is based on an older OSPREY text"
+    what: the quoted drift line is the one the build prints for one stale copy
   - test: tests/docs/test_contract_examples.py
     pages: [reference/contracts/*.rst]
     languages: [literalinclude]
@@ -379,7 +393,7 @@ tested:
     pages: [how-to/control-systems/use-virtual-accelerator.rst, how-to/bluesky/queue.rst]
     languages: [text]
     kind: pins
-    what: the retired-mock refusal and the queue routes equal the code's
+    what: the retired-mock refusal, the large-waveform note and the queue routes equal the code's
   - test: tests/docs/test_howto_quoted_facts.py
     pages: [how-to/control-systems/use-connectors.rst]
     languages: [literal]
@@ -523,7 +537,7 @@ tested:
     pages: [how-to/deploy-project/compose-templates.rst, how-to/describe-your-facility.rst, how-to/deploy-project/project-image.rst, reference/configuration/profile.rst]
     languages: [text]
     kind: pins
-    matches: '^(services/|data/facility/|my-facility/)'
+    matches: '^(services/|facility/|my-facility/)'
     what: each file the tree names is one the templates ship or the build reads
   - test: tests/docs/test_deploy_page_shapes.py
     pages: [how-to/deploy-project/project-image.rst]

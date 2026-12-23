@@ -588,7 +588,7 @@ export function mountServerPage(container, params) {
   const mounted = mounts.begin();
   const name = params.name ?? '';
 
-  renderState(container, { icon: 'refresh', message: `Loading ${LABELS.server} ${name}` });
+  renderState(container, { loading: true, message: `Loading ${LABELS.server} ${name}` });
   fetchServerFacts(name).then(
     (facts) => {
       if (!mounted.isCurrent()) return;

@@ -1,29 +1,33 @@
-"""Stage S1: load every source file under ``data/facility/``, one file at a time.
+"""Stage S1: load every source file under ``facility/``, one file at a time.
 
 The tree the loader reads::
 
-    identity.yaml             {code, name?, description?}
-    classes.yaml              [{class, parent, aliases?, description?}]
-    signals.yaml              [{name, aliases?, description?}]
-    models.yaml               [{name, engine, deck?, settings?, wiring: [...]}]
-    limits.yaml               {records}
-    seeds.yaml                {<address>: {nominal?, noise?, drift?, clamp?, linear?}}
-    fixes.yaml                {schema: osprey.facility.fixes/1, fixes: [...]}
-    documents.yaml            [{id, title?, kind?, system?}]
-    policy.yaml               {relations?: {precedence?, stated_over_inferred?}}
-    records/<kind>s.yaml      [{id, ...}] for places, devices, channels, groups,
-                              relations
-    scenarios/<name>.yaml     {description?, overrides?, faults?, archiver?, logbook?,
-                               drivers?, couple?, noise?, start?}
-    measurement/<model>.yaml  {kinds, groups?, instruments?, <step/settle keys>}
-    imported/<layer>/         places, devices, channels, groups, relations and
-                              models files written by one importer, beside the
-                              layer's own files (mapping.yaml), which the build
-                              never reads; a relations.csv marks a relations layer
+    identity.yaml                        {code, name?, description?}
+    limits.yaml                          {records}
+    records/<kind>s.yaml                 [{id, ...}] for places, devices, channels,
+                                         groups, relations
+    vocabulary/
+        classes.yaml                     [{class, parent, aliases?, description?}]
+        signals.yaml                     [{name, aliases?, description?}]
+    simulation/
+        models.yaml                      [{name, engine, deck?, settings?, wiring: [...]}]
+        behaviours.yaml                  {<address>: {start?, noise?, drift?, clamp?,
+                                          linear?}}
+        scenarios/<name>.yaml            {description?, overrides?, faults?, archiver?,
+                                          logbook?, drivers?, couple?, noise?, start?}
+        measurement/<model>.yaml         {kinds, groups?, instruments?, <step/settle keys>}
+    provenance/
+        fixes.yaml                       {schema: osprey.facility.fixes/1, fixes: [...]}
+        documents.yaml                   [{id, title?, kind?, system?}]
+        policy.yaml                      {relations?: {precedence?, stated_over_inferred?}}
+    imported/<layer>/                    places, devices, channels, groups, relations and
+                                         models files written by one importer, beside the
+                                         layer's own files (mapping.yaml), which the build
+                                         never reads; a relations.csv marks a relations layer
 
-``records/`` and ``models.yaml`` merge as the layer ``authored``; each directory
-under ``imported/`` is the layer of that name. A layer writes only the fields
-its source states, and never a slot the build computes.
+``records/`` and ``simulation/models.yaml`` merge as the layer ``authored``;
+each directory under ``imported/`` is the layer of that name. A layer writes
+only the fields its source states, and never a slot the build computes.
 
 Every problem this stage finds is collected rather than raised, so ``validate``
 can print all of them; the result lists them in file order.
@@ -34,7 +38,7 @@ from __future__ import annotations
 import datetime
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
@@ -43,18 +47,31 @@ from typing import Any
 import yaml
 
 from osprey_connectors import yaml_loader
-from osprey_facility import PN_LOCAL
+from osprey_facility import PN_LOCAL, source_tree
 from osprey_facility.errors import FacilityBuildError
+from osprey_facility.retired import refuse_retired, refuse_retired_wiring
+from osprey_facility.wiring_records import (
+    INPUTS,
+    channel_entries,
+    is_retired,
+    node_text,
+    record_channels,
+    same_element_quantity,
+    shared_node,
+    wiring_id,
+)
 
 __all__ = [
     "AUTHORED",
     "CLAIM_BASES",
     "CLAIM_WORDS",
+    "COMPUTED_ENTRY_SLOTS",
     "COMPUTED_SLOTS",
     "KEYED_SETS",
     "KIND_CLASS",
     "LAYER_OWN_FILES",
     "RECORD_FILES",
+    "REFUSED_KEYS",
     "RELATIONS_MARK",
     "SET_VALUED_SLOTS",
     "LoadResult",
@@ -67,19 +84,29 @@ __all__ = [
     "keyed_order",
     "load_sources",
     "slot_names",
+    "source_wiring_id",
 ]
 
 #: The layer the hand-edited records merge as.
 AUTHORED = "authored"
 
+
+def _record_slots() -> tuple[Any, ...]:
+    """The slots that each hold one kind of record, in declaration order."""
+    return tuple(row for row in source_tree.slots() if row.record_kind is not None)
+
+
+def _top_files() -> frozenset[str]:
+    """The single-file slots authored directly at the facility root."""
+    return frozenset(
+        source_tree.path(row.name)
+        for row in source_tree.slots()
+        if row.kind == source_tree.FILE and "/" not in source_tree.path(row.name)
+    )
+
+
 #: The record files a layer may write, and the kind each one holds.
-RECORD_FILES: dict[str, str] = {
-    "places.yaml": "place",
-    "devices.yaml": "device",
-    "channels.yaml": "channel",
-    "groups.yaml": "group",
-    "relations.yaml": "relation",
-}
+RECORD_FILES: dict[str, str] = {row.layer_name: row.record_kind for row in _record_slots()}
 
 #: The files a layer keeps for itself under its directory: a layer's own
 #: decisions file is read by that layer's importer, never by the build.
@@ -110,8 +137,6 @@ COMPUTED_SLOTS: dict[str, frozenset[str]] = {
     "wiring": frozenset(
         {
             "direction",
-            "unit",
-            "default",
             "value_range",
             "engine_role",
             "plane",
@@ -121,6 +146,11 @@ COMPUTED_SLOTS: dict[str, frozenset[str]] = {
         }
     ),
 }
+
+#: The slots the build alone writes on a wiring record's channel entry.
+COMPUTED_ENTRY_SLOTS: frozenset[str] = frozenset({"unit", "default", "value_range"})
+#: The schema class of a channel entry, per side of a wiring record.
+_ENTRY_CLASS: dict[str, str] = {"inputs": "WiringInput", "reads": "WiringRead"}
 
 #: The multivalued slots that are sets: compared and written sorted by string form,
 #: except the keyed sets of ``KEYED_SETS``.
@@ -275,19 +305,8 @@ KIND_CLASS: dict[str, str] = {
     "relation": "Relation",
 }
 
-_TOP_FILES = frozenset(
-    {
-        "identity.yaml",
-        "classes.yaml",
-        "signals.yaml",
-        "models.yaml",
-        "limits.yaml",
-        "seeds.yaml",
-        "fixes.yaml",
-        "documents.yaml",
-        "policy.yaml",
-    }
-)
+#: The files authored at the facility root; any other root ``*.yaml`` is a stray.
+_TOP_FILES = _top_files()
 
 _HEADER = re.compile(r"^osprey\.facility\.[a-z_]+/[0-9]+$")
 
@@ -444,6 +463,20 @@ def group_families(value: Any) -> tuple[str, ...]:
     return (str(value),)
 
 
+#: Slots a class kept in ``core.yaml`` under an old name, by class: old name to
+#: the name that replaced it. A source stating one is refused, naming the new one.
+_RETIRED_SLOTS: Mapping[str, Mapping[str, str]] = {
+    "Behaviour": {"nominal": "start", "nominal_file": "start_file"},
+}
+
+#: Keys a class no longer has whose refusal is not a rename: ``validate.py``
+#: refuses each and names what replaced it, so neither the key check nor the
+#: schema check reports them.
+REFUSED_KEYS: Mapping[str, frozenset[str]] = {
+    "Scenario": frozenset({"faults", "stopped_servers", "start", "start_on"}),
+}
+
+
 @cache
 def slot_names(class_name: str) -> frozenset[str]:
     """The slot names ``core.yaml`` declares for one class.
@@ -465,9 +498,10 @@ class SourceRecord:
     Attributes:
         kind: ``place``, ``device``, ``channel``, ``group``, ``relation``, ``model``
             or ``wiring``.
-        id: The record's id; a model's name; a wiring record's ``<model>/<address>``.
+        id: The record's id; a model's name; a wiring record's
+            ``<model>/<node>/<quantity>`` (:func:`~osprey_facility.wiring_records.wiring_id`).
         layer: The layer that wrote it.
-        file: The file it came from, relative to ``data/facility/``.
+        file: The file it came from, relative to ``facility/``.
         fields: The slots the layer states, without the id and, for a model,
             without its wiring.
         basis: What the stated fields rest on: ``inferred`` when the record says
@@ -493,12 +527,12 @@ class Sources:
         classes: ``classes.yaml``'s records, in file order.
         signals: ``signals.yaml``'s records, in file order.
         records: Every layer's records, ordered by layer, file and position.
-        seeds: ``seeds.yaml``, address to seed record.
+        seeds: ``behaviours.yaml``, address to behaviour record.
         limits: ``limits.yaml`` without its header, or ``None`` when absent or
             holding nothing but a header or comments (limits are opt-in).
-        scenarios: One record per ``scenarios/<name>.yaml``, with its ``name``,
+        scenarios: One record per ``simulation/scenarios/<name>.yaml``, with its ``name``,
             sorted by name.
-        measurement: ``measurement/<model>.yaml``, model name to its record.
+        measurement: ``simulation/measurement/<model>.yaml``, model name to its record.
         fixes: ``fixes.yaml``'s document as parsed, or ``None`` when absent.
         documents: ``documents.yaml``'s records, in file order.
         policy: ``policy.yaml`` without its header, or ``None`` when absent or
@@ -506,6 +540,11 @@ class Sources:
             against the declared document kinds; never written into the facility file.
         relations_layers: The imported layers whose directory holds
             ``relations.csv``, the relations importer's mark.
+        channel_nodes: The ``on`` each channel states, by address, as the
+            layers and the fixes state it; what a wiring record that states no
+            ``on`` takes its node from.
+        unplaced_wiring: Each wiring record no node was found for, by id, with
+            the reason; its id carries its first channel in the node's place.
     """
 
     identity: dict[str, Any] | None = None
@@ -520,6 +559,8 @@ class Sources:
     documents: list[dict[str, Any]] = field(default_factory=list)
     policy: dict[str, Any] | None = None
     relations_layers: frozenset[str] = frozenset()
+    channel_nodes: dict[str, Any] = field(default_factory=dict)
+    unplaced_wiring: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -544,12 +585,70 @@ def load_sources(facility_dir: Path) -> LoadResult:
     for case) and ``layer-duplicate`` (one layer stating an id twice).
 
     Args:
-        facility_dir: The ``data/facility`` directory.
+        facility_dir: The ``facility`` directory.
 
     Returns:
         The sources and every stop found.
+
+    Raises:
+        RetiredLayoutRefused: The directory still holds a source at a
+            retired path; nothing is read.
+        RetiredWiringRefused: A models file or a wiring fix still states
+            wiring one record per address; nothing is read.
     """
-    return _Reader(facility_dir).read()
+    refuse_retired(facility_dir)
+    reader = _Reader(facility_dir)
+    result = reader.read()
+    refuse_retired_wiring(facility_dir, sorted(reader.retired_wiring))
+    return result
+
+
+def _channel_nodes(records: Iterable[SourceRecord], fixes: Any) -> dict[str, Any]:
+    """The ``on`` each channel states, by address.
+
+    A fix that sets or adds a channel's ``on`` stands over what the layers
+    state; among layers, the first that states one.
+
+    Args:
+        records: The records the layers state.
+        fixes: ``fixes.yaml``'s document as parsed, or ``None``.
+    """
+    nodes: dict[str, Any] = {}
+    for record in records:
+        if record.kind == "channel" and "on" in record.fields:
+            nodes.setdefault(record.id, record.fields["on"])
+    entries = fixes.get("fixes") if isinstance(fixes, dict) else None
+    for fix in entries if isinstance(entries, list) else []:
+        if not isinstance(fix, dict) or fix.get("kind") != "channel":
+            continue
+        stated = fix.get("fields") if fix.get("op") == "set" else fix.get("record")
+        if isinstance(stated, dict) and "on" in stated and isinstance(fix.get("id"), str):
+            nodes[fix["id"]] = stated["on"]
+    return nodes
+
+
+def source_wiring_id(
+    model: str, record: Mapping[str, Any], nodes: Mapping[str, Any]
+) -> tuple[str, str | None]:
+    """The id of a wiring record as a source states it, and why it has no node.
+
+    Args:
+        model: The model the record belongs to.
+        record: The record's fields.
+        nodes: :func:`_channel_nodes`.
+
+    Returns:
+        ``(id, None)``, or for a record with no node ``(id, reason)``: the id
+        then carries the record's first channel in the node's place.
+    """
+    on, reason = shared_node(record, nodes)
+    node = node_text(on)
+    if node is None:
+        channels = record_channels(record)
+        return wiring_id(model, channels[0] if channels else "-", record), (
+            reason or "`on` names no one device or place"
+        )
+    return wiring_id(model, node, record), None
 
 
 def facility_signals(facility_dir: Path) -> list[dict[str, Any]]:
@@ -559,7 +658,7 @@ def facility_signals(facility_dir: Path) -> list[dict[str, Any]]:
     import). A row the build refuses is left out; ``osprey build`` reports it.
 
     Args:
-        facility_dir: The ``data/facility`` directory.
+        facility_dir: The ``facility`` directory.
 
     Returns:
         The accepted ``signals.yaml`` rows, in file order; none when the file or
@@ -576,29 +675,42 @@ class _Reader:
         self.root = root
         self.sources = Sources()
         self.errors: list[FacilityBuildError] = []
+        #: Each wiring entry read, as (model, layer, file, entry), in read order;
+        #: its id waits for every layer's channels and the fixes.
+        self._wiring: list[tuple[str, str, str, dict[str, Any]]] = []
+        #: The files that state wiring one record per address.
+        self.retired_wiring: set[str] = set()
 
     def read(self) -> LoadResult:
         root = self.root
         if not root.is_dir():
             return LoadResult(self.sources, self.errors)
+        top_files = _top_files()
         for path in sorted(root.glob("*.yaml")):
-            if path.name not in _TOP_FILES:
+            if path.name not in top_files:
                 self._path_error(path.name, "is not a facility source file", "remove or rename it")
         self._read_identity()
         self._read_classes()
         self._read_signals()
-        self._read_layer(AUTHORED, root / "records", root / "models.yaml")
-        imported = root / "imported"
+        self._read_authored()
+        imported = root / source_tree.layer_root()
         if imported.is_dir():
             for layer_dir in sorted(p for p in imported.iterdir() if p.is_dir()):
-                self._read_imported(layer_dir)
+                self._read_imported(layer_dir.name)
         self._read_seeds()
         self._read_limits()
         self._read_scenarios()
         self._read_measurement()
-        fixes = self._parse(root / "fixes.yaml")
+        fixes = self._parse(self._slot_file("fixes"))
         if fixes is not _ABSENT:
             self.sources.fixes = fixes
+            held = fixes.get("fixes") if isinstance(fixes, dict) else None
+            for fix in held if isinstance(held, list) else []:
+                if isinstance(fix, dict) and fix.get("kind") == "wiring":
+                    stated = fix.get("fields") if fix.get("op") == "set" else fix.get("record")
+                    if is_retired(stated):
+                        self.retired_wiring.add(self._rel(self._slot_file("fixes")))
+        self._read_wiring()
         self._read_documents()
         self._read_policy()
         self._check_duplicates()
@@ -609,6 +721,9 @@ class _Reader:
 
     def _rel(self, path: Path) -> str:
         return path.relative_to(self.root).as_posix()
+
+    def _slot_file(self, name: str) -> Path:
+        return self.root / source_tree.path(name)
 
     def _parse(self, path: Path) -> Any:
         if not path.is_file():
@@ -655,21 +770,22 @@ class _Reader:
         return {k: v for k, v in data.items() if k != "schema"}
 
     def _read_identity(self) -> None:
-        data = self._mapping(self.root / "identity.yaml")
+        rel = source_tree.path("identity")
+        data = self._mapping(self.root / rel)
         if data is None:
             return
-        self._check_keys(data, "Identity", (), "path", "identity.yaml", "identity.yaml")
+        self._check_keys(data, "Identity", (), "path", rel, rel)
         code = data.get("code")
         if code is not None and not (isinstance(code, str) and PN_LOCAL.fullmatch(code)):
             self._path_error(
-                "identity.yaml.code",
+                f"{rel}.code",
                 f"code {code!r} does not match [A-Za-z_][A-Za-z0-9_]*",
                 "rename the code",
             )
         self.sources.identity = data
 
     def _read_classes(self) -> None:
-        rel = "classes.yaml"
+        rel = source_tree.path("classes")
         rows = self._list(self.root / rel)
         for index, row in enumerate(rows or []):
             if not isinstance(row, dict):
@@ -681,7 +797,7 @@ class _Reader:
     def _read_signals(self) -> None:
         from osprey_facility.validate import signal_roles
 
-        rel = "signals.yaml"
+        rel = source_tree.path("signals")
         built_in = signal_roles()
         declared: dict[str, str] = {}
         for index, row in enumerate(self._list(self.root / rel) or []):
@@ -708,8 +824,8 @@ class _Reader:
             declared[name] = where
             self.sources.signals.append(row)
 
-    def _read_imported(self, layer_dir: Path) -> None:
-        layer = layer_dir.name
+    def _read_imported(self, layer: str) -> None:
+        layer_dir = self.root / source_tree.layer_dir(layer)
         if layer == AUTHORED:
             self._path_error(
                 self._rel(layer_dir),
@@ -717,24 +833,35 @@ class _Reader:
                 "move the authored records to records/",
             )
             return
+        record_files = {
+            row.record_kind: self.root / source_tree.layer_entry(layer, row.name)
+            for row in _record_slots()
+        }
+        models_file = self.root / source_tree.layer_entry(layer, "models")
+        layer_files = {*record_files.values(), models_file}
         for path in sorted(layer_dir.glob("*.yaml")):
             if path.name in LAYER_OWN_FILES:
                 continue
-            if path.name not in RECORD_FILES and path.name != "models.yaml":
+            if path not in layer_files:
                 self._path_error(self._rel(path), "is not a layer file", "remove or rename it")
-        if (layer_dir / RELATIONS_MARK).is_file():
+        if (self.root / source_tree.layer_dir(layer, RELATIONS_MARK)).is_file():
             self.sources.relations_layers |= {layer}
-        self._read_layer(layer, layer_dir, layer_dir / "models.yaml")
+        self._read_layer(layer, record_files, models_file)
 
-    def _read_layer(self, layer: str, records_dir: Path, models_file: Path) -> None:
-        if layer == AUTHORED and records_dir.is_dir():
+    def _read_authored(self) -> None:
+        record_files = {row.record_kind: self._slot_file(row.name) for row in _record_slots()}
+        records_dir = self._slot_file("records")
+        if records_dir.is_dir():
+            authored = set(record_files.values())
             for path in sorted(records_dir.glob("*.yaml")):
-                if path.name not in RECORD_FILES:
+                if path not in authored:
                     self._path_error(
                         self._rel(path), "is not a records file", "remove or rename it"
                     )
-        for name, kind in sorted(RECORD_FILES.items()):
-            path = records_dir / name
+        self._read_layer(AUTHORED, record_files, self._slot_file("models"))
+
+    def _read_layer(self, layer: str, record_files: Mapping[str, Path], models_file: Path) -> None:
+        for kind, path in sorted(record_files.items(), key=lambda item: item[1].name):
             rows = self._list(path)
             for index, row in enumerate(rows or []):
                 self._read_record(layer, kind, self._rel(path), index, row)
@@ -742,6 +869,9 @@ class _Reader:
         if rows is not None:
             rel = self._rel(models_file)
             for index, row in enumerate(rows):
+                wiring = row.get("wiring") if isinstance(row, dict) else None
+                if any(is_retired(entry) for entry in (wiring if isinstance(wiring, list) else [])):
+                    self.retired_wiring.add(rel)
                 self._read_model(layer, rel, index, row)
 
     def _record_id(self, row: Any, key: str, rel: str, index: int) -> str | None:
@@ -762,6 +892,9 @@ class _Reader:
         words = CLAIM_WORDS.get(kind, ())
         stated = {k: v for k, v in row.items() if k not in words}
         self._check_keys(stated, KIND_CLASS[kind], COMPUTED_SLOTS[kind], kind, rid, rel)
+        behaviour = stated.get("simulation")
+        if kind == "channel" and isinstance(behaviour, dict):
+            self._check_retired(behaviour, "Behaviour", kind, rid, rel)
         if kind == "channel":
             on = row.get("on")
             if isinstance(on, dict) and "device" in on and "place" in on:
@@ -849,11 +982,28 @@ class _Reader:
             self._path_error(f"{rel}.{index}.wiring", "is not a list", "write it as a list")
             return
         for position, entry in enumerate(wiring):
-            where = f"{rel}.{index}.wiring.{position}"
-            address = self._record_id(entry, "address", where.rsplit(".", 1)[0], position)
-            if address is None:
+            if not isinstance(entry, dict):
+                self._path_error(
+                    f"{rel}.{index}.wiring.{position}", "is not a mapping", "write it as a mapping"
+                )
                 continue
-            wid = f"{name}/{address}"
+            self._wiring.append((name, layer, rel, entry))
+
+    def _read_wiring(self) -> None:
+        """Give every wiring entry read its id and add it to the records.
+
+        A record's node is its own ``on``, else the node its channels share,
+        as every layer and the fixes state the channels. A record with no
+        node keeps its first channel in the node's place and is listed in
+        ``sources.unplaced_wiring``; a later stage reports it.
+        """
+        self.sources.channel_nodes = nodes = _channel_nodes(
+            self.sources.records, self.sources.fixes
+        )
+        for model, layer, rel, entry in self._wiring:
+            wid, reason = source_wiring_id(model, entry, nodes)
+            if reason is not None:
+                self.sources.unplaced_wiring[wid] = reason
             stated = entry.get("id")
             if stated is not None and stated != wid:
                 self._error(
@@ -861,25 +1011,29 @@ class _Reader:
                     "wiring",
                     wid,
                     rel,
-                    f"`id` {stated!r} is not <model>/<address>",
+                    f"`id` {stated!r} is not the record's id",
                     f"remove `id` or write {wid}",
                 )
             self._check_keys(entry, "Wiring", COMPUTED_SLOTS["wiring"], "wiring", wid, rel)
+            for side, _position, channel in channel_entries(entry):
+                self._check_keys(
+                    channel, _ENTRY_CLASS[side], COMPUTED_ENTRY_SLOTS, "wiring", wid, rel
+                )
             fields = {k: v for k, v in entry.items() if k != "id"}
             self.sources.records.append(SourceRecord("wiring", wid, layer, rel, fields))
 
     def _read_seeds(self) -> None:
-        rel = "seeds.yaml"
+        rel = source_tree.path("behaviours")
         data = self._mapping(self.root / rel)
         for address, seed in sorted((data or {}).items(), key=lambda item: str(item[0])):
             if not isinstance(seed, dict):
                 self._path_error(f"{rel}.{address}", "is not a mapping", "write it as a mapping")
                 continue
-            self._check_keys(seed, "Seed", (), "channel", str(address), rel)
+            self._check_keys(seed, "Behaviour", (), "channel", str(address), rel)
             self.sources.seeds[str(address)] = seed
 
     def _read_limits(self) -> None:
-        rel = "limits.yaml"
+        rel = source_tree.path("limits")
         data = self._mapping(self.root / rel)
         if not data:
             return
@@ -891,7 +1045,7 @@ class _Reader:
         self.sources.limits = data
 
     def _read_documents(self) -> None:
-        rel = "documents.yaml"
+        rel = source_tree.path("documents")
         rows = self._list(self.root / rel)
         first: dict[str, int] = {}
         for index, row in enumerate(rows or []):
@@ -915,7 +1069,7 @@ class _Reader:
     def _read_policy(self) -> None:
         from osprey_facility.validate import relation_types
 
-        rel = "policy.yaml"
+        rel = source_tree.path("policy")
         data = self._mapping(self.root / rel)
         if not data:
             return
@@ -959,6 +1113,7 @@ class _Reader:
         declared = {
             row["kind"] for row in self.sources.documents if isinstance(row.get("kind"), str)
         }
+        documents = source_tree.path("documents")
         seen: set[str] = set()
         for index, kind in enumerate(kinds):
             if not isinstance(kind, str) or not kind.strip():
@@ -972,14 +1127,14 @@ class _Reader:
             elif not self.sources.documents:
                 self._path_error(
                     where,
-                    f"lists `{kind}`, but no documents.yaml declares documents",
-                    f"declare a document of kind `{kind}` in documents.yaml or remove `{kind}`",
+                    f"lists `{kind}`, but no {documents} declares documents",
+                    f"declare a document of kind `{kind}` in {documents} or remove `{kind}`",
                 )
             elif kind not in declared:
                 self._path_error(
                     where,
-                    f"lists `{kind}`, which no document in documents.yaml has as its kind",
-                    f"declare a document of kind `{kind}` in documents.yaml or remove `{kind}`",
+                    f"lists `{kind}`, which no document in {documents} has as its kind",
+                    f"declare a document of kind `{kind}` in {documents} or remove `{kind}`",
                 )
             if isinstance(kind, str):
                 seen.add(kind)
@@ -998,10 +1153,9 @@ class _Reader:
                 self._path_error(where, f"unknown key `{key}`", f"remove `{key}` from {where}")
 
     def _read_scenarios(self) -> None:
-        folder = self.root / "scenarios"
-        if not folder.is_dir():
+        if not self._slot_file("scenarios").is_dir():
             return
-        for path in sorted(folder.glob("*.yaml")):
+        for path in sorted(self.root.glob(source_tree.keyed_file("scenarios", "*"))):
             data = self._mapping(path)
             if data is None:
                 continue
@@ -1015,10 +1169,9 @@ class _Reader:
             self.sources.scenarios.append({**data, "name": path.stem})
 
     def _read_measurement(self) -> None:
-        folder = self.root / "measurement"
-        if not folder.is_dir():
+        if not self._slot_file("measurement").is_dir():
             return
-        for path in sorted(folder.glob("*.yaml")):
+        for path in sorted(self.root.glob(source_tree.keyed_file("measurement", "*"))):
             data = self._mapping(path)
             if data is None:
                 continue
@@ -1026,6 +1179,26 @@ class _Reader:
             self.sources.measurement[path.stem] = data
 
     # --- checks -------------------------------------------------------------
+
+    def _check_retired(
+        self,
+        row: Mapping[str, Any],
+        class_name: str,
+        record_kind: str,
+        record_id: str,
+        rel: str,
+    ) -> None:
+        """Refuse each slot of ``row`` that ``class_name`` keeps under an old name."""
+        for key, new in _RETIRED_SLOTS.get(class_name, {}).items():
+            if key in row:
+                self._error(
+                    "source-invalid",
+                    record_kind,
+                    record_id,
+                    rel,
+                    f"`{key}` is now `{new}`",
+                    f"rename `{key}` to `{new}` in {rel}",
+                )
 
     def _check_keys(
         self,
@@ -1037,7 +1210,12 @@ class _Reader:
         rel: str,
     ) -> None:
         allowed = slot_names(class_name)
+        retired = _RETIRED_SLOTS.get(class_name, {})
+        refused = REFUSED_KEYS.get(class_name, frozenset())
+        self._check_retired(row, class_name, record_kind, record_id, rel)
         for key in row:
+            if key in retired or key in refused:
+                continue
             if key in computed:
                 self._error(
                     "source-invalid",
@@ -1068,6 +1246,21 @@ class _Reader:
             if key in reported:
                 continue
             reported.add(key)
+            if (
+                record.kind == "wiring"
+                and record.fields.get(INPUTS)
+                and first[key].fields.get(INPUTS)
+                and (quantity := same_element_quantity(record.fields, first[key].fields))
+            ):
+                self._error(
+                    "wiring-conflict",
+                    record.kind,
+                    record.id,
+                    (first[key].file, record.file),
+                    f"two records on one node write {quantity}: two records write one quantity",
+                    "state one record with the setpoints of both under `inputs`, or keep one",
+                )
+                continue
             self._error(
                 "layer-duplicate",
                 record.kind,
@@ -1076,6 +1269,7 @@ class _Reader:
                 f"layer {record.layer} states it twice ({first[key].file}, {record.file})",
                 f"keep one record per id in layer {record.layer}",
             )
+        seeds = source_tree.path("behaviours")
         for address, _seed in sorted(self.sources.seeds.items()):
             key = (AUTHORED, "channel", address)
             if key in first and "simulation" in first[key].fields:
@@ -1083,13 +1277,13 @@ class _Reader:
                     "layer-duplicate",
                     "channel",
                     address,
-                    (first[key].file, "seeds.yaml"),
-                    f"layer {AUTHORED} states `simulation` twice ({first[key].file}, seeds.yaml)",
-                    "keep the seed in seeds.yaml only",
+                    (first[key].file, seeds),
+                    f"layer {AUTHORED} states `simulation` twice ({first[key].file}, {seeds})",
+                    f"keep the seed in {seeds} only",
                 )
         for model in sorted(self.sources.measurement):
             key = (AUTHORED, "model", model)
-            rel = f"measurement/{model}.yaml"
+            rel = source_tree.keyed_file("measurement", model)
             if key in first and "measurement" in first[key].fields:
                 self._error(
                     "layer-duplicate",

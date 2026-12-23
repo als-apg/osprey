@@ -438,6 +438,9 @@ class ControlContextOwnerTask:
         self._task: asyncio.Task[None] | None = None
         self._follows: Any = _Unobserved
         self._signatures: tuple[Any, ...] | None = None
+        #: Whether this process has asked for the login's start. Once per open:
+        #: a refused start is asked again by the next process that owns the record.
+        self._start_asked = False
 
     @property
     def identity(self) -> Owner:
@@ -487,6 +490,9 @@ class ControlContextOwnerTask:
         follows = await self._owner.mutate_record(self._claim_or_follow, verify_owner=False)
         self._publish(follows)
         if follows is None:
+            if not self._start_asked:
+                self._start_asked = True
+                await asyncio.to_thread(self._ask_login_start)
             await self._consume_one_request()
         await self._push_if_moved()
 
@@ -503,7 +509,9 @@ class ControlContextOwnerTask:
         the file over changes who may write it, and nothing else of a record
         somebody has switched. A record nobody has switched follows the
         deployment's baseline; every applied switch mints ``generation + 1``,
-        so generation 0 is a claim and never a switch. A record that is
+        so generation 0 is a claim and never a switch. A switched record on a
+        target this deployment was rebuilt without moves to the baseline too
+        (:func:`~osprey_connectors.control_context.claimed`). A record that is
         absent — which is also what an unparseable one reads as — starts a
         fresh one, at the deployment's baseline, generation 0, narrowing
         nothing.
@@ -519,7 +527,7 @@ class ControlContextOwnerTask:
             return Mutation(
                 record=ControlContext(target=self._baseline(), generation=0), result=None
             )
-        return Mutation(record=claimed(record, self._baseline()), result=None)
+        return Mutation(record=claimed(record, self._baseline(), self._targets()), result=None)
 
     def _publish(self, follows: Owner | None) -> None:
         """Say on ``app.state`` what this terminal may do with the record.
@@ -566,12 +574,36 @@ class ControlContextOwnerTask:
         import, and the controls-server package is a heavier dependency than a
         record writer should carry.
         """
-        from osprey.mcp_server.control_system.connector_host_manager import baseline_target
+        from osprey.mcp_server.control_system.connector_host_manager import default_target
 
         config = self._rendered_config()
         if config is UNREADABLE:
             raise ValueError(unreadable_config_refusal(self._config_path() or ""))
-        return baseline_target(config)
+        return default_target(config)
+
+    def _targets(self) -> list[str]:
+        """The targets this deployment's own config configures; raises as :meth:`_baseline` does."""
+        from osprey.mcp_server.control_system.connector_host_manager import configured_targets
+
+        config = self._rendered_config()
+        if config is UNREADABLE:
+            raise ValueError(unreadable_config_refusal(self._config_path() or ""))
+        return configured_targets(config)
+
+    def _ask_login_start(self) -> None:
+        """File the login's start as a switch request, on the first tick this terminal owns the record.
+
+        :func:`~osprey.mcp_server.control_system.login_start.request_login_start`
+        decides whether there is one to file; the request half below answers it
+        through the switch gate like any other. An unreadable render asks for
+        nothing. All disk work, so it runs in a worker thread.
+        """
+        from osprey.mcp_server.control_system.login_start import request_login_start
+
+        config = self._rendered_config()
+        if config is UNREADABLE:
+            return
+        request_login_start(read_record(), config)
 
     # -- answering a switch request ----------------------------------------
 

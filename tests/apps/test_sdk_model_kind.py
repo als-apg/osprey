@@ -55,7 +55,7 @@ def test_a_positional_call_without_a_kind_runs_the_orbit_request(ring, monkeypat
 
     request = model_request.resolve_model_request(RING, None, render_root=ring)
     assert request.kind == "orbit"
-    assert seen["argv"] == [sys.executable, "-c", model_request.child_script(request)]
+    assert seen["argv"] == [sys.executable, "-c", model_request.child_script(request, timeout_s=9)]
     assert result.matrix == [[1.5]]
 
 
@@ -66,7 +66,11 @@ def test_the_trajectory_kind_reaches_the_child(ring, monkeypatch):
     result = sdk.model_response_matrix(RING, render_root=ring, kind="trajectory")
 
     request = model_request.resolve_model_request(RING, None, render_root=ring, kind="trajectory")
-    assert seen["argv"] == [sys.executable, "-c", model_request.child_script(request)]
+    assert seen["argv"] == [
+        sys.executable,
+        "-c",
+        model_request.child_script(request, timeout_s=120),
+    ]
     assert '"kind": "trajectory"' in seen["argv"][2]
     assert result.columns == ["COR_1:X:SP"]
 

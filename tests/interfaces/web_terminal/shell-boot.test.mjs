@@ -133,7 +133,7 @@ describe('progress', () => {
     (name) => `${window.location.origin}/static/${name}`
   );
   const bar = () => /** @type {HTMLElement} */ (document.querySelector('[data-boot-bar]'));
-  const filled = () => bar().style.getPropertyValue('--boot-progress');
+  const filled = () => bar().style.getPropertyValue('--osprey-loading-progress');
 
   /** Name FILES as the page's modules; returns how the browser reports arrivals. */
   function nameFiles() {

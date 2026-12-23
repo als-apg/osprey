@@ -10,9 +10,9 @@ This module is the host's half of the producer split the lane axis is built on:
 
 * each **bridge** publishes what it statically is — its lane key and the target
   that lane serves (``queue_backend.resolve_lane_identity``). It cannot do more:
-  the deployment's target lives in the control-context record on the host,
+  this login's target lives in the control-context record on the host,
   outside every bridge container's filesystem;
-* the **host** — here — compares that against the deployment's target, which it
+* the **host** — here — compares that against this login's target, which it
   alone can see, and composes the *active/inactive* view: the active lane is
   the lane whose target equals the deployment's.
 
@@ -27,7 +27,7 @@ The branch point is the LANE COUNT, and it is the only one:
   so the refusal and the routing decision are the same computed fact rather than
   two rules that could drift.
 * **Two lanes.** The switch is no longer a refusal but an address: the operation
-  is routed to the lane serving the deployment's target, and refused only when no
+  is routed to the lane serving this login's target, and refused only when no
   single lane serves it — a config that renders two lanes for the same target,
   or an ambiguity — which fails closed for the same reason a wrong-machine write
   is unrecoverable.
@@ -76,14 +76,14 @@ class Lane:
     Attributes:
         key: The lane's ``services.<lane>`` key — ``bluesky``, ``bluesky_va`` or
             ``bluesky_live``. This is the lane id every surface names it by.
-        target: One of :data:`~osprey_connectors.types.CONTROL_TARGETS`. Declared by
-            the lane's own config block on a two-lane deployment; the deployment
-            baseline on a single-lane one, whose block has never had a reason to
-            name a target.
+        target: One of :data:`~osprey_connectors.types.CONTROL_TARGETS`, the
+            machine the lane's compose wiring reaches, as the build declares it
+            in the lane's own config block; ``None`` when the block declares
+            none, so the machine its worker would reach is not known.
     """
 
     key: str
-    target: str
+    target: str | None
 
 
 @dataclass(frozen=True)
@@ -93,12 +93,12 @@ class LaneSituation:
     Attributes:
         lanes: The rendered lanes, in render order. Never empty — lane 1 always
             exists, including when the config cannot be read at all.
-        active: The lane serving the deployment's target, or ``None`` when no
+        active: The lane serving this login's target, or ``None`` when no
             single lane does. ``None`` is the refusal case on BOTH deployment
             shapes: on a single-lane deployment it means the deployment is
             switched away from the only lane there is, and on a two-lane one it
             means the
-            rendered lanes do not cover the deployment's target unambiguously.
+            rendered lanes do not cover this login's target unambiguously.
         target_situation: The session/baseline pair the active lane was resolved
             against, kept so a caller renders its refusal from the same facts
             rather than resolving them a second time.
@@ -119,9 +119,9 @@ class LaneSituation:
         return self.target_situation.control_target
 
     @property
-    def baseline_target(self) -> str:
+    def default_target(self) -> str:
         """The control target this deployment's config declares."""
-        return self.target_situation.baseline_target
+        return self.target_situation.default_target
 
     @property
     def lane_keys(self) -> tuple[str, ...]:
@@ -136,20 +136,17 @@ class LaneSituation:
         return None
 
 
-def discover_lanes(baseline_target: str) -> tuple[Lane, ...]:
+def discover_lanes() -> tuple[Lane, ...]:
     """Every plan lane this deployment renders, with the target each serves.
 
-    A lane's target comes from its own ``services.<lane>.target`` key, which is
-    written only on a two-lane deploy. A lane without one gets *baseline_target*
-    — the same fallback the bridge applies to its own record
-    (``queue_backend.resolve_lane_identity``), so host and bridge answer "which
-    target does this lane serve" identically.
+    A lane's target comes from its own ``services.<lane>.target`` key, which the
+    build writes from the machine the lane's compose wiring reaches. A lane
+    without one is given no target: the session's default target is not the
+    machine its worker reaches, and naming it would tell the agent a plan runs
+    where it does not.
 
     Never raises: an unreadable config yields the single-lane answer rather than
     a half-built lane set.
-
-    :param baseline_target: The deployment baseline, one of
-        :data:`~osprey_connectors.types.CONTROL_TARGETS`.
     """
     try:
         from osprey_connectors.workspace import load_osprey_config
@@ -164,7 +161,7 @@ def discover_lanes(baseline_target: str) -> tuple[Lane, ...]:
     lanes: list[Lane] = []
     for key in discover_lane_keys(config):
         target = lane_declared_target(key, config)
-        lanes.append(Lane(key=key, target=target or baseline_target))
+        lanes.append(Lane(key=key, target=target))
     return tuple(lanes)
 
 
@@ -176,7 +173,7 @@ def resolve_lane_situation() -> LaneSituation:
     which is the direction that keeps a deployment that never switches (today,
     nearly all of them) behaving exactly as it always has.
 
-    The active lane is the lane whose target equals the deployment's target, and it
+    The active lane is the lane whose target equals this login's target, and it
     is deliberately resolved by an EXACT match on exactly one lane: zero matches
     (no rendered lane serves where the deployment is pointed) and more than one
     (two lanes rendered for the same target) are both "no answer", and no answer
@@ -184,7 +181,7 @@ def resolve_lane_situation() -> LaneSituation:
     plan would run on.
     """
     situation = target_banner.resolve_target_situation()
-    lanes = discover_lanes(situation.baseline_target)
+    lanes = discover_lanes()
     matches = [lane for lane in lanes if lane.target == situation.control_target]
     if len(matches) != 1:
         if matches:
@@ -207,7 +204,7 @@ def compose_lane_capability(capability: object, *, active: bool) -> dict:
     reads the capability shape gains a field rather than losing one.
 
     :param capability: The ``capability`` object from a lane's ``/health``.
-    :param active: Whether this lane serves the deployment's target.
+    :param active: Whether this lane serves this login's target.
     """
     composed = dict(capability) if isinstance(capability, dict) else {}
     composed["active"] = active

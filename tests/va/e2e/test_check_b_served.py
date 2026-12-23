@@ -52,7 +52,10 @@ from typing import Any
 
 import pytest
 
+from osprey import repo_layout
+from osprey_facility import source_tree
 from osprey_facility_tests._mml_trees import exports_taking
+from tests._guarded_run import measure_hold
 from tests.va._collection import assert_module_collected
 from tests.va._still import assert_readings_still
 from tests.va.e2e import _guarded_measure as gm
@@ -107,7 +110,8 @@ class Served:
 
 def _measured_model(repo: Path) -> str:
     """The one model the deployment's measurement files name."""
-    files = sorted((repo / "data" / "facility" / "measurement").glob("*.yaml"))
+    measurements = repo / repo_layout.entry("facility").path / source_tree.path("measurement")
+    files = sorted(measurements.glob("*.yaml"))
     assert len(files) == 1, f"expected one measured model, found {[f.name for f in files]}"
     return files[0].stem
 
@@ -182,8 +186,9 @@ async def _replicate(
     """Take the same measurement on a replica of the served machine; its file and answer.
 
     The tool resolves the same arguments against the same render and renders
-    the same script; the script runs here, in one guarded run, against a
-    composite over the view the container serves, from its start values.
+    the same script; the script runs here, under the run lock the wrapper
+    holds for ``pyaml_measure``, against a composite over the view the
+    container serves, from its start values.
     """
     from osprey.mcp_server.python_executor.executor import ExecutionResult
     from osprey.mcp_server.python_executor.tools import pyaml_measure as tool
@@ -202,7 +207,9 @@ async def _replicate(
         folder = scratch / f"replica-{uuid.uuid4().hex[:8]}"
         folder.mkdir(parents=True)
         out, err = io.StringIO(), io.StringIO()
-        with redirect_stdout(out), redirect_stderr(err):
+        # The run lock as the sandbox wrapper holds it for this tool: without
+        # it the script's pyAML run refuses to open.
+        with measure_hold(tool=kwargs["tool"]), redirect_stdout(out), redirect_stderr(err):
             exec(compile(kwargs["code"], "pyaml_measure", "exec"), {"_execution_dir": str(folder)})
         result = ExecutionResult(
             success=True,

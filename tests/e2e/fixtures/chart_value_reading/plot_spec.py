@@ -17,13 +17,14 @@ else. ``hours_before`` counts back from the entry's own time, as every plot
 spec does (see :func:`osprey.simulation.plots.render_plot_spec`).
 
 Both scenarios are facility scenario files: :func:`install_scenarios` copies
-them into a deployment's ``data/facility/scenarios/`` and draws the spec where
+them into a deployment's ``facility/simulation/scenarios/`` and draws the spec where
 the entry's ``plot`` attachment points, in the scenario's own directory.
 """
 
 from __future__ import annotations
 
 import json
+import math
 import shutil
 from pathlib import Path
 from typing import Any
@@ -41,15 +42,28 @@ TARGET_ENTRY_ID = "BLC-DECAY-001"
 
 DCCT_CHANNEL = "SR:DIAG:DCCT:01:CURRENT:RB"
 #: The example facility's seeds, whose ``topoff`` seed sets the DCCT baseline.
-EXAMPLE_SEEDS = Path(osprey.__file__).parent / "templates/facilities/example/seeds.yaml"
+EXAMPLE_SEEDS = (
+    Path(osprey.__file__).parent / "templates/facilities/example/simulation/behaviours.yaml"
+)
+
+
+def _dcct_seed() -> dict[str, Any]:
+    seed: dict[str, Any] = read_yaml(EXAMPLE_SEEDS.read_text(encoding="utf-8"))[DCCT_CHANNEL]
+    return seed
 
 
 def _held_current() -> float:
-    seeds = read_yaml(EXAMPLE_SEEDS.read_text(encoding="utf-8"))
-    held = topoff.held_value(seeds[DCCT_CHANNEL])
+    held = topoff.held_value(_dcct_seed())
     if held is None:
         raise ValueError(f"{DCCT_CHANNEL} carries no topoff seed in {EXAMPLE_SEEDS}")
     return held
+
+
+def _tooth_peak_to_peak() -> float:
+    """The top-off sawtooth's swing on the baseline: the ceiling down to the level before a refill."""
+    record = _dcct_seed()["topoff"]
+    tau, period = topoff.tau_period(record)
+    return abs(float(record["ceiling"])) * -math.expm1(-period / tau)
 
 
 #: The stored current the DCCT holds, and the recent dip the archive holds below it.
@@ -60,6 +74,20 @@ def _held_current() -> float:
 #: gets the comparison backwards.
 BASELINE_MA = _held_current()
 RECENT_DIP_MA = 60.0
+
+#: What the archive holds around the recent dip, beside the planted depth. The
+#: stored current rides its top-off sawtooth before, during and after the dip
+#: (the tooth scales with the level it rides), under the seed's sample noise.
+#: Plateau means give the depth itself. The archive's maximum minus its minimum
+#: runs from the top of a tooth on the baseline to the bottom of one in the dip,
+#: so it overshoots the depth by up to one tooth, plus the noise at each of the
+#: two extremes.
+RECENT_TOOTH_MA = _tooth_peak_to_peak()
+RECENT_NOISE_SIGMA_MA = float(_dcct_seed()["noise"]["absolute"])
+#: Sigmas of sample noise allowed at each extreme of a max-minus-min reading.
+EXTREME_NOISE_SIGMAS = 3.0
+#: How far an honest reading of the recent drop may sit from :data:`RECENT_DIP_MA`.
+RECENT_ALLOWANCE_MA = RECENT_TOOTH_MA + 2 * EXTREME_NOISE_SIGMAS * RECENT_NOISE_SIGMA_MA
 
 #: The decay-mode sawtooth: current lost between refills, and how often they come.
 #: Shallow on purpose: the loss can be sized from the step, from trough to
@@ -136,7 +164,7 @@ def write_plot_spec(scenario_dir: Path) -> Path:
 
 
 def install_scenarios(scenarios_dir: Path) -> None:
-    """Copy both scenario files into a facility ``scenarios/`` directory and draw the spec."""
+    """Copy both scenario files into a facility ``simulation/scenarios/`` directory and draw the spec."""
     scenarios_dir.mkdir(parents=True, exist_ok=True)
     for name in (RECENT_SCENARIO, LOGBOOK_SCENARIO):
         shutil.copyfile(SCENARIOS_DIR / f"{name}.yaml", scenarios_dir / f"{name}.yaml")

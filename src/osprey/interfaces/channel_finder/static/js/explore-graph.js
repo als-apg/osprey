@@ -47,6 +47,7 @@ import { refreshStatsBadges } from './stats-badges.js';
 import { showToast } from '/design-system/js/toast.js';
 import { copyText as writeClipboard } from '/design-system/js/clipboard.js';
 import { isEmbedded } from '/design-system/js/frame-params.js';
+import { loadingStateHtml } from '/design-system/js/panel-state.js';
 import { initSplitter } from '/design-system/js/splitter.js';
 import { scopedStorageKey } from '/design-system/js/storage-scope.js';
 import {
@@ -99,8 +100,7 @@ const ONTOLOGY_PATH = '/api/graph/ontology';
 const SEARCH_PATH = '/api/graph/search';
 const DEVICE_PATH = '/api/graph/device';
 
-const LOADING_HTML =
-  '<div class="loading-center"><div class="loading-spinner"></div> Searching the facility graph&hellip;</div>';
+const LOADING_HTML = loadingStateHtml('Searching the facility graph');
 const EMPTY_TITLE = 'The graph store is reachable, but holds no facility corpus yet.';
 const TRUNCATED_TEXT =
   'The store holds more values than this query returned, so the filters are a ' +

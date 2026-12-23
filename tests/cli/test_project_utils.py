@@ -14,7 +14,7 @@ _CONFIG = "project_name: demo\n"
 def _repo(root: Path, *, rendered: bool = True) -> Path:
     """A deployment repo: ``profile.yml`` at the root, optionally with a render."""
     root.mkdir(parents=True, exist_ok=True)
-    (root / "profile.yml").write_text("name: Demo\ndata: data\n", encoding="utf-8")
+    (root / "profile.yml").write_text("name: Demo\n", encoding="utf-8")
     if rendered:
         (root / "build").mkdir(exist_ok=True)
         (root / "build" / "config.yml").write_text(_CONFIG, encoding="utf-8")
@@ -39,8 +39,7 @@ class TestEncodeClaudeProjectPath:
         # Be lenient: anything that's not [A-Za-z0-9-] should become '-'
         # so the encoding tracks Claude Code's actual normalization rule.
         out = encode_claude_project_path("/foo/v1.2.3/proj!name")
-        assert "." not in out
-        assert "!" not in out
+        assert out == "-foo-v1-2-3-proj-name"
 
     def test_accepts_pathlib_path(self, tmp_path: Path):
         p = tmp_path / "demo_proj"

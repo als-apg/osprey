@@ -20,6 +20,262 @@ and folded into the `[Unreleased]` section below when a release is cut:
 
 ## [Unreleased]
 
+## [2026.12.4] - 2026-12-18
+
+### Added
+
+- The archive seed takes a cadence for the waveforms it stores as block means.
+  `SeedKnobs.waveform_reduced_cadence_sec` (default `None`, the tail cadence) is
+  the seconds between the stored traces of such a waveform, a whole multiple of
+  `tail_cadence_sec`, read from the config's `va_archiver` block like the other
+  knobs; `SeedKnobs.waveform_grid_s` is that cadence in force. `seed_base` stores
+  a reduced waveform's traces on that grid and a whole waveform's on the tail
+  grid, each kept for the retention span. `SeedKnobs.waveform_cost_notes` states
+  each cadence, the documents it makes of a channel, the size of each reduced
+  channel's documents, of the waveforms stored whole and of all archived
+  waveforms before the store compresses them, and warns above 100 GB;
+  `seed_base` logs those lines. `seed_fingerprint` counts the cadence only where
+  it is not the tail cadence, so a store seeded before the knob still matches.
+  `SeedKnobs.from_config` refuses a config that states `waveform_cadence_sec`,
+  the unreleased spelling under which the key slowed every waveform. The seed
+  also encodes an unchanging waveform's stored trace once, with the store
+  driver's encoder where it is installed, and writes that encoding into each of
+  the trace's documents.
+- The archive's size rule can store an image by its dimensions.
+  `SeedKnobs.waveform_reduce_images` (default `False`, read from the config's
+  `va_archiver` block; it needs `waveform_reduced_elements`) makes
+  `SeedKnobs.stored_waveform` reduce a waveform of two or more axes longer than
+  one to `waveform_reduced_elements`, or keep it whole where it has no more,
+  whatever the limit and the mode say. `SeedKnobs.waveform_on_reduced_grid`
+  says whether a stored waveform has the cadence of the reduced ones
+  (`waveform_grid_s`): one stored as block means, and every image under the
+  knob. `seed_base` writes on that grid, `SeedKnobs.waveform_cost_notes` counts
+  the waveforms on it, and `seed_fingerprint` counts the knob only where it is
+  on, so a store seeded before it still matches.
+- The archive's size rule takes the size of a reduced waveform apart from the
+  limit. `SeedKnobs.waveform_reduced_elements` (default `None`, which is
+  `waveform_max_elements`; never above it) is the most elements the block means
+  of a waveform above the limit have, read from the config's `va_archiver` block
+  like the other knobs. `SeedKnobs.stored_waveform` reduces to it,
+  `SeedKnobs.waveform_note` names it where it is stated, and `seed_fingerprint`
+  counts it only where it is not the limit, so a store seeded before the knob
+  still matches.
+- The archive seed applies a size rule to waveforms. `SeedKnobs` takes
+  `waveform_max_elements` (default 500,000) and `waveform_oversize` (`omit`, the
+  default, or `downsample`), read from the config's `va_archiver` block like the
+  other knobs, and `seed_base` leaves a waveform above the limit out or stores it
+  as block means, with one log line naming each such channel. The seed reduces an
+  unchanging waveform once, lists it once per chunk and writes its documents in
+  inserts of bounded size, so thousands of instants of a large frame cost a few
+  frames of memory. A reduced document states its reduction under `reduction`,
+  and `MongoDBArchiverConnector.get_data` reports it per channel in the frame's
+  `attrs["waveform_reductions"]`; it refuses a window that holds one channel
+  under more than one reduction. `seed_fingerprint` counts the two knobs only
+  away from their defaults, so a store seeded before them still matches. The
+  additions to the public API are a stated exception to the V1 freeze: each is
+  optional and additive, and no existing call, document or view changes. They
+  are the fields `SeedKnobs.waveform_max_elements` and
+  `SeedKnobs.waveform_oversize`, the methods `SeedKnobs.stored_waveform` and
+  `SeedKnobs.waveform_note`, the class `StoredWaveform` (`shape`, `factors`,
+  `stored_shape`, `reduced`, `reduce`, `metadata`), the constant
+  `REDUCTION_FIELD`, and one optional keyword argument: `waveform_document` takes
+  `stored`, how the rule stores the channel.
+- A deployment with no rendered write list places `pyaml_apply` as a write, and the run lock names a run it holds as a pyAML correction.
+- The run lock: `osprey_connectors.run_lock` holds one read-write run per
+  control target, a non-blocking `flock` on `<lock directory>/<target>/run.lock`
+  with a holder record that names the run, so a second run on the target is
+  refused with `OspreyRunBusy`. It is the framework's run lock, moved so that
+  every driver of a run can take it without the framework. The lock directory is
+  `root` when given, else `OSPREY_GUARDED_RUN_DIR`, else a deployment repo's
+  `var/guarded_run`; with none of them the lock is refused. The module is a
+  stated exception to the V1 freeze: it is new and additive, and no existing
+  call changes. Its public names are `lock`, `held_context`, `guarded_run_dir`,
+  `guarded_run_target`, `target_limits_off`, `ActionContext`, `OspreyRunBusy`,
+  `OspreyWriteRefused`, `GuardedRunDirError` and the constants
+  `LOCK_DIR_ENV_VAR`, `GUARDED_RUN_DIR`, `LOCK_FILE_NAME`, `GUARDED_RUN_DIR_MODE`,
+  `ENV_CONTROL_IDENTITY` and `BLUESKY_PLAN_TOOL`. The holder record is a stored
+  format: a reader ignores a key it does not know, and a missing key is unknown.
+- The simulator reports an alarm for a channel whose seed states `alarm_limits`:
+  each read carries the status and severity that follow from its value
+  (`LOLO`/`HIHI` major, `LOW`/`HIGH` minor, else `NO_ALARM`), and the in-process
+  connector reports the limits as the channel's warning and alarm limits.
+- `types.target_kind(config, target)` answers `real`, `rehearsal` or `virtual` from the full config, and `types.serving_value_error(value)` says what is wrong with a venue value and what to write instead.
+- The texture model builds a waveform channel's variable in the channel's
+  `element_type` and reads it in that type; a seed's `nominal_array` names an
+  array file under the view, loaded without unpickling. The view reader takes
+  `seeds.json` of schema `osprey.facility.seeds/3` beside `/2`. The additions to
+  the public API are a stated exception to the V1 freeze: each is optional and
+  additive, and no existing call, record or view changes. They are the keys
+  `ChannelRecord.element_type` and `SeedRecord.nominal_array`, the field
+  `Channel.element_type` (`None` unless the view states it), the method
+  `SimulatorView.seed_array`, the constants `ARRAYS_DIR` and
+  `SEEDS_ARRAYS_SCHEMA`, and two optional arguments: `TextureModel` takes
+  `view_dir`, keyword-only, the directory a seed's array is read from, and
+  `values.coerce` takes `element_type`, which refuses a waveform element that is
+  no whole number for an integer type or lies outside the type's range.
+- A `Composite` built with `streams=True` posts each waveform whose seed states
+  `stream` at its rate: the post is a deadline, is emitted, and is counted, and
+  `Composite.stream_posts` returns the count. The seeded archive
+  history leaves out a channel whose seed states `counts`.
+
+### Changed
+
+- **Breaking change:** the `short_name` keyword of `write_target_for_tool` is
+  removed. The function now recognises a framework tool only under the render's
+  `framework_prefixes`, so an application or facility tool named `execute` or
+  like a queue tool is placed as its own server's write.
+- **Breaking change:** `types.baseline_target` is renamed `default_target`, `types.SERVED` is replaced by `types.CONTAINER` (`"container"`), and the kind `simulator` is `virtual` in `KIND_BANNERS`, `KIND_WORDS` and every kind a function returns; the old names and values are gone, not aliased. The in-process venue's journal folder and log records are named `in_process`.
+
+### Fixed
+
+- **Scenarios of two models that each hold a variable of one name compose.** The composition rule compared fault writes by variable name alone, so `osprey sim apply` refused, and a simulator served as `nominal`, a set in which one scenario wrote a variable in one model and another wrote the variable of that name in another model, although the engine applies each write to its own model. A fault write is now a target of its model. Two scenarios that write one variable of one model are refused as before.
+- A simulator model holds a waveform that states its `element_type` as a flat,
+  read-only NumPy array of that type, from the seed's array file to every read,
+  and no longer as a list of Python floats: a facility with many camera frames
+  of a million pixels each cost some twenty times the frames' bytes and could
+  not be served. Channels whose seeds name the same array file hold one array
+  until one of them is written; a write holds another array and changes none in
+  place. A read of such a channel is a read-only view of the held array, and
+  `TextureModel.held` and `Composite.held` answer with the array. A written
+  array is checked whole and refused in the same words as before. A waveform
+  that states no `element_type` is held as the list it was; it states
+  `element_type: float64` to be held as an array. One change to the public API
+  is a stated exception to the V1 freeze: the type `values.StoredValue` is
+  widened by the array, and every value it took before it still takes.
+
+## [2026.12.3] - 2026-12-12
+
+### Added
+
+- `Composite` takes an optional `read_clock`: the instant the keyed motion of a
+  read is taken at. Without it a read takes its motion at `clock`, as before.
+  The argument is a stated exception to the V1 freeze: it is optional and
+  keyword-only, and no existing call changes.
+
+## [2026.12.2] - 2026-12-11
+
+### Added
+
+- An OPC UA control system connector, type `opcua`: it reads, writes and
+  subscribes to the Variable nodes of one server
+  (`control_system.connector.opcua.url`), addressed by NodeId (`ns=2;s=Name` or
+  `nsu=<namespace uri>;s=Name`). Its writes go through the same limits
+  validator and confirmation policy as the other connectors. `security` must be
+  stated, `policy: none` included. It needs `asyncua`, which the package does
+  not install.
+
+### Changed
+
+- Registering the archiver connectors no longer imports pandas; it is loaded
+  when a query returns data, which shortens the start of every process that
+  registers the built-in connectors.
+- The in-process simulator builds its model in a worker thread, so the process
+  that connects it keeps answering while the model stack loads.
+
+### Fixed
+
+- `control_context.claimed` takes an optional `targets`, the deployment's
+  configured targets, and moves a switched record on a target that is not among
+  them to the baseline at a new generation.
+
+## [2026.12.1] - 2026-12-05
+
+### Added
+
+- The EPICS Archiver Appliance connector has `instance_status()`, which reads
+  `getInstanceMetrics` from the management interface and returns each
+  instance's name, status and channel counts.
+- An owner can decline a program's write request with `decline_request()`, so
+  the program stops waiting at once instead of at the request's expiry. The grant
+  the holder waits for is written already revoked: `approved_grant()` raises
+  `auth_revoked` with the detail `Declined by <login>.`, a write named under it
+  is refused the same way, and the request can no longer be approved. A listing
+  keeps the declined grant until the request's expiry, so the request is not
+  shown as waiting again. A decline only reads the owner's control-context
+  record: it creates none and changes none. `approved_grant()` and
+  `start_lease()` now say who stopped a revoked grant (`Stopped by <login>.`).
+- Simulation engines can come from an installed package: the engine lookup finds an engine by name, an engine host runs it, and an engine's `prepare` step has a defined contract.
+- The EPICS Archiver Appliance connector asks the appliance what it holds when
+  `archiver.settings.management_url` names its management interface:
+  `get_metadata` and `check_availability` say whether a channel is archived and
+  whether the appliance still reaches it, and `store_extent` lists the channels
+  the appliance holds. Without the key every one of those answers stays unknown,
+  as before.
+- The simulator reads a command that states `momentary` at a written value for `for_s` seconds after each write, then at its nominal.
+- A simulation engine can state that a built model has readings with no value:
+  the optional `undefined(model)` returns `None`, or a reason and the addresses.
+  The composite serves those addresses with the `udf` condition, takes every
+  write, and puts the reason on the model's status until a write brings the
+  values back. A reason of `None` says the model serves what it is configured
+  to serve all the same: the addresses carry the condition and the status stays
+  the model's own. An engine without the name has no such state.
+
+### Changed
+
+- An EPICS connector built for one control target refuses to connect (`CaContextInUseError`) while a connector for another target is still connected in the same process: the connect used to repoint the process's one Channel Access context and move the first connector to the second machine. A gateway change within one target repoints as before.
+- A model input that names a channel no model wires is delivered the value the texture serves for it.
+- The simulator holds a `string` channel to its length: short text takes at
+  most 39 bytes, and a channel that states `shape: [<length>]` takes one byte
+  less than that length. A text that does not fit is refused whole. Before, a
+  text of any length was held.
+
+### Fixed
+
+- A process that holds every login's record and has none bound when it connects (an application backend, a lane's worker) chooses its Channel Access gateway by run mode, tier and target, so a write a later login is allowed is no longer refused `switching`; each write is still judged under the login bound for it. `posture_store.serves_any_owner` and `posture_store.unowned_verdict` state the two questions.
+- A connector-host child selects its gateway for the owner its pool key names, or as refused when the key names none. A child for no owner under a bound tree had selected the write gateway, and the pool refused it as disagreeing with its own verdict.
+- A connector-host child now builds a control-system connector its parent registered
+  under a short name, instead of failing with "Unknown control system type".
+- The in-process simulator sends the writes of a batch together instead of one
+  after the other, so a batch takes about as long as one write, and a write the
+  simulator refuses at the send is still refused alone.
+
+## [2026.12.0] - 2026-12-01
+
+### Added
+
+- Callers can read what used to take a private name through public ones: a
+  connector's `control_target` and `limits_validator`, a limits validator's
+  `database_version`, the simulator composite's `faulted` channel faults, and
+  `control_context.record_path_under()`.
+  `ConnectorFactory.build_control_system_connector()` and
+  `create_control_system_connector()` take `per_type_limits=False` to build a
+  connector with no type stamp, so `connect()` loads the deployment-wide
+  `control_system.limits_checking` posture instead of the type's limits block
+  and its refusals name the deployment-wide keys; the type config, gateways
+  included, is the same either way. A test process can reset the package's
+  process-wide memos with `control_system.clear_long_lived_session_mark()` and
+  `types.reset_second_real_block_warnings()`, and
+  `logger.QUIET_THIRD_PARTY_LOGGERS` names the loggers `configure_logging()`
+  quiets.
+
+## [2026.11.17] - 2026-11-30
+
+### Added
+
+- The engine plug-in protocol names an optional `served_settings(settings,
+  carry)`. An engine whose settings name files beside the model's deck states
+  it, and a facility build then carries those files into the simulator view
+  with the deck and lists the settings naming the copies.
+- `SimulatorView.warm` reads everything a view otherwise reads on first use: each
+  file that is there, the models, the channel records and the served addresses.
+  `SimulatorView.warm_project` is the call a process that answers requests from
+  the view makes once as it starts: it warms the view the process holds, and
+  waits once, two seconds at most, for a view written in the last two seconds,
+  which is not held before then. A view still being rewritten after that wait, or
+  dated ahead of the host's clock, is read again by its next caller.
+  `SimulatorView.open` holds one view per directory however the path is spelled,
+  gives the view the resolved path, and lets go of the view of a directory that a
+  moved link no longer names.
+
+### Changed
+
+- The Kafka alarm feed folds a large batch of messages in chunks and gives the event loop a turn between them, so reading a long topic history no longer holds the process's other tasks.
+- `SimulatorView.open`, `of_render`, `of_project` and `find` answer one view per
+  directory for the life of the process and read it again only when a view file
+  changed. A health run or a directory probe no longer parses the facility file
+  on every call, which held a server's event loop for seconds on a large
+  facility. `SimulatorView(path)` still reads afresh.
+
 ## [2026.11.16] - 2026-11-23
 
 ### Added

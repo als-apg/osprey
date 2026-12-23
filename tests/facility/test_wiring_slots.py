@@ -10,7 +10,11 @@ import at
 import pytest
 import yaml
 
-from osprey_connectors.simulation.engines import ENGINE_GROUP
+from osprey_connectors.simulation.engines import (
+    ENGINE_GROUP,
+    record_addresses,
+    wired_channels,
+)
 from osprey_facility import wiring as wiring_module
 from osprey_facility.validate import StageReport, run_stages
 from osprey_facility.wiring import fill_wiring_slots
@@ -47,7 +51,7 @@ def _save_deck(path: Path) -> None:
 
 def _setpoint() -> dict[str, Any]:
     return {
-        "address": "Q1:SP",
+        "inputs": [{"address": "Q1:SP"}],
         "slices": SLICES,
         "engine": ENGINE,
         "calibration": CALIBRATION,
@@ -66,30 +70,56 @@ def _files(*extra_wiring: dict[str, Any], models: list[dict[str, Any]] | None = 
         {"id": "Q1:RB", "unit": "A", "on": {"device": "SR/Q1"}},
         {"id": "U:RB", "on": {"device": "SR/Q1"}},
         {"id": "K", "role": "setpoint", "on": {"device": "SR/Q1"}},
-        {"id": "T:X", "unit": "mm"},
+        {"id": "T:X", "unit": "mm", "on": {"device": "SR/BPM1"}},
     ]
     sr = {
         "name": "SR",
         "engine": "pyat",
-        "deck": "decks/sr.json",
+        "deck": "simulation/decks/sr.json",
         "wiring": [
             _setpoint(),
-            {"address": "Q1:RB", "element": "A", "engine": ENGINE},
-            {"address": "U:RB", "element": "B", "engine": ENGINE},
+            {"reads": [{"address": "Q1:RB"}], "element": "A", "engine": ENGINE},
+            {"reads": [{"address": "U:RB"}], "element": "B", "engine": ENGINE},
             *extra_wiring,
         ],
     }
     plug = {
         "name": "plug",
         "engine": "pyat",
-        "wiring": [{"address": "T:X", "element": "BPM1", "engine": {"axis": "x"}}],
+        "wiring": [{"reads": [{"address": "T:X"}], "element": "BPM1", "engine": {"axis": "x"}}],
     }
     return {
-        "records/devices.yaml": [{"id": "SR/Q1", "class": "Quadrupole"}],
+        "records/devices.yaml": [
+            {"id": "SR/Q1", "class": "Quadrupole"},
+            {"id": "SR/BPM1", "class": "BeamPositionMonitor"},
+        ],
         "records/channels.yaml": channels,
-        "models.yaml": [sr, plug, *(models or [])],
+        "simulation/models.yaml": [sr, plug, *(models or [])],
         "limits.yaml": {"records": [{"address": "Q1:SP", "min_value": -3, "max_value": 4.5}]},
     }
+
+
+def _rewire(model: dict[str, Any], address: str, record: dict[str, Any]) -> None:
+    """Wire ``address`` as ``record`` states it, in place of the record that names it.
+
+    A model states a quantity once: where ``record`` names the target of a
+    record the model keeps, its channels join that record, a read with the
+    calibration ``record`` states.
+    """
+
+    def target(stated: dict[str, Any]) -> tuple[Any, ...]:
+        return (stated.get("element"), str(stated.get("slices")), str(stated.get("engine")))
+
+    kept = [r for r in model["wiring"] if address not in record_addresses(r)]
+    model["wiring"] = kept
+    for other in kept:
+        if target(other) != target(record):
+            continue
+        for entry in record.get("reads", []):
+            own = {"calibration": record["calibration"]} if "calibration" in record else {}
+            other.setdefault("reads", []).append({**entry, **own})
+        return
+    kept.append(record)
 
 
 def _run(tmp_path: Path, files: dict[str, Any]) -> StageReport:
@@ -98,7 +128,7 @@ def _run(tmp_path: Path, files: dict[str, Any]) -> StageReport:
         path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
-    _save_deck(root / "decks" / "sr.json")
+    _save_deck(root / "simulation" / "decks" / "sr.json")
     return run_stages(
         root, project_name="p", later=[("wiring", fill_wiring_slots)], extra_checks=FRAMEWORK_CHECKS
     )
@@ -109,6 +139,29 @@ def _lines(result: StageReport) -> list[str]:
 
 
 def _records(result: StageReport) -> dict[str, dict[str, Any]]:
+    document = result.validated.document
+    assert document is not None
+    return {
+        f"{model['name']}/{entry['address']}": entry | {"provenance": _provenance(record, entry)}
+        for model in document["models"]
+        for record in model["wiring"]
+        for entry in wired_channels([record])
+    }
+
+
+def _provenance(record: dict[str, Any], entry: dict[str, Any]) -> dict[str, Any]:
+    """A record's provenance as one channel's: its entry's filled slots under their own names."""
+    side = "inputs" if entry["direction"] == "write" else "reads"
+    defaults = [
+        slot.removeprefix(f"{side}.")
+        for slot in record["provenance"]["defaults"]
+        if "." not in slot or slot.startswith(f"{side}.")
+    ]
+    return {**record["provenance"], "defaults": sorted(defaults)}
+
+
+def _stated(result: StageReport) -> dict[str, dict[str, Any]]:
+    """The built wiring records as the document states them, by id."""
     document = result.validated.document
     assert document is not None
     return {record["id"]: record for model in document["models"] for record in model["wiring"]}
@@ -146,7 +199,7 @@ class TestDefaultThroughAReadbacksOwnCalibration:
     def _voltage(self, **calibration: Any) -> dict[str, Any]:
         own = {"curve": {"linear": {"gain": self.VOLT_GAIN, "offset": self.VOLT_OFFSET}}}
         return {
-            "address": "U:RB",
+            "reads": [{"address": "U:RB"}],
             "slices": SLICES,
             "engine": ENGINE,
             "calibration": {**own, **calibration},
@@ -154,8 +207,8 @@ class TestDefaultThroughAReadbacksOwnCalibration:
 
     def _filled(self, tmp_path: Path, record: dict[str, Any]) -> StageReport:
         files = _files()
-        sr = files["models.yaml"][0]
-        sr["wiring"] = [r for r in sr["wiring"] if r["address"] != "U:RB"] + [record]
+        sr = files["simulation/models.yaml"][0]
+        _rewire(sr, "U:RB", record)
         return _run(tmp_path, files)
 
     def test_it_takes_the_setpoints_physics_value_through_its_own(self, tmp_path):
@@ -177,16 +230,21 @@ class TestDefaultThroughAReadbacksOwnCalibration:
         result = self._filled(tmp_path, self._voltage(curve=table))
         assert result.failed == "wiring"
         assert _lines(result) == [
-            "facility: engine-invalid: wiring SR/U:RB — a table calibration has no inverse "
+            "facility: engine-invalid: wiring SR/SR/Q1/A+1.PolynomB[1] — a table calibration has no inverse "
             "to serve the reading; fix: add calibration.inverse"
         ]
 
     def _paired(self, tmp_path: Path, calibration: dict[str, Any], **channel: Any) -> StageReport:
         """The setpoint's own pair, ``Q1:RB``, wired to the setpoint's slices."""
         files = _files()
-        sr = files["models.yaml"][0]
-        row = {"address": "Q1:RB", "slices": SLICES, "engine": ENGINE, "calibration": calibration}
-        sr["wiring"] = [r for r in sr["wiring"] if r["address"] != "Q1:RB"] + [row]
+        sr = files["simulation/models.yaml"][0]
+        row = {
+            "reads": [{"address": "Q1:RB"}],
+            "slices": SLICES,
+            "engine": ENGINE,
+            "calibration": calibration,
+        }
+        _rewire(sr, "Q1:RB", row)
         channels = files["records/channels.yaml"]
         channels[1].update(channel.pop("readback", {}))
         channels.extend(channel.pop("more", []))
@@ -231,17 +289,21 @@ class TestDefaultThroughADeckPropertyReadbacksOwnCalibration:
             "curve": {"linear": {"gain": self.VOLT_GAIN, "offset": self.VOLT_OFFSET}},
             "energy_scaling": "none",
         }
-        return {"address": "U:RB", "engine": self.ENERGY, "calibration": {**own, **calibration}}
+        return {
+            "reads": [{"address": "U:RB"}],
+            "engine": self.ENERGY,
+            "calibration": {**own, **calibration},
+        }
 
     def _filled(self, tmp_path: Path, record: dict[str, Any], **channel: Any) -> StageReport:
         knob = {
-            "address": "K",
+            "inputs": [{"address": "K"}],
             "engine": self.ENERGY,
             "calibration": {"curve": {"linear": {"gain": self.KNOB_GAIN, "offset": 0.0}}},
         }
         files = _files(knob)
-        sr = files["models.yaml"][0]
-        sr["wiring"] = [r for r in sr["wiring"] if r["address"] != "U:RB"] + [record]
+        sr = files["simulation/models.yaml"][0]
+        _rewire(sr, "U:RB", record)
         channels = {row["id"]: row for row in files["records/channels.yaml"]}
         channels["K"].update(channel.pop("setpoint", {}))
         channels["U:RB"].update(channel.pop("readback", {}))
@@ -282,21 +344,19 @@ class TestDefaultThroughADeckPropertyReadbacksOwnCalibration:
 
     def test_a_record_of_the_whole_deck_no_setpoint_drives_is_still_an_output(self, tmp_path):
         files = _files()
-        sr = files["models.yaml"][0]
-        sr["wiring"] = [r for r in sr["wiring"] if r["address"] != "U:RB"] + [
-            {"address": "U:RB", "engine": self.ENERGY}
-        ]
+        sr = files["simulation/models.yaml"][0]
+        _rewire(sr, "U:RB", {"reads": [{"address": "U:RB"}], "engine": self.ENERGY})
         result = _run(tmp_path, files)
         assert _lines(result) == [
-            "facility: engine-invalid: model SR — the engine describes U:RB as a readback; it "
-            "is a output: it names no element; fix: make the engine's describe() call U:RB a "
+            "facility: engine-invalid: model SR — the engine describes SR/SR/Q1/energy as a readback; it "
+            "is a output: it names no element; fix: make the engine's describe() call SR/SR/Q1/energy a "
             "output"
         ]
 
         result = self._filled(tmp_path, self._voltage(energy_scaling="brho"))
         assert result.failed == "wiring"
         assert _lines(result) == [
-            "facility: engine-invalid: wiring SR/U:RB — U:RB states energy_scaling brho on its "
+            "facility: engine-invalid: wiring SR/SR/Q1/energy — U:RB states energy_scaling brho on its "
             "own calibration; a readback of a deck property reads the curve value of its "
             "setpoint K, which no rigidity scales; fix: state energy_scaling: none on the "
             "readback"
@@ -307,7 +367,7 @@ class TestDefaultThroughADeckPropertyReadbacksOwnCalibration:
         result = self._filled(tmp_path, self._voltage(curve=table))
         assert result.failed == "wiring"
         assert _lines(result) == [
-            "facility: engine-invalid: wiring SR/U:RB — a table calibration has no inverse "
+            "facility: engine-invalid: wiring SR/SR/Q1/energy — a table calibration has no inverse "
             "to serve the reading; fix: add calibration.inverse"
         ]
 
@@ -366,6 +426,7 @@ class TestProvenance:
         assert record["provenance"]["defaults"] == [
             "direction",
             "engine_role",
+            "on",
             "plane",
             "refresh",
             "unit",
@@ -396,16 +457,16 @@ class TestDescription:
 
 class TestStops:
     def test_a_record_naming_no_element_is_engine_invalid(self, tmp_path):
-        result = _run(tmp_path, _files({"address": "K", "engine": ENGINE}))
+        result = _run(tmp_path, _files({"inputs": [{"address": "K"}], "engine": ENGINE}))
         assert result.failed == "wiring"
         assert _lines(result) == [
-            "facility: engine-invalid: wiring SR/K — K: no element to read a start value "
+            "facility: engine-invalid: wiring SR/SR/Q1/PolynomB[1] — K: no element to read a start value "
             "from; fix: name an element or slices for the record, or leave the channel unwired"
         ]
 
     def test_a_deck_property_record_reads_its_start_value_from_the_deck(self, tmp_path):
         energy = {
-            "address": "K",
+            "inputs": [{"address": "K"}],
             "engine": {"attribute": "energy"},
             "calibration": {"curve": {"linear": {"gain": 1.0e7, "offset": 0.0}}},
         }
@@ -414,22 +475,24 @@ class TestStops:
         assert _records(result)["SR/K"]["default"] == pytest.approx(300.0, abs=1e-12)
 
     def test_an_unknown_deck_property_still_stops(self, tmp_path):
-        result = _run(tmp_path, _files({"address": "K", "engine": {"attribute": "voltage"}}))
+        result = _run(
+            tmp_path, _files({"inputs": [{"address": "K"}], "engine": {"attribute": "voltage"}})
+        )
         assert _lines(result) == [
-            "facility: engine-invalid: wiring SR/K — K: no element to read a start value "
+            "facility: engine-invalid: wiring SR/SR/Q1/voltage — K: no element to read a start value "
             "from; fix: name an element or slices for the record, or leave the channel unwired"
         ]
 
     def test_a_stop_on_a_fix_added_record_names_fixes_yaml(self, tmp_path):
         files = _files()
-        files["fixes.yaml"] = {
+        files["provenance/fixes.yaml"] = {
             "schema": "osprey.facility.fixes/1",
             "fixes": [
                 {
                     "op": "add",
                     "kind": "wiring",
-                    "id": "SR/K",
-                    "record": {"address": "K", "engine": ENGINE},
+                    "id": "SR/SR/Q1/PolynomB[1]",
+                    "record": {"inputs": [{"address": "K"}], "engine": ENGINE},
                     "why": "Not exported.",
                 }
             ],
@@ -437,38 +500,49 @@ class TestStops:
         result = _run(tmp_path, files)
         assert result.failed == "wiring"
         assert [(e.kind, e.record_id, e.sources) for e in result.errors] == [
-            ("engine-invalid", "SR/K", ("fixes.yaml",))
+            ("engine-invalid", "SR/SR/Q1/PolynomB[1]", ("provenance/fixes.yaml",))
         ]
 
     def test_a_stop_on_a_models_yaml_record_names_models_yaml(self, tmp_path):
-        result = _run(tmp_path, _files({"address": "K", "engine": ENGINE}))
+        result = _run(tmp_path, _files({"inputs": [{"address": "K"}], "engine": ENGINE}))
         assert [(e.kind, e.record_id, e.sources) for e in result.errors] == [
-            ("engine-invalid", "SR/K", ("models.yaml",))
+            ("engine-invalid", "SR/SR/Q1/PolynomB[1]", ("simulation/models.yaml",))
         ]
 
     def test_an_engine_stop_on_a_record_names_the_file_stating_it(self, tmp_path):
         table = {"curve": {"table": {"grid": [0.0, 1.0], "values": [0.0, 2.0]}}}
-        record = {"address": "K", "element": "A", "engine": ENGINE, "calibration": table}
-        result = _run(tmp_path, _files(record))
+        record = {
+            "inputs": [{"address": "K"}],
+            "element": "A",
+            "engine": ENGINE,
+            "calibration": table,
+        }
+        files = _files()
+        sr = files["simulation/models.yaml"][0]
+        # Without the record of ``Q1:SP``, ``K`` is the one record writing A.
+        sr["wiring"] = [r for r in sr["wiring"] if "Q1:SP" not in record_addresses(r)]
+        _rewire(sr, "Q1:RB", record)
+        result = _run(tmp_path, files)
         assert [(e.kind, e.record_id, e.sources) for e in result.errors] == [
-            ("engine-invalid", "SR/K", ("models.yaml",))
+            ("engine-invalid", "SR/SR/Q1/A.PolynomB[1]", ("simulation/models.yaml",))
         ]
 
     def test_the_other_records_are_still_filled(self, tmp_path):
-        result = _run(tmp_path, _files({"address": "K", "engine": ENGINE}))
-        records = _records(result)
-        assert "default" in records["SR/Q1:SP"]
-        assert not set(SLOTS) & set(records["SR/K"])
+        result = _run(tmp_path, _files({"inputs": [{"address": "K"}], "engine": ENGINE}))
+        assert "default" in _records(result)["SR/Q1:SP"]
+        stopped = _stated(result)["SR/SR/Q1/PolynomB[1]"]
+        assert not set(SLOTS) & set(stopped)
+        assert not set(SLOTS) & set(stopped["inputs"][0])
 
     def test_an_unregistered_engine_is_engine_missing(self, tmp_path):
         other = {
             "name": "LINE",
             "engine": "no_such_engine",
-            "deck": "decks/sr.json",
-            "wiring": [{"address": "T:X", "element": "A"}],
+            "deck": "simulation/decks/sr.json",
+            "wiring": [{"reads": [{"address": "T:X"}], "element": "A"}],
         }
         files = _files(models=[other])
-        files["models.yaml"][1]["wiring"] = []
+        files["simulation/models.yaml"][1]["wiring"] = []
         result = _run(tmp_path, files)
         assert result.failed == "wiring"
         assert [(e.kind, e.record_kind, e.record_id) for e in result.errors] == [
@@ -478,13 +552,16 @@ class TestStops:
 
     def test_a_record_the_engine_cannot_describe_stops_on_the_record(self, tmp_path):
         files = _files()
-        files["models.yaml"][0]["wiring"][2] = {"address": "U:RB", "element": "B"}
+        files["simulation/models.yaml"][0]["wiring"][2] = {
+            "reads": [{"address": "U:RB"}],
+            "element": "B",
+        }
         result = _run(tmp_path, files)
         assert [(e.kind, e.record_kind, e.record_id, e.sources) for e in result.errors] == [
-            ("engine-invalid", "wiring", "SR/U:RB", ("models.yaml",))
+            ("engine-invalid", "wiring", "SR/SR/Q1/B", ("simulation/models.yaml",))
         ]
         assert _lines(result) == [
-            "facility: engine-invalid: wiring SR/U:RB — U:RB is no setpoint, monitor, readback "
+            "facility: engine-invalid: wiring SR/SR/Q1/B — U:RB is no setpoint, monitor, readback "
             "or optics output; fix: name an element, slices or an engine block the engine describes"
         ]
         setpoint = _records(result)["SR/Q1:SP"]
@@ -507,14 +584,17 @@ class TestStops:
         assert [(e.kind, e.record_kind, e.record_id) for e in result.errors] == [
             ("engine-invalid", "model", "SR")
         ]
-        assert result.errors[0].remedy == "make the engine's describe() call Q1:SP a setpoint"
+        assert (
+            result.errors[0].remedy
+            == "make the engine's describe() call SR/SR/Q1/A+1.PolynomB[1] a setpoint"
+        )
 
     def test_an_engine_without_describe_stops_the_model(self, tmp_path, monkeypatch):
         from osprey.simulation.engines import pyat
 
         monkeypatch.delattr(pyat, "describe")
         files = _files()
-        files["models.yaml"] = files["models.yaml"][:1]
+        files["simulation/models.yaml"] = files["simulation/models.yaml"][:1]
         result = _run(tmp_path, files)
         assert [(e.kind, e.record_kind, e.record_id) for e in result.errors] == [
             ("engine-invalid", "model", "SR")
@@ -525,7 +605,7 @@ class TestStops:
         self, tmp_path
     ):
         files = _files()
-        files["models.yaml"][1]["engine"] = "no_such_engine"
+        files["simulation/models.yaml"][1]["engine"] = "no_such_engine"
         result = _run(tmp_path, files)
         assert [(e.kind, e.record_kind, e.record_id) for e in result.errors] == [
             ("engine-missing", "model", "plug")
@@ -541,18 +621,19 @@ class TestEntryPoint:
             groups.append(kwargs.get("group"))
             return real(**kwargs)
 
-        monkeypatch.setattr(wiring_module.metadata, "entry_points", spy)
+        monkeypatch.setattr(metadata, "entry_points", spy)
         result = _run(tmp_path, _files())
         assert result.ok, _lines(result)
-        assert groups == [ENGINE_GROUP]
+        assert groups
+        assert set(groups) == {ENGINE_GROUP}
 
 
 def test_an_authored_computed_slot_is_never_overwritten() -> None:
-    record = {"id": "w1", "default": 3.0}
+    record = {"id": "w1", "reads": [{"address": "X", "default": 3.0}]}
     with pytest.raises(
-        RuntimeError, match=r"wiring w1 already carries computed slots \['default'\]"
+        RuntimeError, match=r"wiring w1 already carries the computed slot default on X"
     ):
-        wiring_module._fill_record(record, {"engine_role": "setpoint"}, None, 0.0)
+        wiring_module._fill_defaults(record, {"X": 0.0})
 
 
 @pytest.mark.parametrize(
@@ -560,12 +641,14 @@ def test_an_authored_computed_slot_is_never_overwritten() -> None:
 )
 def test_an_authored_description_slot_is_refused(tmp_path: Path, slot: str, value: str) -> None:
     files = _files()
-    files["models.yaml"][0]["wiring"][2] = {
-        "address": "U:RB",
+    files["simulation/models.yaml"][0]["wiring"][2] = {
+        "reads": [{"address": "U:RB"}],
         "element": "B",
         "engine": ENGINE,
         slot: value,
     }
     result = _run(tmp_path, files)
-    assert [(e.kind, e.record_id) for e in result.errors] == [("source-invalid", "SR/U:RB")]
+    assert [(e.kind, e.record_id) for e in result.errors] == [
+        ("source-invalid", "SR/SR/Q1/B.PolynomB[1]")
+    ]
     assert f"`{slot}` is computed by the build" in _lines(result)[0]

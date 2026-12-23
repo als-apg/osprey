@@ -315,6 +315,11 @@ A roster entry carries ``role:`` or ``tier:``, never both. The rules:
   provider or in the roster reaches the *next* login. Short of the next login,
   the one way to end a role now is to end the person's access:
   ``osprey users remove <name>``.
+- With a ``claims`` stanza under ``oidc``, a person whose card names no
+  ``role:`` has their tier decided at sign-in,
+  so no build can say which tier a :ref:`person file <multi-user-person-file>`
+  of theirs would be laid over: ``users/<name>.yml`` is refused for them until
+  ``role:`` is pinned on their card.
 
 Every login and refusal is recorded as an ``audit`` entry in the agent record,
 filed under the authentication service's own identity (``sidecar``) and naming
@@ -441,6 +446,15 @@ other set is written as a list.
        each of those logins' ``oidc_subject``, so it follows the roster and
        needs ``method: oidc``; a tier no login with an ``oidc_subject`` runs is
        a build error.
+   * - a card name
+     - The person on that roster card: their ``oidc_subject`` under
+       ``method: oidc``, their roster name under ``method: password``. The
+       entry's own name is ``self``. A name the roster does not carry is a
+       build error; a shared login's name admits nobody.
+
+``self``, ``roster`` and ``host`` are words of this grammar and of an
+application's ``shown`` line (:ref:`how-to-apps-logins`), so no roster entry or
+shared login may take one as its name.
 
 A shared login takes the same set. List the login by name to open it to the
 whole roster, or as a mapping to name who may open it. ``user:`` members need
@@ -457,6 +471,10 @@ not be on the roster: they reach that card and nothing else.
 
 A card whose set is anything but ``[self]`` is a **shared card**: one
 terminal, one tier, one audit directory, opened by more than one person.
+A :ref:`person file <multi-user-person-file>` is laid over one person's own
+card only, so ``users/<name>.yml`` is refused for a shared card and for a
+shared login; a setting everyone on the card should have belongs in its tier
+file.
 Here is one shared with the whole roster:
 
 .. code-block:: yaml
@@ -594,7 +612,7 @@ build verbs that run it:
 
 - **A deployment-editing card cannot be shared**
   (``web_terminals.shared_card_privileged``). A tier holding the setup
-  tool or the Config panel was lifted for named people behind their own
+  tool or the raw terminal was lifted for named people behind their own
   cards; any set wider than ``[self]`` would hand it to people it was never
   lifted for.
 - **A principal OSPREY does not recognise is an error, never a wider card**
@@ -706,6 +724,42 @@ password`` or ``oidc``. Under any other method ``osprey build`` refuses it as
 ``web_terminals.landing_names_hidden_without_sign_in``. Under ``token`` each
 person opens their terminal with ``osprey users login-url <name>`` and returns
 through their card. Under ``none`` the card is the only way in.
+
+
+.. _multi-user-landing-signed-in:
+
+Put the landing page behind sign-in
+===================================
+
+.. code-block:: yaml
+
+   config:
+     modules.web_terminals:
+       landing:
+         visibility: signed_in
+
+The landing page then shows nothing to a browser that has not signed in. The
+deployment's address sends it to the sign-in described in
+:ref:`multi-user-own-terminal-entry` and back to the landing page afterwards.
+There it sees every card, and the cards its sign-in did not open are grayed out
+and marked "locked". A locked card keeps its link: the mark is a hint, and the
+login wall still decides who opens what.
+
+With the page behind sign-in, nothing else at the address says who is on the
+roster either:
+
+- A card's own login link (``/auth/login?user=<name>``) goes to the same
+  sign-in, whatever name it carries.
+- A terminal address for a name on no card answers exactly as a real card's
+  does without a session.
+
+After logging out of every card, the address shows a single "Sign in" button
+instead of signing the person straight back in. With a provider that keeps its
+own session, an automatic redirect would undo the logout.
+
+``visibility: public`` is the default. ``signed_in`` needs ``auth.method:
+password`` or ``oidc``. Under any other method ``osprey build`` refuses it as
+``web_terminals.landing_signed_in_without_sign_in``.
 
 
 .. _multi-user-control-identity:
@@ -876,17 +930,55 @@ only. On every ``osprey up``, for each user in order:
    ``osprey scaffold web-terminals lint`` and the service's startup log each
    name the user. ``osprey users passwd <user>`` replaces it.
 #. Otherwise a plaintext ``OSPREY_AUTH_PW_<USER>`` in ``.env`` is hashed in —
-   the way to set a password you chose. ``<USER>`` is the name uppercased with
-   ``-`` turned into ``_``.
+   the way to set a password you chose without committing it. ``<USER>`` is the
+   name uppercased with ``-`` turned into ``_``.
+#. Otherwise the ``password:`` on the user's roster entry is hashed in.
 #. Otherwise a password is generated, hashed, and printed once. Capture it.
 
-A password ``profile.yml`` publishes under ``env.defaults`` (the preset's
-demo logins are one example) is refused by ``osprey up`` once browsers reach
-the deployment anywhere but this machine: ``external_origin``, or
-``deploy.fqdn`` when that is unset, names a host other than ``127.0.0.1`` or
-``localhost``. Run ``osprey users passwd <user>`` for each login it
-names; for a shared card, delete its ``OSPREY_AUTH_PW_HASH_<CARD>`` line from
-``.env.auth`` and run ``osprey up``. HTTPS does not lift the refusal.
+A roster entry's ``password:`` is that login's starting password, and it is
+published: ``profile.yml`` is a tracked file, so everyone who can read the
+repository knows it. The ``demo`` preset's three logins carry one each:
+
+.. code-block:: yaml
+
+   config:
+     modules.web_terminals:
+       users:
+         - name: alice
+           index: 0
+           tier: readwrite
+           password: alice
+
+``osprey up`` prints these logins when it finishes, and the key reaches
+nothing a container reads: the build leaves it out of every ``config.yml`` and
+out of the copy of ``profile.yml``, its variants and login files that each
+image is built from. It is read
+only under ``auth.method: password`` and only for a login that has no hash
+yet, so editing or deleting it later changes nothing for an existing login.
+``osprey build`` warns when the key sits on a shared card or under another
+method, where nothing checks it, and refuses a value that is empty or not a
+string (quote a password YAML would read as a number).
+
+A login that still accepts its published password is refused by ``osprey up``
+once browsers reach the deployment anywhere but this machine:
+``external_origin``, or ``deploy.fqdn`` when that is unset, names a host other
+than ``127.0.0.1`` or ``localhost``. Run ``osprey users passwd <user>`` for
+each login it names; for a shared card, delete its
+``OSPREY_AUTH_PW_HASH_<CARD>`` line from ``.env.auth`` and run ``osprey up``.
+HTTPS does not lift the refusal. For a real person, leave ``password:`` off
+the entry.
+
+A password equal to the username is refused on such an origin as well,
+published or not: it is the pair every OSPREY demo shipped.
+
+A profile made before the roster key existed declares its demo passwords as
+``env.defaults.OSPREY_AUTH_PW_<USER>``, which ``osprey init`` copied into
+``.env``. ``osprey build`` and ``osprey validate`` refuse such a profile.
+``osprey init . --revalidate`` deletes the defaults for you and leaves the
+roster and ``.env`` as they are, since both are yours. The ``.env`` lines keep
+working as the second rule above, so no existing login changes; give each one a
+password of its own with ``osprey users passwd <user>`` before the deployment
+leaves this machine.
 
 To change one later, ``osprey users passwd alice`` prompts, rewrites that hash
 and ends alice's sessions — her own card's, and every
@@ -952,7 +1044,9 @@ A credential can outlive an account, so:
   removing the entry alone leaves her hash in ``.env.auth``, and adding the
   name back months later revives her password. ``remove`` (or ``prune``, for
   names already edited out) retires the credential and ends the person's
-  login-page session.
+  login-page session. ``remove`` also deletes her person file,
+  ``users/alice.yml``, when she has one: a person file left for a name no
+  longer on the roster fails the next build until it is deleted.
 - **A shared card is revoked per person, through their own credential.**
   ``osprey users passwd alice`` ends every shared-card session alice opened
   along with her own (see above); under ``oidc``, editing or removing her

@@ -170,3 +170,24 @@ async def test_stop_all_stops_every_instance():
 
     assert all(inst.stop_count == 1 for inst in started)
     assert reg._active == []
+
+
+# ---------------------------------------------------------------------------
+# source_host_env — what the build hands the dispatcher for the sources in use
+# ---------------------------------------------------------------------------
+
+
+def test_source_host_env_names_the_ca_search_variables_for_epics_ca() -> None:
+    from osprey.dispatch.source_registry import source_host_env
+
+    assert source_host_env(["webhook", "epics_ca", "epics_ca"]) == (
+        "EPICS_CA_ADDR_LIST",
+        "EPICS_CA_AUTO_ADDR_LIST",
+        "EPICS_CA_NAME_SERVERS",
+    )
+
+
+def test_source_host_env_is_empty_for_sources_that_read_no_environment() -> None:
+    from osprey.dispatch.source_registry import source_host_env
+
+    assert source_host_env(["webhook", "cron", "not-installed-here"]) == ()

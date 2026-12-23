@@ -44,6 +44,8 @@ member                        contract on failure
 ``coalesce_key``              pure function of the entry; never raise
 ``room_people`` (RoomRoster)  return ``None``; never fatal — the question goes out with
                               its asker only
+``post_progress``             best-effort: swallow internally, never raise — what a run
+(ProgressReporter)            is doing is a courtesy, and the answer follows regardless
 ============================  =========================================================
 
 One exception cuts across the "MUST raise" rows: ``UndeliverableError`` (in
@@ -68,6 +70,7 @@ __all__ = [
     "ChannelOps",
     "InboundEvent",
     "InputDownload",
+    "ProgressReporter",
     "ReplyContext",
     "RoomMember",
     "RoomPeople",
@@ -274,6 +277,36 @@ class RoomRoster(Protocol):
 
     def room_people(self, entry: Mapping[str, Any]) -> RoomPeople | None:
         """Who is in the entry's conversation, or ``None`` when that is unknown."""
+        ...
+
+
+@runtime_checkable
+class ProgressReporter(Protocol):
+    """The optional port a bridge implements when it can show what a run is doing
+    while the person waits for the answer.
+
+    Optional: an adapter implements it beside :class:`ChannelOps`, never instead of it;
+    the engine detects it with ``isinstance`` and needs no registration. An adapter
+    without it behaves exactly as before.
+
+    :meth:`post_progress` is called on the live path only, after the ack, from the
+    thread that waits for the run: once per status poll that reports progress, with
+    ``status`` ``"running"``, and once more when the run has ended, with the terminal
+    result's ``status`` and the last progress seen. A re-dispatch (drain retry, startup
+    reconcile) reports nothing, because no ack of this process stands in the
+    conversation for it.
+
+    The mapping carries the worker's facts and no wording: ``steps`` (tool calls
+    started), ``tool`` (the name of the tool started last, or ``None``), ``text`` (the
+    last line of prose the agent wrote, possibly empty) and ``todos`` (the agent's
+    checklist as ``{"content", "status"}`` rows, possibly empty). Any key but ``status``
+    may be missing, since a worker may state less. How often the conversation is
+    touched is the adapter's choice, because it knows its platform's write quota; a
+    call it skips costs nothing. It must return promptly and never raise.
+    """
+
+    def post_progress(self, entry: Mapping[str, Any], progress: Mapping[str, Any]) -> None:
+        """Show ``progress`` for the entry's run in its conversation. Best-effort."""
         ...
 
 

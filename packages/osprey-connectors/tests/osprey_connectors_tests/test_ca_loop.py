@@ -6,6 +6,7 @@ Access or touches the shared loop.
 """
 
 import asyncio
+import gc
 import logging
 import os
 import sys
@@ -14,7 +15,7 @@ import types
 
 import pytest
 
-from osprey_connectors.control_system._ca_loop import CA_ENV_KEYS, CaLoop
+from osprey_connectors.control_system._ca_loop import CA_ENV_KEYS, CaContextInUseError, CaLoop
 from osprey_connectors.control_system._ca_loop import logger as ca_loop_logger
 
 GATEWAY_A = {
@@ -124,6 +125,80 @@ def test_a_first_call_with_nothing_pointed_pins_the_environment_it_ran_with(
     assert context.purged == 0
     asyncio.run(ca_loop.point_at(GATEWAY_B))
     assert context.purged == 1
+
+
+class _Holder:
+    """Stands in for a connected connector."""
+
+
+def test_a_second_machine_is_refused_while_the_first_is_connected(ca_loop, context):
+    first, second = _Holder(), _Holder()
+    asyncio.run(ca_loop.point_at(GATEWAY_A, first, "live"))
+    ca_loop.run_sync(_nothing(), timeout=5)
+
+    with pytest.raises(CaContextInUseError, match="ConnectorHostPool") as refused:
+        asyncio.run(ca_loop.point_at(GATEWAY_B, second, "va"))
+
+    assert "'live'" in str(refused.value)
+    assert _environment() == GATEWAY_A
+    assert context.purged == 0
+
+
+def test_the_same_machine_on_other_settings_repoints_as_before(ca_loop, context):
+    first, second = _Holder(), _Holder()
+    asyncio.run(ca_loop.point_at(GATEWAY_A, first, "live"))
+    ca_loop.run_sync(_nothing(), timeout=5)
+
+    asyncio.run(ca_loop.point_at(GATEWAY_B, second, "live"))
+
+    assert _environment() == GATEWAY_B
+    assert context.purged == 1
+
+
+def test_two_machines_on_one_set_of_settings_share_the_context(ca_loop, context):
+    first, second = _Holder(), _Holder()
+    asyncio.run(ca_loop.point_at(GATEWAY_A, first, "live"))
+    ca_loop.run_sync(_nothing(), timeout=5)
+
+    asyncio.run(ca_loop.point_at(dict(GATEWAY_A), second, "va"))
+
+    assert context.purged == 0
+
+
+def test_a_released_holder_no_longer_keeps_its_machine(ca_loop, context):
+    first, second = _Holder(), _Holder()
+    asyncio.run(ca_loop.point_at(GATEWAY_A, first, "live"))
+    ca_loop.run_sync(_nothing(), timeout=5)
+    ca_loop.release(first)
+
+    asyncio.run(ca_loop.point_at(GATEWAY_B, second, "va"))
+
+    assert _environment() == GATEWAY_B
+    assert context.purged == 1
+
+
+def test_a_holder_dropped_without_a_release_keeps_nothing(ca_loop):
+    first = _Holder()
+    asyncio.run(ca_loop.point_at(GATEWAY_A, first, "live"))
+    del first
+    gc.collect()
+
+    asyncio.run(ca_loop.point_at(GATEWAY_B, _Holder(), "va"))
+
+    assert _environment() == GATEWAY_B
+
+
+def test_a_connect_that_names_no_machine_is_never_refused(ca_loop):
+    first = _Holder()
+    asyncio.run(ca_loop.point_at(GATEWAY_A, first, "live"))
+
+    asyncio.run(ca_loop.point_at(GATEWAY_B))
+
+    assert _environment() == GATEWAY_B
+
+
+def test_releasing_a_holder_that_never_pointed_is_a_no_op(ca_loop):
+    ca_loop.release(_Holder())
 
 
 def test_pointing_from_the_loop_thread_runs_in_place(ca_loop, context):

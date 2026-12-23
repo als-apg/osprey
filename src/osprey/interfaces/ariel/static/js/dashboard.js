@@ -67,7 +67,7 @@ export async function loadStatus() {
   const container = document.getElementById('status-content');
   if (!container) return;
 
-  container.innerHTML = renderLoading('Loading status...');
+  container.innerHTML = renderLoading('Loading status');
 
   try {
     const status = await statusApi.get();

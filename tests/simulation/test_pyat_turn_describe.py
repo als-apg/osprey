@@ -11,6 +11,7 @@ import pytest
 
 from osprey.simulation.engines import pyat as engine
 from osprey.simulation.engines import pyat_turn_settings as turn
+from osprey_connectors.simulation.engines import record_addresses
 from osprey_facility.errors import FacilityBuildError
 
 TURNS = 20
@@ -50,13 +51,11 @@ def _settings(**block: Any) -> dict[str, Any]:
 def _record(signal: str, address: str, *, element: str | None = None, write: bool = False):
     record: dict[str, Any] = {
         "id": f"SR/{address}",
-        "address": address,
+        "inputs" if write else "reads": [{"address": address}],
         "engine": {"signal": signal},
     }
     if element is not None:
         record["element"] = element
-    if write:
-        record["direction"] = "write"
     return record
 
 
@@ -124,6 +123,7 @@ class TestPrepareBlock:
         assert block.trigger_sample == turn.DEFAULT_TRIGGER_SAMPLE
         assert block.samples == turn.DEFAULT_TRIGGER_SAMPLE + turn.DEFAULT_TURNS
         assert block.particles == turn.DEFAULT_PARTICLES
+        assert block.processes == 1
         assert block.launch == (0.0,) * 6
         assert block.jitter == turn.DEFAULT_JITTER == (5e-5, 0.0, 3e-5, 0.0, 0.0, 0.0)
         assert block.twiss == turn.InjectedTwiss(None, None, None)
@@ -138,6 +138,7 @@ class TestPrepareBlock:
         settings = _settings(
             injection_element="Q",
             particles=8,
+            processes=3,
             launch={"x": 1e-3, "py": -2e-4, "delta": 1e-3},
             emittance_x=2e-9,
             emittance_y=1e-11,
@@ -160,6 +161,7 @@ class TestPrepareBlock:
         assert block.injection_index == 2
         assert block.samples == SAMPLES
         assert block.particles == 8
+        assert block.processes == 3
         assert block.launch == (1e-3, 0.0, 0.0, -2e-4, 1e-3, 0.0)
         assert (block.emittance_x, block.emittance_y) == (2e-9, 1e-11)
         assert (block.sigma_delta, block.sigma_z) == (1e-3, 3e-3)
@@ -197,6 +199,8 @@ class TestPrepareBlock:
             ({"injection_element": "INJ", "turns": True}, ".turns is True"),
             ({"injection_element": "INJ", "trigger_sample": -1}, ".trigger_sample is -1"),
             ({"injection_element": "INJ", "particles": 0}, ".particles is 0"),
+            ({"injection_element": "INJ", "processes": 0}, ".processes is 0"),
+            ({"injection_element": "INJ", "processes": 2.5}, ".processes is 2.5"),
             ({"injection_element": "INJ", "launch": [0, 0]}, ".launch is not a map"),
             ({"injection_element": "INJ", "launch": {"z": 1}}, "launch carries unknown keys z"),
             ({"injection_element": "INJ", "launch": {"x": "a"}}, ".launch.x is 'a'"),
@@ -396,6 +400,100 @@ class TestPrepareBlock:
         assert caught.value.record_kind == "model"
         assert detail in caught.value.detail
 
+    def test_no_level_is_stated_by_default(self, deck: Path) -> None:
+        block = engine.prepare(deck, _settings(pickup=PICKUP)).turn_by_turn
+        assert block.levels == ()
+        assert block.level_of("BPM1") is None
+
+    def test_a_levels_item_states_the_sum_and_the_buttons_of_its_monitors(self, deck: Path) -> None:
+        items = [
+            {"elements": ["BPM1"], "sum": 0.86, "buttons": [0.9, 0.95, 1.0, 1.05]},
+            {"elements": ["BPM2"], "buttons": 0.94},
+        ]
+        block = engine.prepare(deck, _settings(pickup=PICKUP, levels=items)).turn_by_turn
+        assert block.level_of("BPM1") == turn.MonitorLevel(0.86, (0.9, 0.95, 1.0, 1.05))
+        assert block.level_of("BPM2") == turn.MonitorLevel(1.0, (0.94,) * 4)
+        assert block.level_of("Q") is None
+
+    def test_a_sum_level_needs_no_pickup(self, deck: Path) -> None:
+        items = [{"elements": ["BPM1", "BPM2"], "sum": 2}]
+        block = engine.prepare(deck, _settings(levels=items)).turn_by_turn
+        assert block.level_of("BPM1") == block.level_of("BPM2") == turn.MonitorLevel(2.0, None)
+
+    def test_one_number_is_every_button_of_the_monitors_own_pickup(self, deck: Path) -> None:
+        two = {
+            "shape": "round",
+            "radius": 0.02,
+            "buttons": [0.0, 180.0],
+            "diameter": 0.006,
+            "x": {"plus": [1], "minus": [2]},
+            "y": {"plus": [1], "minus": [2], "scale": 0.01},
+        }
+        block = engine.prepare(
+            deck,
+            _settings(
+                pickup=PICKUP,
+                pickups=[{"elements": ["BPM2"], **two}],
+                levels=[{"elements": ["BPM1", "BPM2"], "buttons": 0.5}],
+            ),
+        ).turn_by_turn
+        assert block.level_of("BPM1").buttons == (0.5,) * 4
+        assert block.level_of("BPM2").buttons == (0.5,) * 2
+
+    @pytest.mark.parametrize(
+        ("block", "detail"),
+        [
+            ({"levels": {"elements": ["BPM1"], "sum": 1.0}}, ".levels is not a list"),
+            ({"levels": ["BPM1"]}, ".levels[0] is not a map"),
+            ({"levels": [{"sum": 0.9}]}, ".levels[0].elements is None"),
+            ({"levels": [{"elements": "BPM1", "sum": 0.9}]}, ".levels[0].elements is 'BPM1'"),
+            ({"levels": [{"elements": [], "sum": 0.9}]}, ".levels[0].elements is []"),
+            ({"levels": [{"elements": ["BPM1"]}]}, ".levels[0] states no level"),
+            (
+                {"levels": [{"elements": ["BPM1"], "sum": 0.9, "gain": 1.0}]},
+                ".levels[0] carries unknown keys gain",
+            ),
+            (
+                {"levels": [{"elements": ["BPM1", "NOPE"], "sum": 0.9}]},
+                ".levels[0]: element NOPE selects no element",
+            ),
+            (
+                {"levels": [{"elements": ["BPM1"], "sum": 0.9}, {"elements": ["BPM1"], "sum": 1}]},
+                ".levels[1] names element BPM1 a second time",
+            ),
+            ({"levels": [{"elements": ["BPM1"], "sum": 0}]}, ".levels[0].sum is 0"),
+            ({"levels": [{"elements": ["BPM1"], "sum": -0.5}]}, ".levels[0].sum is -0.5"),
+            ({"levels": [{"elements": ["BPM1"], "sum": float("inf")}]}, ".levels[0].sum is inf"),
+            ({"levels": [{"elements": ["BPM1"], "sum": float("nan")}]}, ".levels[0].sum is nan"),
+            ({"levels": [{"elements": ["BPM1"], "sum": True}]}, ".levels[0].sum is True"),
+            ({"levels": [{"elements": ["BPM1"], "sum": "0.9"}]}, ".levels[0].sum is '0.9'"),
+            (
+                {"levels": [{"elements": ["BPM1"], "buttons": 0.9}]},
+                ".levels[0].buttons states button levels for BPM1, which states no pickup",
+            ),
+            (
+                {"pickup": PICKUP, "levels": [{"elements": ["BPM1"], "buttons": [0.9, 0.9]}]},
+                ".levels[0].buttons states 2 levels for BPM1, whose pickup has 4 buttons",
+            ),
+            (
+                {"pickup": PICKUP, "levels": [{"elements": ["BPM1"], "buttons": [1, 1, 0.0, 1]}]},
+                ".levels[0].buttons[2] is 0.0",
+            ),
+            (
+                {"pickup": PICKUP, "levels": [{"elements": ["BPM1"], "buttons": None}]},
+                ".levels[0].buttons is None",
+            ),
+        ],
+        ids=lambda value: str(value)[:60],
+    )
+    def test_level_refusals(self, deck: Path, block: Any, detail: str) -> None:
+        with pytest.raises(FacilityBuildError) as caught:
+            engine.prepare(deck, _settings(**block), model="SR")
+        assert caught.value.kind == "engine-invalid"
+        assert caught.value.record_id == "SR"
+        assert caught.value.record_kind == "model"
+        assert detail in caught.value.detail
+
     def test_a_missing_table_is_named_with_its_resolved_path(self, deck: Path) -> None:
         with pytest.raises(FacilityBuildError) as caught:
             engine.prepare(deck, _settings(pickup=TABLE), model="SR")
@@ -448,7 +546,7 @@ class TestDescribe:
                 ("setpoint", "pass", "stored"),
             ),
         ],
-        ids=lambda value: value["address"] if isinstance(value, dict) else "",
+        ids=lambda value: record_addresses(value)[0] if isinstance(value, dict) else "",
     )
     def test_signal(self, record: dict[str, Any], expected: tuple[str, str, str]) -> None:
         described = engine.describe(record)
@@ -494,9 +592,9 @@ class TestDescribe:
             (_record("fire", "X:F", write=True), "unknown signal 'fire'"),
             (
                 _record("arm", "B1:ARM", element="BPM1"),
-                "is a setting; wire it with direction write",
+                "is a setting; wire it under `inputs`",
             ),
-            (_record("rf_switch", "SR:RF"), "is a setting; wire it with direction write"),
+            (_record("rf_switch", "SR:RF"), "is a setting; wire it under `inputs`"),
             (_record("armed", "B1:ARMED", element="BPM1", write=True), "is read only"),
             (_record("turn_x", "B1:TBT:X", element="BPM1", write=True), "is read only"),
             (_record("turns_tracked", "SR:TURNS", write=True), "is read only"),
@@ -511,13 +609,15 @@ class TestDescribe:
             (_record("rf_switch", "SR:RF", element="Q", write=True), "names an element"),
             (_record("pilot_tone", "SR:TONE", element="Q", write=True), "names an element"),
             (_record("offset_px", "SR:INJ:DPX", element="Q", write=True), "names an element"),
-            (_record("mismatch_x", "SR:INJ:MX"), "is a setting; wire it with direction write"),
+            (_record("mismatch_x", "SR:INJ:MX"), "is a setting; wire it under `inputs`"),
             (_record("offset_z", "SR:INJ:DZ", write=True), "unknown signal 'offset_z'"),
         ],
-        ids=lambda value: value["address"] if isinstance(value, dict) else str(value)[:30],
+        ids=lambda value: (
+            record_addresses(value)[0] if isinstance(value, dict) else str(value)[:30]
+        ),
     )
     def test_refusals(self, record: dict[str, Any], text: str) -> None:
-        with pytest.raises(ValueError, match=record["address"]) as caught:
+        with pytest.raises(ValueError, match=record_addresses(record)[0]) as caught:
             engine.describe(record)
         assert text in str(caught.value)
 
@@ -542,7 +642,7 @@ class TestDescribe:
             engine.describe(record)
         assert f"signal {signal} states a calibration" in str(caught.value)
         assert "remove the calibration" in str(caught.value)
-        assert ("fault `gain`" in str(caught.value)) == (signal == "turn_sum")
+        assert ("error `gain`" in str(caught.value)) == (signal == "turn_sum")
 
     def test_signal_beside_other_engine_words_is_refused(self) -> None:
         record = _record("arm", "B1:ARM", element="BPM1", write=True)
@@ -562,7 +662,7 @@ class TestDescribe:
         ("record", "text"),
         [
             (_kick("K:NONE", element=None, plane="x"), "names no element"),
-            (_kick("K:READ", write=False, plane="x"), "is a setting; wire it with direction write"),
+            (_kick("K:READ", write=False, plane="x"), "is a setting; wire it under `inputs`"),
             (_kick("K:PLANE"), "states no plane; use x or y"),
             (_kick("K:Z", plane="z"), "plane 'z'; use x or y"),
             (_kick("K:SCALE", plane="x", scale="big"), "scale 'big' is not a number"),
@@ -570,12 +670,17 @@ class TestDescribe:
             (_kick("K:EMPTY", plane="x", pulse=[]), "pulse [] is not a list of numbers"),
             (_kick("K:WORD", plane="x", pulse=[1.0, "half"]), "is not a list of numbers"),
             (_kick("K:ONE", plane="x", pulse=1.0), "is not a list of numbers"),
+            (_kick("K:START", plane="x", start="on"), "start 'on' is not a finite number"),
+            (_kick("K:INF", plane="x", start=float("inf")), "start inf is not a finite number"),
+            (_kick("K:TRUE", plane="x", start=True), "start True is not a finite number"),
             (_kick("K:MORE", plane="x", attribute="KickAngle"), "beside attribute"),
         ],
-        ids=lambda value: value["address"] if isinstance(value, dict) else str(value)[:30],
+        ids=lambda value: (
+            record_addresses(value)[0] if isinstance(value, dict) else str(value)[:30]
+        ),
     )
     def test_pulsed_kick_refusals(self, record: dict[str, Any], text: str) -> None:
-        with pytest.raises(ValueError, match=record["address"]) as caught:
+        with pytest.raises(ValueError, match=record_addresses(record)[0]) as caught:
             engine.describe(record)
         assert text in str(caught.value)
 
@@ -592,7 +697,12 @@ class TestDescribe:
             engine.describe(record)
 
     def test_todays_records_are_unchanged(self) -> None:
-        monitor = {"id": "m", "address": "B:X", "element": "BPM1", "engine": {"axis": "x"}}
+        monitor = {
+            "id": "m",
+            "reads": [{"address": "B:X"}],
+            "element": "BPM1",
+            "engine": {"axis": "x"},
+        }
         assert engine.describe(monitor)["engine_role"] == "monitor"
         assert engine.describe(monitor)["plane"] == "x"
 
@@ -706,8 +816,47 @@ class TestStartValues:
             "SR:INJ:MY": 1.5,
         }
 
+    def test_a_stated_record_length_is_the_arrays_shape(self, deck: Path) -> None:
+        values = engine.start_values(
+            deck,
+            _turn_wiring(),
+            _settings(samples=SAMPLES + 15),
+            value_types=_types(),
+            shapes=_shapes(SAMPLES + 15),
+        )
+        assert all(len(values[address]) == SAMPLES + 15 for address in ARRAYS)
+        with pytest.raises(FacilityBuildError) as caught:
+            engine.start_values(
+                deck,
+                _turn_wiring(),
+                _settings(samples=SAMPLES + 15),
+                value_types=_types(),
+                shapes=_shapes(),
+            )
+        assert f"declare the channel's shape as [{SAMPLES + 15}]" in caught.value.remedy
+
+    @pytest.mark.parametrize("samples", [SAMPLES - 1, 0, 2.5, "long", True])
+    def test_a_record_shorter_than_its_tracked_turns_is_refused(
+        self, deck: Path, samples: Any
+    ) -> None:
+        with pytest.raises(FacilityBuildError) as caught:
+            engine.start_values(
+                deck,
+                _turn_wiring(),
+                _settings(samples=samples),
+                value_types=_types(),
+                shapes=_shapes(),
+            )
+        assert f"turn_by_turn.samples is {samples!r}" in caught.value.detail
+        assert f"a whole number >= {SAMPLES}" in caught.value.remedy
+
     def test_every_record_has_a_start_value(self, deck: Path) -> None:
-        orbit = {"id": "SR/B1:X", "address": "B1:X", "element": "BPM1", "engine": {"axis": "x"}}
+        orbit = {
+            "id": "SR/B1:X",
+            "reads": [{"address": "B1:X"}],
+            "element": "BPM1",
+            "engine": {"axis": "x"},
+        }
         values = engine.start_values(
             deck,
             [*_turn_wiring(), orbit],
@@ -813,6 +962,11 @@ class TestStartValues:
         values = engine.start_values(deck, [_kick("K:KICK", plane="x")], _settings())
         assert values == {"K:KICK": 0.0}
 
+    def test_a_pulsed_kick_starts_at_its_stated_start(self, deck: Path) -> None:
+        # In the record's own unit: the scale makes it the kick, not the start value.
+        record = _kick("K:KICK", plane="x", scale=2.5e-4, start=4.9)
+        assert engine.start_values(deck, [record], _settings()) == {"K:KICK": 4.9}
+
     @pytest.mark.parametrize(("element", "count"), [("NOPE", 0), ("D", 2)])
     def test_a_pulsed_kicks_element_is_held_once(
         self, deck: Path, element: str, count: int
@@ -837,5 +991,10 @@ class TestStartValues:
         assert ".turns is 0" in caught.value.detail
 
     def test_todays_ring_is_unchanged(self, deck: Path) -> None:
-        orbit = {"id": "SR/B1:X", "address": "B1:X", "element": "BPM1", "engine": {"axis": "x"}}
+        orbit = {
+            "id": "SR/B1:X",
+            "reads": [{"address": "B1:X"}],
+            "element": "BPM1",
+            "engine": {"axis": "x"},
+        }
         assert engine.start_values(deck, [orbit], {}, readbacks={"B1:X": None}) == {"B1:X": 0.0}

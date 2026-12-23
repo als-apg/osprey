@@ -2,7 +2,7 @@
 
 ``resolve_served`` reads the key from a rendered config and the model names
 from the facility file; a layer that sets the key on a deployment whose
-baseline target is a VA instance stops at resolution.
+default target is a VA instance stops at resolution.
 """
 
 from __future__ import annotations
@@ -92,7 +92,7 @@ def _repo(tmp_path: Path, connector: str, renders: dict[str, str]) -> Path:
         else f"  control_system.type: {connector}\n"
     )
     (tmp_path / "profile.yml").write_text(
-        f"name: demo\ndata: data\nconfig:\n{control_system}  simulation.models: null\n"
+        f"name: demo\nconfig:\n{control_system}  simulation.models: null\n"
     )
     (tmp_path / TIERS_DIRNAME).mkdir()
     for name, body in renders.items():
@@ -122,7 +122,7 @@ def test_two_in_process_renders_differing_only_in_the_key_resolve_different_list
     assert plain == [TEXTURE]
 
 
-@pytest.mark.parametrize("connector", ["virtual_accelerator", "live_standin"])
+@pytest.mark.parametrize("connector", ["virtual_accelerator", "standin"])
 @pytest.mark.parametrize(
     "body",
     ["config:\n  simulation.models: [texture]\n", "config:\n  simulation:\n    models: null\n"],
@@ -146,7 +146,7 @@ def test_a_render_that_moves_itself_onto_a_va_baseline_stops(tmp_path: Path) -> 
         {
             "reader": (
                 "config:\n"
-                "  control_system.connector.virtual_accelerator.serving: served\n"
+                "  control_system.connector.virtual_accelerator.serving: container\n"
                 "  simulation.models: [SR]\n"
             )
         },

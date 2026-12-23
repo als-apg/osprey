@@ -343,6 +343,90 @@ def _run_teeing(
     return subprocess.CompletedProcess(list(cmd), returncode)
 
 
+def run_answering(
+    cmd: Sequence[str],
+    *,
+    env: Mapping[str, str] | None = None,
+    cwd: Path | str | None = None,
+    spool_name: str,
+    repo_root: Path | str | None = None,
+    on_answer: Callable[[str], bool],
+) -> CapturedProcess:
+    """Run ``cmd``, reading its standard output as an answer and spooling the rest.
+
+    For a child whose standard output is data this process acts on, such as a
+    job reporting its result. The two streams are therefore kept apart, unlike
+    :func:`run_captured`'s merged one: each line of standard output goes to
+    ``on_answer``, and standard error goes to the spool. A line ``on_answer``
+    does not take — it returns ``False`` — is diagnostics that happened to be
+    printed on the wrong stream, and joins the spool.
+
+    The answer is read in every mode. Under ``--verbose`` only the diagnostics
+    change place: standard error is the terminal's, and no spool is written.
+
+    The exit status is the caller's to judge, alongside the answer it read, so
+    a non-zero exit does not raise here.
+
+    :param cmd: The argv to run.
+    :param env: Environment for the child, as for :func:`subprocess.run`.
+    :param cwd: Working directory for the child.
+    :param spool_name: Descriptive stem for the spool file.
+    :param repo_root: Deployment repo the ``var/logs/`` directory hangs off.
+    :param on_answer: Called with each line of standard output, decoded and
+        without its newline; returns whether the line was part of the answer.
+        Not fenced: what it raises ends the run.
+    :returns: A :class:`CapturedProcess` with the exit status and the spool
+        path (``None`` under ``--verbose``).
+    """
+    if is_verbose():
+        return _run_answering(cmd, env=env, cwd=cwd, spool=None, on_answer=on_answer)
+
+    spool_dir = Path(repo_root or Path.cwd()) / SPOOL_DIR
+    spool_dir.mkdir(parents=True, exist_ok=True)
+    _prune_spools(spool_dir)
+    spool_path = _spool_path(spool_dir, spool_name)
+
+    logger.debug("Capturing %s output to %s", spool_name, spool_path)
+    # Append mode: the child writes its standard error through this handle
+    # while this process adds the lines the answer did not take, and two
+    # writers at offsets of their own would overwrite each other.
+    with open(spool_path, "ab") as spool:
+        current_reporter().note_spool(spool_path)
+        completed = _run_answering(cmd, env=env, cwd=cwd, spool=spool, on_answer=on_answer)
+    return CapturedProcess(cmd, completed.returncode, spool_path=spool_path)
+
+
+def _run_answering(
+    cmd: Sequence[str],
+    *,
+    env: Mapping[str, str] | None,
+    cwd: Path | str | None,
+    spool,
+    on_answer: Callable[[str], bool],
+) -> CapturedProcess:
+    """:func:`run_answering`'s child: stdout through a pipe, stderr to ``spool`` or the terminal."""
+    with subprocess.Popen(
+        cmd,
+        env=env,
+        cwd=cwd,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=spool,
+    ) as process:
+        assert process.stdout is not None  # PIPE above guarantees it
+        for raw in process.stdout:
+            if on_answer(raw.decode("utf-8", errors="replace").rstrip("\r\n")):
+                continue
+            if spool is not None:
+                spool.write(raw)
+                spool.flush()
+            else:
+                sys.stderr.buffer.write(raw)
+                sys.stderr.buffer.flush()
+        returncode = process.wait()
+    return CapturedProcess(list(cmd), returncode)
+
+
 def _run_bounded(
     cmd: Sequence[str],
     *,

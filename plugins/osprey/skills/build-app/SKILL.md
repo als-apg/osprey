@@ -45,7 +45,9 @@ order: a checkout around the working directory, the interpreter's installed
 package, the package behind the `osprey` command on `PATH`. `--root <dir>`
 names one explicitly.
 
-The first block is the verdict:
+The first block names the OSPREY it read and its contract number, `contract:
+<N>`: the number your `app.yml` declares (step 3). `contract: none` means
+that OSPREY predates the number; declare none. Then the verdict:
 
 - **contract unchanged since review**: the snapshot and steps below hold.
 - **contract CHANGED in N file(s)**: each changed file is listed with what it
@@ -84,8 +86,8 @@ today and what is left to you.
    `skills:` entry together) when they do. A **subagent** is optional too:
    `agents:` lists each `agents/<name>.md`, installed where the app is shown.
    The check refuses a listed agent with no file, a name two apps share, a
-   name of one of OSPREY's own agents, a `model`, `hooks`, `permissionMode` or
-   `mcpServers` key in its frontmatter, an `mcp__<app>__<tool>` the app does
+   name of one of OSPREY's own agents, a `model`, `hooks`, `permissionMode`,
+   `mcpServers` or `omitClaudeMd` key in its frontmatter, an `mcp__<app>__<tool>` the app does
    not declare, a `delegates` tool the agent does not hold, `delegates`
    without `{delegated_tools}` in its `delegation` note, and the placeholder
    with no `delegates`.
@@ -143,13 +145,20 @@ osprey app new <name>     # lower-case letters, digits, dashes
 osprey app check          # the scaffold passes as copied
 ```
 
-`new` copies the scaffold to `apps/<name>/`, renames the app and its Python
-package, lists it under `apps:` in `profile.yml` (listing turns it on) and
-git-ignores fetched panel files. A name an installed package already gives an
-application is refused. Read the copied files before changing them:
-they are the reference implementation of every pattern below. The summary
-ends with the path of a larger worked example (several routes and tools, a
-panel that writes).
+`new` copies the scaffold to `apps/<name>/` (its `app.yml` already declares
+the current contract number), renames the app and its Python package, lists it under `apps:` in `profile.yml` (listing turns it on) and
+git-ignores fetched panel files. Who sees it is the entry's `shown` line in
+`profile.yml` (members such as `host`, `roster`, `tier:<tier>`, a card name);
+with none, the host and every login under `lists: add` show it. A login file
+under `tiers/` holds no `apps:`. A name an installed package already gives an
+application is refused. A repo that still holds a path of the retired
+layout is refused by both commands with the script that moves it; run that
+script first. Read the copied files before changing them:
+they are the reference implementation of every pattern below.
+
+`osprey app add <name>` is a different command: it copies an app that ships
+with OSPREY (`panel-builder`, `lattice`) into the repo unchanged and lists it.
+Use it when the user wants one of those, not an app of their own.
 
 Give it its config:
 
@@ -168,8 +177,16 @@ container has nothing to read it, so its `config:` is refused.
 
 Edit `app.yml` last-to-first as you add things, but understand it first: a
 route the tools call must be in `panel.agent_routes`; a tool must be under
-`tools.read` or `tools.approval`; the backend container that writes needs
-`drives_target: true`. Take keys and defaults from the summary.
+`tools.read`, `tools.approval` or `tools.confirm`; the backend container that writes needs
+`drives_target: true`; one that only reads it needs `reads_target: true`. Take keys and
+defaults from the summary.
+
+`contract` is checked before anything else in the file: it must be the number
+step 0 printed. A missing key, or another number, is refused alone, with a
+message saying whether the app or OSPREY has to move. Keep the number the
+scaffold wrote unless the app is being moved to a newer contract. What the
+number covers and when it changes is the documentation's reference page *The
+Application Contract*; this skill does not restate it.
 
 ### 4. Backend (`<package>/server.py`)
 
@@ -183,6 +200,24 @@ route the tools call must be in `panel.agent_routes`; a tool must be under
   connector under the owner. Pass the connector's refusal sentence on.
 - Facility knowledge (elements, channels, model members, response matrices)
   comes from the SDK, not from files the app carries.
+- Documents the app reads or searches are a qmd corpus the profile declares
+  (`services.qmd.corpora`, with a `source`), listed under the container's
+  `corpora`. `corpus(name)` from the SDK gives the bound directory (`.path`,
+  read-only) and its ranked search (`.search(query, limit=...)`). Catch
+  `CorpusUnavailable` and answer without ranking: the sidecar may be down or
+  still indexing while the files read fine. Tests use `corpus_stand_in` from
+  `osprey.apps.sdk.testing`.
+- Host files the facility keeps elsewhere (lattice decks, a physics code's
+  install) reach a `runtime: osprey` container through the deployment's
+  `apps.<name>.services.<container>.mounts`, always read-only. Read their
+  paths from the app's config; the app does not name host paths.
+- An app that proposes files to a repository for review (a GitLab merge
+  request or a GitHub pull request) uses `osprey.apps.sdk.forge`, the one
+  forge client: `from_env(env, prefix=..., profile_env_key=..., not_set_up=...)`
+  reads `<PREFIX>_FORGE`, `_FORGE_URL`, `_PROJECT` and `_TOKEN` from the
+  backend container's environment, never the tool server's. Text a person or
+  a draft wrote goes into a title or description only through its `clean_line`,
+  `clean_block`, `code` or `fenced`. Tests hand `create_app` a fake forge.
 - `create_app(connector_for=..., config=...)` takes a fake connector and a
   config, so routes are testable without a machine.
 
@@ -212,8 +247,19 @@ route the tools call must be in `panel.agent_routes`; a tool must be under
   check` refuses a panel that lacks any of the three. Whatever drives the panel
   (a test, a recording, your own script) waits until `data-page-ready` is
   `true` or `failed`; `failed` means the page cannot be driven: stop there.
+- The panel says when it waits. Until its first state is in, it shows the
+  shared loading state: `renderState(el, { loading: true, message })` from
+  `/design-system/js/panel-state.js`, cleared with `clearState(el)`. A refresh
+  of a state that is on view keeps the value and shows nothing. Say "empty"
+  only after the load has answered. No spinner of the app's own.
 - Primitives first; `panel.css` holds only the app's own layout, on design
   tokens (`var(--space-2)`), with a rule for every class you introduce.
+- A time window is one field: `attachRangePicker(button, …)` from
+  `/design-system/js/components/range-picker.js`, whose value is facility
+  wall-clock text, not two `datetime-local` inputs.
+- The panel's root scrolls: the design system pins `html` and `body` to the
+  tile and hides their overflow, so keep the root's `height: 100%` and
+  `overflow-y: auto` from the scaffold, or content below the tile is cut off.
 - Export the functions that render state and test them in
   `tests/*.test.js` (Vitest, DOM). The test builds its own DOM, so a new
   field goes into the test's markup too.
@@ -234,7 +280,8 @@ A subagent instead, when the task reads a lot to answer a little: one file
 wildcard), `delegation` (the brief's note) and optionally `delegates` (the
 app's tools the main agent is told to leave to it, named where
 `{delegated_tools}` stands). The body is copied as written; the build adds the
-`model:` line.
+`model:` and `omitClaudeMd: true` lines and, after the body, the instructions
+every reader is given.
 
 ### 8. Verify
 
@@ -244,7 +291,9 @@ osprey build && osprey up -d      # to see it in the terminal
 osprey health
 ```
 
-`check` is done when it prints the pass line and exits 0. It needs Node and
+`check` is done when it prints the pass line and exits 0. `osprey build`
+applies the same import rules before it starts anything, so an import `check`
+refuses also stops the build. It needs Node and
 npm for the panel's lint and tests; the first run installs a pinned toolchain
 into the user cache and needs network once. Then in the terminal: the panel
 shows state for the session's machine and follows the control-target chip;
@@ -272,8 +321,27 @@ Hold to these, and take their exact rule names from the summary:
   state-field names only.
 - A write tool that binds fetched state cannot run in a dispatch job. Set
   `deny_in_jobs: true` when no tool of the app should.
-- A login arms the app when it shows it and its tier is `asked` or `allowed`;
-  write routes and the launch token exist only there.
+- A login arms the app when its `shown` line selects it and its tier is
+  `asked` or `allowed`; write routes and the launch token exist only there.
+
+## Actions outside the control system
+
+A tool that changes something that is not the machine (opens a merge request,
+files a ticket, sends a report) goes under `tools.confirm`, not `tools.read`:
+`{tool, prompt, route, bind.input_digests}`. Every call is put to the person at
+the terminal on every login, read-only and shared ones included; the write tier,
+the write switch and the approval policy do not decide it, and no dispatch job
+runs it.
+
+- `route` is the one write route the tool calls, and is not in `agent_routes`.
+- The prompt reads `{{ input.<arg> }}` only; there is no state.
+- Bind every argument that decides what the action does; every digest listed
+  is required. The tool starts with `check_approved_call`, as a write tool does.
+- A token for the other service stays in the container: name it under the
+  container's `env`, and tell the deployer to list it under `env.required` in
+  `profile.yml`.
+- A tool that proposes a CANOPY draft reads it with `read_canopy_draft(id)`
+  and sends the bytes to its backend; no container is handed a login's drafts.
 
 ## Common mistakes
 
@@ -286,7 +354,8 @@ Hold to these, and take their exact rule names from the summary:
 - A write tool that forwards the agent's arguments instead of the bound
   values, or a backend that skips the re-read.
 - A new route used by a tool but missing from `agent_routes` (the door
-  refuses the call), or a new tool missing from `tools.read` / `tools.approval`.
+  refuses the call), or a new tool missing from `tools.read` / `tools.approval` /
+  `tools.confirm`.
 - An absolute panel address (`/api/state`): works on the bare port, breaks
   behind the terminal.
 - A class added in HTML or JS with no CSS rule, or panel markup changed
@@ -294,6 +363,10 @@ Hold to these, and take their exact rule names from the summary:
 - Importing `osprey.<anything else>` or an underscore-prefixed name. The
   allowed modules are in the summary; if the SDK lacks what you need, that is
   a request to OSPREY, not a reason to reach in.
+- Importing a name an allowed module does not define, or an
+  `osprey_connectors` module that does not exist (rules `import_missing_name`
+  and `import_missing_module`). Take names from the summary's SDK list, not
+  from memory or an older release.
 - Renaming the app by hand. `name`, the directory, the package, the panel id
   and the tool server share the name; make a new one with `osprey app new`
   and move the code.
@@ -306,6 +379,7 @@ Orientation only, as of the OSPREY this skill was reviewed against (step 0
 names it, and says when this has moved). The summary is the authority.
 
 ```yaml
+contract: <N>                 # the number step 0 prints; checked first
 name: <name>                  # = directory = panel id = tool server name
 summary: <one sentence>
 containers:                   # optional; a panel and armed write tools need one
@@ -314,7 +388,9 @@ containers:                   # optional; a panel and armed write tools need one
     command: [python, -m, <package>.server]
     health: /health
     drives_target: true       # the container reaches the control system
+                              # or reads_target: true: reads it, every write refused
     state: var/<name>         # kept across restarts
+    corpora: [<corpus>]       # optional; qmd corpora bound read-only, runtime: osprey only
 panel:
   label: <sidebar text>
   icon: <glyph>               # optional, from the icon set; so are description: (tooltip) and help: (page)
@@ -323,6 +399,12 @@ panel:
   agent_routes:               # what the tools may call; non-GET = write route
     - [GET, /api/state]
     - [POST, /api/write]
+  door_only: true             # optional; served at /panel/<name>/ but no tab and no menu entry
+  screens_sections:           # optional, up to 8; lists the backend answers, drawn in the Screens tab
+    - id: <id>                # unique across the deployment's apps
+      label: <section heading>
+      path: /sections/<id>    # a GET on the container, fetched through the door
+      annotates: drafts       # optional; marks rows of the viewer's Drafts instead of a section
 tools:
   module: <package>.tools
   read: [<tool>, ...]
@@ -341,8 +423,8 @@ Files of an app: `app.yml`, `pyproject.toml`, `<package>/{__init__,server,tools}
 `panel/{index.html,panel.js,panel.css}`, `tests/panel.test.js`,
 `skills/<name>/SKILL.md`, `agents/<name>.md`. Application code imports `osprey.apps.sdk`,
 `osprey_facility.kinds` and the public `osprey_connectors` modules, nothing else of OSPREY:
-`osprey app check` refuses any other `osprey_facility` import, `osprey_facility.records`
-included.
+`osprey app check` and `osprey build` refuse any other `osprey_facility` import,
+`osprey_facility.records` included, and an import of a name or module these do not provide.
 
 The narrative version of all this, with the worked example, is the
 documentation's *How-to: Apps* section (*Build Your Own App*).
@@ -352,8 +434,10 @@ documentation's *How-to: Apps* section (*Build Your Own App*).
 `contract-fingerprint.json` records a hash of each file the contract lives in
 (the list is `WATCHED` in the script). When one changes in the OSPREY
 repository, `tests/plugins/test_build_app_contract.py` fails and names it.
-Re-read this file against the change, correct what it made wrong, then record
-the review:
+The failure first asks whether the change breaks apps; if it does, the
+number and its history row change as the reference page *The Application
+Contract* says. Then re-read this file against the change, correct what it
+made wrong, and record the review:
 
 ```bash
 uv run python plugins/osprey/skills/build-app/scripts/app_contract.py --refresh

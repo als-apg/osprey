@@ -1,0 +1,285 @@
+# One small synthetic storage ring on the declared dt4acc engine: eight FODO
+# cells at 1 GeV closed by one RF cavity, solved in 6D. The deck is written by
+# the engine suite's ring harness (osprey_dt4acc_tests._harness.ring); a test
+# proves it equals a fresh one. No record states a calibration, so every channel
+# is in physics units: a kick in rad, a quadrupole strength in m^-2, the RF
+# frequency in Hz and voltage in V, a monitor's closed orbit in m and a tune as
+# the fractional tune. The engine takes no settings.
+- name: RING
+  engine: dt4acc
+  deck: simulation/decks/ring.json
+  wiring:
+    - inputs:
+        - {address: RING:HCM01:KICK:SP}
+      reads:
+        - {address: RING:HCM01:KICK:RB}
+      element: HCM_01
+      engine: {property: x_kick}
+    - inputs:
+        - {address: RING:VCM01:KICK:SP}
+      reads:
+        - {address: RING:VCM01:KICK:RB}
+      element: VCM_01
+      engine: {property: y_kick}
+    - inputs:
+        - {address: RING:HCM02:KICK:SP}
+      reads:
+        - {address: RING:HCM02:KICK:RB}
+      element: HCM_02
+      engine: {property: x_kick}
+    - inputs:
+        - {address: RING:VCM02:KICK:SP}
+      reads:
+        - {address: RING:VCM02:KICK:RB}
+      element: VCM_02
+      engine: {property: y_kick}
+    - inputs:
+        - {address: RING:HCM03:KICK:SP}
+      reads:
+        - {address: RING:HCM03:KICK:RB}
+      element: HCM_03
+      engine: {property: x_kick}
+    - inputs:
+        - {address: RING:VCM03:KICK:SP}
+      reads:
+        - {address: RING:VCM03:KICK:RB}
+      element: VCM_03
+      engine: {property: y_kick}
+    - inputs:
+        - {address: RING:HCM04:KICK:SP}
+      reads:
+        - {address: RING:HCM04:KICK:RB}
+      element: HCM_04
+      engine: {property: x_kick}
+    - inputs:
+        - {address: RING:VCM04:KICK:SP}
+      reads:
+        - {address: RING:VCM04:KICK:RB}
+      element: VCM_04
+      engine: {property: y_kick}
+    - inputs:
+        - {address: RING:HCM05:KICK:SP}
+      reads:
+        - {address: RING:HCM05:KICK:RB}
+      element: HCM_05
+      engine: {property: x_kick}
+    - inputs:
+        - {address: RING:VCM05:KICK:SP}
+      reads:
+        - {address: RING:VCM05:KICK:RB}
+      element: VCM_05
+      engine: {property: y_kick}
+    - inputs:
+        - {address: RING:HCM06:KICK:SP}
+      reads:
+        - {address: RING:HCM06:KICK:RB}
+      element: HCM_06
+      engine: {property: x_kick}
+    - inputs:
+        - {address: RING:VCM06:KICK:SP}
+      reads:
+        - {address: RING:VCM06:KICK:RB}
+      element: VCM_06
+      engine: {property: y_kick}
+    - inputs:
+        - {address: RING:HCM07:KICK:SP}
+      reads:
+        - {address: RING:HCM07:KICK:RB}
+      element: HCM_07
+      engine: {property: x_kick}
+    - inputs:
+        - {address: RING:VCM07:KICK:SP}
+      reads:
+        - {address: RING:VCM07:KICK:RB}
+      element: VCM_07
+      engine: {property: y_kick}
+    - inputs:
+        - {address: RING:HCM08:KICK:SP}
+      reads:
+        - {address: RING:HCM08:KICK:RB}
+      element: HCM_08
+      engine: {property: x_kick}
+    - inputs:
+        - {address: RING:VCM08:KICK:SP}
+      reads:
+        - {address: RING:VCM08:KICK:RB}
+      element: VCM_08
+      engine: {property: y_kick}
+    - inputs:
+        - {address: RING:QF01:K1:SP}
+      reads:
+        - {address: RING:QF01:K1:RB}
+      element: QF_01
+      engine: {property: main_strength}
+    - inputs:
+        - {address: RING:QD01:K1:SP}
+      reads:
+        - {address: RING:QD01:K1:RB}
+      element: QD_01
+      engine: {property: main_strength}
+    - inputs:
+        - {address: RING:QF02:K1:SP}
+      reads:
+        - {address: RING:QF02:K1:RB}
+      element: QF_02
+      engine: {property: main_strength}
+    - inputs:
+        - {address: RING:QD02:K1:SP}
+      reads:
+        - {address: RING:QD02:K1:RB}
+      element: QD_02
+      engine: {property: main_strength}
+    - inputs:
+        - {address: RING:QF03:K1:SP}
+      reads:
+        - {address: RING:QF03:K1:RB}
+      element: QF_03
+      engine: {property: main_strength}
+    - inputs:
+        - {address: RING:QD03:K1:SP}
+      reads:
+        - {address: RING:QD03:K1:RB}
+      element: QD_03
+      engine: {property: main_strength}
+    - inputs:
+        - {address: RING:QF04:K1:SP}
+      reads:
+        - {address: RING:QF04:K1:RB}
+      element: QF_04
+      engine: {property: main_strength}
+    - inputs:
+        - {address: RING:QD04:K1:SP}
+      reads:
+        - {address: RING:QD04:K1:RB}
+      element: QD_04
+      engine: {property: main_strength}
+    - inputs:
+        - {address: RING:QF05:K1:SP}
+      reads:
+        - {address: RING:QF05:K1:RB}
+      element: QF_05
+      engine: {property: main_strength}
+    - inputs:
+        - {address: RING:QD05:K1:SP}
+      reads:
+        - {address: RING:QD05:K1:RB}
+      element: QD_05
+      engine: {property: main_strength}
+    - inputs:
+        - {address: RING:QF06:K1:SP}
+      reads:
+        - {address: RING:QF06:K1:RB}
+      element: QF_06
+      engine: {property: main_strength}
+    - inputs:
+        - {address: RING:QD06:K1:SP}
+      reads:
+        - {address: RING:QD06:K1:RB}
+      element: QD_06
+      engine: {property: main_strength}
+    - inputs:
+        - {address: RING:QF07:K1:SP}
+      reads:
+        - {address: RING:QF07:K1:RB}
+      element: QF_07
+      engine: {property: main_strength}
+    - inputs:
+        - {address: RING:QD07:K1:SP}
+      reads:
+        - {address: RING:QD07:K1:RB}
+      element: QD_07
+      engine: {property: main_strength}
+    - inputs:
+        - {address: RING:QF08:K1:SP}
+      reads:
+        - {address: RING:QF08:K1:RB}
+      element: QF_08
+      engine: {property: main_strength}
+    - inputs:
+        - {address: RING:QD08:K1:SP}
+      reads:
+        - {address: RING:QD08:K1:RB}
+      element: QD_08
+      engine: {property: main_strength}
+    - inputs:
+        - {address: RING:RF:FREQUENCY:SP}
+      reads:
+        - {address: RING:RF:FREQUENCY:RB}
+      element: RF
+      engine: {property: frequency}
+    - inputs:
+        - {address: RING:RF:VOLTAGE:SP}
+      reads:
+        - {address: RING:RF:VOLTAGE:RB}
+      element: RF
+      engine: {property: voltage}
+    - reads:
+        - {address: RING:BPM01:POSITION:X}
+      element: BPM_01
+      engine: {result: orbit, axis: x}
+    - reads:
+        - {address: RING:BPM01:POSITION:Y}
+      element: BPM_01
+      engine: {result: orbit, axis: y}
+    - reads:
+        - {address: RING:BPM02:POSITION:X}
+      element: BPM_02
+      engine: {result: orbit, axis: x}
+    - reads:
+        - {address: RING:BPM02:POSITION:Y}
+      element: BPM_02
+      engine: {result: orbit, axis: y}
+    - reads:
+        - {address: RING:BPM03:POSITION:X}
+      element: BPM_03
+      engine: {result: orbit, axis: x}
+    - reads:
+        - {address: RING:BPM03:POSITION:Y}
+      element: BPM_03
+      engine: {result: orbit, axis: y}
+    - reads:
+        - {address: RING:BPM04:POSITION:X}
+      element: BPM_04
+      engine: {result: orbit, axis: x}
+    - reads:
+        - {address: RING:BPM04:POSITION:Y}
+      element: BPM_04
+      engine: {result: orbit, axis: y}
+    - reads:
+        - {address: RING:BPM05:POSITION:X}
+      element: BPM_05
+      engine: {result: orbit, axis: x}
+    - reads:
+        - {address: RING:BPM05:POSITION:Y}
+      element: BPM_05
+      engine: {result: orbit, axis: y}
+    - reads:
+        - {address: RING:BPM06:POSITION:X}
+      element: BPM_06
+      engine: {result: orbit, axis: x}
+    - reads:
+        - {address: RING:BPM06:POSITION:Y}
+      element: BPM_06
+      engine: {result: orbit, axis: y}
+    - reads:
+        - {address: RING:BPM07:POSITION:X}
+      element: BPM_07
+      engine: {result: orbit, axis: x}
+    - reads:
+        - {address: RING:BPM07:POSITION:Y}
+      element: BPM_07
+      engine: {result: orbit, axis: y}
+    - reads:
+        - {address: RING:BPM08:POSITION:X}
+      element: BPM_08
+      engine: {result: orbit, axis: x}
+    - reads:
+        - {address: RING:BPM08:POSITION:Y}
+      element: BPM_08
+      engine: {result: orbit, axis: y}
+    - reads:
+        - {address: RING:TUNE:X}
+      engine: {result: tune, axis: x}
+    - reads:
+        - {address: RING:TUNE:Y}
+      engine: {result: tune, axis: y}

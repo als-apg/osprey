@@ -108,7 +108,8 @@ from ..return_to import safe_return_to
 from ..roster_env import READER_ENTRY_PREFIX
 from ..sessions import SESSION_COOKIE_NAME, SessionState
 from ..throttle import AttemptThrottle
-from .entry import OpenedCard, card_less_next, opened_response, refuse_no_card
+from .entry import OpenedCard, card_less_next, next_within, opened_response, refuse_no_card
+from .login import card_less_redirect
 from .recheck import LoginGrant, RecheckRefused, recheck_login, roster_roles
 
 logger = logging.getLogger(__name__)
@@ -975,10 +976,17 @@ async def oidc_login(
     settings = get_settings(request)
     _require_oidc_mode(settings)
 
+    if settings.landing_context_path:
+        # `landing.visibility: signed_in`: the roster is not public, so the
+        # answer below may not depend on whether `user` is on it. The card-less
+        # handshake opens every card the identity is admitted to, this one
+        # included when it is.
+        return card_less_redirect(return_to, settings)
     if not settings.knows_user(user):
         # Not a login decision but a routing error: no login was attempted for
-        # this name, because this deployment has no card for it. The roster is
-        # public (the landing page lists it), so saying so leaks nothing — and
+        # this name, because this deployment has no card for it. Under a public
+        # landing page the roster is public (that page lists it), so saying so
+        # leaks nothing; under `signed_in` the branch above answers first — and
         # the asymmetry with the password path, where a name that was never on
         # the roster IS recorded under `bad_credential`, is deliberate: there a
         # credential was evaluated, and refusing to say which of three reasons
@@ -1881,7 +1889,7 @@ async def _own_terminal_callback(
         # the sign-in returns where it was asked to, and to the history page
         # when it was asked nowhere.
         response = RedirectResponse(
-            target or f"{settings.history_origin}/history/", status_code=303
+            next_within(target, ()) or f"{settings.history_origin}/history/", status_code=303
         )
         response.headers["Cache-Control"] = "no-store"
         response.set_cookie(

@@ -1,9 +1,9 @@
 """Tests for the core ``systemd_unit`` category.
 
 Branch coverage patches the module's ``_run_command`` helper and its
-``shutil.which``/``Path.home`` seams; a few tests patch
-``asyncio.create_subprocess_exec`` directly to exercise the real subprocess
-helper (success, timeout-kill, missing executable).
+``shutil.which``/``Path.home`` seams. That helper is ``claude_cli``'s, imported
+here; its real subprocess behaviour (success, timeout-kill-and-reap, missing
+executable) is tested once, in ``test_claude_cli.py::TestRunVersionCommand``.
 
 Every seam is patched, so the suite passes on hosts with no systemd at all
 (macOS, containers) as well as on Linux.
@@ -11,7 +11,6 @@ Every seam is patched, so the suite passes on hosts with no systemd at all
 
 from __future__ import annotations
 
-import asyncio
 from pathlib import Path
 
 import pytest
@@ -19,10 +18,29 @@ import pytest
 from osprey.health.core import systemd_unit as mod
 from osprey.health.core.systemd_unit import systemd_unit
 from osprey.health.models import Status
+from osprey.repo_layout import former_locations
 from tests._scoped_stdlib import scoped
-from tests.health._fakes import FakeProc
 
 _UNIT = "osprey.service"
+
+
+@pytest.fixture(autouse=True)
+def _no_crontab(monkeypatch):
+    """No crontab entries unless a test plants some; ``_run_command`` stays systemctl's."""
+
+    async def _none():
+        return ()
+
+    monkeypatch.setattr(mod, "_crontab_lines", _none)
+
+
+def _crontab(monkeypatch, *lines: str) -> None:
+    """Plant the account's crontab entries."""
+
+    async def _lines():
+        return lines
+
+    monkeypatch.setattr(mod, "_crontab_lines", _lines)
 
 
 def _stub_run(monkeypatch, *, returncode=0, stdout="", stderr="", raises=None):
@@ -43,7 +61,9 @@ def _have_systemctl(monkeypatch, present=True):
 
 def _repo_with_unit(tmp_path: Path) -> Path:
     """Create a deployment repo root holding a scaffolded unit file."""
-    (tmp_path / _UNIT).write_text("[Unit]\n")
+    unit = tmp_path.joinpath(*mod._UNIT_PATH.split("/"))
+    unit.parent.mkdir(parents=True, exist_ok=True)
+    unit.write_text("[Unit]\n")
     return tmp_path
 
 
@@ -61,6 +81,120 @@ def _install_dir(monkeypatch, tmp_path: Path, *, installed: bool) -> Path:
 # --------------------------------------------------------------------------- #
 # state table
 # --------------------------------------------------------------------------- #
+
+
+class TestRetiredPaths:
+    """Boot wiring left naming the unit or the boot hook where the layout retired them."""
+
+    def test_the_retired_locations_come_from_the_layout(self):
+        assert mod._UNIT_PATH == "ops/osprey.service"
+        assert mod._UNIT_NAME == "osprey.service"
+        assert mod._BOOT_HOOK_PATH == "ops/scripts/osprey-boot-hook.sh"
+        assert former_locations(mod._UNIT_PATH) == ("osprey.service",)
+        assert former_locations(mod._BOOT_HOOK_PATH) == ("scripts/osprey-boot-hook.sh",)
+
+    async def test_a_unit_linked_to_its_retired_path_is_warning(self, monkeypatch, tmp_path):
+        _stub_run(monkeypatch, raises=AssertionError("must not run systemctl"))
+        _have_systemctl(monkeypatch)
+        repo = _repo_with_unit(tmp_path / "repo")
+        unit_dir = _install_dir(monkeypatch, tmp_path, installed=False)
+        (unit_dir / _UNIT).symlink_to(repo / "osprey.service")
+        [row] = await systemd_unit({}, cwd=repo)()
+        assert row.status == Status.WARNING
+        assert "retired path" in row.message
+        assert f"links to {repo / 'osprey.service'}" in row.details
+        assert str(repo / "ops" / "osprey.service") in row.details
+        assert "osprey scaffold systemd" in row.details
+
+    async def test_a_unit_linked_to_its_current_path_is_not_flagged(self, monkeypatch, tmp_path):
+        _stub_run(monkeypatch, returncode=0, stdout="loaded\n")
+        _have_systemctl(monkeypatch)
+        repo = _repo_with_unit(tmp_path / "repo")
+        unit_dir = _install_dir(monkeypatch, tmp_path, installed=False)
+        (unit_dir / _UNIT).symlink_to(repo / "ops" / "osprey.service")
+        [row] = await systemd_unit({}, cwd=repo)()
+        assert row.status == Status.OK
+
+    async def test_an_installed_copy_naming_the_retired_hook_is_warning(
+        self, monkeypatch, tmp_path
+    ):
+        _stub_run(monkeypatch, raises=AssertionError("must not run systemctl"))
+        _have_systemctl(monkeypatch)
+        repo = _repo_with_unit(tmp_path / "repo")
+        unit_dir = _install_dir(monkeypatch, tmp_path, installed=False)
+        hook = repo / "scripts" / "osprey-boot-hook.sh"
+        (unit_dir / _UNIT).write_text(f"[Service]\nExecStartPre={hook}\n")
+        [row] = await systemd_unit({}, cwd=repo)()
+        assert row.status == Status.WARNING
+        assert f"names {hook}" in row.details
+
+    async def test_a_crontab_line_naming_the_retired_hook_is_warning(self, monkeypatch, tmp_path):
+        _stub_run(monkeypatch, raises=AssertionError("must not run systemctl"))
+        _have_systemctl(monkeypatch)
+        repo = _repo_with_unit(tmp_path / "repo")
+        _install_dir(monkeypatch, tmp_path, installed=True)
+        line = f"@reboot exec {repo / 'scripts' / 'osprey-boot-hook.sh'}"
+        _crontab(monkeypatch, "SHELL=/bin/sh", line)
+        [row] = await systemd_unit({}, cwd=repo)()
+        assert row.status == Status.WARNING
+        assert f"crontab: {line}" in row.details
+        assert "SHELL=/bin/sh" not in row.details
+        assert "crontab -e" in row.details
+
+    async def test_a_crontab_naming_the_current_hook_is_not_flagged(self, monkeypatch, tmp_path):
+        _stub_run(monkeypatch, returncode=0, stdout="loaded\n")
+        _have_systemctl(monkeypatch)
+        repo = _repo_with_unit(tmp_path / "repo")
+        _install_dir(monkeypatch, tmp_path, installed=True)
+        _crontab(monkeypatch, f"@reboot exec {repo / 'ops' / 'scripts' / 'osprey-boot-hook.sh'}")
+        [row] = await systemd_unit({}, cwd=repo)()
+        assert row.status == Status.OK
+
+    async def test_a_repo_reached_through_a_symlink_matches_the_resolved_path(
+        self, monkeypatch, tmp_path
+    ):
+        _stub_run(monkeypatch, raises=AssertionError("must not run systemctl"))
+        _have_systemctl(monkeypatch)
+        repo = _repo_with_unit(tmp_path / "repo").resolve()
+        link = tmp_path / "link"
+        link.symlink_to(repo, target_is_directory=True)
+        _install_dir(monkeypatch, tmp_path, installed=True)
+        line = f"@reboot exec {repo / 'scripts' / 'osprey-boot-hook.sh'}"
+        _crontab(monkeypatch, line)
+        [row] = await systemd_unit({}, cwd=link)()
+        assert row.status == Status.WARNING
+        assert f"crontab: {line}" in row.details
+
+    async def test_a_relative_link_to_the_retired_unit_is_warning(self, monkeypatch, tmp_path):
+        _stub_run(monkeypatch, raises=AssertionError("must not run systemctl"))
+        _have_systemctl(monkeypatch)
+        repo = _repo_with_unit(tmp_path / "repo")
+        unit_dir = _install_dir(monkeypatch, tmp_path, installed=False)
+        (unit_dir / _UNIT).symlink_to(Path("../../../repo/./osprey.service"))
+        [row] = await systemd_unit({}, cwd=repo)()
+        assert row.status == Status.WARNING
+        assert "retired path" in row.message
+
+
+class TestCrontabLines:
+    """``crontab -l`` read through the module's subprocess helper."""
+
+    @pytest.fixture(autouse=True)
+    def _real_crontab(self, monkeypatch):
+        monkeypatch.undo()
+
+    async def test_entries_without_comments_or_blank_lines(self, monkeypatch):
+        _stub_run(monkeypatch, stdout="# m h dom\n\nSHELL=/bin/sh\n  # note\n@reboot x\n")
+        assert await mod._crontab_lines() == ("SHELL=/bin/sh", "@reboot x")
+
+    async def test_no_crontab_is_no_entries(self, monkeypatch):
+        _stub_run(monkeypatch, returncode=1, stderr="no crontab for user")
+        assert await mod._crontab_lines() == ()
+
+    @pytest.mark.parametrize("error", [FileNotFoundError("crontab"), TimeoutError()])
+    async def test_an_unrunnable_crontab_is_no_entries(self, monkeypatch, error):
+        _stub_run(monkeypatch, raises=error)
+        assert await mod._crontab_lines() == ()
 
 
 class TestStateTable:
@@ -285,42 +419,3 @@ class TestCwdDefault:
         monkeypatch.chdir(repo)
         results = await callable_()
         assert results[0].status == Status.OK
-
-
-# --------------------------------------------------------------------------- #
-# _run_command against a fake asyncio subprocess
-# --------------------------------------------------------------------------- #
-
-
-class TestRunSystemctl:
-    async def test_success_decodes_output(self, monkeypatch):
-        proc = FakeProc(stdout=b"loaded\n", stderr=b"", returncode=0)
-
-        async def _fake_exec(*argv, **kwargs):
-            return proc
-
-        monkeypatch.setattr(asyncio, "create_subprocess_exec", _fake_exec)
-        rc, out, err = await mod._run_command(["systemctl", "--user", "show"], 5.0)
-        assert rc == 0
-        assert out == "loaded\n"
-        assert err == ""
-
-    async def test_timeout_kills_and_reaps_process(self, monkeypatch):
-        proc = FakeProc(hang=True)
-
-        async def _fake_exec(*argv, **kwargs):
-            return proc
-
-        monkeypatch.setattr(asyncio, "create_subprocess_exec", _fake_exec)
-        with pytest.raises((TimeoutError, asyncio.TimeoutError)):
-            await mod._run_command(["systemctl", "--user", "show"], 0.01)
-        assert proc.killed is True
-        assert proc.reaped is True
-
-    async def test_missing_executable_propagates(self, monkeypatch):
-        async def _fake_exec(*argv, **kwargs):
-            raise FileNotFoundError()
-
-        monkeypatch.setattr(asyncio, "create_subprocess_exec", _fake_exec)
-        with pytest.raises(FileNotFoundError):
-            await mod._run_command(["nope"], 5.0)

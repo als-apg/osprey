@@ -7,10 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from osprey.cli.build_profile_load import retired_spellings_window_open
 from osprey.facility.bundled import HEADER_CAPABLE, bundled_origin, classify, header_line
-from osprey.version import get_release_version
-from osprey_facility.layers import FORMER_HEADER, HEADER
+from osprey_facility.layers import HEADER
 from osprey_facility.layers.mml.mapping import MAPPING_FILE
 from tests._builds import init_project
 
@@ -59,7 +57,7 @@ def initialised(tmp_path_factory: pytest.TempPathFactory) -> Path:
 def facility(initialised: Path, tmp_path: Path) -> Path:
     copy = tmp_path / initialised.name
     shutil.copytree(initialised, copy, symlinks=True)
-    return copy / "data" / "facility"
+    return copy / "facility"
 
 
 def _drop_header(path: Path) -> None:
@@ -106,10 +104,10 @@ def test_an_added_record_file_is_authored(facility: Path) -> None:
 
 
 def test_a_changed_deck_is_authored(facility: Path) -> None:
-    deck = sorted((facility / "decks").iterdir())[0]
+    deck = sorted((facility / "simulation" / "decks").iterdir())[0]
     deck.write_bytes(deck.read_bytes() + b" ")
 
-    assert classify(facility, TEMPLATE_ROOT).authored == (f"decks/{deck.name}",)
+    assert classify(facility, TEMPLATE_ROOT).authored == (f"simulation/decks/{deck.name}",)
 
 
 def test_an_edit_that_keeps_the_line_is_still_bundled(facility: Path) -> None:
@@ -124,26 +122,15 @@ def test_a_file_under_the_seed_header_is_seeded(facility: Path) -> None:
 
     kinds = classify(facility, TEMPLATE_ROOT)
     assert kinds.seeded == ("limits.yaml",)
-    assert kinds.retired_header == ()
 
 
-def test_a_file_under_the_retired_seed_header_is_seeded(facility: Path) -> None:
-    (facility / "limits.yaml").write_text(f"{FORMER_HEADER}\nrecords: []\n", encoding="utf-8")
+def test_a_file_under_the_former_mml_seed_header_is_hand_written(facility: Path) -> None:
+    former = "# Seeded once by the mml import; edit this file by hand."
+    (facility / "limits.yaml").write_text(f"{former}\nrecords: []\n", encoding="utf-8")
 
     kinds = classify(facility, TEMPLATE_ROOT)
-    assert kinds.seeded == ("limits.yaml",)
-    assert kinds.retired_header == ("limits.yaml",)
-
-
-def test_the_retired_seed_header_window_is_still_open() -> None:
-    """The retired seed header is read only while the retired-spellings window is open.
-
-    The release that closes the window deletes ``FORMER_HEADER``, the
-    ``retired_header`` class and the import's warning, and this test; a file
-    still under the retired header then reads as a hand-written record, which
-    beside an imported layer stops no import.
-    """
-    assert retired_spellings_window_open(get_release_version())
+    assert kinds.seeded == ()
+    assert "limits.yaml" in kinds.authored
 
 
 def test_a_markdown_file_whose_frontmatter_opens_with_the_seed_header_is_seeded(
@@ -178,7 +165,7 @@ def test_two_names_name_no_facility_and_every_file_is_authored(facility: Path) -
 
     assert kinds.name is None
     assert kinds.bundled == ()
-    assert {"other.yaml", "decks/SR.json"} <= set(kinds.authored)
+    assert {"other.yaml", "simulation/decks/SR.json"} <= set(kinds.authored)
 
 
 def test_a_comment_form_line_names_its_facility(tmp_path: Path) -> None:

@@ -136,8 +136,8 @@ class TestCliGroup:
         result = runner.invoke(cli, ["--help"])
 
         assert result.exit_code == 0
-        assert "osprey" in result.output.lower()
-        assert "command" in result.output.lower()
+        assert "Usage:" in result.output
+        assert "Commands:" in result.output
 
     def test_cli_version_option(self, runner):
         """Test --version flag displays version."""
@@ -168,15 +168,6 @@ class TestCliGroup:
 
         # Should attempt theme initialization (silent failure is OK)
         assert mock_init_theme.called
-
-    def test_cli_subcommand_invocation(self, runner):
-        """Test CLI can invoke subcommands."""
-        # Test with a simple subcommand (health --help should work)
-        result = runner.invoke(cli, ["health", "--help"])
-
-        # Should execute subcommand
-        assert result.exit_code == 0
-        assert "health" in result.output.lower()
 
 
 class TestMainFunction:
@@ -264,31 +255,6 @@ class TestLazyLoading:
         assert result.returncode == 0, result.stderr
 
 
-class TestIntegration:
-    """Integration tests for CLI entry point."""
-
-    def test_cli_help_is_fast(self, runner):
-        """Test that --help is fast (lazy loading working)."""
-        import time
-
-        start = time.time()
-        result = runner.invoke(cli, ["--help"])
-        elapsed = time.time() - start
-
-        assert result.exit_code == 0
-        # Help should be very fast (< 1 second) due to lazy loading
-        assert elapsed < 1.0
-
-    def test_version_import_works(self):
-        """Test version import from package."""
-        from osprey.cli.main import __version__
-
-        assert __version__ is not None
-        assert isinstance(__version__, str)
-        # Should be semver format
-        assert "." in __version__
-
-
 class TestEdgeCases:
     """Test edge cases and error conditions."""
 
@@ -296,8 +262,9 @@ class TestEdgeCases:
         """Test CLI handles unknown commands gracefully."""
         result = runner.invoke(cli, ["unknown_command"])
 
-        # Should fail with helpful error
-        assert result.exit_code != 0
+        # click's usage error (exit 2), not a crash, and it names the command
+        assert result.exit_code == 2
+        assert "No such command 'unknown_command'" in result.output
 
     def test_lazy_group_get_command_with_none_context(self):
         """Test LazyGroup handles None context."""

@@ -1,0 +1,5 @@
+# Link entry names of the synthetic copy, as startup_walk.py writes stub_names.txt.
+lcaGet
+lcaPut
+lcaPutNoWait
+lcaSetMonitor

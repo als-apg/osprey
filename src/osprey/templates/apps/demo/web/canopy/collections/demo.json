@@ -1,0 +1,33 @@
+{
+  "name": "Demo",
+  "description": "The facility overview, orbit feedback and the converted Phoebus storage-ring RF screens, with Orbit, RF thermal and Septum pulse each opened on its own view.",
+  "default": true,
+  "members": [
+    {
+      "screen": "library/facility/overview"
+    },
+    {
+      "screen": "library/storage-ring/orbit-feedback"
+    },
+    {
+      "screen": "library/storage-ring/rf-phoebus/storage-ring-rf",
+      "name": "Storage ring RF (Phoebus)"
+    },
+    {
+      "tool": "trace",
+      "name": "Orbit",
+      "query": "pv=SR:DIAG:BPM:03:POSITION:X&pv=SR:DIAG:BPM:03:POSITION:Y&range=-1h"
+    },
+    {
+      "tool": "correlation",
+      "name": "RF thermal",
+      "query": "x=SR:RF:CAVITY:01:TEMPERATURE:RB&y=SR:RF:CAVITY:01:POWER:REV&dt=1&n=1000&lookback=1h&view=scatter"
+    },
+    {
+      "tool": "waveform",
+      "name": "Septum pulse",
+      "query": "pv=SR:MAG:SEPTUM:01:CURRENT:WAVEFORM&persist=10"
+    }
+  ],
+  "updated": "2026-12-14T00:00:00+00:00"
+}

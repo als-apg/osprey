@@ -40,6 +40,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from osprey_facility.records import FacilityRecords
+from tests._census import census
 
 if TYPE_CHECKING:
     from tests.facility.conftest import BuiltProject
@@ -48,7 +49,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 GOLDEN_DIR = Path(__file__).resolve().parent / "golden"
 CF_INDEX_DIR = GOLDEN_DIR / "cf_index_pre_line"
 
-QUERY_DIR = REPO_ROOT / "src/osprey/templates/facilities/example/benchmarks/cross_paradigm/queries"
+QUERY_DIR = REPO_ROOT / "src/osprey/templates/facilities/example/benchmarks/channel_finder"
 
 #: The benchmark queries the pre-LINE tree indexes are scored against; every
 #: query names the addresses it targets in ``targeted_pv``.
@@ -140,8 +141,8 @@ def recounted(family: tuple[str, str], description: str) -> str:
     return description
 
 
-#: How many frozen rows the demo has retired; a retirement changes this pin.
-RETIRED_COUNT = 64
+#: How many frozen rows the demo has retired; a retirement changes the census.
+RETIRED_COUNT = census("retired")
 
 FINGERPRINT_SHA256 = "644f41850784e0251ac4be0081c6891b7f933b119efc037a7455ebe89c54e9c0"
 FINGERPRINT_ROW_KEYS = ["address", "role", "value_type", "names", "description"]

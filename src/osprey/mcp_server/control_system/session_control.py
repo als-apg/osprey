@@ -351,11 +351,12 @@ class SessionControlReconciler:
         from osprey.mcp_server.control_system.server_context import claim_control_context
 
         try:
-            baseline = context.baseline
+            baseline, targets = context.baseline, context.targets
         except Exception:
             logger.debug("No deployment baseline to claim the control context with")
             return record
-        return claim_control_context(baseline=baseline) or record
+        config = getattr(getattr(context, "config", None), "raw", None)
+        return claim_control_context(baseline=baseline, targets=targets, config=config) or record
 
     # -- the record --------------------------------------------------------
 

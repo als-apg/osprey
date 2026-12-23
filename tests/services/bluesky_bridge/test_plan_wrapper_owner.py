@@ -58,10 +58,17 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from osprey.audit.posture import POSTURE_ENV_VAR
 from osprey.services.bluesky_bridge import qserver_startup, session_upload
-from osprey.services.bluesky_bridge.devices.connector import ConnectorSettable
+from osprey.services.bluesky_bridge.devices.connector import (
+    ConnectorPositioner,
+    ConnectorSettable,
+    StopOutcome,
+)
 from osprey.services.bluesky_bridge.plan_fields import MovableChannel
+from osprey.services.bluesky_bridge.plan_writes import UndeclaredWriteError
+from osprey.services.bluesky_bridge.preflight import PositionerStopError
 from osprey.services.bluesky_bridge.session_upload import install_session_plan
 from osprey_connectors import posture_store
+from osprey_connectors.command import CommandAct
 from osprey_connectors.errors import ChannelWriteBlockedError, ChannelWriteFailedError
 from osprey_connectors.posture_store import (
     NO_OWNER,
@@ -266,6 +273,7 @@ def _catalog_wrapper(plan: Any) -> Any:
         schema=_Params,
         plan=plan,
         description="A stub plan that reports its owner.",
+        metadata=None,
     )
     return qserver_startup._make_plan_function(spec, devices={})
 
@@ -501,7 +509,7 @@ def _write_plan(devices: Any, params: Any) -> Any:
     yield from bps.mv(devices[params.motor], params.setpoint)
 
 
-_WRITE_SOURCE = f'''PLAN_METADATA = {{"name": {_PLAN_NAME!r}}}
+_WRITE_SOURCE = f'''PLAN_METADATA = {{"name": {_PLAN_NAME!r}, "writes": True}}
 
 from bluesky import plan_stubs as bps
 from pydantic import BaseModel, ConfigDict
@@ -556,6 +564,7 @@ def _catalog_write_wrapper(device: ConnectorSettable) -> Any:
         schema=_DeviceParams,
         plan=_write_plan,
         description="A stub plan that drives one channel.",
+        metadata=SimpleNamespace(writes=True),
     )
     return qserver_startup._make_plan_function(spec, devices={_DEVICE_NAME: device})
 
@@ -656,6 +665,83 @@ def test_a_write_that_failed_rather_than_was_refused_earns_no_line(
     assert _warnings_from(caplog, logger_name) == []
     assert isinstance(failure.value.__cause__, ChannelWriteFailedError)
     assert connector.write_calls != []
+
+
+# --- a launch writes only what its plan declares ----------------------------
+#
+# Both wrappers run the plan through the one guard that reads each message's
+# device-stated writes before the RunEngine sees it. A plan that does not
+# declare `writes: true` (a catalog plan with no authoring metadata included)
+# is refused at its first write, and that write is never sent; a plan that
+# declares it runs its write.
+
+_UNDECLARED_SOURCE = _WRITE_SOURCE.replace('"writes": True', '"writes": False')
+
+
+def _catalog_declaring_wrapper(device: ConnectorSettable, metadata: Any) -> Any:
+    """The device-driving catalog plan, carrying ``metadata`` as its authoring block."""
+    spec = SimpleNamespace(
+        name=_PLAN_NAME,
+        schema=_DeviceParams,
+        plan=_write_plan,
+        description="A stub plan that drives one channel.",
+        metadata=metadata,
+    )
+    return qserver_startup._make_plan_function(spec, devices={_DEVICE_NAME: device})
+
+
+def _session_declaring_wrapper(device: ConnectorSettable, source: str) -> Any:
+    namespace: dict[str, Any] = {"__name__": "__main__", _DEVICE_NAME: device}
+    return install_session_plan(namespace, _PLAN_NAME, source)
+
+
+@pytest.mark.parametrize(
+    ("kind", "declaration"),
+    [
+        ("catalog", SimpleNamespace(writes=False)),
+        ("catalog", None),
+        ("session", _UNDECLARED_SOURCE),
+    ],
+    ids=["catalog-writes-false", "catalog-no-metadata", "session-undeclared"],
+)
+def test_both_wrappers_refuse_an_undeclared_write_before_it_is_sent(
+    kind: str, declaration: Any
+) -> None:
+    connector = FakeConnector(readbacks={_CHANNEL: 0.0})
+    device = _device(connector)
+    if kind == "catalog":
+        plan_function = _catalog_declaring_wrapper(device, declaration)
+    else:
+        plan_function = _session_declaring_wrapper(device, declaration)
+
+    with pytest.raises(UndeclaredWriteError) as refusal:
+        RunEngine(context_managers=[])(plan_function())
+
+    assert str(refusal.value) == (
+        f"plan {_PLAN_NAME!r} does not declare writes: true and this launch writes "
+        f"{_CHANNEL}; state writes: true in PLAN_METADATA to run it"
+    )
+    assert connector.write_calls == []
+
+
+@pytest.mark.parametrize(
+    ("kind", "declaration"),
+    [("catalog", SimpleNamespace(writes=True)), ("session", _WRITE_SOURCE)],
+    ids=["catalog-writes-true", "session-writes-true"],
+)
+def test_both_wrappers_run_a_declared_write(kind: str, declaration: Any) -> None:
+    connector = FakeConnector(readbacks={_CHANNEL: 0.0})
+    device = _device(connector)
+    if kind == "catalog":
+        plan_function = _catalog_declaring_wrapper(device, declaration)
+    else:
+        plan_function = _session_declaring_wrapper(device, declaration)
+
+    RunEngine(context_managers=[])(plan_function())
+
+    assert [(address, value) for address, value, _ in connector.write_calls] == [
+        (_CHANNEL, _SETPOINT)
+    ]
 
 
 # --- what a plan's own failure may be carrying ------------------------------
@@ -829,3 +915,100 @@ def test_a_refusal_reported_under_another_bound_still_earns_its_line(
     assert _CHANNEL in line
     assert _OWNER in line
     assert _SWITCH_OFF_PHRASE in line
+
+
+# --- a refusal that ends a run whose stop is refused too -------------------
+
+_MOVE, _MOVE_STATUS, _STOP = "SR:BEND:MOVE", "SR:BEND:MOVE_STATUS", "SR:BEND:STOP"
+
+
+class _LeftMoving(ConnectorPositioner):
+    """A positioner whose move started and has not ended."""
+
+    @property
+    def move_unfinished(self) -> bool:
+        return True
+
+
+def _start_a_move(devices: Any, params: Any) -> Any:
+    """Start a move and do not wait for it."""
+    yield from bps.abs_set(devices[params.motor], params.setpoint)
+
+
+_START_A_MOVE_SOURCE = f'''PLAN_METADATA = {{"name": {_PLAN_NAME!r}, "writes": True}}
+
+from bluesky import plan_stubs as bps
+from pydantic import BaseModel, ConfigDict
+
+from osprey.services.bluesky_bridge.plan_fields import MovableChannel
+
+
+class PARAMS(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    motor: MovableChannel = {_DEVICE_NAME!r}
+    setpoint: float = {_SETPOINT!r}
+
+
+def build_plan(devices, params):
+    """Start a move and do not wait for it."""
+    yield from bps.abs_set(devices[params.motor], params.setpoint)
+'''
+
+
+@pytest.mark.parametrize("kind", ["catalog", "session"])
+def test_a_refusal_ending_a_run_whose_stop_is_refused_still_earns_its_line(
+    kind: str, monitor_refusal: ChannelWriteBlockedError, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The run ends with the stop's error, raised from the refusal that ended the plan.
+
+    The refusal reaches the plan inside the RunEngine's ``FailedStatus``, and
+    the stop's error is raised from that, two causes away from the refusal.
+    The wrapper reads it through the stop's error and writes the same one line
+    a refusal earns, and the stop is asked for before the run's error travels on.
+    """
+    positioner = _LeftMoving(
+        FakeConnector(readbacks={_CHANNEL: 0.0, _MOVE_STATUS: 0}),
+        _CHANNEL,
+        started_by=CommandAct(_MOVE, _MOVE_STATUS, 0, 5.0),
+        stopped_by=_STOP,
+        name=_DEVICE_NAME,
+    )
+    if kind == "catalog":
+        spec = SimpleNamespace(
+            name=_PLAN_NAME,
+            schema=_DeviceParams,
+            plan=_start_a_move,
+            description="A stub plan that starts a move.",
+            metadata=SimpleNamespace(writes=True),
+        )
+        plan_function = qserver_startup._make_plan_function(
+            spec, devices={_DEVICE_NAME: positioner}
+        )
+        logger_name = qserver_startup.logger.name
+    else:
+        namespace: dict[str, Any] = {"__name__": "__main__", _DEVICE_NAME: positioner}
+        plan_function = install_session_plan(namespace, _PLAN_NAME, _START_A_MOVE_SOURCE)
+        logger_name = session_upload.logger.name
+    failure = FailedStatus("the status of the refused write")
+    failure.__cause__ = monitor_refusal
+    run = plan_function(**{RESERVED_OWNER_KWARG: _OWNER})
+
+    with caplog.at_level(logging.WARNING, logger=logger_name):
+        move = next(run)
+        stop = run.throw(failure)
+        positioner.stop_outcome = StopOutcome(_CHANNEL, _STOP, "refused", _SWITCH_OFF_PHRASE)
+        with pytest.raises(PositionerStopError) as error:
+            run.send(None)
+
+    assert (move.command, move.obj) == ("set", positioner)
+    assert (stop.command, stop.obj) == ("stop", positioner)
+    assert error.value.__cause__ is failure
+    warnings = _warnings_from(caplog, logger_name)
+    assert len(warnings) == 1
+    line = warnings[0].getMessage()
+    assert line.startswith(f"a write to {_CHANNEL} was refused")
+    assert _PLAN_NAME in line
+    assert _OWNER in line
+    assert _SWITCH_OFF_PHRASE in line
+    assert posture_store._owner_var.get() is NO_OWNER

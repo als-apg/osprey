@@ -1,7 +1,12 @@
-"""Render tests for ``control-system-safety.md.j2``.
+"""Render tests for the control-system safety text.
 
-Two contracts live here: the p4p (pvAccess) prohibition block, and the routing
-section that tells the agent which tool answers which request shape.
+The always-on core (``rules/control-system-safety.md``) carries what holds on
+every connection: only ``osprey.runtime`` and the tools reach hardware, no raw
+client, and the write switch. The per-connection detail lives in the on-demand
+``control-system-connections`` skill, and the target roster is a generated
+piece of its own. Most contracts here are the skill's: the p4p (pvAccess)
+prohibition block, and the routing section that tells the agent which tool
+answers which request shape.
 
 The EPICS connector reads pvAccess channels through ``p4p``, so the shipped
 safety rule has to name that library the same way it names ``aioca`` --
@@ -19,16 +24,24 @@ The block belongs to the Channel Access wire: every deployment whose connector
 speaks Channel Access gets it, and no other render does.
 """
 
+import re
+
 import pytest
 import yaml
 from jinja2 import TemplateRuntimeError
 from tests._control_system import IN_PROCESS, section_for
 from tests._preset_data import create_project_as_built
+from tests._skill_text import skill_template
 
 from osprey.cli.templates import claude_code
 from osprey.cli.templates.manager import TemplateManager
 from osprey_connectors.types import SET_CONTROL_SYSTEM_TYPES, connector_transport
 
+#: The on-demand skill that carries the per-connection detail.
+SKILL_TEMPLATE = "claude_code/claude/skills/control-system-connections/SKILL.md.j2"
+SKILL_OUTPUT = (".claude", "skills", "control-system-connections", "SKILL.md")
+
+#: The generated piece that carries the write tier and the target roster.
 #: Lines the p4p block must contain, verbatim.
 P4P_LINES = (
     "from p4p.client.thread import Context",
@@ -69,13 +82,14 @@ def _render_template_directly(control_system_type: str, enabled_servers: set[str
     one control-system type.
     """
     manager = TemplateManager()
-    template = manager.jinja_env.get_template(
-        "claude_code/claude/rules/control-system-safety.md.j2"
-    )
-    return template.render(
+    template = skill_template(manager.jinja_env, SKILL_TEMPLATE)
+    text = template.render(
         control_system_transport=connector_transport(section_for(control_system_type)),
-        enabled_servers=enabled_servers,
+        # The skill ships only beside the controls server.
+        enabled_servers={"controls", *enabled_servers},
     )
+    # The skill's text, below its frontmatter.
+    return re.sub(r"\A---\n.*?\n---\n+", "", text, count=1, flags=re.DOTALL)
 
 
 def _render_safety_rule(
@@ -85,7 +99,7 @@ def _render_safety_rule(
     bundle: str = "demo",
 ) -> str:
     """Scaffold a project, set ``control_system.type``, render the Claude Code
-    integration files, and return the rendered safety-rule content."""
+    integration files, and return the rendered connections skill."""
     manager = TemplateManager()
     project_dir = create_project_as_built(
         manager,
@@ -111,7 +125,7 @@ def _render_safety_rule(
         manager.template_root, manager.jinja_env, project_dir, ctx
     )
 
-    return (project_dir / ".claude" / "rules" / "control-system-safety.md").read_text()
+    return project_dir.joinpath(*SKILL_OUTPUT).read_text()
 
 
 @pytest.mark.parametrize(
@@ -220,11 +234,15 @@ RAW_PUT_LINES = {
         'device.write_attribute("Current", 150)',
         'dev.write_attribute("Setpoint", 150)',
     ),
+    "opcua": (
+        "await node.write_value(150.0)",
+        "await client.write_values([node], [150.0])",
+    ),
 }
 
 
 @pytest.mark.parametrize(
-    "cs_type", ["epics", "virtual_accelerator", "live_standin", "doocs", "tango"]
+    "cs_type", ["epics", "virtual_accelerator", "standin", "doocs", "tango", "opcua"]
 )
 def test_raw_put_lines_say_refused_and_name_write_channel(cs_type):
     """Where the runtime refuses a raw client put, the rule says so -- a put
@@ -258,7 +276,7 @@ def test_raw_put_lines_say_refused_and_name_write_channel(cs_type):
     assert "Bypasses all safety layers" not in content
 
 
-@pytest.mark.parametrize("cs_type", ["epics", "virtual_accelerator", "live_standin"])
+@pytest.mark.parametrize("cs_type", ["epics", "virtual_accelerator", "standin"])
 def test_the_pva_put_is_named_as_the_one_exception(cs_type):
     """The connector does not write pvAccess yet, so the runtime limits-checks
     a raw PVA put instead of refusing it. The rule must not call it refused,
@@ -297,7 +315,7 @@ def test_rule_heading_contract_intact(tmp_path):
     is what the build keys on; the p4p block must not disturb it."""
     content = _render_safety_rule(tmp_path, "p4p-contract", "epics")
 
-    assert content.lstrip().startswith("# Control System Safety — EPICS Channel Access")
+    assert "\n# Control System Connections — EPICS Channel Access\n" in content
     for heading in (
         "### Allowed",
         "### Prohibited",
@@ -309,10 +327,10 @@ def test_rule_heading_contract_intact(tmp_path):
 
     from osprey.agent_runner.build_artifacts.catalog import BuildArtifactCatalog
 
-    artifact = BuildArtifactCatalog.default().get("rules/control-system-safety")
+    artifact = BuildArtifactCatalog.default().get("skills/control-system-connections")
     assert artifact is not None
-    assert artifact.template_path == "claude/rules/control-system-safety.md.j2"
-    assert artifact.output_path == ".claude/rules/control-system-safety.md"
+    assert artifact.template_path == "claude/skills/control-system-connections/SKILL.md.j2"
+    assert artifact.output_path == ".claude/skills/control-system-connections/SKILL.md"
     assert artifact.description
 
 
@@ -327,7 +345,7 @@ def test_routing_section_renders_for_every_control_system_type(tmp_path):
     for cs_type in (
         "epics",
         "virtual_accelerator",
-        "live_standin",
+        "standin",
         "tango",
         IN_PROCESS,
         None,
@@ -389,14 +407,35 @@ def test_routing_section_without_bluesky_leaves_the_form_to_the_agent(tmp_path):
 
 def test_routing_section_with_bluesky_points_at_the_queue():
     """With the server enabled the same bullet routes to the queue instead, and
-    the existing queue sections still render behind it."""
+    the queue section renders behind it. Who approves a start is said here, as
+    the switch decides it; the launch-token refusals are the
+    ``operating-bluesky-plans`` skill's, and this skill points there."""
     content = _render_template_directly("epics", {"controls", "bluesky"})
 
     prose = " ".join(content.split())
     assert "**Multi-setting measurements** — use the Bluesky queue." in prose
     assert "no queue is configured in this deployment" not in prose
     assert "## Measurements Go Through the Queue, Not Through Repeated Writes" in content
+    assert "none of them is a loop of `channel_write` calls" in prose
+    assert "The `operating-bluesky-plans` skill owns the rest of this path" in prose
     assert "## Starting a Bluesky Queue" in content
+    assert "`queue_start` follows the write switch position of the lane's target" in prose
+    assert "the queue starts without a prompt" in prose
+
+
+def test_the_queue_rules_are_said_once_across_the_skills():
+    """The launch-token refusals live in ``operating-bluesky-plans`` alone."""
+    from osprey.cli.templates.manager import TemplateManager as _TM
+
+    env = _TM().jinja_env
+    operating, _, _ = env.loader.get_source(
+        env, "claude_code/claude/skills/operating-bluesky-plans/SKILL.md"
+    )
+    assert "`launch_token_invalid`" in operating
+    assert "do not go\n  looking for one" in operating or "do not go looking" in operating
+    content = _render_template_directly("epics", {"controls", "bluesky"})
+    assert "Do not\ngo looking for the token" not in content
+    assert content.count("launch_token_invalid") == 1
 
 
 def test_routing_section_renders_exactly_one_multi_setting_case():
@@ -441,7 +480,7 @@ PVACCESS_LINES = {
 }
 
 
-@pytest.mark.parametrize("cs_type", ["epics", "virtual_accelerator", "live_standin"])
+@pytest.mark.parametrize("cs_type", ["epics", "virtual_accelerator", "standin"])
 def test_the_pvaccess_block_splits_on_the_provider(cs_type):
     """pvaPy speaks both protocols, so the rule names both channels: the CA
     one's puts refused like ``aioca.caput``, the PVA one's under the PVA
@@ -465,7 +504,7 @@ def test_the_pvaccess_block_splits_on_the_provider(cs_type):
     assert len([line for line in content.splitlines() if line.startswith("ctxt.put(")]) == 1
 
 
-@pytest.mark.parametrize("cs_type", ["doocs", "tango", IN_PROCESS, CUSTOM_TYPE])
+@pytest.mark.parametrize("cs_type", ["doocs", "tango", "opcua", IN_PROCESS, CUSTOM_TYPE])
 def test_non_epics_branches_have_no_pvaccess_lines(cs_type):
     """pvaPy is an EPICS client; naming it elsewhere would describe a guard
     the branch's deployment has no use for."""
@@ -476,13 +515,18 @@ def test_non_epics_branches_have_no_pvaccess_lines(cs_type):
 
 
 #: Every section word a direct render is asked about, with the wire's libraries.
-CA_TYPES = ("epics", "virtual_accelerator", "live_standin")
+CA_TYPES = ("epics", "virtual_accelerator", "standin")
 NO_WIRE_TYPES = (IN_PROCESS, CUSTOM_TYPE)
-LIBRARY_LINES = {"ca": "import epics", "doocs": "import doocs4py", "tango": "import tango"}
+LIBRARY_LINES = {
+    "ca": "import epics",
+    "doocs": "import doocs4py",
+    "tango": "import tango",
+    "opcua": "from asyncua import Client",
+}
 GENERIC_LINE = "DO NOT use any direct hardware library calls"
 
 
-@pytest.mark.parametrize("cs_type", [*CA_TYPES, "doocs", "tango", *NO_WIRE_TYPES])
+@pytest.mark.parametrize("cs_type", [*CA_TYPES, "doocs", "tango", "opcua", *NO_WIRE_TYPES])
 def test_each_transport_renders_exactly_its_block(cs_type):
     """The prohibited block is the one for the wire the connector speaks, and a
     connector with no known wire gets the generic line and no library."""
@@ -500,13 +544,20 @@ def test_each_transport_renders_exactly_its_block(cs_type):
         assert GENERIC_LINE in content
 
 
-@pytest.mark.parametrize("cs_type", [*CA_TYPES, "doocs", "tango", *NO_WIRE_TYPES])
+@pytest.mark.parametrize("cs_type", [*CA_TYPES, "doocs", "tango", "opcua", *NO_WIRE_TYPES])
 def test_no_rule_names_a_protocol_without_a_connector(cs_type):
-    """No connector speaks OPC-UA or LabVIEW, so no render names either."""
+    """OPC UA is named only where the connector speaks it; no connector speaks
+    LabVIEW, so no render names it."""
     content = _render_template_directly(cs_type, set()).casefold()
+    speaks_opcua = connector_transport(section_for(cs_type)) == "opcua"
 
-    for word in ("OPC-UA", "OPCUA", "LabVIEW"):
+    for word in ("OPC UA", "OPC-UA", "OPCUA", "asyncua"):
+        if speaks_opcua:
+            continue
         assert word.casefold() not in content, f"{cs_type}: names {word!r}"
+    if speaks_opcua:
+        assert "OPC UA".casefold() in content
+    assert "LabVIEW".casefold() not in content, f"{cs_type}: names 'LabVIEW'"
 
 
 @pytest.mark.parametrize(
@@ -515,6 +566,7 @@ def test_no_rule_names_a_protocol_without_a_connector(cs_type):
         *((cs_type, "EPICS Channel Access") for cs_type in CA_TYPES),
         ("doocs", "DOOCS"),
         ("tango", "Tango Controls"),
+        ("opcua", "OPC UA"),
         *((cs_type, "Control System") for cs_type in NO_WIRE_TYPES),
     ],
 )
@@ -523,15 +575,13 @@ def test_the_heading_follows_the_wire(cs_type, heading):
     simulator and the live stand-in included."""
     content = _render_template_directly(cs_type, set())
 
-    assert content.lstrip().startswith(f"# Control System Safety — {heading}\n")
+    assert content.lstrip().startswith(f"# Control System Connections — {heading}\n")
 
 
 def test_a_render_without_the_wire_stops():
     """A context that does not say which wire the connector speaks stops the
     render rather than printing lighter rules."""
-    template = TemplateManager().jinja_env.get_template(
-        "claude_code/claude/rules/control-system-safety.md.j2"
-    )
+    template = skill_template(TemplateManager().jinja_env, SKILL_TEMPLATE)
 
     with pytest.raises(TemplateRuntimeError, match="control_system_transport"):
         template.render(enabled_servers=set())
@@ -539,9 +589,7 @@ def test_a_render_without_the_wire_stops():
 
 def test_a_wire_with_no_block_stops():
     """A wire the rule has no block for stops the render and names the wire."""
-    template = TemplateManager().jinja_env.get_template(
-        "claude_code/claude/rules/control-system-safety.md.j2"
-    )
+    template = skill_template(TemplateManager().jinja_env, SKILL_TEMPLATE)
 
     with pytest.raises(TemplateRuntimeError, match="fieldbus"):
         template.render(control_system_transport="fieldbus", enabled_servers=set())
@@ -554,14 +602,13 @@ def test_every_transport_the_seam_returns_has_a_block(cs_type):
 
 
 def _render_switch_section() -> str:
-    """The switch-aware rule, whitespace-normalised (the prose is hard-wrapped)."""
-    template = TemplateManager().jinja_env.get_template(
-        "claude_code/claude/rules/control-system-safety.md.j2"
-    )
-    raw = template.render(
-        control_system_transport="ca",
-        enabled_servers={"controls"},
-        target_switch_enabled=True,
+    """The target-roster piece, whitespace-normalised (the prose is hard-wrapped)."""
+    from osprey.agent_runner.build_artifacts.catalog import instruction_pieces
+
+    raw = claude_code.render_piece(
+        TemplateManager().jinja_env,
+        instruction_pieces().get("target-roster-machines"),
+        {"control_system_transport": "ca", "enabled_servers": {"controls"}},
     )
     return " ".join(raw.split())
 
@@ -572,7 +619,10 @@ def test_the_stand_in_is_described_in_the_owner_facing_machine_words():
     ``standin`` that is not reads as the real machine."""
     content = _render_switch_section()
 
-    assert "**Rehearsal — nothing moves** only while this deployment has actually stood" in content
+    assert (
+        "**Rehearsal — nothing moves** (kind `rehearsal`) only while this deployment has "
+        "actually stood" in content
+    )
     assert "shows as **Live — writes move hardware**" in content
 
 
@@ -583,3 +633,115 @@ def test_the_stand_in_is_no_longer_called_a_live_machine():
 
     assert "LIVE MACHINE" not in content
     assert "(stand-in)" not in content
+
+
+# ── The always-on core, the roster piece and the OPC UA refusal ──────────
+
+
+def _piece_text(name: str, **ctx) -> str:
+    """The text the piece *name* contributes for render context *ctx*."""
+    from osprey.agent_runner.build_artifacts.catalog import instruction_pieces
+
+    piece = instruction_pieces().get(name)
+    assert piece is not None, name
+    return claude_code.render_piece(TemplateManager().jinja_env, piece, ctx)
+
+
+def _words(text: str) -> int:
+    return len(text.split())
+
+
+def test_the_core_holds_the_ruled_essentials_for_any_reader():
+    """``osprey.runtime`` only, no raw client by name (OPC UA included), the
+    executor's refusal, the write switch, and a pointer to the skill. The core
+    reads true for whoever reads it: it never addresses the main session."""
+    prose = " ".join(_piece_text("control-system-safety").split())
+
+    assert "Hardware is reached only through the control-system tools" in prose
+    assert "the `osprey.runtime` API" in prose
+    for library in ("`aioca`", "`p4p`", "`pvaccess`", "`PyTango`", "`doocs4py`", "`asyncua`"):
+        assert library in prose, library
+    assert "`RAW_CLIENT_WRITE`, even in readwrite runs and after approval" in prose
+    assert "Shelled-out commands and `ctypes` are no route either" in prose
+    for position in ("**off** refuses every write", "**asked**", "**allowed**"):
+        assert position in prose, position
+    assert "`never`, `asked` or `allowed`" in prose
+    assert 'execution_mode: "readwrite"' in prose
+    assert "`control-system-connections` skill" in prose
+    assert "no exception applies without it" in prose
+    assert "main session" not in prose.lower()
+
+
+def test_the_core_and_roster_stay_near_the_ruled_size():
+    """About 250 words always-on for the main session, roster included."""
+    core = _piece_text("control-system-safety")
+    roster = _piece_text("target-roster", writes_tier="asked", target_switch_enabled=True)
+    assert _words(core) + _words(roster) <= 320
+
+
+def test_the_roster_renders_the_tier_and_the_machines_only_when_asked():
+    assert not _piece_text("target-roster").strip()
+    tiered = " ".join(_piece_text("target-roster", writes_tier="never").split())
+    assert "This login's tier is `never`" in tiered
+    assert "## Which Control Target You Are Talking To" not in tiered
+    roster = " ".join(_piece_text("target-roster-machines").split())
+    assert "`control_target` reports the roster" in roster
+    assert "Only `control_target_set`, approval-gated, switches control targets" in roster
+    assert (
+        "A denied channel stays denied on every control target; switching never unlocks it"
+        in roster
+    )
+    assert "the login may already be on another target" in roster
+    assert (
+        "never infer either from config, an earlier endpoint or a channel that answered" in roster
+    )
+
+
+def test_the_roster_stops_on_an_unknown_tier():
+    with pytest.raises(TemplateRuntimeError, match="unknown write tier"):
+        _piece_text("target-roster", writes_tier="sometimes")
+
+
+def test_the_opcua_refusal_is_always_on_for_every_reader_on_opcua():
+    from osprey.agent_runner.build_artifacts.catalog import instruction_pieces
+
+    pieces = instruction_pieces()
+    opcua = pieces.get("opcua-safety")
+    assert pieces.holds(
+        opcua, {"enabled_servers": {"controls"}, "control_system_transport": "opcua"}
+    )
+    assert not pieces.holds(
+        opcua, {"enabled_servers": {"controls"}, "control_system_transport": "ca"}
+    )
+    assert not pieces.holds(opcua, {"enabled_servers": set(), "control_system_transport": "opcua"})
+    on_opcua = {"enabled_servers": {"controls"}, "control_system_transport": "opcua"}
+    assert opcua in claude_code.helper_everyone_pieces(on_opcua)
+
+    prose = " ".join(_piece_text("opcua-safety").split())
+    for library in ("`asyncua`", "`asyncua.sync`", "`opcua`"):
+        assert library in prose, library
+    assert "at runtime with `RAW_CLIENT_WRITE`, in readwrite runs too" in prose
+    assert "`call_method(...)` runs an OPC UA method on the server" in prose
+    assert "limits checking cannot apply to it" in prose
+    assert "refused at runtime in every readonly run" in prose
+    assert "wherever limits checking is enabled" in prose
+    assert "`osprey.runtime` has no method call" in prose
+
+
+def test_helpers_read_the_safety_core_and_the_skill_renders_only_with_controls():
+    """A helper can hold the code executor, so the control-system core is its text too."""
+    ctx = {"enabled_servers": {"controls"}, "control_system_transport": "ca"}
+    names = {p.name for p in claude_code.helper_everyone_pieces(ctx)}
+    assert "safety" in names
+    assert "control-system-safety" in names
+    assert "target-roster" not in names
+    without = {p.name for p in claude_code.helper_everyone_pieces({"enabled_servers": set()})}
+    assert "control-system-safety" not in without
+
+    template = skill_template(TemplateManager().jinja_env, SKILL_TEMPLATE)
+    assert template.render(control_system_transport="ca", enabled_servers={"controls"}).startswith(
+        "---\nname: control-system-connections\n"
+    )
+    assert not template.render(control_system_transport="ca", enabled_servers=set()).startswith(
+        "---"
+    )

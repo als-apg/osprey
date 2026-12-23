@@ -9,7 +9,9 @@
  *
  * Every pick goes through the session model's guarded `switchTo`, so a pick
  * while a chat turn streams asks first, and the active row is a no-op. The
- * title follows the model: a rename, a `session_named` frame, a switch. */
+ * title follows the model: a rename, a `session_named` frame, a switch. Beside
+ * it the label says `rebuilt` while the deployment was rebuilt since the
+ * session's last turn. */
 
 import { closePopover, openPopover } from '/design-system/js/popover.js';
 import { terminalOffered } from '/design-system/js/frame-params.js';
@@ -17,6 +19,7 @@ import { formatFacilityTime } from '/design-system/js/facility-time.js';
 import { icon } from '/design-system/js/icons.js';
 import { isTerminalSurface, showChatSurface, showTerminalSurface } from './agent-surface.js';
 import { activeRow, refresh, rows, subscribe, switchTo } from './session-model.js';
+import { REBUILT_LABEL, rebuiltMark } from './sidebar-artifact-rows.js';
 
 /** The label's text before the tab is on any session. */
 export const FALLBACK_TITLE = 'Agent';
@@ -44,6 +47,7 @@ function renderLabel(label) {
   title.className = 'session-switcher-title';
   title.textContent = currentTitle();
   label.replaceChildren(title);
+  if (activeRow()?.rebuilt) label.append(rebuiltMark('session-switcher-rebuilt'));
 }
 
 function onModelChange() {
@@ -108,12 +112,13 @@ function ensureMenu() {
 }
 
 /**
- * The row's quiet facts: state, age, message count.
+ * The row's quiet facts: state, rebuilt, age, message count.
  * @param {import('./session-model.js').SessionRow & {last_ts?: string|null, message_count?: number}} row
  */
 function rowFacts(row) {
   const facts = [];
   if (row.state === 'live') facts.push('live');
+  if (row.rebuilt) facts.push(REBUILT_LABEL);
   if (row.last_ts) facts.push(relativeTime(row.last_ts));
   if (typeof row.message_count === 'number') {
     facts.push(`${row.message_count} msg${row.message_count === 1 ? '' : 's'}`);

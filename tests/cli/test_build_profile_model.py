@@ -39,12 +39,9 @@ from tests.cli._profiles import validation_errors
 _TRIGGERS = "tutorial_triggers.yml"
 
 
-pytestmark = pytest.mark.usefixtures("facility_data_tree")
-
-
 def _profile(**raw: Any) -> BuildProfile:
     """Parse a minimal profile carrying whatever blocks a test needs."""
-    return _parse_profile({"name": "ports", "data": "data", **raw})
+    return _parse_profile({"name": "ports", **raw})
 
 
 def _dispatch_profile(**dispatch: Any) -> BuildProfile:
@@ -62,7 +59,7 @@ def test_an_unreadable_user_access_seeds_no_ports_instead_of_failing_validate(tm
     keeps hers, and lint reports the value by name on its own path.
     """
     profile = _profile(
-        virtual_accelerator={"port": 5064, "live_standin": True},
+        virtual_accelerator={"port": 5064, "standin": True},
         config={
             "modules.web_terminals.enabled": True,
             "modules.web_terminals.users": [
@@ -131,14 +128,14 @@ def test_bridge_mode_workers_leave_the_stand_in_and_its_neighbours_alone(
 ) -> None:
     """The big bridge fan-out does not manufacture collisions for the ledger.
 
-    ``live_standin: true`` resolves to the layout's stand-in slot, which sits
+    ``standin: true`` resolves to the layout's stand-in slot, which sits
     inside the span sixty workers would sweep if the ledger walked them
     regardless of topology. It builds clean instead, alongside the three
     services that span crosses.
     """
     profile = _profile(
         dispatch={"triggers": _TRIGGERS, "worker_count": 60},
-        virtual_accelerator={"port": 5064, "live_standin": True},
+        virtual_accelerator={"port": 5064, "standin": True},
         bluesky={"port": default_port("bluesky"), "tiled_enabled": True},
         config={"services.qmd.port": default_port("qmd")},
     )
@@ -214,7 +211,7 @@ def test_host_mode_worker_claims_land_on_the_strided_ports() -> None:
     """The ledger multiplies by the stride, the way the compose render does.
 
     Worker 6 of a stride-ten fan-out is fifty ports up, not five — a ledger
-    that walked one port per worker would clear a live_standin against ports
+    that walked one port per worker would clear a standin against ports
     nothing binds and miss the ones something does.
     """
     first = default_port("worker", 1)
@@ -328,12 +325,12 @@ def test_an_attached_project_seeds_no_service_slots() -> None:
 
 
 def test_the_stand_ins_own_slot_is_never_seeded(tmp_path: Path) -> None:
-    """Seeding ``va_standin`` would make ``live_standin: true`` collide with itself.
+    """Seeding ``va_standin`` would make ``standin: true`` collide with itself.
 
     The stand-in's port IS that slot, and the ledger exists to be checked
     against it, so the one slot the seed must leave empty is that one.
     """
-    profile = _profile(virtual_accelerator={"port": 5064, "live_standin": True})
+    profile = _profile(virtual_accelerator={"port": 5064, "standin": True})
 
     assert default_port("va_standin") not in profile._claimed_ports().values()
     profile.validate(tmp_path)

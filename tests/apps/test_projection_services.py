@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import copy
+from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
+import osprey
 from osprey.apps.errors import AppManifestError
 from osprey.apps.manifest import AppManifest, launch_token_env, parse_manifest
 from osprey.apps.projection import (
@@ -17,35 +20,41 @@ from osprey.apps.projection import (
 from osprey.cli.build_profile_schema import ServiceDef
 from osprey.port_layout import DEFAULT_PORT_BASE
 
+from ._contract import with_contract
+
 FACILITY_BAND = DEFAULT_PORT_BASE + 900
 
-KNOB: dict[str, Any] = {
-    "name": "knob-demo",
-    "containers": {
-        "knob-demo": {
-            "runtime": "osprey",
-            "command": ["python", "-m", "knob_demo.server"],
-            "health": "/health",
-            "drives_target": True,
-            "control_identity": True,
-            "state": "var/knob-demo",
-            "env": ["KNOB_DEMO_MODE"],
+KNOB: dict[str, Any] = with_contract(
+    {
+        "name": "knob-demo",
+        "containers": {
+            "knob-demo": {
+                "runtime": "osprey",
+                "command": ["python", "-m", "knob_demo.server"],
+                "health": "/health",
+                "drives_target": True,
+                "control_identity": True,
+                "state": "var/knob-demo",
+                "env": ["KNOB_DEMO_MODE"],
+            },
+            "knob-cache": {"image": "redis:7.2", "fragment": "compose/knob-cache/"},
         },
-        "knob-cache": {"image": "redis:7.2", "fragment": "compose/knob-cache/"},
-    },
-    "panel": {
-        "label": "Knob",
-        "container": "knob-demo",
-        "launch_token": True,
-        "roster_grant": {},
-    },
-}
+        "panel": {
+            "label": "Knob",
+            "container": "knob-demo",
+            "launch_token": True,
+            "roster_grant": {},
+        },
+    }
+)
 
-VIEWER: dict[str, Any] = {
-    "name": "viewer",
-    "containers": {"viewer": {"image": "ghcr.io/example/viewer:1.0", "port": 18123}},
-    "audit_identity": "viewer-audit",
-}
+VIEWER: dict[str, Any] = with_contract(
+    {
+        "name": "viewer",
+        "containers": {"viewer": {"image": "ghcr.io/example/viewer:1.0", "port": 18123}},
+        "audit_identity": "viewer-audit",
+    }
+)
 
 
 def _manifest(data: dict[str, Any]) -> AppManifest:
@@ -80,6 +89,16 @@ def test_runtime_container_projects_the_bundled_template() -> None:
     assert block["control_identity"] is True
     assert block["audit_identity"] == "knob-demo"
     assert block["config_file"] == f"./services/knob-demo/{APP_CONFIG_FILE}"
+
+
+def test_declared_corpora_are_carried_and_absent_when_none_is_declared() -> None:
+    data = copy.deepcopy(KNOB)
+    data["containers"]["knob-demo"]["corpora"] = ["procedures", "ops_notes"]
+    block = _services(_project([_manifest(data)], {"apps": {"knob-demo": {}}}))["knob-demo"]
+    assert block["config"]["corpora"] == ["procedures", "ops_notes"]
+    plain = _services(_project([_manifest(KNOB)], {"apps": {"knob-demo": {}}}))
+    assert "corpora" not in plain["knob-demo"]["config"]
+    assert "corpora" not in plain["knob-cache"]["config"]
 
 
 def test_panel_container_carries_the_roster_grant_and_launch_token_name() -> None:
@@ -133,6 +152,7 @@ def test_profile_axis_keys_are_carried_into_the_service() -> None:
                     "knob-demo": {
                         "network": "host",
                         "env": ["EPICS_CA_ADDR_LIST", "KNOB_DEMO_MODE"],
+                        "mounts": [{"source": "/nfs/oag/lattices", "target": "/lattices"}],
                     },
                     "knob-cache": {"env": ["REDIS_PASSWORD"]},
                 }
@@ -144,8 +164,9 @@ def test_profile_axis_keys_are_carried_into_the_service() -> None:
     assert runtime["network"] == "host"
     # The manifest's names first, then the profile's, each once.
     assert runtime["env"] == ["KNOB_DEMO_MODE", "EPICS_CA_ADDR_LIST"]
+    assert runtime["mounts"] == [{"source": "/nfs/oag/lattices", "target": "/lattices"}]
     cache = services["knob-cache"]["config"]
-    assert "network" not in cache
+    assert "network" not in cache and "mounts" not in cache
     assert cache["env"] == ["REDIS_PASSWORD"]
 
 
@@ -206,7 +227,9 @@ def test_an_exhausted_band_refuses_naming_the_container() -> None:
 
 
 def test_an_application_with_no_container_projects_no_service_and_spends_no_port() -> None:
-    tools_only = _manifest({"name": "dial", "tools": {"module": "dial.tools", "read": ["read"]}})
+    tools_only = _manifest(
+        with_contract({"name": "dial", "tools": {"module": "dial.tools", "read": ["read"]}})
+    )
     config = {"apps": {"dial": {}, "knob-demo": {}}}
     with_it = _services(_project([tools_only, _manifest(KNOB)], config))
     without_it = _services(_project([_manifest(KNOB)], {"apps": {"knob-demo": {}}}))
@@ -226,3 +249,42 @@ def test_projection_is_pure() -> None:
         "KNOB_DEMO_MODE",
         "X",
     ]
+
+
+# --- reads_target --------------------------------------------------------------
+
+#: The applications OSPREY bundles, each under its own directory.
+BUNDLED_APPS = Path(osprey.__file__).parent / "profiles" / "presets" / "apps"
+
+
+def _bundled(name: str) -> AppManifest:
+    data = yaml.safe_load((BUNDLED_APPS / name / "app.yml").read_text())
+    return parse_manifest(data, app=name)
+
+
+def test_a_container_that_reads_the_target_carries_the_role() -> None:
+    data = copy.deepcopy(VIEWER)
+    data["containers"] = {"viewer": {"runtime": "osprey", "reads_target": True}}
+    block = _services(_project([_manifest(data)], {"apps": {"viewer": {}}}))["viewer"]["config"]
+    assert block["reads_target"] is True
+    assert block["drives_target"] is False
+
+
+def test_every_container_carries_the_reads_target_role_false_by_default() -> None:
+    services = _services(_project([_manifest(KNOB)], {"apps": {"knob-demo": {}}}))
+    assert services["knob-demo"]["config"]["reads_target"] is False
+    assert services["knob-cache"]["config"]["reads_target"] is False
+
+
+def test_the_bundled_lattice_app_reads_the_target() -> None:
+    block = _services(_project([_bundled("lattice")], {"apps": {"lattice": {}}}))["lattice"]
+    assert block["config"]["reads_target"] is True
+    assert block["config"]["drives_target"] is False
+    assert block["config"]["control_identity"] is False
+
+
+def test_the_bundled_panel_builder_app_neither_reads_nor_drives_the_target() -> None:
+    services = _services(_project([_bundled("panel-builder")], {"apps": {"panel-builder": {}}}))
+    for entry in services.values():
+        assert entry["config"]["reads_target"] is False
+        assert entry["config"]["drives_target"] is False

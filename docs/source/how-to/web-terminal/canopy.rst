@@ -6,7 +6,7 @@ CANOPY
 **CANOPY** shows the machine the way a control-room display does: screens with
 live readbacks, setpoints and buttons, plus **Trace** for archived history, a
 correlation plot and a waveform view. In an OSPREY deployment it is the
-**Canopy** panel in the web terminal's sidebar, and the agent works in it with you: it
+**SCREENS** panel in the web terminal's sidebar, and the agent works in it with you: it
 opens the screen you ask for, arranges tabs, and builds new screens.
 
 .. dropdown:: What You'll Learn
@@ -39,11 +39,14 @@ own.
 A screen comes from one of two places:
 
 - **The library** holds the deployment's shared screens, in
-  ``data/canopy/library`` of the deployment repository. Everyone sees them, and
+  ``web/canopy/library`` of the deployment repository. Everyone sees them, and
   nobody can change them from the panel. :doc:`canopy-library` explains how a
   screen gets in.
 - **Your personal store** holds the screens you or the agent built. It lives in
-  your own agent data, survives rebuilds, and only you see it.
+  your own agent data, survives rebuilds, and only you see it. CANOPY keeps
+  its listing of both stores' screens in a ``.cache`` directory there, so a
+  restart does not read every screen again; nothing is written into the
+  library, and the directory can be deleted at any time.
 
 In a multi-user deployment, every login card has its own CANOPY. A
 :ref:`shared card <multi-user-shared-card>` is one CANOPY for everyone who
@@ -95,7 +98,7 @@ with CANOPY's Python packages and web pages, built from the canopy repository.
             timeout: 30
             run: '"{python}" -m osprey.integrations.canopy.stage'
 
-4. Run ``osprey build`` and ``osprey up``. The **Canopy** panel is in the
+4. Run ``osprey build`` and ``osprey up``. The **SCREENS** panel is in the
    sidebar.
 
 If ``OSPREY_CANOPY_PAYLOAD`` is unset, the build leaves the panel and its
@@ -174,7 +177,9 @@ commits' ``packageManager`` names; the builder refuses any other pnpm on
    repository's mirror (``git -C <clone> fetch --tags``) and build again.
 
 4. Set ``OSPREY_CANOPY_PAYLOAD=/srv/canopy/payload`` in the deployment's
-   ``.env``.
+   ``.env``. ``osprey build`` refuses a payload whose Trace would send its
+   requests to the site root instead of to CANOPY, as one from a builder
+   older than ``builder`` does: rebuild it with the pinned builder.
 
 5. Install OSPREY from its clone **editable**, and build and start with
    ``--dev``, so the images carry that checkout rather than a PyPI release:
@@ -200,7 +205,10 @@ screen CANOPY opens first and the channel Trace starts with:
      web.panels.canopy.home_screen: facility/overview
      web.panels.canopy.trace_default_query: pv=SR:DIAG:BPM:03:POSITION:X&range=-1h
 
-``osprey build`` refuses a ``home_screen`` the library does not hold. Every key
+``osprey build`` refuses a ``home_screen`` the library does not hold. Screens
+that a tool on the host generates, and that are too many or change too often
+to commit, are served beside the library as a
+:ref:`screen set <canopy-library-screen-sets>`. Every key
 is in :ref:`the configuration reference <config-web-panels-canopy>`.
 
 Use the panel
@@ -222,19 +230,49 @@ choice holds for every screen and every later visit. A zoom stepped to with
 The sidebar lists the library's screens by folder. A library that ships a
 ``navigation.json`` is listed in the order and under the names that file
 gives, followed by one collapsed group, **All screens**, with the folder tree
-(:ref:`canopy-library-navigation`).
+(:ref:`canopy-library-navigation`). The list follows the stores without a
+reload: a screen you or the agent saves shows at once, and one that another
+process changes on disk shows within about two seconds.
 
-**Which machine.** A badge names the machine the values come from. Switch the
-control target on the chip and CANOPY follows: the screens go blank for a
-moment and return with the new machine's values. A click made on a screen
-that still showed the old machine is refused, never sent to the new one. If
+**A channel's menu.** Right-click any widget that shows a channel for a menu
+about that channel: its name (click to copy), description, value, time, alarm
+severity and limits, and entries to copy the name or the value, plot its
+history in the data browser, add it to that plot, and plot it against another
+channel (pick the X on one channel, then the Y on another). A widget with
+several channels has one menu; the chips above the entries pick the channel.
+Hold **Shift** for the browser's own menu. **PV details…** opens the page
+``web.panels.canopy.pv_details_url`` names, with the channel's name in place
+of ``{pv}``; without that key the menu has no such entry.
+
+A widget that shows a number the screen computes from several channels (a
+``formula://`` binding) has a menu of its own. It names the number (the
+widget's ``menuTitle``), its value, how many channels feed it and the pattern
+of their names, and never lists them: **Inputs (N)…** opens a window with one
+row per channel, a filter by name and a largest-first order, and a right-click
+on a row is that channel's menu. Up to 12 inputs, **Plot history** plots the
+inputs; above that the entry is disabled. A number computed from one channel
+opens that channel's menu.
+
+**Hover details (experimental).** A screen can show a label while the pointer
+is on one of its parts: what a click opens, a name cut short, a live value.
+The feature is experimental and off by default. To try it, right-click
+anywhere on a screen and pick **Show hover details**; the same entry is in
+the panel's **⋯** menu while a screen tab is in front. The choice holds for
+every screen and every later visit; in the demo, try it on a storage-ring
+sector screen, on the name of an insertion device or the symbol of a bend
+magnet.
+
+**Which target.** A badge names the control target the values come from.
+Switch the control target on the chip and CANOPY follows: the screens go blank
+for a moment and return with the new target's values. A click made on a screen
+that still showed the old target is refused, never sent to the new one. If
 the terminal has no control target on record, CANOPY shows the deployment's
-default machine, read-only. If it cannot reach the chosen machine, every
+default target, read-only. If it cannot reach the chosen target, every
 channel shows disconnected and every write is refused.
 
-**History.** Trace and the correlation plot read the archive of the machine
-you are on. If the deployment archives another machine, or none, they say
-*No archiver*. Live values and history never come from two different machines.
+**History.** Trace and the correlation plot read the archive of the target
+you are on. If the deployment archives another target, or none, they say
+*No archiver*. Live values and history never come from two different targets.
 
 **Saved views** in Trace and the correlation plot are yours: they are kept in
 your agent data.
@@ -337,6 +375,107 @@ repository documents the dialog in full, in
 ``docs/confirmed-and-staged-writes.md`` at the commit ``--pins`` names for
 ``canopy-screen-runtime``.
 
+.. _canopy-saved-values:
+
+Save and restore a set of values
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A screen can keep the present values of a list of channels under a name and
+write them back later, with the actions ``save_values`` and
+``restore_values`` on two buttons. The saved set lives with the deployment,
+not in the browser: it is still there after the screen is closed, and a set
+saved on one console is the set a restore on another console writes.
+
+.. code-block:: json
+
+   {
+     "id": "save-user",
+     "type": "regular-button",
+     "geometry": { "x": 20, "y": 20, "width": 120, "height": 32 },
+     "props": {
+       "label": "Save",
+       "actions": [
+         {
+           "type": "save_values",
+           "set": "${DEV}-user",
+           "pvs": ["${DEV}:Gap:Setpoint", "${DEV}:Mode:Setpoint"]
+         }
+       ]
+     }
+   }
+
+- **Save** reads the channels and writes nothing to the machine, so it works
+  whatever the write switch says. A second save under the same name replaces
+  the whole set.
+- **Restore** writes the saved values to the channels its own ``pvs`` list
+  names, and to no other. It always opens the dialog, which shows each
+  channel's present value beside the saved one, and every one of its writes
+  is checked like any write from a screen.
+- **One store per control target.** A set saved while the terminal is on the
+  simulator is not found on the live machine, and the other way round.
+
+The sets are files under ``var/canopy_value_sets/<target>/`` in the
+deployment repository, one per set; ``osprey build`` creates the directory
+and every web terminal mounts it. Anyone who can open the panel can save a
+set, and the agent of a terminal can write these files as well, so read the
+values in the restore dialog before you confirm it.
+
+.. _canopy-queue-plan:
+
+Queue a plan from a button
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Some operations are too long for a list of writes on a button: many ordered
+writes, waits, readings that decide the next write. Those are written as a
+plan (:doc:`../bluesky/write-plans`), and a button can put that plan into the
+plan queue with the action ``queue_plan``, so nobody has to open the plan
+panel and fill in the arguments by hand.
+
+.. code-block:: json
+
+   {
+     "id": "user-mode",
+     "type": "regular-button",
+     "geometry": { "x": 20, "y": 70, "width": 160, "height": 32 },
+     "props": {
+       "label": "Load user mode",
+       "confirmText": "The plan sets every supply of ${DEV} to its user value.",
+       "actions": [
+         {
+           "type": "queue_plan",
+           "plan": "load_mode",
+           "args": { "device": "${DEV}", "mode": "user", "steps": 12 }
+         }
+       ]
+     }
+   }
+
+- **The press only queues.** It puts one item into the queue and starts
+  nothing. The plan runs when the queue is started, as a plan added from the
+  plan panel does (:doc:`../bluesky/queue`). The press does not touch the
+  draft that the plan panels share.
+- **It is checked like a write from the same screen.** The button is disabled
+  while the write switch stands at *off*. Where the switch asks before every
+  write, the press opens the dialog, and a press nobody confirmed is refused.
+  So is a press from a screen opened before the control target changed.
+- **A queue that is already running needs a confirmation.** If the queue is
+  running, starting, or set to start by itself, the plan would run straight
+  away. Such a press is accepted only after the dialog was confirmed, whatever
+  the write switch says. Give the button ``"confirmWrites": true`` if it is
+  meant to be used while the queue runs; without it the press is refused with
+  a sentence that says so.
+- **The plan and its arguments are checked by the queue.** An unknown plan
+  name or an argument the plan does not accept is refused with the queue's
+  own sentence, and nothing is queued.
+- **The plan goes to the queue of the control target the terminal is on.** A
+  deployment with one queue for the simulator and one for the live machine
+  queues on the one that matches. Where no queue serves the target, or more
+  than one does, nothing is queued.
+
+Each write the plan makes later is checked when the plan makes it, for the
+person who pressed, like any write of a queued plan. Every press is in the
+audit trail with the surface ``canopy``, whether it was queued or refused.
+
 Make a drawn shape clickable
 ----------------------------
 
@@ -363,10 +502,10 @@ polygon's ``props``:
        Without it the viewer picks a point on the path or well inside the
        shape.
 
-Hovering such a polygon tints and outlines the shape and shows one label. A
-click runs the node's actions as a click on a box does, with the same write
-dialog. A polygon without ``hitArea`` behaves as before, and no other node
-type reads the prop.
+Hovering such a polygon tints and outlines the shape and, with hover details
+on, shows one label. A click runs the node's actions as a click on a box does,
+with the same write dialog. A polygon without ``hitArea`` behaves as before,
+and no other node type reads the prop.
 
 Make several nodes hover as one
 -------------------------------
@@ -397,11 +536,17 @@ in a list. Give them a group name and they hover together. Set these on the
        "precision": ...}`` for a channel's live value, shown as
        ``label: value``. ``label``, ``precision`` and ``showUnits`` are
        optional.
+   * - ``hoverLabelAlways``
+     - ``true`` shows the node's hover label whatever the user's **Show
+       hover details** setting says. For a label that is the only place its
+       text or value appears. Without it the label shows only while the
+       user has hover details on.
 
 A node with ``hoverGroups`` takes the pointer whether it has actions or not:
 on its box, or on its shape when it is a polygon with ``hitArea: "shape"``.
 A click runs the actions of the node it lands on, as before. One label
-shows, that of the node the pointer is on. Names are matched over the whole
+shows, that of the node the pointer is on, when hover details are on or the
+node carries ``hoverLabelAlways``. Names are matched over the whole
 screen, embedded screens included, after macro substitution, so a macro in a
 name keeps the instances of an embedded screen apart. Put ``hoverDimGroup``
 on the parts and not on a container around them: a dimmed container dims
@@ -410,8 +555,9 @@ everything in it.
 A value line is formatted as a text readout formats it, and a channel that is
 not connected shows ``---``. The channels of a label are subscribed only
 while the label shows. The lines show on a node that hovers: one with actions
-or with ``hoverGroups``. A node with none of the three props behaves as
-before.
+or with ``hoverGroups``. ``hoverLabelAlways`` changes the label alone: the
+highlight and the dimming are the same with and without it. A node with none
+of these props behaves as before.
 
 What the agent can do in the panel
 ----------------------------------
@@ -419,8 +565,9 @@ What the agent can do in the panel
 The agent reaches your CANOPY and nobody else's. Its CANOPY tools fall into
 three groups:
 
-- **Look** --- read a screen, take a screenshot, read a channel, search channel
-  names, check a screen for errors. No prompt.
+- **Look** --- read a screen, including the one you have open, take a
+  screenshot, read a channel, search channel names, check a screen for errors.
+  No prompt.
 - **Arrange** --- open, close, split and zoom tabs, open a collection, set
   Trace's channels (``get_workspace``, ``set_workspace``). No prompt, because
   none of it touches the machine. What changed is highlighted, each batch is a
@@ -429,7 +576,27 @@ three groups:
   closed**.
 - **Author** --- create, edit or delete a screen in your personal store,
   convert a legacy panel (``.bob``, ``.opi``, ``.edl``, ``.ui``), or ask for a
-  screen to join the library (``request_push``). Each call asks you first.
+  screen to join the library (``request_push``). The first edit to your
+  drafts asks you, and the card offers **Allow draft edits for this session**:
+  one answer for the creating, editing and converting that building a screen
+  takes, until the chat session ends. Deleting a draft and asking for a
+  library review ask on every call. A deployment sets
+  ``approval.tools.<tool>: always`` to have a draft tool ask every time, or
+  ``skip`` to have it never ask.
+
+Ask about the screen in front of you ("what is off on this screen?") and the
+agent reads the screen on view in your active CANOPY window, without asking
+you first. It gets what the screen shows as data, not only as a picture: the
+widgets, each channel with its value (for a waveform or an image, only its
+size), units, alarm severity and limits, the open tab pages, and the writes
+sent from the screen since it was opened. Each such read is a row in the
+activity log, naming the screen, or saying why there was none to read, such
+as no CANOPY window open. Look there to see which screen the agent read and
+when.
+
+A screenshot carries this data beside the image, but not your writes: like a
+read of a screen by name, it renders the screen afresh, away from your
+window. Neither adds a row.
 
 The agent never writes a channel through CANOPY: its writes stay on OSPREY's
 own write tools and their approval. Your own actions win: if you change the
@@ -451,8 +618,11 @@ Each CANOPY takes about 270 MiB, and one runs for every login whose tier shows
 the panel, whether or not the tab is open. The agent's screenshot tool starts
 a headless browser that adds up to 450 MiB while it is in use.
 ``web.panels.canopy.vole_bytes_max`` caps the live-value buffers of one
-CANOPY. For a wall display that many people watch, use one shared card: ten
-users on one screen are ten sets of subscriptions on the control system.
+CANOPY, and ``web.panels.canopy.max_array_elements`` the longest waveform it
+passes on to a screen: 100,000 elements unless set, and a longer waveform is
+shown cut to that length. For a wall display that many people watch, use one
+shared card: ten users on one screen are ten sets of subscriptions on the
+control system.
 
 .. _canopy-upgrading:
 

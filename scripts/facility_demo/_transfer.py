@@ -61,7 +61,7 @@ to 06 already carry 72 frozen channels on 24 frozen devices, and the groups
 emitted, so they keep their text; the table's other rows on the same devices
 (on-statuses, sum signals) are added beside them, and the three groups grow
 by the new devices while keeping their descriptions. Places LTB and BTS are
-machine places spanning their deck from its start marker; BTS keeps its
+system places spanning their deck from its start marker; BTS keeps its
 description and names. Each setpoint pairs with the readback of its field.
 
 Each line is a model: its deck solved single-pass from the launch Twiss, with
@@ -103,6 +103,9 @@ import _elements
 import _mml
 import _standin
 import _tree
+
+from osprey_facility import source_tree
+from osprey_facility.wiring_join import records_by_quantity
 
 #: The transfer lines this module builds, in beam order.
 SECTIONS = ("LTB", "BTS")
@@ -234,10 +237,10 @@ def deck_text(section: _mml.Section) -> str:
 
 
 def write_decks(tree: Path, root: Path | None = _mml.MML_ROOT) -> list[Path]:
-    """Write ``decks/LTB.json`` and ``decks/BTS.json`` under ``tree`` from the MML at ``root``."""
+    """Write ``simulation/decks/LTB.json`` and ``BTS.json`` under ``tree`` from the MML at ``root``."""
     paths = []
     for name in SECTIONS:
-        path = tree / "decks" / f"{name}.json"
+        path = tree / deck_path(name)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(deck_text(_mml.load(name, root)), encoding="utf-8")
         paths.append(path)
@@ -493,7 +496,7 @@ def places() -> list[dict[str, Any]]:
     return [
         {
             "id": "LTB",
-            "level": "machine",
+            "level": "system",
             "description": description,
             "names": list(names),
             "span": _span("LTB"),
@@ -513,7 +516,7 @@ def seeds() -> dict[str, dict[str, Any]]:
     for row in rows():
         value = row.nominal_value()
         if value is not None and not row.wired and row.demo_name not in paired:
-            out[row.demo_name] = {"nominal": value}
+            out[row.demo_name] = {"start": value}
     return out
 
 
@@ -546,9 +549,14 @@ def _engine_key(row: _elements.ElementRow) -> str:
     return row.role if row.role.startswith("bpm_") else row.role.split("_", 1)[0]
 
 
+def deck_path(section: str) -> str:
+    """``section``'s deck relative to the facility root, as its model's ``deck:`` names it."""
+    return f"{source_tree.path('decks')}/{section}.json"
+
+
 def read_deck(tree: Path, section: str) -> dict[str, Any]:
-    """The committed deck ``decks/<section>.json`` under ``tree``."""
-    return json.loads((tree / "decks" / f"{section}.json").read_text(encoding="utf-8"))
+    """The committed deck ``simulation/decks/<section>.json`` under ``tree``."""
+    return json.loads((tree / deck_path(section)).read_text(encoding="utf-8"))
 
 
 def deck_element_name(deck_element: str, names: set[str]) -> str:
@@ -600,7 +608,9 @@ def _row_calibration(
 def wiring(
     section: str, deck_document: dict[str, Any], table: list[_elements.ElementRow] | None = None
 ) -> list[dict[str, Any]]:
-    """The wiring of ``section``'s model, sorted by address.
+    """What each wired address of ``section`` sets or reads, sorted by address.
+
+    :func:`model` joins these into the model's wiring records, one per quantity.
 
     ``table`` defaults to the section's table rows. Every deck corrector,
     quadrupole, monitor and bend must be wired by a row or listed in
@@ -649,14 +659,33 @@ def wiring(
     return sorted(out, key=lambda record: record["address"])
 
 
+def _roles_and_nodes() -> dict[str, dict[str, Any]]:
+    """Each table address with what joins it to a wiring record: its role and its device.
+
+    The frozen channels are in the table too, so their records are joined like
+    the others although this module emits no channel record for them.
+    """
+    return {
+        row.demo_name: {
+            "role": "setpoint" if row.template.writable else "readback",
+            "on": {"device": _standin.device_id(row)},
+        }
+        for row in table_rows()
+    }
+
+
 def model(section: str, deck_document: dict[str, Any]) -> dict[str, Any]:
     """``section``'s model: its deck solved single-pass from the launch Twiss, and its wiring."""
     return {
         "name": section,
         "engine": "pyat",
-        "deck": f"decks/{section}.json",
+        "deck": deck_path(section),
         "settings": {"pyat": {"solve": "single_pass", "twiss_in": twiss_in(section)}},
-        "wiring": wiring(section, deck_document),
+        "wiring": records_by_quantity(
+            section,
+            wiring(section, deck_document),
+            _roles_and_nodes(),
+        ),
     }
 
 
@@ -688,7 +717,7 @@ def strip_nominals(path: Path, addresses: set[str]) -> None:
     for address in sorted(committed):
         entry = dict(committed[address])
         if address in addresses:
-            entry.pop("nominal", None)
+            entry.pop("start", None)
         if entry:
             document[address] = {key: entry[key] for key in reseed.KEY_ORDER if key in entry}
     text = _tree.origin_line() + yaml.safe_dump(document, sort_keys=False)
@@ -698,19 +727,19 @@ def strip_nominals(path: Path, addresses: set[str]) -> None:
 def write_sources(tree: Path) -> None:
     """Merge the LTB and BTS models into the facility tree ``tree``.
 
-    The models go into ``models.yaml``, each measurement file is written
+    The models go into ``simulation/models.yaml``, each measurement file is written
     whole, places LTB and BTS gain their span, and the wired channels' seed
     nominals are removed. Every other record keeps its text.
     """
     decks = {section: read_deck(tree, section) for section in SECTIONS}
     _tree.merge(
-        tree / "models.yaml",
+        tree / source_tree.path("models"),
         [model(section, decks[section]) for section in SECTIONS],
         "name",
         ordered=True,
     )
     for section in SECTIONS:
-        path = tree / "measurement" / f"{section}.yaml"
+        path = tree / source_tree.keyed_file("measurement", section)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(_tree.dump(measurement(section)), encoding="utf-8")
     places_path = tree / "records" / "places.yaml"
@@ -720,7 +749,7 @@ def write_sources(tree: Path) -> None:
         if record["id"] in SECTIONS
     ]
     _tree.merge(places_path, spanned, "id", ordered=False)
-    strip_nominals(tree / "seeds.yaml", wired_addresses())
+    strip_nominals(tree / source_tree.path("behaviours"), wired_addresses())
 
 
 if __name__ == "__main__":

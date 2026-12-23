@@ -24,8 +24,6 @@ from osprey.cli.build_profile import BuildProfile, DispatchConfig, ServiceDef, _
 from osprey.cli.build_profile_schema import env_names_errors
 from tests.cli._profiles import validation_errors
 
-pytestmark = pytest.mark.usefixtures("facility_data_tree")
-
 
 def _env_errors(profile: BuildProfile, profile_dir: Path) -> list[str]:
     """Return only the failures that mention an ``env`` key."""
@@ -40,7 +38,7 @@ def _triggers(tmp_path: Path, name: str = "trig.yml") -> str:
 
 def _profile(**raw: Any) -> BuildProfile:
     """Parse a profile from the YAML surface, filling in the required name."""
-    return _parse_profile({"name": "envaxis", "data": "data", **raw})
+    return _parse_profile({"name": "envaxis", **raw})
 
 
 # --- the shared checker ---------------------------------------------------
@@ -257,7 +255,11 @@ def test_the_axis_does_not_claim_the_profile_level_env_block(tmp_path: Path) -> 
 
 @pytest.mark.parametrize("half", ["event_dispatcher", "dispatch_worker"])
 def test_per_half_env_in_services_block_is_rejected(tmp_path: Path, half: str) -> None:
-    """Either half authoring its own `env:` fails, naming `dispatch.env` instead."""
+    """Either half authoring its own `env:` fails, naming `dispatch.env` instead.
+
+    The pair is dispatch-managed whether or not this profile declares it: there
+    is no `dispatch:` block here.
+    """
     profile = _profile(
         services={half: {"template": f"osprey.{half}", "config": {"env": ["EPICS_CA_ADDR_LIST"]}}}
     )
@@ -297,19 +299,6 @@ def test_a_malformed_dispatch_env_is_reported_against_its_own_key(tmp_path: Path
     profile = _profile(dispatch={"triggers": "t.yml", "env": ["EPICS_CA_ADDR_LIST", "not a name"]})
     (message,) = _env_errors(profile, tmp_path)
     assert message.startswith("dispatch.env[1] must be an environment variable name")
-
-
-def test_per_half_env_is_rejected_with_no_dispatch_block(tmp_path: Path) -> None:
-    """The pair is dispatch-managed whether or not this profile declares it."""
-    profile = _profile(
-        services={
-            "dispatch_worker": {
-                "template": "osprey.dispatch_worker",
-                "config": {"env": ["EPICS_CA_ADDR_LIST"]},
-            }
-        }
-    )
-    assert len(_env_errors(profile, tmp_path)) == 1
 
 
 def test_per_half_invalid_name_reports_the_pair_rule_only(tmp_path: Path) -> None:
@@ -385,27 +374,38 @@ def test_env_failures_accumulate_with_the_network_axis_and_unrelated_ones(
     )
 
 
-def test_a_malformed_service_key_is_reported_once_for_all_axes(tmp_path: Path) -> None:
-    """Two axes walk the services mapping; a bool key is still one message."""
-    raw = yaml.safe_load("name: envaxis\nservices:\n  on:\n    template: osprey.postgresql\n")
-    assert True in raw["services"]
-    messages = validation_errors(_parse_profile(raw), tmp_path)
-    assert len([m for m in messages if m.startswith("services keys must be strings")]) == 1
+@pytest.mark.parametrize(
+    ("section", "text", "key", "remedy"),
+    [
+        pytest.param(
+            "services",
+            "services:\n  on:\n    template: osprey.postgresql\n",
+            True,
+            "quote the service name",
+            id="services",
+        ),
+        pytest.param("config", "config:\n  off: 1\n", False, "quote the key", id="config"),
+    ],
+)
+def test_a_boolean_key_is_reported_once_for_all_axes(
+    tmp_path: Path, section: str, text: str, key: bool, remedy: str
+) -> None:
+    """A bare `on:`/`off:` arrives as a bool key and must not crash the scan.
 
-
-def test_a_malformed_config_key_is_reported_once_for_all_axes(tmp_path: Path) -> None:
-    """Same for the dotted override surface."""
-    raw = yaml.safe_load("name: envaxis\nconfig:\n  off: 1\n")
-    assert False in raw["config"]
-    messages = validation_errors(_parse_profile(raw), tmp_path)
-    assert len([m for m in messages if m.startswith("config keys must be strings")]) == 1
+    The env and network axes both walk these mappings; it is still one message.
+    """
+    raw = yaml.safe_load(f"name: envaxis\n{text}")
+    assert key in raw[section]
+    (error,) = validation_errors(_parse_profile(raw), tmp_path)
+    assert error.startswith(f"{section} keys must be strings (got {key})")
+    assert remedy in error
 
 
 def test_a_profile_declaring_no_env_anywhere_stays_clean(tmp_path: Path) -> None:
-    """The axis is inert when unset — an untouched profile validates as before."""
+    """The env and network axes are inert when unset — an untouched profile
+    validates as before."""
     profile = BuildProfile(
         name="envaxis",
-        data="data",
         dispatch=DispatchConfig(triggers=_triggers(tmp_path)),
         services={
             "gchat_bridge": ServiceDef(template="osprey.gchat_bridge", config={"port": 8080})

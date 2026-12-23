@@ -15,10 +15,10 @@ How it is put together is :doc:`/architecture/virtual-accelerator`.
    :icon: book
 
    - What the Virtual Accelerator is (and is not)
-   - What ``control_system.type`` selects, and which machine each value names
+   - What ``control_system.type`` selects, and which control target each value names
    - Which channels the simulator serves, and what the build will not invent
    - Pointing a project at the Virtual Accelerator the stack already deploys
-   - Moving a running deployment between the machines it describes
+   - Moving between the control targets a running deployment describes
    - The simulator's two venues, and why plans go browse-only in process
    - Applying, stilling and writing simulator scenarios
    - Write limits
@@ -50,7 +50,7 @@ the deployment **starts** on:
    * - ``epics``
      - Production EPICS, pointed at the facility gateway. Untouched by this
        guide.
-   * - ``live_standin``
+   * - ``standin``
      - The **live stand-in** — a second soft IOC the deployment runs for
        itself, served by the EPICS connector from its own connector block.
        Available only where the build profile stood one up; see `Rehearsing
@@ -61,28 +61,29 @@ it is not synced to any real machine. The OSPREY agent reads and writes it
 exactly as it does a real machine; only the backend changes.
 
 The physics behind the channels comes from the profile's ``simulation.models``.
-The container builds each served physics model through the engine its record
-names. It serves those models together with the texture model as one composite.
+The container builds each simulated model through the engine its record
+names. It runs those models together with the behaviour model as one composite.
 The shipped lattice engine is pyAT, built on the facility-agnostic ``lume-pyat``
-package, over the deck your facility tree stages. A render that serves
-``texture`` alone serves the same channels with no physics behind them: a
-setpoint holds the value written to it and a readback follows its seed. The
-second shipped engine models an injection chain, and any other engine is a
-plug-in; both are covered in :ref:`va-serving-your-own-model`.
+package, over the deck your facility tree stages. A render that simulates
+no model answers the same channels from the behaviour model (``texture``) alone, with no physics behind them: a
+setpoint holds the value written to it and a readback follows its behaviour. The
+two other shipped engines model an injection chain and a device's state
+ladder, and any other engine is a plug-in; all are covered in
+:ref:`va-serving-your-own-model`.
 
 What channels it serves
 =======================
 
 Your project's own. Every ``osprey build`` renders the facility definition
-under ``data/facility/`` into the simulator view, ``build/data/simulator/``,
+under ``facility/`` into the simulator view, ``build/data/simulator/``,
 which the compose file mounts at ``/data/simulator/``.
 
 The container serves the ``channels`` of the view's ``addresses.json``, which
 holds every channel address the facility declares. It also serves one
-``<code>:SIM:<model>:STATUS`` channel for each served physics model, and the
+``<code>:SIM:<model>:STATUS`` channel for each simulated model, and the
 read-only ``<code>:SIM:<model>:HEARTBEAT``, ``UPTIME`` and ``ENGINEER`` IOC
-health channels for every served model. Its ready line in ``docker logs``
-prints the count.
+health channels for every model the simulator view lists. Its ready line in
+``docker logs`` prints the count.
 
 Nothing is invented, and no other channel list feeds the set:
 
@@ -95,13 +96,13 @@ A channel's role, not its address, says what it is. A channel record with
 setpoint that names none is paired by the build with the one readback on the
 same device whose signal names the same quantity, else it is its own readback. A
 setpoint's ``tolerance``, next to its ``pair``, says how close that readback
-must come before a move counts as done. The build stops when the readback's
-seeded motion is wider than the tolerance. A channel with no role is a readback.
+must come before a move counts as done. The build stops when the motion the
+readback's behaviour states is wider than the tolerance. A channel with no role is a readback.
 The address text is the facility's own and is served as it is written: no token
 inside it means anything to OSPREY.
 
-A facility whose models wire no channel is served by the texture alone. A
-setpoint holds the value written to it, a readback follows its seed, and no
+A facility whose models wire no channel is served by the behaviour model alone. A
+setpoint holds the value written to it, a readback follows its behaviour, and no
 physics runs behind either.
 
 Quickstart
@@ -150,7 +151,7 @@ connector, point it at the Virtual Accelerator explicitly:
    restart it. No image rebuild is involved.
 
 **The archive has to come first.** On a deployment created from the
-``demo`` preset the switch just works. The preset declares where
+``demo`` preset the target switch just works. The preset declares where
 the archive lives, so the deployment already reads a real store.
 
 A deployment with no archive of its own still reads the mock archiver, which
@@ -166,56 +167,86 @@ makes its history up as it is asked for it. On such a deployment the build
 Switching a running deployment
 ==============================
 
-Those three commands set which control system the deployment **starts** on. A
-deployment that describes more than one machine can also be moved between them
-while it runs. You can rehearse a script against the simulator, then run it on
+Those three commands set which control target the deployment **starts** on.
+On a deployment that describes more than one control target, a login can also
+move between them while it runs. You can rehearse a script against the simulator, then run it on
 the machine. The move takes one approval-gated tool call, with no rebuild, no
 redeploy and no restart.
 
-There is one control target per deployment, so a switch applies everywhere at
-once. The switch is recorded: it outlives the conversation that made it, and a
+There is one control target per login, so a target switch applies to every
+session of that login at once. The target switch is recorded: it outlives the conversation that made it, and a
 restart adopts it rather than resetting it. See :doc:`switch-control-target`
 for the whole workflow:
 
 - the two tools;
-- the reachability proof that keeps a failed switch from stranding the
-  deployment;
+- the reachability proof that keeps a failed target switch from stranding a login;
 - the posture a move toward the live machine requires;
-- what the switch refuses;
-- how Bluesky plans behave while the deployment is switched.
+- what the target switch refuses;
+- how Bluesky plans behave while a login is on another target.
 
 Rehearsing against a live target
 ================================
 
 A deployment usually has nothing to rehearse the real-machine procedure on: the
 ``epics`` connector points at a facility gateway that may not exist yet, or not
-from this laptop. Setting ``virtual_accelerator.live_standin: true`` in the build
-profile gives it a machine to rehearse on — a **second** simulator container,
+from this laptop. Setting ``virtual_accelerator.standin: true`` in the build
+profile gives it a target to rehearse on — a **second** simulator container,
 deployed as a control target of its own, ``standin``. The ``demo``
-preset ships it on; delete the line to run one machine again.
+preset ships it on; delete the line to run without it again.
 
-The stand-in is a third machine, not a rewrite of ``live``. It has its own
+The stand-in is a third control target, not a rewrite of ``live``. It has its own
 connector block, and ``control_system.connector.epics`` stays whatever your
 facility wrote there — so ``live`` still names your machine while the rehearsal
-runs beside it. ``control_target_set standin`` moves the deployment onto the stand-in;
+runs beside it. ``control_target_set standin`` moves your login onto the stand-in;
 ``control_target_set live`` from there walks the real go-live path, gates and
 all.
 
-The two simulated machines run one image over one simulator view. The
-stand-in carries no errors of its own: it exists to rehearse the live safety
-posture, not different physics. The two machines are told apart by a write to
-the sandbox not showing on the stand-in and by the model RPC status naming its
-instance (``virtual_accelerator`` or ``live_standin``). The label stays honest:
+The two simulator targets run one image over one simulator view, so both
+serve the same channels and the same models. Each has its own simulator and
+holds an active scenario set of its own, so a write on ``va`` does not show on
+the stand-in. The label stays honest:
 the banner reads ``Rehearsal — nothing moves`` and the Web Terminal's header
 chip reads *Rehearsal*.
 :doc:`switch-control-target` has the ritual itself.
 
-**Scenarios reach both machines.** ``osprey sim apply`` writes one scenario file
-and both containers poll it, so a scenario changes the world rather than one
-lane. There is no scenario that applies to the simulator but not to the stand-in,
-and switching targets does not undo one.
+**Each simulator target has its own scenarios.** The simulator is the ``va`` instance
+and the stand-in the ``standin`` instance, and each polls a scenario file of
+its own. So the stand-in can run a set of errors while the simulator runs the
+clean model, which is what a commissioning rehearsal needs: the model you
+correct with on one side, the target that disagrees with it on the other.
 
-**The archive belongs to the machine.** The store this deployment seeds and
+- ``osprey sim apply --target standin <names>`` replaces the stand-in's set,
+  ``--target va`` the simulator's. Without ``--target`` the command acts on
+  the default target when that is one of the two, else on ``va``, and its
+  output names the instance. A default target of ``standin`` on a deployment
+  that runs no stand-in is refused, with ``--target va`` as the fix.
+- ``osprey sim list --target standin`` marks the stand-in's active set, and
+  ``osprey sim status`` prints the active set of the target it reports on.
+- A profile states the start sets with ``simulation.default_scenarios``: a
+  list is every instance's start set, and ``{va: [...], standin: [...]}``
+  gives each instance its own, so ``{standin: [<scenario>]}`` starts a
+  scenario on the stand-in alone (:doc:`/reference/configuration/config`).
+- The logbook, the stored archive and the example sessions follow the ``va``
+  set. A set applied to the stand-in changes its telemetry and nothing stored.
+  On a deployment whose own target is the stand-in, that is what a plain
+  ``osprey sim apply`` does; ``--target va`` changes the set the stored data
+  follows.
+
+Switching targets changes neither set.
+
+.. note::
+
+   Until instances had sets of their own, both containers read the one
+   scenario file, and a deployment rendered then still mounts it into both.
+   The split takes effect when the deployment is built again: run
+   ``osprey build``, then ``osprey up``. That ``osprey up`` gives a stand-in
+   that was already running its own start set, copies nothing, and prints one
+   line that names the set it followed and the command that puts it back.
+   Until the build, both instances follow the ``va`` set: ``osprey up`` and
+   ``osprey sim apply`` say so, and ``--target standin`` is refused with the
+   two commands to run.
+
+**The archive belongs to the simulator.** The store this deployment seeds and
 records is the simulator's, with or without a stand-in. The recorder samples
 the virtual accelerator, and the seeded past is the simulator's own history.
 The stand-in rehearses the facility's real machine and is shown that machine's
@@ -238,9 +269,9 @@ two venues. Where it runs is a setting under its connector block:
      type: virtual_accelerator
      connector:
        virtual_accelerator:
-         serving: in_process   # or: served (the default)
+         serving: in_process   # or: container (the default)
 
-- ``served`` --- the simulator's container, serving the facility's channels over
+- ``container`` --- the simulator's container, serving the facility's channels over
   Channel Access and PVAccess and answering the model RPC. This is the default
   whenever the type is stated, and what the rest of this page describes.
 - ``in_process`` --- the same simulator view and composite, run inside the
@@ -250,8 +281,8 @@ two venues. Where it runs is a setting under its connector block:
 A config whose ``control_system:`` section states no ``type`` gets the simulator
 in process, and its ``serving`` leaf is not read: a section that names nothing
 dials nothing. ``serving: in_process`` is refused on a deployment whose own type
-is not ``virtual_accelerator``; on such a deployment the ``va`` target is the
-served container.
+is not ``virtual_accelerator``; on such a deployment the ``va`` target runs in
+its container. ``served``, the old name of ``container``, is refused.
 
 An environment with no containers to depend on can run the tutorial on the
 simulator in process:
@@ -271,7 +302,7 @@ let one start and fail, the stack refuses earlier:
   draft, but the queue will not hold them.
 - Both the panels and the agent report a browse-only deployment, with the
   exact command that flips it back
-  (``osprey set config.control_system.connector.virtual_accelerator.serving=served``).
+  (``osprey set config.control_system.connector.virtual_accelerator.serving=container``).
 
 Everything that is not a plan --- channel reads and writes, the archiver, the
 Channel Finder --- works as before. The ``epics`` block keeps its production
@@ -290,7 +321,7 @@ simply stops growing, and it ages out under the retention window as usual.
 ``osprey health`` will report the archive as **stale** once the newest sample is
 older than the freshness threshold. Stale is a warning, not an error: it is the
 honest answer to "is this archive still being written". Flipping back to
-``served`` restarts recording within a poll too.
+``container`` restarts recording within a poll too.
 
 A stand-in beside the simulator changes none of this: it is never what the
 recorder samples.
@@ -325,13 +356,14 @@ standing in for, or of who may alter it, rather than of OSPREY:
 
    * - Variable
      - What it does
-   * - ``VA_POLL_INTERVAL_S``
-     - Seconds between the served model's passes --- how often the IOC
+   * - ``VA_TICK_S``
+     - Seconds the IOC pauses between two periodic passes, in which it
        republishes the values it reads out of the composite. Set by
        ``simulation.tick_s`` (default ``1.0``), which ``osprey build`` renders
        into the compose file; a project ``.env`` value is not read. Lower it
-       for a demo that should look live; raise it on a very large namespace.
-   * - ``VA_FAST_INTERVAL_S``
+       for a demo that should look live. A write is answered without waiting
+       for a periodic pass to finish.
+   * - ``VA_FAST_TICK_S``
      - The fast period: seconds between publications of the readings a model
        serves faster than its passes, such as an injection chain's
        fast current (:ref:`va-injection-chain`). Set by
@@ -347,20 +379,26 @@ Either interval is refused at boot if it is not a number, or not greater
 than zero, rather than being clamped. A typo therefore shows up in
 ``docker logs`` instead of quietly changing what the machine looks like.
 
+The simulator in process reads the same two intervals from the rendered config
+and tells its subscriptions by the same passes, so a test against it sees what
+a monitor on the IOC sees: a subscription to a ``periodic`` channel fires at
+the periodic pass, and one to a ``fast`` channel every
+``simulation.fast_tick_s``, at a repeated value too, with or without ``evolve``.
+
 .. _how-to-run-scenarios:
 
 Scenarios
 =========
 
-A scenario is one way the simulated machine departs from its baseline. It can
-set values in the machine's models, write faults into a physics model, shape
+A scenario is one way the simulated facility departs from the base scenario. It can
+set values in the facility's models, state its errors, shape
 the history the archive shows, and add logbook entries that narrate it.
 
-Scenarios give tests, demos and rehearsals a known machine state: a fault for
+Scenarios give tests, demos and rehearsals a known facility state: an error for
 the agent to find, with the archive history and logbook entries that go with
 it.
 
-You write each scenario as one YAML file under ``data/facility/scenarios/``.
+You write each scenario as one YAML file under ``facility/simulation/scenarios/``.
 ``osprey build`` serves the scenarios from the simulator view under
 ``build/data/simulator/``. The ``osprey sim`` commands list, apply and report
 on them; :ref:`cli-osprey-sim` has their options.
@@ -369,7 +407,7 @@ The scenarios the demo ships
 ----------------------------
 
 The demo preset ships seven scenarios in
-``data/facility/scenarios/``:
+``facility/simulation/scenarios/``:
 
 .. list-table::
    :header-rows: 1
@@ -398,9 +436,9 @@ The demo preset ships seven scenarios in
        14:32:08 local time, recurring daily in the archive.
    * - ``bpm-polarity``
      - BPM 17 reports an inverted reading in both planes. No single channel
-       is out of range; the fault shows only as an orbit correction that does
+       is out of range; the error shows only as an orbit correction that does
        not converge.
-   * - ``orm-dual-fault``
+   * - ``orm-dual-error``
      - The BPM 17 inversion and corrector HCM01 at half its nominal gain at
        once, both visible only through an orbit-response measurement.
    * - ``demo-history``
@@ -412,26 +450,38 @@ The preset starts a fresh deployment in ``rf-thermal`` and ``demo-history``,
 as the profile key ``simulation.default_scenarios`` names (see
 :doc:`/reference/configuration/config`).
 
-A scenario's sessions are laid down only by a deployment's first deploy, from
-its default set. ``osprey sim apply`` never adds or removes sessions: a set
-without ``demo-history`` drops its archive events and logbook entries only.
+A scenario's sessions are laid down by a deployment's first deploy, from its
+default set, and by every ``osprey sim apply`` on ``va``. An apply replaces the
+past sessions earlier scenarios laid down with the ones the applied set states:
+a set without ``demo-history`` leaves none. Sessions the operators started are
+kept. The Web Terminal lays the new ones down when it next lists sessions; a
+session still open goes at a later listing, once nothing holds it.
+
+A session's plots are drawn from the simulator's models, whose engines are
+installed in the Virtual Accelerator's image, so that deploy draws them in a
+one-shot job in that image. The job needs nothing running and no stored archive.
+A deployment that runs no Virtual Accelerator container (the simulator served in
+process) has ``osprey up`` build the image if the host does not hold it.
 
 Apply a scenario
 ----------------
 
 Applying a scenario makes it part of the *active set*: the scenarios the
-simulated machine shows now. ``nominal`` is always in the active set.
+simulated facility shows now. ``nominal`` is always in the active set.
 
 .. warning::
 
-   ``osprey sim apply`` deletes every entry in the ARIEL logbook and reseeds
-   the logbook from the active scenarios. It also rewrites windows of the
-   stored archive. On a virtual-accelerator deployment, those windows can
-   hold samples recorded from the running machine. The command asks before
-   each of these, unless you pass ``--yes``. To leave both stores untouched,
-   pass ``--no-seed``.
+   ``osprey sim apply`` deletes every entry in the ARIEL logbook, including
+   entries you or the agent wrote since the last apply, and reseeds the
+   logbook from the active scenarios. A logbook that holds entries ingested
+   from a facility logbook is left as it is, and the command says so. It also
+   rebuilds the stored archive, deleting every sample recorded from the
+   running simulator, and replaces the past sessions of earlier scenarios. The
+   command asks before the purge and before rebuilding a seeded archive,
+   unless you pass ``--yes``.
+   To leave the stores and the past sessions untouched, pass ``--no-seed``.
 
-To switch the simulated machine to the ``vacuum-burst`` scenario, run these
+To put the simulator into the ``vacuum-burst`` scenario, run these
 commands in order:
 
 .. code-block:: bash
@@ -444,32 +494,47 @@ commands in order:
    with ``*`` and says which scenarios carry a logbook narrative.
 #. Apply the scenario with ``osprey sim apply vacuum-burst``. The command
    replaces the active set with the names you give it, plus ``nominal``. It
-   then purges and reseeds the logbook and rewrites the affected windows of
-   the archive. Live values, history and narrative now tell one story.
+   then purges and reseeds the logbook, rebuilds the archive and replaces the
+   past sessions. A stored archive has to be up for that rebuild (``osprey
+   up``). Live values, history and narrative now tell one story. Errors and
+   channel faults the set states on a model this deployment does not simulate
+   have no effect; the command names them.
 #. Check the simulator with ``osprey sim status``. It shows each served
-   physics model's status and the log it writes.
+   simulated model's status and the log it writes, and names the models the
+   facility declares that this deployment does not run. It names again what
+   the active set states that has no effect.
 
 Several scenarios apply together only when no two of them write the same
-target, a channel or a model's fault. A set that breaks this rule is refused
-before anything is written, and the refusal names the target. Archive events
-are not a target: events of several scenarios on one channel combine, so
+channel or the same field of an error on a channel or an element. Two
+scenarios that state different fields of one error compose, such as a
+``polarity`` and an ``offset`` on one reading, and so do an override, a
+``noise`` or a ``couple`` beside an error on one channel. A set that breaks this rule is refused
+before anything is written, and the refusal names the channel or element. Archive
+events never conflict: events of several scenarios on one channel combine, so
 ``[vacuum-burst, rf-thermal]`` composes.
 
-What a switch does to the running simulator
+What an apply does to the running simulator
 -------------------------------------------
 
 ``osprey sim apply <scenario>`` works the same in both venues (`Two venues`_).
-It writes the project's ``var/agent_data/simulation/active_scenarios`` file,
+It writes the project's ``var/agent_data/simulation/active_scenarios`` file
+(``var/agent_data/simulation/standin/active_scenarios`` for the stand-in's set),
 and the simulator re-reads the file on its next pass (``simulation.tick_s``,
-1 s by default). The machine then starts again at the new set's start state:
-setpoints written during the session are dropped, served and in process alike.
+1 s by default). The simulator then starts again at the new set's start
+state, in both venues: every model is rebuilt and every client write is
+dropped. Applying the set that is already active does the same.
 
-The served simulator's container mounts two directories:
+To return to the start state without changing the set, run
+``osprey sim reset`` (``--target standin`` for the stand-in). It keeps the set
+and its apply time and touches nothing stored; see :ref:`cli-osprey-sim`.
+
+In a container, the simulator's container mounts two directories:
 
 - the render's data root, ``build/data``: read-only, holding the simulator view
   the build writes, rebuilt on every ``osprey build``;
 - the scenario state directory, ``var/agent_data/simulation``: written by
-  ``osprey sim apply`` while the system runs.
+  ``osprey sim apply`` while the system runs. The stand-in's container mounts
+  its own, the ``standin/`` directory inside it.
 
 Both mounts are automatic for the deployed service.
 
@@ -482,7 +547,7 @@ reading: the reading serves without drift, couplings or noise. Run
 ``simulation.default_scenarios: [still]``.
 
 A scenario file may define its own ``still``, which replaces the built-in one.
-``still`` composes with overrides and faults. It is refused beside a scenario
+``still`` composes with overrides and errors. It is refused beside a scenario
 that sets the same reading's ``noise`` or ``couple``.
 
 ``still`` holds in both venues.
@@ -492,12 +557,12 @@ Write a scenario
 
 To add a scenario to your facility:
 
-#. Create ``data/facility/scenarios/<name>.yaml``. The file name is the
+#. Create ``facility/simulation/scenarios/<name>.yaml``. The file name is the
    scenario name.
 #. Add the keys the scenario needs, from :ref:`reference-scenario-files`.
    Every key is optional.
 #. If a logbook entry has attachments, put the files in the folder
-   ``data/facility/scenarios/<name>/`` beside the scenario file.
+   ``facility/simulation/scenarios/<name>/`` beside the scenario file.
 #. Check the sources with ``osprey facility validate``, which writes nothing.
    An address, model or key the facility does not have stops the check, and
    the error names the file.
@@ -510,25 +575,27 @@ Serving your facility's own model
 
 To version the model with the other machine facts apart from any one
 deployment, keep them in a :doc:`machine repository <machine-repository>`;
-``data/facility/`` in this section is then its machine root.
+``facility/`` in this section is then its machine root.
 
 .. toctree::
    :hidden:
 
    machine-repository
+   engine-packages
 
 A pyAT lattice
 --------------
 
-#. Stage the deck in the facility tree as ``data/facility/decks/<model>.json``.
-#. Name it in the model's record in ``data/facility/models.yaml``, with the
-   ``wiring`` that ties each channel to an element of the deck:
+#. Stage the deck in the facility tree as ``facility/simulation/decks/<model>.json``.
+#. Name it in the model's record in ``facility/simulation/models.yaml``, with the
+   ``wiring`` that ties each wired quantity and its channels to an element
+   of the deck:
 
    .. code-block:: yaml
 
       - name: <model>
         engine: pyat
-        deck: decks/<model>.json
+        deck: simulation/decks/<model>.json
 
 ``osprey build`` copies the deck into the simulator view as
 ``decks/<model>.json``, and the container builds the model from that copy when
@@ -541,29 +608,26 @@ RF setpoints
 
 A wiring record on a cavity element sets one of three cavity attributes, in
 pyAT's words: ``Frequency`` (Hz), ``Voltage`` (V) and ``TimeLag`` (m). Each is
-a setpoint written through the record's calibration, and a record of
-direction ``read`` on the same element and attribute reads it back. With
+a setpoint written through the record's calibration, and a channel under
+the record's ``reads`` reads it back. With
 invented addresses, for a ring whose RF wavelength is 0.6 m:
 
 .. code-block:: yaml
 
    - name: RING
      engine: pyat
-     deck: decks/RING.json
+     deck: simulation/decks/RING.json
      wiring:
-       - address: RING:RF:FREQ:SP
+       - inputs: [{address: RING:RF:FREQ:SP}]
          element: CAV
          engine: {attribute: Frequency}
          calibration: {curve: {linear: {gain: 1.0e6, offset: 0.0}}}  # MHz
-       - address: RING:RF:VOLT:SP
+       - inputs: [{address: RING:RF:VOLT:SP}]
+         reads: [{address: RING:RF:VOLT:RB}]
          element: CAV
          engine: {attribute: Voltage}
          calibration: {curve: {linear: {gain: 1.0e6, offset: 0.0}}}  # MV
-       - address: RING:RF:VOLT:RB
-         element: CAV
-         engine: {attribute: Voltage}
-         calibration: {curve: {linear: {gain: 1.0e6, offset: 0.0}}}
-       - address: RING:RF:PHASE:SP
+       - inputs: [{address: RING:RF:PHASE:SP}]
          element: CAV
          engine: {attribute: TimeLag}
          calibration: {curve: {linear: {gain: 1.6667e-3, offset: 0.0}}}  # deg
@@ -582,7 +646,7 @@ invented addresses, for a ring whose RF wavelength is 0.6 m:
   is off is delivered when it is switched on, and a voltage of ``0`` is not
   a switched-off RF.
 
-Each RF setpoint carries one fault (:ref:`how-to-run-scenarios`), in the
+Each RF setpoint carries one error (:ref:`scenario-errors`), in the
 setpoint's own unit: ``cal_offset`` on a frequency (a frequency offset) and on
 a time lag (a phase offset), ``cal_factor`` on a voltage (a scale error). The
 cavity gets the faulty value; the setpoint and its readback show what was
@@ -590,8 +654,8 @@ commanded.
 
 .. code-block:: yaml
 
-   faults:
-     RING:
+   errors:
+     channels:
        RING:RF:PHASE:SP: {cal_offset: 30.0}
        RING:RF:VOLT:SP: {cal_factor: 1.02}
        RING:RF:FREQ:SP: {cal_offset: 1.0e-4}
@@ -609,7 +673,7 @@ not, the model's ``pyat`` settings can switch radiation on:
 
    - name: RING
      engine: pyat
-     deck: decks/RING.json
+     deck: simulation/decks/RING.json
      settings:
        pyat:
          radiation: true
@@ -632,9 +696,15 @@ What changes:
   loss, without quantum excitation: a tracked bunch does not grow to an
   equilibrium size.
 - A voltage below the energy loss per turn leaves no closed orbit. A ring
-  refuses the write that takes it there and keeps its last value; a
-  turn-by-turn ring (:ref:`va-turn-by-turn`) accepts it and its orbit
-  readings read NaN.
+  takes the write that brings it there, as a supply takes its set point: the
+  setting reads what was written, the orbit and optics readings read NaN
+  with the undefined alarm, and the model's status channel carries the
+  reason. The next write that gives the ring a closed orbit clears all
+  three. Only a start state with no closed orbit is refused, at the build of
+  a ring that is not turn-by-turn (:ref:`va-turn-by-turn`). A turn-by-turn
+  ring tracks its bunch from the launch with or without a closed orbit, so
+  its status stays ``ok``: only its orbit and optics readings carry the
+  alarm, and its turn-by-turn readings are served as ever.
 - With the RF off on a turn-by-turn ring, a tracked bunch loses the energy
   loss per turn every turn. It moves inwards by the dispersion times the
   relative energy lost, and it is lost where that reaches a declared
@@ -667,27 +737,27 @@ each address is a channel the facility declares. With invented addresses:
          stages: [transport, storage]
          current_per_charge: 1.5
      wiring:
-       - address: INJ:REQ
+       - inputs: [{address: INJ:REQ}]
          engine: {signal: request}
-       - address: INJ:SRC:Q:SP
+       - inputs: [{address: INJ:SRC:Q:SP}]
          engine: {signal: parameter, quantity: charge, start: 1.0}
-       - address: INJ:TL:EFF:SP
+       - inputs: [{address: INJ:TL:EFF:SP}]
          engine: {signal: parameter, quantity: efficiency, stage: 0, start: 0.9}
-       - address: INJ:STORE:EFF:SP
+       - inputs: [{address: INJ:STORE:EFF:SP}]
          engine: {signal: parameter, quantity: efficiency, stage: 1, start: 0.7}
-       - address: INJ:STORE:I:SP
+       - inputs: [{address: INJ:STORE:I:SP}]
          engine: {signal: parameter, quantity: current, start: 10.0}
-       - address: INJ:SHOTS
+       - reads: [{address: INJ:SHOTS}]
          engine: {signal: counter, offset_s: 0.02}
-       - address: INJ:TL:Q
+       - reads: [{address: INJ:TL:Q}]
          engine: {signal: charge, offset_s: 0.05, stage: 0}
-       - address: INJ:STORE:EFF
+       - reads: [{address: INJ:STORE:EFF}]
          engine: {signal: efficiency, offset_s: 0.08, stage: 1}
-       - address: INJ:STORE:I
+       - reads: [{address: INJ:STORE:I}]
          engine: {signal: current, offset_s: 0.1}
-       - address: INJ:STORE:I:FAST
+       - reads: [{address: INJ:STORE:I:FAST}]
          engine: {signal: current_fast}
-       - address: INJ:CYCLE
+       - reads: [{address: INJ:CYCLE}]
          engine: {signal: busy}
 
 A client write of ``INJ:REQ`` starts one shot; a request while a shot is in
@@ -712,6 +782,30 @@ its channel:
 - ``busy``: the cycle signal, high for ``width_s`` every ``period_s`` whether
   or not a shot runs.
 
+**What blocks a stage.** A screen or a stopper driven into the path stops
+the beam there. Each of the model's ``inputs`` names a channel the chain does
+not wire (another model's record, or one no model wires, which a scenario or
+a client sets), the ``stage`` it blocks by its index in ``stages``, and, as
+``blocked_while``, a label or a number:
+
+.. code-block:: yaml
+
+   - name: INJECTOR
+     engine: injection
+     inputs:
+       - {address: INJ:TL:SCREEN:POSITION, engine: {stage: 1, blocked_while: In}}
+       - {address: INJ:TL:STOPPER:OPEN, engine: {stage: 1, blocked_while: 0}}
+
+A shot that starts while any of a stage's channels reads that value passes no
+charge through the stage. The stage's ``efficiency`` reading and its
+``charge`` read 0 for that shot, so does the charge after every later stage,
+and the stored current does not rise; the counters step as on any shot, and
+the stages before it read as usual. The efficiency setpoint keeps its value
+and acts again on the first shot that starts unblocked. Like the parameters,
+a block is latched when the shot starts: a channel that changes during a shot
+shows in the next one. A value the channel never reads blocks nothing, and a
+chain that states no such input runs as before.
+
 What scenarios and channel faults do to a chain is in
 :ref:`scenario-channel-faults`.
 
@@ -732,10 +826,10 @@ states ``evolve: true`` runs those models in process too:
          evolve: true
 
 A request write then takes a shot. Every read and write advances the models
-to the clock, and a subscription to a channel a shot steps fires when the
-step lands, between ticks too. Tracking a ring's shot runs inside the read,
-write or tick that reaches it, and holds the process's event loop for its
-length.
+to the clock, and a subscription to a channel a shot steps fires at the timed
+pass of the step, as a Channel Access monitor does on the container. Tracking
+a ring's shot runs inside the read, write or pass that reaches it, and holds
+the process's event loop for its length.
 
 The setting is for a test that drives one backend with no container
 (:doc:`/how-to/apps/build-your-own-app`), and it has a limit the container
@@ -750,7 +844,87 @@ outcome:
   written and starts no shot, so a shot is never taken twice.
 
 A deployment whose sessions span processes serves the simulator from its
-container.
+container, which always runs its time-driven models; the build refuses
+``evolve`` and ``response_delay_ms`` there, and under the stand-in's block.
+
+A waveform whose behaviour states ``stream`` is posted at its rate in the container,
+and in process with ``evolve: true``. In process without it, it holds its
+value, a subscription to it fires when the value changes, and a channel that
+``counts`` it reads 0. One whose behaviour states ``frame`` reads there the
+picture of the grid point of its rate before the read.
+
+.. _va-state-ladder:
+
+A device state its commands set
+-------------------------------
+
+A power supply or an RF station is switched by commands: a press of *Standby*
+or *On* takes it to that state, and status bits show how far up it is. A
+screen that draws those commands needs something behind them that answers a
+press. The shipped ``ladder`` engine is that: a device whose state is one
+rung of an ordered ladder. Like the injection chain it needs no deck. With
+invented addresses:
+
+.. code-block:: yaml
+
+   - name: SUPPLY
+     engine: ladder
+     settings:
+       ladder:
+         rungs: ["off", standby, ready, run]   # lowest first
+         bits: cumulative
+         start: standby
+     inputs:
+       - {address: PS:MODE, engine: {refused_while: Local}}
+       - {address: PS:PERMIT, engine: {refused_while: 0}}
+     wiring:
+       - inputs: [{address: PS:OFF:CMD}]
+         engine: {rung: "off", signal: command}
+       - inputs: [{address: PS:STANDBY:CMD}]
+         engine: {rung: standby, signal: command}
+       - reads: [{address: PS:STANDBY:ON}]
+         engine: {rung: standby, signal: state}
+       - reads: [{address: PS:READY:ON}]
+         engine: {rung: ready, signal: state}
+       - inputs: [{address: PS:RUN:CMD}]
+         engine: {rung: run, signal: command}
+       - reads: [{address: PS:RUN:ON}]
+         engine: {rung: run, signal: state}
+
+The settings state the ladder:
+
+- ``rungs``: the rungs' names, lowest first. Quote a name YAML reads as true
+  or false, such as ``"off"``.
+- ``bits``: how the state bits follow the rung. Under ``cumulative`` the bit
+  of the rung the device is on and of every rung below reads 1, as on a device
+  that reports *standby reached*, *ready reached*, *running*. Under
+  ``one_of`` only the bit of the rung it is on reads 1.
+- ``start``: the rung the device is on when the simulator boots or is reset.
+  Without it the device starts below the lowest rung, with no bit set.
+
+Each wiring record names its ``rung`` and its ``signal``:
+
+- ``command``: a client write of a non-zero value takes the device to the
+  rung. The channel then reads what was written.
+- ``state``: the rung's bit, 1 or 0.
+
+A rung has one of each at most. One with a command and no state has no bit:
+above, a press of ``PS:OFF:CMD`` clears every bit. One with a state and no
+command is reached only on the way to a higher rung: a press of
+``PS:RUN:CMD`` sets ``PS:READY:ON`` too.
+
+**What refuses a press.** A device ignores its commands while it is under
+local control or a permit is down. Each of the model's ``inputs`` names a
+channel the ladder does not wire (another model's record, or one no model
+wires, which a scenario or a client sets) and, as ``refused_while``, a label
+or a number. While any of them reads that value a press does nothing; the
+command still reads what was written. A value the channel never reads refuses
+nothing.
+
+Only a client's write is a press. A scenario's override of a command, a
+restore and a replayed write put the value back and move nothing, and a
+simulator in process answers a press only when it evolves
+(:ref:`Shots in process <va-in-process-evolve>`).
 
 .. _va-turn-by-turn:
 
@@ -773,9 +947,9 @@ chain of :ref:`va-injection-chain`, add:
 
 .. code-block:: yaml
 
-   - address: INJ:STORE:Q
+   - reads: [{address: INJ:STORE:Q}]
      engine: {signal: charge, offset_s: 0.05, stage: 1}
-   - address: INJ:STORE:SHOTS
+   - reads: [{address: INJ:STORE:SHOTS}]
      engine: {signal: counter, offset_s: 0.06}
 
 A counter whose ``offset_s`` is not larger than the charge's makes each shot
@@ -789,7 +963,7 @@ holds ``0``.
 
    - name: RING
      engine: pyat
-     deck: decks/RING.json
+     deck: simulation/decks/RING.json
      settings:
        pyat:
          solve: periodic
@@ -805,33 +979,33 @@ holds ``0``.
        - {address: INJ:STORE:Q, engine: {signal: charge}}
        - {address: INJ:STORE:I, engine: {signal: stored_current}}
      wiring:
-       - address: RING:RF:ON
+       - inputs: [{address: RING:RF:ON}]
          engine: {signal: rf_switch}
-       - address: RING:TBT:PILOT
+       - inputs: [{address: RING:TBT:PILOT}]
          engine: {signal: pilot_tone}
-       - address: RING:TBT:ATTEN
+       - inputs: [{address: RING:TBT:ATTEN}]
          engine: {signal: stored}
-       - address: RING:TBT:TURNS
+       - reads: [{address: RING:TBT:TURNS}]
          engine: {signal: turns_tracked}
-       - address: RING:TBT:SURVIVED
+       - reads: [{address: RING:TBT:SURVIVED}]
          engine: {signal: turns_survived}
-       - address: RING:TBT:REACHED
+       - reads: [{address: RING:TBT:REACHED}]
          engine: {signal: monitors_reached}
-       - address: RING:TBT:STATUS
+       - reads: [{address: RING:TBT:STATUS}]
          engine: {signal: shot_status}
-       - address: RING:BPM1:ARM
+       - inputs: [{address: RING:BPM1:ARM}]
          element: BPM1
          engine: {signal: arm}
-       - address: RING:BPM1:ARMED
+       - reads: [{address: RING:BPM1:ARMED}]
          element: BPM1
          engine: {signal: armed}
-       - address: RING:BPM1:TBT:X
+       - reads: [{address: RING:BPM1:TBT:X}]
          element: BPM1
          engine: {signal: turn_x}
-       - address: RING:BPM1:TBT:Y
+       - reads: [{address: RING:BPM1:TBT:Y}]
          element: BPM1
          engine: {signal: turn_y}
-       - address: RING:BPM1:TBT:SUM
+       - reads: [{address: RING:BPM1:TBT:SUM}]
          element: BPM1
          engine: {signal: turn_sum}
 
@@ -866,12 +1040,12 @@ that does stops the build. Each wiring record's ``signal``:
   of that plane. Each starts at the block's ``mismatch`` and names no
   element.
 - ``pulsed_kick``: the setting of a pulsed magnet, which kicks a shot at
-  its ``element`` on the first turns only. It starts at ``0``; see *Pulsed
-  magnets* below.
+  its ``element`` on the first turns only. It starts at its ``start``, ``0``
+  when it states none; see *Pulsed magnets* below.
 
 Declare ``arm``, ``rf_switch``, ``pilot_tone``, ``stored``, ``offset_*``,
 ``mismatch_*`` and ``pulsed_kick`` channels ``role: setpoint``, and each array
-``value_type: waveform`` with ``shape: [<trigger_sample + turns>]``, here
+``value_type: waveform`` with ``shape: [<samples>]``, here
 ``[260]``; every other record is a
 plain float.
 
@@ -893,9 +1067,20 @@ plain float.
    * - ``trigger_sample``
      - ``10``
      - Samples before injected turn 1, a whole number of at least 0.
+   * - ``samples``
+     - ``trigger_sample + turns``
+     - Samples of every turn array, a whole number of at least
+       ``trigger_sample + turns``. State it where the machine's buffer is
+       longer than the turns worth tracking.
    * - ``particles``
      - ``16``
      - Particles tracked per shot.
+   * - ``processes``
+     - ``1``
+     - Processes a shot's particles are tracked on, a whole number of at
+       least 1. A shot of many particles over many turns keeps one core busy
+       for seconds; on more processes its time falls almost in step. No more
+       are used than there are particles.
    * - ``launch``
      - all ``0``
      - The bunch centroid at injection: ``x``, ``px``, ``y``, ``py``,
@@ -936,6 +1121,11 @@ plain float.
      - none
      - The pickups of single monitors, a list of items read in order; see
        *Button pickups* below.
+   * - ``levels``
+     - none
+     - The known signal levels of single monitors, a list of items: the base
+       value of a monitor's sum gain and of its button gains; see *Known
+       levels* below. Unstated, every base is ``1``.
    * - ``sum_per_charge``
      - ``1.0``
      - Sum per unit of the shot's charge.
@@ -964,7 +1154,7 @@ plain float.
 Every number but ``launch``, ``alpha`` and ``dispersion`` in ``twiss``, and a
 rectangle's limits is finite and not negative; an unknown key, also inside
 ``launch``, ``jitter``, ``twiss``, ``mismatch``, ``aperture``, an
-``apertures`` item, ``pickup`` or a ``pickups`` item, stops the build. The apertures decide when an RF-off bunch
+``apertures`` item, ``pickup``, a ``pickups`` item or a ``levels`` item, stops the build. The apertures decide when an RF-off bunch
 is lost; they are the facility's to calibrate.
 
 **Apertures per element.** A vacuum chamber is not one pipe: it narrows in the
@@ -1058,22 +1248,22 @@ client moves it while the ring is served:
            jitter: {x: 5.0e-5, px: 5.0e-6, y: 3.0e-5, py: 2.0e-6, delta: 1.0e-4, ct: 2.0e-4}
            mismatch: {x: 1.0, y: 1.0}
      wiring:
-       - address: SIM:RING:INJ:OFFSET:X
+       - inputs: [{address: SIM:RING:INJ:OFFSET:X}]
          engine: {signal: offset_x}
-       - address: SIM:RING:INJ:OFFSET:PX
+       - inputs: [{address: SIM:RING:INJ:OFFSET:PX}]
          engine: {signal: offset_px}
-       - address: SIM:RING:INJ:MISMATCH:X
+       - inputs: [{address: SIM:RING:INJ:MISMATCH:X}]
          engine: {signal: mismatch_x}
 
 .. code-block:: yaml
 
-   # data/facility/scenarios/injection-error.yaml
+   # facility/simulation/scenarios/injection-error.yaml
    overrides:
      SIM:RING:INJ:OFFSET:X: 4.0e-4
      SIM:RING:INJ:OFFSET:PX: -8.0e-5
      SIM:RING:INJ:MISMATCH:X: 1.5
 
-The engine draws no static error: a seed's draw is the scenario author's to
+The engine draws no static error: a random draw is the scenario author's to
 make and write down, as for magnet errors. A ``mismatch`` record written
 ``0`` or below fails the next shots as any failed tracking does, until it is
 written above ``0`` again. The trajectory response matrix is computed from
@@ -1092,47 +1282,61 @@ engine block states, beside the signal:
   first; ``[1.0]`` by default, a pulse shorter than one revolution. A
   kicker still at 30 % when the bunch returns is ``[1.0, 0.3]``. The turns
   after the last get no kick.
+- ``start``: the kicker's setting when the ring boots or is reset, in the
+  record's own unit; ``0`` by default. A ring whose injected bunch only
+  passes its first turn with the kicker on needs it: without one every shot
+  is lost from boot. It is the magnet's designed setting and part of the
+  model: a write or an active scenario's value replaces it, and ``scale``
+  makes it the kick as it does a written value.
 
 .. code-block:: yaml
 
    - name: RING
      wiring:
-       - address: SIM:RING:INJ:KICKER:VOLTAGE
+       - inputs: [{address: SIM:RING:INJ:KICKER:VOLTAGE}]
          element: INJ_KICKER
-         engine: {signal: pulsed_kick, plane: x, scale: -2.0e-7, pulse: [1.0]}
+         engine: {signal: pulsed_kick, plane: x, scale: -2.0e-7, pulse: [1.0], start: 4500.0}
 
 The element is one the deck's tracking gives a kick angle to: a corrector, or
 a magnet with a length such as a quadrupole of zero strength. A drift or a
 marker stops the build. The kick adds to whatever kick angle the element
-holds. A bunch launched off axis with the kicker's set point at the value
-that puts it on axis is the off-axis injection scheme; state both in a
-scenario. The trajectory response matrix is computed without pulsed kicks.
+holds. A bunch launched off axis with the kicker at the value that puts it on
+axis is the off-axis injection scheme: state the launch in the block and the
+kicker's value as its ``start``, and the ring injects that way from boot. The
+trajectory response matrix is computed with every pulsed magnet at its
+``start``, never at a written value or a scenario's, just as it uses the
+block's ``launch`` and ignores the ``offset_*`` records. When no pulsed magnet
+states a ``start``, the response matrix is computed without pulsed kicks.
 
-**The arrays.** Each array holds ``trigger_sample + turns`` samples. The
+**The arrays.** Each array holds ``trigger_sample + turns`` samples, or the
+block's ``samples`` where it states more. The
 samples before ``trigger_sample`` see the stored beam only, and injected
-turn 1 sits at index ``trigger_sample``. The tracking starts at the injection
+turn 1 sits at index ``trigger_sample``. The samples after the last tracked
+turn are not tracked: they read the beam as that turn left it, the same share
+alive at the same place, each with its own noise. The tracking starts at the injection
 element, so a monitor upstream of it reads the end of each turn. The sum is
 the shot's charge times the share of the bunch still alive times
 ``sum_per_charge``, plus, with the RF on, the stored current held before the
-shot times ``sum_per_stored``, the whole times the monitor's own sum gain,
-plus noise, floored at ``sum_floor``. Positions
+shot times ``sum_per_stored``, the whole times the monitor's own sum gain
+(its known level times its error), plus noise, floored at ``sum_floor``. Positions
 are the sum-weighted mix of the stored beam, at zero, and the bunch's
 centroid, plus ``position_noise``; where the sum is at the floor they are
 ``floor_noise``.
 
-A monitor reads that position through its own read-out faults: the
-``offset``, ``gain``, ``polarity``, ``noise`` and ``roll`` a scenario states
-on the monitor's orbit reading (``<orbit address>/offset`` and so on) act on
-its ``turn_x`` and ``turn_y`` arrays too, in the orbit reading's order: the
+A monitor reads that position through its own read-out errors: the
+``offset``, ``gain``, ``polarity`` and ``noise`` a scenario states on the
+monitor's orbit reading under ``errors.channels``, and the ``roll`` it states
+on the monitor's device under ``errors.devices``, act on its ``turn_x`` and
+``turn_y`` arrays too, in the orbit reading's order: the
 roll turns the (x, y) pair, then the offset is subtracted, the polarity
-applied, the noise added and the gain multiplied in. A fault is stated once,
+applied, the noise added and the gain multiplied in. An error is stated once,
 in the unit the orbit reading publishes, and is converted to the arrays'
 metres through that reading's calibration; a monitor with no orbit reading
-wired has no fault to state. None of them reaches the sum, and a sample with
+wired has no error to state, roll included. None of them reaches the sum, and a sample with
 no beam reads ``floor_noise`` alone. The model's trajectory response, below, is
-the deck's and shows no read-out fault, as its orbit response shows none.
+the deck's and shows no read-out error, as its orbit response shows none.
 
-The sum has one fault of its own, the monitor's sum gain: ``gain`` on the
+The sum has one error of its own, the monitor's sum gain: ``gain`` on the
 monitor's ``turn_sum`` record, ``1`` when unstated and between 0.1 and 10.
 It multiplies what that monitor's sum reads of the beam, the injected bunch
 and the stored beam alike, before the sum's noise and floor, so two monitors
@@ -1144,15 +1348,58 @@ sum of a monitor with a gain of 1. A scenario states it per monitor:
 
 .. code-block:: yaml
 
-   faults:
-     RING:
+   errors:
+     channels:
        SIM:RING:BPM01:TBT:SUM: {gain: 0.93}
        SIM:RING:BPM02:TBT:SUM: {gain: 1.08}
 
-As a fault of the running model its name is
+As an error of the running model its name is
 ``SIM:RING:BPM01:TBT:SUM/gain``. Where two records read one monitor's sum,
-the first carries the gain. A ``turn_sum`` record takes no other fault field,
+the first carries the gain. A ``turn_sum`` record takes no other error field,
 and a ``turn_x`` or ``turn_y`` record none at all.
+
+**Known levels.** Part of what a monitor's sum reads is no error. The
+attenuation of its cables and the coupling of its pickup are properties of
+the machine as built, known before there is beam, and the same whatever
+errors a scenario adds. A model states them with its settings, under
+``levels`` of the turn-by-turn block:
+
+.. code-block:: yaml
+
+   settings:
+     pyat:
+       turn_by_turn:
+         pickup: {shape: round, radius: 0.016, buttons: [45, 135, 225, 315], ...}
+         levels:
+           - {elements: [BPM01], sum: 0.861, buttons: 0.945}
+           - {elements: [BPM02], sum: 0.912, buttons: [0.95, 0.94, 0.95, 0.94]}
+           - {elements: [BPM03, BPM04], sum: 0.951}
+
+Each item names its monitors' deck elements under ``elements`` and states
+``sum``, ``buttons`` or both. ``sum`` is the base value of the monitor's sum
+gain. ``buttons`` is the base value of its button gains: one number for
+every button, or one number per button in the pickup's button order. A base
+left out is ``1``.
+
+A monitor reads the beam with the base times the error: its sum gain is
+``sum`` times the error ``gain``, and the gain of button ``n`` is its base
+times the error ``button_<n>``. The errors keep their names, their identity
+of ``1`` and their bounds, so a scenario states a deviation from the known
+level and not the level itself: on a monitor with ``sum: 0.861`` an error
+``gain`` of ``1.04`` reads the beam sum times 0.895. A dead button is the
+error ``0``, whatever its base.
+
+A level is part of the model and no error. It is there with no scenario
+active and under every scenario set, ``osprey sim apply`` does not change
+it, and it is not in the error roster. It changes with the model's settings,
+when the deployment is built again.
+
+The build stops ``engine-invalid``, naming the model, on a ``levels`` item
+that names no element of the deck or an element no turn array is wired to,
+names a monitor that an earlier item names, states neither ``sum`` nor
+``buttons``, states a level that is not a finite number above 0, states
+``buttons`` for a monitor with no pickup, or states a list of another length
+than the monitor's pickup has buttons.
 
 **Button pickups.** A real monitor does not measure a position. It has
 buttons on the chamber wall, each reads more of a beam that is closer to it,
@@ -1281,7 +1528,8 @@ With a pickup stated, a monitor's three arrays are formed in this order:
 1. The injected weight of a sample is the shot's charge times the share of
    the bunch alive times ``sum_per_charge``; the stored weight is, with the
    RF on, the stored current times ``sum_per_stored``.
-2. Each button's signal is its gain times the sum of the injected weight
+2. Each button's signal is its gain (its known level times its error) times
+   the sum of the injected weight
    times its response at the bunch's centroid and the stored weight times its
    response at zero. The injected bunch and the stored beam so add at the
    buttons, not as two positions.
@@ -1291,9 +1539,10 @@ With a pickup stated, a monitor's three arrays are formed in this order:
 4. There is beam to read where that beam sum, button gains included and the
    monitor's sum gain not, exceeds ``sum_floor``.
 5. The positions take ``position_noise``, then the monitor's read-out
-   faults, ``floor_noise`` where there is no beam, and the pilot tone, as
+   errors, ``floor_noise`` where there is no beam, and the pilot tone, as
    without a pickup.
-6. The sum array is the beam sum times the monitor's sum gain, plus
+6. The sum array is the beam sum times the monitor's sum gain (its known
+   level times its error), plus
    ``sum_noise``, floored at ``sum_floor``, plus the pilot tone, as without
    a pickup.
 
@@ -1301,15 +1550,16 @@ The responses to a centred beam sum to 1, so a centred beam on buttons of
 gain 1 reads the sum it reads without a pickup; the two agree to floating-
 point rounding, not bit for bit.
 
-Each button has a gain of its own, a fault on the monitor's ``turn_sum``
+Each button has a gain of its own, an error on the monitor's ``turn_sum``
 record beside the sum gain: ``button_1`` to ``button_<N>``, ``1`` when
-unstated and between 0 and 10. A facility states measured button gains there
-and a scenario weakens or kills a button:
+unstated and between 0 and 10. A facility states the button gains it knows
+of its pickups as ``levels`` of the model, above, and a scenario weakens or
+kills a button:
 
 .. code-block:: yaml
 
-   faults:
-     RING:
+   errors:
+     channels:
        SIM:RING:BPM01:TBT:SUM: {button_1: 0.95}
        SIM:RING:BPM02:TBT:SUM: {button_3: 0.0, gain: 1.08}
 
@@ -1317,7 +1567,7 @@ Uneven buttons show as an offset in both positions with no offset stated: a
 button that is weaker by a small share :math:`d` moves each plane it adds to
 by about ``-scale * d / N`` for ``N`` buttons, and each plane it subtracts
 from by as much the other way. With every button at 0 the monitor reads no
-beam. As a fault of the running model the name is
+beam. As an error of the running model the name is
 ``SIM:RING:BPM01:TBT:SUM/button_1``. A monitor with no pickup carries no
 button gain, and one with a pickup but no ``turn_sum`` record wired has none
 to state.
@@ -1330,10 +1580,10 @@ The limits of the model:
 - The buttons read the bunch at its centroid, not particle by particle, so a
   bunch as wide as the chamber reads as a point.
 - The stored beam is read at zero, not at its closed orbit.
-- A monitor's ``roll`` fault turns the pair of readings, as before; it does
+- A monitor's ``roll`` error turns the pair of readings, as before; it does
   not turn the buttons.
 - The orbit readings of the same monitor do not use the pickup: they read the
-  closed orbit as it is, through the monitor's read-out faults alone.
+  closed orbit as it is, through the monitor's read-out errors alone.
 - The trajectory response, below, is the deck's and shows no pickup.
 
 With the pilot tone on, every sample whose index is a
@@ -1432,13 +1682,16 @@ refused. A client timeout shorter than the tracking is the client's.
 malformed: a missing or repeated ``injection_element``, a value out of range,
 an unknown key, a turn record on a ring without the block, a monitor record
 without a monitor ``element``, a ring record naming one, a setting not wired
-for write, an array that is not a waveform of ``trigger_sample + turns``
-samples, any other turn record that is not a float, and an input whose
+for write, an array that is not a waveform of the block's samples, any other
+turn record that is not a float, and an input whose
 ``engine`` is not one ``{signal: ...}`` the ring reads. The model fails to
 build, with the text in its status channel, when an ``rf_switch`` is wired
 over a deck with no RF cavity. The container refuses to start when an array
-is larger than the configuration's ``max_array_bytes`` at 8 bytes a sample,
-naming the channel and both sizes.
+is larger than the configuration's ``max_array_bytes``, naming the channel and
+both sizes. A sample counts as Channel Access carries it: 8 bytes for a
+waveform of a float ``element_type``, which is every waveform that states
+none, and of ``uint32``; 4 bytes for ``uint16`` and ``int32``; 2 for
+``int16``; 1 for ``uint8`` and ``int8``.
 
 **The response matrix.** ``model_response_matrix`` takes ``kind``, in the
 Python executor tool (:doc:`/reference/contracts/python-executor`) and in
@@ -1468,51 +1721,57 @@ is a baseline, so no shot is taken and the arrays stay zeros.
 Another backend
 ---------------
 
-An engine OSPREY does not ship is an engine plug-in. The container looks up
-the ``engine`` each model record names in the
-``osprey_connectors.simulation.engines`` entry-point group. It calls the registered module's ``build``, which returns
-the ``LUMEModel`` serving that model's wiring over its deck. ``osprey build``
-reaches the same module through the same group when it checks the facility
-tree. The shipped ``osprey.simulation.engines.pyat`` is the reference
-implementation of the contract.
+An engine OSPREY does not ship is an engine plug-in, and the machine declares
+the package that carries it. The engine runs inside the virtual accelerator's
+image, both when ``osprey build`` checks the facility tree and while the
+container serves; OSPREY never installs it into the Python ``osprey`` itself
+runs in. The shipped ``osprey.simulation.engines.pyat`` is the reference
+implementation of the contract. The OSPREY repository carries two engine
+packages a machine can declare this way, a PyORBIT engine for a linac and a
+dt4acc engine for a storage ring: :doc:`engine-packages`.
 
 1. Write the engine module to the contract
    ``osprey_connectors.simulation.engines.EnginePlugin`` states;
-   ``osprey.simulation.engines.pyat`` implements it.
-2. Register it under the entry-point group in your package's metadata, and
-   install the package where ``osprey build`` runs:
+   ``osprey.simulation.engines.pyat`` implements it. Its ``build`` returns the
+   ``LUMEModel`` serving the model's wiring over its deck.
+2. Register it under the ``osprey_connectors.simulation.engines`` entry-point
+   group in your package's metadata:
 
    .. code-block:: toml
 
       [project.entry-points."osprey_connectors.simulation.engines"]
       my_engine = "my_facility.engine"
 
-3. Build an image that carries OSPREY's virtual-accelerator install and your
-   package. The usual shape is a Dockerfile ``FROM`` the image OSPREY builds
-   for the project, adding your package.
-4. Name it as the service's image with ``services.virtual_accelerator.image``,
-   or ``OSPREY_VA_IMAGE`` for one shell (:ref:`deployment-image-overrides`).
-5. Name the engine in the model's record: ``engine: my_engine``.
+3. Declare the package in the machine's ``simulation/engines.yaml`` -- as a
+   source directory in the tree, a wheel in the tree, or one exact pin from
+   the package index. ``osprey build`` installs it into the image it builds
+   for the virtual accelerator.
+4. Name the engine in the model's record: ``engine: my_engine``.
 
-Naming the image in ``services.virtual_accelerator.image`` renders the service
-without a build, so no deploy rebuilds it from OSPREY's recipe.
-``OSPREY_VA_IMAGE`` keeps it out of every build a start makes. Either way the
-image has to be on the host or pullable where it is named;
-:ref:`deployment-image-builds` says when each start builds.
+The declaration's forms, its compiled dependencies and what the build refuses
+are in :ref:`machine-repository-engine-packages`. A model on a declared engine
+is served by the container, not in process: ``osprey build`` refuses
+``serving: in_process`` for it.
+
+An image you name yourself (``services.virtual_accelerator.image`` or
+``OSPREY_VA_IMAGE``, :ref:`deployment-image-overrides`) is never built or
+changed by OSPREY, so it has to carry every declared engine; ``osprey build``
+and ``osprey up`` refuse one that does not and name the missing engine.
 
 Write limits
 ============
 
-Channels with a record in ``data/facility/limits.yaml`` carry a min/max range,
+Channels with a record in ``facility/limits.yaml`` carry a min/max range,
 and a write outside that range is rejected before it reaches the IOC; an
 in-range write goes through. The write switch's positions apply
 unchanged — the Virtual Accelerator connector inherits the same write-safety
-wiring as the EPICS connector.
+wiring as the EPICS connector. The simulator refuses an out-of-range write
+itself too, one made with limits checking off or from a Channel Access client.
 
 Write to the simulator without arming the machine
 -------------------------------------------------
 
-Writes are decided per login and per machine, and this is the page where that
+Writes are decided per login and per control target, and this is the page where that
 matters most. The tier key says how far a login may write:
 
 .. code-block:: yaml
@@ -1520,11 +1779,11 @@ matters most. The tier key says how far a login may write:
    control_system:
      writes: asked         # never | asked | allowed; silence is never
 
-The tier is target-blind. Which machine a write reaches is the person's own
-switch, set per machine from the
-:ref:`control-target chip <web-terminal-session-posture>`, and every machine
+The tier is target-blind. Which target a write reaches is the person's own
+write switch, set per target from the
+:ref:`control-target chip <web-terminal-session-posture>`, and every target
 starts off. Arm the simulator and leave the real machine off. The same write
-tool that moves the simulator is then refused on the machine after a switch
+tool that moves the simulator is then refused on the machine after a target switch
 (:doc:`switch-control-target`). That takes no config edit and no rebuild. The
 rule is on :ref:`write-safety-config`.
 
@@ -1553,21 +1812,21 @@ rule is on :ref:`write-safety-config`.
    out. A block stating one of them alone is refused by ``osprey build`` and
    ``osprey validate``, naming the one that is missing. The limits database
    itself stays deployment-wide — the build renders one limits database from
-   ``data/facility/limits.yaml`` for every target, and a per-type block does
+   ``facility/limits.yaml`` for every target, and a per-type block does
    not take a path.
 
    With the pair above, a write to the simulator is still checked against the
-   ranges the records in ``data/facility/limits.yaml`` give. What changes is
+   ranges the records in ``facility/limits.yaml`` give. What changes is
    that a channel with *no* record is allowed through on the simulator, and
    refused on the live machine and the stand-in. That strict
-   posture is what a switch to either real-machine target requires, and
+   posture is what a target switch to ``live`` or the stand-in requires, and
    rehearsing it is what the stand-in is for. See `Rehearsing against a live
    target`_.
 
 The archive
 ===========
 
-A simulated machine still needs somewhere to keep what its channels did, and the
+A simulated facility still needs somewhere to keep what its channels did, and the
 stack deploys one. ``osprey up`` brings up two more containers beside the
 Virtual Accelerator:
 
@@ -1578,7 +1837,7 @@ Virtual Accelerator:
   declares is recorded under its own address, an EPICS field name (``.RBV``)
   included, and waveform channels are kept in a sibling collection (see
   `Waveform channels`_);
-- **the recorder** — a small service that reads the running machine on a fixed
+- **the recorder** — a small service that reads the running simulator on a fixed
   cadence and writes what answered into that collection.
 
 The project's archiver connector (``archiver.type: mongodb_archiver``) reads
@@ -1610,6 +1869,13 @@ goes, every 15 seconds or so ("seeding archive: N documents written across N
 channels"). When it finishes, it reports the span and the document count. Later
 deploys check the archive against the knobs now in force and skip the seed when
 it already covers them.
+
+Every seeded value is read from the simulator's models, and their engines
+are installed in the Virtual Accelerator's image. So ``osprey up`` writes the
+seed in a one-shot job in that image. ``osprey sim apply`` rebuilds the archive
+through the same job, and needs the store up to do it. The rebuild generates
+the history again under the applied set, up to the apply time, and deletes the
+recorded history: after an apply, everything in the archive is the set's.
 
 **The recorded present.** From then on the recorder samples the machine every
 10 seconds and stores what answered. A setpoint you write is readable out of the
@@ -1655,8 +1921,10 @@ current pulse — is archived beside the scalars, not among them:
   tail cadence: **every 60 seconds** at the shipped defaults
   (``tail_cadence_sec``). Neither writes one at the 10-second scalar cadence, so
   the hot span holds no denser waveform history than the rest of the window. The
-  build requires the recorder's waveform cadence (``recorder_tail_cadence_sec``)
+  build requires the recorder's tail cadence (``recorder_tail_cadence_sec``)
   to equal the seed's, so both write one history on one grid.
+  ``waveform_reduced_cadence_sec`` archives a waveform stored as block means
+  less often than that; see :ref:`va-archive-waveform-cadence`.
 - **raw reads only.** The archiver connector returns a waveform channel's value
   as ``list[float]``, every stored trace in range, unbinned. Raw is the only
   processing defined for a waveform; asking for an average, a min/max or any
@@ -1673,6 +1941,209 @@ The EPICS archiver connector does not support arrays: reading a waveform PV
 through it is refused with ``Waveform PVs not supported``. Waveform history is
 only available from the store this stack deploys.
 
+.. _va-archive-waveform-size:
+
+Large waveforms
+~~~~~~~~~~~~~~~
+
+The store holds a trace as one document, and one document holds at most
+1,000,000 elements. Three keys of the ``va_archiver:`` block say what the
+archive does with a large waveform, an image for example. The first two say
+which waveform is large and whether it is archived:
+
+.. code-block:: yaml
+
+   va_archiver:
+     waveform_max_elements: 500000   # largest waveform archived as it is
+     waveform_oversize: omit         # a larger one: omit | downsample
+
+``waveform_max_elements`` is the most elements a waveform may have to be
+archived as it is. The default is 500,000, half of what one document holds, and
+the build refuses a value above 1,000,000. ``waveform_oversize`` says what
+happens to a larger waveform:
+
+- ``omit`` (the default) leaves the channel out of the archive. The simulator
+  still serves it; it has no history.
+- ``downsample`` stores the channel as block means.
+
+The seed and the recorder apply the same rule, so the history is the same on
+both sides of the first deploy. Neither mode is silent: ``osprey build``, the
+seed job's log and the recorder's log each name every such channel with its
+size, the limit and, for a reduced one, the factors:
+
+.. code-block:: text
+
+   waveform CAM:image (1,442,820 elements, shape [1038, 1390]) is above va_archiver.waveform_max_elements (500,000) and is archived as block means: factors [2, 2], stored shape [519, 695], 360,705 elements (va_archiver.waveform_oversize: downsample)
+
+**How small a reduced waveform is.** The third key states it:
+
+.. code-block:: yaml
+
+   va_archiver:
+     waveform_oversize: downsample
+     waveform_reduced_elements: 16000   # block means of at most this many elements
+
+``waveform_reduced_elements`` is the most elements the block means of a
+waveform above ``waveform_max_elements`` may have. Left out, it is
+``waveform_max_elements`` itself: a reduced waveform is then as large as a
+whole one may be. It takes no value above ``waveform_max_elements``. The limit
+says which waveform is reduced, and this key says to what; a waveform at the
+limit or below is archived whole whatever this key says. At the default limit
+and 16,000 here, an image of 1038 x 1390 pixels is archived as 104 x 139 block
+means, and a trace of 131,072 elements is archived as it is. Under ``omit``
+the key changes nothing.
+
+**How a waveform is reduced.** The channel's ``shape`` is cut into blocks of
+the same length along every axis, and each block is stored as the mean of its
+elements. The block length is the smallest that brings the result to
+``waveform_reduced_elements`` or below, so the stored trace is the largest one
+of the channel's proportions that fits. Where the length of an axis is not a multiple of the block length,
+the last block of that axis is shorter and its mean is taken over the elements
+it has: nothing is dropped and nothing is counted twice. An axis shorter than
+the block length becomes one block. A one-dimensional waveform is reduced the
+same way along its one axis. The means are stored as 64-bit floats whatever the
+channel's ``element_type``, because the mean of integers is seldom an integer;
+a float holds it without rounding.
+
+**What a reader sees.** A reduced document states its reduction, and every read
+passes it on in place of the live channel's shape:
+
+.. code-block:: json
+
+   {"shape": [1038, 1390], "stored_shape": [519, 695], "factors": [2, 2], "values": "mean"}
+
+``shape`` is the live channel's shape, ``stored_shape`` the shape of each
+returned trace (flat, row-major), ``factors`` the block length along each axis.
+The archiver connector's ``get_data`` returns it in the frame's
+``attrs["waveform_reductions"]``, by channel. ``archiver_read`` returns it as
+``reduction`` in the channel's summary entry and in its series in the data
+file, and names the reduced channels in ``summary.waveforms.reduced``.
+``archiver_downsample`` and the gallery's chart data carry the same
+``reduction``. A waveform archived whole states no reduction.
+
+Changing any of the three keys changes what the archive holds, so the next
+``osprey up`` reseeds it.
+
+.. _va-archive-waveform-cadence:
+
+How often a reduced waveform is archived
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A trace is a document of its own for each channel and instant, so the size of
+an archive of images is set by how often a trace is stored. One key of the
+``va_archiver:`` block states it for the waveforms stored as block means,
+apart from the cadence of everything else:
+
+.. code-block:: yaml
+
+   va_archiver:
+     waveform_oversize: downsample
+     waveform_reduced_elements: 16000
+     waveform_reduced_cadence_sec: 3600     # one reduced trace an hour
+
+``waveform_reduced_cadence_sec`` is the seconds between the archived traces of
+a waveform stored as block means, pulsed or held. Left out, it is
+``tail_cadence_sec``. A waveform archived whole is not slowed by it: it keeps
+one trace every ``tail_cadence_sec``. So the block above reads: a waveform
+above the limit is archived as block means of at most 16,000 elements once an
+hour, and every other waveform as it was without the two keys. The key must be
+a whole multiple of ``tail_cadence_sec``: every trace then sits on an instant
+that also holds a sample of each scalar, so a read of a waveform beside a
+scalar finds both at the trace's instant. The scalars keep their own two
+cadences. Under ``omit`` no waveform is reduced and the key changes nothing.
+
+The seed and the recorder follow the key alike. Every trace is kept for
+``retention_days``; the hot span holds no denser traces, as before. Changing
+the key changes what the archive holds, so the next ``osprey up`` reseeds it.
+
+Where a waveform is stored as block means, ``osprey build`` states what the
+archived waveforms cost: the documents of each over the retention window and
+their size as the store receives them, before it compresses them. Where the
+reduced waveforms have a cadence of their own, the first line counts them,
+with that cadence and their size together, and a later line does the same for
+the waveforms archived whole; here, an image and a trace of 1,024 elements:
+
+.. code-block:: text
+
+   1 waveform is archived every 3,600 s (va_archiver.waveform_reduced_cadence_sec) over 30 days, 1 above va_archiver.waveform_max_elements: 720 documents a channel, about 148.2 MB
+   waveform CAM:image: 720 documents of [104, 139] block means, about 148.2 MB
+   1 other waveform is archived whole every 60 s (va_archiver.tail_cadence_sec): 43,200 documents a channel, about 575.7 MB
+   2 archived waveforms: about 723.9 MB before the store compresses it
+
+The build warns, and goes on, where the archived waveforms together are above
+100 GB before compression. The store compresses an image to between a sixth and
+a third, so such an archive is tens of gigabytes on disk or more, which a
+volume should be given on purpose. The seed job logs the same lines.
+
+.. warning::
+
+   A reduced image is still a large document. At the default cadence (one a
+   minute for 30 days) the archive writes 43,200 documents per channel.
+   Forty-six cameras of 1038 x 1390 16-bit pixels reduced to the default limit
+   are then about 1.8 TB on disk; reduced to 16,000 elements they are still
+   about 130 GB. Before turning ``downsample`` on for images, set
+   ``waveform_reduced_cadence_sec``, lower ``waveform_reduced_elements`` or
+   shorten ``retention_days``, and give the store's volume the room.
+
+   A waveform archived whole costs a document a minute as well, whatever the
+   two keys say: a trace of 131,072 elements is about 2 MB a document as the
+   store receives it, 86 GB over the same 30 days. The build's last line counts
+   those too. Lower ``waveform_max_elements`` below such a trace to have it
+   reduced and slowed with the images.
+
+.. _va-archive-waveform-images:
+
+Images as thumbnails, whatever their size
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The size of a waveform does not say whether it is an image: a camera frame of
+300 x 300 pixels has fewer elements than a trace of 131,072 samples, so no
+``waveform_max_elements`` reduces the one and keeps the other whole. One more
+key tells them apart by their dimensions:
+
+.. code-block:: yaml
+
+   va_archiver:
+     waveform_reduce_images: true
+     waveform_reduced_elements: 16000       # an image: at most this many block means
+     waveform_reduced_cadence_sec: 3600     # and one trace of it an hour
+
+``waveform_reduce_images`` is ``false`` unless the block states it, and a
+block without it archives every waveform as the sections above say. Set to
+``true``, it changes what happens to an **image**, a waveform whose ``shape``
+has two or more axes longer than one:
+
+- an image of more than ``waveform_reduced_elements`` elements is archived as
+  block means of at most that many, whatever ``waveform_max_elements`` and
+  ``waveform_oversize`` say. It is never left out. Each axis is cut by the
+  same factor, as for any reduced waveform, so the stored trace is an image of
+  the same number of axes and nearly the same aspect ratio;
+- an image of no more elements than that is archived whole;
+- either way it is archived every ``waveform_reduced_cadence_sec``
+  (``tail_cadence_sec`` where that is left out), so all the images of an
+  archive are on one grid.
+
+A waveform with one axis longer than one (``[131072]``, and ``[1, 131072]``
+too) is no image, and the key changes nothing of it: whole at
+``tail_cadence_sec`` up to ``waveform_max_elements``, and above it what
+``waveform_oversize`` says. The key needs ``waveform_reduced_elements``; the
+build refuses a block that states the one without the other.
+
+The build names each reduced image and counts, in its first line, how many
+waveforms are on the reduced grid as images and how many for being above the
+limit; here, two cameras and a trace of 1,024 elements:
+
+.. code-block:: text
+
+   2 waveforms are archived every 3,600 s (va_archiver.waveform_reduced_cadence_sec) over 30 days, 2 as images (va_archiver.waveform_reduce_images): 720 documents a channel, about 248.3 MB
+   waveform CAM:image: 720 documents of [104, 139] block means, about 148.2 MB
+   waveform CAM:spot: 720 documents of [100, 100] block means, about 100.1 MB
+   1 other waveform is archived whole every 60 s (va_archiver.tail_cadence_sec): 43,200 documents a channel, about 575.7 MB
+   3 archived waveforms: about 824.0 MB before the store compresses it
+
+The seed and the recorder follow the key alike, and changing it reseeds the
+archive on the next ``osprey up``.
+
 What the archive will not claim
 -------------------------------
 
@@ -1685,10 +2156,10 @@ it has.
 The honesty rule
 ================
 
-There is one configuration this stack refuses: a machine the deployment stands
-up for itself and serves over the network, paired with the **mock archiver**.
-Such a machine is the ``virtual_accelerator`` control system served from its
-container, or the ``live_standin`` one. No archiver set at all resolves to the
+There is one configuration this stack refuses: a control target the deployment
+stands up for itself and serves over the network, paired with the **mock
+archiver**. Such a target is the virtual accelerator served from its
+container, or the stand-in. No archiver set at all resolves to the
 same thing as the mock archiver, so it is refused the same way.
 
 The reason is what the two do differently. The Virtual Accelerator serves
@@ -1710,7 +2181,8 @@ The pairing is refused at every point it can be created:
    * - ``osprey build``
      - The build refuses the profile, and names the profile keys to change: add
        a ``va_archiver:`` block (which is what makes the store exist) and set
-       ``config: {archiver.type: mongodb_archiver}``.
+       ``config: {archiver.type: mongodb_archiver}``, or, for a deployment that
+       is meant to keep no history, set ``config: {archiver.type: no_archiver}``.
    * - ``osprey up`` / ``restart``
      - The deploy aborts before starting anything, and names the ``config.yml``
        edit: set ``type:`` under ``archiver:`` to a connector reading a store
@@ -1732,6 +2204,51 @@ either:
   can have, and nothing is claimed to be real.
 - **EPICS + mock archiver** is a real machine that simply has no archive
   attached yet.
+
+A served simulator with no archive
+----------------------------------
+
+A deployment may also decide to keep no history at all, for example one whose
+facility serves so many channels that recording them all is not worth the
+store. It says so in its profile, and drops the ``va_archiver:`` block:
+
+.. code-block:: yaml
+
+   config:
+     archiver.type: no_archiver
+
+Nothing is invented and nothing is stored, so the build accepts the type beside
+a served simulator and beside a live stand-in. The build renders no archive
+store, no recorder and no seed job. What reads the archive answers that there
+is none:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 34 66
+
+   * - Reader
+     - What it does
+   * - ``archiver_read``
+     - Answers ``no_archive`` on every target, saying that the deployment
+       keeps no history. No connector is opened.
+   * - The optimizer's knob history
+     - Reports the history as not available; the panel draws without it.
+   * - Trends on the screens
+     - No trend reader is configured, for any target.
+   * - The channel directory
+     - Lists no archive among its services, and reports each target as having
+       no archive.
+   * - The ``archiver_freshness`` health probe
+     - Skips: a store that is not meant to exist is not a failure.
+
+The type has to be stated. A profile with no ``archiver.type`` still resolves
+to the mock archiver, and is still refused beside a served simulator. The build
+also refuses ``no_archiver`` together with a ``va_archiver:`` block, which
+would deploy a store that nothing reads.
+
+A ``mongodb`` service the profile declares for another database
+(``services: {mongodb: {template: osprey.mongodb}}``) is kept: it starts with
+the stack, and the deploy neither seeds it nor renders an archive job for it.
 
 .. warning::
 

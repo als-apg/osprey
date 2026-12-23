@@ -26,7 +26,7 @@ _LIVE = {
     "connector": {
         "epics": {"timeout_s": 4},
         "virtual_accelerator": {"port": 5064, "timeout_s": 2},
-        "live_standin": {"port": 5070},
+        "standin": {"port": 5070},
     },
 }
 
@@ -86,9 +86,15 @@ class TestDefaults:
         assert default.liveness is not None
         assert default.liveness.selector.suffix == ":hb"
 
-    def test_display_suffixes_without_heartbeat_leave_no_liveness_channel(self) -> None:
-        """As ``Facts`` reads them: a mapping naming a role replaces the defaults."""
+    def test_a_display_suffix_for_another_role_keeps_the_default_heartbeat(self) -> None:
+        """As ``Facts`` reads them: the listed roles lay over the defaults."""
         default = _resolve({}, _LIVE, {"server_health_suffixes": {"uptime": ":up"}}).default_class
+
+        assert default.liveness is not None
+        assert default.liveness.selector == ChannelSelector(suffix="HEARTBEAT", role="heartbeat")
+
+    def test_a_null_heartbeat_leaves_no_liveness_channel(self) -> None:
+        default = _resolve({}, _LIVE, {"server_health_suffixes": {"heartbeat": None}}).default_class
 
         assert default.liveness is None
 
@@ -102,7 +108,7 @@ class TestDefaults:
 
 
 class TestTargets:
-    def test_default_is_the_baseline_target(self) -> None:
+    def test_default_is_the_default_target(self) -> None:
         assert [t.name for t in _resolve({}, _SERVED_VA).targets] == ["va"]
 
     def test_named_targets_keep_their_order_and_read_bounds(self) -> None:

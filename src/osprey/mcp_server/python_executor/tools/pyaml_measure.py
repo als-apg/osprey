@@ -2,9 +2,12 @@
 
 The tool is registered on the ``python`` server when the render records a
 pyAML view, through :func:`register`; importing this module registers nothing.
-The ``kind`` the tool advertises lists the kinds the render's facts table
-``measurement_kinds`` names, read once at server start, so a kind a deployment
-package registers is callable by name like a built-in one.
+The ``kind`` the tool advertises lists the kinds of the render's facts table
+``measurement_kinds`` that some measured model's measurement file lists, read
+once at server start, so a kind a deployment package registers is callable by
+name like a built-in one. That literal is deployment-wide, so the tool's
+description lists each model's own kinds; a kind asked of a model whose file
+does not list it is refused naming the model.
 
 One call:
 
@@ -28,7 +31,8 @@ One call:
 The response is a summary: names, shape, steps used and the view's digest,
 never the matrix itself, which ``data_file`` and ``artifact_id`` point at.
 Every result lists the setpoints the call moved with their values before the
-call (``moved``) and what it did not measure (``missing``), each mapped to
+call (``moved``), which of them were last written back to that value
+(``restored``) and what it did not measure (``missing``), each mapped to
 the text that stopped the run; a completed run's ``missing`` is ``{}``. A run that ends without a result
 line, killed at its timeout above all, fails naming the channels it attempted
 (``written_channels``).
@@ -47,6 +51,7 @@ from osprey.mcp_server.errors import make_error
 from osprey.mcp_server.http import notify_agent_activity_async
 from osprey.mcp_server.python_executor.tools._execution_gates import (
     enforce_posture_clamp,
+    require_protected_paths,
     run_gated_execution,
 )
 from osprey.mcp_server.python_executor.tools._pyaml_measure_args import (
@@ -101,8 +106,12 @@ def register(server: Any, render_root: Path) -> None:
 def advertised(render_root: Path) -> Any:
     """:func:`pyaml_measure` with its ``kind`` annotated by the render's kinds.
 
-    A render whose facts name no kind advertises ``kind`` as a string; the
-    resolver refuses every value it is given.
+    ``kind`` lists the kinds some measured model lists
+    (:func:`~._pyaml_measure_args.offered_kinds`), and the description adds
+    each model's own (:func:`~._pyaml_measure_args.model_kinds`), so no model
+    is offered a kind its measurement file leaves out. A render where no model
+    lists a kind advertises ``kind`` as a string; the resolver refuses every
+    value it is given.
 
     Raises:
         FacilityFileError: The render has no usable facts file and its facility
@@ -110,9 +119,13 @@ def advertised(render_root: Path) -> Any:
             registration refuses, and the message names the rebuild.
     """
     from osprey.facility.views.facts import read_facts
-    from osprey.mcp_server.python_executor.tools._pyaml_measure_args import kinds
+    from osprey.mcp_server.python_executor.tools._pyaml_measure_args import (
+        model_kinds,
+        offered_kinds,
+    )
 
-    named = kinds(read_facts(Path(render_root), ""))
+    facts = read_facts(Path(render_root), "")
+    named = offered_kinds(facts)
 
     @functools.wraps(pyaml_measure)
     async def measure(*args: Any, **kwargs: Any) -> str:
@@ -126,7 +139,28 @@ def advertised(render_root: Path) -> Any:
     ]
     measure.__signature__ = signature.replace(parameters=parameters)  # type: ignore[attr-defined]
     measure.__annotations__ = {**pyaml_measure.__annotations__, "kind": annotation}
+    measure.__doc__ = _described(model_kinds(facts))
     return measure
+
+
+#: The sentence of :func:`pyaml_measure`'s docstring the per-model kinds follow.
+_KINDS_ANCHOR = "the pyaml-tools skill.\n"
+
+
+def _described(per_model: dict[str, tuple[str, ...]]) -> str:
+    """:func:`pyaml_measure`'s docstring with each measured model's own kinds listed."""
+    doc = pyaml_measure.__doc__ or ""
+    lines = [
+        "",
+        "    Each model measures only the kinds its measurement file lists; a kind",
+        "    asked of any other model is refused:",
+        "",
+        *(f"    - {model}: {', '.join(own) or 'none'}" for model, own in per_model.items()),
+    ]
+    head, anchor, tail = doc.partition(_KINDS_ANCHOR)
+    if not anchor:
+        return doc + "\n".join(lines) + "\n"
+    return head + anchor + "\n".join(lines) + "\n" + tail
 
 
 def _refuse(message: str, suggestion: str) -> NoReturn:
@@ -177,7 +211,7 @@ def _script(args: MeasureArgs, approved_view_sha256: str | None) -> MeasureScrip
     if args.correctors is not None:
         mapping = view_names(FacilityRecords(document), args.model)
         try:
-            names = [mapping.magnet_name(address) for address in args.correctors]
+            names = [name for address in args.correctors for name in mapping.magnet_names(address)]
         except UnmappedName as exc:
             _refuse(str(exc), f"Use the corrector setpoints of {args.model}'s pyAML view.")
     waits = {key: measurement.get(key, default) for key, default in _SETTLE_KEYS.items()}
@@ -215,7 +249,8 @@ def _raise_unparsed(
     file in the run's folder means the setpoints moved and the data is kept:
     the envelope names that file and never reads as a refusal. A failed run
     could not list its setpoints, so its envelope names the channels it
-    attempted (``written_channels``), left where the run stopped.
+    attempted (``written_channels``) and says it does not know which were
+    written back.
     """
     from osprey.mcp_server.python_executor.tools._response_builder import (
         SUBSYSTEM,
@@ -255,7 +290,7 @@ def _attempted(channels: list[str]) -> str:
     )
     return (
         "The run ended before it could list its setpoints; it attempted writes to "
-        f"{named}, left where the run stopped."
+        f"{named}, and did not report which it wrote back."
     )
 
 
@@ -324,10 +359,15 @@ async def pyaml_measure(
 
     Steps setpoints on the machine inside the control target's run lock, so
     every call runs in read-write mode and only on the approval hook's record
-    of it, bound to the pyAML view the record names. A run that
-    stops, fails or is interrupted leaves each setpoint where it stopped;
-    every result lists the setpoints the call moved with their values before
-    the call (``moved``). The model's pyAML
+    of it, bound to the pyAML view the record names. A measurement
+    pyAML's own tool runs writes the setpoint it was stepping back to its
+    value before the measurement when it stops or fails; one OSPREY steps
+    itself (unipolar ``orm`` and ``dispersion``, ``trm`` and ``crm`` by
+    group) and every killed run leave each setpoint where it stopped. Every
+    result lists the
+    setpoints the call moved with their values before the call (``moved``)
+    and which of them were last written back to that value (``restored``).
+    The model's pyAML
     view is ``data/pyaml/<model>/configuration.yaml``; each step is sized so
     no setpoint's largest single write exceeds half its limits.yaml max_step.
 
@@ -335,7 +375,7 @@ async def pyaml_measure(
     the pyaml-tools skill.
 
     Args:
-        kind: The measurement kind; one of the kinds this deployment registers.
+        kind: The measurement kind; one of the kinds the measured model lists.
         model: The model measured; omit when exactly one model has a pyAML view.
         correctors: Corrector setpoint addresses to step, for a kind that steps
             correctors; omit for every corrector.
@@ -358,7 +398,9 @@ async def pyaml_measure(
         ``shape``, ``data_file`` and ``artifact_id``; a ``data_file`` that is not
         the run's own measurement file is answered as ``null`` with
         ``data_file_refused``; every result has ``moved``, each entry
-        ``{address, device, before}``, and ``missing``: ``{}`` for a
+        ``{address, device, before}``, ``restored``, the addresses of
+        ``moved`` whose last write put ``before`` back (every other one is
+        where the run left it), and ``missing``: ``{}`` for a
         completed run; for a stopped run each setpoint address not measured,
         or the kind when none is left, mapped to the first line of what
         stopped the run, or ``null`` when nothing raised.
@@ -368,6 +410,9 @@ async def pyaml_measure(
     from osprey_connectors.workspace import load_osprey_config
 
     enforce_posture_clamp(_EXECUTION_MODE, tool=TOOL_NAME)
+    protected_entries = await require_protected_paths(
+        tool=TOOL_NAME, execution_mode=_EXECUTION_MODE
+    )
 
     config_dir = resolve_config_dir()
     if config_dir is None:
@@ -393,6 +438,7 @@ async def pyaml_measure(
         approved_target=approved_target,
         approved_view_sha256=approved_view_sha256,
         code_review=False,
+        protected_entries=protected_entries,
     )
     _note_writes(exec_result)
 

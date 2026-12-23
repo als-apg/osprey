@@ -38,8 +38,8 @@ runs for you.
   and free host ports 26000–26999, 27064 and 27075 (its own port block, so a
   deployment on the default one can keep running). The `--now` anchor freezes the seeded dates, so
   repeat captures are byte-stable.
-  A recipe that names `init_sets` (the app panel turns the orbit bump app on)
-  is captured on a stack of its own, after the shared one.
+  A recipe that names `init_sets` is captured on a stack of its own, after the
+  shared one.
 - `SCREENSHOTOPTS=--agentic` — the Web Terminal hero. Sends its prompt through
   the operator chat of a live agent session to produce a real beam-current plot, so it needs
   the provider's API key in the environment and spends its budget. The session
@@ -118,7 +118,8 @@ makes it a committed doc image.
 ## Docs videos
 
 Pages can embed videos recorded in the real Web Terminal on the
-`demo` tutorial stack. The landing page plays the demo: three
+`demo` tutorial stack. The landing page plays the demo: it opens on the
+facility overview in the Screens tab, then makes three
 requests to the agent (a 3D plot, a correlation plot, a logbook post), cut to a
 50–80 second window. The agent's working time is sped up; a clock burned into every frame
 shows the real elapsed time, and a badge shows the speed-up while it applies.
@@ -136,7 +137,9 @@ fetch the front-end libraries once with `uv run osprey vendor fetch`). The
 provider must serve an Opus model: the tutorial is pinned to it. Pick the
 provider with `OSPREY_DOCSHOTS_PROVIDER=<name>` (the preset's default
 otherwise). A missing prerequisite prints one `skipped video:` line on stderr
-and exits without recording.
+and exits without recording. The landing and proposal videos also need CANOPY
+on the host: install a CANOPY payload's wheels into this environment (so
+`canopy_mcp` imports) and point `OSPREY_CANOPY_PAYLOAD` at that payload.
 
 **Recording a take.** From the repository root:
 

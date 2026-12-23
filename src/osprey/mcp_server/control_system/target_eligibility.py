@@ -55,7 +55,7 @@ Session-relativity
 Availability is not a property of a target alone; it is a property of a target
 *and the session asking*. FR-8 gates a switch **to** the live machine on an
 operator acknowledgment; the stand-in needs none — the acknowledgment it needs
-was already given at build time by the ``virtual_accelerator.live_standin``
+was already given at build time by the ``virtual_accelerator.standin``
 line that stood it up. The acknowledgment is waived when the target is the
 deployment's own baseline and the session is returning to it — stranding a session on the simulator is the less
 safe outcome, so coming home is never gated, and the baseline a deployment comes
@@ -132,7 +132,7 @@ from osprey_connectors.ipc import (
 )
 from osprey_connectors.posture_env import is_readonly_run
 from osprey_connectors.simulator import virtual_accelerator_active
-from osprey_connectors.standin import LIVE_STANDIN_PORT_KEY, live_standin_active
+from osprey_connectors.standin import STANDIN_PORT_KEY, standin_active
 from osprey_connectors.types import (
     TARGET_LIVE,
     TARGET_STANDIN,
@@ -291,11 +291,11 @@ def _resolved_writes(config: Any, target: str, writes_enabled: bool | None) -> b
 # ---------------------------------------------------------------------------
 
 
-def endpoint_is_live_standin(config: Any, endpoint: Endpoint | None) -> bool:
+def endpoint_is_standin(config: Any, endpoint: Endpoint | None) -> bool:
     """Whether a derived *endpoint* is this deployment's own live stand-in.
 
     The step between :func:`derive_endpoints` — which says where a session would
-    land — and :func:`~osprey_connectors.standin.live_standin_active`, which says
+    land — and :func:`~osprey_connectors.standin.standin_active`, which says
     whether landing there is landing on the stand-in. It lives beside the
     derivation because its callers reach it from one: the roster labels the
     target an operator is told they are on from this answer, and the switch
@@ -325,7 +325,7 @@ def endpoint_is_live_standin(config: Any, endpoint: Endpoint | None) -> bool:
         # The endpoint's port is whatever config carried, and a value that names
         # no port names no stand-in either.
         return False
-    return bool(live_standin_active(config, endpoint_host=str(endpoint.host), endpoint_port=port))
+    return bool(standin_active(config, endpoint_host=str(endpoint.host), endpoint_port=port))
 
 
 def _port_number(port: object) -> int:
@@ -338,7 +338,7 @@ def _port_number(port: object) -> int:
 def endpoint_is_virtual_accelerator(config: Any, endpoint: Endpoint | None) -> bool:
     """Whether a derived *endpoint* is this deployment's own virtual accelerator.
 
-    The simulator's twin of :func:`endpoint_is_live_standin`: the step between
+    The simulator's twin of :func:`endpoint_is_standin`: the step between
     :func:`derive_endpoints` for the ``va`` target and
     :func:`~osprey_connectors.simulator.virtual_accelerator_active`, which says
     whether landing there is landing on the container this deployment built.
@@ -460,7 +460,7 @@ def evaluate_eligibility(
        invented past;
     7. FR-8 posture, only for a switch *toward* ``live``: the operator
        acknowledgment. The stand-in's equivalent was said at build time by
-       ``virtual_accelerator.live_standin``
+       ``virtual_accelerator.standin``
        (:data:`REASON_OPERATOR_ACK_MISSING`).
 
     The archive is not a gate on any target. The deployment's own store is the
@@ -475,7 +475,7 @@ def evaluate_eligibility(
     a block half authored — would otherwise be a target a session could leave
     and never come back to. Coming home still has to pass 1, 2, 5 and 6: the
     target resolves, its block exists, the stand-in is really this deployment's
-    stand-in, a simulated machine does not dial the real one, and an invented
+    stand-in, a simulated facility does not dial the real one, and an invented
     present is not paired with an invented past.
 
     Args:
@@ -485,7 +485,7 @@ def evaluate_eligibility(
             not the deployment baseline, :data:`DIRECTION_BACK` for a return to
             the baseline. Checks 3, 4, 7 and 8 read it, and the
             baseline a return exempts may be any of the three targets — a
-            deployment whose own ``control_system.type`` is ``live_standin``
+            deployment whose own ``control_system.type`` is ``standin``
             comes home to ``standin``.
         writes_enabled: Whether writes to *target* are allowed. Unlike
             :func:`derive_endpoints`, whose default is the configured tier,
@@ -602,9 +602,7 @@ def evaluate_eligibility(
                 "active, so a target without one is never switched to.",
             )
 
-    if target == TARGET_STANDIN and not endpoint_is_live_standin(
-        config, derivation.selected_endpoint()
-    ):
+    if target == TARGET_STANDIN and not endpoint_is_standin(config, derivation.selected_endpoint()):
         endpoint = derivation.selected_endpoint()
         where = f"{endpoint.host}:{endpoint.port}" if endpoint is not None else "nowhere"
         return Eligibility(
@@ -612,7 +610,7 @@ def evaluate_eligibility(
             REASON_STANDIN_NOT_DEPLOYED,
             f"Refusing target {target!r}: '{block_key}.gateways.{selected_role}' "
             f"selects {where}, which is not the stand-in this deployment "
-            f"co-deploys on '{LIVE_STANDIN_PORT_KEY}' over the loopback "
+            f"co-deploys on '{STANDIN_PORT_KEY}' over the loopback "
             "interface. The stand-in target names the soft IOC the deployment "
             "runs for itself, so a block pointed anywhere else would put a real "
             f"machine behind a soft label. Point '{block_key}.gateways' at the "
@@ -652,7 +650,7 @@ def evaluate_eligibility(
     # The acknowledgment is the live machine's alone. It is the operator saying
     # the configured gateways really are this facility's, and the stand-in's
     # equivalent was already said at build time by the profile line that stood
-    # it up: `virtual_accelerator.live_standin` names the port, and nothing about
+    # it up: `virtual_accelerator.standin` names the port, and nothing about
     # that endpoint is a gateway anyone could mistake for the facility's.
     if target == TARGET_LIVE and switching_away and not _acknowledged(config):
         return Eligibility(
@@ -671,7 +669,7 @@ def evaluate_eligibility(
     )
 
 
-def switch_direction(target: str, control_target: str, baseline_target: str) -> str:
+def switch_direction(target: str, control_target: str, default_target: str) -> str:
     """Which way a switch to *target* runs, from where the deployment is standing.
 
     A switch is a *return* only when the target is this deployment's own baseline
@@ -679,7 +677,7 @@ def switch_direction(target: str, control_target: str, baseline_target: str) -> 
     happens to be the baseline while the session already sits on it — is a switch
     away, because there is no return in progress to exempt.
     """
-    if target == baseline_target and control_target != baseline_target:
+    if target == default_target and control_target != default_target:
         return DIRECTION_BACK
     return DIRECTION_AWAY
 
@@ -688,7 +686,7 @@ def target_availability(
     config: Any,
     target: str,
     control_target: str,
-    baseline_target: str,
+    default_target: str,
     *,
     writes_enabled: bool | None = None,
     readonly_run: bool | None = None,
@@ -712,7 +710,7 @@ def target_availability(
         config: The full rendered config mapping.
         target: The prospective target being judged.
         control_target: The target the deployment is on right now.
-        baseline_target: The target the deployment's own config selects.
+        default_target: The target the deployment's own config selects.
         writes_enabled: See :func:`evaluate_eligibility`. Resolved once here and
             handed to both verdicts below: the two differ only in direction, and
             a verdict read twice could differ between them if the operator
@@ -721,7 +719,7 @@ def target_availability(
         config_path: See :func:`evaluate_eligibility`.
     """
     resolved_writes = _resolved_writes(config, target, writes_enabled)
-    direction = switch_direction(target, control_target, baseline_target)
+    direction = switch_direction(target, control_target, default_target)
     verdict = evaluate_eligibility(
         config,
         target,
@@ -733,7 +731,7 @@ def target_availability(
     from_baseline = evaluate_eligibility(
         config,
         target,
-        direction=switch_direction(target, baseline_target, baseline_target),
+        direction=switch_direction(target, default_target, default_target),
         writes_enabled=resolved_writes,
         readonly_run=readonly_run,
         config_path=config_path,

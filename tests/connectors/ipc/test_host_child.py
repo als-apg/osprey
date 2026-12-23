@@ -50,6 +50,7 @@ from osprey_connectors.control_system._base import (
 )
 from osprey_connectors.control_system._va_in_process_connector import VAInProcessConnector
 from osprey_connectors.errors import ConnectorInternalError
+from osprey_connectors.factory import ConnectorFactory
 from osprey_connectors.ipc import _frames as frames
 from osprey_connectors.ipc import _host as host
 from osprey_connectors.refusals import refusal_phrase
@@ -79,6 +80,9 @@ PYTHONPATH = os.pathsep.join(
 
 #: The mock connector by dotted path, so ``live`` resolves to it.
 IN_PROCESS_TYPE = "osprey_connectors.control_system._va_in_process_connector.VAInProcessConnector"
+
+#: The short name a parent registered the in-process connector under.
+REGISTERED_NAME = "site_controls"
 
 #: A connector whose ``connect()`` never returns, by dotted path.
 HANGING_TYPE = "osprey_connectors_tests.ipc._pool_connectors.HangingConnector"
@@ -410,6 +414,43 @@ def test_an_init_whose_control_system_is_not_a_mapping_fails_the_launch(child):
     assert isinstance(frame, frames.ErrorFrame)
     assert isinstance(frame.exception, ConnectorInternalError)
     assert "'control_system' must be the config section dict" in frame.message
+    assert child.proc.wait(timeout=REPLY_TIMEOUT_S) == host.EXIT_INIT_FAILED
+
+
+def _registered_section(root: Path) -> dict:
+    """The in-process deployment, selected by :data:`REGISTERED_NAME` instead of its path."""
+    section = _control_system(root)
+    section["connector"][REGISTERED_NAME] = section["connector"].pop(IN_PROCESS_TYPE)
+    section["type"] = REGISTERED_NAME
+    return section
+
+
+@pytest.mark.skipif(
+    not hasattr(ConnectorFactory, "register_control_system_paths"),
+    reason="connectors floor takes no registrations in the init frame",
+)
+def test_a_type_the_parent_registered_by_name_is_built_by_the_child(tmp_path):
+    """A short name the parent's registry holds reaches the child in the init frame."""
+    spawned = Child(cwd=tmp_path)
+    try:
+        frame = spawned.init(
+            control_system=_registered_section(tmp_path / "served"),
+            connectors={REGISTERED_NAME: IN_PROCESS_TYPE},
+        )
+        assert isinstance(frame, frames.ResultFrame), f"{frame!r}\n{spawned.stderr()}"
+        assert frame.value["connector_type"] == REGISTERED_NAME
+        reading = spawned.call("read_channel", channel_address="SR:BEAM:CURRENT").value
+        assert isinstance(reading, ChannelValue)
+    finally:
+        spawned.close()
+
+
+def test_a_type_no_one_registered_still_fails_the_launch(child):
+    """Without the parent's registrations the short name is unknown, as before."""
+    frame = child.init(control_system=_registered_section(child.cwd / "served"))
+
+    assert isinstance(frame, frames.ErrorFrame)
+    assert f"Unknown control system type: '{REGISTERED_NAME}'" in frame.message
     assert child.proc.wait(timeout=REPLY_TIMEOUT_S) == host.EXIT_INIT_FAILED
 
 

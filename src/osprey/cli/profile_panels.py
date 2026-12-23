@@ -1,11 +1,15 @@
-"""Which login shows which panel: the answer ``osprey profile panels`` prints.
+"""Which render shows which panel: the answer ``osprey profile panels`` prints.
 
-A login's tab strip is decided in several places: the ``web_panels`` list of
-the deployment and of the login's own file, ``web.panels.<id>.hidden`` under
-either ``config:``, ``default_panel``, and the ``apps:`` entries that show an
-application's panel or keep it off the sidebar. Each is read where the build
-reads it, from the resolved profile of every login, so the table is what the
-renders will carry and not a second reading of the files.
+A render's tab strip is decided in several places: the ``web_panels`` list of
+the deployment and of its tier file, ``web.panels.<id>.hidden`` under either
+``config:``, ``default_panel``, and the root ``apps:`` lines that show an
+application's panel to the render or keep it off the sidebar. The renders are
+the host (``profile.yml``) and every render group: each tier file's base group
+and every group the app lines derive for the cards they name. An application
+whose panel is ``door_only`` has a row too: the render reaches its container
+and has no tab. Each is read where the build reads it, from the resolved
+profile and selection of every render, so the table is what the renders will
+carry and not a second reading of the files.
 
 :func:`panel_matrix` is the derivation, :func:`format_panel_matrix` the plain
 table, :func:`panel_matrix_html` the same table as one self-contained page and
@@ -33,6 +37,7 @@ from osprey.profiles.web_panels import (
 
 __all__ = [
     "STATE_DEFAULT",
+    "STATE_DOOR",
     "STATE_MENU",
     "STATE_OFF",
     "STATE_TAB",
@@ -48,6 +53,8 @@ STATE_DEFAULT = "default"
 STATE_TAB = "tab"
 #: Selected but hidden: reachable from the panel menu, no tab until added.
 STATE_MENU = "menu"
+#: An application's ``door_only`` panel: proxied for the application, never a tab.
+STATE_DOOR = "door"
 #: Not selected: the login has no such panel.
 STATE_OFF = "off"
 
@@ -55,7 +62,13 @@ STATE_OFF = "off"
 _SOURCE_INHERITED = "inherited"
 _SOURCE_ALWAYS = "always"
 
-_MARKS = {STATE_DEFAULT: "DEFAULT", STATE_TAB: "tab", STATE_MENU: "menu", STATE_OFF: "-"}
+_MARKS = {
+    STATE_DEFAULT: "DEFAULT",
+    STATE_TAB: "tab",
+    STATE_MENU: "menu",
+    STATE_DOOR: "door",
+    STATE_OFF: "-",
+}
 
 
 def _raw_document(path: Path) -> Mapping[str, Any]:
@@ -87,79 +100,90 @@ def _first_author(
     return fallback
 
 
-def _logins(config: Mapping[str, Any]) -> dict[str, list[str]]:
-    """``render name -> who opens it``: roster people by tier, a shared card by its access."""
-    from osprey.deployment.web_terminals.roster import (
-        authored_people,
-        effective_tier,
-        shared_app_name,
+def _deployment_renders(repo_root: Path) -> list[dict[str, Any]]:
+    """The host render, then every render group, each with what decides its panels.
+
+    Read as the build reads it (:func:`~osprey.apps.loader.check_deployment`):
+    the resolved root and tier profiles, the groups the root app lines derive,
+    and each render's selection.
+    """
+    from osprey.deployment.web_terminals.render_groups import (
+        deployment_profiles,
+        render_selections,
     )
+    from osprey.utils.workspace import PROFILE_FILENAME as ROOT_LOGIN
 
-    from .build_profile_emit import effective_web_terminals
+    from .profile_root import layer_files
 
-    web_terminals = effective_web_terminals(config)
-    if not web_terminals.get("enabled"):
-        return {}
-    opened: dict[str, list[str]] = {}
-    for entry in authored_people(web_terminals):
-        if not isinstance(entry, Mapping) or not isinstance(entry.get("name"), str):
-            continue
-        tier = effective_tier(
-            entry,
-            web_terminals.get("authorization"),
-            web_terminals.get("default_tier"),
-            strict=False,
+    host, tiers = deployment_profiles(repo_root)
+    groups, selections = render_selections(host, tiers)
+    files = {path.stem: path for _kind, path in layer_files(repo_root)}
+    renders: list[dict[str, Any]] = [
+        {
+            "name": host.name,
+            "file": ROOT_LOGIN,
+            "path": repo_root / ROOT_LOGIN,
+            "tier": None,
+            "cards": [],
+            "profile": host,
+            "host": host,
+            "selection": selections[ROOT_LOGIN],
+        }
+    ]
+    for group in groups:
+        path = files[group.tier_file]
+        renders.append(
+            {
+                "name": group.name,
+                "file": str(path.relative_to(repo_root)),
+                "path": path,
+                "tier": group.tier_file,
+                "cards": list(group.cards),
+                "profile": tiers[group.tier_file],
+                "host": host,
+                "selection": selections[group.name],
+            }
         )
-        if tier:
-            opened.setdefault(tier, []).append(entry["name"])
-    shared = web_terminals.get("shared")
-    for item in shared if isinstance(shared, list) else []:
-        name = shared_app_name(item)
-        if name is None:
-            continue
-        access = item.get("access") if isinstance(item, Mapping) else None
-        who = [str(a) for a in access] if isinstance(access, list) and access else ["everyone"]
-        opened.setdefault(name, []).extend(f"card: {w}" for w in who)
-    return opened
+    return renders
 
 
 def panel_matrix(repo_root: Path) -> dict[str, Any]:
-    """Every login of the repo at *repo_root* against every panel any of them selects.
+    """Every render of the repo at *repo_root* against every panel any of them selects.
+
+    One column for the host render (``profile.yml``), then one per render
+    group: each tier file's base group and every group the root app lines
+    derive from it.
 
     Args:
-        repo_root: The deployment repo: ``profile.yml`` and its layer files.
+        repo_root: The deployment repo: ``profile.yml`` and its tier files.
 
     Returns:
-        ``{"panels": [{id, label}], "renders": [{name, file, logins, default_panel,
-        panels: {id: {state, selected_in, hidden_in}}}]}``. The first render is
-        the deployment's own profile; ``selected_in`` and ``hidden_in`` name the
-        file whose line decides the cell, ``inherited`` when none in the repo does.
+        ``{"panels": [{id, label}], "renders": [{name, file, tier, cards, logins,
+        default_panel, panels: {id: {state, selected_in, hidden_in}}}]}``. The
+        first render is the host; ``tier`` is the tier file a group renders
+        from (``None`` for the host), ``cards`` and ``logins`` its member cards.
+        ``selected_in`` and ``hidden_in`` name the file whose line decides the
+        cell, ``inherited`` when none in the repo does.
 
     Raises:
-        BuildProfileError: A profile or layer that does not resolve.
+        BuildProfileError: A profile or tier file does not resolve, or the app
+            lines do not derive.
     """
-    from .build_profile import resolve_build_profile
     from .build_profile_emit import effective_config_subtree
-    from .profile_root import PROFILE_FILENAME, layer_files
+    from .profile_root import PROFILE_FILENAME
 
-    root_path = repo_root / PROFILE_FILENAME
-    root_document = (PROFILE_FILENAME, _raw_document(root_path))
-    sources: list[tuple[str, Path, list[tuple[str, Mapping[str, Any]]]]] = [
-        (PROFILE_FILENAME, root_path, [root_document])
-    ]
-    for _kind, path in layer_files(repo_root):
-        shown = str(path.relative_to(repo_root))
-        sources.append((shown, path, [(shown, _raw_document(path)), root_document]))
-
-    root_profile, _ = resolve_build_profile(root_path, None)
-    logins = _logins(root_profile.config)
-
+    root_document = (PROFILE_FILENAME, _raw_document(repo_root / PROFILE_FILENAME))
     renders: list[dict[str, Any]] = []
     labels: dict[str, str] = {}
-    for shown, path, documents in sources:
-        profile, profile_dir = resolve_build_profile(path, None)
+    for render in _deployment_renders(repo_root):
+        profile = render["profile"]
+        selection = render["selection"]
+        documents = [root_document]
+        if render["tier"] is not None:
+            documents.insert(0, (render["file"], _raw_document(render["path"])))
         panels_config = effective_config_subtree(profile.config, ("web", "panels"))
-        app_panels = profile.shown_app_panels(profile_dir)
+        # Applications are the root's: only profile.yml spells apps:.
+        app_panels = render["host"].shown_app_panels(repo_root, selection)
         cells: dict[str, dict[str, str | None]] = {}
 
         for panel_id in list(dict.fromkeys(profile.web_panels)) + sorted(UNIVERSAL_PANELS):
@@ -188,8 +212,9 @@ def panel_matrix(repo_root: Path) -> dict[str, Any]:
                 else None,
             }
 
-        for panel_id, (app_name, label) in app_panels.items():
-            hidden = profile.app_panel_hidden(app_name)
+        for panel_id, (app_name, label, door_only) in app_panels.items():
+            chosen = selection.apps.get(app_name)
+            hidden = not door_only and bool(chosen is not None and chosen.panel_hidden)
             labels.setdefault(panel_id, label)
 
             def names_app(d: Mapping[str, Any], name: str = app_name) -> bool:
@@ -198,7 +223,7 @@ def panel_matrix(repo_root: Path) -> dict[str, Any]:
 
             author = _first_author(documents, names_app, _SOURCE_INHERITED)
             cells[panel_id] = {
-                "state": STATE_MENU if hidden else STATE_TAB,
+                "state": STATE_DOOR if door_only else STATE_MENU if hidden else STATE_TAB,
                 "selected_in": author,
                 "hidden_in": author if hidden else None,
             }
@@ -208,9 +233,11 @@ def panel_matrix(repo_root: Path) -> dict[str, Any]:
             cells[default]["state"] = STATE_DEFAULT
         renders.append(
             {
-                "name": profile.name if shown == PROFILE_FILENAME else path.stem,
-                "file": shown,
-                "logins": logins.get(path.stem, []) if shown != PROFILE_FILENAME else [],
+                "name": render["name"],
+                "file": render["file"],
+                "tier": render["tier"],
+                "cards": render["cards"],
+                "logins": render["cards"],
                 "default_panel": default,
                 "panels": cells,
             }
@@ -228,7 +255,7 @@ def panel_matrix(repo_root: Path) -> dict[str, Any]:
 
 
 def format_panel_matrix(matrix: Mapping[str, Any]) -> list[str]:
-    """*matrix* as a plain table, one row per panel and one column per login.
+    """*matrix* as a plain table, one row per panel and one column per render.
 
     Args:
         matrix: What :func:`panel_matrix` returns.
@@ -252,7 +279,8 @@ def format_panel_matrix(matrix: Mapping[str, Any]) -> list[str]:
 
     lines = [line(header), line(["-" * width for width in widths]), *map(line, rows), ""]
     lines.append(
-        "DEFAULT opens first · tab on the sidebar · menu in the panel menu only · - not there"
+        "DEFAULT opens first · tab on the sidebar · menu in the panel menu only · "
+        "door reached by its application, no tab · - not there"
     )
     opened = [
         f"  {render['name']}: {', '.join(render['logins'])}"
@@ -290,6 +318,7 @@ small{display:block;font:var(--weight-regular) var(--text-base)/var(--leading-ti
 .tab .pill{background:var(--accent-tint-12);color:var(--color-accent-light);border-color:var(--accent-tint-25)}
 .menu .pill{background:var(--accent-secondary-tint-12);color:var(--color-accent-secondary);
   border-color:var(--accent-secondary-tint-25)}
+.door .pill{color:var(--text-secondary);border-color:var(--border-default)}
 .off .pill{color:var(--text-muted)}
 td[data-why]{cursor:pointer}
 td[data-why]:focus-visible,td.picked{outline:2px solid var(--surface-focus);outline-offset:-2px}
@@ -310,6 +339,7 @@ _TABLE = """<div class="card"><table><thead><tr><th>Panel</th>__HEAD__</tr></the
 <span class="default"><span class="pill">default</span>opens first</span>
 <span class="tab"><span class="pill">tab</span>on the sidebar</span>
 <span class="menu"><span class="pill">menu</span>in the panel menu only</span>
+<span class="door"><span class="pill">door</span>reached by its application, no tab</span>
 <span class="off"><span class="pill">&ndash;</span>not there</span></div>
 <div id="why">Select a cell.</div>
 """
@@ -396,7 +426,13 @@ html,body{height:auto;overflow:auto}
     + "markPageReady();\n</script></body></html>\n"
 )
 
-_PAGE_MARKS = {STATE_DEFAULT: "default", STATE_TAB: "tab", STATE_MENU: "menu", STATE_OFF: "\u2013"}
+_PAGE_MARKS = {
+    STATE_DEFAULT: "default",
+    STATE_TAB: "tab",
+    STATE_MENU: "menu",
+    STATE_DOOR: "door",
+    STATE_OFF: "\u2013",
+}
 
 
 def _theme_tokens() -> str:
@@ -429,6 +465,8 @@ def _why(render: Mapping[str, Any], panel: Mapping[str, str]) -> str:
     said = f"{who}: selected in {cell['selected_in']}"
     if cell["state"] == STATE_MENU:
         return f"{said}; kept in the panel menu by {cell['hidden_in']}."
+    if cell["state"] == STATE_DOOR:
+        return f"{said}; its application declares the panel door_only, so it is no tab."
     if cell["state"] == STATE_DEFAULT:
         return f"{said}; default_panel of {render['file']} opens on it."
     return f"{said}."

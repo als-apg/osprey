@@ -29,16 +29,15 @@ from tests.facility._pyaml_trees import (
     with_rf,
     write_view,
 )
-from tests.facility._synthetic_trees import Deck
+from tests.facility._synthetic_trees import Deck, wiring_record
 
 #: The rigidity pyAML derives from the synthetic decks' 3 GeV.
 BRHO = 3.0e9 / 299792458.0
 
 
 def _wiring(tree: dict[str, Any], model: str, address: str) -> dict[str, Any]:
-    (record,) = [m for m in tree["models.yaml"] if m["name"] == model]
-    (entry,) = [w for w in record["wiring"] if w["address"] == address]
-    return entry
+    """The wiring record of ``model`` naming ``address``, for a test to change in place."""
+    return wiring_record(tree, model, address)
 
 
 def _configuration(tmp_path: Path, tree: dict[str, Any], model: str) -> dict[str, Any]:
@@ -54,7 +53,7 @@ def _model(tmp_path: Path, tree: dict[str, Any], model: str, name: str) -> dict[
 
 
 def test_a_linear_multipole_scales_by_its_slice_lengths(tmp_path: Path) -> None:
-    model = _model(tmp_path, measured_tree(), "SR", "QF:SP")
+    model = _model(tmp_path, measured_tree(), "SR", "SR_QF")
     assert model is not None
     assert model["type"] == "pyaml.magnet.linear_model"
     assert model["unit"] == "1/m"
@@ -63,8 +62,18 @@ def test_a_linear_multipole_scales_by_its_slice_lengths(tmp_path: Path) -> None:
     assert "calibration_offset" not in model
 
 
+def test_a_slices_factor_scales_the_model_as_its_weight_does(tmp_path: Path) -> None:
+    tree = measured_tree()
+    first, second = _wiring(tree, "SR", "QF:SP")["slices"]
+    first["factor"], second["factor"] = 1.1, 0.7
+    model = _model(tmp_path, tree, "SR", "SR_QF")
+    assert model is not None
+    # Two slices of 0.25 m, weight 1, gain 0.01.
+    assert model["calibration_factor"] == pytest.approx(0.01 * 0.25 * (1.1 + 0.7) * BRHO)
+
+
 def test_a_kick_scales_by_its_weights_alone(tmp_path: Path) -> None:
-    model = _model(tmp_path, measured_tree(), "LINE", "LCOR:H:SP")
+    model = _model(tmp_path, measured_tree(), "LINE", "LINE_COR1_h")
     assert model is not None
     assert model["unit"] == "rad"
     assert model["hardware_unit"] == "A"
@@ -76,7 +85,7 @@ def test_an_offset_becomes_the_hardware_value_of_zero_strength(tmp_path: Path) -
     _wiring(tree, "SR", "QD:SP")["calibration"] = {
         "curve": {"linear": {"gain": 0.02, "offset": 0.1}}
     }
-    model = _model(tmp_path, tree, "SR", "QD:SP")
+    model = _model(tmp_path, tree, "SR", "SR_QD")
     assert model is not None
     assert model["calibration_offset"] == pytest.approx(-0.1 / 0.02)
     assert model["calibration_factor"] == pytest.approx(0.02 * 0.5 * BRHO)
@@ -85,7 +94,7 @@ def test_an_offset_becomes_the_hardware_value_of_zero_strength(tmp_path: Path) -
 def test_no_calibration_is_the_identity_curve(tmp_path: Path) -> None:
     tree = measured_tree()
     del _wiring(tree, "SR", "QD:SP")["calibration"]
-    model = _model(tmp_path, tree, "SR", "QD:SP")
+    model = _model(tmp_path, tree, "SR", "SR_QD")
     assert model is not None
     assert model["calibration_factor"] == pytest.approx(0.5 * BRHO)
 
@@ -97,7 +106,7 @@ def test_pyaml_inverts_the_model_onto_the_deck_strength(tmp_path: Path) -> None:
     tree = measured_tree()
     directory, _ = write_view(tmp_path, tree)
     sr = Accelerator.load(str(directory / "SR" / CONFIGURATION_FILE))
-    magnet = sr.design.magnet.get("QD:SP")
+    magnet = sr.design.magnet.get("SR_QD")
     strength = magnet.strength.get()
     assert strength == pytest.approx(-1.0 * 0.5)
     hardware = magnet.model.compute_hardware_values(np.array([strength]))[0]
@@ -113,7 +122,7 @@ def test_a_table_is_an_inline_curve_reaching_past_its_ends_and_the_band(
         "inverse": {"table": {"grid": [0.0, 1.0, 2.5], "values": [0.0, 10.0, 20.0]}},
     }
     tree["limits.yaml"] = {"records": [{"address": "QD:SP", "min_value": -15.0, "max_value": 40.0}]}
-    model = _model(tmp_path, tree, "SR", "QD:SP")
+    model = _model(tmp_path, tree, "SR", "SR_QD")
     assert model is not None
     assert "calibration_factor" not in model
     scale = 0.5 * BRHO
@@ -129,7 +138,7 @@ def test_a_table_that_is_not_monotone_has_no_model(tmp_path: Path) -> None:
         "curve": {"table": {"grid": [0.0, 10.0, 20.0], "values": [0.0, 1.0, 0.5]}},
         "inverse": {"table": {"grid": [0.0, 0.5, 1.0], "values": [0.0, 20.0, 10.0]}},
     }
-    assert _model(tmp_path, tree, "SR", "QD:SP") is None
+    assert _model(tmp_path, tree, "SR", "SR_QD") is None
 
 
 def test_a_curve_per_slice_leaves_the_setpoint_out_with_a_note(
@@ -144,9 +153,9 @@ def test_a_curve_per_slice_leaves_the_setpoint_out_with_a_note(
         {"element": "QFB", "curve": {"linear": {"gain": 0.02, "offset": 0.0}}},
     ]
     configuration = _configuration(tmp_path, tree, "SR")
-    assert "QF:SP" not in [device["name"] for device in configuration["devices"]]
+    assert "SR_QF" not in [device["name"] for device in configuration["devices"]]
     (quads,) = [array for array in configuration["arrays"] if array["name"] == "SR_Q"]
-    assert quads["elements"] == ["QD:SP"]
+    assert quads["elements"] == ["SR_QD"]
     assert "view pyaml: SR leaves out 1 setpoint pyAML has no magnet model for: QF:SP" in (
         capsys.readouterr().err
     )
@@ -166,8 +175,8 @@ def test_a_magnet_split_across_thin_and_thick_elements_is_left_out_with_a_note(
         return [*found[:after], thick, *found[after:]]
 
     tree = with_correctors(with_rf(measured_tree()))
-    tree["measurement/SR.yaml"] |= {"kinds": ["orm"], "corrector_delta": 1.0e-5}
-    tree["decks/sr.json"] = Deck(elements)
+    tree["simulation/measurement/SR.yaml"] |= {"kinds": ["orm"], "corrector_delta": 1.0e-5}
+    tree["simulation/decks/sr.json"] = Deck(elements)
     entry = _wiring(tree, "SR", "SCOR:H:SP")
     del entry["element"]
     entry["slices"] = [{"element": "SCOR"}, {"element": "SCORT"}]
@@ -180,9 +189,9 @@ def test_a_magnet_split_across_thin_and_thick_elements_is_left_out_with_a_note(
         "which pyAML drives with the wrong strength: SCOR:H:SP"
     ) in err
     assert "pyAML has no magnet model" not in err
-    assert "SCOR:H:SP" not in [device["name"] for device in configuration["devices"]]
+    assert "SR_COR1_h" not in [device["name"] for device in configuration["devices"]]
     for array in configuration["arrays"]:
-        assert "SCOR:H:SP" not in array["elements"]
+        assert "SR_COR1_h" not in array["elements"]
     assert Accelerator.load(str(tmp_path / "render/data/pyaml/SR" / CONFIGURATION_FILE))
 
 
@@ -202,7 +211,7 @@ def _thin_qd_tree() -> dict[str, Any]:
         ]
 
     tree = measured_tree()
-    tree["decks/sr.json"] = Deck(elements)
+    tree["simulation/decks/sr.json"] = Deck(elements)
     return tree
 
 
@@ -215,19 +224,19 @@ def test_a_thin_quadrupole_steps_the_tune_the_deck_s_strength_change_does(
 
     tree = _thin_qd_tree()
     configuration = _configuration(tmp_path, tree, "SR")
-    (device,) = [device for device in configuration["devices"] if device["name"] == "QD:SP"]
+    (device,) = [device for device in configuration["devices"] if device["name"] == "SR_QD"]
     assert device["model"]["calibration_factor"] == pytest.approx(0.01 * BRHO)
 
     step = 1.0e-3
     design = Accelerator.load(str(tmp_path / "render/data/pyaml/SR" / CONFIGURATION_FILE)).design
-    magnet = design.magnet.get("QD:SP")
+    magnet = design.magnet.get("SR_QD")
     held = magnet.strength.get()
     assert held == pytest.approx(-0.5)
     before = design.get_lattice().get_tune()
     magnet.strength.set(held + step)
     after = design.get_lattice().get_tune()
 
-    deck = at.load_lattice(str(tmp_path / "data" / "facility" / "decks" / "sr.json"))
+    deck = at.load_lattice(str(tmp_path / "facility" / "simulation" / "decks" / "sr.json"))
     (quad,) = [element for element in deck if element.FamName == "QD"]
     expected_before = deck.get_tune()
     quad.PolynomB[1] += step
@@ -245,7 +254,7 @@ def test_a_quad_group_holding_a_thin_quadrupole_keeps_its_tune_response(
     directory, written = write_view(tmp_path, _thin_qd_tree())
     assert directory / "SR" / TRM_FILE in written
     trm = json.loads((directory / "SR" / TRM_FILE).read_text())
-    assert trm["variable_names"] == ["QD:SP", "QF:SP"]
+    assert trm["variable_names"] == ["SR_QD", "SR_QF"]
 
     lattice = at.load_lattice(str(directory / "SR" / "lattice.json")).disable_6d(copy=True)
     _, beta, *_ = at.avlinopt(lattice, refpts=np.arange(len(lattice)))

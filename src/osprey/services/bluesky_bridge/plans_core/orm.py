@@ -195,9 +195,12 @@ def build_plan(devices: dict[str, Any], params: PARAMS) -> Any:
     entered at all and the restore below can never run without a target.
 
     Each corrector is restored to its recorded working point once its own
-    sweep finishes, including on abort (the ``try``/``finally`` runs on
-    ``GeneratorExit`` too) — a restore failure is caught and logged rather
-    than allowed to replace an in-flight sweep exception.
+    sweep finishes, including on abort, which the Run Engine delivers into the
+    plan as an exception — a restore failure is caught and logged rather
+    than allowed to replace an in-flight sweep exception. An abort or stop
+    that lands during the restore itself is never taken for a restore
+    failure: the restore is issued once more and the abort then ends the
+    plan, so no further corrector is moved.
 
     The run this opens is stamped with ``scan_metadata()``: the correctors it
     moves, the BPMs it reads, and ``num`` points per corrector across every
@@ -213,6 +216,9 @@ def build_plan(devices: dict[str, Any], params: PARAMS) -> Any:
             low`` and ``nan > high`` are both false), so it would reach the
             IOC and only then fail as a readback-settle timeout. Refusing
             here means no write is attempted at all.
+        ValueError: A readback read a non-finite value at a point of a sweep
+            (see ``_read_point``). The point is not recorded, the corrector
+            is restored, and no later corrector is moved.
     """
     correctors = [(name, devices[name]) for name in params.correctors]
     corrector_devices = [corrector for _, corrector in correctors]
@@ -248,10 +254,28 @@ def build_plan(devices: dict[str, Any], params: PARAMS) -> Any:
             try:
                 for kick in kicks:
                     yield from bps.mv(corrector, working_point + kick)
-                    yield from bps.trigger_and_read(all_devices)
+                    yield from _read_point(
+                        all_devices, params.readbacks, f"the sweep of corrector {name!r}"
+                    )
             finally:
                 try:
                     yield from bps.mv(corrector, working_point)
+                except bpp.RunEngineControlException:
+                    # An abort or stop landed during the restore. The pause the
+                    # queue server sends ahead of an abort stops the move in
+                    # flight, so the restore is issued once more, and then the
+                    # abort ends the plan: no further corrector is swept.
+                    try:
+                        yield from bps.mv(corrector, working_point)
+                    except Exception:
+                        logger.warning(
+                            "orm plan: failed to restore corrector %s to its pre-scan "
+                            "working point (%r) after the plan was interrupted",
+                            name,
+                            working_point,
+                            exc_info=True,
+                        )
+                    raise
                 except Exception:
                     logger.warning(
                         "orm plan: failed to restore corrector %s to its pre-scan "
@@ -263,6 +287,51 @@ def build_plan(devices: dict[str, Any], params: PARAMS) -> Any:
                     )
 
     return _sweep()
+
+
+def _read_point(devices_to_read: list[Any], readbacks: Iterable[str], context: str) -> Any:
+    """Trigger and read one point, and record it only if every reading is finite.
+
+    The same bundle ``bps.trigger_and_read`` makes, with the check between the
+    read and the save: a point whose reading is not finite is dropped, so the
+    run holds no row for it, and the plan ends.
+
+    Raises:
+        ValueError: A named readback read a non-finite value. A machine that
+            took the kick and has no orbit to show for it gives no slope, and
+            a fit over such a row satisfies none of its own comparisons, so
+            the plan aborts (restoring the correctors) the moment one appears
+            rather than recording it as a measured point.
+    """
+    group = f"orm-point-{id(devices_to_read)}"
+    triggered = False
+    for device in devices_to_read:
+        if hasattr(device, "trigger"):
+            triggered = True
+            yield from bps.trigger(device, group=group)
+    if triggered:
+        yield from bps.wait(group=group)
+
+    yield from bps.create("primary")
+    # One message for every device, as ``trigger_and_read`` reads them: the
+    # RunEngine gathers the reads and merges them in device order. One
+    # ``bps.read`` per device costs a plan stub each, hundreds per point.
+    reading = yield from bps.read(*devices_to_read)
+    readings: dict[str, Any] = dict(reading) if reading is not None else {}
+
+    for name in readbacks:
+        column = resolve_column(name, readings)
+        if column is None:
+            continue
+        value = float(readings[column]["value"])
+        if not math.isfinite(value):
+            yield from bps.drop()
+            raise ValueError(
+                f"orm plan: device {name!r} read back a non-finite value "
+                f"({value}) during {context}; aborting and restoring the correctors"
+            )
+    yield from bps.save()
+    return readings
 
 
 # --- Live view ---------------------------------------------------------------

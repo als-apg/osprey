@@ -1,10 +1,11 @@
-"""Render tests for the EPICS prohibitions of the agent's safety rules.
+"""Render tests for the EPICS prohibitions of the agent's safety text.
 
 Every deployment whose connector speaks Channel Access -- an EPICS machine, the
 served virtual accelerator, the live stand-in -- gets the EPICS prohibitions of
-``control-system-safety.md.j2`` and the test-IOC rule ``test-ioc-safety.md.j2``,
-because the same ``caget``/``caput`` bypass reaches each of them. The simulator
-in process speaks no wire and gets neither.
+the ``control-system-connections`` skill and the on-demand ``test-ioc-safety``
+skill, because the same
+``caget``/``caput`` bypass reaches each of them. The simulator in process speaks
+no wire and gets neither.
 """
 
 import pytest
@@ -12,21 +13,22 @@ import yaml
 from jinja2 import TemplateRuntimeError
 from tests._control_system import IN_PROCESS, section_for
 from tests._preset_data import create_project_as_built
+from tests._skill_text import skill_template
 
 from osprey.cli.templates import claude_code
 from osprey.cli.templates.manager import TemplateManager
 from osprey_connectors.types import connector_transport
 
 #: The section words whose connector speaks Channel Access.
-CA_TYPES = ("epics", "virtual_accelerator", "live_standin")
+CA_TYPES = ("epics", "virtual_accelerator", "standin")
 
 #: A connector type no transport row names: a facility's own dotted connector.
 CUSTOM_TYPE = "my_facility.connectors.Custom"
 
 
-def _render_safety_rule(tmp_path, project_name: str, control_system_type: str | None) -> str:
+def _render_project(tmp_path, project_name: str, control_system_type: str | None):
     """Scaffold a project, set control_system.type, render Claude Code
-    integration files, and return the rendered safety-rule content."""
+    integration files, and return the project directory."""
     manager = TemplateManager()
     project_dir = create_project_as_built(
         manager,
@@ -52,7 +54,14 @@ def _render_safety_rule(tmp_path, project_name: str, control_system_type: str | 
         manager.template_root, manager.jinja_env, project_dir, ctx
     )
 
-    return (project_dir / ".claude" / "rules" / "control-system-safety.md").read_text()
+    return project_dir
+
+
+def _render_safety_rule(tmp_path, project_name: str, control_system_type: str | None) -> str:
+    """The rendered connections skill: the per-connection prohibitions."""
+    project_dir = _render_project(tmp_path, project_name, control_system_type)
+    skill = project_dir / ".claude" / "skills" / "control-system-connections" / "SKILL.md"
+    return skill.read_text()
 
 
 def _assert_epics_prohibitions_present(content: str) -> None:
@@ -90,34 +99,32 @@ def test_the_simulator_in_process_renders_no_epics_family_lines(tmp_path):
     assert "EPICS Channel Access" not in content
 
 
-def _rendered_rules_dir(tmp_path, project_name: str, control_system_type: str | None):
-    _render_safety_rule(tmp_path, project_name, control_system_type)
-    return tmp_path / project_name / ".claude" / "rules"
+def _rendered_claude_md(tmp_path, project_name: str, control_system_type: str | None) -> str:
+    """The test-IOC skill the render ships; empty when it ships none."""
+    project_dir = _render_project(tmp_path, project_name, control_system_type)
+    skill = project_dir / ".claude" / "skills" / "test-ioc-safety" / "SKILL.md"
+    return skill.read_text() if skill.exists() else ""
 
 
 @pytest.mark.parametrize("cs_type", CA_TYPES)
 def test_test_ioc_rule_renders_for_channel_access(tmp_path, cs_type):
-    """test-ioc-safety.md materializes wherever the connector speaks Channel Access."""
-    rules_dir = _rendered_rules_dir(tmp_path, f"ioc-{cs_type[:8]}", cs_type)
-    rule = rules_dir / "test-ioc-safety.md"
-    assert rule.exists(), f"test-ioc-safety.md missing for {cs_type}"
-    assert rule.read_text().strip()
+    """The test-IOC skill ships wherever the connector speaks Channel Access."""
+    claude_md = _rendered_claude_md(tmp_path, f"ioc-{cs_type[:8]}", cs_type)
+    assert "# Test IOC Safety" in claude_md, f"test-IOC rule missing for {cs_type}"
 
 
 @pytest.mark.parametrize("cs_type", [IN_PROCESS, "doocs", "tango"])
 def test_test_ioc_rule_absent_off_channel_access(tmp_path, cs_type):
-    """The template's Channel Access gate renders empty under any other
-    connector, and the empty-file cleanup removes it rather than leave a blank
-    rule."""
-    rules_dir = _rendered_rules_dir(tmp_path, f"ioc-{cs_type[:8]}", cs_type)
-    assert not (rules_dir / "test-ioc-safety.md").exists()
+    """The skill's Channel Access condition leaves it out under any other connector."""
+    claude_md = _rendered_claude_md(tmp_path, f"ioc-{cs_type[:8]}", cs_type)
+    assert "# Test IOC Safety" not in claude_md
 
 
 def _render_test_ioc_rule(**context) -> str:
-    template = TemplateManager().jinja_env.get_template(
-        "claude_code/claude/rules/test-ioc-safety.md.j2"
+    template = skill_template(
+        TemplateManager().jinja_env, "claude_code/claude/skills/test-ioc-safety/SKILL.md.j2"
     )
-    return template.render(**context)
+    return template.render(**{"enabled_servers": {"controls"}, **context})
 
 
 @pytest.mark.parametrize("cs_type", [*CA_TYPES, IN_PROCESS, "doocs", "tango", CUSTOM_TYPE])
@@ -141,15 +148,17 @@ def test_test_ioc_rule_without_the_wire_stops():
         _render_test_ioc_rule()
 
 
-def test_demo_preset_selects_test_ioc_rule():
-    """The DOA regression this pins: the rule existed in the artifact catalog
-    but no preset selected it, so it rendered into no built project. The
-    preset's rules list must resolve the rule into the allowed output set."""
+def test_demo_preset_allows_the_test_ioc_rule():
+    """The DOA regression this pins: the text existed in the artifact catalog
+    but rendered into no built project. The control-system safety core
+    requires the skill, so the demo preset's artifacts resolve it into the
+    allowed output set."""
     from importlib.resources import files
 
     from osprey.cli.templates.manifest import resolve_manifest_outputs
 
     preset = yaml.safe_load(files("osprey").joinpath("profiles/presets/demo.yml").read_text())
-    assert "test-ioc-safety" in preset["rules"]
-    outputs = resolve_manifest_outputs({"artifacts": {"rules": preset["rules"]}})
-    assert ".claude/rules/test-ioc-safety.md" in outputs
+    outputs = resolve_manifest_outputs(
+        {"artifacts": {key: preset.get(key) or [] for key in ("hooks", "skills")}}
+    )
+    assert ".claude/skills/test-ioc-safety/SKILL.md" in outputs

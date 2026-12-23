@@ -38,13 +38,6 @@ from osprey.port_layout import default_port
 from osprey_connectors.errors import BuildProfileError
 from tests._builds import BuiltProject
 
-pytestmark = pytest.mark.usefixtures("facility_data_tree")
-
-
-def test_no_bluesky_web_validates(tmp_path: Path) -> None:
-    """A profile with no bluesky_web block validates without raising."""
-    _profile(name="x").validate(tmp_path)
-
 
 def test_bluesky_web_ids_validate_without_url_when_bluesky_web_present(
     tmp_path: Path,
@@ -52,7 +45,7 @@ def test_bluesky_web_ids_validate_without_url_when_bluesky_web_present(
     """The bluesky-panel ids need no manual web.panels.<id>.url override
     when a bluesky_web block is present — the urls are derived post-build by
     _inject_bluesky_web, which runs after this validator."""
-    profile = _profile(
+    profile = BuildProfile(
         name="x",
         web_panels=["bluesky"],
         bluesky_web=BlueskyWebConfig(),
@@ -64,7 +57,7 @@ def test_bluesky_web_ids_without_bluesky_web_still_require_url(tmp_path: Path) -
     """The escape hatch is narrow: the bluesky-panel ids with no bluesky_web
     block and no url override are still rejected (nothing would derive their
     URL)."""
-    profile = _profile(name="x", web_panels=["plan"])
+    profile = BuildProfile(name="x", web_panels=["plan"])
     with pytest.raises(BuildProfileError, match="plan"):
         profile.validate(tmp_path)
 
@@ -75,7 +68,7 @@ def test_unbacked_custom_panel_still_requires_url_even_with_bluesky_web(
     """The bluesky_web escape hatch applies only to the three known ids — any
     other url-less custom panel is still rejected even when a bluesky_web
     block is present."""
-    profile = _profile(
+    profile = BuildProfile(
         name="x",
         web_panels=["grafana"],
         bluesky_web=BlueskyWebConfig(),
@@ -86,7 +79,7 @@ def test_unbacked_custom_panel_still_requires_url_even_with_bluesky_web(
 
 def test_bluesky_web_port_overflow_raises(tmp_path: Path) -> None:
     """An out-of-range bluesky_web.port fails validation."""
-    profile = _profile(name="x", bluesky_web=BlueskyWebConfig(port=70000))
+    profile = BuildProfile(name="x", bluesky_web=BlueskyWebConfig(port=70000))
     with pytest.raises(BuildProfileError, match="bluesky_web.port"):
         profile.validate(tmp_path)
 
@@ -102,7 +95,7 @@ def test_bluesky_web_default_port() -> None:
 
 def test_bluesky_web_not_a_mapping_raises() -> None:
     """A non-mapping 'bluesky_web' block raises during parsing."""
-    with pytest.raises(BuildProfileError, match="bluesky_web"):
+    with pytest.raises(BuildProfileError, match="'bluesky_web' must be a mapping"):
         _parse_profile({"name": "x", "bluesky_web": "not-a-mapping"})
 
 
@@ -132,11 +125,6 @@ def test_a_stated_image_platform_parses() -> None:
     assert config_image_platform({}) is None and config_image_platform(None) is None
 
 
-def test_bluesky_web_is_known_key() -> None:
-    """'bluesky_web' is a recognized top-level profile key (no unknown-key warning)."""
-    assert "bluesky_web" in bp._KNOWN_PROFILE_KEYS
-
-
 def test_bluesky_web_parse_round_trip() -> None:
     """A bluesky_web block parses its port field through _parse_profile."""
     raw = {"name": "x", "bluesky_web": {"port": 9002}}
@@ -159,7 +147,7 @@ def test_bluesky_web_parse_defaults_when_empty_mapping() -> None:
 def test_panel_presets_builtin_members_validate(tmp_path: Path) -> None:
     """A preset whose members are the universal panel and a SELECTED built-in
     validates without raising."""
-    profile = _profile(
+    profile = BuildProfile(
         name="x",
         web_panels=["ariel"],
         panel_presets={
@@ -175,7 +163,7 @@ def test_panel_presets_builtin_members_validate(tmp_path: Path) -> None:
 def test_panel_presets_unselected_builtin_member_raises(tmp_path: Path) -> None:
     """A built-in the profile never selected renders no tab, so a preset naming
     it would open on nothing."""
-    profile = _profile(
+    profile = BuildProfile(
         name="x",
         panel_presets={
             "Machine setup": {
@@ -191,7 +179,7 @@ def test_panel_presets_unselected_builtin_member_raises(tmp_path: Path) -> None:
 def test_panel_presets_unknown_member_raises(tmp_path: Path) -> None:
     """A preset member that is not a known panel id fails validation."""
     layout = {"split": "row", "items": [{"tabs": ["artifacts"]}, {"tabs": ["ghost"]}]}
-    profile = _profile(name="x", panel_presets={"Setup": layout})
+    profile = BuildProfile(name="x", panel_presets={"Setup": layout})
     with pytest.raises(BuildProfileError, match="ghost"):
         profile.validate(tmp_path)
 
@@ -199,7 +187,7 @@ def test_panel_presets_unknown_member_raises(tmp_path: Path) -> None:
 def test_panel_presets_url_backed_member_validates(tmp_path: Path) -> None:
     """A member backed by a web.panels.<id>.url override is a known id once
     web_panels selects it."""
-    profile = _profile(
+    profile = BuildProfile(
         name="x",
         web_panels=["grafana"],
         panel_presets={"Dash": {"tabs": ["grafana"]}},
@@ -225,12 +213,12 @@ def test_a_dotted_custom_panel_is_backed_by_the_url_its_block_renders(
     tmp_path: Path, config: dict[str, Any]
 ) -> None:
     """A dotted id is one key under ``web.panels``, and its url there backs it."""
-    profile = _profile(name="x", web_panels=["beam.viewer"], config=config)
+    profile = BuildProfile(name="x", web_panels=["beam.viewer"], config=config)
     profile.validate(tmp_path)  # must not raise
 
 
 def test_a_custom_panel_is_backed_by_a_nested_url(tmp_path: Path) -> None:
-    profile = _profile(
+    profile = BuildProfile(
         name="x",
         web_panels=["grafana"],
         config={"web": {"panels": {"grafana": {"url": "http://grafana.local:3000"}}}},
@@ -240,7 +228,7 @@ def test_a_custom_panel_is_backed_by_a_nested_url(tmp_path: Path) -> None:
 
 def test_a_dotted_custom_panel_spelled_as_one_dotted_key_is_refused(tmp_path: Path) -> None:
     """The render splits that key at every dot, so it never reaches the dotted block."""
-    profile = _profile(
+    profile = BuildProfile(
         name="x",
         web_panels=["beam.viewer"],
         config={"web.panels.beam.viewer.url": "http://beam.local:9000"},
@@ -250,14 +238,14 @@ def test_a_dotted_custom_panel_spelled_as_one_dotted_key_is_refused(tmp_path: Pa
 
 
 def test_a_panels_key_inside_a_web_mapping_fails_validation(tmp_path: Path) -> None:
-    profile = _profile(name="x", config={"web": {"panels.okf.enabled": True}})
+    profile = BuildProfile(name="x", config={"web": {"panels.okf.enabled": True}})
     with pytest.raises(BuildProfileError, match="literally named 'panels.okf.enabled'"):
         profile.validate(tmp_path)
 
 
 def test_panel_presets_web_panels_member_validates(tmp_path: Path) -> None:
     """A member declared in web_panels is a known id."""
-    profile = _profile(
+    profile = BuildProfile(
         name="x", web_panels=["ariel"], panel_presets={"L": {"tabs": ["ariel"], "showing": "ariel"}}
     )
     profile.validate(tmp_path)  # must not raise
@@ -265,14 +253,14 @@ def test_panel_presets_web_panels_member_validates(tmp_path: Path) -> None:
 
 def test_panel_presets_non_layout_value_raises(tmp_path: Path) -> None:
     """A preset whose value is neither a layout nor the retired list is rejected."""
-    profile = _profile(name="x", panel_presets={"Bad": "artifacts"})  # type: ignore[dict-item]
+    profile = BuildProfile(name="x", panel_presets={"Bad": "artifacts"})  # type: ignore[dict-item]
     with pytest.raises(BuildProfileError, match="must be a layout"):
         profile.validate(tmp_path)
 
 
 def test_panel_presets_old_list_shape_says_how_to_rewrite(tmp_path: Path) -> None:
     """The retired ``label: [ids]`` form fails the build and names the layout to write."""
-    profile = _profile(
+    profile = BuildProfile(
         name="x",
         web_panels=["ariel"],
         panel_presets={"Ops": ["artifacts", "ariel"]},  # type: ignore[dict-item]
@@ -299,7 +287,7 @@ def test_panel_presets_nested_layout_with_weights_validates(tmp_path: Path) -> N
             },
         ],
     }
-    profile = _profile(
+    profile = BuildProfile(
         name="x", web_panels=["ariel", "okf", "system-health"], panel_presets={"L": layout}
     )
     profile.validate(tmp_path)  # must not raise
@@ -334,7 +322,7 @@ def test_panel_presets_invalid_layout_raises(
     tmp_path: Path, layout: dict[str, Any], fragment: str
 ) -> None:
     """A preset breaking a dock-layout collection-form rule fails with its named reason."""
-    profile = _profile(name="x", panel_presets={"L": layout})
+    profile = BuildProfile(name="x", panel_presets={"L": layout})
     with pytest.raises(BuildProfileError, match=re.escape(fragment)):
         profile.validate(tmp_path)
 
@@ -342,7 +330,7 @@ def test_panel_presets_invalid_layout_raises(
 def test_is_known_panel_id_shared_predicate() -> None:
     """_is_known_panel_id means "a tab this render shows": universal, or selected
     in web_panels — a url-backed custom panel counts only once it is selected."""
-    profile = _profile(
+    profile = BuildProfile(
         name="x",
         web_panels=["ariel"],
         config={"web.panels.grafana.url": "http://x:3000"},
@@ -352,7 +340,7 @@ def test_is_known_panel_id_shared_predicate() -> None:
     assert not profile._is_known_panel_id("grafana")  # url-backed but not selected
     assert not profile._is_known_panel_id("okf")  # built-in but not selected
     assert not profile._is_known_panel_id("nope")
-    assert _profile(name="x", web_panels=["grafana"])._is_known_panel_id("grafana")
+    assert BuildProfile(name="x", web_panels=["grafana"])._is_known_panel_id("grafana")
 
 
 def test_demo_profile_validates() -> None:
@@ -501,15 +489,11 @@ class TestEnvironmentSchema:
     def test_environment_absent_is_all_defaults(self, tmp_path: Path) -> None:
         """A profile with no environment block still exposes a usable config —
         consumers never need a None check."""
-        profile = _parse_profile({"name": "x", "data": "data"})
+        profile = _parse_profile({"name": "x"})
         assert profile.environment.python is None
         assert profile.environment.packages == []
         assert profile.environment.inherit_exclude == []
         profile.validate(tmp_path)  # must not raise
-
-    def test_environment_is_known_key(self) -> None:
-        """'environment' is a recognized top-level profile key."""
-        assert "environment" in bp._KNOWN_PROFILE_KEYS
 
     def test_environment_parse_round_trip(self, venv_interpreter: Path) -> None:
         """All three fields round-trip through the raw-profile loader."""
@@ -587,7 +571,6 @@ class TestEnvironmentSchema:
             yaml.safe_dump(
                 {
                     "name": "facility",
-                    "data": "data",
                     "environment": {
                         "python": str(venv_interpreter),
                         "packages": ["numpy"],
@@ -611,7 +594,6 @@ class TestEnvironmentSchema:
             yaml.safe_dump(
                 {
                     "name": "base",
-                    "data": "data",
                     "environment": {"python": str(venv_interpreter), "packages": ["numpy"]},
                 }
             ),
@@ -667,14 +649,16 @@ class TestEnvironmentValidation:
     """The rules BuildProfile.validate enforces on the block."""
 
     def test_bare_interpreter_base_validates(self, tmp_path: Path, bare_interpreter: Path) -> None:
-        profile = _profile(
+        profile = BuildProfile(
             name="x",
             environment=EnvironmentConfig(python=str(bare_interpreter), packages=["numpy"]),
         )
         profile.validate(tmp_path)  # must not raise
 
     def test_venv_base_validates(self, tmp_path: Path, venv_interpreter: Path) -> None:
-        profile = _profile(name="x", environment=EnvironmentConfig(python=str(venv_interpreter)))
+        profile = BuildProfile(
+            name="x", environment=EnvironmentConfig(python=str(venv_interpreter))
+        )
         profile.validate(tmp_path)  # must not raise
 
     @pytest.mark.parametrize(
@@ -689,7 +673,7 @@ class TestEnvironmentValidation:
         ids=["missing", "relative", "empty"],
     )
     def test_an_unusable_python_raises(self, tmp_path: Path, python: str, message: str) -> None:
-        profile = _profile(name="x", environment=EnvironmentConfig(python=python))
+        profile = BuildProfile(name="x", environment=EnvironmentConfig(python=python))
         with pytest.raises(BuildProfileError, match=message):
             profile.validate(tmp_path)
 
@@ -697,31 +681,31 @@ class TestEnvironmentValidation:
         python = tmp_path / "python"
         python.write_text("#!/bin/sh\n", encoding="utf-8")
         python.chmod(0o644)
-        profile = _profile(name="x", environment=EnvironmentConfig(python=str(python)))
+        profile = BuildProfile(name="x", environment=EnvironmentConfig(python=str(python)))
         with pytest.raises(BuildProfileError, match="is not an executable file"):
             profile.validate(tmp_path)
 
     def test_directory_python_raises(self, tmp_path: Path) -> None:
         """A directory is traversable-executable but is not an interpreter."""
-        profile = _profile(name="x", environment=EnvironmentConfig(python=str(tmp_path)))
+        profile = BuildProfile(name="x", environment=EnvironmentConfig(python=str(tmp_path)))
         with pytest.raises(BuildProfileError, match="is not an executable file"):
             profile.validate(tmp_path)
 
     @pytest.mark.parametrize("bad", ["", "   "])
     def test_empty_package_entry_raises(self, tmp_path: Path, bad: str) -> None:
-        profile = _profile(name="x", environment=EnvironmentConfig(packages=["numpy", bad]))
+        profile = BuildProfile(name="x", environment=EnvironmentConfig(packages=["numpy", bad]))
         with pytest.raises(BuildProfileError, match="environment.packages entries must be"):
             profile.validate(tmp_path)
 
     def test_non_string_package_entry_raises(self, tmp_path: Path) -> None:
-        profile = _profile(name="x", environment=EnvironmentConfig(packages=[3]))  # type: ignore[list-item]
+        profile = BuildProfile(name="x", environment=EnvironmentConfig(packages=[3]))  # type: ignore[list-item]
         with pytest.raises(BuildProfileError, match="environment.packages entries must be"):
             profile.validate(tmp_path)
 
     def test_empty_inherit_exclude_entry_raises(
         self, tmp_path: Path, venv_interpreter: Path
     ) -> None:
-        profile = _profile(
+        profile = BuildProfile(
             name="x",
             environment=EnvironmentConfig(python=str(venv_interpreter), inherit_exclude=[""]),
         )
@@ -731,13 +715,13 @@ class TestEnvironmentValidation:
     def test_non_list_packages_reported_not_crashed(self, tmp_path: Path) -> None:
         """A directly-constructed profile that bypasses the parser still gets a
         legible error rather than iterating a string character by character."""
-        profile = _profile(name="x", environment=EnvironmentConfig(packages="numpy"))  # type: ignore[arg-type]
+        profile = BuildProfile(name="x", environment=EnvironmentConfig(packages="numpy"))  # type: ignore[arg-type]
         with pytest.raises(BuildProfileError, match="environment.packages must be a list"):
             profile.validate(tmp_path)
 
     def test_inherit_exclude_without_any_base_raises(self, tmp_path: Path) -> None:
         """No environment.python at all: nothing to exclude from."""
-        profile = _profile(name="x", environment=EnvironmentConfig(inherit_exclude=["pip"]))
+        profile = BuildProfile(name="x", environment=EnvironmentConfig(inherit_exclude=["pip"]))
         with pytest.raises(BuildProfileError, match="inherit_exclude requires environment.python"):
             profile.validate(tmp_path)
 
@@ -746,7 +730,7 @@ class TestEnvironmentValidation:
     ) -> None:
         """A bare interpreter carries no installed set to freeze, so an
         inherit_exclude would be a silent no-op."""
-        profile = _profile(
+        profile = BuildProfile(
             name="x",
             environment=EnvironmentConfig(python=str(bare_interpreter), inherit_exclude=["pip"]),
         )
@@ -756,7 +740,7 @@ class TestEnvironmentValidation:
     def test_inherit_exclude_with_venv_base_validates(
         self, tmp_path: Path, venv_interpreter: Path
     ) -> None:
-        profile = _profile(
+        profile = BuildProfile(
             name="x",
             environment=EnvironmentConfig(
                 python=str(venv_interpreter),
@@ -769,7 +753,7 @@ class TestEnvironmentValidation:
     def test_inherit_exclude_quiet_when_python_already_bad(self, tmp_path: Path) -> None:
         """One root cause, one error: a missing interpreter is not also reported
         as a missing venv base."""
-        profile = _profile(
+        profile = BuildProfile(
             name="x",
             environment=EnvironmentConfig(python="/nope/bin/python", inherit_exclude=["pip"]),
         )
@@ -781,26 +765,14 @@ class TestEnvironmentValidation:
 
 # ── config: claude_code.permissions — refused shapes and spellings ────
 #
-# The build composes these lists in three places (the settings.json render,
-# `build_cmd._profile_setup_patch_capable`, and
-# `profile_conventions.is_setup_patch_capable`), and a value that is not a list
-# of strings makes them disagree in BOTH directions at once. So the profile is
-# refused rather than guessed at, and each reader may then assume a list.
+# The build composes these lists in more than one place (the settings.json
+# render and `profile_conventions.is_setup_patch_capable`), and a value that is
+# not a list of strings makes them disagree in BOTH directions at once. So the
+# profile is refused rather than guessed at, and each reader may then assume a
+# list.
 
 
 SETUP_PATCH = "mcp__osprey_workspace__setup_patch"
-
-
-def _profile(**fields: Any) -> BuildProfile:
-    """A :class:`BuildProfile` carrying the keys every deployment must spell.
-
-    Only ``data:`` so far: it names the facility data tree a build copies, and
-    a profile without it is refused before any of the per-field rules below is
-    reached. ``tests/cli/test_profile_data_key.py`` owns the ``data:`` rules
-    themselves.
-    """
-    fields.setdefault("data", "data")
-    return BuildProfile(**fields)
 
 
 def _profile_with_config(config: dict) -> dict:
@@ -866,7 +838,11 @@ def test_the_nested_spellings_are_refused_equally(config: dict) -> None:
 
 
 def test_a_well_shaped_permission_list_parses() -> None:
-    """The refusal is about shape alone — a list of strings is untouched."""
+    """The refusal is about shape alone — a list of strings is untouched.
+
+    Nor are sibling keys a collision: only a PREFIX pair is ambiguous — leaves
+    side by side render together.
+    """
     profile = _parse_profile(
         _profile_with_config(
             {
@@ -880,13 +856,13 @@ def test_a_well_shaped_permission_list_parses() -> None:
 
 
 def test_a_config_block_spelling_claude_code_both_ways_is_refused() -> None:
-    """The privilege bug this closes.
+    """One profile, two verdicts, refused.
 
     `config_update_fields` sets each dotted path verbatim, so a bare
     `claude_code` key applied after a dotted one REPLACES the whole subtree: this
     profile renders a config.yml carrying the deny and NO remove_deny — its
-    settings.json denies the tool — while `_profile_setup_patch_capable` unions
-    both spellings, reads the lift, and chowns build/config.yml to the agent.
+    settings.json denies the tool — while a reader that unions both spellings
+    reads the lift and calls the render capable.
     """
     with pytest.raises(BuildProfileError) as excinfo:
         _parse_profile(
@@ -946,19 +922,6 @@ def test_a_middle_split_key_beside_a_dotted_one_is_refused() -> None:
     assert "discarded silently" in message
 
 
-def test_sibling_claude_code_keys_are_not_a_collision() -> None:
-    """Only a PREFIX pair is ambiguous — two leaves side by side render both."""
-    profile = _parse_profile(
-        _profile_with_config(
-            {
-                "claude_code.permissions.deny": [SETUP_PATCH],
-                "claude_code.permissions.allow": ["Read"],
-            }
-        )
-    )
-    assert profile.config["claude_code.permissions.deny"] == [SETUP_PATCH]
-
-
 def test_either_claude_code_spelling_alone_is_fine() -> None:
     """Only the MIX is ambiguous. Both spellings remain individually valid —
     the presets write dotted keys, and nothing forbids a nested block."""
@@ -980,7 +943,11 @@ def test_the_shipped_preset_listings_are_not_empty() -> None:
 @pytest.mark.parametrize("preset", list_presets())
 def test_the_shipped_presets_pass_both_refusals(preset: str) -> None:
     """The refusals must not cost anything the project already ships. Resolved
-    through the real path, so an `extends` parent's spelling counts too."""
+    through the real path, so an `extends` parent's spelling counts too.
+
+    The same resolution holds the shipped presets to the unknown-key refusals,
+    at the top level and inside the ``bluesky:`` block.
+    """
     profile, _ = bp.resolve_build_profile(None, preset=preset)
     assert profile.name
 

@@ -31,8 +31,8 @@ describe('queueReach', () => {
 describe('planListState', () => {
   test('loading, until the first answer lands', () => {
     expect(planListState({ load: 'loading', total: 0, shown: 0 })).toEqual({
-      icon: 'refresh',
-      message: 'Loading plans…',
+      loading: true,
+      message: 'Loading plans',
     });
   });
 
@@ -66,8 +66,8 @@ describe('planDetailState', () => {
 
   test('connecting says the halts are live, and offers Retry', () => {
     expect(planDetailState({ load: 'loading', total: 0, queue: 'connecting' })).toEqual({
-      icon: 'radio',
-      message: 'Connecting to the queue server…',
+      loading: true,
+      message: 'Connecting to the queue server',
       detail: 'Stop and Abort are live while this connects.',
       retry: true,
     });
@@ -99,8 +99,8 @@ describe('planDetailState', () => {
 
   test('a readable queue while the plans load, or with none to load', () => {
     expect(planDetailState({ load: 'loading', total: 0, queue: 'ok' })).toEqual({
-      icon: 'refresh',
-      message: 'Loading plans…',
+      loading: true,
+      message: 'Loading plans',
     });
     expect(planDetailState({ load: 'ready', total: 0, queue: 'ok' })).toEqual({
       icon: 'file-text',

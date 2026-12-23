@@ -44,8 +44,8 @@ stdin ──► Parse JSON
 
 ## Details
 
-Never blocks execution — only adds `additionalContext` pointing Claude to
-the error-handling protocol in `.claude/rules/error-handling.md`. Detects
+Never blocks execution — only adds `additionalContext` naming the error
+class and pointing at the `diagnose` skill; it restates no rules. Detects
 the standard OSPREY error envelope (`{"error": true, "error_type": ...}`)
 and falls back to keyword detection for non-JSON responses.
 """
@@ -58,7 +58,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from osprey_hook_log import get_hook_input, load_hook_config, log_hook
 
 # Map OSPREY error_type values to short human-readable classes.
-# Matches the taxonomy in .claude/rules/error-handling.md.
+# Matches the error classes of the `diagnose` skill.
 #
 # Every error_type an MCP tool can emit has to be a key here: a value that is
 # not falls through to "Internal" — "report verbatim, have an operator check
@@ -102,6 +102,9 @@ ERROR_CLASS_MAP = {
     # environment did not come up, or did not answer a pause in time.
     "manager_unreachable": "Connection",
     "environment_unavailable": "Connection",
+    # The manager did not answer an add and the queue could not be read after
+    # it: the item may be queued, so the agent reads the queue before adding.
+    "enqueue_outcome_unknown": "Connection",
     # The bridge could not read its plan registry; the next add can succeed.
     "plan_registry_unreadable": "Connection",
     "abort_pause_timeout": "Connection",
@@ -174,6 +177,8 @@ ERROR_CLASS_MAP = {
     "no_draft": "Data",
     "unknown_plan": "Data",
     "unknown_run": "Data",
+    # The run is known and recorded nothing: report its status and error.
+    "no_run_data": "Data",
     "unknown_session_plan": "Data",
     "window_not_found": "Data",
     # The bridge answered: it has no source file for that plan name.
@@ -216,6 +221,9 @@ ERROR_CLASS_MAP = {
     "browse_only_connector": "Safety",
     "unsupported_connector": "Safety",
     "not_supported": "Safety",
+    # A container image leaves its render root-owned: a setting changes in the
+    # deployment's own files and a rebuild, never through another tool.
+    "container_render": "Safety",
     # The session's target has no archive here: the deployment's archive holds
     # other machines' past, and showing it would answer from the wrong machine.
     "no_archive": "Safety",
@@ -337,10 +345,7 @@ def main():
     guidance = (
         f"ERROR DETECTED [{error_class}]: {error_message}\n"
         f"{app_line}\n"
-        "Follow the error-handling protocol (.claude/rules/error-handling.md):\n"
-        "- Report the error clearly to the user with actionable next steps.\n"
-        "- Do NOT debug infrastructure, write mock data, or work around the failure.\n"
-        "- Do NOT retry unless the error explicitly indicates a transient condition."
+        "In the main session open the `diagnose` skill; otherwise follow the error protocol."
     )
 
     log_hook("error-guidance", hook_input, status="error", detail=f"class={error_class}")

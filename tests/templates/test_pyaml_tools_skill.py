@@ -1,7 +1,8 @@
 """The ``pyaml-tools`` skill and the prompt's measurement section follow the pyAML view.
 
 Both render from the build's agent facts: the skill lists each model's view at
-its fixed path ``data/pyaml/<model>/configuration.yaml``, sends every
+its path from the deployment root, ``build/data/pyaml/<model>/configuration.yaml``,
+sends every
 measurement through ``pyaml_measure``, keeps ``execute`` for reads on
 ``sr.design`` and ``sr.live``, and says a single-pass model has no design
 simulator. Its kinds, each kind's step keys and which kinds take
@@ -17,12 +18,16 @@ from typing import Any
 
 import pytest
 import yaml
+from tests._skill_text import skill_template
 
+from osprey.agent_runner.build_artifacts.catalog import BuildArtifactCatalog, instruction_pieces
+from osprey.cli.templates.claude_code import _pyaml_dir, compose_pieces
 from osprey.cli.templates.manager import TemplateManager
 from osprey.utils.workspace import TIERS_DIRNAME
 
 SKILL = "claude_code/claude/skills/pyaml-tools/SKILL.md.j2"
-PROMPT = "claude_code/CLAUDE.md.j2"
+# The main session's pointer at the skill.
+PROMPT = "measurements"
 PRESETS = Path(__file__).resolve().parents[2] / "src" / "osprey" / "profiles" / "presets"
 
 
@@ -56,25 +61,28 @@ def _facts(**models: str | None) -> dict[str, Any]:
             for name in models
         },
         "models": [
-            {"name": name, "engine": "pyat", "served": True, "solve": solve}
+            {"name": name, "engine": "pyat", "simulated": True, "solve": solve}
             for name, solve in models.items()
         ],
     }
 
 
 def _skill(view: bool, **models: str | None) -> str:
-    template = TemplateManager().jinja_env.get_template(SKILL)
-    return template.render(pyaml_view_present=view, facility_facts=_facts(**models))
+    template = skill_template(TemplateManager().jinja_env, SKILL)
+    return template.render(
+        pyaml_view_present=view,
+        enabled_servers={"python"},
+        facility_facts=_facts(**models),
+        pyaml_dir=_pyaml_dir(),
+    )
 
 
 def _prompt(view: bool, servers: set[str]) -> str:
-    template = TemplateManager().jinja_env.get_template(PROMPT)
-    return template.render(
-        pyaml_view_present=view,
-        enabled_servers=servers,
-        agents=[],
-        agent_data_root="var/agent_data",
-    )
+    ctx = {"pyaml_view_present": view, "enabled_servers": servers}
+    pieces = instruction_pieces()
+    pointer = pieces.get(PROMPT)
+    placed = [pointer] if pieces.holds(pointer, ctx) else []
+    return compose_pieces(TemplateManager().jinja_env, placed, ctx)
 
 
 def _flat(text: str) -> str:
@@ -87,11 +95,12 @@ def rendered() -> str:
 
 
 def test_the_skill_names_each_view_at_its_fixed_path(rendered: str):
-    assert "- `SR`: `data/pyaml/SR/configuration.yaml`\n" in rendered
+    assert "- `SR`: `build/data/pyaml/SR/configuration.yaml`\n" in rendered
     assert (
-        "- `LINE`: `data/pyaml/LINE/configuration.yaml` (single pass: no design simulator)\n"
+        "- `LINE`: `build/data/pyaml/LINE/configuration.yaml` (single pass: no design simulator)\n"
         in (rendered)
     )
+    assert 'Accelerator.load("build/data/pyaml/<model>/configuration.yaml")' in rendered
 
 
 def test_the_skill_has_its_frontmatter(rendered: str):
@@ -138,18 +147,15 @@ def test_the_kinds_and_their_arguments_are_the_facts_kind_blocks(rendered: str):
 
 
 def test_a_render_whose_kinds_take_no_correctors_names_no_correctors():
-    only_trm = (
-        TemplateManager()
-        .jinja_env.get_template(SKILL)
-        .render(
-            pyaml_view_present=True,
-            facility_facts={
-                "measurement_models": {
-                    "SR": {"path": "p", "sha256": "0", "kinds": {"trm": KINDS["SR"]["trm"]}}
-                },
-                "models": [],
+    only_trm = skill_template(TemplateManager().jinja_env, SKILL).render(
+        pyaml_view_present=True,
+        enabled_servers={"python"},
+        facility_facts={
+            "measurement_models": {
+                "SR": {"path": "p", "sha256": "0", "kinds": {"trm": KINDS["SR"]["trm"]}}
             },
-        )
+            "models": [],
+        },
     )
 
     assert "`correctors`:" not in only_trm
@@ -166,13 +172,20 @@ def test_without_a_view_the_skill_renders_empty():
 
 
 def test_the_prompt_section_follows_the_view_and_the_python_server():
-    section = "## Measurements"
+    section = "open the `pyaml-tools` skill"
     shown = _prompt(True, {"python"})
     assert section in shown
     assert "`mcp__python__pyaml_measure`" in shown
-    assert "`mcp__python__model_response_matrix`" in shown
+    assert "never by stepping setpoints through `mcp__python__execute`" in shown
     assert section not in _prompt(False, {"python"})
     assert section not in _prompt(True, set())
+    # The skill carries what the pointer leaves out.
+    assert "`mcp__python__model_response_matrix(model, correctors)`" in _skill(True, SR="periodic")
+    assert "measurements" in {
+        a.canonical_name.removeprefix("rules/")
+        for a in BuildArtifactCatalog.default().all_artifacts()
+        if "skills/pyaml-tools" in a.requires
+    }
 
 
 def test_the_control_room_preset_installs_the_skill_and_sandboxless_renders_drop_it():

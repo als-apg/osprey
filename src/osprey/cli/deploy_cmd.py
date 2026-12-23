@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, NoReturn
 import click
 
 from osprey.cli import output
+from osprey.cli.precondition_refusal import render_precondition_refusal
 from osprey.cli.styles import Styles, console
 from osprey.deployment.errors import DeploymentPreconditionError, DeployStepFailedError
 from osprey_connectors.config import load_project_config
@@ -144,26 +145,13 @@ def _abort_unmet_precondition(
     nothing_done: str | None = None,
     mark: bool = True,
 ) -> NoReturn:
-    """Render an unmet deploy precondition: what is not true, then the one fix.
+    """Render an unmet deploy precondition, then stop.
 
-    Every :class:`~osprey.deployment.errors.DeploymentPreconditionError` carries
-    the same three fields, so ONE renderer serves all of them: no verb
-    hand-writes a per-error string, and a new precondition needs no new handler
-    here. The fields land on :func:`_abort`'s three in order, which is why the
-    error type was given them.
-
-    Args:
-        exc: The refusal, carrying ``summary``/``reason``/``remedy``.
-        nothing_done: What is unchanged as a result ("Nothing was started."),
-            for the verbs that act. ``None`` for the read-only verbs, which
-            changed nothing whether they refused or not.
-        mark: ``False`` where the refusal left through an open phase, whose ``✗``
-            is already the run's one failure marker. Decided by the CALLER, not
-            here: this same renderer serves the read-only verbs, which refuse
-            outside any phase and so have no marker to continue.
+    The shape is :func:`~osprey.cli.precondition_refusal.render_precondition_refusal`'s,
+    whose arguments these are; the ``click.Abort`` is what ends the run.
     """
-    cause = exc.reason if nothing_done is None else f"{exc.reason}\n{nothing_done}"
-    _abort(exc.summary, cause, exc.remedy, mark=mark)
+    render_precondition_refusal(exc, nothing_done=nothing_done, mark=mark)
+    raise click.Abort()
 
 
 def _end_on_failed_step(failure: DeployStepFailedError) -> NoReturn:
@@ -237,6 +225,9 @@ def gate_start_from_build(
     * ``NO_BUILD`` — refuse. ``--as-built`` is NOT an escape here and saying so
       is the point: there is no build to start as-built. ``--build`` is, because
       it makes one.
+    * ``NO_PROTECTED_PATHS`` — refuse, naming ``osprey build``; ``--as-built``
+      starts the stack anyway, and the warning says the python executor
+      refuses agent code until the next build.
 
     Version skew warns on every outcome and blocks none: a framework upgrade
     must not stand between an operator and the stack they already have.
@@ -257,6 +248,7 @@ def gate_start_from_build(
         click.UsageError: When both flags were passed.
     """
     from osprey.deployment.staleness import DriftState, check_drift
+    from osprey.utils.workspace import NO_PROTECTED_PATHS_CONSEQUENCE
 
     if chain_build and as_built:
         raise click.UsageError(
@@ -296,13 +288,19 @@ def gate_start_from_build(
         # is established, and saying so is the warning. On UNRESOLVABLE nothing
         # is known either way — the build may match the profile perfectly — and
         # claiming a mismatch there would be inventing a finding out of a failed
-        # comparison.
-        consequence = (
-            "The running stack will not match profile.yml until the next `osprey build`."
-            if report.state is DriftState.DRIFT
-            else "Whether the running stack matches profile.yml is unknown, and stays "
-            "unknown until the comparison can be made."
-        )
+        # comparison. A render without the protected-path list starts, and its
+        # message already names what that costs; the rest of the stack is fine.
+        if report.state is DriftState.DRIFT:
+            consequence = (
+                "The running stack will not match profile.yml until the next `osprey build`."
+            )
+        elif report.state is DriftState.NO_PROTECTED_PATHS:
+            consequence = "Every other service starts as rendered."
+        else:
+            consequence = (
+                "Whether the running stack matches profile.yml is unknown, and stays "
+                "unknown until the comparison can be made."
+            )
         output.warn(
             "Starting build/ as it was rendered (--as-built)", f"{report.message} {consequence}"
         )
@@ -312,11 +310,14 @@ def gate_start_from_build(
     # and they are not interchangeable. Naming one of them as *the* remedy
     # would be a recommendation this verb cannot honestly make, so both are
     # spelled in the cause as an aligned block and the operator picks.
+    if report.state is DriftState.NO_PROTECTED_PATHS:
+        as_built_line = f"start build/ as it was rendered; {NO_PROTECTED_PATHS_CONSEQUENCE}"
+    else:
+        as_built_line = "start build/ as it was rendered, leaving the change unbuilt"
     _abort(
         report.message,
         f"osprey {verb} --build      re-render build/ from profile.yml, then start it\n"
-        f"osprey {verb} --as-built   start build/ as it was rendered, leaving the "
-        f"change unbuilt\n"
+        f"osprey {verb} --as-built   {as_built_line}\n"
         "Nothing was started.",
     )
 
@@ -681,12 +682,14 @@ def up_verb(
       $ osprey up --build --dev
     """
     from osprey.cli.main import lifecycle_reporter
-    from osprey.cli.repo_resolver import find_repo_root
     from osprey.cli.summary_card import owns_summary_card, print_summary_card
     from osprey.deployment.container_lifecycle import up_as_built
     from osprey.deployment.container_ownership import ForeignCheckoutError
+    from osprey.repo_retired import deployment_root
 
-    repo_root = find_repo_root(repo)
+    # Before anything starts, stops, renders or mints: a repo holding anything
+    # at a retired path is refused at the verb's entry, `--as-built` included.
+    repo_root = deployment_root(repo)
     # Asked before the reporter is installed, so a start chained from `init --up`
     # leaves the card to the verb that owns the run (see `owns_summary_card`).
     owns_card = owns_summary_card()
@@ -936,12 +939,13 @@ def restart_verb(
       $ osprey restart --as-built -d
     """
     from osprey.cli.main import lifecycle_reporter
-    from osprey.cli.repo_resolver import find_repo_root
     from osprey.cli.summary_card import owns_summary_card, print_summary_card
     from osprey.deployment.container_lifecycle import restart_deployment
     from osprey.deployment.container_ownership import ForeignCheckoutError
+    from osprey.repo_retired import deployment_root
 
-    repo_root = find_repo_root(repo)
+    # Before anything stops, renders or mints, as `osprey up` refuses.
+    repo_root = deployment_root(repo)
     owns_card = owns_summary_card()
     with lifecycle_reporter() as reporter:
         gate_start_from_build(

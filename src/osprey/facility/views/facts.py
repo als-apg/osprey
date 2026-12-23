@@ -2,11 +2,11 @@
 
 Written to ``<render>/data/``::
 
-    facility_facts.json   {schema: osprey.facility.facility_facts/3, identity,
+    facility_facts.json   {schema: osprey.facility.facility_facts/4, identity,
                            place_levels, hierarchy_levels, places,
                            unplaced_devices, device_classes, vocabulary, models,
-                           measurement_models, measurement_kinds,
-                           channel_count, snapshot}
+                           served_quantities, measurement_models,
+                           measurement_kinds, channel_count, snapshot}
     facility_facts.md     the same facts as one page, rendered once from
                           ``_facility_facts.md.j2``
 
@@ -26,9 +26,27 @@ facility-added class: ``count`` devices, the ``aliases`` the vocabulary and
 sorted ids of the groups holding one of its devices. ``vocabulary`` counts the
 channels by role and by signal, with each signal's description from the
 document's signal-role table, the setpoints paired with a readback and the
-channels that carry no signal.
-``models`` lists every model with its ``engine``, whether the render serves it
-and its engine's ``solve`` setting. ``measurement_models`` holds one record per
+channels that carry no signal; each channel is counted as its wiring record
+states it, so a further address counts with its record's signal and pair.
+``models`` lists every model with its ``engine``, whether the render serves it,
+its engine's ``solve`` setting as authored and ``periodic``, whether its path
+closes as the build's deck preparation gives it (``null`` for a model with no
+deck, ``texture`` among them). ``served_quantities`` maps each served model
+whose ``periodic`` is false to the quantities its wiring serves, one entry per
+monitor or output record whose binding words name one, sorted by address:
+``{quantity, address, s, s_source, accepted}``. ``quantity`` is one of ``s``,
+``energy``, ``size_x``, ``size_y``, ``size_z`` (the model's waveforms along
+the line) or ``bpm_x``, ``bpm_y``, ``bpm_phase``, ``bpm_phase_advance`` (one
+monitor's reading); ``address`` is the wiring record's ``address``. A monitor
+entry's ``s`` is the built ``s`` of the device its channel is on and its
+``s_source`` is ``null``; a waveform entry's ``s`` is ``null`` and its
+``s_source`` is the address of the model's ``s`` waveform, the one that reads
+the s each sample sits at (``null`` when the model wires none, the ``s``
+waveform itself naming its own address). ``accepted`` is false only for
+``bpm_phase``: an absolute arrival phase is not taken as a measured quantity,
+the phase advance is. A binding whose words name no quantity is left out,
+texture and a model whose path closes have no record, and a render serving no
+such model has ``{}``. ``measurement_models`` holds one record per
 pyAML view the render carries, ``{path, sha256, files, kinds, names,
 instruments, rf}``: the configuration's path under the render and its digest,
 the digest of each other file of the view by its name in the view's directory,
@@ -64,6 +82,7 @@ from typing import Any
 
 from osprey.facility.views import ViewInputs, view_bytes
 from osprey.facility.views.channel_finder import hierarchy_levels
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_facility import DEFAULT_ROLE, TEXTURE
 from osprey_facility.records import FacilityRecords
 
@@ -92,7 +111,7 @@ FACTS_FILE = "facility_facts.json"
 PYAML_DIR = "pyaml"
 CONFIGURATION_FILE = "configuration.yaml"
 FACTS_PAGE = "facility_facts.md"
-FACTS_SCHEMA = "osprey.facility.facility_facts/3"
+FACTS_SCHEMA = "osprey.facility.facility_facts/4"
 
 #: The class a classless device is counted under.
 NO_CLASS = "-"
@@ -284,10 +303,12 @@ def _vocabulary(records: FacilityRecords) -> dict[str, Any]:
     roles: dict[str, int] = defaultdict(int)
     signals: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     paired = unsigned = 0
-    for channel in records.of_kind("channel"):
+    for row in records.of_kind("channel"):
+        channel = records.channel(str(row["id"])) or row
         role = str(channel.get("role") or DEFAULT_ROLE)
         roles[role] += 1
-        if role == "setpoint" and channel.get("pair") not in (None, channel["id"]):
+        own = records.record_address(str(row["id"]))
+        if role == "setpoint" and channel.get("pair") not in (None, own):
             paired += 1
         signal = channel.get("signal")
         if signal is None:
@@ -318,11 +339,81 @@ def _models(records: FacilityRecords, served: list[str]) -> list[dict[str, Any]]
             {
                 "name": str(model["name"]),
                 "engine": engine,
-                "served": model["name"] in served,
+                "simulated": model["name"] in served,
                 "solve": settings.get("solve"),
+                "periodic": model.get("periodic"),
             }
         )
     return models
+
+
+#: The served quantity a wiring record names, read off its binding: the
+#: record's computed ``engine_role`` and its ``engine`` block's ``attribute``
+#: and ``axis`` words. The keys are the binding words alone, never an engine's
+#: name, so any engine whose bindings use these words serves these quantities;
+#: the monitor ``axis: x|y`` words are the ones every engine's beam-position
+#: bindings use. A record whose words are not a key here serves no quantity.
+_SERVED_QUANTITY: dict[tuple[str, str | None, str | None], str] = {
+    ("output", "s", None): "s",
+    ("output", "energy", None): "energy",
+    ("output", "size", "x"): "size_x",
+    ("output", "size", "y"): "size_y",
+    ("output", "size", "z"): "size_z",
+    ("monitor", None, "x"): "bpm_x",
+    ("monitor", None, "y"): "bpm_y",
+    ("monitor", None, "phase"): "bpm_phase",
+    ("monitor", None, "phase_advance"): "bpm_phase_advance",
+}
+
+#: The served quantities not taken as measured: an absolute arrival phase.
+_NOT_ACCEPTED = frozenset({"bpm_phase"})
+
+
+def _binding_quantity(wiring: Mapping[str, Any]) -> str | None:
+    words = wiring.get("engine") or {}
+    if not isinstance(words, Mapping):
+        return None
+    key = (str(wiring.get("engine_role")), words.get("attribute"), words.get("axis"))
+    return _SERVED_QUANTITY.get(key)
+
+
+def _device_s(records: FacilityRecords, address: str) -> Any:
+    channel = records.channel(address) or {}
+    device_id = (channel.get("on") or {}).get("device")
+    device = None if device_id is None else records.record("device", str(device_id))
+    return None if device is None else device.get("s")
+
+
+def _served_quantities(
+    records: FacilityRecords, served: list[str]
+) -> dict[str, list[dict[str, Any]]]:
+    record: dict[str, list[dict[str, Any]]] = {}
+    for model in records.of_kind("model"):
+        name = str(model["name"])
+        if name not in served or model.get("periodic") is not False:
+            continue
+        wiring = model.get("wiring")
+        named = sorted(
+            (
+                (str(entry["address"]), quantity)
+                for entry in wired_channels(wiring if isinstance(wiring, list) else ())
+                if entry.get("address") is not None
+                and not entry.get("mixed")
+                and (quantity := _binding_quantity(entry)) is not None
+            ),
+        )
+        s_source = next((address for address, quantity in named if quantity == "s"), None)
+        record[name] = [
+            {
+                "quantity": quantity,
+                "address": address,
+                "s": _device_s(records, address) if quantity.startswith("bpm_") else None,
+                "s_source": None if quantity.startswith("bpm_") else s_source,
+                "accepted": quantity not in _NOT_ACCEPTED,
+            }
+            for address, quantity in named
+        ]
+    return record
 
 
 def facts_document(
@@ -356,6 +447,7 @@ def facts_document(
         "device_classes": _device_classes(records),
         "vocabulary": _vocabulary(records),
         "models": _models(records, served),
+        "served_quantities": _served_quantities(records, served),
         "measurement_models": dict(measurement_models or {}),
         "measurement_kinds": dict(measurement_kinds or {}),
         "channel_count": len(records.of_kind("channel")),
@@ -387,7 +479,10 @@ def zero_source_facts(identity: Mapping[str, Any]) -> dict[str, Any]:
             "unsigned_channels": 0,
             "signals": {},
         },
-        "models": [{"name": TEXTURE, "engine": TEXTURE, "served": True, "solve": None}],
+        "models": [
+            {"name": TEXTURE, "engine": TEXTURE, "simulated": True, "solve": None, "periodic": None}
+        ],
+        "served_quantities": {},
         "measurement_models": {},
         "measurement_kinds": {},
         "channel_count": 0,

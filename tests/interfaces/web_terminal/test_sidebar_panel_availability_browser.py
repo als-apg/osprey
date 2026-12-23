@@ -1,12 +1,13 @@
 """Browser test: the sidebar reads a panel's routes exactly while the panel is served.
 
 A panel can be enabled with nothing behind it, and the hub's proxy answers 404
-for such a panel. So the shell may not ask: no list, stream or health read
-reaches ``/panel/artifacts`` or ``/panel/system-health`` until the panel's config
-endpoint names a url, and they stop when it no longer does. Each case runs the
-real hub and proxy; a served panel is a small backend that answers the routes the
-sidebar reads. A restarted hub is two things here: what the hub publishes
-changes, and the page's event stream reopens.
+for such a panel. So the shell may not ask: no list or stream read reaches
+``/panel/artifacts`` until the panel's config endpoint names a url, and they
+stop when it no longer does. The sidebar does not read the service checks of
+``/panel/system-health``, served or not. Each case runs the real hub and proxy;
+a served panel is a small backend that answers the routes the sidebar reads. A
+restarted hub is two things here: what the hub publishes changes, and the
+page's event stream reopens.
 
 Run:
     uv run pytest tests/interfaces/web_terminal/test_sidebar_panel_availability_browser.py \
@@ -47,7 +48,6 @@ _BOTH = frozenset({"artifacts", "system-health"})
 _TITLE = "Orbit report"
 _TREE = "#sidebar-session-tree"
 _ROW = f"{_TREE} .osprey-list-row:has-text('{_TITLE}')"
-_DOT = "#sidebar-target-health"
 
 #: Keeps the page's EventSources reachable, so a test can drop one the way a
 #: restarting hub does. The wrapper in api.js then reconnects it for real.
@@ -88,10 +88,6 @@ def _companion() -> FastAPI:
     @app.get("/health")
     async def health():
         return {"status": "ok"}
-
-    @app.get("/checks")
-    async def checks():
-        return {"results": [{"status": "ok"}], "interval_s": 5}
 
     @app.post("/api/artifacts/session-list")
     async def session_list():
@@ -162,7 +158,7 @@ def _reopen_stream(page: Page) -> None:
 
 def _sidebar_routes(asked: list[str]) -> list[str]:
     """The recorded requests to the routes the sidebar reads (not a health poll of the rail)."""
-    return [url for url in asked if "/api/" in url or url.endswith("/checks")]
+    return [url for url in asked if "/api/" in url]
 
 
 @pytest.mark.parametrize(
@@ -171,19 +167,18 @@ def _sidebar_routes(asked: list[str]) -> list[str]:
     ids=["enabled-not-launched", "not-enabled"],
 )
 def test_an_unserved_panel_is_never_asked(tmp_path, chromium_browser, enabled):
-    """Nothing reaches either panel's routes, and the dot stays hidden."""
+    """Nothing reaches either panel's routes."""
     with live_chat_server(tmp_path, enabled_panels=enabled) as (base_url, _app):
         page, asked = _open(chromium_browser, base_url)
         page.wait_for_timeout(_QUIET_MS)
 
         assert asked == [], f"the page asked a panel that is not served: {asked}"
-        expect(page.locator(_DOT)).to_be_hidden()
         expect(page.locator(_ROW)).to_have_count(0)
         page.context.close()
 
 
 def test_a_served_panel_works_as_ever(tmp_path, chromium_browser):
-    """Served from the start: the lists fill, the stream opens and the dot reads."""
+    """Served from the start: the lists fill and the stream opens; the checks are not read."""
     with (
         run_app_server(_companion()) as companion,
         live_chat_server(
@@ -196,12 +191,11 @@ def test_a_served_panel_works_as_ever(tmp_path, chromium_browser):
         _group_by_activity(page)
 
         expect(page.locator(_ROW)).to_be_visible(timeout=10_000)
-        expect(page.locator(_DOT)).to_have_attribute(
-            "aria-label", "Service health: ok", timeout=10_000
-        )
         routes = _sidebar_routes(asked)
-        for route in ("/api/artifacts/session-list", "/api/focus", "/api/events", "/checks"):
+        for route in ("/api/artifacts/session-list", "/api/focus", "/api/events"):
             assert any(route in url for url in routes), f"never read {route}: {routes}"
+        # The rail polls a served panel's /health; the service checks belong to the panel.
+        assert not any(url.endswith("/checks") for url in asked), f"read the checks: {asked}"
         page.context.close()
 
 
@@ -222,9 +216,6 @@ def test_a_panel_appearing_and_leaving_is_followed_without_a_reload(tmp_path, ch
         _reopen_stream(page)
 
         expect(page.locator(_ROW)).to_be_visible(timeout=20_000)
-        expect(page.locator(_DOT)).to_have_attribute(
-            "aria-label", "Service health: ok", timeout=20_000
-        )
         assert any("/api/events" in url for url in asked), f"no stream opened: {asked}"
 
         app.state.artifact_server_url = None
@@ -232,7 +223,6 @@ def test_a_panel_appearing_and_leaving_is_followed_without_a_reload(tmp_path, ch
         _reopen_stream(page)
 
         expect(page.locator(_ROW)).to_have_count(0, timeout=20_000)
-        expect(page.locator(_DOT)).to_be_hidden()
 
         # Let what was in flight land, then nothing may be asked any more.
         page.wait_for_timeout(1_000)

@@ -1,0 +1,161 @@
+{
+ "record": "osprey-mml-record/1",
+ "value": {
+  "class": "struct",
+  "elements": [
+   [
+    {
+     "class": "double",
+     "data": [
+      "3ff0000000000000"
+     ],
+     "size": [
+      1,
+      1
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "caught"
+     ],
+     "size": [
+      1,
+      6
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "<copy>/machine/obs_hang.m:4"
+     ],
+     "size": [
+      1,
+      27
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "<copy>/machine/obs_hang.m:4"
+     ],
+     "size": [
+      1,
+      27
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "<copy>/machine/obs_hang.m:3"
+     ],
+     "size": [
+      1,
+      27
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "copy"
+     ],
+     "size": [
+      1,
+      4
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "obs:before"
+     ],
+     "size": [
+      1,
+      10
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "before the hang"
+     ],
+     "size": [
+      1,
+      15
+     ]
+    },
+    {
+     "class": "cell",
+     "data": [
+      {
+       "class": "char",
+       "rows": [
+        "<copy>/machine/obs_hang.m:4"
+       ],
+       "size": [
+        1,
+        27
+       ]
+      },
+      {
+       "class": "char",
+       "rows": [
+        "<harness>/osprey/packages/osprey-facility/src/osprey_facility/layers/mml/matlab/observe/mml_observe_entry.m:26"
+       ],
+       "size": [
+        1,
+        110
+       ]
+      }
+     ],
+     "size": [
+      1,
+      2
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [],
+     "size": [
+      0,
+      0
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [],
+     "size": [
+      0,
+      0
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [],
+     "size": [
+      0,
+      0
+     ]
+    }
+   ]
+  ],
+  "fields": [
+   "n",
+   "kind",
+   "site",
+   "catch",
+   "handler",
+   "class",
+   "identifier",
+   "message",
+   "stack",
+   "breakpoint",
+   "recorder",
+   "recorder_error"
+  ],
+  "size": [
+   1,
+   1
+  ]
+ }
+}

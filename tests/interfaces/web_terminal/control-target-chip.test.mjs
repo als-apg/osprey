@@ -26,7 +26,7 @@
  * - a switch is done when every live controls server reports the generation
  *   the POST answered with — not when the record's terminus turns up;
  * - the full state matrix reaches the DOM as data attributes and words: three
- *   kinds (real / rehearsal / simulator, GET's `machine_kind`) × three states
+ *   kinds (real / rehearsal / virtual, GET's `target_kind`) × three states
  *   (on / off / locked, derived from `switch` and `write_allowed`). Not one
  *   colour is decided here — the stylesheet owns the map, so the attributes
  *   ARE the contract;
@@ -64,7 +64,7 @@ let chipModule;
 /* ---- roster fixtures ---------------------------------------------------- */
 
 /**
- * The three machine kinds, in the shape the route publishes them. `machine_kind`
+ * The three machine kinds, in the shape the route publishes them. `target_kind`
  * is the write verdict's kind (C-KIND), which is also the CSS value these
  * tests read.
  */
@@ -73,25 +73,22 @@ const KINDS = {
     target: 'live',
     label: 'Live — writes move hardware',
     short_label: 'LIVE',
-    machine_kind: 'real',
+    target_kind: 'real',
     endpoint: 'gw.example.org:5064',
-    real_machine: true,
   },
   standin: {
     target: 'standin',
     label: 'Rehearsal — nothing moves',
-    short_label: 'STAND-IN',
-    machine_kind: 'rehearsal',
+    short_label: 'REHEARSAL',
+    target_kind: 'rehearsal',
     endpoint: '127.0.0.1:10090',
-    real_machine: true,
   },
   va: {
     target: 'va',
-    label: 'Simulator — nothing moves',
+    label: 'Virtual — nothing moves',
     short_label: 'VIRTUAL',
-    machine_kind: 'simulator',
+    target_kind: 'virtual',
     endpoint: '127.0.0.1:10064',
-    real_machine: false,
   },
 };
 
@@ -416,7 +413,7 @@ describe('targetReading', () => {
     const NAMED = {
       live: ['Live', 'real'],
       standin: ['Rehearsal', 'rehearsal'],
-      va: ['Simulator', 'simulator'],
+      va: ['Virtual', 'virtual'],
     };
     for (const [kindName, kind] of Object.entries(KINDS)) {
       for (const [stateName, state] of Object.entries(STATES)) {
@@ -470,10 +467,10 @@ describe('targetReading', () => {
 
 describe('state matrix', () => {
   /** @type {Record<string, string>} */
-  const KIND_ATTR = { live: 'real', standin: 'rehearsal', va: 'simulator' };
+  const KIND_ATTR = { live: 'real', standin: 'rehearsal', va: 'virtual' };
   /** The consequence word each kind renders when no display_name is configured. */
   /** @type {Record<string, string>} */
-  const WORDS = { live: 'Live', standin: 'Rehearsal', va: 'Simulator' };
+  const WORDS = { live: 'Live', standin: 'Rehearsal', va: 'Virtual' };
   /** @type {Record<string, string>} */
   const PHRASES = {
     asked: 'writes asked',
@@ -544,18 +541,18 @@ describe('state matrix', () => {
     // rehearsal.
     await boot(
       viewOf({
-        targets: [rowOf({ ...KINDS.standin, machine_kind: 'real', active: true })],
+        targets: [rowOf({ ...KINDS.standin, target_kind: 'real', active: true })],
       })
     );
     expect(chipEl()?.dataset.targetKind).toBe('real');
     expect(shortText()).toBe('Live');
   });
 
-  test('a row with no machine_kind falls back to the loud answer, whatever its label', async () => {
+  test('a row with no target_kind falls back to the loud answer, whatever its label', async () => {
     for (const shape of [
-      { ...KINDS.standin, machine_kind: undefined },
-      { ...KINDS.va, machine_kind: undefined },
-      { ...KINDS.live, machine_kind: 'live' },
+      { ...KINDS.standin, target_kind: undefined },
+      { ...KINDS.va, target_kind: undefined },
+      { ...KINDS.live, target_kind: 'live' },
     ]) {
       served = viewOf({ targets: [rowOf({ ...shape, active: true })] });
       if (chipModule.getState()) await chipModule.refetch();
@@ -675,8 +672,8 @@ describe('active row', () => {
         ],
       })
     );
-    expect(shortText()).toBe('Simulator');
-    expect(chipEl()?.dataset.targetKind).toBe('simulator');
+    expect(shortText()).toBe('Virtual');
+    expect(chipEl()?.dataset.targetKind).toBe('virtual');
   });
 
   test('falls back to the baseline row when no row is marked active', async () => {
@@ -1418,7 +1415,7 @@ describe('postSwitch', () => {
 describe('activeKind', () => {
   /** The CSS values the chip keys on, one per machine kind. */
   /** @type {Record<string, string>} */
-  const ATTR = { live: 'real', standin: 'rehearsal', va: 'simulator' };
+  const ATTR = { live: 'real', standin: 'rehearsal', va: 'virtual' };
 
   test('answers null before anything has been read', () => {
     expect(chipModule.activeKind()).toBeNull();

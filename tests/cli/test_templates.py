@@ -83,7 +83,7 @@ class TestTemplateManager:
         )
 
         data = project_dir / "data"
-        assert not (data / "facility" / "benchmarks" / "cross_paradigm").exists()
+        assert not (data / "facility" / "benchmarks" / "channel_finder").exists()
         assert not (data / "raw").exists()
         for paradigm in VALID_CHANNEL_FINDER_MODES:
             assert not (data / "channel_databases" / f"{paradigm}.json").exists()
@@ -340,7 +340,6 @@ class TestTemplateManifest:
         profile = yaml.safe_load(profile_text)
 
         assert "hooks" in profile
-        assert "rules" in profile
         assert "skills" in profile
         assert "agents" in profile
         assert "output_styles" in profile
@@ -449,6 +448,7 @@ class TestTemplateManifest:
             "osprey_limits.py",
             "osprey_memory_guard.py",
             "osprey_notebook_update.py",
+            "osprey_notes_entries.py",
             "osprey_panels_context.py",
             "osprey_plan_mode.py",
             "osprey_prompt_render.py",

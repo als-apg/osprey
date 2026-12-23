@@ -12,7 +12,8 @@ are handed ``cfg.core``, so nothing Google-specific can leak into them.
 neutral name to :meth:`CoreConfig.from_env` **unprefixed** — a deployment sets
 ``POLL_BUDGET``/``DEDUP_PATH``/``DISPATCH_TRIGGER``, not ``GCHAT_``-prefixed
 spellings of them, so the two adapters read one set of names for the settings
-they genuinely share. ``GCHAT_MENTIONS`` is optional and defaults on.
+they genuinely share. ``GCHAT_MENTIONS`` and ``GCHAT_PROGRESS_CARD`` are optional
+and default on.
 
 Two values deliberately have **no code default**:
 
@@ -97,6 +98,12 @@ class GoogleChatBridgeConfig:
     told to name people instead. Set from the build profile's
     ``gchat_bridge.mentions``, rendered as ``GCHAT_MENTIONS``."""
 
+    progress_card: bool = True
+    """Whether the ack becomes a card that shows what the run is doing until the
+    answer arrives. On by default. Off, the ack stays the one line it was posted as.
+    Set from the build profile's ``gchat_bridge.progress_card``, rendered as
+    ``GCHAT_PROGRESS_CARD``."""
+
     core: CoreConfig = field(default_factory=CoreConfig)
     """The channel-neutral half, handed to the engine's collaborators as-is."""
 
@@ -141,6 +148,7 @@ class GoogleChatBridgeConfig:
             gcs_project=e.get("GCS_PROJECT", ""),
             version_tag=e.get("APP_VERSION_DISPLAY", ""),
             mentions=env_flag(e.get("GCHAT_MENTIONS"), True),
+            progress_card=env_flag(e.get("GCHAT_PROGRESS_CARD"), True),
             core=CoreConfig.from_env(e),
         )
 

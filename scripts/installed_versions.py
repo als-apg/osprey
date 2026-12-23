@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import importlib.util
 import re
-import subprocess
 import sys
 import tomllib
 from importlib.metadata import PackageNotFoundError, version
@@ -27,7 +26,7 @@ from pathlib import Path
 from types import ModuleType
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-CONNECTORS_VERSION = REPO_ROOT / "scripts" / "va" / "connectors_version.py"
+MEMBER_VERSION = REPO_ROOT / "scripts" / "va" / "member_version.py"
 
 #: The release and pre-release of a normalized version.
 _STREAM_RE = re.compile(r"\d+(?:\.\d+)*(?:(?:a|b|rc)\d+)?")
@@ -35,9 +34,9 @@ _STREAM_RE = re.compile(r"\d+(?:\.\d+)*(?:(?:a|b|rc)\d+)?")
 
 def _load_describe_reader() -> ModuleType:
     """The describe reader, loaded by path: scripts/ is not a package."""
-    spec = importlib.util.spec_from_file_location("connectors_version", CONNECTORS_VERSION)
+    spec = importlib.util.spec_from_file_location("member_version", MEMBER_VERSION)
     if spec is None or spec.loader is None:
-        raise ImportError(f"cannot load {CONNECTORS_VERSION}")
+        raise ImportError(f"cannot load {MEMBER_VERSION}")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -50,23 +49,6 @@ def _stream(version_text: str) -> str:
     """The part of *version_text* a tag sets."""
     match = _STREAM_RE.match(version_text)
     return match.group() if match else version_text
-
-
-def _described(pyproject: Path, root: Path) -> str | None:
-    """The version the tree at *root* describes for the package at *pyproject*.
-
-    Every stream's tag ends ``v<calendar>``, so the prefix is the tag up to its last ``v``.
-    """
-    try:
-        command = _reader.describe_command(pyproject)
-    except KeyError:
-        return None
-    done = subprocess.run(["git", "-C", str(root), *command[1:]], capture_output=True, text=True)
-    if done.returncode != 0:
-        return None
-    described = done.stdout.strip()
-    prefix, v, _rest = described.rpartition("v")
-    return _reader.version_from_describe(described, prefix=prefix + v)
 
 
 def _pyprojects(root: Path) -> list[Path]:
@@ -86,7 +68,7 @@ def stale_rows(root: Path = REPO_ROOT) -> list[tuple[str, str, str]]:
             installed = version(dist)
         except PackageNotFoundError:
             continue
-        described = _described(pyproject, root)
+        described = _reader.described_version(pyproject, root)
         if described is not None and _stream(installed) != _stream(described):
             rows.append((dist, installed, described))
     return rows

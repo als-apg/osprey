@@ -81,6 +81,7 @@
   }
   .row + .row,
   .osprey-card-body > p + .row { margin-top: 10px; }
+  .osprey-card-body > p + p { margin-top: 8px; }
   .stack { display: flex; flex-direction: column; gap: 12px; }
   .master-detail-demo { position: relative; display: flex; height: 560px; }
   .edge-demo { display: flex; height: 220px; }
@@ -248,6 +249,19 @@
     </div>
   </section>
 
+  <section class="osprey-card" id="range-picker">
+    <header class="osprey-card-head"><span class="osprey-card-title">Range picker</span>
+      <span class="osprey-card-sub">a time window in one field, in facility time</span></header>
+    <div class="osprey-card-body">
+      <div class="row">
+        <div class="osprey-field">
+          <div class="osprey-field-label"><span class="osprey-field-name">Window</span></div>
+          <button class="osprey-field-input osprey-range-trigger" type="button" id="demo-range"></button>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <section class="stack" id="status-strip">
     <div class="osprey-status-strip">
       <span class="osprey-fact"><span class="osprey-kicker">Target</span><span class="osprey-fact-value">simulation</span></span>
@@ -397,6 +411,21 @@
     </button>
   </section>
 
+  <section class="osprey-card" id="drawer">
+    <header class="osprey-card-head"><span class="osprey-card-title">Drawer</span>
+      <span class="osprey-card-sub">&lt;osprey-drawer&gt;, the side panel an edge tab opens</span></header>
+    <div class="osprey-card-body">
+      <p>With <code>resizable</code>, its left edge drags its width, remembered under
+        <code>osprey-drawer-width</code>, which every drawer without
+        <code>width-key</code> shares.</p>
+      <p><code>width-key="&lt;storage key&gt;"</code> gives a host a width of its own,
+        never reading or writing the shared one. Its bounds come from
+        <code>--osprey-drawer-width-min</code>, <code>--osprey-drawer-width-max</code> and
+        <code>--osprey-drawer-width-collapsed</code> on the drawer, each a px or vw length.
+        With nothing remembered, it opens at its stylesheet width.</p>
+    </div>
+  </section>
+
   <p class="footnote">
     Authoring a panel of your own? Start from this file and keep it
     token-only — see the OSPREY design-system panel authoring guide.
@@ -404,16 +433,18 @@
 </div>
 <script type="module">
   // Behaviour for the specimens above: the segmented controls, the
-  // disclosures, the master-detail splitter and the machine map.
+  // disclosures, the range picker, the master-detail splitter and the machine map.
   import { icon } from '/design-system/js/icons.js';
   import { initSplitter } from '/design-system/js/splitter.js';
   import { wireDisclosures } from '/design-system/js/components/disclosure.js';
   import { wireSegmented } from '/design-system/js/components/segmented.js';
+  import { attachRangePicker } from '/design-system/js/components/range-picker.js';
   import '/design-system/js/components/osprey-machine-map.js';
   import { markPageReady } from '/design-system/js/page-ready.js';
 
   document.querySelectorAll('[data-demo-seg]').forEach((seg) => wireSegmented(seg, () => {}));
   wireDisclosures(document.body);
+  attachRangePicker(document.getElementById('demo-range'));
   document.getElementById('demo-search').prepend(icon('search'));
   initSplitter({
     handle: document.getElementById('demo-splitter'),

@@ -1,9 +1,8 @@
 """What a write pass of the served composite posts, decided in process.
 
-:func:`~osprey.services.virtual_accelerator.serving.publication.same_value`
-says whether two values would reach a client as the same bytes, and
-:func:`~osprey.services.virtual_accelerator.serving.publication.changed_outputs`
-narrows a pass's values to those a client has not received yet. The identity
+:func:`~osprey_connectors.simulation.passes.changed_outputs`
+narrows a pass's values to those a client has not received yet: a value is
+left out only when it would reach a client as the same bytes as the last one. The identity
 case runs the built demo composite and proves that posting only
 the changes leaves every client holding what a full post would have given it.
 """
@@ -18,17 +17,21 @@ from typing import Any
 import numpy as np
 import pytest
 
-from osprey.services.virtual_accelerator.serving import publication
-from osprey.services.virtual_accelerator.serving.publication import (
+from osprey_connectors.simulation import passes as publication
+from osprey_connectors.simulation.passes import (
+    PassRoster,
     changed_outputs,
     forced_names,
-    next_wake,
-    same_value,
     timed_pass_names,
     untimed_outputs,
 )
-from osprey.services.virtual_accelerator.serving.runner_config import periodic_addresses
 from tests._builds import BuiltProject
+
+
+def same_value(a: Any, b: Any) -> bool:
+    """Whether a pass leaves out ``a`` because ``b`` was the last value posted."""
+    return changed_outputs({"X": a}, {"X": b}, (), (), ()) == {}
+
 
 # -- same_value ----------------------------------------------------------------
 
@@ -75,6 +78,32 @@ def test_a_trace_differing_in_one_sample_is_not_the_same_value() -> None:
 
     assert same_value(trace, trace.copy()) is True
     assert same_value(trace, moved) is False
+
+
+def test_two_views_of_one_frame_are_the_same_value_without_a_comparison(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    frame = np.arange(24, dtype=np.uint16)
+    frame.flags.writeable = False
+
+    def compared(*_args: Any, **_kwargs: Any) -> bool:
+        raise AssertionError("the elements were compared")
+
+    monkeypatch.setattr(publication.np, "array_equal", compared)
+
+    assert same_value(frame, frame) is True
+    assert same_value(frame.reshape(4, 6), frame.reshape(4, 6)) is True
+    assert same_value(frame[:], frame.view()) is True
+
+
+def test_views_of_one_frame_that_read_other_elements_are_compared() -> None:
+    frame = np.arange(24, dtype=np.uint16)
+
+    assert same_value(frame[:12], frame[12:]) is False
+    assert same_value(frame[0:12:2], frame[0:6]) is False
+    assert same_value(frame[::2], frame[1::2]) is False
+    assert same_value(frame.reshape(4, 6), frame.reshape(4, 6).T.reshape(4, 6)) is False
+    assert same_value(np.zeros(6)[::2], np.zeros(3)) is True
 
 
 # -- changed_outputs -----------------------------------------------------------
@@ -270,29 +299,6 @@ def test_an_emitted_name_the_pass_did_not_read_is_not_invented() -> None:
     assert posted == {"I:CURRENT": 5.0}
 
 
-def test_the_next_wake_is_a_fast_period_on_without_a_deadline() -> None:
-    assert next_wake(100.0, 0.1) == pytest.approx(100.1)
-    assert next_wake(100.0, 0.1, None) == pytest.approx(100.1)
-
-
-def test_the_next_wake_is_an_earlier_deadline() -> None:
-    assert next_wake(100.0, 0.1, 100.05) == 100.05
-
-
-def test_a_later_deadline_waits_for_the_fast_period() -> None:
-    assert next_wake(100.0, 0.1, 100.5) == pytest.approx(100.1)
-
-
-def test_a_past_deadline_is_due_at_once() -> None:
-    assert next_wake(100.0, 0.1, 99.0) == 99.0
-
-
-@pytest.mark.parametrize("period", [0.0, -0.1, math.nan], ids=["zero", "negative", "nan"])
-def test_a_fast_period_not_above_zero_is_refused(period: float) -> None:
-    with pytest.raises(ValueError, match="greater than zero"):
-        next_wake(100.0, period)
-
-
 def test_the_module_imports_no_server_library() -> None:
     tree = ast.parse(Path(publication.__file__).read_text(encoding="utf-8"))
     imported: set[str] = set()
@@ -337,7 +343,7 @@ def test_publishing_only_changes_serves_what_a_full_publish_serves(
     view = SimulatorView.of_render(built_demo.build_dir)
     clock = _Clock(1_760_000_000.0)
     composite = Composite(view, model_log=False, clock=clock)
-    periodic = periodic_addresses(view)
+    periodic = PassRoster.of(view).periodic
     roster = [name for name in composite.supported_variables if name not in periodic]
     correctors = sorted(
         binding.address
@@ -369,3 +375,103 @@ def test_publishing_only_changes_serves_what_a_full_publish_serves(
         assert udf_served == udf_now
         assert corrector in posted
         assert len(posted) < len(out), f"pass {step} posted every channel it read"
+
+
+#: A current of the demo ring's first focusing quadrupole at which the ring
+#: has no closed orbit.
+UNSTABLE_CURRENT = 712.2
+
+
+def _ring_names(view: Any, served: dict[str, Any]) -> tuple[str, str, str]:
+    """The built ring's first focusing quadrupole setpoint, a monitor reading and its status."""
+    solves = {
+        model.name: ((model.settings or {}).get("pyat") or {}).get("solve", "periodic")
+        for model in view.physics_models()
+    }
+    for model, status in sorted(view.status_addresses().items()):
+        if solves[model] != "periodic":
+            continue
+        quadrupoles = sorted(
+            name
+            for name in served
+            if name.startswith(f"{model}:MAG:QF:") and view.channel(name).writable
+        )
+        monitors = sorted(
+            name
+            for name in served
+            if name.startswith(f"{model}:DIAG:BPM:") and name.endswith(":POSITION:X")
+        )
+        if served.get(status) == "ok" and quadrupoles and monitors:
+            return quadrupoles[0], monitors[0], status
+    raise AssertionError("the demo serves no built ring with a quadrupole and a monitor")
+
+
+def test_a_put_that_loses_the_closed_orbit_is_posted_alarmed_and_cleared_by_the_next_good_pass(
+    built_demo: BuiltProject,
+) -> None:
+    """What the write passes post while a load passes through a state with no closed orbit.
+
+    Each pass is what the runner does with a put: one ``set``, one read of
+    the roster, the composite's severity, and the post narrowed by
+    ``changed_outputs``. ``served`` and ``udf_served`` are what a client
+    holds after each post.
+    """
+    pytest.importorskip("at")
+    from osprey_connectors.simulation.composite import Composite
+    from osprey_connectors.simulation.view import SimulatorView
+
+    view = SimulatorView.of_render(built_demo.build_dir)
+    clock = _Clock(1_760_000_000.0)
+    composite = Composite(view, model_log=False, clock=clock)
+    periodic = PassRoster.of(view).periodic
+    roster = [name for name in composite.supported_variables if name not in periodic]
+    served: dict[str, Any] = dict(composite.get(roster))
+    quadrupole, monitor, status = _ring_names(view, served)
+    udf_served = _undefined(composite, roster)
+    held = served[quadrupole]
+    assert udf_served == frozenset() and served[status] == "ok"
+
+    def write_pass(values: dict[str, float]) -> dict[str, Any]:
+        nonlocal udf_served
+        clock.now += 0.5
+        composite.set(values)
+        out = composite.get(roster)
+        udf_now = _undefined(composite, roster)
+        posted = changed_outputs(out, served, frozenset(values), udf_now, udf_served)
+        served.update(posted)
+        udf_served = (udf_served - set(posted)) | (udf_now & set(posted))
+        assert udf_served == udf_now
+        return posted
+
+    # The put lands: the setpoint is posted as written and carries no condition.
+    lost = write_pass({quadrupole: UNSTABLE_CURRENT})
+    assert lost[quadrupole] == UNSTABLE_CURRENT
+    assert quadrupole not in udf_served
+    # The reading is posted with no value and with the undefined condition.
+    assert math.isnan(lost[monitor])
+    assert monitor in udf_served
+    # Every reading a client now holds as NaN carries the condition: no bare NaN.
+    bare = [
+        name
+        for name in roster
+        if isinstance(served[name], float) and math.isnan(served[name]) and name not in udf_served
+    ]
+    assert bare == []
+    # The status channel is posted with the reason.
+    reason = lost[status]
+    assert reason != "ok" and "one-turn" in reason
+
+    # The middle of the load: a further put is taken, and the alarm stays.
+    correctors = [name for name in roster if ":HCM:" in name and view.channel(name).writable]
+    middle = write_pass({correctors[0]: 0.5})
+    assert middle[correctors[0]] == 0.5
+    assert monitor in udf_served and math.isnan(served[monitor])
+    assert served[status] == reason
+
+    # The next good pass clears it: value, condition and status.
+    write_pass({correctors[0]: 0.0})
+    good = write_pass({quadrupole: held})
+    assert math.isfinite(good[monitor])
+    assert udf_served == frozenset()
+    assert good[status] == "ok"
+    assert [name for name in roster if not same_value(served[name], composite.get(name))] == []

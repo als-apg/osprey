@@ -354,6 +354,64 @@ def test_config_validation_warnings_unknown_type(tmp_path, monkeypatch, caplog):
     assert "Unknown archiver.type: unknown_archiver" in caplog.text
 
 
+#: A connector an application registry registers under a short name.
+_REGISTERED_NAME = "site_controls"
+_REGISTERED_CLASS = "osprey_connectors.control_system._va_in_process_connector.VAInProcessConnector"
+
+_REGISTRY_MODULE = f"""
+from osprey.registry import RegistryConfigProvider, extend_framework_registry
+from osprey.registry.base import ConnectorRegistration
+
+
+class SiteRegistry(RegistryConfigProvider):
+    def get_registry_config(self):
+        return extend_framework_registry(
+            connectors=[
+                ConnectorRegistration(
+                    name="{_REGISTERED_NAME}",
+                    connector_type="control_system",
+                    module_path="{_REGISTERED_CLASS.rsplit(".", 1)[0]}",
+                    class_name="{_REGISTERED_CLASS.rsplit(".", 1)[1]}",
+                    description="A site control system",
+                )
+            ]
+        )
+"""
+
+
+def test_a_connector_the_registry_names_is_known_to_the_server_and_its_child(
+    tmp_path, monkeypatch, caplog
+):
+    """The controls server loads the application registry's connectors, and hands
+    each one it registered beyond the built-ins to its connector-host child."""
+    from osprey_connectors.factory import ConnectorFactory
+
+    monkeypatch.setattr(
+        ConnectorFactory,
+        "_control_system_connectors",
+        dict(ConnectorFactory._control_system_connectors),
+    )
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "registry.py").write_text(_REGISTRY_MODULE)
+    _write_config(
+        tmp_path,
+        {
+            "registry_path": "app/registry.py",
+            "control_system": {"type": _REGISTERED_NAME, "connector": {_REGISTERED_NAME: {}}},
+            "archiver": {"type": "mock_archiver"},
+        },
+    )
+
+    with caplog.at_level(logging.WARNING, logger="osprey.mcp_server.control_system.server_context"):
+        context = initialize_server_context()
+
+    assert _REGISTERED_NAME in ConnectorFactory.list_control_systems()
+    assert "Unknown control_system.type" not in caplog.text
+    init = context.connector_hosts._init_kwargs("live", _REGISTERED_NAME)
+    assert init["connectors"] == {_REGISTERED_NAME: _REGISTERED_CLASS}
+
+
 def test_config_validation_warnings_missing_sections(tmp_path, monkeypatch, caplog):
     """Missing config sections emit warnings."""
     monkeypatch.chdir(tmp_path)
@@ -563,10 +621,10 @@ def test_a_virtual_accelerator_with_invented_history_refuses_to_start(
 
 
 _STANDIN_MOCK_NESTED = {
-    "control_system": {"type": "live_standin", "writes_enabled": False},
+    "control_system": {"type": "standin", "writes_enabled": False},
     "archiver": {"type": "mock_archiver"},
 }
-_STANDIN_UNSET_ARCHIVER = {"control_system": {"type": "live_standin"}}
+_STANDIN_UNSET_ARCHIVER = {"control_system": {"type": "standin"}}
 
 
 @pytest.mark.parametrize(
@@ -589,7 +647,7 @@ def test_a_stand_in_with_invented_history_is_refused_under_its_own_name(
         initialize_server_context()
     message = str(excinfo.value)
 
-    assert "'live_standin'" in message
+    assert "'standin'" in message
     # The shared reason sentence names both machines in prose; the *type* named
     # back must be the one this config carries.
     assert "'virtual_accelerator'" not in message
@@ -608,7 +666,7 @@ def test_the_virtual_accelerator_is_still_named_when_it_is_the_invented_machine(
     message = str(excinfo.value)
 
     assert "'virtual_accelerator'" in message
-    assert "'live_standin'" not in message
+    assert "'standin'" not in message
 
 
 def test_the_refusal_explains_an_inert_flat_line_rather_than_calling_it_unset(

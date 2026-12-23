@@ -20,7 +20,6 @@ import dataclasses
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -28,7 +27,6 @@ from pathlib import Path
 import pytest
 import yaml
 
-from osprey.agent_runner.build_artifacts.catalog import DEFAULT_CLAUDE_MD_TEMPLATE
 from osprey.build.modes import VALID_CHANNEL_FINDER_MODES
 from osprey.cli.build_profile import _KNOWN_PROFILE_KEYS, BuildProfile, list_presets
 from osprey.cli.build_profile_emit import (
@@ -48,7 +46,6 @@ from osprey.cli.build_profile_load import (
     PORT_BASE_PROFILE_KEY,
 )
 from osprey.cli.build_profile_presets import PRESET_DATA_BUNDLE_KEY
-from osprey.cli.build_profile_resolve import resolve_build_profile
 from osprey.port_layout import DEFAULT_PORT_BASE, LAYOUT
 
 _FIELDS = frozenset(f.name for f in dataclasses.fields(BuildProfile))
@@ -258,34 +255,11 @@ def test_explicit_members_appear_in_every_emitted_profile(preset: str) -> None:
 
 
 @pytest.mark.parametrize("preset", list_presets())
-def test_every_emitted_profile_names_its_instructions_render(preset: str) -> None:
-    """The emitted profile names the template its CLAUDE.md is rendered from:
-    the preset's own choice, else the default render."""
-    from osprey.cli.build_profile_merge import _resolve_extends
-    from osprey.cli.build_profile_presets import _load_preset_raw
-
-    raw, anchor = _load_preset_raw(preset)
-    resolved = _resolve_extends(dict(raw), anchor)
-    expected = resolved.get("claude_md_template") or DEFAULT_CLAUDE_MD_TEMPLATE
-
-    assert yaml.safe_load(_emit(preset))["claude_md_template"] == expected
-
-
-def test_a_profile_without_the_key_resolves_like_one_naming_the_default(tmp_path) -> None:
-    """Absence stays valid: a profile that leaves the key out resolves exactly
-    like one that names the default render."""
-    copy = tmp_path / "exemplar-profile"
-    shutil.copytree(_EXEMPLAR_PROFILE_DIR, copy)
-    profile_yml = copy / "profile.yml"
-
-    without, _ = resolve_build_profile(profile_yml, None)
-    with profile_yml.open("a") as fh:
-        fh.write(f"\nclaude_md_template: {DEFAULT_CLAUDE_MD_TEMPLATE}\n")
-    named, _ = resolve_build_profile(profile_yml, None)
-
-    assert without == named
-    assert without.claude_md_template == DEFAULT_CLAUDE_MD_TEMPLATE
-    assert named.claude_md_template == DEFAULT_CLAUDE_MD_TEMPLATE
+def test_no_emitted_profile_spells_a_retired_instruction_key(preset: str) -> None:
+    """OSPREY places its instruction texts by what a login enables; the emitted
+    profile selects none of them."""
+    emitted = yaml.safe_load(_emit(preset))
+    assert not {"rules", "claude_md_template"} & set(emitted)
 
 
 @pytest.mark.parametrize("preset", list_presets())
@@ -354,19 +328,6 @@ def test_no_key_is_both_active_and_commented(preset: str) -> None:
     assert not active & commented, f"{preset}: both active and templated: {active & commented}"
 
 
-def test_data_emits_active_when_the_resolved_profile_carries_it() -> None:
-    """Forward-compat for `osprey init` (3.4), which materializes a data tree and
-    injects `data` into the resolved dict: the COMMENTED contract is
-    active-when-carried, so nothing here may assume `data` renders commented."""
-    text = _emit("hello-world", ("data=data",))
-    active, _commented = _active_and_commented(text)
-
-    assert "data" in active
-    assert yaml.safe_load(text)["data"] == "data"
-    # The template must not tag along behind the active key.
-    assert "\n# data: data" not in text
-
-
 def test_hello_world_extension_surface_is_pinned() -> None:
     """The commented blocks a fresh `osprey init --preset hello-world` leaves
     behind ARE the onboarding curriculum: each one is a feature the tutorial
@@ -377,11 +338,6 @@ def test_hello_world_extension_surface_is_pinned() -> None:
     satisfies just as well. So a preset gaining a key, or a template being
     dropped, would quietly delete a lesson. Pin the set exactly, by name, so
     both a shrink and an unexpected growth fail here and get looked at.
-
-    The count is 14, not 15: a *bare* emission templates 15, but `osprey init`
-    injects `data=data` into `set_pairs` (``profile_cmd``), which makes `data`
-    an active key. What ships to the reader is the materialized profile, so
-    that is what is pinned — do not "correct" this to the bare-emission 15.
 
     `mcp_servers` left this set deliberately, and no lesson left with it: the
     preset now carries a live `example_server` entry for the package seeded
@@ -394,7 +350,7 @@ def test_hello_world_extension_surface_is_pinned() -> None:
     `agent_record` left it the same way: the preset sets the record's
     `backend: embedded` itself, so the block emits active.
     """
-    _, templated = _active_and_commented(_emit("hello-world", set_pairs=("data=data",)))
+    _, templated = _active_and_commented(_emit("hello-world"))
 
     assert templated == {
         "model",
@@ -411,6 +367,7 @@ def test_hello_world_extension_surface_is_pinned() -> None:
         "bluesky_web",
         "optimizer",
         "optimizer_web",
+        "change_proposals",
         "nextcloud_bridge",
         "gchat_bridge",
         "teams_bridge",

@@ -42,10 +42,23 @@ companions already carry.
 The recorded entry lives on ``app.state.turn_state``, keyed by session key;
 the store itself, its reader and the reset a PTY spawn or teardown performs
 are :mod:`osprey.interfaces.web_terminal.turn_state`.
+
+``POST /api/agent-build`` is the same kind of report from either surface's
+child: a turn is starting in this transcript. The answer says whether the
+deployment was rebuilt since the transcript's last turn::
+
+    request:  {"session_id": str}
+    response: {"ok": true, "rebuilt": bool}
+
+``rebuilt`` is true once per rebuild: the report stamps the transcript with
+this hub's build (:func:`session_meta.take_rebuild`). It rides the same tier.
+The panel token can therefore mark a session as told; that hides a notice and
+grants nothing.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from typing import Literal
@@ -132,3 +145,22 @@ async def post_agent_turn(body: AgentTurnRequest, request: Request):
     # The ledger keeps the history the map overwrites; a repeat appends nothing.
     session_meta.record_transcript_move(app, key, body.session_id)
     return {"ok": True, "recorded": True}
+
+
+class AgentBuildRequest(BaseModel):
+    """Body of ``POST /api/agent-build``: the transcript a turn is starting in."""
+
+    session_id: str = Field(max_length=_MAX_ID_LEN)
+
+
+@router.post("/api/agent-build")
+async def post_agent_build(body: AgentBuildRequest, request: Request):
+    """Stamp the transcript with this hub's build; say whether it was on another.
+
+    An id that is not a canonical session UUID is answered ``rebuilt: false``
+    and stamps nothing, for the reason ``/api/agent-turn`` drops one.
+    """
+    if not is_posture_key(body.session_id):
+        return {"ok": True, "rebuilt": False}
+    rebuilt = await asyncio.to_thread(session_meta.take_rebuild, request.app, body.session_id)
+    return {"ok": True, "rebuilt": rebuilt}

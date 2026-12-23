@@ -107,7 +107,6 @@ def test_capabilities_configuration_invalid_payload_is_service_independent():
         config_errors=[VOCABULARY_ERROR],
         config_remedy=VocabularyError.remedy,
         ariel_service=None,
-        config_panel_enabled=True,
     )
 
     with patch.object(routes, "get_facility_timezone", return_value=ZoneInfo("Asia/Tokyo")):
@@ -122,7 +121,6 @@ def test_capabilities_configuration_invalid_payload_is_service_independent():
         "default_mode": None,
         "shared_parameters": [],
         "vocabulary": {"enabled": False, "concepts": 0, "expand_by_default": False},
-        "config_panel_enabled": True,
         "facility_timezone": "Asia/Tokyo",
     }
     assert "ariel.vocabulary.path" in response.json()["remedy"]
@@ -149,7 +147,7 @@ def test_capabilities_configuration_warning_keeps_the_normal_payload():
     app = _make_app(
         config_status="configuration_warning",
         config_errors=["search_modules.semantic.model is required"],
-        config_remedy="fix the named key in config.yml and restart",
+        config_remedy="fix the named key under `config:` in profile.yml, run `osprey build` and restart",
         ariel_service=_make_service(),
     )
 
@@ -159,7 +157,10 @@ def test_capabilities_configuration_warning_keeps_the_normal_payload():
     payload = response.json()
     assert payload["status"] == "configuration_warning"
     assert payload["config_errors"] == ["search_modules.semantic.model is required"]
-    assert payload["remedy"] == "fix the named key in config.yml and restart"
+    assert (
+        payload["remedy"]
+        == "fix the named key under `config:` in profile.yml, run `osprey build` and restart"
+    )
     assert payload["categories"]["direct"]["modes"][0]["name"] == "keyword"
     assert payload["default_mode"] == "keyword"
     assert payload["vocabulary"] == {
@@ -174,7 +175,7 @@ def test_capabilities_configuration_warning_names_the_facility_zone():
     app = _make_app(
         config_status="configuration_warning",
         config_errors=["search_modules.semantic.model is required"],
-        config_remedy="fix the named key in config.yml and restart",
+        config_remedy="fix the named key under `config:` in profile.yml, run `osprey build` and restart",
         ariel_service=_make_service(),
     )
 
@@ -199,7 +200,6 @@ def test_capabilities_without_config_state_returns_the_normal_payload():
         "shared_parameters",
         "vocabulary",
         "attachments",
-        "config_panel_enabled",
         "facility_timezone",
         "filter_dimensions",
         "enhancement_modules",
@@ -213,7 +213,7 @@ def test_capabilities_warning_without_service_is_the_database_503():
     app = _make_app(
         config_status="configuration_warning",
         config_errors=["search_modules.semantic.model is required"],
-        config_remedy="fix the named key in config.yml and restart",
+        config_remedy="fix the named key under `config:` in profile.yml, run `osprey build` and restart",
         ariel_service=None,
     )
 
@@ -358,38 +358,8 @@ def test_search_tolerates_a_result_without_real_expansion_groups():
 
 
 # ---------------------------------------------------------------------------
-# Settings editor and _require_service
+# _require_service
 # ---------------------------------------------------------------------------
-
-
-def test_config_endpoints_use_the_path_the_panel_loaded(tmp_path):
-    """Editor and loader agree on the file: app.state.config_path wins."""
-    config_file = tmp_path / "config.yml"
-    config_file.write_text("ariel:\n  vocabulary:\n    enabled: false\n")
-    app = _make_app(ariel_service=None, config_path=config_file, config_panel_enabled=True)
-    client = TestClient(app)
-
-    got = client.get("/api/config")
-    assert got.status_code == 200
-    assert got.json()["parsed"]["ariel"]["vocabulary"]["enabled"] is False
-
-    put = client.put("/api/config", json={"content": "ariel:\n  vocabulary:\n    enabled: true\n"})
-    assert put.status_code == 200
-    assert put.json() == {"status": "ok", "requires_restart": True}
-    assert "enabled: true" in config_file.read_text()
-
-
-def test_config_path_falls_back_to_the_candidate_list(tmp_path, monkeypatch):
-    """An app that never set config_path keeps today's CONFIG_FILE search."""
-    config_file = tmp_path / "config.yml"
-    config_file.write_text("ariel: {}\n")
-    monkeypatch.setenv("CONFIG_FILE", str(config_file))
-    app = _make_app(ariel_service=None, config_panel_enabled=True)
-
-    response = TestClient(app).get("/api/config")
-
-    assert response.status_code == 200
-    assert response.json()["raw"] == "ariel: {}\n"
 
 
 def test_require_service_detail_lists_config_errors_when_both_are_broken():

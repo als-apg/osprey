@@ -331,7 +331,10 @@ def _parse_query_indices(queries_spec: str, total: int) -> list[int]:
 @click.option(
     "--output-dir",
     default=None,
-    help="Directory to save result JSON files (default: data/benchmarks/results/)",
+    help=(
+        "Directory to save result JSON files (default: build/data/benchmarks/results/;"
+        " data/benchmarks/results/ inside a container)"
+    ),
 )
 @click.option(
     "--queries-path",

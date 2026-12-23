@@ -1,0 +1,50 @@
+/*
+ * OPTIMIZER panel: the comparison under the objective chart of an ended run
+ * (compare-runs.js): the control, the key of the two runs, the state of the
+ * read and the sentence. The marks of the run compared with are in
+ * objective-chart.css. Tokens and the `--opt-` sizes of shell.css only.
+ *
+ * The row takes the room it needs under the chart; the chart keeps the rest.
+ */
+
+.opt-cmp {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-top: var(--space-2);
+}
+
+.opt-cmp[hidden] {
+  display: none;
+}
+
+.opt-cmp-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+}
+
+/* A quiet control, as wide as the run it names. */
+.opt-cmp-pick {
+  width: auto;
+  max-width: 100%;
+}
+
+/* The state of the read stays small: the chart above keeps its room. */
+.opt-cmp-state > .osprey-state {
+  min-height: 0;
+  height: auto;
+  padding: var(--space-2);
+}
+
+.opt-cmp-verdict {
+  margin: 0;
+  font-size: var(--text-md);
+  color: var(--text-secondary);
+}
+
+.opt-cmp-verdict:empty {
+  display: none;
+}

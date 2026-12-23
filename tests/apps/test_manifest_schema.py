@@ -18,69 +18,77 @@ from osprey.apps.manifest import (
     parse_manifest,
 )
 
-FULL: dict[str, Any] = {
-    "name": "knob-demo",
-    "summary": "Turn one knob.",
-    "containers": {
-        "knob-demo": {
-            "runtime": "osprey",
-            "command": ["python", "-m", "knob_demo.server"],
-            "port": 8100,
-            "health": "/health",
-            "drives_target": True,
-            "control_identity": True,
-            "state": "var/knob-demo",
-            "env": ["KNOB_DEMO_MODE"],
+from ._contract import with_contract
+
+FULL: dict[str, Any] = with_contract(
+    {
+        "name": "knob-demo",
+        "summary": "Turn one knob.",
+        "containers": {
+            "knob-demo": {
+                "runtime": "osprey",
+                "command": ["python", "-m", "knob_demo.server"],
+                "port": 8100,
+                "health": "/health",
+                "drives_target": True,
+                "control_identity": True,
+                "state": "var/knob-demo",
+                "env": ["KNOB_DEMO_MODE"],
+            },
+            "knob-cache": {
+                "image": "redis:7.2",
+                "fragment": "compose/knob-cache/",
+            },
         },
-        "knob-cache": {
-            "image": "redis:7.2",
-            "fragment": "compose/knob-cache/",
+        "panel": {
+            "label": "KNOB",
+            "container": "knob-demo",
+            "entry": "/ui/",
+            "launch_token": True,
+            "read_timeout_s": 30,
+            "agent_routes": [["GET", "/api/state"], ["POST", "/api/write"]],
+            "roster_grant": {},
         },
-    },
-    "panel": {
-        "label": "KNOB",
-        "container": "knob-demo",
-        "entry": "/ui/",
-        "launch_token": True,
-        "read_timeout_s": 30,
-        "agent_routes": [["GET", "/api/state"], ["POST", "/api/write"]],
-        "roster_grant": {},
-    },
-    "tools": {
-        "module": "knob_demo.tools",
-        "shown_when": "panel",
-        "deny_in_jobs": True,
-        "read": ["read_knob"],
-        "approval": [
+        "tools": {
+            "module": "knob_demo.tools",
+            "shown_when": "panel",
+            "deny_in_jobs": True,
+            "read": ["read_knob"],
+            "approval": [
+                {
+                    "tool": "set_knob",
+                    "prompt": "Set {{ input.value }}",
+                    "state_path": "/api/state",
+                    "display_lines_key": "lines",
+                    "bind": {
+                        "state_fields": [{"field": "approved_readback", "key": "readback"}],
+                        "input_digests": [{"field": "approved_digest", "over": ["value"]}],
+                    },
+                    "require": {
+                        "all_of": ["approved_target", "approved_digest"],
+                        "one_of": [["approved_readback"]],
+                    },
+                }
+            ],
+            "errors": {"unreachable": "Open the panel.", "refused": "Re-read the knob."},
+        },
+        "audit_identity": "knob-audit",
+        "vendor": [
             {
-                "tool": "set_knob",
-                "prompt": "Set {{ input.value }}",
-                "state_path": "/api/state",
-                "display_lines_key": "lines",
-                "bind": {
-                    "state_fields": [{"field": "approved_readback", "key": "readback"}],
-                    "input_digests": [{"field": "approved_digest", "over": ["value"]}],
-                },
-                "require": {
-                    "all_of": ["approved_target", "approved_digest"],
-                    "one_of": [["approved_readback"]],
-                },
-            }
+                "url": "https://example.org/lib.js",
+                "into": "panel/vendor/lib.js",
+                "sha256": "a" * 64,
+            },
+            {
+                "package": "uplot",
+                "version": "1.6.30",
+                "file": "dist/uPlot.iife.min.js",
+                "into": "panel/vendor/uplot.js",
+                "sha256": "b" * 64,
+            },
         ],
-        "errors": {"unreachable": "Open the panel.", "refused": "Re-read the knob."},
-    },
-    "audit_identity": "knob-audit",
-    "vendor": [
-        {"url": "https://example.org/lib.js", "into": "panel/vendor/lib.js", "sha256": "a" * 64},
-        {
-            "package": "uplot",
-            "version": "1.6.30",
-            "file": "dist/uPlot.iife.min.js",
-            "into": "panel/vendor/uplot.js",
-            "sha256": "b" * 64,
-        },
-    ],
-}
+    }
+)
 
 
 def _with(path: str, value: Any, base: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -137,22 +145,27 @@ def test_full_manifest_parses() -> None:
 
 
 def test_minimal_manifest_takes_defaults() -> None:
-    m = parse_manifest({"name": "tiny", "containers": {"tiny": {"runtime": "osprey"}}}, app="tiny")
+    m = parse_manifest(
+        with_contract({"name": "tiny", "containers": {"tiny": {"runtime": "osprey"}}}), app="tiny"
+    )
     assert m.summary is None and m.panel is None and m.tools is None
     assert m.vendor == []
     assert m.audit_identity == "tiny"
     c = m.containers["tiny"]
     assert c.drives_target is False and c.control_identity is False
+    assert c.reads_target is False
     assert c.env == [] and c.port is None
 
 
 def test_panel_id_defaults_to_the_name_and_entry_to_root() -> None:
     m = parse_manifest(
-        {
-            "name": "tiny",
-            "containers": {"tiny": {"runtime": "osprey", "port": 8000}},
-            "panel": {"label": "TINY", "container": "tiny"},
-        },
+        with_contract(
+            {
+                "name": "tiny",
+                "containers": {"tiny": {"runtime": "osprey", "port": 8000}},
+                "panel": {"label": "TINY", "container": "tiny"},
+            }
+        ),
         app="tiny",
     )
     assert m.panel is not None
@@ -163,11 +176,13 @@ def test_panel_id_defaults_to_the_name_and_entry_to_root() -> None:
 
 
 def test_a_panel_names_its_icon_from_the_design_system() -> None:
-    base = {
-        "name": "tiny",
-        "containers": {"tiny": {"runtime": "osprey"}},
-        "panel": {"label": "TINY", "container": "tiny"},
-    }
+    base = with_contract(
+        {
+            "name": "tiny",
+            "containers": {"tiny": {"runtime": "osprey"}},
+            "panel": {"label": "TINY", "container": "tiny"},
+        }
+    )
     unset = parse_manifest(base, app="tiny")
     assert unset.panel is not None and unset.panel.icon is None
     named = parse_manifest(_with("panel.icon", "chart-column", base), app="tiny")
@@ -178,11 +193,13 @@ def test_a_panel_names_its_icon_from_the_design_system() -> None:
 
 
 def test_read_timeout_unset_is_distinguishable_from_explicit_null() -> None:
-    base = {
-        "name": "tiny",
-        "containers": {"tiny": {"runtime": "osprey"}},
-        "panel": {"label": "TINY", "container": "tiny"},
-    }
+    base = with_contract(
+        {
+            "name": "tiny",
+            "containers": {"tiny": {"runtime": "osprey"}},
+            "panel": {"label": "TINY", "container": "tiny"},
+        }
+    )
     unset = parse_manifest(base, app="tiny")
     assert unset.panel is not None
     assert "read_timeout_s" not in unset.panel.model_fields_set
@@ -245,12 +262,17 @@ def test_name_is_required() -> None:
 
 # --- the parts of an application -----------------------------------------------
 
-TOOLS_ONLY: dict[str, Any] = {"name": "dial", "tools": {"module": "dial.tools", "read": ["read"]}}
+TOOLS_ONLY: dict[str, Any] = with_contract(
+    {"name": "dial", "tools": {"module": "dial.tools", "read": ["read"]}}
+)
 
 
 @pytest.mark.parametrize(
     "data",
-    [{"name": "empty"}, {"name": "empty", "summary": "Nothing.", "vendor": FULL["vendor"]}],
+    [
+        with_contract({"name": "empty"}),
+        with_contract({"name": "empty", "summary": "Nothing.", "vendor": FULL["vendor"]}),
+    ],
 )
 def test_an_empty_application_is_refused(data: dict[str, Any]) -> None:
     err = _refusal(data)
@@ -259,7 +281,7 @@ def test_an_empty_application_is_refused(data: dict[str, Any]) -> None:
 
 
 def test_an_application_of_one_subagent_is_accepted() -> None:
-    m = parse_manifest({"name": "guide", "agents": ["guide"]}, app="guide")
+    m = parse_manifest(with_contract({"name": "guide", "agents": ["guide"]}), app="guide")
     assert m.agents == ["guide"]
 
 
@@ -267,8 +289,8 @@ def test_an_application_of_one_subagent_is_accepted() -> None:
     "data",
     [
         TOOLS_ONLY,
-        {"name": "guide", "skills": ["guide"]},
-        {"name": "knob-demo", "panel": FULL["panel"], "tools": FULL["tools"]},
+        with_contract({"name": "guide", "skills": ["guide"]}),
+        with_contract({"name": "knob-demo", "panel": FULL["panel"], "tools": FULL["tools"]}),
     ],
     ids=["tools-only", "skills-only", "panel-and-tools"],
 )
@@ -315,12 +337,10 @@ def test_pre_amendment_keys_are_refused() -> None:
     assert _refusal(_with("tools.container", "knob-demo")).field == "tools.container"
 
 
-@pytest.mark.parametrize("value", [True, False])
-def test_the_single_user_alias_key_is_refused_naming_roster_grant(value: bool) -> None:
-    err = _refusal(_with("panel.roster_grant.single_user_alias", value))
+def test_the_single_user_alias_key_is_refused_as_unknown() -> None:
+    err = _refusal(_with("panel.roster_grant.single_user_alias", True))
     assert err.field == "panel.roster_grant.single_user_alias"
-    assert err.rule == "retired_key"
-    assert "roster_grant: {}" in err.message
+    assert err.rule == "extra_forbidden"
 
 
 # --- compose keys name their home -------------------------------------------------
@@ -392,6 +412,37 @@ def test_fragment_names_the_container_directory() -> None:
 def test_fragment_is_for_image_containers_only() -> None:
     err = _refusal(_with("containers.knob-demo.fragment", "compose/knob-demo/"))
     assert err.field == "containers.knob-demo.fragment"
+
+
+def test_a_runtime_container_lists_the_corpora_it_reads() -> None:
+    m = parse_manifest(
+        _with("containers.knob-demo.corpora", ["procedures", "ops_notes"]), app="knob-demo"
+    )
+    assert m.containers["knob-demo"].corpora == ["procedures", "ops_notes"]
+    assert (
+        parse_manifest(copy.deepcopy(FULL), app="knob-demo").containers["knob-demo"].corpora == []
+    )
+
+
+def test_corpora_on_an_image_container_names_the_fragment() -> None:
+    err = _refusal(_with("containers.knob-cache.corpora", ["procedures"]))
+    assert err.field == "containers.knob-cache.corpora"
+    assert err.rule == "runtime_only"
+    assert "runtime: osprey" in err.message
+    assert "compose/knob-cache/docker-compose.yml.j2" in err.message
+
+
+@pytest.mark.parametrize("name", ["Procedures", "ops-notes", "1st", "", "a" * 33])
+def test_a_corpus_name_is_a_qmd_corpus_name(name: str) -> None:
+    err = _refusal(_with("containers.knob-demo.corpora", [name]))
+    assert err.field == "containers.knob-demo.corpora.0"
+
+
+def test_a_corpus_is_named_once() -> None:
+    err = _refusal(_with("containers.knob-demo.corpora", ["procedures", "procedures"]))
+    assert err.field == "containers.knob-demo.corpora"
+    assert err.rule == "corpora_distinct"
+    assert "procedures" in err.message
 
 
 @pytest.mark.parametrize("port", [0, 70000])
@@ -495,7 +546,11 @@ def _write_app(root: Path, name: str, data: dict[str, Any]) -> Path:
 
 
 def test_load_discovers_app_directories_sorted_by_name(tmp_path: Path) -> None:
-    _write_app(tmp_path, "zeta", {"name": "zeta", "containers": {"zeta": {"runtime": "osprey"}}})
+    _write_app(
+        tmp_path,
+        "zeta",
+        with_contract({"name": "zeta", "containers": {"zeta": {"runtime": "osprey"}}}),
+    )
     _write_app(tmp_path, "knob-demo", FULL)
     manifests = load(tmp_path)
     assert [m.name for m in manifests] == ["knob-demo", "zeta"]
@@ -571,3 +626,118 @@ def test_a_single_refusal_carries_one_violation() -> None:
     err = _refusal(_with("panel.colour", 1))
     assert len(err.violations) == 1
     assert err.violations[0].field == err.field == "panel.colour"
+
+
+# --- door only, and the Screens sidebar ----------------------------------------
+
+
+def test_a_panel_is_offered_and_adds_no_section_by_default() -> None:
+    panel = parse_manifest(FULL, app="knob-demo").panel
+    assert panel is not None
+    assert panel.door_only is False
+    assert panel.screens_sections == []
+
+
+def test_a_panel_may_be_door_only_and_add_sections_to_the_screens_sidebar() -> None:
+    sections = [
+        {"id": "knobs", "label": "Knobs", "path": "/sections/knobs"},
+        {"id": "k2", "label": "x" * 40, "path": "/a/b.json"},
+    ]
+    data = _with("panel.screens_sections", sections, _with("panel.door_only", True))
+    panel = parse_manifest(data, app="knob-demo").panel
+    assert panel is not None
+    assert panel.door_only is True
+    assert [section.model_dump(exclude_none=True) for section in panel.screens_sections] == sections
+
+
+def test_a_section_may_annotate_the_viewers_drafts_and_nothing_else() -> None:
+    section = {"id": "knobs", "label": "Knobs", "path": "/sections/drafts"}
+    panel = parse_manifest(_with("panel.screens_sections", [section]), app="knob-demo").panel
+    assert panel is not None and panel.screens_sections[0].annotates is None
+    data = _with("panel.screens_sections", [section | {"annotates": "drafts"}])
+    panel = parse_manifest(data, app="knob-demo").panel
+    assert panel is not None and panel.screens_sections[0].annotates == "drafts"
+    for bad in ("library", "Drafts", "", True, ["drafts"]):
+        err = _refusal(_with("panel.screens_sections", [section | {"annotates": bad}]))
+        assert err.field == "panel.screens_sections.0.annotates"
+    without_label = {"id": "knobs", "path": "/sections/drafts", "annotates": "drafts"}
+    err = _refusal(_with("panel.screens_sections", [without_label]))
+    assert err.field == "panel.screens_sections.0.label"
+
+
+def test_door_only_is_a_boolean() -> None:
+    err = _refusal(_with("panel.door_only", "yes"))
+    assert err.field == "panel.door_only"
+
+
+@pytest.mark.parametrize(
+    ("key", "bad"),
+    [
+        ("id", "Knobs"),
+        ("id", "-knobs"),
+        ("id", "k" * 33),
+        ("id", ""),
+        ("label", ""),
+        ("label", "x" * 41),
+        ("path", "sections/knobs"),
+        ("path", "//example.org/knobs"),
+        ("path", "/sections//knobs"),
+        ("path", "/sections/knobs/"),
+        ("path", "/sections\\knobs"),
+        ("path", "/sections/../knobs"),
+        ("path", "/sections/knobs?all=1"),
+        ("path", "/sections/knobs#top"),
+        ("path", "/panel/knob-demo/sections"),
+        ("path", "/"),
+    ],
+)
+def test_a_section_the_viewer_would_refuse_is_refused(key: str, bad: str) -> None:
+    section = {"id": "knobs", "label": "Knobs", "path": "/sections/knobs"} | {key: bad}
+    err = _refusal(_with("panel.screens_sections", [section]))
+    assert err.field == f"panel.screens_sections.0.{key}"
+
+
+def test_a_section_takes_no_other_key() -> None:
+    section = {"id": "knobs", "label": "Knobs", "path": "/sections/knobs", "url": "/x"}
+    err = _refusal(_with("panel.screens_sections", [section]))
+    assert err.field == "panel.screens_sections.0.url"
+
+
+def test_a_panel_names_each_section_id_once_and_at_most_eight() -> None:
+    def section(n: int) -> dict[str, str]:
+        return {"id": f"s{n}", "label": f"S{n}", "path": f"/sections/s{n}"}
+
+    twice = _refusal(_with("panel.screens_sections", [section(1), section(1)]))
+    assert twice.rule == "screens_sections_distinct"
+    assert parse_manifest(
+        _with("panel.screens_sections", [section(n) for n in range(8)]), app="knob-demo"
+    )
+    nine = _refusal(_with("panel.screens_sections", [section(n) for n in range(9)]))
+    assert nine.field == "panel.screens_sections"
+
+
+def test_a_container_declares_it_reads_the_target() -> None:
+    m = parse_manifest(
+        with_contract(
+            {
+                "name": "viewer",
+                "containers": {"viewer": {"runtime": "osprey", "reads_target": True}},
+            }
+        ),
+        app="viewer",
+    )
+    assert m.containers["viewer"].reads_target is True
+    assert m.containers["viewer"].drives_target is False
+
+
+def test_reads_target_is_a_strict_boolean() -> None:
+    with pytest.raises(AppManifestError):
+        parse_manifest(
+            with_contract(
+                {
+                    "name": "viewer",
+                    "containers": {"viewer": {"runtime": "osprey", "reads_target": "yes"}},
+                }
+            ),
+            app="viewer",
+        )

@@ -74,6 +74,7 @@ VALUE_ENTRY: dict[str, Any] = {
 def _hook_config(entry=ENTRY, *, gated=True, tool=TOOL, **extra) -> dict[str, Any]:
     return {
         "server_prefixes": ["mcp__knob__", "mcp__controls__"],
+        "framework_prefixes": ["mcp__controls__"],
         "approval_prefixes": ["mcp__knob__", "mcp__controls__"],
         "write_tools": [tool, "mcp__controls__channel_write"],
         "facility_write_tools": [tool] if gated else [],

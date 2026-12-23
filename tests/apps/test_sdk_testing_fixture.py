@@ -30,6 +30,8 @@ from osprey.apps.sdk.testing import (
     plain_tree,
     synthetic_deployment,
 )
+from osprey.cli.templates.claude_code import skill_sources
+from osprey_connectors.simulation.engines import wired_channels
 from tests._facility_file import write_facility_document, write_facility_v4
 from tests.facility._fixture_kind import (
     FACTS,
@@ -124,11 +126,23 @@ def test_the_build_renders_one_config_per_login_with_its_write_ceiling(rendered)
     assert writes == {"operator": "asked", "viewer": "never"}
 
 
+def test_the_render_map_is_read_from_the_repository_without_web_terminals(rendered) -> None:
+    # The synthetic deployment runs no web terminals, so its build writes no
+    # render catalog; the map is computed from the repository's render groups.
+    _deployment, tree = rendered
+
+    host = yaml.safe_load((tree.build_dir / "config.yml").read_text(encoding="utf-8"))
+    assert "renders" not in ((host.get("modules") or {}).get("web_terminals") or {})
+    for login, path in tree.configs.items():
+        assert path.is_file(), login
+
+
 def test_the_render_holds_the_facility_and_the_applications_skill(rendered) -> None:
     _deployment, tree = rendered
 
     assert {c["id"] for c in tree.facility["channels"]} >= {"Q1:SP", "Q1:RB", "BPM1:X"}
-    assert set(tree.skills("operator")) == {APP}
+    # Every other skill on the render is a bundled one.
+    assert set(tree.skills("operator")) - set(skill_sources()) == {APP}
     assert tree.skills("operator")[APP].read_text(encoding="utf-8").startswith("---")
 
 
@@ -154,7 +168,7 @@ def test_a_render_whose_facility_file_is_v3_is_refused_naming_the_rebuild(
 
     assert str(raised.value) == (
         f"{path} is osprey.facility.facility/3; this reader reads "
-        "osprey.facility.facility/4 -- rebuild with osprey build"
+        "osprey.facility.facility/6 -- rebuild with osprey build"
     )
 
 
@@ -378,6 +392,30 @@ def test_the_facility_is_the_tree_the_caller_hands_in(tmp_path: Path, app_source
     assert "EXTRA:RB" in {c["id"] for c in rendered.facility["channels"]}
 
 
+def test_the_sdk_trees_lay_their_files_where_the_facility_tree_declares_them() -> None:
+    from osprey.apps.sdk.testing import deck_tree, measured_tree, model, with_correctors, with_rf
+    from osprey_facility import source_tree
+
+    models = source_tree.path("models")
+    decks = source_tree.path("decks")
+    deck = deck_tree()
+    measured = with_correctors(with_rf(measured_tree()))
+
+    for tree in (deck, measured):
+        assert {f"{decks}/sr.json", f"{decks}/line.json", models} <= set(tree)
+        assert {record["name"]: record["deck"] for record in tree[models]} == {
+            "SR": f"{decks}/sr.json",
+            "LINE": f"{decks}/line.json",
+        }
+    assert model(deck, "SR") is deck[models][0]
+    sr_measurement = measured[source_tree.keyed_file("measurement", "SR")]
+    assert sr_measurement["instruments"]["rf"] == "RF:SP"
+    assert sr_measurement["groups"]["hcor"] == "SR/HCM"
+    assert source_tree.keyed_file("measurement", "LINE") in measured
+    sr_wiring = {row["address"] for row in wired_channels(model(measured, "SR")["wiring"])}
+    assert {"RF:SP", "SCOR:H:SP", "SCOR:V:SP"} <= sr_wiring
+
+
 def test_a_failed_build_names_what_the_build_said(tmp_path: Path, app_source: Path) -> None:
     deployment = _deployment(tmp_path, app_source, logins={"operator": "sometimes"})
 
@@ -488,3 +526,31 @@ def test_a_deployments_kind_is_built_through_the_fixture(tmp_path: Path) -> None
     assert set(sr["kinds"]) == {"trm", KIND}
     assert sr["kinds"][KIND]["facts"] == FACTS
     assert KIND in rendered.facts["measurement_kinds"]
+
+
+def test_a_declared_corpus_is_bound_and_served_as_the_host_directory(
+    rendered_tree, tmp_path: Path
+) -> None:
+    """A real build of an application that lists a corpus, read through ``serve``."""
+    from osprey.apps.sdk import corpus
+
+    source = _new_app(tmp_path, APP)
+    manifest = yaml.safe_load((source / "app.yml").read_text(encoding="utf-8"))
+    manifest["containers"][APP]["corpora"] = ["procedures"]
+    (source / "app.yml").write_text(yaml.safe_dump(manifest, sort_keys=False), encoding="utf-8")
+    documents = tmp_path / "procedures"
+    documents.mkdir()
+    (documents / "bakeout.md").write_text("# Bakeout\n", encoding="utf-8")
+    qmd = {"corpora": [{"name": "procedures", "source": str(documents)}]}
+
+    tree = rendered_tree(apps={APP: source}, profile={"config": {"services": {"qmd": qmd}}})
+    compose = yaml.safe_load(
+        (tree.root / "build" / "services" / APP / "docker-compose.yml").read_text(encoding="utf-8")
+    )["services"][APP]
+    served = tree.serve("operator")
+
+    assert f"{documents}:/osprey/corpora/procedures:ro" in compose["volumes"]
+    assert compose["environment"]["OSPREY_APP_CORPORA"] == "procedures=/osprey/corpora/procedures"
+    assert compose["environment"]["OSPREY_QMD_PROCEDURES_URL"].startswith("http://")
+    with served.environment():
+        assert (corpus("procedures").path / "bakeout.md").read_text() == "# Bakeout\n"

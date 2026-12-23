@@ -57,6 +57,7 @@ import {
 import { getState, setState, subscribe } from './store.js';
 import { renderDrafts } from './drafts-list.js';
 import { onStripPrefChange } from './display-prefs.js';
+import { loadingBar } from '/design-system/js/loading.js';
 import { togglePopover, closePopover } from '/design-system/js/popover.js';
 import { buildFiltersPopover, buildHead, paintChipIssues } from './list-head.js';
 import { createLatestRequest } from '/design-system/js/latest-request.js';
@@ -146,6 +147,34 @@ function setBusy(busy) {
   view.body.setAttribute('aria-busy', String(busy));
 }
 
+/** What the last run asked for: a run that asks again is a refresh. */
+let lastAsked = '';
+
+/**
+ * Show that a run is under way. A run that asks for what the list already
+ * shows is a refresh: the rows stay until the answer replaces them, with the
+ * loading bar on the list's top edge. Any other run waits for its first
+ * data, and the list shows the loading state.
+ * @param {string} text
+ * @param {unknown} asked what the run asks for
+ */
+function paintLoading(text, asked) {
+  if (!view) return;
+  const body = view.body;
+  const key = JSON.stringify(asked);
+  const again = key === lastAsked && body.querySelector('.ariel-rows') !== null;
+  lastAsked = key;
+  if (!again) {
+    body.innerHTML = renderLoading(text);
+    return;
+  }
+  if (body.querySelector('.ariel-list-refresh')) return;
+  body.querySelector('[data-load-more]')?.setAttribute('disabled', '');
+  const bar = loadingBar({ edge: true });
+  bar.classList.add('ariel-list-refresh');
+  body.prepend(bar);
+}
+
 /**
  * Paint one search response.
  * @param {SearchResults} results
@@ -216,7 +245,7 @@ async function runListing(token, state) {
   if (!view) return;
   paintIssues([]);
   lastDay = null;
-  view.body.innerHTML = renderLoading('Loading entries...');
+  paintLoading('Loading entries', ['listing', listingFilter(state)]);
   setBusy(true);
   /** @type {{entries: any[], total: number|null}|null} */
   let result;
@@ -302,7 +331,7 @@ async function onLoadMore() {
 async function runQuery(token, state) {
   if (!view) return;
   const capabilities = view.capabilities;
-  view.body.innerHTML = renderLoading('Searching...');
+  paintLoading('Searching', ['search', searchRequest(state, capabilities), state.rerank]);
   setBusy(true);
   /** @type {RerankStatus} */
   let status = null;

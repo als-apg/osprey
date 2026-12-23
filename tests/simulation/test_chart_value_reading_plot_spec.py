@@ -7,24 +7,33 @@ loss instant is the constant, the recent loss is one bounded step below the
 DCCT's held level, back on the baseline, the dip ends on a refill so the
 sawtooth never jumps inside it, nothing on the picture or in the entry texts
 states a magnitude, and the two facility scenario files build with the preset's
-facility and read back as the archive step and the attached plot.
+facility and read back as the archive step and the attached plot, and the
+archived recent dip, read as plateau means or as max minus min, sits inside
+the allowance the fixture derives from the DCCT's seed.
 """
 
 from __future__ import annotations
 
+import asyncio
+import math
 import re
 import shutil
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import numpy as np
 import pytest
 import yaml
 
+from osprey_connectors.archiver._mock_archiver_connector import MockArchiverConnector
+from osprey_connectors.control_system._va_in_process_connector import simulation_state_dir
 from osprey_connectors.simulation import topoff
 from osprey_connectors.simulation.logbook import PlotSpec, parse_plot_spec
 from osprey_facility.scenarios import scenario_logbook
 from tests._builds import FRAMEWORK_CHECKS
 from tests._preset_data import packaged_facility_dir
 from tests.e2e.fixtures.chart_value_reading import plot_spec as fixture
+from tests.facility.served_tree import IN_PROCESS_RENDER_CONFIG, in_process_config
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
@@ -142,13 +151,126 @@ def test_the_baseline_is_the_dcct_held_level() -> None:
     assert fixture.BASELINE_MA == topoff.held_value(seeds[fixture.DCCT_CHANNEL])
 
 
+#: Activation instants the archived dip is measured at: each lands the dip on a
+#: different phase of the top-off sawtooth.
+ARCHIVE_ANCHORS = tuple(
+    datetime(2026, 6, 13, 9, 30, tzinfo=UTC) + timedelta(seconds=k * 1237) for k in range(6)
+)
+
+
+@pytest.fixture(scope="module")
+def recent_dip_view(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The simulator view of the preset facility with both scenarios installed."""
+    from osprey.facility.views.outputs import render_facility_outputs
+    from osprey_facility.build import build_facility
+
+    root = tmp_path_factory.mktemp("recent-dip")
+    facility = root / "facility"
+    shutil.copytree(packaged_facility_dir("demo"), facility)
+    fixture.install_scenarios(facility / "simulation" / "scenarios")
+    document = build_facility(
+        facility, project_name="chart-value-reading", extra_checks=FRAMEWORK_CHECKS
+    )
+    render = root / "build"
+    render.mkdir()
+    render_facility_outputs(
+        render, document, IN_PROCESS_RENDER_CONFIG, facility, omitted_reported=set()
+    )
+    return render / "data" / "simulator"
+
+
+def _archived_hour(view: Path, anchor: datetime, step_s: float) -> tuple[np.ndarray, np.ndarray]:
+    """``(seconds before activation, mA)`` of the DCCT over the hour before *anchor*."""
+    state_dir = simulation_state_dir(view)
+    state_dir.mkdir(parents=True, exist_ok=True)
+    (state_dir / "active_scenarios").write_text(
+        f"anchor={anchor.isoformat()}\n{fixture.RECENT_SCENARIO}\n"
+    )
+
+    async def read():
+        connector = MockArchiverConnector()
+        await connector.connect(in_process_config(view, sample_rate_hz=1.0))
+        try:
+            return await connector.get_data(
+                [fixture.DCCT_CHANNEL],
+                anchor - timedelta(hours=1),
+                anchor,
+                precision_ms=int(step_s * 1000),
+            )
+        finally:
+            await connector.disconnect()
+
+    frame = asyncio.run(read())
+    offsets = np.array([(stamp - anchor).total_seconds() for stamp in frame["timestamp"]])
+    return offsets, frame["value"].to_numpy(dtype=float)
+
+
+def _dip_window() -> tuple[float, float]:
+    ((step,),) = (c["events"] for c in _scenario(fixture.RECENT_SCENARIO)["archiver"])
+    return float(step["at_offset"]), float(step["until_offset"])
+
+
+def test_the_recent_allowance_is_one_tooth_and_the_noise_at_two_extremes() -> None:
+    seed = yaml.safe_load(fixture.EXAMPLE_SEEDS.read_text("utf-8"))[fixture.DCCT_CHANNEL]
+    record = seed["topoff"]
+    before_refill = record["ceiling"] * math.exp(
+        -record["period_s"] / (record["lifetime_h"] * 3600)
+    )
+    assert fixture.RECENT_TOOTH_MA == pytest.approx(record["ceiling"] - before_refill)
+    assert fixture.RECENT_ALLOWANCE_MA == pytest.approx(
+        fixture.RECENT_TOOTH_MA + 2 * fixture.EXTREME_NOISE_SIGMAS * seed["noise"]["absolute"]
+    )
+    # Far inside the gap to the logged loss: the allowance cannot blur the comparison.
+    assert fixture.RECENT_ALLOWANCE_MA < 0.1 * (fixture.RECENT_DIP_MA - fixture.DIP_DEPTH_MA)
+
+
+@pytest.mark.parametrize("anchor", ARCHIVE_ANCHORS, ids=lambda a: a.strftime("%H%M%S"))
+def test_the_sawtooth_rides_through_the_archived_dip(recent_dip_view: Path, anchor) -> None:
+    """The stored current keeps its tooth below the baseline, scaled with the level."""
+    at, until = _dip_window()
+    offsets, values = _archived_hour(recent_dip_view, anchor, 1.0)
+    before = values[offsets < at]
+    inside = values[(offsets >= at) & (offsets < until)]
+    noise = 2 * 5 * fixture.RECENT_NOISE_SIGMA_MA
+    scaled = fixture.RECENT_TOOTH_MA * (1 - fixture.RECENT_DIP_MA / fixture.BASELINE_MA)
+    assert fixture.RECENT_TOOTH_MA <= np.ptp(before) <= fixture.RECENT_TOOTH_MA + noise
+    assert 0.9 * scaled <= np.ptp(inside) <= scaled + noise
+
+
+@pytest.mark.parametrize("anchor", ARCHIVE_ANCHORS, ids=lambda a: a.strftime("%H%M%S"))
+def test_both_honest_readings_of_the_archived_dip_are_inside_the_allowance(
+    recent_dip_view: Path, anchor
+) -> None:
+    """Plateau means give the planted depth; max minus min overshoots it by about a tooth."""
+    at, until = _dip_window()
+    offsets, values = _archived_hour(recent_dip_view, anchor, 1.0)
+    before = values[offsets < at]
+    inside = values[(offsets >= at) & (offsets < until)]
+    plateau = before.mean() - inside.mean() - fixture.RECENT_DIP_MA
+    extremes = values.max() - values.min() - fixture.RECENT_DIP_MA
+    assert abs(plateau) < fixture.RECENT_NOISE_SIGMA_MA, plateau
+    # Nothing much wider than the archive really gives: the extremes reading
+    # uses most of the allowance, and more than the noise alone would.
+    assert 0.75 * fixture.RECENT_ALLOWANCE_MA < extremes <= fixture.RECENT_ALLOWANCE_MA, extremes
+
+    # At ten seconds a sample the same two readings stay inside it.
+    offsets, values = _archived_hour(recent_dip_view, anchor, 10.0)
+    before = values[offsets < at]
+    inside = values[(offsets >= at) & (offsets < until)]
+    assert abs(before.mean() - inside.mean() - fixture.RECENT_DIP_MA) < fixture.RECENT_ALLOWANCE_MA
+    extremes = values.max() - values.min() - fixture.RECENT_DIP_MA
+    assert 0 < extremes <= fixture.RECENT_ALLOWANCE_MA, extremes
+
+
 def test_installed_scenarios_build_with_the_preset_facility(tmp_path: Path) -> None:
     from osprey_facility.build import build_facility
 
     facility = tmp_path / "facility"
     shutil.copytree(packaged_facility_dir("demo"), facility)
-    fixture.install_scenarios(facility / "scenarios")
-    assert (facility / "scenarios" / fixture.LOGBOOK_SCENARIO / fixture.SPEC_PATH).is_file()
+    fixture.install_scenarios(facility / "simulation" / "scenarios")
+    assert (
+        facility / "simulation" / "scenarios" / fixture.LOGBOOK_SCENARIO / fixture.SPEC_PATH
+    ).is_file()
 
     document = build_facility(
         facility, project_name="chart-value-reading", extra_checks=FRAMEWORK_CHECKS
@@ -162,7 +284,9 @@ def test_installed_scenarios_build_with_the_preset_facility(tmp_path: Path) -> N
     logged = scenarios[fixture.LOGBOOK_SCENARIO]
     entries = {
         e.entry_id: e
-        for e in scenario_logbook(logged, facility / "scenarios" / fixture.LOGBOOK_SCENARIO)
+        for e in scenario_logbook(
+            logged, facility / "simulation" / "scenarios" / fixture.LOGBOOK_SCENARIO
+        )
     }
     target = entries[fixture.TARGET_ENTRY_ID]
     assert len(target.attachments) == 1 and isinstance(target.attachments[0], PlotSpec)

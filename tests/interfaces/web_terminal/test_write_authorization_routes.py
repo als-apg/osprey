@@ -19,6 +19,12 @@ What the tests below pin:
 * **A program's self-issued grant at allowed** — in the holders' ledger
   directory, which the terminal binds read-only — is listed and shown on the
   chip as self-issued, without a revoke, and an approval refuses to overlap it.
+* **The posture counts the requests that wait** on this login
+  (``write_requests_waiting``), and **a decline** takes one out of the list,
+  ends its holder's wait with ``auth_revoked`` and files one audit line; it is
+  refused only for a request that is missing, another login's, answered or for
+  a machine the render does not configure. A declined request is named as
+  declined by the card, an approval and a revoke.
 """
 
 from __future__ import annotations
@@ -61,11 +67,11 @@ LIMITS = {
 def render(tmp_path: Path, *, writes: str = "allowed", limits: Any = LIMITS) -> Path:
     gateway = {"address": "localhost", "port": 5074, "use_name_server": True}
     section: dict[str, Any] = {
-        "type": "live_standin",
+        "type": "standin",
         "writes": writes,
         "limits_checking": {"enabled": True, "mode": "exclusive"},
         "connector": {
-            "live_standin": {
+            "standin": {
                 "probe_channel": "SR:PROBE",
                 "gateways": {"read_only": dict(gateway), "write_access": dict(gateway)},
             },
@@ -82,8 +88,8 @@ def render(tmp_path: Path, *, writes: str = "allowed", limits: Any = LIMITS) -> 
             {
                 "control_system": section,
                 "archiver": {"type": "epics_archiver"},
-                "services": {"live_standin": {"port": 5074}},
-                "deployed_services": ["virtual_accelerator", "live_standin"],
+                "services": {"standin": {"port": 5074}},
+                "deployed_services": ["virtual_accelerator", "standin"],
             }
         ),
         encoding="utf-8",
@@ -173,6 +179,18 @@ def own_grants() -> tuple[Grant, ...]:
     directory = wa.authorizations_dir()
     assert directory is not None
     return wa.list_grants(directory)[0]
+
+
+def decline(client, request_id: str):
+    """Decline as the review dialog does."""
+    return client.post(
+        f"/api/terminal/write-authorizations/requests/{request_id}/decline",
+        json={"session_id": SESSION},
+    )
+
+
+def waiting(client) -> int:
+    return client.get("/api/terminal/posture").json()["write_requests_waiting"]
 
 
 def row(client, target: str = TARGET) -> dict[str, Any]:
@@ -336,6 +354,134 @@ class TestApproval:
         )
 
 
+class TestDecline:
+    def test_the_posture_counts_the_requests_that_wait(self, client, requests_dir):
+        assert waiting(client) == 0
+        approved = put_request(requests_dir)
+        declined = put_request(requests_dir, channels={"SR:B": {"min": -1.0, "max": 1.0}})
+        put_request(requests_dir, owner="someone-else")
+        put_request(requests_dir, requested_at_ns=1, expires_at_ns=2)
+        (requests_dir / f"{uuid.uuid4().hex}.json").write_text("{")
+        assert waiting(client) == 2
+        assert approve(client, approved.id).status_code == 200
+        assert waiting(client) == 1
+        assert decline(client, declined.id).status_code == 200
+        assert waiting(client) == 0
+
+    def test_a_declined_request_leaves_the_list_and_its_holder_stops_waiting(
+        self, client, requests_dir
+    ):
+        # A program on the host run by this login: it is its own holder.
+        request = put_request(requests_dir, holder=acting_identity())
+        response = decline(client, request.id)
+        assert response.status_code == 200, response.text
+        assert response.json() == {"id": request.id, "declined": True}
+        listing = client.get("/api/terminal/write-authorizations").json()
+        assert listing["requests"] == []
+        assert [(a["id"], a["in_force"]) for a in listing["authorizations"]] == [
+            (request.id, False)
+        ]
+        (grant,) = own_grants()
+        assert routes.approval.declined_by(grant) == acting_identity()
+        assert row(client)["program_hold"] is False
+        with pytest.raises(wa.AuthorizationRefused) as refused:
+            wa.approved_grant(request.id)
+        assert refused.value.reason == "auth_revoked"
+        assert refused.value.detail == f"Declined by {acting_identity()}."
+
+    def test_an_answered_request_is_not_answered_again(self, client, requests_dir):
+        declined = put_request(requests_dir)
+        assert decline(client, declined.id).status_code == 200
+        again = decline(client, declined.id)
+        assert (again.status_code, again.json()["detail"]["reason"]) == (409, "already_answered")
+        assert approve(client, declined.id).status_code == 409
+        approved = put_request(requests_dir, channels={"SR:B": {"min": -1.0, "max": 1.0}})
+        assert approve(client, approved.id).status_code == 200
+        late = decline(client, approved.id)
+        assert (late.status_code, late.json()["detail"]["reason"]) == (409, "already_answered")
+        assert {grant.id: routes.approval.declined_by(grant) for grant in own_grants()} == {
+            declined.id: acting_identity(),
+            approved.id: None,
+        }
+
+    def test_a_missing_request_and_another_logins_are_refused(self, client, requests_dir):
+        assert decline(client, uuid.uuid4().hex).status_code == 404
+        theirs = put_request(requests_dir, owner="someone-else")
+        response = decline(client, theirs.id)
+        assert (response.status_code, response.json()["detail"]["reason"]) == (
+            403,
+            "owner_mismatch",
+        )
+        assert decline(client, "../../etc/passwd").status_code in (400, 404)
+        assert own_grants() == ()
+
+    def test_a_login_whose_ceiling_is_never_can_still_decline(
+        self, make_client, requests_dir, tmp_path
+    ):
+        """A decline allows nothing, so no tier or lock refuses it."""
+        request = put_request(requests_dir, channels={"SR:NOPE": {"min": 0.0, "max": 1.0}})
+        with make_client(render(tmp_path, writes="never")) as client:
+            assert decline(client, request.id).status_code == 200
+        assert [grant.id for grant in own_grants()] == [request.id]
+
+    def test_each_decline_files_one_audit_line(self, client, requests_dir, monkeypatch):
+        lines: list[dict[str, Any]] = []
+        monkeypatch.setattr(
+            routes.posture_routes,
+            "_record_control_gesture",
+            lambda session, **line: lines.append({"session": session, **line}),
+        )
+        request = put_request(requests_dir)
+        assert decline(client, request.id).status_code == 200
+        assert decline(client, request.id).status_code == 409
+        assert [(line["subject"], line["reason"]) for line in lines] == [
+            (routes.AUDIT_SUBJECT_DECLINE, "request_declined"),
+            (routes.AUDIT_SUBJECT_DECLINE, "already_answered"),
+        ]
+        assert lines[0]["session"] == SESSION
+        assert "holder=optimizer" in lines[0]["detail"]
+
+    def test_a_machine_this_render_does_not_configure_is_refused_and_nothing_is_written(
+        self, client, requests_dir
+    ):
+        record = control_context.record_path()
+        assert record is not None
+        before = record.read_bytes()
+        response = decline(client, put_request(requests_dir, target="live").id)
+        assert (response.status_code, response.json()["detail"]["reason"]) == (
+            400,
+            "unknown_target",
+        )
+        assert own_grants() == ()
+        assert record.read_bytes() == before
+
+    def test_a_declined_request_is_named_as_declined_by_every_route(
+        self, client, requests_dir, monkeypatch
+    ):
+        lines: list[dict[str, Any]] = []
+        monkeypatch.setattr(
+            routes.posture_routes,
+            "_record_control_gesture",
+            lambda session, **line: lines.append({"session": session, **line}),
+        )
+        request = put_request(requests_dir)
+        assert decline(client, request.id).status_code == 200
+        declined = {"reason": "already_answered", "phrase": f"Declined by {acting_identity()}."}
+        card = client.get(f"/api/terminal/write-authorizations/requests/{request.id}").json()
+        assert (card["approvable"], card["refusal"]) == (False, declined)
+        again = approve(client, request.id)
+        assert (again.status_code, again.json()["detail"]) == (409, declined)
+        revoked = client.post(
+            f"/api/terminal/write-authorizations/{request.id}/revoke",
+            json={"session_id": SESSION},
+        )
+        assert revoked.json() == {"id": request.id, "revoked": False, **declined}
+        assert [(line["subject"], line["reason"]) for line in lines[1:]] == [
+            (routes.AUDIT_SUBJECT_APPROVE, "already_answered"),
+            (routes.AUDIT_SUBJECT_REVOKE, "already_answered"),
+        ]
+
+
 class TestStopping:
     def test_the_revoke_route_ends_it(self, client, requests_dir):
         request = put_request(requests_dir)
@@ -473,10 +619,17 @@ class TestSelfIssued:
 
 
 class _Pool:
-    """A connector-host pool whose reads take *read_s* each and whose close takes *close_s*."""
+    """A connector-host pool whose reads take *read_s* each and whose close takes *close_s*.
 
-    def __init__(self, read_s: float, close_s: float) -> None:
-        self.read_s, self.close_s = read_s, close_s
+    With *together* set, no read answers until that many are under way, so reads
+    made one after the other never answer.
+    """
+
+    def __init__(self, read_s: float, close_s: float, together: int) -> None:
+        import asyncio
+
+        self.read_s, self.close_s, self.together = read_s, close_s, together
+        self.reading, self.all_reading = 0, asyncio.Event()
 
     def __call__(self, *_args: Any, **_kwargs: Any) -> _Pool:
         return self
@@ -496,6 +649,10 @@ class _Pool:
         import asyncio
         from types import SimpleNamespace
 
+        self.reading += 1
+        if self.reading >= self.together:
+            self.all_reading.set()
+        await self.all_reading.wait()
         await asyncio.sleep(self.read_s)
         return SimpleNamespace(value=float(len(address)))
 
@@ -505,24 +662,27 @@ class TestCurrentValues:
 
     @pytest.fixture
     def pool(self, monkeypatch):
-        import osprey_connectors.ipc
+        # Patched where it is defined: the ipc package resolves the name on every
+        # access, and undoing a patch there would leave it bound for later tests.
+        from osprey_connectors.ipc import _pool
 
-        def install(read_s: float, close_s: float = 0.0) -> None:
-            monkeypatch.setattr(osprey_connectors.ipc, "ConnectorHostPool", _Pool(read_s, close_s))
+        def install(
+            timeout_s: float, read_s: float = 0.0, close_s: float = 0.0, together: int = 0
+        ) -> None:
+            monkeypatch.setattr(routes, "VALUES_TIMEOUT_S", timeout_s)
+            monkeypatch.setattr(_pool, "ConnectorHostPool", _Pool(read_s, close_s, together))
 
-        monkeypatch.setattr(routes, "VALUES_TIMEOUT_S", 0.5)
         return install
 
     async def test_the_channels_are_read_together(self, tmp_path, pool):
-        pool(read_s=0.3)
-        started = time.monotonic()
+        pool(timeout_s=10.0, together=3)
         values = await REAL_READ_CURRENT_VALUES(render(tmp_path), TARGET, ["SR:A", "SR:BB", "SR:C"])
         assert values == {"SR:A": 4.0, "SR:BB": 5.0, "SR:C": 4.0}
-        assert time.monotonic() - started < 0.5
 
     async def test_a_slow_machine_is_not_waited_on_past_the_timeout(self, tmp_path, pool):
-        pool(read_s=5.0, close_s=5.0)
+        pool(timeout_s=0.5, read_s=5.0, close_s=5.0)
+        config = render(tmp_path)
         started = time.monotonic()
-        values = await REAL_READ_CURRENT_VALUES(render(tmp_path), TARGET, ["SR:A", "SR:B"])
+        values = await REAL_READ_CURRENT_VALUES(config, TARGET, ["SR:A", "SR:B"])
         assert values == {"SR:A": None, "SR:B": None}
         assert time.monotonic() - started < 1.5

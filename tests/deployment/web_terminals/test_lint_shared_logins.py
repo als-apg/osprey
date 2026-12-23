@@ -5,7 +5,7 @@ build renders it — sealed read-only — so a shared login whose own file arms
 writes is the build's refusal, reported before any render, and one whose file
 says nothing about writes holds no deployment-editing door whatever the host
 opens. The landing section shared cards show in is ``type: shared``; the retired
-``type: apps`` is read as it for one release, with one warning.
+``type: apps`` is an error naming ``osprey init --revalidate``.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from osprey_connectors.errors import BuildProfileError
 _FLOOR = {
     "claude_code.permissions.deny": ["mcp__osprey_workspace__setup_patch"],
     "web.config_panel.enabled": False,
-    "web.scaffold_gallery.write_enabled": False,
+    "web.terminal": False,
 }
 
 
@@ -63,19 +63,6 @@ def test_a_shared_login_arming_writes_is_refused_before_any_render(tmp_path: Pat
     assert _errors_about(findings, "logbook"), findings
 
 
-def test_a_shared_login_whose_retired_keys_armed_is_sealed_as_the_build_seals_it(
-    tmp_path: Path,
-) -> None:
-    """The build warns once and pins ``never``; lint does not call it an authored ``allowed``."""
-    repo = _repo(
-        tmp_path, "name: Logbook\nlists: own\nconfig:\n  control_system.writes_enabled: true\n"
-    )
-
-    findings = lint_profile_config(_config(), profile_root=repo)
-
-    assert _errors_about(findings, "logbook") == [], findings
-
-
 def test_the_build_refuses_the_same_file_naming_shared() -> None:
     from osprey.cli.build_profile_merge import render_document
 
@@ -104,7 +91,7 @@ def test_a_hand_built_render_that_could_write_is_named_by_the_shared_check() -> 
     assert "control_system.writes is not pinned to never" in findings[0].message
 
 
-def test_the_retired_apps_landing_section_warns_once_and_names_the_rewrite(
+def test_the_retired_apps_landing_section_is_an_error_naming_the_rewrite(
     tmp_path: Path,
 ) -> None:
     repo = _repo(tmp_path, "name: Logbook\nlists: own\n")
@@ -117,12 +104,12 @@ def test_the_retired_apps_landing_section_warns_once_and_names_the_rewrite(
     ]
 
     assert len(findings) == 1
-    assert findings[0].severity == "warn"
+    assert findings[0].severity == "error"
     assert "type: shared" in findings[0].message
     assert "osprey init --revalidate" in findings[0].message
 
 
-def test_the_shared_landing_section_draws_no_warning(tmp_path: Path) -> None:
+def test_the_shared_landing_section_draws_no_finding(tmp_path: Path) -> None:
     repo = _repo(tmp_path, "name: Logbook\nlists: own\n")
     config = _config(landing={"groups": [{"type": "users"}, {"type": "shared"}]})
 

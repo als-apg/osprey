@@ -31,6 +31,7 @@ import pytest
 import yaml
 from click.testing import CliRunner, Result
 
+from osprey import repo_layout
 from osprey.cli.main import cli
 from tests._builds import init_project
 
@@ -40,13 +41,19 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 MML_TREE = REPO_ROOT / "tests" / "fixtures" / "mml" / "synthetic"
 MAPPING = "imported/mml/mapping.yaml"
 
-#: A phase's duration as the reporter prints it, e.g. ``(0.1s)`` or ``(12ms)``.
-_DURATION = re.compile(r"\(\d+(\.\d+)?(ms|s|m)\)")
+#: A phase's duration as the reporter prints it, e.g. ``(0.1s)``, ``(12ms)`` or,
+#: past a minute, ``(1m19s)``.
+_DURATION = re.compile(r"\((\d+m\d{2}s|\d+(\.\d+)?(ms|s|m))\)")
 
 
 def _normalised(text: str) -> str:
     """*text* with every phase duration masked to ``(<t>)``."""
     return _DURATION.sub("(<t>)", text)
+
+
+@pytest.mark.parametrize("duration", ["(12ms)", "(0.1s)", "(43.6s)", "(1m19s)", "(12m05s)"])
+def test_every_duration_the_reporter_prints_is_masked(duration: str) -> None:
+    assert _normalised(f"  · compose files {duration}\n") == "  · compose files (<t>)\n"
 
 
 #: What every build of the demo prints on stdout before its facility is built.
@@ -66,13 +73,13 @@ PRE_BUILD = (
 
 #: What an import that replaced the bundled example prints on stdout.
 SEEDED = (
-    "wrote data/facility/knowledge/index.md\n"
+    "wrote facility/knowledge/index.md\n"
     "Put your facility's documentation here: one page per topic.\n"
 )
 
 FIX_MISSING = (
     "facility: fix-missing: device SR/Q9 — no device SR/Q9 exists;"
-    " fix: remove the fix from fixes.yaml"
+    " fix: remove the fix from provenance/fixes.yaml"
 )
 
 SERVERS = (
@@ -83,13 +90,13 @@ SERVERS = (
 TURN = "sessions[0].parts[0].turns[0]"
 
 UNKNOWN_SERVER = (
-    f"facility: reference-missing: scenario warm — scenarios/warm.yaml `{TURN}.steps[0]"
+    f"facility: reference-missing: scenario warm — simulation/scenarios/warm.yaml `{TURN}.steps[0]"
     f".tool.server` names server nowhere, not an OSPREY server; fix: name one of {SERVERS}"
     f" in `{TURN}.steps[0].tool.server`"
 )
 
 UNKNOWN_CHANNEL = (
-    f"facility: reference-missing: scenario warm — scenarios/warm.yaml `{TURN}.channels`"
+    f"facility: reference-missing: scenario warm — simulation/scenarios/warm.yaml `{TURN}.channels`"
     f" names channel NO:SUCH:CHANNEL; fix: add channel NO:SUCH:CHANNEL or correct"
     f" `{TURN}.channels`"
 )
@@ -157,7 +164,7 @@ def _break(repo: Path) -> None:
         "schema": "osprey.facility.fixes/1",
         "fixes": [{"op": "drop", "kind": "device", "id": "SR/Q9", "why": "gone"}],
     }
-    (repo / "data" / "facility" / "fixes.yaml").write_text(
+    (repo / repo_layout.entry("facility").path / "provenance" / "fixes.yaml").write_text(
         yaml.safe_dump(document, sort_keys=False), encoding="utf-8"
     )
 
@@ -181,9 +188,9 @@ def _scenario(
         "when": {"days_ago": 1, "time": "08:00"},
         "parts": [{"title": "Look", "turns": [turn]}],
     }
-    (repo / "data" / "facility" / "scenarios" / "warm.yaml").write_text(
-        yaml.safe_dump({"sessions": [session]}, sort_keys=False), encoding="utf-8"
-    )
+    (
+        repo / repo_layout.entry("facility").path / "simulation" / "scenarios" / "warm.yaml"
+    ).write_text(yaml.safe_dump({"sessions": [session]}, sort_keys=False), encoding="utf-8")
 
 
 # --- a facility build error ---------------------------------------------------------
@@ -392,7 +399,7 @@ def test_deck_lines_then_mapping_problems(repo: Path, tmp_path: Path) -> None:
     facts: dict[str, Any] = json.loads(facts_file.read_text(encoding="utf-8"))
     facts["lattice"] = {"refused": "no THERING in the workspace"}
     facts_file.write_text(json.dumps(facts), encoding="utf-8")
-    mapping = repo / "data" / "facility" / MAPPING
+    mapping = repo / repo_layout.entry("facility").path / MAPPING
     mapping.parent.mkdir(parents=True, exist_ok=True)
     text = (MML_TREE / MAPPING).read_text(encoding="utf-8")
     assert text.count("    name: SR\n") == 1
@@ -408,7 +415,7 @@ def test_deck_lines_then_mapping_problems(repo: Path, tmp_path: Path) -> None:
             "models.SR.name: 'S R' is not PN_LOCAL",
             "section_order[0]: 'SR' is no model name",
             "section_order: leaves out the model S R",
-            f"3 problems in data/facility/{MAPPING}; fix each and check again.",
+            f"3 problems in facility/{MAPPING}; fix each and check again.",
         ],
     )
 
@@ -526,14 +533,16 @@ def test_a_build_with_one_warning_exits_0_and_prints_it_on_stderr(repo: Path) ->
         PREAMBLE
         + "\n"
         + "→ Rendering the configuration\n"
-        + "  · Channel search index built from facility.ttl: 4765 binding(s) over 1025"
-        " device(s), 36 class(es).\n"
+        + "  · Channel search index built from facility.ttl: 4775 binding(s) over 1027"
+        " device(s), 38 class(es).\n"
         "  · project files, agent artifacts and services (<t>)\n"
-        "  · services injected: 1 profile service(s), event dispatch, bluesky bridge,"
-        " bluesky web, virtual accelerator, archiver store, server fleet\n"
+        "  · services injected: 1 profile service(s), 1 application service(s), event"
+        " dispatch, bluesky bridge, bluesky web, live switches, virtual accelerator,"
+        " archiver store, server fleet\n"
         "  · 6 render(s) (<t>)\n"
         "  · services bound to localhost only (127.0.0.1)\n"
-        "  · bluesky plan devices: 677 settable / 4088 readable from data/bluesky_devices.yml\n"
+        "  · bluesky plan devices: 678 settable / 0 triggerable / 4094 readable / 1 triggered_readable"
+        " from data/bluesky_devices.yml\n"
         "  · compose files (<t>)\n"
         "  · 7 image build context(s) (<t>)\n"
         "  ✓ Rendering the configuration (<t>)\n"
@@ -559,7 +568,7 @@ def test_validate_with_one_warning_exits_0_and_prints_it_on_stderr(repo: Path) -
         "",
         [
             f"{COARSE}; fix: {COARSE_FIX}",
-            "limits: 460 setpoints have no limits record; the target serves them writable"
+            "limits: 464 setpoints have no limits record; the target serves them writable"
             " with no range",
             "  BR:DIAG:TV:01:PADDLE:SP",
             "  BR:DIAG:TV:02:PADDLE:SP",
@@ -571,7 +580,7 @@ def test_validate_with_one_warning_exits_0_and_prints_it_on_stderr(repo: Path) -
             "  BR:MAG:DIPOLE-RAMP:01:OFFSET:SP",
             "  BR:MAG:KICKER:01:VOLTAGE:SP",
             "  BR:MAG:QD-RAMP:01:CURRENT:SP",
-            "  and 450 more; --all-limits lists every one",
+            "  and 454 more; --all-limits lists every one",
             "relations: 18 claims (16 stated, 2 inferred); 17 accepted, 0 contested, 1 superseded",
         ],
     )

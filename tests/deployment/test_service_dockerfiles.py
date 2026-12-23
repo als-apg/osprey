@@ -132,6 +132,8 @@ SITE_BUILD_SHAPE = {
     ),
     "services/bluesky": SiteBuildShape(_PYTHON_TRUST_VARS, _PIP_SITE_ARGS, "pip install"),
     "services/bluesky_web": SiteBuildShape(_PYTHON_TRUST_VARS, _PIP_SITE_ARGS, "pip install"),
+    "services/change_proposals": SiteBuildShape(_PYTHON_TRUST_VARS, _PIP_SITE_ARGS, "pip install"),
+    "services/live_switches": SiteBuildShape(_PYTHON_TRUST_VARS, _PIP_SITE_ARGS, "pip install"),
     "services/event_dispatcher": SiteBuildShape(_NODE_TRUST_VARS, _PIP_SITE_ARGS, "pip install"),
     "services/gchat_bridge": SiteBuildShape(_PYTHON_TRUST_VARS, _PIP_SITE_ARGS, "pip install"),
     "services/nextcloud_bridge": SiteBuildShape(_PYTHON_TRUST_VARS, _PIP_SITE_ARGS, "pip install"),
@@ -864,12 +866,12 @@ def test_final_stage_chain_drops_args_at_a_from():
 
 
 def test_python_services_share_one_deps_layer__mutation_va_final_stage_from_va_base():
-    """A VA final stage built FROM va-base no longer counts as sharing the deps layer."""
+    """A VA runtime stage built FROM va-base no longer counts as sharing the deps layer."""
     path = TEMPLATES_DIR / "services" / "virtual_accelerator" / "Dockerfile"
     text = path.read_text(encoding="utf-8")
-    final = text.rindex("\nFROM ${OSPREY_BASE_REGISTRY}/library/python:3.11-slim\n")
-    deps = text.index('ARG OSPREY_VERSION=""', final)
-    mutated = text[:final] + "\nFROM va-base\n" + text[deps:]
+    runtime = text.index("\nFROM ${OSPREY_BASE_REGISTRY}/library/python:3.11-slim AS va-runtime\n")
+    deps = text.index('ARG OSPREY_VERSION=""', runtime)
+    mutated = text[:runtime] + "\nFROM va-base AS va-runtime\n" + text[deps:]
     reference = TEMPLATES_DIR / "services" / "bluesky_web" / "Dockerfile"
     chain = _final_stage_chain(mutated)
     end = next(i for i, line in enumerate(chain) if MANIFEST_INSTALL in line)
@@ -1164,6 +1166,9 @@ _FROM = re.compile(
     re.IGNORECASE,
 )
 _DEBIAN_BASE = re.compile(r"^(?:python:.+-slim|node:.*-bookworm.*)$")
+#: A login's image starts FROM the deployment's, which the project template's
+#: other branch renders — on the Debian bases this guard checks there (#3322).
+_DEPLOYMENT_BASE = "${OSPREY_DEPLOYMENT_IMAGE}"
 
 
 def _shell_failures(text: str) -> list[str]:
@@ -1179,7 +1184,7 @@ def _shell_failures(text: str) -> list[str]:
                 failures.append(f"unreadable base: {line}")
                 continue
             image = match["image"]
-            if image not in stages and not _DEBIAN_BASE.match(image):
+            if image not in stages | {_DEPLOYMENT_BASE} and not _DEBIAN_BASE.match(image):
                 failures.append(f"not a Debian base: {line}")
             if match["stage"]:
                 stages.add(match["stage"])

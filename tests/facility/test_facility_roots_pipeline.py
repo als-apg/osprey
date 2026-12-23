@@ -2,7 +2,7 @@
 
 A deployment whose profile mounts a machine root reads the machine facts from
 that root and its own ``knowledge/``, ``ariel/`` and ``benchmarks/`` from the
-content root, ``<data>/facility``. The pipeline takes the content root as the
+content root, ``facility/``. The pipeline takes the content root as the
 keyword-only ``content_dir``; left out, the one tree plays both roles, as
 before. Version-control metadata is never a fact of either root.
 """
@@ -114,7 +114,7 @@ def test_a_nested_git_edit_leaves_the_digest_unchanged(tmp_path: Path) -> None:
     nested = _git(tree, "records")
     (top / "HEAD").write_text("ref: refs/heads/other\n")
     (nested / "objects" / "ab").write_bytes(b"\x00blob")
-    (tree / "decks" / ".git").write_text("gitdir: ../../.git/modules/decks\n")
+    (tree / "simulation" / "decks" / ".git").write_text("gitdir: ../../.git/modules/decks\n")
 
     assert facility_digest(tree) == before
 
@@ -269,45 +269,32 @@ def test_vocabulary_and_benchmarks_left_in_the_machine_root_are_not_read(
 
 
 SCENARIOS = {"scenarios": [{"name": "warm"}, {"name": "cold"}]}
-MARKED = {"scenarios": [{"name": "warm", "start": True}, {"name": "cold"}]}
 
 
-def test_mounted_without_marks_refuses_a_stated_start_set(tmp_path: Path) -> None:
+def test_mounted_a_stated_start_set_is_the_start_set(tmp_path: Path) -> None:
     machine, content = _split(tmp_path)
 
-    with pytest.raises(FacilityBuildError) as caught:
-        _fill(machine, {DEFAULT_SCENARIOS_KEY: ["warm"]}, SCENARIOS, content_dir=content)
+    fill = _fill(machine, {DEFAULT_SCENARIOS_KEY: ["warm"]}, SCENARIOS, content_dir=content)
 
-    assert caught.value.kind == "profile-invalid"
-    assert caught.value.record_id == DEFAULT_SCENARIOS_KEY
-    assert "mounts a machine root" in caught.value.detail
-    assert f"`{DEFAULT_SCENARIOS_KEY}: null`" in caught.value.remedy
-
-
-def test_mounted_without_marks_a_dotted_null_passes_and_starts_nothing(tmp_path: Path) -> None:
-    machine, content = _split(tmp_path)
-
-    fill = _fill(machine, {DEFAULT_SCENARIOS_KEY: None}, SCENARIOS, content_dir=content)
-
+    # Checked against the machine's scenarios and kept as stated: nothing is derived.
     assert DEFAULT_SCENARIOS_KEY not in fill
 
 
-def test_mounted_with_marks_derives_the_start_set(tmp_path: Path) -> None:
+def test_mounted_a_start_set_naming_no_machine_scenario_is_refused(tmp_path: Path) -> None:
     machine, content = _split(tmp_path)
 
-    fill = _fill(machine, {}, MARKED, content_dir=content)
+    with pytest.raises(FacilityBuildError) as caught:
+        _fill(machine, {DEFAULT_SCENARIOS_KEY: ["hot"]}, SCENARIOS, content_dir=content)
 
-    assert fill[DEFAULT_SCENARIOS_KEY] == ["warm"]
+    assert caught.value.kind == "profile-invalid"
+    assert caught.value.record_id == DEFAULT_SCENARIOS_KEY
+    assert "`hot`" in caught.value.detail
 
 
-def test_a_single_tree_without_marks_keeps_a_stated_start_set(tmp_path: Path) -> None:
-    tree = tmp_path / "facility"
-    tree.mkdir()
+def test_mounted_without_a_stated_start_set_nothing_is_derived(tmp_path: Path) -> None:
+    machine, content = _split(tmp_path)
 
-    assert DEFAULT_SCENARIOS_KEY not in _fill(tree, {DEFAULT_SCENARIOS_KEY: ["warm"]}, SCENARIOS)
-    assert DEFAULT_SCENARIOS_KEY not in _fill(
-        tree, {DEFAULT_SCENARIOS_KEY: ["warm"]}, SCENARIOS, content_dir=tree
-    )
+    assert DEFAULT_SCENARIOS_KEY not in _fill(machine, {}, SCENARIOS, content_dir=content)
 
 
 # --- bundled classification --------------------------------------------------------------
@@ -318,6 +305,6 @@ def test_classify_skips_version_control_metadata(tmp_path: Path) -> None:
     before = classify(tree, TEMPLATE_ROOT)
     _git(tree)
     _git(tree, "records")
-    (tree / "decks" / ".git").write_text("gitdir: ../../.git/modules/decks\n")
+    (tree / "simulation" / "decks" / ".git").write_text("gitdir: ../../.git/modules/decks\n")
 
     assert classify(tree, TEMPLATE_ROOT) == before

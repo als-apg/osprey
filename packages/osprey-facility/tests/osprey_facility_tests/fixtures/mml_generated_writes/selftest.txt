@@ -1,0 +1,23 @@
+# The write-file install self-test. Written by mml_generated_writes_selftest.m; do not edit.
+matlab: 26.1.0.3276743 (R2026a) Update 3
+pass the step of the other parts runs under its second name
+pass install writes every data, stage and write file
+pass every returned path is a file
+pass a stage file holds the table
+pass a write file holds its sites in the record's order
+pass a packed write file is installed
+pass install refuses to overwrite a file
+pass the write-file step alone writes the write files, sorted
+pass a stem of a stage file and a write file is refused
+pass a refused stem writes no file
+pass install refuses a stem under tables/ and writes/
+pass a write file that is no 1x1 struct is refused
+pass a name that is no stem is refused
+pass with no folder writes/ nothing is written
+pass the load statement runs the loader of the named folder
+pass the load statement leaves the folder off the path
+pass the load statement appends its call marker to the site-read log
+pass a folder with no loader is refused
+pass no named folder is refused
+checks: 19
+failed: 0

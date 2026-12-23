@@ -3,7 +3,7 @@
 The preset's ``control_system.type`` defaults to ``virtual_accelerator``: a
 fresh project starts on the sandbox simulator, the one machine in the
 deployment where a write is harmless. The preset also declares
-``virtual_accelerator.live_standin``, so a second copy of the simulator ships
+``virtual_accelerator.standin``, so a second copy of the simulator ships
 and is deployed as the deployment's own third control target — the
 hardware-shaped soft IOC an operator switches to on purpose to rehearse under
 approval prompts and strict-limit refusals. Serving the simulator in process
@@ -13,7 +13,7 @@ it speaks no Channel Access, so plans are browse-only — reachable via
 
 The module also pins the preset's TIER FLOOR: the privileges the base preset
 takes away from every tier built on it (the ``setup_patch`` deployment-editing
-tool, the web Config panel, and writes to the scaffold gallery), which a single
+tool, the admin login's switches, and the raw terminal), which a single
 tier lifts back rather than each tier having to remember to restrict itself.
 
 Covers six angles:
@@ -32,12 +32,12 @@ Covers six angles:
    rendered ``config.yml`` is now ``False``. That real-render assertion is the
    one deferred when the predicate itself was introduced: until the preset
    carried the deny there was no shipped render to read it from.
-5. ``seeded_logins`` on the init'd repo: the preset's ``env.defaults`` seed
+5. The published logins on the init'd repo: the preset's roster publishes
    carol's demo password alongside alice's and bob's, so the admin tier's login
    is announced on the landing page the same way the other two are.
 6. The ADMIN tier — ``tiers/admin``, the one layer that lifts the
    floor back: in-process (what it overrides, and that it is the only tier
-   :func:`~osprey.cli.build_cmd._profile_setup_patch_capable` calls capable),
+   the deployment-edit guards count as holding the setup door),
    on the base preset's roster and catalog, and on the real render, where the
    admin ``.claude/settings.json`` ships the setup tool in ``ask`` rather than
    ``deny`` with the approval hook still matching it — and where both rendered
@@ -49,19 +49,22 @@ from __future__ import annotations
 
 import copy
 import json
-from pathlib import Path
+import re
+from pathlib import Path, PurePosixPath
 
 import pytest
 import yaml
 from click.testing import CliRunner
 
-from osprey.cli.build_cmd import _profile_setup_patch_capable, build
+from osprey.cli.build_cmd import build
 from osprey.cli.build_profile import BuildProfile, resolve_build_profile
 from osprey.cli.build_profile_presets import _load_preset_raw, list_tiers
 from osprey.cli.init_cmd import init
 from osprey.cli.profile_conventions import SETUP_PATCH_TOOL, is_setup_patch_capable
-from osprey.deployment.web_terminals.auth_credentials import seeded_logins
+from osprey.deployment.staleness import DriftState, check_drift
+from osprey.deployment.web_terminals.auth_credentials import seeded_logins_report
 from osprey.deployment.web_terminals.lint import lint_web_terminals
+from osprey.deployment.web_terminals.roster import render_capability_document
 from osprey.utils.workspace import APPS_DIRNAME, TIERS_DIRNAME
 from tests.cli._lifecycle_build import rendered_config
 
@@ -69,7 +72,7 @@ CONTROL_SYSTEM_TYPE_KEY = "control_system.type"
 DENY_KEY = "claude_code.permissions.deny"
 REMOVE_DENY_KEY = "claude_code.permissions.remove_deny"
 CONFIG_PANEL_KEY = "web.config_panel.enabled"
-SCAFFOLD_WRITE_KEY = "web.scaffold_gallery.write_enabled"
+TERMINAL_KEY = "web.terminal"
 WEB_TERMINALS_KEY = "modules.web_terminals"
 SEEDED_PASSWORD_CODE = "web_terminals.auth_seeded_password"
 
@@ -151,8 +154,8 @@ class TestDemoPresetDefault:
 @pytest.fixture(scope="module")
 def rendered_preset_repo(initialized_repo: Path) -> Path:
     """``osprey build`` of the init'd bare ``demo`` repo (no
-    overrides), returning the REPO — the directory holding ``profile.yml`` and
-    the ``.env`` init seeded from ``env.defaults``.
+    overrides), returning the REPO — the directory holding ``profile.yml``,
+    whose roster publishes the demo passwords.
 
     Module-scoped: the build is the slow part and every test below only reads
     files out of the result, so they all share this one render.
@@ -197,15 +200,15 @@ class TestDemoRenderedConfig:
         flip must not drop or gate any of them. Mirrors
         ``TestDemoTurnkeyPlanServices`` in test_build_profile.py,
         which asserted the same membership before this preset moved its
-        baseline. ``live_standin`` joined the list when the preset shipped
-        ``virtual_accelerator.live_standin: 5074`` active: the second simulator
+        baseline. ``standin`` joined the list when the preset shipped
+        ``virtual_accelerator.standin: 5074`` active: the second simulator
         copy is deployed by default, so a fresh build stands its ``standin``
         target up rather than only naming it."""
         deployed = rendered_preset_config["deployed_services"]
         assert "bluesky" in deployed
         assert "virtual_accelerator" in deployed
         assert "bluesky_web" in deployed
-        assert "live_standin" in deployed
+        assert "standin" in deployed
 
 
 class TestDemoTierFloor:
@@ -230,13 +233,10 @@ class TestDemoTierFloor:
         assert profile.config.get(CONFIG_PANEL_KEY) is False
 
     @pytest.mark.parametrize("preset_name", FLOOR_PRESETS)
-    def test_demo_tier_floor_disables_scaffold_writes(
-        self, preset_name: str, resolve_preset
-    ) -> None:
-        """Reading the gallery stays on at every tier; only writing to it is
-        floored, because the gallery's contents are shared deployment state."""
+    def test_demo_tier_floor_disables_the_terminal(self, preset_name: str, resolve_preset) -> None:
+        """The raw terminal is a shell beside the agent, so it is floored too."""
         profile = resolve_preset(preset_name)
-        assert profile.config.get(SCAFFOLD_WRITE_KEY) is False
+        assert profile.config.get(TERMINAL_KEY) is False
 
     def test_demo_floor_uses_deny_not_remove_ask(self, resolve_preset) -> None:
         """The floor must never be spelled as a base-level ``remove_ask``.
@@ -272,22 +272,66 @@ class TestDemoRenderedTierFloor:
         deployment actually ships with."""
         assert rendered_preset_config["web"]["config_panel"]["enabled"] is False
 
-    def test_demo_render_disables_scaffold_writes(self, rendered_preset_config: dict) -> None:
-        assert rendered_preset_config["web"]["scaffold_gallery"]["write_enabled"] is False
+    def test_demo_render_disables_the_terminal(self, rendered_preset_config: dict) -> None:
+        assert rendered_preset_config["web"]["terminal"] is False
 
 
 class TestDemoSeededLogins:
-    """``env.defaults`` seeds a demo password per roster login, and the landing
-    page announces exactly the ones still at their shipped value."""
+    """Each demo roster entry publishes its ``password:``, and the landing page
+    announces exactly the ones the deployed login still accepts."""
 
     def test_demo_seeded_logins_include_carol(self, rendered_preset_repo: Path) -> None:
-        """Carol is the admin tier's login. Her password has to be seeded here,
-        beside alice's and bob's, or she is the one user whose credential the
-        deployment never tells anyone — the exact case ``seeded_logins`` exists
-        to cover."""
-        logins = seeded_logins(rendered_preset_repo, ["alice", "bob", "carol"])
+        """Carol is the admin tier's login. Her password has to be published
+        here, beside alice's and bob's, or she is the one user whose credential
+        the deployment never tells anyone."""
+        report = seeded_logins_report(rendered_preset_repo, ["alice", "bob", "carol"])
+        logins = list(report.printable)
         assert ("carol", "carol") in logins
         assert logins == [("alice", "alice"), ("bob", "bob"), ("carol", "carol")]
+
+    def test_the_build_keeps_the_published_passwords_out_of_what_containers_read(
+        self, rendered_preset_repo: Path
+    ) -> None:
+        """The published password is a deploy input: ``osprey up`` hashes it
+        into ``.env.auth`` from the host's ``profile.yml``. Nothing under
+        ``build/`` carries it: no ``config.yml``, compose file, env file or
+        label, and no profile copy an image is built from. The one file that
+        does is the saved copy of the preset, which is OSPREY's demo roster and
+        not this deployment's. No rendered file names the plaintext variable."""
+        authored = re.compile(r"password:\s*['\"]?(alice|bob|carol)\b")
+        build = rendered_preset_repo / "build"
+        carrying: set[str] = set()
+        for path in build.rglob("*"):
+            if not path.is_file() or path.stat().st_size > 2_000_000:
+                continue
+            try:
+                text = path.read_text(encoding="utf-8")
+            except (UnicodeDecodeError, OSError):
+                continue
+            assert "OSPREY_AUTH_PW_ALICE" not in text, path
+            if authored.search(text):
+                carrying.add(path.relative_to(build).as_posix())
+
+        assert authored.search((rendered_preset_repo / "profile.yml").read_text())
+        assert {PurePosixPath(path).name for path in carrying} <= {"demo.yml"}, carrying
+        assert all(".osprey/" in path for path in carrying), carrying
+
+        contexts = sorted((build / ".image").iterdir())
+        assert contexts
+        for context in contexts:
+            staged = yaml.safe_load((context / "profile.yml").read_text())
+            users = staged["config"]["modules.web_terminals"]["users"]
+            assert [user["name"] for user in users[:3]] == ["alice", "bob", "carol"]
+            assert not any("password" in user for user in users if isinstance(user, dict))
+            # Stamped over the file the image holds, so a container that
+            # recomputes its fingerprint agrees with its own manifest.
+            assert check_drift(context).state is DriftState.CLEAN, context.name
+
+        for config_file in (rendered_preset_repo / "build").rglob("config.yml"):
+            document = yaml.safe_load(config_file.read_text()) or {}
+            users = ((document.get("modules") or {}).get("web_terminals") or {}).get("users")
+            for user in users if isinstance(users, list) else []:
+                assert not (isinstance(user, dict) and "password" in user), config_file
 
     def test_the_shipped_demo_starts_on_loopback(self, rendered_preset_repo: Path) -> None:
         """On this machine the demo logins are the demo, and nothing refuses them."""
@@ -343,23 +387,28 @@ class TestDemoAdminPreset:
         assert SETUP_PATCH_TOOL in profile.config.get(REMOVE_DENY_KEY, [])
 
     def test_admin_is_the_only_setup_patch_capable_tier(self, resolve_preset) -> None:
-        """The posture the container's render context is built from.
+        """The posture the deployment-edit guards read.
 
-        ``_profile_setup_patch_capable`` composes deny minus ``remove_deny``,
+        :func:`is_setup_patch_capable` composes deny minus ``remove_deny``,
         which is why the admin tier reads capable while carrying the same deny
-        entry as the layers that are not. It decides whether the image chowns
-        ``build/config.yml`` to the agent's user, so a layer landing on the
-        wrong side of it is a filesystem privilege, not a cosmetic one.
+        entry as the layers that are not. The setup tool is the host's
+        deployment-edit door, so a layer landing on the wrong side of it is a
+        privilege the roster guards count, not a cosmetic one.
         """
-        assert _profile_setup_patch_capable(resolve_preset(ADMIN_LAYER)) is True
+
+        def holds_door(preset_name: str) -> bool:
+            config = resolve_preset(preset_name).config
+            return is_setup_patch_capable(render_capability_document(config))
+
+        assert holds_door(ADMIN_LAYER) is True
         for preset_name in FLOOR_PRESETS:
-            assert _profile_setup_patch_capable(resolve_preset(preset_name)) is False, preset_name
+            assert holds_door(preset_name) is False, preset_name
 
     def test_admin_preset_enables_the_config_panel(self, resolve_preset) -> None:
         assert resolve_preset(ADMIN_LAYER).config.get(CONFIG_PANEL_KEY) is True
 
-    def test_admin_preset_enables_scaffold_gallery_writes(self, resolve_preset) -> None:
-        assert resolve_preset(ADMIN_LAYER).config.get(SCAFFOLD_WRITE_KEY) is True
+    def test_admin_preset_enables_the_terminal(self, resolve_preset) -> None:
+        assert resolve_preset(ADMIN_LAYER).config.get(TERMINAL_KEY) is True
 
     def test_admin_preset_adds_the_setup_mode_skill(self, resolve_preset) -> None:
         """The skill the base leaves out on purpose. Skill lists UNION when a
@@ -449,7 +498,8 @@ class TestDemoRenderedAdmin:
         here exists on the landing page and in nothing else."""
         tiers = sorted(p.stem for p in (rendered_preset_repo / TIERS_DIRNAME).glob("*.yml"))
         assert tiers == ["admin", "channel-finder", "knowledge", "logbook", "readonly", "readwrite"]
-        assert not (rendered_preset_repo / APPS_DIRNAME).exists()
+        apps = sorted(p.name for p in (rendered_preset_repo / APPS_DIRNAME).iterdir())
+        assert apps == ["panel-builder"]
 
     def test_admin_render_leaves_setup_patch_out_of_the_deny_list(
         self, rendered_admin_settings: dict
@@ -510,7 +560,7 @@ class TestDemoRenderedAdmin:
         assert SETUP_PATCH_TOOL in permissions["deny"]
         assert SETUP_PATCH_TOOL in permissions["remove_deny"]
 
-    def test_admin_render_enables_the_config_panel_and_gallery_writes(
+    def test_admin_render_enables_the_config_panel_and_the_terminal(
         self, rendered_admin_project: Path
     ) -> None:
         """The two browser-side privileges, in the file the running deployment
@@ -518,4 +568,4 @@ class TestDemoRenderedAdmin:
         pinned here is that the preset's override survived the render."""
         config = yaml.safe_load((rendered_admin_project / "config.yml").read_text("utf-8"))
         assert config["web"]["config_panel"]["enabled"] is True
-        assert config["web"]["scaffold_gallery"]["write_enabled"] is True
+        assert config["web"]["terminal"] is True

@@ -1,4 +1,4 @@
-"""What a faulty monitor reads and what a miscalibrated supply delivers.
+"""What a monitor with errors reads and what a miscalibrated supply delivers.
 
 Two formulas, ported from pySC (Python Simulated Commissioning,
 https://github.com/kparasch/pySC) as straight arithmetic, so their sign and
@@ -11,7 +11,7 @@ roll conventions are pySC's:
 * :func:`magnet_cal` -- pySC's ``LinearConv.transform``: the value a supply
   delivers against the one commanded.
 
-**The faults live on the deck elements.** A monitor element carries
+**The errors live on the deck elements.** A monitor element carries
 ``readout_<field>_x`` and ``readout_<field>_y`` for ``offset``, ``gain``,
 ``noise`` and ``polarity``, and one ``readout_roll``. A magnet setpoint's
 supply calibration sits on the first element it binds, under attributes named
@@ -37,8 +37,7 @@ gain.
 
 **The sum of a turn-by-turn monitor has one fault, its own gain.** The
 monitor's ``turn_sum`` record carries ``gain`` (:data:`SUM_GAIN_IDENTITY`),
-held on the monitor's element as :data:`SUM_GAIN_ATTRIBUTE`
-(:func:`sum_gain`): the factor on what that monitor's sum reads of the beam,
+held on the monitor's element as :data:`SUM_GAIN_ATTRIBUTE`: the factor on what that monitor's sum reads of the beam,
 injected and stored, so two monitors read one charge differently. It is the
 sum's alone: no position reads it, and the position faults never reach the
 sum.
@@ -51,13 +50,21 @@ on that button's signal, before the sum and the positions are formed from the
 buttons. An imbalance between the buttons so shows as an offset in the
 positions, with no offset stated.
 
+**A fault multiplies what the model states of the monitor.** A model may
+state a monitor's known signal level with its settings (the turn-by-turn
+block's ``levels``): a base value of the sum gain and of each button gain.
+The base is part of the model, present under every scenario and written by
+none; the monitor reads the beam with the base times the fault
+(:func:`sum_gain`, :func:`button_gains`). A fault is so the deviation from
+the base, and at its identity the monitor reads its stated level.
+
 **Element errors are keyed by the element, not by an address.** One series
 supply address feeds many magnets, so a magnet's own misalignment and its own
 multipole error cannot hang off the address. Every element a non-monitor
 wiring record binds -- the served deck's element name -- carries ``dx``,
 ``dy`` and ``roll`` (:data:`MISALIGNMENT_BOUNDS`), and every element bound on
 ``PolynomB`` or ``PolynomA`` also carries ``dB<n>`` and ``dA<n>`` for the
-polynomial index ``n`` (:data:`MULTIPOLE_INDICES`). They are fault names like
+polynomial index ``n`` (:data:`MULTIPOLE_INDICES`). They are error names like
 any other, ``<element>/<field>``, each with its explicit value: drawing a
 random realisation is the scenario author's job, and the engine draws nothing.
 They are seeded once, when the model is built, never written afterwards: the
@@ -69,7 +76,7 @@ write of a setpoint on the same coefficient keeps (:func:`multipole_error`).
 magnet whose supply is wired to a deck property -- a bend on the deck energy
 -- is bound by no record. The model's ``pyat`` settings name such elements
 under ``error_elements`` (:func:`error_elements`), each ``{element: <name>,
-multipoles: <bool>}``, and :func:`fault_variables` merges them with what the
+multipoles: <bool>}``, and :func:`error_variables` merges them with what the
 wiring implies: one roster, whichever way an element came to be on it.
 
 **One fault is the lattice's own.** A ring built longer or shorter than its
@@ -84,11 +91,16 @@ from __future__ import annotations
 
 import math
 import weakref
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from osprey_connectors.simulation.engines import Linear, to_hardware, to_physics
+from osprey_connectors.simulation.engines import (
+    Linear,
+    to_hardware,
+    to_physics,
+    wired_channels,
+)
 from osprey_connectors.simulation.engines import field as _slot
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -105,14 +117,15 @@ READOUT_IDENTITY: dict[str, float] = {
     "polarity": 1.0,
 }
 
-#: The supply calibration fields a magnet setpoint carries, each at its
-#: identity: a supply that delivers exactly what it was commanded.
-SUPPLY_IDENTITY: dict[str, float] = {"cal_factor": 1.0, "cal_offset": 0.0}
+#: The supply fields a magnet setpoint carries, each at its identity: a supply
+#: that delivers exactly what it was commanded. ``polarity`` is the way the
+#: supply is wired, apart from its calibration error.
+SUPPLY_IDENTITY: dict[str, float] = {"cal_factor": 1.0, "cal_offset": 0.0, "polarity": 1.0}
 
 _SUPPLY_PREFIX = "supply_"
 
-#: What separates a wired address from a field in a fault name.
-FAULT_SEPARATOR = "/"
+#: What separates a wired address from a field in a error name.
+ERROR_SEPARATOR = "/"
 
 #: The roll a monitor carries once, at its identity.
 ROLL = "roll"
@@ -141,8 +154,8 @@ BUTTON_GAIN_ATTRIBUTE_PREFIX = "readout_gain_button_"
 #: real error of it: a frequency offset, a voltage scale error, a phase
 #: (time lag) offset.
 SUPPLY_FIELDS: dict[str, tuple[str, ...]] = {
-    "PolynomB": ("cal_factor", "cal_offset"),
-    "KickAngle": ("cal_factor", "cal_offset"),
+    "PolynomB": ("cal_factor", "cal_offset", "polarity"),
+    "KickAngle": ("cal_factor", "cal_offset", "polarity"),
     "Frequency": ("cal_offset",),
     "Voltage": ("cal_factor",),
     "TimeLag": ("cal_offset",),
@@ -153,17 +166,17 @@ MAX_MONITOR_GAIN = 10.0
 MAX_MONITOR_ROLL_RAD = 0.1
 #: A button's gain, inclusive: 0 is a dead button.
 BUTTON_GAIN_BOUNDS: tuple[float, float] = (0.0, MAX_MONITOR_GAIN)
-#: A factor of -1 is a polarity flip; a magnitude beyond 5x is never a real
-#: calibration error.
+#: A factor beyond 5x is never a real calibration error. A factor states no
+#: sign: a supply wired the wrong way is its ``polarity``.
 MAX_CALIBRATION_FACTOR = 5.0
 
-#: Fault field -> its inclusive (min, max). A field absent here is bounded by
+#: Error field -> its inclusive (min, max). A field absent here is bounded by
 #: well-formedness alone.
-FAULT_BOUNDS: dict[str, tuple[float, float]] = {
+ERROR_BOUNDS: dict[str, tuple[float, float]] = {
     "gain": (MIN_MONITOR_GAIN, MAX_MONITOR_GAIN),
     "noise": (0.0, math.inf),
     ROLL: (-MAX_MONITOR_ROLL_RAD, MAX_MONITOR_ROLL_RAD),
-    "cal_factor": (-MAX_CALIBRATION_FACTOR, MAX_CALIBRATION_FACTOR),
+    "cal_factor": (0.0, MAX_CALIBRATION_FACTOR),
 }
 
 #: The misalignment fields of an element error, each at its identity.
@@ -196,12 +209,15 @@ MULTIPOLE_BOUNDS: tuple[float, float] = (-math.inf, math.inf)
 ADDRESS_SCOPE = "address"
 ELEMENT_SCOPE = "element"
 LATTICE_SCOPE = "lattice"
+#: The scope of a monitor's ``roll``: keyed by the monitor element, which no
+#: element error is keyed by.
+MONITOR_SCOPE = "monitor"
 
-#: What stands in for an address in the name of a fault of the lattice itself.
+#: What stands in for an address in the name of an error of the lattice itself.
 LATTICE = "lattice"
-#: The ring-length error's field, and its fault name.
+#: The ring-length error's field, and its error name.
 CIRCUMFERENCE_FIELD = "circumference_error"
-CIRCUMFERENCE_ERROR = f"{LATTICE}{FAULT_SEPARATOR}{CIRCUMFERENCE_FIELD}"
+CIRCUMFERENCE_ERROR = f"{LATTICE}{ERROR_SEPARATOR}{CIRCUMFERENCE_FIELD}"
 #: The largest ring-length error a scenario may state, in metres.
 MAX_CIRCUMFERENCE_ERROR_M = 0.1
 
@@ -303,19 +319,21 @@ def bpm_read(
     return reading_x, reading_y
 
 
-def magnet_cal(setpoint: float, *, factor: float = 1.0, offset: float = 0.0) -> float:
+def magnet_cal(
+    setpoint: float, *, factor: float = 1.0, offset: float = 0.0, polarity: float = 1.0
+) -> float:
     """The value a supply delivers when ``setpoint`` is commanded.
 
     Args:
         setpoint: The commanded value, in the hardware unit.
-        factor: Multiplicative calibration error; ``-1.0`` is a polarity flip,
-            ``1.3`` a 30% error.
+        factor: Multiplicative calibration error; ``1.3`` is a 30% error.
         offset: Additive calibration error, in the unit of ``setpoint``.
+        polarity: ``-1.0`` for a supply wired the wrong way, else ``1.0``.
 
     Returns:
-        ``setpoint * factor + offset``.
+        ``(setpoint * factor + offset) * polarity``.
     """
-    return setpoint * factor + offset
+    return (setpoint * factor + offset) * polarity
 
 
 def supply_attribute(setpoint: str, field: str) -> str:
@@ -326,7 +344,7 @@ def supply_attribute(setpoint: str, field: str) -> str:
 
     Args:
         setpoint: The setpoint's address.
-        field: ``cal_factor`` or ``cal_offset``.
+        field: ``cal_factor``, ``cal_offset`` or ``polarity``.
 
     Returns:
         ``supply_<field>[<setpoint>]``.
@@ -335,18 +353,23 @@ def supply_attribute(setpoint: str, field: str) -> str:
 
 
 def supply_calibration(element: Any, setpoint: str) -> dict[str, float]:
-    """:func:`magnet_cal`'s ``factor`` and ``offset`` for one setpoint, as ``element`` holds them.
+    """:func:`magnet_cal`'s keywords for one setpoint, as ``element`` holds them.
 
     Args:
         element: The deck element the setpoint's calibration sits on.
         setpoint: The setpoint's address.
 
     Returns:
-        The two keywords, each at identity where the element carries none.
+        ``factor``, ``offset`` and ``polarity``, each at identity where the
+        element carries none.
     """
     return {
         keyword: float(getattr(element, supply_attribute(setpoint, field), SUPPLY_IDENTITY[field]))
-        for keyword, field in (("factor", "cal_factor"), ("offset", "cal_offset"))
+        for keyword, field in (
+            ("factor", "cal_factor"),
+            ("offset", "cal_offset"),
+            ("polarity", "polarity"),
+        )
     }
 
 
@@ -388,8 +411,8 @@ def multipole_field(field: str) -> tuple[str, int] | None:
 
 
 @dataclass(frozen=True)
-class FaultSlot:
-    """One fault a model declares: what it perturbs and the field.
+class ErrorSlot:
+    """One error a model declares: what it perturbs and the field.
 
     Attributes:
         address: The wired address, or the element name for an element error.
@@ -401,9 +424,10 @@ class FaultSlot:
             where the field is not an enumeration.
         element: The element the address is wired to (its first slice's);
             the element itself for an element error.
-        scope: ``address`` for a fault keyed by a wired address,
+        scope: ``address`` for an error keyed by a wired address,
             ``element`` for an element error keyed by the element's name,
-            ``lattice`` for a fault of the lattice itself.
+            ``monitor`` for a monitor's roll keyed by the monitor element,
+            ``lattice`` for an error of the lattice itself.
     """
 
     address: str
@@ -481,14 +505,14 @@ def error_elements(settings: Any) -> tuple[dict[str, bool], list[str]]:
     return declared, problems
 
 
-def fault_variables(wiring: Iterable[Any], settings: Any = None) -> dict[str, FaultSlot]:
-    """Every fault a model built from ``wiring`` and ``settings`` declares, by fault name.
+def error_variables(wiring: Iterable[Any], settings: Any = None) -> dict[str, ErrorSlot]:
+    """Every error a model built from ``wiring`` and ``settings`` declares, by error name.
 
-    A fault name is ``<address>/<field>`` or, for an element error,
-    ``<element>/<field>``. A monitor readback (an engine
+    An error name is ``<address>/<field>`` or, for an element error or a
+    monitor's roll, ``<element>/<field>``. A monitor readback (an engine
     ``axis`` and no ``attribute``) carries ``offset``, ``gain``, ``noise`` and
-    ``polarity`` on its own axis; each monitor element carries one ``roll``, on
-    its x-axis readback or else its first one. A monitor has one readback per
+    ``polarity`` on its own axis; each monitor element read so carries one
+    ``roll``, of ``monitor`` scope and keyed by the element's name. A monitor has one readback per
     axis: a second address of the same reading is stated under the record's
     ``also``, which this engine never sees. A turn-by-turn monitor's sum
     record (an engine ``signal`` of :data:`SUM_SIGNAL`) carries ``gain``, the
@@ -496,7 +520,7 @@ def fault_variables(wiring: Iterable[Any], settings: Any = None) -> dict[str, Fa
     carries it. Where the settings' turn-by-turn block states a pickup for
     the monitor, that record also carries one gain per button,
     ``button_1`` to ``button_<N>``. A setpoint (``direction: write``) on ``PolynomB`` or
-    ``KickAngle`` carries ``cal_factor`` and ``cal_offset``; a cavity setpoint
+    ``KickAngle`` carries ``cal_factor``, ``cal_offset`` and ``polarity``; a cavity setpoint
     carries one of the two (:data:`SUPPLY_FIELDS`): ``cal_offset`` on
     ``Frequency`` and on ``TimeLag``, ``cal_factor`` on ``Voltage``.
 
@@ -509,7 +533,9 @@ def fault_variables(wiring: Iterable[Any], settings: Any = None) -> dict[str, Fa
     element both bound and declared carries the union. These slots are of
     ``element`` scope and keyed by the element's name. An element whose name
     is also a wired address carries none, so the two keyings never share a
-    name, and neither does a wired monitor's element. A model that is not
+    name, and neither does a wired monitor's element, whether it is read by
+    position or turn by turn only (a record whose ``signal`` is one of
+    :data:`~osprey.simulation.engines.pyat_turn_settings.MONITOR_SIGNALS`). A model that is not
     ``single_pass`` also carries the one ``lattice``-scope slot,
     :data:`CIRCUMFERENCE_ERROR`. Nothing is imported and no deck is read.
 
@@ -518,7 +544,7 @@ def fault_variables(wiring: Iterable[Any], settings: Any = None) -> dict[str, Fa
         settings: The model's settings, ``{pyat: {...}}``, or ``None``.
 
     Returns:
-        Fault name -> its slot, sorted by name.
+        Error name -> its slot, sorted by name.
 
     Raises:
         ErrorElementsError: the settings' ``error_elements`` list is
@@ -530,7 +556,7 @@ def fault_variables(wiring: Iterable[Any], settings: Any = None) -> dict[str, Fa
     declared, problems = error_elements(settings)
     if problems:
         raise ErrorElementsError(problems[0])
-    slots: dict[str, FaultSlot] = {}
+    slots: dict[str, ErrorSlot] = {}
     monitors: dict[str, dict[str, str]] = {}
     sums: dict[str, str] = {}
     magnets: dict[str, bool] = {}
@@ -538,12 +564,17 @@ def fault_variables(wiring: Iterable[Any], settings: Any = None) -> dict[str, Fa
 
     def declare(address: str, field: str, element: str) -> None:
         if field == "polarity":
-            slot = FaultSlot(address, field, None, POLARITY_OPTIONS, element)
+            slot = ErrorSlot(address, field, None, POLARITY_OPTIONS, element)
         else:
-            slot = FaultSlot(address, field, FAULT_BOUNDS.get(field), element=element)
-        slots[f"{address}{FAULT_SEPARATOR}{field}"] = slot
+            slot = ErrorSlot(address, field, ERROR_BOUNDS.get(field), element=element)
+        slots[f"{address}{ERROR_SEPARATOR}{field}"] = slot
 
-    for record in wiring:
+    from osprey.simulation.engines.pyat_turn_settings import MONITOR_SIGNALS, stated_counts
+
+    turn_monitors: set[str] = set()
+    for record in wired_channels(wiring):
+        if _slot(record, "held") or _slot(record, "mixed"):
+            continue
         address = str(_slot(record, "address"))
         addresses.add(address)
         block = _slot(record, "engine")
@@ -552,8 +583,12 @@ def fault_variables(wiring: Iterable[Any], settings: Any = None) -> dict[str, Fa
         element = _first_element(record)
         if element is None:
             continue
-        if _slot(block, "signal") == SUM_SIGNAL:
+        signal = _slot(block, "signal")
+        if signal == SUM_SIGNAL:
             sums.setdefault(element, address)
+        if signal in MONITOR_SIGNALS:
+            turn_monitors.add(element)
+            continue
         if not (attribute is None and axis in _AXES):
             polynomial = attribute in MULTIPOLE_PREFIXES.values()
             for bound in _bound_elements(record):
@@ -572,30 +607,31 @@ def fault_variables(wiring: Iterable[Any], settings: Any = None) -> dict[str, Fa
         for address in axes.values():
             for field in READOUT_IDENTITY:
                 declare(address, field, element)
-        declare(axes.get("x") or next(iter(axes.values())), ROLL, element)
-    from osprey.simulation.engines.pyat_turn_settings import stated_counts
-
+        slots[f"{element}{ERROR_SEPARATOR}{ROLL}"] = ErrorSlot(
+            element, ROLL, ERROR_BOUNDS.get(ROLL), element=element, scope=MONITOR_SCOPE
+        )
     ring_buttons, monitor_buttons = stated_counts(settings)
     for element, address in sums.items():
         declare(address, SUM_GAIN, element)
         for number in range(1, (monitor_buttons.get(element, ring_buttons) or 0) + 1):
-            slots[f"{address}{FAULT_SEPARATOR}{button_field(number)}"] = FaultSlot(
+            slots[f"{address}{ERROR_SEPARATOR}{button_field(number)}"] = ErrorSlot(
                 address, button_field(number), BUTTON_GAIN_BOUNDS, element=element
             )
-    slotless = sorted(e for e in declared if e in addresses or e in monitors)
+    monitors_seen = {*monitors, *turn_monitors}
+    slotless = sorted(e for e in declared if e in addresses or e in monitors_seen)
     if slotless:
         raise ErrorElementsError(
             f"settings key {SETTINGS_BLOCK}.{ERROR_ELEMENTS_KEY} names {', '.join(slotless)}, "
             "which can carry no element error: a wired monitor's element takes its readout "
-            "faults, and an element named like a wired address takes none"
+            "errors, and an element named like a wired address takes none"
         )
     for element, polynomial in declared.items():
         magnets[element] = magnets.get(element, False) or polynomial
     for element, polynomial in magnets.items():
-        if element in addresses or element in monitors:
+        if element in addresses or element in monitors_seen:
             continue
         for field, bounds in MISALIGNMENT_BOUNDS.items():
-            slots[f"{element}{FAULT_SEPARATOR}{field}"] = FaultSlot(
+            slots[f"{element}{ERROR_SEPARATOR}{field}"] = ErrorSlot(
                 element, field, bounds, element=element, scope=ELEMENT_SCOPE
             )
         if not polynomial:
@@ -603,12 +639,12 @@ def fault_variables(wiring: Iterable[Any], settings: Any = None) -> dict[str, Fa
         for prefix in MULTIPOLE_PREFIXES:
             for index in MULTIPOLE_INDICES:
                 field = f"{prefix}{index}"
-                slots[f"{element}{FAULT_SEPARATOR}{field}"] = FaultSlot(
+                slots[f"{element}{ERROR_SEPARATOR}{field}"] = ErrorSlot(
                     element, field, MULTIPOLE_BOUNDS, element=element, scope=ELEMENT_SCOPE
                 )
     block = _slot(settings, SETTINGS_BLOCK)
     if not (isinstance(block, Mapping) and block.get("solve") == "single_pass"):
-        slots[CIRCUMFERENCE_ERROR] = FaultSlot(
+        slots[CIRCUMFERENCE_ERROR] = ErrorSlot(
             LATTICE,
             CIRCUMFERENCE_FIELD,
             (-MAX_CIRCUMFERENCE_ERROR_M, MAX_CIRCUMFERENCE_ERROR_M),
@@ -691,7 +727,7 @@ def _monitors(model: Any) -> dict[str, dict[str, _Plane]]:
 
 
 def _readout_faults(element: Any) -> dict[str, float]:
-    """:func:`bpm_read`'s fault keywords and the roll as ``element`` holds them, identity where absent."""
+    """:func:`bpm_read`'s error keywords and the roll as ``element`` holds them, identity where absent."""
     faults = {
         f"{field}_{axis}": float(getattr(element, f"readout_{field}_{axis}", identity))
         for field, identity in READOUT_IDENTITY.items()
@@ -702,7 +738,7 @@ def _readout_faults(element: Any) -> dict[str, float]:
 
 
 def button_field(number: int) -> str:
-    """The fault field of button ``number``'s gain, the first button 1."""
+    """The error field of button ``number``'s gain, the first button 1."""
     return f"{BUTTON_GAIN_PREFIX}{number}"
 
 
@@ -711,34 +747,44 @@ def button_attribute(number: int) -> str:
     return f"{BUTTON_GAIN_ATTRIBUTE_PREFIX}{number}"
 
 
-def button_gains(element: Any, buttons: int) -> list[float] | None:
-    """The button gains ``element`` holds, or ``None`` where every one is 1.
+def button_gains(
+    element: Any, buttons: int, base: Sequence[float] | None = None
+) -> list[float] | None:
+    """The gain each button reads the beam with, or ``None`` where every one is 1.
 
     Args:
-        element: A monitor's deck element.
+        element: A monitor's deck element, which holds the button gain
+            faults.
         buttons: How many buttons its pickup has.
+        base: The base value of each button's gain the model states, in
+            order; ``None`` for a monitor that states none, every base 1.
 
     Returns:
-        The gain of each button in order, 1 for one the element holds none
-        for; ``None`` where all are 1.
+        Each button's base times its fault in order, the fault 1 for a
+        button the element holds none for; ``None`` where all are 1.
     """
     gains = [
         float(getattr(element, button_attribute(number), BUTTON_GAIN_IDENTITY))
         for number in range(1, buttons + 1)
     ]
+    if base is not None:
+        gains = [float(level) * gain for level, gain in zip(base, gains, strict=True)]
     return None if all(gain == BUTTON_GAIN_IDENTITY for gain in gains) else gains
 
 
-def sum_gain(element: Any) -> float:
-    """The sum gain ``element`` holds; 1 where it holds none.
+def sum_gain(element: Any, base: float = SUM_GAIN_IDENTITY) -> float:
+    """The factor on the beam sum a monitor reads: its base times its fault.
 
     Args:
-        element: A monitor's deck element.
+        element: A monitor's deck element, which holds the sum gain fault;
+            1 where it holds none.
+        base: The base value of the sum gain the model states; 1 for a
+            monitor that states none.
 
     Returns:
         The factor on the beam sum that monitor reads.
     """
-    return float(getattr(element, SUM_GAIN_ATTRIBUTE, SUM_GAIN_IDENTITY))
+    return float(base) * float(getattr(element, SUM_GAIN_ATTRIBUTE, SUM_GAIN_IDENTITY))
 
 
 def _normal(address: str | None, width: float, t_ms: int | float) -> float:
@@ -851,7 +897,7 @@ def readout(model: Any, values: Mapping[str, float], t_ms: int | float) -> dict[
         model: The model the readings belong to: its ``supported_variables``
             say which addresses are a monitor's (a read-only variable with an
             ``element_name`` and an ``axis``), and its ``simulator`` holds the
-            elements the faults are read from.
+            elements the errors are read from.
         values: Positions by address, in the unit each monitor publishes --
             the solved truth plus any beam motion.
         t_ms: The time of the reading, in epoch milliseconds; the noise is a
@@ -905,7 +951,7 @@ def monitor_reads(
     """What one monitor reads of beam positions handed in the deck's unit.
 
     The monitor's chain (:func:`_chain`) on positions that are no served
-    orbit reading -- a turn-by-turn ring's turn arrays. The faults are the
+    orbit reading -- a turn-by-turn ring's turn arrays. The errors are the
     ones the monitor's orbit readings carry, read off the same element, so a
     fault stated once acts on both. Each position goes to the unit its
     plane's orbit reading publishes, where the offset and the noise width
@@ -956,6 +1002,7 @@ __all__ = [
     "ERROR_ELEMENTS_KEY",
     "ErrorElementsError",
     "LATTICE_SCOPE",
+    "MONITOR_SCOPE",
     "MAX_CIRCUMFERENCE_ERROR_M",
     "MISALIGNMENT_BOUNDS",
     "MULTIPOLE_INDICES",

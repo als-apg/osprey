@@ -58,6 +58,7 @@ from osprey.interfaces.web_terminal.routes.proxy import (
     _backend_is_loopback,
     _resolve_panel_url,
     caller_opens_panel,
+    panel_offered,
 )
 from osprey.profiles.web_panels import (
     BUILTIN_PANELS,
@@ -495,8 +496,13 @@ async def get_panels(request: Request):
     enabled = in_catalog_order(getattr(request.app.state, "enabled_panels", set()))
     custom_raw = getattr(request.app.state, "custom_panels", [])
     # A panel whose `access` does not admit this caller is left out as if it
-    # were not published; the set itself never reaches the browser.
-    withheld = {cp["id"] for cp in custom_raw if not caller_opens_panel(request, cp)}
+    # were not published, and so is a door-only one for every caller; the set
+    # itself never reaches the browser.
+    withheld = {
+        cp["id"]
+        for cp in custom_raw
+        if not panel_offered(cp) or not caller_opens_panel(request, cp)
+    }
     custom = [
         {**{k: v for k, v in cp.items() if k != "access"}, "url": _browser_panel_url(cp)}
         for cp in custom_raw
@@ -526,13 +532,6 @@ async def get_panels(request: Request):
     # An app whose state carries no flag has refused the surface, as the
     # routes behind it do, so absence reads as False.
     config_panel_enabled = bool(getattr(request.app.state, "config_panel_enabled", False))
-    # Whether the scaffold gallery's write surface is live
-    # (web.scaffold_gallery.write_enabled). `false` means every write/delete
-    # verb under /api/scaffold answers 403, so the browser must stop painting
-    # the create/claim/save/delete/register controls that reach for them; the
-    # gallery reads this flag to do that (static/js/scaffold/write-gate.js).
-    # Absent reads as False, as the routes' own gate does.
-    scaffold_write_enabled = bool(getattr(request.app.state, "scaffold_write_enabled", False))
     if not config_panel_enabled:
         # Belt and braces for the id itself. ``config`` is not a built-in panel
         # (it is a drawer tab, not a dock tile), so nothing puts it in these
@@ -607,9 +606,8 @@ async def get_panels(request: Request):
         "feedback_deployment": feedback_deployment,
         "feedback_escalation_url": feedback_escalation_url,
         "config_panel_enabled": config_panel_enabled,
-        "scaffold_write_enabled": scaffold_write_enabled,
-        # The config file that exists but could not be read, which closed both
-        # gates above; the browser names the file from this key and invents nothing.
+        # The config file that exists but could not be read, which closed the
+        # gate above; the browser names the file from this key and invents nothing.
         "config_unreadable_path": (
             str(p) if (p := getattr(request.app.state, "config_unreadable_path", None)) else None
         ),
@@ -632,10 +630,11 @@ def _known_panel_ids(request: Request) -> set[str]:
     """Return the set of valid panel ids: enabled built-ins plus custom panels.
 
     Single source of truth for the membership check shared by the focus and
-    visibility endpoints — both reject panel ids that are not in this set.
+    visibility endpoints — both reject panel ids that are not in this set. A
+    door-only panel is not in it: nothing may focus, show or place it.
     """
     known: set[str] = set(getattr(request.app.state, "enabled_panels", set()))
-    known |= {p["id"] for p in getattr(request.app.state, "custom_panels", [])}
+    known |= {p["id"] for p in getattr(request.app.state, "custom_panels", []) if panel_offered(p)}
     return known
 
 

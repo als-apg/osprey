@@ -1,0 +1,271 @@
+/* OSPREY Web Terminal — Settings panel: a text in the right pane and its editor in place.
+ *
+ * A whole text reads in one column of about 80 characters (never under 70 or
+ * over 90 where the pane is wide enough), the measure the title row over it
+ * keeps too: its title, kind and Formatted | Markdown switch end where the text
+ * does. Its two header lines are never cut, a part made from settings is
+ * shaded, a part or run of parts not here for this login is greyed, and a
+ * part's edge shows only under the pointer or the keyboard focus. Rendered
+ * headings are dark and close to the body's size. Every rule is scoped to
+ * #settings-drawer.
+ */
+
+#settings-drawer .settings-pane {
+  /* The text column's measure: about 80 characters of the body type. */
+  --text-measure: 484px;
+}
+
+#settings-drawer .settings-text {
+  box-sizing: content-box;
+  width: min(var(--text-measure), 100% - 2 * var(--space-5));
+  padding: 0 var(--space-5) var(--space-6);
+}
+
+/* ---- A text's title row: the shared row with its right edge on the text's
+ * measure, the kind beside the title and the switch at the right ---- */
+
+#settings-drawer .settings-pane .vhead.text-title-row {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  flex-wrap: nowrap;
+  min-height: 46px;
+  padding: var(--space-1) max(var(--space-5), 100% - var(--text-measure) - var(--space-5))
+    var(--space-1) var(--space-5);
+  border-bottom-color: var(--neutral-tint-06);
+  background: var(--bg-primary);
+}
+
+#settings-drawer .text-title-row .text-title {
+  flex: 1;
+  min-width: 0;
+}
+
+#settings-drawer .text-title-row .text-kind {
+  margin-left: var(--space-1);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+#settings-drawer .text-title-row .text-view {
+  --control-h: 24px;
+  flex: none;
+  font-size: var(--text-sm);
+}
+
+/* ---- The header: two short lines, never cut ---- */
+
+#settings-drawer .settings-text .text-head {
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--neutral-tint-06);
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+  color: var(--text-secondary);
+}
+
+#settings-drawer .settings-text .text-head > * {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+
+/* The switch over the header, where the pane has no title row. */
+#settings-drawer .settings-text > .text-view {
+  margin: var(--space-2) 0;
+}
+
+/* ---- The parts ---- */
+
+#settings-drawer .settings-text .text-group {
+  margin: var(--space-4) calc(-1 * var(--space-2)) var(--space-1);
+  padding: 3px var(--space-2);
+  border-bottom: 1px solid var(--border-default);
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  color: var(--text-secondary);
+}
+
+#settings-drawer .settings-text .text-doc {
+  padding: var(--space-1) 0 var(--space-3);
+}
+
+#settings-drawer .settings-text .text-part {
+  position: relative;
+  margin: 0 calc(-1 * var(--space-2));
+  padding: 2px var(--space-2);
+  border-left: 2px solid transparent;
+  border-radius: var(--radius-sm);
+}
+
+#settings-drawer .settings-text .text-part:hover,
+#settings-drawer .settings-text .text-part:focus-within {
+  border-left-color: var(--border-default);
+  background: var(--surface-hover);
+  outline: none;
+}
+
+#settings-drawer .settings-text .text-part.made {
+  background: var(--neutral-tint-06);
+}
+
+/* The edge: nothing until the pointer or the keyboard focus is on the part,
+ * then one quiet box at its right with the part's own words and buttons. */
+#settings-drawer .settings-text .text-part .text-edge {
+  display: none;
+  position: sticky;
+  top: calc(46px + var(--space-1));
+  z-index: 2;
+  float: right;
+  max-width: 46%;
+  margin: 2px -2px 2px var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  background: var(--bg-primary);
+  box-shadow: var(--shadow-dropdown);
+  font-size: var(--text-sm);
+  line-height: var(--leading-snug);
+  color: var(--text-secondary);
+  text-align: right;
+}
+
+#settings-drawer .settings-text .text-part:hover > .text-edge,
+#settings-drawer .settings-text .text-part:focus-within > .text-edge,
+#settings-drawer .settings-text .text-part.editing > .text-edge {
+  display: block;
+}
+
+#settings-drawer .settings-text .text-edge .osprey-btn {
+  margin-top: 3px;
+}
+
+#settings-drawer .settings-text .text-part.absent,
+#settings-drawer .settings-text .text-gap {
+  color: var(--text-muted);
+}
+
+#settings-drawer .settings-text .text-gap {
+  margin: var(--space-2) 0;
+  padding: var(--space-1) var(--space-2);
+  overflow: hidden;
+  border: 1px dashed var(--border-default);
+  border-radius: var(--radius-sm);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--text-sm);
+  opacity: 0.85;
+}
+
+#settings-drawer .settings-text .text-cap {
+  padding-top: var(--space-2);
+  font-size: var(--text-sm);
+  line-height: var(--leading-snug);
+  color: var(--text-muted);
+}
+
+#settings-drawer .settings-text .text-cap .ct {
+  font-weight: var(--weight-semibold);
+  color: var(--text-secondary);
+}
+
+#settings-drawer .settings-text .text-raw {
+  margin: 0;
+  font-size: var(--text-base);
+  line-height: var(--leading-normal);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ---- Rendered Markdown: the body type, headings dark and near its size ---- */
+
+#settings-drawer .settings-text .text-md {
+  font-size: var(--text-md);
+  line-height: var(--leading-normal);
+  overflow-wrap: anywhere;
+}
+
+#settings-drawer .settings-text .text-md :is(h1, h2, h3, h4, h5, h6) {
+  margin: var(--space-3) 0 var(--space-1);
+  padding-bottom: 0;
+  border-bottom: 0;
+  font-family: inherit;
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-tight);
+  color: var(--text-primary);
+}
+
+#settings-drawer .settings-text .text-md h1 {
+  font-size: var(--text-xl);
+}
+
+#settings-drawer .settings-text .text-md h2 {
+  font-size: var(--text-lg);
+}
+
+#settings-drawer .settings-text .text-md h3 {
+  font-size: var(--text-md);
+}
+
+#settings-drawer .settings-text .text-md :is(h4, h5, h6) {
+  font-size: var(--text-base);
+}
+
+#settings-drawer .settings-text .text-md p {
+  margin: var(--space-1) 0 var(--space-2);
+}
+
+#settings-drawer .settings-text .text-raw-heading {
+  font-weight: var(--weight-semibold);
+}
+
+/* ---- The Assistant, Helpers and Skills lists ---- */
+
+#settings-drawer .settings-detail .read-text {
+  flex: none;
+  margin-left: auto;
+}
+
+#settings-drawer .settings-detail .helper-item > .reaches {
+  padding-top: 0;
+}
+
+/* The in-place editor spans the text column under the part's edge: the
+ * Markdown in a monospace box, its status line, then Cancel and Add. */
+#settings-drawer .settings-text .text-part .text-editor {
+  display: block;
+  clear: both;
+  width: 100%;
+  padding: var(--space-1) 0 var(--space-2);
+}
+
+#settings-drawer .settings-text .text-part textarea.text-edit {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 140px;
+  resize: vertical;
+  padding: 6px 8px;
+  background: var(--surface-card);
+  color: var(--text-primary);
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: var(--leading-relaxed);
+}
+
+#settings-drawer .settings-text .text-part .text-edit-status {
+  min-height: 1em;
+  margin-top: var(--space-1);
+  font-size: var(--text-sm);
+}
+
+#settings-drawer .settings-text .text-part .text-edit-acts {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  margin-top: var(--space-1);
+}

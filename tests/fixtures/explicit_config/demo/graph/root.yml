@@ -138,7 +138,7 @@ control_system:
   connector:
     epics:
       timeout_s: 5.0
-    live_standin:
+    standin:
       gateways:
         read_only:
           address: localhost
@@ -182,13 +182,13 @@ deployed_services:
 - bluesky
 - bluesky_web
 - virtual_accelerator
-- live_standin
+- standin
 - mongodb
 - archiver_recorder
 execution:
   execution_method: subprocess
 facility_knowledge:
-  bundle_path: data/facility/knowledge
+  bundle_path: facility/knowledge
 file_paths:
   registry_exports_dir: registry_exports
 health:
@@ -225,7 +225,7 @@ modules:
       - label: Shared logins
         type: shared
       notices:
-      - data/landing/working-safely.md
+      - web/landing/working-safely.md
     renders:
       admin:
         kind: tier
@@ -321,11 +321,12 @@ services:
     query_max_rows: 200
     query_timeout_s: 15
     ttl_path: ./data/graph/facility.ttl
-  live_standin:
+  standin:
     path: ./services/virtual_accelerator
     port: 10090
   mongodb:
     compression: zstd
+    memory: 2g
     path: ./services/mongodb
     port_host: 10801
     username: osprey
@@ -390,6 +391,4 @@ web:
       enabled: true
     system-health:
       enabled: true
-  scaffold_gallery:
-    write_enabled: false
   theme: light

@@ -44,6 +44,7 @@ from osprey.simulation.engines.pyat_variables import (
     variable_from_wiring,
 )
 from osprey_connectors.simulation import engines as cal
+from osprey_connectors.simulation.engines import wired_channels
 
 N_CELLS = 8
 QUAD_K = 1.0
@@ -149,6 +150,12 @@ def _slices(names: tuple[str, ...], weight: float | None = None) -> list[dict[st
 
 def _record(address: str, **slots: Any) -> dict[str, Any]:
     return {"id": f"SR/{address}", "address": address, **slots}
+
+
+def _reading(entry: dict[str, Any]) -> dict[str, Any]:
+    """The wiring record whose one read ``entry`` is."""
+    record = {key: value for key, value in entry.items() if key != "address"}
+    return {**record, "reads": [{"address": entry["address"]}]}
 
 
 def quadrupole_record(**slots: Any) -> dict[str, Any]:
@@ -822,7 +829,7 @@ class TestMonitorStartValues:
         from osprey.simulation.engines import pyat
         from osprey_facility.errors import FacilityBuildError
 
-        record = monitor_record(calibration={"curve": _table([-1.0, 1.0], [-1e-3, 1e-3])})
+        record = _reading(monitor_record(calibration={"curve": _table([-1.0, 1.0], [-1e-3, 1e-3])}))
         with pytest.raises(FacilityBuildError) as caught:
             pyat.start_values(deck, [record], {}, readbacks=readbacks)
         assert (caught.value.kind, caught.value.record_id) == ("engine-invalid", record["id"])
@@ -833,7 +840,7 @@ class TestMonitorStartValues:
         from osprey.simulation.engines import pyat
         from osprey_facility.errors import FacilityBuildError
 
-        record = monitor_record(calibration={"curve": _linear(0.0)})
+        record = _reading(monitor_record(calibration={"curve": _linear(0.0)}))
         with pytest.raises(FacilityBuildError) as caught:
             pyat.start_values(deck, [record], {}, readbacks={"DIAG:MONITOR:X": None})
         assert caught.value.detail == "the linear calibration's gain is 0, so it has no inverse"
@@ -850,7 +857,7 @@ class TestMonitorStartValues:
     ) -> None:
         from osprey.simulation.engines import pyat
 
-        record = monitor_record(calibration=calibration)
+        record = _reading(monitor_record(calibration=calibration))
         values = pyat.start_values(deck, [record], {}, readbacks={"DIAG:MONITOR:X": None})
         assert values == {"DIAG:MONITOR:X": 0.0}
 
@@ -985,13 +992,13 @@ class TestDemoWiring:
 
     @pytest.fixture(scope="class")
     def records(self) -> dict[str, dict[str, Any]]:
-        models = yaml.safe_load((DEMO / "models.yaml").read_text(encoding="utf-8"))
+        models = yaml.safe_load((DEMO / "simulation" / "models.yaml").read_text(encoding="utf-8"))
         sr = next(model for model in models if model["name"] == "SR")
-        return {record["address"]: record for record in sr["wiring"]}
+        return {record["address"]: record for record in wired_channels(sr["wiring"])}
 
     @pytest.fixture
     def demo(self) -> PyATSimulator:
-        return PyATSimulator(at.load_lattice(str(DEMO / "decks" / "SR.json")))
+        return PyATSimulator(at.load_lattice(str(DEMO / "simulation" / "decks" / "SR.json")))
 
     def test_a_bpm_reads_the_closed_orbit_on_its_axis(self, records, demo) -> None:
         record = records["SR:DIAG:BPM:01:POSITION:X"]

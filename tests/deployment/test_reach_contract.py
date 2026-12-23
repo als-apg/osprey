@@ -53,6 +53,7 @@ from osprey.deployment.web_terminals.render import render_web_terminals
 from osprey.deployment.web_terminals.roster import resolve_cards
 from osprey.profiles.web_panels import SIDECAR_PANELS
 from tests._renders import tier_render
+from tests.apps._contract import with_contract
 
 pytestmark = pytest.mark.slow
 
@@ -101,12 +102,12 @@ def _injected_services() -> set[str]:
     injector beside lane 1's block, reusing lane 1's service template — so
     neither scan above sees it, and without this it could never be missing.
 
-    The live stand-in (``virtual_accelerator.live_standin``) is the same case:
-    the VA injector writes a second ``services.live_standin`` block beside
+    The live stand-in (``virtual_accelerator.standin``) is the same case:
+    the VA injector writes a second ``services.standin`` block beside
     ``services.virtual_accelerator``, and the second container renders from the
     virtual_accelerator template, so no scan above names it either.
     """
-    return set(SECOND_LANE_KEYS.values()) | {"live_standin"}
+    return set(SECOND_LANE_KEYS.values()) | {"standin"}
 
 
 def _deployable_services(config: dict | None = None) -> set[str]:
@@ -172,14 +173,16 @@ def test_every_contract_names_a_deployable_service():
 # A projected service's contract, derived from the render
 # ---------------------------------------------------------------------------
 
-_KNOB = {
-    "name": "knob-demo",
-    "containers": {
-        "knob-demo": {"runtime": "osprey", "command": ["python", "-m", "knob_demo.server"]},
-        "knob-cache": {"image": "redis:7.2", "fragment": "compose/knob-cache/"},
-    },
-    "panel": {"label": "Knob", "container": "knob-demo", "launch_token": True},
-}
+_KNOB = with_contract(
+    {
+        "name": "knob-demo",
+        "containers": {
+            "knob-demo": {"runtime": "osprey", "command": ["python", "-m", "knob_demo.server"]},
+            "knob-cache": {"image": "redis:7.2", "fragment": "compose/knob-cache/"},
+        },
+        "panel": {"label": "Knob", "container": "knob-demo", "launch_token": True},
+    }
+)
 
 
 def _projected_render(tier: str = "allowed") -> dict:
@@ -293,6 +296,14 @@ def test_every_projected_key_lives_under_a_known_prefix():
         for projected in contract.projected:
             if projected.panel is not None:
                 assert projected.key.startswith(f"web.panels.{projected.panel}."), projected
+            elif projected.key.startswith("web.panels."):
+                # A panel entry no profile selects (a door-only one) is gated
+                # instead, and still belongs to a panel this contract consumes.
+                assert projected.gate is not None, projected
+                assert any(
+                    projected.key.startswith(f"{consumer.switch_key}.")
+                    for consumer in contract.consumers
+                ), projected
             else:
                 assert projected.key.startswith(f"services.{contract.service}."), projected
 
@@ -310,7 +321,7 @@ def _standin_config(port: int = _STANDIN_PORT) -> dict:
     """A render shaped the way the build leaves one that stood a stand-in up.
 
     The stand-in is a control target of its OWN: the build writes
-    ``control_system.connector.live_standin``, pointed at loopback on the port
+    ``control_system.connector.standin``, pointed at loopback on the port
     the deployment publishes, and leaves the facility's ``epics`` block — the
     ``live`` target — exactly as the facility authored it. All three blocks are
     here because that is the shape of the deployment this feature exists for:
@@ -319,7 +330,7 @@ def _standin_config(port: int = _STANDIN_PORT) -> dict:
     """
     return {
         "control_system": {
-            "type": "live_standin",
+            "type": "standin",
             "connector": {
                 "epics": {
                     "gateways": {
@@ -330,7 +341,7 @@ def _standin_config(port: int = _STANDIN_PORT) -> dict:
                 "virtual_accelerator": {
                     "gateways": {"read_only": {"address": "localhost"}},
                 },
-                "live_standin": {
+                "standin": {
                     "probe_channel": "SR:VAC:GAUGE:SR01:PRESSURE:RB",
                     "gateways": {
                         "read_only": {
@@ -348,27 +359,27 @@ def _standin_config(port: int = _STANDIN_PORT) -> dict:
             },
         },
         "services": {
-            "live_standin": {"path": "./services/virtual_accelerator", "port": port},
+            "standin": {"path": "./services/virtual_accelerator", "port": port},
             "virtual_accelerator": {"port": _VA_PORT},
         },
     }
 
 
 def _standin_contract():
-    return REACH_CONTRACTS["live_standin"]
+    return REACH_CONTRACTS["standin"]
 
 
-def test_the_live_standin_port_is_projected_ungated():
+def test_the_standin_port_is_projected_ungated():
     """Every render is told the port, because the honesty predicate reads it.
 
-    ``osprey_connectors.standin.live_standin_active`` decides from this one key
+    ``osprey_connectors.standin.standin_active`` decides from this one key
     whether the endpoint the deployment is on is this deployment's own stand-in
     container, and a render carries no ``services:`` block of its own.
     A gate here would describe the same machine two different ways depending on
     whether it was seen through a render.
     """
     projected = _standin_contract().projected
-    assert [key.key for key in projected] == ["services.live_standin.port"]
+    assert [key.key for key in projected] == ["services.standin.port"]
     assert projected[0].gate is None
     assert projected[0].panel is None
 
@@ -383,18 +394,16 @@ def test_the_standin_port_reaches_a_render_with_no_standin_connector():
     attached = {"services": {}}
     overrides = project_attached_overrides(_standin_config(), attached)
 
-    assert overrides["services.live_standin.port"] == _STANDIN_PORT
+    assert overrides["services.standin.port"] == _STANDIN_PORT
     # ... and that render is not refused for a consumer it does not have.
-    assert (
-        reach_errors({**attached, **{"services": {"live_standin": {"port": _STANDIN_PORT}}}}) == []
-    )
+    assert reach_errors({**attached, **{"services": {"standin": {"port": _STANDIN_PORT}}}}) == []
 
 
 def test_a_host_without_a_standin_projects_nothing():
     host = _standin_config()
-    del host["services"]["live_standin"]
+    del host["services"]["standin"]
 
-    assert "services.live_standin.port" not in project_attached_overrides(host, {"services": {}})
+    assert "services.standin.port" not in project_attached_overrides(host, {"services": {}})
 
 
 def test_the_standin_consumer_dials_its_own_blocks_read_only_gateway():
@@ -402,7 +411,7 @@ def test_the_standin_consumer_dials_its_own_blocks_read_only_gateway():
     (consumer,) = contract.consumers
     config = _standin_config()
 
-    assert consumer.switch_key == "control_system.connector.live_standin.gateways"
+    assert consumer.switch_key == "control_system.connector.standin.gateways"
     assert consumer.is_on(config)
     assert consumer.resolves(config)
     assert consumer.dial is not None
@@ -426,14 +435,14 @@ def test_the_standin_consumer_never_reads_the_facility_epics_block():
     assert consumer.dial(config) == ("localhost", _STANDIN_PORT)
 
     epics_only = _standin_config()
-    del epics_only["control_system"]["connector"]["live_standin"]
+    del epics_only["control_system"]["connector"]["standin"]
     assert not consumer.is_on(epics_only)
     assert consumer.dial(epics_only) is None
 
 
 def test_the_standin_consumer_has_nothing_to_dial_without_gateways():
     config = _standin_config()
-    del config["control_system"]["connector"]["live_standin"]["gateways"]
+    del config["control_system"]["connector"]["standin"]["gateways"]
     (consumer,) = _standin_contract().consumers
 
     assert consumer.dial is not None
@@ -446,7 +455,7 @@ def test_the_standin_consumer_has_nothing_to_dial_without_gateways():
 
 def test_a_deployment_with_no_standin_switches_the_consumer_off():
     config = _standin_config()
-    del config["services"]["live_standin"]
+    del config["services"]["standin"]
     (consumer,) = _standin_contract().consumers
 
     assert not consumer.is_on(config)
@@ -456,20 +465,18 @@ def test_a_deployment_with_no_standin_switches_the_consumer_off():
 def test_a_config_only_render_has_the_port_and_no_consumer():
     """The render the ungated projection creates: the port and nothing else.
 
-    A render is told ``services.live_standin.port`` so it describes the
+    A render is told ``services.standin.port`` so it describes the
     machine the way its host does, and carries no ``control_system.connector``
     block of its own — so it switches no stand-in consumer on and is refused
     nothing. Both conjuncts have to hold for a client to exist; the port alone
     is a label, not a dial.
     """
     (consumer,) = _standin_contract().consumers
-    projected_only = {"services": {"live_standin": {"port": _STANDIN_PORT}}}
+    projected_only = {"services": {"standin": {"port": _STANDIN_PORT}}}
 
     assert not consumer.is_on(projected_only)
     assert not consumer.is_on({**projected_only, "control_system": {"connector": {}}})
-    assert not consumer.is_on(
-        {**projected_only, "control_system": {"connector": {"live_standin": {}}}}
-    )
+    assert not consumer.is_on({**projected_only, "control_system": {"connector": {"standin": {}}}})
     assert reach_errors(projected_only) == []
 
     # Both conjuncts: the port AND a block to dial it through.
@@ -498,12 +505,12 @@ def test_the_recorder_projects_nothing():
 def test_a_render_of_a_recording_host_is_told_nothing_of_the_recorder():
     host = _standin_config()
     host["services"]["archiver_recorder"] = {"path": "./services/archiver_recorder"}
-    host["deployed_services"] = ["live_standin", "archiver_recorder", "mongodb"]
+    host["deployed_services"] = ["standin", "archiver_recorder", "mongodb"]
 
     overrides = project_attached_overrides(host, {"services": {}})
 
     assert "services.archiver_recorder.path" not in overrides
-    assert overrides["services.live_standin.port"] == _STANDIN_PORT
+    assert overrides["services.standin.port"] == _STANDIN_PORT
 
 
 # ---------------------------------------------------------------------------
@@ -523,7 +530,7 @@ def test_the_va_consumer_follows_the_configured_target_not_the_baseline():
     (consumer,) = _va_contract().consumers
     config = _standin_config()
 
-    assert config["control_system"]["type"] == "live_standin"
+    assert config["control_system"]["type"] == "standin"
     assert consumer.is_on(config)
     assert consumer.dial is not None
     assert consumer.dial(config) == ("localhost", _VA_PORT)
@@ -570,7 +577,7 @@ def test_the_va_port_is_projected_onto_a_standin_baseline_render():
     host = _standin_config()
     tier = {
         "control_system": {
-            "type": "live_standin",
+            "type": "standin",
             "connector": {"virtual_accelerator": {"gateways": {"read_only": {}}}},
         },
         "services": {},

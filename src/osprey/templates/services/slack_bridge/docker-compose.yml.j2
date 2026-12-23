@@ -27,7 +27,7 @@
 {%- import "services/_own_image.j2" as own -%}
 # The slack-bridge service receives Slack events over a Socket Mode WebSocket
 # the bridge itself opens to Slack, and dispatches DMs and mentions of the bot
-# through the osprey.dispatch pair (see src/osprey/bridges/slack/). Socket Mode
+# through the osprey.dispatch pair (see the osprey.bridges.slack package). Socket Mode
 # is outbound-only: Slack pushes each event down the connection this container
 # dialed, so no public endpoint is needed. It is therefore a subscriber, not a
 # server: it opens no listening socket, so it publishes no ports and declares
@@ -91,7 +91,7 @@ services:
       # directory — the deployment REPO ROOT (`--project-directory <repo>`, see
       # compose_generator.compose_base_cmd) — never this file's own subdir. So
       # render output is addressed under build/, and the repo's own zones by
-      # their plain names (data/, .env).
+      # their plain names (var/, .env).
       context: ./build/services/slack_bridge
       dockerfile: Dockerfile
       args:

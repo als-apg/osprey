@@ -100,7 +100,7 @@
     shown = Math.max(shown, Math.min(fraction, 1));
     const bar = /** @type {HTMLElement | null} */ (document.querySelector('[data-boot-bar]'));
     if (!bar) return;
-    bar.style.setProperty('--boot-progress', shown.toFixed(3));
+    bar.style.setProperty('--osprey-loading-progress', shown.toFixed(3));
     bar.setAttribute('data-progress', '');
     bar.setAttribute('aria-valuenow', String(Math.round(shown * 100)));
   }

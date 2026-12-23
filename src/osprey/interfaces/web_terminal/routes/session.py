@@ -34,7 +34,7 @@ from osprey.build.claude_code_telemetry import (
     HOST_SESSION_PREFIX,
     WATCHDOG_SESSION_PREFIX,
 )
-from osprey.interfaces.web_terminal import session_meta, transcript_map
+from osprey.interfaces.web_terminal import scenario_sessions, session_meta, transcript_map
 from osprey.interfaces.web_terminal.session_key import is_posture_key
 from osprey.mcp_server import session as session_record
 from osprey.stores import session_ledger
@@ -120,13 +120,23 @@ def _operator_row(row: Mapping[str, Any]) -> bool:
     A dispatch run (any ``run_ids``), a host, dispatch or watchdog terminal
     session and a promptless row the read was not cut short of are not.
     """
-    if row.get("run_ids"):
-        return False
-    terminal = row.get("terminal_session")
-    if isinstance(terminal, str) and terminal.startswith(_NOT_OPERATOR_PREFIXES):
+    if not _operator_stream(row):
         return False
     prompt = row.get("prompt")
     return (isinstance(prompt, str) and bool(prompt.strip())) or bool(row.get("truncated"))
+
+
+def _operator_stream(row: Mapping[str, Any]) -> bool:
+    """Whether a record row is an operator's stream at all: no dispatch run
+    (``run_ids``) and no host, dispatch or watchdog terminal session.
+
+    The part of :func:`_operator_row` that is the same in every read of the
+    session; ``prompt`` and ``truncated`` depend on where a read was cut.
+    """
+    if row.get("run_ids"):
+        return False
+    terminal = row.get("terminal_session")
+    return not (isinstance(terminal, str) and terminal.startswith(_NOT_OPERATOR_PREFIXES))
 
 
 def _live_keys(app) -> set[str]:
@@ -173,6 +183,7 @@ def _session_row(
         "naming": naming,
         "last_artifact_id": meta["last_artifact_id"],
         "pinned": meta["pinned"],
+        "rebuilt": session_meta.rebuilt(app, transcript_id),
         "state": "live" if current and key in live else "idle",
         "message_count": message_count if isinstance(message_count, int) else 0,
         "first_ts": record_row.get("first_ts"),
@@ -354,6 +365,9 @@ async def list_sessions(request: Request, cursor: str | None = None, drain: str 
             before = _decode_cursor(cursor)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from None
+    if before is None:
+        # An apply writes the seed while the hub runs: the first page lays it down.
+        await asyncio.to_thread(scenario_sessions.lay_down_scenario_sessions, request.app)
     identity = _identity(request)
     client = record_client()
     body = await asyncio.to_thread(
@@ -410,9 +424,21 @@ def _uuid_id(value: str, name: str) -> str:
 
 @router.get("/api/sessions/last-active")
 async def get_last_active(request: Request):
-    """The key the operator was last on: ``{session_key, at}``, or nulls."""
-    last = await asyncio.to_thread(session_meta.get_last_active, request.app)
-    return last or {"session_key": None, "at": None}
+    """The key the operator was last on: ``{session_key, at, rebuilt}``, or nulls.
+
+    ``rebuilt`` says the key's session was last run under another build than
+    this hub's. The key is answered all the same: the page resumes it.
+    """
+    return await asyncio.to_thread(_last_active, request.app)
+
+
+def _last_active(app) -> dict[str, Any]:
+    last = session_meta.get_last_active(app)
+    if last is None:
+        return {"session_key": None, "at": None, "rebuilt": False}
+    key = last["session_key"]
+    ledger = session_ledger.load(session_meta.ledger_state_dir())
+    return {**last, "rebuilt": session_meta.rebuilt(app, ledger.current(key) or key)}
 
 
 @router.put("/api/sessions/last-active")
@@ -573,6 +599,24 @@ def _owned(app, tid: str, ledger: session_ledger.Ledger, sessions_dir: Path | No
     return sessions_dir is not None and (sessions_dir / f"{tid}.jsonl").is_file()
 
 
+def _is_deletable(
+    app, tid: str, identity: str, ledger: session_ledger.Ledger, sessions_dir: Path | None
+) -> bool:
+    """Whether *tid* is one this operator can delete: the hub holds it as theirs,
+    or the record names them on it.
+
+    The sidebar lists a session the hub holds nothing of when the record names
+    this operator on it, so the delete accepts it by the same check, and
+    whatever the read by id says of its prompt: a page's scan and this read
+    are cut at different rows. Another operator's session, a dispatch run and
+    a session a record that cannot answer does not vouch for are not.
+    """
+    if _owned(app, tid, ledger, sessions_dir):
+        return True
+    row = _record_rows_by_id([tid], record_client()).get(tid)
+    return row is not None and _operator_stream(row) and session_record.took_part(row, identity)
+
+
 def _keys_on(app, tid: str, ledger: session_ledger.Ledger) -> set[str]:
     """The session keys whose current transcript is *tid*."""
     keys = {row.session_key for row in ledger.rows if ledger.current(row.session_key) == tid}
@@ -600,7 +644,9 @@ def _refusal(app, keys: set[str]) -> str | None:
     return None
 
 
-def _delete_artifacts(app, tid: str, ledger: session_ledger.Ledger) -> list[str]:
+def _delete_artifacts(
+    app, tid: str, ledger: session_ledger.Ledger, actor: str = "human"
+) -> list[str]:
     """Delete the artifacts the tree lists under *tid*; the ids removed.
 
     The same set ``session-list`` shows (operator-visible, owned by *tid* over
@@ -622,7 +668,7 @@ def _delete_artifacts(app, tid: str, ledger: session_ledger.Ledger) -> list[str]
         e.id for e in store.list_entries() if operator_visible(e) and owner_of(e, ledger) == tid
     ]
     removed: list[str] = []
-    with artifact_mutation_actor("human"):
+    with artifact_mutation_actor(actor):
         for artifact_id in owned:
             removed.extend(e.id for e in store.delete_with_group(artifact_id))
     return removed
@@ -647,17 +693,23 @@ def _remove_transcript_files(tid: str, sessions_dir: Path | None) -> int:
 
 
 def _delete_session(
-    app, tid: str, ledger: session_ledger.Ledger, sessions_dir: Path | None
+    app,
+    tid: str,
+    ledger: session_ledger.Ledger,
+    sessions_dir: Path | None,
+    actor: str = "human",
 ) -> dict[str, Any]:
     """Tombstone *tid*, then delete its artifacts, ledger rows, map entries and files.
 
     The tombstone goes first, so a delete cut short leaves the session hidden
-    rather than half-there. The agent record is not touched.
+    rather than half-there. The agent record is not touched: for a session
+    only the record holds, the tombstone is the whole delete. *actor* is who
+    the artifact deletes are audited as.
     """
     session_meta.mark_deleted(app, tid)
     pending: set[str] = getattr(app.state, "session_naming_pending", set())
     pending.discard(tid)
-    artifacts = _delete_artifacts(app, tid, ledger)
+    artifacts = _delete_artifacts(app, tid, ledger, actor)
     state_dir = session_meta.ledger_state_dir()
     session_ledger.remove_transcript(state_dir, tid)
     after = session_ledger.load(state_dir)
@@ -665,6 +717,42 @@ def _delete_session(
         transcript_map.set(app, key, after.current(key) or key)
     files = _remove_transcript_files(tid, sessions_dir)
     return {"transcript_id": tid, "deleted_artifacts": artifacts, "transcript_files": files}
+
+
+def _announce_deleted(app, tid: str) -> None:
+    """Tell every tab to drop *tid*'s row."""
+    broadcaster = getattr(app.state, "broadcaster", None)
+    if broadcaster is None:
+        return
+    try:
+        broadcaster.broadcast({"type": session_meta.SESSION_DELETED_FRAME, "transcript_id": tid})
+    except Exception:  # a frame is a hint; the next listing omits the row anyway
+        logger.warning("Could not send the session_deleted frame", exc_info=True)
+
+
+def remove_seeded_session(app, tid: str) -> str | None:
+    """Remove a session an earlier scenario laid down, as the operator's delete does.
+
+    Refused while the delete would be: the Agent is on it, a terminal has it
+    open or a turn runs in it. A chat that still holds it, idle or not, also
+    keeps it, since only the delete route can stop one.
+
+    Returns:
+        Why the session cannot go now, or ``None`` once it is removed.
+    """
+    ledger = session_ledger.load(session_meta.ledger_state_dir())
+    keys = _keys_on(app, tid, ledger)
+    refusal = _refusal(app, keys)
+    if refusal:
+        return refusal
+    operators = getattr(app.state, "operator_registry", None)
+    chats = getattr(operators, "chats", None) if operators is not None else None
+    if chats is not None and any(chats.get(key) is not None for key in keys):
+        return "A chat holds this session."
+    # No person asked for this delete: a scenario apply replaced the session.
+    _delete_session(app, tid, ledger, _sessions_dir(app), actor="system")
+    _announce_deleted(app, tid)
+    return None
 
 
 @router.delete("/api/sessions/{transcript_id}")
@@ -681,7 +769,10 @@ async def delete_session(request: Request, transcript_id: str):
     ledger = await asyncio.to_thread(session_ledger.load, session_meta.ledger_state_dir())
     sessions_dir = _sessions_dir(app)
     deleted = await asyncio.to_thread(session_meta.deleted_ids, app)
-    if tid in deleted or not await asyncio.to_thread(_owned, app, tid, ledger, sessions_dir):
+    mine = tid not in deleted and await asyncio.to_thread(
+        _is_deletable, app, tid, _identity(request), ledger, sessions_dir
+    )
+    if not mine:
         raise HTTPException(status_code=404, detail="No such session.")
     keys = _keys_on(app, tid, ledger)
     refusal = _refusal(app, keys)
@@ -694,14 +785,7 @@ async def delete_session(request: Request, transcript_id: str):
             if chats.get(key) is not None:
                 await chats.terminate(key)
     body = await asyncio.to_thread(_delete_session, app, tid, ledger, sessions_dir)
-    broadcaster = getattr(app.state, "broadcaster", None)
-    if broadcaster is not None:
-        try:
-            broadcaster.broadcast(
-                {"type": session_meta.SESSION_DELETED_FRAME, "transcript_id": tid}
-            )
-        except Exception:  # a frame is a hint; the next listing omits the row anyway
-            logger.warning("Could not send the session_deleted frame", exc_info=True)
+    _announce_deleted(app, tid)
     return body
 
 

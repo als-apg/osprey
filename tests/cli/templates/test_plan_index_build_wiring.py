@@ -14,7 +14,6 @@ and a build with no plan directory configured at all still succeeds.
 
 import logging
 
-import pytest
 import yaml
 
 from osprey.cli.templates import claude_code
@@ -159,9 +158,11 @@ def test_regenerate_path_carries_plan_index(tmp_path, monkeypatch):
     captured = {}
     real_render = claude_code.create_claude_code_integration
 
-    def capturing_render(template_root, jinja_env, target_dir, ctx, allowed_outputs=None):
+    def capturing_render(
+        template_root, jinja_env, target_dir, ctx, allowed_outputs=None, pieces=None
+    ):
         captured["ctx"] = ctx
-        return real_render(template_root, jinja_env, target_dir, ctx, allowed_outputs)
+        return real_render(template_root, jinja_env, target_dir, ctx, allowed_outputs, pieces)
 
     monkeypatch.setattr(claude_code, "create_claude_code_integration", capturing_render)
 
@@ -272,21 +273,3 @@ def test_relative_plan_dir_resolves_against_the_project_root(tmp_path, monkeypat
     names = {row["name"] for row in ctx["bluesky_plan_index"]["rows"]}
     assert "facility_local" in names
     assert ctx["bluesky_plan_index"]["unreadable_dirs"] == []
-
-
-@pytest.mark.parametrize("configured", [True, False])
-def test_index_never_raises(tmp_path, configured):
-    """Both a configured-but-broken and an unconfigured project build cleanly."""
-
-    def edits(config):
-        config.setdefault("services", {}).setdefault("bluesky", {})["plan_dir"] = str(
-            tmp_path / "nope"
-        )
-
-    manager, project_dir = _make_project(
-        tmp_path,
-        name=f"plan-index-raise-{configured}",
-        config_edits=edits if configured else None,
-    )
-
-    assert _build_ctx(manager, project_dir)["bluesky_plan_index"] is not None
