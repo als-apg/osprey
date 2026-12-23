@@ -1651,7 +1651,6 @@ MACOS_KEEPS = {
     "tests/mcp_server/test_sandbox_guard_characterization.py": "TMPDIR and /private/var",
     "tests/services/python_executor/test_secret_zone_guard.py": "case-insensitive APFS",
     "tests/hooks/test_approval_hook.py": "symlink, hard link and FIFO matrix",
-    "tests/interfaces/web_terminal/test_scaffold_gallery_service.py": "symlink containment",
     "tests/interfaces/web_terminal/test_supervised_child.py": "process groups, held socket",
     "tests/interfaces/web_terminal/test_jupyter_sidecar.py": "killpg and parent death",
     "tests/deployment/test_compose_generator.py": "setgid directories, O_NOFOLLOW",

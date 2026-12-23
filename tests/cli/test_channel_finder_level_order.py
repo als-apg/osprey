@@ -24,6 +24,7 @@ from osprey.cli.templates.manager import TemplateManager
 from osprey.facility.views.channel_finder import ABSENT, hierarchical_document
 from osprey.services.channel_finder.databases.hierarchical import HierarchicalChannelDatabase
 from osprey_facility.records import FacilityRecords
+from tests._helper_text import helper_text
 
 AGENT_TEMPLATE = "claude_code/claude/agents/channel-finder.md.j2"
 
@@ -87,7 +88,7 @@ def _rendered_agent(tmp_path: Path, document: dict[str, Any]) -> str:
         manager.template_root, manager.jinja_env, tmp_path, config
     )
     assert ctx["channel_finder_hierarchy"] is not None, "the render embedded no hierarchy"
-    return claude_code.bundled_helper_text(manager.jinja_env, "channel-finder", ctx)
+    return helper_text(manager.jinja_env, "channel-finder", ctx)
 
 
 def _section(text: str, heading: str) -> str:

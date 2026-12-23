@@ -67,12 +67,11 @@ def test_public_api_surface() -> None:
     from osprey.agent_runner.build_artifacts import BuildArtifact, BuildArtifactCatalog
 
     catalog = BuildArtifactCatalog.default()
-    names = catalog.all_names()
-    assert len(names) > 0
+    first = catalog.all_artifacts()[0]
 
-    sample = catalog.get(names[0])
+    sample = catalog.get(first.canonical_name)
     assert isinstance(sample, BuildArtifact)
-    assert sample.canonical_name == names[0]
+    assert sample is first
 
 
 def test_legacy_package_removed() -> None:

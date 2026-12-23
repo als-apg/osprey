@@ -6686,6 +6686,7 @@ page_sections:
           artifacts: Before saving or plotting, and relaying a hand-back
           facility-tools-structure: Questions about the machine's structure
           facility-tools-as-built: Facility knowledge on demand
+          control-system-safety-connections: Each connection's detail and exception
           target-roster: Write tier and machines
           helper-logbook-search-tools-attachment-view: Looking at a picture
           helper-logbook-deep-research-tools-sql: The SQL search tool

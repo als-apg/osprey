@@ -1082,15 +1082,15 @@ def _pin_edit_doors(config: dict[str, Any]) -> dict[str, Any]:
     """``config`` with every deployment-edit door set closed, dotted.
 
     Each row of :data:`~osprey.deployment.web_terminals.roster.DEPLOYMENT_EDIT_DOORS`
-    is pinned: a switch door (the Config panel, gallery writes, the raw
-    terminal) has every
-    spelling dropped and is set to its closed value; the list door has its
-    tool appended to the dotted list, which keeps the floor denies already
-    there. The setup tool rewrites the render's own ``config.yml``, the panel
-    edits the same file, gallery writes add to what the agent reads and the
-    terminal is a shell beside them, so a
-    shared login holding any of them would let everyone on the roster change
-    the deployment, whatever the host or the login file set.
+    is pinned: a switch door (the Config panel, the raw terminal) has every
+    spelling dropped and is set to its closed value; the list door (the setup
+    tool) has its tool appended to the dotted list, which keeps the floor
+    denies already there. The setup tool rewrites the render's own
+    ``config.yml`` and the terminal is a shell beside it, so a shared login
+    holding either would let everyone on the roster change the deployment,
+    whatever the host or the login file set. The Config panel edits nothing,
+    but it opens the admin switches, safety checks a login may turn off, so it
+    is pinned closed as well.
     """
     from osprey.deployment.web_terminals.roster import DEPLOYMENT_EDIT_DOORS
 

@@ -40,6 +40,7 @@ from osprey.interfaces.web_terminal.settings_page.payload import (
 from osprey.interfaces.web_terminal.settings_page.render_reader import RenderFacts, read_render
 from osprey.registry.mcp import FRAMEWORK_SERVERS
 from osprey.settings_changes.judge import LIMITS_MODE
+from osprey.settings_changes.line_words import text_target
 from osprey.settings_changes.model import DecisionState, DraftedBy, Line, RequesterState
 from osprey.settings_changes.store import ADMINS_ENV, STORE_ROOT_ENV, RequestStore, Side
 from osprey.settings_registry import SettingsRegistry, packaged_manifest_path, registry
@@ -2032,7 +2033,7 @@ def test_a_part_carries_at_most_one_mark_by_priority(facts, reg, tmp_path) -> No
 
     # A change waiting in the login's tray outranks changed by this deployment.
     store = RequestStore(environ[STORE_ROOT_ENV], _ALICE)
-    target = payload._text_target(plain)
+    target = text_target(plain)
     store.put_line(_ALICE, Line.draft(target, plain.source, "New words.\n"), by=DraftedBy.PERSON)
     served = _part_marks(payload.assistant(changed, reg, login=_ALICE, environ=environ))
     assert served[plain.name] == {"kind": "waiting", "word": marks["waiting"]}
@@ -2199,7 +2200,7 @@ def test_a_safety_part_with_a_waiting_request_serves_change_waiting(facts, reg, 
 
     assert (part()["mark"]["kind"], part()["change"]) == ("safety", None)
     store = RequestStore(environ[STORE_ROOT_ENV], _ALICE)
-    target = payload._text_target(safe)
+    target = text_target(safe)
     store.put_line(_ALICE, Line.draft(target, safe.source, "New words.\n"), by=DraftedBy.PERSON)
     assert part()["mark"] == {"kind": "safety", "word": marks["safety"]}
     assert part()["change"] == "waiting"

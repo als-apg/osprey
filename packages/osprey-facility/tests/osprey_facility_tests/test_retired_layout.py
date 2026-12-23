@@ -564,3 +564,97 @@ def test_the_move_script_renames_the_keys_after_the_move(tmp_path: Path) -> None
     )
     assert sum(line.startswith("perl ") for line in script) == 1, script
     assert find_retired(tmp_path).empty
+
+
+def test_an_imported_layer_and_a_scenario_are_covered(tmp_path: Path) -> None:
+    """An imported layer's channel records are renamed as the authored ones are, and a
+    scenario's ``faults``, which ``errors`` replaced in another shape, is left by hand."""
+    imported = _write(
+        tmp_path,
+        "imported/mml/channels.yaml",
+        "- id: SR:V\n  simulation: {nominal: 4.0}\n- id: SR:W\n  simulation:\n"
+        "    nominal_file: w.npy\n",
+    )
+    _write(tmp_path, "scenarios/warm.yaml", "faults: {SR: {}}\ndescription: Warm.\n")
+
+    found = find_retired(tmp_path)
+
+    assert found.key_edits == (
+        KeyRename(file=imported, old="nominal", new="start"),
+        KeyRename(file=imported, old="nominal_file", new="start_file"),
+    )
+    (reshape,) = found.reshapes
+    assert (reshape.file, reshape.key) == (tmp_path / "simulation/scenarios/warm.yaml", "faults")
+    assert "`errors`" in reshape.remedy
+
+
+def test_the_move_script_renames_an_imported_layers_keys(tmp_path: Path) -> None:
+    _write(tmp_path, "imported/mml/channels.yaml", "- id: SR:V\n  simulation: {nominal: 4.0}\n")
+
+    for line in move_script(find_retired(tmp_path)):
+        if not line.startswith("cd "):
+            subprocess.run(line, shell=True, cwd=tmp_path, check=True)
+
+    assert (tmp_path / "imported/mml/channels.yaml").read_text(encoding="utf-8") == (
+        "- id: SR:V\n  simulation: {start: 4.0}\n"
+    )
+    assert find_retired(tmp_path).empty
+
+
+#: Where the reader looks for each class's retired keys, as a facility-relative
+#: file and the text that states *key* there.
+_RETIRED_KEY_PLACES = {
+    "Behaviour": {
+        "simulation/behaviours.yaml": "A:RB:\n  {key}: 1.0\n",
+        "records/channels.yaml": "- id: A:RB\n  simulation:\n    {key}: 1.0\n",
+        "imported/mml/channels.yaml": "- id: A:RB\n  simulation:\n    {key}: 1.0\n",
+    },
+    "Scenario": {"simulation/scenarios/warm.yaml": "{key}: true\n"},
+}
+
+
+def _retired_keys() -> list[tuple[str, str, str]]:
+    from osprey_facility.sources import _RETIRED_SLOTS, REFUSED_KEYS
+
+    tables = {class_name: set(keys) for class_name, keys in _RETIRED_SLOTS.items()}
+    for class_name, keys in REFUSED_KEYS.items():
+        tables.setdefault(class_name, set()).update(keys)
+    assert set(tables) <= set(_RETIRED_KEY_PLACES), "a class with retired keys has no place here"
+    return [
+        (class_name, rel, key)
+        for class_name, keys in sorted(tables.items())
+        for key in sorted(keys)
+        for rel in _RETIRED_KEY_PLACES[class_name]
+    ]
+
+
+def _refuses(root: Path, key: str) -> bool:
+    """Whether the build's reader refuses the tree at *root*, as retired or naming *key*."""
+    from osprey_facility.errors import RetiredLayoutRefused
+    from osprey_facility.validate import run_stages
+
+    try:
+        report = run_stages(root, project_name="proj", extra_checks=())
+    except RetiredLayoutRefused:
+        return True
+    return any(f"`{key}`" in error.format_message() for error in report.errors)
+
+
+@pytest.mark.parametrize(("class_name", "rel", "key"), _retired_keys())
+def test_every_key_the_reader_retires_is_rewritten_or_left_by_hand(
+    tmp_path: Path, class_name: str, rel: str, key: str
+) -> None:
+    """Each retired key the reader refuses, wherever it reads it, is a rename or a step by hand;
+    once the renames are made, the reader refuses no retired key."""
+    _write(tmp_path, "records/channels.yaml", "- id: A:RB\n")
+    path = _write(tmp_path, rel, _RETIRED_KEY_PLACES[class_name][rel].format(key=key))
+    assert _refuses(tmp_path, key)
+
+    found = find_retired(tmp_path)
+
+    renames = [rename for rename in found.key_edits if (rename.file, rename.old) == (path, key)]
+    by_hand = [step for step in found.reshapes if (step.file, step.key) == (path, key)]
+    assert len(renames) + len(by_hand) == 1, found
+    for rename in renames:
+        path.write_text(rename.apply(path.read_text(encoding="utf-8")), encoding="utf-8")
+        assert not _refuses(tmp_path, key)

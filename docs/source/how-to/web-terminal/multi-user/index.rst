@@ -257,11 +257,8 @@ The config block
          entry under ``config:`` in ``profile.yml`` — and rebuild. A roster change
          made directly in the built ``build/config.yml`` deploys, but the next
          build overwrites it. An operator's own text goes in
-         ``agent/context/<user>/extra.md``, and only that person's sessions
-         read it. Other sessions can still open the file, so put nothing
-         private in it. A shared login cannot have such a text; the build says
-         to put it in the shared baseline instead. A change to it takes effect
-         at the next rebuild.
+         ``agent/context/<user>/extra.md`` (:ref:`profile-context-baseline`);
+         a shared login cannot have one.
 
          Beside those directories sits ``agent/context/base.md`` — the shared
          baseline every terminal's text starts from. ``osprey init``
@@ -488,8 +485,7 @@ Setting ``registry.url`` in the profile's ``config:`` block
 else, and that value wins.
 
 The scaffolded pipeline builds only the facility's own service images, not
-these, so the facility's pipeline must push them — one more for each person
-file.
+these, so the facility's pipeline must push them.
 Put that job in ``ops/ci-extra.yml`` (see :doc:`../../deploy-a-facility`).
 Build the deployment's image first, from ``build/.image/<project_name>``, then
 each login's image from its own context, ``build/.image/<project_name>-<render>``,
@@ -519,14 +515,12 @@ set every variable ``image_tag`` names first, or the command refuses:
        docker push "$image"
      done
 
-The list follows the roster and the ``shown`` lines, so a render added for a
-named card is built and pushed without a pipeline edit.
+The list follows the roster, the person files and the ``shown`` lines, so a
+render added for a card or a person is built and pushed without a pipeline
+edit.
 
 A login's image holds only its own render on top of the deployment's, so the
 registry stores the shared layers once per build rather than once per login.
-A person's image is built the same way as a login's, from
-``build/.image/<project_name>-<name>``, and one missing at start time is
-refused the same way.
 
 The pipeline pushes the auth sidecar under its name too, unless
 ``modules.web_terminals.auth.image`` pins a published one; see :doc:`login`.

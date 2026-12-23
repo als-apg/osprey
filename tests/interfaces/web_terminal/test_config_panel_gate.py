@@ -3,8 +3,7 @@
 ``web.config_panel.enabled`` marks the admin login: only there do the
 admin-only routes (the safety-switch POST, the audit read) answer, and every
 other login meets the admin gate's 403. A client-side gate alone is undone by
-typing the route's URL, so the refusal is pinned here on the server, and the
-``GET /api/panels`` flag is the client's half of the same fact.
+typing the route's URL, so the refusal is pinned here on the server.
 
 Three properties are asserted directly, because each can regress on its own:
 
@@ -144,69 +143,6 @@ class TestTheAdminGate:
 
         assert response.status_code == 403
         assert response.json()["detail"] == _refusal().detail
-
-
-class TestPanelsPayload:
-    """``GET /api/panels`` never advertises a panel whose routes refuse."""
-
-    def _payload(self, client):
-        response = client.get("/api/panels")
-        assert response.status_code == 200
-        return response.json()
-
-    def test_absent_state_attribute_reads_as_disabled(self, default_client):
-        assert self._payload(default_client)["config_panel_enabled"] is False
-
-    def test_unreadable_payload_names_the_file(self, project_dir):
-        unreadable = project_dir / "config.yml"
-        with _client(project_dir, config_panel_enabled=False) as client:
-            client.app.state.config_unreadable_path = unreadable
-
-            payload = self._payload(client)
-
-        assert payload["config_unreadable_path"] == str(unreadable)
-
-    def test_readable_payload_carries_no_path(self, enabled_client):
-        assert self._payload(enabled_client)["config_unreadable_path"] is None
-
-    def test_disabled_payload_never_lists_config(self, project_dir):
-        """Not as a built-in, not as a custom panel, not as a focus target.
-
-        The ids are planted deliberately: ``config`` is a drawer tab rather than
-        a dock panel today, so nothing puts it in these lists — but a
-        config-defined custom panel may claim any id, and the payload of a
-        disabled deployment must not be the thing that hands it back.
-        """
-        with _client(project_dir, config_panel_enabled=False) as client:
-            client.app.state.enabled_panels = ["artifacts", "config"]
-            client.app.state.visible_panels = ["artifacts", "config"]
-            client.app.state.custom_panels = [
-                {"id": "config", "label": "CONFIG", "url": "http://localhost:9/"}
-            ]
-            client.app.state.default_panel = "config"
-            client.app.state.active_panel = "config"
-
-            payload = self._payload(client)
-
-        assert "config" not in payload["enabled"]
-        assert "config" not in payload["visible"]
-        assert [panel["id"] for panel in payload["custom"]] == []
-        assert "config" not in payload["labels"]
-        assert payload["default"] is None
-        assert payload["active"] is None
-
-    def test_enabled_payload_leaves_the_panel_lists_alone(self, project_dir):
-        """The filter is the disabled path's only; enabled changes nothing."""
-        with _client(project_dir, config_panel_enabled=True) as client:
-            client.app.state.enabled_panels = ["artifacts", "config"]
-            client.app.state.visible_panels = ["artifacts", "config"]
-            client.app.state.default_panel = "config"
-
-            payload = self._payload(client)
-
-        assert "config" in payload["enabled"]
-        assert "config" in payload["visible"]
-        assert payload["default"] == "config"
 
 
 def _spelling_id(spelling: str) -> str:
@@ -419,7 +355,6 @@ def test_lifespan_resolves_the_flag(workspace_dir, configured, expected):
     client = next(generator)
     try:
         assert client.app.state.config_panel_enabled is expected
-        assert client.get("/api/panels").json()["config_panel_enabled"] is expected
     finally:
         next(generator, None)
 
@@ -440,7 +375,6 @@ def test_lifespan_closes_the_gate_on_an_unreadable_config(workspace_dir):
     try:
         resolved = (workspace_dir.parent / "config.yml").resolve()
         assert client.app.state.config_panel_enabled is False
-        assert client.get("/api/panels").json()["config_unreadable_path"] == str(resolved)
         response = client.get(ADMIN_ROUTE)
         assert response.status_code == 403
         assert str(resolved) in response.json()["detail"]
@@ -455,7 +389,6 @@ def test_lifespan_keeps_the_gate_closed_when_no_config_file_exists(workspace_dir
     try:
         assert client.app.state.config_panel_enabled is False
         assert client.app.state.config_unreadable_path is None
-        assert client.get("/api/panels").json()["config_unreadable_path"] is None
     finally:
         next(generator, None)
 

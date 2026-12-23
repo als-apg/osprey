@@ -770,8 +770,6 @@ never signed in. The grid appears only under
 ``password`` and ``oidc``, the two methods that enforce ``access``; under
 ``none`` and ``token`` the command says what opens a card instead.
 
-``osprey users remove`` also deletes the person's file ``users/<name>.yml``.
-
 ``osprey users login-url`` builds the URL from that user's operator secret in
 the repository's ``.env``, which ``osprey up`` mints for every roster user in
 every auth mode. Opening it once trades the token for a session cookie. It is

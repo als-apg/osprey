@@ -25,7 +25,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from osprey.settings_changes.handles import LIMITS, Handle
+from osprey.settings_changes.handles import LIMIT_FIELDS, LIMITS, Handle
 from osprey.settings_registry import (
     CHANGE_MARKS,
     ChangeFields,
@@ -50,16 +50,6 @@ LOOSENS, TIGHTENS, ACTS_OUTSIDE = CHANGE_MARKS
 #: offer it (an approval policy), a move to it reaches nothing outside OSPREY,
 #: so it is never marked ``acts_outside``. No other row's values carry it.
 NEVER_RUNS = "refuse"
-
-#: The limits entry fields a change is marked on, and the value an entry that
-#: leaves one out holds (the limits loader's own defaults).
-_LIMIT_FIELD_DEFAULTS: Mapping[str, Any] = {
-    "min_value": None,
-    "max_value": None,
-    "max_step": None,
-    "writable": None,
-    "confirm": True,
-}
 
 
 @dataclass(frozen=True, slots=True)
@@ -173,7 +163,7 @@ def handle_fields(handle: Handle, name: str) -> ChangeFields:
 def _limit_field(row: Any, name: str) -> Any:
     """One field of a limits entry given as a mapping or as a parsed entry."""
     found = row.get(name) if isinstance(row, Mapping) else getattr(row, name, None)
-    return _LIMIT_FIELD_DEFAULTS[name] if found is None else found
+    return LIMIT_FIELDS[name][1] if found is None else found
 
 
 def mark_of_limit(old_row: Any | None, new_row: Any | None, mode: str) -> set[str]:

@@ -34,15 +34,16 @@ from types import MappingProxyType
 from typing import Any
 
 from osprey.settings_registry import Direction, DirectionKind
+from osprey_connectors.types import LIMITS_MODE_EXCLUSIVE
 
 __all__ = [
     "HANDLES",
     "KEY_BASE_SOURCE",
+    "LIMIT_FIELDS",
     "LOOSENING_SKILLS",
     "BaseSource",
     "FileKind",
     "Handle",
-    "Reach",
     "base_source_of",
     "handle_of",
 ]
@@ -60,15 +61,6 @@ class FileKind(StrEnum):
     #: The deployment's agent text: the file an authored instruction piece's
     #: body is taken from (under ``agent/``, or a helper's or skill's own file).
     AGENT = "agent"
-
-
-class Reach(StrEnum):
-    """Whom an accepted change reaches."""
-
-    #: Every login of the deployment.
-    EVERY_LOGIN = "every-login"
-    #: The requesting login only.
-    THIS_LOGIN = "this-login"
 
 
 class BaseSource(StrEnum):
@@ -105,6 +97,19 @@ def _frozen(mapping: Mapping[str, Any]) -> Mapping[str, Any]:
     return MappingProxyType(dict(mapping))
 
 
+#: The fields of a limits entry: the JSON type each takes, and the value an
+#: entry that leaves one out holds (the limits loader's own defaults).
+LIMIT_FIELDS: Mapping[str, tuple[str, Any]] = _frozen(
+    {
+        "min_value": ("number", None),
+        "max_value": ("number", None),
+        "max_step": ("number", None),
+        "writable": ("bool", None),
+        "confirm": ("bool", True),
+    }
+)
+
+
 @dataclass(frozen=True, slots=True)
 class Handle:
     """One kind of change target that is not a config key.
@@ -113,15 +118,14 @@ class Handle:
         kind: The handle's name, e.g. ``limits``.
         spelling: The handle as written, ``<name>`` standing for its argument.
         file: The file an accepted change lands in.
-        reach: Whom an accepted change reaches.
         base_source: Where the value a line is checked against comes from.
         admin_only: Whether only the admin may propose it.
         direction: For an on/off handle, the safe value; else ``None``.
         loosening_on: The arguments whose turning on loosens (for the other
             arguments a skill switch carries no mark).
         field_directions: For an entry handle, each field's direction.
-        strict_on: The operations whose acceptance needs the name typed
-            (``remove`` for an entry, or the unsafe value of a switch).
+        remove_strict: Whether accepting the removal of an entry needs the
+            name typed.
         add_loosens_in_mode: The limits mode in which adding an entry loosens
             (an entry added in any other mode tightens), or ``None``.
         accept_all_skips: Whether "accept all" leaves every line on this
@@ -131,13 +135,12 @@ class Handle:
     kind: str
     spelling: str
     file: FileKind
-    reach: Reach
     base_source: BaseSource
     admin_only: bool = False
     direction: Direction | None = None
     loosening_on: frozenset[str] = frozenset()
     field_directions: Mapping[str, Direction] = field(default_factory=lambda: _frozen({}))
-    strict_on: frozenset[Any] = frozenset()
+    remove_strict: bool = False
     add_loosens_in_mode: str | None = None
     accept_all_skips: bool = False
 
@@ -153,7 +156,6 @@ SKILLS = Handle(
     kind="skills",
     spelling="skills:<name>",
     file=FileKind.PROFILE,
-    reach=Reach.EVERY_LOGIN,
     base_source=BaseSource.FORGE,
     admin_only=True,
     loosening_on=LOOSENING_SKILLS,
@@ -163,7 +165,6 @@ PERSON_SKILL = Handle(
     kind="person-skill",
     spelling="person-skill:<name>",
     file=FileKind.PERSON,
-    reach=Reach.THIS_LOGIN,
     base_source=BaseSource.PERSON_FILE,
     loosening_on=LOOSENING_SKILLS,
 )
@@ -172,7 +173,6 @@ LIMITS = Handle(
     kind="limits",
     spelling="limits:<name>",
     file=FileKind.LIMITS,
-    reach=Reach.EVERY_LOGIN,
     base_source=BaseSource.LIMITS_ENTRY,
     field_directions=_frozen(
         {
@@ -186,17 +186,16 @@ LIMITS = Handle(
             "confirm": Direction(DirectionKind.SAFE, True),
         }
     ),
-    strict_on=frozenset({"remove"}),
+    remove_strict=True,
     # Under `exclusive` a channel with no entry is refused, so an added entry
     # opens it; under `optional` it was written unchecked, so an entry narrows it.
-    add_loosens_in_mode="exclusive",
+    add_loosens_in_mode=LIMITS_MODE_EXCLUSIVE,
 )
 
 WATCHDOG = Handle(
     kind="watchdogs",
     spelling="watchdogs.<name>.enabled",
     file=FileKind.PROFILE,
-    reach=Reach.EVERY_LOGIN,
     base_source=BaseSource.WATCHDOGS,
     direction=Direction(DirectionKind.SAFE, True),
 )
@@ -207,7 +206,6 @@ TEXT = Handle(
     kind="text",
     spelling="text:<name>",
     file=FileKind.AGENT,
-    reach=Reach.EVERY_LOGIN,
     base_source=BaseSource.TEXT,
     accept_all_skips=True,
 )
@@ -216,7 +214,6 @@ PERSON_TEXT = Handle(
     kind="person-text",
     spelling="person-text:<name>",
     file=FileKind.AGENT,
-    reach=Reach.THIS_LOGIN,
     base_source=BaseSource.TEXT,
     accept_all_skips=True,
 )

@@ -130,8 +130,7 @@ class TestWhatTheFileHolds:
     def test_an_excluded_forge_reference_never_fails_the_build(self, tmp_path: Path):
         render = _render_config(change_proposals={"token": "${CHANGE_PROPOSALS_TOKEN}"})
         repo = _repo(tmp_path, {"ANTHROPIC_API_KEY": "sk-a"}, render)
-        report = ensure_dispatch_worker_env(_config(image_source="local"), repo)
-        assert report.missing == []
+        ensure_dispatch_worker_env(_config(image_source="local"), repo)
 
     def test_an_archiver_credential_and_a_facility_variable(self, tmp_path: Path):
         render = _render_config(
@@ -186,8 +185,7 @@ class TestWhatTheFileHolds:
             modules={"olog": {"enabled": False, "password_env_var": "OLOG_PASSWORD"}}
         )
         repo = _repo(tmp_path, {"ANTHROPIC_API_KEY": "sk-a"}, render)
-        report = ensure_dispatch_worker_env(_config(image_source="local"), repo)
-        assert report.missing == []
+        ensure_dispatch_worker_env(_config(image_source="local"), repo)
         assert "OLOG_PASSWORD" not in _file(repo)
 
     def test_olog_disabled_never_copies_its_password(self, tmp_path: Path):
@@ -246,8 +244,7 @@ class TestMissingReferences:
     ):
         repo = _repo(tmp_path, {"ANTHROPIC_API_KEY": "sk-a"}, self._render())
         with caplog.at_level(logging.WARNING):
-            report = ensure_dispatch_worker_env(_config(image_source=image_source), repo)
-        assert report.missing == ["SITE_GATEWAY_HOST"]
+            ensure_dispatch_worker_env(_config(image_source=image_source), repo)
         assert "SITE_GATEWAY_HOST" in caplog.text
         assert "SITE_GATEWAY_HOST" not in _file(repo)
         assert _file(repo)["ANTHROPIC_API_KEY"] == "sk-a"
@@ -255,14 +252,12 @@ class TestMissingReferences:
     def test_a_reference_with_a_default_never_fails(self, tmp_path: Path):
         render = _render_config(facility={"gateway": "${SITE_GATEWAY_HOST:-gw.default}"})
         repo = _repo(tmp_path, {}, render)
-        report = ensure_dispatch_worker_env(_config(image_source="local"), repo)
-        assert report.missing == []
+        ensure_dispatch_worker_env(_config(image_source="local"), repo)
 
     def test_an_unused_providers_key_never_fails_and_is_never_copied(self, tmp_path: Path):
         """The provider catalog lists every provider; only the one in use is granted."""
         repo = _repo(tmp_path, {"ANTHROPIC_API_KEY": "sk-a", "OPENAI_API_KEY": "sk-o"})
-        report = ensure_dispatch_worker_env(_config(image_source="local"), repo)
-        assert report.missing == []
+        ensure_dispatch_worker_env(_config(image_source="local"), repo)
         assert _file(repo)["ANTHROPIC_API_KEY"] == "sk-a"
         assert "OPENAI_API_KEY" not in _file(repo)
 

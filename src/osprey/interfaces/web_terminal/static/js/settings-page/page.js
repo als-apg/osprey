@@ -16,9 +16,10 @@
  * renderers. Where the panel is too narrow for both panes the tree folds
  * behind the header's Browse button, the header shows the selection's path,
  * and every show folds the tree again. Every read goes through
- * GET /api/settings once per opening; reset() drops it so the next opening
- * reads fresh. Every word it writes is served with that read, but the two
- * lines shown while there is none yet: the loading state and the failed read.
+ * GET /api/settings once per opening, and again after overviewChanged();
+ * reset() drops it and the proposed lines so the next opening reads both
+ * fresh. Every word it writes is served with that read, but the two lines
+ * shown while there is none yet: the loading state and the failed read.
  *
  * Every show selects and reveals the target's row in the tree (none for the
  * overview), and the header's path is that row's place in the tree. A row on
@@ -36,6 +37,7 @@ import { formatFacilityTime } from '/design-system/js/facility-time.js';
 import { icon } from '/design-system/js/icons.js';
 import { createLatestRequest } from '/design-system/js/latest-request.js';
 import { renderState } from '/design-system/js/panel-state.js';
+import { resetDraft } from './draft.js';
 import { rowValue } from './search.js';
 import { TARGET_FIELDS, covers, createTree, screenOf } from './tree.js';
 
@@ -164,6 +166,17 @@ const bannerRenderers = [];
  * the pane (an unsaved edit the person chose to keep).
  * @typedef {() => boolean | Promise<boolean>} UnsavedGuard
  */
+
+/** Every page's way to drop the overview it read. @type {Set<() => void>} */
+const overviewDrops = new Set();
+
+/**
+ * A write changed what the overview shows (a note, a request): every page
+ * reads GET /api/settings again at its next show.
+ */
+export function overviewChanged() {
+  for (const drop of overviewDrops) drop();
+}
 
 /** @type {Map<string, TreeChildren>} */
 const treeChildren = new Map();
@@ -400,6 +413,9 @@ export function createSettingsPage(mount, options = {}) {
   const header = options.header ?? null;
   /** @type {Promise<SettingsOverview> | null} */
   let overview = null;
+  overviewDrops.add(() => {
+    overview = null;
+  });
   const shows = createLatestRequest(); // a newer show retires this one; its render is dropped
   /** The footer, a sibling after both panes so it stays in view under them. */
   const footer = el('div', 'settings-footer');
@@ -649,6 +665,7 @@ export function createSettingsPage(mount, options = {}) {
     stopFooter();
     footer.replaceChildren();
     footer.hidden = true;
+    resetDraft();
   }
 
   /**

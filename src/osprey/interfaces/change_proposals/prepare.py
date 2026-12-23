@@ -54,6 +54,7 @@ from osprey.settings_changes.handles import (
     text_handle_of,
 )
 from osprey.settings_changes.judge import (
+    LIMITS_MODE,
     Fault,
     Refusal,
     judge_line_registry,
@@ -70,11 +71,11 @@ from osprey.settings_changes.model import (
     Request,
     RequesterState,
     effective_state,
-    line_hash,
     thaw,
 )
 from osprey.settings_changes.store import RequestStore, StoreError, StoreRefused
 from osprey.settings_registry import CHANGE_MARKS, SettingsRegistry
+from osprey_connectors.types import LIMITS_MODE_EXCLUSIVE
 
 logger = logging.getLogger(__name__)
 
@@ -89,10 +90,6 @@ __all__ = [
     "text_diff",
 ]
 
-#: The limits mode a deployment that names none runs under.
-_DEFAULT_LIMITS_MODE = "exclusive"
-#: The deployment-wide limits mode key.
-_LIMITS_MODE_KEY = "control_system.limits_checking.mode"
 #: The longest sender, label or value text a pull request names.
 _TEXT_LIMIT = 200
 _REASON_LIMIT = 2000
@@ -186,8 +183,6 @@ def locate(store: RequestStore, owner: str, body: Any) -> list[Located]:
         line = request.line(line_id)
         if line is None:
             raise Refused(404, "not_found", "a named line is not in its request")
-        if decision is not None and decision.line_hash != line_hash(line):
-            decision = None
         found.append(Located(request, line, decision, request.sender))
     return found
 
@@ -204,10 +199,10 @@ def _limits_mode(tree: BaseTree) -> str:
     document = tree.document(PROFILE_FILE)
     config = document.get("config") if isinstance(document, Mapping) else None
     if isinstance(config, Mapping):
-        is_set, value = config_leaf(config, _LIMITS_MODE_KEY)
+        is_set, value = config_leaf(config, LIMITS_MODE)
         if is_set and isinstance(value, str):
             return value
-    return _DEFAULT_LIMITS_MODE
+    return LIMITS_MODE_EXCLUSIVE
 
 
 def recomputed_marks(
@@ -454,15 +449,6 @@ def text_diff(old: str | None, new: str | None, words: Mapping[str, Any]) -> dic
 # The pull request's words
 
 
-def _copy() -> Mapping[str, Any]:
-    from osprey.settings_registry import packaged_manifest_path
-
-    with open(packaged_manifest_path(), encoding="utf-8") as handle:
-        document = yaml.safe_load(handle)
-    copy: Mapping[str, Any] = document["change_copy"]
-    return copy
-
-
 def _label(reg: SettingsRegistry, handle: str) -> str:
     row = reg.keys.get(handle)
     label = getattr(row, "label", None) if row is not None else None
@@ -522,7 +508,7 @@ def pull_request_text(
     manifest's copy.
     """
     texts = texts or {}
-    copy = _copy()
+    copy = reg.change_copy
     words = copy["pull_request"]
     mark_words = copy["marks"]
     senders = sorted({clean_line(item.sender, 64) for item in located})
@@ -607,12 +593,7 @@ def _branch(located: Sequence[Located]) -> str:
 
 def _admit_preparing(located: Sequence[Located]) -> None:
     for item in located:
-        decision = item.decision
-        if (
-            item.state is not DecisionState.PREPARING
-            or decision is None
-            or decision.line_hash != line_hash(item.line)
-        ):
+        if item.state is not DecisionState.PREPARING:
             raise Refused(
                 409,
                 "state",

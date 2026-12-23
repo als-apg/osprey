@@ -185,21 +185,6 @@ A `[label](facility:ADDRESS)` link in a knowledge page names that channel
 address or device id of the facility file; that string is what the channel and
 control tools take.
 
-For the machine's *structure* — what exists, where it sits along the beam, what
-a device exposes, which channels read vs write — delegate to the
-**facility-knowledge-graph** agent instead: it queries the facility knowledge
-graph directly.
-
-Do not attempt to enumerate subsystems, devices, or procedures from memory.
-Retrieve them on demand.
-
-## The Facility as Built
-
-`facility_description` also returns the facts this facility's build generated:
-its places in the facility's own level words, the device classes with their
-counts, aliases and groups, the models, and the signals and roles its channels
-use. Read them before naming a place, a kind of device or a group.
-
 # Control System Safety
 
 Hardware is reached only through the control-system tools (`channel_read`,
@@ -214,9 +199,7 @@ Never use a control-system client library directly: Channel Access (`aioca`,
 (`doocs4py`), OPC UA (`asyncua`, `opcua`) or any other. A raw read skips the
 audit record; the Python executor refuses a raw put with `RAW_CLIENT_WRITE`,
 even in readwrite runs and after approval. Shelled-out commands and `ctypes`
-are no route either. Each connection's detail, and the one exception a
-connection may have, is in the `control-system-connections` skill; no
-exception applies without it.
+are no route either.
 
 ## The Write Switch
 

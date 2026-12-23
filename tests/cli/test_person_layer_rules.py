@@ -162,11 +162,12 @@ def test_approval_switch_and_default_are_refused(
 
 
 @pytest.mark.parametrize("value", ["selective", "ask", True])
-def test_choice_other_than_always_or_skip_is_refused(tmp_path: Path, value: object) -> None:
+def test_choice_outside_the_three_is_refused(tmp_path: Path, value: object) -> None:
     spelled = "true" if value is True else value
     assert _errors(tmp_path, f"config:\n  approval.tools.channel_read: {spelled}\n") == [
         f"users/alice.yml:2: `approval.tools.channel_read` is {value!r}; a person's approval "
-        "choice is exactly `always` (ask first) or `skip` (run without asking), set as "
+        "choice is exactly `refuse` (never run), `always` (ask first) or `skip` (run without "
+        "asking), set as "
         "approval.tools.<tool>. Set one of those in person file `users/alice.yml`, or remove it."
     ]
 
