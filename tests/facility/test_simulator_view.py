@@ -18,6 +18,7 @@ import hashlib
 import json
 import shutil
 from collections.abc import Mapping
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -1546,13 +1547,17 @@ BTS_GONE = {
 
 @pytest.mark.parametrize(
     "config",
-    [{}, {"simulation": {"models": [TEXTURE], "default_scenarios": ["bts-gone"]}}],
-    ids=["every-model-served", "texture-only-default"],
+    [
+        {},
+        {"simulation": {"models": ["SR"]}},
+        {"simulation": {"models": [TEXTURE], "default_scenarios": ["bts-gone"]}},
+    ],
+    ids=["every-model-simulated", "another-model-simulated", "texture-only-default"],
 )
 def test_a_channel_fault_selection_is_written_resolved_by_address(
     tmp_path: Path, built_demo: BuiltProject, config: dict[str, Any]
 ) -> None:
-    """The view states each channel the selection reaches, whichever models the render serves."""
+    """The view states each channel the selection reaches, whichever models are simulated."""
     setpoints = _bts_setpoints(built_demo)
 
     (entry,) = [
@@ -1562,29 +1567,6 @@ def test_a_channel_fault_selection_is_written_resolved_by_address(
     ]
     assert len(setpoints) > 1
     assert entry == {"name": "bts-gone", "channel_faults": dict.fromkeys(setpoints, "unreachable")}
-
-
-def test_a_channel_fault_on_a_model_the_render_does_not_serve_is_listed_without_effect(
-    tmp_path: Path, built_demo: BuiltProject
-) -> None:
-    """One physics model served, the selection reaching another: marked, never applied."""
-    setpoints = _bts_setpoints(built_demo)
-    config = {"simulation": {"models": ["SR"]}}
-
-    (entry,) = [
-        e
-        for e in _rendered_scenarios(tmp_path, built_demo, [BTS_GONE], config)
-        if e["name"] == "bts-gone"
-    ]
-    assert len(setpoints) > 1
-    assert entry == {
-        "name": "bts-gone",
-        "channel_faults": {},
-        "inactive_channel_faults": {
-            address: {"fault": "unreachable", "inactive": "model not simulated", "model": "BTS"}
-            for address in setpoints
-        },
-    }
 
 
 def _model(facility: dict[str, Any], name: str) -> dict[str, Any]:
@@ -1605,55 +1587,48 @@ def _ltb_setpoint_record(facility: dict[str, Any]) -> tuple[dict[str, Any], dict
     )
 
 
-def _inactive_faults(
-    tmp_path: Path, built: BuiltProject, facility: dict[str, Any], addresses: list[str]
-) -> dict[str, Any]:
-    """The ``inactive_channel_faults`` a stuck fault on ``addresses`` gets, SR alone served."""
-    facility["scenarios"] = [{"name": "lines", "channel_faults": {"stuck": addresses}}]
-    render_dir = tmp_path / "render"
-    render_dir.mkdir()
-    _render_simulator(render_dir, facility, {"simulation": {"models": ["SR"]}}, built.facility_dir)
-    (entry,) = [e for e in _view(render_dir, SCENARIOS)["scenarios"] if e["name"] == "lines"]
-    return entry.get("inactive_channel_faults", {})
-
-
-def test_a_channel_two_unserved_models_wire_names_the_first_by_name(
+def test_a_channel_fault_applies_on_a_model_that_is_not_simulated(
     tmp_path: Path, built_demo: BuiltProject
 ) -> None:
-    """An LTB setpoint BTS wires as well is BTS's: the first of the two by name."""
-    facility = copy.deepcopy(built_demo.facility)
-    record, setpoint = _ltb_setpoint_record(facility)
-    _model(facility, "BTS")["wiring"].append(
-        {**copy.deepcopy(record), "id": f"BTS/{setpoint['address']}"}
-    )
+    """SR alone simulated: LTB's own address and its ``also`` address both give no answer.
 
-    faults = _inactive_faults(tmp_path, built_demo, facility, [setpoint["address"]])
-
-    assert faults == {
-        setpoint["address"]: {"fault": "stuck", "inactive": "model not simulated", "model": "BTS"}
-    }
-
-
-def test_a_further_address_of_an_unserved_models_record_is_listed_without_effect(
-    tmp_path: Path, built_demo: BuiltProject
-) -> None:
-    """A fault stated on an ``also`` address of an LTB record is LTB's, never applied.
-
-    The further address is a channel of the record's own device, and the fault
-    is listed under the address the scenario stated, not the record's.
+    The behaviour model answers each of the two as a channel of its own, so
+    each fault is listed under the address the scenario states and applied.
     """
+    from osprey_connectors.simulation.composite import Composite
+    from osprey_connectors.simulation.state import write_active_state
+
     facility = copy.deepcopy(built_demo.facility)
     _record, setpoint = _ltb_setpoint_record(facility)
-    further = f"{setpoint['address']}:ALT"
-    (channel,) = [c for c in facility["channels"] if c["id"] == setpoint["address"]]
+    own, further = setpoint["address"], f"{setpoint['address']}:ALT"
+    (channel,) = [c for c in facility["channels"] if c["id"] == own]
     facility["channels"].append({**channel, "id": further})
     setpoint["also"] = [further]
+    facility["scenarios"] = [
+        {"name": "line-gone", "channel_faults": {"unreachable": [own, further]}}
+    ]
+    render_dir = tmp_path / "render"
+    render_dir.mkdir()
+    _render_simulator(
+        render_dir, facility, {"simulation": {"models": ["SR"]}}, built_demo.facility_dir
+    )
 
-    faults = _inactive_faults(tmp_path, built_demo, facility, [further])
-
-    assert faults == {
-        further: {"fault": "stuck", "inactive": "model not simulated", "model": "LTB"}
+    (entry,) = [e for e in _view(render_dir, SCENARIOS)["scenarios"] if e["name"] == "line-gone"]
+    assert entry == {
+        "name": "line-gone",
+        "channel_faults": {own: "unreachable", further: "unreachable"},
     }
+
+    state_dir = tmp_path / "state"
+    state_dir.mkdir()
+    write_active_state(
+        state_dir / "active_scenarios",
+        {"line-gone": {own, further}},
+        ["line-gone"],
+        applied_at=datetime.now(UTC),
+    )
+    simulator = Composite(render_dir / "data" / "simulator", state_dir=state_dir)
+    assert {own, further} <= set(simulator.stopped())
 
 
 @pytest.mark.parametrize("clock", ["wall", "passes"])

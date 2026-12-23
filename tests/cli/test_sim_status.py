@@ -516,28 +516,28 @@ def test_status_names_no_model_left_out_when_every_model_runs(deployment: Path) 
 
 _NOT_SIMULATED = "model not simulated"
 
-#: A scenario stating an error and two channel faults on ``LTB``, which no render here serves.
+#: A scenario stating an error on ``LTB`` and one on ``BTS``, which no render here serves.
 _LINE_GONE = {
     "name": "line-gone",
-    "description": "LTB loses two magnets.",
+    "description": "LTB and BTS magnets are misaligned.",
     "errors": {
         "LTB": {
             "targets": {"LTB:Q1": {"dx": 1.0e-4}},
             "stated": ["devices.LTB/Q1"],
             "inactive": _NOT_SIMULATED,
-        }
-    },
-    "channel_faults": {},
-    "inactive_channel_faults": {
-        address: {"fault": "unreachable", "inactive": _NOT_SIMULATED, "model": "LTB"}
-        for address in ("LTB:Q1:SP", "LTB:Q2:SP")
+        },
+        "BTS": {
+            "targets": {"BTS:Q1": {"dx": 1.0e-4}, "BTS:Q2": {"dx": 1.0e-4}},
+            "stated": ["devices.BTS/Q1", "devices.BTS/Q2"],
+            "inactive": _NOT_SIMULATED,
+        },
     },
 }
 
 _NO_EFFECT_LINES = [
+    "(line-gone: errors at 2 locations have no effect (model BTS not simulated): "
+    "devices.BTS/Q1, devices.BTS/Q2)",
     "(line-gone: errors at 1 location have no effect (model LTB not simulated): devices.LTB/Q1)",
-    "(line-gone: 2 unreachable channel faults have no effect (model LTB not simulated): "
-    "LTB:Q1:SP, LTB:Q2:SP)",
 ]
 
 _VA_CONTAINER = (
@@ -610,7 +610,7 @@ def test_list_names_under_an_active_scenario_what_it_states_without_effect(
     assert result.exit_code == 0, result.output
     assert result.output.splitlines()[:4] == [
         "* line-gone  (logbook: no)",
-        "    LTB loses two magnets.",
+        "    LTB and BTS magnets are misaligned.",
         f"    {_NO_EFFECT_LINES[0]}",
         f"    {_NO_EFFECT_LINES[1]}",
     ]

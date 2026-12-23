@@ -496,9 +496,9 @@ commands in order:
    replaces the active set with the names you give it, plus ``nominal``. It
    then purges and reseeds the logbook, rebuilds the archive and replaces the
    past sessions. A stored archive has to be up for that rebuild (``osprey
-   up``). Live values, history and narrative now tell one story. Errors and
-   channel faults the set states on a model this deployment does not simulate
-   have no effect; the command names them.
+   up``). Live values, history and narrative now tell one story. Errors the
+   set states on a model this deployment does not simulate have no effect; the
+   command names them.
 #. Check the simulator with ``osprey sim status``. It shows each served
    simulated model's status and the log it writes, and names the models the
    facility declares that this deployment does not run. It names again what
