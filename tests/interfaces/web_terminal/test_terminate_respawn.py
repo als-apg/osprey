@@ -135,7 +135,7 @@ def _chat_request(app):
     async def is_disconnected() -> bool:
         return False
 
-    return SimpleNamespace(app=app, is_disconnected=is_disconnected)
+    return SimpleNamespace(app=app, headers={}, is_disconnected=is_disconnected)
 
 
 class _PoolFace:
