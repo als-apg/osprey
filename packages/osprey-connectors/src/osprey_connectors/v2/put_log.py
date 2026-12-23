@@ -14,18 +14,13 @@ __all__ = ["PutLog", "PutPage", "PutRow"]
 class PutRow(Record):
     """One logged write.
 
-    ``at_text`` is the time as the log recorded it. ``at`` is the instant that
-    text states, or ``None`` when it states no zone or cannot be read: a time
-    that cannot be placed is shown as recorded, never guessed.
-
     ``channel`` is what was written, and ``field`` the part of it past the
     channel asked about: ``.HIHI`` for an EPICS field put, else ``None``.
     """
 
+    at: Instant
     channel: str
     field: str | None = None
-    at: Instant | None = None
-    at_text: str | None = None
     old: object = None
     new: object = None
     user: str | None = None
@@ -33,7 +28,7 @@ class PutRow(Record):
 
 
 class PutPage(Record):
-    """The logged writes of one channel, newest first; those with no ``at`` come last.
+    """The logged writes of one channel, newest first.
 
     No rows means nothing is logged, not that nothing was written. ``truncated``
     says the log holds more than the page.
@@ -50,12 +45,12 @@ class PutLog(ABC):
     async def history(
         self, channel: str, *, since: datetime | None, limit: int, deadline: float
     ) -> PutPage | Unavailable:
-        """The writes of *channel* from *since* on, field puts included.
+        """The writes of *channel* from *since* on, at most *limit*, field puts included.
 
-        A row whose time cannot be placed is kept whatever *since* is.
+        A log that cannot say when each write happened is ``Unavailable``.
 
         Raises:
-            ValueError: *since* states no zone.
+            ValueError: *since* states no zone, or *limit* is below 1.
         """
 
     @abstractmethod

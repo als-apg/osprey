@@ -21,69 +21,47 @@ leaves no entry, so an empty page is never evidence that the value did not chang
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
-from typing import Annotated, TypeAlias
+from datetime import datetime
+from typing import Generic, TypeVar
 
-from pydantic import BeforeValidator, Field, ValidationError
+from pydantic import Field, ValidationError
 from typing_extensions import override
 
 from osprey_connectors.v2.put_log import PutLog, PutPage, PutRow
-from osprey_connectors.v2.record import ForeignRecord, FrozenTuple, parse_instant
+from osprey_connectors.v2.record import ForeignRecord, FrozenTuple, Instant
 from osprey_connectors.v2.service import Transport, Unavailable
 
 __all__ = ["CaPutLog"]
 
-#: The most rows one call returns, because a page ends up in a tool result.
-_MAX_ROWS = 200
-
-_EARLIEST = datetime.min.replace(tzinfo=UTC)
+_T = TypeVar("_T")
 
 
-def _unboxed(value: object) -> object:
-    """A field's value, out of the ``{"raw": value}`` box the service wraps it in."""
-    return value["raw"] if isinstance(value, dict) and "raw" in value else value
+class _Box(ForeignRecord, Generic[_T]):
+    """How the service wraps each field of a hit."""
 
-
-_Raw: TypeAlias = Annotated[object, BeforeValidator(_unboxed)]
+    raw: _T
 
 
 class _Hit(ForeignRecord):
-    """One search result."""
+    """One search result.
 
-    pv: _Raw = None
-    old: _Raw = None
-    new: _Raw = None
-    user: _Raw = None
-    client: _Raw = None
-    ioc_time: _Raw = Field(default=None, alias="ioctimestamp")
-    index_time: _Raw = Field(default=None, alias="@timestamp")
-    timestamp: _Raw = None
+    ``ioctimestamp`` is when the put happened; the service's ``@timestamp`` is
+    when it was indexed.
+    """
 
-    def row(self, channel: str) -> PutRow | None:
-        """This hit as a write to *channel* or a field of it; ``None`` for any other PV."""
-        pv = _text(self.pv)
-        if pv is None or not (pv == channel or pv.startswith(f"{channel}.")):
-            return None
-        # The IOC's own stamp is when the put happened; the index's is when it was stored.
-        stamps = (self.ioc_time, self.index_time, self.timestamp)
-        at_text = _text(next((stamp for stamp in stamps if stamp is not None), None))
-        return PutRow(
-            channel=pv,
-            field=pv[len(channel) :] or None,
-            at=_instant(at_text),
-            at_text=at_text,
-            old=self.old,
-            new=self.new,
-            user=_text(self.user),
-            client=_text(self.client),
-        )
+    ioctimestamp: _Box[Instant]
+    pv: _Box[str]
+    old: _Box[object] = _Box(raw=None)
+    new: _Box[object] = _Box(raw=None)
+    user: _Box[str | None] = _Box(raw=None)
+    client: _Box[str | None] = _Box(raw=None)
 
 
 class _Reply(ForeignRecord):
-    """What a search answers."""
+    """What a search answers: one page of hits, and how many the service holds."""
 
     results: FrozenTuple[_Hit]
-    total: object = Field(default=None, alias="totalResults")
+    total: int = Field(alias="totalResults")
 
 
 class CaPutLog(PutLog):
@@ -98,20 +76,27 @@ class CaPutLog(PutLog):
     ) -> PutPage | Unavailable:
         if since is not None and since.utcoffset() is None:
             raise ValueError("since states no zone")
-        limit = max(1, min(limit, _MAX_ROWS))
-        # One row past the limit, so a full page differs from one that just fills.
-        reply = await self._search(f"{channel}.*", limit + 1, deadline)
+        if limit < 1:
+            raise ValueError(f"limit must be at least 1, not {limit}")
+        reply = await self._search(f"{channel}.*", limit, deadline)
         if isinstance(reply, Unavailable):
             return reply
-
-        rows = [row for hit in reply.results if (row := hit.row(channel)) is not None]
-        if since is not None:
-            rows = [row for row in rows if row.at is None or row.at >= since]
-        rows.sort(key=lambda row: row.at or _EARLIEST, reverse=True)
-
-        read = len(reply.results)
-        unread = reply.total > read if isinstance(reply.total, int) else read > limit
-        return PutPage(rows=tuple(rows[:limit]), truncated=len(rows) > limit or unread)
+        rows = [
+            PutRow(
+                at=hit.ioctimestamp.raw,
+                channel=hit.pv.raw,
+                field=hit.pv.raw[len(channel) :] or None,
+                old=hit.old.raw,
+                new=hit.new.raw,
+                user=hit.user.raw,
+                client=hit.client.raw,
+            )
+            for hit in reply.results
+            if (hit.pv.raw == channel or hit.pv.raw.startswith(f"{channel}."))
+            and (since is None or hit.ioctimestamp.raw >= since)
+        ]
+        rows.sort(key=lambda row: row.at, reverse=True)
+        return PutPage(rows=tuple(rows), truncated=reply.total > len(reply.results))
 
     @override
     async def probe(self, deadline: float) -> str | Unavailable:
@@ -129,20 +114,7 @@ class CaPutLog(PutLog):
             return answer
         try:
             return _Reply.model_validate(answer)
-        except ValidationError:
-            return Unavailable(reason="malformed response")
-
-
-def _text(recorded: object) -> str | None:
-    """A recorded value a row holds as text; any other is not that field's."""
-    return recorded if isinstance(recorded, str) else None
-
-
-def _instant(text: str | None) -> datetime | None:
-    """The instant *text* states, or ``None`` for a time it does not place, such as IOC local time."""
-    if text is None:
-        return None
-    try:
-        return parse_instant(text)
-    except ValueError:
-        return None
+        except ValidationError as e:
+            first = e.errors()[0]
+            where = ".".join(map(str, first["loc"])) or "the reply"
+            return Unavailable(reason=f"malformed response: {where}: {first['msg']}")
