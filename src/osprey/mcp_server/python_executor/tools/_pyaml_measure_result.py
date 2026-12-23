@@ -16,6 +16,9 @@ one kind, told by the caller whether the kind's result is a response matrix
   whose ``max_step`` bounded a step; a group adds ``delta_basis``; an RF step
   adds ``rf_span_hz`` and ``rf_limited_by``, the chromaticity monitor
   ``e_delta_used``;
+* ``resplit``, where the kind steps magnets: ``[address, before, after]`` of
+  each power converter of a combined-function magnet the first step moved to
+  pyAML's split of the magnet's strengths; the run writes each back at its end;
 * a completed response-matrix kind: ``shape``,
   ``observables`` (``[name, plane]`` per row, the plane read as ``x`` or
   ``y``), ``variables`` (one name per column), the steps used and
@@ -182,6 +185,19 @@ def _restored(line: Mapping[str, Any], moved: list[list[Any]]) -> list[str]:
     return list(value)
 
 
+def _resplit(line: Mapping[str, Any]) -> list[list[Any]]:
+    """Each re-split power converter's ``[address, before, after]``."""
+    value = line["resplit"]
+    if not isinstance(value, list) or not all(
+        isinstance(item, list) and len(item) == 3 and isinstance(item[0], str) for item in value
+    ):
+        raise MeasureResultError(f"'resplit' is not a list of [address, before, after]: {value!r}")
+    return [
+        [address, _number(before, f"resplit.{address}"), _number(after, f"resplit.{address}")]
+        for address, before, after in value
+    ]
+
+
 def _steps(line: Mapping[str, Any]) -> dict[str, Any]:
     """The steps the script took, as it reported them: ``deltas`` by variable."""
     value = _require(line, "deltas")
@@ -269,6 +285,8 @@ def parse_measure_result(
     for name in _RF_NUMBERS:
         if name in line:
             result[name] = _number(line[name], name)
+    if "resplit" in line:
+        result["resplit"] = _resplit(line)
 
     if completed:
         if matrix:
@@ -428,7 +446,7 @@ def label_result(result: Mapping[str, Any], labels: MeasureLabels) -> dict[str, 
     id (its name, for a device the view holds as one magnet per plane), by the
     RF plant's address, else by the array name or the kind. Each
     ``moved`` entry is ``{address, device, before}``; ``restored`` stays a list
-    of addresses.
+    of addresses; each ``resplit`` entry is ``{address, device, before, after}``.
 
     Args:
         result: A result :func:`parse_measure_result` returned.
@@ -450,6 +468,16 @@ def label_result(result: Mapping[str, Any], labels: MeasureLabels) -> dict[str, 
         labelled["moved"] = [
             {"address": address, "device": labels.devices.get(address), "before": before}
             for address, before in result["moved"]
+        ]
+    if "resplit" in result:
+        labelled["resplit"] = [
+            {
+                "address": address,
+                "device": labels.devices.get(address),
+                "before": before,
+                "after": after,
+            }
+            for address, before, after in result["resplit"]
         ]
     if MISSING_KEY in result:
         labelled[MISSING_KEY] = {

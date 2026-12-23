@@ -374,15 +374,16 @@ _SPELLED_SERVERS: dict[str, ServerDefinition] = {
         # tool. A row that followed the view would make the write floor, the
         # deny list and the approval set depend on it, and a server that
         # registers the tool while the render left its row out would serve an
-        # ungated write. model_response_matrix only reads the model and
-        # pyaml_correct runs read-only, so their allow rows follow the view
-        # like their registration.
-        permissions_allow=["model_response_matrix", "pyaml_correct"],
+        # ungated write. model_response_matrix only reads the model, and
+        # pyaml_correct and pyaml_measure_preview run read-only, so their allow
+        # rows follow the view like their registration.
+        permissions_allow=["model_response_matrix", "pyaml_correct", "pyaml_measure_preview"],
         permissions_ask=["execute", "execute_file", "pyaml_measure", "pyaml_apply"],
         optional_tools={
             "pyaml_measure": OptionalTool("pyaml_view_present"),
             "pyaml_apply": OptionalTool("pyaml_view_present"),
             "pyaml_correct": OptionalTool("pyaml_view_present"),
+            "pyaml_measure_preview": OptionalTool("pyaml_view_present"),
             "model_response_matrix": OptionalTool("pyaml_view_present"),
         },
         hooks_pre=[

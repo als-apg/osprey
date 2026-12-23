@@ -633,8 +633,8 @@ def hook_measurement(facts: Mapping[str, Any], render_root: Path) -> dict[str, d
     Returns:
         ``{model: {kinds: {kind: {role: name}}, groups: {role: [address]},
         devices: {role: {device: [address]}},
-        rf: [address], by_kinds: [kind], corrector_roles: {kind: [role]},
-        view_sha256}}`` for each pyAML view, sorted by model: ``kinds`` each
+        rf: [address], shared_supplies: [address], by_kinds: [kind],
+        corrector_roles: {kind: [role]}, view_sha256}}`` for each pyAML view, sorted by model: ``kinds`` each
         kind the file allows that steps a role, with the view name of each
         stepped role (``rf`` the RF plant), the role itself where the view has
         none; ``groups`` each group role a kind uses with the addresses its
@@ -643,6 +643,9 @@ def hook_measurement(facts: Mapping[str, Any], render_root: Path) -> dict[str, d
         setpoint each of the view's RF plants steps, empty when it has none;
         ``devices`` each corrector role's member devices with the addresses a
         step of that device writes, which ``correctors`` names them by;
+        ``shared_supplies``, present where the view holds a matrix magnet,
+        the supplies of such magnets, which a step of any strength of their
+        magnet re-splits;
         ``by_kinds`` the kinds that take ``by``; ``corrector_roles`` the roles
         whose devices ``correctors`` may name, for each kind that takes them.
     """
@@ -674,6 +677,11 @@ def hook_measurement(facts: Mapping[str, Any], render_root: Path) -> dict[str, d
             "groups": {role: groups[role] for role in ordered},
             "devices": {role: devices[role] for role in ordered if role in devices},
             "rf": list(record.get("rf") or []),
+            **(
+                {"shared_supplies": list(record["shared_supplies"])}
+                if record.get("shared_supplies")
+                else {}
+            ),
             "by_kinds": sorted(str(k) for k, e in kinds.items() if e.get("takes_by")),
             "corrector_roles": {
                 str(k): list(e["corrector_roles"])

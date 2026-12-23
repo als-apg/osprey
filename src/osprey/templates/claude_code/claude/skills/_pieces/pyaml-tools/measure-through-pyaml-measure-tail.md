@@ -14,6 +14,16 @@
 - The group column is per unit integrated strength: the sum of its members' magnet-by-magnet columns.
 - `crm` by group needs the view's `crm.json`, written whenever every member of the sextupole group has a modelled column; a group with an unmodelled member has none and refuses it.
 
+### A magnet set from shared supplies
+
+- Some magnets have no setpoint per strength: a few supplies feed the windings together. pyAML sets one strength of such a magnet by writing every supply of it, and the first step moves each supply to pyAML's split of the magnet's strengths.
+- A measurement that steps such a magnet is two calls: preview, show the numbers, then measure.
+- `mcp__python__pyaml_measure_preview(kind, model, correctors, modulation, by)` takes the measurement's arguments, runs read-only and asks for no approval. It returns `record` and `supplies`: each shared supply with the setpoint it holds (`before`) and the one the first step's split gives it (`after`).
+- Show the operator each supply's `before` and `after`, then call `pyaml_measure` with the same arguments and `record`. The approval prompt lists the same numbers.
+- `pyaml_measure` refuses when a supply no longer holds the record's `before`, within its settle bound, or when a supply has no `max_step`. Preview again then.
+- The run writes every such supply back to its setpoint before the run when it ends, also when it stops or fails; `restored` names them, and `resplit` lists each supply the first step moved.
+- A measurement that writes no shared supply takes no `record`; `pyaml_measure` without one says when a preview is needed.
+
 ### Bipolar or unipolar
 
 - Bipolar is the default. The MATLAB Middle Layer measures tune and chromaticity responses unipolar because of magnet hysteresis: choose `unipolar` when a magnet must approach its setting from one side.

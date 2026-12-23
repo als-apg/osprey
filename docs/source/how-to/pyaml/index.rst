@@ -20,11 +20,13 @@ on the control target through the agent, and what happens to the machine while
 it runs. It also says when the tools appear and what a measurement asks for. Every parameter and every result
 field is in :ref:`executor-measurement-tools`.
 
-A deployment whose build writes a pyAML view gives the agent four tools on the
+A deployment whose build writes a pyAML view gives the agent five tools on the
 ``python`` server:
 
 - ``pyaml_measure`` measures a response matrix or the chromaticity on the
   control target.
+- ``pyaml_measure_preview`` computes what a measurement would write to the
+  shared supplies of a magnet and writes nothing.
 - ``pyaml_correct`` computes a tune or chromaticity correction and writes
   nothing.
 - ``pyaml_apply`` writes a computed correction to the control target.
@@ -162,6 +164,34 @@ strength. ``crm`` by group is sized from the view's ``crm.json``. The build
 writes ``crm.json`` only when every member of the ``sext`` role's array has a
 modelled column. If a member has no modelled column, the view has no
 ``crm.json`` and refuses ``crm`` by group.
+
+Measure a magnet set from shared supplies
+=========================================
+
+Some magnets have no setpoint per strength: a few supplies feed the windings
+together. pyAML sets one strength of such a magnet by writing every supply of
+it, with the smallest currents that give the magnet's strengths, so the first
+step moves supplies that held another split of those strengths. Such a
+measurement is previewed first and run second, so the operator sees that move
+before a setpoint moves, and the approval covers exactly those numbers:
+
+#. Ask the agent for the measurement.
+#. The agent calls ``pyaml_measure_preview`` with the measurement's
+   arguments. It only reads and asks for nothing. It answers with every
+   shared supply's setpoint now and after the first step's split, stored as a
+   preview record.
+#. The agent calls ``pyaml_measure`` with the same arguments and the record.
+   The approval prompt lists every setpoint the run writes, each shared supply
+   with the same two numbers, and the pyAML view's digest.
+#. Approve the call. The run steps under the control target's run lock and,
+   when it ends, writes every shared supply back to the setpoint it held
+   before, also when it stops or fails.
+
+``pyaml_measure`` refuses, before any write, a measurement of such a magnet
+with no record, a record of another measurement or view, one whose starting
+setpoints the supplies no longer hold within their settle bounds, and a
+shared supply with no ``max_step``; preview anew. A measurement that writes
+no shared supply is one call and takes no record.
 
 Correct the tune or the chromaticity
 ====================================

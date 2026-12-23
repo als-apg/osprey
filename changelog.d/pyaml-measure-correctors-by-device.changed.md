@@ -1,1 +1,1 @@
-`pyaml_measure` takes `correctors` as device ids instead of setpoint addresses, keys each corrector's step by its device, and for a corrector of a combined-function magnet lists and bounds every setpoint pyAML writes to set it.
+`pyaml_measure` takes `correctors` as device ids instead of setpoint addresses, keys each corrector's step by its device, and for a corrector of a combined-function magnet lists and bounds every setpoint pyAML writes and writes each back when the run ends.

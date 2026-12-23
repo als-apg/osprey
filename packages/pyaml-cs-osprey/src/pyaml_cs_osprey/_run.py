@@ -37,7 +37,7 @@ import math
 import numbers
 import os
 import threading
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -60,12 +60,8 @@ ADMITTED_TOOLS: frozenset[str] = frozenset({MEASURE_TOOL, APPLY_TOOL})
 #: How close a written value is to the value before the call to count as that
 #: value written back: the rounding of one unit conversion there and back,
 #: relative to the value or to the furthest the run wrote the address from it,
-#: whichever is larger, so a setpoint that held zero has a band too. For
-#: addresses named to :func:`written_as_one` the furthest is that of any of them.
+#: whichever is larger, so a setpoint that held zero has a band too.
 RESTORED_REL_TOL = 1e-9
-
-#: Each address named to :func:`written_as_one`, with the addresses it is written with.
-_VECTORS: dict[str, frozenset[str]] = {}
 
 #: Stands for the last value of an address whose latest write has an unknown outcome.
 _UNKNOWN: Any = object()
@@ -137,26 +133,6 @@ def opened() -> Iterator[None]:
             run.depth -= 1
             if run.depth == 0 and _RUN is run:
                 _RUN = None
-                _VECTORS.clear()
-
-
-def written_as_one(addresses: Iterable[str]) -> None:
-    """Name setpoints one conversion writes together, for the process's next run.
-
-    The supplies of a combined-function magnet are one vector: a set of one
-    strength writes them all, and the rounding of each is that of the largest
-    step among them, so a supply the conversion leaves where it was is written
-    at that rounding and not at its own. :func:`restored` judges each address
-    named here against the furthest the run wrote any of them. The naming
-    lasts until the process's run closes.
-
-    Args:
-        addresses: The addresses of one vector.
-    """
-    vector = frozenset(str(address) for address in addresses)
-    with _GUARD:
-        for address in vector:
-            _VECTORS[address] = _VECTORS.get(address, frozenset()) | vector
 
 
 def request_abort() -> bool:
@@ -191,8 +167,7 @@ def restored() -> tuple[str, ...]:
     In the order of :func:`moved`. An address counts only when its last write
     went out without raising and wrote a number within
     :data:`RESTORED_REL_TOL` of the value read before its first write, taken
-    of that value or of the furthest the run wrote the address, or an address
-    named with it to :func:`written_as_one`, from it. Every
+    of that value or of the furthest the run wrote the address from it. Every
     other address of :func:`moved` is where the run left it, or unknown.
     """
     with _GUARD:
@@ -202,13 +177,8 @@ def restored() -> tuple[str, ...]:
         return tuple(
             address
             for address, before in run.moved.items()
-            if _same(run.last.get(address, _UNKNOWN), before, _reach(run, address))
+            if _same(run.last.get(address, _UNKNOWN), before, run.reach.get(address, 0.0))
         )
-
-
-def _reach(run: _PyamlRun, address: str) -> float:
-    """The furthest the run wrote ``address``, or any address of its vector, from before."""
-    return max(run.reach.get(member, 0.0) for member in {address, *_VECTORS.get(address, ())})
 
 
 def _number(value: Any) -> bool:

@@ -4504,6 +4504,112 @@ def _checked_view(hook_input, tool, model, block) -> tuple[str, str]:
     return relative, digest
 
 
+#: The directory of the state directory ``pyaml_correct`` stores correction
+#: records in, named by the sha256 of their bytes. Restates
+#: ``osprey.mcp_server.python_executor.tools._pyaml_correction.CORRECTIONS_DIR``.
+_PYAML_CORRECTIONS_DIR = "pyaml_corrections"
+
+#: Audit reason of a correction refused for its record.
+_PYAML_RECORD_AUDIT_REASON = "pyaml_record_refused"
+
+#: A record's name: the sha256 of its bytes, in lowercase hex.
+_PYAML_RECORD_NAME = re.compile(r"[0-9a-f]{64}")
+
+#: The rows of a preview record, which ``pyaml_measure_preview`` stores in the
+#: same directory: each shared supply a measurement writes, with the setpoint it
+#: holds (``before``) and the one the first step's split gives it (``after``).
+_PYAML_PREVIEW_ROWS = "supplies"
+
+
+def _correction_record(hook_input, name, rows="setpoints") -> dict:
+    """The record stored under *name*, its bytes hashing to it.
+
+    A correction record, which ``pyaml_correct`` stored and ``pyaml_apply``
+    names, lists its ``setpoints``; with *rows* ``supplies``, the preview
+    record ``pyaml_measure_preview`` stored and ``pyaml_measure`` names.
+
+    Raises:
+        _MeasureRefused: *name* is no record name, or no such record whose
+            bytes hash to it is stored.
+    """
+    preview = rows == _PYAML_PREVIEW_ROWS
+    tool, what, source = (
+        ("pyaml_measure", "preview", "pyaml_measure_preview")
+        if preview
+        else ("pyaml_apply", "correction", "pyaml_correct")
+    )
+
+    def refused(why):
+        return _MeasureRefused(f"{tool}: {why}", _PYAML_RECORD_AUDIT_REASON)
+
+    if not isinstance(name, str) or not _PYAML_RECORD_NAME.fullmatch(name):
+        raise refused(f"record {_prompt_text(name)} is not a {what} record's name")
+    directory = _approval_state_dir(hook_input)
+    if not directory:
+        raise refused(f"no state directory holds {what} records")
+    try:
+        with open(os.path.join(str(directory), _PYAML_CORRECTIONS_DIR, f"{name}.json"), "rb") as f:
+            data = f.read()
+    except OSError:
+        raise refused(f"no {what} record {name} is stored") from None
+    if hashlib.sha256(data).hexdigest() != name:
+        raise refused(f"{what} record {name} differs from the one {source} stored")
+    try:
+        record = json.loads(data)
+    except ValueError:
+        raise refused(f"{what} record {name} is not JSON") from None
+    if not isinstance(record, dict) or not isinstance(record.get(rows), list):
+        raise refused(f"{what} record {name} is not a {what} record")
+    return record
+
+
+def _preview_rows(tool_input, hook_input, model, kind, digest, written) -> dict:
+    """``address -> (before, after)`` of the preview record a measurement names.
+
+    A measurement that writes shared supplies runs only on a preview record:
+    the prompt shows the record's numbers, and the run starts only while each
+    supply still holds the record's ``before``.
+
+    Raises:
+        _MeasureRefused: The call names no record, or one that cannot be read,
+            is of another model, kind or view, or does not list exactly the
+            shared supplies in *written*.
+    """
+    name = tool_input.get("record")
+    if name is None:
+        raise _MeasureRefused(
+            f"pyaml_measure: {kind} on {model} writes {len(written)} shared supplies; "
+            "run pyaml_measure_preview with the same arguments and pass its record",
+            _PYAML_RECORD_AUDIT_REASON,
+        )
+    record = _correction_record(hook_input, name, _PYAML_PREVIEW_ROWS)
+    if record.get("model") != model or record.get("kind") != kind:
+        raise _MeasureRefused(
+            f"pyaml_measure: preview record {name} is of "
+            f"{_prompt_text(record.get('kind'))} on {_prompt_text(record.get('model'))}, "
+            f"not {kind} on {model}",
+            _PYAML_RECORD_AUDIT_REASON,
+        )
+    if record.get("view_sha256") != digest:
+        raise _MeasureRefused(
+            f"pyaml_measure: preview record {name} was computed on another pyAML view of "
+            f"{model} than the one the build recorded",
+            _PYAML_VIEW_AUDIT_REASON,
+        )
+    rows = {
+        str(row.get("address")): (row.get("before"), row.get("after"))
+        for row in record[_PYAML_PREVIEW_ROWS]
+        if isinstance(row, dict)
+    }
+    if sorted(rows) != sorted(written):
+        raise _MeasureRefused(
+            f"pyaml_measure: preview record {name} is of other shared supplies than "
+            f"{kind} on {model} writes",
+            _PYAML_RECORD_AUDIT_REASON,
+        )
+    return rows
+
+
 def _pyaml_measure_lines(tool_input, hook_input) -> tuple[list[str], str] | None:
     """The prompt lines of a measurement and the view digest its call is bound to.
 
@@ -4514,8 +4620,9 @@ def _pyaml_measure_lines(tool_input, hook_input) -> tuple[list[str], str] | None
     Raises:
         _MeasureRefused: The view's bytes differ from the digest the
             build recorded, the call names a corrector that is no device of
-            the kind's corrector groups, or it steps more setpoints than a
-            prompt lists.
+            the kind's corrector groups, it steps more setpoints than a
+            prompt lists, or it writes shared supplies and names no preview
+            record of them.
     """
     measurement = load_hook_config().get("measurement") or {}
     models = sorted(measurement)
@@ -4567,7 +4674,7 @@ def _pyaml_measure_lines(tool_input, hook_input) -> tuple[list[str], str] | None
             setpoints.extend(str(address) for address in groups.get(role) or [])
     if len(setpoints) > _PROMPT_MAX_LISTED:
         raise _MeasureRefused(
-            f"pyaml_measure: {kind} on {model} steps {len(setpoints)} setpoints, "
+            f"pyaml_measure: {kind} on {model} writes {len(setpoints)} setpoints, "
             "more than an approval prompt lists",
             _PYAML_VIEW_AUDIT_REASON,
         )
@@ -4591,8 +4698,23 @@ def _pyaml_measure_lines(tool_input, hook_input) -> tuple[list[str], str] | None
                 lines.append(f"  group {array} steps {count} setpoints as one knob")
     lines.append(f"pyAML view: {relative}")
     lines.append(f"  sha256 {digest}")
-    lines.append(f"Setpoints stepped: {len(setpoints)}")
-    lines.extend(f"  {_prompt_text(address)}" for address in setpoints)
+    shared = {str(address) for address in block.get("shared_supplies") or []}
+    written = [address for address in setpoints if address in shared]
+    resplit = _preview_rows(tool_input, hook_input, model, kind, digest, written) if written else {}
+    lines.append(f"Setpoints written: {len(setpoints)}")
+    for address in setpoints:
+        line = f"  {_prompt_text(address)}"
+        if address in resplit:
+            before, after = resplit[address]
+            line += f": {_prompt_text(before)} -> {_prompt_text(after)} (shared supply)"
+        lines.append(line)
+    if written:
+        lines.append(f"Record: {tool_input.get('record')}")
+        lines.append(
+            "Shared supplies: the first step moves each from the setpoint it holds to "
+            "pyAML's split of its magnet's strengths, as shown, and steps from there; "
+            "the run writes each back when it ends."
+        )
     return lines, digest
 
 
@@ -4612,50 +4734,6 @@ def _measure_call(hook_input, tool_name, tool_input, read_record):
     lines, digest = described
     binding = {**_guarded_run_binding(hook_input, read_record), _APPROVED_VIEW_KEY: digest}
     return lines, _bound_input(tool_input, binding), binding
-
-
-#: The directory of the state directory ``pyaml_correct`` stores correction
-#: records in, named by the sha256 of their bytes. Restates
-#: ``osprey.mcp_server.python_executor.tools._pyaml_correction.CORRECTIONS_DIR``.
-_PYAML_CORRECTIONS_DIR = "pyaml_corrections"
-
-#: Audit reason of a correction refused for its record.
-_PYAML_RECORD_AUDIT_REASON = "pyaml_record_refused"
-
-#: A correction record's name: the sha256 of its bytes, in lowercase hex.
-_PYAML_RECORD_NAME = re.compile(r"[0-9a-f]{64}")
-
-
-def _correction_record(hook_input, name) -> dict:
-    """The correction record stored under *name*, its bytes hashing to it.
-
-    Raises:
-        _MeasureRefused: *name* is no record name, or no record whose bytes hash
-            to it is stored.
-    """
-
-    def refused(why):
-        return _MeasureRefused(f"pyaml_apply: {why}", _PYAML_RECORD_AUDIT_REASON)
-
-    if not isinstance(name, str) or not _PYAML_RECORD_NAME.fullmatch(name):
-        raise refused(f"record {_prompt_text(name)} is not a correction record's name")
-    directory = _approval_state_dir(hook_input)
-    if not directory:
-        raise refused("no state directory holds correction records")
-    try:
-        with open(os.path.join(str(directory), _PYAML_CORRECTIONS_DIR, f"{name}.json"), "rb") as f:
-            data = f.read()
-    except OSError:
-        raise refused(f"no correction record {name} is stored") from None
-    if hashlib.sha256(data).hexdigest() != name:
-        raise refused(f"correction record {name} differs from the one pyaml_correct stored")
-    try:
-        record = json.loads(data)
-    except ValueError:
-        raise refused(f"correction record {name} is not JSON") from None
-    if not isinstance(record, dict) or not isinstance(record.get("setpoints"), list):
-        raise refused(f"correction record {name} is not a correction record")
-    return record
 
 
 def _pyaml_apply_lines(tool_input, hook_input) -> tuple[list[str], str]:

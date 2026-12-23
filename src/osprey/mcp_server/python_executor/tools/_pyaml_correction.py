@@ -22,6 +22,10 @@ The record is a JSON object (:data:`RECORD_FIELDS`):
   (the integrated strength pyAML works in, in ``strength_unit``);
 * ``strength_unit``.
 
+``pyaml_measure_preview`` stores a second kind of record the same way, for
+a measurement that writes shared supplies (:data:`PREVIEW_FIELDS`);
+``pyaml_measure`` reads it back.
+
 A record is stored under the sha256 of its bytes, in :data:`CORRECTIONS_DIR` of
 the acting identity's state directory, where the approval hook reads it for its
 prompt. The name is the digest, so a call naming a record names exactly the
@@ -51,6 +55,8 @@ __all__ = [
     "CORRECT_TAG",
     "PRESENT_FROM_MEASURED",
     "PRESENT_FROM_MONITOR",
+    "PREVIEW_FIELDS",
+    "PREVIEW_TOOL",
     "RECORD_FIELDS",
     "ApplyScript",
     "CorrectScript",
@@ -94,6 +100,18 @@ RECORD_FIELDS = (
     "strength_unit",
 )
 
+#: The fields of the record ``pyaml_measure_preview`` stores for a measurement
+#: that writes shared supplies: ``tool`` is :data:`PREVIEW_TOOL`, ``kind``,
+#: ``model`` and ``view_sha256`` name the measurement and the view it was
+#: computed on, ``deltas`` is the step of each corrector, and ``supplies`` has
+#: one entry per shared supply the measurement writes: ``address``, ``before``
+#: (the setpoint it holds) and ``after`` (the setpoint pyAML's split of its
+#: magnet's present strengths gives it), in the channel's unit.
+PREVIEW_FIELDS = ("tool", "kind", "model", "view_sha256", "deltas", "supplies")
+
+#: The ``tool`` of a preview record.
+PREVIEW_TOOL = "measure"
+
 #: A record's name: the sha256 of its bytes, in lowercase hex.
 _RECORD_NAME = re.compile(r"[0-9a-f]{64}")
 
@@ -122,30 +140,38 @@ def store_record(record: Mapping[str, Any]) -> str:
     return name
 
 
-def load_record(name: object) -> dict[str, Any]:
-    """The record stored under ``name``.
+def load_record(name: object, *, preview: bool = False) -> dict[str, Any]:
+    """The record stored under ``name``: a correction, or with ``preview`` a measurement preview.
 
     Raises:
         fastmcp.exceptions.ToolError: A ``validation_error`` envelope when
             ``name`` is not a record name, no record is stored under it, its
-            bytes do not hash to it, or it is not a record.
+            bytes do not hash to it, or it is not a record of the kind asked for.
     """
-    again = "Call pyaml_correct again and apply the record it returns."
+    fields: tuple[str, ...]
+    if preview:
+        what, source, fields = "preview", "pyaml_measure_preview", PREVIEW_FIELDS
+        again = "Call pyaml_measure_preview again and measure with the record it returns."
+    else:
+        what, source, fields = "correction", "pyaml_correct", RECORD_FIELDS
+        again = "Call pyaml_correct again and apply the record it returns."
     if not isinstance(name, str) or not _RECORD_NAME.fullmatch(name):
-        _refuse(f"record {name!r} is not a correction record's name", again)
+        _refuse(f"record {name!r} is not a {what} record's name", again)
     path = _directory() / f"{name}.json"
     try:
         data = path.read_bytes()
     except OSError:
-        _refuse(f"no correction record {name} is stored", again)
+        _refuse(f"no {what} record {name} is stored", again)
     if hashlib.sha256(data).hexdigest() != name:
-        _refuse(f"correction record {name} differs from the one pyaml_correct stored", again)
+        _refuse(f"{what} record {name} differs from the one {source} stored", again)
     try:
         record = json.loads(data)
     except ValueError:
-        _refuse(f"correction record {name} is not JSON", again)
-    if not isinstance(record, dict) or any(key not in record for key in RECORD_FIELDS):
-        _refuse(f"correction record {name} is not a correction record", again)
+        _refuse(f"{what} record {name} is not JSON", again)
+    if not isinstance(record, dict) or any(key not in record for key in fields):
+        _refuse(f"{what} record {name} is not a {what} record", again)
+    if preview and record["tool"] != PREVIEW_TOOL:
+        _refuse(f"{what} record {name} is not a {what} record", again)
     return record
 
 
@@ -365,25 +391,6 @@ def first_line(exc):
         if line.strip():
             return line.strip()
     return type(exc).__name__
-
-
-def bounds_of(values):
-    """Each setpoint's settle bound: its tolerance, else on the simulator its motion band."""
-    try:
-        return osprey.runtime.settle_bounds(values)
-    except (OSError, ValueError) as exc:
-        refuse(f"the setpoints' bounds cannot be read: {exc}")
-
-
-def agrees(bounds, address, expected, number):
-    """Whether ``number`` is ``expected`` within the setpoint's bound.
-
-    With no bound stated, the connector's comparison rule decides.
-    """
-    bound = bounds.get(address)
-    if bound is None:
-        return osprey.runtime.values_match(expected, number)
-    return abs(number - expected) <= bound
 
 
 def written_values(array):

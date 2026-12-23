@@ -112,6 +112,8 @@ class MeasureArgs:
         matrix: Whether the kind's completed result is a response matrix.
         corrector_roles: The group roles whose arrays ``correctors`` names
             members of; empty for a kind that takes none.
+        shared_supplies: The supplies of the view's matrix magnets, as the
+            facts record lists them.
     """
 
     kind: str
@@ -127,6 +129,7 @@ class MeasureArgs:
     plan: Mapping[str, Any]
     matrix: bool
     corrector_roles: tuple[str, ...] = ()
+    shared_supplies: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -441,6 +444,7 @@ def resolve_measure_args(
         plan=dict(block.get("measure_plan") or {}),
         matrix=bool(block.get("matrix")),
         corrector_roles=tuple(str(role) for role in block.get("corrector_roles") or []),
+        shared_supplies=tuple(str(address) for address in record.get("shared_supplies") or []),
     )
 
 

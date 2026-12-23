@@ -226,6 +226,23 @@ def test_a_view_without_the_correction_is_refused_naming_the_build_notes(
     )
 
 
+@pytest.mark.usefixtures("holder")
+def test_a_strength_of_a_combined_function_magnet_is_refused_saying_why(
+    render, tmp_path, capsys, machine, monkeypatch
+):
+    """pyAML sets such a strength by writing every channel of its magnet's model."""
+    supplies = ["(SR:SH1:PS1:RB, SR:SH1:PS1:SP)", "(SR:SH1:PS2:RB, SR:SH1:PS2:SP)"]
+    monkeypatch.setattr(FakeModel, "get_device_names", lambda self: list(supplies))
+
+    result = _correct(render, tmp_path, capsys)
+
+    assert result["refused"] == (
+        f"{QUADS[0]} is a strength of a combined-function magnet, set by writing 2 setpoints "
+        "together; a correction does not set such a strength"
+    )
+    assert machine.writes == [] and machine.batch_writes == []
+
+
 # --- the write --------------------------------------------------------------------
 
 

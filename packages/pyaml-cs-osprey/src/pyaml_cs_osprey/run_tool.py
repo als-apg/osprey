@@ -57,9 +57,7 @@ from pyaml.tuning_tools.measurement_tool import MeasurementTool
 
 from pyaml_cs_osprey import _run
 
-__all__ = ["ToolRun", "run_tool", "written_as_one"]
-
-written_as_one = _run.written_as_one
+__all__ = ["ToolRun", "run_tool"]
 
 
 @dataclass(frozen=True)

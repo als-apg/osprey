@@ -197,7 +197,13 @@ def _facility(render_root: Path) -> dict[str, Any]:
         _refuse(str(exc), remedy)
 
 
-def _script(args: MeasureArgs, approved_view_sha256: str | None) -> MeasureScript:
+def _script(
+    args: MeasureArgs,
+    approved_view_sha256: str | None,
+    *,
+    preview: bool = False,
+    record_supplies: list[dict[str, Any]] | None = None,
+) -> MeasureScript:
     """The script inputs: the request plus the names and waits the render states."""
     from osprey.facility.views.pyaml import view_names
     from osprey_facility.records import FacilityRecords
@@ -238,7 +244,32 @@ def _script(args: MeasureArgs, approved_view_sha256: str | None) -> MeasureScrip
         n_avg_meas=int(waits["n_avg_meas"]),
         sleep_between_meas=float(waits["sleep_between_meas"]),
         plan=args.plan,
+        shared_supplies=args.shared_supplies,
+        preview=preview,
+        record_supplies=record_supplies,
     )
+
+
+def _preview_supplies(record: str | None, args: MeasureArgs) -> list[dict[str, Any]] | None:
+    """The ``supplies`` of the preview record a call named, refused unless it is of this call."""
+    from osprey.mcp_server.python_executor.tools._pyaml_correction import load_record
+
+    if record is None:
+        return None
+    stored = load_record(record, preview=True)
+    again = "Run pyaml_measure_preview with the arguments of this call and pass its record."
+    for key, asked in (("kind", args.kind), ("model", args.model)):
+        if stored[key] != asked:
+            _refuse(f"preview record {record} is of {key} {stored[key]}, not {asked}", again)
+    if stored["view_sha256"] != args.view_sha256:
+        _refuse(
+            f"the pyAML view of {args.model} changed since preview record {record} was computed",
+            again,
+        )
+    rows = stored["supplies"]
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        _refuse(f"preview record {record} is not a preview record", again)
+    return rows
 
 
 def _array_members(args: MeasureArgs, arrays: Mapping[str, str]) -> set[str]:
@@ -381,6 +412,7 @@ async def pyaml_measure(
     correctors: list[str] | None = None,
     modulation: Literal["bipolar", "unipolar"] | None = None,
     by: Literal["magnet", "group"] | None = None,
+    record: str | None = None,
     approved_target: str | None = None,
     approved_view_sha256: str | None = None,
 ) -> str:
@@ -415,6 +447,9 @@ async def pyaml_measure(
             of the group by the same integrated strength as one column (a
             kind that takes ``by`` only); group stepping is unipolar and refuses
             ``bipolar``; omit for magnet.
+        record: The preview record's name, as ``pyaml_measure_preview``
+            returned it; required when the measurement writes shared supplies
+            of a magnet, refused otherwise.
         approved_target: Set by the approval hook; a value you pass is
             overwritten.
         approved_view_sha256: Set by the approval hook; a value you pass is
@@ -430,7 +465,10 @@ async def pyaml_measure(
         ``data_file_refused``; every result has ``moved``, each entry
         ``{address, device, before}``, ``restored``, the addresses of
         ``moved`` whose last write put ``before`` back (every other one is
-        where the run left it), and ``missing``: ``{}`` for a
+        where the run left it), ``resplit``, each shared supply of a matrix
+        magnet the first step moved to pyAML's split as
+        ``{address, device, before, after}`` (the run writes each back when
+        it ends), and ``missing``: ``{}`` for a
         completed run; for a stopped run each device not measured,
         or the kind when none is left, mapped to the first line of what
         stopped the run, or ``null`` when nothing raised.
@@ -457,7 +495,9 @@ async def pyaml_measure(
         config_path=Path(config_dir) / _CONFIG_FILE,
         timeout=_timeout(config),
     )
-    script = build_measure_script(_script(args, approved_view_sha256))
+    script = build_measure_script(
+        _script(args, approved_view_sha256, record_supplies=_preview_supplies(record, args))
+    )
 
     exec_result, _patterns = await run_gated_execution(
         tool=TOOL_NAME,

@@ -27,8 +27,10 @@ from osprey.audit.call import call_scope
 from osprey.facility.views.outputs import render_facility_outputs
 from osprey.mcp_server.python_executor import executor, server
 from osprey.mcp_server.python_executor.executor import ExecutionResult
+from osprey.mcp_server.python_executor.tools import _pyaml_correction as records
 from osprey.mcp_server.python_executor.tools import pyaml_measure as tool
-from osprey.mcp_server.python_executor.tools._pyaml_measure_script import RESULT_TAG
+from osprey.mcp_server.python_executor.tools import pyaml_measure_preview as preview_tool
+from osprey.mcp_server.python_executor.tools._pyaml_measure_script import PREVIEW_TAG, RESULT_TAG
 from tests._facility_file import write_facility_document, write_facility_v4
 from tests.facility._pyaml_trees import built_document, measured_tree, with_correctors, with_rf
 
@@ -113,6 +115,7 @@ def test_the_tool_takes_the_request_and_the_two_approved_fields():
         "correctors",
         "modulation",
         "by",
+        "record",
         "approved_target",
         "approved_view_sha256",
     ]
@@ -582,6 +585,7 @@ def test_the_server_registers_both_tools_only_with_a_pyaml_view(rendered, tmp_pa
 
     assert {t.name for t in asyncio.run(with_view.list_tools())} == {
         "pyaml_measure",
+        "pyaml_measure_preview",
         "pyaml_correct",
         "pyaml_apply",
         "model_response_matrix",
@@ -633,3 +637,167 @@ def test_a_v4_facility_file_reaches_the_gate(gated, rendered, tmp_path, monkeypa
 
     assert envelope["error_message"] == "stopped here"
     gated.assert_called_once()
+
+
+# --- the preview and its record ---------------------------------------------------
+
+SUPPLIES = [
+    {"address": "SR:SH1:PS1:SP", "before": 1.0, "after": 0.25},
+    {"address": "SR:SH1:PS2:SP", "before": 0.0, "after": 0.75},
+]
+
+
+@pytest.fixture
+def state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    folder = tmp_path / "state"
+    monkeypatch.setattr("osprey.mcp_server.control_system.target_state.state_dir", lambda: folder)
+    return folder
+
+
+@pytest.fixture
+def previewed(gated: AsyncMock, monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
+    """The preview tool on the same gate sequence and render."""
+    monkeypatch.setattr(preview_tool, "run_gated_execution", gated)
+    monkeypatch.setattr(preview_tool, "enforce_posture_clamp", lambda mode, *, tool: None)
+    return gated
+
+
+def _view_sha256(rendered: Path) -> str:
+    facts = json.loads((rendered / "data" / "facility_facts.json").read_text(encoding="utf-8"))
+    return str(facts["measurement_models"]["SR"]["sha256"])
+
+
+def _preview(rendered: Path, **changes: Any) -> dict[str, Any]:
+    line: dict[str, Any] = {
+        "kind": "orm",
+        "model": "SR",
+        "view_sha256": _view_sha256(rendered),
+        "deltas": {"SR_COR1_h": 1e-5},
+        "supplies": SUPPLIES,
+    }
+    return line | changes
+
+
+def _previewed(**arguments: Any) -> dict[str, Any]:
+    import asyncio
+
+    arguments.setdefault("model", "SR")
+    answer: dict[str, Any] = json.loads(
+        asyncio.run(preview_tool.pyaml_measure_preview(**arguments))
+    )
+    return answer
+
+
+def test_the_preview_takes_the_measurements_arguments_and_no_approved_field():
+    assert list(inspect.signature(preview_tool.pyaml_measure_preview).parameters) == [
+        "kind",
+        "model",
+        "correctors",
+        "modulation",
+        "by",
+    ]
+
+
+def test_the_server_registers_the_preview_with_a_view(rendered):
+    import asyncio
+
+    mcp = FastMCP("probe")
+    server.register_optional_tools(mcp, rendered)
+
+    assert "pyaml_measure_preview" in {t.name for t in asyncio.run(mcp.list_tools())}
+
+
+def test_the_preview_runs_the_measurement_script_readonly_and_stores_a_record(
+    previewed, state, rendered
+):
+    printed = _preview(rendered)
+    previewed.result = _result(f"{PREVIEW_TAG} {json.dumps(printed)}\n")
+
+    answer = _previewed(kind="orm", correctors=["SR/COR1"])
+
+    kwargs = previewed.await_args.kwargs
+    assert (kwargs["tool"], kwargs["execution_mode"]) == ("pyaml_measure_preview", "readonly")
+    assert "approved_target" not in kwargs and "approved_view_sha256" not in kwargs
+    script = kwargs["code"]
+    assert "PREVIEW = True\n" in script and "APPROVED_VIEW = None\n" in script
+    assert 'CORRECTORS = ["SR_COR1_h", "SR_COR1_v"]\n' in script
+    stored = json.loads((state / records.CORRECTIONS_DIR / f"{answer['record']}.json").read_bytes())
+    assert stored == {"tool": "measure", **printed}
+    assert {key: answer[key] for key in stored} == stored
+
+
+def test_the_preview_script_meets_no_readonly_gate(previewed, state, rendered):  # noqa: ARG001
+    from osprey.services.python_executor.analysis.pattern_detection import (
+        detect_control_system_operations,
+    )
+    from osprey.services.python_executor.analysis.safety_checks import check_readonly_imports
+
+    previewed.result = _result(f"{PREVIEW_TAG} {json.dumps(_preview(rendered))}\n")
+    _previewed(kind="orm")
+    script = previewed.await_args.kwargs["code"]
+
+    assert check_readonly_imports(script) == []
+    assert (
+        detect_control_system_operations(script, control_system_type="mock")["has_writes"] is False
+    )
+
+
+def test_a_refused_preview_stores_nothing(previewed, state):
+    previewed.result = _result(f"{PREVIEW_TAG} {json.dumps({'kind': 'orm', 'refused': 'no'})}\n")
+
+    with pytest.raises(ToolError) as raised:
+        _previewed(kind="orm")
+
+    assert json.loads(str(raised.value))["error_message"] == "no"
+    assert not (state / records.CORRECTIONS_DIR).exists()
+
+
+def test_a_measurement_hands_its_script_the_records_supplies(gated, state, rendered):  # noqa: ARG001
+    name = records.store_record({"tool": "measure", **_preview(rendered)})
+    gated.result = _result(_line(kind="orm", refused="probe"))
+
+    _error(kind="orm", record=name)
+
+    script = gated.await_args.kwargs["code"]
+    (line,) = [row for row in script.splitlines() if row.startswith("RECORD_SUPPLIES = ")]
+    assert json.loads(line.partition(" = ")[2]) == SUPPLIES
+    assert "PREVIEW = False\n" in script
+
+
+def test_a_measurement_without_a_record_hands_its_script_none(gated):
+    gated.result = _result(_line(kind="orm", refused="probe"))
+
+    _error(kind="orm")
+
+    assert "RECORD_SUPPLIES = None\n" in gated.await_args.kwargs["code"]
+
+
+@pytest.mark.parametrize(
+    ("changes", "why"),
+    [
+        ({"kind": "trm"}, "is of kind trm, not orm"),
+        ({"view_sha256": "cd" * 32}, "the pyAML view of SR changed since preview record"),
+    ],
+)
+@pytest.mark.usefixtures("state")
+def test_a_record_of_another_measurement_is_refused_before_the_gate(
+    gated,
+    rendered,
+    changes,
+    why,
+):
+    name = records.store_record({"tool": "measure", **_preview(rendered, **changes)})
+
+    envelope = _error(kind="orm", record=name)
+
+    assert why in envelope["error_message"]
+    assert gated.await_count == 0
+
+
+def test_a_correction_record_is_no_preview_record(gated, state):  # noqa: ARG001
+    name = records.store_record({"tool": "tune", "setpoints": []})
+
+    envelope = _error(kind="orm", record=name)
+
+    assert envelope["error_message"] == f"preview record {name} is not a preview record"
+    assert gated.await_count == 0

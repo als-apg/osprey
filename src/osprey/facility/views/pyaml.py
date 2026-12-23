@@ -1710,7 +1710,29 @@ def kind_records(
         }
         if declaration.measurement_schema is not None:
             kinds[str(kind)]["block"] = copy.deepcopy(blocks.get(str(kind)) or {})
-    return {"kinds": kinds, "names": role_names, "instruments": instruments, "rf": rf}
+    record = {"kinds": kinds, "names": role_names, "instruments": instruments, "rf": rf}
+    shared = _shared_supplies(configuration.get("devices") or [])
+    if shared:
+        # Stated only by a view that holds a matrix magnet.
+        record["shared_supplies"] = shared
+    return record
+
+
+def _shared_supplies(devices: Iterable[Mapping[str, Any]]) -> list[str]:
+    """The supplies of the view's matrix magnets, sorted.
+
+    pyAML sets one strength of such a magnet by writing every supply at the
+    smallest currents that give the magnet's strengths, whatever split of
+    them the supplies held.
+    """
+    return sorted(
+        {
+            _parse_reference(reference)
+            for device in devices
+            if device.get("type") == CFM_TYPE and isinstance(device.get("model"), Mapping)
+            for reference in device["model"].get("powerconverters") or []
+        }
+    )
 
 
 def _parse_reference(reference: str) -> str:

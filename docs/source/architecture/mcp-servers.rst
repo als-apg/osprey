@@ -336,6 +336,8 @@ Four more tools are registered only when the render's facility facts record a py
 - ``pyaml_measure`` -- Measure a response matrix or the chromaticity with pyAML on the
   control target. It steps setpoints, so it is a write: see :ref:`A pyAML tool
   <architecture-safety-chain-pyaml-tool>`.
+- ``pyaml_measure_preview`` -- Compute what a measurement would write to the shared
+  supplies of a magnet and store it as a record ``pyaml_measure`` takes. Read-only.
 - ``pyaml_correct`` -- Compute a tune or chromaticity correction and store it as a
   record. Read-only.
 - ``pyaml_apply`` -- Write a stored correction to the control target. A write, gated
