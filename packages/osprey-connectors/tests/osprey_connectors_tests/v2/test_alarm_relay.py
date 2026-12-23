@@ -6,7 +6,6 @@ import asyncio
 import json
 import os
 import signal
-import socket
 import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
@@ -22,6 +21,7 @@ from osprey_connectors.v2.alarm_relay import AlarmRelay, RelayedAlarmTree, serve
 from osprey_connectors.v2.alarm_tree import Alarm, AlarmState, AlarmTree
 from osprey_connectors.v2.http import HttpService, TokenLogin
 from osprey_connectors.v2.service import Unavailable
+from osprey_connectors_tests._harness._ports import reserved_port
 
 AT = datetime(2026, 12, 23, 19, 22, 24, 199000, tzinfo=UTC)
 STATE = AlarmState(
@@ -389,32 +389,32 @@ def test_the_file_states_every_setting():
 @pytest.mark.parametrize("number", [signal.SIGINT, signal.SIGTERM])
 async def test_the_program_serves_until_it_is_told_to_stop(tmp_path, number):
     pytest.importorskip("aiokafka")
-    with socket.socket() as free:
-        free.bind(("127.0.0.1", 0))
-        port = free.getsockname()[1]
-    file = tmp_path / "relay.yml"
-    file.write_text(SETTINGS.replace("8082", str(port)))
-    program = await asyncio.create_subprocess_exec(
-        sys.executable,
-        "-m",
-        "osprey_connectors.v2.alarm_relay",
-        str(file),
-        stderr=asyncio.subprocess.PIPE,
-        env=dict(os.environ),
-    )
-    assert program.stderr is not None
-    try:
-        async with asyncio.timeout(30):
-            # The Kafka client may say first that nothing listens at the broker's address.
-            started = f"alarm relay: Demo on 127.0.0.1:{port}\n".encode()
-            while (line := await program.stderr.readline()) != started:
-                assert line, "the relay ended"
-            reply = json.loads((await _send(port, b"GET / HTTP/1.1\r\n\r\n")).split(b"\r\n\r\n")[1])
-            assert list(reply["probe"]) == ["reason"]
-            program.send_signal(number)
-            _, errors = await program.communicate()
-    finally:
-        if program.returncode is None:
-            program.kill()
-    assert program.returncode == 0
-    assert b"Traceback" not in errors
+    with reserved_port() as port:
+        file = tmp_path / "relay.yml"
+        file.write_text(SETTINGS.replace("8082", str(port)))
+        program = await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-m",
+            "osprey_connectors.v2.alarm_relay",
+            str(file),
+            stderr=asyncio.subprocess.PIPE,
+            env=dict(os.environ),
+        )
+        assert program.stderr is not None
+        try:
+            async with asyncio.timeout(30):
+                # The Kafka client may say first that nothing listens at the broker's address.
+                started = f"alarm relay: Demo on 127.0.0.1:{port}\n".encode()
+                while (line := await program.stderr.readline()) != started:
+                    assert line, "the relay ended"
+                reply = json.loads(
+                    (await _send(port, b"GET / HTTP/1.1\r\n\r\n")).split(b"\r\n\r\n")[1]
+                )
+                assert list(reply["probe"]) == ["reason"]
+                program.send_signal(number)
+                _, errors = await program.communicate()
+        finally:
+            if program.returncode is None:
+                program.kill()
+        assert program.returncode == 0
+        assert b"Traceback" not in errors
