@@ -52,6 +52,12 @@ def test_a_name_that_is_not_a_field_is_refused():
         Sample.model_validate({"cuont": 1})
 
 
+def test_an_error_names_the_field_and_not_the_value():
+    with pytest.raises(ValidationError, match="count") as refused:
+        Sample.model_validate({"count": "hunter2", "password": "hunter2"})
+    assert "hunter2" not in str(refused.value)
+
+
 def test_a_record_does_not_change_once_built():
     record = Sample(count=1)
     with pytest.raises(ValidationError, match="frozen"):
@@ -106,6 +112,7 @@ def test_a_record_is_never_built_unvalidated():
         ("frozen", False),
         ("validate_default", False),
         ("validate_by_name", None),
+        ("hide_input_in_errors", False),
     ],
 )
 def test_a_subclass_cannot_change_a_rule(base, by_name, rule, value):
