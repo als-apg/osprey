@@ -493,37 +493,40 @@ def _profile_extending_demo(directory: Path) -> Path:
     return profile
 
 
-def test_a_profile_inherits_the_bases_deny_entries_by_union(tmp_path: Path) -> None:
-    """The inheritance half: a profile that extends demo.
-
-    Its delta adds one denied tool and inherits the base's, because a layer is
-    a difference and string lists union. Pinned beside the edit case below so
-    the two rules are read together — this is what an edit at the same key has
-    to override.
-    """
-    profile, _dir = resolve_build_profile(_profile_extending_demo(tmp_path), None)
-
-    assert profile.config["claude_code.permissions.deny"] == [
-        "mcp__osprey_workspace__setup_patch",
-        "mcp__osprey_facility_knowledge__draft_concept",
-    ]
-
-
-def test_an_edit_applies_after_extends_and_replaces_the_inherited_list(tmp_path: Path) -> None:
-    """The edit half of the same key: `--set` lands AFTER `extends` resolution.
-
-    Applied as one more layer under inheritance it would union with both the
-    profile's entry and the base's, and the base's
-    `mcp__osprey_workspace__setup_patch` would reappear in a list the operator
-    just stated in full. Applied to the resolved document, it is the list.
-    """
+@pytest.mark.parametrize(
+    ("set_pairs", "denied"),
+    [
+        # The inheritance half: the profile's delta adds one denied tool and inherits
+        # the base's, because a layer is a difference and string lists union.
+        pytest.param(
+            (),
+            [
+                "mcp__osprey_workspace__setup_patch",
+                "mcp__osprey_facility_knowledge__draft_concept",
+            ],
+            id="a-layer-unions-with-the-base",
+        ),
+        # The edit half of the same key: `--set` lands AFTER `extends` resolution.
+        # Applied as one more layer under inheritance it would union with both the
+        # profile's entry and the base's, and the base's
+        # `mcp__osprey_workspace__setup_patch` would reappear in a list the operator just
+        # stated in full. Applied to the resolved document, it is the list.
+        pytest.param(
+            ("config.claude_code.permissions.deny=[Bash(rm)]",),
+            ["Bash(rm)"],
+            id="an-edit-replaces-the-inherited-list",
+        ),
+    ],
+)
+def test_deny_entries_of_a_profile_that_extends_demo(
+    tmp_path: Path, set_pairs: tuple[str, ...], denied: list[str]
+) -> None:
+    """The two rules at one key, read together: the union is what an edit overrides."""
     profile, _dir = resolve_build_profile(
-        _profile_extending_demo(tmp_path),
-        None,
-        set_pairs=("config.claude_code.permissions.deny=[Bash(rm)]",),
+        _profile_extending_demo(tmp_path), None, set_pairs=set_pairs
     )
 
-    assert profile.config["claude_code.permissions.deny"] == ["Bash(rm)"]
+    assert profile.config["claude_code.permissions.deny"] == denied
 
 
 def test_set_path_through_scalar_aborts(runner: CliRunner, tmp_path: Path) -> None:
@@ -912,25 +915,20 @@ def test_preset_yaml_must_be_mapping(tmp_path: Path, caplog: pytest.LogCaptureFi
 class TestBuildProfileChannelFinderModeValidation:
     """`BuildProfile.validate()` rejects unknown channel_finder_mode values."""
 
-    def test_validate_rejects_channel_finder_mode_all(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize(
+        ("mode", "named"), [("all", "in_context"), ("bogus", "'bogus'")], ids=["all", "unknown"]
+    )
+    def test_validate_rejects_channel_finder_mode(
+        self, tmp_path: Path, mode: str, named: str
+    ) -> None:
         from osprey.cli.build_profile import BuildProfile
         from osprey_connectors.errors import BuildProfileError
 
-        profile = BuildProfile(name="t", channel_finder_mode="all")
+        profile = BuildProfile(name="t", channel_finder_mode=mode)
         with pytest.raises(BuildProfileError) as exc:
             profile.validate(tmp_path)
         assert "channel_finder_mode" in str(exc.value)
-        assert "in_context" in str(exc.value)
-
-    def test_validate_rejects_unknown_channel_finder_mode(self, tmp_path: Path) -> None:
-        from osprey.cli.build_profile import BuildProfile
-        from osprey_connectors.errors import BuildProfileError
-
-        profile = BuildProfile(name="t", channel_finder_mode="bogus")
-        with pytest.raises(BuildProfileError) as exc:
-            profile.validate(tmp_path)
-        assert "channel_finder_mode" in str(exc.value)
-        assert "'bogus'" in str(exc.value)
+        assert named in str(exc.value)
 
     def test_validate_accepts_valid_channel_finder_modes(self, tmp_path: Path) -> None:
         """Every registered paradigm validates — the check derives from the registry.

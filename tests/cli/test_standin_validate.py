@@ -80,47 +80,30 @@ def test_standin_validate_rejects_a_port_another_block_claims(tmp_path: Path) ->
             "control_system.connector.virtual_accelerator.gateways.write_access.port (5074) — "
             "the virtual accelerator and its live stand-in are two endpoints, never one",
         ),
+        # Same refusal through the nested spelling -- either one reaches the same leaf.
+        (
+            {
+                "control_system": {
+                    "connector": {
+                        "virtual_accelerator": {"gateways": {"read_only": {"port": 5074}}}
+                    }
+                }
+            },
+            "virtual_accelerator.standin (5074) collides with the profile's `config:` "
+            "control_system.connector.virtual_accelerator.gateways.read_only.port (5074) — "
+            "the virtual accelerator and its live stand-in are two endpoints, never one",
+        ),
     ],
-    ids=["config-service", "dotted-gateway"],
+    ids=["config-service", "dotted-gateway", "nested-gateway"],
 )
 def test_standin_validate_rejects_a_port_the_config_block_claims(
-    tmp_path: Path, config: dict[str, int], message: str
+    tmp_path: Path, config: dict[str, Any], message: str
 ) -> None:
     profile = _standin_profile(5074, config=config)
     assert validation_errors(profile, tmp_path) == [message]
 
 
-# --- the VA gateways the simulation is dialed through ----------------------
-
-
-def test_standin_validate_reads_a_nested_gateway_port_the_same(tmp_path: Path) -> None:
-    """Same refusal through the nested spelling — either one reaches the same leaf."""
-    profile = _standin_profile(
-        5074,
-        config={
-            "control_system": {
-                "connector": {"virtual_accelerator": {"gateways": {"read_only": {"port": 5074}}}}
-            }
-        },
-    )
-    assert validation_errors(profile, tmp_path) == [
-        "virtual_accelerator.standin (5074) collides with the profile's `config:` "
-        "control_system.connector.virtual_accelerator.gateways.read_only.port (5074) — "
-        "the virtual accelerator and its live stand-in are two endpoints, never one"
-    ]
-
-
 # --- the third target, beside the facility's own machine -------------------
-
-
-def test_standin_validate_accepts_an_epics_baseline(tmp_path: Path) -> None:
-    """A deployment on its own machine may stand the rehearsal up beside it.
-
-    The refusal this replaces read the stand-in as a claim on ``live``. It is
-    not one: ``live`` is the facility's authored ``epics`` block before and
-    after, and the stand-in is the third target beside it.
-    """
-    _standin_profile(5074, config={"control_system.type": "epics"}).validate(tmp_path)
 
 
 def test_standin_validate_refuses_a_standin_baseline_with_no_standin(
@@ -168,49 +151,58 @@ def test_standin_validate_refuses_a_standin_baseline_with_no_va_block(
     assert reported[0].startswith("control_system.type: standin with no ")
 
 
-def test_standin_validate_accepts_a_standin_baseline_that_builds_one(
-    tmp_path: Path,
-) -> None:
-    """Baselined on the stand-in, with the stand-in built: the shape the key is for."""
-    _standin_profile(
-        5074,
-        config={
-            "control_system.type": "standin",
-            "archiver.type": "mongodb_archiver",
-        },
-    ).validate(tmp_path)
-
-
-# --- the archive is the virtual accelerator's, whatever the baseline --------
+# --- the profiles that stand one up without a fault -------------------------
 
 
 @pytest.mark.parametrize(
-    "config",
+    "extra",
     [
-        pytest.param({"control_system.type": "epics"}, id="epics"),
+        # The shipped shape -- a stand-in on its own port, nothing else claiming it.
+        pytest.param({}, id="clean-profile"),
+        # A deployment on its own machine may stand the rehearsal up beside it. The
+        # refusal this replaces read the stand-in as a claim on ``live``. It is not one:
+        # ``live`` is the facility's authored ``epics`` block before and after, and the
+        # stand-in is the third target beside it.
+        pytest.param({"config": {"control_system.type": "epics"}}, id="epics-baseline"),
+        # Baselined on the stand-in, with the stand-in built: the shape the key is for.
         pytest.param(
-            {"control_system.type": "virtual_accelerator", "archiver.type": "mongodb_archiver"},
-            id="virtual_accelerator",
+            {"config": {"control_system.type": "standin", "archiver.type": "mongodb_archiver"}},
+            id="standin-baseline-that-builds-one",
+        ),
+        # A stand-in beside a ``va_archiver`` block is no fault on any baseline. The store
+        # the block stands up is the virtual accelerator's -- the recorder samples the
+        # simulator, never the stand-in -- and the stand-in is shown the facility's own
+        # archive. Whether the store is honest to serve is the archiver pairing's question
+        # (hence ``archiver.type`` on the simulated baselines), asked of the baseline with
+        # or without a stand-in; the stand-in adds nothing to it.
+        pytest.param(
+            {"config": {"control_system.type": "epics"}, "va_archiver": {}},
+            id="recorded-archive-epics",
         ),
         pytest.param(
-            {"control_system.type": "standin", "archiver.type": "mongodb_archiver"},
-            id="standin",
+            {
+                "config": {
+                    "control_system.type": "virtual_accelerator",
+                    "archiver.type": "mongodb_archiver",
+                },
+                "va_archiver": {},
+            },
+            id="recorded-archive-virtual_accelerator",
+        ),
+        pytest.param(
+            {
+                "config": {
+                    "control_system.type": "standin",
+                    "archiver.type": "mongodb_archiver",
+                },
+                "va_archiver": {},
+            },
+            id="recorded-archive-standin",
         ),
     ],
 )
-def test_standin_validate_accepts_a_recorded_archive_on_any_baseline(
-    tmp_path: Path, config: dict[str, Any]
-) -> None:
-    """A stand-in beside a ``va_archiver`` block is no fault on any baseline.
-
-    The store the block stands up is the virtual accelerator's — the recorder
-    samples the simulator, never the stand-in — and the stand-in is shown the
-    facility's own archive. Whether the store is honest to serve is the
-    archiver pairing's question (hence ``archiver.type`` on the simulated
-    baselines), asked of the baseline with or without a stand-in; the stand-in
-    adds nothing to it.
-    """
-    _standin_profile(5074, config=config, va_archiver={}).validate(tmp_path)
+def test_standin_validate_accepts(tmp_path: Path, extra: dict[str, Any]) -> None:
+    _standin_profile(5074, **extra).validate(tmp_path)
 
 
 # --- the lattice -----------------------------------------------------------
@@ -228,7 +220,7 @@ def test_standin_validate_accepts_a_fault_set_with_no_lattice(
     _standin_profile(5074).validate(tmp_path)
 
 
-# --- accumulation, and the clean case --------------------------------------
+# --- accumulation, and no stand-in at all ----------------------------------
 
 
 def test_standin_validate_reports_every_violation_in_one_error(tmp_path: Path) -> None:
@@ -250,11 +242,6 @@ def test_standin_validate_reports_every_violation_in_one_error(tmp_path: Path) -
         "virtual_accelerator.standin (5074) collides with the profile's `config:` "
         "control_system.connector.virtual_accelerator.gateways.read_only.port (5074)"
     )
-
-
-def test_standin_validate_accepts_a_clean_profile(tmp_path: Path) -> None:
-    """The shipped shape — a stand-in on its own port, nothing else claiming it."""
-    _standin_profile(5074).validate(tmp_path)
 
 
 def test_standin_validate_leaves_a_profile_without_the_key_alone(tmp_path: Path) -> None:

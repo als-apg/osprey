@@ -5,7 +5,8 @@ The type, its connector block ``control_system.connector.standin``, its service
 own name. A profile, an ``osprey set`` line, a rendered config or a container
 that still says ``live_standin`` is refused with the one sentence that names the
 new spelling, and ``osprey init --revalidate`` renames it in a profile that
-still carries it.
+still carries it. The refusals it shares with the retired ``mock`` type are tabled
+in ``test_retired_mock_spellings.py``.
 """
 
 from __future__ import annotations
@@ -16,61 +17,7 @@ import pytest
 import yaml
 from click.testing import CliRunner
 
-from osprey.cli.build_profile import _parse_profile
-from osprey.cli.build_profile_deploy import limits_block_errors
-from osprey.cli.set_cmd import set as set_command
-from osprey_connectors.errors import BuildProfileError
-from osprey_connectors.types import retired_type_message
 from tests._builds import init_project
-
-#: What every refusal of the retired type names.
-NEW_SPELLING = "the stand-in's connector type is `standin`"
-
-
-def test_the_connector_shorthand_is_refused() -> None:
-    with pytest.raises(BuildProfileError) as caught:
-        _parse_profile({"name": "x", "connector": "live_standin"})
-
-    assert str(caught.value) == retired_type_message("live_standin")
-    assert NEW_SPELLING in str(caught.value)
-
-
-@pytest.mark.parametrize(
-    "config",
-    [
-        pytest.param({"control_system.type": "live_standin"}, id="dotted"),
-        pytest.param({"control_system": {"type": "live_standin"}}, id="nested"),
-    ],
-)
-def test_a_retired_type_value_is_refused(config: dict) -> None:
-    errors = limits_block_errors(config)
-
-    assert len(errors) == 1
-    assert retired_type_message("live_standin") in errors[0]
-
-
-def test_a_retired_connector_block_is_refused() -> None:
-    errors = limits_block_errors(
-        {"control_system.type": "epics", "control_system.connector.live_standin.prefix": "S:"}
-    )
-
-    assert len(errors) == 1
-    assert "`control_system.connector.live_standin` block" in errors[0]
-    assert NEW_SPELLING in errors[0]
-
-
-@pytest.mark.parametrize(
-    "pair", ["connector=live_standin", "config.control_system.type=live_standin"]
-)
-def test_osprey_set_refuses_the_retired_type_before_writing(tmp_path: Path, pair: str) -> None:
-    profile = tmp_path / "profile.yml"
-    profile.write_text("name: x\n", encoding="utf-8")
-
-    result = CliRunner().invoke(set_command, ["--repo", str(tmp_path), pair])
-
-    assert result.exit_code != 0
-    assert NEW_SPELLING in result.output
-    assert profile.read_text(encoding="utf-8") == "name: x\n"
 
 
 def test_the_simulator_refuses_the_retired_instance(monkeypatch: pytest.MonkeyPatch) -> None:

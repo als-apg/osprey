@@ -151,89 +151,64 @@ def test_bluesky_arming_tools_not_denied_when_writes_on(word):
         assert f"mcp__bluesky__{tool}" not in perms.get("allow", [])
 
 
-def test_bluesky_disabled_server_contributes_nothing():
-    """bluesky is opt-in (default_enabled=False) — an un-enabled bluesky server
-    must not contribute a deny entry even when writes are off.
+# ---------------------------------------------------------------------------
+# What the kill switch never denies or removes from ask
+# ---------------------------------------------------------------------------
 
-    Switched off explicitly: the preset this fixture builds on enables the
-    server, so leaving the key unstated would test the armed deployment.
-    """
+
+@pytest.mark.parametrize(
+    ("writes", "enabled", "tools"),
+    [
+        # bluesky is opt-in (default_enabled=False) -- an un-enabled bluesky server must
+        # not contribute a deny entry even when writes are off. Switched off explicitly:
+        # the preset this fixture builds on enables the server, so leaving the key
+        # unstated would test the armed deployment.
+        pytest.param("never", False, bsky.ARMING_TOOLS, id="disabled-server"),
+        # queue_list / queue_status are reads and stay reachable with writes off. Losing
+        # ``queue_status`` under writes-off would blind the agent to the very fact that
+        # the deployment cannot execute.
+        pytest.param("never", True, bsky.QUEUE_READ_TOOLS, id="queue-read-tools"),
+        # queue_stop and stop_run carry approval only (no _WRITES_CHECK). The kill switch
+        # must never block halting, on either tier -- denying ``queue_stop`` under
+        # writes-off would take the queue's halt away at exactly the moment an operator is
+        # most likely to reach for it, and denying ``stop_run`` would take away the
+        # EMERGENCY halt (the only surface that aborts a plan already moving hardware).
+        # queue_remove sits in the same tier: it only discards pending work and is the
+        # sole way past the interrupted-item start refusal, so a deny here would trap a
+        # wedged queue exactly when writes are off.
+        *(
+            pytest.param(
+                writes,
+                True,
+                (bsky.QUEUE_STOP, bsky.QUEUE_REMOVE, bsky.STOP_RUN),
+                id=f"stop-tools-{writes}",
+            )
+            for writes in ("asked", "allowed", "never")
+        ),
+        # write_plan/validate_plan carry approval only (no _WRITES_CHECK) -- like
+        # stop_run, the kill switch must never block them, on either tier, since neither
+        # reaches hardware.
+        *(
+            pytest.param(
+                writes, True, ("write_plan", "validate_plan"), id=f"authoring-tools-{writes}"
+            )
+            for writes in ("asked", "allowed", "never")
+        ),
+    ],
+)
+def test_bluesky_tools_never_denied_or_removed(
+    writes: str, enabled: bool, tools: tuple[str, ...]
+) -> None:
+    """The negative control for the deny test above: the kill switch selects the
+    arming tools of an enabled server, not every bluesky tool."""
     ctx = _build_ctx(
-        writes="never",
-        claude_code_overrides={"servers": {"bluesky": {"enabled": False}}},
+        writes=writes,
+        claude_code_overrides={"servers": {"bluesky": {"enabled": enabled}}},
     )
     perms = ctx["facility_permissions"]
-    for tool in bsky.ARMING_TOOLS:
+    for tool in tools:
         assert f"mcp__bluesky__{tool}" not in _ks_deny(ctx)
         assert f"mcp__bluesky__{tool}" not in perms.get("remove_ask", [])
-
-
-# ---------------------------------------------------------------------------
-# queue_stop / stop_run — never denied or removed-from-ask (safe direction)
-# ---------------------------------------------------------------------------
-
-
-def test_bluesky_stop_tools_never_denied_or_removed():
-    """queue_stop and stop_run carry approval only (no _WRITES_CHECK).
-
-    The kill switch must never block halting, on either tier —
-    denying ``queue_stop`` under writes-off would take the queue's halt away at
-    exactly the moment an operator is most likely to reach for it, and denying
-    ``stop_run`` would take away the EMERGENCY halt (the only surface that
-    aborts a plan already moving hardware). This is the negative control for
-    the deny test above: it proves the kill switch is selecting on the arming
-    hook, not blanket-denying the whole server.
-    """
-    for writes in ("asked", "allowed", "never"):
-        ctx = _build_ctx(
-            writes=writes,
-            claude_code_overrides={"servers": {"bluesky": {"enabled": True}}},
-        )
-        perms = ctx["facility_permissions"]
-        # queue_remove sits in the same tier: it only discards pending work and
-        # is the sole way past the interrupted-item start refusal, so a deny
-        # here would trap a wedged queue exactly when writes are off.
-        for tool in (bsky.QUEUE_STOP, bsky.QUEUE_REMOVE, bsky.STOP_RUN):
-            assert f"mcp__bluesky__{tool}" not in _ks_deny(ctx)
-            assert f"mcp__bluesky__{tool}" not in perms.get("remove_ask", [])
-
-
-def test_bluesky_queue_read_tools_never_denied():
-    """queue_list / queue_status are reads and stay reachable with writes off.
-
-    Losing ``queue_status`` under writes-off would blind the agent to the very
-    fact that the deployment cannot execute.
-    """
-    ctx = _build_ctx(
-        writes="never",
-        claude_code_overrides={"servers": {"bluesky": {"enabled": True}}},
-    )
-    perms = ctx["facility_permissions"]
-    for tool in bsky.QUEUE_READ_TOOLS:
-        assert f"mcp__bluesky__{tool}" not in _ks_deny(ctx)
-        assert f"mcp__bluesky__{tool}" not in perms.get("remove_ask", [])
-
-
-# ---------------------------------------------------------------------------
-# bluesky.write_plan / bluesky.validate_plan — task 2.3 authoring
-# tools; never denied or removed-from-ask (neither reaches hardware)
-# ---------------------------------------------------------------------------
-
-
-def test_bluesky_authoring_tools_never_denied_or_removed():
-    """write_plan/validate_plan carry approval only (no
-    _WRITES_CHECK) — like stop_run, the kill switch must never block them,
-    on either tier, since neither reaches hardware."""
-    for writes in ("asked", "allowed", "never"):
-        ctx = _build_ctx(
-            writes=writes,
-            claude_code_overrides={"servers": {"bluesky": {"enabled": True}}},
-        )
-        perms = ctx["facility_permissions"]
-        for tool in ("write_plan", "validate_plan"):
-            matcher = f"mcp__bluesky__{tool}"
-            assert matcher not in _ks_deny(ctx)
-            assert matcher not in perms.get("remove_ask", [])
 
 
 # ---------------------------------------------------------------------------

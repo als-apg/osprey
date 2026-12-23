@@ -4,7 +4,8 @@ The key is a login's alone. The deployment's own start is ``control_system.type`
 so a ``profile.yml`` spelling the key is refused, naming the file and line. In a
 login file it must name a control target (``va``, ``live`` or ``standin``) the
 deployment configures; anything else is refused naming the file and line. Every
-other ``control_system.*`` key stays the deployment's, and the login's render
+other ``control_system.*`` key stays the deployment's (tabled in
+``test_tier_key_validation.py``), and the login's render
 keeps the deployment's ``control_system.type``: health, the plan lanes and
 Phoebus follow that, not the login's start.
 """
@@ -85,29 +86,6 @@ def test_a_start_that_is_no_target_is_refused_naming_file_and_line(tmp_path, val
     assert "control_system.target_switch.start" in message
     for word in ("`va`", "`live`", "`standin`"):
         assert word in message
-
-
-@pytest.mark.parametrize(
-    ("text", "key"),
-    [
-        ("config:\n  control_system.type: epics\n", "control_system.type"),
-        (
-            "config:\n  control_system.connector.epics.probe_channel: SR:X\n",
-            "control_system.connector.epics.probe_channel",
-        ),
-        (
-            "config:\n  control_system.target_display_names.live: Ring\n",
-            "control_system.target_display_names.live",
-        ),
-    ],
-)
-def test_every_other_control_system_key_stays_the_deployment_s(tmp_path, text, key):
-    layer, path = _login(tmp_path, text)
-
-    with pytest.raises(BuildProfileError) as excinfo:
-        render_document(_HOST, layer, _LOGIN, layer_path=path)
-
-    assert str(excinfo.value).startswith(f"{_LOGIN}:2 sets {key},")
 
 
 def test_the_deployment_profile_is_refused_the_key_naming_file_and_line(tmp_path):
