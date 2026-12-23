@@ -348,7 +348,7 @@ class SessionControlReconciler:
             if config is None or not wants_start(record, config):
                 return
             self._start_asked_at = now
-            request_login_start(record, config)
+            request_login_start(record, config, again=True)
         except Exception:
             logger.debug("Could not ask for the login's start again", exc_info=True)
 
@@ -722,6 +722,16 @@ class SessionControlReconciler:
             return True
 
         if not verdict.allowed:
+            from osprey.mcp_server.control_system.login_start import keeps_last_switch
+
+            if keeps_last_switch(body, record):
+                logger.info(
+                    "This login's start %r is still refused (%s); the last switch stays",
+                    wanted,
+                    verdict.reason,
+                )
+                target_state.remove_request(requested_by_pid=pid)
+                return True
             await self._answer(
                 record,
                 body,

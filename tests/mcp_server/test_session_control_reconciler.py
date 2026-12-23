@@ -1338,6 +1338,95 @@ class TestDisplayRepublication:
 # ------------------------------------------------------------------ the loop
 
 
+#: A login that may be on the simulator only, on a deployment whose default is the real machine.
+KEYED_RAW: dict[str, Any] = {
+    "control_system": {
+        "type": "epics",
+        "writes": "allowed",
+        "target_switch": {"targets": ["va"], "start": "va"},
+        "connector": {
+            "epics": {},
+            "virtual_accelerator": {
+                "gateways": {"read_only": {"address": "localhost", "port": 5074}}
+            },
+        },
+    }
+}
+
+
+class TestTheLoginStartAskedAgain:
+    """A controls server owning a record on no target asks for the start every interval.
+
+    The run is read-only, so the switch gate refuses the start every time it is
+    asked, and the login stays on no target.
+    """
+
+    @staticmethod
+    def _on_no_target(last_switch: dict | None = None) -> None:
+        control_context.write_record(
+            control_context.ControlContext(
+                target=None,
+                generation=1,
+                owner=fixtures.owner(control_context.OWNER_CONTROLS_SERVER),
+                last_switch=last_switch,
+                no_target=control_context.NoTarget(targets=("va",), start="va"),
+            )
+        )
+        control_context.invalidate_cache()
+
+    @staticmethod
+    def _due(reconciler: session_control.SessionControlReconciler) -> None:
+        from osprey.mcp_server.control_system.login_start import REASK_INTERVAL_S
+
+        assert reconciler._start_asked_at is not None
+        reconciler._start_asked_at -= REASK_INTERVAL_S + 1
+
+    @pytest.mark.usefixtures("emitted", "records")
+    async def test_the_start_is_asked_once_the_interval_has_passed(self, monkeypatch):
+        install_context(FakeManager(target="live"), monkeypatch, raw=KEYED_RAW)
+        monkeypatch.setenv("OSPREY_EXECUTION_MODE", "readonly")
+        self._on_no_target()
+        reconciler = session_control.SessionControlReconciler()
+
+        await reconciler.poll_once()
+        await reconciler.poll_once()
+        assert terminus() is None, "not asked again before the interval"
+
+        self._due(reconciler)
+        await reconciler.poll_once()
+
+        outcome = terminus()
+        assert outcome is not None
+        assert (outcome["target"], outcome["status"]) == ("va", session_control.STATUS_REFUSED)
+        assert outcome["reason"] == target_eligibility.REASON_READONLY_RUN
+        assert record().target is None
+        assert requests() == []
+
+    @pytest.mark.usefixtures("emitted", "records")
+    async def test_a_refused_start_does_not_replace_a_person_s_own_refusal(self, monkeypatch):
+        from osprey.mcp_server.control_system.login_start import REASON_NOT_LOGIN_TARGET
+
+        install_context(FakeManager(target="live"), monkeypatch, raw=KEYED_RAW)
+        monkeypatch.setenv("OSPREY_EXECUTION_MODE", "readonly")
+        persons = {
+            "request_id": "theirs",
+            "target": "live",
+            "status": session_control.STATUS_REFUSED,
+            "reason": REASON_NOT_LOGIN_TARGET,
+            "detail": "live is not one of this login's targets.",
+            "requested_by": "operator",
+        }
+        self._on_no_target(last_switch=persons)
+        reconciler = session_control.SessionControlReconciler()
+        await reconciler.poll_once()
+
+        self._due(reconciler)
+        await reconciler.poll_once()
+
+        assert terminus() == persons
+        assert requests() == [], "the start's request is answered and removed"
+
+
 class TestTheLoop:
     @pytest.mark.usefixtures("records")
     async def test_an_exception_in_one_pass_does_not_stop_the_loop(self, monkeypatch):

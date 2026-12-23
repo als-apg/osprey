@@ -69,6 +69,9 @@ NO_TARGET_WORD = "none"
 #: How often an owner asks for the start again while the login has no target.
 REASK_INTERVAL_S = 30.0
 
+#: The request field that marks a switch request as the start asked again.
+REASK_FIELD = "login_start_again"
+
 
 def _leaf(config: Any, key: str, leaf: str) -> Any:
     """*key*'s value in a rendered config, nested or dotted; ``None`` when unstated."""
@@ -278,7 +281,9 @@ def _answered(
     return NoControlTarget(on=on, targets=targets, start=start, reason=reason, detail=detail)
 
 
-def request_login_start(record: ControlContext | None, config: Any) -> str | None:
+def request_login_start(
+    record: ControlContext | None, config: Any, *, again: bool = False
+) -> str | None:
     """File the switch request for the login's start, when there is one to file.
 
     Filed for a record nobody has switched (generation 0) that is not already on
@@ -296,6 +301,9 @@ def request_login_start(record: ControlContext | None, config: Any) -> str | Non
     Args:
         record: The record as this process opened it.
         config: The login's rendered config.
+        again: The start is being asked again (:data:`REASK_INTERVAL_S`). The
+            request then carries :data:`REASK_FIELD`, and its refusal does not
+            replace a last switch a person made (:func:`keeps_last_switch`).
 
     Returns:
         The request id, or ``None`` when nothing was filed.
@@ -318,16 +326,17 @@ def request_login_start(record: ControlContext | None, config: Any) -> str | Non
         logger.warning("%s names %r, which this render does not configure", START_KEY, start)
         return None
     request_id = uuid.uuid4().hex
+    body: dict[str, Any] = {
+        "request_id": request_id,
+        "target": start,
+        "requested_at": datetime.now(UTC).isoformat(),
+        "session": None,
+        "requested_by_pid": os.getpid(),
+    }
+    if again:
+        body[REASK_FIELD] = True
     try:
-        target_state.write_request(
-            {
-                "request_id": request_id,
-                "target": start,
-                "requested_at": datetime.now(UTC).isoformat(),
-                "session": None,
-                "requested_by_pid": os.getpid(),
-            }
-        )
+        target_state.write_request(body)
     except (OSError, target_state.RequestSuperseded):
         logger.warning("Could not ask for this login's start %r", start, exc_info=True)
         return None
@@ -344,3 +353,18 @@ def wants_start(record: ControlContext | None, config: Any) -> bool:
     if record is None or effective_start(config) is None:
         return False
     return record.target is None or not login_permits(config, record.target)
+
+
+def keeps_last_switch(body: Mapping[str, Any], record: ControlContext) -> bool:
+    """Whether a refusal of the request *body* leaves the record's last switch as it is.
+
+    True for the login's start asked again (:data:`REASK_FIELD`) while the last
+    switch is not the start's own: a person's switch, refused or not, answered
+    since the start was last refused. Writing the start's refusal over it would
+    replace what that person was told with a refusal they did not ask for, every
+    :data:`REASK_INTERVAL_S`. A start that lands is written as any switch is.
+    """
+    if body.get(REASK_FIELD) is not True:
+        return False
+    last = record.last_switch
+    return isinstance(last, Mapping) and last.get("target") != body.get("target")
