@@ -183,6 +183,9 @@ def test_a_path_no_row_answers_resolves_to_none(tmp_path: Path, path: str) -> No
 # ── refusals ────────────────────────────────────────────────────────────────
 
 
+#: Marks a field the test removes from its row.
+_ABSENT = object()
+
 #: The policy map's item, proposable but without a direction.
 _ITEM_WITHOUT_DIRECTION = {"type": "enum", "values": _POLICIES, "proposable": True}
 
@@ -190,13 +193,19 @@ _ITEM_WITHOUT_DIRECTION = {"type": "enum", "values": _POLICIES, "proposable": Tr
 @pytest.mark.parametrize(
     ("dotted", "field", "value", "complaint"),
     [
-        # None removes the field.
+        pytest.param(
+            "review.time_limit",
+            "direction",
+            _ABSENT,
+            "'review.time_limit': a proposable setting needs a direction",
+            id="proposable-key-without-a-direction",
+        ),
         pytest.param(
             "review.time_limit",
             "direction",
             None,
             "'review.time_limit': a proposable setting needs a direction",
-            id="proposable-key-without-a-direction",
+            id="proposable-key-with-a-null-direction",
         ),
         pytest.param(
             "approval.tools",
@@ -204,6 +213,13 @@ _ITEM_WITHOUT_DIRECTION = {"type": "enum", "values": _POLICIES, "proposable": Tr
             _ITEM_WITHOUT_DIRECTION,
             "item: a proposable setting needs a direction",
             id="proposable-item-without-a-direction",
+        ),
+        pytest.param(
+            "approval.tools",
+            "item",
+            {**_ITEM_WITHOUT_DIRECTION, "direction": None},
+            "item: a proposable setting needs a direction",
+            id="proposable-item-with-a-null-direction",
         ),
         # A change flag is a bool.
         ("review.enabled", "proposable", "yes", "proposable must be true or false"),
@@ -247,7 +263,7 @@ def test_a_malformed_change_field_is_refused(
 ) -> None:
     document = copy.deepcopy(BASE)
     row = document["keys"][dotted]
-    if value is None:
+    if value is _ABSENT:
         del row[field]
     else:
         row[field] = value

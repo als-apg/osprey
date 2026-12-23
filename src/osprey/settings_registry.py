@@ -822,7 +822,7 @@ def _parse_change(where: str, spec: Mapping[str, Any], problems: _Problems) -> C
             problems.add(f"{where}: {flag} must be true or false")
     direction = _parse_direction(where, spec, problems)
     proposable = spec.get("proposable") is True
-    if proposable and "direction" not in spec:
+    if proposable and spec.get("direction") is None:
         problems.add(f"{where}: a proposable setting needs a direction")
     return ChangeFields(
         proposable=proposable,
