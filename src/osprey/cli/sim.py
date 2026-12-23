@@ -427,7 +427,7 @@ def status_command(repo: Path | None, target: str | None) -> None:
     not_run = sorted(model.name for model in view.models() if not model.simulated)
     if not_run:
         output.report(
-            f"not run here: {', '.join(not_run)} (their channels stay at their start values)"
+            f"not run here: {', '.join(not_run)} (the behaviour model answers their channels)"
         )
 
     from osprey_connectors.simulation.composite import log_dir

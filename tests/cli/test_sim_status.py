@@ -502,7 +502,7 @@ def test_status_lists_the_models_this_deployment_does_not_run(deployment: Path) 
     assert result.exit_code == 0, result.output
     assert "SR: ok" in lines
     assert not [line for line in lines if line.startswith(("RING2: ", "BR: "))]
-    assert "not run here: BR, RING2 (their channels stay at their start values)" in lines
+    assert "not run here: BR, RING2 (the behaviour model answers their channels)" in lines
 
 
 def test_status_names_no_model_left_out_when_every_model_runs(deployment: Path) -> None:

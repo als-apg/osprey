@@ -1587,7 +1587,7 @@ the current directory is used.
    and wires no channel (it is not built, by design, and its channels are the
    behaviour model's), or ``FAILED:`` followed by the model's error text. The command
    exits 1 when any model failed, after printing every line. A line
-   ``not run here: <models> (their channels stay at their start values)``
+   ``not run here: <models> (the behaviour model answers their channels)``
    follows when the facility declares simulated models this deployment does
    not run. One ``log: <absolute path>`` line per model comes last, naming
    the log the simulator appends to under ``var/simulator/``, each followed by
