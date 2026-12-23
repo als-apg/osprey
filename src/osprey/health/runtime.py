@@ -59,34 +59,54 @@ BASELINE_ROW_NAME = "control_system.target"
 BASELINE_ROW_CATEGORY = "control_system"
 
 
-def _refuse_without_a_target(config: Mapping[str, Any] | None) -> None:
-    """Refuse a probe's connector while the login has no control target.
+def _refuse_without_a_target(section: Mapping[str, Any], config: Mapping[str, Any] | None) -> None:
+    """Refuse a probe's connector when the login may not read the machine it probes.
 
-    A health run probes the deployment's default target, and for a login whose
-    own targets leave the default out that is a machine it may not read: a
-    probe that reads a channel or the archive fails in the start's own words
-    instead of reporting a value from it.
+    A health run probes the deployment's default target, the one *section*
+    selects. For a login whose file lists its own targets the probe is refused
+    in two cases: the login has no control target, and the default target is
+    not one of its own targets, whatever target the login is on. A probe that
+    reads a channel or the archive then fails in the start's own words instead
+    of reporting a value from a machine the login may not use.
 
     A run handed its project config whose login lists no targets of its own
     reads nothing more: such a login is never without a target, and its run
     behaves as one did before logins could list targets. Without a config the
-    state is resolved the way every other reader resolves it.
+    login's targets are read from *section*, and the no-target state is
+    resolved the way every other reader resolves it.
 
     Args:
+        section: The ``control_system`` section the connector is built from.
         config: The project config the run was loaded from, or ``None``.
 
     Raises:
-        NoControlTargetError: The login has no control target.
+        NoControlTargetError: The login has no control target, or the default
+            target is not one of its own.
     """
-    from osprey.mcp_server.control_system.login_start import login_targets
+    from osprey.mcp_server.control_system.login_start import (
+        login_targets,
+        no_control_target_at,
+    )
     from osprey.mcp_server.control_system.target_banner import resolve_target_situation
     from osprey.runtime import NoControlTargetError
+    from osprey_connectors import control_context
 
-    if config is not None and login_targets(config) is None:
+    view: Mapping[str, Any] = config if config is not None else {"control_system": section}
+    targets = login_targets(view)
+    if config is not None and targets is None:
         return
     no_target = resolve_target_situation().no_target
     if no_target is not None:
         raise NoControlTargetError(no_target.sentence)
+    if targets is None:
+        return
+    try:
+        record = control_context.read_record()
+    except Exception:
+        record = None
+    bound = no_control_target_at(view, default_target(section), record)
+    if bound is not None:
+        raise NoControlTargetError(bound.sentence)
 
 
 class HealthRuntime:
@@ -198,7 +218,7 @@ class HealthRuntime:
                 "HealthRuntime is closed; get_connector() cannot reconstruct "
                 "a connector after shutdown()"
             )
-        _refuse_without_a_target(self._project_config)
+        _refuse_without_a_target(self._config, self._project_config)
         async with self._lock:
             if self._connector is None:
                 from osprey_connectors.factory import (
@@ -252,7 +272,7 @@ class HealthRuntime:
             archiver_config: The ``archiver`` config block passed straight to
                 :meth:`ConnectorFactory.create_archiver_connector`.
         """
-        _refuse_without_a_target(self._project_config)
+        _refuse_without_a_target(self._config, self._project_config)
         if self._closed:
             raise RuntimeError(
                 "HealthRuntime is closed; get_archiver() cannot reconstruct "

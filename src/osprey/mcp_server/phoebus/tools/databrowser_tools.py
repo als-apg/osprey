@@ -43,7 +43,7 @@ from osprey.mcp_server.control_system.target_banner import (
     PHOEBUS_SUBJECT,
     baseline_pinned_line,
     prepend_line,
-    refuse_without_a_target,
+    refuse_off_the_default,
 )
 from osprey.mcp_server.errors import make_error
 from osprey.mcp_server.http import panel_op
@@ -312,8 +312,9 @@ async def phoebus_open_databrowser(
         baseline, one informational line naming both targets precedes that JSON
         (see the ``bridge_tools`` module docstring).
     """
-    # A login with no control target is shown no target's screens.
-    refuse_without_a_target(subject=PHOEBUS_SUBJECT)
+    # A login with no control target, or one that may not use the default
+    # target, is shown no screens of the default target.
+    refuse_off_the_default(subject=PHOEBUS_SUBJECT)
     if not channels:
         make_error(
             "validation_error",

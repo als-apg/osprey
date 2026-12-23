@@ -232,6 +232,42 @@ def refuse_without_a_target(situation: TargetSituation | None = None, *, subject
     raise_no_control_target(situation.no_target, subject=subject)
 
 
+def refuse_off_the_default(situation: TargetSituation | None = None, *, subject: str) -> None:
+    """Refuse a baseline-pinned call the login may not make on the default target.
+
+    A holder pinned to the deployment's default target answers from that
+    target whatever the login is on. For a login whose file lists its own
+    targets and leaves the default out, that is a machine it may not use, so
+    the call is refused with ``no_control_target`` as it is while the login has
+    no control target at all. Every other login is refused only in the second
+    case, exactly as :func:`refuse_without_a_target` refuses it.
+
+    Args:
+        situation: The resolved situation; resolved here when omitted.
+        subject: What was refused, as a sentence's subject ("Phoebus").
+
+    Raises:
+        ToolError: The login has no control target, or the default target is
+            not one of its own.
+    """
+    situation = resolve_target_situation() if situation is None else situation
+    refuse_without_a_target(situation, subject=subject)
+    try:
+        config = load_osprey_config()
+        if login_targets(config) is None:
+            return
+        try:
+            record = control_context.read_record()
+        except Exception:
+            record = None
+        bound = no_control_target_at(config, situation.default_target, record)
+    except Exception:
+        logger.debug("Could not read this login's own targets", exc_info=True)
+        return
+    if bound is not None:
+        raise_no_control_target(bound, subject=subject)
+
+
 def raise_no_control_target(no_target: NoControlTarget, *, subject: str) -> None:
     """Raise the ``no_control_target`` envelope for *no_target*. Always raises."""
     from osprey.mcp_server.control_system.login_start import REASON_NO_CONTROL_TARGET
