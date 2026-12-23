@@ -11,8 +11,9 @@ tag's tree and from the working tree, without importing it, and fails on:
 - a breaking change griffe finds in what both have: an object of another kind,
   a parameter removed, moved, made required or given another default, a return
   type or a public attribute's value changed, a base class removed. It does not
-  see a value changed inside a ``Literal`` annotation: such a change is recorded
-  by hand in ``ACCEPTED_UNSEEN_CHANGES``.
+  see a value changed inside a ``Literal`` annotation, nor a public attribute's
+  annotation changed: such a change is recorded by hand in
+  ``ACCEPTED_UNSEEN_CHANGES``.
 
 The V2 API, ``osprey_connectors.v2``, is built beside V1 and is not part of
 what is frozen: a name under it is no departure.
@@ -407,6 +408,12 @@ ACCEPTED_UNSEEN_CHANGES: dict[str, str] = {
     "osprey_connectors.simulation.composite.Composite.write": (
         "raises WriteRefusedError for a client value, or a waveform element, outside the "
         "channel's value_range, where the tag took it"
+    ),
+    # Additive with ControlContext.no_target (#3451): None only on a record of a
+    # login that states its own targets; a login without them always has a target.
+    "osprey_connectors.control_context.ControlContext.target": (
+        "is typed str | None, where the tag types it str: None when the record names "
+        "no target, which only a login stating control_system.target_switch.targets writes"
     ),
 }
 
