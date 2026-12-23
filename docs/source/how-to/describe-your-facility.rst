@@ -1331,12 +1331,12 @@ is written by name. A record of several inputs says which of them is, with
        attribute: PolynomB
        index: 1
 
-``setpoint`` names one of the record's inputs, one of weight 1, and a channel
-is the setpoint of one record of a model. The other inputs add to it. A record
-of several inputs that states none has no setpoint of its own: it is set from
-its inputs alone and named by its ``id``, as a strength a few supplies share
-is. Nothing is read from the order of the inputs, their weights or the devices
-their channels are on.
+The other inputs add to it. The build stops with ``pair-invalid`` unless
+``setpoint`` names one of the record's inputs, one of weight 1, and with
+``wiring-conflict`` when it names the setpoint of another record of the model.
+A record of several inputs that states none has no setpoint of its own: it is
+set from its inputs alone and named by its ``id``, as a strength a few
+supplies share is.
 
 Channels no simulated model wires are served by the behaviour model from
 their behaviours. Which models a deployment serves, and what a failed one looks like, is
@@ -1483,30 +1483,20 @@ together, and each strength is a weighted sum of their currents. The supply
 setpoints are then channels of the magnet device, and a strength device holds
 no channel. Its wiring record names it with ``on: {device: SR/SH1-S}``, takes
 the supplies as ``inputs``, each with its ``weight``, and converts their sum
-by its ``calibration``. A strength one supply alone sets, at weight 1, is a
-record of that one input. A measurement role holds such a strength by its
-device, and ``pyaml_measure`` takes a corrector by its device id for that
-reason.
-The pyAML view writes the magnet with pyAML's matrix model when the
-calibration of every strength is a ``table`` with its ``inverse``; any other
-is left out of the view and named in a build note. Each table is extended
-past the sum its supplies reach inside their limits bands, since pyAML holds a
-value past a table's end at the end.
+by its ``calibration``. A measurement role holds such a strength by its
+device, which is why ``pyaml_measure`` takes a corrector by its device id.
+The pyAML view holds the magnet when all its strengths drive the one lattice
+element that carries the magnet's name in the view (``SR_SH1``) and the
+calibration of each is a strictly monotone ``table``; any other magnet is left
+out of the view, with the reason in a build note.
 
 pyAML sets one strength of such a magnet by writing every supply of the
-magnet, one the strength's row weighs at zero included, with the smallest
-currents that give the magnet's strengths. Supplies that hold another split of
-the same strengths are therefore moved to that one by the first step. A
-measurement that steps such a magnet is two calls for that reason:
-``pyaml_measure_preview`` reads each supply and stores the setpoint it holds
-and the one the first step's split gives it as a record, and ``pyaml_measure``
-takes that record. Its approval prompt shows both numbers for every supply,
-and the run starts only while each supply still holds the record's setpoint,
-within its settle bound. The run holds each supply to half its ``max_step``
-counting that move, and refuses before any write when the move alone is past
-the bound or a supply has no ``max_step``. When the run ends, completed,
-failed or interrupted, it writes every supply back to the setpoint it held
-before, so the split the operator set is back.
+magnet, with the smallest currents that give the magnet's strengths, so the
+first step of a measurement moves supplies that hold another split of those
+strengths. State a ``max_step`` for each supply (`Limits`_): the measurement
+holds each supply to half of it, that move included, and refuses a supply
+without one. The two calls such a measurement takes are in
+:ref:`how-to-pyaml-shared-supplies`.
 
 Scenarios
 =========

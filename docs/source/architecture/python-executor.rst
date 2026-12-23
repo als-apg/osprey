@@ -36,7 +36,7 @@ artifact gallery. The ``artifact_type`` parameter overrides automatic type
 detection (for example ``"figure"``, ``"dataframe"``); ``category`` is a free-form
 grouping label used by the gallery UI.
 
-A render that carries a pyAML view adds four tools to the same server. A render
+A render that carries a pyAML view adds five tools to the same server. A render
 without one registers none of them (see :doc:`/how-to/pyaml/index`):
 
 - ``pyaml_measure`` measures a response matrix or the chromaticity on the

@@ -149,27 +149,25 @@ Each step comes from the measurement file (``corrector_delta``,
 setpoint's largest single write exceeds half its ``max_step`` in
 ``facility/limits.yaml``; ``delta_limited_by`` and ``rf_limited_by`` name
 the setpoint that bounded it. A strength of a combined-function magnet is set
-by writing every channel of the magnet's pyAML model: the channels of its other
-strengths at the values they hold, or every shared supply at the smallest
-currents that give the strengths. Each of them is listed in the approval
-prompt and held to half its own ``max_step``, the move from the value it holds
-now included. Supplies that hold another split of their strengths are moved to
-pyAML's by the first step; that move past a bound, or a shared supply with no
-``max_step``, refuses the measurement before any write. The run writes every
-power converter of such a magnet back to the value it held when it ends,
-however it ends, and ``resplit`` lists each supply the first step moved as
-``{address, device, before, after}``.
+by writing every setpoint of the magnet: those of its other strengths at the
+values they hold, or every shared supply at the smallest currents that give
+the strengths. The approval prompt lists each of them, and each is held to
+half its own ``max_step``, the move from the value it holds now included. The
+first step moves supplies that hold another split of their strengths to
+pyAML's; that move past a bound, or a shared supply with no ``max_step``,
+refuses the measurement before any write. A run that completes, stops or
+fails writes every setpoint of such a magnet back to the value it held (a
+killed run leaves each where it stopped), and ``resplit`` lists each one the
+first step moved as ``{address, device, before, after}``.
 
-A measurement that writes shared supplies runs only on a preview record
-(``record``, from ``pyaml_measure_preview`` below): without one the call is
-refused before any write. The approval prompt reads the record and lists each
-shared supply as ``before -> after``, the setpoint it holds and the one the
-first step's split gives it. The run then refuses, before any write, a record
-of another kind, model or view, a record that does not list exactly the shared
-supplies the run writes, and a record whose ``before`` a supply no longer
-holds within its settle bound (its ``tolerance``, else on the simulator its
-readback's motion band; with neither, the connector's comparison rule). A
-measurement that writes no shared supply takes no record and stays one call.
+A measurement that writes shared supplies runs on a preview record
+(``record``, from ``pyaml_measure_preview`` below). The approval prompt lists
+each shared supply as ``before -> after``, the setpoint it holds and the one
+the first step's split gives it. The call is refused, before any write, with
+a record of another kind, model or view, one that does not list the shared
+supplies the run writes, and one whose ``before`` a supply no longer holds
+within its settle bound (its ``tolerance``, else on the simulator its
+readback's motion band; with neither, the connector's comparison rule).
 A strength, ``max_step`` or write that is not a
 finite number, or a ``max_step`` not above zero, refuses the measurement before
 any setpoint moves. A group step is first sized from the view's
@@ -231,7 +229,7 @@ no preview. The result is the record and its name, ``record``:
    * - ``view_sha256``
      - The digest of the pyAML view the preview was computed on.
    * - ``deltas``
-     - The step of each corrector, as ``pyaml_measure`` answers it.
+     - The step of each magnet or group, by its name in the view.
    * - ``supplies``
      - One entry per shared supply the measurement writes: ``address``,
        ``before`` (the setpoint it holds) and ``after`` (the setpoint pyAML's

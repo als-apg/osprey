@@ -38,7 +38,8 @@ When the tools are there
 The build writes ``data/pyaml/<model>/configuration.yaml`` for each simulated
 model that names a deck and has a measurement file under
 ``facility/simulation/measurement/`` (see :doc:`/how-to/describe-your-facility`). This file
-is the model's *pyAML view*. The tools take and return channel addresses; a
+is the model's *pyAML view*. The tools take and return device ids and channel
+addresses; a
 pyAML script of your own finds each magnet and BPM the view holds under its
 device's name (``SR/QF1`` is ``SR_QF1``; a corrector steering both planes is
 ``<id>_h`` and ``<id>_v``), and one array per group.
@@ -165,6 +166,8 @@ writes ``crm.json`` only when every member of the ``sext`` role's array has a
 modelled column. If a member has no modelled column, the view has no
 ``crm.json`` and refuses ``crm`` by group.
 
+.. _how-to-pyaml-shared-supplies:
+
 Measure a magnet set from shared supplies
 =========================================
 
@@ -173,7 +176,7 @@ together. pyAML sets one strength of such a magnet by writing every supply of
 it, with the smallest currents that give the magnet's strengths, so the first
 step moves supplies that held another split of those strengths. Such a
 measurement is previewed first and run second, so the operator sees that move
-before a setpoint moves, and the approval covers exactly those numbers:
+before a setpoint moves, and the approval covers those numbers:
 
 #. Ask the agent for the measurement.
 #. The agent calls ``pyaml_measure_preview`` with the measurement's
@@ -185,13 +188,14 @@ before a setpoint moves, and the approval covers exactly those numbers:
    with the same two numbers, and the pyAML view's digest.
 #. Approve the call. The run steps under the control target's run lock and,
    when it ends, writes every shared supply back to the setpoint it held
-   before, also when it stops or fails.
+   before, also when it stops or fails. A killed run leaves each where it
+   stopped.
 
 ``pyaml_measure`` refuses, before any write, a measurement of such a magnet
-with no record, a record of another measurement or view, one whose starting
-setpoints the supplies no longer hold within their settle bounds, and a
-shared supply with no ``max_step``; preview anew. A measurement that writes
-no shared supply is one call and takes no record.
+with no record, a record of another measurement or view, and one whose
+starting setpoints the supplies no longer hold within their settle bounds;
+preview anew. Both calls refuse a shared supply with no ``max_step``. A
+measurement that writes no shared supply is one call and takes no record.
 
 Correct the tune or the chromaticity
 ====================================
@@ -213,6 +217,8 @@ number before a setpoint moves, and the approval covers exactly those numbers:
 ``pyaml_apply`` refuses a record computed on another view, one whose shown
 values are not what its magnet strengths write, or one whose starting
 setpoints the machine no longer holds within their settle bounds; compute anew.
+``pyaml_correct`` refuses a correction that would set a strength of a
+combined-function magnet.
 
 A view has the tune correction when the measurement file lists ``trm``, the
 chromaticity correction when it lists ``crm``, and only when the design-optics
