@@ -574,27 +574,55 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
                 break
 
 
-@pytest.fixture
-def chromium_browser() -> Iterator[Browser]:
-    """Function-scoped Playwright browser, pre-authorized against the auth gate.
+@contextmanager
+def _own_contexts(browser: Browser) -> Iterator[Browser]:
+    """*browser* for one test, whose contexts are closed when the test ends.
 
-    Skips if the chromium binary is absent. The yielded browser's
-    ``new_context``/``new_page`` are wrapped by :func:`_install_auth_seam` so
-    every page opened from it carries a valid operator session cookie for the
-    in-process interface servers these suites drive.
+    A context holds its own cookies, storage, workers and pages, so the next
+    test sees nothing of this one.
     """
+    try:
+        yield browser
+    finally:
+        for context in browser.contexts:
+            context.close()
+
+
+@pytest.fixture(scope="module")
+def _module_chromium() -> Iterator[Browser]:
     with _launched_browser("chromium") as browser:
         yield browser
 
 
+@pytest.fixture(scope="module")
+def _module_webkit() -> Iterator[Browser]:
+    with _launched_browser("webkit") as browser:
+        yield browser
+
+
 @pytest.fixture
-def webkit_browser() -> Iterator[Browser]:
-    """Function-scoped WebKit browser, pre-authorized against the auth gate.
+def chromium_browser(_module_chromium: Browser) -> Iterator[Browser]:
+    """The module's Playwright browser, pre-authorized against the auth gate.
+
+    Launched once per module, never longer: Playwright's loop runs on the main
+    thread while it is up, and an asyncio test cannot run beside it. Skips if
+    the chromium binary is absent. The yielded browser's
+    ``new_context``/``new_page`` are wrapped by :func:`_install_auth_seam` so
+    every page opened from it carries a valid operator session cookie for the
+    in-process interface servers these suites drive.
+    """
+    with _own_contexts(_module_chromium) as browser:
+        yield browser
+
+
+@pytest.fixture
+def webkit_browser(_module_webkit: Browser) -> Iterator[Browser]:
+    """The module's WebKit browser, pre-authorized against the auth gate.
 
     WebKit is Safari's engine; this fixture exists so code built on pointer
     gestures gets proof in that engine as well as in Chromium. Skips if the
     webkit binary is absent, and wraps ``new_context``/``new_page`` exactly as
     :func:`chromium_browser` does.
     """
-    with _launched_browser("webkit") as browser:
+    with _own_contexts(_module_webkit) as browser:
         yield browser
