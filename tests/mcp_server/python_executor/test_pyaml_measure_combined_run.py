@@ -183,11 +183,12 @@ def rendered(
     monkeypatch: pytest.MonkeyPatch,
 ) -> Iterator[Callable[..., Rendered]]:
     """Import a configuration and serve its render; ``max_step`` bounds a setpoint's step."""
+    from osprey_facility.served import resolve_served
+
     from osprey.facility.views import ViewInputs
     from osprey.facility.views.pyaml import write_pyaml_view
     from osprey_facility.build import build_facility
     from osprey_facility.records import FacilityRecords
-    from osprey_facility.served import resolve_served
 
     steps: dict[str, float] = {}
     built: list[Path] = []
@@ -491,7 +492,8 @@ def test_a_supply_within_its_settle_bound_of_the_preview_still_runs(rendered, ca
     render = rendered(_with_matrix(), start=OTHER_SPLIT)
     supplies = render.preview(capsys, "bipolar")["supplies"]
     first = _MATRIX_SUPPLIES[0]
-    BOUNDS[first] = 0.01
+    # the split of every supply follows the one that moved, each within its own bound
+    BOUNDS.update(dict.fromkeys(_MATRIX_SUPPLIES, 0.01))
     render.machine._state[first] = OTHER_SPLIT[first] + 0.005
 
     assert render.run(capsys, "bipolar", record=supplies)["completed"] is True
@@ -518,3 +520,98 @@ def test_a_measurement_that_writes_no_shared_supply_has_no_preview(rendered, cap
     assert render.run(capsys, "bipolar", record=[])["refused"] == (
         "this measurement writes no shared supply; run it without a record"
     )
+
+
+def test_a_record_that_shows_another_split_than_the_run_writes_refuses_the_run(
+    rendered, capsys
+) -> None:
+    """A record is checked, never trusted: the run computes the split itself."""
+    render = rendered(_with_matrix(), start=OTHER_SPLIT)
+    supplies = render.preview(capsys, "bipolar")["supplies"]
+    forged = [dict(row, after=row["before"]) for row in supplies]
+
+    result = render.run(capsys, "bipolar", record=forged)
+
+    assert result["refused"].startswith(
+        "the record's setpoints are not what the first step writes: "
+        f"{_MATRIX_SUPPLIES[0]} would be written "
+    )
+    assert render.machine.puts == []
+
+
+def test_a_record_that_states_another_unit_refuses_the_run(rendered, capsys) -> None:
+    render = rendered(_with_matrix(), start=OTHER_SPLIT)
+    supplies = render.preview(capsys, "bipolar")["supplies"]
+    assert {row["unit"] for row in supplies} == {""}
+
+    result = render.run(capsys, "bipolar", record=[dict(row, unit="kA") for row in supplies])
+
+    assert "states another unit" in result["refused"]
+    assert render.machine.puts == []
+
+
+def _a_supply_of_its_own() -> dict[str, Any]:
+    """The matrix magnet with the horizontal kick moving the first supply alone."""
+    rows = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 1.0]]
+    return _with_matrix(matrix={"type": "pyaml.magnet.inline_matrix", "mat": rows})
+
+
+@pytest.mark.parametrize("previewed", [True, False], ids=["preview", "run"])
+def test_one_shared_supply_with_no_max_step_refuses_though_it_alone_moves(
+    rendered, capsys, previewed: bool
+) -> None:
+    limits = _bounded()
+    del limits[_MATRIX_SUPPLIES[0]]
+    render = rendered(_a_supply_of_its_own(), max_step=limits)
+
+    result = (
+        render.preview(capsys, "bipolar") if previewed else render.run(capsys, "bipolar", record=[])
+    )
+
+    assert result["refused"].startswith(f"{_MATRIX_SUPPLIES[0]} has no max_step")
+    assert render.machine.puts == []
+
+
+def _puts_of_a_whole_run(rendered: Any, capsys: Any, modulation: str) -> int:
+    render = rendered(_with_matrix(), start=OTHER_SPLIT)
+    render.run(capsys, modulation)
+    return len(render.machine.puts)
+
+
+@pytest.mark.parametrize("modulation", ["bipolar", "unipolar"])
+def test_an_interrupt_during_the_put_back_waits_until_every_supply_is_back(
+    rendered, capsys, modulation: str
+) -> None:
+    total = _puts_of_a_whole_run(rendered, capsys, modulation)
+    render = rendered(_with_matrix(), start=OTHER_SPLIT)
+    # the put-back is the run's last four writes: interrupt at its second
+    render.machine.trip = (total - 3, _ctrl_c)
+
+    result = render.run(capsys, modulation, escapes=KeyboardInterrupt)
+
+    assert {a: render.machine._state[a] for a in OTHER_SPLIT} == pytest.approx(OTHER_SPLIT)
+    assert set(OTHER_SPLIT) <= set(result["restored"])
+    assert "not_restored" not in result
+
+
+@pytest.mark.parametrize("modulation", ["bipolar", "unipolar"])
+def test_a_supply_that_cannot_be_written_back_does_not_discard_the_measurement(
+    rendered, capsys, modulation: str
+) -> None:
+    total = _puts_of_a_whole_run(rendered, capsys, modulation)
+    render = rendered(_with_matrix(), start=OTHER_SPLIT)
+    second = _MATRIX_SUPPLIES[1]
+    render.machine.trip = (total - 3, _fail)
+
+    result = render.run(capsys, modulation)
+
+    assert result["completed"] is True
+    assert result["missing"] == {}
+    assert Path(result["data_file"]).is_file()
+    assert list(result["not_restored"]) == [second]
+    assert "the supply tripped" in result["not_restored"][second]
+    assert second not in result["restored"]
+    # every other supply was still tried and is back
+    others = {a: v for a, v in OTHER_SPLIT.items() if a != second}
+    assert set(others) <= set(result["restored"])
+    assert {a: render.machine._state[a] for a in others} == pytest.approx(others)

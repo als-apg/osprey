@@ -678,6 +678,12 @@ def _preview(rendered: Path, **changes: Any) -> dict[str, Any]:
     return line | changes
 
 
+def _stored(rendered: Path, **changes: Any) -> str:
+    """A preview record of ``orm`` on every corrector, bipolar, as the preview tool stores it."""
+    request = {"modulation": "bipolar", "by": None, "correctors": None}
+    return records.store_record({"tool": "measure", **request, **_preview(rendered), **changes})
+
+
 def _previewed(**arguments: Any) -> dict[str, Any]:
     import asyncio
 
@@ -722,7 +728,8 @@ def test_the_preview_runs_the_measurement_script_readonly_and_stores_a_record(
     assert "PREVIEW = True\n" in script and "APPROVED_VIEW = None\n" in script
     assert 'CORRECTORS = ["SR_COR1_h", "SR_COR1_v"]\n' in script
     stored = json.loads((state / records.CORRECTIONS_DIR / f"{answer['record']}.json").read_bytes())
-    assert stored == {"tool": "measure", **printed}
+    request = {"modulation": "bipolar", "by": None, "correctors": ["SR/COR1"]}
+    assert stored == {"tool": "measure", **printed, **request}
     assert {key: answer[key] for key in stored} == stored
 
 
@@ -753,7 +760,7 @@ def test_a_refused_preview_stores_nothing(previewed, state):
 
 
 def test_a_measurement_hands_its_script_the_records_supplies(gated, state, rendered):  # noqa: ARG001
-    name = records.store_record({"tool": "measure", **_preview(rendered)})
+    name = _stored(rendered)
     gated.result = _result(_line(kind="orm", refused="probe"))
 
     _error(kind="orm", record=name)
@@ -777,6 +784,8 @@ def test_a_measurement_without_a_record_hands_its_script_none(gated):
     [
         ({"kind": "trm"}, "is of kind trm, not orm"),
         ({"view_sha256": "cd" * 32}, "the pyAML view of SR changed since preview record"),
+        ({"modulation": "unipolar"}, "is of modulation unipolar, not bipolar"),
+        ({"correctors": ["SR/COR1"]}, "is of correctors ['SR/COR1'], not None"),
     ],
 )
 @pytest.mark.usefixtures("state")
@@ -786,7 +795,7 @@ def test_a_record_of_another_measurement_is_refused_before_the_gate(
     changes,
     why,
 ):
-    name = records.store_record({"tool": "measure", **_preview(rendered, **changes)})
+    name = _stored(rendered, **changes)
 
     envelope = _error(kind="orm", record=name)
 
@@ -801,3 +810,41 @@ def test_a_correction_record_is_no_preview_record(gated, state):  # noqa: ARG001
 
     assert envelope["error_message"] == f"preview record {name} is not a preview record"
     assert gated.await_count == 0
+
+
+def test_a_killed_run_on_a_record_names_where_the_shared_supplies_were(gated, state, rendered):  # noqa: ARG001
+    name = _stored(rendered)
+    gated.result = _result(
+        "",
+        "Execution timed out after 60 seconds",
+        success=False,
+        failure_kind=executor.FAILURE_KIND_TIMEOUT,
+        written_channels=["SR:SH1:PS1:SP"],
+    )
+
+    envelope = _error(kind="orm", record=name)
+
+    assert envelope["details"]["shared_supplies_before"] == [
+        {"address": "SR:SH1:PS1:SP", "before": 1.0},
+        {"address": "SR:SH1:PS2:SP", "before": 0.0},
+    ]
+    assert (
+        "Before the run the shared supplies held: SR:SH1:PS1:SP 1.0, SR:SH1:PS2:SP 0.0"
+        in json.dumps(envelope)
+    )
+
+
+def test_a_run_the_timeout_stopped_answers_as_a_stopped_run_and_says_so(gated):
+    """The executor interrupts at the timeout; the script's own account is the answer."""
+    gated.result = _result(
+        _stopped_line(restored=["SCOR:H:SP"]),
+        "Execution timed out after 60 seconds; the script was interrupted and ended on its own.",
+        success=False,
+        failure_kind=executor.FAILURE_KIND_TIMEOUT,
+    )
+
+    answer = _call(kind="orm")
+
+    assert answer["timed_out"] is True
+    assert answer["completed"] is False
+    assert answer["restored"] == ["SCOR:H:SP"]

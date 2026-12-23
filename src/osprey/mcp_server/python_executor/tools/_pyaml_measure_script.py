@@ -37,7 +37,7 @@ resolved measurement request. The script runs in the executor sandbox
    (``pyaml_measure_preview``), the script stops here and prints
    ``OSPREY_PYAML_MEASURE_PREVIEW <json>`` with ``kind``, ``model``,
    ``view_sha256``, ``deltas`` and ``supplies``, each ``{address, before,
-   after}``, in place of the result line;
+   after, unit}``, in place of the result line;
 4. prints one ``OSPREY_PYAML_MEASURE <json>`` line, also when the measurement
    stopped or an exception escaped it; the exception then ends the script.
 
@@ -50,6 +50,10 @@ Result line fields (JSON object):
   value is spelled as Python spells it (``"nan"``, ``"inf"``, ``"-inf"``);
 * ``restored``: the addresses of ``moved`` whose last write put that value
   back; every other one is where the run left it;
+* ``not_restored``, only when a power converter of a combined-function magnet
+  could not be written back at the end of the run: its address mapped to the
+  first line of what failed; a completed measurement is kept and saved all
+  the same;
 * ``resplit``, for a kind that steps magnets: ``[address, before, after]`` of
   each power converter of a combined-function magnet that held another split
   of the magnet's strengths than pyAML writes, with the value the first step
@@ -184,6 +188,7 @@ _BODY = (
     VIEW_PRELUDE
     + r'''
 import shutil
+import signal
 
 from pyaml_cs_osprey.measure import StepMeasurement
 from pyaml_cs_osprey.run_tool import run_tool
@@ -230,7 +235,7 @@ def supplies_of(magnet):
 HELD = {}
 #: [address, before, after] of each such power converter the first step re-splits.
 RESPLIT = []
-#: {address, before, after} of every shared supply the run writes, moved or not:
+#: {address, before, after, unit} of every shared supply the run writes, moved or not:
 #: what a preview record holds and the approval prompt shows.
 SUPPLIES = []
 
@@ -277,7 +282,14 @@ def hold_supplies(holder, magnets):
             except units.UnitError as exc:
                 refuse(f"{name}: {exc}")
             if reference.address in SHARED:
-                SUPPLIES.append(dict(zip(("address", "before", "after"), row)))
+                if max_step(reference, name) is None:
+                    refuse(
+                        f"{reference.address} has no max_step; a step of {name} writes "
+                        "every shared supply of its magnet, and each needs one"
+                    )
+                SUPPLIES.append(
+                    dict(zip(("address", "before", "after"), row), unit=reference.unit or "")
+                )
             if not math.isclose(after, now, rel_tol=1e-9, abs_tol=1e-9 * float(np.max(np.abs(targets)))):
                 RESPLIT.append(row)
 
@@ -286,9 +298,9 @@ def bind_record():
     """Hold a run that writes shared supplies to the preview record its call named.
 
     The approval prompt shows the record's numbers, so the run starts only
-    while each supply still holds the record's ``before``, within its settle
-    bound. What the first step gives each supply follows from those setpoints
-    and from the view, whose digest the call is bound to as well.
+    while each supply still holds the record's ``before`` and the split the
+    run computes for it is the record's ``after``, each within the supply's
+    settle bound.
     """
     if PREVIEW:
         if not SUPPLIES:
@@ -307,6 +319,9 @@ def bind_record():
     held = {row["address"]: finite(row["before"], f"the setpoint {row['address']}") for row in RECORD_SUPPLIES}
     if sorted(held) != sorted(row["address"] for row in SUPPLIES):
         refuse("the preview record is of other shared supplies than this measurement writes")
+    units_shown = {row["address"]: row.get("unit") or "" for row in RECORD_SUPPLIES}
+    if any(units_shown[row["address"]] != row["unit"] for row in SUPPLIES):
+        refuse("the preview record states another unit for a shared supply than its channel has")
     bounds = bounds_of(held)
     moved = [
         f"{row['address']} reads {row['before']!r}, the record started from {held[row['address']]!r}"
@@ -315,21 +330,43 @@ def bind_record():
     ]
     if moved:
         refuse("the machine moved since the preview was computed: " + "; ".join(moved))
+    shown = {row["address"]: finite(row["after"], f"the setpoint {row['address']}") for row in RECORD_SUPPLIES}
+    disagree = [
+        f"{row['address']} would be written {row['after']!r}, the record shows {shown[row['address']]!r}"
+        for row in SUPPLIES
+        if not agrees(bounds, row["address"], shown[row["address"]], row["after"])
+    ]
+    if disagree:
+        refuse("the record's setpoints are not what the first step writes: " + "; ".join(disagree))
+
+
+#: address -> first line of what failed, for each power converter put-back could not write.
+NOT_RESTORED = {}
 
 
 def put_back():
     """Write every held power converter back to what it held before the run.
 
-    Each is tried; the first failure is raised once all were.
+    Runs to its end: each power converter is tried whatever the others did,
+    one that cannot be written is noted in ``NOT_RESTORED``, and an interrupt
+    that arrives meanwhile is held and delivered once all were tried.
     """
-    failed = None
-    for device, value, _reference in HELD.values():
-        try:
-            device.set(value)
-        except Exception as exc:
-            failed = failed or exc
-    if failed is not None:
-        raise failed
+    pending = []
+    try:
+        previous = signal.signal(signal.SIGINT, lambda number, frame: pending.append(number))
+    except ValueError:
+        previous = None
+    try:
+        for address, (device, value, _reference) in HELD.items():
+            try:
+                device.set(value)
+            except Exception as exc:
+                NOT_RESTORED[address] = first_line(exc)
+    finally:
+        if previous is not None:
+            signal.signal(signal.SIGINT, previous)
+    if pending:
+        signal.raise_signal(signal.SIGINT)
 
 
 def run_and_put_back(method, recorder, arguments):
@@ -428,8 +465,8 @@ def fit_member(magnet, delta):
     Every power converter the step writes is held to half its own max_step:
     the one setpoint of a magnet of its own, each device of a combined-function
     magnet's model for one of its strengths. For those the move from what each
-    device holds now counts as well, and a step that moves several of them is
-    refused unless each has a max_step.
+    device holds now counts as well; a shared supply with no max_step has
+    refused the run before (:func:`hold_supplies`).
 
     Returns ``(step, address)``: ``address`` names the setpoint when its
     max_step shrank the step, else ``None``. The strength, the bound and every
@@ -438,30 +475,16 @@ def fit_member(magnet, delta):
     model, references = supplies_of(magnet)
     name = magnet.get_name()
     what = references[0].address if len(references) == 1 else name
-    bounds, unbounded = [], []
+    bounds = []
     for at, reference in enumerate(references):
         limit = max_step(reference, name)
         if limit is not None:
             bounds.append((at, reference.address, positive_bound(limit, reference.address)))
-        else:
-            unbounded.append(at)
     if not bounds and len(references) == 1:
         return delta, None
     strength = finite(magnet.strength.get(), f"the strength of {what}")
     writes = writes_of(magnet, model, references)
     present = present_values(references, name) if len(references) > 1 else None
-    if present is not None:
-        # A step that moves several power converters is one of shared supplies.
-        moves = largest_writes(writes, strength, delta, references, present)
-        floor = 1e-9 * max(moves)
-        moving = [at for at, move in enumerate(moves) if move > floor]
-        if len(moving) > 1:
-            for at in moving:
-                if at in unbounded:
-                    refuse(
-                        f"{references[at].address} has no max_step; a step of {name} moves "
-                        "every power converter of its magnet, and each needs one"
-                    )
     if not bounds:
         return delta, None
 
@@ -866,12 +889,16 @@ def main():
             restored=list(getattr(exc, "restored_setpoints", None) or ()),
             missing=missing(variables, recorder, first_line(exc)),
         )
+        if NOT_RESTORED:
+            result["not_restored"] = dict(NOT_RESTORED)
         print(RESULT_TAG, json.dumps(result), flush=True)
         raise
 
     result["completed"] = run.completed
     result["moved"] = pairs(run.moved)
     result["restored"] = list(run.restored)
+    if NOT_RESTORED:
+        result["not_restored"] = dict(NOT_RESTORED)
     if not run.completed:
         result["missing"] = missing(variables, recorder, None)
         print(RESULT_TAG, json.dumps(result), flush=True)

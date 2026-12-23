@@ -103,11 +103,24 @@ RECORD_FIELDS = (
 #: The fields of the record ``pyaml_measure_preview`` stores for a measurement
 #: that writes shared supplies: ``tool`` is :data:`PREVIEW_TOOL`, ``kind``,
 #: ``model`` and ``view_sha256`` name the measurement and the view it was
-#: computed on, ``deltas`` is the step of each corrector, and ``supplies`` has
+#: computed on, ``modulation``, ``by`` and ``correctors`` are the request as
+#: resolved (``correctors`` the device ids given, or ``None`` for every
+#: corrector), ``deltas`` is the step of each corrector, and ``supplies`` has
 #: one entry per shared supply the measurement writes: ``address``, ``before``
 #: (the setpoint it holds) and ``after`` (the setpoint pyAML's split of its
-#: magnet's present strengths gives it), in the channel's unit.
-PREVIEW_FIELDS = ("tool", "kind", "model", "view_sha256", "deltas", "supplies")
+#: magnet's present strengths gives it), in the channel's ``unit`` (``""``
+#: where the channel states none).
+PREVIEW_FIELDS = (
+    "tool",
+    "kind",
+    "model",
+    "view_sha256",
+    "modulation",
+    "by",
+    "correctors",
+    "deltas",
+    "supplies",
+)
 
 #: The ``tool`` of a preview record.
 PREVIEW_TOOL = "measure"

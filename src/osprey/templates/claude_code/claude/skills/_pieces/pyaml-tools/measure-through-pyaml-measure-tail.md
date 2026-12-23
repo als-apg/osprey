@@ -20,8 +20,8 @@
 - A measurement that steps such a magnet is two calls: preview, show the numbers, then measure.
 - `mcp__python__pyaml_measure_preview(kind, model, correctors, modulation, by)` takes the measurement's arguments, runs read-only and asks for no approval. It returns `record` and `supplies`: each shared supply with the setpoint it holds (`before`) and the one the first step's split gives it (`after`).
 - Show the operator each supply's `before` and `after`, then call `pyaml_measure` with the same arguments and `record`. The approval prompt lists the same numbers.
-- `pyaml_measure` refuses when a supply no longer holds the record's `before`, within its settle bound, or when a supply has no `max_step`. Preview again then.
-- The run writes every such supply back to its setpoint before the run when it ends, also when it stops or fails; `restored` names them, and `resplit` lists each supply the first step moved.
+- `pyaml_measure` refuses when a supply's `before` or `after` is no longer what the record shows, within its settle bound, or when a supply has no `max_step`. Preview again then.
+- The run writes every such supply back to its setpoint before the run when it completes, stops or fails; `restored` names them, and `resplit` lists each supply the first step moved. Report every entry of `not_restored` to the operator: a supply the run could not write back.
 - A measurement that writes no shared supply takes no `record`; `pyaml_measure` without one says when a preview is needed.
 
 ### Bipolar or unipolar
@@ -33,7 +33,7 @@
 - `rows` and `columns` name each reading and each stepped setpoint by its address and device id; `deltas` gives each step by address, or by array name for a group.
 - The matrix is in the file `data_file` names and in the artifact `artifact_id` names; the result carries its `shape`, never the matrix.
 - A result with `completed` false stopped part-way: report every entry of `moved` (address, device, value before the call) to the operator. `restored` lists the addresses written back to that value; say so for each, and that every other one is where the run left it.
-- A measurement that reaches the execution timeout is killed: its error names only the channels it attempted, without their values before the call. Read them and report them to the operator.
+- A result with `timed_out` was stopped by the execution timeout: report it as a stopped run, and do not repeat the same call. A killed run answers an error instead, naming only the channels it attempted (and `shared_supplies_before` for a run on a preview record). Read them and report them to the operator.
 - `missing` names what was not measured with the run's text: name every entry to the operator (see the Partial answers rule).
 
 ---

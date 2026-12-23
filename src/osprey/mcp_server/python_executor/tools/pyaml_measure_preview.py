@@ -42,7 +42,10 @@ from osprey.mcp_server.python_executor.tools._pyaml_correction import (
     result_line,
     store_record,
 )
-from osprey.mcp_server.python_executor.tools._pyaml_measure_args import resolve_measure_args
+from osprey.mcp_server.python_executor.tools._pyaml_measure_args import (
+    MeasureArgs,
+    resolve_measure_args,
+)
 from osprey.mcp_server.python_executor.tools._pyaml_measure_script import (
     PREVIEW_TAG,
     build_measure_script,
@@ -50,7 +53,7 @@ from osprey.mcp_server.python_executor.tools._pyaml_measure_script import (
 
 logger = logging.getLogger("osprey.mcp_server.tools.pyaml_measure_preview")
 
-__all__ = ["TOOL_NAME", "pyaml_measure_preview", "register"]
+__all__ = ["TOOL_NAME", "pyaml_measure_preview", "register", "request_of"]
 
 #: The tool's name as the agent knows it (``mcp__python__pyaml_measure_preview``).
 TOOL_NAME = "pyaml_measure_preview"
@@ -62,16 +65,29 @@ _EXECUTION_MODE = "readonly"
 _CONFIG_FILE = "config.yml"
 
 
+def request_of(args: MeasureArgs) -> dict[str, Any]:
+    """The stepping a resolved request asks for, as a preview record states it."""
+    return {
+        "modulation": args.modulation,
+        "by": args.by,
+        "correctors": None if args.correctors is None else list(args.correctors),
+    }
+
+
 def register(server: Any) -> None:
     """Add ``pyaml_measure_preview`` to ``server``."""
     server.tool(pyaml_measure_preview, name="pyaml_measure_preview")
 
 
-def _checked_record(line: dict[str, Any]) -> dict[str, Any]:
-    """The printed preview as a record, refused unless every supply has two finite setpoints."""
+def _checked_record(line: dict[str, Any], args: MeasureArgs) -> dict[str, Any]:
+    """The printed preview as a record, refused unless every supply has two finite setpoints.
+
+    The record carries the request as resolved, so the measurement that names
+    it is held to the same stepping.
+    """
     from osprey.mcp_server.python_executor.tools._response_builder import SUBSYSTEM
 
-    record = {"tool": PREVIEW_TOOL, **line}
+    record = {"tool": PREVIEW_TOOL, **line, **request_of(args)}
     rows = record.get("supplies")
     usable = (
         all(name in record for name in PREVIEW_FIELDS)
@@ -126,8 +142,9 @@ async def pyaml_measure_preview(
 
     Returns:
         JSON: ``record`` (the name ``pyaml_measure`` takes), ``tool``
-        (``measure``), ``kind``, ``model``, ``view_sha256``, ``deltas`` (the
-        step of each corrector) and ``supplies``, one entry per shared supply
+        (``measure``), ``kind``, ``model``, ``view_sha256``, ``modulation``,
+        ``by`` and ``correctors`` as resolved, ``deltas`` (the step of each
+        corrector) and ``supplies``, one entry per shared supply
         the measurement writes with ``address``, ``before`` and ``after`` (the
         setpoint in its channel's unit).
     """
@@ -184,6 +201,6 @@ async def pyaml_measure_preview(
         raise AssertionError("unreachable: _raise_failure always raises")
     if "refused" in line:
         _refuse(str(line["refused"]), "Nothing was written; no preview was stored.")
-    record = _checked_record(line)
+    record = _checked_record(line, args)
     name = store_record(record)
     return json.dumps({"record": name, **record})

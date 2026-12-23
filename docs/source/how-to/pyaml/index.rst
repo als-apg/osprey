@@ -134,14 +134,17 @@ Every write of one measurement runs under the control target's run lock:
   to its value before the measurement when it stops part-way or fails. A
   measurement OSPREY steps itself (unipolar ``orm`` and ``dispersion``, ``trm``
   and ``crm`` by group) and every killed run leave each setpoint where it
-  stopped.
+  stopped. The shared supplies of a magnet are written back however the
+  measurement is stepped; see `Measure a magnet set from shared supplies`_.
 - After such a stop, the result's ``moved`` lists each setpoint whose write may
   have gone out, an unknown outcome included, with its value before the call,
   and ``restored`` names those written back to that value.
   The ``pyaml-tools`` skill tells the agent to report these setpoints to the
   operator.
-- A measurement that reaches the execution timeout is killed like any other
-  run, with no early stop. Its failure lists only the channels it attempted.
+- A measurement that reaches the execution timeout is stopped as a cancelled
+  one is, and its result says ``timed_out``. One still running 30 seconds
+  later is killed; its failure lists only the channels it attempted and, for
+  a run on a preview record, where each shared supply was before the run.
 - A pyAML write from ``execute`` is refused; measurements go through
   ``pyaml_measure`` and corrections through ``pyaml_apply``.
 
@@ -186,22 +189,24 @@ before a setpoint moves, and the approval covers those numbers:
 #. The agent calls ``pyaml_measure`` with the same arguments and the record.
    The approval prompt lists every setpoint the run writes, each shared supply
    with the same two numbers, and the pyAML view's digest.
-#. Approve the call. The run steps under the control target's run lock and,
-   when it ends, writes every shared supply back to the setpoint it held
-   before, also when it stops or fails. A killed run leaves each where it
-   stopped.
+#. Approve the call. The run steps under the control target's run lock and
+   writes every shared supply back to the setpoint it held before when it
+   completes, stops or fails. A supply that cannot be written back is named in
+   the result's ``not_restored``; the measurement is kept. A killed run leaves
+   each supply where it stopped, and its failure names where each was.
 
 ``pyaml_measure`` refuses, before any write, a measurement of such a magnet
-with no record, a record of another measurement or view, and one whose
-starting setpoints the supplies no longer hold within their settle bounds;
-preview anew. Both calls refuse a shared supply with no ``max_step``. A
-measurement that writes no shared supply is one call and takes no record.
+with no record, a record of another measurement, stepping or view, and one
+whose two setpoints per supply are no longer what the supply holds and what
+the first step would write, within its settle bound; preview anew. Both calls
+refuse a shared supply with no ``max_step``. A measurement that writes no
+shared supply is one call and takes no record.
 
 Correct the tune or the chromaticity
 ====================================
 
 A correction is computed first and written second, so the operator sees every
-number before a setpoint moves, and the approval covers exactly those numbers:
+number before a setpoint moves, and the approval covers those numbers:
 
 #. Ask the agent for the correction, for example "Correct the tune to 0.25,
    0.20." For the chromaticity, the agent first measures it with

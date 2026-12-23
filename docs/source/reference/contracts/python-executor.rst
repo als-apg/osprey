@@ -156,17 +156,22 @@ half its own ``max_step``, the move from the value it holds now included. The
 first step moves supplies that hold another split of their strengths to
 pyAML's; that move past a bound, or a shared supply with no ``max_step``,
 refuses the measurement before any write. A run that completes, stops or
-fails writes every setpoint of such a magnet back to the value it held (a
-killed run leaves each where it stopped), and ``resplit`` lists each one the
-first step moved as ``{address, device, before, after}``.
+fails writes every setpoint of such a magnet back to the value it held, each
+one tried whatever the others did and an interrupt held until all were;
+``not_restored`` maps each one that could not be written to what failed, and
+a completed measurement is kept. A killed run leaves each where it stopped.
+``resplit`` lists each one the first step moved as
+``{address, device, before, after}``.
 
 A measurement that writes shared supplies runs on a preview record
 (``record``, from ``pyaml_measure_preview`` below). The approval prompt lists
 each shared supply as ``before -> after``, the setpoint it holds and the one
-the first step's split gives it. The call is refused, before any write, with
-a record of another kind, model or view, one that does not list the shared
-supplies the run writes, and one whose ``before`` a supply no longer holds
-within its settle bound (its ``tolerance``, else on the simulator its
+the first step's split gives it, with the channel's unit where it states one.
+The call is refused, before any write, with a record of another kind, model,
+modulation, ``by``, corrector list or view, one that does not list the shared
+supplies the run writes, and one whose ``before`` a supply no longer holds or
+whose ``after`` is not what the run itself computes for the first step, each
+within the supply's settle bound (its ``tolerance``, else on the simulator its
 readback's motion band; with neither, the connector's comparison rule).
 A strength, ``max_step`` or write that is not a
 finite number, or a ``max_step`` not above zero, refuses the measurement before
@@ -199,7 +204,12 @@ is where the run left it), and
 for a stopped run each step not measured, keyed as the steps are, or the kind
 when none is left, mapped to the first line of what stopped the run, or ``null`` when
 nothing raised (see
-:doc:`partial-answers`); a killed run's failure names ``written_channels``. A
+:doc:`partial-answers`). A run that reaches the execution timeout is
+interrupted as a cancelled one is and answers as a stopped run with
+``timed_out: true``; one killed 30 seconds later, or killed otherwise, fails
+naming ``written_channels`` and, on a preview record,
+``shared_supplies_before``: each shared supply with the setpoint the record
+says it held. A
 refusal means no setpoint moved; a completed run whose result cannot be read
 answers ``execution_error`` with the saved measurement named in
 ``details.data_file``, never a refusal.
@@ -228,6 +238,9 @@ no preview. The result is the record and its name, ``record``:
      - The measurement and the model.
    * - ``view_sha256``
      - The digest of the pyAML view the preview was computed on.
+   * - ``modulation``, ``by``, ``correctors``
+     - The stepping asked for, as resolved; ``correctors`` is ``null`` for
+       every corrector.
    * - ``deltas``
      - The step of each magnet or group, by its name in the view.
    * - ``supplies``

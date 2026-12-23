@@ -258,7 +258,10 @@ def _preview_supplies(record: str | None, args: MeasureArgs) -> list[dict[str, A
         return None
     stored = load_record(record, preview=True)
     again = "Run pyaml_measure_preview with the arguments of this call and pass its record."
-    for key, asked in (("kind", args.kind), ("model", args.model)):
+    from osprey.mcp_server.python_executor.tools.pyaml_measure_preview import request_of
+
+    asked_for = {"kind": args.kind, "model": args.model, **request_of(args)}
+    for key, asked in asked_for.items():
         if stored[key] != asked:
             _refuse(f"preview record {record} is of {key} {stored[key]}, not {asked}", again)
     if stored["view_sha256"] != args.view_sha256:
@@ -301,7 +304,11 @@ def _description(args: MeasureArgs) -> str:
 
 
 def _raise_unparsed(
-    exec_result: Any, error: MeasureResultError, kind: str, folder: Path | None
+    exec_result: Any,
+    error: MeasureResultError,
+    kind: str,
+    folder: Path | None,
+    supplies: list[dict[str, Any]] | None = None,
 ) -> NoReturn:
     """Raise the envelope for a run that left no usable result line.
 
@@ -310,7 +317,8 @@ def _raise_unparsed(
     the envelope names that file and never reads as a refusal. A failed run
     could not list its setpoints, so its envelope names the channels it
     attempted (``written_channels``) and says it does not know which were
-    written back.
+    written back; for a run on a preview record it also names each shared
+    supply with the setpoint the record says it held (``shared_supplies_before``).
     """
     from osprey.mcp_server.python_executor.tools._response_builder import (
         SUBSYSTEM,
@@ -332,8 +340,17 @@ def _raise_unparsed(
         )
     written = list(exec_result.written_channels)
     payload["written_channels"] = written
+    held = ""
+    if supplies:
+        # A killed run wrote nothing back; the record says where the shared supplies were.
+        payload["shared_supplies_before"] = [
+            {"address": row.get("address"), "before": row.get("before")} for row in supplies
+        ]
+        held = "\nBefore the run the shared supplies held: " + ", ".join(
+            f"{row.get('address')} {row.get('before')!r}" for row in supplies
+        )
     stderr = exec_result.stderr or ""
-    _raise_failure(exec_result, f"{_attempted(written)}\n{stderr}".rstrip(), payload)
+    _raise_failure(exec_result, f"{_attempted(written)}{held}\n{stderr}".rstrip(), payload)
     raise AssertionError("unreachable: _raise_failure always raises")
 
 
@@ -468,7 +485,10 @@ async def pyaml_measure(
         where the run left it), ``resplit``, each shared supply of a matrix
         magnet the first step moved to pyAML's split as
         ``{address, device, before, after}`` (the run writes each back when
-        it ends), and ``missing``: ``{}`` for a
+        it completes, stops or fails), ``timed_out`` (``true``, only for a run the execution timeout
+        stopped), ``not_restored`` only when a supply
+        could not be written back (address to what failed), and ``missing``:
+        ``{}`` for a
         completed run; for a stopped run each device not measured,
         or the kind when none is left, mapped to the first line of what
         stopped the run, or ``null`` when nothing raised.
@@ -495,9 +515,8 @@ async def pyaml_measure(
         config_path=Path(config_dir) / _CONFIG_FILE,
         timeout=_timeout(config),
     )
-    script = build_measure_script(
-        _script(args, approved_view_sha256, record_supplies=_preview_supplies(record, args))
-    )
+    supplies = _preview_supplies(record, args)
+    script = build_measure_script(_script(args, approved_view_sha256, record_supplies=supplies))
 
     exec_result, _patterns = await run_gated_execution(
         tool=TOOL_NAME,
@@ -517,7 +536,7 @@ async def pyaml_measure(
             exec_result.stdout, args.kind, matrix=args.matrix, scalar=args.plan.get("scalar")
         )
     except MeasureResultError as error:
-        _raise_unparsed(exec_result, error, args.kind, exec_result.execution_folder)
+        _raise_unparsed(exec_result, error, args.kind, exec_result.execution_folder, supplies)
 
     if "refused" in result:
         make_error(
@@ -528,5 +547,10 @@ async def pyaml_measure(
         )
 
     labelled = label_result(result, measure_labels(args.render_root, args.model, args.config_path))
+    from osprey.mcp_server.python_executor.executor import FAILURE_KIND_TIMEOUT
+
+    if exec_result.failure_kind == FAILURE_KIND_TIMEOUT:
+        # Stopped by the execution timeout, not by a person: the same call would stop again.
+        labelled["timed_out"] = True
     _save_measurement(labelled, args, exec_result.execution_folder)
     return json.dumps(labelled)

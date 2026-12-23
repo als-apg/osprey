@@ -16,6 +16,9 @@ one kind, told by the caller whether the kind's result is a response matrix
   whose ``max_step`` bounded a step; a group adds ``delta_basis``; an RF step
   adds ``rf_span_hz`` and ``rf_limited_by``, the chromaticity monitor
   ``e_delta_used``;
+* ``not_restored``, only when a power converter of a combined-function magnet
+  could not be written back at the end of the run: its address mapped to the
+  first line of what failed;
 * ``resplit``, where the kind steps magnets: ``[address, before, after]`` of
   each power converter of a combined-function magnet the first step moved to
   pyAML's split of the magnet's strengths; the run writes each back at its end;
@@ -287,6 +290,11 @@ def parse_measure_result(
             result[name] = _number(line[name], name)
     if "resplit" in line:
         result["resplit"] = _resplit(line)
+    if "not_restored" in line:
+        failed = line["not_restored"]
+        if not isinstance(failed, dict):
+            raise MeasureResultError(f"'not_restored' is not an object: {failed!r}")
+        result["not_restored"] = {str(address): str(why) for address, why in failed.items()}
 
     if completed:
         if matrix:

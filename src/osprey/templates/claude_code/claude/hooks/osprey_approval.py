@@ -4520,6 +4520,9 @@ _PYAML_RECORD_NAME = re.compile(r"[0-9a-f]{64}")
 #: holds (``before``) and the one the first step's split gives it (``after``).
 _PYAML_PREVIEW_ROWS = "supplies"
 
+#: A unit the prompt shows as written: letters, digits and the signs units use.
+_PYAML_PLAIN_UNIT = re.compile(r"[A-Za-z0-9/%.^*-]{1,16}")
+
 
 def _correction_record(hook_input, name, rows="setpoints") -> dict:
     """The record stored under *name*, its bytes hashing to it.
@@ -4564,7 +4567,7 @@ def _correction_record(hook_input, name, rows="setpoints") -> dict:
 
 
 def _preview_rows(tool_input, hook_input, model, kind, digest, written) -> dict:
-    """``address -> (before, after)`` of the preview record a measurement names.
+    """``address -> (before, after, unit)`` of the preview record a measurement names.
 
     A measurement that writes shared supplies runs only on a preview record:
     the prompt shows the record's numbers, and the run starts only while each
@@ -4597,7 +4600,7 @@ def _preview_rows(tool_input, hook_input, model, kind, digest, written) -> dict:
             _PYAML_VIEW_AUDIT_REASON,
         )
     rows = {
-        str(row.get("address")): (row.get("before"), row.get("after"))
+        str(row.get("address")): (row.get("before"), row.get("after"), row.get("unit"))
         for row in record[_PYAML_PREVIEW_ROWS]
         if isinstance(row, dict)
     }
@@ -4705,15 +4708,21 @@ def _pyaml_measure_lines(tool_input, hook_input) -> tuple[list[str], str] | None
     for address in setpoints:
         line = f"  {_prompt_text(address)}"
         if address in resplit:
-            before, after = resplit[address]
-            line += f": {_prompt_text(before)} -> {_prompt_text(after)} (shared supply)"
+            before, after, unit = resplit[address]
+            shown = ""
+            if isinstance(unit, str) and unit:
+                # A unit of plain unit characters is shown bare; any other text quoted.
+                plain = _PYAML_PLAIN_UNIT.fullmatch(unit)
+                shown = f" {unit if plain else _prompt_text(unit)}"
+            line += f": {_prompt_text(before)} -> {_prompt_text(after)}{shown} (shared supply)"
         lines.append(line)
     if written:
         lines.append(f"Record: {tool_input.get('record')}")
         lines.append(
             "Shared supplies: the first step moves each from the setpoint it holds to "
-            "pyAML's split of its magnet's strengths, as shown, and steps from there; "
-            "the run writes each back when it ends."
+            "pyAML's split of its magnet's strengths, as shown, and steps from there. "
+            "The run writes each back when it completes, stops or fails; a killed run "
+            "leaves each where it stopped."
         )
     return lines, digest
 
