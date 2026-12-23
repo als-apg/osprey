@@ -46,7 +46,8 @@ class AlarmDetail(Record):
 class AlarmConfig(Record):
     """How a channel's alarm was configured when it was last edited, by *user*, *at* that time.
 
-    ``path`` is its place in the alarm tree.
+    ``path`` is its place in the alarm tree. ``disabled_until`` is when a disabled
+    alarm is to come back, as the alarm system words it: a local time with no zone.
     """
 
     at: Instant
@@ -54,6 +55,7 @@ class AlarmConfig(Record):
     path: str
     description: str
     enabled: bool
+    disabled_until: str | None = None
     latching: bool
     guidance: FrozenTuple[AlarmDetail] = ()
     displays: FrozenTuple[AlarmDetail] = ()
