@@ -1,0 +1,270 @@
+// @ts-check
+/**
+ * The ARIEL reader's screen-record sections:
+ *   npx vitest run tests/interfaces/ariel/screen-record.test.mjs
+ *
+ * One card per `screen_records` digest, in order, shown at once from the
+ * digest; the writes come from `/entries/{id}/screen-records/{n}` afterwards.
+ * An entry without a digest shows nothing and requests nothing.
+ */
+
+import { test, expect, describe, beforeEach, afterEach, vi } from 'vitest';
+
+vi.mock('../../../src/osprey/interfaces/ariel/static/js/api.js', async (importOriginal) => {
+  const actual = /** @type {any} */ (await importOriginal());
+  return {
+    ...actual,
+    api: { ...actual.api, get: vi.fn() },
+    entriesApi: { ...actual.entriesApi, get: vi.fn(), thread: vi.fn() },
+  };
+});
+
+import { api, entriesApi } from '../../../src/osprey/interfaces/ariel/static/js/api.js';
+import { formatTimestamp } from '../../../src/osprey/interfaces/ariel/static/js/components.js';
+import { showInReader } from '../../../src/osprey/interfaces/ariel/static/js/reader.js';
+import {
+  renderScreenRecord,
+  renderWrites,
+} from '../../../src/osprey/interfaces/ariel/static/js/screen-record.js';
+
+/**
+ * @param {number} n
+ * @param {any} [over]
+ * @returns {any}
+ */
+function digest(n, over = {}) {
+  return {
+    n,
+    version: 1,
+    attachment: 'att-1',
+    screen: { category: 'library', id: `screen-${n}`, rev: null, title: `Screen ${n}` },
+    target: { label: 'Simulator', binding: 'sim:1' },
+    origin: 'window',
+    valueSource: 'live',
+    capturedAt: '2026-12-01T10:20:30Z',
+    truncated: false,
+    channelsTruncated: false,
+    channels: ['A:SP'],
+    ...over,
+  };
+}
+
+/**
+ * @param {any} [over]
+ * @returns {any}
+ */
+function write(over = {}) {
+  return {
+    at: '2026-12-01T10:19:05Z',
+    channel: 'A:SP',
+    old: 1.5,
+    new: 2.5,
+    outcome: 'confirmed',
+    ...over,
+  };
+}
+
+/**
+ * @param {any} [metadata]
+ * @returns {any}
+ */
+function entry(metadata) {
+  return {
+    entry_id: 'e/1',
+    timestamp: '2026-01-01T00:00:00Z',
+    author: 'author',
+    source_system: 'sys',
+    raw_text: 'subject\nbody',
+    keywords: [],
+    attachments: [],
+    metadata,
+  };
+}
+
+/**
+ * @param {string} html
+ * @returns {HTMLElement}
+ */
+function dom(html) {
+  const el = document.createElement('div');
+  el.innerHTML = html;
+  return el;
+}
+
+/**
+ * @param {ParentNode} root
+ * @param {string} selector
+ * @returns {string[]}
+ */
+const texts = (root, selector) =>
+  [...root.querySelectorAll(selector)].map((el) => (el.textContent ?? '').trim());
+
+/** @param {any} over */
+const notices = (over) =>
+  texts(dom(renderScreenRecord(digest(1, over), 1)), '[data-record-notice]');
+
+/** @type {HTMLElement} */
+let container;
+
+/** @returns {HTMLElement[]} */
+const cards = () =>
+  [...container.querySelectorAll('[data-screen-record]')].map(
+    (el) => /** @type {HTMLElement} */ (el)
+  );
+
+beforeEach(() => {
+  document.body.innerHTML = '<div id="reader-body"></div>';
+  container = /** @type {HTMLElement} */ (document.getElementById('reader-body'));
+  vi.clearAllMocks();
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.mocked(entriesApi.thread).mockResolvedValue({ parent_id: null, parent: null, children: [] });
+});
+
+afterEach(() => {
+  vi.mocked(api.get).mockReset();
+  vi.restoreAllMocks();
+});
+
+describe('in the reader', () => {
+  test('an entry with one record shows its card and its writes', async () => {
+    vi.mocked(entriesApi.get).mockResolvedValue(entry({ screen_records: [digest(1)] }));
+    vi.mocked(api.get).mockResolvedValue({ writes: [write()], truncated: null });
+    await showInReader(container, 'e/1');
+
+    expect(cards()).toHaveLength(1);
+    const [card] = cards();
+    expect(texts(card, 'h4')).toEqual(['Screen record', 'Writes']);
+    expect(texts(card, '[data-record-title]')).toEqual(['Screen 1']);
+    expect(texts(card, '[data-record-target]')).toEqual(['Simulator']);
+    expect(texts(card, '[data-record-captured]')).toEqual([
+      formatTimestamp('2026-12-01T10:20:30Z'),
+    ]);
+    expect(texts(card, '[data-record-origin]')).toEqual(['Operator window']);
+    expect(texts(card, '[data-record-notice]')).toEqual([]);
+
+    await vi.waitFor(() => expect(card.querySelector('tbody tr')).not.toBeNull());
+    expect(texts(card, 'tbody td').slice(1)).toEqual(['A:SP', '1.5', '2.5', 'confirmed']);
+    expect(vi.mocked(api.get).mock.calls).toEqual([['/entries/e%2F1/screen-records/1']]);
+  });
+
+  test('an entry with two records shows two cards in order, each with its own writes', async () => {
+    const records = [digest(1), digest(2, { origin: 'headless' })];
+    vi.mocked(entriesApi.get).mockResolvedValue(entry({ screen_records: records }));
+    vi.mocked(api.get).mockImplementation(async (url) => ({
+      writes: String(url).endsWith('/1') ? [write({ channel: 'ONE:SP' })] : [],
+      truncated: null,
+    }));
+    await showInReader(container, 'e/1');
+
+    expect(texts(container, '[data-record-title]')).toEqual(['Screen 1', 'Screen 2']);
+    expect(cards().map((c) => texts(c, 'h4')[0])).toEqual([
+      'Screen record 1 of 2',
+      'Screen record 2 of 2',
+    ]);
+    expect(texts(container, '[data-record-origin]')).toEqual([
+      'Operator window',
+      'Headless render',
+    ]);
+
+    await vi.waitFor(() =>
+      expect(texts(cards()[1], '[data-record-writes]')).toEqual(['No writes recorded'])
+    );
+    expect(texts(cards()[0], 'tbody td')[1]).toBe('ONE:SP');
+  });
+
+  test('a record that fails to load keeps its card and does not stop the next one', async () => {
+    vi.mocked(entriesApi.get).mockResolvedValue(entry({ screen_records: [digest(1), digest(2)] }));
+    vi.mocked(api.get)
+      .mockRejectedValueOnce(new Error('HTTP 404'))
+      .mockResolvedValueOnce({ writes: [write()], truncated: null });
+    await showInReader(container, 'e/1');
+    await vi.waitFor(() => expect(cards()[1].querySelector('tbody tr')).not.toBeNull());
+    expect(texts(cards()[0], '[data-record-writes]')).toEqual(['Writes could not be loaded']);
+    expect(texts(cards()[0], '[data-record-title]')).toEqual(['Screen 1']);
+  });
+
+  test('leaving the entry stops loading its remaining records', async () => {
+    vi.mocked(entriesApi.get)
+      .mockResolvedValueOnce(entry({ screen_records: [digest(1), digest(2)] }))
+      .mockResolvedValueOnce(entry({}));
+    /** @type {(record: any) => void} */
+    let answer = () => {};
+    vi.mocked(api.get).mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    await showInReader(container, 'e/1');
+    await showInReader(container, 'e/2');
+    answer({ writes: [], truncated: null });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(api.get).toHaveBeenCalledTimes(1);
+    expect(cards()).toHaveLength(0);
+  });
+
+  test.each([undefined, null, {}, { screen_records: [] }])(
+    'an entry without a digest shows nothing (metadata %j)',
+    async (metadata) => {
+      vi.mocked(entriesApi.get).mockResolvedValue(entry(metadata));
+      await showInReader(container, 'e/1');
+      expect(container.querySelector('[data-reader-slot="screen-records"]')?.innerHTML).toBe('');
+      expect(api.get).not.toHaveBeenCalled();
+    }
+  );
+});
+
+describe('the card', () => {
+  test('shows one notice per limit of the record', () => {
+    expect(notices({})).toEqual([]);
+    expect(notices({ truncated: true })).toEqual(['Record cut to its size limit']);
+    expect(notices({ channelsTruncated: true })).toEqual(['Channel list cut to its size limit']);
+    expect(notices({ valueSource: 'mock' })).toEqual(['Values not live: mock']);
+    expect(notices({ valueSource: 'fixture' })).toEqual(['Values not live: fixture']);
+    expect(notices({ screen: { category: 'drafts', id: 'd', rev: null, title: 'D' } })).toEqual([
+      'Personal draft screen',
+    ]);
+  });
+
+  test('falls back to the screen id, and names a missing target', () => {
+    const screen = { category: 'library', id: 'the-id', rev: null, title: null };
+    const card = dom(renderScreenRecord(digest(1, { screen, target: null }), 1));
+    expect(texts(card, '[data-record-title]')).toEqual(['the-id']);
+    expect(texts(card, '[data-record-target]')).toEqual(['none']);
+  });
+
+  test('escapes what the screen and the channels are called', () => {
+    const evil = '<img src=x>';
+    const screen = { category: 'library', id: 'x', rev: null, title: evil };
+    const target = { label: evil, binding: null };
+    const card = dom(renderScreenRecord(digest(1, { screen, target }), 1));
+    const table = dom(renderWrites({ writes: [write({ channel: evil, old: evil, new: evil })] }));
+    expect(card.querySelector('img')).toBeNull();
+    expect(table.querySelector('img')).toBeNull();
+    expect(texts(card, '[data-record-title]')).toEqual([evil]);
+    expect(texts(table, 'td')[1]).toBe(evil);
+  });
+});
+
+describe('the writes', () => {
+  /** @param {any} over */
+  const cells = (over) => texts(dom(renderWrites({ writes: [write(over)] })), 'td').slice(2);
+
+  test('show old and new values of every kind, and the outcome', () => {
+    expect(cells({ old: null, new: 0 })).toEqual(['unknown', '0', 'confirmed']);
+    expect(cells({ old: true, new: false })).toEqual(['true', 'false', 'confirmed']);
+    expect(cells({ old: '', new: 'ON', outcome: 'target_changed' })).toEqual([
+      '""',
+      'ON',
+      'target changed',
+    ]);
+    expect(cells({ old: [1, 2], new: Array(20).fill(3), outcome: 'refused' })).toEqual([
+      '[1, 2]',
+      '[3, 3, 3, 3, 3, 3, 3, 3, …] (20 values)',
+      'refused',
+    ]);
+  });
+
+  test('say how many older writes the record no longer holds', () => {
+    const some = dom(renderWrites({ writes: [write()], truncated: { droppedWrites: 7 } }));
+    expect(texts(some, '[data-writes-dropped]')).toEqual(['Older writes not kept: 7']);
+    expect(some.querySelectorAll('tbody tr')).toHaveLength(1);
+    const none = dom(renderWrites({ writes: [], truncated: { droppedWrites: 7 } }));
+    expect(none.textContent).toBe('Older writes not kept: 7');
+  });
+});

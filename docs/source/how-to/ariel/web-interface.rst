@@ -18,6 +18,8 @@ selected entry. Below the mailboxes the rail counts the list's entries per
 author, source, tag, declared facet field and enhancement, with a day
 histogram; click a value or a day to filter by it. The search box also takes
 ``author:bob``, ``author:"a b"`` or ``date:2026-10`` (or a full day), and
+``channel:NAME`` for the entries whose logged screens show that channel (its
+full name, in the exact letter case).
 **Load more** at the end of the list fetches the next page. Drag the rail's edge to resize it; released narrow, it snaps
 to an icon strip. Below 640 px the list and reader stack and the reader gets a
 Back button. The status button in the header opens the Status drawer, which
@@ -41,7 +43,8 @@ stacked) spans the panel. **Follow up** in the reader opens it
 prefilled from the entry and links the new entry to it; the reader lists an
 entry's parent and follow-ups. **Drafts** holds the drafts agents stage, shared
 across the deployment and expiring after an hour; open one in the sheet,
-**Discard** deletes it, Submit uses it up. The sheet autosaves to this browser
+**Discard** deletes it, Submit uses it up. A CANOPY screen you log opens as a
+draft too (:ref:`canopy-log-screen`). The sheet autosaves to this browser
 only, never credentials or attachments, and keeps it when closed until Submit
 or Discard. The footer line says where Submit goes: this Logbook only, or the
 facility logbook (and whether it needs credentials).

@@ -4,7 +4,7 @@ description: "{{ agent_description("logbook-search") }}"
 summary: Searches the electronic logbook for operational entries
 {% if claude_code_model_spec is defined and claude_code_model_spec %}model: {{ claude_code_model_spec.agent_model("logbook-search") }}
 {% endif %}maxTurns: 30
-tools: mcp__ariel__keyword_search, mcp__ariel__semantic_search, mcp__ariel__hybrid_search, mcp__ariel__browse, mcp__ariel__filter_options, mcp__ariel__entry_get, mcp__ariel__capabilities, {% if ariel_attachment_view %}mcp__ariel__attachment_view, {% endif %}mcp__osprey_workspace__facility_description, mcp__osprey_workspace__submit_response
+tools: mcp__ariel__keyword_search, mcp__ariel__semantic_search, mcp__ariel__hybrid_search, mcp__ariel__browse, mcp__ariel__filter_options, mcp__ariel__entry_get, mcp__ariel__entry_screen_record, mcp__ariel__capabilities, {% if ariel_attachment_view %}mcp__ariel__attachment_view, {% endif %}mcp__osprey_workspace__facility_description, mcp__osprey_workspace__submit_response
 disallowedTools: Bash, Read, Write, Edit, Glob, Grep, WebFetch, WebSearch, NotebookEdit, Task, Skill, Agent
 ---
 {%- endif %}
