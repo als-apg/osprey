@@ -17,14 +17,18 @@ import pytest
 import yaml
 from click.testing import CliRunner
 
-from osprey.cli.build_cmd import build
 from osprey.cli.build_profile_archiver import _expand_dotted
-from osprey.cli.build_profile_resolve import resolve_build_profile
-from osprey.cli.init_cmd import init
+from osprey.cli.build_profile_resolve import resolve_build_document, resolve_build_profile
+from osprey.cli.main import cli
 from osprey.services.channel_directory.resolve import resolve_section
 from osprey_connectors.workspace import BUILD_DIR_NAME
-from tests._builds import BuiltProject
-from tests.fixtures.lifecycle_repo import preserved_environ
+from tests._builds import BuiltProject, init_project
+from tests.cli._lifecycle_build import invoke_build
+from tests.fixtures.lifecycle_repo import (
+    EXEMPLAR_DIRNAME,
+    build_exemplar_repo,
+    preserved_environ,
+)
 
 SERVER = "channel-directory"
 SECTION = {
@@ -33,19 +37,10 @@ SECTION = {
 }
 
 
-def _init_and_build(parent: Path, name: str, *init_args: str, profile: str | None = None) -> Path:
-    """``osprey init <name> --preset demo`` under *parent*, then its build; the render dir.
-
-    *profile*, when given, replaces the materialized ``profile.yml`` before the build.
-    """
-    repo = parent / name
-    with pytest.MonkeyPatch.context() as patch, preserved_environ():
-        patch.chdir(parent)
-        made = CliRunner().invoke(init, [name, "--preset", "demo", "--no-git", *init_args])
-        assert made.exit_code == 0, made.output
-        if profile is not None:
-            (repo / "profile.yml").write_text(profile, encoding="utf-8")
-        result = CliRunner().invoke(build, ["--repo", str(repo), "--skip-deps", "--skip-lifecycle"])
+def _build(repo: Path) -> Path:
+    """Build *repo*; the render dir."""
+    with preserved_environ():
+        result = invoke_build(repo)
     assert result.exit_code == 0, result.output
     return repo / BUILD_DIR_NAME
 
@@ -83,7 +78,10 @@ def test_the_demo_build_renders_the_section_and_the_server(built_demo: BuiltProj
 
 
 def test_connector_epics_still_builds_with_the_section(tmp_path: Path) -> None:
-    render = _init_and_build(tmp_path, "demo", "--set", "connector=epics")
+    repo = build_exemplar_repo(tmp_path / EXEMPLAR_DIRNAME)
+    switched = CliRunner().invoke(cli, ["set", "--repo", str(repo), "connector=epics"])
+    assert switched.exit_code == 0, switched.output
+    render = _build(repo)
 
     config = _config(render)
     assert config["control_system"]["type"] == "epics"
@@ -91,11 +89,28 @@ def test_connector_epics_still_builds_with_the_section(tmp_path: Path) -> None:
     assert SERVER in _servers(render)
 
 
-def test_a_child_turns_the_nested_section_off_with_null(tmp_path: Path) -> None:
-    child = (
-        "name: Narrowed\nproject_name: demo\nextends: demo\nconfig:\n  channel_directory: null\n"
+def test_a_child_of_the_preset_turns_the_nested_section_off_with_null(tmp_path: Path) -> None:
+    child = tmp_path / "profile.yml"
+    child.write_text(
+        "name: Narrowed\nproject_name: demo\nextends: demo\nconfig:\n  channel_directory: null\n",
+        encoding="utf-8",
     )
-    render = _init_and_build(tmp_path, "demo", profile=child)
 
-    assert resolve_section(_config(render)) is None
-    assert SERVER not in _servers(render)
+    profile = resolve_build_document(child, None, ()).profile
+
+    config = _expand_dotted(profile.config)
+    assert config["channel_directory"] is None
+    assert resolve_section(config) is None
+
+
+@pytest.mark.parametrize("off", [False, True], ids=["stated", "null"])
+def test_a_build_renders_the_server_only_with_the_section_on(tmp_path: Path, off: bool) -> None:
+    repo = init_project(tmp_path, "hello-world", "small")
+    profile = repo / "profile.yml"
+    document = yaml.safe_load(profile.read_text(encoding="utf-8"))
+    document["config"]["channel_directory"] = None if off else SECTION
+    profile.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
+    render = _build(repo)
+
+    assert (resolve_section(_config(render)) is None) is off
+    assert (SERVER not in _servers(render)) is off

@@ -165,7 +165,13 @@ TEST_MIRRORS: tuple[tuple[str, str], ...] = (
 )
 
 #: The test directories of the ``rest-a`` shard.
-_REST_A = ("tests/facility", "tests/deployment")
+_REST_A = (
+    "tests/facility",
+    "tests/deployment",
+    "tests/scripts",
+    "tests/apps",
+    "tests/build_pipeline",
+)
 
 #: The test directories of the ``rest-c`` shard. None of them uses a session
 #: container another shard uses (agent_record's ClickHouse is its own; the
@@ -174,7 +180,6 @@ _REST_A = ("tests/facility", "tests/deployment")
 _REST_C = (
     "tests/interfaces",
     "tests/mcp_server",
-    "tests/scripts",
     "tests/hooks",
     "tests/agent_record",
     "tests/infrastructure",

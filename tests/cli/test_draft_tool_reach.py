@@ -1,12 +1,14 @@
 """Where the settings-draft tool reaches: every container render, and no host render.
 
-Each preset is made and built twice, host pinned as the person-layer golden
-pins it: once as shipped, and once with the tool's allow row withheld from every
-render. The two trees then differ only in each image render's
-``.claude/settings.json`` (and the manifest digest of that file), each by the one
-allow row, so a host render is byte-identical and nothing else of the build
-moves. The tool gets no ask row and no deny entry anywhere, and joins neither the
-deployment-edit doors nor the protected set; ``setup_patch`` keeps both.
+Two small deployments, ``hello-world`` and the two-person fixture over it, are made
+and built twice, host pinned as the person-layer golden pins it: once as shipped,
+and once with the tool's allow row withheld from every render. The two trees then
+differ only in each image render's ``.claude/settings.json`` (and the manifest
+digest of that file), each by the one allow row, so a host render is
+byte-identical and nothing else of the build moves. Where the row lands is also
+read off the demo preset. The tool gets no ask row and no deny entry anywhere,
+and joins neither the deployment-edit doors nor the protected set;
+``setup_patch`` keeps both.
 """
 
 from __future__ import annotations
@@ -18,13 +20,14 @@ import pytest
 
 from osprey.registry import mcp as registry_mcp
 from osprey.registry.mcp import OptionalTool
-from tests.cli.test_person_layer_baseline import make_deployment, tree_digests
+from tests._builds import BuiltProject
+from tests.cli.test_person_layer_baseline import FIXTURE, make_deployment, tree_digests
 
 pytestmark = pytest.mark.slow
 
 TOOL = "draft_setting_change"
 ROW = f"mcp__osprey_workspace__{TOOL}"
-PRESETS = ("hello-world", "demo")
+DEPLOYMENTS = ("hello-world", FIXTURE)
 
 
 def _settings(repo: Path) -> dict[str, dict]:
@@ -42,38 +45,54 @@ def _is_image(path: str) -> bool:
     return path.startswith(".image/")
 
 
-@pytest.fixture(scope="module", params=PRESETS)
+@pytest.fixture(scope="module", params=DEPLOYMENTS)
 def built(request, tmp_path_factory) -> tuple[Path, Path]:
-    """The preset built as shipped, and built with the tool's row withheld."""
-    preset = request.param
-    shipped = make_deployment(tmp_path_factory.mktemp(f"reach-{preset}"), preset)
+    """The deployment built as shipped, and built with the tool's row withheld."""
+    deployment = request.param
+    shipped = make_deployment(tmp_path_factory.mktemp(f"reach-{deployment}"), deployment)
     workspace = registry_mcp.FRAMEWORK_SERVERS["osprey_workspace"]
     with pytest.MonkeyPatch.context() as patch:
         patch.setitem(workspace.optional_tools, TOOL, OptionalTool("no-such-ctx-key"))
-        withheld = make_deployment(tmp_path_factory.mktemp(f"reach-{preset}-off"), preset)
+        withheld = make_deployment(tmp_path_factory.mktemp(f"reach-{deployment}-off"), deployment)
     return shipped, withheld
 
 
-def test_every_container_render_allows_the_tool_and_never_denies_or_asks(built):
-    shipped, _ = built
+def _assert_every_container_render_allows_the_tool(shipped: Path) -> None:
     renders = _settings(shipped)
     images = [path for path in renders if _is_image(path)]
-    assert images, "the preset renders no image"
+    assert images, "the deployment renders no image"
     for path in images:
         permissions = renders[path]["permissions"]
-        assert ROW in permissions["allow"], path
+        assert permissions["allow"].count(ROW) == 1, path
         assert ROW not in permissions.get("deny", []), path
         assert ROW not in permissions.get("ask", []), path
 
 
-def test_a_host_render_has_neither_row(built):
-    shipped, _ = built
+def _assert_no_host_render_has_the_row(shipped: Path) -> None:
     for path, settings in _settings(shipped).items():
         if _is_image(path):
             continue
         permissions = settings["permissions"]
         for kind in ("allow", "ask", "deny"):
             assert ROW not in permissions.get(kind, []), (path, kind)
+
+
+def test_every_container_render_allows_the_tool_and_never_denies_or_asks(built):
+    _assert_every_container_render_allows_the_tool(built[0])
+
+
+def test_a_host_render_has_neither_row(built):
+    _assert_no_host_render_has_the_row(built[0])
+
+
+def test_every_demo_container_render_allows_the_tool_and_never_denies_or_asks(
+    built_demo: BuiltProject,
+):
+    _assert_every_container_render_allows_the_tool(built_demo.repo)
+
+
+def test_a_demo_host_render_has_neither_row(built_demo: BuiltProject):
+    _assert_no_host_render_has_the_row(built_demo.repo)
 
 
 def test_the_build_moves_only_by_the_one_allow_row(built):

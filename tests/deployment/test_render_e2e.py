@@ -17,8 +17,8 @@ editing one is drift and the drift gate refuses the next start until a rebuild.
 Without that fold, a superseded delta would keep shipping into its render's
 image forever, because nothing but a build replaces a render.
 
-These are slow by unit-test standards — every test here builds the exemplar for
-real — and that is the point: nothing is stubbed except the clock the operator
+These are slow by unit-test standards — every test here reads a real build of the
+exemplar — and that is the point: nothing is stubbed except the clock the operator
 would have spent. No container runtime is touched. The renders are
 ``--skip-deps`` file writes, and image builds are a later step this module never
 reaches.
@@ -108,6 +108,53 @@ def built_repo(_pristine_build) -> Path:
     shutil.rmtree(repo, ignore_errors=True)
     shutil.copytree(pristine, repo, symlinks=True)
     return repo
+
+
+#: The render :func:`rebuilt` removes by hand, its delta unedited.
+REMOVED = "admin"
+
+#: The tier :func:`rebuilt` retires.
+RETIRED = "readwrite"
+
+
+def _edit_readonly_delta(repo: Path) -> None:
+    delta = repo / TIERS_DIRNAME / "readonly.yml"
+    anchor = "control_system.writes: never"
+    original = delta.read_text(encoding="utf-8")
+    assert original.count(anchor) == 1, "the edit must land, or the drift check is never asked"
+    delta.write_text(original.replace(anchor, f"{anchor}\n  web.theme: dark"), encoding="utf-8")
+
+
+@pytest.fixture(scope="module")
+def rebuilt(_pristine_build, tmp_path_factory) -> Path:
+    """The deployment after one rebuild over three changes, copied out to be read.
+
+    One render removed by hand, one delta edited and one tier retired: each
+    change is to a render of its own, so what the rebuild made of it is read
+    off that render alone. ``tests/cli/test_build_swap.py`` rebuilds a source
+    nothing changed.
+    """
+    repo, pristine = _pristine_build
+    shutil.rmtree(repo, ignore_errors=True)
+    shutil.copytree(pristine, repo, symlinks=True)
+
+    shutil.rmtree(_render_project(repo, REMOVED))
+    _edit_readonly_delta(repo)
+    # Retiring a tier is its file and the roster's references to it together:
+    # a reference to a tier with no file is refused by the build.
+    assert _render_project(repo, RETIRED).is_dir()
+    (repo / TIERS_DIRNAME / f"{RETIRED}.yml").unlink()
+    profile_path = repo / PROFILE_FILENAME
+    profile = yaml.safe_load(profile_path.read_text(encoding="utf-8"))
+    for user in profile["config"]["modules.web_terminals"]["users"]:
+        if user.get("tier") == RETIRED:
+            user["tier"] = "readonly"
+    profile_path.write_text(yaml.safe_dump(profile, sort_keys=False), encoding="utf-8")
+    _run_build(repo)
+
+    copied = tmp_path_factory.mktemp("rebuilt") / EXEMPLAR_DIRNAME
+    shutil.copytree(repo, copied, symlinks=True)
+    return copied
 
 
 def test_a_real_build_stamps_the_deployments_manifest_inside_build(built_repo):
@@ -248,17 +295,12 @@ def test_a_start_refuses_a_missing_render_and_names_the_build(built_repo, monkey
     assert not removed.exists()
 
 
-def test_a_rebuild_restores_the_render_a_start_would_not(built_repo, monkeypatch):
+def test_a_rebuild_restores_the_render_a_start_would_not(rebuilt, monkeypatch):
     """The other end of the refusal: the remedy it names actually works."""
-    monkeypatch.chdir(built_repo)
-    removed = _render_project(built_repo, "readonly")
-    shutil.rmtree(removed)
-
-    _run_build(built_repo)
-
-    assert removed.is_dir()
-    config = rendered_config(built_repo)
-    verify_renders(config, _resolved_users(config), repo_root=built_repo)
+    assert _render_project(rebuilt, REMOVED).is_dir()
+    monkeypatch.chdir(rebuilt)
+    config = rendered_config(rebuilt)
+    verify_renders(config, _resolved_users(config), repo_root=rebuilt)
 
 
 def test_editing_a_layer_delta_is_drift_the_next_start_refuses(built_repo):
@@ -272,14 +314,7 @@ def test_editing_a_layer_delta_is_drift_the_next_start_refuses(built_repo):
     """
     assert check_drift(built_repo).state is DriftState.CLEAN
 
-    delta = built_repo / TIERS_DIRNAME / "readonly.yml"
-    anchor = "control_system.writes: never"
-    original = delta.read_text(encoding="utf-8")
-    assert original.count(anchor) == 1, "the edit must land, or the drift check is never asked"
-    delta.write_text(
-        original.replace(anchor, f"{anchor}\n  web.theme: dark"),
-        encoding="utf-8",
-    )
+    _edit_readonly_delta(built_repo)
 
     report = check_drift(built_repo)
 
@@ -287,12 +322,12 @@ def test_editing_a_layer_delta_is_drift_the_next_start_refuses(built_repo):
     assert report.refuses
     assert "osprey build" in report.remedy
 
-    _run_build(built_repo)
 
-    assert check_drift(built_repo).state is DriftState.CLEAN
-    # And the rebuild is what carried the edit into the render.
+def test_a_rebuild_carries_the_edited_delta_into_the_render(rebuilt):
+    """The rebuild the refusal asks for clears the drift and puts the edit into force."""
+    assert check_drift(rebuilt).state is DriftState.CLEAN
     rendered = yaml.safe_load(
-        (_render_project(built_repo, "readonly") / "config.yml").read_text(encoding="utf-8")
+        (_render_project(rebuilt, "readonly") / "config.yml").read_text(encoding="utf-8")
     )
     assert rendered["web"]["theme"] == "dark"
 
@@ -336,7 +371,7 @@ def test_a_render_that_will_not_resolve_leaves_the_previous_build_untouched(buil
     assert not (built_repo / "build" / ".tmp").exists()
 
 
-def test_a_deleted_delta_leaves_no_ghost_render_behind(built_repo):
+def test_a_deleted_delta_leaves_no_ghost_render_behind(rebuilt):
     """``build/`` is derived in full, so a render that no longer has a delta
     must not survive as a directory the next deploy could still mount.
 
@@ -344,23 +379,9 @@ def test_a_deleted_delta_leaves_no_ghost_render_behind(built_repo):
     would keep passing the start's presence check, so a render removed from the
     source zone would go on shipping its stale image indefinitely.
     """
-    ghost = _render_project(built_repo, "readwrite")
-    assert ghost.is_dir()
-
-    # Retiring a tier is its file and the roster's references to it together:
-    # a reference to a tier with no file is refused by the build.
-    (built_repo / TIERS_DIRNAME / "readwrite.yml").unlink()
-    profile_path = built_repo / PROFILE_FILENAME
-    profile = yaml.safe_load(profile_path.read_text(encoding="utf-8"))
-    for user in profile["config"]["modules.web_terminals"]["users"]:
-        if user.get("tier") == "readwrite":
-            user["tier"] = "readonly"
-    profile_path.write_text(yaml.safe_dump(profile, sort_keys=False), encoding="utf-8")
-    _run_build(built_repo)
-
-    assert not ghost.exists()
+    assert not _render_project(rebuilt, RETIRED).exists()
     # The render that still has a delta is untouched by the other's removal.
-    assert _render_project(built_repo, "readonly").is_dir()
+    assert _render_project(rebuilt, "readonly").is_dir()
 
 
 def test_a_catalog_entry_whose_delta_was_deleted_is_not_told_to_rewrite_itself(

@@ -1,9 +1,9 @@
 """Fixture renders for the settings page's server model, built once per run.
 
-Two deployments are built for real with the demo build helpers, once per run
-and shared by every worker: the ``demo`` preset (its deployment render and its
-``admin`` login render) and the checked-in two-person ``person_layer``
-deployment with one person file for ``alice`` (one approval choice set to
+Two deployments are built for real, once per run and shared by every worker: a
+copy of the run's stock ``demo`` build (its deployment render and its ``admin``
+login render) and the checked-in two-person ``person_layer`` deployment with
+one person file for ``alice`` (one approval choice set to
 ``skip``, one skill her access level does not carry). Each render the tests read
 is copied out of its repo, and the repo is then deleted, so every test here
 reads a render whose source tree is absent. Each worker reads its own copy.
@@ -29,11 +29,12 @@ from __future__ import annotations
 import json
 import shutil
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 import pytest
 
-from tests._builds import _built_once, init_project, run_build
+from tests._builds import BuiltProject, _built_once, copy_build, run_build
 from tests.fixtures.settings_walk import Walk, build_walk, walk_rows
 
 #: The person, the choice and the skill of the person fixture.
@@ -96,15 +97,14 @@ def _copy_render(render: Path, destination: Path, project: str) -> Path:
     return destination
 
 
-def _built_renders(builds: Path) -> tuple[dict[str, Path], tuple[Path, ...]]:
-    """Build both deployments under *builds*, copy out the renders, delete the repos.
+def _built_renders(stock_demo: Path, builds: Path) -> tuple[dict[str, Path], tuple[Path, ...]]:
+    """Copy out the renders of a copy of *stock_demo* and of the person deployment, both deleted after.
 
     Returns:
         The renders by name, and the repos they were built in.
     """
     renders = builds / "renders"
-    demo = init_project(builds, "demo", "demo")
-    _build(demo)
+    demo = copy_build(stock_demo, builds)
     built = {
         "regular": _copy_render(demo / "build", renders / "regular", "demo"),
         "admin": _copy_render(demo / "build" / "demo-admin", renders / "admin", "demo"),
@@ -129,10 +129,15 @@ def _built_renders(builds: Path) -> tuple[dict[str, Path], tuple[Path, ...]]:
 
 
 @pytest.fixture(scope="session")
-def fixture_renders(tmp_path_factory: pytest.TempPathFactory) -> FixtureRenders:
+def fixture_renders(
+    tmp_path_factory: pytest.TempPathFactory, built_demo: BuiltProject
+) -> FixtureRenders:
     """Every fixture render, built once per run, its source tree deleted, copied for this worker."""
     built, repos = _built_once(
-        tmp_path_factory, "settings-page-builds", "settings-page-renders.pickle", _built_renders
+        tmp_path_factory,
+        "settings-page-builds",
+        "settings-page-renders.pickle",
+        partial(_built_renders, built_demo.repo),
     )
     renders = tmp_path_factory.mktemp("settings-page-renders")
     own = {

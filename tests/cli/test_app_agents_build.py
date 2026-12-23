@@ -37,7 +37,7 @@ KNOB: dict[str, Any] = with_contract(
             "read": ["knob_read"],
             "approval": [{"tool": "knob_write", "prompt": "Write the knob"}],
         },
-        "agents": ["knob-helper"],
+        "agents": ["knob-helper", "knob-guide"],
     }
 )
 
@@ -57,38 +57,46 @@ AGENT_MD = (
     "You read the knob for {{ facility_name }} and explain it.\n"
 )
 
+GUIDE_MD = AGENT_MD.replace("knob-helper", "knob-guide")
+
 NOTE = (
     "- **knob-helper** — For questions about the knob, delegate to knob-helper; "
     "do not call `knob_read` yourself."
 )
 
+#: The helper's model as the host profile pins it, and as the readwrite login does.
 PINNED = "claude-haiku-4-5"
+LOGIN_PINNED = "claude-opus-4-8"
 
 # Every login but the quiet one shows the application.
 SHOWN = ["host", "tier:readwrite", "tier:readonly", "tier:admin", "tier:asker"]
 
 
-def _knob_repo(root: Path, *config_lines: str, build: bool = True) -> Path:
+def _knob_repo(root: Path, *, build: bool = True) -> Path:
     repo = build_exemplar_repo(root / EXEMPLAR_DIRNAME)
     app_dir = repo / "apps" / "knob"
     (app_dir / "agents").mkdir(parents=True)
     (app_dir / "app.yml").write_text(yaml.safe_dump(KNOB, sort_keys=False), encoding="utf-8")
     (app_dir / "agents" / "knob-helper.md").write_text(AGENT_MD, encoding="utf-8")
+    (app_dir / "agents" / "knob-guide.md").write_text(GUIDE_MD, encoding="utf-8")
     with (repo / "profile.yml").open("a", encoding="utf-8") as profile:
         profile.write("\n" + yaml.safe_dump({"apps": {"knob": {"shown": SHOWN}}}, sort_keys=False))
-    if config_lines:
-        profile_path = repo / "profile.yml"
-        text = profile_path.read_text(encoding="utf-8")
-        inserted = "".join(f"  {line}\n" for line in config_lines)
-        profile_path.write_text(
-            text.replace("\nconfig:\n", "\nconfig:\n" + inserted, 1), encoding="utf-8"
-        )
     (repo / "tiers" / "quiet.yml").write_text(
         "name: Quiet\nconfig:\n  control_system.writes: asked\n", encoding="utf-8"
     )
     (repo / "tiers" / "asker.yml").write_text(
         "name: Asker\nconfig:\n  control_system.writes: asked\n", encoding="utf-8"
     )
+    for name, model in (("profile.yml", PINNED), ("tiers/readwrite.yml", LOGIN_PINNED)):
+        document = repo / name
+        text = document.read_text(encoding="utf-8")
+        assert text.count("\nconfig:\n") == 1
+        document.write_text(
+            text.replace(
+                "\nconfig:\n", f"\nconfig:\n  claude_code.agent_models.knob-helper: {model}\n"
+            ),
+            encoding="utf-8",
+        )
     if build:
         result = invoke_build(repo)
         assert result.exit_code == 0, result.output
@@ -97,14 +105,8 @@ def _knob_repo(root: Path, *config_lines: str, build: bool = True) -> Path:
 
 @pytest.fixture(scope="module")
 def agents_repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The exemplar with the application, built once; two profiles pin the helper's model."""
     return _knob_repo(tmp_path_factory.mktemp("agents"))
-
-
-@pytest.fixture(scope="module")
-def pinned_repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    return _knob_repo(
-        tmp_path_factory.mktemp("pinned"), f"claude_code.agent_models.knob-helper: {PINNED}"
-    )
 
 
 #: The renders that show the application: the root login, and a login file.
@@ -162,12 +164,14 @@ def test_a_login_that_hides_the_application_carries_none_of_its_agents(agents_re
     assert "Task(knob-helper)" not in _allowed(render)
 
 
-def test_the_agent_runs_the_main_model_unless_pinned(agents_repo: Path, pinned_repo: Path) -> None:
-    unpinned = _model_line(_render(agents_repo, None) / ".claude" / "agents" / "knob-helper.md")
-    pinned = _model_line(_render(pinned_repo, None) / ".claude" / "agents" / "knob-helper.md")
+def test_the_agent_runs_the_main_model_unless_pinned(agents_repo: Path) -> None:
+    def model(login: str | None, agent: str) -> str:
+        return _model_line(_render(agents_repo, login) / ".claude" / "agents" / f"{agent}.md")
 
-    assert unpinned != f"model: {PINNED}"
-    assert pinned == f"model: {PINNED}"
+    assert model(None, "knob-helper") == f"model: {PINNED}"
+    assert model("asker", "knob-helper") == f"model: {PINNED}"
+    assert model("readwrite", "knob-helper") == f"model: {LOGIN_PINNED}"
+    assert model(None, "knob-guide") not in (f"model: {PINNED}", f"model: {LOGIN_PINNED}")
 
 
 def test_an_agent_name_the_render_already_has_is_refused(tmp_path: Path) -> None:

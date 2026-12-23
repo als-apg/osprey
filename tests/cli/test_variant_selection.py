@@ -2,9 +2,9 @@
 
 Covers the four resolution outcomes (`.env.variant` absent, named-and-resolved,
 named-with-no-variants-in-repo, named-unknown), the non-fatal git-tracked probe
-and its three answers (tracked, untracked, could not check), and the two containment properties the design rests on: the setting file is not
-a member of the env chain, and the `.gitignore` `osprey init` authors already
-covers it.
+and its three answers (tracked, untracked, could not check), and the two
+containment properties the design rests on: the setting file is not a member of
+the env chain, and the `.gitignore` `osprey init` authors already covers it.
 
 `TestBuildIntegration` is the other half: the same repo, built twice with two
 different settings, must produce the two renders the overlays describe — which
@@ -17,12 +17,13 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
+import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 import yaml
-from click.testing import CliRunner
+from click.testing import CliRunner, Result
 
 from osprey.cli import variant_selection as variant_selection_module
 from osprey.cli.build_profile import compute_profile_hash, resolve_build_document
@@ -46,8 +47,14 @@ from osprey.deployment.staleness import DriftState, check_drift, profile_fingerp
 from osprey.utils.workspace import TIERS_DIRNAME
 from osprey_connectors.dotenv import ENV_CHAIN_FILENAMES
 from osprey_connectors.errors import BuildProfileError
+from tests._builds import Restorable, strip_machine
 from tests._scoped_stdlib import no_child_process, scoped
 from tests.cli._lifecycle_build import invoke_build_in, rendered_config, stub_build
+from tests.fixtures.lifecycle_repo import (
+    EXEMPLAR_DIRNAME,
+    build_exemplar_repo,
+    preserved_environ,
+)
 
 #: How long git is given to answer the tracked probe here. The probe's own
 #: ceiling is sized for one build on an idle host; under the parallel sweep a
@@ -367,6 +374,7 @@ class TestContainment:
 
 #: Two overlays that differ in one visible key each, so a render can be told
 #: apart from the other by reading `build/config.yml` alone.
+#: The second also adds a service, which only the deployment may carry.
 TESTSTAND_OVERLAY = """\
 config:
   system.timezone: America/Los_Angeles
@@ -377,6 +385,9 @@ CONTROL_ROOM_OVERLAY = """\
 config:
   system.timezone: Etc/UTC
   web.theme: light
+services:
+  archive_extra:
+    template: osprey.archive
 """
 
 
@@ -393,24 +404,60 @@ def _write_variant(repo: Path, name: str, body: str) -> None:
 class TestBuildIntegration:
     """``osprey build`` renders what THIS host's setting selects."""
 
+    @staticmethod
+    def _select(repo: Path, host: str) -> Result:
+        """Build *repo* with *host* selected."""
+        write_setting(repo, f"{VARIANT_SETTING_KEY}={host}\n")
+        with preserved_environ():
+            built = invoke_build_in(repo)
+        assert built.exit_code == 0, built.output
+        return built
+
+    @pytest.fixture(scope="class")
+    def _built_for_teststand(self, tmp_path_factory: pytest.TempPathFactory) -> Restorable:
+        """The exemplar repo with two host variants, built once with ``teststand`` selected.
+
+        It holds no machine: an overlay lays over the profile, never over that.
+        """
+
+        def make(parent: Path) -> tuple[Path, Result]:
+            repo = build_exemplar_repo(parent / EXEMPLAR_DIRNAME)
+            strip_machine(repo)
+            _write_variant(repo, "teststand", TESTSTAND_OVERLAY)
+            _write_variant(repo, "control-room", CONTROL_ROOM_OVERLAY)
+            return repo, self._select(repo, "teststand")
+
+        return Restorable(tmp_path_factory.mktemp("variants"), make)
+
+    @pytest.fixture(scope="class")
+    def _built_for_control_room(
+        self, _built_for_teststand: Restorable, tmp_path_factory: pytest.TempPathFactory
+    ) -> Restorable:
+        """A copy of the ``teststand`` build, built again with ``control-room`` selected."""
+
+        def make(parent: Path) -> tuple[Path, Result]:
+            repo = parent / EXEMPLAR_DIRNAME
+            shutil.copytree(_built_for_teststand.restore(), repo, symlinks=True)
+            return repo, self._select(repo, "control-room")
+
+        return Restorable(tmp_path_factory.mktemp("variants"), make)
+
     @pytest.fixture
-    def variant_repo(self, lifecycle_repo: Path) -> Path:
-        """The exemplar repo, given two host variants to choose between."""
-        _write_variant(lifecycle_repo, "teststand", TESTSTAND_OVERLAY)
-        _write_variant(lifecycle_repo, "control-room", CONTROL_ROOM_OVERLAY)
-        return lifecycle_repo
+    def variant_repo(self, _built_for_teststand: Restorable) -> Path:
+        """That build, put back as it was made for each test."""
+        return _built_for_teststand.restore()
 
-    def test_two_settings_from_one_repo_produce_the_two_renders(self, variant_repo: Path) -> None:
+    @pytest.fixture
+    def control_room_repo(self, _built_for_control_room: Restorable) -> Path:
+        """The same repo, built over that with ``control-room`` selected."""
+        return _built_for_control_room.restore()
+
+    def test_two_settings_from_one_repo_produce_the_two_renders(
+        self, variant_repo: Path, control_room_repo: Path
+    ) -> None:
         """The feature, end to end: same source, two hosts, two builds."""
-        write_setting(variant_repo, f"{VARIANT_SETTING_KEY}=teststand\n")
-        first = invoke_build_in(variant_repo)
-        assert first.exit_code == 0, first.output
         teststand = rendered_config(variant_repo)
-
-        write_setting(variant_repo, f"{VARIANT_SETTING_KEY}=control-room\n")
-        second = invoke_build_in(variant_repo)
-        assert second.exit_code == 0, second.output
-        control_room = rendered_config(variant_repo)
+        control_room = rendered_config(control_room_repo)
 
         assert teststand["system"]["timezone"] == "America/Los_Angeles"
         assert teststand["web"]["theme"] == "dark"
@@ -419,6 +466,8 @@ class TestBuildIntegration:
 
     def test_no_setting_builds_the_tracked_profile(self, variant_repo: Path) -> None:
         """Variants in the repo change nothing until a host selects one."""
+        variant_setting_path(variant_repo).unlink()
+
         result = invoke_build_in(variant_repo)
 
         assert result.exit_code == 0, result.output
@@ -432,28 +481,22 @@ class TestBuildIntegration:
         ``control_system.type`` is the un-named key here — the overlay says
         nothing about it, so it stays whatever the tracked profile baselined,
         which for the exemplar is the live stand-in."""
-        write_setting(variant_repo, f"{VARIANT_SETTING_KEY}=teststand\n")
-
-        assert invoke_build_in(variant_repo).exit_code == 0
-
         config = rendered_config(variant_repo)
         assert config["control_system"]["type"] == "virtual_accelerator"
         assert config["project_name"] == variant_repo.name
 
-    def test_the_selected_variant_is_named_in_the_build_output(self, variant_repo: Path) -> None:
+    def test_the_selected_variant_is_named_in_the_build_output(
+        self, _built_for_teststand: Restorable
+    ) -> None:
         """An operator reading a render must be told which host shape it is."""
-        write_setting(variant_repo, f"{VARIANT_SETTING_KEY}=teststand\n")
+        _built_for_teststand.restore()
 
-        result = invoke_build_in(variant_repo)
-
-        assert result.exit_code == 0, result.output
-        assert "teststand" in result.output
+        assert "host variant teststand" in _built_for_teststand.made.output
 
     def test_an_unknown_variant_stops_the_build(
         self, variant_repo: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         """And leaves the previous ``build/`` alone, like every other refusal."""
-        assert invoke_build_in(variant_repo).exit_code == 0
         before = rendered_config(variant_repo)
 
         write_setting(variant_repo, f"{VARIANT_SETTING_KEY}=staging\n")
@@ -476,9 +519,6 @@ class TestBuildIntegration:
         not a stubbed one, must read CLEAN right after it is written and stale
         as soon as the overlay it rendered from moves.
         """
-        write_setting(variant_repo, f"{VARIANT_SETTING_KEY}=teststand\n")
-        assert invoke_build_in(variant_repo).exit_code == 0
-
         assert check_drift(variant_repo).state is DriftState.CLEAN
 
         _write_variant(
@@ -491,9 +531,6 @@ class TestBuildIntegration:
 
     def test_switching_hosts_makes_the_existing_build_stale(self, variant_repo: Path) -> None:
         """Otherwise ``osprey up`` starts the other host's render without a word."""
-        write_setting(variant_repo, f"{VARIANT_SETTING_KEY}=teststand\n")
-        assert invoke_build_in(variant_repo).exit_code == 0
-
         write_setting(variant_repo, f"{VARIANT_SETTING_KEY}=control-room\n")
 
         assert check_drift(variant_repo).state is DriftState.DRIFT
@@ -507,16 +544,12 @@ class TestBuildIntegration:
         renders = sorted((variant_repo / TIERS_DIRNAME).glob("*.yml"))
         if not renders:
             pytest.skip("the exemplar repo carries no layers")
-        write_setting(variant_repo, f"{VARIANT_SETTING_KEY}=teststand\n")
-
-        assert invoke_build_in(variant_repo).exit_code == 0
-
         rendered = variant_repo / "build" / f"{variant_repo.name}-{renders[0].stem}"
         config = yaml.safe_load((rendered / "config.yml").read_text(encoding="utf-8"))
         assert config["system"]["timezone"] == "America/Los_Angeles"
 
     def test_a_variant_that_adds_a_service_overlays_the_deployment_not_the_layers(
-        self, variant_repo: Path
+        self, control_room_repo: Path
     ) -> None:
         """A variant's ``services:`` is the deployment's, never a login's.
 
@@ -525,21 +558,15 @@ class TestBuildIntegration:
         own. Before, the overlay was merged into each layer FILE, and every
         login was refused for a ``services:`` key it never spelled.
         """
-        layers = sorted((variant_repo / TIERS_DIRNAME).glob("*.yml"))
+        layers = sorted((control_room_repo / TIERS_DIRNAME).glob("*.yml"))
         assert layers, "the exemplar repo carries logins"
-        _write_variant(variant_repo, "armed", SERVICE_OVERLAY)
-        write_setting(variant_repo, f"{VARIANT_SETTING_KEY}=armed\n")
-
-        result = invoke_build_in(variant_repo)
-
-        assert result.exit_code == 0, result.output
         # The deployment runs the variant's service ...
-        assert "archive_extra" in (variant_repo / "build" / "config.yml").read_text()
+        assert "archive_extra" in (control_room_repo / "build" / "config.yml").read_text()
         for layer in layers:
-            rendered = variant_repo / "build" / f"{variant_repo.name}-{layer.stem}"
+            rendered = control_room_repo / "build" / f"{control_room_repo.name}-{layer.stem}"
             text = (rendered / "config.yml").read_text(encoding="utf-8")
             # ... each render sees the variant through its root ...
-            assert yaml.safe_load(text)["system"]["timezone"] == "America/Los_Angeles", layer.name
+            assert yaml.safe_load(text)["system"]["timezone"] == "Etc/UTC", layer.name
             # ... and stays attached: the variant's service is not its own.
             assert "archive_extra" not in text, layer.name
 

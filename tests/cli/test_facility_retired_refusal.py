@@ -45,13 +45,20 @@ def _facility(repo: Path) -> Path:
 
 @pytest.fixture(scope="module")
 def initialised(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """A demo deployment with one file and one directory at their retired paths.
+    """A hello-world deployment with one file and one directory at their retired paths.
 
     Its profile carries a ``pre_build`` step that leaves a marker outside the
     deployment, so a test can tell whether the hook ran.
     """
-    repo = init_project(tmp_path_factory.mktemp("retired"), "demo", PROJECT)
+    repo = init_project(tmp_path_factory.mktemp("retired"), "hello-world", PROJECT)
     facility = _facility(repo)
+    simulation = {
+        source_tree.path(RETIRED_FILE): "- name: CHAIN\n  engine: texture\n",
+        f"{source_tree.path(RETIRED_DIR)}/quiet.yaml": "{}\n",
+    }
+    for relative, text in simulation.items():
+        (facility / relative).parent.mkdir(parents=True, exist_ok=True)
+        (facility / relative).write_text(text, encoding="utf-8")
     for slot in (RETIRED_FILE, RETIRED_DIR):
         current = facility / source_tree.path(slot)
         shutil.move(str(current), facility / current.name)
@@ -148,9 +155,9 @@ def test_import_relations_refuses(repo: Path, tmp_path: Path) -> None:
 
 
 def test_scaffold_pull_refuses_whatever_is_pulled(repo: Path) -> None:
-    # A pull that would otherwise write: one knowledge index is missing.
+    # A pull that would otherwise write: the deployment has no knowledge pages.
     index = _facility(repo) / source_tree.path("knowledge") / "index.md"
-    index.unlink()
+    assert not index.exists()
     _assert_refused(
         repo,
         [

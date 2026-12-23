@@ -29,6 +29,7 @@ from osprey.cli.build_profile_emit import (
 )
 from osprey.cli.build_profile_schema import EnvConfig
 from osprey.cli.init_cmd import init
+from tests._builds import strip_machine
 from tests.cli._lifecycle_build import invoke_build, rendered_config
 from tests.fixtures.lifecycle_repo import lay_preset_applications
 
@@ -369,26 +370,36 @@ def _init_with_edits(runner: CliRunner, tmp_path: Path, *pairs: str):
     return target, result
 
 
-def test_fragment_web_panel_reaches_the_built_config(runner: CliRunner, tmp_path: Path) -> None:
+@pytest.fixture(scope="module")
+def fragments_repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Demo with both fragments stated, then built.
+
+    It holds no machine: neither fragment reads one.
+    """
+    repo, result = _init_with_edits(
+        CliRunner(),
+        tmp_path_factory.mktemp("fragments"),
+        _web_panels_edit("elog"),
+        f"config.web.panels.elog.url={_ELOG_URL}",
+        "config.web.panels.elog.label=ELOG",
+        "config.web.panels.elog.path=/",
+        "env.required=[MY_TOKEN]",
+    )
+    assert result.exit_code == 0, result.output
+    strip_machine(repo)
+
+    built = invoke_build(repo)
+    assert built.exit_code == 0, built.output
+    return repo
+
+
+def test_fragment_web_panel_reaches_the_built_config(fragments_repo: Path) -> None:
     """The panel the annotation teaches has to arrive in build/config.yml.
 
     Resolving is not the claim the example makes — it says the facility gets a
     tab pointed at its own address, and only the rendered config can show that.
     """
-    repo, result = _init_with_edits(
-        runner,
-        tmp_path,
-        _web_panels_edit("elog"),
-        f"config.web.panels.elog.url={_ELOG_URL}",
-        "config.web.panels.elog.label=ELOG",
-        "config.web.panels.elog.path=/",
-    )
-    assert result.exit_code == 0, result.output
-
-    built = invoke_build(repo)
-    assert built.exit_code == 0, built.output
-
-    config = rendered_config(repo)
+    config = rendered_config(fragments_repo)
     assert config["web"]["panels"]["elog"]["url"] == _ELOG_URL
 
 
@@ -405,10 +416,6 @@ def test_fragment_web_panel_list_alone_is_refused(runner: CliRunner, tmp_path: P
     assert "no 'web.panels.elog.url' config override" in result.output
 
 
-def test_fragment_env_required_reaches_the_env_example(runner: CliRunner, tmp_path: Path) -> None:
+def test_fragment_env_required_reaches_the_env_example(fragments_repo: Path) -> None:
     """A required variable is only documented once it is in .env.example."""
-    repo, result = _init_with_edits(runner, tmp_path, "env.required=[MY_TOKEN]")
-    assert result.exit_code == 0, result.output
-
-    assert "MY_TOKEN" in (repo / ".env.example").read_text()
-    assert invoke_build(repo).exit_code == 0
+    assert "MY_TOKEN" in (fragments_repo / ".env.example").read_text()
