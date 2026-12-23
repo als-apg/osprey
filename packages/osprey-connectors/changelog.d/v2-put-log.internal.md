@@ -1,0 +1,1 @@
+The caPutLog put log is read by `osprey_connectors.v2.caputlog`, and the V1 backend calls it. A log time that states no zone is no longer sorted or filtered as if it were UTC: the row is kept and comes last, as for any other time that cannot be placed.
