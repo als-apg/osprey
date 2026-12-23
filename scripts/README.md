@@ -158,7 +158,9 @@ and deletes the fragment files.
 # --worktree judges staged, unstaged and untracked files too
 uv run python scripts/changelog_fragments.py check --base origin/main
 
-# The release fold — run once while cutting a release
+# The release fold — run once while cutting a release, after
+# dependency_changes.py has written the release's dependency fragment
+uv run python scripts/dependency_changes.py
 uv run python scripts/changelog_fragments.py apply
 ```
 
