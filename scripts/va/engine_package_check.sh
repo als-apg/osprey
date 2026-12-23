@@ -228,14 +228,16 @@ host_py() {
     }
 }
 
-# osprey in the deployment, its whole output kept in $1 (a log path).
+# osprey in the deployment, its whole output kept in $1 (a log path), its time printed.
 osprey_in_deploy() {
     local log="$1"
     shift
+    local started=${SECONDS}
     set +e
     (cd "${DEPLOY}" && "${OSPREY_BIN}" "$@") >"${log}" 2>&1
     local rc=$?
     set -e
+    echo "-- $(basename "${log}" .log): osprey $1 took $((SECONDS - started)) s"
     return "${rc}"
 }
 
