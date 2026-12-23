@@ -18,6 +18,8 @@ selected entry. Below the mailboxes the rail counts the list's entries per
 author, source, tag, declared facet field and enhancement, with a day
 histogram; click a value or a day to filter by it. The search box also takes
 ``author:bob``, ``author:"a b"`` or ``date:2026-10`` (or a full day), and
+``channel:NAME`` for the entries whose logged screens show that channel (its
+full name, in the exact letter case).
 **Load more** at the end of the list fetches the next page. Drag the rail's edge to resize it; released narrow, it snaps
 to an icon strip. Below 640 px the list and reader stack and the reader gets a
 Back button. The status button in the header opens the Status drawer, which

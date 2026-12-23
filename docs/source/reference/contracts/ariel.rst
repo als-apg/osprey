@@ -55,7 +55,9 @@ OSPREY agent selects the appropriate tool based on the user's query.
        ``ariel.database.readonly_uri`` is unset; see
        :ref:`config-ariel-database-readonly-uri`)
    * - ``browse``
-     - Browse entries with pagination and filters
+     - Browse entries with pagination and filters; ``channel`` keeps the
+       entries with a screen record that lists that channel (full name,
+       case-sensitive)
    * - ``filter_options``
      - Get distinct values for a filterable field (authors or source systems)
    * - ``status``
@@ -547,7 +549,10 @@ The web interface discovers its search modes and tunable parameters dynamically 
          within a dimension, AND across, exact match ignoring case. The
          dimensions are ``author``, ``source_system``, ``tags``, each entry field
          declared ``facet: true``, and ``enhancement`` (enabled enhancement
-         modules); ``capabilities.filter_dimensions`` lists them. On
+         modules); ``capabilities.filter_dimensions`` lists them. The key
+         ``channel`` is no dimension: it takes full channel names, matches them
+         case-sensitively, and keeps the entries with a screen record that lists
+         one of them. On
          ``/api/search`` the filter is ANDed with the legacy author, source and
          date fields. ``/api/entries`` pages by an opaque ``cursor``: each page
          returns ``next_cursor``, null on the last; ``page`` keeps offset paging
@@ -566,8 +571,9 @@ The web interface discovers its search modes and tunable parameters dynamically 
          enabled module also gets a ``state`` of ``pending``, ``stale``,
          ``failed``, ``complete`` or ``n/a``. ``view=row`` returns list rows
          instead (:class:`~osprey.interfaces.ariel.api.schemas.RowResponse`):
-         no ``raw_text``, a ``snippet``, the entry's ``facets`` values and its
-         ``enhancements`` states.
+         no ``raw_text``, a ``snippet``, the entry's ``facets`` values, its
+         ``enhancements`` states, and ``record_count`` and ``channel_count``, both
+         0 for an entry without screen records.
 
          ``GET /health`` at the root level is the one route the sign-in gate leaves open. It
          reports ``status`` (``healthy`` or ``degraded``), a fixed ``message``, ``config_status``,
