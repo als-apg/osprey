@@ -122,6 +122,7 @@ _CASES = (
     _Case("login-throttle", _LOGIN, "forget_after_s: 300"),
     _Case("login-published-password", _LOGIN, "password: alice"),
     _Case("index-landing-notices", _MULTI_USER, "web/landing/working-safely.md"),
+    _Case("index-signed-in", _MULTI_USER, "description: accelerator physicist, injector lead"),
     _Case(
         "index-history-scope",
         _MULTI_USER,

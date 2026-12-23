@@ -62,6 +62,7 @@ from osprey.interfaces.web_terminal.operator_session import (
 from osprey.interfaces.web_terminal.routes.watchdog import session_is_live
 from osprey.interfaces.web_terminal.session_discovery import SessionDiscovery
 from osprey.interfaces.web_terminal.session_key import is_posture_key
+from osprey.interfaces.web_terminal.signed_in import signed_in_env
 from osprey_connectors import control_context, posture_store
 from osprey_connectors.identity import acting_identity
 from osprey_connectors.posture_env import is_readonly_run
@@ -452,6 +453,9 @@ def _build_extra_env(
         extra_env["OSPREY_TELEMETRY_SESSION_ID"] = telemetry_session_id
         extra_env["OSPREY_TELEMETRY_SESSION_START"] = datetime.now(UTC).isoformat()
     add_panel_token(extra_env, get_web_credentials(websocket.app).panel_token)
+    # On a shared login, the roster person this socket's sign-in names, for
+    # the panels-context hook to tell the agent. Any other login stamps nothing.
+    extra_env.update(signed_in_env(websocket.headers))
 
     # The posture ANCHORS — never the posture itself. Keyed on the pool key:
     # ``terminal_ws`` computes ``current_key = claude_session_id or
@@ -3305,6 +3309,7 @@ async def operator_ws(websocket: WebSocket):
             session_key=operator_key,
             app=websocket.app,
             posture_source=POSTURE_SOURCE_SPAWN,
+            headers=websocket.headers,
         )
         session = await registry.create_session(operator_key, cwd=cwd, env=env)
     except Exception as exc:

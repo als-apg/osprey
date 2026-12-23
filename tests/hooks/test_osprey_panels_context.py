@@ -674,6 +674,8 @@ def no_person(monkeypatch):
     """Run outside any web terminal's identity, whatever shell runs the suite."""
     monkeypatch.delenv("OSPREY_TERMINAL_PERSON", raising=False)
     monkeypatch.delenv("OSPREY_TERMINAL_USER", raising=False)
+    monkeypatch.delenv("OSPREY_TERMINAL_DESCRIPTION", raising=False)
+    monkeypatch.delenv("OSPREY_SIGNED_IN", raising=False)
 
 
 @pytest.mark.usefixtures("no_person")
@@ -745,3 +747,101 @@ def test_main_shared_card_session_gets_no_user_line(monkeypatch, capsys):
 
     assert panels.main() == 0
     assert capsys.readouterr().out == ""
+
+
+# ---------------------------------------------------------------------------
+# The roster description, and who started a session on a shared login
+# ---------------------------------------------------------------------------
+
+
+_ALICE = {"name": "alice", "display_name": "Alice Example", "description": "accelerator physicist"}
+_OPS = {"name": "ops", "display_name": "Operations"}
+
+
+@pytest.mark.parametrize(
+    ("env", "line"),
+    [
+        pytest.param(
+            {
+                "OSPREY_TERMINAL_USER": "alice",
+                "OSPREY_TERMINAL_PERSON": "Alice Example",
+                "OSPREY_TERMINAL_DESCRIPTION": "accelerator physicist",
+            },
+            "User: Alice Example (alice), accelerator physicist.",
+            id="named",
+        ),
+        pytest.param(
+            {
+                "OSPREY_TERMINAL_USER": "bob",
+                "OSPREY_TERMINAL_PERSON": "bob",
+                "OSPREY_TERMINAL_DESCRIPTION": " injector\n lead ",
+            },
+            "User: bob, injector lead.",
+            id="no-display-name-folded",
+        ),
+        pytest.param(
+            {"OSPREY_TERMINAL_USER": "alice", "OSPREY_TERMINAL_DESCRIPTION": "physicist"},
+            None,
+            id="description-without-person",
+        ),
+    ],
+)
+def test_own_login_line_ends_with_the_description(env, line):
+    assert panels._build_user_line(env) == line
+
+
+def test_a_long_description_is_cut():
+    env = {"OSPREY_TERMINAL_PERSON": "bob", "OSPREY_TERMINAL_DESCRIPTION": "x" * 500}
+
+    assert panels._build_user_line(env) == f"User: bob, {'x' * 200}."
+
+
+@pytest.mark.parametrize(
+    ("value", "line"),
+    [
+        pytest.param(
+            {"login": _OPS, "person": _ALICE},
+            "User: Alice Example (alice), accelerator physicist, who started this session "
+            "on the shared login Operations (ops).",
+            id="known",
+        ),
+        pytest.param(
+            {"login": {"name": "ops"}, "person": {"name": "bob"}},
+            "User: bob, who started this session on the shared login ops.",
+            id="bare-names",
+        ),
+        pytest.param(
+            {"login": _OPS, "person": None},
+            "User: not known from the roster; this session runs on the shared login "
+            "Operations (ops).",
+            id="not-known",
+        ),
+    ],
+)
+def test_shared_login_line_names_who_started_the_session(value, line):
+    assert panels._build_user_line({"OSPREY_SIGNED_IN": json.dumps(value)}) == line
+
+
+@pytest.mark.parametrize(
+    "raw",
+    ["not json", "[]", json.dumps({"person": _ALICE}), json.dumps({"login": {}, "person": None})],
+    ids=["malformed", "not-an-object", "no-login", "empty-login"],
+)
+def test_an_unusable_stamp_says_nothing(raw):
+    assert panels._build_user_line({"OSPREY_SIGNED_IN": raw}) is None
+
+
+@pytest.mark.usefixtures("no_person")
+def test_main_names_who_started_a_shared_login_session(monkeypatch, capsys):
+    monkeypatch.setenv("OSPREY_TERMINAL_USER", "ops")
+    monkeypatch.setenv("OSPREY_SIGNED_IN", json.dumps({"login": _OPS, "person": _ALICE}))
+    _stub_urlopen(monkeypatch, raises=ConnectionRefusedError("down"))
+    _stub_stdin(monkeypatch, {"session_id": "sess-1"})
+
+    assert panels.main() == 0
+
+    context = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"]
+    assert context == (
+        "User: Alice Example (alice), accelerator physicist, who started this session "
+        "on the shared login Operations (ops)."
+    )
