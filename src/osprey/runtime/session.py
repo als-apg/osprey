@@ -359,13 +359,20 @@ def served_target() -> str | None:
     the fallback a session takes without one. For a process that is not a
     session and has to name the target the sessions beside it are on. ``None``
     when the record says the login has no control target: a session opened now
-    serves nothing, and nothing is offered for the default target instead.
+    serves nothing, and nothing is offered for the default target instead. The
+    same holds before the first owner has written a record, for a login whose
+    own targets leave that fallback out.
     """
+    from osprey.mcp_server.control_system.login_start import login_targets
+
     record = _read_record()
     if record is not None:
         target: str | None = record.target
         return target
-    return _fallback_target(_control_system_section())
+    section = _control_system_section()
+    fallback = _fallback_target(section)
+    own = login_targets({"control_system": section})
+    return None if own is not None and fallback not in own else fallback
 
 
 #: What names the sessions a process writes for: a zero-argument callable read
