@@ -20,15 +20,23 @@ _SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
 def _load(name: str):
     spec = importlib.util.spec_from_file_location(name, _SCRIPTS / f"{name}.py")
     assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    # A dataclass resolves its annotations through sys.modules.
-    sys.modules.setdefault(name, module)
-    spec.loader.exec_module(module)
-    return module
+    return spec, importlib.util.module_from_spec(spec)
 
 
-dc = _load("dependency_changes")
-cf = _load("changelog_fragments")
+_spec, dc = _load("dependency_changes")
+_spec.loader.exec_module(dc)
+
+
+@pytest.fixture(scope="module")
+def cf():
+    """The changelog script, registered while it loads: its dataclasses resolve
+    their annotations through sys.modules."""
+    spec, module = _load("changelog_fragments")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setitem(sys.modules, spec.name, module)
+        spec.loader.exec_module(module)
+        yield module
+
 
 TAG = "v2026.11.1"
 JS = "src/osprey/apps/js_check/package.json"
@@ -163,7 +171,7 @@ def test_nothing_moved_gives_no_fragment() -> None:
     assert dc.fragment_body(TAG, same, same) is None
 
 
-def test_the_body_is_a_fragment_the_fold_accepts(tmp_path: Path) -> None:
+def test_the_body_is_a_fragment_the_fold_accepts(tmp_path: Path, cf) -> None:
     old = _texts(_pyproject(["rich>=15"]), _lock(rich="15.0.0"), {"eslint": "10.14.0"})
     new = _texts(_pyproject(["rich>=15"]), _lock(rich="15.1.0"), {"eslint": "10.15.0"})
     path = tmp_path / dc.FRAGMENT.name
@@ -175,7 +183,7 @@ def test_the_body_is_a_fragment_the_fold_accepts(tmp_path: Path) -> None:
     assert "  - `rich` 15.0.0 → 15.1.0" in bullet
 
 
-def test_every_manifest_the_gate_exempts_is_one_this_script_reads() -> None:
+def test_every_manifest_the_gate_exempts_is_one_this_script_reads(cf) -> None:
     assert set(cf.RELEASE_LISTED) == {*dc.NPM_MANIFESTS, *dc.NPM_LOCKS}
 
 
