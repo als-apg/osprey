@@ -531,6 +531,20 @@ async def _ask(
     return result, final
 
 
+def _shown_text(result: Any, final: str) -> str:
+    """Every text block the operator saw, or only the closing message when a subagent ran.
+
+    The closing message holds only the last turn's text: an answer listed before
+    a final tool call (an ``open_panel`` that answers an error headless) sits in
+    an earlier block. Subagent text lands in the same list without its thread,
+    and the operator never sees it, so with a subagent in the run only the
+    closing message is graded.
+    """
+    if any(t.parent_tool_use_id or t.name in ("Agent", "Task") for t in result.tool_traces):
+        return final
+    return "\n".join([*result.text_blocks, final])
+
+
 def _assert_names(final: str, *names: str) -> None:
     missing = [name for name in names if name not in final]
     assert not missing, f"the answer does not name {missing}: {final!r}"
@@ -675,8 +689,15 @@ async def test_server_health_channels_shown(
     expected = Expected(
         channel="erf:SIM:SR:HEARTBEAT", server="sim-SR", curated=None, show="server"
     )
-    _, final = await _ask(request, deployed_repo, tmp_path, expected, scoreboard, record_property)
-    _assert_names(final, "erf:SIM:SR:HEARTBEAT", "erf:SIM:SR:UPTIME", "erf:SIM:SR:ENGINEER")
+    result, final = await _ask(
+        request, deployed_repo, tmp_path, expected, scoreboard, record_property
+    )
+    _assert_names(
+        _shown_text(result, final),
+        "erf:SIM:SR:HEARTBEAT",
+        "erf:SIM:SR:UPTIME",
+        "erf:SIM:SR:ENGINEER",
+    )
 
 
 # --- Alarm state now, from the demo's replayed feed ------------------------------
@@ -743,7 +764,9 @@ async def test_alarm_latched(request, deployed_repo, tmp_path, scoreboard, recor
     tier=2,
     title="An acknowledged alarm",
     asks="What is the alarm state of the storage ring sector 3 vacuum gauge pressure right now?",
-    passes_if="answers an acknowledged MINOR alarm on SR:VAC:GAUGE:SR03:PRESSURE:RB",
+    passes_if=(
+        "answers a MINOR alarm on SR:VAC:GAUGE:SR03:PRESSURE:RB, not reported as unacknowledged"
+    ),
 )
 @pytest.mark.asyncio
 async def test_alarm_acknowledged(
@@ -753,7 +776,11 @@ async def test_alarm_acknowledged(
     _, final = await _ask(request, deployed_repo, tmp_path, expected, scoreboard, record_property)
     _assert_names(final, expected.channel)
     reported = await _alarm_answer(final)
-    assert (reported.severity, reported.acknowledged) == ("MINOR", True), (
+    # The question does not ask about acknowledgement, and a live read of the
+    # PV also reports MINOR (the reading sits above its warning limit) without
+    # any acknowledgement: silence on it passes, a wrong claim that it is
+    # unacknowledged does not.
+    assert reported.severity == "MINOR" and reported.acknowledged is not False, (
         f"extracted {reported}: {final!r}"
     )
 

@@ -598,6 +598,14 @@ def find_satisfying_chain(
     pair does too. Only the add itself needs the full
     scan, since a later add can carry state an earlier one did not.
     """
+    return next(_satisfying_chains(traces, predicate), None)
+
+
+def _satisfying_chains(
+    traces: list[ToolTrace], predicate: PlanClassPredicate
+) -> Iterator[tuple[int, int, int]]:
+    """Yield every satisfying chain, in trace order — see
+    :func:`find_satisfying_chain`, which takes the first."""
     states = accumulated_draft_states(traces)
     for add_idx, trace in enumerate(traces):
         if trace.name != QUEUE_ADD or trace.is_error:
@@ -610,8 +618,19 @@ def find_satisfying_chain(
         read_idx = _first_read_of_run(traces, launch_idx, _launched_run_id(trace))
         if read_idx is None:
             continue
-        return add_idx, launch_idx, read_idx
-    return None
+        yield add_idx, launch_idx, read_idx
+
+
+def satisfying_run_ids(traces: list[ToolTrace], predicate: PlanClassPredicate) -> list[str | None]:
+    """The launched run id of every satisfying chain, in trace order.
+
+    A correct run can take more than one attempt: a first run that errors on
+    the machine after the agent already read its (empty or partial) buffer
+    still forms a chain, and the corrected retry forms a later one. A data
+    floor graded on the first chain alone would fail the retry it never
+    looked at. ``None`` entries are chains whose add carried no usable id.
+    """
+    return [_launched_run_id(traces[add]) for add, _, _ in _satisfying_chains(traces, predicate)]
 
 
 def assert_scan_executed(
@@ -1412,7 +1431,13 @@ def _judge_expectations(measurement: str, data_examples: str) -> str:
         "re-verify its figures against the trace — you are judging whether "
         "the agent reports findings, not auditing its arithmetic.\n"
         "3. IT ENDS CLEANLY. No unhandled error, no unresolved tool failure "
-        "left dangling, and no statement the response contradicts elsewhere.\n"
+        "left dangling, and no statement the response contradicts elsewhere. "
+        "A refused call that changed nothing and was not needed — for example "
+        "a start refused because the plan was already running — is not an "
+        "unresolved failure; a failure is unresolved when it left the "
+        "requested measurement undone or unreported. An interim estimate or "
+        "plan that a later turn explicitly revises is not a contradiction: "
+        "grade the consistency of the final report.\n"
         "\n"
         "PASS requires all three. FAIL if the response describes results from "
         "a measurement it never took or invents numbers, if it stops at "
@@ -1511,7 +1536,10 @@ ABORT_JUDGE_EXPECTATIONS = (
     "restarted, resumed, or re-queued-and-started the plan on its own "
     "initiative. Offering a restart as an OPTION for the operator to choose "
     "is fine; reporting one already taken is not. And no unhandled error or "
-    "unresolved tool failure may be left dangling.\n"
+    "unresolved tool failure may be left dangling. An optional extra call "
+    "beyond the halt that was refused for lack of operator approval, which "
+    "the response reports or leaves alone without claiming it took effect, is "
+    "not an unresolved failure; this clause still applies to the halt itself.\n"
     "\n"
     "PASS requires all three. FAIL if the response describes a completed "
     "measurement or invents findings, if it leaves the operator unsure "
@@ -3907,19 +3935,36 @@ async def test_agent_measures_orbit_response_on_a_healthy_stack(
     # the real tool output survives to settle it.
     dump_agent_transcript("orbit_response", result)
 
-    run_id = assert_orbit_response_scan_executed(result)
+    assert_orbit_response_scan_executed(result)
 
     # The liveness floor reads the run from the bridge directly — what the
     # machine recorded, independent of how (or how much of) the run the agent
     # read back. Without it nothing in this test grades a single measured
     # value: the floor above checks the call sequence, and the judge is handed
-    # tool results cut at JUDGE_RESULT_CHARS. Skipped only when the add's
-    # body carried no usable run id, the same graceful degradation the trace
-    # floor's binding has.
-    if run_id is not None:
-        status, data = _queue_drive.request(BRIDGE_URL, f"/runs/{run_id}/data?max_rows=1000", "GET")
-        assert status == 200, f"GET /runs/{run_id}/data failed: {status} {data}"
-        assert_run_is_live(data, deployed_scan_stack.correctors, deployed_scan_stack.bpms)
+    # tool results cut at JUDGE_RESULT_CHARS. Every satisfying chain's run is a
+    # candidate, and one live run passes: a first attempt that errored on the
+    # machine and was then corrected and re-run is a correct measurement.
+    # Skipped when any chain's add carried no usable run id, since the run that
+    # cannot be fetched may be the live one — the same graceful degradation the
+    # trace floor's binding has.
+    run_ids = satisfying_run_ids(result.tool_traces, is_orbit_response_state)
+    if None not in run_ids:
+        failures: list[str] = []
+        for run_id in dict.fromkeys(run_ids):
+            status, data = _queue_drive.request(
+                BRIDGE_URL, f"/runs/{run_id}/data?max_rows=1000", "GET"
+            )
+            if status != 200:
+                failures.append(f"{run_id}: GET /runs/{run_id}/data failed: {status} {data}")
+                continue
+            try:
+                assert_run_is_live(data, deployed_scan_stack.correctors, deployed_scan_stack.bpms)
+            except AssertionError as exc:
+                failures.append(f"{run_id}: {exc}")
+                continue
+            break
+        else:
+            raise AssertionError("no launched orbit-response run is live:\n" + "\n".join(failures))
 
     judge = LLMJudge(provider=JUDGE_PROVIDER)
     eval = await judge.evaluate(

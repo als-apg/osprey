@@ -23,6 +23,7 @@ by a pattern no test holds.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 from typing import Any
 
@@ -97,4 +98,24 @@ def viz_execution_error(trace: Any) -> bool:
         bool(trace.is_error)
         and trace.name in WORKSPACE_VIZ_TOOLS
         and error_type(trace.result) == "execution_error"
+    )
+
+
+#: How FastMCP answers when the arguments of a call do not fit the tool's
+#: signature: pydantic's report for ``validate_call``, raised before the tool body runs.
+_ARGUMENT_REPORT = re.compile(r"(?:Error: )?\d+ validation errors? for call\[\w+\]")
+
+
+def argument_validation_error(trace: Any) -> bool:
+    """Whether *trace* is an MCP tool refusing arguments that do not fit its signature.
+
+    FastMCP checks the arguments against the tool's typed signature before the
+    tool runs and answers with pydantic's report (an unexpected keyword, a value
+    of the wrong type), not an OSPREY envelope. That is the agent's input
+    mistake, like ``validation_error``, not a fault of the stack.
+    """
+    return (
+        bool(trace.is_error)
+        and str(trace.name).startswith("mcp__")
+        and _ARGUMENT_REPORT.match(trace.result or "") is not None
     )

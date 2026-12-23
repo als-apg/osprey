@@ -17,6 +17,7 @@ from fastmcp.exceptions import ToolError
 
 from osprey.mcp_server.errors import make_error
 from tests.e2e.tool_errors import (
+    argument_validation_error,
     assert_no_tool_errors,
     error_type,
     tool_answer,
@@ -137,3 +138,29 @@ def test_a_failed_plotting_script_is_exempt_only_on_a_viz_tool():
         with pytest.raises(AssertionError):
             assert_no_tool_errors(_run(other), exempt=viz_execution_error)
     assert not viz_execution_error(_trace(VIZ, result=_envelope("execution_error")))
+
+
+#: FastMCP's answer to a call whose arguments do not fit the tool's signature.
+BAD_ARGUMENTS = (
+    "1 validation error for call[search_channels]\nlimit\n"
+    "  Unexpected keyword argument [type=unexpected_keyword_argument, input_value=100]"
+)
+
+
+@pytest.mark.parametrize("prefix", ["", "Error: "])
+def test_arguments_refused_by_the_tool_signature_are_exempt_only_on_an_mcp_tool(prefix):
+    """The agent's input mistake; a crash or a non-MCP tool still fails."""
+    refused = _trace(result=prefix + BAD_ARGUMENTS, is_error=True)
+
+    assert argument_validation_error(refused)
+    assert_no_tool_errors(_run(refused, _trace()), exempt=argument_validation_error)
+    for other in (
+        _trace("Agent", result=BAD_ARGUMENTS, is_error=True),
+        _trace(result="Traceback (most recent call last):\n" + BAD_ARGUMENTS, is_error=True),
+        _trace(result=_envelope("internal_error"), is_error=True),
+        _trace(result="MCP error -32000: Connection closed", is_error=True),
+    ):
+        assert not argument_validation_error(other)
+        with pytest.raises(AssertionError):
+            assert_no_tool_errors(_run(other), exempt=argument_validation_error)
+    assert not argument_validation_error(_trace(result=BAD_ARGUMENTS))

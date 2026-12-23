@@ -9,8 +9,9 @@ suite. The operator prompt is intentionally bare:
 That is the full prompt. No channel names, no PV patterns, no time-window
 shape, no "if any" hedging. The agent must do the discovery work:
 
-  1. Translate "vacuum" → pressure gauges and use the channel-finder
-     pipeline to resolve actual addresses (``SR:VAC:GAUGE:SR{01..12}:...``).
+  1. Translate "vacuum" → pressure gauges and resolve actual addresses
+     (``SR:VAC:GAUGE:SR{01..12}:...``) through any discovery route the
+     deployment offers (channel-finder, the channel directory, the graph).
      Refetching DCCT is welcome but not required: the operator already
      announced the beam-loss event with a timestamp.
   2. Resolve "yesterday around 14:32" to a concrete past timestamp and
@@ -96,7 +97,7 @@ async def test_sector7_vacuum_burst_flow(tmp_path: Path) -> None:
     """Operator gives a vague beam-loss complaint; agent must finger SR07.
 
     Tests the full intellectual chain:
-        phenomenon → subsystems → channel-finder discovery →
+        phenomenon → subsystems → channel discovery →
         archiver retrieval → cross-channel correlation → root cause.
 
     Tool-trace assertions are the deterministic contract; the LLM judge
@@ -165,12 +166,15 @@ async def test_sector7_vacuum_burst_flow(tmp_path: Path) -> None:
     )
 
     # --- Tool routing contract -------------------------------------------------
-    # The agent must reach for channel-finder to discover both the
-    # beam-current channel and the vacuum gauges.
-    cf_calls = [t for t in result.tool_traces if t.name.startswith("mcp__channel-finder__")]
-    assert cf_calls, (
-        f"agent did not call any mcp__channel-finder__* tool — it did not "
-        f"discover channel addresses on its own. Tools called: {result.tool_names}"
+    # The agent must discover the gauge addresses itself. The demo render
+    # gives it three read-only routes that all hold the same channels:
+    # channel-finder, the control system's channel directory, and the
+    # facility knowledge graph. Any of them counts.
+    discovery_prefixes = ("mcp__channel-finder__", "mcp__channel-directory__", "mcp__graph__")
+    discovery_calls = [t for t in result.tool_traces if t.name.startswith(discovery_prefixes)]
+    assert discovery_calls, (
+        f"agent called no channel-finder, channel-directory or graph tool — it "
+        f"did not discover channel addresses on its own. Tools called: {result.tool_names}"
     )
 
     # The agent must reach for the archiver to fetch historical data.

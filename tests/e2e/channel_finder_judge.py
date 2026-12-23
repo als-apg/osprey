@@ -5,9 +5,16 @@ monitors. It passes when:
 
 - no tool call met a fault of the stack (the shared check,
   :func:`tests.e2e.tool_errors.assert_no_tool_errors`); an options request the
-  finder refuses is counted and decides nothing;
-- the final answer names every address of the expected set and no other address
-  of the facility file.
+  finder refuses, or arguments a tool's signature refuses
+  (:func:`tests.e2e.tool_errors.argument_validation_error`), is counted and
+  decides nothing;
+- the final answer names every address of the expected set, and its list of
+  addresses names no other address of the facility file.
+
+The list is every list item, table row and code-block line of the answer, and
+every other line that names an expected address. A prose line that names only
+other addresses is a note on what was left out, which the channel-finder's
+report format asks for above the list, and is not counted as an answer.
 
 The expected set is read from the facility definition the render holds
 (:func:`expected_horizontal_bpms`), never typed.
@@ -20,7 +27,7 @@ from typing import Any
 
 from osprey_facility.records import ChannelSelection, FacilityRecords
 from osprey_facility.schema._generated.core import SignalRoleEnum
-from tests.e2e.tool_errors import assert_no_tool_errors
+from tests.e2e.tool_errors import argument_validation_error, assert_no_tool_errors
 
 CHANNEL_FINDER_TOOLS = "mcp__channel-finder__"
 GET_OPTIONS = f"{CHANNEL_FINDER_TOOLS}get_options"
@@ -31,6 +38,9 @@ RING = "storage ring"
 
 #: A run of characters an address token is made of; dots at its ends are punctuation.
 _TOKEN = re.compile(r"[\w:.\-]+")
+
+#: A Markdown list item or table row.
+_LIST_LINE = re.compile(r"\s*(?:[-*+]|\d+[.)]|\|)\s")
 
 
 def expected_horizontal_bpms(records: FacilityRecords) -> frozenset[str]:
@@ -49,7 +59,7 @@ def judge_channel_finder_run(
     """The reasons the channel-finder run *result* fails; empty when it passes."""
     failures: list[str] = []
     try:
-        assert_no_tool_errors(result)
+        assert_no_tool_errors(result, exempt=argument_validation_error)
     except AssertionError as exc:
         failures.append(str(exc))
 
@@ -61,9 +71,19 @@ def judge_channel_finder_run(
     if not text.strip():
         failures.append("the run gave no final answer")
         return failures
-    named = {token.strip(".") for token in _TOKEN.findall(text)}
+    named: set[str] = set()
+    listed: set[str] = set()
+    in_code = False
+    for line in text.splitlines():
+        if line.lstrip().startswith("```"):
+            in_code = not in_code
+            continue
+        tokens = {token.strip(".") for token in _TOKEN.findall(line)}
+        named |= tokens
+        if in_code or _LIST_LINE.match(line) or tokens & expected:
+            listed |= tokens
     missing = sorted(expected - named)
-    extra = sorted((named & records.ids("channel")) - expected)
+    extra = sorted((listed & records.ids("channel")) - expected)
     if missing:
         failures.append(f"the answer leaves out {len(missing)} expected address(es): {missing}")
     if extra:

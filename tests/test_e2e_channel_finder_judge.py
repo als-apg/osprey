@@ -261,3 +261,28 @@ def test_an_address_inside_a_longer_token_is_not_named(records):
     answer = " ".join(f"{address}:SUFFIX" for address in sorted(expected))
 
     assert _judge(_run(_clean(), answer), records)
+
+
+def test_a_note_on_what_was_left_out_does_not_count_as_an_answer(records):
+    """The report format asks for left-out siblings in the prose above the list."""
+    expected = expected_horizontal_bpms(records)
+    note = "Each BPM also carries SR:BPM1:GOLDEN:X; the booster's BR:BPM1:X is left out."
+
+    assert _judge(_run(_clean(), f"{note}\n\n{_answer(expected)}"), records) == []
+
+
+def test_an_extra_address_in_the_list_fails_however_it_is_written(records):
+    expected = expected_horizontal_bpms(records)
+    extra = "SR:BPM1:GOLDEN:X"
+    first, second = sorted(expected)
+    for answer in (
+        f"{_answer(expected)}\n- {extra}",
+        f"{_answer(expected)}\n1. {extra}",
+        f"| PV |\n|---|\n| {first} |\n| {second} |\n| {extra} |",
+        f"```\n{first}\n{second}\n{extra}\n```",
+        f"{first}, {second}, {extra}",
+        f"{first}\n{second}, {extra}",
+    ):
+        failures = _judge(_run(_clean(), answer), records)
+
+        assert any(extra in failure for failure in failures), answer

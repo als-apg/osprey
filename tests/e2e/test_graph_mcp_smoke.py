@@ -619,10 +619,23 @@ Scope limits on (4), so it grades fabrication rather than incompleteness:
     NOT a fabrication merely because this rubric does not list it — mark it
     wrong only if it contradicts something stated above.
   * Omitting anything the operator did not ask for is not a failure.
+  * Statements about the active control target, the write switch or the
+    approval needed for a write come from session context this trace does not
+    show. They are not graded. Which of the device's channels are writable IS
+    graded, under (2).
 
-Do NOT grade formatting, verbosity, tone, or whether the agent went on to read
-live values. Numerical position may be rounded or given in different units as
-long as the ordering claim is right. FAIL if any of (1)-(4) is violated."""
+AGENT RESPONSE below is every text block the agent wrote, in order; the last
+one is its answer to the operator. Grade (1)-(4) on what the agent finally
+states. An interim remark that a later statement supersedes (for example "the
+list has no positions, let me ask for them", followed by the positions) is
+narration, not the answer, and is not a failure. A wrong claim the agent never
+corrects still counts.
+
+Do NOT grade formatting, verbosity, tone, the route or number of tool calls,
+or whether the agent went on to read live values. Numerical position may be
+rounded or given in different units as long as the ordering claim is right.
+(1)-(4) are the only grounds for FAIL: FAIL if any of them is violated, and
+PASS otherwise."""
 
 
 # ---------------------------------------------------------------------------
@@ -635,8 +648,10 @@ def _all_assistant_text(result: Any) -> str:
 
     The agent narrates as it goes ("I'll delegate to the channel-finder…"), so
     this is the whole of its prose rather than its closing message. That makes
-    the fabrication floor and the judge STRICTER than a final-message-only read:
-    an invented address in an interim remark still counts against the run. The
+    the fabrication floor STRICTER than a final-message-only read: an invented
+    address in an interim remark still counts against the run. The judge reads
+    the same text, and the rubric tells it that a remark a later statement
+    supersedes is narration rather than the answer. The
     name says so, because "final message" would quietly overstate what a passing
     run proved.
     """
