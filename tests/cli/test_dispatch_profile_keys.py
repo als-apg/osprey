@@ -72,28 +72,13 @@ def test_every_valid_key_is_accepted_and_read() -> None:
 
 
 def test_empty_block_still_takes_the_defaults() -> None:
-    """The check rejects unknown keys, it does not require any."""
+    """The check rejects unknown keys, it does not require any.
+
+    The run budgets an unstated key builds with are the ones `osprey init` writes.
+    """
     profile = _parse_profile({"name": "x", "dispatch": {}})
 
     assert profile.dispatch == DispatchConfig(triggers="")
-
-
-def test_max_turns_defaults_when_unstated() -> None:
-    """An unstated turn ceiling takes the dataclass default the worker falls back to."""
-    profile = _parse_profile({"name": "x", "dispatch": {}})
-
-    assert profile.dispatch is not None
-    assert profile.dispatch.max_turns == DispatchConfig.max_turns
-
-
-def test_unstated_limits_take_the_dataclass_defaults() -> None:
-    """The run budgets an unstated key builds with are the ones `osprey init` writes."""
-    profile = _parse_profile({"name": "x", "dispatch": {}})
-
-    assert profile.dispatch is not None
-    assert profile.dispatch.timeout_sec == DispatchConfig.timeout_sec
-    assert profile.dispatch.inactivity_sec == DispatchConfig.inactivity_sec
-    assert profile.dispatch.max_turns == DispatchConfig.max_turns
 
 
 @pytest.mark.parametrize(
@@ -110,14 +95,6 @@ def test_an_unstated_key_takes_the_dataclass_default(
 
     assert profile.dispatch is not None
     assert getattr(profile.dispatch, key) == sentinel
-
-
-def test_max_turns_is_read_from_the_block() -> None:
-    """An authored ceiling survives parsing."""
-    profile = _parse_profile({"name": "x", "dispatch": {"max_turns": 60}})
-
-    assert profile.dispatch is not None
-    assert profile.dispatch.max_turns == 60
 
 
 @pytest.mark.parametrize("value", [0, -5, True, "abc", 2.5])

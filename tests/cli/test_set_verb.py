@@ -649,6 +649,8 @@ class TestASetPairingIsJudgedAtTheNextBuild:
 
         assert result.exit_code != 0
         assert "archiver.type" in caplog.text
+        # A clean report, not a crash.
+        assert "Traceback" not in result.output
 
     def test_the_refusal_names_the_profile_level_fix(self, runner, tmp_path, caplog):
         """The build is the one site that can talk in profile keys, so it must."""
@@ -660,15 +662,6 @@ class TestASetPairingIsJudgedAtTheNextBuild:
         assert result.exit_code != 0
         assert "va_archiver" in caplog.text
         assert "mongodb_archiver" in caplog.text
-
-    def test_the_refusal_is_a_clean_report_not_a_crash(self, runner, tmp_path):
-        repo = _honesty_repo(tmp_path)
-        assert _invoke(runner, repo, "connector=virtual_accelerator").exit_code == 0
-
-        result = invoke_build(repo)
-
-        assert result.exit_code != 0
-        assert "Traceback" not in result.output
 
     def test_va_onto_a_real_archive_builds(self, runner, lifecycle_repo):
         """The exemplar pairs the VA with its `va_archiver:` store — legal."""
