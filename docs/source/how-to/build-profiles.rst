@@ -408,7 +408,7 @@ Three layers stack, in this order:
   person's terminal reads it after the shared text; other people's sessions
   and a plain CLI session do not. Other sessions can still open the file, so
   put nothing private in it. It need not say who the user is: the roster
-  tells the session (:ref:`multi-user-person-file`). Edit ``base.md`` or
+  tells the session (:ref:`multi-user-signed-in`). Edit ``base.md`` or
   ``extra.md`` to change what a terminal is told.
 
 Unlike the per-operator directories, the baseline is **not** roster-derived. It

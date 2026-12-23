@@ -239,6 +239,7 @@ def lint_web_terminals(
     findings.extend(_check_username_charset(users))
     findings.extend(_check_reserved_audit_identities(users, deployed_app_audit_identities(root)))
     findings.extend(_check_display_name(users))
+    findings.extend(_check_user_description(users))
     findings.extend(_check_user_password(web_terminals, users))
     findings.extend(_check_user_theme(users))
     findings.extend(_check_user_tour(users))
@@ -582,6 +583,51 @@ def _check_display_name(users: list[Any]) -> list[Finding]:
                     f"modules.web_terminals.users entry {name!r} has a non-string "
                     f"display_name {display_name!r}; display_name must be a string"
                 ),
+            )
+        )
+    return findings
+
+
+def _check_user_description(users: list[Any]) -> list[Finding]:
+    """An object-form entry's optional ``description`` must be one line of text.
+
+    The description says who the person is (a role, or a short line such as
+    "accelerator physicist, injector") and is told to the agent at session
+    start, as ``OSPREY_TERMINAL_DESCRIPTION`` on the person's container. Same
+    shape as :func:`_check_display_name`: the renderer drops a non-string value
+    rather than emitting a broken env line, so the typo is pulled forward to an
+    ERROR here. A line break inside the text is refused as well (a trailing
+    one, which YAML's ``>`` block style adds, is not; the render trims it):
+    the agent is told the description on one line, and a longer text about one
+    person belongs in ``agent/context/<name>/extra.md``.
+    """
+    findings: list[Finding] = []
+    for user in users:
+        if not isinstance(user, dict) or "description" not in user:
+            continue
+        description = user.get("description")
+        name = user.get("name", user)
+        if not isinstance(description, str):
+            problem = f"a non-string description {description!r}; description must be a string"
+        elif "\n" in description.strip() or "\r" in description.strip():
+            from osprey.cli.profile_conventions import (
+                PER_USER_CONTEXT_DIRNAME,
+                PERSON_TEXT_FILENAME,
+            )
+            from osprey.repo_layout import display_path
+
+            text = display_path(PER_USER_CONTEXT_DIRNAME, str(name), PERSON_TEXT_FILENAME)
+            problem = (
+                "a description that runs over more than one line; a description is one "
+                f"line, and a longer text about the person goes in {text}"
+            )
+        else:
+            continue
+        findings.append(
+            Finding(
+                severity="error",
+                code="web_terminals.invalid_user_description",
+                message=f"modules.web_terminals.users entry {name!r} has {problem}",
             )
         )
     return findings
