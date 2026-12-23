@@ -107,6 +107,7 @@ from osprey.mcp_server.control_system import target_state
 from osprey.mcp_server.control_system.connector_host_manager import target_display_metadata
 from osprey.mcp_server.control_system.login_start import (
     NO_TARGET_WORD,
+    from_record,
     login_permits,
     login_targets,
     no_control_target_at,
@@ -496,9 +497,13 @@ async def control_target() -> str:
         config_path=_config_file(context),
     )
     own = login_targets(context.config.raw)
-    no_target = no_control_target_at(
-        context.config.raw, status["target"], control_context.read_record()
-    )
+    # The record's own statement first: a record on no target says so whatever
+    # the render, so a render without the key over such a record names no target
+    # here either, as every call it would refuse does.
+    record = control_context.read_record()
+    no_target = None if record is None else from_record(record)
+    if no_target is None:
+        no_target = no_control_target_at(context.config.raw, status["target"], record)
     description = (
         no_target.sentence
         if no_target is not None

@@ -120,6 +120,27 @@ async def test_the_roster_says_the_login_is_on_no_target():
     assert roster["summary"]["target"] in (None, login_start.NO_TARGET_WORD)
 
 
+async def test_a_render_without_the_key_over_a_record_on_no_target_names_no_target(monkeypatch):
+    """The record says the login is on none, so the summary does too, as every call refuses."""
+    import copy
+
+    from osprey.mcp_server.control_system.server_context import get_server_context
+    from osprey.mcp_server.control_system.tools.control_target import control_target
+
+    keyless = copy.deepcopy(CONFIG)
+    del keyless["control_system"]["target_switch"]
+    context = get_server_context()
+    monkeypatch.setattr(context.config, "raw", keyless)
+    assert login_start.login_targets(context.config.raw) is None
+    assert control_context.read_record().target is None
+
+    roster = json.loads(await get_tool_fn(control_target)())
+
+    assert roster["summary"]["target"] is None
+    assert roster["summary"]["no_control_target"]["reason"] == NO_TARGET
+    assert "no control target" in roster["description"]
+
+
 # -- scripts, sessions and the actions a client composes ---------------------------
 
 
@@ -172,6 +193,17 @@ def test_the_executor_declines_the_run():
         executor._apply_target_stamp({})
 
     assert caught.value.failure_kind == executor.FAILURE_KIND_NO_CONTROL_TARGET
+
+
+def test_the_executor_admits_no_readwrite_run():
+    """Refused as the login having no target, not as a target named 'None'."""
+    from osprey.mcp_server.python_executor.tools import _execution_gates as gates
+
+    assert gates._launch_target(CONFIG["control_system"]) is None
+    with assert_raises_error(error_type=NO_TARGET) as caught:
+        gates.enforce_posture_clamp("readwrite", tool="execute")
+
+    assert caught["envelope"]["details"]["targets"] == ["va"]
 
 
 def test_the_kernel_names_the_refusal_without_the_re_run_hint():
