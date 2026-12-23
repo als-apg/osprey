@@ -1,6 +1,7 @@
 """The alarm log a Phoebus alarm logger (4.7.1 or newer) keeps.
 
-These points were read in the logger's source, from 4.7.1 to 5.0.5:
+These points were read in the logger's source, from 4.7.1 to 5.0.5, and seen in a
+running one, a 7.0.0 snapshot:
 
 - ``GET /search/alarm`` answers a list, newest first by ``message_time``, the time
   the alarm server's message was logged. It holds at most ``size`` rows, and never
