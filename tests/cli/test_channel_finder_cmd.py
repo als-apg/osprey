@@ -86,12 +86,6 @@ class TestCommandStructure:
 class TestConfigResolution:
     """Test project and config resolution."""
 
-    def test_missing_config_shows_error(self, runner, tmp_path):
-        """--project with no config.yml shows helpful error."""
-        result = runner.invoke(channel_finder, ["--project", str(tmp_path), "validate"])
-        assert result.exit_code == 1
-        assert "Configuration file not found" in result.output
-
     @staticmethod
     def _rendered_repo(tmp_path):
         """A deployment repo with a render: manifest at the root, config in ``build/``."""
@@ -460,13 +454,20 @@ class TestInContextIndexRender:
 
 
 class TestCLIErrorPaths:
-    """Test CLI error paths for validate and preview without config."""
+    """Test CLI error paths for the subcommands."""
 
-    def test_preview_no_database_no_config_shows_error(self, runner, tmp_path):
-        """preview without --database and no config shows config error."""
-        result = runner.invoke(channel_finder, ["--project", str(tmp_path), "preview"])
+    @pytest.mark.parametrize(
+        ("args", "message"),
+        [
+            pytest.param(["validate"], "Configuration file not found", id="validate"),
+            pytest.param(["preview"], "Configuration file not found", id="preview-no-database"),
+            pytest.param(["benchmark", "--model", "haiku"], "config.yml not found", id="benchmark"),
+        ],
+    )
+    def test_project_without_a_config_shows_error(self, runner, tmp_path, args, message):
+        result = runner.invoke(channel_finder, ["--project", str(tmp_path), *args])
         assert result.exit_code == 1
-        assert "Configuration file not found" in result.output
+        assert message in result.output
 
     def test_validate_with_pipeline_override(self, runner, tmp_path):
         """validate --pipeline hierarchical with a hierarchical DB file."""
@@ -535,15 +536,6 @@ class TestBenchmarkSubcommand:
         assert result.exit_code == 0
         assert "--model" in result.output
         assert "--queries" in result.output
-
-    def test_benchmark_missing_config(self, runner, tmp_path):
-        """benchmark without config.yml shows error."""
-        result = runner.invoke(
-            channel_finder,
-            ["--project", str(tmp_path), "benchmark", "--model", "haiku"],
-        )
-        assert result.exit_code == 1
-        assert "config.yml not found" in result.output
 
     def test_benchmark_smoke(self, runner, tmp_path):
         """benchmark with mocked runner executes successfully."""

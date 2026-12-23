@@ -78,48 +78,59 @@ def _errors(
     )
 
 
-# --- refusals: scope ---------------------------------------------------------
+def _panel_apps(shown: str) -> AccessLevelApps:
+    """An application whose tools are served beside its panel, with panel ``shown`` shown."""
+    gauge = {
+        "command": "python",
+        "permissions": {"allow": ["gauge_read"]},
+        "condition": "panel:gauge",
+    }
+    return AccessLevelApps(servers={"gauge": gauge}, panels=frozenset({shown}))
 
 
-def test_deployment_scoped_setting_is_refused(tmp_path: Path) -> None:
-    assert _errors(tmp_path, "config:\n  system.timezone: UTC\n") == [
-        "users/alice.yml:2: `system.timezone` is set once for the whole deployment, in "
-        "profile.yml, not for one person. Remove it from person file `users/alice.yml`; " + ONLY
-    ]
+# --- refusals: settings a person may not set ----------------------------------
 
 
-def test_a_person_file_may_not_pin_its_own_claude_code_version(tmp_path: Path) -> None:
-    """A person's image is built FROM the deployment's, which installs the one CLI."""
-    assert _errors(tmp_path, "config:\n  claude_code:\n    cli_version: 9.9.9\n") == [
-        "users/alice.yml:3: `claude_code.cli_version` is set once for the whole deployment, "
-        "in profile.yml, not for one person. Remove it from person file `users/alice.yml`; " + ONLY
-    ]
-
-
-def test_access_level_scoped_setting_is_refused(tmp_path: Path) -> None:
-    assert _errors(tmp_path, "config:\n  control_system:\n    writes: allowed\n") == [
-        "users/alice.yml:3: `control_system.writes` is set per access level, in the access "
-        "level's file under tiers/, not for one person. Remove it from person file "
-        "`users/alice.yml`; " + ONLY
-    ]
-
-
-def test_unknown_setting_is_refused(tmp_path: Path) -> None:
-    assert _errors(tmp_path, "config:\n  nothing.here: 1\n") == [
-        "users/alice.yml:2: `nothing.here` is not a setting OSPREY knows, not for one person. "
-        "Remove it from person file `users/alice.yml`; " + ONLY
-    ]
-
-
-# --- refusals: literal safety settings ---------------------------------------
-
-
-def test_settings_editing_approval_is_refused(tmp_path: Path) -> None:
-    assert _errors(tmp_path, "config:\n  approval.tools.setup_patch: skip\n") == [
-        "users/alice.yml:2: `approval.tools.setup_patch` is the approval of the "
-        "settings-editing action, which only the access level decides. Remove "
-        "`approval.tools.setup_patch` from person file `users/alice.yml`; " + ONLY
-    ]
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        pytest.param(
+            "config:\n  system.timezone: UTC\n",
+            "users/alice.yml:2: `system.timezone` is set once for the whole deployment, in "
+            "profile.yml, not for one person. Remove it from person file `users/alice.yml`; ",
+            id="deployment-scoped",
+        ),
+        # A person's image is built FROM the deployment's, which installs the one CLI.
+        pytest.param(
+            "config:\n  claude_code:\n    cli_version: 9.9.9\n",
+            "users/alice.yml:3: `claude_code.cli_version` is set once for the whole deployment, "
+            "in profile.yml, not for one person. Remove it from person file `users/alice.yml`; ",
+            id="its-own-claude-code-version",
+        ),
+        pytest.param(
+            "config:\n  control_system:\n    writes: allowed\n",
+            "users/alice.yml:3: `control_system.writes` is set per access level, in the access "
+            "level's file under tiers/, not for one person. Remove it from person file "
+            "`users/alice.yml`; ",
+            id="access-level-scoped",
+        ),
+        pytest.param(
+            "config:\n  nothing.here: 1\n",
+            "users/alice.yml:2: `nothing.here` is not a setting OSPREY knows, not for one "
+            "person. Remove it from person file `users/alice.yml`; ",
+            id="unknown",
+        ),
+        pytest.param(
+            "config:\n  approval.tools.setup_patch: skip\n",
+            "users/alice.yml:2: `approval.tools.setup_patch` is the approval of the "
+            "settings-editing action, which only the access level decides. Remove "
+            "`approval.tools.setup_patch` from person file `users/alice.yml`; ",
+            id="settings-editing-approval",
+        ),
+    ],
+)
+def test_setting_a_person_may_not_set_is_refused(tmp_path: Path, text: str, message: str) -> None:
+    assert _errors(tmp_path, text) == [message + ONLY]
 
 
 @pytest.mark.parametrize(
@@ -173,54 +184,126 @@ def test_framework_tool_the_write_switch_decides_is_refused_at_the_parse_point(
     )
 
 
-def test_any_choice_under_approval_off_is_refused(tmp_path: Path) -> None:
-    errors = _errors(
-        tmp_path,
-        "config:\n  approval.tools.channel_read: always\n",
-        tier="open",
-        tiers={"open": "name: Open\nconfig:\n  approval.enabled: false\n"},
-    )
-    assert errors == [
-        "users/alice.yml:2: access level `open` runs with approval off (approval.enabled: "
-        "false), so there is no approval for `channel_read` to choose. Remove "
-        "`approval.tools.channel_read` from person file `users/alice.yml`."
-    ]
-
-
-def test_tool_no_server_serves_is_refused(tmp_path: Path) -> None:
-    assert _errors(tmp_path, "config:\n  approval.tools.channel_reed: skip\n") == [
-        "users/alice.yml:2: `channel_reed` is not an action of access level `readonly`: no "
-        "tool server serves it. Remove `approval.tools.channel_reed` from person file "
-        "`users/alice.yml`, or correct the tool name. Did you mean `channel_read`?"
-    ]
-
-
-def test_tool_of_a_disabled_server_is_not_served(tmp_path: Path) -> None:
-    errors = _errors(
-        tmp_path,
-        "config:\n  approval.tools.draft_concept: skip\n",
-        tier="lean",
-        tiers={
-            "lean": "name: Lean\nconfig:\n"
-            "  claude_code.servers.osprey_facility_knowledge.enabled: false\n"
-        },
-    )
-    assert errors == [
-        "users/alice.yml:2: `draft_concept` is not an action of access level `lean`: no "
-        "tool server serves it. Remove `approval.tools.draft_concept` from person file "
-        "`users/alice.yml`, or correct the tool name."
-    ]
+@pytest.mark.parametrize(
+    ("text", "setup", "message"),
+    [
+        pytest.param(
+            "config:\n  approval.tools.channel_read: always\n",
+            {
+                "tier": "open",
+                "tiers": {"open": "name: Open\nconfig:\n  approval.enabled: false\n"},
+            },
+            "users/alice.yml:2: access level `open` runs with approval off (approval.enabled: "
+            "false), so there is no approval for `channel_read` to choose. Remove "
+            "`approval.tools.channel_read` from person file `users/alice.yml`.",
+            id="any-choice-under-approval-off",
+        ),
+        pytest.param(
+            "config:\n  approval.tools.channel_reed: skip\n",
+            {},
+            "users/alice.yml:2: `channel_reed` is not an action of access level `readonly`: no "
+            "tool server serves it. Remove `approval.tools.channel_reed` from person file "
+            "`users/alice.yml`, or correct the tool name. Did you mean `channel_read`?",
+            id="tool-no-server-serves",
+        ),
+        pytest.param(
+            "config:\n  approval.tools.draft_concept: skip\n",
+            {
+                "tier": "lean",
+                "tiers": {
+                    "lean": "name: Lean\nconfig:\n"
+                    "  claude_code.servers.osprey_facility_knowledge.enabled: false\n"
+                },
+            },
+            "users/alice.yml:2: `draft_concept` is not an action of access level `lean`: no "
+            "tool server serves it. Remove `approval.tools.draft_concept` from person file "
+            "`users/alice.yml`, or correct the tool name.",
+            id="tool-of-a-disabled-server",
+        ),
+        # The application's own tool and skill draw no error; only its write tool does.
+        pytest.param(
+            "config:\n  approval.tools.status: always\n  approval.tools.move: skip\n"
+            "skills:\n  - beam-help\n",
+            {
+                "apps": AccessLevelApps(
+                    servers={
+                        "beamline": {
+                            "command": "python",
+                            "permissions": {"allow": ["status"]},
+                            "writes": ["move"],
+                        }
+                    },
+                    skills=frozenset({"beam-help"}),
+                )
+            },
+            "users/alice.yml:3: `move` is decided by the write switch (control_system.writes) "
+            "of access level `readonly`, not by an approval choice. Remove "
+            "`approval.tools.move` from person file `users/alice.yml`.",
+            id="app-server-tools-served-and-app-skills-already-on",
+        ),
+        pytest.param(
+            "config:\n  approval.tools.gauge_read: always\n",
+            {"apps": _panel_apps(shown="other")},
+            "users/alice.yml:2: `gauge_read` is not an action of access level `readonly`: no "
+            "tool server serves it. Remove `approval.tools.gauge_read` from person file "
+            "`users/alice.yml`, or correct the tool name. Did you mean `channel_read`?",
+            id="panel-app-tool-without-its-panel",
+        ),
+    ],
+)
+def test_choice_the_access_level_does_not_offer_is_refused(
+    tmp_path: Path, text: str, setup: dict, message: str
+) -> None:
+    assert _errors(tmp_path, text, **setup) == [message]
 
 
 # --- refusals: skills --------------------------------------------------------
 
 
-def test_skill_removal_is_refused(tmp_path: Path) -> None:
-    assert _errors(tmp_path, "skills:\n  - -diagnose\n") == [
-        "users/alice.yml:1: `-diagnose` takes a skill away; a person file only turns skills "
-        "on. Remove it from person file `users/alice.yml`; turning a skill off is done for "
-        "every login of access level `readonly`, in the access level's file under tiers/."
-    ]
+@pytest.mark.parametrize(
+    ("text", "setup", "message"),
+    [
+        pytest.param(
+            "skills:\n  - -diagnose\n",
+            {},
+            "users/alice.yml:1: `-diagnose` takes a skill away; a person file only turns skills "
+            "on. Remove it from person file `users/alice.yml`; turning a skill off is done for "
+            "every login of access level `readonly`, in the access level's file under tiers/.",
+            id="removal",
+        ),
+        pytest.param(
+            f"skills:\n  - {SETTINGS_EDITING_SKILL}\n",
+            {
+                "tier": "locked",
+                "tiers": {
+                    "locked": "name: Locked\nconfig:\n  claude_code.permissions.deny:\n"
+                    f"    - {SETUP_PATCH_TOOL}\n"
+                },
+            },
+            "users/alice.yml:1: skill `setup-mode` edits the deployment's settings, and access "
+            "level `locked` has no setup door (it denies the settings-editing tool). Remove it "
+            "from person file `users/alice.yml`.",
+            id="settings-editing-without-the-setup-door",
+        ),
+        pytest.param(
+            "skills:\n  - skills/granting\n",
+            {
+                "skills": {
+                    "granting": "---\nname: granting\ndescription: x\n"
+                    "allowed-tools: Bash\n---\nBody\n"
+                }
+            },
+            "users/alice.yml:1: skill `skills/granting` grants tools of its own (`allowed-tools` "
+            "in its SKILL.md), which a person file may not add. Remove it from person file "
+            "`users/alice.yml`.",
+            id="grants-tools-of-its-own",
+        ),
+    ],
+)
+def test_skill_a_person_may_not_name_is_refused(
+    tmp_path: Path, text: str, setup: dict, message: str
+) -> None:
+    assert _errors(tmp_path, text, **setup) == [message]
 
 
 def test_skill_not_shipped_is_refused(tmp_path: Path) -> None:
@@ -229,38 +312,6 @@ def test_skill_not_shipped_is_refused(tmp_path: Path) -> None:
         "skill nor one of this deployment's own skills/<name>. Correct the name in person "
         "file `users/alice.yml`, or remove it."
         for name in ("no-such-skill", "skills/missing")
-    ]
-
-
-def test_settings_editing_skill_without_setup_door_is_refused(tmp_path: Path) -> None:
-    errors = _errors(
-        tmp_path,
-        f"skills:\n  - {SETTINGS_EDITING_SKILL}\n",
-        tier="locked",
-        tiers={
-            "locked": "name: Locked\nconfig:\n  claude_code.permissions.deny:\n"
-            f"    - {SETUP_PATCH_TOOL}\n"
-        },
-    )
-    assert errors == [
-        "users/alice.yml:1: skill `setup-mode` edits the deployment's settings, and access "
-        "level `locked` has no setup door (it denies the settings-editing tool). Remove it "
-        "from person file `users/alice.yml`."
-    ]
-
-
-def test_skill_that_grants_tools_is_refused(tmp_path: Path) -> None:
-    errors = _errors(
-        tmp_path,
-        "skills:\n  - skills/granting\n",
-        skills={
-            "granting": "---\nname: granting\ndescription: x\nallowed-tools: Bash\n---\nBody\n"
-        },
-    )
-    assert errors == [
-        "users/alice.yml:1: skill `skills/granting` grants tools of its own (`allowed-tools` "
-        "in its SKILL.md), which a person file may not add. Remove it from person file "
-        "`users/alice.yml`."
     ]
 
 
@@ -276,93 +327,50 @@ def test_every_refusal_is_reported_together(tmp_path: Path) -> None:
 # --- accepted ----------------------------------------------------------------
 
 
-@pytest.mark.parametrize("text", ["", "config:\n", "skills: []\n"])
-def test_empty_person_file_is_accepted(tmp_path: Path, text: str) -> None:
-    assert _errors(tmp_path, text) == []
-
-
 @pytest.mark.parametrize(
-    "text",
+    ("text", "setup"),
     [
-        "config:\n  approval.tools.channel_read: always\n",
-        "config:\n  approval:\n    tools:\n      control_target_set: skip\n",
-        "config:\n  approval.tools:\n    draft_concept: skip\n",
+        pytest.param("", {}, id="empty"),
+        pytest.param("config:\n", {}, id="empty-config"),
+        pytest.param("skills: []\n", {}, id="empty-skills"),
+        pytest.param(
+            "config:\n  approval.tools.channel_read: always\n", {}, id="served-choice-dotted"
+        ),
+        pytest.param(
+            "config:\n  approval:\n    tools:\n      control_target_set: skip\n",
+            {},
+            id="served-choice-nested",
+        ),
+        pytest.param(
+            "config:\n  approval.tools:\n    draft_concept: skip\n",
+            {},
+            id="served-choice-partly-nested",
+        ),
+        # The readonly level already lets channel_read run without asking.
+        pytest.param(
+            "config:\n  approval.tools.channel_read: skip\n",
+            {},
+            id="choice-equal-to-the-access-level",
+        ),
+        pytest.param(
+            "skills:\n  - diagnose\n",
+            {"tier": "helped", "tiers": {"helped": "name: Helped\nskills:\n  - diagnose\n"}},
+            id="skill-already-on",
+        ),
+        pytest.param(
+            f"skills:\n  - diagnose\n  - {SETTINGS_EDITING_SKILL}\n  - skills/plain\n",
+            {"skills": {"plain": "---\nname: plain\ndescription: x\n---\nBody\n"}},
+            id="shipped-skills",
+        ),
+        pytest.param(
+            "config:\n  approval.tools.gauge_read: always\n",
+            {"apps": _panel_apps(shown="gauge")},
+            id="panel-app-tool-beside-its-shown-panel",
+        ),
     ],
 )
-def test_served_choice_is_accepted(tmp_path: Path, text: str) -> None:
-    assert _errors(tmp_path, text) == []
-
-
-def test_choice_equal_to_the_access_level_is_an_accepted_no_op(tmp_path: Path) -> None:
-    # The readonly level already lets channel_read run without asking.
-    assert _errors(tmp_path, "config:\n  approval.tools.channel_read: skip\n") == []
-
-
-def test_skill_already_on_is_an_accepted_no_op(tmp_path: Path) -> None:
-    errors = _errors(
-        tmp_path,
-        "skills:\n  - diagnose\n",
-        tier="helped",
-        tiers={"helped": "name: Helped\nskills:\n  - diagnose\n"},
-    )
-    assert errors == []
-
-
-def test_shipped_skills_are_accepted(tmp_path: Path) -> None:
-    errors = _errors(
-        tmp_path,
-        f"skills:\n  - diagnose\n  - {SETTINGS_EDITING_SKILL}\n  - skills/plain\n",
-        skills={"plain": "---\nname: plain\ndescription: x\n---\nBody\n"},
-    )
-    assert errors == []
-
-
-def test_app_server_tools_are_served_and_app_skills_already_on(tmp_path: Path) -> None:
-    apps = AccessLevelApps(
-        servers={
-            "beamline": {
-                "command": "python",
-                "permissions": {"allow": ["status"]},
-                "writes": ["move"],
-            }
-        },
-        skills=frozenset({"beam-help"}),
-    )
-    errors = _errors(
-        tmp_path,
-        "config:\n  approval.tools.status: always\n  approval.tools.move: skip\n"
-        "skills:\n  - beam-help\n",
-        apps=apps,
-    )
-    assert errors == [
-        "users/alice.yml:3: `move` is decided by the write switch (control_system.writes) "
-        "of access level `readonly`, not by an approval choice. Remove "
-        "`approval.tools.move` from person file `users/alice.yml`."
-    ]
-
-
-def _panel_server(panel_id: str) -> dict[str, object]:
-    return {
-        "command": "python",
-        "permissions": {"allow": ["gauge_read"]},
-        "condition": f"panel:{panel_id}",
-    }
-
-
-def test_panel_app_server_tools_are_served_beside_its_shown_panel(tmp_path: Path) -> None:
-    apps = AccessLevelApps(servers={"gauge": _panel_server("gauge")}, panels=frozenset({"gauge"}))
-    errors = _errors(tmp_path, "config:\n  approval.tools.gauge_read: always\n", apps=apps)
-    assert errors == []
-
-
-def test_panel_app_server_tools_are_not_served_without_its_panel(tmp_path: Path) -> None:
-    apps = AccessLevelApps(servers={"gauge": _panel_server("gauge")}, panels=frozenset({"other"}))
-    errors = _errors(tmp_path, "config:\n  approval.tools.gauge_read: always\n", apps=apps)
-    assert errors == [
-        "users/alice.yml:2: `gauge_read` is not an action of access level `readonly`: no "
-        "tool server serves it. Remove `approval.tools.gauge_read` from person file "
-        "`users/alice.yml`, or correct the tool name. Did you mean `channel_read`?"
-    ]
+def test_person_file_is_accepted(tmp_path: Path, text: str, setup: dict) -> None:
+    assert _errors(tmp_path, text, **setup) == []
 
 
 # --- predicates --------------------------------------------------------------
