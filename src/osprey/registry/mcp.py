@@ -572,6 +572,7 @@ _SPELLED_SERVERS: dict[str, ServerDefinition] = {
             "entries_by_ids",
             "browse",
             "entry_get",
+            "entry_screen_record",
             "attachment_view",
             "entry_open",
             "attachment_to_artifact",

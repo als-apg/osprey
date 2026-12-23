@@ -17,6 +17,8 @@ from osprey.mcp_server.ariel.server import (
     check_sql_tool_offered,
     make_error,
     mcp,
+    screen_record_fields,
+    without_channel_names,
 )
 from osprey.mcp_server.ariel.server_context import get_ariel_context
 from osprey.services.ariel_search.search.sql_query import (
@@ -87,6 +89,18 @@ async def _add_entry_urls(service: Any, rows: list[Any]) -> None:
             row["entry_url"] = entry_url
 
 
+def _count_record_channels(rows: list[Any]) -> None:
+    """Replace the channel names of screen records in a ``metadata`` column by counts.
+
+    A projection such as ``metadata->'screen_records'`` asked for the names and keeps them.
+    """
+    for row in rows:
+        if isinstance(row, dict) and isinstance(row.get("metadata"), dict):
+            metadata = row["metadata"]
+            row["metadata"] = without_channel_names(metadata)
+            row.update(screen_record_fields(metadata))
+
+
 @mcp.tool()
 async def sql_query(
     sql: str,
@@ -116,7 +130,9 @@ async def sql_query(
     facility_references.
 
     metadata JSONB keys: logbook, tag, shift, activity_type, logbook_name,
-      entry_type, references, event_time, facility_section
+      entry_type, references, event_time, facility_section, screen_records
+    A row that selects metadata shows the screen records without their channel names
+    and adds record_count and channel_count; metadata->'screen_records' returns the names.
 
     Only SELECT and WITH (CTE) queries are allowed. No writes, no DDL.
     Tables allowed: enhanced_entries, text_embeddings_*.
@@ -175,6 +191,7 @@ async def sql_query(
         # none, and neither do ARIEL-only entries (native or saved local-only).
         # Injected before formatting so the text view carries the URL too.
         await _add_entry_urls(service, rows)
+        _count_record_channels(rows)
 
         formatted = format_sql_result(rows)
 
