@@ -41,7 +41,8 @@ stacked) spans the panel. **Follow up** in the reader opens it
 prefilled from the entry and links the new entry to it; the reader lists an
 entry's parent and follow-ups. **Drafts** holds the drafts agents stage, shared
 across the deployment and expiring after an hour; open one in the sheet,
-**Discard** deletes it, Submit uses it up. The sheet autosaves to this browser
+**Discard** deletes it, Submit uses it up. A CANOPY screen you log opens as a
+draft too (:ref:`canopy-log-screen`). The sheet autosaves to this browser
 only, never credentials or attachments, and keeps it when closed until Submit
 or Discard. The footer line says where Submit goes: this Logbook only, or the
 facility logbook (and whether it needs credentials).
