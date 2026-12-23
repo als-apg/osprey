@@ -33,17 +33,13 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from click.testing import CliRunner
 
-from osprey.cli.init_cmd import init
 from tests._builds import BuiltProject
 from tests.cli._lifecycle_build import invoke_build, rendered_config
+from tests.fixtures.lifecycle_repo import EXEMPLAR_DIRNAME, build_exemplar_repo
 
 #: A logbook on another host — the case that needs something polling it.
 REMOTE_SOURCE = "https://logbook.example.org/api/entries"
-
-#: The bundled preset that deploys ARIEL; every case starts from its init.
-_PRESET = "demo"
 
 #: The profile's selection of the framework's own bundled service template —
 #: the spelling the build advisory tells an operator to add.
@@ -51,16 +47,14 @@ _ARIEL_SYNC_SERVICE: dict[str, Any] = {"template": "osprey.ariel_sync"}
 
 
 def _build(
-    runner: CliRunner,
     tmp_path: Path,
     *,
     source_url: str,
     sync_service: bool = False,
 ) -> tuple[str, Path]:
-    """Run a real ``osprey build`` on a freshly initialised ARIEL deployment repo.
+    """Run a real ``osprey build`` on the exemplar, which deploys ARIEL.
 
     Args:
-        runner: The Click runner to invoke the commands through.
         tmp_path: The test's temporary directory; the repo is made under it.
         source_url: A remote logbook to point ``ariel.ingestion.source_url`` at.
         sync_service: Whether the profile selects the ``ariel_sync`` service.
@@ -68,10 +62,7 @@ def _build(
     Returns:
         The build's captured output and the repo root it built.
     """
-    repo = tmp_path / "ariel-sync-fixture"
-    result = runner.invoke(init, [str(repo), "--preset", _PRESET, "--no-git"])
-    assert result.exit_code == 0, result.output
-
+    repo = build_exemplar_repo(tmp_path / EXEMPLAR_DIRNAME)
     profile_path = repo / "profile.yml"
     profile = yaml.safe_load(profile_path.read_text(encoding="utf-8"))
     profile.setdefault("config", {})["ariel.ingestion.source_url"] = source_url
@@ -95,9 +86,7 @@ def _one_line(output: str) -> str:
     return re.sub(r"\s+", " ", output)
 
 
-def test_declared_service_renders_its_compose_and_registers(
-    runner: CliRunner, tmp_path: Path
-) -> None:
+def test_declared_service_renders_its_compose_and_registers(tmp_path: Path) -> None:
     """A ``services: ariel_sync:`` entry becomes a rendered, registered mirror.
 
     The compose file is what ``osprey up`` runs, and ``deployed_services`` is
@@ -105,7 +94,7 @@ def test_declared_service_renders_its_compose_and_registers(
     in one and missing from the other is deployed by nobody or dialed by
     nothing.
     """
-    output, repo = _build(runner, tmp_path, source_url=REMOTE_SOURCE, sync_service=True)
+    output, repo = _build(tmp_path, source_url=REMOTE_SOURCE, sync_service=True)
 
     compose_path = repo / "build" / "services" / "ariel_sync" / "docker-compose.yml"
     assert compose_path.is_file(), "the build rendered no compose file for the mirror"
@@ -119,16 +108,14 @@ def test_declared_service_renders_its_compose_and_registers(
     assert "osprey.ariel_sync" not in output
 
 
-def test_remote_source_without_the_service_is_advised_once(
-    runner: CliRunner, tmp_path: Path
-) -> None:
+def test_remote_source_without_the_service_is_advised_once(tmp_path: Path) -> None:
     """The same profile minus the service names the gap, exactly once.
 
-    One line, not one per render: the build renders the deployment plus a
-    project image copy, and the advisory belongs to the single render that has
+    One line, not one per render: the build renders the deployment and every
+    login, and the advisory belongs to the single render that has
     ``deployed_services`` in hand.
     """
-    output, repo = _build(runner, tmp_path, source_url=REMOTE_SOURCE)
+    output, repo = _build(tmp_path, source_url=REMOTE_SOURCE)
 
     assert output.count("osprey.ariel_sync") == 1
     advisory = _one_line(output)

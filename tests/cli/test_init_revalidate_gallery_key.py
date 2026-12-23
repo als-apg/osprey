@@ -24,6 +24,7 @@ from click.testing import CliRunner
 from osprey.cli.build_profile_updates import PRESET_BASE_DIR
 from osprey.cli.init_cmd import init
 from osprey.cli.validate_cmd import validate
+from tests._builds import init_project, strip_machine
 
 KEY = "web.scaffold_gallery.write_enabled"
 
@@ -48,10 +49,9 @@ _ADMIN_STANZA = (
 
 @pytest.fixture(scope="module")
 def materialized(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """One demo materialization to edit copies of."""
-    root = tmp_path_factory.mktemp("gallery-key") / "demo"
-    result = CliRunner().invoke(init, [str(root), "--preset", "demo", "--no-git"])
-    assert result.exit_code == 0, result.output
+    """One demo materialization to edit copies of, with no machine: no key here is about one."""
+    root = init_project(tmp_path_factory.mktemp("gallery-key"), "demo", "demo")
+    strip_machine(root)
     return root
 
 
@@ -123,41 +123,46 @@ def test_revalidate_deletes_the_key_everywhere_and_then_rests(earlier_repo: Path
     assert validated.exit_code == 0, validated.output
 
 
-@pytest.mark.parametrize(
-    ("spelled", "kept"),
-    [
-        ("  web:\n    scaffold_gallery:\n      write_enabled: true\n", None),
-        ("  web.scaffold_gallery:\n    write_enabled: false\n", None),
-        ("  web.scaffold_gallery: {}\n", None),
-        (
-            "  web:\n    terminal: false\n    scaffold_gallery:\n      write_enabled: true\n",
-            {"web": {"terminal": False}},
-        ),
-    ],
-    ids=["nested", "partly-nested", "bare-block", "beside-a-neighbour"],
-)
-def test_every_spelling_goes_from_a_tier_file(
-    materialized: Path, tmp_path: Path, spelled: str, kept: dict | None
-) -> None:
-    """The block the key leaves empty goes too; a neighbour in it stays."""
-    repo = tmp_path / "demo"
+#: Per tier: a spelling of the key put in its ``config:``, and what stays of the block.
+_TIER_SPELLINGS: dict[str, tuple[str, dict | None]] = {
+    # Nested.
+    "readonly": ("  web:\n    scaffold_gallery:\n      write_enabled: true\n", None),
+    # Partly nested.
+    "readwrite": ("  web.scaffold_gallery:\n    write_enabled: false\n", None),
+    # A bare block.
+    "logbook": ("  web.scaffold_gallery: {}\n", None),
+    # Beside a neighbour.
+    "knowledge": (
+        "  web:\n    terminal: false\n    scaffold_gallery:\n      write_enabled: true\n",
+        {"terminal": False},
+    ),
+}
+
+
+@pytest.fixture(scope="module")
+def respelled(materialized: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A repo with each spelling in a tier of its own, revalidated once."""
+    repo = tmp_path_factory.mktemp("respelled") / "demo"
     shutil.copytree(materialized, repo)
-    tier = repo / "tiers" / "readonly.yml"
-    text = tier.read_text(encoding="utf-8")
-    assert "\nconfig:\n" in text
-    tier.write_text(text.replace("\nconfig:\n", "\nconfig:\n" + spelled, 1), encoding="utf-8")
-
+    for name, (spelled, _kept) in _TIER_SPELLINGS.items():
+        _insert_after(repo / "tiers" / f"{name}.yml", "\nconfig:\n", spelled)
     result = _revalidate(repo)
-
     assert result.exit_code == 0, result.output
-    config = yaml.safe_load(tier.read_text(encoding="utf-8"))["config"]
-    assert "scaffold_gallery" not in tier.read_text(encoding="utf-8")
-    assert not any(str(key).startswith("web.scaffold_gallery") for key in config)
-    if kept is None:
-        assert "web" not in config
-    else:
-        assert config["web"] == kept["web"]
-    validated = CliRunner().invoke(validate, ["--repo", str(repo)])
+    return repo
+
+
+@pytest.mark.parametrize("name", sorted(_TIER_SPELLINGS))
+def test_every_spelling_goes_from_a_tier_file(respelled: Path, name: str) -> None:
+    """The block the key leaves empty goes too; a neighbour in it stays."""
+    text = (respelled / "tiers" / f"{name}.yml").read_text(encoding="utf-8")
+    config = yaml.safe_load(text)["config"]
+
+    assert "scaffold_gallery" not in text
+    assert config.get("web") == _TIER_SPELLINGS[name][1]
+
+
+def test_the_tier_files_validate_once_every_spelling_is_gone(respelled: Path) -> None:
+    validated = CliRunner().invoke(validate, ["--repo", str(respelled)])
     assert validated.exit_code == 0, validated.output
 
 
@@ -172,22 +177,21 @@ _OPERATOR_FILES = {
 }
 
 
-@pytest.mark.parametrize("rel", sorted(_OPERATOR_FILES))
-def test_the_key_goes_from_a_file_no_preset_made(
-    materialized: Path, tmp_path: Path, rel: str
-) -> None:
+def test_the_key_goes_from_files_no_preset_made(materialized: Path, tmp_path: Path) -> None:
     repo = tmp_path / "demo"
     shutil.copytree(materialized, repo)
-    path = repo / rel
-    path.parent.mkdir(exist_ok=True)
-    path.write_text(_OPERATOR_FILES[rel], encoding="utf-8")
+    for rel, text in _OPERATOR_FILES.items():
+        path = repo / rel
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(text, encoding="utf-8")
 
     result = _revalidate(repo)
 
     assert result.exit_code == 0, result.output
-    assert f"{rel}: `{KEY}` deleted" in result.output, result.output
     assert _spelling_gallery(repo) == []
-    config = yaml.safe_load(path.read_text(encoding="utf-8"))["config"]
-    assert "web" not in config
-    assert config.get("web.terminal", False) is False
+    for rel in _OPERATOR_FILES:
+        assert f"{rel}: `{KEY}` deleted" in result.output, result.output
+        config = yaml.safe_load((repo / rel).read_text(encoding="utf-8"))["config"]
+        assert "web" not in config, rel
+        assert config.get("web.terminal", False) is False, rel
     assert "already current" in _revalidate(repo).output

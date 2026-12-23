@@ -12,6 +12,7 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
+import shutil
 import sys
 from pathlib import Path
 
@@ -22,8 +23,14 @@ from osprey import repo_layout
 from osprey.cli import build_cmd
 from osprey.cli.build_cmd import build
 from osprey.deployment import staleness
+from tests._builds import copy_build, init_project
 from tests.cli._lifecycle_build import rendered_config
-from tests.fixtures.lifecycle_repo import EXEMPLAR_DIRNAME, build_exemplar_repo
+from tests.fixtures.lifecycle_repo import (
+    ENV_SEEDED,
+    EXEMPLAR_DIRNAME,
+    build_exemplar_repo,
+    preserved_environ,
+)
 
 
 def _build(runner: CliRunner, cwd: Path, *args: str):
@@ -36,14 +43,26 @@ def _build(runner: CliRunner, cwd: Path, *args: str):
 
 @pytest.fixture(scope="module")
 def built_exemplar(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """The exemplar after one default build, once per module; read only.
+    """The exemplar after one build, once per module; read only.
 
-    A test that edits the repo or varies the build uses its own ``lifecycle_repo``.
+    A fresh clone with its ``.env`` seeded and no state zone, built from a
+    directory inside it. A test that edits the repo or varies the build uses its
+    own ``small_repo`` or a ``copy_build``.
     """
-    repo = build_exemplar_repo(tmp_path_factory.mktemp("built-exemplar") / EXEMPLAR_DIRNAME)
-    result = _build(CliRunner(), repo)
+    repo = build_exemplar_repo(
+        tmp_path_factory.mktemp("built-exemplar") / EXEMPLAR_DIRNAME, seed_env=True
+    )
+    shutil.rmtree(repo / "var")
+    with preserved_environ():
+        result = _build(CliRunner(), repo / repo_layout.entry("facility").path / "knowledge")
     assert result.exit_code == 0, result.output
     return repo
+
+
+@pytest.fixture
+def small_repo(tmp_path: Path) -> Path:
+    """A hello-world repo, not built."""
+    return init_project(tmp_path, "hello-world", "small")
 
 
 def _manifest(repo: Path) -> dict:
@@ -73,23 +92,20 @@ class TestRendersTheOutputZone:
         rendered = list((built_exemplar / "build").rglob("docker-compose*.yml"))
         assert rendered, "no compose file was rendered"
 
-    def test_state_zone_is_created_when_absent(self, runner, lifecycle_repo_factory, tmp_path):
+    def test_state_zone_is_created_when_absent(self, built_exemplar, tmp_path):
         """A fresh clone carries no git-ignored directory; the build makes them."""
-        repo = lifecycle_repo_factory(tmp_path / "clone")
-        (repo / "var" / "agent_data").rmdir()
-        (repo / "var").rmdir()
-
-        assert _build(runner, repo).exit_code == 0
-
-        assert (repo / "var" / "agent_data").is_dir()
+        build_cmd._ensure_state_zone(tmp_path)
+        assert (tmp_path / "var" / "agent_data").is_dir()
+        assert (built_exemplar / "var" / "agent_data").is_dir()
         # The pre-upgrade audit tree is only ever read and purged, never made.
-        assert not (repo / "var" / "audit").exists()
+        assert not (built_exemplar / "var" / "audit").exists()
 
-    def test_state_zone_creation_keeps_what_is_already_there(self, runner, lifecycle_repo):
-        keeper = lifecycle_repo / "var" / "agent_data" / "memory.json"
+    def test_state_zone_creation_keeps_what_is_already_there(self, runner, small_repo):
+        keeper = small_repo / "var" / "agent_data" / "memory.json"
+        keeper.parent.mkdir(parents=True, exist_ok=True)
         keeper.write_text('{"remembered": true}', encoding="utf-8")
 
-        assert _build(runner, lifecycle_repo).exit_code == 0
+        assert _build(runner, small_repo).exit_code == 0
 
         assert keeper.read_text(encoding="utf-8") == '{"remembered": true}'
 
@@ -116,25 +132,25 @@ class TestRepoIdentity:
     def test_project_root_is_the_repo_not_the_render(self, built_exemplar):
         assert rendered_config(built_exemplar)["project_root"] == str(built_exemplar)
 
-    def test_runtime_root_substitutes_the_path_a_container_sees(self, runner, lifecycle_repo):
-        _build(runner, lifecycle_repo, "--runtime-root", "/app/als-exemplar")
+    def test_runtime_root_substitutes_the_path_a_container_sees(self, runner, small_repo):
+        _build(runner, small_repo, "--runtime-root", "/app/small")
 
-        assert rendered_config(lifecycle_repo)["project_root"] == "/app/als-exemplar"
+        assert rendered_config(small_repo)["project_root"] == "/app/small"
 
-    def test_runs_from_any_subdirectory(self, runner, lifecycle_repo):
-        result = _build(runner, lifecycle_repo / repo_layout.entry("facility").path / "knowledge")
+    def test_runs_from_any_subdirectory(self, built_exemplar):
+        """The build ran from the knowledge directory and rendered into the repo's own zone."""
+        assert (built_exemplar / "build" / "config.yml").is_file()
+        started_from = built_exemplar / repo_layout.entry("facility").path / "knowledge"
+        assert not (started_from / "build").exists()
 
-        assert result.exit_code == 0, result.output
-        assert (lifecycle_repo / "build" / "config.yml").is_file()
-
-    def test_repo_flag_targets_another_checkout(self, runner, lifecycle_repo, tmp_path):
+    def test_repo_flag_targets_another_checkout(self, runner, small_repo, tmp_path):
         outside = tmp_path / "elsewhere"
         outside.mkdir()
 
-        result = _build(runner, outside, "--repo", str(lifecycle_repo))
+        result = _build(runner, outside, "--repo", str(small_repo))
 
         assert result.exit_code == 0, result.output
-        assert (lifecycle_repo / "build" / "config.yml").is_file()
+        assert (small_repo / "build" / "config.yml").is_file()
 
     def test_outside_a_repo_is_a_named_refusal(self, runner, tmp_path):
         outside = tmp_path / "nowhere"
@@ -145,20 +161,15 @@ class TestRepoIdentity:
         assert result.exit_code != 0
         assert "profile.yml" in result.output
 
-    def test_the_repos_env_is_never_copied_into_the_disposable_zone(
-        self, runner, lifecycle_repo_factory, tmp_path
-    ):
+    def test_the_repos_env_is_never_copied_into_the_disposable_zone(self, built_exemplar):
         """``rm -rf build/`` is documented as safe; a copy of .env would make it a lie."""
-        repo = lifecycle_repo_factory(tmp_path / "seeded", seed_env=True)
         secret = "sk-ant-exemplar-not-a-real-key"
-        assert secret in (repo / ".env").read_text(encoding="utf-8")
+        assert secret in ENV_SEEDED
 
-        assert _build(runner, repo).exit_code == 0
-
-        assert secret in (repo / ".env").read_text(encoding="utf-8")
+        assert (built_exemplar / ".env").read_text(encoding="utf-8") == ENV_SEEDED
         leaked = [
             path
-            for path in (repo / "build").rglob("*")
+            for path in (built_exemplar / "build").rglob("*")
             if path.is_file() and secret in path.read_text(encoding="utf-8", errors="ignore")
         ]
         assert leaked == []
@@ -180,17 +191,18 @@ class TestFingerprint:
         assert creation["osprey_version"]
 
     def test_per_key_digests_are_stamped_so_a_refusal_can_name_the_change(
-        self, built_lifecycle_repo
+        self, built_exemplar, tmp_path
     ):
-        digests = _manifest(built_lifecycle_repo)["creation"][staleness.KEY_DIGESTS_MANIFEST_KEY]
+        repo = copy_build(built_exemplar, tmp_path)
+        digests = _manifest(repo)["creation"][staleness.KEY_DIGESTS_MANIFEST_KEY]
         assert staleness.MATERIAL_KEY in digests
 
-        profile = built_lifecycle_repo / "profile.yml"
+        profile = repo / "profile.yml"
         profile.write_text(
             profile.read_text(encoding="utf-8") + "\nmodel: claude-sonnet-5\n",
             encoding="utf-8",
         )
-        report = staleness.check_drift(built_lifecycle_repo)
+        report = staleness.check_drift(repo)
 
         assert report.state is staleness.DriftState.DRIFT
         assert "model" in report.changed_keys

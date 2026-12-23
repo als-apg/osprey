@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from click.testing import CliRunner
+from click.testing import CliRunner, Result
 
 from osprey.cli.build_cmd import build
 from osprey.cli.build_profile_canopy import (
@@ -26,11 +26,12 @@ from osprey.cli.build_profile_canopy import (
     canopy_screen_set_warnings,
     without_unstaged_panel,
 )
-from osprey.cli.init_cmd import init
 from osprey.cli.validate_cmd import validate
 from osprey.deployment.web_terminals.artifacts import resolve_render_inputs
 from osprey.deployment.web_terminals.render import render_web_terminals
 from osprey.integrations.canopy.library import find_home_screen
+from tests._builds import init_project
+from tests.fixtures.lifecycle_repo import EXEMPLAR_DIRNAME, build_exemplar_repo
 
 PANELS = ["canopy"]
 
@@ -357,25 +358,48 @@ def test_the_declaration_is_inert_without_the_panel(set_repo: Path):
 
 
 # --------------------------------------------------------------------------- #
-# CLI half — the shipped demo preset and its tiers
+# CLI half: a small deployment showing the panel, and the exemplar
 # --------------------------------------------------------------------------- #
 
-ANCHOR = "  web.panels.canopy.vole_bytes_max: 268435456\n"
-TIER_ANCHOR = "\nconfig:\n"
+#: Opens the ``config:`` block of the profile and of each tier it is inserted in.
+ANCHOR = "\nconfig:\n"
+
+#: A line of the exemplar below its own ``home_screen``, which a line after it overrides.
+EXEMPLAR_ANCHOR = "  web.panels.canopy.vole_bytes_max: 268435456\n"
+
+#: The tiers of the small deployment: two that inherit the profile's lists, and
+#: one that states its own.
+TIERS = {
+    "readonly": "name: Read only\nconfig:\n  control_system.writes: never\n",
+    "readwrite": "name: Read write\nconfig:\n  control_system.writes: asked\n",
+    "own": "name: Own\nlists: own\nweb_panels: [canopy]\nskills: [canopy-operator]\n",
+}
 
 
 @pytest.fixture(scope="module")
 def materialized(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """One real demo materialization to edit copies of."""
-    root = tmp_path_factory.mktemp("home-screen") / "demo"
-    result = CliRunner().invoke(init, [str(root), "--preset", "demo", "--no-git"])
-    assert result.exit_code == 0, result.output
+    """A hello-world repo that shows the panel in every render, to edit copies of."""
+    root = init_project(tmp_path_factory.mktemp("home-screen"), "hello-world", "small")
+    profile = root / "profile.yml"
+    body = profile.read_text()
+    assert body.count("\nweb_panels: []") == 1 and body.count("\nskills:") == 1
+    profile.write_text(
+        body.replace("\nweb_panels: []", "\nweb_panels: [canopy]").replace(
+            "\nskills:", "\ndefault_panel: canopy\nskills:\n  - canopy-operator\n#"
+        )
+    )
+    # A block of its own, so every render says whether it shows the panel.
+    _insert(profile, ANCHOR, "  web.panels.canopy.vole_bytes_max: 268435456")
+    _screen(root / "web" / "canopy" / "library", "facility/overview")
+    (root / "tiers").mkdir(exist_ok=True)
+    for name, text in TIERS.items():
+        (root / "tiers" / f"{name}.yml").write_text(text)
     return root
 
 
 @pytest.fixture
 def repo(materialized: Path, tmp_path: Path) -> Path:
-    target = tmp_path / "demo"
+    target = tmp_path / materialized.name
     shutil.copytree(materialized, target, symlinks=True)
     return target
 
@@ -386,14 +410,14 @@ def _insert(path: Path, anchor: str, line: str) -> None:
     path.write_text(body.replace(anchor, anchor + line + "\n"))
 
 
-def _set_home(repo: Path, value: str) -> None:
-    _insert(repo / "profile.yml", ANCHOR, f"  web.panels.canopy.home_screen: {value}")
+def _set_home(repo: Path, value: str, anchor: str = ANCHOR) -> None:
+    _insert(repo / "profile.yml", anchor, f"  web.panels.canopy.home_screen: {value}")
 
 
 def _set_tier_home(repo: Path, tier: str, value: str) -> None:
     _insert(
         repo / "tiers" / f"{tier}.yml",
-        TIER_ANCHOR,
+        ANCHOR,
         f"  web.panels.canopy.home_screen: {value}",
     )
 
@@ -481,12 +505,13 @@ def test_build_refuses_a_tier_overriding_to_a_missing_id(repo: Path):
 
 
 def _rendered_configs(repo: Path) -> list[Path]:
-    return [repo / "build" / "config.yml", *sorted((repo / "build").glob("demo-*/config.yml"))]
+    return [
+        repo / "build" / "config.yml",
+        *sorted((repo / "build").glob(f"{repo.name}-*/config.yml")),
+    ]
 
 
 def _canopy_enabled(config: Path) -> bool:
-    import yaml
-
     panels = yaml.safe_load(config.read_text())["web"]["panels"]
     return bool(panels.get("canopy", {}).get("enabled"))
 
@@ -511,7 +536,7 @@ def test_a_build_naming_no_payload_leaves_the_panel_out_and_says_so_once(
     assert result.exit_code == 0, result.output
     assert result.output.count("CANOPY panel off") == 1
     configs = _rendered_configs(repo)
-    assert len(configs) > 1
+    assert len(configs) == 1 + len(TIERS)
     assert [c for c in configs if _canopy_enabled(c)] == []
     assert _rendered_canopy_skills(repo) == []
 
@@ -525,31 +550,38 @@ def test_a_skip_lifecycle_build_leaves_the_panel_out_though_a_payload_is_named(
     result = _build(repo)
     assert result.exit_code == 0, result.output
     assert result.output.count("CANOPY panel off: --skip-lifecycle") == 1
-    assert [c for c in _rendered_configs(repo) if _canopy_enabled(c)] == []
+    configs = _rendered_configs(repo)
+    assert len(configs) == 1 + len(TIERS)
+    assert [c for c in configs if _canopy_enabled(c)] == []
     assert _rendered_canopy_skills(repo) == []
 
 
-def test_a_skip_lifecycle_build_with_staging_switched_off_keeps_the_panel(
-    repo: Path, monkeypatch: pytest.MonkeyPatch
-):
-    monkeypatch.setenv("OSPREY_CANOPY_PAYLOAD_CHECK", "0")
-    result = _build(repo)
+@pytest.fixture(scope="module")
+def built_with_set(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Result]:
+    """The exemplar with a declared set, built with staging switched off; read only."""
+    repo = build_exemplar_repo(tmp_path_factory.mktemp("declared-set") / EXEMPLAR_DIRNAME)
+    _declare_set(repo)
+    _set_home(repo, SET_HOME, EXEMPLAR_ANCHOR)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("OSPREY_CANOPY_PAYLOAD_CHECK", "0")
+        result = _build(repo)
     assert result.exit_code == 0, result.output
+    return repo, result
+
+
+def test_a_skip_lifecycle_build_with_staging_switched_off_keeps_the_panel(
+    built_with_set: tuple[Path, Result],
+):
+    repo, result = built_with_set
     assert "CANOPY panel off" not in result.output
     assert _canopy_enabled(repo / "build" / "config.yml")
     assert (repo / "build" / ".claude" / "skills" / "canopy-operator").is_dir()
 
 
 def test_a_build_binds_a_declared_set_into_every_terminal_showing_the_panel(
-    repo: Path, monkeypatch: pytest.MonkeyPatch
+    built_with_set: tuple[Path, Result],
 ):
-    monkeypatch.setenv("OSPREY_CANOPY_PAYLOAD_CHECK", "0")
-    _declare_set(repo)
-    _set_home(repo, SET_HOME)
-
-    result = _build(repo)
-
-    assert result.exit_code == 0, result.output
+    repo, result = built_with_set
     assert "is not judged here" in " ".join(result.output.split())
     # The web stack's compose is rendered by the start verb, from the build's
     # config and the renders it wrote.
@@ -566,7 +598,7 @@ def test_a_build_binds_a_declared_set_into_every_terminal_showing_the_panel(
     }
     # The three tiers show the panel; the single-purpose cards do not.
     assert binds["web-alice"] == [
-        "./var/canopy/generated:/app/demo-readwrite/web/canopy/library/screens/generated:ro"
+        f"./var/canopy/generated:/app/{EXEMPLAR_DIRNAME}-readwrite/web/canopy/library/screens/generated:ro"
     ]
     assert binds["web-bob"] and binds["web-carol"]
     assert binds["web-logbook"] == []

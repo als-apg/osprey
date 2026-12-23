@@ -23,14 +23,15 @@ from pathlib import Path
 
 import click
 import pytest
-from click.testing import CliRunner
+from click.testing import CliRunner, Result
 
 from osprey.cli import build_cmd
 from osprey.cli.build_cmd import build
 from osprey.cli.build_environment import _ProjectVenvPlan
 from osprey_connectors.errors import BuildProfileError
+from tests._builds import Restorable, init_project
 from tests._scoped_stdlib import scoped
-from tests.cli._lifecycle_build import CI_FLAGS
+from tests.cli._lifecycle_build import CI_FLAGS, invoke_build_in
 
 # A plan with nothing to install, for builds whose environment step is faked.
 _EMPTY_PLAN = _ProjectVenvPlan(
@@ -50,6 +51,29 @@ def _build(runner: CliRunner, cwd: Path, *args: str, flags: list[str] | None = N
         return runner.invoke(build, [*(CI_FLAGS if flags is None else flags), *args])
 
 
+@pytest.fixture
+def small_repo(tmp_path: Path) -> Path:
+    """A hello-world repo, not built: the swap moves ``build/`` whole, whatever is in it."""
+    return init_project(tmp_path, "hello-world", "small")
+
+
+@pytest.fixture(scope="module")
+def _built_small(tmp_path_factory: pytest.TempPathFactory) -> Restorable:
+    def make(parent: Path) -> tuple[Path, Result]:
+        repo = init_project(parent, "hello-world", "small")
+        result = invoke_build_in(repo)
+        assert result.exit_code == 0, result.output
+        return repo, result
+
+    return Restorable(tmp_path_factory.mktemp("built-small"), make)
+
+
+@pytest.fixture
+def built_small_repo(_built_small: Restorable) -> Path:
+    """A hello-world repo after one build, put back as that build left it for each test."""
+    return _built_small.restore()
+
+
 class TestAFailedRenderPreservesThePreviousBuild:
     """The core property: only a complete render ever replaces ``build/``."""
 
@@ -61,21 +85,21 @@ class TestAFailedRenderPreservesThePreviousBuild:
         return marker
 
     def test_a_render_that_raises_leaves_the_previous_build_intact(
-        self, runner, built_lifecycle_repo, monkeypatch
+        self, runner, built_small_repo, monkeypatch
     ):
-        marker = self._mark(built_lifecycle_repo)
-        before = (built_lifecycle_repo / "build" / "config.yml").read_text(encoding="utf-8")
+        marker = self._mark(built_small_repo)
+        before = (built_small_repo / "build" / "config.yml").read_text(encoding="utf-8")
 
         def explode(*args, **kwargs):
             raise RuntimeError("render failed")
 
         monkeypatch.setattr(build_cmd, "_apply_conventions", explode)
-        result = _build(runner, built_lifecycle_repo)
+        result = _build(runner, built_small_repo)
 
         assert result.exit_code != 0
         assert marker.is_file(), "the previous render was replaced by a failed build"
-        assert (built_lifecycle_repo / "build" / "config.yml").read_text(encoding="utf-8") == before
-        assert not (built_lifecycle_repo / "build" / ".tmp").exists()
+        assert (built_small_repo / "build" / "config.yml").read_text(encoding="utf-8") == before
+        assert not (built_small_repo / "build" / ".tmp").exists()
 
     def test_an_interrupt_leaves_the_previous_build_intact(
         self, runner, built_lifecycle_repo, monkeypatch
@@ -94,30 +118,30 @@ class TestAFailedRenderPreservesThePreviousBuild:
         assert not (built_lifecycle_repo / "build" / ".tmp").exists()
 
     def test_a_profile_that_no_longer_validates_cannot_replace_a_good_build(
-        self, runner, built_lifecycle_repo
+        self, runner, built_small_repo
     ):
-        marker = self._mark(built_lifecycle_repo)
+        marker = self._mark(built_small_repo)
 
-        profile = built_lifecycle_repo / "profile.yml"
+        profile = built_small_repo / "profile.yml"
         profile.write_text(
             profile.read_text(encoding="utf-8").replace(
                 "provider: anthropic", "provider: nonexistent-provider"
             ),
             encoding="utf-8",
         )
-        result = _build(runner, built_lifecycle_repo)
+        result = _build(runner, built_small_repo)
 
         assert result.exit_code != 0
         assert marker.is_file()
 
-    def test_the_second_build_replaces_the_first_wholesale(self, runner, built_lifecycle_repo):
-        stale = built_lifecycle_repo / "build" / "left-over-from-the-last-render.txt"
+    def test_the_second_build_replaces_the_first_wholesale(self, runner, built_small_repo):
+        stale = built_small_repo / "build" / "left-over-from-the-last-render.txt"
         stale.write_text("gone next time", encoding="utf-8")
 
-        assert _build(runner, built_lifecycle_repo).exit_code == 0
+        assert _build(runner, built_small_repo).exit_code == 0
 
         assert not stale.exists()
-        assert (built_lifecycle_repo / "build" / "config.yml").is_file()
+        assert (built_small_repo / "build" / "config.yml").is_file()
 
 
 # A tree holding this file refuses to be deleted, for the whole of a test that
@@ -218,7 +242,7 @@ class TestSwapRecovery:
         assert (aside[0] / _UNDELETABLE_MARKER).is_file(), "the tree was not carried across intact"
 
     def test_a_build_recovers_from_a_leftover_that_cannot_be_deleted(
-        self, runner, built_lifecycle_repo, monkeypatch
+        self, runner, built_small_repo, monkeypatch
     ):
         """The shipped failure: one undeletable leftover broke EVERY later build.
 
@@ -227,16 +251,16 @@ class TestSwapRecovery:
         lines later, and on every build from then on — as a bare ENOTEMPTY
         naming neither the path nor the reason.
         """
-        zones = build_cmd._render_zones(built_lifecycle_repo, "als-exemplar")
+        zones = build_cmd._render_zones(built_small_repo, "small")
         zones.outgoing.mkdir(parents=True)
         (zones.outgoing / _UNDELETABLE_MARKER).write_text("", encoding="utf-8")
         _refuse_to_delete_marked_trees(monkeypatch, silently=True)
 
-        result = _build(runner, built_lifecycle_repo)
+        result = _build(runner, built_small_repo)
 
         assert result.exit_code == 0, result.output
-        assert (built_lifecycle_repo / "build" / "config.yml").is_file()
-        assert len(_held_aside(built_lifecycle_repo, zones.outgoing)) == 1
+        assert (built_small_repo / "build" / "config.yml").is_file()
+        assert len(_held_aside(built_small_repo, zones.outgoing)) == 1
 
     def test_a_leftover_that_cannot_even_be_moved_names_the_path_and_the_reason(
         self, lifecycle_repo, monkeypatch
@@ -286,7 +310,7 @@ class TestServedFilesSurviveABuild:
         }
 
     def test_the_served_files_are_in_place_at_the_last_rename_and_intact_after_the_build(
-        self, runner, built_lifecycle_repo, monkeypatch
+        self, runner, built_small_repo, monkeypatch
     ):
         """Two claims of one rebuild.
 
@@ -294,12 +318,12 @@ class TestServedFilesSurviveABuild:
         files are already inside the incoming tree. After the build each one is
         there, the same inode with the same content: carried over, not replaced.
         """
-        served = self._serve(built_lifecycle_repo)
+        served = self._serve(built_small_repo)
         real_replace = os.replace
         seen: list[bool] = []
 
         def replace(src, dst):
-            if Path(dst) == built_lifecycle_repo / "build" and Path(src).name == (
+            if Path(dst) == built_small_repo / "build" and Path(src).name == (
                 build_cmd._INCOMING_DIRNAME
             ):
                 seen.append((Path(src) / "nginx" / "landing.html").is_file())
@@ -307,17 +331,18 @@ class TestServedFilesSurviveABuild:
 
         monkeypatch.setattr(build_cmd.os, "replace", replace)
 
-        result = _build(runner, built_lifecycle_repo)
+        result = _build(runner, built_small_repo)
 
         assert result.exit_code == 0, result.output
         assert seen == [True]
         for path, (content, inode) in served.items():
-            assert path.exists(), f"the build removed {path.relative_to(built_lifecycle_repo)}"
+            assert path.exists(), f"the build removed {path.relative_to(built_small_repo)}"
             assert path.stat().st_ino == inode, "the mounted file was replaced, not carried over"
             if path.is_file():
                 assert path.read_text(encoding="utf-8") == content
 
     def test_a_first_build_has_nothing_to_carry(self, built_lifecycle_repo):
+        # The exemplar has web terminals, the one thing nginx files are written for.
         assert not (built_lifecycle_repo / "build" / "nginx").exists()
 
 
@@ -378,7 +403,7 @@ class TestTheVenvRidesTheSwap:
     """The venv is carried across the swap, never rebuilt by it."""
 
     def test_the_venv_is_created_at_the_path_the_render_records(
-        self, runner, lifecycle_repo, monkeypatch
+        self, runner, small_repo, monkeypatch
     ):
         """It records its own location, so it is created where it will be read from."""
         created: dict[str, Path] = {}
@@ -396,15 +421,15 @@ class TestTheVenvRidesTheSwap:
             lambda _profile, _packages=(), *, install, staged_wheels=(): _EMPTY_PLAN,
         )
         monkeypatch.setattr(build_cmd, "_create_project_venv", fake_venv)
-        result = _build(runner, lifecycle_repo, flags=["--skip-lifecycle"])
+        result = _build(runner, small_repo, flags=["--skip-lifecycle"])
 
         assert result.exit_code == 0, result.output
-        assert created["at"] == lifecycle_repo / "build"
+        assert created["at"] == small_repo / "build"
         # And the swap carried it — and its dependency record — into the render.
-        assert (lifecycle_repo / "build" / ".venv" / "bin" / "python").is_file()
-        assert (lifecycle_repo / "build" / "pyproject.toml").is_file()
+        assert (small_repo / "build" / ".venv" / "bin" / "python").is_file()
+        assert (small_repo / "build" / "pyproject.toml").is_file()
 
-    def test_a_venv_survives_a_failed_rebuild(self, runner, lifecycle_repo, monkeypatch):
+    def test_a_venv_survives_a_failed_rebuild(self, runner, small_repo, monkeypatch):
         """It is the one artifact outside the atomic set — and not one `down` needs."""
 
         def fake_venv(project_path: Path, _plan) -> None:
@@ -419,19 +444,19 @@ class TestTheVenvRidesTheSwap:
             lambda _profile, _packages=(), *, install, staged_wheels=(): _EMPTY_PLAN,
         )
         monkeypatch.setattr(build_cmd, "_create_project_venv", fake_venv)
-        assert _build(runner, lifecycle_repo, flags=["--skip-lifecycle"]).exit_code == 0
+        assert _build(runner, small_repo, flags=["--skip-lifecycle"]).exit_code == 0
 
         def explode(*args, **kwargs):
             raise RuntimeError("render failed")
 
         monkeypatch.setattr(build_cmd, "_apply_conventions", explode)
-        assert _build(runner, lifecycle_repo, flags=["--skip-lifecycle"]).exit_code != 0
+        assert _build(runner, small_repo, flags=["--skip-lifecycle"]).exit_code != 0
 
-        assert (lifecycle_repo / "build" / ".venv" / "bin" / "python").is_file()
-        assert (lifecycle_repo / "build" / "config.yml").is_file()
+        assert (small_repo / "build" / ".venv" / "bin" / "python").is_file()
+        assert (small_repo / "build" / "config.yml").is_file()
 
     def test_an_unreproducible_base_leaves_the_venv_as_it_was(
-        self, runner, lifecycle_repo, monkeypatch
+        self, runner, small_repo, monkeypatch
     ):
         """A build the plan refuses answers before the environment is touched."""
 
@@ -447,8 +472,8 @@ class TestTheVenvRidesTheSwap:
             lambda _profile, _packages=(), *, install, staged_wheels=(): _EMPTY_PLAN,
         )
         monkeypatch.setattr(build_cmd, "_create_project_venv", fake_venv)
-        assert _build(runner, lifecycle_repo, flags=["--skip-lifecycle"]).exit_code == 0
-        python = lifecycle_repo / "build" / ".venv" / "bin" / "python"
+        assert _build(runner, small_repo, flags=["--skip-lifecycle"]).exit_code == 0
+        python = small_repo / "build" / ".venv" / "bin" / "python"
         before = (python.read_bytes(), python.stat().st_mtime_ns)
 
         def refuse(_profile, _packages=(), *, install, staged_wheels=()):  # noqa: ARG001
@@ -459,7 +484,7 @@ class TestTheVenvRidesTheSwap:
         monkeypatch.setattr(
             build_cmd, "_create_project_venv", lambda path, _plan: created.append(path)
         )
-        assert _build(runner, lifecycle_repo, flags=["--skip-lifecycle"]).exit_code != 0
+        assert _build(runner, small_repo, flags=["--skip-lifecycle"]).exit_code != 0
 
         assert created == []
         assert (python.read_bytes(), python.stat().st_mtime_ns) == before

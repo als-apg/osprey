@@ -47,14 +47,13 @@ BUNDLED_PAGE = "knowledge/devices/bpm.md"
 DEFAULT_SCENARIOS_KEY = "simulation.default_scenarios"
 
 
-@pytest.fixture(scope="module")
-def initialised(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """A demo repo whose machine facts sit in a mounted machine root.
+def _mounted(parent: Path, preset: str) -> Path:
+    """A repo of *preset* whose machine facts sit in a mounted machine root.
 
     The machine root is a git repository and ships a knowledge page of its
     own; the deployment's ``facility/`` keeps only its content directories.
     """
-    repo = init_project(tmp_path_factory.mktemp("mounted"), "demo", PROJECT)
+    repo = init_project(parent, preset, PROJECT)
     facility = repo / FACILITY
     machine = repo / MACHINE_DIR
     machine.mkdir()
@@ -81,6 +80,12 @@ def _state_config(repo: Path, key: str, value: Any) -> None:
     data = yaml.safe_load(profile.read_text(encoding="utf-8"))
     data.setdefault("config", {})[key] = value
     profile.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+
+
+@pytest.fixture(scope="module")
+def initialised(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The mounted hello-world repo, made once for this module and never edited."""
+    return _mounted(tmp_path_factory.mktemp("mounted"), "hello-world")
 
 
 @pytest.fixture
@@ -122,8 +127,20 @@ def _validate(repo: Path) -> Result:
 # --- import list --------------------------------------------------------------------
 
 
-def test_import_list_writes_its_layer_under_the_machine_root(repo: Path, tmp_path: Path) -> None:
-    result = _import_list(repo, tmp_path)
+@pytest.fixture(scope="module")
+def listed(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Result]:
+    """A mounted demo repo after one ``import list``, which no test edits, and what it printed.
+
+    The demo's bundled facility has pages in the content root.
+    """
+    home = tmp_path_factory.mktemp("listed")
+    repo = _mounted(home, "demo")
+    assert (repo / FACILITY / BUNDLED_PAGE).is_file()
+    return repo, _import_list(repo, home)
+
+
+def test_import_list_writes_its_layer_under_the_machine_root(listed: tuple[Path, Result]) -> None:
+    repo, result = listed
 
     assert result.exit_code == 0, result.output
     machine = repo / MACHINE_DIR
@@ -134,9 +151,9 @@ def test_import_list_writes_its_layer_under_the_machine_root(repo: Path, tmp_pat
 
 
 def test_import_list_settles_the_knowledge_bundle_in_the_content_root(
-    repo: Path, tmp_path: Path
+    listed: tuple[Path, Result],
 ) -> None:
-    result = _import_list(repo, tmp_path)
+    repo, result = listed
 
     assert result.exit_code == 0, result.output
     index = repo / FACILITY / "knowledge" / "index.md"
@@ -146,12 +163,10 @@ def test_import_list_settles_the_knowledge_bundle_in_the_content_root(
 
 
 def test_import_list_replaces_a_bundled_page_in_the_content_root(
-    repo: Path, tmp_path: Path
+    listed: tuple[Path, Result],
 ) -> None:
+    repo, result = listed
     content = repo / FACILITY
-    assert (content / BUNDLED_PAGE).is_file()
-
-    result = _import_list(repo, tmp_path)
 
     assert result.exit_code == 0, result.output
     assert not (content / BUNDLED_PAGE).exists()
@@ -161,9 +176,9 @@ def test_import_list_replaces_a_bundled_page_in_the_content_root(
     assert set(_snapshot(content)) == {"knowledge/index.md"}
 
 
-def test_import_list_leaves_the_deployments_other_files_untouched(
-    repo: Path, tmp_path: Path
-) -> None:
+def test_import_list_leaves_the_deployments_other_files_untouched(tmp_path: Path) -> None:
+    # The demo bundles knowledge pages, so the import removes files beside the deployment's own.
+    repo = _mounted(tmp_path, "demo").resolve()
     machine = repo / MACHINE_DIR
     content = repo / FACILITY
     own_page = content / "knowledge" / "our-notes.md"
@@ -178,6 +193,7 @@ def test_import_list_leaves_the_deployments_other_files_untouched(
     result = _import_list(repo, tmp_path)
 
     assert result.exit_code == 0, result.output
+    assert not (content / BUNDLED_PAGE).exists()
     assert own_page.read_text(encoding="utf-8") == "# Our notes\n\nWritten by the deployment.\n"
     assert own_machine_file.read_text(encoding="utf-8") == "# The machine repository\n"
     assert (repo / "profile.yml").read_bytes() == profile
@@ -203,7 +219,8 @@ def test_validate_reports_a_deployment_file_that_restates_the_machine(repo: Path
     assert "records/channels.yaml" in result.stderr
 
 
-def test_validate_passes_a_mounted_deployment(repo: Path) -> None:
+def test_validate_passes_a_mounted_deployment(tmp_path: Path) -> None:
+    repo = _mounted(tmp_path, "demo")
     # The demo preset states a start set, which a mounted machine refuses
     # until the profile cancels it.
     _state_config(repo, DEFAULT_SCENARIOS_KEY, None)

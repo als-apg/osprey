@@ -19,6 +19,7 @@ from click.testing import CliRunner
 
 from osprey.cli.init_cmd import init
 from osprey.cli.validate_cmd import validate
+from tests._builds import init_project, strip_machine
 
 TIER = "tiers/readwrite.yml"
 TYPE_LINE = "  control_system.type: {}\n"
@@ -27,9 +28,9 @@ START_LINE = "  control_system.target_switch.start: {}\n"
 
 @pytest.fixture(scope="module")
 def materialized(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    root = tmp_path_factory.mktemp("tier-type") / "demo"
-    result = CliRunner().invoke(init, [str(root), "--preset", "demo", "--no-git"])
-    assert result.exit_code == 0, result.output
+    """One demo materialization to edit copies of, with no machine: the rewrite reads none."""
+    root = init_project(tmp_path_factory.mktemp("tier-type"), "demo", "demo")
+    strip_machine(root)
     return root
 
 
@@ -40,8 +41,8 @@ def repo(materialized: Path, tmp_path: Path) -> Path:
     return target
 
 
-def _set_tier_type(repo: Path, connector: str) -> str:
-    path = repo / TIER
+def _set_tier_type(repo: Path, connector: str, tier: str = TIER) -> str:
+    path = repo / tier
     text = path.read_text(encoding="utf-8")
     assert text.count("\nconfig:\n") == 1
     text = text.replace("\nconfig:\n", "\nconfig:\n" + TYPE_LINE.format(connector), 1)
@@ -57,24 +58,29 @@ def _flat(text: str) -> str:
     return " ".join(text.split())
 
 
-@pytest.mark.parametrize(
-    ("connector", "target"),
-    [("epics", "live"), ("virtual_accelerator", "va"), ("standin", "standin")],
-)
-def test_a_tier_type_becomes_the_tier_start_in_its_place(
-    repo: Path, connector: str, target: str
-) -> None:
-    before = _set_tier_type(repo, connector)
+#: Per tier: the connector type it sets, and the target that type names.
+CONNECTORS = {
+    "tiers/readwrite.yml": ("epics", "live"),
+    "tiers/readonly.yml": ("virtual_accelerator", "va"),
+    "tiers/admin.yml": ("standin", "standin"),
+}
+
+
+def test_a_tier_type_becomes_the_tier_start_in_its_place(repo: Path) -> None:
+    before = {rel: _set_tier_type(repo, name, rel) for rel, (name, _target) in CONNECTORS.items()}
 
     result = _revalidate(repo)
 
     assert result.exit_code == 0, result.output
-    after = (repo / TIER).read_text(encoding="utf-8")
-    assert after == before.replace(TYPE_LINE.format(connector), START_LINE.format(target))
-    assert _flat(
-        f"{TIER} set `control_system.type: {connector}`, which is the deployment's; "
-        f"it now reads `control_system.target_switch.start: {target}`"
-    ) in _flat(result.output)
+    for rel, (connector, target) in CONNECTORS.items():
+        after = (repo / rel).read_text(encoding="utf-8")
+        assert after == before[rel].replace(
+            TYPE_LINE.format(connector), START_LINE.format(target)
+        ), rel
+        assert _flat(
+            f"{rel} set `control_system.type: {connector}`, which is the deployment's; "
+            f"it now reads `control_system.target_switch.start: {target}`"
+        ) in _flat(result.output)
     checked = CliRunner().invoke(validate, ["--repo", str(repo)])
     assert checked.exit_code == 0, checked.output
 

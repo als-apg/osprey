@@ -318,35 +318,8 @@ def test_a_corpus_that_is_not_text_warns_and_the_build_still_succeeds(
     assert "facility.ttl could not be turned into a channel search index" in caplog.text
 
 
-def _preset_repo(tmp_path: Path, name: str) -> Path:
-    """A demo project as ``osprey init`` writes one, in graph mode.
-
-    The bundled preset, not a hand-built profile: its corpus is the one the
-    suite renders over and over, so it is the corpus the session cache exists
-    for.
-    """
-    from click.testing import CliRunner
-
-    from osprey.cli.init_cmd import init
-
-    repo = tmp_path / name
-    created = CliRunner().invoke(
-        init,
-        [
-            str(repo),
-            "--preset",
-            "demo",
-            "--no-git",
-            "--set",
-            "channel_finder_mode=graph",
-        ],
-    )
-    assert created.exit_code == 0, created.output
-    return repo
-
-
 def test_the_stub_ships_a_real_index(tmp_path: Path) -> None:
-    """Under the suite-wide stub, a preset render still carries a true index.
+    """Under the suite-wide stub, a render still carries a true index.
 
     The stub is only allowed to skip the *parse*, never to change what a render
     holds, because most of the suite renders graph-mode projects for reasons
@@ -364,7 +337,7 @@ def test_the_stub_ships_a_real_index(tmp_path: Path) -> None:
         "this test is about the stub, so it must not carry the real_graph_index marker"
     )
 
-    repo = _preset_repo(tmp_path, "preset-graph")
+    repo = _graph_repo(tmp_path / "stubbed-graph", corpus=corpora.SUBCLASS_CHAIN)
 
     result = invoke_build(repo)
 
@@ -373,10 +346,10 @@ def test_the_stub_ships_a_real_index(tmp_path: Path) -> None:
     rendered = build_cmd._rendered_config(render)
     rendered["config_dir"] = str(render)
 
-    # Resolved rather than spelled: the preset names its own corpus, and the
+    # Resolved rather than spelled: the profile names its own corpus, and the
     # point is that the stub honoured whatever the render actually staged.
     target = build_cmd._graph_index_target(render, rendered)
-    assert target is not None, "the preset render staged no corpus"
+    assert target is not None, "the render staged no corpus"
     assert target.index_path.is_file(), (
         f"the build wrote no channel search index; it holds {_indexes(render)}"
     )

@@ -37,6 +37,7 @@ from osprey.cli.build_profile_resolve import (
 from osprey.cli.init_cmd import init
 from osprey.cli.set_cmd import set as set_cmd
 from osprey_connectors.errors import BuildProfileError
+from tests._builds import strip_machine
 from tests._text import flat
 from tests.cli._lifecycle_build import invoke_build, rendered_config
 
@@ -425,6 +426,8 @@ def test_osprey_set_moves_a_service_port_and_the_ledger_with_it(
     """
     runner, repo = runner_repo
     _init(runner, repo, "demo")
+    # The port is the profile's; the machine has no part in it.
+    strip_machine(repo)
 
     written = runner.invoke(
         set_cmd, ["--repo", str(repo), "config.services.graphdb.port_host=9999"]

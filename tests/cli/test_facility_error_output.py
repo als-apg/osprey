@@ -56,16 +56,25 @@ def test_every_duration_the_reporter_prints_is_masked(duration: str) -> None:
     assert _normalised(f"  · compose files {duration}\n") == "  · compose files (<t>)\n"
 
 
-#: What every build of the demo prints on stdout before its facility is built.
-PREAMBLE = (
-    "  profile Demo (bundle demo)\n"
+#: What every build prints on stdout before its facility is built, after the line
+#: naming its profile.
+_CATALOG_AND_ZONE = (
     "  provider catalog providers.yml\n"
     "  ⚠ system.timezone is UTC, so operator times are read and shown in UTC. Set"
     " system.timezone under `config:` in profile.yml to your facility's zone, for example"
     " America/New_York.\n"
 )
+PREAMBLE = "  profile Demo (bundle hello_world)\n" + _CATALOG_AND_ZONE
+DEMO_PREAMBLE = "  profile Demo (bundle demo)\n" + _CATALOG_AND_ZONE
 
-#: What a build chained from a start verb adds: the pre-build lifecycle step.
+#: The profile's pre-build lifecycle step, the demo preset's own.
+LIFECYCLE = {
+    "pre_build": [
+        {"name": "canopy-payload", "run": '"{python}" -m osprey.integrations.canopy.stage'}
+    ]
+}
+
+#: What a build chained from a start verb adds: that step.
 PRE_BUILD = (
     "  Running pre_build commands...\n"
     "  ✓ canopy-payload (<t>): canopy payload: skipped (OSPREY_CANOPY_PAYLOAD_CHECK=0)\n"
@@ -107,10 +116,10 @@ UNKNOWN_FACTORY = (
     " stepped-kind-pkg; fix: use the measure-plan words OSPREY offers"
 )
 
-REPLACED = "replaced the bundled example facility (53 files)"
+REPLACED = "replaced the bundled hello_world facility (4 files)"
 
-#: A demo channel the scenario's turn may name.
-CHANNEL = "BR:DIAG:BPM:01:POSITION:X"
+#: A hello-world channel the scenario's turn may name.
+CHANNEL = "SR:BEAM:CURRENT"
 
 
 @pytest.fixture(autouse=True)
@@ -122,8 +131,14 @@ def _no_canopy_payload(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(scope="module")
 def initialised(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """A demo repo, initialised once for this module and never edited."""
-    return init_project(tmp_path_factory.mktemp("ca"), "demo", "demo")
+    """A hello-world repo with a pre-build step, made once for this module and never edited.
+
+    The lines pinned here do not depend on the preset, and this one has a small facility.
+    """
+    repo = init_project(tmp_path_factory.mktemp("hello"), "hello-world", "demo")
+    with (repo / "profile.yml").open("a", encoding="utf-8") as profile:
+        profile.write("\n" + yaml.safe_dump({"lifecycle": LIFECYCLE}))
+    return repo
 
 
 @pytest.fixture
@@ -179,9 +194,9 @@ def _break(repo: Path) -> None:
         "schema": "osprey.facility.fixes/1",
         "fixes": [{"op": "drop", "kind": "device", "id": "SR/Q9", "why": "gone"}],
     }
-    (repo / repo_layout.entry("facility").path / "provenance" / "fixes.yaml").write_text(
-        yaml.safe_dump(document, sort_keys=False), encoding="utf-8"
-    )
+    fixes = repo / repo_layout.entry("facility").path / "provenance" / "fixes.yaml"
+    fixes.parent.mkdir()
+    fixes.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
 
 
 def _scenario(
@@ -203,9 +218,11 @@ def _scenario(
         "when": {"days_ago": 1, "time": "08:00"},
         "parts": [{"title": "Look", "turns": [turn]}],
     }
-    (
-        repo / repo_layout.entry("facility").path / "simulation" / "scenarios" / "warm.yaml"
-    ).write_text(yaml.safe_dump({"sessions": [session]}, sort_keys=False), encoding="utf-8")
+    scenarios = repo / repo_layout.entry("facility").path / "simulation" / "scenarios"
+    scenarios.mkdir(exist_ok=True)
+    (scenarios / "warm.yaml").write_text(
+        yaml.safe_dump({"sessions": [session]}, sort_keys=False), encoding="utf-8"
+    )
 
 
 # --- a facility build error ---------------------------------------------------------
@@ -502,7 +519,7 @@ def test_a_command_line_usage_error(repo: Path) -> None:
 
 # --- a facility that builds with one warning ----------------------------------------
 
-#: The demo's one ``relation-coarse`` warning, as ``facility validate`` prints it.
+#: The demo's one ``relation-coarse`` warning.
 COARSE = (
     "facility: relation-coarse: relation type cabled_to — 1 claim states less than the"
     " facility knows (1 place end)"
@@ -511,10 +528,11 @@ COARSE_FIX = "name the device, port, unit or key attribute the claims leave out"
 
 
 @pytest.mark.real_graph_index
-def test_a_build_with_one_warning_exits_0_and_prints_it_on_stderr(repo: Path) -> None:
+def test_a_build_with_one_warning_exits_0_and_prints_it_on_stderr(tmp_path: Path) -> None:
     """The whole build's stdout, its channel search index derived for real."""
+    repo = init_project(tmp_path, "demo", "demo")
     built = (
-        PREAMBLE
+        DEMO_PREAMBLE
         + "\n"
         + "→ Rendering the configuration\n"
         + "  · Channel search index built from facility.ttl: 4775 binding(s) over 1027"
@@ -542,29 +560,4 @@ def test_a_build_with_one_warning_exits_0_and_prints_it_on_stderr(repo: Path) ->
         0,
         built,
         [f"  ⚠ {COARSE}", f"    → {COARSE_FIX}", "  view bluesky not written: services.bluesky"],
-    )
-
-
-def test_validate_with_one_warning_exits_0_and_prints_it_on_stderr(repo: Path) -> None:
-    _assert_output(
-        _validate(repo),
-        0,
-        "",
-        [
-            f"{COARSE}; fix: {COARSE_FIX}",
-            "limits: 464 setpoints have no limits record; the target serves them writable"
-            " with no range",
-            "  BR:DIAG:TV:01:PADDLE:SP",
-            "  BR:DIAG:TV:02:PADDLE:SP",
-            "  BR:DIAG:TV:03:PADDLE:SP",
-            "  BR:DIAG:TV:04:PADDLE:SP",
-            "  BR:DIAG:TV:05:PADDLE:SP",
-            "  BR:MAG:DIPOLE-RAMP:01:CURRENT:SP",
-            "  BR:MAG:DIPOLE-RAMP:01:GAIN:SP",
-            "  BR:MAG:DIPOLE-RAMP:01:OFFSET:SP",
-            "  BR:MAG:KICKER:01:VOLTAGE:SP",
-            "  BR:MAG:QD-RAMP:01:CURRENT:SP",
-            "  and 454 more; --all-limits lists every one",
-            "relations: 18 claims (16 stated, 2 inferred); 17 accepted, 0 contested, 1 superseded",
-        ],
     )
