@@ -804,6 +804,11 @@ optional name, and the protocol’s docstring says what each gives and what a
 model whose engine lacks it gets.
 <code class="docutils literal notranslate"><span class="pre">error_variables</span></code> is called as <code class="docutils literal notranslate"><span class="pre">error_variables(wiring,</span> <span class="pre">settings)</span></code>,
 with the model’s <code class="docutils literal notranslate"><span class="pre">settings</span></code> second.</p></li>
+<li><p><strong>A pyAT deck.</strong> A plug-in whose deck is a lattice file <code class="docutils literal notranslate"><span class="pre">at.load_lattice</span></code>
+reads states <code class="docutils literal notranslate"><span class="pre">deck_format</span> <span class="pre">=</span> <span class="pre">&quot;pyat&quot;</span></code>, so the pyat-specialist agent computes
+on its served decks. Its optional <code class="docutils literal notranslate"><span class="pre">polynomial_kicks</span></code>, which the pyAML view
+calls, can pass the lattice to
+<code class="docutils literal notranslate"><span class="pre">osprey_facility.layers.pyaml.kicks.polynomial_kicks</span></code>.</p></li>
 <li><p><strong>The time contract.</strong> A model that changes between solves, as an
 injection chain does during a shot, is <em>time-driven</em>: its engine states the
 four optional functions

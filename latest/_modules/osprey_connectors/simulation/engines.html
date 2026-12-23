@@ -533,10 +533,11 @@
 <span class="n">TIME_CONTRACT</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;advance&quot;</span><span class="p">,</span> <span class="s2">&quot;next_deadline&quot;</span><span class="p">,</span> <span class="s2">&quot;emitted&quot;</span><span class="p">,</span> <span class="s2">&quot;client_write&quot;</span><span class="p">)</span>
 
 <span class="c1">#: Every name a plug-in may state beyond :class:`EnginePlugin`&#39;s, each looked</span>
-<span class="c1">#: up on the module by name; ``deckless_start_values`` and the ``*_ERRORS``</span>
-<span class="c1">#: tuples are values, the rest are functions.</span>
+<span class="c1">#: up on the module by name; ``deck_format``, ``deckless_start_values`` and the</span>
+<span class="c1">#: ``*_ERRORS`` tuples are values, the rest are functions.</span>
 <span class="n">OPTIONAL_NAMES</span> <span class="o">=</span> <span class="p">(</span>
     <span class="o">*</span><span class="n">TIME_CONTRACT</span><span class="p">,</span>
+    <span class="s2">&quot;deck_format&quot;</span><span class="p">,</span>
     <span class="s2">&quot;deck_length&quot;</span><span class="p">,</span>
     <span class="s2">&quot;deckless_start_values&quot;</span><span class="p">,</span>
     <span class="s2">&quot;describe_input&quot;</span><span class="p">,</span>
@@ -591,6 +592,9 @@
 <span class="sd">    ``client_write(model, values, t_s)``    tells the engine a client wrote these         a client write starts nothing</span>
 <span class="sd">                                            setpoints, already forwarded; the one call</span>
 <span class="sd">                                            that starts what a client write triggers</span>
+<span class="sd">    ``deck_format``                         ``&quot;pyat&quot;``: the deck is a lattice file        no reader loads the deck: the pyAT</span>
+<span class="sd">                                            ``at.load_lattice`` reads, so the pyAT        helper does not compute on the model</span>
+<span class="sd">                                            helper computes on it</span>
 <span class="sd">    ``deck_length(deck, *, model=None)``    the length of the deck&#39;s lattice in metres    the model states no ring length</span>
 <span class="sd">                                            (a ring&#39;s circumference)</span>
 <span class="sd">    ``deckless_start_values``               ``True``: ``start_values`` may be called      ``start_values`` is not called without a</span>

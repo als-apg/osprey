@@ -398,6 +398,11 @@ What a plug-in is given and asked for:
   model whose engine lacks it gets.
   ``error_variables`` is called as ``error_variables(wiring, settings)``,
   with the model's ``settings`` second.
+- **A pyAT deck.** A plug-in whose deck is a lattice file ``at.load_lattice``
+  reads states ``deck_format = "pyat"``, so the pyat-specialist agent computes
+  on its served decks. Its optional ``polynomial_kicks``, which the pyAML view
+  calls, can pass the lattice to
+  ``osprey_facility.layers.pyaml.kicks.polynomial_kicks``.
 - **The time contract.** A model that changes between solves, as an
   injection chain does during a shot, is *time-driven*: its engine states the
   four optional functions

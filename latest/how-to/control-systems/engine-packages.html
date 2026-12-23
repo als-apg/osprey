@@ -752,46 +752,60 @@ or place:</p>
 </thead>
 <tbody>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">{property:</span> <span class="pre">x_kick}</span></code>, <code class="docutils literal notranslate"><span class="pre">{property:</span> <span class="pre">y_kick}</span></code></p></td>
-<td><p>corrector</p></td>
+<td><p>corrector, or any magnet with a steering coil inside it</p></td>
 <td><p>kick in rad</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">{property:</span> <span class="pre">main_strength}</span></code></p></td>
-<td><p>quadrupole, sextupole, octupole</p></td>
+<td><p>quadrupole, sextupole, octupole; read only on a dipole</p></td>
 <td><p>normalised strength: K in m<sup>-2</sup>, H in m<sup>-3</sup>, the
-octupole term in m<sup>-4</sup></p></td>
+octupole term in m<sup>-4</sup>; on a dipole the bending field in T</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">{property:</span> <span class="pre">frequency}</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">{property:</span> <span class="pre">B2}</span></code> to <code class="docutils literal notranslate"><span class="pre">B19</span></code>, <code class="docutils literal notranslate"><span class="pre">{property:</span> <span class="pre">A2}</span></code> to <code class="docutils literal notranslate"><span class="pre">A19</span></code></p></td>
+<td><p>any magnet</p></td>
+<td><p>normal (<code class="docutils literal notranslate"><span class="pre">B</span></code>) or skew (<code class="docutils literal notranslate"><span class="pre">A</span></code>) multipole component of order <em>n</em>, in
+m<sup>-n</sup>, the dipole being order 1: <code class="docutils literal notranslate"><span class="pre">A2</span></code> is a skew quadrupole,
+<code class="docutils literal notranslate"><span class="pre">B2</span></code> on a dipole its gradient</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">{property:</span> <span class="pre">frequency}</span></code></p></td>
 <td><p>RF cavity</p></td>
 <td><p>frequency in Hz</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">{property:</span> <span class="pre">voltage}</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">{property:</span> <span class="pre">voltage}</span></code></p></td>
 <td><p>RF cavity</p></td>
 <td><p>voltage in V</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">{result:</span> <span class="pre">orbit,</span> <span class="pre">axis:</span> <span class="pre">x}</span></code> or <code class="docutils literal notranslate"><span class="pre">y</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">{result:</span> <span class="pre">orbit,</span> <span class="pre">axis:</span> <span class="pre">x}</span></code> or <code class="docutils literal notranslate"><span class="pre">y</span></code></p></td>
 <td><p>any</p></td>
 <td><p>closed orbit at the element’s entrance, in m</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">{result:</span> <span class="pre">twiss,</span> <span class="pre">parameter:</span> <span class="pre">beta,</span> <span class="pre">axis:</span> <span class="pre">x}</span></code> or <code class="docutils literal notranslate"><span class="pre">y</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">{result:</span> <span class="pre">twiss,</span> <span class="pre">parameter:</span> <span class="pre">beta,</span> <span class="pre">axis:</span> <span class="pre">x}</span></code> or <code class="docutils literal notranslate"><span class="pre">y</span></code></p></td>
 <td><p>any</p></td>
 <td><p>beta function at the element’s entrance, in m</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">{result:</span> <span class="pre">twiss,</span> <span class="pre">parameter:</span> <span class="pre">alpha,</span> <span class="pre">axis:</span> <span class="pre">x}</span></code> or <code class="docutils literal notranslate"><span class="pre">y</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">{result:</span> <span class="pre">twiss,</span> <span class="pre">parameter:</span> <span class="pre">alpha,</span> <span class="pre">axis:</span> <span class="pre">x}</span></code> or <code class="docutils literal notranslate"><span class="pre">y</span></code></p></td>
 <td><p>any</p></td>
 <td><p>alpha at the element’s entrance</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">{result:</span> <span class="pre">twiss,</span> <span class="pre">parameter:</span> <span class="pre">nu,</span> <span class="pre">axis:</span> <span class="pre">x}</span></code> or <code class="docutils literal notranslate"><span class="pre">y</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">{result:</span> <span class="pre">twiss,</span> <span class="pre">parameter:</span> <span class="pre">nu,</span> <span class="pre">axis:</span> <span class="pre">x}</span></code> or <code class="docutils literal notranslate"><span class="pre">y</span></code></p></td>
 <td><p>any</p></td>
 <td><p>phase advance from the deck’s first element to this one’s entrance, in
 rad; not a tune</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">{result:</span> <span class="pre">tune,</span> <span class="pre">axis:</span> <span class="pre">x}</span></code> or <code class="docutils literal notranslate"><span class="pre">y</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">{result:</span> <span class="pre">tune,</span> <span class="pre">axis:</span> <span class="pre">x}</span></code> or <code class="docutils literal notranslate"><span class="pre">y</span></code></p></td>
 <td><p>none</p></td>
 <td><p>the ring’s fractional tune</p></td>
 </tr>
 </tbody>
 </table>
 </div>
+<p>A magnet is an element of pyAT type <code class="docutils literal notranslate"><span class="pre">Dipole</span></code>, <code class="docutils literal notranslate"><span class="pre">Quadrupole</span></code>,
+<code class="docutils literal notranslate"><span class="pre">Sextupole</span></code>, <code class="docutils literal notranslate"><span class="pre">Octupole</span></code> or <code class="docutils literal notranslate"><span class="pre">Multipole</span></code>. Each quantity has one property:
+a magnet’s own component (<code class="docutils literal notranslate"><span class="pre">B2</span></code> on a quadrupole, <code class="docutils literal notranslate"><span class="pre">B3</span></code> on a sextupole,
+<code class="docutils literal notranslate"><span class="pre">B4</span></code> on an octupole) is wired as <code class="docutils literal notranslate"><span class="pre">main_strength</span></code>, and a steering field as
+<code class="docutils literal notranslate"><span class="pre">x_kick</span></code> or <code class="docutils literal notranslate"><span class="pre">y_kick</span></code>. A <code class="docutils literal notranslate"><span class="pre">Multipole</span></code> has no <code class="docutils literal notranslate"><span class="pre">main_strength</span></code>, so an
+octupole the deck types that way is wired with <code class="docutils literal notranslate"><span class="pre">B4</span></code>. A kick starts at zero
+where the deck states no <code class="docutils literal notranslate"><span class="pre">KickAngle</span></code>. The orbit response matrix can step
+every kick setpoint, on a corrector or inside a magnet.</p>
 <p>The units are the ones a channel serves when its record states no
 calibration; a record’s calibration maps them to hardware units.
 <code class="docutils literal notranslate"><span class="pre">energy_scaling:</span> <span class="pre">brho</span></code> is accepted and scales by 1: the model stays at the
@@ -799,7 +813,7 @@ deck’s energy.</p>
 </section>
 <section id="errors">
 <h3>Errors<a class="headerlink" href="#errors" title="Link to this heading">#</a></h3>
-<p>Each element wired with a <code class="docutils literal notranslate"><span class="pre">main_strength</span></code> setpoint carries two errors: its
+<p>Each magnet with a setpoint other than a kick carries two errors: its
 horizontal displacement <code class="docutils literal notranslate"><span class="pre">dx</span></code> and its vertical displacement <code class="docutils literal notranslate"><span class="pre">dy</span></code>, in
 metres, up to 10 mm either way. A scenario names the element by id:</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">errors</span><span class="p">:</span>
@@ -832,7 +846,10 @@ closed orbit as written;</p></li>
 <li><p>a <code class="docutils literal notranslate"><span class="pre">tune</span></code> record that names an element, or an <code class="docutils literal notranslate"><span class="pre">orbit</span></code> or <code class="docutils literal notranslate"><span class="pre">twiss</span></code> record
 that names none;</p></li>
 <li><p>a property on an element type that does not take it, such as
-<code class="docutils literal notranslate"><span class="pre">main_strength</span></code> on a dipole;</p></li>
+<code class="docutils literal notranslate"><span class="pre">main_strength</span></code> on a corrector or <code class="docutils literal notranslate"><span class="pre">B2</span></code> on a quadrupole;</p></li>
+<li><p>a <code class="docutils literal notranslate"><span class="pre">main_strength</span></code> setpoint on a dipole, which is read only;</p></li>
+<li><p>a multipole component of order <em>n</em> on an element whose deck entry holds
+fewer than <em>n</em> polynomial terms or a <code class="docutils literal notranslate"><span class="pre">MaxOrder</span></code> below <em>n</em> - 1;</p></li>
 <li><p>an RF <code class="docutils literal notranslate"><span class="pre">frequency</span></code> or <code class="docutils literal notranslate"><span class="pre">voltage</span></code> setpoint on a ring not solved in 6D (an
 active cavity, radiation on), where it would move nothing;</p></li>
 <li><p>an <code class="docutils literal notranslate"><span class="pre">energy_scaling</span></code> other than <code class="docutils literal notranslate"><span class="pre">brho</span></code> or <code class="docutils literal notranslate"><span class="pre">none</span></code>;</p></li>
