@@ -403,6 +403,9 @@ def test_a_name_that_is_both_a_tier_and_a_shared_login_is_refused(
 def test_a_malformed_emitted_layer_is_reported_before_anything_is_written(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """One parse validates the emitted deltas and feeds every later reader, so a
+    bad one gets the diagnostic naming its file rather than a raw YAML
+    traceback — and gets it before the target directory exists."""
     import osprey.cli.build_profile_emit as emit_mod
     from osprey.cli.profile_cmd import _materialize_profile_directory
 

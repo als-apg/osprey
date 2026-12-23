@@ -232,12 +232,6 @@ class TestProfileLoading:
         # Self-contained/deployable is the default posture.
         assert profile.deploy_services is True
 
-    def test_deploy_services_defaults_true(self, tmp_path: Path):
-        """Omitting the knob leaves a project self-contained (deploys its own stack)."""
-        p = tmp_path / "d.yml"
-        p.write_text("name: Deployable\n")
-        assert load_profile(p).deploy_services is True
-
     def test_deploy_services_explicit_false_parses(self, tmp_path: Path):
         """An explicit false marks the project as attached."""
         p = tmp_path / "a.yml"

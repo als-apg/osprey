@@ -71,14 +71,6 @@ class TestWritingBlueskyPlansRegistry:
         assert art.template_path == "claude/skills/writing-bluesky-plans/SKILL.md"
 
 
-class TestWritingBlueskyPlansTemplateExists:
-    """Wiring point 2: the skill bundle template file itself."""
-
-    def test_skill_file_exists(self):
-        path = TEMPLATE_ROOT / "claude" / "skills" / "writing-bluesky-plans" / "SKILL.md"
-        assert path.exists(), f"SKILL.md not found at {path}"
-
-
 class TestWritingBlueskyPlansPresetWiring:
     """Wiring point 3: the preset's ``skills:`` directive."""
 
@@ -100,6 +92,7 @@ class TestWritingBlueskyPlansSkillStructure:
 
     @pytest.fixture()
     def skill_text(self):
+        """Wiring point 2: the skill bundle template file itself."""
         path = TEMPLATE_ROOT / "claude" / "skills" / "writing-bluesky-plans" / "SKILL.md"
         return path.read_text(encoding="utf-8")
 
