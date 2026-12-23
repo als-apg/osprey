@@ -168,6 +168,7 @@ from osprey_connectors.errors import BuildProfileError
 from osprey_facility.retired import (
     Clash,
     KeyRename,
+    KeyReshape,
     LineDelete,
     LineEdit,
     Move,
@@ -1908,7 +1909,8 @@ class _FacilityPlan:
             record per quantity, after everything else.
         trees: Each facility root the moves or edits touch, relative to the
             deployment, whose files the diff covers.
-        manual_steps: The commands for every tree in another repository.
+        manual_steps: The commands for every tree in another repository, and
+            each retired scenario key to rewrite by hand.
     """
 
     moves: tuple[Move, ...] = ()
@@ -2014,6 +2016,7 @@ def _plan_facility(
     keys_here: list[KeyRename] = []
     keys_there: list[KeyRename] = []
     seen_keys: set[tuple[Path, str]] = set()
+    reshapes: dict[tuple[Path, str], KeyReshape] = {}
     clashes: list[Clash] = []
     trees: list[str] = []
     elsewhere: list[str] = []
@@ -2025,6 +2028,7 @@ def _plan_facility(
     wiring_devices: list[str] = []
     for roots, found in facilities:
         clashes.extend(clash for clash in found.clashes if clash not in clashes)
+        reshapes.update(((step.file.resolve(), step.key), step) for step in found.reshapes)
         for directory in dict.fromkeys((roots.machine.resolve(), roots.content.resolve())):
             if directory in wiring_here or directory in wiring_there:
                 continue
@@ -2106,6 +2110,14 @@ def _plan_facility(
         )
         elsewhere_layout = RetiredLayout(tuple(there), tuple(edits_there), (), tuple(keys_there))
         manual.extend(move_script(elsewhere_layout, after=root_elsewhere))
+    if reshapes:
+        manual.append(
+            "# These scenario keys are retired and take another shape; rewrite each by hand:"
+        )
+        manual.extend(
+            f"#   {_shown(step.file, deployment)}: `{step.key}`: {step.remedy}"
+            for step in reshapes.values()
+        )
     for directory in wiring_there:
         manual.append(
             f"# {directory} lies outside this deployment or in another repository and still "
