@@ -107,6 +107,7 @@ __all__ = [
     "values_match",
     "cleanup_runtime",
     "ControlTargetChangedError",
+    "NoControlTargetError",
     "SwitchInProgressError",
 ]
 
@@ -147,6 +148,16 @@ class ControlTargetChangedError(RuntimeError):
     connector it built stays connected to that target's gateways. A notebook
     cell can — the kernel re-routes itself from the record before every cell,
     so re-running the cell is what picks the move up.
+    """
+
+
+class NoControlTargetError(ControlTargetChangedError):
+    """This login has no control target, so this call was not routed.
+
+    Raised by :func:`_get_connector` when the target this process would reach is
+    not one the login's own ``control_system.target_switch.targets`` lists: the
+    login's start was refused or is still unanswered, and nothing falls back to
+    another target. The message names the start's refusal.
     """
 
 
@@ -443,6 +454,47 @@ def _assert_not_refused() -> None:
         raise SwitchInProgressError(refusal)
 
 
+def _refuse_without_a_target() -> None:
+    """Refuse the call when this login may not be on the target this process would reach.
+
+    First the record, which says so itself when the login has no control
+    target, whatever this process's stamp or config: a sandbox stamped before
+    the record moved is refused too. Then, for a login whose file lists its own
+    targets, the target this process would reach: the stamp, or the
+    deployment's default for an unstamped process, the same one
+    :func:`_get_connector` would build for. Every other login passes.
+
+    Raises:
+        NoControlTargetError: The login has no control target, or the target
+            is not one of its own.
+    """
+    from osprey.mcp_server.control_system.login_start import (
+        from_record,
+        login_targets,
+        no_control_target_at,
+    )
+    from osprey_connectors.types import default_target
+
+    record = _current_target_record()
+    stated = None if record is None else from_record(record)
+    if stated is not None:
+        raise NoControlTargetError(stated.sentence)
+    try:
+        section = _control_system_section()
+    except Exception:
+        # No readable config cannot say which targets the login may be on, but
+        # the record, read above, already says whether it has none; the
+        # connector build below reads the same config and fails in its own words.
+        return
+    config = {"control_system": section}
+    if login_targets(config) is None:
+        return
+    target = _stamped_target() or default_target(section)
+    no_target = no_control_target_at(config, target, record)
+    if no_target is not None:
+        raise NoControlTargetError(no_target.sentence)
+
+
 def _claim_cell() -> None:
     """Hold this cell against a target switch, from its first call onwards.
 
@@ -544,10 +596,13 @@ async def _get_connector():
         SwitchInProgressError: If the kernel routed this cell nowhere because a
             control-target switch is in flight. Nothing is built, and the
             connector this process already holds is left alone.
+        NoControlTargetError: If this login may not be on the target this
+            process would reach (:func:`_refuse_without_a_target`).
     """
     global _runtime_connector, _connector_stamp, _connector_launch_pin, _connector_writes
 
     _assert_not_refused()
+    _refuse_without_a_target()
     _claim_cell()
 
     async with _connector_lock:

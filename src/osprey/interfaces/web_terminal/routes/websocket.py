@@ -63,6 +63,7 @@ from osprey.interfaces.web_terminal.routes.watchdog import session_is_live
 from osprey.interfaces.web_terminal.session_discovery import SessionDiscovery
 from osprey.interfaces.web_terminal.session_key import is_posture_key
 from osprey.interfaces.web_terminal.signed_in import signed_in_env
+from osprey.mcp_server.control_system.login_start import NO_TARGET_WORD
 from osprey_connectors import control_context, posture_store
 from osprey_connectors.identity import acting_identity
 from osprey_connectors.posture_env import is_readonly_run
@@ -1636,7 +1637,8 @@ def _switch_mutation(
     read a hop earlier. The order is the switch tool's, deliberately — the two
     surfaces answer one gesture and must not answer it differently:
 
-    1. **Already there.** ``wanted == record.target`` is a success and not
+    1. **Already there.** ``wanted == record.target`` on a target the login
+       may be on is a success and not
        ``already_active``: nothing is written, no generation is minted, and the
        chip resolves against the generation the fleet is already on. A mint for
        a switch that did not happen would refuse every write pinned to the old
@@ -1650,8 +1652,11 @@ def _switch_mutation(
        and mints the next generation.
     """
     from osprey.mcp_server.control_system import target_eligibility
+    from osprey.mcp_server.control_system.login_start import login_permits
 
-    if wanted == record.target:
+    # A target outside the login's own list is not "already there" even when
+    # the record sits on it: the gate refuses it as not_login_target.
+    if wanted == record.target and login_permits(facts.config, wanted):
         return Mutation.unchanged(
             _SwitchOutcome(
                 status=control_context.SWITCH_APPLIED,
@@ -2960,7 +2965,15 @@ def _posture_view(
     baseline = _default_target(section)
     control_target = record.target if record is not None else baseline
 
-    configured = list(_configured_target_names(section))
+    # A login with its own targets is offered only those, and a login whose
+    # record sits outside them has no control target: the chip says so instead
+    # of naming the machine the record still holds.
+    from osprey.mcp_server.control_system.login_start import login_permits, no_control_target
+
+    configured = [
+        target for target in _configured_target_names(section) if login_permits(config, target)
+    ]
+    no_target = no_control_target(config, record)
     programs, requests_waiting = _programs(record)
     # Resolved BEFORE the render, and exactly once. The display metadata names
     # one gateway per target, and WHICH gateway depends on the same verdict the
@@ -2982,7 +2995,12 @@ def _posture_view(
         # the verdict could not resolve still names a kind from the same reader.
         kind = verdict.kind or published_target_kind(target)
         available_now, reason, reason_detail = _row_availability(
-            config, target, control_target, baseline, allowed, config_path=derive_path
+            config,
+            target,
+            control_target or NO_TARGET_WORD,
+            baseline,
+            allowed,
+            config_path=derive_path,
         )
         rows.append(
             {
@@ -3051,6 +3069,7 @@ def _posture_view(
         "held": _session_held(app, session_id),
         "last_switch": _aged(None if record is None else record.last_switch),
         "last_posture_realign": _fleet_realign(reports),
+        "no_target": None if no_target is None else no_target.as_dict(),
         "targets": rows,
     }
 
