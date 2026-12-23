@@ -182,23 +182,30 @@ def _scan(repo: Path, host_values: Sequence[str]) -> tuple[list[Hit], set[tuple[
     allowances = _catalog_allowances()
     hits: list[Hit] = []
     used: set[tuple[str, str]] = set()
+    # A render repeats most files once per container, so each distinct text is
+    # searched once and its findings are reported at every path holding it.
+    found: dict[tuple[str, bool], list[tuple[str, int, str]]] = {}
     for path, text in _text_files(repo):
-        for host in hosts:
-            text = text.replace(host, HOST_TOKEN)
         catalog_copy = path.name in CATALOG_COPIES
+        key = (text, catalog_copy)
+        if key not in found:
+            found[key] = []
+            for host in hosts:
+                text = text.replace(host, HOST_TOKEN)
+            for number, line in enumerate(text.splitlines(), start=1):
+                for denied in RENDERED_DENIED:
+                    if not denied.pattern.search(line):
+                        continue
+                    probe = line
+                    if catalog_copy:
+                        for value in allowances.get(denied.name, frozenset()):
+                            if value in probe:
+                                used.add((denied.name, value))
+                                probe = probe.replace(value, "")
+                    if denied.pattern.search(probe):
+                        found[key].append((denied.name, number, line.strip()))
         relative = str(path.relative_to(repo))
-        for number, line in enumerate(text.splitlines(), start=1):
-            for denied in RENDERED_DENIED:
-                if not denied.pattern.search(line):
-                    continue
-                probe = line
-                if catalog_copy:
-                    for value in allowances.get(denied.name, frozenset()):
-                        if value in probe:
-                            used.add((denied.name, value))
-                            probe = probe.replace(value, "")
-                if denied.pattern.search(probe):
-                    hits.append(Hit(denied.name, relative, number, line.strip()))
+        hits.extend(Hit(name, relative, number, line) for name, number, line in found[key])
     return hits, used
 
 

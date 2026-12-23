@@ -259,6 +259,19 @@ def _old_layout(repo: Path) -> None:
     )
 
 
+def _source_documents(repo: Path) -> dict[str, object]:
+    """Every file of *repo*: a profile file parsed, any other its bytes."""
+    return {
+        path.relative_to(repo).as_posix(): (
+            yaml.safe_load(path.read_text(encoding="utf-8"))
+            if path.suffix == ".yml"
+            else path.read_bytes()
+        )
+        for path in sorted(repo.rglob("*"))
+        if path.is_file()
+    }
+
+
 def test_build_refuses_a_profile_with_rules_naming_the_fix(tmp_path: Path) -> None:
     repo = init_project(tmp_path, "demo", "old-agent")
     _old_layout(repo)
@@ -270,11 +283,13 @@ def test_build_refuses_a_profile_with_rules_naming_the_fix(tmp_path: Path) -> No
     assert "osprey init --revalidate" in built.output
 
 
-def test_revalidate_deletes_the_retired_keys_and_the_build_passes(tmp_path: Path) -> None:
+def test_revalidate_deletes_the_retired_keys_and_nothing_else(tmp_path: Path) -> None:
     from osprey.cli.init_cmd import init
 
     repo = init_project(tmp_path, "demo", "old-agent")
+    fresh = _source_documents(repo)
     _old_layout(repo)
+    assert _source_documents(repo) != fresh
 
     result = CliRunner().invoke(init, [str(repo), "--revalidate"], catch_exceptions=False)
     assert result.exit_code == 0, result.output
@@ -284,9 +299,14 @@ def test_revalidate_deletes_the_retired_keys_and_the_build_passes(tmp_path: Path
         assert not [key for key in RETIRED if key in document], rel
     profile_text = (repo / "profile.yml").read_text(encoding="utf-8")
     assert "# The facility rules." not in profile_text
-    built = run_build(repo)
-    assert built.exit_code == 0, built.output
-    assert _rules(repo / "build") == _CONTROL_RULES | {"control-assistant"}
+    # What is left is a fresh init, which the test below reads the build of.
+    assert _source_documents(repo) == fresh
+
+
+def test_a_login_with_no_retired_key_still_gets_every_control_rule(
+    built_demo: BuiltProject,
+) -> None:
+    assert _rules(built_demo.build_dir) == _CONTROL_RULES | {"control-assistant"}
 
 
 def test_revalidate_deletes_exclude_rules() -> None:

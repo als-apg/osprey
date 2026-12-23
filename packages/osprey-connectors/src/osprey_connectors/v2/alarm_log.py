@@ -46,7 +46,8 @@ class AlarmDetail(Record):
 class AlarmConfig(Record):
     """How a channel's alarm was configured when it was last edited, by *user*, *at* that time.
 
-    ``path`` is its place in the alarm tree.
+    ``path`` is its place in the alarm tree. ``disabled_until`` is when a disabled
+    alarm is to come back, as the alarm system words it: a local time with no zone.
     """
 
     at: Instant
@@ -54,6 +55,7 @@ class AlarmConfig(Record):
     path: str
     description: str
     enabled: bool
+    disabled_until: str | None = None
     latching: bool
     guidance: FrozenTuple[AlarmDetail] = ()
     displays: FrozenTuple[AlarmDetail] = ()
@@ -73,13 +75,14 @@ class AlarmLog(ABC):
         """
 
     @abstractmethod
-    async def config_for(
+    async def configs(
         self, channel: str, *, deadline: float
-    ) -> AlarmConfig | None | Unavailable:
-        """The configuration of *channel* the log last saw in force.
+    ) -> tuple[AlarmConfig, ...] | Unavailable:
+        """Every configuration of *channel* the log last saw in force, the last edited first.
 
-        ``None`` is a log that holds none, or whose last word is that it was
-        deleted. Neither says what the alarm system holds now.
+        There is one for each place in an alarm tree that holds the channel, and none
+        when the log holds none or saw each deleted. It does not say what the alarm
+        system holds now.
         """
 
     @abstractmethod

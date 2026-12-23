@@ -201,8 +201,8 @@ dependencies = [
     # Queue-server client the bridge's `QueueBackend` speaks to the RE manager
     # with. Exact-pinned (not floor-pinned like the rest of the stack): the
     # 0.0.x API still moves between patch releases, and the adapter is the only
-    # thing standing between that surface and every queue route. Bumps go
-    # through dependabot so the adapter's contract tests gate them.
+    # thing standing between that surface and every queue route. Bumps are
+    # made by hand; the adapter's contract tests gate them.
     "bluesky-queueserver-api==0.0.13",
     "duckdb>=1.5.4",
     # agent-record decodes OTLP logs itself (http/protobuf and http/json). The

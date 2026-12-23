@@ -20,7 +20,7 @@ import shutil
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import pytest
 import yaml
@@ -44,11 +44,8 @@ from osprey_facility.pairing import simulated_pairs
 from osprey_facility.records import FacilityRecords
 from osprey_facility.render import FACILITY_FILE
 from osprey_facility.scenario_channels import channel_faults
-from tests._builds import copy_build, init_project, run_build
+from tests._builds import BuiltProject, init_project, run_build
 from tests._simulator_view import channel_record
-
-if TYPE_CHECKING:
-    from tests.facility.conftest import BuiltProject
 
 pytestmark = [pytest.mark.slow]
 
@@ -771,9 +768,7 @@ def test_scenarios_carry_every_scenario_and_its_blocks(
         assert live[block] == authored[block]
 
 
-def test_a_scenarios_requests_survive_osprey_build_into_the_view(
-    tmp_path: Path, built_demo: BuiltProject
-) -> None:
+def test_a_scenarios_requests_survive_osprey_build_into_the_view(tmp_path: Path) -> None:
     requests = [
         {
             "kind": "machine_data",
@@ -796,23 +791,19 @@ def test_a_scenarios_requests_survive_osprey_build_into_the_view(
             "when": {"days_ago": 1, "time": "17:00:00"},
         },
     ]
-    repo = copy_build(built_demo.repo, tmp_path)
-    facility_dir = repo / built_demo.facility_dir.relative_to(built_demo.repo)
-    scenario = facility_dir / "simulation" / "scenarios" / "requests-only.yaml"
+    built = BuiltProject(init_project(tmp_path, "hello-world", "hello"))
+    scenario = built.facility_dir / "simulation" / "scenarios" / "requests-only.yaml"
+    scenario.parent.mkdir()
     scenario.write_text(
         yaml.safe_dump({"description": "Requests only.", "requests": requests}, sort_keys=False),
         encoding="utf-8",
     )
 
-    result = run_build(repo, "--skip-lifecycle")
+    result = run_build(built.repo, "--skip-lifecycle")
 
     assert result.exit_code == 0, result.output
     (entry,) = [
-        e
-        for e in _view(repo / built_demo.build_dir.relative_to(built_demo.repo), SCENARIOS)[
-            "scenarios"
-        ]
-        if e["name"] == "requests-only"
+        e for e in _view(built.build_dir, SCENARIOS)["scenarios"] if e["name"] == "requests-only"
     ]
     assert entry == {"name": "requests-only", "description": "Requests only.", "requests": requests}
 

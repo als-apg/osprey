@@ -17,7 +17,8 @@ running one, a 7.0.0 snapshot:
 - A deletion is logged without its ``delete`` mark, as a configuration of nothing
   but defaults. A PV's own always has a description, so a row with none is one.
 - A move logs the new path first and then the deletion of the old one, so the
-  newest row alone does not say what is in force.
+  newest row alone does not say what is in force. One logger can record several
+  alarm trees, so a PV can be in force at several paths.
 - A search the database failed can answer an empty list, with a success status.
   The root says whether the database is connected, so an empty list is asked about.
 
@@ -92,7 +93,7 @@ _RowT = TypeVar("_RowT", bound=_Row)
 
 
 class PhoebusAlarmLog(AlarmLog):
-    """Read one PV's logged alarms and its last logged alarm configuration."""
+    """Read one PV's logged alarms and its last logged alarm configurations."""
 
     def __init__(self, service: HttpService) -> None:
         self._http = HttpReader(service)
@@ -124,32 +125,32 @@ class PhoebusAlarmLog(AlarmLog):
         return AlarmPage(rows=tuple(rows[:limit]), truncated=len(recent) >= size)
 
     @override
-    async def config_for(
+    async def configs(
         self, channel: str, *, deadline: float
-    ) -> AlarmConfig | None | Unavailable:
+    ) -> tuple[AlarmConfig, ...] | Unavailable:
         found = await self._search("config", channel, _MAX_ROWS, tuple[_Config, ...], deadline)
         if isinstance(found, Unavailable):
             return found
-        deleted: set[str] = set()
+        if len(found) >= _MAX_ROWS:
+            return Unavailable(reason=f"the log holds {_MAX_ROWS} or more rows for such a name")
+        latest: dict[str, _Config] = {}
         for row in found:
-            if not row.item.endswith(f"/{channel}") or row.item in deleted:
-                continue
-            if row.body.description is None:
-                deleted.add(row.item)
-                continue
-            return AlarmConfig(
+            if row.item.endswith(f"/{channel}"):
+                latest.setdefault(row.item, row)
+        return tuple(
+            AlarmConfig(
                 at=row.message_time,
                 user=row.user,
-                path=row.item.removeprefix("config:"),
+                path=item.removeprefix("config:"),
                 description=row.body.description,
                 enabled=row.body.enabled,
                 latching=row.body.latching,
                 guidance=_details(row.body.guidance),
                 displays=_details(row.body.displays),
             )
-        if len(found) >= _MAX_ROWS:
-            return Unavailable(reason=f"not among the newest {_MAX_ROWS} configurations like it")
-        return None
+            for item, row in latest.items()
+            if row.body.description is not None
+        )
 
     @override
     async def probe(self, deadline: float) -> str | Unavailable:

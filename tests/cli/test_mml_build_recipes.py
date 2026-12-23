@@ -22,7 +22,9 @@ wrote, so each recipe here is the literal sequence an operator types --
   ``facility validate`` names each one, and the recipe widens exactly the
   records those lines name before it builds. The claims are about what ``osprey
   build`` then published: the simulator view serves the import's channels and
-  model, and a second build changes no byte of it.
+  model, and neither another render nor a second build changes a byte of it.
+  One tree's recipe leaves the paradigm at the preset's own; the others state the
+  middle layer.
 
 Every number here is read off a real run of the real verbs. Nothing about the
 rendered tree is restated from a plan.
@@ -30,6 +32,7 @@ rendered tree is restated from a plan.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import shutil
@@ -71,6 +74,12 @@ MIDDLE_LAYER_SETTINGS = (
     "config.claude_code.servers.channel-finder.enabled=true",
 )
 
+#: The demo recipe's own settings per tree: the preset's paradigm, or the middle layer.
+SERVED_SETTINGS = {"nsls2": (), "spear3": MIDDLE_LAYER_SETTINGS, "synthetic": MIDDLE_LAYER_SETTINGS}
+
+#: The tree whose recipe builds twice.
+REBUILT_TREE = "synthetic"
+
 #: The remedy of the stop a preset's start set meets once an import replaced its facility.
 NO_START_SET = "config.simulation.default_scenarios=[]"
 
@@ -80,8 +89,9 @@ BUILT_TREES = names("builds")
 LIMITS_FILE = "channel_limits.json"
 
 #: The simulator view the build writes and the virtual accelerator serves,
-#: relative to the repo, and the two files of it these recipes read.
-SIMULATOR_VIEW = "build/data/simulator"
+#: relative to a render and to the repo, and the two files of it these recipes read.
+SIMULATOR_VIEW_IN_RENDER = "data/simulator"
+SIMULATOR_VIEW = f"build/{SIMULATOR_VIEW_IN_RENDER}"
 ADDRESSES_FILE = "addresses.json"
 SIMULATED_MODELS_FILE = "simulated_models.json"
 
@@ -337,6 +347,15 @@ def published(repo: Path) -> dict[str, bytes]:
     }
 
 
+def digests(view: Path) -> dict[str, str]:
+    """The digest of every file under *view*, by its path under it."""
+    return {
+        path.relative_to(view).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in sorted(view.rglob("*"))
+        if path.is_file()
+    }
+
+
 @pytest.fixture(scope="module")
 def middle_layer_repo(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     """The hello-world middle-layer recipe, driven once.
@@ -405,9 +424,13 @@ def drive_served_recipe(tree: str, workdir: Path) -> dict[str, Any]:
     into the ``behaviour-invalid`` stops the imported tree carries;
     ``build_past_the_seed_stops`` applies their remedy.
 
-    The build then runs twice. The second run is what says the published tree
-    is a function of the import and not of the run that wrote it.
+    ``facility validate`` renders the same tree into a scratch directory, so the
+    simulator view of every render is kept, by its files' digests: equal ones say
+    the view is a function of the import and not of the run that wrote it.
+    :data:`REBUILT_TREE` is also built a second time, over its first build.
     """
+    from osprey.facility.views import outputs as facility_outputs
+
     fixture = FIXTURES / tree
     exports = sorted(str(path) for path in fixture.glob("*.ao.json"))
     assert exports, f"{tree} commits no export"
@@ -417,15 +440,26 @@ def drive_served_recipe(tree: str, workdir: Path) -> dict[str, Any]:
 
     invoke(runner, "init", str(repo), "--preset", "demo", "--no-git")
     imported = import_facility(runner, repo, exports, facility_mapping(fixture))
-    invoke(runner, "set", "--repo", str(repo), NO_START_SET, *MIDDLE_LAYER_SETTINGS)
+    invoke(runner, "set", "--repo", str(repo), NO_START_SET, *SERVED_SETTINGS[tree])
 
     validate = invoke(runner, "validate", "--repo", str(repo))
-    stopped, remedied, build = build_past_the_seed_stops(
-        runner, repo, responses=expected_response_lines(tree)
-    )
+    rendered: list[tuple[Path, dict[str, str]]] = []
+    real = facility_outputs.render_facility_outputs
+
+    def keep(render_dir: Path, *args: Any, **kwargs: Any) -> list[Path]:
+        written = real(render_dir, *args, **kwargs)
+        rendered.append((render_dir, digests(render_dir / SIMULATOR_VIEW_IN_RENDER)))
+        return written
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(facility_outputs, "render_facility_outputs", keep)
+        stopped, remedied, build = build_past_the_seed_stops(
+            runner, repo, responses=expected_response_lines(tree)
+        )
     first = published(repo)
     first_view = simulator_view(repo)
-    invoke(runner, "build", "--repo", str(repo), "--skip-deps", "--skip-lifecycle")
+    if tree == REBUILT_TREE:
+        invoke(runner, "build", "--repo", str(repo), "--skip-deps", "--skip-lifecycle")
 
     return {
         "fixture": tree,
@@ -437,6 +471,7 @@ def drive_served_recipe(tree: str, workdir: Path) -> dict[str, Any]:
         "build": build.output,
         "first": first,
         "first_view": first_view,
+        "rendered": rendered,
     }
 
 
@@ -536,6 +571,20 @@ class TestServedFromATwoZeroExport:
         assert view[ADDRESSES_FILE]["channels"]
         assert [name for name in view[SIMULATED_MODELS_FILE]["models"] if name != "texture"]
 
+    def test_every_render_writes_the_published_view(self, served_repo: dict) -> None:
+        """The view ``facility validate`` renders is the one the build publishes."""
+        repo = served_repo["repo"].resolve()
+        built = digests(repo / SIMULATOR_VIEW)
+
+        validated = [
+            view
+            for render_dir, view in served_repo["rendered"]
+            if not render_dir.resolve().is_relative_to(repo)
+        ]
+        assert built and validated, "the recipe validates and builds"
+        assert [view for _, view in served_repo["rendered"] if view != built] == []
+
+    @pytest.mark.parametrize("served_repo", [REBUILT_TREE], indirect=True)
     def test_a_second_build_changes_no_published_byte(self, served_repo: dict) -> None:
         """The served tree is a function of the import, not of the run.
 

@@ -10,19 +10,22 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import os
 import re
-import ssl
 from collections.abc import Mapping, Sequence
-from pathlib import Path
-from typing import Annotated, TypeAlias, TypeVar
+from typing import Annotated, TypeVar
 from urllib.parse import quote
 
 import httpx
 from pydantic import AfterValidator, Field, TypeAdapter, ValidationError
 
 from osprey_connectors.v2.record import ForeignRecord, Record
-from osprey_connectors.v2.service import Unavailable
+from osprey_connectors.v2.service import (
+    CaBundle,
+    EnvName,
+    Unavailable,
+    read_secret,
+    tls_context,
+)
 
 __all__ = ["HttpReader", "HttpService", "PasswordLogin", "TokenLogin"]
 
@@ -52,28 +55,17 @@ def _service_url(url: str) -> str:
     return url.rstrip("/")
 
 
-def _absolute(path: Path) -> Path:
-    if not path.is_absolute():
-        raise ValueError("must be an absolute path")
-    return path
-
-
-#: The name of an environment variable. A login names the variable that holds its
-#: secret, and never the secret.
-_EnvName: TypeAlias = Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")]
-
-
 class TokenLogin(Record):
     """A bearer token."""
 
-    token_env: _EnvName
+    token_env: EnvName
 
 
 class PasswordLogin(Record):
     """A user and password, sent as HTTP Basic."""
 
     username: Annotated[str, Field(pattern=r"^[^:]+$")]
-    password_env: _EnvName
+    password_env: EnvName
 
 
 class HttpService(Record):
@@ -85,7 +77,7 @@ class HttpService(Record):
 
     url: Annotated[str, AfterValidator(_service_url)]
     auth: TokenLogin | PasswordLogin | None = None
-    ca_bundle: Annotated[Path, Field(strict=False), AfterValidator(_absolute)] | None = None
+    ca_bundle: CaBundle | None = None
 
 
 class HttpReader:
@@ -106,10 +98,7 @@ class HttpReader:
     def __init__(self, service: HttpService) -> None:
         self._url = service.url
         self._headers = _authorization(service.auth)
-        try:
-            self._tls = ssl.create_default_context(cafile=service.ca_bundle)
-        except OSError as e:
-            raise ValueError(f"ca_bundle {service.ca_bundle} cannot be loaded: {e}") from e
+        self._tls = tls_context(service.ca_bundle)
 
     async def get(
         self,
@@ -182,17 +171,10 @@ def _authorization(login: TokenLogin | PasswordLogin | None) -> dict[str, str]:
     if login is None:
         return {}
     if isinstance(login, PasswordLogin):
-        pair = f"{login.username}:{_secret(login.password_env)}".encode()
+        pair = f"{login.username}:{read_secret(login.password_env)}".encode()
         return {"Authorization": f"Basic {base64.b64encode(pair).decode()}"}
-    token = _secret(login.token_env)
+    token = read_secret(login.token_env)
     # A header holds no other text, and the error for one would quote it.
     if not re.fullmatch(r"[!-~]+", token):
         raise ValueError(f"environment variable {login.token_env} does not hold a token")
     return {"Authorization": f"Bearer {token}"}
-
-
-def _secret(name: str) -> str:
-    secret = os.environ.get(name, "")
-    if not secret.strip():
-        raise ValueError(f"environment variable {name} is not set")
-    return secret

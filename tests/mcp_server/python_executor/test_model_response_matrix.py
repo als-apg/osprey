@@ -60,8 +60,8 @@ LINE_TWISS = {
 TIMEOUT_S = 120
 
 #: The executor timeout the spinning plug-in is stopped at: wide enough for a
-#: cold child on the slowest runner to load the view and enter the plug-in,
-#: which then never returns, so the stop always lands on a spinning solve.
+#: cold child on the slowest runner to load the view and enter the plug-in. The
+#: test moves the event loop's clock past it once the plug-in spins.
 SPIN_TIMEOUT_S = 60
 
 
@@ -791,10 +791,17 @@ class TestRefusals:
 # A solve that never returns
 # ---------------------------------------------------------------------------
 
+#: The file the spinning plug-in leaves beside itself once its solve is entered.
+SPINNING = "spinning"
+
 #: A plug-in whose solve holds the interpreter in pure Python until it is killed.
 SPIN_ENGINE = textwrap.dedent(
-    """
+    f"""
+    from pathlib import Path
+
+
     def response_matrix(deck, wiring, settings, correctors, step):
+        Path(__file__).with_name("{SPINNING}").touch()
         while True:
             pass
     """
@@ -839,8 +846,27 @@ def test_a_solve_that_never_returns_is_refused_at_the_timeout(
         finished["execute"] = time.monotonic()
         return result
 
+    async def expire() -> None:
+        """Once the solve spins and the other run is back, the timeout is now.
+
+        A run the solve held up never comes back before the real timeout does,
+        which leaves ``solve`` finished first.
+        """
+        while "execute" not in finished or not any(
+            (folder / SPINNING).exists() for folder in sandbox["folders"]
+        ):
+            if "solve" in finished:
+                return
+            await asyncio.sleep(0.05)
+        loop = asyncio.get_running_loop()
+        clock = loop.time
+        monkeypatch.setattr(loop, "time", lambda: clock() + SPIN_TIMEOUT_S)
+
     async def both() -> list[Any]:
-        return await asyncio.gather(solve(), execute(), return_exceptions=True)
+        refusal, alongside, _ = await asyncio.gather(
+            solve(), execute(), expire(), return_exceptions=True
+        )
+        return [refusal, alongside]
 
     refusal, alongside = asyncio.run(both())
 
