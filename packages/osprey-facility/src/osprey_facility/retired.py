@@ -44,6 +44,7 @@ from pathlib import Path
 
 import yaml
 
+from osprey_connectors import yaml_loader
 from osprey_facility import source_tree
 from osprey_facility.errors import RetiredLayoutRefused, RetiredWiringRefused
 
@@ -467,10 +468,7 @@ def _deck_edits(machine_dir: Path) -> tuple[LineEdit, ...]:
     authored = next((candidate for candidate in candidates if candidate.is_file()), None)
     if authored is None:
         return ()
-    try:
-        document = yaml.compose(authored.read_text(encoding="utf-8"), Loader=yaml.SafeLoader)
-    except (yaml.YAMLError, UnicodeDecodeError):
-        return ()
+    document = _compose(authored)
     if not isinstance(document, yaml.SequenceNode):
         return ()
     old_prefix, new_prefix = source_tree.retired_deck_prefix()
@@ -511,7 +509,7 @@ def _authored(machine_dir: Path, slot: str) -> tuple[Path, Path | None]:
 def _compose(path: Path) -> yaml.Node | None:
     try:
         node: yaml.Node | None = yaml.compose(
-            path.read_text(encoding="utf-8"), Loader=yaml.SafeLoader
+            path.read_text(encoding="utf-8"), Loader=yaml_loader.safe_loader()
         )
     except (yaml.YAMLError, UnicodeDecodeError):
         return None

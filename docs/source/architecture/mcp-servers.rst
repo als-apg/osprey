@@ -366,6 +366,7 @@ and entry creation with attachments.
 - ``sql_query`` -- Execute a read-only SQL query against the logbook database.
 - ``entry_get`` -- Get a single logbook entry by its ID.
 - ``entries_by_ids`` -- Get multiple logbook entries by their IDs in a single call.
+- ``entry_screen_record`` -- Read one of an entry's screen records in pages: the channels, values and writes of a logged screen.
 - ``attachment_view`` -- Look at one viewable picture attached to an entry (hidden when ``ariel.attachments.view.enabled`` is off).
 - ``entry_open`` -- Show an entry, and optionally one of its pictures enlarged, in the ARIEL web panel.
 - ``attachment_to_artifact`` -- Copy one viewable picture into the artifact gallery and select it there (hidden when ``ariel.attachments.view.enabled`` is off).
