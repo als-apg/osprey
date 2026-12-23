@@ -16,6 +16,7 @@ class Web:
     """Answers every request with *status*, *headers* and *body*, and records it.
 
     ``routes`` is the body of a path that answers with its own.
+    ``turns`` are bodies it answers with first, each once.
     ``cut`` is how many bytes of the body it announces and does not send.
     ``release`` is set for it to answer at all; clear it for one that hangs.
     """
@@ -25,6 +26,7 @@ class Web:
     headers: dict[str, str] = field(default_factory=dict)
     body: bytes = b"{}"
     routes: dict[str, bytes] = field(default_factory=dict)
+    turns: list[bytes] = field(default_factory=list)
     cut: int = 0
     release: threading.Event = field(default_factory=threading.Event)
     asked: list[tuple[str, str, dict[str, str], bytes]] = field(default_factory=list)
@@ -48,6 +50,8 @@ def web() -> Iterator[Web]:
             for name, value in state.headers.items():
                 self.send_header(name, value)
             body = state.routes.get(self.path.partition("?")[0], state.body)
+            if state.turns:
+                body = state.turns.pop(0)
             self.send_header("Content-Length", str(len(body) + state.cut))
             self.end_headers()
             self.wfile.write(body)

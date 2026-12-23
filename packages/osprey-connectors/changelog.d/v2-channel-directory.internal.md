@@ -1,0 +1,1 @@
+Add the channel directory to `osprey_connectors.v2`, read from ChannelFinder 4.7.3 or newer. A search is one request that states a name, a description or both, and it continues after the last name seen, past the service's 10,000-channel window. The servers, and a property's values, are every one the directory holds or `Unavailable`. The V1 directory is unchanged.
