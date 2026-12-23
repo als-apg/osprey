@@ -214,6 +214,34 @@ def parse_date_filters(
     )
 
 
+def screen_record_fields(metadata: Any) -> dict[str, int]:
+    """``record_count`` and ``channel_count`` of an entry with screen records, else nothing.
+
+    Every view of an entry shows these in place of the channel names in its metadata,
+    which can be thousands.
+    """
+    from osprey.services.ariel_search.attachments import screen_record_counts
+
+    record_count, channel_count = screen_record_counts(metadata)
+    if not record_count:
+        return {}
+    return {"record_count": record_count, "channel_count": channel_count}
+
+
+def without_channel_names(metadata: Any) -> Any:
+    """An entry's metadata, its screen record digests without their channel lists."""
+    from osprey.services.ariel_search.attachments import SCREEN_RECORDS_KEY
+
+    if not isinstance(metadata, dict) or not isinstance(metadata.get(SCREEN_RECORDS_KEY), list):
+        return metadata
+    digests = [
+        {key: value for key, value in digest.items() if key != "channels"}
+        for digest in metadata[SCREEN_RECORDS_KEY]
+        if isinstance(digest, dict)
+    ]
+    return {**metadata, SCREEN_RECORDS_KEY: digests}
+
+
 def serialize_entry(
     entry: Mapping[str, Any],
     *,
@@ -237,7 +265,8 @@ def serialize_entry(
     (no ``attachments``, ``attachment_count`` or ``matched_attachment_ids``).
     An entry checked against a facility file carries ``facility_references``,
     limited to the references inside the text it shows; an unchecked entry
-    carries no such key.
+    carries no such key. An entry with screen records carries their counts
+    (:func:`screen_record_fields`).
 
     Args:
         entry: EnhancedLogbookEntry TypedDict (plain dict).
@@ -283,6 +312,7 @@ def serialize_entry(
     for key in ("matched_terms", "missing_terms"):
         if f"_{key}" in entry:
             result[key] = list(entry[f"_{key}"])
+    result.update(screen_record_fields(entry.get("metadata")))
     spans = entry.get("facility_refs")
     if isinstance(spans, list):
         shown = len(result["raw_text"])
@@ -343,6 +373,7 @@ def create_server() -> FastMCP:
         hybrid_search,
         keyword_search,
         publish,
+        screen_record,
         semantic_search,
         sql_query,
         status,

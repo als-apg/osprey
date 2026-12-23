@@ -256,8 +256,9 @@ def _subject_upsert_sql(has_subject: bool, placeholder: str) -> tuple[str, str, 
 #: ``follows_up``: a facility read-back or re-ingest that cannot store the link must
 #: not erase the one ARIEL wrote. ``sync_status``: a writer that does not say
 #: whether the facility holds the entry must not turn a local-only entry into a
-#: facility one, so an omission fails toward "no link".
-CARRIED_METADATA_KEYS = ("follows_up", "sync_status")
+#: facility one, so an omission fails toward "no link". ``screen_records``: the
+#: facility does not know the digests ARIEL made of an entry's screen records.
+CARRIED_METADATA_KEYS = ("follows_up", "sync_status", "screen_records")
 
 #: The ON CONFLICT metadata update shared by both upserts. The incoming metadata
 #: replaces the stored one, except that each stored :data:`CARRIED_METADATA_KEYS`
@@ -275,6 +276,54 @@ _METADATA_UPSERT_SQL = f"""metadata = CASE
         )
         ELSE EXCLUDED.metadata
     END"""
+
+
+def _attachments_upsert_sql(kept: str) -> str:
+    """The ON CONFLICT attachments update.
+
+    An empty incoming list keeps the stored one. A re-ingest of an entry whose files
+    only ARIEL holds brings an empty list, and overwriting would orphan those files.
+    A non-empty list replaces the stored one, except that each stored native item (url
+    exactly ``/api/attachments/<id>``) matching *kept* is appended after it, in stored
+    order, unless the incoming list carries its url.
+
+    Args:
+        kept: SQL condition on the stored item ``prev.item``.
+    """
+    return f"""attachments = CASE
+        WHEN EXCLUDED.attachments = '[]'::jsonb
+        THEN enhanced_entries.attachments
+        WHEN jsonb_typeof(enhanced_entries.attachments) <> 'array'
+            OR jsonb_typeof(EXCLUDED.attachments) <> 'array'
+        THEN EXCLUDED.attachments
+        ELSE EXCLUDED.attachments || COALESCE((
+            SELECT jsonb_agg(prev.item ORDER BY prev.pos)
+            FROM jsonb_array_elements(enhanced_entries.attachments)
+                WITH ORDINALITY AS prev(item, pos)
+            WHERE jsonb_typeof(prev.item) = 'object'
+            AND prev.item->>'url' ~ '^/api/attachments/[^/?#]+$'
+            AND {kept}
+            AND NOT EXISTS (
+                SELECT 1
+                FROM jsonb_array_elements(EXCLUDED.attachments) AS inc(item)
+                WHERE jsonb_typeof(inc.item) = 'object'
+                AND inc.item->>'url' = prev.item->>'url'
+            )
+        ), '[]'::jsonb)
+    END"""
+
+
+#: Every native item but the published stand-ins, which the facility's list replaces.
+_KEEP_NATIVE_SQL = _attachments_upsert_sql("prev.item->'published' IS DISTINCT FROM 'true'::jsonb")
+
+#: Only the file that the entry's screen record digests, as the write leaves them, name.
+_KEEP_SCREEN_RECORDS_SQL = _attachments_upsert_sql(
+    """COALESCE(
+                EXCLUDED.metadata->'screen_records', enhanced_entries.metadata->'screen_records'
+            ) @> jsonb_build_array(jsonb_build_object(
+                'attachment', substr(prev.item->>'url', length('/api/attachments/') + 1)
+            ))"""
+)
 
 
 class SchemaFacts(NamedTuple):
@@ -953,7 +1002,8 @@ class ARIELRepository:
         """Insert or update an entry.
 
         An empty incoming attachment list keeps the stored list. A non-empty one
-        replaces it, and the stored rows of the published stand-ins it no longer
+        replaces it, except that the file holding the entry's screen records stays,
+        appended after it. The stored rows of the published stand-ins it no longer
         carries are deleted in the same transaction (see
         :meth:`_delete_replaced_stand_ins`).
 
@@ -998,18 +1048,7 @@ class ARIELRepository:
                         timestamp = EXCLUDED.timestamp,
                         author = EXCLUDED.author,
                         raw_text = EXCLUDED.raw_text,
-                        -- Preserve existing attachments when the incoming upsert
-                        -- carries none. A background re-ingestion poll re-fetches an
-                        -- already-published entry from the upstream logbook, which
-                        -- lists none of the files ARIEL alone holds, so a blind
-                        -- overwrite would erase ARIEL-native web-uploaded attachments
-                        -- and orphan their stored blobs. A non-empty incoming list
-                        -- still replaces (upstream wins when it actually has data).
-                        attachments = CASE
-                            WHEN EXCLUDED.attachments = '[]'::jsonb
-                            THEN enhanced_entries.attachments
-                            ELSE EXCLUDED.attachments
-                        END,
+                        {_KEEP_SCREEN_RECORDS_SQL},
                         {_METADATA_UPSERT_SQL},
                         facility_refs = EXCLUDED.facility_refs{subject_set}
                     """,
@@ -1153,28 +1192,7 @@ class ARIELRepository:
                             timestamp = EXCLUDED.timestamp,
                             author = EXCLUDED.author,
                             raw_text = EXCLUDED.raw_text,
-                            attachments = CASE
-                                WHEN EXCLUDED.attachments = '[]'::jsonb
-                                THEN enhanced_entries.attachments
-                                WHEN jsonb_typeof(enhanced_entries.attachments) <> 'array'
-                                    OR jsonb_typeof(EXCLUDED.attachments) <> 'array'
-                                THEN EXCLUDED.attachments
-                                ELSE EXCLUDED.attachments || COALESCE((
-                                    SELECT jsonb_agg(prev.item ORDER BY prev.pos)
-                                    FROM jsonb_array_elements(enhanced_entries.attachments)
-                                        WITH ORDINALITY AS prev(item, pos)
-                                    WHERE jsonb_typeof(prev.item) = 'object'
-                                    AND prev.item->>'url' ~ '^/api/attachments/[^/?#]+$'
-                                    AND prev.item->'published' IS DISTINCT FROM 'true'::jsonb
-                                    AND NOT EXISTS (
-                                        SELECT 1
-                                        FROM jsonb_array_elements(EXCLUDED.attachments)
-                                            AS inc(item)
-                                        WHERE jsonb_typeof(inc.item) = 'object'
-                                        AND inc.item->>'url' = prev.item->>'url'
-                                    )
-                                ), '[]'::jsonb)
-                            END,
+                            {_KEEP_NATIVE_SQL},
                             {_METADATA_UPSERT_SQL},
                             facility_refs = EXCLUDED.facility_refs{subject_set}
                         RETURNING attachments, attachment_text, attachment_captions, facility_refs
