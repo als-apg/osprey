@@ -119,7 +119,7 @@ class ChannelFinder(ChannelDirectory):
     async def servers(self, *, deadline: float) -> tuple[Server, ...] | Unavailable:
         channels: Counter[str] = Counter()
         inactive: Counter[str] = Counter()
-        hosts: defaultdict[str, Counter[tuple[bool, str]]] = defaultdict(Counter)
+        hosts: defaultdict[str, set[str]] = defaultdict(set)
         async for page in self._sweep({_SERVER: "*"}, deadline):
             if isinstance(page, Unavailable):
                 return page
@@ -128,14 +128,17 @@ class ChannelFinder(ChannelDirectory):
                 server = values.get(_SERVER)
                 if server is None:
                     continue
-                active = values.get(_STATUS) != "Inactive"
+                status = values.get(_STATUS)
                 channels[server] += 1
-                inactive[server] += not active
-                if _HOST in values:
-                    hosts[server][active, values[_HOST]] += 1
+                inactive[server] += status == "Inactive"
+                if status == "Active" and _HOST in values:
+                    hosts[server].add(values[_HOST])
         return tuple(
             Server(
-                name=name, host=_main(hosts[name]), channels=channels[name], inactive=inactive[name]
+                name=name,
+                hosts=tuple(sorted(hosts[name])),
+                channels=channels[name],
+                inactive=inactive[name],
             )
             for name in sorted(channels)
         )
@@ -239,9 +242,3 @@ def _property(name: str) -> str:
     if not re.fullmatch(r"(?!~)[^\s*?]([^*?]*[^\s*?!])?", name):
         raise ValueError(f"{name!r} does not name a ChannelFinder property")
     return name
-
-
-def _main(hosts: Counter[tuple[bool, str]]) -> str | None:
-    """The host most channels name, those of active ones first, then by name."""
-    ranked = sorted(hosts, key=lambda seen: (not seen[0], -hosts[seen], seen[1]))
-    return ranked[0][1] if ranked else None

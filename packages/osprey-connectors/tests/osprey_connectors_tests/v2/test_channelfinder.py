@@ -224,7 +224,7 @@ async def test_the_servers_are_read_to_the_last_page(web, directory, monkeypatch
     )
     assert await finder.servers(deadline=5.0) == (
         Server(name="ioc1", channels=1, inactive=0),
-        Server(name="ioc2", host="new", channels=3, inactive=2),
+        Server(name="ioc2", hosts=("new",), channels=3, inactive=2),
     )
     asked = _asked(web)
     assert [request.get("~search_after") for request in asked] == [None, "B", "D"]
@@ -232,18 +232,22 @@ async def test_the_servers_are_read_to_the_last_page(web, directory, monkeypatch
 
 
 @pytest.mark.parametrize(
-    ("hosts", "main"),
+    ("channels", "hosts", "inactive"),
     [
-        ([("b", "Active"), ("a", "Active"), ("b", "Active")], "b"),
-        ([("b", "Active"), ("a", "Active")], "a"),
-        ([("a", "Inactive"), ("b", "Inactive"), ("b", "Inactive")], "b"),
+        ([("b", "Active"), ("a", "Active"), ("b", "Active")], ("a", "b"), 0),
+        ([("new", "Active"), ("old", "Inactive"), ("old", "Inactive")], ("new",), 2),
+        ([("old", "Inactive")], (), 1),
+        ([("a", "Parked")], (), 0),
+        ([(None, "Active")], (), 0),
     ],
-    ids=["most", "a tie", "none active"],
+    ids=["two hosts", "moved", "stopped", "unknown status", "no host"],
 )
-async def test_a_server_is_on_the_host_most_of_its_channels_name(directory, hosts, main):
-    channels = [_ioc(str(n), "ioc", host, status) for n, (host, status) in enumerate(hosts)]
-    (server,) = await directory(_reply(*channels)).servers(deadline=5.0)
-    assert server.host == main
+async def test_a_server_is_on_every_host_its_active_channels_name(
+    directory, channels, hosts, inactive
+):
+    found = [_ioc(str(n), "ioc", host, status) for n, (host, status) in enumerate(channels)]
+    (server,) = await directory(_reply(*found)).servers(deadline=5.0)
+    assert (server.hosts, server.inactive) == (hosts, inactive)
 
 
 async def test_property_values_are_every_value_once(web, directory, monkeypatch):

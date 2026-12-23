@@ -60,12 +60,12 @@ class ChannelPage(Record):
 class Server(Record):
     """One process that serves channels, with how many the directory lists for it.
 
-    ``host`` is the one most of its active channels name, or most of all when none
-    is active.
+    ``hosts`` are the machines its active channels name: normally one, none when no
+    channel is active. ``inactive`` is how many channels the directory marks so.
     """
 
     name: str
-    host: str | None = None
+    hosts: FrozenTuple[str] = ()
     channels: int
     inactive: int
 
