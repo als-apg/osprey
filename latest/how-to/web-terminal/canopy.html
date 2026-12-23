@@ -1008,6 +1008,36 @@ and every web terminal mounts it. Anyone who can open the panel can save a
 set, and the agent of a terminal can write these files as well, so read the
 values in the restore dialog before you confirm it.</p>
 </section>
+<section id="log-a-screen">
+<span id="canopy-log-screen"></span><h3>Log a screen<a class="headerlink" href="#log-a-screen" title="Link to this heading">#</a></h3>
+<p>To put a screen into the logbook, open the <strong>More</strong> menu (<strong>⋯</strong>) in the
+screen’s header and choose <strong>Log this screen</strong>. The Logbook panel opens with a
+new draft: the subject is the screen’s title, the text names the control
+target and the capture time, and a picture of the screen and its data are
+attached. Complete the draft and press <strong>Submit</strong>. Nothing is in the logbook
+before that. If your terminal has no Logbook panel, the menu does not offer
+the action.</p>
+<p>To add a further screen to the same entry, leave the draft unsent, go to that
+screen and choose <strong>Add to open draft</strong> in its <strong>More</strong> menu. The text you
+typed stays, but files you attached by hand are dropped, so attach those last.
+An entry holds up to eight screens. The draft expires an hour after the last
+screen was added.</p>
+<p>For each screen the entry holds:</p>
+<ul class="simple">
+<li><p>the picture;</p></li>
+<li><p>the data: the value (for a waveform or an image, only its size), units, alarm
+severity and limits of every channel shown, not of those on hidden tab pages;</p></li>
+<li><p>the writes sent from the screen since it was opened, each with its outcome. A
+write you declined, or one refused before it was sent, is not listed.</p></li>
+</ul>
+<p>Data larger than 1 MiB is cut to that size. What an operator can set on the
+screen is dropped last, and the entry says that the record was cut.</p>
+<p>The entry lists the control target, the capture time and the writes under its
+text. A logbook search for a channel’s full name also finds the entries whose
+logged screens show that channel.</p>
+<p>A facility logbook that takes only text receives only the text. The Logbook
+panel keeps the picture and the data.</p>
+</section>
 <section id="queue-a-plan-from-a-button">
 <span id="canopy-queue-plan"></span><h3>Queue a plan from a button<a class="headerlink" href="#queue-a-plan-from-a-button" title="Link to this heading">#</a></h3>
 <p>Some operations are too long for a list of writes on a button: many ordered
@@ -1309,6 +1339,7 @@ commit of step 3, and rebuild.</p>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#write-to-the-machine-from-a-screen">Write to the machine from a screen</a><ul class="visible nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#word-the-dialog-from-a-screen">Word the dialog from a screen</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#save-and-restore-a-set-of-values">Save and restore a set of values</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#log-a-screen">Log a screen</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#queue-a-plan-from-a-button">Queue a plan from a button</a></li>
 </ul>
 </li>

@@ -55,7 +55,9 @@ OSPREY agent selects the appropriate tool based on the user's query.
        ``ariel.database.readonly_uri`` is unset; see
        :ref:`config-ariel-database-readonly-uri`)
    * - ``browse``
-     - Browse entries with pagination and filters
+     - Browse entries with pagination and filters; ``channel`` keeps the
+       entries with a screen record that lists that channel (full name,
+       case-sensitive)
    * - ``filter_options``
      - Get distinct values for a filterable field (authors or source systems)
    * - ``status``
@@ -68,6 +70,9 @@ OSPREY agent selects the appropriate tool based on the user's query.
      - Retrieve a single entry by ID
    * - ``entries_by_ids``
      - Batch retrieve multiple entries by their IDs
+   * - ``entry_screen_record``
+     - Read one of an entry's screen records in pages: the channels, values and
+       writes of a logged screen
    * - ``attachment_view``
      - Return one viewable picture attached to an entry, with its summary
    * - ``entry_open``
@@ -96,6 +101,34 @@ Search and embeddings read the stored text unchanged.
 ``entries_by_ids`` names each requested ID the logbook does not hold under
 ``missing``, mapped to ``null``; when it holds none of them the call fails as
 ``nothing_answered``. See :doc:`partial-answers`.
+
+Screen records
+--------------
+
+A screen record says what one control screen showed when it was captured: every
+widget shown, with its channels and values, and the writes sent from it. A file attached
+to an entry is taken as a record by its content. An entry holds up to 8 records,
+numbered from 1 and stored in one attachment, ``screen-records.json``.
+
+An entry with records carries ``record_count`` and ``channel_count``, the number of
+distinct channels its records list, in every tool that returns entries. ``entry_get``
+also describes each record in ``metadata.screen_records``: its number ``n``, the
+``screen``, the control ``target``, ``capturedAt`` and whether the record was cut
+(``truncated``). It leaves out the channel names. ``sql_query`` does the same for a
+row that selects ``metadata``; ``metadata->'screen_records'`` returns the names.
+
+``entry_screen_record`` takes an ``entry_id`` and a ``record`` number (default 1).
+Without ``part`` it returns ``{available, record, record_count, header, channels,
+next?}``: the header has the record's ``widgetCount``, ``writeCount`` and
+``channelCount``, and ``channels`` is the first page of channel names. With ``part``
+``channels``, ``widgets`` or ``writes`` it returns one page, ``{available, record,
+record_count, part, offset, total, items, next?}``; ``offset`` and ``limit`` choose
+the page, and ``channels`` narrows ``widgets`` to those holding one of the named
+channels. A reply is at most 16384 bytes. ``next`` holds the arguments of the
+following page and is absent on the last. An item too large for one reply comes as
+``{chunk, chunks, text}``, and the texts of its chunks joined give the item; a header
+too large is ``null`` beside ``headerChunks`` and is read with ``part`` ``header``.
+An unknown entry or record number is ``not_found``.
 
 Attachment summaries
 --------------------
@@ -259,7 +292,7 @@ written. A draft (the default) may leave ``required`` fields out; a direct
 create may not. Its check covers each value's type, length, range and
 ``select`` options, but does not ask the adapter for a ``dynamic_select``'s
 current choices. A draft stores the coerced values under ``fields`` in the
-draft JSON. ``entry_publish`` merges its ``fields`` over the values stored on
+draft JSON, and keeps its own copies of the attached files. ``entry_publish`` merges its ``fields`` over the values stored on
 the entry and checks the result in full, including the adapter's current
 ``dynamic_select`` choices; a ``logbook`` argument wins over a stored or
 passed ``logbook`` field. Both tools refuse a name that is not declared.
@@ -390,6 +423,10 @@ The web interface discovers its search modes and tunable parameters dynamically 
             * - GET
               - ``/api/entries/{entry_id}``
               - Get a single entry by ID
+            * - GET
+              - ``/api/entries/{entry_id}/screen-records/{n}``
+              - One of the entry's screen records in full, by its number (404
+                when the entry has no record of that number)
             * - POST
               - ``/api/entries``
               - Create a new logbook entry (body: :class:`~osprey.interfaces.ariel.api.schemas.EntryCreateRequest`)
@@ -422,7 +459,20 @@ The web interface discovers its search modes and tunable parameters dynamically 
               - Read a draft entry (422 when its file is not a readable draft)
             * - DELETE
               - ``/api/drafts/{draft_id}``
-              - Discard a draft (204); its staged attachments are kept
+              - Discard a draft (204) and the files copied for it
+            * - POST
+              - ``/api/drafts/screen``
+              - Create a draft from a screen, from multipart form data. A file
+                sent under ``records`` must be a valid screen record (422
+                ``invalid_record``); more than an entry holds is 409 ``too_many``
+            * - GET
+              - ``/api/drafts/screen``
+              - ``{draft}``: the id of the caller's newest unsent draft made from
+                a screen, or ``null``
+            * - POST
+              - ``/api/drafts/files``
+              - Add files to the caller's unsent draft ``draft_id``, refused as
+                above; 404 ``draft_gone`` when there is no such draft
             * - GET
               - ``/api/drafts/{draft_id}/attachments/{filename}``
               - Download a draft's attachment
@@ -499,7 +549,10 @@ The web interface discovers its search modes and tunable parameters dynamically 
          within a dimension, AND across, exact match ignoring case. The
          dimensions are ``author``, ``source_system``, ``tags``, each entry field
          declared ``facet: true``, and ``enhancement`` (enabled enhancement
-         modules); ``capabilities.filter_dimensions`` lists them. On
+         modules); ``capabilities.filter_dimensions`` lists them. The key
+         ``channel`` is no dimension: it takes full channel names, matches them
+         case-sensitively, and keeps the entries with a screen record that lists
+         one of them. On
          ``/api/search`` the filter is ANDed with the legacy author, source and
          date fields. ``/api/entries`` pages by an opaque ``cursor``: each page
          returns ``next_cursor``, null on the last; ``page`` keeps offset paging
@@ -518,8 +571,9 @@ The web interface discovers its search modes and tunable parameters dynamically 
          enabled module also gets a ``state`` of ``pending``, ``stale``,
          ``failed``, ``complete`` or ``n/a``. ``view=row`` returns list rows
          instead (:class:`~osprey.interfaces.ariel.api.schemas.RowResponse`):
-         no ``raw_text``, a ``snippet``, the entry's ``facets`` values and its
-         ``enhancements`` states.
+         no ``raw_text``, a ``snippet``, the entry's ``facets`` values, its
+         ``enhancements`` states, and ``record_count`` and ``channel_count``, both
+         0 for an entry without screen records.
 
          ``GET /health`` at the root level is the one route the sign-in gate leaves open. It
          reports ``status`` (``healthy`` or ``degraded``), a fixed ``message``, ``config_status``,

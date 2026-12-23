@@ -578,7 +578,9 @@ login (not offered when the <code class="docutils literal notranslate"><span cla
 <a class="reference internal" href="../configuration/config.html#config-ariel-database-readonly-uri"><span class="std std-ref">ariel.database.readonly_uri — the SQL tool’s login on your own database</span></a>)</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">browse</span></code></p></td>
-<td><p>Browse entries with pagination and filters</p></td>
+<td><p>Browse entries with pagination and filters; <code class="docutils literal notranslate"><span class="pre">channel</span></code> keeps the
+entries with a screen record that lists that channel (full name,
+case-sensitive)</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">filter_options</span></code></p></td>
 <td><p>Get distinct values for a filterable field (authors or source systems)</p></td>
@@ -598,17 +600,21 @@ login (not offered when the <code class="docutils literal notranslate"><span cla
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">entries_by_ids</span></code></p></td>
 <td><p>Batch retrieve multiple entries by their IDs</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">attachment_view</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">entry_screen_record</span></code></p></td>
+<td><p>Read one of an entry’s screen records in pages: the channels, values and
+writes of a logged screen</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">attachment_view</span></code></p></td>
 <td><p>Return one viewable picture attached to an entry, with its summary</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">entry_open</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">entry_open</span></code></p></td>
 <td><p>Show an entry, and optionally one of its viewable pictures enlarged, in
 the ARIEL web panel</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">attachment_to_artifact</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">attachment_to_artifact</span></code></p></td>
 <td><p>Copy one viewable picture into the artifact gallery and select it there</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">entry_create</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">entry_create</span></code></p></td>
 <td><p>Create a new logbook entry</p></td>
 </tr>
 </tbody>
@@ -630,6 +636,31 @@ Search and embeddings read the stored text unchanged.</p>
 <p><code class="docutils literal notranslate"><span class="pre">entries_by_ids</span></code> names each requested ID the logbook does not hold under
 <code class="docutils literal notranslate"><span class="pre">missing</span></code>, mapped to <code class="docutils literal notranslate"><span class="pre">null</span></code>; when it holds none of them the call fails as
 <code class="docutils literal notranslate"><span class="pre">nothing_answered</span></code>. See <a class="reference internal" href="partial-answers.html"><span class="doc">Partial Answers</span></a>.</p>
+<section id="screen-records">
+<h3>Screen records<a class="headerlink" href="#screen-records" title="Link to this heading">#</a></h3>
+<p>A screen record says what one control screen showed when it was captured: every
+widget shown, with its channels and values, and the writes sent from it. A file attached
+to an entry is taken as a record by its content. An entry holds up to 8 records,
+numbered from 1 and stored in one attachment, <code class="docutils literal notranslate"><span class="pre">screen-records.json</span></code>.</p>
+<p>An entry with records carries <code class="docutils literal notranslate"><span class="pre">record_count</span></code> and <code class="docutils literal notranslate"><span class="pre">channel_count</span></code>, the number of
+distinct channels its records list, in every tool that returns entries. <code class="docutils literal notranslate"><span class="pre">entry_get</span></code>
+also describes each record in <code class="docutils literal notranslate"><span class="pre">metadata.screen_records</span></code>: its number <code class="docutils literal notranslate"><span class="pre">n</span></code>, the
+<code class="docutils literal notranslate"><span class="pre">screen</span></code>, the control <code class="docutils literal notranslate"><span class="pre">target</span></code>, <code class="docutils literal notranslate"><span class="pre">capturedAt</span></code> and whether the record was cut
+(<code class="docutils literal notranslate"><span class="pre">truncated</span></code>). It leaves out the channel names. <code class="docutils literal notranslate"><span class="pre">sql_query</span></code> does the same for a
+row that selects <code class="docutils literal notranslate"><span class="pre">metadata</span></code>; <code class="docutils literal notranslate"><span class="pre">metadata-&gt;'screen_records'</span></code> returns the names.</p>
+<p><code class="docutils literal notranslate"><span class="pre">entry_screen_record</span></code> takes an <code class="docutils literal notranslate"><span class="pre">entry_id</span></code> and a <code class="docutils literal notranslate"><span class="pre">record</span></code> number (default 1).
+Without <code class="docutils literal notranslate"><span class="pre">part</span></code> it returns <code class="docutils literal notranslate"><span class="pre">{available,</span> <span class="pre">record,</span> <span class="pre">record_count,</span> <span class="pre">header,</span> <span class="pre">channels,</span>
+<span class="pre">next?}</span></code>: the header has the record’s <code class="docutils literal notranslate"><span class="pre">widgetCount</span></code>, <code class="docutils literal notranslate"><span class="pre">writeCount</span></code> and
+<code class="docutils literal notranslate"><span class="pre">channelCount</span></code>, and <code class="docutils literal notranslate"><span class="pre">channels</span></code> is the first page of channel names. With <code class="docutils literal notranslate"><span class="pre">part</span></code>
+<code class="docutils literal notranslate"><span class="pre">channels</span></code>, <code class="docutils literal notranslate"><span class="pre">widgets</span></code> or <code class="docutils literal notranslate"><span class="pre">writes</span></code> it returns one page, <code class="docutils literal notranslate"><span class="pre">{available,</span> <span class="pre">record,</span>
+<span class="pre">record_count,</span> <span class="pre">part,</span> <span class="pre">offset,</span> <span class="pre">total,</span> <span class="pre">items,</span> <span class="pre">next?}</span></code>; <code class="docutils literal notranslate"><span class="pre">offset</span></code> and <code class="docutils literal notranslate"><span class="pre">limit</span></code> choose
+the page, and <code class="docutils literal notranslate"><span class="pre">channels</span></code> narrows <code class="docutils literal notranslate"><span class="pre">widgets</span></code> to those holding one of the named
+channels. A reply is at most 16384 bytes. <code class="docutils literal notranslate"><span class="pre">next</span></code> holds the arguments of the
+following page and is absent on the last. An item too large for one reply comes as
+<code class="docutils literal notranslate"><span class="pre">{chunk,</span> <span class="pre">chunks,</span> <span class="pre">text}</span></code>, and the texts of its chunks joined give the item; a header
+too large is <code class="docutils literal notranslate"><span class="pre">null</span></code> beside <code class="docutils literal notranslate"><span class="pre">headerChunks</span></code> and is read with <code class="docutils literal notranslate"><span class="pre">part</span></code> <code class="docutils literal notranslate"><span class="pre">header</span></code>.
+An unknown entry or record number is <code class="docutils literal notranslate"><span class="pre">not_found</span></code>.</p>
+</section>
 <section id="attachment-summaries">
 <h3>Attachment summaries<a class="headerlink" href="#attachment-summaries" title="Link to this heading">#</a></h3>
 <p>Every tool that returns entries describes their attachments with one summary
@@ -800,7 +831,7 @@ written. A draft (the default) may leave <code class="docutils literal notransla
 create may not. Its check covers each value’s type, length, range and
 <code class="docutils literal notranslate"><span class="pre">select</span></code> options, but does not ask the adapter for a <code class="docutils literal notranslate"><span class="pre">dynamic_select</span></code>’s
 current choices. A draft stores the coerced values under <code class="docutils literal notranslate"><span class="pre">fields</span></code> in the
-draft JSON. <code class="docutils literal notranslate"><span class="pre">entry_publish</span></code> merges its <code class="docutils literal notranslate"><span class="pre">fields</span></code> over the values stored on
+draft JSON, and keeps its own copies of the attached files. <code class="docutils literal notranslate"><span class="pre">entry_publish</span></code> merges its <code class="docutils literal notranslate"><span class="pre">fields</span></code> over the values stored on
 the entry and checks the result in full, including the adapter’s current
 <code class="docutils literal notranslate"><span class="pre">dynamic_select</span></code> choices; a <code class="docutils literal notranslate"><span class="pre">logbook</span></code> argument wins over a stored or
 passed <code class="docutils literal notranslate"><span class="pre">logbook</span></code> field. Both tools refuse a name that is not declared.</p>
@@ -959,48 +990,69 @@ REST API</label><div class="sd-tab-content docutils">
 <td><p class="sd-card-text"><code class="docutils literal notranslate"><span class="pre">/api/entries/{entry_id}</span></code></p></td>
 <td><p class="sd-card-text">Get a single entry by ID</p></td>
 </tr>
-<tr class="row-even"><td><p class="sd-card-text">POST</p></td>
+<tr class="row-even"><td><p class="sd-card-text">GET</p></td>
+<td><p class="sd-card-text"><code class="docutils literal notranslate"><span class="pre">/api/entries/{entry_id}/screen-records/{n}</span></code></p></td>
+<td><p class="sd-card-text">One of the entry’s screen records in full, by its number (404
+when the entry has no record of that number)</p></td>
+</tr>
+<tr class="row-odd"><td><p class="sd-card-text">POST</p></td>
 <td><p class="sd-card-text"><code class="docutils literal notranslate"><span class="pre">/api/entries</span></code></p></td>
 <td><p class="sd-card-text">Create a new logbook entry (body: <code class="xref py py-class docutils literal notranslate"><span class="pre">EntryCreateRequest</span></code>)</p></td>
 </tr>
-<tr class="row-odd"><td><p class="sd-card-text">POST</p></td>
+<tr class="row-even"><td><p class="sd-card-text">POST</p></td>
 <td><p class="sd-card-text"><code class="docutils literal notranslate"><span class="pre">/api/entries/upload</span></code></p></td>
 <td><p class="sd-card-text">Create a new entry from multipart form data with attachments</p></td>
 </tr>
-<tr class="row-even"><td><p class="sd-card-text">GET</p></td>
+<tr class="row-odd"><td><p class="sd-card-text">GET</p></td>
 <td><p class="sd-card-text"><code class="docutils literal notranslate"><span class="pre">/api/attachments/{attachment_id}</span></code></p></td>
 <td><p class="sd-card-text">Download an attachment binary</p></td>
 </tr>
-<tr class="row-odd"><td><p class="sd-card-text">GET</p></td>
+<tr class="row-even"><td><p class="sd-card-text">GET</p></td>
 <td><p class="sd-card-text"><code class="docutils literal notranslate"><span class="pre">/api/status</span></code></p></td>
 <td><p class="sd-card-text">Service health, module status, statistics and <code class="docutils literal notranslate"><span class="pre">enhancement_coverage</span></code></p></td>
 </tr>
-<tr class="row-even"><td><p class="sd-card-text">GET</p></td>
+<tr class="row-odd"><td><p class="sd-card-text">GET</p></td>
 <td><p class="sd-card-text"><code class="docutils literal notranslate"><span class="pre">/api/publish-info</span></code></p></td>
 <td><p class="sd-card-text">Describe the configured logbook’s write capability and its
 declared entry fields (the create form adapts its credential
 prompt and its field sections to it)</p></td>
 </tr>
-<tr class="row-odd"><td><p class="sd-card-text">GET</p></td>
+<tr class="row-even"><td><p class="sd-card-text">GET</p></td>
 <td><p class="sd-card-text"><code class="docutils literal notranslate"><span class="pre">/api/entry-fields/{name}/options</span></code></p></td>
 <td><p class="sd-card-text">List the current choices of a declared <code class="docutils literal notranslate"><span class="pre">dynamic_select</span></code>
 entry field</p></td>
 </tr>
-<tr class="row-even"><td><p class="sd-card-text">POST</p></td>
+<tr class="row-odd"><td><p class="sd-card-text">POST</p></td>
 <td><p class="sd-card-text"><code class="docutils literal notranslate"><span class="pre">/api/drafts</span></code></p></td>
 <td><p class="sd-card-text">Create a draft entry (pre-fill data for the web form)</p></td>
 </tr>
-<tr class="row-odd"><td><p class="sd-card-text">GET</p></td>
+<tr class="row-even"><td><p class="sd-card-text">GET</p></td>
 <td><p class="sd-card-text"><code class="docutils literal notranslate"><span class="pre">/api/drafts</span></code></p></td>
 <td><p class="sd-card-text">List unexpired drafts, newest first</p></td>
 </tr>
-<tr class="row-even"><td><p class="sd-card-text">GET</p></td>
+<tr class="row-odd"><td><p class="sd-card-text">GET</p></td>
 <td><p class="sd-card-text"><code class="docutils literal notranslate"><span class="pre">/api/drafts/{draft_id}</span></code></p></td>
 <td><p class="sd-card-text">Read a draft entry (422 when its file is not a readable draft)</p></td>
 </tr>
-<tr class="row-odd"><td><p class="sd-card-text">DELETE</p></td>
+<tr class="row-even"><td><p class="sd-card-text">DELETE</p></td>
 <td><p class="sd-card-text"><code class="docutils literal notranslate"><span class="pre">/api/drafts/{draft_id}</span></code></p></td>
-<td><p class="sd-card-text">Discard a draft (204); its staged attachments are kept</p></td>
+<td><p class="sd-card-text">Discard a draft (204) and the files copied for it</p></td>
+</tr>
+<tr class="row-odd"><td><p class="sd-card-text">POST</p></td>
+<td><p class="sd-card-text"><code class="docutils literal notranslate"><span class="pre">/api/drafts/screen</span></code></p></td>
+<td><p class="sd-card-text">Create a draft from a screen, from multipart form data. A file
+sent under <code class="docutils literal notranslate"><span class="pre">records</span></code> must be a valid screen record (422
+<code class="docutils literal notranslate"><span class="pre">invalid_record</span></code>); more than an entry holds is 409 <code class="docutils literal notranslate"><span class="pre">too_many</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p class="sd-card-text">GET</p></td>
+<td><p class="sd-card-text"><code class="docutils literal notranslate"><span class="pre">/api/drafts/screen</span></code></p></td>
+<td><p class="sd-card-text"><code class="docutils literal notranslate"><span class="pre">{draft}</span></code>: the id of the caller’s newest unsent draft made from
+a screen, or <code class="docutils literal notranslate"><span class="pre">null</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p class="sd-card-text">POST</p></td>
+<td><p class="sd-card-text"><code class="docutils literal notranslate"><span class="pre">/api/drafts/files</span></code></p></td>
+<td><p class="sd-card-text">Add files to the caller’s unsent draft <code class="docutils literal notranslate"><span class="pre">draft_id</span></code>, refused as
+above; 404 <code class="docutils literal notranslate"><span class="pre">draft_gone</span></code> when there is no such draft</p></td>
 </tr>
 <tr class="row-even"><td><p class="sd-card-text">GET</p></td>
 <td><p class="sd-card-text"><code class="docutils literal notranslate"><span class="pre">/api/drafts/{draft_id}/attachments/{filename}</span></code></p></td>
@@ -1078,7 +1130,10 @@ the adapter fixes it.</p>
 within a dimension, AND across, exact match ignoring case. The
 dimensions are <code class="docutils literal notranslate"><span class="pre">author</span></code>, <code class="docutils literal notranslate"><span class="pre">source_system</span></code>, <code class="docutils literal notranslate"><span class="pre">tags</span></code>, each entry field
 declared <code class="docutils literal notranslate"><span class="pre">facet:</span> <span class="pre">true</span></code>, and <code class="docutils literal notranslate"><span class="pre">enhancement</span></code> (enabled enhancement
-modules); <code class="docutils literal notranslate"><span class="pre">capabilities.filter_dimensions</span></code> lists them. On
+modules); <code class="docutils literal notranslate"><span class="pre">capabilities.filter_dimensions</span></code> lists them. The key
+<code class="docutils literal notranslate"><span class="pre">channel</span></code> is no dimension: it takes full channel names, matches them
+case-sensitively, and keeps the entries with a screen record that lists
+one of them. On
 <code class="docutils literal notranslate"><span class="pre">/api/search</span></code> the filter is ANDed with the legacy author, source and
 date fields. <code class="docutils literal notranslate"><span class="pre">/api/entries</span></code> pages by an opaque <code class="docutils literal notranslate"><span class="pre">cursor</span></code>: each page
 returns <code class="docutils literal notranslate"><span class="pre">next_cursor</span></code>, null on the last; <code class="docutils literal notranslate"><span class="pre">page</span></code> keeps offset paging
@@ -1096,8 +1151,9 @@ an entry that exists only in ARIEL, or with no
 enabled module also gets a <code class="docutils literal notranslate"><span class="pre">state</span></code> of <code class="docutils literal notranslate"><span class="pre">pending</span></code>, <code class="docutils literal notranslate"><span class="pre">stale</span></code>,
 <code class="docutils literal notranslate"><span class="pre">failed</span></code>, <code class="docutils literal notranslate"><span class="pre">complete</span></code> or <code class="docutils literal notranslate"><span class="pre">n/a</span></code>. <code class="docutils literal notranslate"><span class="pre">view=row</span></code> returns list rows
 instead (<code class="xref py py-class docutils literal notranslate"><span class="pre">RowResponse</span></code>):
-no <code class="docutils literal notranslate"><span class="pre">raw_text</span></code>, a <code class="docutils literal notranslate"><span class="pre">snippet</span></code>, the entry’s <code class="docutils literal notranslate"><span class="pre">facets</span></code> values and its
-<code class="docutils literal notranslate"><span class="pre">enhancements</span></code> states.</p>
+no <code class="docutils literal notranslate"><span class="pre">raw_text</span></code>, a <code class="docutils literal notranslate"><span class="pre">snippet</span></code>, the entry’s <code class="docutils literal notranslate"><span class="pre">facets</span></code> values, its
+<code class="docutils literal notranslate"><span class="pre">enhancements</span></code> states, and <code class="docutils literal notranslate"><span class="pre">record_count</span></code> and <code class="docutils literal notranslate"><span class="pre">channel_count</span></code>, both
+0 for an entry without screen records.</p>
 <p class="sd-card-text"><code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/health</span></code> at the root level is the one route the sign-in gate leaves open. It
 reports <code class="docutils literal notranslate"><span class="pre">status</span></code> (<code class="docutils literal notranslate"><span class="pre">healthy</span></code> or <code class="docutils literal notranslate"><span class="pre">degraded</span></code>), a fixed <code class="docutils literal notranslate"><span class="pre">message</span></code>, <code class="docutils literal notranslate"><span class="pre">config_status</span></code>,
 and a <code class="docutils literal notranslate"><span class="pre">service</span></code> object carrying <code class="docutils literal notranslate"><span class="pre">entry_count</span></code>, <code class="docutils literal notranslate"><span class="pre">last_ingestion</span></code>,
@@ -1708,6 +1764,7 @@ the compose sheet, <code class="docutils literal notranslate"><span class="pre">
     <ul class="visible nav section-nav flex-column">
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#integration-architecture">Integration Architecture</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#ariel-mcp-tools">ARIEL MCP Tools</a><ul class="visible nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#screen-records">Screen records</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#attachment-summaries">Attachment summaries</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#captions-and-picture-search-availability">Captions and picture search availability</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#entry-fields">Entry fields</a></li>
