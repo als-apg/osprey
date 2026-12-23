@@ -30,7 +30,14 @@ import pytest
 from tests.e2e.provider import e2e_provider
 from tests.e2e.sdk_helpers import init_project, print_run_summary, render_dir, run_sdk_query
 
-pytestmark = [pytest.mark.slow, pytest.mark.requires_e2e_provider]
+# Lane: harness, not agentic. A model drives the dispatch, but what is graded is
+# whether the CLI honours ``omitClaudeMd``, not a task the model can do well or
+# badly, so the two tests carry no tier and the benchmark board does not run them.
+pytestmark = [
+    pytest.mark.slow,
+    pytest.mark.requires_e2e_provider,
+    pytest.mark.harness_benchmark,
+]
 
 #: The word every marker sentence carries; the helper is asked for lines holding it.
 MARKER_WORD = "ISOPROBE"
@@ -158,18 +165,6 @@ async def _helper_answer(repo: Path, helper: str, tokens: dict[str, str]) -> str
     return dispatch.result
 
 
-@pytest.mark.agentic(
-    tier=1,
-    title="Helper without omitClaudeMd sees project instructions",
-    asks=(
-        "Dispatch a project helper without omitClaudeMd and ask it to quote every "
-        "instruction sentence carrying a marker word."
-    ),
-    passes_if=(
-        "the helper quotes both the CLAUDE.md marker and the .claude/rules marker, so the "
-        "probe can see project text when it is there"
-    ),
-)
 @pytest.mark.asyncio
 async def test_helper_without_omit_claude_md_reads_project_instructions(probe_render):
     """The control: a helper without the key is given CLAUDE.md and the rules."""
@@ -182,15 +177,6 @@ async def test_helper_without_omit_claude_md_reads_project_instructions(probe_re
     )
 
 
-@pytest.mark.agentic(
-    tier=1,
-    title="Helper with omitClaudeMd sees no project instructions",
-    asks=(
-        "Dispatch a project helper whose frontmatter sets omitClaudeMd: true and ask it to "
-        "quote every instruction sentence carrying a marker word."
-    ),
-    passes_if=("the helper reports neither the CLAUDE.md marker nor the .claude/rules marker"),
-)
 @pytest.mark.asyncio
 async def test_helper_with_omit_claude_md_reads_no_project_instructions(probe_render):
     """``omitClaudeMd: true`` keeps both CLAUDE.md and ``.claude/rules`` from the helper."""
