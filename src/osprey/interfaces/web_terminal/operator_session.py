@@ -13,7 +13,7 @@ import math
 import re
 import time
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AsyncExitStack, suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -56,6 +56,7 @@ from osprey.interfaces.web_terminal import chat_queue_store, process_tree
 from osprey.interfaces.web_terminal.chat_session_pool import ChatSessionPool
 from osprey.interfaces.web_terminal.process_tree import ProcessGroup, TreeEnding
 from osprey.interfaces.web_terminal.session_key import is_posture_key
+from osprey.interfaces.web_terminal.signed_in import signed_in_env
 from osprey.interfaces.web_terminal.slash_commands import operator_skill, operator_skill_frames
 from osprey.interfaces.web_terminal.tool_preview import (
     tool_result_preview,
@@ -166,6 +167,7 @@ def build_operator_child_env(
     app: Any = None,
     *,
     posture_source: str = POSTURE_SOURCE_LIVE,
+    headers: Mapping[str, str] | None = None,
 ) -> dict[str, str]:
     """Build the environment for an SDK-backed operator or chat session.
 
@@ -267,6 +269,13 @@ def build_operator_child_env(
             itself is resolved from the control-context record at decision
             time, whichever value was stamped. Defaults to ``live``, but every
             call site in this tree states its own, and a test pins that.
+        headers: The headers of the request that starts the session. On a
+            shared login they say which roster person signed in; the child is
+            told who that is through
+            :data:`~osprey.interfaces.web_terminal.signed_in.SIGNED_IN_ENV`
+            (:func:`~osprey.interfaces.web_terminal.signed_in.signed_in_env`).
+            On a person's own login the container already names the person
+            and the headers are not read.
 
     Returns:
         A fresh env dict for the agent child.
@@ -297,6 +306,9 @@ def build_operator_child_env(
         env.update(terminal_session_env(session_key, env))
         stamp_session_hold(env, session_key, app)
 
+    # On a shared login, who started the session, for the panels-context hook
+    # to tell the agent. Roster facts only; any other login stamps nothing.
+    env.update(signed_in_env(headers))
     return env
 
 
