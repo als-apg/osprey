@@ -568,7 +568,7 @@ has moved on or the build lacks the protected-path list.
 
 ``--keep-archiver-base`` — Keep the existing archiver history even when the
 profile's retention/cadence knobs no longer match it. Without it, changed knobs
-rebuild the base series and discard recorded samples.
+generate the history again and discard recorded samples.
 
 ``--reuse-stores`` — Adopt the data volumes an earlier deployment of this name
 left behind, keeping their contents: each store's original credential is

@@ -122,7 +122,7 @@ nothing to enable.
 ``osprey up`` brings up more than the Virtual Accelerator. The preset also
 declares a ``va_archiver:`` block, so the deploy stands up the machine's
 **archive** next to it: a MongoDB store and a recorder service. The deploy
-seeds the archive before the rest of the stack starts. See `The archive`_ below.
+generates its history before the rest of the stack starts. See `The archive`_ below.
 
 The very first ``osprey up`` that includes the Virtual Accelerator builds its
 container image, installing the physics and EPICS serving stack. Expect it to
@@ -212,7 +212,7 @@ chip reads *Rehearsal*.
 **Each simulator target has its own scenarios.** The simulator is ``va``
 and the stand-in ``standin``, and each polls a scenario file of
 its own. So the stand-in can run a set of errors while the simulator runs the
-clean model, which is what a commissioning rehearsal needs: the model you
+base scenario, which is what a commissioning rehearsal needs: the model you
 correct with on one side, the target that disagrees with it on the other.
 
 - ``osprey sim apply --target standin <names>`` replaces the stand-in's set,
@@ -1904,7 +1904,7 @@ zstd-compressed; the project's end-to-end test budgets the store at under
    ``retention_days``, ``hot_span_hours``, the cadences — not a constant in the
    code. Changing one is a profile edit and a rebuild; the next
    ``osprey up`` notices the archive no longer describes what the profile
-   asks for and reseeds it. See :doc:`../build-profiles`.
+   asks for and generates its history again. See :doc:`../build-profiles`.
 
 Waveform channels
 -----------------
@@ -1916,12 +1916,12 @@ current pulse — is archived beside the scalars, not among them:
   scalar one with ``_waveforms`` appended (``<collection>_waveforms``). It
   holds one document per channel per instant, the trace stored whole as a list
   of floats.
-- **one trace a minute.** The seed and the recorder both write a waveform at the
-  tail cadence: **every 60 seconds** at the shipped defaults
+- **one trace a minute.** The generated history and the recorder both keep a waveform at
+  the tail cadence: **every 60 seconds** at the shipped defaults
   (``tail_cadence_sec``). Neither writes one at the 10-second scalar cadence, so
   the hot span holds no denser waveform history than the rest of the window. The
   build requires the recorder's tail cadence (``recorder_tail_cadence_sec``)
-  to equal the seed's, so both write one history on one grid.
+  to equal the generated history's, so both are on one grid.
   ``waveform_reduced_cadence_sec`` archives a waveform stored as block means
   less often than that; see :ref:`va-archive-waveform-cadence`.
 - **raw reads only.** The archiver connector returns a waveform channel's value
@@ -1965,9 +1965,9 @@ happens to a larger waveform:
   still serves it; it has no history.
 - ``downsample`` stores the channel as block means.
 
-The seed and the recorder apply the same rule, so the history is the same on
+The generated history and the recorder follow the same rule, so the history is the same on
 both sides of the first deploy. Neither mode is silent: ``osprey build``, the
-seed job's log and the recorder's log each name every such channel with its
+archive job's log and the recorder's log each name every such channel with its
 size, the limit and, for a reduced one, the factors:
 
 .. code-block:: text
@@ -2021,7 +2021,7 @@ file, and names the reduced channels in ``summary.waveforms.reduced``.
 ``reduction``. A waveform archived whole states no reduction.
 
 Changing any of the three keys changes what the archive holds, so the next
-``osprey up`` reseeds it.
+``osprey up`` generates its history again.
 
 .. _va-archive-waveform-cadence:
 
@@ -2051,9 +2051,10 @@ that also holds a sample of each scalar, so a read of a waveform beside a
 scalar finds both at the trace's instant. The scalars keep their own two
 cadences. Under ``omit`` no waveform is reduced and the key changes nothing.
 
-The seed and the recorder follow the key alike. Every trace is kept for
+The generated history and the recorder follow the key alike. Every trace is kept for
 ``retention_days``; the hot span holds no denser traces, as before. Changing
-the key changes what the archive holds, so the next ``osprey up`` reseeds it.
+the key changes what the archive holds, so the next ``osprey up`` generates its
+history again.
 
 Where a waveform is stored as block means, ``osprey build`` states what the
 archived waveforms cost: the documents of each over the retention window and
@@ -2072,7 +2073,7 @@ the waveforms archived whole; here, an image and a trace of 1,024 elements:
 The build warns, and goes on, where the archived waveforms together are above
 100 GB before compression. The store compresses an image to between a sixth and
 a third, so such an archive is tens of gigabytes on disk or more, which a
-volume should be given on purpose. The seed job logs the same lines.
+volume should be given on purpose. The archive job logs the same lines.
 
 .. warning::
 
@@ -2140,8 +2141,8 @@ limit; here, two cameras and a trace of 1,024 elements:
    1 other waveform is archived whole every 60 s (va_archiver.tail_cadence_sec): 43,200 documents a channel, about 575.7 MB
    3 archived waveforms: about 824.0 MB before the store compresses it
 
-The seed and the recorder follow the key alike, and changing it reseeds the
-archive on the next ``osprey up``.
+The generated history and the recorder follow the key alike, and changing it
+generates the history again on the next ``osprey up``.
 
 What the archive will not claim
 -------------------------------
@@ -2218,7 +2219,7 @@ store. It says so in its profile, and drops the ``va_archiver:`` block:
 
 Nothing is invented and nothing is stored, so the build accepts the type beside
 a served simulator and beside a stand-in. The build renders no archive
-store, no recorder and no seed job. What reads the archive answers that there
+store, no recorder and no archive job. What reads the archive answers that there
 is none:
 
 .. list-table::
@@ -2247,7 +2248,7 @@ would deploy a store that nothing reads.
 
 A ``mongodb`` service the profile declares for another database
 (``services: {mongodb: {template: osprey.mongodb}}``) is kept: it starts with
-the stack, and the deploy neither seeds it nor renders an archive job for it.
+the stack, and the deploy neither writes history to it nor renders an archive job for it.
 
 .. warning::
 

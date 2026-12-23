@@ -84,7 +84,7 @@ The simulator serves four physics models: ``SR`` and the booster ``BR``, solved
 as periodic machines, and the transfer lines ``LTB`` and ``BTS``, solved
 single-pass.
 
-**The first deploy seeds the archive**, and it is the step that takes the
+**The first deploy generates the archive history**, and it is the step that takes the
 longest. It writes about a month of history for every channel the machine
 serves, reporting a step under the start phase every 15 seconds or so while it
 works. The duration at the end of each step is how long that slice took:
@@ -289,7 +289,7 @@ search and stitches the entries into a single narrative.
 Step 5: Pull Historical Data and Plot It
 -----------------------------------------
 
-The archive Step 1 seeded is what answers history questions here — the agent
+The archive history Step 1 generated is what answers history questions here — the agent
 reads stored samples, not numbers made up when you ask. Ask for a trend:
 
 .. code-block:: text
@@ -398,19 +398,19 @@ described:
 
    # profile.yml
    va_archiver:
-     retention_days: 7        # a week is plenty for a demo, and seeds faster
+     retention_days: 7        # a week is plenty for a demo, and is written faster
      hot_span_hours: 24
 
 Rebuild and deploy after editing. The deploy notices the stored history no
-longer matches what the profile asks for, says what changed, and reseeds it
-(pass ``--keep-archiver-base`` to leave the old data alone instead). Do **not**
+longer matches what the profile asks for, says what changed, and generates it
+again (pass ``--keep-archiver-base`` to leave the old data alone instead). Do **not**
 copy these keys into the project's ``config.yml`` — the build writes that file
 from the block, and a second copy is free to disagree with the first.
 
-Size the host for the seed. At the defaults (about 4,700 channels over 30
-days) MongoDB reached 7.4 GB of memory while seeding, and a Docker VM with
-less OOM-kills it and the seed fails. Give the container engine that much
-memory, or lower ``retention_days``.
+Size the host for generating the history. At the defaults (about 4,700
+channels over 30 days) MongoDB reached 7.4 GB of memory while it was written,
+and a Docker VM with less OOM-kills it and the generation fails. Give the
+container engine that much memory, or lower ``retention_days``.
 
 **Switch to real hardware.** As in Hello World, moving to production is a
 configuration change, not a code change. Point the connectors at your facility

@@ -852,7 +852,7 @@ should.
 
 **Each simulator target has its own scenarios.** The simulator and the stand-in each
 hold an active scenario set, so the stand-in can run a set of errors while the
-simulator runs the clean model. ``osprey sim apply --target standin <names>``
+simulator runs the base scenario. ``osprey sim apply --target standin <names>``
 replaces the stand-in's set and ``--target va`` the simulator's; without
 ``--target`` it acts on the deployment's default target when that is ``va``
 or ``standin``, else on ``va``. The logbook and

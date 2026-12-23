@@ -1591,7 +1591,7 @@ The ``va_archiver`` block
 A deployment that serves simulated channels still needs somewhere to keep what
 those channels did. Declaring ``va_archiver:`` is what gives it one: the build
 adds a MongoDB store and a recorder to the service stack, ``osprey up``
-seeds the store with history and then records the running simulator into it, and
+generates history into the store and then records the running simulator into it, and
 the ``mongodb_archiver`` connector reads it back.
 
 .. code-block:: yaml
@@ -1666,8 +1666,8 @@ presence is the decision, not its contents.
      - ``tail_cadence_sec``
      - Seconds between the archived traces of a waveform stored as block means.
        A whole multiple of ``tail_cadence_sec``. A waveform archived whole keeps
-       one trace every ``tail_cadence_sec``. The seed and the recorder both
-       follow it, every trace is kept for ``retention_days``, and the build
+       one trace every ``tail_cadence_sec``. The generated history and the recorder
+       both follow it, every trace is kept for ``retention_days``, and the build
        states what the archived waveforms cost (see
        :ref:`va-archive-waveform-cadence`).
    * - ``waveform_reduce_images``
@@ -1733,7 +1733,7 @@ by name, rather than silently having one copy win:
   ``.auth.source``, ``.auth.username``, ``.auth.password_env``, ``.timeout_s`` —
   all derived from the keys above;
 - the shape knobs, written to ``va_archiver.*`` in the rendered ``config.yml``
-  for the seeder and the recorder to read;
+  for the archive job and the recorder to read;
 - ``health.categories.archiver``, from the channel the build derives from the
   facility file or a stated ``freshness_channel``, an override checked against it.
 
@@ -1758,7 +1758,7 @@ store and then reads something else beside it.
    block and select ``mongodb_archiver``, or point the archiver at a store you
    run yourself. A project meant to keep no history states it,
    ``config: {archiver.type: no_archiver}``: the build then renders no store,
-   recorder or seed job, every archive reader answers that there is none, and
+   recorder or archive job, every archive reader answers that there is none, and
    the build refuses this block beside that type. A project may also serve the
    simulator in process
    (``control_system.connector.virtual_accelerator.serving: in_process``), which

@@ -230,7 +230,7 @@ up to the apply time, and the past sessions are replaced with the set's, so
 live values, history and narrative tell one story. A set applied to the
 stand-in changes nothing stored. ``tests/e2e/sdk_helpers.activate_scenarios``
 rewrites only the set's event windows of the archive and leaves the sessions
-alone, so a lane does not pay for a full archive seed per activation.
+alone, so a lane does not pay for generating the whole history per activation.
 
 **Two venues, one simulator.** The simulator serves the same view in process and
 from its container over Channel Access (:ref:`va-two-venues`). Either re-reads
