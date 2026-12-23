@@ -1,0 +1,1 @@
+Add the alarm relay to `osprey_connectors.v2`: it serves the live alarm tree over HTTP from beside the Kafka broker, and a reader elsewhere gets the same tree from it. Whether it asks for a token must be stated. The V1 relay is unchanged.
