@@ -255,12 +255,9 @@ is a build step, never a runtime lookup: the web server never asks *who is
 this user and what tier are they?* Identity lives in the roster and the login
 wall; capability lives in the render.
 
-A tier usually has one render, shared by every card that runs it. When an
-application's ``shown`` line in ``profile.yml`` names single cards, the cards
-whose applications differ from the rest of their tier get a render of their
-own, named after the tier and the application (``readonly-corrector-trim``);
-the other cards keep the tier's render and its name. ``osprey profile renders``
-lists every render a build makes.
+A tier usually has one render, shared by every card that runs it; a card
+whose applications differ from the rest of its tier gets one of its own
+(:ref:`how-to-apps-logins`).
 
 Any number of roster entries can share a tier, so ten operators who need the
 same setup point at one file. OSPREY enforces the two switches with some care;
@@ -309,7 +306,9 @@ rather than a matter of trust: one person wants to be asked before an action
 the rest of their tier runs without asking, or the other way round, or wants a
 skill the tier does not carry. A **person file** carries those choices for one
 login. It is ``users/<name>.yml`` beside ``tiers/``, named after the person's
-roster entry. It is optional; most people have none.
+roster entry. It is optional; most people have none. A per-login change
+accepted on :ref:`the settings page <web-terminal-propose-change>` is written
+there.
 
 .. raw:: html
    :file: ../../../_diagrams/person-layer.html
@@ -330,18 +329,16 @@ person with a file runs in a render and an image of their own,
 - ``config:`` sets per-action approval choices,
   ``approval.tools.<tool>: always`` (ask first), ``skip`` (run without
   asking) or ``refuse`` (never run), for an action the person's tier serves.
-- ``skills:`` turns on a skill the tier lacks — one from OSPREY's library,
-  named bare, or one of the deployment's own, listed as ``skills/<name>`` and
-  kept at ``agent/skills/<name>/SKILL.md`` in the deployment's repository. It
-  does not turn one off; that is done for the whole tier, in its file under
-  ``tiers/``.
+- ``skills:`` turns on a skill the tier lacks: one from OSPREY's library,
+  named bare, or one of the deployment's own as ``skills/<name>``. Turning a
+  skill off is done for the whole tier, in its file.
+
+:ref:`profile-layer-scope` is the full list of what a person file may set.
 
 A person's own text for the assistant, ``agent/context/<name>/extra.md``
-(:ref:`profile-context-baseline`), needs no person file. Other sessions can
-still open the file, so put nothing private in it. Saying who is signed in
-needs neither: each session in a person's terminal is told at start, from the
-roster's ``display_name`` and name, and a session in a shared card is told of
-no user.
+(:ref:`profile-context-baseline`), needs no person file, and neither does
+saying who is signed in: each session in a person's terminal is told at start,
+from the roster's ``display_name`` and name.
 
 A person keeps their tier's write ceiling (``control_system.writes``) and
 deployment-editing doors: neither is a setting a person file can reach.
@@ -452,12 +449,10 @@ moment. Everything else — the terminal server, the tool servers, the agent's
 rendered artifacts — reads its configuration once and caches it for the life
 of the process, and nothing watches the file. So an edit outside those
 hook-read keys takes effect on the next build and restart: ``setup_patch``
-prepares a change; it is not a live control. Inside a container there is
-nothing to prepare, because ``setup_patch`` refuses there. A change made from a
-container goes through :ref:`the settings page <web-terminal-propose-change>`
-instead: any login proposes it (its assistant can draft it with
-``draft_setting_change``), the admin accepts it and prepares a pull request
-against the deployment's files, and it takes effect once that is merged and
+prepares a change; it is not a live control. Inside a container
+``setup_patch`` refuses, and a change goes through :ref:`the settings page
+<web-terminal-propose-change>` instead: any login proposes it, the admin
+accepts it into a pull request, and it takes effect once that is merged and
 the deployment is rebuilt.
 
 **A run-time edit is invisible to the drift check.** ``osprey up`` compares
@@ -476,14 +471,10 @@ next build renders it away.
 *that container's own* subdirectory — never another user's, which no container can reach. A view across the whole
 deployment is the deploy host's shell, not a tier.
 
-**It is the tier that can move a live switch.** Under **Settings** ›
-**Checks** the admin can turn code review or the watchdogs off for their own
-login, and for no other, while that check runs in this build
-(:ref:`web-terminal-live-switches`). The channel limits check has
-no switch. The move is admitted only from the admin's own browser: a request
-made on the agent's panel credential is refused, and the ``live-switches``
-service keeps the switches outside every terminal
-(:ref:`profile-live-switches`).
+**It is the tier that can move a live switch**: code review or the
+watchdogs, off for its own login only (:ref:`web-terminal-live-switches`). The
+move is admitted only from the admin's own browser, never on the agent's panel
+credential.
 
 So the admin tier's real distinction is not a wider set of live knobs. It is
 having the deployment-editing surfaces at all — ``setup-mode``, ``setup_patch``

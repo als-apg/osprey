@@ -14,7 +14,8 @@ the moment it is built:
 * **frozen:** a record does not change once built, and neither does a collection
   it holds: a sequence is a :data:`FrozenTuple`, a set a ``frozenset``, a mapping
   a :data:`FrozenDict`. ``record.model_copy(update=...)`` makes a changed one;
-* **by name:** a field with an alias is also accepted under its own name.
+* **by name:** a field with an alias is also accepted under its own name, except in
+  a :class:`ForeignRecord`, where our name for a field may be another key of theirs.
 
 The rules hold by construction. A subclass that changes one, or declares a field
 of a mutable collection, raises :class:`TypeError` when pydantic builds it (at
@@ -184,9 +185,7 @@ def _mutable_collection(annotation: object, metadata: Sequence[object] = ()) -> 
 class _Sealed(BaseModel):
     """What :class:`Record` and :class:`ForeignRecord` share, and the checks that keep it so."""
 
-    model_config = ConfigDict(
-        strict=True, frozen=True, validate_default=True, validate_by_name=True
-    )
+    model_config = ConfigDict(strict=True, frozen=True, validate_default=True)
 
     @classmethod
     @override
@@ -218,7 +217,7 @@ class _Sealed(BaseModel):
         """A copy with the fields in *update* changed, validated like a new record."""
         changes = update or {}
         source = copy.deepcopy(self) if deep else self
-        copied = type(self).model_validate({**dict(source), **changes})
+        copied = type(self).model_validate({**dict(source), **changes}, by_name=True)
         # Validation marks every field as set; a copy keeps the marks of its original.
         copied.model_fields_set.intersection_update(self.model_fields_set | changes.keys())
         return copied
@@ -235,14 +234,15 @@ class _Sealed(BaseModel):
 class Record(_Sealed):
     """A value that is right when built and does not change: strict, closed, frozen."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", validate_by_name=True)
 
 
 class ForeignRecord(_Sealed):
     """A record of a document another program defines: a name that is not a field is skipped.
 
-    Such a program may add a key at any time. In every other way it is as strict
-    as a :class:`Record`.
+    Such a program may add a key at any time, so a field with an alias is read only
+    under it: a key of theirs that happens to be our name is not that field. In
+    every other way it is as strict as a :class:`Record`.
     """
 
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="ignore", validate_by_name=False)

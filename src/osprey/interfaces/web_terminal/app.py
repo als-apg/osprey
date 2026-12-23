@@ -1773,9 +1773,7 @@ def _create_lifespan(
         # marker; absent (or any other value) leaves startup behaviour unchanged.
         # Later readers use ``getattr(app.state, "render_zone_readonly", False)``.
         # Read through ownership.is_container_render, not re-spelled here: the
-        # same marker decides whether the gallery reads the profile, and a
-        # server that concluded it was on a host while the gallery concluded it
-        # was in a container would disagree about which tree is the render's.
+        # setup_patch MCP tool reads the same marker.
         from osprey.interfaces.web_terminal.ownership import is_container_render
 
         render_zone_readonly = is_container_render()

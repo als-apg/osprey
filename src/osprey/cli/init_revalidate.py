@@ -87,10 +87,14 @@ in place, with the round-trip writer so every comment the operator kept survives
    moved to the current layout, after the root moves: ``git mv`` where
    tracked, file by file into a successor that exists, every retired
    directory the moves empty removed, and each authored ``deck:`` value under
-   the retired decks directory rewritten on its line. A tree in another
+   the retired decks directory rewritten on its line. Retired behaviour keys
+   are renamed in place (``nominal`` to ``start``), and wiring stated one
+   record per address is rewritten to one record per quantity, with a device
+   added for each wired channel no layer placed. A tree in another
    repository (a mounted machine repository, a submodule) is not touched: the
-   commands that move it are printed as steps left to do by hand. A file at
-   both a retired path and its successor stops the rewrite.
+   commands that move it, rename its keys and rewrite its wiring are printed
+   as steps left to do by hand. A file at both a retired path and its
+   successor, or wiring that cannot be rewritten, stops the rewrite.
 11. Nothing is kept in a render's ``.claude/rules/``. Each rule file there
    that ``build/`` or a login render holds as the deployment's own (an edited
    facility description, a claimed copy) moves into ``agent/rules/<name>.md``;
@@ -164,6 +168,7 @@ from osprey_connectors.errors import BuildProfileError
 from osprey_facility.retired import (
     Clash,
     KeyRename,
+    KeyReshape,
     LineDelete,
     LineEdit,
     Move,
@@ -1904,7 +1909,8 @@ class _FacilityPlan:
             record per quantity, after everything else.
         trees: Each facility root the moves or edits touch, relative to the
             deployment, whose files the diff covers.
-        manual_steps: The commands for every tree in another repository.
+        manual_steps: The commands for every tree in another repository, and
+            each retired scenario key to rewrite by hand.
     """
 
     moves: tuple[Move, ...] = ()
@@ -2010,6 +2016,7 @@ def _plan_facility(
     keys_here: list[KeyRename] = []
     keys_there: list[KeyRename] = []
     seen_keys: set[tuple[Path, str]] = set()
+    reshapes: dict[tuple[Path, str], KeyReshape] = {}
     clashes: list[Clash] = []
     trees: list[str] = []
     elsewhere: list[str] = []
@@ -2021,6 +2028,7 @@ def _plan_facility(
     wiring_devices: list[str] = []
     for roots, found in facilities:
         clashes.extend(clash for clash in found.clashes if clash not in clashes)
+        reshapes.update(((step.file.resolve(), step.key), step) for step in found.reshapes)
         for directory in dict.fromkeys((roots.machine.resolve(), roots.content.resolve())):
             if directory in wiring_here or directory in wiring_there:
                 continue
@@ -2102,6 +2110,14 @@ def _plan_facility(
         )
         elsewhere_layout = RetiredLayout(tuple(there), tuple(edits_there), (), tuple(keys_there))
         manual.extend(move_script(elsewhere_layout, after=root_elsewhere))
+    if reshapes:
+        manual.append(
+            "# These scenario keys are retired and take another shape; rewrite each by hand:"
+        )
+        manual.extend(
+            f"#   {_shown(step.file, deployment)}: `{step.key}`: {step.remedy}"
+            for step in reshapes.values()
+        )
     for directory in wiring_there:
         manual.append(
             f"# {directory} lies outside this deployment or in another repository and still "
@@ -2788,28 +2804,6 @@ def _restamp_tier(text: str, item: Any) -> str:
     document = _load_text(text, item.rel)
     document["provenance"]["preset_hash"] = item.installed_hash
     return _dump_text(document)
-
-
-def _reference_document(preset: str, *, project_name: str, profile_name: str) -> CommentedMap:
-    """The profile ``osprey init --preset <preset>`` would write, with comments.
-
-    :func:`~osprey.cli.build_profile_emit.materialized_profile` answers the same
-    question as DATA, and the comparison the fill asks its keys of uses it. The
-    comments are the other half of the answer here — the fill copies each key's
-    documentation along with it — and they only exist in the emitted TEXT, so the
-    text is what this parses. The layering is the materializer's, so the two
-    documents are the same document read two ways.
-
-    ``project_name`` is the profile's own ``project_name:``, so the reference
-    states the same value and that key never reads as one to copy in.
-    """
-    from ruamel.yaml import YAML
-
-    from .build_profile_emit import materialized_profile_text
-
-    text = materialized_profile_text(preset, project_name=project_name, profile_name=profile_name)
-    document: CommentedMap = YAML().load(text)
-    return document
 
 
 def _resolve_preset(document: Any, preset: str | None, profile_path: Path) -> str | None:

@@ -44,7 +44,7 @@ import contextlib
 import json
 import re
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -58,8 +58,6 @@ logger = get_logger("deployment.dispatch_worker_env")
 DISPATCH_WORKER_ENV_FILENAME = ".env.dispatch-worker"
 #: The variable the worker's digest label is interpolated from.
 DIGEST_ENV = "OSPREY_DISPATCH_WORKER_ENV_DIGEST"
-#: The label on every dispatch-worker container that carries the file's digest.
-DIGEST_LABEL = "osprey.dispatch-worker.env.digest"
 
 #: The forge services' variables: only the forge holders are handed them.
 _FORGE_PREFIXES = ("CHANGE_PROPOSALS_", "PANEL_BUILDER_")
@@ -105,11 +103,10 @@ class DispatchWorkerEnvError(DeploymentPreconditionError):
 
 @dataclass
 class DispatchWorkerEnvReport:
-    """What one pass did: whether it wrote, and the references it could not fill."""
+    """What one pass did: the file it names and whether it wrote it."""
 
     path: Path | None = None
     written: bool = False
-    missing: list[str] = field(default_factory=list)
 
 
 def worker_deployed(config: Mapping[str, Any] | None) -> bool:
@@ -258,8 +255,14 @@ def worker_env(
 ) -> tuple[dict[str, str], list[str]]:
     """The file's entries and the failing references the chain does not set.
 
-    :return: ``(entries, missing)`` — ``missing`` holds every bare reference
-        that is neither excluded, predicate-governed, nor set.
+    Args:
+        config: The deploy config.
+        build_dir: The render to read the worker's config from.
+        chain: The merged env chain.
+
+    Returns:
+        ``(entries, missing)``: ``missing`` holds every bare reference that is
+        neither excluded, predicate-governed, nor set.
     """
     from osprey.deployment.web_terminals.env_production import render_runtime_subset
 
@@ -315,14 +318,20 @@ def ensure_dispatch_worker_env(
     again with the host's chain. ``require_file`` is the start path's demand:
     no chain and no file there means the host never ran ``osprey build``.
 
-    :param config: The deploy config (``deployed_services``, ``services``,
-        ``modules.web_terminals``).
-    :param root: The deployment repo root, where the chain and the file live.
-    :param build_dir: The render to read the worker's config from; the repo's
-        ``build/`` when omitted (a build passes its staged tree).
-    :param require_file: Raise when there is no chain and no file.
-    :raises DispatchWorkerEnvError: A failing reference is unset in local
-        image-source mode, or ``require_file`` finds neither chain nor file.
+    Args:
+        config: The deploy config (``deployed_services``, ``services``,
+            ``modules.web_terminals``).
+        root: The deployment repo root, where the chain and the file live.
+        build_dir: The render to read the worker's config from; the repo's
+            ``build/`` when omitted (a build passes its staged tree).
+        require_file: Raise when there is no chain and no file.
+
+    Returns:
+        The file's path and whether this pass wrote it.
+
+    Raises:
+        DispatchWorkerEnvError: A failing reference is unset in local
+            image-source mode, or ``require_file`` finds neither chain nor file.
     """
     from osprey_connectors.dotenv import chain_files, merge_chain
     from osprey_connectors.workspace import BUILD_DIR_NAME
@@ -346,7 +355,6 @@ def ensure_dispatch_worker_env(
     chain = merge_chain(repo_root)
     render = Path(build_dir) if build_dir is not None else repo_root / BUILD_DIR_NAME
     entries, missing = worker_env(config, render, chain)
-    report.missing = missing
     if missing:
         named = ", ".join(missing)
         if chain_is_authoritative(config):

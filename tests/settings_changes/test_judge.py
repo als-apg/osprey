@@ -124,13 +124,6 @@ def test_every_fault_has_page_copy_and_nothing_else_does(fault_copy) -> None:
     assert all(sentence.endswith(".") for sentence in fault_copy.values())
 
 
-def test_a_refusal_names_its_page_copy_key(fault_copy) -> None:
-    refusal = Refusal(Fault.WATCHDOG_ON, {"watchdog": "vacuum"})
-    block, part, fault_id = refusal.copy_key.split(".")
-    assert (block, part) == ("change_copy", "faults")
-    assert fault_copy[fault_id].startswith("This watchdog cannot be turned on")
-
-
 def test_page_copy_names_no_config_key_and_no_file(fault_copy, reg) -> None:
     keys = {dotted for dotted in reg.keys if "." in dotted}
     for fault_id, text in fault_copy.items():

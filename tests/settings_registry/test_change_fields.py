@@ -308,3 +308,27 @@ def test_malformed_change_rules_are_refused(tmp_path: Path, rules: Any, complain
     with pytest.raises(SettingsRegistryError) as caught:
         _load(tmp_path, {**BASE, "change_rules": rules})
     assert complaint in str(caught.value)
+
+
+def test_a_path_two_placeholder_keys_claim_reads_one_row(tmp_path: Path) -> None:
+    from osprey.settings_changes.judge import key_type
+
+    document = copy.deepcopy(BASE)
+    document["keys"]["apps.<app>.mode"] = {
+        "default": "a",
+        "type": "enum",
+        "values": ["a", "b"],
+        "proposable": True,
+        "direction": {"safe": "a"},
+    }
+    document["keys"]["apps.logbook.<field>"] = {
+        "default": "x",
+        "type": "enum",
+        "values": ["x", "y"],
+        "proposable": True,
+        "direction": {"safe": "x"},
+    }
+    reg = _load(tmp_path, document)
+    _kind, values = key_type(reg, "apps.logbook.mode")
+    (row,) = (row for row in reg.keys.values() if row.values == values)
+    assert reg.change_fields("apps.logbook.mode") == row.change

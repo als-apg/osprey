@@ -23,7 +23,6 @@ from osprey.interfaces.web_terminal.routes.memory import router as memory_router
 from osprey.interfaces.web_terminal.routes.panel_ops import router as panel_ops_router
 from osprey.interfaces.web_terminal.routes.panels import router as panels_router
 from osprey.interfaces.web_terminal.routes.proxy import router as proxy_router
-from osprey.interfaces.web_terminal.routes.scaffold import router as scaffold_router
 from osprey.interfaces.web_terminal.routes.session import router as session_router
 from osprey.interfaces.web_terminal.routes.session_handoff import (
     router as session_handoff_router,
@@ -45,7 +44,6 @@ router.include_router(code_review_router)
 router.include_router(files_router)
 router.include_router(feedback_router)
 router.include_router(memory_router)
-router.include_router(scaffold_router)
 router.include_router(websocket_router)
 router.include_router(chat_router)
 router.include_router(chat_attachments_router)

@@ -1141,23 +1141,6 @@ def config_declares_bluesky_panel(config: Any) -> bool:
     return config_declares_panel(config, BLUESKY_PANEL_ID)
 
 
-def renders_declaring_bluesky_panel(
-    config: Any, project_root: Any, layer_root: Any = None
-) -> set[str]:
-    """Names of catalog renders whose rendered project declares the BLUESKY tab.
-
-    :param config: The parsed deploy config.
-    :param project_root: Deploy project root; relative ``project_path`` values
-        resolve against it.
-    :param layer_root: Where a build in flight has rendered its renders;
-        see :func:`_render_configs`.
-    :return: The subset of referenced render names whose users' operator
-        secrets the bluesky-web sidecar is handed (see
-        :func:`config_declares_bluesky_panel`).
-    """
-    return renders_declaring_panel(config, project_root, BLUESKY_PANEL_ID, layer_root)
-
-
 @dataclass(frozen=True)
 class PanelRosterGrant:
     """One row of the panel roster-grant table: where a panel's grant is rendered.
@@ -3327,7 +3310,7 @@ UNPRIVILEGED_TIER_EXAMPLE = "readonly"
 #: other spelling of the same path is reached by :func:`_declared_values`.
 _DENY_KEY = "claude_code.permissions.deny"
 _REMOVE_DENY_KEY = "claude_code.permissions.remove_deny"
-_CONFIG_PANEL_KEY = "web.config_panel.enabled"
+CONFIG_PANEL_KEY = "web.config_panel.enabled"
 _RAW_TERMINAL_KEY = "web.terminal"
 
 
@@ -3371,7 +3354,7 @@ class DeploymentEditDoor:
 #: (:func:`osprey.cli.build_profile_schema.headless_refused_flags`).
 DEPLOYMENT_EDIT_DOORS: tuple[DeploymentEditDoor, ...] = (
     DeploymentEditDoor(_DENY_KEY, SETUP_PATCH_TOOL, PRIVILEGE_SETUP_TOOL),
-    DeploymentEditDoor(_CONFIG_PANEL_KEY, False, PRIVILEGE_CONFIG_PANEL, edits=False),
+    DeploymentEditDoor(CONFIG_PANEL_KEY, False, PRIVILEGE_CONFIG_PANEL, edits=False),
     DeploymentEditDoor(_RAW_TERMINAL_KEY, False, PRIVILEGE_RAW_TERMINAL),
 )
 

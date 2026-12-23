@@ -378,7 +378,7 @@ def person_projection(
     if not files:
         return {}
     tiers = {path.stem: path for kind, path in layer_files(repo_root) if kind is ProfileKind.TIER}
-    levels = person_access_levels(files, web_terminals, tier_stems=set(tiers), app_renders=())
+    levels = person_access_levels(files, web_terminals, tier_stems=set(tiers))
     return {
         name: _render_entry(RENDER_KIND_PERSON, project_name, name, tiers[level], tier=level)
         for name, level in levels.items()
