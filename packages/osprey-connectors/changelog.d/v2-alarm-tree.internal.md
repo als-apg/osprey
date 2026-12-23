@@ -1,0 +1,1 @@
+Add the live alarm tree to `osprey_connectors.v2`: which channels a Phoebus alarm server watches and what each alarm is now, followed on its Kafka topic. An alarm server that has gone silent gives no answer, though the broker still does. The V1 alarm state is unchanged.
