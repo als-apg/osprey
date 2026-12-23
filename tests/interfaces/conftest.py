@@ -32,7 +32,7 @@ from osprey.interfaces._serving import authorize_browser_context, run_app_server
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from playwright.sync_api import Browser
+    from playwright.sync_api import Browser, Playwright
 
 __all__ = [
     "BROWSER_ENGINES",
@@ -476,38 +476,45 @@ def _install_auth_seam(browser: Browser) -> None:
     browser.new_page = new_page
 
 
+@pytest.fixture(scope="module")
+def _playwright() -> Iterator[Playwright]:
+    """The module's one Playwright driver; a second cannot start while it is up.
+
+    sync_playwright().start() spins up an asyncio loop on the main thread. It
+    MUST be stopped on every exit path: leaking it makes every later
+    asyncio.run()/pytest-asyncio test in the session raise "Runner.run() cannot
+    be called from a running event loop".
+    """
+    if not _PLAYWRIGHT_AVAILABLE:
+        pytest.skip("playwright package not installed")
+    pw = sync_playwright().start()
+    try:
+        yield pw
+    finally:
+        pw.stop()
+
+
 @contextmanager
-def _launched_browser(engine: str) -> Iterator[Browser]:
+def _launched_browser(pw: Playwright, engine: str) -> Iterator[Browser]:
     """Launch one Playwright engine headless, pre-authorized against the auth gate.
 
     Skips if the engine's binary is absent. The yielded browser's
     ``new_context``/``new_page`` are wrapped by :func:`_install_auth_seam`.
 
     Args:
+        pw: The running Playwright driver.
         engine: A name from :data:`BROWSER_ENGINES`.
     """
-    if not _PLAYWRIGHT_AVAILABLE:
-        pytest.skip("playwright package not installed")
-
-    # sync_playwright().start() spins up an asyncio loop on the main thread.  It
-    # MUST be stopped on every exit path — including the skip taken when the
-    # chromium binary is absent (the usual CI condition) and a failing test body.
-    # Leaking it makes every later asyncio.run()/pytest-asyncio test in the
-    # session raise "Runner.run() cannot be called from a running event loop".
-    pw = sync_playwright().start()
     try:
         browser = getattr(pw, engine).launch(headless=True)
     except Exception as exc:  # pragma: no cover
-        pw.stop()
         pytest.skip(f"{engine} binary not available: {exc}")
-        return  # unreachable — present only to satisfy type checkers
 
     _install_auth_seam(browser)
     try:
         yield browser
     finally:
         browser.close()
-        pw.stop()
 
 
 #: Per process, each engine's skip reason (``None`` when it launches), probed once.
@@ -589,14 +596,14 @@ def _own_contexts(browser: Browser) -> Iterator[Browser]:
 
 
 @pytest.fixture(scope="module")
-def _module_chromium() -> Iterator[Browser]:
-    with _launched_browser("chromium") as browser:
+def _module_chromium(_playwright: Playwright) -> Iterator[Browser]:
+    with _launched_browser(_playwright, "chromium") as browser:
         yield browser
 
 
 @pytest.fixture(scope="module")
-def _module_webkit() -> Iterator[Browser]:
-    with _launched_browser("webkit") as browser:
+def _module_webkit(_playwright: Playwright) -> Iterator[Browser]:
+    with _launched_browser(_playwright, "webkit") as browser:
         yield browser
 
 
