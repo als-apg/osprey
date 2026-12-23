@@ -45,7 +45,7 @@ def _set_inputs(inputs: list[dict[str, Any]]) -> dict[str, Any]:
         "op": "set",
         "kind": "wiring",
         "id": RECORD,
-        "fields": {"inputs": inputs},
+        "fields": {"inputs": inputs, **({"setpoint": "Q1:SP"} if len(inputs) > 1 else {})},
         "was": {"inputs": {"mml": [{"address": "Q1:SP"}]}},
         "why": "The supply sums its setpoint and its trim.",
     }
@@ -62,6 +62,7 @@ def _imported(files: dict[str, Any]) -> dict[str, Any]:
 def _stated(files: dict[str, Any], further: list[dict[str, Any]]) -> dict[str, Any]:
     """The SR model's setpoint naming ``further`` after its own input, by hand."""
     setpoint = files["simulation/models.yaml"][0]["wiring"][0]
+    setpoint["setpoint"] = setpoint["inputs"][0]["address"]
     setpoint["inputs"] = [*setpoint["inputs"], *further]
     return files
 
@@ -222,20 +223,29 @@ class TestLimits:
 
 
 class TestOwnSetpoint:
-    """A record's one input is its setpoint; the first of several is, on the record's node."""
+    """A record's one input is its setpoint; of several, the one its ``setpoint`` names."""
 
-    def _built(self, tmp_path: Path, owner: str, *further: dict[str, Any]) -> Any:
+    def _built(
+        self,
+        tmp_path: Path,
+        owner: str,
+        *further: dict[str, Any],
+        setpoint: str | None = None,
+        ok: bool = True,
+    ) -> Any:
         files = _files()
         files["records/devices.yaml"].append({"id": "SR/PS", "class": "PowerSupply"})
         files["records/channels.yaml"].append(
             {"id": "PS:SP", "role": "setpoint", "on": {"device": owner}}
         )
         _input_channels(files, *(str(entry["address"]) for entry in further))
-        setpoint = files["simulation/models.yaml"][0]["wiring"][0]
-        setpoint["on"] = {"device": "SR/Q1"}
-        setpoint["inputs"] = [{"address": "PS:SP"}, *further]
+        record = files["simulation/models.yaml"][0]["wiring"][0]
+        record["on"] = {"device": "SR/Q1"}
+        record["inputs"] = [{"address": "PS:SP"}, *further]
+        if setpoint is not None:
+            record["setpoint"] = setpoint
         result = _run(tmp_path, files)
-        assert result.ok, _lines(result)
+        assert result.ok or not ok, _lines(result)
         return result
 
     def test_one_input_on_another_device_is_the_records_setpoint(self, tmp_path):
@@ -253,25 +263,40 @@ class TestOwnSetpoint:
         (entry,) = [e for e in simulator_wiring(served, "SR") if e["id"] == RECORD]
         assert [e["address"] for e in wired_channels([entry]) if not e.get("held")] == ["PS:SP"]
 
-    def test_the_first_of_several_inputs_on_another_device_states_its_node(self, tmp_path):
-        record = _record(self._built(tmp_path, "SR/PS", {"address": "TRIM:SP"}))
-        first, trim = record["inputs"]
-        assert first["on"] == {"device": "SR/PS"}
-        assert "on" not in trim
-        assert record["on"] == {"device": "SR/Q1"}
+    def test_a_sum_that_states_no_setpoint_has_none_wherever_its_inputs_are(self, tmp_path):
+        for owner in ("SR/PS", "SR/Q1"):
+            result = self._built(tmp_path / owner.replace("/", "-"), owner, {"address": "TRIM:SP"})
+            assert all("on" not in entry for entry in _record(result)["inputs"])
+            records = FacilityRecords(result.validated.document)
+            (served,) = [e for e in simulator_wiring(records, "SR") if e["id"] == RECORD]
+            entries = wired_channels([served])
+            (mixed,) = [entry for entry in entries if entry.get("mixed")]
+            assert mixed["address"] == RECORD
+            assert [e["address"] for e in entries if e.get("held")] == ["PS:SP", "TRIM:SP"]
 
-    def test_a_sum_led_by_a_supply_beside_the_magnet_has_no_setpoint_of_its_own(self, tmp_path):
-        result = self._built(tmp_path, "SR/PS", {"address": "TRIM:SP"})
-        records = FacilityRecords(result.validated.document)
-        (served,) = [e for e in simulator_wiring(records, "SR") if e["id"] == RECORD]
-        entries = wired_channels([served])
-        (mixed,) = [entry for entry in entries if entry.get("mixed")]
-        assert mixed["address"] == RECORD
-        assert [e["address"] for e in entries if e.get("held")] == ["PS:SP", "TRIM:SP"]
-
-    def test_the_first_of_several_inputs_on_the_records_device_is_its_setpoint(self, tmp_path):
-        result = self._built(tmp_path, "SR/Q1", {"address": "TRIM:SP"})
-        assert all("on" not in entry for entry in _record(result)["inputs"])
+    def test_a_sum_that_states_its_setpoint_is_written_by_that_channel(self, tmp_path):
+        result = self._built(tmp_path, "SR/PS", {"address": "TRIM:SP"}, setpoint="PS:SP")
         own = _records(result)["SR/PS:SP"]
         assert not own.get("mixed")
         assert own["engine_role"] == "setpoint"
+        records = FacilityRecords(result.validated.document)
+        (served,) = [e for e in simulator_wiring(records, "SR") if e["id"] == RECORD]
+        assert served["setpoint"] == "PS:SP"
+        assert [e["address"] for e in wired_channels([served]) if e.get("held")] == ["TRIM:SP"]
+
+    def test_one_input_may_state_itself_as_the_setpoint(self, tmp_path):
+        assert self._built(tmp_path, "SR/Q1", setpoint="PS:SP").ok
+
+    @pytest.mark.parametrize(
+        ("further", "setpoint", "problem"),
+        [
+            ([{"address": "TRIM:SP"}], "OTHER:SP", "which is none of its inputs"),
+            ([{"address": "TRIM:SP", "weight": 0.5}], "TRIM:SP", "an input of weight 0.5"),
+        ],
+    )
+    def test_a_setpoint_that_is_no_unweighted_input_is_refused(
+        self, tmp_path, further, setpoint, problem
+    ):
+        result = self._built(tmp_path, "SR/Q1", *further, setpoint=setpoint, ok=False)
+        assert not result.ok
+        assert problem in "\n".join(_lines(result))

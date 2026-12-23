@@ -208,6 +208,7 @@ _WIRING_RECORD_KEYS = (
     "slices",
     "engine",
     "inputs",
+    "setpoint",
     "reads",
     "calibration",
     "direction",
@@ -227,7 +228,6 @@ _WIRING_CHANNEL_KEYS = (
     "unit",
     "default",
     "value_range",
-    "on",
 )
 
 #: The channels and models last wired and each model's wiring of them, keyed on

@@ -1,0 +1,1 @@
+`simulation.engines.wired_channels` takes a record's own setpoint from its one input or, of several, from the input its `setpoint` key names; a record of several inputs that states none is served as mixed.

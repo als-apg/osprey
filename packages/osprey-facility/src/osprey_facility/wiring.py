@@ -3,10 +3,7 @@
 A wiring record carries six slots the build fills and no author states:
 ``direction``, ``value_range``, ``engine_role``, ``plane``, ``refresh`` and
 ``marks``; each channel entry under its ``inputs`` and ``reads`` carries two
-more, ``unit`` and ``default``, and on a record of several inputs an input
-whose channel is on another device or place than the record a third, ``on``,
-the node that channel is on: the first of several inputs is the record's own
-setpoint only when it is on the record's node. ``default`` waits for a deck, or for an
+more, ``unit`` and ``default``. ``default`` waits for a deck, or for an
 engine that sets ``deckless_start_values`` and so starts a deckless model's
 setpoints itself; ``engine_role``, ``plane``,
 ``refresh`` and ``marks`` wait for an engine, and are what the model's engine
@@ -40,7 +37,6 @@ with ``detector-invalid``.
 
 from __future__ import annotations
 
-import copy
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
@@ -123,11 +119,6 @@ def fill_wiring_slots(validated: Validated) -> list[FacilityBuildError]:
     pairs = frozenset(setpoint_of)
     errors: list[FacilityBuildError] = []
     for model in document.get("models", []):
-        # Before an engine reads the records: which input is a quantity's own
-        # setpoint follows from the node each input's channel is on.
-        for record in model.get("wiring", []):
-            if _channels_exist(record, channels):
-                _fill_input_nodes(record, channels)
         if model.get("engine") == TEXTURE:
             for record in model.get("wiring", []):
                 if _channels_exist(record, channels):
@@ -503,31 +494,6 @@ def _fill_record(
             _write_entry(record, entry, "unit", channel["unit"])
             filled.add(f"{side}.unit")
     record["provenance"] = add_defaults(record.get("provenance", {}), sorted(filled))
-
-
-def _fill_input_nodes(record: dict[str, Any], channels: Mapping[str, Mapping[str, Any]]) -> None:
-    """Write ``on`` on each input of a sum whose channel is on another node than the record.
-
-    A record of several inputs whose first is on its own node is that
-    channel's quantity: the channel is its setpoint. One none of whose inputs
-    is, such as a strength set from the supplies of the magnet it is part of,
-    is set from its inputs alone. A record of one input states none: that
-    input is its setpoint wherever its channel is.
-    """
-    node = record.get("on")
-    inputs = [entry for side, _position, entry in channel_entries(record) if side == INPUTS]
-    if node is None or len(inputs) < 2:
-        return
-    filled = False
-    for side, _position, entry in channel_entries(record):
-        if side != INPUTS:
-            continue
-        on = channels[str(entry["address"])].get("on")
-        if on is not None and on != node:
-            _write_entry(record, entry, "on", copy.deepcopy(dict(on)))
-            filled = True
-    if filled:
-        record["provenance"] = add_defaults(record.get("provenance", {}), [f"{INPUTS}.on"])
 
 
 def _fill_defaults(

@@ -3692,6 +3692,7 @@ class _Records:
             yield from self._node(wid, record)
             yield from self._inputs(wid, record)
         yield from self._one_writer()
+        yield from self._one_owner()
         for _model, entry in self.index.wiring:
             yield from self._also(str(entry.get("id")), entry)
         yield from self._endpoints()
@@ -3878,6 +3879,7 @@ class _Records:
                 f"its inputs are in {', '.join(sorted(units))}",
                 "sum inputs of one unit; convert the others where they are served",
             )
+        yield from self._own_setpoint(wid, record, inputs)
         for entry in inputs:
             if "weight" not in entry:
                 continue
@@ -3905,6 +3907,65 @@ class _Records:
                 problem,
                 "give the weight as a finite number other than 0 or the address of a setpoint",
             )
+
+    def _own_setpoint(
+        self, wid: str, record: Mapping[str, Any], inputs: Sequence[Mapping[str, Any]]
+    ) -> Iterator[FacilityBuildError]:
+        """A record's ``setpoint`` names one of its inputs, one of weight 1.
+
+        A record of one input may state it: it says what holds without it.
+        """
+        if "setpoint" not in record:
+            return
+        named = record["setpoint"]
+        files = stating_files(record, "setpoint")
+        matches = [entry for entry in inputs if entry.get("address") == named]
+        if not matches:
+            yield self._error(
+                "pair-invalid",
+                "wiring",
+                wid,
+                files,
+                f"`setpoint` names {named}, which is none of its inputs",
+                "name one of the record's inputs, or drop `setpoint`: the record is then "
+                "set from its inputs alone",
+            )
+            return
+        weight = matches[0].get("weight")
+        if weight is not None and (isinstance(weight, bool | str) or weight != 1):
+            yield self._error(
+                "pair-invalid",
+                "wiring",
+                wid,
+                files,
+                f"`setpoint` names {named}, an input of weight {weight!r}",
+                "name an input of weight 1: the quantity's own setpoint holds its value",
+            )
+
+    def _one_owner(self) -> Iterator[FacilityBuildError]:
+        """One record of a model has a channel as its own setpoint."""
+        owners: dict[tuple[str, str], str] = {}
+        for model, record in self.index.records:
+            stated = record.get(INPUTS)
+            inputs = [entry for entry in stated or [] if isinstance(entry, dict)]
+            if len(inputs) == 1:
+                named = inputs[0].get("address")
+            elif "setpoint" in record:
+                named = record["setpoint"]
+            else:
+                continue
+            key, wid = (str(model), str(named)), str(record.get("id"))
+            first = owners.setdefault(key, wid)
+            if first != wid and "setpoint" in record:
+                yield self._error(
+                    "wiring-conflict",
+                    "wiring",
+                    wid,
+                    stating_files(record, "setpoint"),
+                    f"`setpoint` names {named}, which is the setpoint of record {first}",
+                    f"a channel is the own setpoint of one quantity; drop `setpoint` here or "
+                    f"name another input of {wid}",
+                )
 
     def _also(self, wid: str, entry: Mapping[str, Any]) -> Iterator[FacilityBuildError]:
         """No channel names an `also` name as its ``pair``; the entry's ``address`` is the pair."""

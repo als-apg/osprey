@@ -149,7 +149,7 @@ COMPUTED_SLOTS: dict[str, frozenset[str]] = {
 }
 
 #: The slots the build alone writes on a wiring record's channel entry.
-COMPUTED_ENTRY_SLOTS: frozenset[str] = frozenset({"unit", "default", "value_range", "on"})
+COMPUTED_ENTRY_SLOTS: frozenset[str] = frozenset({"unit", "default", "value_range"})
 #: The schema class of a channel entry, per side of a wiring record.
 _ENTRY_CLASS: dict[str, str] = {"inputs": "WiringInput", "reads": "WiringRead"}
 

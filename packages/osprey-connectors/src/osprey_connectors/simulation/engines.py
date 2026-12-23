@@ -44,7 +44,7 @@ from __future__ import annotations
 
 import math
 import numbers
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeAlias, runtime_checkable
 
@@ -439,7 +439,9 @@ def field(record: _EngineAny, name: str) -> _EngineAny:
 #: The keys of a wiring record that list its channels, in the order a record is read.
 _CHANNEL_LISTS = ("inputs", "reads")
 #: The record keys no channel entry of :func:`wired_channels` copies from the record.
-_RECORD_ONLY = frozenset({*_CHANNEL_LISTS, "direction", "value_range", "marks", "provenance"})
+_RECORD_ONLY = frozenset(
+    {*_CHANNEL_LISTS, "setpoint", "direction", "value_range", "marks", "provenance"}
+)
 
 
 def _as_mapping(record: _EngineAny) -> Mapping[str, _EngineAny]:
@@ -468,20 +470,26 @@ def _entries(record: Mapping[str, _EngineAny], side: str) -> list[Mapping[str, _
     return [_as_mapping(entry) for entry in stated if entry is not None]
 
 
-#: The keys of an input that say how it feeds its record, and nothing of the channel.
-_INPUT_ONLY = frozenset({"weight", "on"})
+def _own_input(
+    record: Mapping[str, _EngineAny], inputs: Sequence[Mapping[str, _EngineAny]]
+) -> Mapping[str, _EngineAny] | None:
+    """The input that is a record's own setpoint, or ``None`` for a record that has none.
 
-
-def _on_the_node(record: Mapping[str, _EngineAny], entry: Mapping[str, _EngineAny]) -> bool:
-    """Whether an input's channel is on the node its record is a quantity of.
-
-    The build states an input's ``on`` only where the channel is on another
-    device or place than the record, so an input that states none is on it.
+    A record's one input is; of several, the one the record's ``setpoint``
+    names. Either counts only at weight 1.
     """
-    stated = entry.get("on")
-    if stated is None:
-        return True
-    return dict(_as_mapping(stated)) == dict(_as_mapping(record.get("on") or {}))
+    if len(inputs) == 1:
+        found = inputs[0]
+    else:
+        named = record.get("setpoint")
+        matches = [entry for entry in inputs if named is not None and entry.get("address") == named]
+        if len(matches) != 1:
+            return None
+        found = matches[0]
+    weight = found.get("weight")
+    if weight is None or (not isinstance(weight, bool | str) and weight == 1):
+        return found
+    return None
 
 
 def _weight_address(entry: Mapping[str, _EngineAny]) -> str | None:
@@ -538,15 +546,14 @@ def wired_channels(wiring: Iterable[_EngineAny]) -> list[dict[str, _EngineAny]]:
     * A record with inputs gives one entry of ``direction: write`` that
       carries ``inputs``, each ``{address, weight}`` in stated order, the
       record's ``calibration`` and, where the record has them,
-      ``value_range`` and ``marks``. Its ``address`` is the first input's when
-      that input has weight 1, no earlier record of the list is named by it
-      and, where the record has several inputs, its channel is on the
-      record's node: a write to that channel is then the quantity's own
-      setpoint and the other inputs add to it. A strength summed from
-      several supplies on another device, such as one row of a magnet's
-      matrix, has no setpoint of its own whatever the first weight is; a
-      record's one input is its setpoint wherever its channel is.
-      Otherwise the entry is ``mixed``: its ``address`` is
+      ``value_range`` and ``marks``. Its ``address`` is that of the record's
+      own setpoint: its one input, or of several inputs the one its
+      ``setpoint`` key names, when that input has weight 1 and no earlier
+      record of the list is named by it. A write to that channel is then the
+      quantity's own setpoint and the other inputs add to it. A record of
+      several inputs that states no ``setpoint`` has none, whatever its
+      inputs are: nothing is taken from their order, their weights or where
+      their channels are. Otherwise the entry is ``mixed``: its ``address`` is
       the record's ``id``, no channel is written under that name and it
       carries no ``default``.
     * Every other input, and every channel a weight names, gives one entry of
@@ -581,17 +588,12 @@ def wired_channels(wiring: Iterable[_EngineAny]) -> list[dict[str, _EngineAny]]:
         shared = {key: value for key, value in record.items() if key not in _RECORD_ONLY}
         inputs = _entries(record, "inputs")
         if inputs:
-            first = inputs[0]
-            weight = first.get("weight")
-            unweighted = weight is None or (not isinstance(weight, bool | str) and weight == 1)
+            stated = _own_input(record, inputs)
             written: dict[str, _EngineAny] = dict(shared)
-            # A record's one input is its setpoint wherever its channel is; the
-            # first of several is, where its channel is on the record's node.
-            placed = len(inputs) == 1 or _on_the_node(record, first)
-            if unweighted and placed and str(first.get("address")) not in own:
-                written.update({k: v for k, v in first.items() if k not in _INPUT_ONLY})
-                own.add(str(first.get("address")))
-                rest = inputs[1:]
+            if stated is not None and str(stated.get("address")) not in own:
+                written.update({k: v for k, v in stated.items() if k != "weight"})
+                own.add(str(stated.get("address")))
+                rest = [entry for entry in inputs if entry is not stated]
             else:
                 written.update({"address": record.get("id"), "mixed": True})
                 rest = inputs
@@ -612,7 +614,7 @@ def wired_channels(wiring: Iterable[_EngineAny]) -> list[dict[str, _EngineAny]]:
                 if address not in held:
                     held[address] = {
                         "id": record.get("id"),
-                        **{k: v for k, v in entry.items() if k not in _INPUT_ONLY},
+                        **{k: v for k, v in entry.items() if k != "weight"},
                         "direction": "write",
                         "held": True,
                         **_held_description(record),

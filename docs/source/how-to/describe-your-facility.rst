@@ -1315,14 +1315,28 @@ reads the sum. Only the ``pyat`` engine sums: on ``injection``, ``ladder``,
 ``pyorbit`` and ``dt4acc`` a record takes one input of weight 1, and the build
 stops with ``engine-invalid`` on any other.
 
-A record's one input of weight 1 is its own setpoint, the channel the quantity
-is written by name, wherever that channel is. The first of several inputs is
-the record's own setpoint when it has weight 1 and its channel is ``on`` the
-device or place the record is on. A first of several on another device, such
-as a supply that feeds several magnets, is one more input of the sum: the
-quantity is then named by the record's ``id``. The build writes ``on`` on each
-input of a sum whose channel is elsewhere than the record, so each view reads
-the difference from the record.
+A record's one input of weight 1 is its own setpoint: the channel the quantity
+is written by name. A record of several inputs says which of them is, with
+``setpoint``:
+
+.. code-block:: yaml
+
+   - setpoint: SR:MAG:QF:01:CURRENT:SP
+     inputs:
+     - {address: SR:MAG:QF:01:CURRENT:SP}
+     - {address: SR:MAG:QF:01:TRIM:SP}
+     - {address: SR:MAG:QF:FF:SP, weight: 0.1}
+     element: QF01
+     engine:
+       attribute: PolynomB
+       index: 1
+
+``setpoint`` names one of the record's inputs, one of weight 1, and a channel
+is the setpoint of one record of a model. The other inputs add to it. A record
+of several inputs that states none has no setpoint of its own: it is set from
+its inputs alone and named by its ``id``, as a strength a few supplies share
+is. Nothing is read from the order of the inputs, their weights or the devices
+their channels are on.
 
 Channels no simulated model wires are served by the behaviour model from
 their behaviours. Which models a deployment serves, and what a failed one looks like, is
@@ -1482,11 +1496,17 @@ value past a table's end at the end.
 pyAML sets one strength of such a magnet by writing every supply of the
 magnet, one the strength's row weighs at zero included, with the smallest
 currents that give the magnet's strengths. Supplies that hold another split of
-the same strengths are therefore moved to that one by the first step, and are
-not moved back. ``pyaml_measure`` lists every supply in its approval prompt,
-holds each to half its ``max_step`` counting the move from what it holds now,
-refuses the measurement when that move alone is past the bound, and reports
-each supply it left elsewhere in ``moved`` and not in ``restored``.
+the same strengths are therefore moved to that one by the first step. A
+measurement that steps such a magnet is two calls for that reason:
+``pyaml_measure_preview`` reads each supply and stores the setpoint it holds
+and the one the first step's split gives it as a record, and ``pyaml_measure``
+takes that record. Its approval prompt shows both numbers for every supply,
+and the run starts only while each supply still holds the record's setpoint,
+within its settle bound. The run holds each supply to half its ``max_step``
+counting that move, and refuses before any write when the move alone is past
+the bound or a supply has no ``max_step``. When the run ends, completed,
+failed or interrupted, it writes every supply back to the setpoint it held
+before, so the split the operator set is back.
 
 Scenarios
 =========

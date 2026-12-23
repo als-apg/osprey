@@ -320,51 +320,88 @@ class TestNoWayBack:
             )
 
 
-class TestOwnSetpointIsOnTheNode:
-    """A first input of weight 1 is a record's own setpoint only on the record's node.
+def _quantity(name: str, *inputs: Any, setpoint: str | None = None) -> dict[str, Any]:
+    """One wiring record on its own device; an input is an address or ``(address, weight)``."""
+    entries = [
+        {"address": entry} if isinstance(entry, str) else {"address": entry[0], "weight": entry[1]}
+        for entry in inputs
+    ]
+    record: dict[str, Any] = {
+        "id": name,
+        "on": {"device": f"SR/{name}"},
+        "element": ELEMENT,
+        "inputs": [{**entry, "default": 1.5} for entry in entries],
+    }
+    if setpoint is not None:
+        record["setpoint"] = setpoint
+    return record
 
-    Row 1 of the matrix starts with a weight of 1 on the first supply, and row
-    2 with one on the second once its zero is dropped. Neither supply is the
-    kick's own setpoint: all five are on the magnet, each strength on a device
-    of its own.
-    """
 
-    BODY = {"device": "SR/C04/SH1A"}
+def _owned(records: list[dict[str, Any]]) -> dict[str, str | None]:
+    """Each record's own setpoint, ``None`` for a record set from its inputs alone."""
+    written = [
+        e for e in wired_channels(records) if e["direction"] == "write" and not e.get("held")
+    ]
+    return {e["id"]: None if e.get("mixed") else e["address"] for e in written}
 
-    def _records(self, *, stated: bool) -> list[dict[str, Any]]:
-        """The four strengths as wiring records, each input's node ``stated`` or not."""
-        node = {"on": self.BODY} if stated else {}
-        return [
-            {
-                "id": f"RING/{name}/strength",
-                "on": {"device": f"SR/C04/{name}"},
-                "element": ELEMENT,
-                "engine": {"attribute": attribute, "index": index},
-                "inputs": [
-                    {"address": supply, **({} if weight == 1.0 else {"weight": weight}), **node}
-                    for supply, weight in zip(SUPPLIES, MATRIX[row].tolist(), strict=True)
-                    if weight
-                ],
-            }
-            for row, (name, attribute, index, _factor) in enumerate(STRENGTHS)
+
+class TestOwnSetpointIsStated:
+    """A record's one input is its setpoint; of several, only the one the record names."""
+
+    def test_one_input_is_the_records_setpoint_wherever_its_channel_is(self):
+        assert _owned([_quantity("q1", "PS:SP")]) == {"q1": "PS:SP"}
+
+    def test_a_main_setpoint_with_a_trim_and_a_weighted_term_is_stated(self):
+        inputs = ("Q1:SP", "Q1:TRIM", ("FF:SP", 0.1))
+        served = wired_channels([_quantity("q1", *inputs, setpoint="Q1:SP")])
+        assert _owned([_quantity("q1", *inputs, setpoint="Q1:SP")]) == {"q1": "Q1:SP"}
+        assert [e["address"] for e in served if e.get("held")] == ["Q1:TRIM", "FF:SP"]
+        assert served[0]["default"] == 1.5
+        assert _owned([_quantity("q1", *inputs)]) == {"q1": None}
+
+    @pytest.mark.parametrize("order", [("FAM:SP", "{}:SP"), ("{}:SP", "FAM:SP")])
+    def test_a_family_supply_beside_each_magnets_own_follows_what_each_record_states(self, order):
+        def magnets(stated: bool) -> list[dict[str, Any]]:
+            return [
+                _quantity(
+                    name,
+                    *(address.format(name.upper()) for address in order),
+                    setpoint=f"{name.upper()}:SP" if stated else None,
+                )
+                for name in ("q1", "q2")
+            ]
+
+        assert _owned(magnets(stated=True)) == {"q1": "Q1:SP", "q2": "Q2:SP"}
+        held = [e["address"] for e in wired_channels(magnets(stated=True)) if e.get("held")]
+        assert held == ["FAM:SP"]
+        # nothing is taken from the order of the inputs or of the records
+        assert _owned(magnets(stated=False)) == {"q1": None, "q2": None}
+
+    def test_a_supply_elsewhere_with_a_trim_is_the_setpoint_only_when_stated(self):
+        assert _owned([_quantity("q1", "PS:SP", "Q1:TRIM")]) == {"q1": None}
+        assert _owned([_quantity("q1", "PS:SP", "Q1:TRIM", setpoint="PS:SP")]) == {"q1": "PS:SP"}
+
+    @pytest.mark.parametrize("first", [1.0, 0.5])
+    def test_the_rows_of_a_matrix_have_no_setpoint_whatever_the_first_weight(self, first):
+        rows = [
+            _quantity("h", ("PS1", first), ("PS2", -first)),
+            _quantity("v", ("PS1", first), ("PS2", first)),
         ]
+        assert _owned(rows) == {"h": None, "v": None}
+        assert [e["address"] for e in wired_channels(rows) if e.get("held")] == ["PS1", "PS2"]
 
-    def test_no_strength_takes_a_supply_of_the_magnet_as_its_own(self):
-        served = wired_channels(self._records(stated=True))
-        mixed = [entry for entry in served if entry.get("mixed")]
-        assert [entry["address"] for entry in mixed] == [f"RING/{name}/strength" for name in NAMES]
-        held = [entry for entry in served if entry.get("held")]
-        assert sorted(entry["address"] for entry in held) == sorted(SUPPLIES)
+    def test_a_matrix_row_of_one_supply_at_weight_1_has_it_as_its_setpoint(self):
+        rows = [_quantity("h", ("PS1", 1.0)), _quantity("v", ("PS1", 1.0), ("PS2", 1.0))]
+        assert _owned(rows) == {"h": "PS1", "v": None}
+        assert [e["address"] for e in wired_channels(rows) if e.get("held")] == ["PS2"]
 
-    def test_a_served_entry_keeps_its_records_node(self):
-        served = wired_channels(self._records(stated=True))
-        (kick,) = [entry for entry in served if entry["address"] == "RING/SH1A-C04-H/strength"]
-        assert kick["on"] == {"device": "SR/C04/SH1A-C04-H"}
+    def test_a_stated_setpoint_that_is_weighted_or_no_input_names_none(self):
+        assert _owned([_quantity("q1", ("A", 0.5), "B", setpoint="A")]) == {"q1": None}
+        assert _owned([_quantity("q1", "A", "B", setpoint="C")]) == {"q1": None}
 
-    def test_an_input_that_states_no_node_is_on_the_records(self):
-        served = wired_channels(self._records(stated=False))
-        own = [entry for entry in served if not entry.get("mixed") and not entry.get("held")]
-        assert [entry["address"] for entry in own] == SUPPLIES[:2]
+    def test_no_served_entry_carries_the_records_setpoint_key(self):
+        served = wired_channels([_quantity("q1", "A", "B", setpoint="A")])
+        assert all("setpoint" not in entry for entry in served)
 
 
 class TestInputsAreChannelsOfTheModel:
@@ -444,6 +481,8 @@ class TestTodaysRecords:
     def written(cls, inputs: list[dict[str, Any]] | None = None) -> dict[str, Any]:
         """The record's written entry, the record stating ``inputs`` when given."""
         record = {"id": "RING/Q", **cls.RECORD, "inputs": inputs or cls.RECORD["inputs"]}
+        if inputs:
+            record["setpoint"] = inputs[0]["address"]
         return wired_channels([record])[0]
 
     def test_a_record_is_its_own_address_at_weight_one(self):

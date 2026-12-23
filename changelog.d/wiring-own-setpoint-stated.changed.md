@@ -1,0 +1,1 @@
+A wiring record of several inputs now names its own setpoint with `setpoint`; without it the record has none and is set from its inputs alone, so add `setpoint` to a record that sums a trim or a feed-forward onto its setpoint (the wiring rewrite of an earlier tree does).

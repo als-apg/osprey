@@ -1,1 +1,0 @@
-`simulation.engines.wired_channels` takes the first of several inputs as the record's own setpoint only when the input is on the record's device or place; an input stating another `on` is one more input of the sum.

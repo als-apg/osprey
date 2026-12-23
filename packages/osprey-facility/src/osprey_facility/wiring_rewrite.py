@@ -14,7 +14,8 @@ the wiring fixes of ``provenance/fixes.yaml``.
 The rewrite groups a model's old records by the node their channel is on and
 by what they name in the model (the element or slices and the engine block).
 In a group the setpoint and the entries of its ``sum`` become ``inputs``, every
-other channel a read. A wired channel on no device or place is given a device
+other channel a read; a record that gets several inputs states the summing
+setpoint as its ``setpoint``, so it stays the quantity's own. A wired channel on no device or place is given a device
 named ``<model>/<address>``: the build places every wired channel, and the
 rewrite cannot know the device a person would name. Rename such a device at
 will. An entry that states a ``calibration`` or an ``also`` for an address
