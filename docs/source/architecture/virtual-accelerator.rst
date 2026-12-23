@@ -537,8 +537,8 @@ element under ``error_elements``:
        - element: SEPTUM
 
 A declared element carries ``dx``, ``dy`` and ``roll``, and with ``multipoles:
-true`` also ``dB<n>`` and ``dA<n>``, with the bounds and the seeding of a bound
-element. ``multipoles`` is false when left out, and may be true only on an
+true`` also ``dB<n>`` and ``dA<n>``, with the bounds of an element the
+wiring names. ``multipoles`` is false when left out, and may be true only on an
 element that has both ``PolynomB`` and ``PolynomA``. Declaring an element the
 wiring already names is allowed and can only add slots: it carries the union of
 the two. The build stops, naming the element, when a declared element is not in

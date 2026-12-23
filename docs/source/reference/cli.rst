@@ -1571,8 +1571,8 @@ the current directory is used.
    whether the scenario narrates logbook entries. The scenario's description
    follows on its own indented line when it has one. ``nominal`` is always in
    the active set. Each simulator target has an active set of its own:
-   ``--target`` names whose is marked, ``va`` or ``standin`` (the
-   stand-in), and defaults to the default target when that is one of the two,
+   ``--target`` names whose is marked, ``va`` or ``standin``,
+   and defaults to the default target when that is one of the two,
    else ``va``. When ``--target`` is given, or the deployment runs both
    targets, a first line ``active set of <target>:`` names it. The stand-in
    on a deployment that runs none exits 1, whether named with ``--target`` or
@@ -1607,7 +1607,7 @@ the current directory is used.
    when the set is already active, and seed their stored data: the ARIEL logbook is purged and reseeded from
    the set's logbook entries, and the stored archive is rebuilt: its generated
    history is recomputed under the set up to the apply time, and its recorded
-   history is deleted. A store no deploy has seeded is left alone without a
+   history is deleted. A store no deploy has filled is left alone without a
    prompt, and the command says so. The past sessions earlier scenarios laid down in the Web
    Terminal are replaced with the set's, none when it states none; sessions
    the operators started are kept. The set is judged on the simulator view

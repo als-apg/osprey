@@ -209,8 +209,8 @@ the banner reads ``Rehearsal — nothing moves`` and the Web Terminal's header
 chip reads *Rehearsal*.
 :doc:`switch-control-target` has the ritual itself.
 
-**Each simulator target has its own scenarios.** The simulator is the ``va`` instance
-and the stand-in the ``standin`` instance, and each polls a scenario file of
+**Each simulator target has its own scenarios.** The simulator is ``va``
+and the stand-in ``standin``, and each polls a scenario file of
 its own. So the stand-in can run a set of errors while the simulator runs the
 clean model, which is what a commissioning rehearsal needs: the model you
 correct with on one side, the target that disagrees with it on the other.
@@ -218,13 +218,13 @@ correct with on one side, the target that disagrees with it on the other.
 - ``osprey sim apply --target standin <names>`` replaces the stand-in's set,
   ``--target va`` the simulator's. Without ``--target`` the command acts on
   the default target when that is one of the two, else on ``va``, and its
-  output names the instance. A default target of ``standin`` on a deployment
+  output names the target. A default target of ``standin`` on a deployment
   that runs no stand-in is refused, with ``--target va`` as the fix.
 - ``osprey sim list --target standin`` marks the stand-in's active set, and
   ``osprey sim status`` prints the active set of the target it reports on.
 - A profile states the start sets with ``simulation.default_scenarios``: a
-  list is every instance's start set, and ``{va: [...], standin: [...]}``
-  gives each instance its own, so ``{standin: [<scenario>]}`` starts a
+  list is the start set of both targets, and ``{va: [...], standin: [...]}``
+  gives each its own, so ``{standin: [<scenario>]}`` starts a
   scenario on the stand-in alone (:doc:`/reference/configuration/config`).
 - The logbook, the stored archive and the example sessions follow the ``va``
   set. A set applied to the stand-in changes its telemetry and nothing stored.
@@ -236,7 +236,7 @@ Switching targets changes neither set.
 
 .. note::
 
-   Until instances had sets of their own, both containers read the one
+   Until the targets had sets of their own, both containers read the one
    scenario file, and a deployment rendered then still mounts it into both.
    The split takes effect when the deployment is built again: run
    ``osprey build``, then ``osprey up``. That ``osprey up`` gives a stand-in
@@ -246,8 +246,8 @@ Switching targets changes neither set.
    ``osprey sim apply`` say so, and ``--target standin`` is refused with the
    two commands to run.
 
-**The archive belongs to the simulator.** The store this deployment seeds and
-records is the simulator's, with or without a stand-in. The recorder samples
+**The archive belongs to the simulator.** The store this deployment
+fills is the simulator's, with or without a stand-in. The recorder samples
 the virtual accelerator, and the generated history is the simulator's own.
 The stand-in rehearses the facility's real machine and is shown that machine's
 past instead --- the ``epics_archiver`` appliance when the deployment names one,
@@ -499,17 +499,17 @@ commands in order:
    up``). Live values, history and narrative now tell one story. Errors the
    set states on a model this deployment does not simulate have no effect; the
    command names them.
-#. Check the simulator with ``osprey sim status``. It shows each served
+#. Check the simulator with ``osprey sim status``. It shows each
    simulated model's status and the log it writes, and names the models the
    facility declares that this deployment does not run. It names again what
    the active set states that has no effect.
 
-Several scenarios apply together only when no two of them write the same
-channel or the same field of an error on a channel or an element. Two
+Two scenarios conflict when both change the same channel, the same field of an
+error on a channel or an element, or the same driver. Two
 scenarios that state different fields of one error compose, such as a
 ``polarity`` and an ``offset`` on one reading, and so do an override, a
-``noise`` or a ``couple`` beside an error on one channel. A set that breaks this rule is refused
-before anything is written, and the refusal names the channel or element. Archive
+``noise`` or a ``couple`` beside an error on one channel. A set that holds a conflict is refused
+before anything is written, and the refusal names what both change. Archive
 events never conflict: events of several scenarios on one channel combine, so
 ``[vacuum-burst, rf-thermal]`` composes.
 
@@ -1860,13 +1860,13 @@ that window is **30 days back**. The most recent **48 hours** are sampled every
 
 The values come from the same models the running simulator reads. Each
 channel's history is built around its start value, with excursions scaled to
-that channel's own noise. It holds no event the running simulator would not
-show.
+that channel's own noise. The only events in it are those the active scenarios
+state.
 
 Writing it takes a minute or two on a first deploy. The deploy says so as it
 goes, every 15 seconds or so ("generating history: N documents written across N
 channels"). When it finishes, it reports the span and the document count. Later
-deploys check the archive against the knobs now in force and skip the writing when
+deploys check the archive against the knobs now in force and write nothing when
 it already covers them.
 
 Every generated value is read from the simulator's models, and their engines

@@ -1511,7 +1511,7 @@ block (see :ref:`va-two-venues`):
        :ref:`Shots in process <va-in-process-evolve>`. Read in process only.
 
 The stand-in
------------------
+------------
 
 ``standin`` deploys a second simulator container on its own Channel Access
 port and gives the deployment a third control target, ``standin``, dialled

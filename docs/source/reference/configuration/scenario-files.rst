@@ -55,7 +55,9 @@ Every key is optional.
        ``notice`` can only be ``withdrawn``. Every ``when`` is
        ``{days_ago, time}`` and none lies before the request's own.
    * - ``drivers``, ``couple``
-     - Slow shared signals, and the channels that follow them.
+     - Slow shared signals, and the channels that follow them. A channel may
+       follow a driver another active scenario defines; two scenarios that
+       define a driver of one name conflict.
    * - ``noise``
      - Per-channel noise while the scenario is active, replacing the noise
        the channel's record in ``simulation/behaviours.yaml`` states.
@@ -167,9 +169,6 @@ as well: the motion is added to the reading, and the readout error acts on the
 moved reading. The ``noise`` block and the error field ``noise`` are two
 quantities. A channel fault holds its channel whole, so a set with a channel
 fault and an error on that channel is refused.
-
-A driver belongs to the scenario that defines it: two scenarios that each
-define a driver of one name conflict.
 
 Select channels
 ===============
@@ -292,15 +291,14 @@ An unreachable channel behaves like one whose server is down, and answers with
 its current value once the fault is cleared. Every other channel keeps
 answering: a scenario can silence a line's magnet currents, not its statuses.
 
-A channel fault works on any simulated channel, wired to a model or not, and
-holds in both venues of the simulator (:ref:`va-two-venues`). The build stops,
+A channel fault works on any channel the simulator serves, wired to a model or
+not, and holds in both venues of the simulator (:ref:`va-two-venues`). The
+behaviour model answers a channel whose model the deployment does not simulate,
+so a channel fault or an override on it applies. The build stops,
 naming the fix, on an empty list, a word that holds no list, a selection that
 matches no channel, a channel of a role its word does not fault, a channel two
 words reach (through its own address or another address of its wiring entry),
 the form ``{<address>: <word>}`` and ``stopped_servers``.
-
-The behaviour model answers a channel whose model the deployment does not
-simulate, so an override or a channel fault on that channel applies.
 
 On an injection chain (:ref:`va-injection-chain`) a ``stuck`` or
 ``disconnected`` request starts no shot, and a ``frozen`` reading raises no

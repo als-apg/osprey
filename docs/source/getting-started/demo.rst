@@ -114,7 +114,7 @@ settings.
 Each of those documents holds one instant across every channel, which is why
 the count is in the tens of thousands rather than the millions. Expect a minute
 or two on a first deploy — it is writing, not hanging. Later deploys check what
-is already stored against the settings now in force and skip the seed when it
+is already stored against the settings now in force and write nothing when it
 already matches.
 
 .. note::

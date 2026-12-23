@@ -658,8 +658,8 @@ limits. The hello-world and demo presets ship ``optional``.
 Behaviours
 ==========
 
-``simulation/behaviours.yaml`` says how a channel behaves in the simulator when no model
-wires it. It is keyed by address. The preset's booster current starts at
+``simulation/behaviours.yaml`` says how a channel behaves in the simulator,
+keyed by address. The preset's booster current starts at
 1.2 mA with Gaussian noise (its ``gate`` key, described below, is left out
 here):
 
@@ -672,22 +672,20 @@ here):
 
 ``start`` is the value the channel starts at; ``noise`` is Gaussian, ``{absolute:
 <sigma>}`` in the channel's unit or ``{relative: <fraction>}``, a fraction of
-the reading, which the build checks against ``tolerance`` at the start value;
+the reading;
 ``drift`` is ``{amplitude, period_s}``; ``clamp`` is ``[low, high]``;
 ``linear`` makes the value a weighted sum of other channels. The build stops
 with ``behaviour-invalid`` when a start value, stated or taken from the deck,
 lies outside the ``min_value`` and ``max_value`` of the channel's limits
-record.
+record, or when a readback's noise (a relative one taken at the start value)
+and drift can carry it past the ``tolerance`` of its setpoint.
 
 A channel a model wires has one source for its value, the model, so its
-behaviour may not give it another. ``noise``, ``drift``, ``clamp``,
-``alarm_limits`` and ``follows`` act on the model's value and are accepted.
-Every key that gives a value, or decides one, is refused with
-``behaviour-invalid``: ``start``, ``start_file``, ``linear``, ``gate``,
-``pulse``, ``topoff``, ``topoff_lifetime``, ``counts``, ``frame``,
-``responds`` and ``momentary``. ``stream`` is refused there too. Remove the
-key. To simulate the channel from its behaviour instead, take it out of the
-model's wiring.
+behaviour may not give it another. ``noise``, ``drift``, ``clamp`` and
+``alarm_limits`` act on the model's value and are accepted, as is ``follows``,
+which leaves that value alone. Every other key stops the build with
+``behaviour-invalid``. Remove the key, or take the channel out of the model's
+wiring to simulate it from its behaviour.
 
 ``alarm_limits`` gives a float channel its warning and alarm limits, each
 ``[low, high]`` in the channel's unit; either side may be null. Each read then

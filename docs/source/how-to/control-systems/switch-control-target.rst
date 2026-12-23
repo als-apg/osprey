@@ -754,7 +754,7 @@ move together, and starting the queue uses that lane's own launch token. A
 single-lane deployment shows no picker, and nothing about its panel changes.
 
 Rehearse on the stand-in
-=============================
+========================
 
 A generated project describes a simulator and a facility gateway. But the
 gateway may not exist yet, or not be reachable from this laptop, so you cannot
