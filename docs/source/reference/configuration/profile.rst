@@ -452,17 +452,17 @@ for a login, and under ``config:`` any key of scope ``tier`` or ``login``.
 ``osprey build`` and ``osprey validate`` refuse a key of scope ``deployment``,
 naming its line and ``profile.yml`` as its home.
 
-**A person file** holds one person's own approval choices and extra skills,
-so they need no access level of their own. It carries two top-level keys and
-nothing else:
+**A person file** carries two top-level keys and nothing else:
 
-- ``config:`` — keys of scope ``login`` only, each set to ``always`` (ask
-  first) or ``skip`` (run without asking), for an action the person's access
-  level serves.
+- ``config:`` — keys of scope ``login`` only, each ``always`` (ask first),
+  ``skip`` (run without asking) or ``refuse`` (never run), for an action the
+  person's tier serves. ``approval.tools.setup_patch`` and the tools the write
+  switch decides are refused.
 - ``skills:`` — skills to turn **on**: a library skill by its bare name, or
   one of the deployment's own as ``skills/<name>``, kept at
-  ``agent/skills/<name>/SKILL.md``. A skill is turned off only for every login
-  of an access level, in its file under ``tiers/``.
+  ``agent/skills/<name>/SKILL.md``. A skill that grants tools of its own, or
+  edits the deployment's settings on a tier without the setup tool, is
+  refused. Turning a skill off is done in the tier file.
 
 Anything else is refused, naming the line. ``osprey validate
 users/<name>.yml`` checks one person file.
@@ -906,6 +906,14 @@ are overridable per facility from ``config:``, using dotted keys:
    hook of yours, because the build wires its own (see
    :ref:`profile-edit-guard`).
 
+   The build checks that a covering rule *exists*, not that the hook behind it
+   refuses anything: a ``PreToolUse`` hook that exits 0 without a
+   ``permissionDecision`` allows the call. A tool whose only cover is a matcher
+   your own profile declares therefore builds with a warning — check that hook
+   really denies. Matchers are read the way the agent runtime reads them: the
+   bare tool name, a ``|`` alternation, any regex that matches the name
+   (unanchored), or ``*``/``.*``/empty for every tool.
+
 .. _profile-memory-guard:
 
 The memory guard
@@ -944,14 +952,6 @@ Each ask and each refusal is recorded on the ``hook_memory_guard`` surface of
      projects tree, notebook included, even inside the agent-data root. That
      refusal is defence in depth, not a boundary: code built to evade the
      executor's guard can still write there.
-
-   The build checks that a covering rule *exists*, not that the hook behind it
-   refuses anything: a ``PreToolUse`` hook that exits 0 without a
-   ``permissionDecision`` allows the call. A tool whose only cover is a matcher
-   your own profile declares therefore builds with a warning — check that hook
-   really denies. Matchers are read the way the agent runtime reads them: the
-   bare tool name, a ``|`` alternation, any regex that matches the name
-   (unanchored), or ``*``/``.*``/empty for every tool.
 
 .. _profile-edit-guard:
 
@@ -2200,14 +2200,13 @@ the valid set:
        the host's loopback address only.
 
 Without the block, people can still propose, send, accept and decline
-changes; only previewing and preparing the pull request are refused, with a sentence saying
-that pull requests are not set up.
+changes; only previewing and preparing the pull request are refused, with a
+sentence saying that pull requests are not set up.
 
-The service runs in a container of its own, and it is the one place the
-deployment's forge token for settings changes lives: no web terminal and no
-agent container is handed it. Only the admin access levels get its panel, so
-only an admin's terminal can reach it. It reads the deployment's change
-requests read-only and never writes them.
+The service runs in a container of its own and is the one place the forge
+token for settings changes lives: no web terminal and no agent container is
+handed it. Only an admin's terminal can reach it, and it reads the change
+requests without writing them.
 
 Name the forge in the deployment's ``.env``. The token is a secret and must
 not go into a committed file. These variables reach this service's container
@@ -2244,21 +2243,14 @@ changing them.
        the repository's root.
 
 With the block present and the forge left unset, the service still starts,
-and preparing a pull request is refused with the same sentence. When a pull
-request fails to open, the service deletes the branch it made and the changes
-go back to accepted; when the service does not answer in time, the changes
-stay being prepared until the next prepare settles them.
-
-Before it opens a pull request, the service checks each change against the
-repository as it is on the base branch and runs the build's checks on the
-files it would write. The admin's preview flags a change the deployment would
-refuse, with a sentence saying why. When the build's checks refuse the files,
-nothing is opened, the admin is told the pull request could not be prepared,
-and the changes are accepted again. Where the deployment's channel limits live
-in its machine repository, a limits change is made there: a preparation that
-holds one is refused, and no pull request is opened. The
-image is built locally on the first ``osprey up``; set
-``OSPREY_CHANGE_PROPOSALS_IMAGE`` to run a published one.
+and preparing a pull request is refused with the same sentence. Before it opens
+a pull request, the service checks each change against the base branch and runs
+the build's checks on the files it would write; a refusal opens nothing and
+returns the changes to accepted, as does a pull request that fails to open
+(the branch it made is deleted). A preparation holding a limits change for
+limits kept in a separate machine repository is refused. The image is built
+locally on the first ``osprey up``; set ``OSPREY_CHANGE_PROPOSALS_IMAGE`` to
+run a published one.
 
 .. _profile-live-switches:
 
@@ -2278,15 +2270,13 @@ deployment whose roster has an access level with the admin flag
 single-user terminal keeps its switches in its own process, so a switch-off
 there ends when the terminal restarts.
 
-It is the one container that binds the switch store read-write. An admin's
-terminal binds only its own login's directory, read-only, and moves a switch
-by relaying the move to the service; no other container binds the store at
-all. Only the admin access levels get its panel, so only an admin's terminal
-can reach it, and the service writes only the directory of the admin login the
-request was admitted for. A move made on the agent's panel credential is
-refused before it reaches the service. Every move and every expiry is recorded
-in :doc:`the agent record </reference/contracts/audit-trail>` under the
-service's own name.
+It is the one container that writes the switch store, and only an admin's
+terminal can reach it. An admin's terminal
+reads only its own login's directory and moves a switch by relaying the move to
+the service, which writes only that admin's directory; no other container sees
+the store. A move made on the agent's panel credential is refused before it
+reaches the service. Every move and every expiry is recorded in :doc:`the agent
+record </reference/contracts/audit-trail>` under the service's own name.
 
 Its port is the port layout's ``live_switches`` slot, ``10087`` at the default
 base (:ref:`reference-ports`), published on the host's loopback address only.
