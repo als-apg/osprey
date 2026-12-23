@@ -2,12 +2,13 @@
 
 ``config_derived_context`` names the render's served decks as ``served_decks``:
 one ``{model, path, periodic}`` for each model the agent facts list as served
-with engine ``pyat`` whose facility-file record names a deck, ``path`` being
-the file the simulator view writes for it and ``periodic`` the facts' word on
-whether its path closes. A single-pass entry also carries ``twiss_in`` exactly
-as the engine's ``prepare`` normalises it. A model of any other engine, such as
-a ``pyorbit`` line, is never listed: the agent loads decks with pyAT. The
-agent's registry entry is conditioned on that list, so a render serving none of
+whose engine states its deck a pyAT lattice (``deck_format: pyat``) and whose
+facility-file record names a deck, ``path`` being the file the simulator view
+writes for it and ``periodic`` the facts' word on whether its path closes. A
+single-pass entry also carries ``twiss_in`` exactly as the engine's ``prepare``
+normalises it. A model whose engine states no such deck, such as a ``pyorbit``
+line, is never listed: the agent loads decks with pyAT. The agent's registry
+entry is conditioned on that list, so a render serving none of
 them renders no agent file and a CLAUDE.md that never names the agent. On a
 render that serves one, the agent loads each such deck by that path and reads
 channel wiring from the simulator view's variables file. Every path the agent
@@ -50,6 +51,10 @@ SHORT_TWISS = {
 }
 
 
+#: The ``deck_format`` each engine of these tests states; any other states none.
+DECK_FORMATS = {"pyat": "pyat", "dt4acc": "pyat"}
+
+
 def _model(name: str, engine: str, served: bool, periodic: bool | None = True) -> dict:
     return {
         "name": name,
@@ -57,6 +62,7 @@ def _model(name: str, engine: str, served: bool, periodic: bool | None = True) -
         "simulated": served,
         "solve": None,
         "periodic": periodic,
+        "deck_format": DECK_FORMATS.get(engine),
     }
 
 
@@ -148,6 +154,37 @@ def test_a_pyorbit_only_render_serves_no_deck(tmp_path: Path) -> None:
         tmp_path,
         [_model("LINAC", "pyorbit", True, periodic=False)],
         [{"name": "LINAC", "engine": "pyorbit", "deck": "simulation/decks/linac.xdxf"}],
+    )
+
+    assert config_derived_context({}, tmp_path)["served_decks"] == []
+
+
+def test_a_ring_on_another_engine_with_a_pyat_deck_is_a_deck_the_agent_loads(
+    tmp_path: Path,
+) -> None:
+    _write_render(
+        tmp_path,
+        [_model("SR", "dt4acc", True)],
+        [{"name": "SR", "engine": "dt4acc", "deck": "simulation/decks/SR.json"}],
+    )
+    context = config_derived_context({}, tmp_path)
+    context["enabled_agents"] = {"pyat-specialist"}
+
+    assert context["served_decks"] == [
+        {"model": "SR", "path": "build/data/simulator/decks/SR.json", "periodic": True}
+    ]
+    text = _render_agent(context)
+    assert 'at.load_lattice("build/data/simulator/decks/SR.json")' in text
+    assert "pyAT cannot load" not in text
+
+
+def test_a_model_whose_engine_states_no_deck_format_is_not_loaded(tmp_path: Path) -> None:
+    model = _model("SR", "pyat", True)
+    model["deck_format"] = None
+    _write_render(
+        tmp_path,
+        [model],
+        [{"name": "SR", "engine": "pyat", "deck": "simulation/decks/SR.json"}],
     )
 
     assert config_derived_context({}, tmp_path)["served_decks"] == []

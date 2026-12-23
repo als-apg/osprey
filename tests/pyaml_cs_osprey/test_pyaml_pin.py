@@ -110,9 +110,10 @@ def test_pyaml_still_reads_no_kick_angle() -> None:
     if not read:
         return
     pytest.fail(
-        f"the pinned pyAML reads the kick held in KickAngle of {read}: polynomial_kicks, "
-        "_polynomial_kick, _fold_kick, _KICK_PASS, _KICK_ONLY_ATTRIBUTES, "
-        "_json_text and its __all__ entry in osprey/simulation/engines/pyat.py, the "
+        f"the pinned pyAML reads the kick held in KickAngle of {read}: "
+        "packages/osprey-facility/src/osprey_facility/layers/pyaml/kicks.py, its README and "
+        "pyproject.toml rows, polynomial_kicks and its __all__ entry in "
+        "osprey/simulation/engines/pyat.py and osprey_dt4acc/engine.py, the "
         "EnginePlugin row in "
         "packages/osprey-connectors/src/osprey_connectors/simulation/engines.py, "
         "_design_lattice's call and engine-invalid stop "

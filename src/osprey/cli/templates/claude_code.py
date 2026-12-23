@@ -573,8 +573,8 @@ def config_derived_context(config: dict, project_dir: Path) -> dict[str, Any]:
         # terminology tables render from them.
         "facility_facts": facility_facts,
         "middle_layer_families": _middle_layer_families(facility),
-        # The gate for the pyat-specialist agent: a render that serves no pyat
-        # model with a deck has no lattice for it to load. A plain truthiness test,
+        # The gate for the pyat-specialist agent: a render that serves no model
+        # with a pyAT deck has no lattice for it to load. A plain truthiness test,
         # merged before resolve_agents runs, like the server gates above.
         "served_decks": _served_decks(facility_facts, facility),
         "simulator_dir": _simulator_dir(),
@@ -869,7 +869,8 @@ def _served_decks(facts: dict[str, Any], facility: dict[str, Any]) -> list[dict[
         facility: The render's facility file (``{}`` when it holds none).
 
     Returns:
-        One entry for each of the facts' served ``pyat`` models whose
+        One entry for each of the facts' served models whose engine states
+        its deck a pyAT lattice (``deck_format: pyat``) and whose
         facility-file record names a deck, sorted by model: ``model``;
         ``path``, the file the simulator view writes the deck to, relative to
         the deployment root, the directory ``mcp__python__execute`` runs in;
@@ -884,6 +885,7 @@ def _served_decks(facts: dict[str, Any], facility: dict[str, Any]) -> list[dict[
     """
     from osprey.facility.views.simulator import served_deck_path
     from osprey.simulation.engines.pyat import _normalise_twiss
+    from osprey_facility import PYAT_DECK
 
     records = {
         str(model.get("name")): model
@@ -894,7 +896,7 @@ def _served_decks(facts: dict[str, Any], facility: dict[str, Any]) -> list[dict[
     for model in sorted(facts.get("models", []), key=lambda model: str(model["name"])):
         name = str(model["name"])
         record = records.get(name)
-        if not model.get("simulated") or model.get("engine") != "pyat" or record is None:
+        if not model.get("simulated") or model.get("deck_format") != PYAT_DECK or record is None:
             continue
         entry: dict[str, Any] = {
             "model": name,
@@ -902,7 +904,7 @@ def _served_decks(facts: dict[str, Any], facility: dict[str, Any]) -> list[dict[
             "periodic": model.get("periodic"),
         }
         if model.get("periodic") is False:
-            block = (record.get("settings") or {}).get("pyat") or {}
+            block = (record.get("settings") or {}).get(str(model.get("engine"))) or {}
             twiss = _normalise_twiss(block.get("twiss_in"), str(record["deck"]), name)
             entry["twiss_in"] = {key: values.tolist() for key, values in twiss.items()}
         decks.append(entry)

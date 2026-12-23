@@ -100,10 +100,11 @@ ENGINE_HOST_PROTOCOL: int = 1
 TIME_CONTRACT = ("advance", "next_deadline", "emitted", "client_write")
 
 #: Every name a plug-in may state beyond :class:`EnginePlugin`'s, each looked
-#: up on the module by name; ``deckless_start_values`` and the ``*_ERRORS``
-#: tuples are values, the rest are functions.
+#: up on the module by name; ``deck_format``, ``deckless_start_values`` and the
+#: ``*_ERRORS`` tuples are values, the rest are functions.
 OPTIONAL_NAMES = (
     *TIME_CONTRACT,
+    "deck_format",
     "deck_length",
     "deckless_start_values",
     "describe_input",
@@ -153,6 +154,9 @@ class EnginePlugin(Protocol):
     ``client_write(model, values, t_s)``    tells the engine a client wrote these         a client write starts nothing
                                             setpoints, already forwarded; the one call
                                             that starts what a client write triggers
+    ``deck_format``                         ``"pyat"``: the deck is a lattice file        no reader loads the deck: the pyAT
+                                            ``at.load_lattice`` reads, so the pyAT        helper does not compute on the model
+                                            helper computes on it
     ``deck_length(deck, *, model=None)``    the length of the deck's lattice in metres    the model states no ring length
                                             (a ring's circumference)
     ``deckless_start_values``               ``True``: ``start_values`` may be called      ``start_values`` is not called without a

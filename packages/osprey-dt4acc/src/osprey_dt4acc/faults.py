@@ -1,11 +1,11 @@
 """The errors a dt4acc model declares: horizontal and vertical displacement of a magnet.
 
-An element wired with a ``main_strength`` setpoint carries two errors, ``dx``
-and ``dy``, its displacement in metres, named ``<element>/dx`` and
-``<element>/dy`` by the element's dt4acc id. Nothing else carries an error: a
-corrector, a monitor and an element wired only for its readback declare none,
-so a scenario that displaces one stops the facility build as an undeclared
-error.
+An element wired with a strength setpoint (a ``main_strength`` or a multipole
+component) carries two errors, ``dx`` and ``dy``, its displacement in metres,
+named ``<element>/dx`` and ``<element>/dy`` by the element's dt4acc id.
+Nothing else carries an error: a corrector or a magnet wired only for its
+kick, a monitor and an element wired only for its readback declare none, so a
+scenario that displaces one stops the facility build as an undeclared error.
 
 :func:`split_active` separates a build's ``active`` map into setpoint start
 values and displacement seeds; :func:`displaced` applies the seeds to a copy
@@ -87,7 +87,8 @@ class ErrorSlot:
 def error_variables(wiring: Iterable[Any], settings: Any = None) -> dict[str, ErrorSlot]:
     """Every error a model built from ``wiring`` declares, by error name.
 
-    Each element a ``main_strength`` setpoint record names carries ``dx`` and
+    Each element a strength setpoint record names (``main_strength`` or a
+    multipole component) carries ``dx`` and
     ``dy``, once however many records name it. No deck is read and nothing is
     imported. A record the vocabulary refuses declares nothing: describing
     the wiring stops the build on it.
@@ -106,7 +107,7 @@ def error_variables(wiring: Iterable[Any], settings: Any = None) -> dict[str, Er
             entry = parse(wiring_record)
         except ValueError:
             continue
-        if entry.property == "main_strength" and entry.engine_role == "setpoint":
+        if entry.kind == "strength" and entry.engine_role == "setpoint":
             elements.add(str(entry.element))
     slots = {
         f"{element}{SEPARATOR}{name}": ErrorSlot(
@@ -154,7 +155,7 @@ def split_active(
             raise RequestRefused(
                 f"model {model}: active value {key} names no wired setpoint of the model"
                 f" and no error it declares; the dt4acc engine displaces, by dx and dy, only"
-                f" an element wired with a main_strength setpoint"
+                f" an element wired with a strength setpoint"
             )
         number = _number(model, key, value)
         low, high = slot.value_range
