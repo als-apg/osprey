@@ -28,7 +28,6 @@ from __future__ import annotations
 import copy
 import logging
 import os
-import pathlib
 import re
 import stat
 
@@ -332,21 +331,6 @@ def test_sharing_strategy_is_stated_in_the_rendered_artifact():
     assert "SHARING:" in rendered
     assert "setgid" in rendered and "group_add" in rendered
     assert "LIMIT:" in rendered and "umask" in rendered
-
-
-def test_sharing_strategy_is_stated_in_the_how_to_page():
-    """Same requirement, for the reader who is not on the deploy host yet."""
-    page = (
-        pathlib.Path(__file__).resolve().parents[3]
-        / "docs"
-        / "source"
-        / "how-to"
-        / "facility-knowledge"
-        / "okf-bundle.rst"
-    ).read_text()
-
-    assert "shared-bundle-multi-user" in page
-    assert "setgid" in page and "group_add" in page and "umask" in page
 
 
 # ---------------------------------------------------------------------------

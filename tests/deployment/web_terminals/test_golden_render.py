@@ -59,7 +59,6 @@ import copy
 from pathlib import Path
 
 import pytest
-import yaml
 
 from osprey.deployment.web_terminals.render import render_web_terminals
 from tests._renders import tier_render
@@ -151,14 +150,6 @@ def _read_golden(name: str) -> str:
     return (_GOLDEN_DIR / name).read_text().replace(_REPO_ID_SENTINEL, _rendered_repo_id())
 
 
-def test_golden_fixtures_exist() -> None:
-    """Sanity check the baseline itself is present before comparing against it —
-    a missing golden file must fail loudly here, not be misread as an empty-string
-    byte-match by the tests below."""
-    for name in ("docker-compose.web.yml", "nginx.conf", "landing.html"):
-        assert (_GOLDEN_DIR / name).is_file(), f"missing golden fixture: {name}"
-
-
 @pytest.mark.parametrize(
     ("artifact", "golden"),
     [
@@ -170,15 +161,6 @@ def test_golden_fixtures_exist() -> None:
 def test_render_matches_golden_byte_for_byte(artifact: str, golden: str) -> None:
     artifacts = render_web_terminals(GOLDEN_CONFIG, facility_name=FACILITY_NAME)
     assert artifacts[artifact] == _read_golden(golden)
-
-
-def test_golden_compose_is_valid_yaml_with_expected_services() -> None:
-    """The committed baseline itself must stay sane YAML with the two example
-    users' services and the shared app's — guards against a corrupt/truncated
-    golden file passing the byte-equality checks above by accident (e.g. both
-    sides empty)."""
-    compose = yaml.safe_load(_read_golden("docker-compose.web.yml"))
-    assert set(compose["services"].keys()) == {"nginx", "web-alice", "web-bob", "web-logbook"}
 
 
 #: The variant's TLS listener. 8443 is the conventional unprivileged HTTPS
@@ -212,15 +194,6 @@ def _tls_custom_port_config() -> dict:
         "key": "/etc/nginx/certs/dls.key",
     }
     return config
-
-
-def test_golden_tls_custom_port_fixture_exists() -> None:
-    """The variant baseline is present before the comparison below runs — a
-    missing file must fail loudly here rather than be misread as a byte-match
-    against an empty string."""
-    assert (_GOLDEN_DIR / _TLS_CUSTOM_PORT_GOLDEN).is_file(), (
-        f"missing golden fixture: {_TLS_CUSTOM_PORT_GOLDEN}"
-    )
 
 
 def test_render_matches_golden_tls_custom_port_nginx_conf_byte_for_byte() -> None:

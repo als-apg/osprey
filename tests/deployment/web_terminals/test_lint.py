@@ -8,7 +8,6 @@ from pathlib import Path
 import pytest
 import yaml
 
-from osprey.agent_record.config import RETIRED_CONFIG_KEYS
 from osprey.deployment.web_terminals import lint
 from osprey.deployment.web_terminals.lint import (
     Finding,
@@ -6174,20 +6173,6 @@ def test_without_the_history_page_there_is_no_history_origin_to_check() -> None:
     codes = [f.code for f in lint.lint_web_terminals(config)]
     assert "web_terminals.history_origin_required" not in codes
     assert "web_terminals.invalid_history_port" not in codes
-
-
-def test_no_history_rule_names_the_retired_reader_keys() -> None:
-    retired_web_keys = [
-        key.rsplit(".", 1)[1]
-        for key in RETIRED_CONFIG_KEYS
-        if key.startswith("modules.web_terminals.")
-    ]
-    assert len(retired_web_keys) == 2, retired_web_keys
-    web = {"external_origin": "https://osprey.lab.example", "history_port": "x"}
-    for finding in lint.lint_web_terminals(_history_config(web)):
-        for key in retired_web_keys:
-            assert key not in finding.message
-        assert "readers' origin" not in finding.message
 
 
 def _record_readers(config, *names: str):

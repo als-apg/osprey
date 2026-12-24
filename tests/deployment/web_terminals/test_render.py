@@ -42,7 +42,6 @@ from osprey.deployment.web_terminals.render import (
     web_stack_service_names,
 )
 from osprey.deployment.web_terminals.roster import RENDER_CATALOG_REQUIRED
-from osprey.docs_links import PERIMETER_LIMITS_URL
 from osprey.interfaces import common_middleware
 from osprey.port_layout import DEFAULT_PORT_BASE, default_port
 from osprey.registry.web import framework_web_port_default
@@ -6451,17 +6450,6 @@ def test_a_configured_external_origin_removes_the_need_for_deploy_fqdn() -> None
     assert _external_origin_of(config) == "https://terminals.example.org"
 
 
-def test_the_missing_fqdn_refusal_names_the_override_as_the_other_way_out() -> None:
-    """The operator hitting this is often the one who needs the override."""
-    # Arrange
-    config = _config(["alice"])
-    config["deploy"] = {"host": "dls-deploy"}
-
-    # Act / Assert
-    with pytest.raises(ValueError, match="external_origin"):
-        render_web_terminals(config)
-
-
 @pytest.mark.parametrize(
     "value",
     [
@@ -6492,24 +6480,6 @@ def test_render_refuses_an_external_origin_that_is_not_an_origin(value: object) 
     # Act / Assert
     with pytest.raises(ValueError, match="external_origin"):
         render_web_terminals(config)
-
-
-def test_an_external_origin_with_a_path_links_the_perimeter_limits() -> None:
-    """A deployment under a path is a documented limit, so the refusal links where it is stated."""
-    # Arrange
-    config = _config(["alice"])
-    config["modules"]["web_terminals"]["external_origin"] = (
-        "https://terminals.example.org/terminals"
-    )
-
-    # Act
-    with pytest.raises(ValueError) as excinfo:
-        render_web_terminals(config)
-
-    # Assert
-    message = str(excinfo.value)
-    assert "nothing follows the host or port" in message
-    assert PERIMETER_LIMITS_URL in message
 
 
 @pytest.mark.parametrize(

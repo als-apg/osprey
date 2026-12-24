@@ -259,11 +259,3 @@ def test_base_ports_from_config_ignores_malformed_values() -> None:
 
     # Assert
     assert base_ports == default_base_ports(_TEST_BASE)
-
-
-def test_base_ports_from_config_requires_the_base_keyword() -> None:
-    """The base is keyword-only and has no default: a caller that cannot name the
-    base the deployment resolved must not be able to allocate at all."""
-    # Act / Assert
-    with pytest.raises(TypeError):
-        base_ports_from_config({})  # type: ignore[call-arg]

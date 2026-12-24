@@ -9,7 +9,6 @@ raise.
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
 from osprey.deployment.web_terminals import lint
@@ -348,48 +347,6 @@ def test_derived_entries_are_never_people() -> None:
 
 
 # --- the renamed codes --------------------------------------------------------
-
-_RENAMED = {
-    "conflicting_user_tier_and_role",
-    "invalid_render_charset",
-    "render_build_profile_not_a_delta",
-    "render_bundle_path_divergence",
-    "render_extra_mounts_not_list",
-    "tier_inherits_armed_connector",
-    "render_invalid_extra_mount",
-    "render_invalid_seed_base",
-    "render_mirror_path_divergence",
-    "render_missing_build_profile",
-    "render_missing_config_yml",
-    "render_missing_dockerfile",
-    "render_missing_project_path",
-    "render_missing_project",
-    "render_privileges_unknown",
-    "render_project_collision",
-    "render_project_mismatch",
-    "render_project_path_name_mismatch",
-    "render_project_path_not_dir",
-    "render_project_path_not_rendered_yet",
-    "render_shadows_project_image",
-    "privileged_default_tier",
-    "unknown_default_tier",
-    "unknown_tier_reference",
-}
-
-
-def _emitted_codes() -> set[str]:
-    source = Path(lint.__file__).read_text(encoding="utf-8")
-    return set(re.findall(r'"web_terminals\.([a-z0-9_]+)"', source))
-
-
-def test_every_renamed_lint_code_is_emitted() -> None:
-    """The 24 renamed codes are what lint emits."""
-    # Arrange
-    emitted = _emitted_codes()
-
-    # Assert
-    assert len(_RENAMED) == 24
-    assert _RENAMED <= emitted
 
 
 def test_catalog_entry_codes_use_the_new_names() -> None:

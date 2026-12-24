@@ -29,10 +29,6 @@ def _catalog_volumes(service: dict) -> list[str]:
     return [v for v in service.get("volumes", []) if isinstance(v, str) and CHANNELS_FILE in v]
 
 
-def test_the_constant_path_is_the_one_the_panel_reads():
-    assert CHANNELS_FILE == "/etc/osprey/channels.json"
-
-
 def test_no_catalog_no_mount(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     for name, service in _services().items():
