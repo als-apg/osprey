@@ -1,4 +1,4 @@
-"""What a whole ``osprey build`` renders for the live stand-in, and without it.
+"""What a whole ``osprey build`` renders for the stand-in, and without it.
 
 Every unit behind the stand-in has its own module — the derived overrides
 (``test_standin_overrides.py``), the service injection
@@ -95,7 +95,7 @@ SHIPPED_EPICS_BLOCK = {"timeout_s": 5.0}
 #: acknowledgment it derived for the operator. Nothing derives one now — the
 #: stand-in is not ``live``, so ``live`` has nothing to acknowledge that the
 #: operator did not say themselves.
-ACK_NOTE_OPENING = "# Written by `osprey build` for the live stand-in: the `epics` gateways"
+ACK_NOTE_OPENING = "# Written by `osprey build` for the stand-in: the `epics` gateways"
 
 #: The commented example the profile ships for the acknowledgment, and the two
 #: commented gateway-port examples beside it. They are the instructions for
@@ -208,7 +208,7 @@ def _exemplar(
 
 @pytest.fixture(scope="module")
 def standin_build(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """``build/`` of an exemplar deployment that stands a live stand-in up."""
+    """``build/`` of an exemplar deployment that stands a stand-in up."""
     repo = _exemplar(tmp_path_factory.mktemp("standin"), standin=STANDIN_PORT)
     return _build(repo)
 

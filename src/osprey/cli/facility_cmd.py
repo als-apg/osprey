@@ -412,7 +412,7 @@ def _counts(records: FacilityRecords) -> dict[str, Any]:
     return counts
 
 
-def _views(built: _InMemoryBuild, served: list[str]) -> list[dict[str, Any]]:
+def _views(built: _InMemoryBuild, simulated: list[str]) -> list[dict[str, Any]]:
     """Every view with its path and whether the main render carries it.
 
     ``reason`` is present only on a view the render does not carry.
@@ -424,7 +424,7 @@ def _views(built: _InMemoryBuild, served: list[str]) -> list[dict[str, Any]]:
         records=FacilityRecords(built.document),
         rendered_config=built.rendered_config,
         facility_dir=built.facility_dir,
-        served=served,
+        simulated=simulated,
         content_dir=built.content_dir,
     )
     rows = []
@@ -445,17 +445,17 @@ def _overview(built: _InMemoryBuild) -> dict[str, Any]:
     """The ``facility show`` document of the whole facility."""
     from osprey.facility.views.facts import facts_document
     from osprey_facility.records import FacilityRecords
-    from osprey_facility.served import resolve_served
+    from osprey_facility.simulated_models import resolve_simulated
 
     records = FacilityRecords(built.document)
-    served = resolve_served(built.rendered_config, records)
+    simulated = resolve_simulated(built.rendered_config, records)
     project_name = built.rendered_config.get("project_name")
-    facts = facts_document(records, served, str(project_name) if project_name else None)
+    facts = facts_document(records, simulated, str(project_name) if project_name else None)
     return {
         "identity": facts["identity"],
         "counts": _counts(records),
         "models": facts["models"],
-        "views": _views(built, served),
+        "views": _views(built, simulated),
     }
 
 
@@ -571,7 +571,7 @@ def _print_overview(document: dict[str, Any], primary_config: str) -> None:
         [
             (
                 model["name"],
-                f"{model['engine']}, {'served' if model['simulated'] else 'not served'}, "
+                f"{model['engine']}, {'simulated' if model['simulated'] else 'not simulated'}, "
                 f"solve {model['solve'] if model['solve'] is not None else 'unset'}",
             )
             for model in document["models"]

@@ -1,0 +1,1 @@
+**Breaking change:** the view's `follows.json` marks a pair its readback's behaviour asks for as `behaviour` (was `seed`), and the build's messages say behaviour and start value where they said seed, nominal and operating point.

@@ -27,6 +27,7 @@ from click.testing import CliRunner, Result
 from osprey.cli.build_cmd import build
 from osprey.cli.build_persistence import read_pieces_record
 from osprey.cli.build_profile_load import load_profile_document
+from osprey.cli.init_revalidate import _carry_host_hooks_text
 from osprey.cli.profile_conventions import (
     convention_selection_errors,
     convention_selections,
@@ -700,6 +701,22 @@ def test_revalidate_keeps_a_host_session_hook_in_each_app_by_its_own_declaration
         root = render_dir(repo, render)
         assert _wired(root, _NOTE_HOOK), render
         assert (root / ".claude" / "hooks" / _NOTE_HOOK).is_file(), render
+
+
+@pytest.mark.parametrize(
+    "declared",
+    [
+        "  claude_code.hooks.SessionStart:\n    - hooks/note.py\n",
+        "  claude_code.hooks.SessionStart: [hooks/note.py]\n",
+        "  claude_code:\n    hooks:\n      SessionStart:\n        - hooks/note.py\n",
+    ],
+    ids=["block-list", "flow-list", "nested"],
+)
+def test_an_app_declaring_the_host_hook_already_is_left_as_it_is(declared: str) -> None:
+    """In any spelling, those a line edit could not extend included: there is nothing to add."""
+    text = f"lists: own\nconfig:\n{declared}"
+    host = {"SessionStart": ["hooks/note.py"]}
+    assert _carry_host_hooks_text(text, "tiers/logbook.yml", host) == text
 
 
 def test_revalidate_appends_to_an_app_file_and_changes_no_other_byte(tmp_path: Path) -> None:

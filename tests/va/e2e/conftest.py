@@ -149,7 +149,7 @@ def _render_view(facility: Path, root: Path, doc: Any = None) -> tuple[Any, Simu
     from osprey.facility.views import ViewInputs
     from osprey.facility.views.simulator import write_simulator_view
     from osprey_facility.build import build_facility
-    from osprey_facility.served import resolve_served
+    from osprey_facility.simulated_models import resolve_simulated
 
     if doc is None:
         doc = build_facility(facility, project_name="demo", extra_checks=FRAMEWORK_CHECKS)
@@ -159,7 +159,7 @@ def _render_view(facility: Path, root: Path, doc: Any = None) -> tuple[Any, Simu
             records=FacilityRecords(doc),
             rendered_config=VIEW_CONFIG,
             facility_dir=facility,
-            served=resolve_served(VIEW_CONFIG, FacilityRecords(doc)),
+            simulated=resolve_simulated(VIEW_CONFIG, FacilityRecords(doc)),
             reported=None,
         ),
     )
@@ -466,7 +466,7 @@ BURST_VALUE = 3.0e-6
 UNSTABLE_SCENARIO_NAME = "va-e2e-unstable"
 UNSTABLE_QUADRUPOLE = "SR:MAG:QF:01:CURRENT:SP"
 _unstable_binding = PRESET_VIEW.binding(UNSTABLE_QUADRUPOLE)
-assert _unstable_binding is not None, f"no served model wires {UNSTABLE_QUADRUPOLE}"
+assert _unstable_binding is not None, f"no simulated model wires {UNSTABLE_QUADRUPOLE}"
 UNSTABLE_CURRENT = 2 * float(_unstable_binding.record["default"])
 
 #: Synthetic scenario that excites one vertical corrector, so the vertical

@@ -1,4 +1,4 @@
-"""``osprey sim`` names the simulator instance whose scenario set is meant.
+"""``osprey sim`` names the simulator target whose scenario set is meant.
 
 ``sim list`` and ``sim apply`` take ``--target va|standin``. A command that
 names none acts on the deployment's own target, and on a deployment with one
@@ -145,7 +145,7 @@ def test_the_standin_set_is_refused_where_no_standin_runs(
     result = _sim(lifecycle_repo, *verb, "--target", "standin")
 
     assert result.exit_code == 1, result.output
-    assert "runs no live stand-in" in result.output
+    assert "runs no stand-in" in result.output
     assert "--target va" in result.output
     assert active_scenarios(config, lifecycle_repo, "standin") == []
 
@@ -265,12 +265,12 @@ def test_on_a_shared_render_apply_changes_the_set_both_follow_and_says_so(
     assert result.exit_code == 0, result.output
     lines = result.output.splitlines()
     assert "✓ Active scenarios: nominal, warm" in lines
-    assert any("both simulator instances follow this set" in line for line in lines)
+    assert any("both simulator targets follow this set" in line for line in lines)
     assert any("'osprey build'" in line and "'osprey up'" in line for line in lines)
     assert active_scenarios(config, lifecycle_repo, "va") == ["warm"]
     assert active_scenarios(config, lifecycle_repo, "standin") == []
     assert _sim(lifecycle_repo, "list").output.splitlines()[0] == (
-        "active set of both simulator instances:"
+        "active set of both simulator targets:"
     )
 
 

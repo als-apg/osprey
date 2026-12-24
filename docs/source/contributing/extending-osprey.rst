@@ -328,7 +328,7 @@ What a plug-in is given and asked for:
 
   - ``locate`` gives an element's place along the deck.
   - ``prepare`` checks the deck against the model's settings.
-  - ``start_values`` derives each wired channel's operating point from the
+  - ``start_values`` derives each wired channel's start value from the
     deck. A plug-in setting ``deckless_start_values = True`` is called with
     ``deck`` ``None`` for a model that names no deck.
   - ``describe(record)`` says what one wiring record is.
@@ -360,7 +360,7 @@ What a plug-in is given and asked for:
   state stops the build. The build writes the description onto each wiring
   record, so no reader re-derives it from engine attributes.
 - **Build.** The composite calls the module's
-  ``build(model, wiring, deck, settings, active=...)`` once per served model.
+  ``build(model, wiring, deck, settings, active=...)`` once per simulated model.
   It returns the ``LUMEModel``. The arguments:
 
   - ``wiring`` is the model's wiring records from the simulator view's
@@ -416,8 +416,10 @@ What a plug-in is given and asked for:
   values. Its ``set`` only stores values, because restores and scenario
   writes reach it too; what a client write triggers lives behind
   ``client_write`` alone. ``build`` receives no clock, so the composite calls
-  ``advance`` right after a build, a rebuild or a reset. Only the served
-  venue drives the contract; in process the model serves its start values.
+  ``advance`` right after a build, a rebuild or a reset. The simulator
+  in a container drives the contract. In process a connector drives it only
+  with ``evolve: true``; without it the model keeps its start values and a
+  write starts nothing.
 - **Model inputs.** An engine whose models read channels they do not wire,
   other models' records or channels no model wires, states two optional
   functions. ``describe_input(input_record)`` is called at
@@ -468,7 +470,7 @@ What the container keeps the same for every engine:
   the container's first process. It receives ``docker stop``'s SIGTERM
   itself. It handles SIGTERM as it handles SIGINT and leaves through the
   runner's own exit.
-- **One image for every instance.** With a live stand-in, both containers run
+- **One image for every instance.** With a stand-in, both containers run
   the same image and the same entrypoint; ``VA_INSTANCE`` tells them apart.
 
 ``tests/va/test_entrypoint.py`` pins what the shipped entrypoint reads and

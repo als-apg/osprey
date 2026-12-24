@@ -602,7 +602,7 @@ async def test_a_journal_whose_second_entry_the_composite_refuses_is_logged_unde
 
 
 def _with_physics_model(view: Path, name: str) -> Path:
-    """The view again with one served physics model that owns no channel."""
+    """The view again with one simulated model that owns no channel."""
     variables = json.loads((view / "variables.json").read_text())
     variables["models"].append(
         {

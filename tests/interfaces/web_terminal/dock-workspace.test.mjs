@@ -196,6 +196,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
   document.documentElement.removeAttribute(SCOPE_ATTR);
   document.documentElement.removeAttribute('data-agent');
+  // Close the page this test booted, as a browser would: a save still waiting in its
+  // debounce is written now, not into the next test's storage.
+  window.dispatchEvent(new Event('pagehide'));
   localStorage.clear();
 });
 

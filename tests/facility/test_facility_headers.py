@@ -119,7 +119,7 @@ def test_the_in_context_index_is_checked(built_demo: BuiltProject, tmp_path: Pat
         records=FacilityRecords(built_demo.facility),
         rendered_config={"channel_finder": {"pipeline_mode": "in_context"}},
         facility_dir=built_demo.facility_dir,
-        served=[],
+        simulated=[],
     )
     (target,) = write_in_context(tmp_path, inputs)
     assert header_problem("data/channel_finder/in_context.json", target.read_bytes()) is None
@@ -141,7 +141,7 @@ def test_the_hierarchical_index_is_checked(built_demo: BuiltProject, tmp_path: P
         records=FacilityRecords(built_demo.facility),
         rendered_config={"channel_finder": {"pipeline_mode": "hierarchical"}},
         facility_dir=built_demo.facility_dir,
-        served=[],
+        simulated=[],
     )
     (target,) = write_hierarchical(tmp_path, inputs)
     assert header_problem("data/channel_finder/hierarchical.json", target.read_bytes()) is None
@@ -156,7 +156,7 @@ def _middle_layer_render(built: BuiltProject, root: Path) -> dict[str, bytes]:
         records=FacilityRecords(built.facility),
         rendered_config={"channel_finder": {"pipeline_mode": "middle_layer"}},
         facility_dir=built.facility_dir,
-        served=[],
+        simulated=[],
     )
     written = write_middle_layer(root / "data" / "channel_finder", inputs)
     return {path.relative_to(root).as_posix(): path.read_bytes() for path in written}

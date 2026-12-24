@@ -1,6 +1,6 @@
 """The start set is stated in the deployment's config, never in a scenario.
 
-``simulation.default_scenarios`` (a list for every simulator instance, or a
+``simulation.default_scenarios`` (a list for every simulator target, or a
 mapping of ``va`` and ``standin`` to each one's list) is the one producer of
 the start set, also for a deployment that mounts a machine root. The build
 derives nothing from the facility; it checks a stated value against the

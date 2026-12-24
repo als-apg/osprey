@@ -11,7 +11,7 @@ archive composite (:func:`build`), the simulator view's composite at the start
 state of the active scenario set, evaluated at each document's own absolute
 timestamp. Every sample is a pure function of ``(channel, epoch seconds)``
 under that set, so a document written here at time T holds exactly what the
-composite serves at T: seeded history and the served machine are one world
+composite serves at T: generated history and the served machine are one world
 rather than two plausible ones.
 
 Three pieces of the design are worth stating outright:
@@ -183,7 +183,7 @@ class SeedState(Enum):
     """What a store's manifest says about the seed it holds."""
 
     ABSENT = "absent"
-    """No manifest document: the store has never been seeded (or was wiped)."""
+    """No manifest document: the store holds no generated history (or was wiped)."""
 
     MATCH = "match"
     """The store was built with the knobs now in force. Nothing to do."""
@@ -773,7 +773,7 @@ class SeedReport:
             else "empty window"
         )
         return (
-            f"seeded {self.documents:,} documents x {self.channels:,} channels "
+            f"wrote {self.documents:,} documents x {self.channels:,} channels "
             f"({span}) in {self.elapsed_s:.1f}s"
         )
 
@@ -803,7 +803,7 @@ class ArchiveComposite:
         events: The active scenarios' archiver events, by address.
         composite: The composite at the start state, whose readings every
             float channel carries.
-        anchor_s: The epoch seconds an ``at_offset`` event is placed from.
+        applied_at_s: The epoch seconds an ``at_offset`` event is placed from.
         tz: The zone a daily ``at_time`` event is placed in.
         state: The directory holding ``composite``'s active set, removed by
             ``close``.
@@ -824,7 +824,7 @@ class ArchiveComposite:
         events: Mapping[str, Sequence[ArchiverEvent]],
         composite: Composite,
         *,
-        anchor_s: float,
+        applied_at_s: float,
         tz: ZoneInfo | None,
         state: tempfile.TemporaryDirectory[str] | None = None,
         pulses: Mapping[str, PulseRecord] | None = None,
@@ -840,14 +840,14 @@ class ArchiveComposite:
             for role, source in seed.items():
                 if source not in self._channels:
                     raise ValueError(
-                        f"the pulse seed of {address} names {role} {source}, "
+                        f"the pulse behaviour of {address} names {role} {source}, "
                         "which is not a channel of the simulator view"
                     )
         self._held: dict[str, object] = dict(held)
         self._events = {address: list(scripts) for address, scripts in events.items()}
         self._composite = composite
         self._state = state
-        self._anchor_s = anchor_s
+        self._applied_at_s = applied_at_s
         self._tz = tz
 
     def topoff_record(self, address: str) -> TopoffRecord | None:
@@ -1063,7 +1063,7 @@ class ArchiveComposite:
         start = np.full(count, channel_values._real(self._held[address]), dtype=np.float64)
         events = self._events.get(address, [])
         return apply_events(
-            start, events, count, times, self._anchor_s, self._tz, self._topoffs.get(address)
+            start, events, count, times, self._applied_at_s, self._tz, self._topoffs.get(address)
         )
 
     def _stepped(
@@ -1082,7 +1082,7 @@ class ArchiveComposite:
             target = channel_values.coerce(
                 event["to"], channel.get("value_type"), channel.get("options"), channel.get("shape")
             )
-            for axis, at in event_positions(event, fractions, times, self._anchor_s, self._tz):
+            for axis, at in event_positions(event, fractions, times, self._applied_at_s, self._tz):
                 for index in np.flatnonzero(axis >= at):
                     stored[int(index)] = target
         return stored
@@ -1122,9 +1122,9 @@ def scenario_events(
 
 
 def _archived_addresses(view: SimulatorView) -> list[str]:
-    """The channels of ``view`` the seeded history holds, sorted.
+    """The channels of ``view`` the generated history holds, sorted.
 
-    Every channel but one whose seed states ``counts``: the posts it counts
+    Every channel but one whose behaviour states ``counts``: the posts it counts
     are of the running simulation, which the history is not a record of.
 
     Args:
@@ -1143,7 +1143,7 @@ def build(
     view: SimulatorView | Path | str,
     active_set: Sequence[str],
     *,
-    anchor_s: float | None = None,
+    applied_at_s: float | None = None,
 ) -> ArchiveComposite:
     """Build the archive composite of a simulator view at one active set's start state.
 
@@ -1156,7 +1156,7 @@ def build(
         view: The simulator view, ``<render>/data/simulator``, opened or as
             its directory, which is opened with :meth:`SimulatorView.open`.
         active_set: The active scenario names; ``nominal`` is always active.
-        anchor_s: The epoch seconds the set was applied at, from which an
+        applied_at_s: The epoch seconds the set was applied at, from which an
             ``at_offset`` event is placed; ``None`` is the time of the build.
 
     Returns:
@@ -1219,7 +1219,7 @@ def build(
             held,
             {address: scripts for address, scripts in events.items() if address in records},
             composite,
-            anchor_s=time.time() if anchor_s is None else float(anchor_s),
+            applied_at_s=time.time() if applied_at_s is None else float(applied_at_s),
             tz=get_facility_timezone(),
             state=state,
             pulses=pulses,
@@ -1260,7 +1260,7 @@ def _seed_grid(
 
     Args:
         knobs: The archive's shape.
-        t0: The instant the window ends — the seed anchor. Naive values are read
+        t0: The instant the window ends — the generated-until instant. Naive values are read
             as UTC, matching the store's own convention.
 
     Returns:
@@ -1669,7 +1669,7 @@ def seed_base(
         archive: The archive composite of the active set; every one of its
             channels is seeded, but a waveform the size rule leaves out.
         knobs: The archive's shape.
-        t0: The seed anchor; the window ends here.
+        t0: The generated-until instant; the window ends here.
         compression: The collection's block compressor, recorded in the
             manifest because changing it changes the store's size on disk.
         workers: Concurrent insert workers.

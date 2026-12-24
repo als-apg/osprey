@@ -1027,7 +1027,7 @@ class ControlSystemContext:
 
         The refused machine is *named* rather than assumed: the pairing covers
         every type in :data:`~osprey_connectors.types.INVENTED_HISTORY_TYPES`,
-        so a deployment baselined on the live stand-in is told about the
+        so a deployment baselined on the stand-in is told about the
         stand-in and not sent looking for a virtual accelerator its
         ``control_system:`` section does not name.
         """

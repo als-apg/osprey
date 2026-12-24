@@ -58,7 +58,7 @@ RESERVED = {
     "fingerprint": "%66ingerprint",
     "generated_until": "%67enerated_until",
     "touched_windows": "%74ouched_windows",
-    "touched_anchor": "%74ouched_anchor",
+    "touched_applied_at": "%74ouched_applied_at",
     "coverage": "%63overage",
 }
 

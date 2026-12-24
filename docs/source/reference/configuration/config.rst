@@ -74,8 +74,8 @@ the dotted form; the reason is under "Configuration overrides" in
        place a start set is stated, also for a deployment that mounts a
        machine root. Absent, ``null`` or ``[]`` starts in
        ``nominal`` alone, which is the default. A list is the start set of
-       every simulator instance. A mapping, ``{va: [...], standin: [...]}``,
-       gives the simulator and the live stand-in each its own; an instance
+       every simulator target. A mapping, ``{va: [...], standin: [...]}``,
+       gives each its own; a target
        it leaves out starts in ``nominal`` alone. The demo preset sets
        ``[rf-thermal, demo-history]`` (an existing deployment gets
        ``demo-history``'s sessions only from a fresh ``osprey init``); the other

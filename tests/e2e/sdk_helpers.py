@@ -389,7 +389,7 @@ def init_project(
 
     ``connector`` is pinned to the simulator served in process rather than
     inherited from the preset: the demo preset baselines on its
-    live stand-in, a deployed soft IOC that has to answer Channel Access — this
+    stand-in, a deployed soft IOC that has to answer Channel Access — this
     harness runs projects without their containers, so the preset's production
     default would turn every channel read/write into a connection timeout.
     Tests that deploy a real stack build through their own fixtures, not this
@@ -414,7 +414,7 @@ def init_project(
 
     ``virtual_accelerator.standin`` is nulled as the third of those pins,
     for presets that declare a virtual accelerator at all. The demo
-    preset ships a live stand-in on, which is a second VA container this
+    preset ships a stand-in on, which is a second VA container this
     harness never starts — and, before any read of it times out, the build
     derives the posture that container is meant to be met with: the ``epics``
     gateways move to it and limits checking goes strict, so a write to a

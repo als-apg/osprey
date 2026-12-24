@@ -32,12 +32,12 @@ from osprey.simulation.apply import (
     active_logbook_entries,
     apply_scenarios,
     event_window,
-    persisted_scenario_anchor,
+    persisted_apply_time,
 )
 from osprey.simulation.session_artifacts import PLOT_DIV_ID
 from osprey_connectors.archiver import field_name
 from osprey_connectors.config import get_facility_timezone
-from osprey_connectors.simulation.series import anchored_instant
+from osprey_connectors.simulation.series import placed_instant
 from osprey_facility.records import FacilityRecords
 from osprey_facility.sessions import parse_sessions, resolve
 from tests._archive_job import seeded_session_artifacts
@@ -66,7 +66,7 @@ def project(tmp_path_factory: pytest.TempPathFactory) -> Path:
     from osprey.facility.views import ViewInputs
     from osprey.facility.views.simulator import write_simulator_view
     from osprey_facility.build import build_facility
-    from osprey_facility.served import resolve_served
+    from osprey_facility.simulated_models import resolve_simulated
 
     root = tmp_path_factory.mktemp("project")
     doc = build_facility(TEMPLATE_FACILITY, project_name="example", extra_checks=FRAMEWORK_CHECKS)
@@ -76,7 +76,7 @@ def project(tmp_path_factory: pytest.TempPathFactory) -> Path:
             records=FacilityRecords(doc),
             rendered_config=VIEW_CONFIG,
             facility_dir=TEMPLATE_FACILITY,
-            served=resolve_served(VIEW_CONFIG, FacilityRecords(doc)),
+            simulated=resolve_simulated(VIEW_CONFIG, FacilityRecords(doc)),
             reported=None,
         ),
     )
@@ -110,7 +110,7 @@ def plot(project: Path) -> dict[str, dict[str, Any]]:
 
 def _event_instant() -> float:
     event = {"at_when": {"days_ago": 1, "time": "14:32:08"}}
-    return anchored_instant(event, ANCHOR.timestamp(), get_facility_timezone())
+    return placed_instant(event, ANCHOR.timestamp(), get_facility_timezone())
 
 
 def _axis_seconds(axis: list[str]) -> list[float]:
@@ -138,11 +138,13 @@ def _seeded(
     from osprey_connectors.simulation.archive import build
     from osprey_connectors.simulation.view import SimulatorView
 
-    persisted = persisted_scenario_anchor(config, project)
+    persisted = persisted_apply_time(config, project)
     assert persisted is not None
     events = {pv: script for pv, script in active_archiver_events(project, NAMES).items() if script}
     tz = get_facility_timezone()
-    with build(SimulatorView.of_project(project), NAMES, anchor_s=persisted.timestamp()) as archive:
+    with build(
+        SimulatorView.of_project(project), NAMES, applied_at_s=persisted.timestamp()
+    ) as archive:
         spans = {
             pv: event_window(
                 script, ANCHOR.timestamp(), HORIZON_START, tz=tz, topoff=archive.topoff_record(pv)
@@ -164,7 +166,7 @@ def _base(project: Path, epochs: list[float]) -> dict[str, list[Any]]:
     from osprey_connectors.simulation.view import SimulatorView
 
     with build(
-        SimulatorView.of_project(project), ["rf-thermal"], anchor_s=ANCHOR.timestamp()
+        SimulatorView.of_project(project), ["rf-thermal"], applied_at_s=ANCHOR.timestamp()
     ) as archive:
         return archive.samples([DCCT, SR07], epochs)
 
@@ -183,7 +185,7 @@ def archive_at_plot(project: Path, config: dict, plot) -> ArchiveAtPlot:
 
 
 def test_the_seed_reads_the_anchor_the_set_was_applied_at(project: Path, config: dict) -> None:
-    assert persisted_scenario_anchor(config, project) == ANCHOR
+    assert persisted_apply_time(config, project) == ANCHOR
 
 
 def test_the_burst_is_at_1432_yesterday_in_the_facility_zone() -> None:
@@ -258,7 +260,9 @@ def test_the_dense_sample_at_the_burst_is_the_plotted_peak(project: Path, plot) 
     event = _event_instant()
     seconds = _axis_seconds(plot[DCCT]["x"])
     at = seconds.index(event)
-    with build(SimulatorView.of_project(project), NAMES, anchor_s=ANCHOR.timestamp()) as archive:
+    with build(
+        SimulatorView.of_project(project), NAMES, applied_at_s=ANCHOR.timestamp()
+    ) as archive:
         (document,) = _dense_documents(archive, {}, {event: (DCCT, SR07)})
 
     assert document["date"] == datetime.fromtimestamp(event, UTC)

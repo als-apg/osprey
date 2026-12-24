@@ -17,7 +17,7 @@ What each lane asserts, and why it is not vacuous:
   from the host. A mount the container could not resolve a model over serves
   none of them with physics behind it. Reading the whole wired set is what
   separates those from a machine.
-* **A write comes back the way the served model says it does.** A driven
+* **A write comes back the way the simulated model says it does.** A driven
   channel either answers on the address it was written to or pairs with a
   readback of its own, which the model computes from the element field the
   write set, through that readback's own calibration. The expected value is
@@ -25,7 +25,7 @@ What each lane asserts, and why it is not vacuous:
   through the same writes, never by restating a number: a lane that pasted
   one would pass against a calibration nobody exported.
 * **The model is really behind the channels.** A corrector write moves the
-  monitors. Nothing else in this file could distinguish a served model from a
+  monitors. Nothing else in this file could distinguish a simulated model from a
   well-formed echo.
 * **The harvest passed the stops its tree plants.** The imported limits hold
   each band as the export states it, so the build stops ``behaviour-invalid`` while

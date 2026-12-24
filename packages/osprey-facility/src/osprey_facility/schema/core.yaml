@@ -48,7 +48,7 @@ enums:
         description: Read; the engine computes an optics output such as a tune.
 
   scenario_clock_enum:
-    description: The clock a simulator instance serves its reads at.
+    description: The clock a simulator target serves its reads at.
     permissible_values:
       wall:
         description: >-
@@ -719,7 +719,7 @@ classes:
       The warning and alarm limits of a channel. A reading at or beyond a
       `warning` side is in MINOR alarm (LOW or HIGH), one at or beyond an
       `alarm` side in MAJOR alarm (LOLO or HIHI); any other reading is in no
-      alarm. A seed states at least one of the two.
+      alarm. A behaviour states at least one of the two.
     attributes:
       warning:
         range: Any
@@ -755,16 +755,16 @@ classes:
         description: The seconds between refills; above 0.
 
   TopoffLifetime:
-    description: A channel that reads the `lifetime_h` of another channel's `topoff` seed.
+    description: A channel that reads the `lifetime_h` of another channel's `topoff` behaviour.
     attributes:
       of:
         required: true
-        description: The address of the channel whose `topoff` seed's lifetime this channel reads.
+        description: The address of the channel whose `topoff` behaviour's lifetime this channel reads.
 
   Pulse:
     description: >-
       The channels a waveform channel's trace follows; the trace's shape is
-      fixed in code, not in the seed.
+      fixed in code, not in the behaviour.
     attributes:
       driver:
         required: true
@@ -776,7 +776,7 @@ classes:
   Stream:
     description: >-
       The posts of a waveform channel that is posted at a rate. Each post is a
-      monitor event of the channel at its held value, and a channel whose seed
+      monitor event of the channel at its held value, and a channel whose behaviour
       states `counts` counts them.
     attributes:
       rate_hz:
@@ -962,7 +962,7 @@ classes:
   Gate:
     description: >-
       Applies `gated` to a channel while any listed input reads its blocking
-      label; otherwise the channel behaves as its other seed keys say.
+      label; otherwise the channel behaves as its other behaviour keys say.
     attributes:
       inputs:
         range: GateInput
@@ -1517,7 +1517,7 @@ classes:
         range: Any
         description: >-
           `{<address>: {absolute: <sigma>} | {relative: <fraction>}}`, the
-          channel's noise while the scenario is active, in place of its seed's.
+          channel's noise while the scenario is active, in place of its behaviour's.
       still:
         range: Any
         description: >-
@@ -1528,7 +1528,7 @@ classes:
       clock:
         range: scenario_clock_enum
         description: >-
-          The clock a simulator instance reads its motion and stamps its posts
+          The clock a simulator target reads its motion and stamps its posts
           at while the scenario is active; absent means `wall`. A set holding
           one scenario that states `passes` serves the counted ticks, and
           every change of the active set counts from zero again.

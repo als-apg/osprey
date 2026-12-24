@@ -27,7 +27,14 @@ from osprey_connectors.v2.service import (
     tls_context,
 )
 
-__all__ = ["HttpReader", "HttpService", "PasswordLogin", "TokenLogin"]
+__all__ = [
+    "HttpReader",
+    "HttpService",
+    "NotFound",
+    "PasswordLogin",
+    "TokenLogin",
+    "authorization",
+]
 
 #: A reply is one record of the service's, or a list of them.
 _ReplyT = TypeVar("_ReplyT", bound=ForeignRecord | tuple[ForeignRecord, ...])
@@ -80,6 +87,14 @@ class HttpService(Record):
     ca_bundle: CaBundle | None = None
 
 
+class NotFound(Unavailable):
+    """The service says there is nothing at the address asked for, which is HTTP 404.
+
+    A wrong address reads the same, so only a reader that rules that out can take it
+    for "there is no such thing".
+    """
+
+
 class HttpReader:
     """Read a web service that answers JSON.
 
@@ -97,7 +112,7 @@ class HttpReader:
 
     def __init__(self, service: HttpService) -> None:
         self._url = service.url
-        self._headers = _authorization(service.auth)
+        self._headers = authorization(service.auth)
         self._tls = tls_context(service.ca_bundle)
 
     async def get(
@@ -156,6 +171,8 @@ class HttpReader:
         # No JSON starts with "<": a page with a success status is a proxy's login.
         if response.is_redirect or (response.is_success and body.lstrip().startswith(b"<")):
             return Unavailable(reason="answered with a login page, not data: a proxy is in front")
+        if response.status_code == 404:
+            return NotFound(reason="answered HTTP 404")
         if not response.is_success:
             return Unavailable(reason=f"answered HTTP {response.status_code}")
         try:
@@ -166,8 +183,12 @@ class HttpReader:
             return Unavailable(reason=f"malformed response: {where}: {first['msg']}")
 
 
-def _authorization(login: TokenLogin | PasswordLogin | None) -> dict[str, str]:
-    """The login as the header it is sent in."""
+def authorization(login: TokenLogin | PasswordLogin | None) -> dict[str, str]:
+    """The header that carries *login*, or none.
+
+    Raises:
+        ValueError: Its variable holds no usable secret.
+    """
     if login is None:
         return {}
     if isinstance(login, PasswordLogin):
