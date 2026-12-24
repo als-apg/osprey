@@ -377,9 +377,10 @@ add a channel to a record another layer states: the hand-kept
 setpoint, to a quantity an imported layer wires, and the build says nothing.
 Two layers that contradict each other still stop the build with
 ``layer-conflict``: one address stated with a different ``calibration``,
-``weight`` or ``also``, or ``inputs`` that start with different addresses,
-because the first input of a record is its setpoint. A layer that adds an
-input therefore restates the setpoint first and puts its own channel after it.
+``weight`` or ``also``, or ``inputs`` that start with different addresses.
+A layer that adds an input therefore restates the setpoint first, puts its own
+channel after it, and states which input is the record's ``setpoint``, as a
+record of several inputs has none it does not state.
 Where an imported layer wires ``inputs: [{address: QD:SP}]``, the hand-kept
 file adds a trim like this:
 
@@ -388,12 +389,13 @@ file adds a trim like this:
    - name: SR
      wiring:
        - element: QD
+         setpoint: QD:SP         # stays the quantity's own setpoint
          inputs:
            - address: QD:SP      # the record's setpoint, as the import states it
            - address: TRIM:SP    # the input this layer adds
 
 With ``TRIM:SP`` alone under ``inputs``, the build stops and names both
-addresses. The build does not notice a layer that still wires a channel another layer has
+addresses; without ``setpoint`` it warns with ``setpoint-unstated``. The build does not notice a layer that still wires a channel another layer has
 stopped wiring, as long as the channel record exists.
 A channel's behaviour (``simulation``, which ``simulation/behaviours.yaml`` states too) is joined
 per key: one layer may state ``follows`` and another the behaviour's values, and

@@ -82,12 +82,25 @@ def test_a_layer_adds_a_read_to_a_record_another_layer_states(tmp_path: Path) ->
 
 
 def test_a_layer_adds_an_input_after_the_setpoint_it_restates(tmp_path: Path) -> None:
+    hand = {"inputs": [SP, {"address": "TRIM:SP"}], "setpoint": "QD:SP"}
+    tree = _tree({"inputs": [SP]}, hand)
+
+    record, warnings = _built(tmp_path, tree)
+
+    assert _addresses(record, "inputs") == ["QD:SP", "TRIM:SP"]
+    assert record["setpoint"] == "QD:SP", "the quantity keeps its own setpoint"
+    assert warnings == []
+
+
+def test_a_layer_that_adds_an_input_and_states_no_setpoint_is_warned_of(tmp_path: Path) -> None:
+    """The joined record has several inputs: none is its setpoint unless a layer says so."""
     tree = _tree({"inputs": [SP]}, {"inputs": [SP, {"address": "TRIM:SP"}]})
 
     record, warnings = _built(tmp_path, tree)
 
     assert _addresses(record, "inputs") == ["QD:SP", "TRIM:SP"]
-    assert warnings == []
+    assert "setpoint" not in record
+    assert warnings == ["setpoint-unstated"]
 
 
 def test_two_layers_that_state_a_channel_alike_state_it_once(tmp_path: Path) -> None:
