@@ -1281,7 +1281,6 @@ def test_no_tray_and_no_admin_are_said() -> None:
     assert changes["admin_present"] is False
     assert changes["no_admin"] == words["no_admin"]
     assert changes["copy"]["who_can_change"] == words["who_can_change"]
-    assert "provisional" not in changes["copy"]
 
 
 def test_a_tray_and_an_admin_let_the_login_stage_and_send(tmp_path) -> None:

@@ -187,7 +187,6 @@ def test_page_fields_are_typed(tmp_path: Path) -> None:
     document["keys"]["approval.tools.<tool>"]["group"] = "Logbook"
     document["keys"]["hooks.timeout"]["secret"] = True
     document["page_sections"][0].update(
-        provisional=True,
         copy={
             "asks": "Asks me first",
             "intro": ["The write switch decides first.", "Approval is per action."],
@@ -200,14 +199,12 @@ def test_page_fields_are_typed(tmp_path: Path) -> None:
     assert reg.keys["control_system.writes"].secret is False
     assert reg.keys["control_system.writes"].group is None
     permissions, assistant = reg.sections
-    assert permissions.provisional is True
     assert permissions.copy["asks"] == "Asks me first"
     assert permissions.copy["intro"] == (
         "The write switch decides first.",
         "Approval is per action.",
     )
     assert permissions.copy["empty"]["exclusive"] == "every write refused"
-    assert assistant.provisional is False
     assert dict(assistant.copy) == {}
     with pytest.raises(TypeError):
         permissions.copy["asks"] = "x"  # type: ignore[index]
@@ -554,11 +551,6 @@ REFUSALS = [
         _set(["keys", "hooks.timeout", "group"], "Guards"),
         ["key 'hooks.timeout'", "group needs a label"],
         id="group-without-label",
-    ),
-    pytest.param(
-        _set(["page_sections"], [{"id": "permissions", "label": "P", "provisional": "yes"}]),
-        ["page section 'permissions'", "provisional must be true or false"],
-        id="provisional-not-a-bool",
     ),
     pytest.param(
         _set(["page_sections"], [{"id": "permissions", "label": "P", "copy": "Asks"}]),

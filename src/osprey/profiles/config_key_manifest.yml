@@ -5879,11 +5879,9 @@ admin_shows: incoming
 # requests are missing, the tray and review dialog, the drafted tag, the marks,
 # the request states and the pull request's title and section words. Looked up
 # by name; no entry names a config key, a file or a tool id. A sentence that
-# carries a count or a login is served as its parts. `provisional: true` until
-# the owner settles the words.
+# carries a count or a login is served as its parts.
 # ---------------------------------------------------------------------------
 change_copy:
-  provisional: true
   # The page's sentence for each refusal, by fault id.
   faults:
     not_proposable: This setting is not one you can ask to change here.
@@ -6025,16 +6023,14 @@ change_copy:
 # `copy` holds every sentence, value word and empty state the section prints,
 # looked up by name, so the page composes no words of its own. A map keyed by
 # a limits mode, a tool or a server holds one phrase per mode, tool or server.
-# `provisional: true` until the owner settles the words. A section's
-# `first_screen` copy holds the words of its first-screen row's value; the
-# `first-screen` section is the first screen itself, the page every detail's
-# back button returns to and the command palette groups its answers under,
-# both by the section's label; it is not a row of it.
+# A section's `first_screen` copy holds the words of its first-screen row's
+# value; the `first-screen` section is the first screen itself, the page every
+# detail's back button returns to and the command palette groups its answers
+# under, both by the section's label; it is not a row of it.
 # ---------------------------------------------------------------------------
 page_sections:
   - id: first-screen
     label: Settings
-    provisional: true
     copy:
       search_placeholder: Find a channel, permission, helper, skill or heading
       nothing_matches: Nothing matches.
@@ -6100,7 +6096,6 @@ page_sections:
         unsaved: You have an unsaved change to this text. Discard it?
   - id: assistant
     label: Assistant
-    provisional: true
     copy:
       # The "?" beside a title: one short sentence on what the section, tab or
       # group holds and what changing it does.
@@ -6750,7 +6745,6 @@ page_sections:
         value: instructions, helpers, skills
   - id: channel-limits
     label: Channel limits
-    provisional: true
     copy:
       help: The range and step each channel may be written within; changing one changes which writes are checked or refused.
       # The first-screen value and the table's footer when the limits table is
@@ -6775,7 +6769,6 @@ page_sections:
       unknown_channel: unknown channel
   - id: permissions
     label: Permissions
-    provisional: true
     copy:
       help: Which actions wait for your approval before they run; changing one decides whether you are asked first, or whether it runs at all.
       asks: Asks me first
@@ -6823,7 +6816,6 @@ page_sections:
         many: actions ask you first
   - id: checks
     label: Checks
-    provisional: true
     copy:
       help: The checks every write passes before it reaches the machine; turning one off lets writes through unchecked.
       intro:
@@ -6906,7 +6898,6 @@ page_sections:
         "off": "off"
   - id: notes
     label: Notes
-    provisional: true
     copy:
       help: Your own notes, read at the start of each session; they change no check or limit.
       intro: yours, read at session start
@@ -6931,7 +6922,6 @@ page_sections:
   # The login's own requests: shown to every login.
   - id: requests
     label: Your change requests
-    provisional: true
     copy:
       help: The changes you asked for, and where each one stands.
       # The row's value: a count per request state, joined in this order.
@@ -6944,7 +6934,6 @@ page_sections:
   # The requests waiting for the admin: shown to the admin login only.
   - id: incoming
     label: Incoming change requests
-    provisional: true
     copy:
       help: The change requests waiting for you to accept or decline.
       # The row's value: the waiting count, then how many of them loosen, and
