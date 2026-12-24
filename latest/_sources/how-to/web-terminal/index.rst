@@ -64,7 +64,8 @@ without ever leaving the page.
       :link-type: doc
       :shadow: md
 
-      Control-room screens and archived history in a tab, which the agent
+      Control-room screens, converted Phoebus displays among them, and
+      archived history in a tab, which the agent
       opens, arranges and builds with you — and a shared screen library.
 
    .. grid-item-card:: Multi-user

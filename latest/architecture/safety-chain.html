@@ -388,7 +388,6 @@
 
 
 
-
 <li class="toctree-l1"><a class="reference internal" href="retrieval-paths.html">Retrieval Paths</a></li>
 <li class="toctree-l1"><a class="reference internal" href="mcp-servers.html">MCP Servers</a></li>
 <li class="toctree-l1"><a class="reference internal" href="python-executor.html">Python Executor</a></li>
@@ -477,10 +476,7 @@ machine through the connector — a single channel write, Python the agent wrote
 the executor runs, a Bluesky plan, a notebook cell, and a panel write — and each has gates of
 its own below the checks. Three of them can be driven by a person, from the BLUESKY panel, a
 Jupyter cell or a screen of a panel that writes, and a person’s action goes through none of the
-checks. All six end at the same connector and leave the same audit record. A deployment that
-enables the <code class="docutils literal notranslate"><span class="pre">phoebus</span></code> server and sets <code class="docutils literal notranslate"><span class="pre">phoebus.agent_access:</span> <span class="pre">read_write</span></code> has one more:
-<code class="docutils literal notranslate"><span class="pre">phoebus_drive</span></code> passes the checks and then the Phoebus product writes the value through its
-own connections, not through the connector — see <a class="reference internal" href="#architecture-safety-chain-phoebus-drive"><span class="std std-ref">A Phoebus drive</span></a>.</p>
+checks. All six end at the same connector and leave the same audit record.</p>
 <p>A deployment that runs an application has one more, whose writes meet the same chain and
 connector — see <a class="reference internal" href="../how-to/apps/index.html"><span class="doc">Build Your Own OSPREY Apps</span></a>.</p>
 <p>A write also carries a name — whose write it is. A machine’s write switch is one login’s,
@@ -489,7 +485,7 @@ this page, says where the name comes from and what it does not cover.</p>
 <div class="osprey-diagram">
 <svg viewBox="0 0 1692 1079" role="img" aria-labelledby="safety-chain-title safety-chain-desc">
   <title id="safety-chain-title">Six ways to change something on the machine through the connector, and what stands in the way of each</title>
-  <desc id="safety-chain-desc">The deployment's settings — which control target each login is on, the login's tier, and that login's write switch for each target, one record per login — are read by the gates. An operator asks the OSPREY agent in plain language; every tool call that could write then passes the checks: may this login write to this target (tier, owner, and the switch's position: off, asked or allowed), and does a human approve — at asked the operator answers the terminal prompt, at allowed the write runs without one; a channel write also passes a limits check on the way, which the other tools do not. Once approved, the call reaches its server: a channel write goes to the control-system server, which checks the limits once more; a Python run has its code read before it runs and then runs in its own guarded process, holding the machine's lock while it runs; a pyAML tool — one of pyAML's tuning routines, code OSPREY ships rather than code the agent wrote — runs on the Python server too: its prompt lists every setpoint the call steps, and it runs as a guarded run, holding the machine's lock, and its result lists each setpoint it moved with its value before the call; a run that stops leaves the machine as the tool left it, and its result names the setpoints the tool wrote back; queueing a plan reaches the Bluesky queue, which the operator can also drive from the panel without those checks, which needs a launch token to start or to take work while running, and where a start is bound to the queue the approver looked at and is refused if that queue changed; before and during a run every channel the plan declares must answer first, each write is checked as it happens, and the name on the queued item rides into the plan's task so each of its writes is judged against that person's tier and switch; a Jupyter cell is run by the operator directly, and its kernel re-reads the settings before every cell; a cell may not load a control-system client library, for reads as for writes, and reads and writes through osprey.runtime instead. A click on a CANOPY screen skips the checks too: at asked the panel asks for a confirm on every run and the write carries it, at allowed there is no dialog; its data process's session is bound to one target, a new target starts a new process, and each write is judged by the same verdict, held while any live session of the terminal is flagged. All six end at the connector, which asks the write verdict on every put — read-only run, tier, session hold, target, owner, record, switch, launch pin, first refusal wins — and every refusal ends in an osprey-refusal trailer naming its reason; a run started with writes held off is told to run again. The connector then checks the value against the limits where limits checking is on, sends the value, and, where the channel's policy asks for it, waits for the machine and reads the channel back. A Phoebus drive, possible only where a deployment enables the phoebus server and sets phoebus.agent_access to read_write, is not drawn: it passes the write verdict and the approval prompt, and the Phoebus product then writes the value through its own connections rather than through the connector, so the connector's verdict, its limits and its read-back do not apply to it. A request is named at two doors only, in the X-Osprey-Owner header: the terminal's proxy, and the sidecar's own login gate, each taking the name from the credential that got the request in rather than from what the request claimed. A job the agent fires leaves through the terminal's panel proxy, the one place that holds the dispatcher's key: it adds the key, stamps the same name, and the job's own writes re-enter at the top of the picture as tool calls. Three gaps are documented rather than closed: a plan added straight to the queue from inside a container, under any name it claims or none, a tier allowed a shell reaching the panel's dispatcher address, and a direct login at the panel's own address, which names nobody. The approval prompt attributes a write to a person and does not contain code already running in the container; the terminal's server and the dispatch worker keep their credentials out of that code's reach, so it cannot answer the prompt in the operator's name. A name that arrived by a door OSPREY does not mint at is unvouched, and it binds all the same, so the plan is judged against whoever it names. A plan nobody is named on writes nothing; an external-worker lane runs on the facility's own RunEngine and devices, outside the tier and the switch, where the name on an item is attribution.</desc>
+  <desc id="safety-chain-desc">The deployment's settings — which control target each login is on, the login's tier, and that login's write switch for each target, one record per login — are read by the gates. An operator asks the OSPREY agent in plain language; every tool call that could write then passes the checks: may this login write to this target (tier, owner, and the switch's position: off, asked or allowed), and does a human approve — at asked the operator answers the terminal prompt, at allowed the write runs without one; a channel write also passes a limits check on the way, which the other tools do not. Once approved, the call reaches its server: a channel write goes to the control-system server, which checks the limits once more; a Python run has its code read before it runs and then runs in its own guarded process, holding the machine's lock while it runs; a pyAML tool — one of pyAML's tuning routines, code OSPREY ships rather than code the agent wrote — runs on the Python server too: its prompt lists every setpoint the call steps, and it runs as a guarded run, holding the machine's lock, and its result lists each setpoint it moved with its value before the call; a run that stops leaves the machine as the tool left it, and its result names the setpoints the tool wrote back; queueing a plan reaches the Bluesky queue, which the operator can also drive from the panel without those checks, which needs a launch token to start or to take work while running, and where a start is bound to the queue the approver looked at and is refused if that queue changed; before and during a run every channel the plan declares must answer first, each write is checked as it happens, and the name on the queued item rides into the plan's task so each of its writes is judged against that person's tier and switch; a Jupyter cell is run by the operator directly, and its kernel re-reads the settings before every cell; a cell may not load a control-system client library, for reads as for writes, and reads and writes through osprey.runtime instead. A click on a CANOPY screen skips the checks too: at asked the panel asks for a confirm on every run and the write carries it, at allowed there is no dialog; its data process's session is bound to one target, a new target starts a new process, and each write is judged by the same verdict, held while any live session of the terminal is flagged. All six end at the connector, which asks the write verdict on every put — read-only run, tier, session hold, target, owner, record, switch, launch pin, first refusal wins — and every refusal ends in an osprey-refusal trailer naming its reason; a run started with writes held off is told to run again. The connector then checks the value against the limits where limits checking is on, sends the value, and, where the channel's policy asks for it, waits for the machine and reads the channel back. A request is named at two doors only, in the X-Osprey-Owner header: the terminal's proxy, and the sidecar's own login gate, each taking the name from the credential that got the request in rather than from what the request claimed. A job the agent fires leaves through the terminal's panel proxy, the one place that holds the dispatcher's key: it adds the key, stamps the same name, and the job's own writes re-enter at the top of the picture as tool calls. Three gaps are documented rather than closed: a plan added straight to the queue from inside a container, under any name it claims or none, a tier allowed a shell reaching the panel's dispatcher address, and a direct login at the panel's own address, which names nobody. The approval prompt attributes a write to a person and does not contain code already running in the container; the terminal's server and the dispatch worker keep their credentials out of that code's reach, so it cannot answer the prompt in the operator's name. A name that arrived by a door OSPREY does not mint at is unvouched, and it binds all the same, so the plan is judged against whoever it names. A plan nobody is named on writes nothing; an external-worker lane runs on the facility's own RunEngine and devices, outside the tier and the switch, where the name on an item is attribution.</desc>
   <defs>
     <marker id="safety-chain-arr" viewBox="0 0 8 6" refX="7" refY="3" markerWidth="8" markerHeight="6" orient="auto-start-reverse">
       <polygon points="0,0 8,3 0,6" style="fill: var(--od-muted)"/>
@@ -764,13 +760,13 @@ this page, says where the name comes from and what it does not cover.</p>
 </section>
 <section id="the-checks">
 <h1>The checks<a class="headerlink" href="#the-checks" title="Link to this heading">#</a></h1>
-<p>They run in this order; a channel write meets all three; a Python run, a plan and a Phoebus
-drive meet the first and the last:</p>
+<p>They run in this order; a channel write meets all three; a Python run and a plan meet the
+first and the last:</p>
 <ol class="arabic">
 <li><p><strong>May this login write to this target?</strong> (<code class="docutils literal notranslate"><span class="pre">osprey_writes_check</span></code>) — the write
 verdict: the login’s tier, then the owner, then that login’s write switch for the target the
-login is on (<a class="reference internal" href="../reference/contracts/connectors.html#write-safety-config"><span class="std std-ref">Who May Write</span></a>). It applies to channel writes, Phoebus
-drives, read-write Python runs, and queueing or starting a plan. On a <code class="docutils literal notranslate"><span class="pre">never</span></code> tier the
+login is on (<a class="reference internal" href="../reference/contracts/connectors.html#write-safety-config"><span class="std std-ref">Who May Write</span></a>). It applies to channel writes, read-write Python
+runs, and queueing or starting a plan. On a <code class="docutils literal notranslate"><span class="pre">never</span></code> tier the
 build denies those tools outright rather than refusing them call by call, and a Python run
 is always asked. Stopping a plan is never refused.</p></li>
 <li><p><strong>Is the value within limits?</strong> (<code class="docutils literal notranslate"><span class="pre">osprey_limits</span></code>) — checks a channel write against the
@@ -787,10 +783,9 @@ for a tool their tier serves other than a governed write or <code class="docutil
 needs approval, the exact code is saved as an <strong>Approval preview</strong> notebook in the
 artifact gallery and linked from the prompt, so the operator can read what is about to run.
 The approval is the terminal prompt; the preview only shows the code.</p>
-<p><strong>What a prompt guarantees (stage 1).</strong> A governed write, and a Phoebus drive where its
-policy asks, go ahead only on the record the hook left for that call; a call the hook
-never saw is refused by the server that
-would carry it out. That is all it claims: the record is checked on the agent’s own host,
+<p><strong>What a prompt guarantees (stage 1).</strong> A governed write goes ahead only on the record the
+hook left for that call; a call the hook never saw is refused by the server that would
+carry it out. That is all it claims: the record is checked on the agent’s own host,
 by processes of the agent’s own user, so it binds every tool path and does not contain code
 already running there (see <a class="reference internal" href="#architecture-safety-chain-residual"><span class="std std-ref">What the switch does not close</span></a>). Python code that names the store holding the machine’s switch is asked
 in every position and refused where nothing can ask, as in a dispatch run. The executor
@@ -969,7 +964,7 @@ capped in time and cost. Every write or edit it attempts is refused and recorded
 safe, so no record or screen says so: a clear verdict is logged and not shown. An unavailable
 watchdog raises no dialog and no hold, and the terminal shows it as unavailable.</p>
 <p><strong>The hold.</strong> A flag holds the writes of the agent in that session, by every route the agent
-has: write tools, executed scripts, plans queued through its tools, <code class="docutils literal notranslate"><span class="pre">phoebus_drive</span></code>. Each
+has: write tools, executed scripts and plans queued through its tools. Each
 flag stays open until an operator answers it, whether or not anyone is attached; a reload or
 a reattach brings the dialog back. The hold is one more reason to refuse, and it loosens
 nothing: every other gate on this page still applies once it is gone. Stopping a plan, and
@@ -1420,33 +1415,6 @@ this page holds whatever it answers.</p>
   <text class="ts" x="910" y="84" text-anchor="middle">what was found and whether the code ran, not why</text>
 </svg>
 </div>
-</section>
-<section id="a-phoebus-drive">
-<span id="architecture-safety-chain-phoebus-drive"></span><h1>A Phoebus drive<a class="headerlink" href="#a-phoebus-drive" title="Link to this heading">#</a></h1>
-<p>With the <code class="docutils literal notranslate"><span class="pre">phoebus</span></code> server enabled and <code class="docutils literal notranslate"><span class="pre">phoebus.agent_access:</span> <span class="pre">read_write</span></code> set (both off
-unless a deployment switches them on), <code class="docutils literal notranslate"><span class="pre">phoebus_drive</span></code> clicks a control or types a value into
-a widget of a display open in a running Phoebus product. Under the default, <code class="docutils literal notranslate"><span class="pre">read</span></code>, the agent
-is not offered the tool and the server refuses a call to it. The call passes the write verdict
-and the approval prompt, like the other tool paths, and is refused while the control target is
-switched away from the deployment’s default target, because the Phoebus product stays connected to
-the default target. The switch is judged once, when the call passes the verdict.
-<code class="docutils literal notranslate"><span class="pre">phoebus.agent_access</span></code> is all or nothing, because a panel runs whatever its widgets are wired
-to; finer control belongs to the EPICS gateway or access security the Phoebus product connects
-through.</p>
-<p>Below the checks, OSPREY does not write the value. The Phoebus agent bridge performs the drive
-inside the Phoebus process, and the product writes through its own channel connections in both
-modes: synthetic, the default, fires the widget’s GUI event so the display’s own confirm
-dialogs, enable rules and scripts run; semantic writes a typed value straight to the widget’s
-channel. So none of <a class="reference internal" href="#architecture-safety-chain-shared"><span class="std std-ref">what every path shares</span></a> reaches
-the value: the limits check does not see it, neither at the <code class="docutils literal notranslate"><span class="pre">osprey_limits</span></code> hook nor at a
-connector; no connector asks the verdict at write time; and nothing reads the channel back.</p>
-<p>The audit trail records the call as it records any tool call: one entry naming
-<code class="docutils literal notranslate"><span class="pre">phoebus_drive</span></code>, who called it, the posture in force and the decision. The tool call’s
-own entry in the agent record carries the widget, verb, mode and value the call was given
-and the bridge’s answer. Neither names the channel written, because the bridge decides
-which channel a widget writes. See
-<a class="reference internal" href="../how-to/control-systems/phoebus-bridge.html"><span class="doc">Connect the Agent to Phoebus Displays</span></a> for the configuration and for the displays a
-drive is fit for.</p>
 </section>
 <section id="whose-write-is-it">
 <span id="architecture-safety-chain-owner"></span><h1>Whose write is it<a class="headerlink" href="#whose-write-is-it" title="Link to this heading">#</a></h1>

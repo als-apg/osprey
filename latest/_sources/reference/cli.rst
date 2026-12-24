@@ -197,7 +197,10 @@ output. Retired write keys are rewritten to the tier key
 ``control_system.writes`` in every layer (:ref:`write-safety-upgrade`), and
 retired per-tool policies for switch-governed tools are removed. The retired
 scaffold gallery write switch is deleted from every file, and the output names
-each file. Prints a diff to review and commit.
+each file. So are the keys of the removed Phoebus bridge: the ``phoebus:``
+section, the bridge's server entry, a server declared with ``extends: phoebus``
+and an ``approval.tools`` policy for a ``phoebus_*`` tool. Prints a diff to
+review and commit.
 
 A repository at a retired layout is moved to the current one (``git mv`` where
 tracked), and the lines that name a moved path are rewritten. What stays with

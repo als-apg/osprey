@@ -659,7 +659,10 @@ output. Retired write keys are rewritten to the tier key
 <code class="docutils literal notranslate"><span class="pre">control_system.writes</span></code> in every layer (<a class="reference internal" href="contracts/connectors.html#write-safety-upgrade"><span class="std std-ref">Upgrading from a deployment-wide write flag</span></a>), and
 retired per-tool policies for switch-governed tools are removed. The retired
 scaffold gallery write switch is deleted from every file, and the output names
-each file. Prints a diff to review and commit.</p>
+each file. So are the keys of the removed Phoebus bridge: the <code class="docutils literal notranslate"><span class="pre">phoebus:</span></code>
+section, the bridge’s server entry, a server declared with <code class="docutils literal notranslate"><span class="pre">extends:</span> <span class="pre">phoebus</span></code>
+and an <code class="docutils literal notranslate"><span class="pre">approval.tools</span></code> policy for a <code class="docutils literal notranslate"><span class="pre">phoebus_*</span></code> tool. Prints a diff to
+review and commit.</p>
 <p>A repository at a retired layout is moved to the current one (<code class="docutils literal notranslate"><span class="pre">git</span> <span class="pre">mv</span></code> where
 tracked), and the lines that name a moved path are rewritten. What stays with
 you is printed under “Left for you to do by hand”; that includes the commands

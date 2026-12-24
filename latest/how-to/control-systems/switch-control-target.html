@@ -61,7 +61,7 @@
     <link rel="icon" href="../../_static/logo.svg"/>
     <link rel="index" title="Index" href="../../genindex.html" />
     <link rel="search" title="Search" href="../../search.html" />
-    <link rel="next" title="Connect the Agent to Phoebus Displays" href="phoebus-bridge.html" />
+    <link rel="next" title="Review the Agent’s Code" href="code-review.html" />
     <link rel="prev" title="Use an Engine Package" href="engine-packages.html" />
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="docsearch:language" content="en"/>
@@ -440,7 +440,6 @@
 </ul>
 </details></li>
 <li class="toctree-l2 current active"><a class="current reference internal" href="#">Switch the Control Target at Run Time</a></li>
-<li class="toctree-l2"><a class="reference internal" href="phoebus-bridge.html">Connect the Agent to Phoebus Displays</a></li>
 <li class="toctree-l2"><a class="reference internal" href="code-review.html">Review the Agent’s Code</a></li>
 </ul>
 </details></li>
@@ -856,8 +855,8 @@ the login opens, not on a timer.</p></li>
 <li><p>A read-only run is refused the start, like any switch. Whether a run is
 read-only is decided when it starts, not by the build, so <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code>
 cannot warn you about it.</p></li>
-<li><p>Home is still the default target, and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">health</span></code>, Phoebus and the
-first plan lane stay pinned to it.</p></li>
+<li><p>Home is still the default target, and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">health</span></code> and the first plan
+lane stay pinned to it.</p></li>
 </ul>
 </section>
 <section id="a-login-s-own-targets">
@@ -885,7 +884,7 @@ your list, a refused start leaves the login on the default, as it would
 without a list. With no control target, channel reads and writes are refused
 as <code class="docutils literal notranslate"><span class="pre">no_control_target</span></code>, and the message names the start’s own refusal.
 Scripts and notebooks raise <code class="docutils literal notranslate"><span class="pre">NoControlTargetError</span></code> with the same words.
-Phoebus, health and the plan lanes refuse in the same words. The chip reads
+Health and the plan lanes refuse in the same words. The chip reads
 <em>No control target</em>, and the agent’s control-context block reads
 <code class="docutils literal notranslate"><span class="pre">target:</span> <span class="pre">none</span></code> with the start’s line and a <code class="docutils literal notranslate"><span class="pre">targets:</span></code> line under it.</p></li>
 <li><p>The same holds wherever a login reaches a machine without a channel call:
@@ -894,9 +893,9 @@ and application backends answer for no target rather than for the default.
 The channel directory and application backends learn this from the login’s
 record, so in the moment between the login starting and its record first
 being written they still answer for the default.</p></li>
-<li><p>Phoebus and health read only the default target, whatever target the login
-is on. If your list leaves the default out, they refuse as
-<code class="docutils literal notranslate"><span class="pre">no_control_target</span></code> even while the login is on one of its own targets.</p></li>
+<li><p>Health reads only the default target, whatever target the login is on. If
+your list leaves the default out, it refuses as <code class="docutils literal notranslate"><span class="pre">no_control_target</span></code> even
+while the login is on one of its own targets.</p></li>
 <li><p>A read-only run is refused the start, like any switch. So in a read-only run,
 a login whose list leaves the default out never gets a control target.</p></li>
 <li><p>While the login has no control target, its start is asked again every 30
@@ -1278,15 +1277,10 @@ script’s writes refuse rather than being redirected. A notebook cell refuses
 the same way and says to re-run the cell, because a kernel re-reads the
 target before every cell (<a class="reference internal" href="../web-terminal/notebooks.html"><span class="doc">Notebooks</span></a>).</p></li>
 </ul>
-<p>Finally, two surfaces stay deliberately pinned to the deployment’s default target while
-a login is on another target. They say so rather than following along:</p>
-<ul class="simple">
-<li><p>Driving a Phoebus widget is refused.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">health</span></code> keeps reporting against the default target, with an added line
-naming the targets.</p></li>
-</ul>
-<p>Both talk to the deployment’s own configured stack, which a target switch does not
-move.</p>
+<p>Finally, <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">health</span></code> stays deliberately pinned to the deployment’s default target
+while a login is on another target. It says so rather than following along: it keeps
+reporting against the default target, with an added line naming the targets. It talks
+to the deployment’s own configured stack, which a target switch does not move.</p>
 </section>
 <section id="failures-name-the-target-they-happened-on">
 <h2>Failures name the target they happened on<a class="headerlink" href="#failures-name-the-target-they-happened-on" title="Link to this heading">#</a></h2>
@@ -1523,11 +1517,11 @@ the target stamp pins them to.</p></li>
       </div>
     </a>
     <a class="right-next"
-       href="phoebus-bridge.html"
+       href="code-review.html"
        title="next page">
       <div class="prev-next-info">
         <p class="prev-next-subtitle">next</p>
-        <p class="prev-next-title">Connect the Agent to Phoebus Displays</p>
+        <p class="prev-next-title">Review the Agent’s Code</p>
       </div>
       <i class="fa-solid fa-angle-right"></i>
     </a>

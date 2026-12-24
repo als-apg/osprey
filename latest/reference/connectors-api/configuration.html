@@ -1051,9 +1051,8 @@ repository; <code class="docutils literal notranslate"><span class="pre">None</s
 CLI’s root group does before it knows which repository a verb is about.</p>
 <p>This is the env → environ passthrough the framework depends on: it
 feeds the <code class="docutils literal notranslate"><span class="pre">${VAR}</span></code> references Claude Code expands in <code class="docutils literal notranslate"><span class="pre">.mcp.json</span></code> at MCP
-server launch time (<code class="docutils literal notranslate"><span class="pre">EPICS_CA_ADDR_LIST</span></code>, <code class="docutils literal notranslate"><span class="pre">PHOEBUS_BRIDGE_URL</span></code>,
-<code class="docutils literal notranslate"><span class="pre">BLUESKY_*</span></code>), and it makes the chain the source of truth for API keys over
-a stale shell export. Every key in the files is passed through, not a
+server launch time (<code class="docutils literal notranslate"><span class="pre">EPICS_CA_ADDR_LIST</span></code>, <code class="docutils literal notranslate"><span class="pre">BLUESKY_*</span></code>), and it makes the
+chain the source of truth for API keys over a stale shell export. Every key in the files is passed through, not a
 declared subset — narrowing it would drop Channel Access addressing with no
 error. The one exception is the shell-only launch variables
 (<code class="xref py py-func docutils literal notranslate"><span class="pre">_is_shell_only_env_var()</span></code>): <a class="reference internal" href="#osprey_connectors.config.apply_env_chain" title="osprey_connectors.config.apply_env_chain"><code class="xref py py-func docutils literal notranslate"><span class="pre">apply_env_chain()</span></code></a> leaves them as the

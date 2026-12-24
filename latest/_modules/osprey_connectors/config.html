@@ -992,9 +992,8 @@
 
 <span class="sd">    This is the env → environ passthrough the framework depends on: it</span>
 <span class="sd">    feeds the ``${VAR}`` references Claude Code expands in ``.mcp.json`` at MCP</span>
-<span class="sd">    server launch time (``EPICS_CA_ADDR_LIST``, ``PHOEBUS_BRIDGE_URL``,</span>
-<span class="sd">    ``BLUESKY_*``), and it makes the chain the source of truth for API keys over</span>
-<span class="sd">    a stale shell export. Every key in the files is passed through, not a</span>
+<span class="sd">    server launch time (``EPICS_CA_ADDR_LIST``, ``BLUESKY_*``), and it makes the</span>
+<span class="sd">    chain the source of truth for API keys over a stale shell export. Every key in the files is passed through, not a</span>
 <span class="sd">    declared subset — narrowing it would drop Channel Access addressing with no</span>
 <span class="sd">    error. The one exception is the shell-only launch variables</span>
 <span class="sd">    (:func:`_is_shell_only_env_var`): :func:`apply_env_chain` leaves them as the</span>

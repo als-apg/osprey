@@ -506,10 +506,8 @@ links from an answer to a
 logbook entry (<code class="docutils literal notranslate"><span class="pre">ariel.entry_url_template</span></code>), the login the agent’s SQL tool
 uses on a logbook database you run yourself (<code class="docutils literal notranslate"><span class="pre">ariel.database.readonly_uri</span></code>),
 how much of each logbook entry the agent reads (<code class="docutils literal notranslate"><span class="pre">ariel.entry_text</span></code>), whether
-the agent shows its thinking (<code class="docutils literal notranslate"><span class="pre">claude_code.thinking.display</span></code>), the Phoebus
-display bridge
-(<code class="docutils literal notranslate"><span class="pre">phoebus:</span></code>), where channel records, alarms and put history come from
-(<code class="docutils literal notranslate"><span class="pre">channel_directory:</span></code>), and the deployment keys that decide which container image each
+the agent shows its thinking (<code class="docutils literal notranslate"><span class="pre">claude_code.thinking.display</span></code>), where channel
+records, alarms and put history come from (<code class="docutils literal notranslate"><span class="pre">channel_directory:</span></code>), and the deployment keys that decide which container image each
 service runs and how <code class="docutils literal notranslate"><span class="pre">${VAR}</span></code> placeholders in the compose files are filled
 in. Settings that only
 ever arrive from the environment are in <a class="reference internal" href="environment-variables.html"><span class="doc">Environment Variables</span></a>. A closing
@@ -1613,76 +1611,6 @@ agent CLI to 2.1.228 or later under <code class="docutils literal notranslate"><
 <p>The key changes only how thinking is shown. Whether the model thinks, and how
 much, is unchanged.</p>
 </section>
-<section id="phoebus-the-phoebus-display-bridge">
-<span id="config-phoebus"></span><h2><code class="docutils literal notranslate"><span class="pre">phoebus:</span></code> — the Phoebus display bridge<a class="headerlink" href="#phoebus-the-phoebus-display-bridge" title="Link to this heading">#</a></h2>
-<p>These keys configure the <code class="docutils literal notranslate"><span class="pre">phoebus</span></code> MCP server, which is off until
-<code class="docutils literal notranslate"><span class="pre">claude_code.servers.phoebus.enabled</span></code> is <code class="docutils literal notranslate"><span class="pre">true</span></code>; setting it up is covered in
-<a class="reference internal" href="../../how-to/control-systems/phoebus-bridge.html"><span class="doc">Connect the Agent to Phoebus Displays</span></a>.</p>
-<div class="pst-scrollable-table-container"><table class="table">
-<colgroup>
-<col style="width: 30.0%" />
-<col style="width: 70.0%" />
-</colgroup>
-<thead>
-<tr class="row-odd"><th class="head"><p>Key</p></th>
-<th class="head"><p>What it does</p></th>
-</tr>
-</thead>
-<tbody>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">phoebus.host</span></code></p></td>
-<td><p>Host of the Phoebus agent bridge. Default <code class="docutils literal notranslate"><span class="pre">127.0.0.1</span></code>.</p></td>
-</tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">phoebus.port</span></code></p></td>
-<td><p>Port of the agent bridge. Default <code class="docutils literal notranslate"><span class="pre">7979</span></code>; it must match the bridge’s
-own port.</p></td>
-</tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">phoebus.panels</span></code></p></td>
-<td><p>Panel name to <code class="docutils literal notranslate"><span class="pre">.bob</span></code> path, one dotted line per display. A relative
-path resolves against the directory of <code class="docutils literal notranslate"><span class="pre">config.yml</span></code>. A parameterised
-display is written in the long form instead:
-<code class="docutils literal notranslate"><span class="pre">phoebus.panels.&lt;name&gt;.file</span></code> is the path and
-<code class="docutils literal notranslate"><span class="pre">phoebus.panels.&lt;name&gt;.macros</span></code> the list of macro names
-<code class="docutils literal notranslate"><span class="pre">phoebus_open_panel</span></code> may pass to it. A panel that lists none, and
-every panel in the short form, takes no macros.</p></td>
-</tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">phoebus.require_handle</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">true</span></code> refuses the implicit <code class="docutils literal notranslate"><span class="pre">&quot;active&quot;</span></code> display, so callers pass a
-handle or a display name. A multi-user web-terminal deployment stamps
-<code class="docutils literal notranslate"><span class="pre">PHOEBUS_REQUIRE_HANDLE=1</span></code> on every terminal whose project runs a
-Phoebus server. Elsewhere the default is <code class="docutils literal notranslate"><span class="pre">false</span></code>, turned on with
-<code class="docutils literal notranslate"><span class="pre">true</span></code> or <code class="docutils literal notranslate"><span class="pre">PHOEBUS_REQUIRE_HANDLE=1</span></code>. <code class="docutils literal notranslate"><span class="pre">false</span></code> keeps <code class="docutils literal notranslate"><span class="pre">&quot;active&quot;</span></code>
-in a multi-user deployment too.</p></td>
-</tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">phoebus.agent_access</span></code></p></td>
-<td><p>What the agent may do through the Phoebus bridge. <code class="docutils literal notranslate"><span class="pre">read</span></code> (default)
-offers the reading tools only: <code class="docutils literal notranslate"><span class="pre">phoebus_drive</span></code> is left out of the
-agent’s tool list and permissions, and the server refuses a drive.
-<code class="docutils literal notranslate"><span class="pre">read_write</span></code> offers <code class="docutils literal notranslate"><span class="pre">phoebus_drive</span></code>, which still asks for approval
-and still stops where the write verdict refuses
-(<a class="reference internal" href="../contracts/connectors.html#write-safety-config"><span class="std std-ref">Who May Write</span></a>).
-Any other value is refused by name. The switch is all or nothing: a
-panel runs whatever its widgets are wired to, so finer control belongs
-to the EPICS gateway or access security the Phoebus product connects
-through.</p></td>
-</tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">phoebus.archiver_url</span></code></p></td>
-<td><p>The archiver bound into generated Data Browser plots. Unset, plots show
-live values only.</p></td>
-</tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">phoebus.plot_dir</span></code></p></td>
-<td><p>Where Data Browser <code class="docutils literal notranslate"><span class="pre">.plt</span></code> files are written. Default <code class="docutils literal notranslate"><span class="pre">plots/</span></code> under
-<code class="docutils literal notranslate"><span class="pre">agent_data.base_dir</span></code>.</p></td>
-</tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">phoebus.snapshot_dir</span></code></p></td>
-<td><p>Where PNG snapshots are written. Default <code class="docutils literal notranslate"><span class="pre">screenshots/</span></code> under
-<code class="docutils literal notranslate"><span class="pre">agent_data.base_dir</span></code>.</p></td>
-</tr>
-</tbody>
-</table>
-</div>
-<p><code class="docutils literal notranslate"><span class="pre">PHOEBUS_BRIDGE_URL</span></code>, <code class="docutils literal notranslate"><span class="pre">PHOEBUS_REQUIRE_HANDLE</span></code> and <code class="docutils literal notranslate"><span class="pre">PHOEBUS_ARCHIVER_URL</span></code>
-outrank their keys; see <a class="reference internal" href="environment-variables.html"><span class="doc">Environment Variables</span></a>.</p>
-</section>
 <section id="channel-directory-channel-records-alarms-and-put-history">
 <span id="config-channel-directory"></span><h2><code class="docutils literal notranslate"><span class="pre">channel_directory:</span></code> — channel records, alarms and put history<a class="headerlink" href="#channel-directory-channel-records-alarms-and-put-history" title="Link to this heading">#</a></h2>
 <p>This section names the services behind the channel directory: the control
@@ -2394,7 +2322,6 @@ field reference.</p>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#ariel-database-readonly-uri-the-sql-tool-s-login-on-your-own-database"><code class="docutils literal notranslate"><span class="pre">ariel.database.readonly_uri</span></code> — the SQL tool’s login on your own database</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#ariel-entry-text-how-much-of-each-entry-the-agent-reads"><code class="docutils literal notranslate"><span class="pre">ariel.entry_text:</span></code> — how much of each entry the agent reads</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#claude-code-thinking-display-whether-the-agent-shows-its-thinking"><code class="docutils literal notranslate"><span class="pre">claude_code.thinking.display</span></code> — whether the agent shows its thinking</a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#phoebus-the-phoebus-display-bridge"><code class="docutils literal notranslate"><span class="pre">phoebus:</span></code> — the Phoebus display bridge</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#channel-directory-channel-records-alarms-and-put-history"><code class="docutils literal notranslate"><span class="pre">channel_directory:</span></code> — channel records, alarms and put history</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#screen-capture-where-screenshots-are-written"><code class="docutils literal notranslate"><span class="pre">screen_capture:</span></code> — where screenshots are written</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#deployment-service-images-and-var-interpolation">Deployment — service images and <code class="docutils literal notranslate"><span class="pre">${VAR}</span></code> interpolation</a><ul class="visible nav section-nav flex-column">
