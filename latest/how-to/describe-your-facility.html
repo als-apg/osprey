@@ -914,6 +914,28 @@ until they agree or a <code class="docutils literal notranslate"><span class="pr
 <code class="docutils literal notranslate"><span class="pre">scheme_names</span></code> are joined too, so a layer can add a name to a record another
 layer states; one name in one scheme that two layers state with different
 content is still a <code class="docutils literal notranslate"><span class="pre">layer-conflict</span></code>.
+A wiring record’s <code class="docutils literal notranslate"><span class="pre">inputs</span></code> and <code class="docutils literal notranslate"><span class="pre">reads</span></code> are joined as well, so a layer can
+add a channel to a record another layer states: the hand-kept
+<code class="docutils literal notranslate"><span class="pre">simulation/models.yaml</span></code> adds a second read, or a further input after the
+setpoint, to a quantity an imported layer wires, and the build says nothing.
+Two layers that contradict each other still stop the build with
+<code class="docutils literal notranslate"><span class="pre">layer-conflict</span></code>: one address stated with a different <code class="docutils literal notranslate"><span class="pre">calibration</span></code>,
+<code class="docutils literal notranslate"><span class="pre">weight</span></code> or <code class="docutils literal notranslate"><span class="pre">also</span></code>, or <code class="docutils literal notranslate"><span class="pre">inputs</span></code> that start with different addresses,
+because the first input of a record is its setpoint. A layer that adds an
+input therefore restates the setpoint first and puts its own channel after it.
+Where an imported layer wires <code class="docutils literal notranslate"><span class="pre">inputs:</span> <span class="pre">[{address:</span> <span class="pre">QD:SP}]</span></code>, the hand-kept
+file adds a trim like this:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">SR</span>
+<span class="w">  </span><span class="nt">wiring</span><span class="p">:</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">element</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">QD</span>
+<span class="w">      </span><span class="nt">inputs</span><span class="p">:</span>
+<span class="w">        </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">QD:SP</span><span class="w">      </span><span class="c1"># the record&#39;s setpoint, as the import states it</span>
+<span class="w">        </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">TRIM:SP</span><span class="w">    </span><span class="c1"># the input this layer adds</span>
+</pre></div>
+</div>
+<p>With <code class="docutils literal notranslate"><span class="pre">TRIM:SP</span></code> alone under <code class="docutils literal notranslate"><span class="pre">inputs</span></code>, the build stops and names both
+addresses. The build does not notice a layer that still wires a channel another layer has
+stopped wiring, as long as the channel record exists.
 A channel’s behaviour (<code class="docutils literal notranslate"><span class="pre">simulation</span></code>, which <code class="docutils literal notranslate"><span class="pre">simulation/behaviours.yaml</span></code> states too) is joined
 per key: one layer may state <code class="docutils literal notranslate"><span class="pre">follows</span></code> and another the behaviour’s values, and
 only one key two layers state differently is a <code class="docutils literal notranslate"><span class="pre">layer-conflict</span></code>.</p>
