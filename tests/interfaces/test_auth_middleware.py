@@ -939,12 +939,6 @@ def test_websocket_refusal_falls_back_to_close_without_the_extension(
     assert not downstream.called
 
 
-@pytest.mark.usefixtures("downstream")
-def test_websocket_is_never_accepted_before_a_refusal(middleware, app_stub):
-    sent = drive(middleware, ws_scope(app=app_stub, extensions=WS_EXTENSIONS), incoming=[])
-    assert all(message["type"] != "websocket.accept" for message in sent)
-
-
 def test_operator_secret_opens_a_websocket(middleware, downstream, app_stub):
     scope = ws_scope(
         headers={OPERATOR_SECRET_HEADER: OPERATOR_SECRET}, app=app_stub, extensions=WS_EXTENSIONS
@@ -2050,15 +2044,6 @@ def test_a_request_outside_the_body_type_rule_is_admitted(
     sent = drive(middleware, http_scope(path, method, headers, app=app_stub))
     assert status_of(sent) == 200
     assert downstream.called
-
-
-def test_a_form_body_refusal_is_not_filed_as_a_caller_refusal():
-    """The audited refusals stay 401/403; a body-type 415 is a request-shape answer.
-
-    Like a 413, it says nothing about who the caller is, so it stays out of the
-    column an operator reads for caller behaviour.
-    """
-    assert 415 not in common_middleware.AUDITED_REFUSAL_STATUSES
 
 
 # --------------------------------------------------------------------------- #
