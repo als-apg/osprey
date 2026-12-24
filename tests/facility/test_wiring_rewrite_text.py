@@ -321,6 +321,23 @@ def test_a_record_written_on_one_line_keeps_each_value_as_it_was_written(tmp_pat
     assert _served(root)["QD:SP"]["calibration"] == read_yaml(flow)[0]["wiring"][1]["calibration"]
 
 
+def test_an_address_with_a_comma_is_quoted_between_the_braces(tmp_path: Path) -> None:
+    """A channel name such as ``BTS_____Q2,1___AC01`` reads as one string on a line of its own
+    and as two keys between braces, where the rewrite writes it."""
+    root, files = _hand_tree(tmp_path)
+    models = files[MODELS].replace("address: QD:SP", "address: QD,1:SP")
+    channels = files[CHANNELS].replace("{id: QD:SP,", "{id: 'QD,1:SP',")
+    (root / MODELS).write_text(models, encoding="utf-8")
+    (root / CHANNELS).write_text(channels, encoding="utf-8")
+
+    done = rewrite_wiring(root)
+
+    assert done.problems == []
+    new = (root / MODELS).read_text(encoding="utf-8")
+    assert new == HAND_MODELS_REWRITTEN.replace("{address: QD:SP}", "{address: 'QD,1:SP'}")
+    assert "QD,1:SP" in _served(root)
+
+
 def _rewritten_line(rest: str) -> str:
     """The LINE model's text with its one record rewritten."""
     old = "  - address: LQ:SP\n"
