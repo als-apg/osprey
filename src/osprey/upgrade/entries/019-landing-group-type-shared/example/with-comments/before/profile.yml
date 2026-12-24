@@ -1,0 +1,12 @@
+name: Demo
+config:
+  modules.web_terminals:
+    landing:
+      groups:
+        - type: tier
+          tier: admin
+        # The logins everybody shares.
+        - type: apps        # one card per shared login
+          label:   Shared
+apps:
+  logbook: {}

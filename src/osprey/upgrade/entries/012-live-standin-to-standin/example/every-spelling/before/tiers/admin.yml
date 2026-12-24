@@ -1,0 +1,5 @@
+name: Admin
+config:
+  control_system:
+    type: "live_standin"
+    connector: {live_standin: {prefix: "S:"}}

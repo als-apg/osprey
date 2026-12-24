@@ -1,0 +1,10 @@
+name: Demo
+
+config:
+  # The panel that edits the agent's configuration.
+  web.config_panel.enabled: false
+  # The scaffold gallery stays readable at every tier; this turns off writing
+  # to it.
+  web.scaffold_gallery.write_enabled: false   # shared state
+  # The raw terminal beside the chat.
+  web.terminal:   false

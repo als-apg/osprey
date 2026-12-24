@@ -1,0 +1,4 @@
+name: Demo
+config:
+
+  web.terminal: false

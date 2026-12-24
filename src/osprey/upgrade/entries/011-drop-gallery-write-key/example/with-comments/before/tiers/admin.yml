@@ -1,0 +1,8 @@
+name: Admin
+extends: ../shared/base.yml
+config:
+  web:
+    scaffold_gallery:
+      # Admins edit the gallery.
+      write_enabled: true
+    terminal: true

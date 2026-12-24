@@ -1,0 +1,3 @@
+- '`profile.yml` line 5 states `virtual_accelerator.live_standin` and the file also states `virtual_accelerator.standin`: keep one, as `virtual_accelerator.standin`.'
+- '`profile.yml` line 7 states `control_system.connector.live_standin`: rename it `control_system.connector.standin`.'
+- '`profile.yml` line 2 states `connector: live_standin`: write `connector: standin`.'

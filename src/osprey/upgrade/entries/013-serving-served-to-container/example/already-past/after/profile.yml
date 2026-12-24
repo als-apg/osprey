@@ -1,0 +1,4 @@
+name: Demo
+config:
+  control_system.connector.virtual_accelerator.serving: in_process  # not served
+  control_system.connector.standin.prefix: 'S:'

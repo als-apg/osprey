@@ -1,0 +1,14 @@
+name: Demo
+connector: standin  # rehearse first
+
+virtual_accelerator:
+  # The stand-in beside the live machine.
+  standin: true      # own container
+  port:   5064
+
+config:
+  control_system.connector.standin.prefix: 'S:'
+  services:
+    standin:
+      port: 5099  # stand-in
+  description: the live_standin runs beside the machine

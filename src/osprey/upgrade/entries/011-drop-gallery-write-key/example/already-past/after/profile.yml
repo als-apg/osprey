@@ -1,0 +1,3 @@
+name: Demo
+config:
+  web.terminal: false  # `web.scaffold_gallery.write_enabled` is gone

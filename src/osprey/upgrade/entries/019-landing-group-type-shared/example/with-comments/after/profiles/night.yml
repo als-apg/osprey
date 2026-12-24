@@ -1,0 +1,1 @@
+config: {modules: {web_terminals: {landing: {groups: [{label: Shared, type: 'shared'}]}}}}
