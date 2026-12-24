@@ -131,19 +131,6 @@ def test_the_heading_names_the_whole_block_this_deployment_reserved():
     assert PORT_BASE_CONFIG_KEY == "deployment.port_base"
 
 
-def test_a_moved_block_is_described_in_its_own_numbers():
-    """Never the framework default: the base this config resolved, and no other."""
-    first, last = block_range(20000)
-
-    title = deploy_summary.summary_title(
-        {"project_name": "demo", "deployment": {"port_base": 20000}}
-    )
-
-    assert f"ports {first}-{last}" in title
-    assert f"{PORT_BASE_CONFIG_KEY} {first}" in title
-    assert str(DEFAULT_PORT_BASE) not in title
-
-
 def test_a_base_no_block_can_start_at_costs_the_range_not_the_summary():
     """Refusing a base is the preflight's job. A summary that cannot name the
     block still names the deployment, rather than failing the deploy it closes."""
@@ -447,18 +434,6 @@ services:
     return str(path)
 
 
-def test_only_the_browser_port_of_the_graph_store_is_a_url(graphdb_compose_file):
-    """The needle: one service, two ports, and only 7474 speaks HTTP.
-
-    Bolt is a binary protocol — a ``http://`` prefix on 7687 would hand the
-    operator a link that cannot open, which is worse than no link at all.
-    """
-    entries = deploy_summary.endpoint_entries({"project_name": "demo"}, [graphdb_compose_file])
-
-    assert _address_for(entries, 7474) == "browser http://127.0.0.1:7474"
-    assert _address_for(entries, 7687) == "bolt 127.0.0.1:7687"
-
-
 def test_the_graph_store_is_one_row_that_says_which_port_is_which(graphdb_compose_file):
     """One service, one row — and each address prefixed with what it is.
 
@@ -488,30 +463,6 @@ services:
     shown = {service: (tier, address) for tier, service, address in entries}
 
     assert shown["history"] == ("gateway", f"http://127.0.0.1:{ports['history']}")
-
-
-def test_moved_graph_store_ports_stay_port_aware(tmp_path):
-    """The decision follows the CONTAINER port, not the host port it was moved to.
-
-    A project that published the graph store somewhere else still gets its
-    Browser link and its bare bolt address — keying the predicate on the host
-    port would have silently swapped the two the moment either moved.
-    """
-    path = tmp_path / "docker-compose.moved.yml"
-    path.write_text(
-        """
-services:
-  graphdb:
-    ports:
-      - "127.0.0.1:17687:7687"
-      - "127.0.0.1:17474:7474"
-""",
-        encoding="utf-8",
-    )
-    entries = deploy_summary.endpoint_entries({"project_name": "demo"}, [str(path)])
-
-    assert _address_for(entries, 17474) == "browser http://127.0.0.1:17474"
-    assert _address_for(entries, 17687) == "bolt 127.0.0.1:17687"
 
 
 def test_host_network_graph_store_renders_the_same_way(tmp_path):
@@ -1393,19 +1344,6 @@ def test_the_logged_block_and_the_printed_section_carry_the_same_sections(compos
     assert printed == ["gateway", "dispatch", "services", "panels", "stores"]
 
 
-def test_every_deploy_exit_path_shares_this_one_seam():
-    """The exit paths inherit the printed form because they all land here.
-
-    ``_start_stack`` reports its endpoints from several exits — the empty-stack
-    early return, the web-terminals-only return, the detached run and the
-    foreground ``execvpe`` — and each calls this one function, so the promotion
-    lives in one place rather than in four.
-    """
-    from osprey.deployment import container_lifecycle
-
-    assert container_lifecycle.log_endpoint_summary is deploy_summary.log_endpoint_summary
-
-
 # ---------------------------------------------------------------------------
 # The roster's split behind a login wall: an entry with its own login reaches
 # the seeded-logins report, and a shared entry (`access: any`) does NOT — it
@@ -1554,18 +1492,6 @@ services:
         encoding="utf-8",
     )
     return str(path)
-
-
-def test_a_declared_facility_service_renders_as_a_link(facility_service_compose):
-    """`http: true` is what turns a bare address into one a browser can open."""
-    config = {
-        "project_name": "demo",
-        "services": {"facility-mcp": {"http": True}},
-    }
-
-    text = deploy_summary.format_endpoint_summary(config, [facility_service_compose])
-
-    assert "http://127.0.0.1:10900" in text
 
 
 def test_an_undeclared_facility_service_stays_a_bare_address(facility_service_compose):

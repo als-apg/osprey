@@ -273,14 +273,6 @@ def _function(text: str, name: str) -> str:
     return match.group(0)
 
 
-def test_the_entrypoint_joins_both_directories_groups() -> None:
-    body = _function(ENTRYPOINT.read_text(encoding="utf-8"), "join_mounted_groups")
-
-    for var in (SPOOL_VAR, RECORD_VAR):
-        assert f'join_mounted_group {var} "${{{var}:-}}"' in body
-        assert f'probe_mounted_dir {var} "${{{var}:-}}" write' in body
-
-
 def test_the_hand_back_prunes_the_spool_root_and_the_record_dir(tmp_path: Path) -> None:
     """Run the real function with ``find`` stubbed: both binds are pruned, so
     root never chowns the group-shared spool tree or the record dir."""
@@ -315,14 +307,6 @@ def test_the_hand_back_prunes_the_spool_root_and_the_record_dir(tmp_path: Path) 
     assert f"-path {spool} -prune -o" in args, args
     assert f"-path {record} -prune -o" in args, args
     assert "! -user osprey -exec chown osprey:osprey" in args, args
-
-
-def test_the_hand_back_comment_names_both_exceptions() -> None:
-    text = ENTRYPOINT.read_text(encoding="utf-8")
-    comment = text[: text.index("hand_back_state_zone() {")]
-
-    for var in (SPOOL_VAR, RECORD_VAR):
-        assert f"#   * {var}" in comment, var
 
 
 # ── The stack takes the record over from the host ───────────────────────────

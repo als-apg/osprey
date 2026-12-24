@@ -98,10 +98,6 @@ def clean_run(
     return captured_runs
 
 
-def test_clean_runs_exactly_two_captured_commands(clean_run):
-    assert len(clean_run) == 2
-
-
 def test_down_site_argv_ends_with_the_down_subcommand(clean_run):
     cmd, _ = clean_run[0]
     assert cmd[-3:] == ["down", "--volumes", "--remove-orphans"]

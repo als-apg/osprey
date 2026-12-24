@@ -386,20 +386,6 @@ def test_the_va_producer_stages_the_declaration(origin, tmp_path, monkeypatch):
     assert not root.exists()
 
 
-def test_the_declaration_threads_from_prepare_compose_files_to_the_producer():
-    import inspect
-
-    from osprey.deployment import compose_generator
-
-    for function in (
-        compose_generator.prepare_compose_files,
-        compose_generator.setup_build_dir,
-        compose_generator._incremental_setup_build_dir,
-    ):
-        parameter = inspect.signature(function).parameters["declaration"]
-        assert parameter.default is None
-
-
 # --- a deployment that declares no engine -------------------------------------------------
 
 

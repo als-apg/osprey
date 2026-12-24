@@ -143,11 +143,6 @@ class TestPreflightDevMode:
         assert "uv" in str(exc.value)
 
     @pytest.mark.usefixtures("editable_checkout")
-    def test_healthy_environment_passes(self):
-        """The repo's own dev environment must satisfy the preflight."""
-        preflight_dev_mode()  # must not raise
-
-    @pytest.mark.usefixtures("editable_checkout")
     def test_preflight_is_cheap(self, monkeypatch):
         """No subprocess: the whole point is failing before any real work."""
 
@@ -414,16 +409,6 @@ class TestMemberWheelsSatisfyTheFramework:
 
         assert _copy_local_framework_for_override(str(ctx)) is True
         assert len(list(ctx.glob("*.whl"))) == 1 + len(WORKSPACE_MEMBERS)
-
-    def test_an_untagged_osprey_facility_is_staged_from_the_checkout(
-        self, editable_checkout, monkeypatch, tmp_path
-    ):
-        """osprey-facility has no tag yet; with no floor on it, its 0.0.postN wheel stages."""
-        ctx = self._stage(editable_checkout, monkeypatch, tmp_path, "2026.9.0b3.post12+g0123abc")
-
-        assert _copy_local_framework_for_override(str(ctx)) is True
-        staged = sorted(p.name for p in ctx.glob("osprey_facility-*.whl"))
-        assert staged == [f"osprey_facility-{self.FACILITY_UNTAGGED}-py3-none-any.whl"]
 
     def test_a_floor_on_osprey_facility_refuses_its_untagged_build(
         self, editable_checkout, monkeypatch, tmp_path

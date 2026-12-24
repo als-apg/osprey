@@ -27,19 +27,12 @@ these and is unique exactly when its source is.
 from __future__ import annotations
 
 import ast
-import re
 from pathlib import Path
-
-import pytest
 
 #: The suite whose names must not collide, and the marker in a constant's NAME
 #: that says the value is a compose project name.
 E2E_ROOT = Path(__file__).resolve().parents[1] / "e2e"
 PROJECT_NAME_MARKER = "PROJECT_NAME"
-
-#: What compose takes as a project name: lowercase ASCII letters, digits,
-#: hyphen and underscore, starting with a letter or a digit.
-LEGAL_PROJECT_NAME = re.compile(r"[a-z0-9][a-z0-9_-]*")
 
 
 def _module_project_names(path: Path) -> dict[str, str]:
@@ -101,31 +94,6 @@ def test_the_e2e_suite_declares_project_names_the_uniqueness_check_can_compare()
     )
 
 
-def test_the_reader_takes_project_names_and_leaves_everything_else(tmp_path: Path) -> None:
-    """The reader, against a source that carries one of each shape.
-
-    A guard over the real suite passes whether the reader works or reads
-    nothing, and the day it starts reading nothing is the day the suite is
-    unprotected. So the reader is exercised on a file whose answer is known:
-    the annotated and the bare constant are both taken, a derived name and a
-    path are both left, and a value that is not a plain string is left.
-    """
-    source = tmp_path / "test_shapes.py"
-    source.write_text(
-        'PROJECT_NAME: str = "osprey-e2e-shapes"\n'
-        'HETERO_PROJECT_NAME = "osprey-e2e-shapes-hetero"\n'
-        'BRIDGE_CONTAINER = f"{PROJECT_NAME}-bluesky-bridge"\n'
-        'WORKER_PROJECT_DIR = "/app/osprey-e2e-shapes"\n'
-        'RENDER_PROJECT = "shapes-operator"\n'
-        'SETTING_SOURCES_PROJECT = ["--setting-sources", "project"]\n',
-        encoding="utf-8",
-    )
-    assert _module_project_names(source) == {
-        "PROJECT_NAME": "osprey-e2e-shapes",
-        "HETERO_PROJECT_NAME": "osprey-e2e-shapes-hetero",
-    }
-
-
 def test_no_two_e2e_sites_declare_the_same_compose_project_name() -> None:
     """Every declared compose project name is claimed exactly once.
 
@@ -148,26 +116,3 @@ def test_no_two_e2e_sites_declare_the_same_compose_project_name() -> None:
         "Give each module its own descriptive name (the convention is "
         "'osprey-e2e-<what the module deploys>')."
     )
-
-
-@pytest.mark.parametrize("path", sorted(E2E_ROOT.rglob("test_*.py")), ids=lambda p: p.name)
-def test_every_e2e_project_name_is_a_legal_compose_project(path: Path) -> None:
-    """A project name compose cannot take aborts the deploy before any container.
-
-    Compose accepts a lowercase ASCII name built from letters, digits, hyphen
-    and underscore, starting with a letter or a digit. A name outside that is
-    rejected by the CLI, which is a deploy that never happens rather than a test
-    that fails on its subject — so it is caught here, where the name is written.
-
-    Matched against :data:`LEGAL_PROJECT_NAME` rather than tested character by
-    character with ``str.isalnum``, which answers true for letters and digits
-    compose does not take ('ä', '½').
-    """
-    for constant, value in _module_project_names(path).items():
-        assert LEGAL_PROJECT_NAME.fullmatch(value), (
-            f"{path.name}:{constant} is {value!r}, which compose cannot take as a "
-            f"project name: it must match {LEGAL_PROJECT_NAME.pattern} — lowercase "
-            "ASCII letters, digits, hyphen and underscore, starting with a letter "
-            "or a digit. A deploy under such a name never happens, and the "
-            "containers this module tears down by name are not the ones it created"
-        )

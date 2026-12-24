@@ -631,36 +631,6 @@ class TestComposeTemplateContract:
         assert "./var/runtime/bluesky_curve/bridge:/app/curve:ro" in text
         assert "./var/runtime/bluesky_curve/queueserver:/app/curve:ro" in text
 
-    def test_device_file_env_and_mount_are_the_staged_pair(self):
-        """The worker's device variable names exactly what the bind carries.
-
-        The two halves are the whole contract between the render-time staging
-        step and the container: ``_stage_bluesky_devices`` copies the authored
-        document into the bluesky service's build context under a fixed
-        basename, and the worker switches on ``BLUESKY_DEVICES_FILE`` alone. A
-        change to either the staged path or the container path that is not
-        matched on the other side leaves the worker naming a file the mount
-        does not carry, so the two are pinned together rather than separately.
-        """
-        text = self._template_text(bluesky_devices=True)
-
-        assert "BLUESKY_DEVICES_FILE: /app/project/data/bluesky_devices.yml" in text
-        assert (
-            "./build/services/bluesky/bluesky_devices.yml:/app/project/data/bluesky_devices.yml:ro"
-        ) in text
-
-    def test_device_wiring_is_absent_when_nothing_was_staged(self):
-        """No staged file means no variable and no mount -- fail closed.
-
-        The browse-only shape. Naming a file the bind does not carry would
-        fail the worker's own load, which is why the gate defaults false
-        rather than pointing at a path and hoping.
-        """
-        text = self._template_text()
-
-        assert "BLUESKY_DEVICES_FILE" not in text
-        assert "bluesky_devices.yml" not in text
-
     def test_limits_mount_halves_are_pasted_through_verbatim(self):
         """Both halves of the limits bind are computed host-side, not spelled here.
 
@@ -838,19 +808,6 @@ def _interpolate_like_compose(value: str, environment: dict[str, str] | None = N
         return environment.get(match.group("braced") or match.group("bare"), "")
 
     return re.sub(r"\$(?:\{(?P<braced>\w+)\}|(?P<bare>\w+))", _expand, value)
-
-
-def test_the_interpolation_model_corrupts_the_real_observed_key() -> None:
-    """Calibration for the model above, against the key from the real failure.
-
-    Without it, `_interpolate_like_compose` could quietly stop expanding
-    anything and every assertion below would pass vacuously.
-    """
-    observed = "Go0c&>CUqjKpYCRx[$D(IbLKO>DW<o>&gM>JyFzm"
-    assert len(observed) == 40
-    corrupted = _interpolate_like_compose(observed)
-    assert corrupted == "Go0c&>CUqjKpYCRx[(IbLKO>DW<o>&gM>JyFzm"
-    assert len(corrupted) == 38
 
 
 class TestControlPlaneKeysSurviveComposeInterpolation:

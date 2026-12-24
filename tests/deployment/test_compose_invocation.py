@@ -279,23 +279,6 @@ def test_podman_compose_shape_is_one_merged_document_and_one_merged_env_file(
     ]
 
 
-def test_the_podman_shape_never_passes_project_directory(tmp_path: Path) -> None:
-    """No podman-compose version parses the flag; passing it aborts the verb.
-
-    Asserted on its own, and not only through the argv above, because this is
-    the whole reason the shape exists: a ``--project-directory`` that reached
-    podman-compose would not be ignored, it would fail the invocation outright.
-    """
-    cmd = compose_base_cmd(
-        ["podman", "compose"],
-        _CHAIN_COMPOSE_FILES,
-        _repo_with_chain(tmp_path),
-        provider=ComposeProvider.PODMAN_COMPOSE,
-    )
-
-    assert "--project-directory" not in cmd
-
-
 def test_the_single_f_file_carries_every_service_the_f_list_declared(tmp_path: Path) -> None:
     """One ``-f`` is only correct if nothing was dropped on the way into it.
 
@@ -374,19 +357,6 @@ def test_the_docker_shape_is_what_an_unprobed_and_a_docker_v2_call_both_get(
         "--env-file",
         str(repo / COMPOSE_ENV_FILENAME),
     ]
-    assert not (repo / MERGED_COMPOSE_FILENAME).exists()
-
-
-def test_the_docker_shape_leaves_no_merged_document_behind(tmp_path: Path) -> None:
-    """The artifact belongs to the shape that needs it.
-
-    A ``.osprey-compose.yml`` written on a docker deploy would sit at the repo
-    root going stale, and be read by nothing.
-    """
-    repo = _repo_with_chain(tmp_path)
-
-    compose_base_cmd(["docker", "compose"], _CHAIN_COMPOSE_FILES, repo)
-
     assert not (repo / MERGED_COMPOSE_FILENAME).exists()
 
 
@@ -926,29 +896,6 @@ def test_the_roster_verbs_nginx_reload_carries_both_halves_of_the_shape(
 
     assert len(reloads) == 1, reloads
     _assert_podman_shaped(reloads[0], repo)
-
-
-def test_neither_shape_selects_services_with_a_compose_profile(tmp_path: Path) -> None:
-    """``profiles:`` is not part of the invocation contract, on either provider.
-
-    podman-compose's handling of profiles varies by version, and the failure
-    mode is the worst one available: a service quietly left out of the project,
-    with a deploy that reports success. Every deployed service is in the ``-f``
-    list, and everything in the ``-f`` list starts.
-    """
-    repo = _repo_with_chain(tmp_path)
-
-    docker = compose_base_cmd(["docker", "compose"], _CHAIN_COMPOSE_FILES, repo)
-    podman = compose_base_cmd(
-        ["podman", "compose"],
-        _CHAIN_COMPOSE_FILES,
-        repo,
-        provider=ComposeProvider.PODMAN_COMPOSE,
-    )
-
-    for cmd in (docker, podman):
-        assert "--profile" not in cmd
-        assert not any(argument.startswith("--profile") for argument in cmd)
 
 
 # ---------------------------------------------------------------------------

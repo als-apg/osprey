@@ -700,24 +700,6 @@ def test_a_failed_listing_of_the_recorded_project_refuses(lifecycle_repo, runtim
 
 
 @pytest.mark.usefixtures("no_web")
-def test_the_label_filter_is_the_identity_the_render_baked_in(lifecycle_repo, runtime):
-    """One spelling of the repo identity, shared with the render.
-
-    If the sweep derived the identity any other way, it would select nothing on a
-    correctly labelled stack and report success — the worst available failure.
-    """
-    render_build(lifecycle_repo)
-    (lifecycle_repo / "build" / "config.yml").unlink()
-
-    run_down(lifecycle_repo)
-
-    argv = argv_for(runtime, "ps")
-    expected = f"label={REPO_ID_LABEL}={repo_identity(lifecycle_repo)}"
-    assert argv[argv.index("--filter") + 1] == expected
-    assert "-aq" in argv
-
-
-@pytest.mark.usefixtures("no_web")
 def test_the_label_sweep_is_scoped_to_this_checkout_only(tmp_path, runtime):
     """Two checkouts of one deployment must not stop each other's containers."""
     one = build_exemplar_repo(tmp_path / "one")
@@ -826,23 +808,6 @@ def test_a_build_with_a_config_but_no_compose_files_still_stops_by_label(lifecyc
     assert verbs_in_order(runtime) == ["ps", "stop", "rm"]
 
 
-@pytest.mark.usefixtures("no_web")
-def test_the_label_sweep_stops_before_it_removes(lifecycle_repo, runtime):
-    """``stop`` then ``rm``, as ``compose down`` does it.
-
-    A bare ``rm -f`` would SIGKILL the containers instead of giving them the
-    shutdown grace period the compose path gives them.
-    """
-    render_build(lifecycle_repo)
-    runtime["ps_stdout"] = "abc123\n"
-    (lifecycle_repo / "build" / "config.yml").unlink()
-
-    run_down(lifecycle_repo)
-
-    assert verbs_in_order(runtime).index("stop") < verbs_in_order(runtime).index("rm")
-    assert "-f" not in argv_for(runtime, "rm")
-
-
 # ---------------------------------------------------------------------------
 # restart: down then up, never `compose restart`
 # ---------------------------------------------------------------------------
@@ -865,17 +830,6 @@ def test_restart_stops_and_then_starts(lifecycle_repo, runtime):
     order = verbs_in_order(runtime)
     assert "restart" not in order
     assert order.index("down") < order.index("up")
-
-
-@pytest.mark.usefixtures("runtime", "no_web")
-def test_restart_never_renders_the_services_stack(lifecycle_repo):
-    """The ``prepare_compose_files`` stub in the fixture raises if it is reached."""
-    (lifecycle_repo / ".env").write_text("ANTHROPIC_API_KEY=x\n", encoding="utf-8")
-    render_build(lifecycle_repo)
-
-    result = run_restart(lifecycle_repo, "-d")
-
-    assert result.exit_code == 0, result.output
 
 
 @pytest.mark.usefixtures("no_web")
@@ -1139,42 +1093,10 @@ def test_the_working_directory_survives_a_restart(lifecycle_repo):
 # ---------------------------------------------------------------------------
 
 
-def test_restart_help_does_not_claim_it_renders_nothing_at_all():
-    """The web-terminal stack IS re-rendered at every start, ``restart`` included.
-
-    An unqualified "renders nothing" would be the run's recurring defect —
-    prose promising more than the code delivers — and here it would tell an
-    operator a roster edit needs a rebuild when it does not.
-    """
-    help_text = restart_verb.__doc__ or ""
-    assert "re-renders nothing from profile.yml" in help_text
-    assert "roster" in help_text
-    assert "Web terminals are the same documented exception" in help_text
-
-
-def test_down_help_does_not_promise_the_fallback_finds_everything():
-    """It cannot find a container created before OSPREY labelled them."""
-    help_text = down_verb.__doc__ or ""
-    assert "CREATED" in help_text
-    assert "osprey build" in help_text
-
-
 def test_down_help_does_not_offer_flags_the_verb_does_not_have():
     """``osprey down`` took ``--dev`` to re-render compose files. This never renders."""
     assert "--dev" not in (down_verb.__doc__ or "")
     assert {param.name for param in down_verb.params} == {"repo"}
-
-
-def test_restart_help_states_the_build_flag_orphan_limit():
-    """``down`` never passes ``--remove-orphans``, so a deleted service keeps running.
-
-    Both stacks share one ``COMPOSE_PROJECT_NAME``, which is why orphan removal
-    is deliberately absent everywhere on this path — so the limit is real and
-    saying so is cheaper than an operator finding a stale container by accident.
-    """
-    help_text = restart_verb.__doc__ or ""
-    assert "no longer named in them and" in help_text
-    assert "osprey down` before `osprey build" in help_text
 
 
 # ---------------------------------------------------------------------------

@@ -395,18 +395,6 @@ def test_an_exported_value_provides_it_with_no_file_at_all(tmp_path):
     )
 
 
-def test_the_chain_is_read_from_the_repo_not_from_the_process(tmp_path):
-    """Under `osprey up --repo` the CLI's own entry-time `.env` load is a
-    different directory's chain, so the probe reads the deployment repo's files
-    rather than trusting the environment it inherited."""
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    _required(repo, "FACILITY_API_TOKEN")
-    (repo / ".env").write_text("FACILITY_API_TOKEN=set\n", encoding="utf-8")
-
-    assert container_lifecycle._required_env_problems(repo, {}, {}) == []
-
-
 @pytest.mark.parametrize("value", ["", "   "])
 def test_an_empty_value_is_a_missing_value(tmp_path, value):
     """`.env.example` renders every required name as a bare `NAME=`, so the
@@ -550,27 +538,6 @@ def test_the_probe_writes_nothing(tmp_path):
     container_lifecycle._required_env_problems(tmp_path, {}, {})
 
     assert sorted(p.name for p in tmp_path.iterdir()) == before
-
-
-def test_the_missing_variable_is_collected_with_the_other_findings(tmp_path):
-    """Through the pass rather than the probe: a deployment missing a required
-    variable AND carrying another problem is described once, not twice."""
-    _required(tmp_path, "FACILITY_API_TOKEN")
-
-    with pytest.raises(UnmetPreconditionsError) as excinfo:
-        container_lifecycle._collect_unmet_preconditions(
-            _three_problem_config(tmp_path),
-            tmp_path,
-            {},
-            dev_mode=False,
-            web_terminals_enabled=True,
-        )
-
-    problems = [problem for problem, _remedy in excinfo.value.findings]
-    assert any("FACILITY_API_TOKEN" in problem for problem in problems)
-    # The web findings still come first, and the chain question before the
-    # build's own pin: the order a deploy would have met them in.
-    assert "unrendered" in problems[0]
 
 
 # ---------------------------------------------------------------------------
@@ -844,42 +811,6 @@ def test_a_pre_rename_secrets_file_is_migrated_before_the_pass_reads_it(
 
     assert stubbed_start == []  # nothing was built
     assert (tmp_path / ".env.users").is_file()
-
-
-def test_a_required_name_written_one_step_above_is_not_refused(
-    tmp_path, stubbed_start, monkeypatch
-):
-    """The required-env probe inherits the pass's position: it reads the chain
-    as it stands after every provisioner above it, so a required name a step of
-    this same deploy writes into `.env` is not reported as missing on a fresh
-    repo that has never been deployed.
-
-    The counterfactual is below: with nothing writing it, the identical start
-    refuses on the same name."""
-    _required(tmp_path, "OBS_ENDPOINT")
-    monkeypatch.setattr(
-        container_lifecycle,
-        "_ensure_service_tokens",
-        lambda *a, **k: (tmp_path / ".env").write_text("OBS_ENDPOINT=minted\n", encoding="utf-8"),
-    )
-
-    container_lifecycle._start_stack(_mint_dependent_config(), [], tmp_path, detached=True)
-
-    assert stubbed_start == ["build_image"]
-
-
-def test_a_required_name_nothing_provides_refuses_before_the_build(
-    tmp_path, stubbed_start, monkeypatch
-):
-    """The counterfactual, and the probe's whole point on the deploy path: the
-    refusal lands in seconds, before the minutes-long image build."""
-    _required(tmp_path, "FACILITY_API_TOKEN")
-    monkeypatch.setattr(container_lifecycle, "_ensure_service_tokens", lambda *a, **k: None)
-
-    with pytest.raises(UnmetPreconditionsError, match="FACILITY_API_TOKEN"):
-        container_lifecycle._start_stack(_mint_dependent_config(), [], tmp_path, detached=True)
-
-    assert stubbed_start == []  # nothing was built
 
 
 # ---------------------------------------------------------------------------

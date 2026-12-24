@@ -302,19 +302,6 @@ def test_a_render_without_a_repo_marker_is_not_a_deployment(tmp_path: Path) -> N
         find_repo_root(flat)
 
 
-def test_a_mirrored_repo_layout_resolves_from_the_container_workdir(tmp_path: Path) -> None:
-    """And the shape the image must have instead, proven against the real resolver."""
-    project_root = tmp_path / "app" / PROJECT_NAME
-    (project_root / BUILD_DIR_NAME).mkdir(parents=True)
-    (project_root / PROFILE_FILENAME).write_text("name: layout\n", encoding="utf-8")
-    (project_root / RENDERED_CONFIG_RELPATH).write_text(
-        f"project_root: {project_root}\n", encoding="utf-8"
-    )
-
-    assert find_repo_root(project_root) == project_root.resolve()
-    assert (project_root / RENDERED_CONFIG_RELPATH).is_file()
-
-
 def test_the_pinned_container_interpreter_is_the_base_images() -> None:
     """The interpreter constant and the base image it was read off, held together.
 

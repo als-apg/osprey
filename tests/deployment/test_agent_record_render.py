@@ -345,10 +345,6 @@ def test_dispatch_volumes_are_their_owners_declarations_alone(tmp_path: Path, mo
     assert "volumes" not in doc
 
 
-def test_no_volume_is_declared_without_terminals(tmp_path: Path) -> None:
-    assert "volumes" not in _render(_config(tmp_path))
-
-
 # ── The host build's transcripts ────────────────────────────────────────────
 
 

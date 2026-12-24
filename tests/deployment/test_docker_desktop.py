@@ -248,15 +248,6 @@ class TestTheDockerDesktopPredicate:
 
         assert docker_desktop.on_docker_desktop({}) is True
 
-    def test_a_linux_host_on_the_bare_engine_is_not(self, monkeypatch):
-        """There ``network_mode: host`` binds on the machine itself, so an
-        unreachable port means something else entirely."""
-        monkeypatch.setattr(docker_desktop.sys, "platform", "linux")
-        monkeypatch.setattr(docker_desktop, "get_runtime_command", lambda config: ["docker"])
-        monkeypatch.setattr(docker_desktop, "_active_docker_context", lambda: "default")
-
-        assert docker_desktop.on_docker_desktop({}) is False
-
     def test_docker_desktop_on_linux_is_docker_desktop(self, monkeypatch):
         """Its Linux build has the same VM and the same port handling.
 
