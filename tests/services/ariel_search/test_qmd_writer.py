@@ -181,6 +181,12 @@ class TestMirrorPath:
         for part in relative.parts:
             assert len(part.encode("utf-8")) <= 255
 
+    @pytest.mark.parametrize("entry_id", HOSTILE_IDS)
+    def test_path_round_trips_to_entry_id(self, tmp_path, entry_id):
+        """Hydration recovers the original id from the mirrored path."""
+        path = mirror_path(tmp_path, make_entry(entry_id=entry_id))
+        assert entry_id_from_path(path, tmp_path.resolve()) == entry_id
+
     def test_distinct_ids_get_distinct_paths(self, tmp_path):
         """Ids that share a prefix still occupy distinct files."""
         long_path = mirror_path(tmp_path, make_entry(entry_id="a" * 200))
