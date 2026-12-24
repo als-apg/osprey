@@ -324,7 +324,8 @@ async def _lose() -> list[object]:
         _ioc.shell("dbpf TURNED 2")
         while updates._reading is None:
             await asyncio.sleep(0.02)
-        _ioc.db_text = _ioc.db_text.replace(*(render_db([record]) for record in TURNED))
+        before, after = (render_db([record]) for record in TURNED)
+        _ioc.db_text = _ioc.db_text.replace(before, after)
         await asyncio.to_thread(_ioc.restart)
         while updates._loss is None or updates._reading is None:
             await asyncio.sleep(0.02)
@@ -396,7 +397,7 @@ async def _lock_out() -> list[object]:
 def test_a_watch_the_server_ends_says_why(here):
     first, ended, read, described, again = here(_lock_out)
     assert first == (3.0, 0)
-    assert ended == (Unavailable(reason="the server denies read access"), 0)
+    assert ended == (Unavailable(reason="Read access denied"), 0)
     assert "Read access denied" in read.reason
     assert "Read access denied" in described.reason
     assert again == 3.0

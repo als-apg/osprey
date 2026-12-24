@@ -26,6 +26,7 @@ from __future__ import annotations
 import asyncio
 import atexit
 import os
+import re
 import threading
 from collections.abc import AsyncIterator, Callable, Coroutine
 from contextlib import asynccontextmanager
@@ -196,8 +197,9 @@ class _Subscription(aioca.Subscription):  # type: ignore[misc, no-any-unimported
     @override
     def close(self, exc_info: tuple[object, object, object] | None = None) -> None:
         if exc_info and not self.over.done():
-            allowed = cadef.ca_read_access(self.channel)
-            why = str(exc_info[1]) if allowed else "the server denies read access"
+            # aioca gives the server's refusal by its number.
+            number = re.search(r"bad status (\d+)$", str(exc_info[1]))
+            why = cadef.ca_message(int(number[1])) if number else str(exc_info[1])
             self.over.set_result(Unavailable(reason=why))
         super().close(exc_info)
 
