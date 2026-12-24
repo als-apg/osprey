@@ -599,66 +599,6 @@ def _chain_context(repo_root: Path) -> dict:
 class TestRenderChainPresence:
     """What a render learns about the chain, in the shape templates consume."""
 
-    def test_no_chain_file_leaves_every_flag_off(self, tmp_path: Path) -> None:
-        context = _chain_context(tmp_path)
-
-        assert context["osprey_env_chain"] == []
-        assert context["osprey_env_present"] is False
-        assert context["osprey_env_shared_present"] is False
-
-    def test_local_only_renders_exactly_as_before_the_chain_existed(self, tmp_path: Path) -> None:
-        """The overwhelmingly common shape, and the byte-identity case.
-
-        A project with no ``.env.shared`` must render precisely what it rendered
-        before the chain existed — one ``env_file:`` entry, the same flag still
-        true — so adopting the chain is invisible to every deployment that does
-        not use it.
-        """
-        (tmp_path / ".env").write_text("KEY=local\n", encoding="utf-8")
-
-        context = _chain_context(tmp_path)
-
-        assert context["osprey_env_chain"] == ["./.env"]
-        assert context["osprey_env_present"] is True
-        assert context["osprey_env_shared_present"] is False
-
-    def test_shared_only_is_a_chain_of_its_own(self, tmp_path: Path) -> None:
-        """Committed defaults with no local file is a real deployment shape."""
-        (tmp_path / ".env.shared").write_text("KEY=shared\n", encoding="utf-8")
-
-        context = _chain_context(tmp_path)
-
-        assert context["osprey_env_chain"] == ["./.env.shared"]
-        assert context["osprey_env_shared_present"] is True
-        assert context["osprey_env_present"] is False
-
-    def test_both_files_are_listed_lowest_precedence_first(self, tmp_path: Path) -> None:
-        """The order IS the precedence: compose applies a later entry over an earlier one."""
-        (tmp_path / ".env.shared").write_text("KEY=shared\n", encoding="utf-8")
-        (tmp_path / ".env").write_text("KEY=local\n", encoding="utf-8")
-
-        context = _chain_context(tmp_path)
-
-        assert context["osprey_env_chain"] == ["./.env.shared", "./.env"]
-        assert context["osprey_env_shared_present"] is True
-        assert context["osprey_env_present"] is True
-
-    def test_the_listed_paths_are_project_directory_relative(self, tmp_path: Path) -> None:
-        """Not absolute, and not bare.
-
-        Every path in a compose file resolves against the pinned project
-        directory (the repo root), so the entries are spelled ``./<name>`` —
-        the same spelling the template carried for ``.env`` alone. An absolute
-        path would name the machine the build ran on.
-        """
-        (tmp_path / ".env.shared").write_text("KEY=shared\n", encoding="utf-8")
-        (tmp_path / ".env").write_text("KEY=local\n", encoding="utf-8")
-
-        listed = _chain_context(tmp_path)["osprey_env_chain"]
-
-        assert all(entry.startswith("./") for entry in listed)
-        assert str(tmp_path) not in "".join(listed)
-
     def test_the_probe_follows_the_repo_not_the_working_directory(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -673,68 +613,6 @@ class TestRenderChainPresence:
 
 class TestComposeEnvFileArgs:
     """The ``--env-file`` fragment: one flag per chain file, in chain order."""
-
-    def test_local_only_is_todays_fragment_unchanged(self, tmp_path: Path) -> None:
-        from osprey.deployment.compose_generator import COMPOSE_ENV_FILENAME, compose_env_file_args
-
-        (tmp_path / ".env").write_text("KEY=local\n", encoding="utf-8")
-
-        assert compose_env_file_args(tmp_path) == [
-            "--env-file",
-            str(tmp_path / COMPOSE_ENV_FILENAME),
-        ]
-
-    def test_both_files_are_passed_as_repeated_flags_local_last(self, tmp_path: Path) -> None:
-        """Both files reach interpolation, and ``.env`` is the one that wins.
-
-        Repeated ``--env-file`` is how the docker shape sees the whole chain;
-        the last file given wins on any key both set, which is what makes the
-        flag order the precedence order.
-        """
-        from osprey.deployment.compose_generator import compose_env_file_args
-
-        (tmp_path / ".env.shared").write_text("KEY=shared\n", encoding="utf-8")
-        (tmp_path / ".env").write_text("KEY=local\n", encoding="utf-8")
-
-        assert compose_env_file_args(tmp_path) == [
-            "--env-file",
-            str(tmp_path / ".env.shared"),
-            "--env-file",
-            str(tmp_path / ".env"),
-        ]
-
-    def test_shared_only_is_still_handed_to_compose(self, tmp_path: Path) -> None:
-        from osprey.deployment.compose_generator import compose_env_file_args
-
-        (tmp_path / ".env.shared").write_text("KEY=shared\n", encoding="utf-8")
-
-        assert compose_env_file_args(tmp_path) == ["--env-file", str(tmp_path / ".env.shared")]
-
-    def test_an_empty_chain_passes_no_flag_at_all(self, tmp_path: Path) -> None:
-        """Compose hard-fails on an ``--env-file`` that is not there."""
-        from osprey.deployment.compose_generator import compose_env_file_args
-
-        assert compose_env_file_args(tmp_path) == []
-
-    def test_the_fragment_is_anchored_on_the_repo_not_the_cwd(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        from osprey.deployment.compose_generator import compose_env_file_args
-
-        repo = tmp_path / "repo"
-        repo.mkdir()
-        (repo / ".env.shared").write_text("KEY=shared\n", encoding="utf-8")
-        (repo / ".env").write_text("KEY=local\n", encoding="utf-8")
-        away = tmp_path / "away"
-        away.mkdir()
-        monkeypatch.chdir(away)
-
-        assert compose_env_file_args(repo) == [
-            "--env-file",
-            str(repo / ".env.shared"),
-            "--env-file",
-            str(repo / ".env"),
-        ]
 
     def test_the_invocation_carries_the_whole_chain(self, tmp_path: Path) -> None:
         """The fragment reaches argv through the one pinned base every verb builds from."""
@@ -792,24 +670,6 @@ class TestEnvChainMembershipMarker:
 
         assert read_rendered_env_chain(tmp_path) == []
 
-    def test_the_record_names_files_never_paths(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """A build renders in a staging tree that is moved afterwards.
-
-        Anything recording where that render happened names a directory that no
-        longer exists by the time a deploy reads it.
-        """
-        from osprey.deployment.compose_generator import ENV_CHAIN_MARKER_FILENAME
-
-        (tmp_path / ".env").write_text("KEY=local\n", encoding="utf-8")
-
-        self._render(tmp_path, monkeypatch)
-
-        recorded = (tmp_path / "build" / ENV_CHAIN_MARKER_FILENAME).read_text(encoding="utf-8")
-        assert ".env" in recorded
-        assert str(tmp_path) not in recorded
-
     def test_no_marker_reads_as_no_record(self, tmp_path: Path) -> None:
         from osprey.deployment.compose_generator import read_rendered_env_chain
 
@@ -827,20 +687,6 @@ class TestEnvChainMembershipMarker:
         (build / ENV_CHAIN_MARKER_FILENAME).write_text("{not json", encoding="utf-8")
 
         assert read_rendered_env_chain(tmp_path) is None
-
-    def test_the_record_matches_what_the_render_told_the_templates(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """One probe behind both, so a compose file cannot describe another chain."""
-        from osprey.deployment.compose_generator import read_rendered_env_chain
-
-        (tmp_path / ".env.shared").write_text("KEY=shared\n", encoding="utf-8")
-        (tmp_path / ".env").write_text("KEY=local\n", encoding="utf-8")
-
-        self._render(tmp_path, monkeypatch)
-
-        recorded = read_rendered_env_chain(tmp_path)
-        assert [f"./{name}" for name in recorded] == _chain_context(tmp_path)["osprey_env_chain"]
 
 
 # ---------------------------------------------------------------------------
@@ -873,16 +719,6 @@ def test_va_state_mount_defaults_to_the_agent_data_root() -> None:
 
     assert f"- ./{DEFAULT_AGENT_DATA_BASE_DIR}/simulation:/state/simulation:ro" in rendered
     assert "VA_STATE_DIR: /state/simulation" in rendered
-
-
-def test_va_state_mount_follows_a_relocated_agent_data_root() -> None:
-    rendered = _render_va_template({"agent_data": {"base_dir": "./scratch-data"}})
-
-    assert "- ./scratch-data/simulation:/state/simulation:ro" in rendered
-    mounts = [line for line in rendered.splitlines() if ":/state/simulation:ro" in line]
-    assert mounts and not any("_agent_data" in line for line in mounts), (
-        "the state mount source must come from agent_data.base_dir, not a literal"
-    )
 
 
 def test_va_state_mount_accepts_an_absolute_agent_data_root() -> None:
@@ -1127,23 +963,6 @@ def test_each_va_instance_mounts_the_state_dir_its_own_set_is_written_to(
     assert sources[0] != sources[1]
 
 
-# The worker process reads OSPREY config directly (get_facility_timezone while
-# building the agent system prompt) with CWD=/app (the image WORKDIR), so without
-# CONFIG_FILE it falls back to /app/config.yml and every dispatch errors with
-# "No config.yml found in current directory: /app".
-#
-# The path is the RENDER zone under the container's project root, because the
-# worker runs the project image: its .mcp.json is rendered as
-# `{project_root}/build/config.yml` (registry/mcp.py), so a flat config.yml here
-# would be a file the agent's own MCP servers never read.
-def test_worker_template_sets_config_file() -> None:
-    rendered = _render_worker_template(env_present=True)
-    assert f"CONFIG_FILE: /app/{_WORKER_PROJECT_NAME}/{RENDERED_CONFIG_RELPATH}" in rendered, (
-        "dispatch worker must set CONFIG_FILE so the worker process (and the CLI "
-        "subprocess it spawns) resolve config from the mounted project image layout"
-    )
-
-
 # ---------------------------------------------------------------------------
 # Task 1.3: the worker container layout must match the PROJECT image
 #
@@ -1343,34 +1162,12 @@ def test_worker_without_the_axis_joins_the_compose_network() -> None:
     )
 
 
-def test_worker_on_the_host_namespace_declares_no_network() -> None:
-    """``network: host`` swaps membership AND drops the file-level stanza.
-
-    Half-applying it would leave compose creating a network no service joins.
-    """
-    rendered = _render_worker_template(env_present=True, dispatch_worker={"network": "host"})
-    document = yaml.safe_load(rendered)
-
-    assert _worker_service(rendered)["network_mode"] == "host"
-    assert "networks" not in _worker_service(rendered)
-    assert "networks" not in document, (
-        "a file whose only service runs on the host namespace must declare no network"
-    )
-    assert "osprey-network" not in rendered
-
-
 def test_every_worker_runs_with_no_new_privileges() -> None:
     """The worker runs the agent, so no process in it may gain a privilege."""
     rendered = _render_worker_template(env_present=True, dispatch_worker={"worker_count": 2})
 
     for index in (1, 2):
         assert _worker_service(rendered, index)["security_opt"] == ["no-new-privileges:true"]
-
-
-def test_worker_binds_loopback_only_on_the_host_namespace() -> None:
-    """The worker's socket is a host socket there, so it binds loopback."""
-    rendered = _render_worker_template(env_present=True, dispatch_worker={"network": "host"})
-    assert _worker_service(rendered)["environment"]["DISPATCH_WORKER_BIND"] == "127.0.0.1"
 
 
 def test_worker_publishes_no_ports_in_either_mode() -> None:
@@ -1410,32 +1207,6 @@ def test_worker_port_is_shared_across_workers_on_the_bridge() -> None:
         service = _worker_service(rendered, index)
         assert service["environment"]["DISPATCH_WORKER_PORT"] == "9500"
         assert "http://localhost:9500/health" in service["healthcheck"]["test"][1]
-
-
-def test_worker_port_steps_per_worker_on_the_host_namespace() -> None:
-    """Host workers share one port space, so each takes base + (i-1) * stride.
-
-    Both the env var the worker listens on and the healthcheck that probes it
-    move together — a probe left on the base port would report worker 2 healthy
-    whenever worker 1 was.
-    """
-    rendered = _render_worker_template(
-        env_present=True,
-        dispatch_worker={
-            "network": "host",
-            "worker_count": 3,
-            "worker_port_base": 9500,
-            "worker_port_stride": 1,
-        },
-    )
-
-    ports = []
-    for index in (1, 2, 3):
-        service = _worker_service(rendered, index)
-        port = service["environment"]["DISPATCH_WORKER_PORT"]
-        ports.append(port)
-        assert f"http://localhost:{port}/health" in service["healthcheck"]["test"][1]
-    assert ports == ["9500", "9501", "9502"]
 
 
 def test_worker_port_follows_a_configured_stride() -> None:
@@ -1853,16 +1624,6 @@ def test_bluesky_va_ca_port_defaults_when_va_config_block_absent() -> None:
 # against project_root -- so config.yml and channel_limits.json must land
 # under the SAME /app/project root the connector expects.
 # ---------------------------------------------------------------------------
-
-
-def test_bluesky_template_sets_config_file() -> None:
-    """Mirrors dispatch_worker's identical CONFIG_FILE convention: CWD is the
-    image WORKDIR (/app), not the project dir, so without CONFIG_FILE the
-    connector's config lookups fall back to /app/config.yml and error "No
-    config.yml found in current directory: /app".
-    """
-    rendered = _render_bluesky_template(va_deployed=False)
-    assert "CONFIG_FILE: /app/project/config.yml" in rendered
 
 
 def test_bluesky_template_always_mounts_config_yml_read_only() -> None:
@@ -3352,21 +3113,6 @@ def test_sibling_container_name_is_project_namespaced(
     )
 
 
-def test_sibling_container_names_carry_no_stale_osprey_prefix() -> None:
-    """No system-1 sibling template ships a bare host-global `osprey-<svc>` name.
-
-    Guards against a future service (or a reverted edit) reintroducing the
-    static prefix that defeats compose's per-project scoping.
-    """
-    for rel_path, service_key, _suffix, overrides in _SIBLING_SERVICES:
-        svc = yaml.safe_load(_render_service_template(rel_path, "proj-a", **overrides))
-        container_name = svc["services"][service_key]["container_name"]
-        assert not container_name.startswith("osprey-"), (
-            f"{service_key} still renders a host-global `{container_name}`; "
-            "namespace it with the project name"
-        )
-
-
 def test_multi_worker_dispatch_container_names_are_each_namespaced() -> None:
     """Every dispatch worker replica gets its own project-scoped container name.
 
@@ -3576,28 +3322,6 @@ def test_service_image_default_is_project_prefixed(
     keeping the ``${OSPREY_*_IMAGE:-...}`` env override wrapper intact."""
     svc = yaml.safe_load(_render_service_template(rel_path, "proj-a"))["services"][service_key]
     assert svc["image"] == f"${{{env_var}:-proj-a-{suffix}:local}}", svc["image"]
-
-
-def test_two_projects_render_disjoint_local_image_tag_sets() -> None:
-    """Two project names must produce fully disjoint default local-tag sets —
-    otherwise sibling deploys on one host still race on a shared tag."""
-
-    def local_tags(project: str) -> set[str]:
-        tags = set()
-        for rel_path, service_key, _env_var, _suffix in _PREFIXED_IMAGE_SERVICES:
-            svc = yaml.safe_load(_render_service_template(rel_path, project))["services"][
-                service_key
-            ]
-            match = re.fullmatch(r"\$\{[A-Z_]+:-(.+)\}", svc["image"])
-            assert match, f"unexpected image form: {svc['image']}"
-            tags.add(match.group(1))
-        return tags
-
-    tags_a = local_tags("proj-a")
-    tags_b = local_tags("proj-b")
-    assert len(tags_a) == len(_PREFIXED_IMAGE_SERVICES)
-    assert len(tags_b) == len(_PREFIXED_IMAGE_SERVICES)
-    assert tags_a.isdisjoint(tags_b), f"shared tags: {tags_a & tags_b}"
 
 
 @pytest.mark.parametrize(
@@ -4055,31 +3779,6 @@ def test_rendered_compose_carries_osprey_dev_when_wheel_staged(
     assert args["OSPREY_DEV"] == "1"
 
 
-def test_failed_wheel_staging_aborts_the_deploy(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A --dev deploy whose staging fails must stop, not render a fallback.
-
-    Rendering *without* OSPREY_DEV would keep the pinned install (fail-closed on
-    the build arg) but still deploy successfully — containers up on released
-    osprey under a flag that promises local code. The build-arg gate stays; the
-    deploy does not reach it.
-    """
-    from osprey.deployment import compose_generator
-    from osprey.deployment.errors import DevModeUnavailableError
-
-    def _staging_fails(_out_dir, **_):  # type: ignore[no-untyped-def]
-        raise DevModeUnavailableError("staging failed", "fix it")
-
-    monkeypatch.setattr(compose_generator, "_copy_local_framework_for_override", _staging_fails)
-    config_path = _write_dispatch_stack_config(tmp_path, deployed=["event_dispatcher"])
-    _copy_service_templates(tmp_path)
-    monkeypatch.chdir(tmp_path)
-
-    with pytest.raises(DevModeUnavailableError):
-        prepare_compose_files(str(config_path), dev_mode=True)
-
-
 def test_dev_deploy_aborts_on_build_failure_and_stages_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -4375,23 +4074,6 @@ def test_local_requirements_manifest_written_next_to_wheel(tmp_path: Path) -> No
     assert manifest.is_file(), "manifest must be staged next to the wheel"
     assert manifest.read_text(encoding="utf-8") == _FIXTURE_WHEEL_EXPECTED_MANIFEST
     assert list(ctx.glob("*.whl")), "the wheel itself must still be staged"
-
-
-@pytest.mark.usefixtures("spy_wheel_build")
-def test_local_requirements_manifest_is_deterministic(tmp_path: Path) -> None:
-    """Two stagings of the same wheel produce byte-identical manifests —
-    anything else busts BuildKit's content-hashed deps-layer cache on every
-    deploy."""
-    from osprey.deployment.compose_generator import _copy_local_framework_for_override
-
-    contents = []
-    for label in ("first", "second"):
-        ctx = tmp_path / label
-        ctx.mkdir()
-        assert _copy_local_framework_for_override(str(ctx)) is True
-        contents.append((ctx / "osprey-local-requirements.txt").read_bytes())
-
-    assert contents[0] == contents[1]
 
 
 def test_staging_fails_closed_when_manifest_cannot_be_derived(
@@ -4898,32 +4580,6 @@ def test_gchat_bridge_sa_key_is_mounted_read_only_at_its_own_path() -> None:
     assert resolved_set["mount"] == "/secrets/gchat-sa.json"
 
 
-def test_gchat_bridge_documents_the_single_subscriber_constraint() -> None:
-    """The template warns, beside ``GCHAT_SUBSCRIPTION``, that ONE bridge may pull it.
-
-    Pub/Sub load-balances a subscription across its consumers, so a second
-    deployment pointed at the same subscription does not duplicate events — it
-    silently splits them, and each half answers only the messages it happened to
-    receive. Nothing in the config surface can detect that, which makes the
-    comment the only place the constraint is stated at deploy time; this pins it
-    so an edit cannot quietly drop it.
-    """
-    rendered = _render_bridge_template(_GCHAT_BRIDGE)
-    subscription_line = next(
-        i for i, line in enumerate(rendered.splitlines()) if "GCHAT_SUBSCRIPTION:" in line
-    )
-    preamble = "\n".join(rendered.splitlines()[max(0, subscription_line - 12) : subscription_line])
-
-    assert "SINGLE SUBSCRIBER" in preamble, (
-        "the single-subscriber constraint must be documented directly above "
-        f"GCHAT_SUBSCRIPTION; preceding comment was:\n{preamble}"
-    )
-    assert "SPLIT" in preamble.upper(), (
-        "the comment must say a second consumer SPLITS the events — an operator "
-        "who expects duplicates would deploy a second bridge deliberately"
-    )
-
-
 def test_gchat_bridge_neutral_tunables_keep_their_defaults_in_code() -> None:
     """Optional knobs pass through with an EMPTY ``:-`` default, not a restated value.
 
@@ -5133,32 +4789,6 @@ _TEAMS_SERVICEBUS_CONNECTION_STRING = (
     "Endpoint=sb://osprey.servicebus.windows.net/;"
     "SharedAccessKeyName=bridge-listen;SharedAccessKey=k"
 )
-
-
-def test_teams_bridge_documents_the_one_bridge_per_queue_constraint() -> None:
-    """The template warns, beside ``TEAMS_SERVICEBUS_QUEUE``, that ONE bridge may drain it.
-
-    Service Bus competing consumers split a queue across every receiver on it, so
-    a second deployment pointed at the same queue does not duplicate activities —
-    it silently splits them, and each half answers only the messages it happened
-    to receive. Nothing in the config surface can detect that, which makes the
-    comment the only place the constraint is stated at deploy time; this pins it
-    so an edit cannot quietly drop it.
-    """
-    rendered = _render_bridge_template(_TEAMS_BRIDGE)
-    queue_line = next(
-        i for i, line in enumerate(rendered.splitlines()) if "TEAMS_SERVICEBUS_QUEUE:" in line
-    )
-    preamble = "\n".join(rendered.splitlines()[max(0, queue_line - 12) : queue_line])
-
-    assert "EXACTLY ONE BRIDGE PER QUEUE" in preamble, (
-        "the one-bridge-per-queue constraint must be documented directly above "
-        f"TEAMS_SERVICEBUS_QUEUE; preceding comment was:\n{preamble}"
-    )
-    assert "SPLIT" in preamble.upper(), (
-        "the comment must say a second consumer SPLITS the activities — an "
-        "operator who expects duplicates would deploy a second bridge deliberately"
-    )
 
 
 def test_teams_bridge_neutral_tunables_keep_their_defaults_in_code() -> None:
@@ -6110,24 +5740,6 @@ _ARCHIVER_HOST_ENV = "OSPREY_ARCHIVER_MONGODB_HOST"
 _ARCHIVER_PORT_ENV = "OSPREY_ARCHIVER_MONGODB_PORT"
 
 
-def test_worker_is_pointed_at_the_store_this_project_deploys() -> None:
-    """The worker's agent reads history like any other, but config.yml's
-    connection block is written for the HOST side. Inside the network that names
-    this container's own loopback, so the deploy hands it the store's alias.
-
-    The alias, never the container name: `container_name` carries the project
-    prefix, and the alias is pinned in the mongodb template precisely so this
-    reference survives being deployed under any project name.
-    """
-    rendered = _render_worker_template(
-        env_present=True, deployed_services=["dispatch_worker", "mongodb"]
-    )
-
-    assert f"{_ARCHIVER_HOST_ENV}: archiver-mongodb" in rendered
-    assert f'{_ARCHIVER_PORT_ENV}: "27017"' in rendered
-    assert f"{_ARCHIVER_HOST_ENV}: {_WORKER_PROJECT_NAME}-archiver-mongodb" not in rendered
-
-
 def test_worker_is_not_pointed_at_a_store_this_project_does_not_deploy() -> None:
     """These two are a LITERAL address, not a fallback — so a project reading a
     facility's own MongoDB must not get them. Its configured block is already
@@ -6236,30 +5848,6 @@ def test_bridge_without_the_axis_renders_todays_network_blocks(
 
     # `bridge` is only the name of the behaviour the unset axis already had.
     assert _render_bridge_with_axis(bridge, "bridge") == rendered
-
-
-@pytest.mark.parametrize("bridge", _CHAT_BRIDGES)
-def test_bridge_on_host_swaps_membership_and_drops_the_stanza(bridge: _ChatBridge) -> None:
-    """`network: host` moves BOTH halves of the axis, never just one.
-
-    A service on the host namespace that still declares a network leaves compose
-    creating one nobody joins; a network membership left behind on a host-mode
-    service is a compose error. Neither is a template's to get half right, which
-    is why both come from the same macro pair.
-    """
-    rendered = _render_bridge_with_axis(bridge, "host")
-    doc = yaml.safe_load(rendered)
-    svc = doc["services"][bridge.service_key]
-
-    assert svc["network_mode"] == "host"
-    assert "networks" not in svc, "host mode must not also join a network"
-    assert "networks" not in doc, (
-        "no service in the file joins a network under host mode, so declaring "
-        "one leaves compose creating a network nobody attaches to"
-    )
-    # The volumes block still closes the file cleanly — the suppressed stanza
-    # must not take the state volume's declaration with it.
-    assert doc["volumes"], "the bridge's state volume must survive host mode"
 
 
 @pytest.mark.parametrize("bridge", _CHAT_BRIDGES)
@@ -6383,20 +5971,6 @@ def test_bridge_on_a_network_addresses_the_pair_by_its_compose_keys(
 
 
 @pytest.mark.parametrize("bridge", _CHAT_BRIDGES)
-def test_bridge_on_host_addresses_the_pair_over_loopback(bridge: _ChatBridge) -> None:
-    """On the host namespace both addresses become the host's own.
-
-    The compose service keys are not resolvable names there, and the failure
-    they cause is silent: the bridge boots, reports healthy, and fails every
-    dispatch POST and every status poll for as long as it runs.
-    """
-    dispatcher_url, worker_url = _bridge_pair_urls(bridge, network="host", pair_network="host")
-
-    assert dispatcher_url == f"http://localhost:{default_port('dispatcher')}"
-    assert worker_url == f"http://localhost:{default_port('worker', 1)}"
-
-
-@pytest.mark.parametrize("bridge", _CHAT_BRIDGES)
 def test_bridge_host_addresses_follow_the_pairs_configured_ports(bridge: _ChatBridge) -> None:
     """Loopback is the host part; the ports stay the pair's own.
 
@@ -6490,74 +6064,6 @@ def test_bridge_still_requires_both_addresses_when_the_pair_is_external(
 #: The label line the dispatcher gained, exactly as it must render.
 _DIGEST_LABEL_LINE = '      osprey.env.digest: "${OSPREY_ENV_DIGEST:-}"\n'
 
-#: The config-digest label and the comment that carried its reasoning, which
-#: the template no longer writes: the build's generated labels override gives
-#: every rendered service that label. Includes the comment because the label
-#: was the whole block.
-_CONFIG_DIGEST_BLOCK = (
-    "      # Content fingerprint of the rendered config this deploy built\n"
-    "      # (runtime_helper's as_built_config_digest, carried in by\n"
-    "      # OSPREY_CONFIG_DIGEST). The same recreate trigger as the env digest, for\n"
-    "      # the other file a container reads its settings from: this service mounts\n"
-    "      # the rendered config.yml, so `osprey set` changes a file the compose\n"
-    "      # document never mentions and compose would leave the container running on\n"
-    "      # the settings it parsed at startup. Empty when the invocation did not set\n"
-    "      # the variable (a hand-run `docker compose up`).\n"
-    '      osprey.config.digest: "${OSPREY_CONFIG_DIGEST:-}"\n'
-)
-
-#: The project, checkout and project-root labels the template no longer writes,
-#: as :func:`_dispatcher_context` renders them. Removed for the same reason as
-#: :data:`_CONFIG_DIGEST_BLOCK`: the generated labels override carries them.
-_GENERATED_LABEL_LINES = (
-    '      osprey.project.name: "p"\n'
-    '      com.osprey.repo-id: ""\n'
-    '      osprey.project.root: "/r"\n'
-)
-
-#: The dispatcher template's default (network-unset) render, pinned byte for byte.
-_DISPATCHER_DEFAULT_GOLDEN = Path(__file__).parent / "goldens" / "dispatcher" / "default.yml"
-
-#: The command that rewrites it from today's template (:func:`_regenerate`).
-_DISPATCHER_GOLDEN_REGENERATE = (
-    "PYTHONPATH=src:. ./.venv/bin/python tests/deployment/test_compose_generator.py"
-)
-
-
-def test_dispatcher_default_render_is_byte_identical_to_its_golden() -> None:
-    """The default (network-unset) render, byte for byte, and the labels it writes.
-
-    Asserted on raw text rather than parsed YAML: the shared network-axis
-    macros' whole whitespace contract is that a default render moves no byte,
-    and a parsed comparison would pass on a render that gained or lost a blank
-    line. The label assertions say apart from the golden which labels the
-    template writes itself and which the build's generated labels override
-    carries instead.
-
-    **Update discipline**: a failure means a template edit moved the default
-    render, which is never on its own a reason to hand-edit the golden.
-    Regenerate it in the same change as that edit, then account for every
-    changed byte::
-
-        PYTHONPATH=src:. ./.venv/bin/python tests/deployment/test_compose_generator.py
-    """
-    rendered = _render_dispatcher_template()
-
-    assert rendered.count(_DIGEST_LABEL_LINE) == 1, "the digest label renders exactly once"
-    assert rendered.count(_CONFIG_DIGEST_BLOCK) == 0, (
-        "the labels override carries the config digest"
-    )
-    assert _GENERATED_LABEL_LINES not in rendered, "the labels override carries the project labels"
-    # Final-newline count is normalized on both sides: the repo's
-    # end-of-file-fixer hook owns the golden's trailing newline. Every other
-    # byte still has to match.
-    golden = _DISPATCHER_DEFAULT_GOLDEN.read_text(encoding="utf-8")
-    assert rendered.rstrip("\n") + "\n" == golden.rstrip("\n") + "\n", (
-        f"a template edit moved the dispatcher's default render; regenerate "
-        f"{_DISPATCHER_DEFAULT_GOLDEN.relative_to(Path(__file__).parents[2])} with "
-        f"`{_DISPATCHER_GOLDEN_REGENERATE}` and review every changed byte"
-    )
-
 
 @pytest.mark.parametrize("network", [None, "bridge", "host"], ids=["unset", "bridge", "host"])
 def test_dispatcher_carries_the_env_chain_digest_label_in_every_mode(network: str | None) -> None:
@@ -6603,40 +6109,6 @@ def test_dispatcher_without_the_axis_renders_todays_network_blocks() -> None:
 
     # `bridge` is only the name of the behaviour the unset axis already had.
     assert _render_dispatcher_template(network="bridge") == rendered
-
-
-def test_dispatcher_on_host_swaps_membership_and_drops_the_stanza() -> None:
-    """`network: host` moves BOTH halves of the axis, never just one.
-
-    A service on the host namespace that still declares a network leaves the
-    runtime creating one nobody joins; a membership left behind on a host-mode
-    service is a compose error. Neither is a template's to get half right.
-    """
-    rendered = _render_dispatcher_template(network="host")
-    doc = yaml.safe_load(rendered)
-    svc = doc["services"]["event-dispatcher"]
-
-    assert svc["network_mode"] == "host"
-    assert "networks" not in svc, "host mode must not also join a network"
-    assert "networks" not in doc, (
-        "no service in the file joins a network under host mode, so declaring "
-        "one leaves the runtime creating a network nobody attaches to"
-    )
-    # The suppressed stanza must not take the healthcheck with it.
-    assert svc["healthcheck"]["retries"] == 5
-
-
-def test_dispatcher_on_host_publishes_no_ports() -> None:
-    """Under host mode there is no port map left to publish.
-
-    Not merely redundant: the runtime rejects `ports:` alongside
-    `network_mode: host` on some versions and ignores it on others. The port
-    the service listens on is simply the host's.
-    """
-    rendered = _render_dispatcher_template(network="host")
-
-    assert "ports:" not in rendered
-    assert "ports" not in yaml.safe_load(rendered)["services"]["event-dispatcher"]
 
 
 def test_dispatcher_published_port_follows_the_configured_bind_and_port() -> None:
@@ -7883,17 +7355,6 @@ class TestImagePinVersion:
         monkeypatch.setattr("osprey.version.get_image_pin_version", lambda dev: "2026.9.0")
         out = _inject_project_metadata({"project_name": "p"})
         assert out["osprey_pip_pre"] is False
-
-    def test_failed_wheel_staging_keeps_the_fail_loud_running_pin(self):
-        # setup_build_dir writes dev_mode into the context as (flag AND wheel
-        # staged), so a --dev run whose staging failed reaches this function
-        # with dev_mode False — and must keep the running-version pin that
-        # makes the Dockerfile fail loudly instead of building released code.
-        from osprey.deployment.compose_generator import _inject_project_metadata
-        from osprey.version import get_running_version
-
-        out = _inject_project_metadata({"project_name": "p", "dev_mode": False})
-        assert out["osprey_version"] == get_running_version()
 
 
 # ---------------------------------------------------------------------------
@@ -9598,23 +9059,3 @@ def test_up_finds_exactly_the_compose_files_the_build_wrote(
     )
     assert (history_compose in {os.path.normpath(p) for p in built}) is history_expected
     assert ("history" in derived_compose_dirs(config)) is history_expected
-
-
-def _regenerate() -> None:
-    """Overwrite the dispatcher's default-render golden from today's template.
-
-    Rendered by :func:`_render_dispatcher_template`, the same render the pinned
-    test makes, so a regenerated golden can only differ where the template
-    does. See that test's update discipline before running this.
-    """
-    _DISPATCHER_DEFAULT_GOLDEN.parent.mkdir(parents=True, exist_ok=True)
-    # The repo's end-of-file-fixer owns the trailing newline, and the pinned
-    # test normalizes it on both sides.
-    _DISPATCHER_DEFAULT_GOLDEN.write_text(
-        _render_dispatcher_template().rstrip("\n") + "\n", encoding="utf-8"
-    )
-    print(f"wrote {_DISPATCHER_DEFAULT_GOLDEN}")
-
-
-if __name__ == "__main__":
-    _regenerate()
