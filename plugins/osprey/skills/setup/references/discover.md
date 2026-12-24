@@ -73,11 +73,13 @@ is the osprey pin in `pyproject.toml` or `requirements.txt`. Show it as `pinned 
 Run these from the repo. None writes anything. They run on a current-generation repo only:
 sections 4 and 5 run no verb at all.
 
-On a retired layout each command below that reads the repo refuses before reading anything: it prints a
-block of `#` comment lines and shell moves headed "still holds sources at retired paths;
-nothing was read", ending in `osprey init --revalidate <repo>` (or in "Place these, then
-run the command again." when something needs a person first). Show the block to the
-user and run nothing from it yourself; once they have made the move, fingerprint again.
+On a repo in an older format (a retired layout among them) each command below that reads
+the repo refuses before reading anything: it prints "needs upgrading before this release
+reads it; nothing was read", the steps left, and `cd <repo> && osprey upgrade`. For the
+inventory run `osprey upgrade --check --json` instead: it writes nothing, works on such a
+repo, and lists every step between it and the installed osprey. Show the user those steps
+and the `osprey upgrade` command and run it only when they say so, since it moves and
+rewrites files; once the upgrade is done, fingerprint again.
 
 | Command | What it yields |
 | --- | --- |
