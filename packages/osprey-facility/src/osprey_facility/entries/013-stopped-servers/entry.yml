@@ -1,0 +1,7 @@
+row: facility
+format: 13
+kind: guided
+refuse_from: "2026.12"
+files: ["simulation/scenarios/*.yaml"]
+note: >-
+  A scenario no longer stops a simulated server with `stopped_servers`; it lists the channels that give no answer under `channel_faults.unreachable`. No selection means every channel of one model, so a person chooses the channels.

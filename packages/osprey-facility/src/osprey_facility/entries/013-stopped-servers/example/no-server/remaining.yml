@@ -1,0 +1,3 @@
+- '`simulation/scenarios/empty.yaml` line 1: `stopped_servers` names no server; delete it'
+- '`simulation/scenarios/unknown.yaml` line 1: `stopped_servers` names `LINE`, which is no simulated server;
+  delete it, or list the channels it means under `channel_faults.unreachable`'

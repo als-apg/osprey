@@ -1,0 +1,7 @@
+row: facility
+format: 14
+kind: guided
+refuse_from: "2026.12"
+files: ["simulation/scenarios/*.yaml"]
+note: >-
+  A channel selection of a scenario, under `still` or `channel_faults`, names the place or the group that holds the channels, never a model. A place can hold more or fewer channels than the model did, so a person chooses it.

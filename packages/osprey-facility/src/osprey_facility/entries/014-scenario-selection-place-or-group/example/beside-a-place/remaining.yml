@@ -1,0 +1,2 @@
+- '`simulation/scenarios/quiet-sector.yaml` line 2: a selection under `still` names model `SR` beside
+  `place`; delete `model`, and check that what is left selects the channels you mean'

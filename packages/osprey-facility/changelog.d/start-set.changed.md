@@ -1,1 +1,1 @@
-**Breaking change:** A scenario's `start` and `start_on` are refused as `source-invalid`, naming `simulation.default_scenarios`, the deployment's start set; the module `osprey_facility.start` is removed.
+**Breaking change:** A scenario's `start` and `start_on` are refused as unknown keys: the start set is the deployment's `simulation.default_scenarios`; the module `osprey_facility.start` is removed. `osprey upgrade` lists each scenario that still states `start` (facility entry `015-scenario-start-set`).

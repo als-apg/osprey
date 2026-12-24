@@ -1,0 +1,6 @@
+- '`simulation/scenarios/line-server-stopped.yaml` line 3: `stopped_servers` names `sim-LINE`; list the
+  channels it means, of those model `LINE` owns, under `channel_faults.unreachable`, by address or by
+  a selection such as `{place: <place>}`'
+- '`simulation/scenarios/line-server-stopped.yaml` line 4: `stopped_servers` names `sim-texture`; list
+  the channels it means, of those no simulated model owns, under `channel_faults.unreachable`, by address
+  or by a selection such as `{place: <place>}`'
