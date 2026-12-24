@@ -380,6 +380,15 @@ async def test_without_a_roster_the_origin_is_unknown(tmp_path: Path) -> None:
     assert directory["origin"] == "unknown"
 
 
+async def test_an_inactive_record(tmp_path: Path) -> None:
+    FakeDirectory.records = _records(_record("SR:OLD", status="Inactive"))
+    page = _facts(_config(tmp_path, LIVE_BUILD, FACILITY), tmp_path)
+
+    directory = _sections(await page.channel_facts("SR:OLD"))["directory"]
+
+    assert directory["outcome"] == "inactive"
+
+
 async def test_a_failing_directory_leaves_the_other_sections(tmp_path: Path) -> None:
     FakeDirectory.fail = "login page instead of JSON"
     section = {**FACILITY, "put_log": PUT_LOG}
@@ -1477,6 +1486,18 @@ async def test_a_raising_section_names_the_failure_class_never_its_text(
     assert served["outcome"] == "unavailable"
     assert served["reason"] == "the service failed: _Leak"
     assert "service.example" not in json.dumps(answer) and "secret" not in json.dumps(answer)
+
+
+async def test_a_raising_section_reader_names_the_failure_class_never_its_text(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    page = _facts(_config(tmp_path, LIVE_BUILD, EVERY_SERVICE), tmp_path)
+    monkeypatch.setattr(page._service, "snapshot", _leak)
+
+    served = _sections(await page.channel_facts("SR:BPM1"))["alarm_state"]
+
+    assert served["reason"] == "the service failed: _Leak"
+    assert "secret" not in json.dumps(served)
 
 
 @pytest.mark.usefixtures("archiver")

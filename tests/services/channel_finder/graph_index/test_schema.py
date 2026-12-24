@@ -119,6 +119,11 @@ class TestGraphIndexBuildError:
     def test_is_a_channel_finder_error(self):
         assert issubclass(GraphIndexBuildError, ChannelFinderError)
 
+    def test_re_exported_from_the_index_package(self):
+        from osprey.services.channel_finder import graph_index
+
+        assert graph_index.GraphIndexBuildError is GraphIndexBuildError
+
 
 class TestImportIsolation:
     """Importing the package must not drag a graph stack into the process.

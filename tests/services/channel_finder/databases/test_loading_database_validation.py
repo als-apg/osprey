@@ -40,23 +40,18 @@ if TYPE_CHECKING:
 LOADING_LOGGER = "osprey.services.channel_finder.databases._hierarchical_loading"
 
 
-def _consecutive_instances_doc(nested: bool) -> dict:
-    """Two adjacent ``instances`` levels, declared nested or as tree siblings.
+def _consecutive_instances_doc() -> dict:
+    """Two adjacent ``instances`` levels, declared as tree siblings.
 
-    ``system(tree) -> cell(instances) -> device(instances)``. With ``nested``
-    the ``DEVICE`` container sits inside ``CELL``, which is the layout
-    ``_validate_instance_level`` demands; without it the two containers are
-    siblings under ``SR``, which is the rejected layout. No shared builder has
-    two consecutive instance levels, so this shape is built here.
+    ``system(tree) -> cell(instances) -> device(instances)``. The two
+    containers are siblings under ``SR``, which is the layout
+    ``_validate_instance_level`` rejects: it demands the ``DEVICE`` container
+    inside ``CELL``. No shared builder has two consecutive instance levels, so
+    this shape is built here.
     """
     device = {"_expansion": {"_type": "list", "_instances": ["A", "B"]}, "Value": {}}
     cell = {"_expansion": {"_type": "range", "_pattern": "C{:02d}", "_range": [1, 2]}}
-
-    if nested:
-        cell["DEVICE"] = device
-        system: dict[str, Any] = {"CELL": cell}
-    else:
-        system = {"CELL": cell, "DEVICE": device}
+    system: dict[str, Any] = {"CELL": cell, "DEVICE": device}
 
     return {
         "hierarchy": {
@@ -164,7 +159,7 @@ DOCUMENT_REJECTIONS = [
         id="required-instance-level-without-container",
     ),
     pytest.param(
-        lambda: _consecutive_instances_doc(nested=False),
+        lambda: _consecutive_instances_doc(),
         "Consecutive instance levels",
         id="consecutive-instance-levels-as-siblings",
     ),

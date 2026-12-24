@@ -90,6 +90,13 @@ def test_query_normalization(store, variant):
     assert hints[0]["selections"] == {"system": "MAG"}
 
 
+def test_normalize_query_directly():
+    """Verify _normalize_query behaviour in isolation."""
+    assert FeedbackStore._normalize_query("  Hello,  World!  ") == "hello world"
+    assert FeedbackStore._normalize_query("ALL-CAPS???") == "allcaps"
+    assert FeedbackStore._normalize_query("already clean") == "already clean"
+
+
 # ------------------------------------------------------------------
 # 4. Deduplication of identical selections
 # ------------------------------------------------------------------

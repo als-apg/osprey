@@ -118,9 +118,6 @@ def test_row_refuses_a_non_string_field(field: str, value: object) -> None:
         RosterRow("A", fields["host"], fields["class_name"], None, group=fields["group"])  # type: ignore[arg-type]
 
 
-# --- RosterSource protocol ------------------------------------------------------------
-
-
 # --- merge ----------------------------------------------------------------------------
 
 

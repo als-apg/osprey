@@ -13,7 +13,7 @@ shape that decides it. The lane COUNT is the only branch point:
 * **One lane** — the shape every deployment has shipped so far. There is nothing
   to route to, so a switched session is refused outright, exactly as it has been
   since the plan stack shipped (``test_single_lane_switch_refusal.py`` owns that
-  contract in full; what is pinned here is that lanes did not change it).
+  contract in full).
 * **Two lanes** — the switch becomes an ADDRESS. ``queue_add`` goes to the lane
   serving the recorded control target and reports which lane it bound the item to;
   ``queue_start`` must name that lane and is refused when it is no longer the
@@ -738,6 +738,7 @@ async def test_a_start_with_no_lane_hears_lane_required_before_any_verdict(deplo
     # Assert
     assert bridges.calls == []
     assert ctx["envelope"]["error_type"] == lanes_module.REASON_LANE_REQUIRED
+    assert "lane" in ctx["envelope"]["error_message"]
 
 
 async def test_a_readonly_session_is_refused_even_on_the_switched_on_lane(deployment, monkeypatch):

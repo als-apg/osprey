@@ -447,6 +447,15 @@ def _client(
 
 
 class TestRoutes:
+    def test_a_named_target_with_no_file_yet_is_no_snapshot(self, tmp_path: Path) -> None:
+        with _client(tmp_path, {"targets": ["live"]}) as client:
+            answer = client.get("/v1/snapshot", params={"target": "live"})
+
+        assert answer.status_code == 200
+        body = answer.json()
+        assert (body["outcome"], body["target"]) == ("no_snapshot", "live")
+        assert body["reason"]
+
     def test_a_named_target_serves_its_file_unchanged(self, tmp_path: Path) -> None:
         snapshot = _snapshot("va", states=(State.ALIVE, State.SILENT))
         write_snapshot(tmp_path, snapshot)

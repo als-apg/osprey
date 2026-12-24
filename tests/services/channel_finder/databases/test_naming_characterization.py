@@ -351,15 +351,16 @@ class TestAllRemainingOptionalTail:
     counterpart re-tests the same "has dict children" predicate that a node must
     already have passed to reach that point, so it can only answer "not a leaf".
 
-    Characterized as-is, not endorsed. The assertions below pin the *consequence*
-    -- no bare parent channel on the tree side -- rather than the arm's return
-    value, and hold whether or not the unreachable-True branch still exists.
+    Characterized as-is, not endorsed. The channel inventory pins the
+    *consequence* -- no bare parent channel on the tree side -- rather than the
+    arm's return value, and holds whether or not the unreachable-True branch
+    still exists.
     """
 
     def test_leaf_detection_answers_for_each_tail_kind(
         self, all_optional_next_instances_db, all_optional_next_tree_db
     ) -> None:
-        """The leaf verdicts behind the two inventories above.
+        """The leaf verdicts behind the inventories of the two documents.
 
         ``SR`` in the instances document has no ``DEVICE`` container, so it is a
         leaf; ``BR`` has one, so it is not. In the tree document ``SR`` is never

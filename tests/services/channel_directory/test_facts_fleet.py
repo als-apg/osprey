@@ -110,6 +110,22 @@ async def test_a_found_server_carries_its_fleet_row(tmp_path: Path, fleet: _Flee
 
 
 @pytest.mark.usefixtures("fleet")
+async def test_the_fleet_entry_is_entry_for_to_json(tmp_path: Path) -> None:
+    FakeDirectory.records = _records(_record("SR:A:X"))
+    page = _facts(_config(tmp_path, LIVE_BUILD, _fleet_on(FACILITY)), tmp_path)
+
+    ioc = await page.server_facts("ioc-a")
+
+    answer = FleetAnswer(
+        outcome=FleetOutcome.OK,
+        target="live",
+        generated_at=GENERATED_AT,
+        snapshot=_snapshot("live"),
+    )
+    assert ioc["fleet"] == server_fleet_connection.entry_for(answer, "ioc-a").to_json()
+
+
+@pytest.mark.usefixtures("fleet")
 async def test_a_server_the_snapshot_lacks_is_not_in_snapshot(tmp_path: Path) -> None:
     FakeDirectory.records = _records(_record("SR:Z:X", ioc="ioc-z"))
     page = _facts(_config(tmp_path, LIVE_BUILD, _fleet_on(FACILITY)), tmp_path)

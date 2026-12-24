@@ -64,6 +64,12 @@ class TestSynthesizeDescription:
         assert "Title A" in result
         assert "1 entries" in result
 
+    def test_multiple_children_returns_contains_line(self):
+        result = _synthesize_description([("Alpha", "desc"), ("Beta", ""), ("Gamma", "")])
+        assert "3 entries" in result
+        assert "Alpha" in result
+        assert "Beta" in result
+
     def test_titles_are_listed_case_insensitively_sorted(self):
         """The summary orders titles the way the child index lists them."""
         result = _synthesize_description(

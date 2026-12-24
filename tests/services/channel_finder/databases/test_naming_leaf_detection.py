@@ -2,19 +2,13 @@
 
 ``test_naming_characterization`` pins what ``_hierarchical_naming`` *emits*: the
 channel inventory of every fixture shape, the stored paths, and the return value
-of ``build_channels_from_selections``. This module works one level down, on the
-three decisions those inventories are assembled from:
+of ``build_channels_from_selections``. This module works one level down, on two
+of the decisions those inventories are assembled from:
 
 * ``_build_channel_with_separators``' pattern-completeness guard, which raises
   ``KeyError`` for a placeholder with no value in the path;
-* ``_is_leaf_node``'s explicit ``_is_leaf`` marker and its "all levels consumed"
-  arm, asserted as verdicts rather than through their emitted consequences;
-* ``_get_channel_part``'s three-way lookup.
-
-It closes with the one ``build_channels_from_selections`` behaviour the
-characterization suite does not reach: a list-valued selection collects its
-separator overrides from the first value only and then applies them to all of
-them.
+* ``_is_leaf_node``'s explicit ``_is_leaf`` marker, asserted as a verdict rather
+  than through its emitted consequences.
 """
 
 from __future__ import annotations
@@ -75,7 +69,7 @@ class TestPatternCompletenessGuard:
 
 
 class TestExplicitLeafMarker:
-    """``_is_leaf: true`` and the "all levels consumed" arm, as leaf verdicts.
+    """``_is_leaf: true``, as a leaf verdict.
 
     The characterization suite asserts what a marked node *emits*; these assert
     that the marker is what decides it. ``SIGNAL-Y`` sits at a required, non-final
