@@ -26,6 +26,7 @@ import pytest
 import osprey.interfaces.design_system as design_system_pkg
 from osprey.interfaces.design_system.generator.emit_js import (
     GENERATED_HEADER_LINES,
+    SCOPE_ATTRIBUTE,
     STORAGE_KEY,
     ThemeFamilyDefaultsError,
     ThemeManifestEntry,
@@ -419,6 +420,29 @@ def test_render_theme_boot_js_bakes_in_storage_key_and_manifest() -> None:
     assert literals["DEFAULT_FAMILY"] == "main"
 
 
+def test_render_theme_boot_js_bakes_in_the_storage_scope_rule() -> None:
+    # The behavior is pinned in js/theme-boot-scope.test.mjs against the
+    # generated file; this pins that the GENERATOR is what puts it there --
+    # the scope attribute name, the "--" separator, and a storage read that
+    # goes through the derived key rather than the bare STORAGE_KEY.
+    tree = _tree(
+        {
+            "dark": {"id": "dark", "label": "Dark", "mode": "dark", "family": "main"},
+            "light": {"id": "light", "label": "Light", "mode": "light", "family": "main"},
+        }
+    )
+
+    content = render_theme_boot_js(tree)
+
+    assert SCOPE_ATTRIBUTE == "data-osprey-storage-scope"
+    baked = re.search(r'const SCOPE_ATTRIBUTE = ("(?:[^"\\]|\\.)*");', content)
+    assert baked and json.loads(baked.group(1)) == SCOPE_ATTRIBUTE
+    # The separator, however the emitter spells the concatenation.
+    assert re.search(r'STORAGE_KEY\s*\+\s*"--"|\$\{STORAGE_KEY\}--', content)
+    assert "window.localStorage.getItem(storageKey())" in content
+    assert "window.localStorage.getItem(STORAGE_KEY)" not in content
+
+
 def test_render_theme_boot_js_default_family_is_first_declared_family() -> None:
     # With more than one family, DEFAULT_FAMILY (the fallback used only
     # when no valid server data-theme attribute is present — see the
@@ -519,6 +543,48 @@ def test_render_theme_boot_js_multiline_defaults_are_reindented() -> None:
     ) in content
 
 
+def test_render_theme_boot_js_reads_query_before_storage_before_server_before_auto() -> None:
+    # Locks the documented resolution order in the source text itself,
+    # since there's no JS runtime available in this test environment to
+    # execute the script (see task report: node is not installed here).
+    content = render_theme_boot_js(
+        _tree(
+            {
+                "dark": {"id": "dark", "label": "Dark", "mode": "dark", "family": "main"},
+                "light": {"id": "light", "label": "Light", "mode": "light", "family": "main"},
+            }
+        )
+    )
+
+    query_pos = content.index("readQueryTheme")
+    storage_pos = content.index("readStoredTheme")
+    server_pos = content.index("readServerTheme")
+    candidate_block = content[content.index("let candidate = ") :]
+    query_check_pos = candidate_block.index("isKnownId(queryTheme)")
+    storage_check_pos = candidate_block.index("isKnownId(storedTheme)")
+    server_check_pos = candidate_block.index("isValidId(serverTheme)")
+    assert query_pos < storage_pos < server_pos
+    assert query_check_pos < storage_check_pos < server_check_pos
+    assert 'candidate = "auto"' in content
+    assert "prefers-color-scheme: dark" in content
+
+
+def test_render_theme_boot_js_reads_server_attr_from_html_data_theme() -> None:
+    # Server-attr contract: document.documentElement.getAttribute("data-theme"),
+    # i.e. the data-theme attribute on <html> — this is what Task 1.10's
+    # server render must produce.
+    content = render_theme_boot_js(
+        _tree(
+            {
+                "dark": {"id": "dark", "label": "Dark", "mode": "dark", "family": "main"},
+                "light": {"id": "light", "label": "Light", "mode": "light", "family": "main"},
+            }
+        )
+    )
+
+    assert 'document.documentElement.getAttribute("data-theme")' in content
+
+
 def test_render_theme_boot_js_server_rung_uses_isvalidid_not_isknownid() -> None:
     # The server attribute is a concrete theme id the server resolved from
     # config, never the literal "auto" — so the candidate rung and the
@@ -535,6 +601,49 @@ def test_render_theme_boot_js_server_rung_uses_isvalidid_not_isknownid() -> None
 
     assert "isKnownId(serverTheme)" not in content
     assert content.count("isValidId(serverTheme)") == 2  # familyForAuto + candidate rung
+
+
+def test_render_theme_boot_js_family_for_auto_prefers_server_theme_family() -> None:
+    # The family 'auto' resolves within comes from FAMILY_BY_ID[serverTheme]
+    # when the server attr is a valid concrete id, else DEFAULT_FAMILY.
+    content = render_theme_boot_js(
+        _tree(
+            {
+                "dark": {"id": "dark", "label": "Dark", "mode": "dark", "family": "main"},
+                "light": {"id": "light", "label": "Light", "mode": "light", "family": "main"},
+            }
+        )
+    )
+
+    assert (
+        "const familyForAuto = isValidId(serverTheme) ? FAMILY_BY_ID[serverTheme] : DEFAULT_FAMILY;"
+    ) in content
+    assert "resolveAuto(familyForAuto)" in content
+
+
+def test_render_theme_boot_js_does_not_unconditionally_clobber_server_attr() -> None:
+    # No-FOUC contract (finding I4): the final setAttribute call must be
+    # gated on the resolved id actually differing from what the server
+    # already rendered, not fire unconditionally on every load.
+    content = render_theme_boot_js(
+        _tree(
+            {
+                "dark": {"id": "dark", "label": "Dark", "mode": "dark", "family": "main"},
+                "light": {"id": "light", "label": "Light", "mode": "light", "family": "main"},
+            }
+        )
+    )
+
+    assert "if (resolved && resolved !== serverTheme) {" in content
+    assert content.count('document.documentElement.setAttribute("data-theme"') == 1
+    # The only setAttribute call is the guarded one above (no earlier,
+    # unconditional write to clobber a correct server-rendered attribute).
+    unconditional_write = re.search(
+        r'^\s*document\.documentElement\.setAttribute\("data-theme"', content, re.MULTILINE
+    )
+    assert unconditional_write is not None
+    guarded_line_start = content.index("if (resolved && resolved !== serverTheme)")
+    assert unconditional_write.start() > guarded_line_start
 
 
 # --- Full pipeline: a tiny, valid tokens/ tree on disk -----------------------------

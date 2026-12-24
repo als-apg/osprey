@@ -88,6 +88,25 @@ class TestSubmitDoesNotBroadcast:
             f"{mock_post_rr.call_args_list}"
         )
 
+    def test_submit_still_returns_the_draft_url(self, app_client, tmp_path):
+        """Dropping the broadcast must not drop the URL the client navigates to.
+
+        The returned URL is now the *only* thing that gets the operator to
+        their draft — the gallery hands it to its host.
+        """
+        with (
+            patch(f"{_MODULE}.resolve_shared_data_root", return_value=tmp_path),
+            patch("osprey.mcp_server.http.post_json"),
+        ):
+            resp = app_client.post(
+                "/api/logbook/submit",
+                json={"subject": "Test", "details": "Details."},
+            )
+
+        data = resp.json()
+        assert data["url"].startswith("/panel/ariel")
+        assert data["draft_id"] in data["url"]
+
 
 class TestSenderLocalNavigateContract:
     """The postMessage contract that replaced the broadcast."""

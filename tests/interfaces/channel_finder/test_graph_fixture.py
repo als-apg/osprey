@@ -1,8 +1,12 @@
-"""What the app does with the graph search index at startup and on a read.
+"""What the app does with the graph search index, and what the launcher serves.
 
 The lifespan puts either an open index or a stated absence on
 ``app.state.graph_index``, and every index-backed route answers through
 ``_serve_index_read``, which turns an absence into one 503 with its remedy.
+The launcher is asserted too: the browser and visual lanes reach the graph UI
+through ``launch_graph_channel_finder``, and when it is wrong they fail as a
+photograph that does not match or a page that renders the unconfigured shell,
+symptoms several layers away from the cause.
 """
 
 from __future__ import annotations
@@ -12,6 +16,7 @@ import logging
 import threading
 from typing import Any
 
+import httpx
 import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
@@ -28,6 +33,37 @@ from tests.interfaces.channel_finder.graph_fixture import (
     build_demo_index,
     open_demo_index,
 )
+from tests.interfaces.conftest import launch_graph_channel_finder
+
+
+class TestGraphLauncher:
+    """What a lane gets when it boots the Channel Finder through the launcher."""
+
+    def test_served_app_reports_the_graph_paradigm(self, tmp_path, monkeypatch):
+        with launch_graph_channel_finder(tmp_path, monkeypatch) as base_url:
+            info = httpx.get(f"{base_url}/api/info", timeout=10.0)
+
+        assert info.status_code == 200
+        payload = info.json()
+        assert payload["pipeline_type"] == "graph"
+        # Store-backed rather than file-backed: the paradigm is the answer, and
+        # there is no database path to name.
+        assert payload["graph_backed"] is True
+        assert payload["db_path"] is None
+
+    def test_ontology_route_answers_from_the_demo_corpus(self, tmp_path, monkeypatch):
+        with launch_graph_channel_finder(tmp_path, monkeypatch) as base_url:
+            resp = httpx.get(f"{base_url}/api/graph/ontology", timeout=10.0)
+
+        assert resp.status_code == 200
+        data = resp.json()
+        # The launcher wrote the index path into the config: the built
+        # taxonomy comes back whole rather than the unavailable answer.
+        with open_demo_index() as index:
+            assert len(data["classes"]) == index.meta.class_count
+        assert data["relationship_types"] == []
+        assert data["empty"] is False
+
 
 #: The app module's logger, which the absence lines are written to.
 _APP_LOGGER = "osprey.interfaces.channel_finder.app"
