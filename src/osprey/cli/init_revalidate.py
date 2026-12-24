@@ -2026,6 +2026,9 @@ def _plan_facility(
     wiring_there: list[Path] = []
     wiring_problems: list[str] = []
     wiring_devices: list[str] = []
+    wiring_relaid: list[str] = []
+    wiring_lost: list[str] = []
+    wiring_rewritten = False
     for roots, found in facilities:
         clashes.extend(clash for clash in found.clashes if clash not in clashes)
         reshapes.update(((step.file.resolve(), step.key), step) for step in found.reshapes)
@@ -2040,6 +2043,13 @@ def _plan_facility(
             wiring_devices.extend(
                 f"#   {device} holds {', '.join(planned.held[device])}"
                 for device in planned.devices
+            )
+            wiring_rewritten = wiring_rewritten or bool(planned.files)
+            wiring_relaid.extend(f"#   {now(directory) / rel}" for rel in planned.relaid)
+            wiring_lost.extend(
+                f"#   {now(directory) / rel} {comment}"
+                for rel, comments in planned.lost.items()
+                for comment in comments
             )
             if is_ours(directory):
                 wiring_here.append(directory)
@@ -2096,12 +2106,33 @@ def _plan_facility(
             "those records by hand and run `osprey init --revalidate` again."
         )
     manual: list[str] = []
+    if wiring_rewritten:
+        manual.append(
+            "# The wiring was rewritten to one record per quantity. The run read every new "
+            "file back; it did not build the facility. Check that the build takes it:"
+        )
+        manual.append("osprey facility validate")
     if wiring_devices:
         manual.append(
             "# The wiring rewrite added a device for each wired channel that no layer placed. "
             "Rename one in records/devices.yaml where the facility has a better name:"
         )
         manual.extend(wiring_devices)
+    if wiring_relaid:
+        manual.append(
+            "# The rewritten wiring records or fixes of these files were written out anew, "
+            "because their copied text did not read back. Look in the diff for a comment "
+            "inside one of them that is gone:"
+        )
+        manual.extend(wiring_relaid)
+    if wiring_lost:
+        manual.append(
+            "# The wiring rewrite did not keep these comments: each stood inside a value it "
+            "changed, on a key the record or fix no longer states, or on a fix that joined "
+            "another. The line is the one of the file before the run; put each back where "
+            "it belongs:"
+        )
+        manual.extend(wiring_lost)
     if elsewhere:
         manual.append(
             f"# {', '.join(elsewhere)} lies outside this deployment or in another repository "
