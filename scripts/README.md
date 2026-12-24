@@ -468,7 +468,7 @@ pip install -e ".[docs]"
 
 ## CI/CD Integration
 
-The `lint`, `test`, `docs`, `package` and `frontend-js` jobs of
+The `checks`, `test` and `docs` jobs of
 `.github/workflows/ci.yml` call `scripts/check.py run <id>`, so a local tier and
 CI run each check from the same declaration:
 

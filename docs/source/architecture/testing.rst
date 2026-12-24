@@ -56,17 +56,17 @@ then the approval prompt. A red here is a hole in the
 :doc:`safety chain <safety-chain>` that no model could have papered over.
 
 **The presets** have three files under ``tests/integration/`` that the parallel
-sweep leaves to two lanes. The ``static-checks`` lane runs
+sweep leaves to the ``presets`` job. Its ``static-checks`` lane runs
 ``test_preset_static.py``, which holds every shipped preset to the artifact
 registry and every skill's tool references to the MCP tools that exist, and
 ``test_preset_build.py``, which initialises and builds each preset without
-installing it. The ``build-boot-smoke`` lane runs ``test_build_boot.py``, one
+installing it. Its ``build-boot-smoke`` lane runs ``test_build_boot.py``, one
 case per preset and one for the demo with an application turned on: a real
 ``osprey build`` that installs offline, then every server in the rendered
 ``.mcp.json``, the application's own included, must answer ``initialize`` and
-``tools/list`` with the documented tools. Each case is a job on Python 3.11;
+``tools/list`` with the documented tools. Each case runs on Python 3.11;
 the application case, the only install of an application's wheel beside
-osprey, is also a job on 3.12, the unit suite's Python on pull requests. Both
+osprey, also runs on 3.12, the unit suite's Python on pull requests. Both
 lanes run on every push and every pull request.
 
 **The machine** is the simulator and its contracts. ``tests/simulation/`` and
@@ -104,17 +104,16 @@ lane on every pull request, fork pull requests included; the lane fails on a
 single skip.
 
 **The stacks** are the container-backed e2e files, each hosted by a lane of its
-own or by one cell of the ``stack-e2e`` matrix: the Bluesky, Tiled, archiver and
+own or by one cell of the ``stack-e2e`` matrix, and run under the ``full-ci``
+label and nightly on ``main``: the Bluesky, Tiled, archiver and
 optimizer stacks, the dispatch stacks, the privilege split inside the image, the
 auth perimeter behind nginx, the chat bridges, and the two-shape boot (bridge
 and host network) under podman-compose. The ``LANES`` table is the one list of
 which lane hosts which module: the shared lane derives its ``--ignore`` list
-from it, and the wiring test, ``tests/deployment/test_ci_workflow_wiring.py``,
-parses the workflow and proves that no ``dockerbuild`` file is left in the
-shared lane.
+from it.
 
 **The front end** has its own checks: ``vitest``, ``tsc``, ``eslint`` and
-``prettier`` in the ``frontend-js`` job, and the real-browser Playwright tests
+``prettier`` in the ``checks`` job, and the real-browser Playwright tests
 under ``tests/interfaces/`` (``-m browser``) in the ``visual-theming`` lanes.
 
 **The board** is ``scripts/benchmark/``: the agentic tests run against a matrix of
@@ -142,23 +141,28 @@ advisory lane. What differs is the event that starts a lane.
      - What
      - Why there
    * - every push to ``main`` and every pull request
-     - the checks (lint, types, the unit shards, ``serial-suites``, the docs and
-       package builds, the front-end checks), ``static-checks``,
-       ``build-boot-smoke``, ``dependency-floor``, ``optimizer``, the connectors
-       lanes, the ``visual-theming`` lanes, ``teams-slack-bridge-e2e``,
-       ``plugin-smoke``, ``canopy-contract``
+     - ``test`` (the unit shards), ``serial-suites``, ``checks`` (lint, types,
+       the front-end checks, the package build, the plugin smoke), ``docs``,
+       ``presets``, ``package-suites`` (the dependency floor, the optimizer and
+       the packages on their own), ``engine-packages``, ``compat``, the
+       ``visual-theming`` lanes, ``canopy-contract``
      - no secret, no model
    * - every pull request, forks included
-     - ``e2e-no-model``, ``agent-record-e2e``
+     - ``e2e-no-model``
      - containers, but no secret and no image push
    * - a pull request from a branch of the repository
-     - ``deploy-e2e``, ``stack-e2e``, ``va-live-e2e``, ``orm-roundtrip-e2e``,
-       ``privilege-split-e2e``, ``dockerfile-e2e``, ``full-chain-auth-e2e``,
-       ``two-shape-boot-e2e``, ``qmd-sidecar-e2e``,
-       ``multi-user-deploy-lifecycle-e2e`` (only when the pull request's base
-       is ``main``)
+     - ``deploy-e2e``, ``multi-user-deploy-lifecycle-e2e`` under docker (only
+       when the pull request's base is ``main``)
      - they build and deploy images; house policy keeps that to same-repo
        branches
+   * - a pull request labelled ``full-ci``
+     - ``agent-record-e2e``, ``stack-e2e``, ``va-live-e2e``,
+       ``orm-roundtrip-e2e``, ``teams-slack-bridge-e2e``,
+       ``privilege-split-e2e``, ``dockerfile-e2e``, ``full-chain-auth-e2e``,
+       ``two-shape-boot-e2e``, ``qmd-sidecar-e2e``, ``engine-package-e2e``,
+       ``multi-user-deploy-lifecycle-e2e`` under podman
+     - each takes minutes of image builds and deploys, and in a month of pull
+       requests almost never failed alone
    * - a pull request labelled ``full-ci``
      - ``e2e-tests``, ``agentic-per-preset``, ``dispatch-stack-e2e``,
        ``target-switch-agentic-e2e``, ``dockerfile-agent-e2e``,
@@ -321,9 +325,8 @@ Markers
 =======
 
 Markers are declared in ``pyproject.toml``. A marked test and the lane or step
-that reads the marker are a pair, and the wiring test holds the pairs that take
-a test out of the parallel sweep, because losing either half is silent: a suite
-nobody runs under a green check.
+that reads the marker are a pair: losing either half is silent, a suite nobody
+runs under a green check.
 
 .. list-table:: Hops: the marker moves the test to another step or lane
    :header-rows: 1

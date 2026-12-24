@@ -201,9 +201,9 @@ Test helpers in the wheel would become public API.
 
 *Phase:* 4 for osprey-facility, 5 for osprey-panels. *Today:* osprey-facility
 tests itself in ``packages/osprey-facility/tests/osprey_facility_tests/``,
-which the ``osprey-facility-standalone`` job runs without the framework, and
+which the ``osprey-facility-standalone`` lane runs without the framework, and
 osprey-panels in ``packages/osprey-panels/tests/osprey_panels_tests/``, which
-the ``osprey-panels-standalone`` job runs. The panel tests read
+the ``osprey-panels-standalone`` lane runs. The panel tests read
 ``packages/osprey-panels/tests/osprey_panels_tests/fixture/facility.json``, and
 ``packages/osprey-facility/tests/osprey_facility_tests/test_panel_fixture_rebuild.py``
 rebuilds it.
