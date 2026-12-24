@@ -2026,6 +2026,7 @@ def _plan_facility(
     wiring_there: list[Path] = []
     wiring_problems: list[str] = []
     wiring_devices: list[str] = []
+    wiring_relaid: list[str] = []
     for roots, found in facilities:
         clashes.extend(clash for clash in found.clashes if clash not in clashes)
         reshapes.update(((step.file.resolve(), step.key), step) for step in found.reshapes)
@@ -2041,6 +2042,7 @@ def _plan_facility(
                 f"#   {device} holds {', '.join(planned.held[device])}"
                 for device in planned.devices
             )
+            wiring_relaid.extend(f"#   {now(directory) / rel}" for rel in planned.relaid)
             if is_ours(directory):
                 wiring_here.append(directory)
                 _append_tree(trees, directory, deployment)
@@ -2102,6 +2104,13 @@ def _plan_facility(
             "Rename one in records/devices.yaml where the facility has a better name:"
         )
         manual.extend(wiring_devices)
+    if wiring_relaid:
+        manual.append(
+            "# The rewritten wiring records or fixes of these files were written out anew, "
+            "because their copied text did not read back. Look in the diff for a comment "
+            "inside one of them that is gone:"
+        )
+        manual.extend(wiring_relaid)
     if elsewhere:
         manual.append(
             f"# {', '.join(elsewhere)} lies outside this deployment or in another repository "

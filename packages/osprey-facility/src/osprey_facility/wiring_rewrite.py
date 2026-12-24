@@ -40,6 +40,13 @@ of ``inputs`` and ``reads`` are written, and nothing else of the file is
 touched. A channels or devices file only gains text. Every new text is read
 back and compared with the records the rewrite worked out before any file is
 replaced, so a tree is rewritten whole or left as it was.
+
+A YAML anchor stays with its lines, and an alias stays where its anchor is
+still stated above it. A value whose anchor was on the lines of a record that
+joined another is written out in full. Should the copied text of a file not
+read back all the same, its rewritten records or fixes are written out anew
+and :attr:`Rewrite.relaid` names the file, since a comment inside one of them
+is then not kept.
 """
 
 from __future__ import annotations
@@ -57,7 +64,14 @@ import yaml
 from osprey_facility import DEFAULT_ROLE, source_tree
 from osprey_facility.errors import FacilityError
 from osprey_facility.wiring_join import Joined, Joining, join_channels, names_quantity
-from osprey_facility.wiring_records import INPUTS, READS, is_retired, node_text, target_key
+from osprey_facility.wiring_records import (
+    INPUTS,
+    READS,
+    is_retired,
+    is_retired_fix,
+    node_text,
+    target_key,
+)
 
 __all__ = ["Rewrite", "old_form_files", "rewrite_wiring"]
 
@@ -80,6 +94,9 @@ class Rewrite:
             directory, sorted.
         devices: The id of each device added for channels on no node.
         held: The channels each added device holds, by device id.
+        relaid: Each file whose rewritten records or fixes are written out
+            anew and not copied key by key, because the copied text did not
+            read back: a comment inside one of them is not kept there.
         problems: What the rewrite could not decide, one line each; a tree
             with problems is left as it was.
     """
@@ -87,6 +104,7 @@ class Rewrite:
     files: list[str] = field(default_factory=list)
     devices: list[str] = field(default_factory=list)
     held: dict[str, list[str]] = field(default_factory=dict)
+    relaid: list[str] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
 
 
@@ -102,7 +120,8 @@ def old_form_files(facility_dir: Path) -> list[str]:
 
     Returns:
         Each models file with a wiring record keyed by ``address``, and the
-        fixes file when a wiring fix states ``address``, ``also`` or ``sum``;
+        fixes file when a wiring fix states ``address``, ``also`` or ``sum``
+        or adds a record with neither ``inputs`` nor ``reads``;
         relative to ``facility_dir``, sorted. A file that does not parse is
         left to the reader's own stop.
     """
@@ -115,7 +134,7 @@ def old_form_files(facility_dir: Path) -> list[str]:
                 found.append(path.relative_to(facility_dir).as_posix())
                 break
     fixes = facility_dir / source_tree.path("fixes")
-    if any(is_retired(_stated(fix)) for fix in _wiring_fixes(_plain(fixes))):
+    if any(is_retired_fix(fix) for fix in _wiring_fixes(_plain(fixes))):
         found.append(fixes.relative_to(facility_dir).as_posix())
     return sorted(found)
 
@@ -189,14 +208,22 @@ class _Text:
         try:
             self.data: Any = read_yaml(self.text) if self.text.strip() else None
             self.root: Any = yaml.compose(self.text, Loader=yaml.SafeLoader) if self.text else None
-            anchored = any(
-                getattr(event, "anchor", None) is not None
-                for event in yaml.parse(self.text, Loader=yaml.SafeLoader)
-            )
+            events = list(yaml.parse(self.text, Loader=yaml.SafeLoader)) if self.text else []
+            anchored = any(getattr(event, "anchor", None) is not None for event in events)
         except (yaml.YAMLError, FacilityError) as error:
             raise _Stop(f"{rel} does not read: {' '.join(str(error).split())}") from error
         #: An anchor makes a node's text mean something only where it stands.
         self.anchored = anchored
+        #: Per line, the anchors defined on it and the aliases that stand on it.
+        self.anchors: dict[int, set[str]] = {}
+        self.aliases: dict[int, set[str]] = {}
+        for event in events if anchored else []:
+            name = getattr(event, "anchor", None)
+            if name is not None:
+                held = self.aliases if isinstance(event, yaml.AliasEvent) else self.anchors
+                held.setdefault(event.start_mark.line, set()).add(name)
+        #: The anchors defined in the text written so far, while records are laid out.
+        self.defined: set[str] = set()
         #: The edits, each ``(start, end, text)`` by character.
         self.edits: list[tuple[int, int, str]] = []
 
@@ -349,6 +376,8 @@ class _Entry:
         #: Per key, the comment lines above it and its own lines, without the entry's indent.
         self.above: dict[str, list[str]] = {}
         self.own: dict[str, list[str]] = {}
+        #: Per key, the lines of the file its own lines are.
+        self.spans: dict[str, range] = {}
         if not self.block:
             return
         column = node.start_mark.column
@@ -367,6 +396,7 @@ class _Entry:
                 last -= 1
             self.above[name] = carried
             self.own[name] = [self._content(line, column) for line in range(first, last)]
+            self.spans[name] = range(first, last)
             carried = [self._content(line, column) for line in range(last, after)]
 
     def _content(self, line: int, column: int) -> str:
@@ -398,6 +428,14 @@ class _Entry:
     def key_lines(self, key: str) -> list[str] | None:
         """The lines of a key as the file writes them; ``None`` to write the value."""
         if self.block:
+            # An alias reads only below its anchor, and the anchor's lines may be
+            # of a record that joined another: such a value is written out.
+            lines = self.spans.get(key, range(0))
+            doc = self.doc
+            if any(doc.aliases.get(line, set()) - doc.defined for line in lines):
+                return None
+            for line in lines:
+                doc.defined |= doc.anchors.get(line, set())
             return self.own.get(key)
         key_node, value = self.pairs.get(key, (None, None))
         if key_node is None or self.doc.anchored:
@@ -461,6 +499,7 @@ class _Work:
             except _Unread:
                 # A fix left as it was may state a value by the anchor of one
                 # that is rewritten: every fix is written out then.
+                self.done.relaid.append(fixes.rel)
                 texts[fixes.path] = self._fixes_text(fixes, expected_fixes, whole=True)
         return texts
 
@@ -639,11 +678,22 @@ class _Work:
         try:
             return self._spliced(doc, plan, copied=True).checked(expected)
         except _Unread:
+            self.done.relaid.append(doc.rel)
             return self._spliced(doc, plan, copied=False).checked(expected)
 
     def _spliced(self, doc: _Text, plan: Mapping[int, list[Joined]], *, copied: bool) -> _Text:
         doc.edits = []
         models = doc.root.value if isinstance(doc.root, yaml.SequenceNode) else []
+        rewritten: set[int] = set()
+        for position in plan:
+            _dash, spans = doc.items(
+                _pairs(models[position])["wiring"][1], f"the wiring of model {position + 1}"
+            )
+            rewritten.update(range(spans[0][0], spans[-1][1]))
+        # An anchor outside the rewritten records stays where it is.
+        doc.defined = {
+            name for line, names in doc.anchors.items() if line not in rewritten for name in names
+        }
         for position, records in plan.items():
             key, wiring = _pairs(models[position])["wiring"]
             dash, spans = doc.items(wiring, f"the wiring of model {position + 1}")
@@ -1416,6 +1466,11 @@ def _main(arguments: list[str]) -> int:
             f"added device {device} for {', '.join(done.held.get(device, []))}; "
             "rename it in records/devices.yaml where the facility has a better name"
             for device in done.devices
+        ]
+        lines += [
+            f"wrote the rewritten records of {Path(name) / rel} out anew: the copied text did "
+            "not read back; look for a comment inside one of them that is gone"
+            for rel in done.relaid
         ]
         lines += [f"not rewritten: {problem}" for problem in done.problems]
         sys.stdout.write("".join(f"{line}\n" for line in lines))

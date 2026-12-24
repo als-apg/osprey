@@ -12,10 +12,13 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
 
+from osprey_facility.build import build_facility
+from osprey_facility.errors import RetiredWiringRefused
 from osprey_facility.wiring_rewrite import old_form_files, rewrite_wiring
-from tests.facility._synthetic_trees import SETTING, write_tree
+from tests.facility._synthetic_trees import SETTING, deck_tree, model, unwired, write_tree
 from tests.facility.test_wiring_rewrite_text import (
     BPM,
     CAL,
@@ -488,6 +491,53 @@ def test_an_add_fix_that_sums_takes_the_channels_added_for_the_sum(tmp_path: Pat
     assert _served(root)["TRIM:SP"]["held"]
 
 
+def test_an_add_fix_without_channels_alone_makes_a_tree_old_form(tmp_path: Path) -> None:
+    tree = deck_tree()
+    model(tree, "SR")["wiring"] = unwired(model(tree, "SR")["wiring"], "QD:SP")
+    tree = _imported(tree)
+    tree[FIXES] = {
+        "schema": "osprey.facility.fixes/1",
+        "fixes": [
+            _add("QD:SP", {"element": "QD", "engine": dict(SETTING)}, "The import misses it.")
+        ],
+    }
+    root = write_tree(tmp_path / "facility", tree)
+
+    assert old_form_files(root) == [FIXES]
+    with pytest.raises(RetiredWiringRefused):
+        build_facility(root, project_name="demo", extra_checks=[], judges_kinds=False)
+    assert rewrite_wiring(root).problems == []
+
+    (fix,) = _fixes(root)
+    assert fix["record"]["inputs"] == [{"address": "QD:SP"}]
+    assert _served(root)["QD:SP"]["direction"] == "write"
+
+
+# --- a readback that weighs nothing itself -------------------------------------------
+
+
+def test_a_readback_without_weights_takes_the_slices_of_its_setpoint(tmp_path: Path) -> None:
+    setpoint = {**QF, "slices": HALVES}
+    tree = _earlier(QF_RB, setpoint, QD, BPM, channels=(QF_RB_CHANNEL,))
+
+    root = _rewritten(tmp_path, tree)
+
+    served = _served(root)
+    # The earlier engine served such a readback with the weights of its setpoint.
+    for address in ("QF:SP", "QF:RB"):
+        assert _elements(served[address]) == [("QFA", 0.5), ("QFB", 0.5)]
+
+
+def test_a_readback_with_weights_its_setpoint_does_not_state_is_a_problem(tmp_path: Path) -> None:
+    readback = {**QF_RB, "slices": [{"element": "QFA", "weight": 2.0}, {"element": "QFB"}]}
+    tree = _earlier({**QF, "slices": HALVES}, readback, QD, BPM, channels=(QF_RB_CHANNEL,))
+
+    problem = _refused(tmp_path, tree)
+
+    assert "QF:RB states a `weight` or `factor`" in problem
+    assert "its setpoint QF:SP does not state" in problem
+
+
 # --- the text of the rewritten files -------------------------------------------------
 
 
@@ -542,11 +592,53 @@ def test_a_models_file_whose_anchor_goes_with_a_joined_record_still_reads(tmp_pa
     done = rewrite_wiring(root)
 
     assert done.problems == []
+    # The anchor's lines were the readback's, which states no calibration now:
+    # each value that named it is written out, and the rest is copied.
+    assert done.relaid == []
     assert "curve" in (root / LAYER).read_text(encoding="utf-8")
     assert "*curve" not in (root / LAYER).read_text(encoding="utf-8")
     served = _served(root)
     for address in ("QF:SP", "QD:SP", "QD:RB"):
         assert served[address]["calibration"] == CAL
+
+
+KEPT_ANCHOR = """\
+  wiring:
+    - address: QF:SP
+      slices: [{element: QFA}, {element: QFB}]
+      engine: {attribute: PolynomB, index: 1}
+      # Measured on the bench.
+      calibration: &curve {curve: {linear: {gain: 0.01, offset: 0.0}}}
+    - address: QD:SP
+      element: QD
+      engine: {attribute: PolynomB, index: 1}
+      # The same magnet type as QF.
+      calibration: *curve
+    - address: QD:RB
+      element: QD
+      engine: {attribute: PolynomB, index: 1}
+"""
+
+
+def test_an_anchor_and_its_alias_stay_where_both_records_are_kept(tmp_path: Path) -> None:
+    tree = _tree(QF, QD, QD_RB, fixes=[], channels=(RB_CHANNEL,))
+    root = write_tree(tmp_path / "facility", tree)
+    (sr,) = yaml.safe_load((root / LAYER).read_text(encoding="utf-8"))
+    del sr["wiring"]
+    (root / LAYER).write_text(yaml.safe_dump([sr]) + KEPT_ANCHOR, encoding="utf-8")
+
+    done = rewrite_wiring(root)
+
+    assert (done.problems, done.relaid) == ([], [])
+    text = (root / LAYER).read_text(encoding="utf-8")
+    for line in (
+        "      # Measured on the bench.\n",
+        "      calibration: &curve {curve: {linear: {gain: 0.01, offset: 0.0}}}\n",
+        "      # The same magnet type as QF.\n",
+        "      calibration: *curve\n",
+    ):
+        assert line in text
+    assert _served(root)["QD:RB"]["calibration"] == CAL
 
 
 def test_a_fixes_file_whose_anchor_goes_with_a_joined_fix_still_reads(tmp_path: Path) -> None:
@@ -557,9 +649,15 @@ def test_a_fixes_file_whose_anchor_goes_with_a_joined_fix_still_reads(tmp_path: 
         fixes=[
             _add("TRIM:SP", {}, "Seen on the panel."),
             _set("QD:SP", {"sum": [{"address": "TRIM:SP"}]}, "The trim adds."),
-            _set("BPM1:X", {"also": ["RACK:X"]}, "Seen on the panel."),
+            {
+                "op": "set",
+                "kind": "channel",
+                "id": "BPM1:X",
+                "fields": {"description": "Horizontal position."},
+                "why": "Seen on the panel.",
+            },
         ],
-        channels=(TRIM, {"id": "RACK:X", "on": {"device": "SR/BPM1"}}),
+        channels=(TRIM,),
     )
     root = write_tree(tmp_path / "facility", tree)
     text = (root / FIXES).read_text(encoding="utf-8")
@@ -571,8 +669,10 @@ def test_a_fixes_file_whose_anchor_goes_with_a_joined_fix_still_reads(tmp_path: 
     done = rewrite_wiring(root)
 
     assert done.problems == []
+    # Every fix is written out here, and the run says which file that was.
+    assert done.relaid == [FIXES]
     assert "seen" not in (root / FIXES).read_text(encoding="utf-8")
-    summing, also = _fixes(root)
+    summing, described = _fixes(root)
     assert summing["why"] == "The trim adds. Seen on the panel."
-    assert also["why"] == "Seen on the panel."
-    assert _served(root)["BPM1:X"]["also"] == ["RACK:X"]
+    assert (described["kind"], described["why"]) == ("channel", "Seen on the panel.")
+    assert summing["fields"]["inputs"][1] == {"address": "TRIM:SP"}
