@@ -181,6 +181,7 @@ def test_the_check_ids_are_the_public_names() -> None:
         "plugin-version",
         "tracked-ignored",
         "ledger",
+        "retired-names",
         "gitleaks",
         "invariant-tests",
         "mypy",
