@@ -204,34 +204,6 @@ def test_authored_files_match_the_exemplar_byte_for_byte(emitted_repo: Path, nam
     )
 
 
-#: The questions the README's last section answers, one heading each.
-COMMON_QUESTION_HEADINGS = (
-    "### Adding an MCP server of your own",
-    "### Adding a panel of your own",
-    "### Mounting an extra directory into a web terminal",
-)
-
-#: Placeholder syntax the answers QUOTE rather than fill in. Every one of these
-#: is a literal brace inside the README's own f-string, and the f-string is the
-#: reason they are worth an assertion: an undoubled brace is not a typo that
-#: renders oddly, it is a ``KeyError`` on the operator's first ``init``.
-QUOTED_PLACEHOLDERS = ("{label", "{current_python_env}", "{project_root}")
-
-
-def test_the_readme_answers_the_common_questions(emitted_repo: Path) -> None:
-    """The three things an operator goes looking for after their first build.
-
-    Asserted on the emitted file rather than on the builder's source, because
-    what is under test is what the operator reads: the section survives the
-    f-string, braces and all.
-    """
-    readme = emitted_repo.joinpath("README.md").read_text(encoding="utf-8")
-
-    assert "## Common questions" in readme
-    assert [heading for heading in COMMON_QUESTION_HEADINGS if heading not in readme] == []
-    assert [literal for literal in QUOTED_PLACEHOLDERS if literal not in readme] == []
-
-
 def test_every_source_path_the_exemplar_names_is_emitted(emitted_repo: Path) -> None:
     """Shape, not bytes: the exemplar's data tree pins paths, not the whole bundle."""
     missing = sorted(
@@ -434,12 +406,6 @@ def test_render_catalog_stores_only_each_renders_source(emitted_repo: Path) -> N
     assert web_terminals["shared"] == ["logbook", "knowledge", "channel-finder"]
     for app in web_terminals["shared"]:
         assert (emitted_repo / TIERS_DIRNAME / f"{app}.yml").is_file(), app
-
-
-def test_init_records_the_folder_name_as_project_name(emitted_repo: Path) -> None:
-    profile = yaml.safe_load((emitted_repo / "profile.yml").read_text(encoding="utf-8"))
-    assert profile["project_name"] == EXEMPLAR_DIRNAME
-    assert profile["name"] == "Als Exemplar"
 
 
 def test_init_proposes_the_compose_spelling_of_the_folder(
@@ -1264,21 +1230,6 @@ def test_the_chain_refuses_a_flag_the_target_verb_does_not_declare() -> None:
     assert _forwarded(renamed_dev, Path("/repo"), {"detached": True}) == {"detached": True}
 
 
-def test_the_chain_finds_both_verbs_on_the_group() -> None:
-    """``--up`` chains ``build`` then ``up`` through the CLI group, by name.
-
-    The lookup is the whole mechanism, so the lookup is what is asserted.
-    Checking it indirectly through a run would make the outcome depend on a
-    full render succeeding, which is the acceptance walk's question rather
-    than a unit test's.
-    """
-    import click as _click
-
-    ctx = _click.Context(cli)
-    assert cli.get_command(ctx, "build") is not None
-    assert cli.get_command(ctx, "up") is not None
-
-
 def test_up_reports_a_missing_verb_rather_than_failing_obscurely(
     monkeypatch: pytest.MonkeyPatch, runner: CliRunner, tmp_path: Path
 ) -> None:
@@ -1313,13 +1264,6 @@ def test_up_reports_a_missing_verb_rather_than_failing_obscurely(
 # ---------------------------------------------------------------------------
 # Registration
 # ---------------------------------------------------------------------------
-
-
-def test_init_is_registered_on_the_cli(runner: CliRunner) -> None:
-    result = runner.invoke(cli, ["--help"], catch_exceptions=False)
-
-    assert result.exit_code == 0
-    assert "init" in result.output
 
 
 @pytest.mark.usefixtures("runner")

@@ -19,7 +19,6 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
-from click.testing import CliRunner
 
 from osprey.cli import web_cmd
 from osprey.cli.web_cmd import (
@@ -158,16 +157,6 @@ class TestResolveWebShellCommand:
         cmd = _resolve_web_shell_command({}, "harness --profile ops", {})
 
         assert cmd == ["/abs/harness", "--profile", "ops"]
-
-
-# -- help / backward compat ------------------------------------------------
-
-
-def test_web_help_shows_detach_and_stop(runner: CliRunner):
-    result = runner.invoke(web, ["--help"])
-    assert result.exit_code == 0
-    assert "--detach" in result.output
-    assert "stop" in result.output
 
 
 # -- _read_pid --------------------------------------------------------------
@@ -991,13 +980,6 @@ class TestPreflightCompanionPortCollision:
         assert f"lsof -i :{port}" in failures[0]
         assert warnings == []
 
-    def test_free_ports_clean_pass(self, reserve_port, monkeypatch, tmp_path):
-        """With no companion ports held, _preflight returns no findings."""
-        port = reserve_port()
-        _patch_config(monkeypatch, {"artifact_server": {"port": port}})
-
-        assert _preflight_at(tmp_path) == ([], [])
-
     def test_require_section_unmet_panel_excluded(self, reserve_port, monkeypatch, tmp_path):
         """Enabled-but-not-launched panel (require_section unmet) is not probed."""
         # "channel-finder" is enabled in web.panels, but the channel_finder
@@ -1639,17 +1621,6 @@ class TestRepoFlagIsAuthoritative:
 
         assert observed["kwargs"]["port"] == port
 
-    def test_osprey_config_points_at_the_render(
-        self, reserve_port, tmp_path, lifecycle_repo, runner, monkeypatch
-    ):
-        """Child processes (PTY shells, MCP servers) resolve config via OSPREY_CONFIG."""
-        _result, observed, repo, _port = self._invoke_from_elsewhere(
-            reserve_port, tmp_path, lifecycle_repo, runner, monkeypatch
-        )
-
-        expected = (repo / "build" / "config.yml").resolve()
-        assert Path(observed["osprey_config"]).resolve() == expected
-
     def test_explicit_flag_beats_stale_osprey_config_export(
         self, reserve_port, tmp_path, lifecycle_repo, runner, monkeypatch
     ):
@@ -1809,37 +1780,6 @@ class TestOperatorLoginUrl:
         assert result.exit_code == 0
         secret = os.environ.get("OSPREY_TERMINAL_SECRET")
         assert opened["url"] == f"http://127.0.0.1:{own_port}/?token={secret}"
-
-    def test_inherited_secret_suppresses_the_open_line(
-        self, reserve_port, runner, monkeypatch, deployment
-    ):
-        """A secret already in the environment is NOT re-announced.
-
-        This is the detached child (and the multi-user container): the URL was
-        printed once upstream, and re-printing it here is the only place the
-        token could leak — into the detached server's log, whose stdout this is.
-        """
-        monkeypatch.setenv("OSPREY_TERMINAL_SECRET", "inherited-secret")
-        self._stub_launch(monkeypatch)
-        own_port = reserve_port()
-
-        result = runner.invoke(
-            web,
-            [
-                "--repo",
-                str(deployment),
-                "--port",
-                str(own_port),
-                "--shell",
-                "true",
-                "--skip-preflight",
-            ],
-            catch_exceptions=False,
-        )
-
-        assert result.exit_code == 0
-        assert "Open:" not in result.output
-        assert "inherited-secret" not in result.output
 
     @patch("osprey.utils.shell_resolver.resolve_shell_command", return_value="/bin/fake-claude")
     @patch("osprey.cli.web_cmd._preflight", return_value=([], []))

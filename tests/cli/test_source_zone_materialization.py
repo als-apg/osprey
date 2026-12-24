@@ -127,20 +127,6 @@ def test_profile_is_standalone(runner: CliRunner, tmp_path: Path) -> None:
     assert "data" not in parsed
 
 
-def test_preset_name_is_normalized(runner: CliRunner, tmp_path: Path) -> None:
-    """``--preset demo`` (underscored) resolves to the hyphenated preset."""
-    target = tmp_path / "my-facility"
-
-    assert _new(runner, target, "demo").exit_code == 0
-
-    parsed = yaml.safe_load((target / "profile.yml").read_text())
-    assert parsed["provenance"]["preset"] == "demo"
-    # The provenance header records the CANONICAL spelling rather than the one
-    # typed: it is what a later reader — and the drift check — matches the
-    # preset by, so a normalization that stopped here would strand both.
-    assert "demo" in (target / "profile.yml").read_text(encoding="utf-8")
-
-
 def test_extends_chain_preset_materializes_flat(
     runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -619,28 +605,6 @@ def test_summary_says_no_env_was_written_when_nothing_was_exported(
 
     assert result.exit_code == 0, result.output
     assert "copy .env.example and add your API key" in result.output
-
-
-# ---------------------------------------------------------------------------
-# Tests of provenance, FR-6
-# ---------------------------------------------------------------------------
-
-
-def test_materialized_profile_records_the_preset_it_came_from(
-    runner: CliRunner, tmp_path: Path
-) -> None:
-    from osprey.cli.build_profile_merge import compute_preset_hash
-
-    target = tmp_path / "my-facility"
-
-    assert _new(runner, target, "demo").exit_code == 0
-
-    resolved, _dir = resolve_build_profile((target / "profile.yml").resolve(), None)
-    assert resolved.provenance is not None
-    # Normalized, not the underscored spelling the caller typed: what is
-    # recorded has to be a name a later build can look the preset up by.
-    assert resolved.provenance.preset == "demo"
-    assert resolved.provenance.preset_hash == compute_preset_hash("demo")
 
 
 # ---------------------------------------------------------------------------

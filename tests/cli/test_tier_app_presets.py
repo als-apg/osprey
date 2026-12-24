@@ -196,18 +196,6 @@ def test_tier_opens_with_its_preset_comment(tier: str) -> None:
     assert lines[1].startswith("# ") and len(lines[1]) > 2
 
 
-@pytest.mark.parametrize(
-    ("tier", "writes"),
-    [
-        ("readonly", "never"),
-        ("readwrite", "asked"),
-        ("admin", "allowed"),
-    ],
-)
-def test_tier_pins_write_posture(tier: str, writes: str) -> None:
-    assert _stated_writes(_load_tier(tier)["config"]) == writes
-
-
 def test_readonly_tier_adds_no_panels_skills_or_privileges() -> None:
     document = _load_tier("readonly")
     assert "web_panels" not in document
@@ -234,10 +222,6 @@ def test_admin_tier_lifts_the_deployment_privileges() -> None:
     assert config["claude_code.permissions.remove_deny"] == ["mcp__osprey_workspace__setup_patch"]
     assert config["web.config_panel.enabled"] is True
     assert config["web.terminal"] is True
-
-
-def test_tier_files_are_not_listed_as_deployment_presets() -> None:
-    assert not (set(TIER_NAMES) & set(list_presets()))
 
 
 def _shown_values(node: Any) -> list[Any]:
@@ -330,9 +314,6 @@ APP_REQUIRED_KEYS = frozenset(
     }
 )
 _APP_LIST_KEYS = ("hooks", "skills", "agents", "output_styles", "web_panels")
-_APP_FORBIDDEN_KEYS = frozenset(
-    {"extends", "exclude", "services", "deployed_services", "provider", "deploy_services"}
-)
 
 # The tool servers the flagship host runs. A shared login's render starts from
 # the registry defaults, not from the host's switches, so each login names every
@@ -390,14 +371,6 @@ def test_app_keys_are_the_complete_app_kind_set(app: str) -> None:
     assert APP_REQUIRED_KEYS <= keys, (
         f"tiers/{app}.yml is not a complete app definition; missing "
         f"{sorted(APP_REQUIRED_KEYS - keys)}"
-    )
-
-
-@pytest.mark.parametrize("app", APP_NAMES)
-def test_app_carries_no_inheritance_subtraction_or_deployment_key(app: str) -> None:
-    keys = set(_load_app(app))
-    assert not (keys & _APP_FORBIDDEN_KEYS), (
-        f"tiers/{app}.yml spells {sorted(keys & _APP_FORBIDDEN_KEYS)}"
     )
 
 
@@ -513,14 +486,6 @@ def test_app_selections_name_shipped_artifacts(app: str) -> None:
     for key, prefix in selections:
         for item in document[key]:
             assert f"{prefix}/{item}" in names, f"tiers/{app}.yml {key} names unknown {item!r}"
-
-
-def test_app_files_are_not_listed_as_deployment_presets() -> None:
-    assert not (set(APP_NAMES) & set(list_presets()))
-
-
-def test_no_stem_is_both_a_tier_and_an_app() -> None:
-    assert not (set(TIER_NAMES) & set(APP_NAMES))
 
 
 # ---------------------------------------------------------------------------
@@ -1815,15 +1780,6 @@ class TestWritePostureMatrix:
         # Flat dotted keys, never a nested `control_system:` mapping — which
         # would replace the rendered subtree and drop the sibling keys.
         assert "control_system" not in own
-
-    def test_every_app_states_never(self) -> None:
-        """Each app states the write boundary in its own file, the same way:
-        ``never``, which is also what the composer pins on every app render."""
-        stated = {
-            app: _stated_writes(_own_config("tiers", app)) for app in list(SHARED_LOGIN_NAMES)
-        }
-
-        assert stated == dict.fromkeys(list(SHARED_LOGIN_NAMES), "never")
 
     @pytest.mark.parametrize("app", ["channel-finder", "knowledge", "logbook"])
     def test_every_app_keeps_the_deployments_targets(

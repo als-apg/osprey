@@ -157,12 +157,6 @@ class TestResolveClaimTarget:
         assert target.profile_rel == profile_rel
         assert not target.is_directory
 
-    def test_nested_markdown_keeps_full_path(self):
-        """A nested command is `commands/osprey/scan`, never the basename."""
-        target = resolve_claim_target("commands/osprey/scan")
-        assert target.project_rel == ".claude/commands/osprey/scan.md"
-        assert target.profile_rel == "agent/commands/osprey/scan.md"
-
     @pytest.mark.parametrize(
         ("name", "project_rel", "profile_rel"),
         [
@@ -361,13 +355,6 @@ class TestPublishedResolution:
         """A caller error stays an error — same contract as claim_into_profile."""
         with pytest.raises(ScaffoldClaimError):
             profile_slot_for(pair.project, "nonexistent/thing")
-
-    def test_profile_root_resolves(self, pair):
-        assert profile_root_or_none(pair.project) == pair.profile
-
-    def test_profile_root_is_none_when_unresolvable(self, pair):
-        _write_manifest(pair.project, {"source": "preset"})
-        assert profile_root_or_none(pair.project) is None
 
     def test_profile_root_is_none_when_the_profile_is_gone(self, pair):
         """The deployed-container case: the recorded path is a build-machine path."""

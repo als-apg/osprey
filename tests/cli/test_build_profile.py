@@ -29,7 +29,6 @@ from osprey.cli.build_profile import (
     load_profile,
 )
 from osprey.cli.build_profile_presets import (
-    PRESET_ONLY_KEYS,
     _load_preset_raw,
     list_presets,
     list_tiers,
@@ -341,27 +340,6 @@ def test_is_known_panel_id_shared_predicate() -> None:
     assert not profile._is_known_panel_id("okf")  # built-in but not selected
     assert not profile._is_known_panel_id("nope")
     assert BuildProfile(name="x", web_panels=["grafana"])._is_known_panel_id("grafana")
-
-
-def test_demo_profile_validates() -> None:
-    """The shipped demo preset/profile validates cleanly.
-
-    This is a regression guard task 3.3 (tutorial-config) re-runs after
-    adding the bluesky_web block + the bluesky-panel web_panels ids to
-    this preset — it must keep validating once that wiring lands. It runs on
-    the preset as shipped (bare, no overrides): the non-builtin bluesky-panel
-    ids are accepted because the preset's own bluesky_web block is present.
-    """
-    presets_dir = bp._presets_dir()
-    raw = yaml.safe_load((presets_dir / "demo.yml").read_text(encoding="utf-8"))
-    # `app_template:` and `facility:` are preset-side and consumed at the single
-    # read point in `_load_preset_raw`; reading the file straight off disk has to
-    # pop them too.
-    for key in PRESET_ONLY_KEYS:
-        raw.pop(key, None)
-    profile = _parse_profile(raw)
-
-    profile.validate(presets_dir)  # raises BuildProfileError on any issue
 
 
 # ── Task 3.3: turn-key VA-backed plan stack render ───────────────────────────

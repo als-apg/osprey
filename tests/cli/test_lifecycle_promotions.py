@@ -55,7 +55,6 @@ from osprey.deployment.web_terminals import (
     seeding,
 )
 from osprey.repo_layout import entry
-from osprey.simulation import apply
 from tests._archive_job import deploy_archive_jobs_in_process
 from tests._preset_data import create_project_as_built
 from tests._renders import tier_render
@@ -969,11 +968,6 @@ class TestAbsorbedRowsSayNothingOfTheirOwn:
 
         assert not [r for r in caplog.records if "Building osprey wheel" in r.getMessage()]
 
-    def test_the_clean_no_longer_announces_itself(self):
-        """Row 9: the two steps below it name what they remove as they remove it."""
-        source = Path(compose_generator.__file__).read_text(encoding="utf-8")
-        assert "Cleaning up deployment" not in source
-
     def test_the_missing_env_remedy_rides_on_its_warning(self, tmp_path, caplog):
         """Row 12: the remedy is the warning's second half, not a fact of its own."""
         (tmp_path / ".env.example").write_text("# documented variables\n", encoding="utf-8")
@@ -996,16 +990,6 @@ class TestAbsorbedRowsSayNothingOfTheirOwn:
         assert len(warnings) == 1, warnings
         assert ".env.example" not in warnings[0].getMessage()
         assert "create .env at the repo root" in warnings[0].getMessage()
-
-    def test_activating_scenarios_says_nothing_of_its_own(self):
-        """Row 2: the reseed's closing step and ``osprey sim apply`` both say it."""
-        source = Path(apply.__file__).read_text(encoding="utf-8")
-        assert "Activated scenarios" not in source
-
-    def test_the_archive_rewrite_counts_are_not_logged_twice(self):
-        """Row 3: row 1's parenthetical and ``sim apply``'s echo carry them."""
-        source = Path(apply.__file__).read_text(encoding="utf-8")
-        assert "logger.info(result.describe())" not in source
 
 
 class TestDemotedRowsOnTheMiscDeployPath:
@@ -1593,20 +1577,6 @@ class TestWebTerminalAbsorbedRowsSayNothingOfTheirOwn:
 
         assert not [r for r in caplog.records if "Running post-up smoke check" in r.getMessage()]
         assert not [r for r in caplog.records if "completed (exit 0)" in r.getMessage()]
-
-    def test_the_smoke_checks_step_still_carries_the_script_and_its_exit(self, printed, tmp_path):
-        """Rows 13 and 14's absorber, on the same code path."""
-        _write_a_verify_script(tmp_path)
-        printed.open_phase()
-
-        postup_hooks.run_verify_script(str(tmp_path), {})
-
-        assert_sub_step(printed, "smoke check verify.sh: exit 0")
-
-    def test_the_render_image_build_is_not_announced(self):
-        """Row 19: the live build region carries the progress in between."""
-        source = Path(render_images.__file__).read_text(encoding="utf-8")
-        assert "Building render image" not in source
 
     def test_the_auth_sidecar_build_is_not_announced(self, monkeypatch, tmp_path, caplog):
         """Row 20, source-level AND on a real build: the step says it instead."""

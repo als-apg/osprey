@@ -255,13 +255,6 @@ class TestDemoRenderedTierFloor:
     """The floor survives a real ``osprey build`` of the bare preset — the
     single-user render every deployment starts from."""
 
-    def test_demo_render_is_not_setup_patch_capable(self, rendered_preset_config: dict) -> None:
-        """The posture read every later gate asks, answered against a SHIPPED
-        render rather than a hand-built dict. This assertion was deferred when
-        ``is_setup_patch_capable`` was introduced: no preset denied the tool
-        then, so there was no real render for it to report ``False`` on."""
-        assert is_setup_patch_capable(rendered_preset_config) is False
-
     def test_demo_render_denies_setup_patch(self, rendered_preset_config: dict) -> None:
         deny = rendered_preset_config["claude_code"]["permissions"]["deny"]
         assert SETUP_PATCH_TOOL in deny

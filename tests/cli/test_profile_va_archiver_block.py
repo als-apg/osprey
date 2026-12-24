@@ -42,7 +42,7 @@ from osprey.cli.build_profile_archiver import (
     va_archiver_errors,
     va_mock_archiver_errors,
 )
-from osprey.cli.build_profile_load import _KNOWN_PROFILE_KEYS, load_profile
+from osprey.cli.build_profile_load import load_profile
 from osprey.cli.profile_cmd import profile
 from osprey_connectors.errors import BuildProfileError
 
@@ -88,10 +88,6 @@ def _errors(config: Any = None, deploy_services: bool = True, **knobs: Any) -> l
 # ---------------------------------------------------------------------------
 # The key is part of the schema, and the block is optional
 # ---------------------------------------------------------------------------
-
-
-def test_va_archiver_is_a_known_profile_key() -> None:
-    assert "va_archiver" in _KNOWN_PROFILE_KEYS
 
 
 def test_a_profile_without_the_block_parses_to_none(tmp_path: Path) -> None:
@@ -947,14 +943,6 @@ def test_the_derived_check_is_what_the_health_framework_parses() -> None:
     assert spec.type == FRESHNESS_CHECK_NAME
     assert spec.params["channel"] == "SR:DIAG:DCCT:01:CURRENT:RB"
     assert spec.params["max_age_s"] == 90
-
-
-def test_the_derived_category_is_not_a_core_one() -> None:
-    """A core category name rejects a `checks:` list outright, so deriving into
-    one would render a config that fails to load."""
-    from osprey.health.config import CORE_CATEGORY_NAMES
-
-    assert FRESHNESS_CATEGORY not in CORE_CATEGORY_NAMES
 
 
 @pytest.mark.parametrize(

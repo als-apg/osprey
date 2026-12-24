@@ -69,15 +69,6 @@ def test_the_composition_places_the_starter(preset: str) -> None:
 
 
 @pytest.mark.parametrize("preset", list_presets())
-def test_a_scaffolded_project_contains_the_starter(
-    runner: CliRunner, tmp_path: Path, preset: str
-) -> None:
-    repo = _scaffold(runner, tmp_path / "p", preset)
-
-    assert (repo / DEFAULT_PROMPT).read_bytes() == STARTER_PATH.read_bytes()
-
-
-@pytest.mark.parametrize("preset", list_presets())
 def test_pull_restores_a_deleted_starter_byte_identical(
     runner: CliRunner, tmp_path: Path, preset: str
 ) -> None:

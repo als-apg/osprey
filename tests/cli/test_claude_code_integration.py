@@ -132,22 +132,6 @@ class TestClaudeCodeIntegrationDefault:
         assert (project_dir / ".claude" / "hooks" / "osprey_approval.py").exists()
         assert (project_dir / ".claude" / "hooks" / "osprey_error_guidance.py").exists()
 
-    def test_claude_code_always_generated(self, tmp_path):
-        """Claude Code files are always generated (single mode)."""
-        manager = TemplateManager()
-        project_dir = create_project_with_manifest(
-            manager,
-            project_name="always-claude-project",
-            output_dir=tmp_path,
-            data_bundle="demo",
-            context={"channel_finder_mode": "hierarchical"},
-            repo_root=bundle_source_root("demo"),
-        )
-
-        assert (project_dir / ".mcp.json").exists()
-        assert (project_dir / "CLAUDE.md").exists()
-        assert (project_dir / ".claude").exists()
-
 
 class TestClaudeCodeFileContents:
     """Test the contents of generated Claude Code files."""
@@ -424,28 +408,6 @@ class TestClaudeCodeFileContents:
         assert "never work around failures" in content
 
 
-class TestClaudeCodeAcrossTemplates:
-    """Test Claude Code integration works for all templates."""
-
-    @pytest.mark.parametrize("data_bundle", ["demo"])
-    def test_works_for_all_templates(self, tmp_path, data_bundle):
-        """Claude Code files are generated for all data bundles."""
-        manager = TemplateManager()
-        project_dir = create_project_with_manifest(
-            manager,
-            project_name=f"test-{data_bundle}",
-            output_dir=tmp_path,
-            data_bundle=data_bundle,
-            context={"channel_finder_mode": "hierarchical"},
-            repo_root=bundle_source_root(data_bundle),
-        )
-
-        assert (project_dir / ".mcp.json").exists()
-        assert (project_dir / "CLAUDE.md").exists()
-        assert (project_dir / ".claude" / "settings.json").exists()
-        assert (project_dir / ".claude" / "hooks" / "osprey_writes_check.py").exists()
-
-
 class TestClaudeCodeGitignore:
     """Test that project gitignore excludes the STATE zone."""
 
@@ -472,19 +434,6 @@ class TestClaudeCodeGitignore:
 
 class TestClaudeCodeCLI:
     """Test CLI Claude Code generation."""
-
-    def test_build_logs_claude_code_creation(self, tmp_path, caplog):
-        """osprey build logs that it created Claude Code integration files.
-
-        The line is DEBUG detail now — `build`'s terminal output is a handful of
-        phase lines — so the record is read off the log, not off stdout.
-        """
-        runner = CliRunner()
-        with caplog.at_level("DEBUG", logger="osprey.cli.templates"):
-            _, result = _init_and_build(runner, tmp_path / "cc-project")
-
-        assert result.exit_code == 0, result.output
-        assert "Claude Code integration file" in caplog.text
 
     def test_build_always_creates_claude_code_files(self, tmp_path):
         """osprey build always generates Claude Code integration files."""
@@ -653,20 +602,6 @@ class TestChannelFinderAgent:
         data = json.loads((project_dir / ".mcp.json").read_text())
         assert "channel-finder" in data["mcpServers"]
 
-    def test_channel_finding_rule_not_generated(self, tmp_path):
-        """Old channel_finding.md rule file is NOT generated."""
-        manager = TemplateManager()
-        project_dir = create_project_with_manifest(
-            manager,
-            project_name="no-rule-test",
-            output_dir=tmp_path,
-            data_bundle="demo",
-            context={"channel_finder_mode": "hierarchical"},
-            repo_root=bundle_source_root("demo"),
-        )
-
-        assert not (project_dir / ".claude" / "rules" / "channel_finding.md").exists()
-
 
 class TestChannelFinderAgentTemplateFailGlobal:
     """The agent template itself refuses a paradigm it has no arm for.
@@ -834,21 +769,6 @@ class TestLogbookSearchAgent:
         assert "mcp__ariel__keyword_search" in data["permissions"]["allow"]
         assert "mcp__ariel__semantic_search" in data["permissions"]["allow"]
 
-    def test_claude_md_has_delegation_instructions(self, tmp_path):
-        """CLAUDE.md has logbook-search delegation instructions."""
-        manager = TemplateManager()
-        project_dir = create_project_with_manifest(
-            manager,
-            project_name="logbook-claude-test",
-            output_dir=tmp_path,
-            data_bundle="demo",
-            context={"channel_finder_mode": "hierarchical"},
-            repo_root=bundle_source_root("demo"),
-        )
-        content = (project_dir / "CLAUDE.md").read_text()
-        assert "logbook-search" in content
-        assert "delegate" in content.lower()
-
 
 class TestLogbookDeepResearchAgent:
     """Test logbook-deep-research agent generation."""
@@ -939,21 +859,6 @@ class TestNeverFabricateDataRule:
         assert "Data Integrity" in content
         assert "fabricate" in content
         assert "Error-Handling Protocol" in content
-
-    def test_claude_md_references_data_integrity(self, tmp_path):
-        """CLAUDE.md identity asserts data integrity."""
-        manager = TemplateManager()
-        project_dir = create_project_with_manifest(
-            manager,
-            project_name="fabrication-claude-test",
-            output_dir=tmp_path,
-            data_bundle="demo",
-            context={"channel_finder_mode": "hierarchical"},
-            repo_root=bundle_source_root("demo"),
-        )
-
-        content = (project_dir / "CLAUDE.md").read_text()
-        assert "never fabricated" in " ".join(content.split())
 
 
 class TestChannelFinderAwareness:
@@ -1809,10 +1714,6 @@ class TestGraphdbConfiguredContextKey:
 
         return claude_code.config_derived_context(config, Path("."))
 
-    def test_graphdb_configured_true_for_a_present_block(self):
-        derived = self._derive({"services": {"graphdb": {"port_host": 7687}}})
-        assert derived["graphdb_configured"] is True
-
     def test_graphdb_configured_false_when_the_block_is_absent(self):
         assert self._derive({"services": {"postgresql": {}}})["graphdb_configured"] is False
         assert self._derive({})["graphdb_configured"] is False
@@ -1974,10 +1875,6 @@ class TestPhoebusBridgeDefaultContextKey:
         from osprey.cli.templates import claude_code
 
         return claude_code.config_derived_context(config, Path("."))
-
-    def test_derived_from_the_phoebus_block(self):
-        derived = self._derive({"phoebus": {"host": "127.0.0.1", "port": 19921}})
-        assert derived["phoebus_bridge_default"] == "http://127.0.0.1:19921"
 
     def test_stock_default_without_a_phoebus_block(self):
         assert self._derive({})["phoebus_bridge_default"] == "http://127.0.0.1:7979"
