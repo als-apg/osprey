@@ -457,6 +457,34 @@ logged screens show that channel.
 A facility logbook that takes only text receives only the text. The Logbook
 panel keeps the picture and the data.
 
+Restore setpoints from an entry
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Open the entry in the Logbook panel. Each logged screen in it has two buttons:
+
+- **Reopen screen** opens the screen in the **SCREENS** panel with its recorded
+  macros and tab pages. It shows the present values, not the recorded ones.
+- **Restore setpoints** opens it the same way, with a bar above the screen.
+  Press **Restore setpoints** in that bar to open the write dialog. Nothing is
+  written before you confirm it.
+
+The dialog lists each channel's present value beside the recorded one. Clear
+the checkbox of every channel you do not want to write. Only controls that set
+a value are offered, such as entry fields and sliders, and only those on the
+screen as it is now. Push buttons are left out. A recorded value that the screen
+cannot write now is listed as *not restorable* with the reason, for example a
+value outside the control's range. A setpoint without one usable recorded value,
+such as a channel that was disconnected when the screen was logged, is not
+listed.
+
+Every write is checked like any write from a screen. The writes are sent one
+after another and stop at the first one that is refused or that the machine does
+not read back as sent. Those already sent are not undone.
+
+If the screen was recorded on another control target, the entry says so and
+offers only **Reopen screen**. A personal draft, or a screen that is no longer
+in the library, has neither button.
+
 .. _canopy-queue-plan:
 
 Queue a plan from a button
