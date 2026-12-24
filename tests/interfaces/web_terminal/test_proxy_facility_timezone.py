@@ -91,6 +91,13 @@ class TestRelayedPanelDocument:
         assert f'{STORAGE_SCOPE_ATTRIBUTE}="alice"' in tag
         assert 'data-facility-timezone="Asia/Tokyo"' in tag
 
+    def test_an_unconfigured_hub_stamps_utc(self, tmp_path):
+        with patch(_RESOLVER, return_value=ZoneInfo("UTC")):
+            text, _ = relay_panel_response(
+                tmp_path, None, "/panel/my-dash/", PANEL_DOCUMENT, "text/html; charset=utf-8"
+            )
+        assert 'data-facility-timezone="UTC"' in root_tag(text)
+
     def test_a_script_is_not_stamped(self, tmp_path):
         with patch(_RESOLVER, return_value=ZoneInfo("Asia/Tokyo")):
             text, _ = relay_panel_response(

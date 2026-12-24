@@ -105,6 +105,15 @@ class TestListSessionsEndpoint:
         # Only ``drain=1`` waits on a drain; a plain listing reads what is ingested.
         assert record.calls_to("list_sessions")[0]["wait"] is None
 
+    def test_an_unavailable_record_is_not_an_empty_list(self, client, monkeypatch):
+        monkeypatch.setattr(
+            session_routes, "record_client", lambda: FakeRecordClient(unavailable="down")
+        )
+        data = client.get("/api/sessions").json()
+        assert data["sessions"] == []
+        assert data["record"] == "unavailable"
+        assert data["record_reason"] == "down"
+
 
 class TestRestartEndpoint:
     def test_restart_empties_both_registries(self, client):
