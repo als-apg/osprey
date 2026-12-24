@@ -1,0 +1,8 @@
+faults:
+  SR:
+    QF03: {dx: 0.0002}                        # a lattice element
+    lattice: {tune_x: 0.01}                   # the lattice as a whole
+    SR:MAG:HCM:01:CURRENT:SP: 0.5             # a bare value
+    SR:DIAG:BPM:17:POSITION:X: {roll: 0.002}  # a monitor's roll goes on its device
+    SR:DIAG:BPM:99:POSITION:X: {polarity: -1} # no channel record lists it
+  gun: {emission: 0.9}                        # an engine variable

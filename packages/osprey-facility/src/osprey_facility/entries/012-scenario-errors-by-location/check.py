@@ -1,0 +1,118 @@
+"""Each error a scenario still states under ``faults``, by model.
+
+Everything under ``faults`` is named, whatever its form: each entry of each
+model, a model that holds none, and a ``faults`` that maps no model. The
+sentence says which block of ``errors``, or which other key, takes the entry as
+far as its form tells. A file that does not parse names none; its reader
+reports it.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from pathlib import Path
+
+import yaml
+
+_SCENARIOS = "simulation/scenarios"
+_OLD = "faults"
+#: The key a model's own errors, those of its whole lattice, were stated under.
+_LATTICE = "lattice"
+#: The words a channel fault is stated with.
+_FAULT_WORDS = ("stuck", "frozen", "disconnected", "unreachable")
+_MERGE_TAG = "tag:yaml.org,2002:merge"
+_NULL_TAG = "tag:yaml.org,2002:null"
+
+
+def remaining(root: Path) -> list[str]:
+    """One sentence per error still under ``faults``, in file order."""
+    left: list[str] = []
+    for path in sorted((root / _SCENARIOS).glob("*.yaml")):
+        try:
+            text = path.read_bytes().decode("utf-8")
+            if _OLD not in text:
+                continue
+            top = yaml.compose(text, Loader=yaml.SafeLoader)
+        except (OSError, UnicodeDecodeError, yaml.YAMLError):
+            continue
+        rel = path.relative_to(root).as_posix()
+        left.extend(
+            f"`{rel}` line {at.start_mark.line + 1}: {sentence}" for at, sentence in _stated(top)
+        )
+    return list(dict.fromkeys(left))  # an aliased block is met more than once
+
+
+def _stated(top: yaml.Node | None) -> Iterator[tuple[yaml.Node, str]]:
+    """Each place under ``faults``, with what to do there."""
+    for name, faults in _top(top):
+        if name.value != _OLD:
+            continue
+        models = list(_entries(faults))
+        if not models:
+            yield name, _without_entries(_OLD, faults)
+        for model, block in models:
+            errors = list(_entries(block))
+            where = f"{_OLD}.{model.value}"
+            if not errors:
+                yield model, _without_entries(where, block)
+            for key, value in errors:
+                yield key, _entry(where, model.value, key.value, value)
+
+
+def _without_entries(where: str, node: yaml.Node) -> str:
+    if node.tag == _NULL_TAG or not node.value:
+        return f"`{where}` is empty; delete it"
+    return (
+        f"`{where}` is not a mapping of errors; state what it means under `errors` "
+        "or `overrides`, and delete it"
+    )
+
+
+def _entry(under: str, model: str, key: str, value: yaml.Node) -> str:
+    where = f"`{key}` under `{under}`"
+    if value.tag == _NULL_TAG or not value.value:
+        return f"{where} states no error; delete it"
+    if isinstance(value, yaml.ScalarNode):
+        if value.value in _FAULT_WORDS:
+            return (
+                f"{where} states the channel fault `{value.value}`; list the channel under "
+                f"`channel_faults.{value.value}`"
+            )
+        return (
+            f"{where} states the bare value `{value.value}`; state a channel's value under "
+            "`overrides`, by address, and an error under `errors`, as `{<field>: <value>}`"
+        )
+    if key == _LATTICE:
+        return (
+            f"{where} is an error of the whole lattice; state it under "
+            f"`errors.places.<place>`, with the place that holds all of model `{model}`"
+        )
+    if any(field.value == "roll" for field, _ in _entries(value)):
+        return (
+            f"{where} states a `roll`; state a monitor's under `errors.devices.<device>`, "
+            "and another element's there or under `errors.elements.<place>`"
+        )
+    return (
+        f"{where} names its error by model; state it under `errors`, by where it sits: "
+        "`channels` for an address, `devices` for a device, `elements.<place>` for one "
+        "lattice element"
+    )
+
+
+def _entries(node: yaml.Node) -> Iterator[tuple[yaml.ScalarNode, yaml.Node]]:
+    """The entries of the mapping *node*, those it merges in with ``<<`` included."""
+    if isinstance(node, yaml.SequenceNode):
+        for merged in node.value:
+            yield from _entries(merged)
+    elif isinstance(node, yaml.MappingNode):
+        for key, value in node.value:
+            if key.tag == _MERGE_TAG:
+                yield from _entries(value)
+            elif isinstance(key, yaml.ScalarNode):
+                yield key, value
+
+
+def _top(node: yaml.Node | None) -> Iterator[tuple[yaml.ScalarNode, yaml.Node]]:
+    """The entries of a file's top-level mapping; a file of another shape has none."""
+    if isinstance(node, yaml.MappingNode):
+        yield from _entries(node)

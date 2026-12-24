@@ -1,0 +1,6 @@
+- id: SR:DIAG:BPM:17:POSITION:X
+  device: SR/BPM17
+- id: SR:DIAG:BPM:17:POSITION:Y
+  device: SR/BPM17
+- id: SR:MAG:HCM:01:CURRENT:SP
+  device: SR/HCM01

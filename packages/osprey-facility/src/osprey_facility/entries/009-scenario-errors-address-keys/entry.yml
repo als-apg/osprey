@@ -1,0 +1,6 @@
+row: facility
+format: 9
+kind: automatic
+refuse_from: "2026.12"
+files: ["simulation/scenarios/*.yaml"]
+note: A scenario states its errors under `errors`, by where each sits, in place of `faults`, by model. The step moves each entry of `faults.<model>` whose key is, verbatim, the `id` of a channel record of the tree (`records/channels.yaml` or an imported layer's `channels.yaml`) to `errors.channels`, comments included, and removes a model block and a `faults` left empty. Every other entry stays under `faults` for `scenario-errors-by-location`, which a person finishes. That is an element, `lattice`, an engine variable, an address no channel record lists, a value that is not a mapping, a monitor's `roll`, an address stated under two models or already under `errors.channels`, and any entry of a scenario that uses a YAML anchor, alias or tag there or is reached through a symbolic link.

@@ -1,0 +1,7 @@
+row: facility
+format: 12
+kind: guided
+refuse_from: "2026.12"
+files: ["simulation/scenarios/*.yaml"]
+note: >-
+  What `scenario-errors-address-keys` leaves under a scenario's `faults` is finished here. `faults` named each error by model and element; `errors` names it by where it sits (`channels`, `devices`, `elements`, `places`), and which place or device an element belongs to is for a person to say.
