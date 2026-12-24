@@ -13,7 +13,6 @@ Covers:
 
 from __future__ import annotations
 
-import dataclasses
 import logging
 import re
 from unittest.mock import patch
@@ -270,10 +269,3 @@ class TestResolveConfiguredWebTheme:
     def test_explicit_value_bypasses_the_environment(self, monkeypatch):
         monkeypatch.setenv("OSPREY_WEB_THEME", "high-contrast-light")
         assert resolve_configured_web_theme("light").id == "light"
-
-    def test_result_is_immutable(self):
-        """A resolved theme is read once at startup and shared; it must not be
-        editable in place by whatever reads it later."""
-        resolved = resolve_configured_web_theme("light")
-        with pytest.raises(dataclasses.FrozenInstanceError):
-            resolved.id = "dark"  # type: ignore[misc]

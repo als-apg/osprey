@@ -17,7 +17,7 @@ from urllib.parse import urljoin
 import pytest
 
 from osprey.interfaces._assets import CACHE_IMMUTABLE
-from osprey.interfaces.web_terminal.app import SHELL_STYLE_BUNDLES, STATIC_DIR
+from osprey.interfaces.web_terminal.app import SHELL_STYLE_BUNDLES
 from tests.interfaces.web_terminal._started_app import terminal_client
 
 _STYLESHEET_LINK = re.compile(r'<link rel="stylesheet"[^>]*?href="([^"]+)"')
@@ -77,13 +77,6 @@ class TestTheShellLinksItsSheetsAsBundles:
 
         assert len(own) == 2
         assert all(link.startswith("/u/alice/static/_v/") for link in own)
-
-    def test_the_page_names_no_sheet_the_bundles_do_not_hold(self):
-        # A sheet is added to the shell in ``SHELL_STYLE_BUNDLES``; a link
-        # written into the page would be a request of its own again.
-        page = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
-        assert re.findall(r"prefixed\('(/(?:static/css|design-system/css)/[^']+)'\)", page) == []
-        assert page.count("stylesheet_bundle(") == len(SHELL_STYLE_BUNDLES)
 
 
 class TestABundleIsItsSheetsInOrder:

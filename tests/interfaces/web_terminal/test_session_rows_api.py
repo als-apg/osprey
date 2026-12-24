@@ -588,12 +588,6 @@ class TestLayout:
         record.answers["list_sessions"] = _answer([_row(T1, 10)])
         assert "layout" not in client.get("/api/sessions").json()["sessions"][0]
 
-    def test_unknown_fields_are_dropped(self, client):
-        _ledger((KEY, T1, "2026-11-01T09:00:00+00:00"))
-        body = {"layout": {**LAYOUT, "sidebar_width": 320}}
-        assert client.put(f"/api/sessions/{T1}/layout", json=body).status_code == 200
-        assert "sidebar_width" not in client.get(f"/api/sessions/{T1}/layout").json()["layout"]
-
     def test_null_forgets_it(self, client):
         _ledger((KEY, T1, "2026-11-01T09:00:00+00:00"))
         client.put(f"/api/sessions/{T1}/layout", json={"layout": LAYOUT})

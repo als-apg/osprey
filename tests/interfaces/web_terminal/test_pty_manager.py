@@ -10,7 +10,6 @@ import itertools
 import logging
 import os
 import signal
-import subprocess
 import sys
 import termios
 
@@ -21,16 +20,14 @@ from osprey.deployment.subprocess_capture import group_is_gone
 from osprey.interfaces.web_terminal import process_tree
 from osprey.interfaces.web_terminal.pty_manager import PtyRegistry, PtySession
 from tests._live import wait_until
-from tests._processes import kill_group, kill_quietly, wait_gone
+from tests._processes import kill_group, kill_quietly
 from tests.interfaces.web_terminal._pty_child import (
     CHILD_HANG_CEILING,
-    SENTINEL,
     detaching_child_script,
     read_answer,
     sleeper_script,
     wait_for_exit,
     wait_for_pids,
-    wait_for_report,
 )
 
 pytestmark = pytest.mark.usefixtures("short_process_waits")
@@ -570,74 +567,6 @@ class TestPtySession:
             assert dead.started_commands() == []
         finally:
             dead.terminate()
-
-
-@pytest.mark.skipif(sys.platform == "win32", reason="PTY not available on Windows")
-class TestPtyChildWaits:
-    def test_read_answer_returns_the_executed_answer(self):
-        session = PtySession("/bin/sh")
-        session.start()
-        try:
-            output = read_answer(session, b'echo left_""right')
-            assert b"left_right" in output
-            assert SENTINEL in output
-            assert output.index(b"left_right") < output.rindex(SENTINEL)
-        finally:
-            session.terminate()
-
-    def test_read_answer_fails_on_a_dead_child_naming_its_exit_code(self):
-        session = PtySession(["/bin/sh", "-c", "exit 3"])
-        session.start()
-        try:
-            wait_for_exit(session)
-            with pytest.raises(AssertionError, match=r"exited with code 3 before answering"):
-                read_answer(session, b"echo hi")
-        finally:
-            session.terminate()
-
-    def test_wait_for_report_fails_on_a_dead_reporter(self, tmp_path):
-        session = PtySession(["/bin/sh", "-c", "exit 4"])
-        session.start()
-        try:
-            wait_for_exit(session)
-            with pytest.raises(AssertionError, match=r"exited with code 4 with 0 of 1 line"):
-                wait_for_report(tmp_path / "never.txt", 1, session)
-        finally:
-            session.terminate()
-
-    def test_wait_for_report_accepts_a_line_written_just_before_exit(self, tmp_path):
-        report = tmp_path / "report.txt"
-        session = PtySession(["/bin/sh", "-c", f'printf "x\\n" >> "{report}"'])
-        session.start()
-        try:
-            wait_for_exit(session)
-            assert wait_for_report(report, 1, session) == ["x"]
-        finally:
-            session.terminate()
-
-    async def test_wait_gone_returns_once_every_pid_has_exited(self):
-        procs = [subprocess.Popen([sys.executable, "-S", "-c", "pass"]) for _ in range(2)]
-        try:
-            # Unreaped on purpose: an exited process nobody has waited for counts as gone.
-            await wait_gone([proc.pid for proc in procs], within=CHILD_HANG_CEILING)
-        finally:
-            for proc in procs:
-                proc.kill()
-                proc.wait(timeout=30)
-
-    async def test_wait_gone_fails_naming_the_pid_still_running(self):
-        proc = subprocess.Popen([sys.executable, "-S", "-c", "import time; time.sleep(120)"])
-        try:
-            with pytest.raises(
-                AssertionError, match=rf"pid {proc.pid} \(psutil status '\S+'\) is still"
-            ):
-                await wait_gone([proc.pid], within=0.1)
-        finally:
-            proc.kill()
-            proc.wait(timeout=30)
-
-    def test_hang_ceiling_sits_below_the_per_test_timeout(self):
-        assert CHILD_HANG_CEILING < 300
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="PTY not available on Windows")

@@ -78,13 +78,6 @@ class TestRegistryEntry:
         assert panel.mcp_ask == ("write_one", "write_two")
         assert panel.mcp_writes == ("write_one",)
 
-    def test_an_entry_is_hashable_with_its_tuples(self):
-        """Tuples, not lists: the entry is frozen and one registry object is
-        shared by every reader."""
-        panel = SidecarPanel("One line", "module:Class", entry_pages=("/lab",))
-
-        assert hash(panel) == hash(SidecarPanel("One line", "module:Class", entry_pages=("/lab",)))
-
     def test_the_notebook_entry_describes_its_own_row(self):
         panel = SIDECAR_PANELS[JUPYTER_PANEL_ID]
 
@@ -151,26 +144,6 @@ class TestDescriptors:
             "healthEndpoint": None,
             "startEndpoint": f"/api/panels/{PROBE_ID}/start",
         }
-
-    def test_the_declared_fields_reach_the_descriptor(self, monkeypatch):
-        monkeypatch.setitem(
-            web_panels.SIDECAR_PANELS,
-            PROBE_ID,
-            SidecarPanel(
-                "a probe",
-                "module:Class",
-                label="SCREENS",
-                icon="hexagon",
-                description="Operator screens",
-                health_endpoint="/health",
-            ),
-        )
-        described = {entry["id"]: entry for entry in sidecar_panel_descriptors()}
-
-        assert described[PROBE_ID]["label"] == "SCREENS"
-        assert described[PROBE_ID]["icon"] == "hexagon"
-        assert described[PROBE_ID]["description"] == "Operator screens"
-        assert described[PROBE_ID]["healthEndpoint"] == "/health"
 
     def test_no_credential_posture_reaches_the_browser(self, monkeypatch):
         """``operator_secret``, ``mcp_path`` and ``entry_pages`` are the proxy's

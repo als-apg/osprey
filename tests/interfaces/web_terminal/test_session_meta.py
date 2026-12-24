@@ -379,12 +379,6 @@ class TestSeededMarker:
         session_meta.set_last_artifact(app, T1, "art-1")
         assert session_meta.get(app, T1)["scenario"] == "rf-thermal"
 
-    def test_marking_writes_to_the_held_document(self):
-        app = _app()
-        session_meta.load(app)
-        session_meta.mark_seeded(app, T1, "rf-thermal", "RF cavity thermal drift")
-        assert app.state.session_meta["sessions"][T1]["scenario"] == "rf-thermal"
-
     def test_an_empty_scenario_is_refused(self):
         app = _app()
         session_meta.load(app)

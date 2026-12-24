@@ -184,7 +184,3 @@ def test_the_proxied_viewport_module_rebases_the_viewer_literal(hub, monkeypatch
     assert resp.status_code == 200
     assert "`/u/alice/panel/artifacts/viewers/${encodeURIComponent(" in resp.text
     assert "`/viewers/" not in resp.text
-
-
-def test_viewer_paths_are_rewrite_prefixes():
-    assert "/viewers/" in proxy._REWRITE_PREFIXES

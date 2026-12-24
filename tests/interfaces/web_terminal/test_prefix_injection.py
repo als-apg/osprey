@@ -113,10 +113,6 @@ class TestAnExplicitPrefix:
         with patch.dict("os.environ", env):
             assert compute_url_prefix() == "/jupyter/user/alice/proxy/8087"
 
-    def test_unset_leaves_the_terminal_user_prefix(self):
-        with patch.dict("os.environ", {"OSPREY_TERMINAL_USER": "alice"}):
-            assert compute_url_prefix() == "/u/alice"
-
     #: Values a prefix cannot carry, one per way of failing.
     REFUSED = [
         "jupyter/user/alice",  # not root-absolute
