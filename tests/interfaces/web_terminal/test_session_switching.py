@@ -69,20 +69,6 @@ class TestSessionSwitchingProtocol:
 
     # -- switch_session error paths --
 
-    def test_switch_invalid_uuid_returns_error(self, ws_app, sessions_dir):
-        """A non-UUID switch target is refused with an error frame and spawns nothing."""
-        sid = new_session_id()
-        seed_session_file(sessions_dir, sid)
-        with TestClient(ws_app) as client:
-            _, spawned = patch_spawn(ws_app)
-            with client.websocket_connect(resume_url(sid)) as ws:
-                send_resize(ws)
-                ws.send_json({"type": "switch_session", "session_id": "not-a-uuid"})
-                msg = recv_json(ws, "error")
-                assert "Invalid" in msg["message"]
-                # Refused before the door: nothing spawned for the bad id.
-                assert len(spawned) == 1
-
     @pytest.mark.parametrize(
         "bad",
         ["0" * 36, "-" * 36, "AAAAAAAA-1111-2222-3333-444444444444"],

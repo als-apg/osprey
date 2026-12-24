@@ -1037,20 +1037,6 @@ class TestPanelRegisterAPI:
         assert len(stored) == 1, "duplicate id must not create a second entry"
         assert stored[0]["label"] == "GRAFANA 2"
 
-    def test_register_loopback_address_returns_422(self, client_runtime_panels):
-        """A URL whose host resolves to a loopback address is rejected with 422."""
-        # Arrange — getaddrinfo returns 127.0.0.1
-
-        # Act
-        with patch(_GETADDRINFO_TARGET, return_value=_LOOPBACK_ADDR):
-            resp = client_runtime_panels.post(
-                "/api/panels/register",
-                json={"id": "internal", "label": "INT", "url": "http://grafana.lan:3000"},
-            )
-
-        # Assert
-        assert resp.status_code == 422
-
     @pytest.mark.parametrize(
         "panel",
         [

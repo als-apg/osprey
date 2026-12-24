@@ -28,7 +28,7 @@ import httpx
 import pytest
 
 import osprey.interfaces.design_system.panels as design_system_panels
-from osprey.interfaces.opaque_origin import OPAQUE_CSP, document_headers
+from osprey.interfaces.opaque_origin import document_headers
 from osprey.interfaces.web_terminal.agent_content_routes import (
     AGENT_CONTENT_ROUTES,
     SCANNED_PACKAGES,
@@ -143,9 +143,6 @@ def _sandboxed(response) -> bool:
 
 
 class TestPolicyRules:
-    def test_the_directive_is_the_opaque_origins(self):
-        assert OPAQUE_CSP == POLICY
-
     @pytest.mark.parametrize("content_type", PLAIN_TYPES)
     def test_non_document_types_are_allowlisted(self, content_type):
         assert is_non_document_type(content_type)

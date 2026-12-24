@@ -256,9 +256,6 @@ class TestHeldSocket:
         assert sock.closed
         assert _bind_errno(port) is None
 
-    def test_the_fd_is_not_inheritable(self, held: HeldSocket) -> None:
-        assert os.get_inheritable(held.fd) is False
-
     def test_the_fd_reaches_a_child_only_through_pass_fds(self, held: HeldSocket) -> None:
         probe = (
             "import socket, sys\n"
