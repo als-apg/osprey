@@ -543,9 +543,13 @@ def _build_exemplar_from_outside(outside: Path) -> dict[str, Any]:
     """Build the stock exemplar under *outside*, from *outside*, keeping what the build did."""
     from osprey.cli import build_cmd
     from tests.cli._lifecycle_build import invoke_build
-    from tests.fixtures.lifecycle_repo import build_exemplar_repo, preserved_environ
+    from tests.fixtures.lifecycle_repo import (
+        EXEMPLAR_DIRNAME,
+        build_exemplar_repo,
+        preserved_environ,
+    )
 
-    repo = build_exemplar_repo(outside / "deployments" / "als-exemplar")
+    repo = build_exemplar_repo(outside / "deployments" / EXEMPLAR_DIRNAME)
     panel_reports: list[tuple[Path, list[Path], bool]] = []
     report = build_cmd._report_panels_not_served
 
