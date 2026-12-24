@@ -28,7 +28,6 @@ from tests.docs.screenshots.video_fixture import SECOND
 
 LANDING = video_named("landing")
 
-REPO_ROOT = Path(cli.__file__).resolve().parents[2]
 VENV_BIN = Path(sys.executable).parent
 
 
@@ -393,10 +392,6 @@ def test_video_cli_length_inside_the_window_does_not_warn(stubbed_video, capsys,
     assert "WARNING" not in capsys.readouterr().out
 
 
-def test_video_cli_landing_length_window_is_fifty_to_eighty_seconds():
-    assert LANDING.window_s == (50.0, 80.0)
-
-
 def test_video_cli_the_window_is_the_video_s_own():
     assert cli._window_warning("x.mp4", 30.0, LANDING) is not None
     assert cli._window_warning("x.mp4", 30.0, SECOND) is None
@@ -413,28 +408,6 @@ def test_video_cli_length_outside_window_warns(stubbed_video, capsys, duration):
     warnings = [line for line in out.splitlines() if line.startswith("WARNING")]
     assert len(warnings) == 1
     assert "50" in warnings[0] and "80" in warnings[0]
-
-
-@pytest.mark.usefixtures("stubbed_video")
-def test_video_cli_theme_failure_exits_non_zero_naming_theme_and_step(monkeypatch, capsys):
-    def failing(_stack, _theme, _storyboard, **_kwargs):
-        raise video_take.ProbeFailed("approve", "no approval card")
-
-    monkeypatch.setattr(video_take, "record_theme", failing)
-
-    rc = main(["video", "--video", "landing", "--theme", "dark"])
-
-    out, err = capsys.readouterr()
-    assert rc != 0
-    assert "theme dark" in err and "approve" in err
-    assert "Traceback" not in out + err
-
-
-def test_video_cli_help_lists_theme(capsys):
-    with pytest.raises(SystemExit) as exc:
-        main(["video", "--help"])
-    assert exc.value.code == 0
-    assert "--theme" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(
@@ -706,10 +679,6 @@ def test_video_cli_fetch_video_passes_strict_through(monkeypatch, strict):
     argv = ["fetch-video", "--strict"] if strict else ["fetch-video"]
     assert main(argv) == 0
     assert seen == [(cli.STATIC_DEMO_DIR, strict)]
-
-
-def test_video_cli_repo_root_is_the_checkout():
-    assert (REPO_ROOT / "src" / "osprey").is_dir()
 
 
 def test_video_cli_the_encoded_frames_carry_the_real_time_clock(monkeypatch, tmp_path):

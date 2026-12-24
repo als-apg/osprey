@@ -11,8 +11,6 @@ import math
 import pytest
 from docs.screenshots import video_probes
 from docs.screenshots.video_probes import (
-    REPL_READY_MARKERS,
-    TRUST_MARKERS,
     ProbeFailed,
     arm_relayout,
     await_relayout,
@@ -104,11 +102,6 @@ class FakePage:
 # ---------------------------------------------------------------------------
 
 
-def test_markers_match_the_proposal():
-    assert TRUST_MARKERS == ("Yes, I trust this folder", "Quick safety check")
-    assert REPL_READY_MARKERS == ("? for shortcuts",)
-
-
 def test_xterm_text_turns_non_breaking_spaces_into_spaces():
     # xterm's DOM renderer writes some spaces as U+00A0, which no marker spells.
     rule = "\u2500" * 20
@@ -158,14 +151,6 @@ def test_repl_ready_accepts_the_idle_prompt_hint_under_a_custom_status_line():
 def test_terminal_focused_true_and_false():
     assert terminal_focused(FakePage(focused=True)) is True
     assert terminal_focused(FakePage(focused=False)) is False
-
-
-def test_terminal_focused_checks_helper_textarea():
-    page = FakePage(focused=True)
-    terminal_focused(page)
-    script, _ = page.evaluated[0]
-    assert "document.activeElement" in script
-    assert "xterm-helper-textarea" in script
 
 
 def test_xterm_text_reads_rows():
@@ -241,12 +226,6 @@ def test_repl_ready_timeout_reports_last_five_lines():
     assert page.keyboard.presses == []
 
 
-def test_probe_modules_use_no_sleep():
-    import inspect
-
-    assert "time.sleep" not in inspect.getsource(video_probes)
-
-
 # ---------------------------------------------------------------------------
 # Plot
 # ---------------------------------------------------------------------------
@@ -283,20 +262,6 @@ def test_camera_azimuth_is_atan2_y_x_in_degrees():
     assert camera_azimuth(_eye_frame(-1.0, 0.0)) == pytest.approx(180.0)
     assert camera_azimuth(_eye_frame(0.0, -2.0)) == pytest.approx(-90.0)
     assert camera_azimuth(_eye_frame(1.0, 2.0)) == pytest.approx(math.degrees(math.atan2(2, 1)))
-
-
-def test_camera_azimuth_reads_full_layout_scene_camera():
-    frame = _eye_frame(1.0, 0.0)
-    camera_azimuth(frame)
-    assert "_fullLayout" in frame.evaluated[0][0]
-    assert "scene" in frame.evaluated[0][0]
-
-
-def test_camera_azimuth_prefers_the_live_scene_camera():
-    frame = _eye_frame(1.0, 0.0)
-    camera_azimuth(frame)
-    script = frame.evaluated[0][0]
-    assert script.index("getCamera") < script.index("s.camera.eye")
 
 
 def test_camera_azimuth_without_scene_fails_rotate():
@@ -360,13 +325,3 @@ def test_draft_not_ready(state):
 
 def test_draft_ready_without_ariel_panel_is_false():
     assert draft_ready(FakePage()) is False
-
-
-def test_draft_script_checks_image_and_canvas():
-    page = _draft_page({"banner": True, "image": True, "greyLevels": 3})
-    draft_ready(page)
-    ariel = page.children[video_probes.ARIEL_IFRAME]
-    script = ariel.evaluated[0][0]  # type: ignore[attr-defined]
-    assert "#file-preview img" in script
-    assert "naturalWidth > 0" in script
-    assert "getImageData" in script

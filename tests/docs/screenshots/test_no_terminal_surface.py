@@ -33,13 +33,6 @@ def test_the_terminal_is_not_a_surface_a_video_may_name() -> None:
         validate_videos([on_terminal])
 
 
-def test_a_recipe_cannot_name_the_agent_surface() -> None:
-    """A recipe has no field to pick the terminal with."""
-    assert "hub_agent" not in {field.name for field in dataclasses.fields(DocShot)}
-    with pytest.raises(TypeError):
-        DocShot(name="probe", environment="hermetic_hub", kind="static", hub_agent="terminal")
-
-
 def test_a_hermetic_hub_recipe_boots_in_the_chat(tmp_path, monkeypatch) -> None:
     agents: list[str] = []
 

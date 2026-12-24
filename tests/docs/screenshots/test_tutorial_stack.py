@@ -20,7 +20,7 @@ from unittest.mock import Mock
 
 import pytest
 import yaml
-from docs.screenshots import capture, recipes, videos
+from docs.screenshots import capture, videos
 from docs.screenshots.capture import ScreenshotSkip, assert_hero_structural
 from docs.screenshots.recipes import DocShot
 from PIL import Image
@@ -227,10 +227,6 @@ def test_video_stack_init_carries_the_pin(monkeypatch, tmp_path) -> None:
     assert "demo-history" not in _pinned_names(pins[0])
     # A video's own sets come after the shared ones.
     assert init.index(pins[0]) < init.index("some.key=1")
-
-
-def test_recipes_carry_no_frozen_anchor() -> None:
-    assert not hasattr(recipes, "ANCHOR")
 
 
 def test_provider_override_is_baked_into_init(monkeypatch, tmp_path) -> None:

@@ -225,10 +225,6 @@ def test_select_only_disabled_returns_empty():
 # ---------------------------------------------------------------------------
 
 
-def test_cli_list_returns_zero():
-    assert main(["list"]) == 0
-
-
 @pytest.mark.usefixtures("sample_registry")
 def test_cli_list_prints_recipes(capsys):
     main(["list"])

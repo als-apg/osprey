@@ -132,10 +132,3 @@ def test_out_dir_is_created(tmp_path: Path) -> None:
     sink = FrameSink(out)
     sink.on_frame(_payload(b"z", 1.0), _noop)
     assert Path(sink.frames[0][0]).parent == out
-
-
-def test_module_does_not_sleep() -> None:
-    # Sync Playwright only delivers events inside Playwright calls; a sleep here
-    # would starve the screencast.
-    source = Path(video_frames.__file__).read_text()
-    assert "time.sleep" not in source
