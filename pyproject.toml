@@ -775,6 +775,7 @@ module = [
     "bluesky_queueserver.*",
     "bluesky_queueserver_api.*",
     "bluesky_tiled_plugins.*",
+    "epicscorelibs.*",
     "plotly.*",
     "pyaml.*",
     "pySC.*",

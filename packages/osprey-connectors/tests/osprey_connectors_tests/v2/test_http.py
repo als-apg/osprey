@@ -11,7 +11,7 @@ import pytest
 from pydantic import ValidationError
 
 from osprey_connectors.v2 import http
-from osprey_connectors.v2.http import HttpReader, HttpService
+from osprey_connectors.v2.http import HttpReader, HttpService, NotFound
 from osprey_connectors.v2.record import ForeignRecord
 from osprey_connectors.v2.service import Unavailable
 from osprey_connectors_tests._loopback_https import Reply, loopback_pair
@@ -178,6 +178,7 @@ async def test_an_answer_that_is_not_the_reply_is_unavailable(web, status, heade
     got = await _get(web.url)
     assert isinstance(got, Unavailable)
     assert got.reason.startswith(reason)
+    assert isinstance(got, NotFound) == (status == 404)
     assert len(web.asked) == 1
 
 
