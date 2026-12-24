@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -13,13 +14,42 @@ from osprey.apps.origin import AppOrigin
 from osprey.deployment.web_terminals.render_naming import render_project
 from osprey.deployment.wheel_build import refuse_unshipped_apps
 from osprey_connectors.errors import BuildProfileError
+from tests._builds import init_project
 from tests.apps import _installed
-from tests.apps._installed import DIRECTORY, DIST, NAME, VERSION, entry_point
+from tests.apps._installed import DIRECTORY, DIST, MODULE, NAME, VERSION, entry_point
 from tests.cli._lifecycle_build import invoke_build_in, profile_hash, rendered_config
 from tests.fixtures.lifecycle_repo import EXEMPLAR_DIRNAME, build_exemplar_repo
 
 #: A login of the deployment that shows every listed application.
 LOGIN = "asker"
+
+#: A second installed application, which no profile here lists.
+OTHER = "other-installed"
+OTHER_MODULE = "other_installed_app"
+OTHER_DIST = "other-installed-app"
+
+
+def _other_package(site: Path) -> None:
+    """Write the fixture application into *site* again, under the other name."""
+    package = site / OTHER_MODULE
+    shutil.copytree(DIRECTORY, package, ignore=shutil.ignore_patterns("__pycache__"))
+    (package / "skills" / NAME).rename(package / "skills" / OTHER)
+    for path in (package / "app.yml", package / "skills" / OTHER / "SKILL.md"):
+        text = path.read_text(encoding="utf-8")
+        path.write_text(text.replace(NAME, OTHER).replace(MODULE, OTHER_MODULE), encoding="utf-8")
+
+
+def _named(build: Path, name: str) -> list[str]:
+    """Every path under *build* named for *name*, and every rendered config that states it."""
+    return sorted(
+        path.relative_to(build).as_posix()
+        for path in build.rglob("*")
+        if ".venv" not in path.parts
+        and (
+            name in path.name
+            or (path.name == "config.yml" and name in path.read_text(encoding="utf-8"))
+        )
+    )
 
 
 def _append(repo: Path, block: dict[str, Any]) -> None:
@@ -46,8 +76,12 @@ def _skills(repo: Path, login: str = LOGIN) -> Path:
 
 @pytest.fixture(scope="module")
 def built(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
+    """The deployment listing the fixture application, built with the other one installed too."""
     with pytest.MonkeyPatch.context() as patch:
-        _installed.install(patch)
+        site = tmp_path_factory.mktemp("other-site")
+        _other_package(site)
+        _installed.install(patch, entry_point(), entry_point(OTHER, OTHER_MODULE, OTHER_DIST))
+        patch.syspath_prepend(str(site))
         repo = _deployment(tmp_path_factory.mktemp("installed"), listed=True)
         result = invoke_build_in(repo, "--skip-deps", "--skip-lifecycle")
         assert result.exit_code == 0, result.output
@@ -77,18 +111,20 @@ def test_the_listed_installed_apps_skill_is_copied_from_its_package(built: Path)
 
 
 def test_an_unlisted_installed_app_renders_nothing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    built: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Beside a listed application, and in a deployment that lists none."""
+    assert _named(built / "build", NAME)
+    assert _named(built / "build", OTHER) == []
+
     _installed.install(monkeypatch)
-    repo = _deployment(tmp_path, listed=False, shipped=False)
+    repo = init_project(tmp_path, "hello-world", "none-listed")
+    assert "apps" not in yaml.safe_load((repo / "profile.yml").read_text(encoding="utf-8"))
 
     result = invoke_build_in(repo, "--skip-deps", "--skip-lifecycle")
 
     assert result.exit_code == 0, result.output
-    render = rendered_config(repo)
-    assert NAME not in render["claude_code"].get("servers", {})
-    assert NAME not in render.get("services", {})
-    assert not (_skills(repo) / "fixture-installed").exists()
+    assert _named(repo / "build", NAME) == []
 
 
 def test_a_listed_installed_app_the_image_would_not_install_is_refused(
