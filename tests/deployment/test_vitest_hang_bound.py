@@ -6,7 +6,8 @@ It detects a hang; it is never a speed budget, so nothing may lower it: not a
 test's own timeout argument, not ``vi.setConfig``, not a CLI flag in an npm
 script, a CI step or a command scripts/check.py declares.
 
-Each check is a pure function over source text, run on the real tree. Nothing
+Each check is a pure function over source text, run on the real tree; the
+source check also runs on synthetic snippets it must refuse or accept. Nothing
 here runs Node or a subprocess other than ``git ls-files``; the workflow files
 are read with ``yaml.safe_load``, never by a text match over the YAML.
 """
@@ -22,6 +23,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -419,6 +421,40 @@ def test_no_js_test_lowers_the_hang_bound() -> None:
         for problem in source_problems(name, src, bound)
     ]
     assert problems == []
+
+
+_SYNTHETIC = "test('runs', async () => {\n  expect(1).toBe(1);\n});\n"
+
+
+@pytest.mark.parametrize(
+    ("label", "src"),
+    [
+        ("trailing numeric", _SYNTHETIC.replace("});\n", "}, 2000);\n")),
+        ("options object", "test('runs', { timeout: 100 }, () => {});\n"),
+        ("options object after the callback", "it.only('runs', () => {}, { timeout: 100 });\n"),
+        ("each form", "test.each([1, 2])('case %i', (n) => {}, 1000);\n"),
+        ("hook timeout", "beforeEach(async () => {}, 50);\n"),
+        ("describe options", "describe.concurrent('suite', { timeout: 10 }, () => {});\n"),
+        ("unresolvable name", "test('runs', () => {}, SLOW_MS);\n"),
+        ("setConfig", "vi.setConfig({ testTimeout: 1000 });\n"),
+    ],
+)
+def test_no_js_test_lowers_the_hang_bound_refuses(label: str, src: str) -> None:
+    assert source_problems("synthetic.test.mjs", src, HANG_BOUND_FLOOR_MS) != [], label
+
+
+@pytest.mark.parametrize(
+    ("label", "src"),
+    [
+        ("equal to the bound", _SYNTHETIC.replace("});\n", "}, 600_000);\n")),
+        ("options object at the bound", "test('runs', { timeout: 600000 }, () => {});\n"),
+        ("setConfig above the bound", "vi.setConfig({ hookTimeout: 900000 });\n"),
+        ("condition wait", "await vi.waitFor(cb, { timeout: 50 });\n"),
+        ("regex test method", "expect(/x/.test(s)).toBe(true);\n"),
+    ],
+)
+def test_no_js_test_lowers_the_hang_bound_accepts(label: str, src: str) -> None:
+    assert source_problems("synthetic.test.mjs", src, HANG_BOUND_FLOOR_MS) == [], label
 
 
 def test_no_invocation_lowers_the_hang_bound() -> None:

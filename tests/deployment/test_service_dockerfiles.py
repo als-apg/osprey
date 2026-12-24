@@ -823,6 +823,34 @@ def test_shared_deps_layer_covers_the_compose_built_services():
     } <= set(SHARED_DEPS_IDS)
 
 
+def test_final_stage_chain_follows_the_parent_stage():
+    """A final stage built FROM an earlier stage continues that stage's layers."""
+    chain = _final_stage_chain(
+        "ARG TARGETARCH\n"
+        "FROM python:3.11-slim AS base\nWORKDIR /app\n"
+        "FROM base AS other\nRUN echo other\n"
+        "FROM base\nRUN echo final\n"
+    )
+    assert chain == [
+        "FROM python:3.11-slim",
+        "WORKDIR /app",
+        "(stage boundary: FROM base)",
+        "RUN echo final  [ARGs in scope: ]",
+    ]
+
+
+def test_final_stage_chain_drops_args_at_a_from():
+    """An ARG declared in the parent stage is not in scope after FROM <parent>."""
+    inherited = _final_stage_chain(
+        'FROM python:3.11-slim AS base\nARG A=""\nFROM base\nRUN echo deps\n'
+    )
+    redeclared = _final_stage_chain(
+        'FROM python:3.11-slim AS base\nARG A=""\nFROM base\nARG A=""\nRUN echo deps\n'
+    )
+    assert inherited[-1] == "RUN echo deps  [ARGs in scope: ]"
+    assert redeclared[-1] == "RUN echo deps  [ARGs in scope: A]"
+
+
 BASE_REGISTRY_ARG = 'ARG OSPREY_BASE_REGISTRY="docker.io"'
 
 
@@ -1257,3 +1285,20 @@ def test_the_frontend_allowlist_is_within_the_docker_engine_floor():
         if version > floor
     }
     assert above == {}
+
+
+@pytest.mark.parametrize(
+    ("planted", "caught"),
+    [
+        ("# syntax=docker/dockerfile:1\nFROM python:3.12\n", "parser directive"),
+        ("# check=error=true\nFROM python:3.12\n", "parser directive"),
+        ("FROM python:3.12\nCOPY --link app /app\n", "COPY --link"),
+        ("FROM python:3.12\nRUN --mount=type=bind,target=/src true\n", "mount type 'bind'"),
+        ("FROM python:3.12\nRUN --mount=type=cache,target=/c,mode=0777 true\n", "mount key 'mode'"),
+        ("FROM python:3.12\nRUN <<EOF\necho hi\nEOF\n", "heredoc"),
+        ("FROM python:3.12\nCOPY <<-'EOF' /etc/motd\nhi\nEOF\n", "heredoc"),
+    ],
+)
+def test_a_planted_newer_frontend_feature_is_caught(planted, caught):
+    problems = builtin_frontend_problems(planted)
+    assert len(problems) == 1 and caught in problems[0], problems

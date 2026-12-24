@@ -59,6 +59,11 @@ def test_auth_headers_are_members_of_their_reader_tuples() -> None:
     assert auth_credentials._SECRET_HEADER in auth_credentials._SECRET_HEADERS
 
 
+def test_written_auth_headers_name_no_retired_verb() -> None:
+    for header in (auth_credentials._HASH_HEADER, auth_credentials._SECRET_HEADER):
+        assert not _RETIRED_VERB.search(header), header
+
+
 def test_auth_header_readers_still_carry_the_retired_spellings() -> None:
     """``.env.auth`` files written by earlier releases carry the old headers."""
     for headers in (auth_credentials._HASH_HEADERS, auth_credentials._SECRET_HEADERS):
