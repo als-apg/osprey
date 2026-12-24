@@ -1,8 +1,8 @@
 """Integration tests for the ``entry_subject_and_keyset`` migration.
 
 Runs against a fresh scratch database per test: the column, the three indexes,
-idempotence, the ``has_subject`` schema fact, ingest on the pre-migration schema,
-and the ``ariel.preserve_updated_at`` guard on the ``updated_at`` trigger.
+idempotence, the ``has_subject`` schema fact, and the
+``ariel.preserve_updated_at`` guard on the ``updated_at`` trigger.
 """
 
 from __future__ import annotations

@@ -38,7 +38,6 @@ class TestServiceIntegration:
             healthy, message = await service.health_check()
             assert healthy is True
             assert isinstance(message, str)
-        # Should not raise
 
     async def test_service_repository_access(self, integration_ariel_config):
         """Service provides access to repository."""

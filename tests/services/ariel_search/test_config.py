@@ -1438,6 +1438,10 @@ class TestAttachmentsConfig:
         with pytest.raises(ValueError, match=r"ariel\.attachments must be a mapping"):
             _attachments_config(10)
 
+    def test_an_invalid_mode_is_refused_through_arielconfig(self) -> None:
+        with pytest.raises(ValueError, match=r"ariel\.attachments\.copy_on_ingest"):
+            _attachments_config({"copy_on_ingest": "bogus"})
+
     # max_file_mb keeps its lenient reading: warned and defaulted, never refused.
 
     @pytest.mark.parametrize("value", [1, 10, 50, 500])
