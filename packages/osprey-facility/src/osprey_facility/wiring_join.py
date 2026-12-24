@@ -245,6 +245,17 @@ def join_channels(
             read_entries.append(item)
             sources[READS].append(position)
         record: dict[str, Any] = {}
+        nodes = [
+            node_of(name)
+            for item in inputs
+            for name in (item.get("address"), item.get("weight"))
+            if isinstance(name, str)
+        ]
+        apart = (
+            bool(nodes)
+            and nodes[0] is not None
+            and any(node not in (None, nodes[0]) for node in nodes)
+        )
         for name, value in old[members[0]].items():
             if name == "address":
                 if inputs:
@@ -255,6 +266,14 @@ def join_channels(
                 record[name] = copy.deepcopy(old[lead][name] if name == "slices" else value)
         if calibration is not None:
             record["calibration"] = copy.deepcopy(calibration)
+        if apart and "on" not in record:
+            # A sum that takes a channel of another node is its setpoint's quantity.
+            placed_on = out.placed.get(address_of(lead))
+            record["on"] = (
+                {"device": placed_on}
+                if placed_on is not None
+                else copy.deepcopy(channels[address_of(lead)]["on"])
+            )
         out.records.append(
             Joined(
                 record,
@@ -274,9 +293,11 @@ def _bare_slices_of(slices: Any, setpoint: Any) -> bool:
     with the setpoint's weights where the readback states none, so such a
     list says nothing the setpoint's does not.
     """
-    if not isinstance(slices, list) or not isinstance(setpoint, list):
-        return False
-    if any(not isinstance(part, Mapping) for part in [*slices, *setpoint]):
+    if not (
+        isinstance(slices, list)
+        and isinstance(setpoint, list)
+        and all(isinstance(part, Mapping) for part in [*slices, *setpoint])
+    ):
         return False
     if any(word in part for part in slices for word in ("weight", "factor")):
         return False

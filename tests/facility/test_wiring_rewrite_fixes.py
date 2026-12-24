@@ -269,7 +269,14 @@ def test_slices_of_other_elements_than_the_records_are_a_problem(tmp_path: Path)
         QF,
         QD,
         BPM,
-        fixes=[_set("QF:SP", {"slices": [{"element": "QFA"}]}, "One half alone.")],
+        fixes=[
+            _set(
+                "QF:SP",
+                {"slices": [{"element": "QFA"}]},
+                "One half alone.",
+                was={"slices": {"mml": QF["slices"]}},
+            )
+        ],
     )
 
     problem = _refused(tmp_path, tree)
@@ -285,7 +292,14 @@ def test_slices_set_for_a_readback_alone_are_a_problem(tmp_path: Path) -> None:
         QF_RB,
         QD,
         BPM,
-        fixes=[_set("QF:RB", {"slices": HALVES}, "The readback weighs the halves.")],
+        fixes=[
+            _set(
+                "QF:RB",
+                {"slices": HALVES},
+                "The readback weighs the halves.",
+                was={"slices": {"mml": QF["slices"]}},
+            )
+        ],
         channels=(QF_RB_CHANNEL,),
     )
 
@@ -363,16 +377,13 @@ def test_a_readback_that_stated_no_calibration_follows_its_setpoint(tmp_path: Pa
     assert _served(root)["QD:RB"]["calibration"] == OTHER_CAL
 
 
-def test_a_drop_after_a_set_of_the_same_channel_drops_it(tmp_path: Path) -> None:
+def test_a_drop_of_a_readback_sets_the_records_reads(tmp_path: Path) -> None:
     tree = _tree(
         QF,
         QD,
         QD_RB,
         BPM,
-        fixes=[
-            _set("QD:RB", {"calibration": CAL}, "The readback has a curve of its own."),
-            _drop("QD:RB", "The readback is not connected."),
-        ],
+        fixes=[_drop("QD:RB", "The readback is not connected.")],
         channels=(RB_CHANNEL,),
     )
 
@@ -428,7 +439,14 @@ def test_a_set_of_another_field_says_what_to_state_instead(tmp_path: Path) -> No
         QF,
         QD,
         BPM,
-        fixes=[_set("QD:SP", {"element": "QFA"}, "Wired to the wrong magnet.")],
+        fixes=[
+            _set(
+                "QD:SP",
+                {"element": "QFA"},
+                "Wired to the wrong magnet.",
+                was={"element": {"mml": "QD"}},
+            )
+        ],
     )
 
     problem = _refused(tmp_path, tree)

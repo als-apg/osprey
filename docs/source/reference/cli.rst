@@ -210,14 +210,36 @@ A facility tree that states its wiring one record per address, which the
 build refuses, is rewritten to one record per quantity
 (:ref:`facility-models-and-decks`): ``simulation/models.yaml``, each
 ``imported/<layer>/models.yaml`` and the wiring fixes of
-``provenance/fixes.yaml``. Text outside the rewritten records is left as it
-was, and the comment of a record that joins another stays with the joined
-record. A YAML anchor and its aliases stay where the anchor's lines are kept;
-a value whose anchor went with a joined record is written out in full. If the
-copied text of a file does not read back, its rewritten records are written
-out anew and the output names the file, so that you can look for a comment
-inside them that is gone. A calibration or an ``also`` that one file states
-for an address another file wires becomes a wiring fix.
+``provenance/fixes.yaml``. Text outside the rewritten records and fixes is
+left as it was. A calibration or an ``also`` that one file states for an
+address another file wires becomes a wiring fix.
+
+Comments are kept where the line they belong to is kept:
+
+- The comment lines above an old record stand above the record it became. For
+  a readback that joined its setpoint, that is the setpoint's record.
+- A comment above a key that the new record or fix still states stays above
+  that key, and a comment behind an ``address`` stays behind the channel's
+  entry under ``inputs`` or ``reads``.
+- In a rewritten fix, a comment behind a one-line value (``op``, ``id``,
+  ``why``) stays behind it.
+
+Three kinds of comment are not kept: one inside a value the run changes, such
+as between the entries of a ``sum``; one on a key the new record or fix no
+longer states, such as the ``engine`` line of a readback that joined its
+setpoint; and one on a fix that joined another. The output lists each of them
+with its file and the line it stood on before the run, so that you can put it
+back.
+
+A YAML anchor and its aliases stay where the anchor's lines are kept; a value
+whose anchor went with a joined record is written out in full. If the copied
+text of a file does not read back, its rewritten records are written out anew
+and the output names the file.
+
+The run reads every new file back and compares it with the records it worked
+out, so a tree is rewritten whole or left as it was. It does not build the
+facility. The output therefore names ``osprey facility validate`` as your next
+step.
 
 A wiring fix named one address and now names one record, so the fixes of a
 setpoint, of its readback and of the channels its ``sum`` names become one fix
@@ -230,14 +252,19 @@ For the same reason a readback whose slices name its setpoint's elements and
 state no ``weight`` or ``factor`` joins the setpoint's record and takes its
 slices; one that states weights of its own that differ is a problem. A
 ``set`` of ``calibration`` or ``also`` and a ``drop`` are carried over the same
-way, and ``was`` is written again for each field the new fix sets. An ``add``
+way. A sum that takes a setpoint of another device states its own device under
+``on``. A fix that the earlier build refused is refused here too, because it
+was never applied: a ``set`` whose ``was`` is missing or does not state what
+the layers hold, and two fixes of one record. For every other fix ``was`` is
+written again for each field the new fix sets. An ``add``
 fix whose record states no ``address`` takes it from the fix's id: the ``add``
 fixes of one quantity become one record, and an ``add`` with an empty record
 that only wires a channel a sum names is removed, because an input needs no
 record of its own; its ``why`` is joined onto the fix that states the sum.
 The run stops at a fix whose outcome the tree does not decide and says what to
-state instead: a ``sum`` set for a channel that is only read, ``slices`` that
-name other elements than the record's or that are set for a readback alone, a
+state instead: a ``sum`` set for a channel that is only read or with an entry
+that names no address, ``slices`` that name other elements than the record's,
+or the same elements in another order, or that are set for a readback alone, a
 ``drop`` of a setpoint that still has further inputs, and a ``set`` of any
 other field.
 
