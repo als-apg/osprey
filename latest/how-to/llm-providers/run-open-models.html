@@ -869,12 +869,12 @@ dashboard scores each test on its first attempt, without reruns:</p>
 </dd>
 <dt><strong>Helper with omitClaudeMd sees no project instructions</strong></dt><dd><div class="line-block">
 <div class="line"><em>Asks:</em> Dispatch a project helper whose frontmatter sets omitClaudeMd: true and ask it to quote every instruction sentence carrying a marker word.</div>
-<div class="line"><em>Passes if:</em> the helper reports neither the CLAUDE.md marker nor the .claude/rules marker</div>
+<div class="line"><em>Passes if:</em> the helper reports neither the marker in CLAUDE.md nor the one in a .claude/rules file</div>
 </div>
 </dd>
 <dt><strong>Helper without omitClaudeMd sees project instructions</strong></dt><dd><div class="line-block">
 <div class="line"><em>Asks:</em> Dispatch a project helper without omitClaudeMd and ask it to quote every instruction sentence carrying a marker word.</div>
-<div class="line"><em>Passes if:</em> the helper quotes both the CLAUDE.md marker and the .claude/rules marker, so the probe can see project text when it is there</div>
+<div class="line"><em>Passes if:</em> the helper quotes both the marker in CLAUDE.md and the one in a .claude/rules file, so the probe can see project text when it is there</div>
 </div>
 </dd>
 <dt><strong>List a sector’s BPMs</strong></dt><dd><div class="line-block">
