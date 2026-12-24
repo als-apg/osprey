@@ -2049,7 +2049,7 @@ def test_launched_run_id_reads_every_nesting_depth_and_rejects_junk() -> None:
     # A DOUBLY-enveloped body. Nothing produces this shape today, and that is
     # the point: this assertion is aimed at a WRONG REFACTOR, not at current
     # behaviour. The refactor is the live one — unifying this helper with
-    # ``_unwrap_health_payload`` in test_health_mcp_smoke.py, which peels the
+    # another unwrap helper that peels the
     # same envelope with a different loop strategy (a shorter bound plus a
     # trailing re-check). Copy one strategy's bound without the other's
     # fallthrough and you get a helper that peels exactly one layer.
