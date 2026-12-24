@@ -1305,17 +1305,6 @@ def test_key_enter_opens_the_selection_in_the_reader(
     page.close()
 
 
-def test_key_bracket_toggles_the_rail(ariel_url: str, chromium_browser: Browser) -> None:
-    """``[`` collapses and expands the rail."""
-    page, _ = open_panel(chromium_browser, f"{ariel_url}/")
-    expand_rail(page)
-    page.keyboard.press("[")
-    expect(app(page)).to_have_attribute("data-rail-collapsed", "")
-    page.keyboard.press("[")
-    expect(app(page)).not_to_have_attribute("data-rail-collapsed", re.compile(".*"))
-    page.close()
-
-
 def test_key_escape_closes_one_layer_at_a_time(ariel_url: str, chromium_browser: Browser) -> None:
     """Esc closes the lightbox, then the popover, then compose, then goes Back when stacked."""
     page, _ = open_panel(

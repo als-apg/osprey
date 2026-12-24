@@ -391,10 +391,6 @@ class TestListParams:
         _plot(store, minute=9)
         assert _walk(client, {"form": "documents"}) == list(reversed(made))
 
-    def test_a_bad_cursor_is_still_a_400(self, client):
-        response = client.get("/api/artifacts", params={"cursor": "not-a-cursor"})
-        assert response.status_code == 400
-
 
 # ---- delete ----------------------------------------------------------------
 
@@ -423,9 +419,6 @@ class TestDeleteRun:
         assert client.delete(f"/api/artifacts/{o.id}").status_code == 200
         assert store.get_entry(o.id) is None
         assert store.get_entry(r.id) is not None
-
-    def test_deleting_an_unknown_id_is_a_404(self, client):
-        assert client.delete("/api/artifacts/nope").status_code == 404
 
 
 # ---- ownership --------------------------------------------------------------

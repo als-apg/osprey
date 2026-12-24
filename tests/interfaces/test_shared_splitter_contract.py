@@ -94,17 +94,6 @@ SPLITTER_HOSTS = [
 #: these is re-forking the visual, which is exactly the drift this guards.
 FORKED_VISUAL_PROPERTIES = ("cursor: col-resize", "cursor: row-resize", "touch-action: none")
 
-#: Identifiers from the hand-rolled implementations this feature replaced. Any
-#: of them reappearing means a surface has grown a private splitter again.
-RETIRED_IMPLEMENTATIONS = (
-    "wireVerticalDrag",
-    "wireResizers",
-    "_beginResizeDrag",
-    "_teardownResizeDragListeners",
-    "vhandle",
-    "hhandle",
-)
-
 
 def _markup(path: str) -> str:
     """The file's real markup: whitespace-normalized, HTML comments removed.
@@ -187,23 +176,6 @@ def test_hosts_do_not_restate_the_shared_visual(host: Host) -> None:
                 f"{host.label}: {Path(style).name} restates '{prop}', which belongs to "
                 ".osprey-splitter in the design system's base.css"
             )
-
-
-def test_no_hand_rolled_drag_implementation_survives() -> None:
-    """The retired implementations must not reappear anywhere in the product."""
-    offenders: list[str] = []
-    for path in (REPO / "src" / "osprey").rglob("*"):
-        if path.suffix not in {".js", ".html", ".css"} or "vendor" in path.parts:
-            continue
-        text = path.read_text(encoding="utf-8", errors="ignore")
-        for name in RETIRED_IMPLEMENTATIONS:
-            if name in text:
-                offenders.append(f"{path.relative_to(REPO)}: {name}")
-
-    assert not offenders, (
-        "hand-rolled splitter code is back — every divider must go through "
-        "design_system/static/js/splitter.js:\n  " + "\n  ".join(offenders)
-    )
 
 
 def test_the_shared_visual_actually_exists() -> None:

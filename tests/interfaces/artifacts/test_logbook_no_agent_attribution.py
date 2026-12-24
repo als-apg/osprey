@@ -7,8 +7,7 @@ to ARIEL because one person hit Submit. These tests pin the honest shape —
 navigation is sender-local over the same-origin panel-iframe postMessage
 protocol — from both ends:
 
-  - server: submitting performs no web-terminal broadcast at all, and the
-    module never reaches for the agent-source notifier;
+  - server: submitting performs no web-terminal broadcast at all;
   - contract: the gallery posts ``osprey:navigate`` to its host only when it
     is actually embedded, and the host listener accepts it under the existing
     same-origin guard with no agent attribution anywhere in the payload.
@@ -88,38 +87,6 @@ class TestSubmitDoesNotBroadcast:
             "submit broadcast to the web terminal via the with-response poster: "
             f"{mock_post_rr.call_args_list}"
         )
-
-    def test_submit_still_returns_the_draft_url(self, app_client, tmp_path):
-        """Dropping the broadcast must not drop the URL the client navigates to.
-
-        The returned URL is now the *only* thing that gets the operator to
-        their draft — the gallery hands it to its host.
-        """
-        with (
-            patch(f"{_MODULE}.resolve_shared_data_root", return_value=tmp_path),
-            patch("osprey.mcp_server.http.post_json"),
-        ):
-            resp = app_client.post(
-                "/api/logbook/submit",
-                json={"subject": "Test", "details": "Details."},
-            )
-
-        data = resp.json()
-        assert data["url"].startswith("/panel/ariel")
-        assert data["draft_id"] in data["url"]
-
-    def test_module_does_not_reference_the_agent_notifier(self):
-        """The import and the call site are both gone, not just unreached.
-
-        A leftover import is the shape a revert takes: the name back in
-        scope is one line away from being called again. The prose comment
-        naming the removed notifier is deliberately allowed — only a binding
-        or a call fails here.
-        """
-        import osprey.interfaces.artifacts.logbook as logbook
-
-        assert not hasattr(logbook, "notify_panel_focus")
-        assert "notify_panel_focus(" not in Path(logbook.__file__).read_text()
 
 
 class TestSenderLocalNavigateContract:

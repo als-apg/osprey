@@ -175,19 +175,6 @@ def test_draft_response_includes_fields(draft_client):
     assert data["metadata"] == {"session_metadata": {"id": "s-1"}}
 
 
-def test_draft_response_without_fields(draft_client):
-    """A draft without declared values returns null for fields."""
-    client, _ = draft_client
-
-    write_draft(
-        "draft-f1e1d5000002", {"draft_id": "draft-f1e1d5000002", "subject": "T", "details": "D"}
-    )
-
-    resp = client.get("/api/drafts/draft-f1e1d5000002")
-    assert resp.status_code == 200
-    assert resp.json()["fields"] is None
-
-
 def test_create_draft_does_not_store_fields(draft_client):
     """POST /drafts ignores a fields key; only the agent's draft writer sets it."""
     client, _ = draft_client

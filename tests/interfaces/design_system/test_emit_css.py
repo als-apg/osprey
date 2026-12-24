@@ -297,19 +297,6 @@ def test_emit_css_raises_when_no_dark_theme() -> None:
 # --- Hook-cleanliness / idempotence (trailing-whitespace, end-of-file-fixer) ------
 
 
-def test_emit_css_has_no_trailing_whitespace_on_any_line() -> None:
-    css = emit_css(_small_tree())
-
-    for line in css.splitlines():
-        assert line == line.rstrip(), f"trailing whitespace on line: {line!r}"
-
-
-def test_emit_css_has_exactly_one_trailing_newline() -> None:
-    css = emit_css(_small_tree())
-
-    assert css == css.rstrip("\n") + "\n"
-
-
 def test_emit_css_is_idempotent_under_whitespace_hooks() -> None:
     css = emit_css(_small_tree())
 

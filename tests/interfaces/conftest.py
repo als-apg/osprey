@@ -387,8 +387,7 @@ BROWSER_ENGINES: tuple[str, ...] = ("chromium", "webkit")
 #: in an init script of its own adds nothing — the wrapper above already
 #: answers for it, scoped or not — and states the narrower of the two
 #: behaviours next to code that needs the wider one, which is how the next
-#: copy comes to be written. ``test_shared_tour_seam_contract.py`` is what
-#: keeps the count at one.
+#: copy comes to be written.
 #:
 #: A browser test that wants the invite opts out by adding :data:`OFFER_TOUR`
 #: as a page-level init script, which runs after the context's. Clearing the

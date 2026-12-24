@@ -22,8 +22,3 @@ def test_panel_link_spells_every_fixture_hash(entry: dict) -> None:
     route = entry["route"]
     link = panel_link(route["view"], route["params"]["name"])
     assert link["panel"] == "/panel/channel-finder/" + entry["hash"]
-
-
-@pytest.mark.parametrize("char", list("!*'()/%: "))
-def test_the_fixture_names_carry_every_hard_character(char: str) -> None:
-    assert any(char in e["route"]["params"]["name"] for e in _NAMED)

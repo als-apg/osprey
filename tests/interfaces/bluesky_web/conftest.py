@@ -3,8 +3,7 @@
 The per-module suites in this directory exercise the composed app in-process
 through ``TestClient``. The ``bluesky_live_server`` fixture below instead runs
 the very same app object on a real localhost port, for tests that need actual
-HTTP: the fixture's own smoke test (``test_browser_fixture_smoke.py``) and the
-real-browser Playwright suites (``-m browser``) that navigate to
+HTTP: the real-browser Playwright suites (``-m browser``) that navigate to
 ``{base_url}/bluesky/`` and type into the plan form's channel fields.
 
 Two things make this fixture more than ``run_app_server(app)``:

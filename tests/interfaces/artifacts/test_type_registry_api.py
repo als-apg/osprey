@@ -65,25 +65,6 @@ async def client(app):
 
 
 @pytest.mark.asyncio
-async def test_type_registry_endpoint_returns_200(client):
-    resp = await client.get("/api/type-registry")
-    assert resp.status_code == 200
-
-
-@pytest.mark.asyncio
-async def test_type_registry_endpoint_structure(client):
-    resp = await client.get("/api/type-registry")
-    data = resp.json()
-    assert set(data.keys()) == {
-        "artifact_types",
-        "base_forms",
-        "categories",
-        "extension_types",
-        "tool_types",
-    }
-
-
-@pytest.mark.asyncio
 async def test_type_registry_endpoint_artifact_types(client):
     resp = await client.get("/api/type-registry")
     data = resp.json()

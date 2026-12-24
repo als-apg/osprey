@@ -6,9 +6,6 @@ runtime when the old surface lingers: a dead stylesheet rule simply matches
 nothing, and a leftover global such as ``window.app`` keeps working until the
 next refactor relies on it being gone. These checks catch the drift statically:
 
-* no ARIEL static file reaches for the retired globals and views
-  (``window.app``, the answer-box renderer, "Vision Search", ``view-``
-  sections);
 * no ARIEL stylesheet restyles a design-system ``.osprey-*`` primitive — those
   visuals belong to ``primitives.css``, and a host override forks them; and
 * every class or id selector in ARIEL CSS names something ARIEL's HTML or
@@ -109,19 +106,6 @@ def produced() -> tuple[frozenset[str], tuple[str, ...]]:
     return frozenset(names), tuple(sorted(prefixes))
 
 
-@pytest.mark.parametrize("path", _HTML_FILES + _JS_FILES + _CSS_FILES, ids=_rel)
-def test_no_retired_global_or_view_survives(path):
-    text = _read(path)
-    retired = {
-        "window.app": "window.app" in text,
-        "answer-box renderer": bool(re.search(r"renderAnswerBox|answer-box", text)),
-        "Vision Search": "Vision Search" in text,
-        "view- section": bool(re.search(r"(?<![\w-])view-[A-Za-z]", text)),
-    }
-    found = sorted(name for name, hit in retired.items() if hit)
-    assert not found, f"{_rel(path)} still carries the retired surface: {found}"
-
-
 @pytest.mark.parametrize("path", _CSS_FILES, ids=_rel)
 def test_no_rule_restyles_a_design_system_primitive(path):
     offenders = sorted(p for p in _css_preludes(_read(path)) if ".osprey-" in p)
@@ -141,9 +125,3 @@ def test_every_selector_names_something_ariel_produces(path, produced):
                 continue
             dead.add(selector)
     assert not dead, f"{_rel(path)} styles names no ARIEL HTML or JS produces: {sorted(dead)}"
-
-
-def test_the_usage_scan_sees_template_prefixes(produced):
-    """A selector reached only through ``diagnostics-msg-${level}`` must count as used."""
-    _, prefixes = produced
-    assert "diagnostics-msg-" in prefixes

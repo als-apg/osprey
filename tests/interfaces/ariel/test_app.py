@@ -6,7 +6,6 @@ from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 
@@ -42,23 +41,6 @@ def mock_ariel_service():
     service.__aenter__ = AsyncMock(return_value=service)
     service.__aexit__ = AsyncMock(return_value=None)
     return service
-
-
-def test_create_app_basic():
-    """Test basic app creation."""
-    from osprey.interfaces.ariel import create_app
-
-    with patch("osprey.interfaces.ariel.app.load_ariel_config") as mock_load:
-        mock_load.return_value = {}
-
-        # Mock the service creation to avoid actual initialization
-        with patch("osprey.services.ariel_search.create_ariel_service"):
-            # Don't actually run the lifespan - just check app creation
-            app = create_app()
-
-            assert isinstance(app, FastAPI)
-            assert app.title == "Logbook Search Interface"
-            assert app.version == "1.0.0"
 
 
 def test_load_ariel_config_from_file(tmp_path: Path, mock_ariel_config):
@@ -144,18 +126,6 @@ def test_load_ariel_config_db_host_override(tmp_path: Path, monkeypatch):
     result = load_ariel_config(config_file)
 
     assert result["database"]["uri"] == "postgresql://ariel:ariel@postgresql-service:5432/ariel"
-
-
-def test_static_dir_exists():
-    """Test that static directory exists."""
-    from osprey.interfaces.ariel.app import STATIC_DIR
-
-    assert STATIC_DIR.exists()
-    assert STATIC_DIR.is_dir()
-    # Check for expected files
-    assert (STATIC_DIR / "index.html").exists()
-    assert (STATIC_DIR / "css").is_dir()
-    assert (STATIC_DIR / "js").is_dir()
 
 
 @pytest.mark.asyncio

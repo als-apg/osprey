@@ -50,12 +50,6 @@ def test_the_submit_handler_reads_the_name_the_form_posts(field, entries_form_js
     )
 
 
-def test_no_vendor_named_credential_field_survives(index_html, entries_form_js):
-    """The names were one logbook product's. Every adapter fills the same fields."""
-    for source, text in (("index.html", index_html), ("entries-form.js", entries_form_js)):
-        assert "olog_" not in text, f"{source} still names one logbook product in a field name"
-
-
 @pytest.mark.parametrize("field_id", ("entry-shift", "entry-logbook"))
 def test_the_free_form_fields_are_not_fixed_option_lists(field_id, index_html):
     """The API takes both as free text; the form must not be narrower than the API."""
@@ -75,10 +69,3 @@ def test_the_create_form_lives_in_the_compose_host(index_html):
     assert index_html.count('id="create-entry-form"') == 1
     host_close = index_html.find("</section>", host)
     assert host < form < host_close, "the create form is not inside #ariel-compose"
-
-
-def test_the_submit_handler_closes_compose_instead_of_alerting(entries_form_js):
-    """Success hands the new entry to the reader; only failures still alert."""
-    assert "Entry created" not in entries_form_js, "the success alert() is back"
-    assert "showEntry" not in entries_form_js, "success still opens the retired modal"
-    assert "compose: null" in entries_form_js

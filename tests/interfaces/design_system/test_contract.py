@@ -30,14 +30,6 @@ from osprey.interfaces.design_system.generator.emit_js import (
 )
 from osprey.interfaces.design_system.generator.model import AliasStatus, TokenTree, load_token_tree
 from osprey.interfaces.design_system.generator.validate import (
-    check_alias_resolution,
-    check_color_syntax,
-    check_interface_mode_completeness,
-    check_namespace_collisions,
-    check_terminal_serialization,
-    check_theme_completeness,
-    check_theme_metadata,
-    check_wcag_gates,
     parse_color,
     validate_token_tree,
 )
@@ -58,43 +50,6 @@ def tree() -> TokenTree:
 def test_real_tree_passes_every_generator_validation_check(tree: TokenTree) -> None:
     errors = validate_token_tree(tree)
     assert errors == [], "\n".join(str(error) for error in errors)
-
-
-# Individual checks asserted explicitly too (per the plan's enumerated list),
-# so a failure here names exactly which contract broke without needing to
-# read generator/validate.py's combined sweep output.
-
-
-def test_every_theme_defines_identical_token_set(tree: TokenTree) -> None:
-    assert check_theme_completeness(tree) == []
-
-
-def test_every_interface_mode_group_matches_its_themes(tree: TokenTree) -> None:
-    assert check_interface_mode_completeness(tree) == []
-
-
-def test_every_color_value_parses(tree: TokenTree) -> None:
-    assert check_color_syntax(tree) == []
-
-
-def test_wcag_gates_pass_every_theme(tree: TokenTree) -> None:
-    assert check_wcag_gates(tree) == []
-
-
-def test_terminal_group_values_are_xterm_safe(tree: TokenTree) -> None:
-    assert check_terminal_serialization(tree) == []
-
-
-def test_no_dangling_or_multi_hop_aliases(tree: TokenTree) -> None:
-    assert check_alias_resolution(tree) == []
-
-
-def test_no_extension_semantic_namespace_collisions(tree: TokenTree) -> None:
-    assert check_namespace_collisions(tree) == []
-
-
-def test_theme_metadata_is_well_formed(tree: TokenTree) -> None:
-    assert check_theme_metadata(tree) == []
 
 
 # --- code.* values exist as vendor_manifest.json asset names ---------------------

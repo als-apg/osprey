@@ -7,9 +7,8 @@ device read by looking at the Cypher it was handed.
 
 The corpus has exactly one source. :func:`synth_rows` lays a grid of sections,
 device families and ordinals out as channel rows, and everything else here is
-derived from those rows: the ontology and its rollups, the census the badge
-shows, the pages the finder slices, the facets the rail draws, and the device
-the card is built from. Nothing states a count that the rows do not already
+derived from those rows: the ontology and its rollups, the pages the finder
+slices, and the device the card is built from. Nothing states a count that the rows do not already
 say, so a change to the grid moves every number with it rather than leaving a
 stale literal behind.
 
@@ -49,7 +48,6 @@ from osprey.services.channel_finder.graph_index.taxonomy import prune_device_tax
 from osprey.services.channel_finder.graph_queries import GRAPH_DEVICE_CYPHER
 
 __all__ = [
-    "AGENT_FACET_CAP",
     "BINDING_CLASS_URI",
     "DEMO_CLASS_COUNT",
     "DEMO_CLASS_ROWS",
@@ -57,13 +55,11 @@ __all__ = [
     "DEMO_DEVICES",
     "DEMO_DEVICE_CLASSES",
     "DEMO_DEVICE_ROW",
-    "DEMO_FACETS",
     "DEMO_FAMILIES",
     "DEMO_INDEX_FILENAME",
     "DEMO_PAGE_COUNT",
     "DEMO_ROWS",
     "DEMO_SECTIONS",
-    "DEMO_STATISTICS",
     "DEMO_STORE_URI",
     "DEV_NAMESPACE",
     "ORDINALS_PER_FAMILY",
@@ -79,7 +75,6 @@ __all__ = [
     "class_uri",
     "demo_class_rows",
     "demo_context",
-    "demo_facets",
     "demo_index_path",
     "demo_page",
     "demo_turtle",
@@ -109,12 +104,6 @@ SEARCH_PAGE_SIZE = 50
 #: Entries a facet list carries before the explorer calls it clipped. Read from
 #: the explorer's own cap rather than restated.
 SEARCH_FACET_CAP = _GRAPH_EXPLORE_MAX_ROWS
-
-#: Entries a facet list carries before the *agent* tool clips it, which is a far
-#: tighter budget than a browser rail's. Spelled rather than imported: reaching
-#: into ``osprey.mcp_server`` would pull fastmcp and the agent server into the
-#: interface lane. The tool's own tests pin this against its ``FACET_CAP``.
-AGENT_FACET_CAP = 10
 
 
 def class_uri(name: str) -> str:
@@ -452,77 +441,6 @@ DEMO_CLASS_ROWS: list[dict[str, Any]] = demo_class_rows()
 #: which is what the build keeps and what the badge counts. Run through the
 #: pruner itself rather than counted by hand, so the two cannot disagree.
 DEMO_CLASS_COUNT = len(prune_device_taxonomy(DEMO_CLASS_ROWS))
-
-#: The five numbers the graph statistics answer carries for this corpus, each
-#: read off the rows above.
-DEMO_STATISTICS: dict[str, int] = {
-    "devices": len(DEMO_DEVICES),
-    "channels": len(DEMO_ROWS),
-    "classes": DEMO_CLASS_COUNT,
-    "signals": len({entry["name"] for row in DEMO_ROWS for entry in row["signals"]}),
-    "sections": len({row["section"] for row in DEMO_ROWS}),
-}
-
-
-def _ordered(counts: dict[str, int]) -> list[dict[str, Any]]:
-    """Order one facet's counts as the index does: count descending, value ascending."""
-    return [
-        {"value": value, "count": count}
-        for value, count in sorted(counts.items(), key=lambda entry: (-entry[1], entry[0]))
-    ]
-
-
-def demo_facets(rows: list[dict[str, Any]] | None = None) -> dict[str, list[dict[str, Any]]]:
-    """Count the five facets over *rows* the way the index counts them.
-
-    Args:
-        rows: The matches to count over. Defaults to the whole corpus, which is
-            what an unfiltered search matches.
-
-    Returns:
-        The five facet lists, in the order the rail draws them.
-    """
-    matched = DEMO_ROWS if rows is None else rows
-    section: dict[str, int] = {}
-    system: dict[str, int] = {}
-    signal: dict[str, int] = {}
-    direction: dict[str, int] = {}
-    klass: dict[str, int] = {}
-
-    for row in matched:
-        section[row["section"]] = section.get(row["section"], 0) + 1
-        system[row["system"]] = system.get(row["system"], 0) + 1
-        for entry in row["signals"]:
-            signal[entry["name"]] = signal.get(entry["name"], 0) + 1
-        edges = row["edges"]
-        reads, writes = _EDGE_READ in edges, _EDGE_WRITE in edges
-        for value in (
-            (["R"] if reads else [])
-            + (["W"] if writes else [])
-            + (["RW"] if reads and writes else [])
-            + (["none"] if not edges else [])
-        ):
-            direction[value] = direction.get(value, 0) + 1
-
-    # The class facet counts devices rather than channels, and counts one under
-    # every class it rolls up to — which is what puts an abstract branch like
-    # Magnet in the list with a number no device is typed by directly.
-    for device in sorted({row["device"] for row in matched}):
-        for name in _class_ancestors(DEMO_DEVICE_CLASSES[device]):
-            uri = class_uri(name)
-            klass[uri] = klass.get(uri, 0) + 1
-
-    return {
-        "section": _ordered(section),
-        "system": _ordered(system),
-        "class": _ordered(klass),
-        "signal": _ordered(signal),
-        "dir": _ordered(direction),
-    }
-
-
-#: The facets an unfiltered search answers with.
-DEMO_FACETS: dict[str, list[dict[str, Any]]] = demo_facets()
 
 
 # ---------------------------------------------------------------------------
