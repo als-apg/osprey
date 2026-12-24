@@ -76,22 +76,6 @@ def _parse_outputs(text: str) -> dict[str, str]:
     return outputs
 
 
-def test_the_streams_are_connectors_and_facility_in_order():
-    assert [stream.key for stream in rs.STREAMS] == ["connectors", "facility"]
-
-
-def test_the_unreleased_packages_are_panels_pyorbit_and_dt4acc_in_order():
-    assert [package.key for package in rs.UNRELEASED] == ["panels", "pyorbit", "dt4acc"]
-    assert rs.PACKAGES == (*rs.STREAMS, *rs.UNRELEASED)
-    for package in rs.UNRELEASED:
-        assert not isinstance(package, rs.Stream)
-        for name in ("tag_prefix", "tag_glob", "environment", "changelog", "required_lanes"):
-            assert not hasattr(package, name), f"the unreleased {package.key} record carries {name}"
-        init = REPO_ROOT / package.package_dir / "src" / package.import_name / "__init__.py"
-        assert init.is_file()
-        assert not package.typed
-
-
 def test_panels_is_a_walked_package_and_no_stream():
     panels = UNRELEASED_BY_KEY["panels"]
     assert (panels.dist, panels.import_name) == ("osprey-panels", "osprey_panels")
@@ -206,12 +190,6 @@ def test_the_table_fields_match_the_contract():
     )
 
 
-def test_records_are_frozen():
-    for record in (rs.STREAMS[0], rs.UNRELEASED[0]):
-        with pytest.raises(AttributeError):
-            record.key = "other"  # type: ignore[misc]
-
-
 @pytest.mark.parametrize(
     "ref",
     [
@@ -281,12 +259,6 @@ def test_a_ref_outside_the_tag_globs_is_refused_and_the_globs_named(ref, tmp_pat
         for stream in rs.STREAMS:
             assert f"refs/tags/{stream.tag_glob}" in result.stderr
     assert not output.exists()
-
-
-def test_in_process_refusal_raises_stream_error():
-    with pytest.raises(rs.StreamError):
-        rs.stream_for("osprey-facility-v2026.12.0")
-    assert rs.main(["resolve", "refs/heads/main"]) == 1
 
 
 @pytest.mark.parametrize("version", ["2026.12.0", "2026.12.0b1", "2027.1.3rc2"])

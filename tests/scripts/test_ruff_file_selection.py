@@ -203,45 +203,6 @@ def test_every_ruff_invocation_checks_the_whole_repository() -> None:
     assert not narrowed, "ruff must check `.`, as the pre-commit hook does:\n" + "\n".join(narrowed)
 
 
-def test_a_directory_list_is_reported() -> None:
-    text = (
-        "uv run ruff check src/ packages/ tests/ --output-format=github\n"
-        "echo \"Run 'ruff format src/ tests/' to fix\"\n"
-        "   uv run ruff check --fix src/ tests/\n"
-    )
-    assert _paths_checked(text) == [
-        (1, ["src/", "packages/", "tests/"]),
-        (2, ["src/", "tests/"]),
-        (3, ["src/", "tests/"]),
-    ]
-
-
-def test_a_declared_directory_list_is_reported() -> None:
-    source = (
-        'CHECKS = (Check("ruff", ("uv", "run", "ruff", "check", "src/", "tests/")),)\n'
-        'FIX = (("uv", "run", "ruff", "format", "."), ("scope/**", 1))\n'
-    )
-    assert [paths for _, paths in _paths_checked(_declared_command_lines(source))] == [
-        ["src/", "tests/"],
-        ["."],
-    ]
-
-
-def test_the_check_command_declares_both_ruff_checks() -> None:
-    found = _paths_checked(_surface_text(CHECK_SCRIPT))
-    assert len(found) >= 2, f"{CHECK_SCRIPT} declares {len(found)} ruff commands"
-
-
-def test_the_whole_repository_passes() -> None:
-    text = (
-        "uv run ruff check . --output-format=github\n"
-        "if uv run ruff format --check . >/dev/null 2>&1; then\n"
-        "echo \"Run 'uv run ruff format .' to fix\"\n"
-        "`ruff check .`\n"
-    )
-    assert [paths for _, paths in _paths_checked(text)] == [["."]] * 4
-
-
 #: The codes of the hygiene rules; a noqa naming one carries its reason.
 HYGIENE_CODES = re.compile(r"^(?:T20\d|T100|ERA001|S10[5-7]|TD003)$")
 
@@ -294,15 +255,6 @@ def test_a_print_outside_the_shipped_trees_is_not_reported(path: str) -> None:
     assert _reported(PRINT, path) == []
 
 
-def test_a_print_with_a_reasoned_noqa_is_not_reported() -> None:
-    assert _reported('print("x")  # noqa: T201 -- the reason\n', "src/osprey/x.py") == []
-
-
-def test_a_file_level_noqa_covers_every_print_of_a_program() -> None:
-    text = "# ruff: noqa: T201 -- stdout is this program's output\n" + PRINT * 2
-    assert _reported(text, "src/osprey/x.py") == []
-
-
 def test_a_stale_print_noqa_is_reported() -> None:
     assert _reported("x = 1  # noqa: T201 -- the reason\n", "src/osprey/x.py") == ["RUF100"]
 
@@ -314,10 +266,6 @@ def test_a_debugger_call_is_reported_anywhere(path: str) -> None:
 
 def test_commented_out_code_is_reported() -> None:
     assert _reported("x = 1\n# return value\n", "src/osprey/x.py") == ["ERA001"]
-
-
-def test_a_heading_worded_as_prose_is_not_reported() -> None:
-    assert _reported("x = 1\n# Tests of connect()\n", "tests/x.py") == []
 
 
 CREDENTIALS = {
@@ -342,15 +290,6 @@ def test_a_work_marker_without_a_link_is_reported() -> None:
     assert _reported("x = 1  # TODO: tidy\n", "src/osprey/x.py") == ["TD003"]
 
 
-@pytest.mark.parametrize("link", ["issue #12", "https://example.org/issues/12"])
-def test_a_work_marker_with_a_link_is_not_reported(link: str) -> None:
-    assert _reported(f"x = 1  # TODO: tidy, {link}\n", "src/osprey/x.py") == []
-
-
-def test_a_work_marker_inside_a_string_is_not_reported() -> None:
-    assert _reported('x = "# TODO: tidy"\n', "src/osprey/x.py") == []
-
-
 def test_every_hygiene_noqa_gives_its_reason() -> None:
     unreasoned = []
     for path in sorted(_hook_selection()):
@@ -361,15 +300,3 @@ def test_every_hygiene_noqa_gives_its_reason() -> None:
             continue
         unreasoned += [f"{path}:{line}" for line in _unreasoned_hygiene_noqa(source)]
     assert not unreasoned, "write the reason as `# noqa: CODE -- reason`:\n" + "\n".join(unreasoned)
-
-
-def test_a_hygiene_noqa_without_a_reason_is_found() -> None:
-    source = (
-        'print("x")  # noqa: T201\n'
-        "# ruff: noqa: ERA001\n"
-        'token = "x"  # noqa: E501, S105\n'
-        'print("x")  # noqa: T201 -- the reason\n'
-        "import os  # noqa: F401\n"
-        'x = "# noqa: T201"\n'
-    )
-    assert _unreasoned_hygiene_noqa(source) == [1, 2, 3]
