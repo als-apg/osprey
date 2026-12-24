@@ -91,33 +91,6 @@ def test_a_hand_built_render_that_could_write_is_named_by_the_shared_check() -> 
     assert "control_system.writes is not pinned to never" in findings[0].message
 
 
-def test_the_retired_apps_landing_section_is_an_error_naming_the_rewrite(
-    tmp_path: Path,
-) -> None:
-    repo = _repo(tmp_path, "name: Logbook\nlists: own\n")
-    config = _config(landing={"groups": [{"type": "users"}, {"type": "apps"}]})
-
-    findings = [
-        f
-        for f in lint_profile_config(config, profile_root=repo)
-        if f.code == "web_terminals.retired_landing_group_type"
-    ]
-
-    assert len(findings) == 1
-    assert findings[0].severity == "error"
-    assert "type: shared" in findings[0].message
-    assert "osprey init --revalidate" in findings[0].message
-
-
-def test_the_shared_landing_section_draws_no_finding(tmp_path: Path) -> None:
-    repo = _repo(tmp_path, "name: Logbook\nlists: own\n")
-    config = _config(landing={"groups": [{"type": "users"}, {"type": "shared"}]})
-
-    codes = {f.code for f in lint_profile_config(config, profile_root=repo)}
-
-    assert "web_terminals.retired_landing_group_type" not in codes
-
-
 def test_a_person_named_like_a_shared_login_is_refused(tmp_path: Path) -> None:
     repo = _repo(tmp_path, "name: Logbook\nlists: own\n")
     config = _config(users=[{"name": "logbook", "index": 0}])

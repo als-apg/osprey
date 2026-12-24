@@ -356,7 +356,6 @@ def lint_web_terminals(
     findings.extend(_check_auth_oidc(root, web_terminals))
     findings.extend(_check_landing_names(web_terminals))
     findings.extend(_check_landing_visibility(web_terminals))
-    findings.extend(_check_landing_group_types(web_terminals))
     findings.extend(_check_auth_credential_collisions(web_terminals, users))
     findings.extend(_check_shared_card_duplicate_subject(web_terminals, users))
     findings.extend(_check_shared_card_subject(web_terminals, users))
@@ -1318,9 +1317,8 @@ def _authored_app_access(profile_root: Path | None) -> list[tuple[str, str, Any]
     """Every ``apps.<name>.access.<member>`` value the root profile spells, as written.
 
     Returns:
-        ``(application, member key, authored access)`` in file order. A list
-        ``access`` (the retired form, one set for every render) is returned
-        with the member key ``None``.
+        ``(application, member key, authored access)`` in file order. An
+        ``access`` that is no mapping is returned with the member key ``None``.
     """
     found: list[tuple[str, Any, Any]] = []
     for name, line in _root_app_lines(profile_root):
@@ -1370,9 +1368,10 @@ def _check_app_entry_access(
     """Each value of a root ``apps.<name>.access`` must parse and admit a browser caller. ERROR.
 
     The twin of :func:`_check_shared_app_access` over the root's app lines.
-    ``invalid_app_access`` is the roster parser's refusal (and the retired list
-    form); ``access_principal_without_idp`` and ``tier_principal_admits_nobody``
-    are :func:`~osprey.deployment.web_terminals.roster.app_access_refusal`, the
+    ``invalid_app_access`` is the roster parser's refusal, or an ``access`` that
+    is no mapping; ``access_principal_without_idp`` and
+    ``tier_principal_admits_nobody`` are
+    :func:`~osprey.deployment.web_terminals.roster.app_access_refusal`, the
     predicate the build refuses on, asked of the set the build resolves for
     each login the member key selects. Profile altitude only: a rendered config
     carries the resolved set, not the authored one. An unknown ``auth.method``
@@ -1403,9 +1402,9 @@ def _check_app_entry_access(
         if member is None:
             report(
                 "invalid_app_access",
-                f"apps.{name}.access is a list, the retired form. Key each access set by "
-                f"the member whose renders it applies to, e.g. apps.{name}.access: "
-                "{tier:admin: [self]}; `osprey init --revalidate` rewrites it",
+                f"apps.{name}.access must be a mapping from member to its access set "
+                f"(got {access!r}). Key each set by the member whose renders it applies "
+                f"to, e.g. apps.{name}.access: {{tier:admin: [self]}}",
             )
             continue
         try:
@@ -1453,7 +1452,7 @@ def _app_line_members(
         access = (
             {parse_shown_member(m, f"{label}.access"): v for m, v in access_raw.items()}
             if isinstance(access_raw, dict)
-            else {}  # the retired list form: _check_app_entry_access names it
+            else {}  # _check_app_entry_access reports an access that is no mapping
         )
     except ValueError as exc:
         findings.append(
@@ -5335,31 +5334,6 @@ def _check_notice_docs(root: dict[str, Any], web_terminals: dict[str, Any]) -> l
                 )
             )
     return findings
-
-
-#: The retired spelling of a landing section's ``type: shared``.
-_RETIRED_SHARED_GROUP_TYPE = "apps"
-
-
-def _check_landing_group_types(web_terminals: dict[str, Any]) -> list[Finding]:
-    """Refuse a ``type: apps`` landing section, the retired spelling of ``type: shared``."""
-    groups = as_dict(web_terminals.get("landing")).get("groups")
-    if not isinstance(groups, list):
-        return []
-    return [
-        Finding(
-            severity="error",
-            code="web_terminals.retired_landing_group_type",
-            message=(
-                f"modules.web_terminals.landing.groups[{i}] spells `type: "
-                f"{_RETIRED_SHARED_GROUP_TYPE}`, which is retired; the shared logins "
-                "section is spelled `type: shared`. Run `osprey init --revalidate` to "
-                "rewrite it."
-            ),
-        )
-        for i, entry in enumerate(groups)
-        if isinstance(entry, dict) and entry.get("type") == _RETIRED_SHARED_GROUP_TYPE
-    ]
 
 
 def _check_landing_names(web_terminals: dict[str, Any]) -> list[Finding]:
