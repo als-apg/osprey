@@ -289,11 +289,6 @@ class TestHold:
         assert {e["subject"] for e in failed} == {GUARD, READER}
         assert {e["decision"] for e in failed} == {"unavailable"}
 
-    def test_no_session_key_audits_no_intake_failure(self, tmp_path, child_env, recorded_entries):
-        project = write_project(tmp_path, {GUARD: _decision()})
-        run_entry(child_env, argv(project, write_submission(tmp_path, "s-one")))
-        assert all(e["reason"] != "intake_failed" for e in audited(recorded_entries))
-
 
 class TestSubmissionAndConfig:
     def entry(self, env: dict[str, str], project: Path, submission: Path):

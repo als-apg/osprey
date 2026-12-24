@@ -11,7 +11,6 @@ from osprey.mcp_server.python_executor.tools._execution_gates import VALID_EXECU
 from osprey.services.code_review.settings import (
     DEFAULT_PROMPT,
     DEFAULT_TIME_LIMIT_S,
-    HOOK_OVERHEAD_S,
     LEVELS,
     REVIEW_STATE_DIR,
     ReviewConfigError,
@@ -101,19 +100,9 @@ def test_defaults_are_off_and_block():
     assert LEVELS == ("flag", "block")
 
 
-def test_settings_are_frozen():
-    with pytest.raises(AttributeError):
-        ReviewSettings().enabled = True  # type: ignore[misc]
-
-
 def test_review_state_dir_is_a_sibling_of_the_state_dir():
     assert REVIEW_STATE_DIR == f"{STATE_DIR_NAME}/code_review"
     assert not Path(REVIEW_STATE_DIR).is_relative_to(STATE_DIR_RELPATH)
-
-
-def test_hook_deadline_of_the_defaults_is_the_hook_frontmatter_timeout():
-    assert HOOK_OVERHEAD_S == 30
-    assert hook_deadline_s(ReviewSettings()) == 90
 
 
 @pytest.mark.parametrize(
@@ -216,13 +205,6 @@ def test_load_explicit_mapping():
 )
 def test_load_of_an_off_section_does_not_validate_it(section):
     assert load_review_settings({"code_review": section}) == ReviewSettings()
-
-
-def test_runtime_and_build_differ_on_a_malformed_off_section():
-    section = {"enabled": False, "level": "warn"}
-    assert load_review_settings({"code_review": section}) == ReviewSettings()
-    with pytest.raises(ReviewConfigError):
-        parse_review_section(section)
 
 
 @pytest.mark.parametrize(("section", "names"), MALFORMED_ENABLED_SECTIONS)

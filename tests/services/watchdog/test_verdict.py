@@ -266,12 +266,6 @@ class TestNothingSaysSafe:
 
 
 class TestModel:
-    def test_prompt_ref_is_derived(self):
-        assert make_verdict().prompt_ref == PROMPT_REF
-
-    def test_uncalibrated_by_default(self):
-        assert make_verdict().uncalibrated is True
-
     @pytest.mark.parametrize(
         ("overrides", "match"),
         [

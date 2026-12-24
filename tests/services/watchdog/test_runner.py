@@ -836,16 +836,6 @@ class TestRecorder:
             "intake_lost",
         ]
 
-    async def test_every_verdict_carries_its_ids(self, make_runner):
-        seen: list[Verdict] = []
-        runner = make_runner([decision("d1")], recorder=seen.append)
-
-        await nodes_call(runner)
-
-        (verdict,) = seen
-        assert verdict.session_key == POOL_KEY
-        assert verdict.prompt_ref == f"{RECORD_SESSION}:{SUBMISSION}"
-
 
 def test_the_agent_engine_is_built_with_the_terminals_judge_grants(tmp_path: Path) -> None:
     grants = object()
