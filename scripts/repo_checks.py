@@ -1397,7 +1397,7 @@ def _check_tracked_ignored(_context: Context) -> int:
 #: The most test functions the tree may hold. A new test that proves something
 #: new replaces one the suite already proves; raising the number is a decision
 #: the pull request states.
-TEST_FUNCTION_CEILING = 68506
+TEST_FUNCTION_CEILING = 65660
 
 #: Prints one line per test function of the tracked test modules.
 TEST_FUNCTIONS = ("git", "grep", "-hE", r"^[[:space:]]*(async )?def test_", "--", "*test_*.py")
