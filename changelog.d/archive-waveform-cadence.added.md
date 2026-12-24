@@ -10,5 +10,3 @@ block means, `osprey build` and the seed job's log state each cadence in
 force, the documents it makes of one channel and their size before the store
 compresses them, and warn where the archived waveforms together are above
 100 GB.
-The spelling `waveform_cadence_sec`, under which the key slowed every waveform
-before a release carried it, is refused by name.
