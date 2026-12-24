@@ -183,12 +183,11 @@ def rendered(
     monkeypatch: pytest.MonkeyPatch,
 ) -> Iterator[Callable[..., Rendered]]:
     """Import a configuration and serve its render; ``max_step`` bounds a setpoint's step."""
-    from osprey_facility.served import resolve_served
-
     from osprey.facility.views import ViewInputs
     from osprey.facility.views.pyaml import write_pyaml_view
     from osprey_facility.build import build_facility
     from osprey_facility.records import FacilityRecords
+    from osprey_facility.simulated_models import resolve_simulated
 
     steps: dict[str, float] = {}
     built: list[Path] = []
@@ -219,7 +218,7 @@ def rendered(
             records=records,
             rendered_config={},
             facility_dir=facility,
-            served=resolve_served({}, records),
+            simulated=resolve_simulated({}, records),
         )
         write_pyaml_view(root / "data" / "pyaml", inputs)
         facts = {"measurement_models": measurement_records(root / "data", records)}

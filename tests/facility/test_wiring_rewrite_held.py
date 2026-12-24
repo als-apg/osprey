@@ -288,7 +288,10 @@ def test_a_sum_fix_of_a_setpoint_two_layers_wire_states_the_setpoint_once(tmp_pa
     root = _rewritten(tmp_path, tree)
 
     (fix,) = _fixes(root)
-    assert fix["fields"] == {"inputs": [{"address": "QD:SP"}, {"address": "TRIM:SP"}]}
+    assert fix["fields"] == {
+        "inputs": [{"address": "QD:SP"}, {"address": "TRIM:SP"}],
+        "setpoint": "QD:SP",
+    }
     assert [item["address"] for item in _served(root)["QD:SP"]["inputs"]] == ["QD:SP", "TRIM:SP"]
 
 
@@ -512,7 +515,10 @@ def test_a_fix_written_on_one_line_is_written_a_key_to_a_line(tmp_path: Path) ->
 
     assert "  - op: set\n    kind: wiring\n" in (root / FIXES).read_text(encoding="utf-8")
     (fix,) = _fixes(root)
-    assert fix["fields"] == {"inputs": [{"address": "QD:SP"}, {"address": "TRIM:SP"}]}
+    assert fix["fields"] == {
+        "inputs": [{"address": "QD:SP"}, {"address": "TRIM:SP"}],
+        "setpoint": "QD:SP",
+    }
 
 
 LOOSE = {"address": "LOOSE:SP", "element": "QD", "engine": dict(READING)}

@@ -25,7 +25,8 @@ A wiring fix of the old form names one address, ``<model>/<address>``, and a
 record takes one fix, so the fixes of the channels of one record become one
 fix of it: the first of them carries what all of them state, in the order they
 were stated, and the others go, their ``why`` joined onto it. A ``set`` of
-``sum`` becomes the record's ``inputs``, a ``set`` of ``slices`` its
+``sum`` becomes the record's ``inputs`` and states the summing setpoint as its
+``setpoint`` where no layer does, a ``set`` of ``slices`` its
 ``slices``, a ``set`` of ``calibration`` the record's calibration for a
 setpoint and the entry's for a read, a ``set`` of ``also`` the entry's
 ``also``. A ``drop`` removes the channel from the record, and the record when
@@ -994,6 +995,7 @@ class _Work:
                     target["calibration"] = fields["calibration"]
                 if "sum" in fields:
                     # The sum is the setpoint's whole list of further inputs.
+                    plan["summed"] = True
                     state["entries"][position + 1 :] = [item for item, _source in terms]
                     state["origin"][position + 1 :] = [item for item, _source in terms]
                     for item, source in terms:
@@ -1027,6 +1029,14 @@ class _Work:
             on = self._on(new_fields.get(INPUTS) or [])
             if on is not None and not any("on" in held for _layer, held in layers):
                 new_fields["on"] = on
+            summed = new_fields.get(INPUTS) or []
+            if (
+                plan.get("summed")
+                and len(summed) > 1
+                and not any("setpoint" in held for _layer, held in layers)
+            ):
+                # The summing setpoint stays the quantity's own, as in a joined record.
+                new_fields["setpoint"] = summed[0]["address"]
             for key in ("fields", "record", "was"):
                 fix.pop(key, None)
             fix["id"] = new_id
