@@ -581,11 +581,19 @@ class TestOffLoopReads:
 
 
 class TestPipelineGating:
-    """The route belongs to one paradigm, and refuses on behalf of the others."""
+    """The routes belong to one paradigm, and refuse on behalf of the others."""
 
-    def test_file_backed_paradigm_gets_404(self, client):
-        # The fixture app serves in_context; the graph route is not its route.
-        resp = client.get("/api/graph/ontology")
+    @pytest.mark.parametrize(
+        ("path", "params"),
+        [
+            pytest.param("/api/graph/ontology", {}, id="ontology"),
+            pytest.param("/api/graph/search", {}, id="search"),
+            pytest.param("/api/graph/device", {"uri": DEMO_DEVICE_ROW["uri"]}, id="device"),
+        ],
+    )
+    def test_file_backed_paradigm_gets_404(self, client, path, params):
+        # The fixture app serves in_context; the graph routes are not its routes.
+        resp = client.get(path, params=params)
 
         assert resp.status_code == 404
         assert resp.json()["detail"] == "Not available for this pipeline type"
@@ -831,13 +839,6 @@ class TestSearch:
 
         assert set(get_args(GraphSortKey)) == set(SEARCH_SORT_KEYS)
 
-    def test_file_backed_paradigm_gets_404(self, client):
-        # The fixture app serves in_context; the finder is not its route.
-        resp = client.get("/api/graph/search")
-
-        assert resp.status_code == 404
-        assert resp.json()["detail"] == "Not available for this pipeline type"
-
 
 class TestDevice:
     """One device's card: what the store is asked, and what a miss looks like."""
@@ -991,12 +992,6 @@ class TestDevice:
         body = resp.json()
         assert body["error_type"] == "service_unavailable"
         assert "graphdb" in " ".join(body["suggestions"])
-
-    def test_file_backed_paradigm_gets_404(self, client):
-        resp = client.get("/api/graph/device", params={"uri": DEMO_DEVICE_ROW["uri"]})
-
-        assert resp.status_code == 404
-        assert resp.json()["detail"] == "Not available for this pipeline type"
 
 
 class TestIndexAnswersAreReadOnce:

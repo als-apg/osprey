@@ -133,12 +133,35 @@ class TestFixes:
 
 
 class TestRules:
-    def test_an_input_that_is_no_channel_is_a_missing_reference(self, tmp_path):
+    @pytest.mark.parametrize(
+        ("channels", "further", "kind", "said"),
+        [
+            pytest.param(
+                [], {"address": "NOPE:SP"}, "reference-missing", "NOPE:SP", id="no-channel"
+            ),
+            pytest.param(
+                ["TRIM:SP"],
+                {"address": "TRIM:SP", "weight": True},
+                "pair-invalid",
+                "weight",
+                id="weight-no-finite-number-or-address",
+            ),
+            pytest.param(
+                [],
+                {"address": "Q1:SP", "weight": 2.0},
+                "pair-invalid",
+                "Q1:SP twice",
+                id="named-twice",
+            ),
+        ],
+    )
+    def test_a_further_input_is_refused(self, tmp_path, channels, further, kind, said):
         files = _files()
-        _stated(files, [{"address": "NOPE:SP"}])
+        _input_channels(files, *channels)
+        _stated(files, [further])
         result = _run(tmp_path, files)
         assert not result.ok
-        assert any("reference-missing" in line and "NOPE:SP" in line for line in _lines(result))
+        assert any(kind in line and said in line for line in _lines(result)), _lines(result)
 
     def test_an_input_named_under_the_record_is_a_written_channel_of_the_model(self, tmp_path):
         """Naming a channel under ``inputs`` wires it; it needs no record of its own."""
@@ -159,25 +182,6 @@ class TestRules:
             "pair-invalid" in line and "Q1:RB" in line and "`inputs`" in line
             for line in _lines(result)
         ), _lines(result)
-
-    def test_a_weight_that_is_no_finite_number_or_address_is_refused(self, tmp_path):
-        files = _files()
-        _input_channels(files, "TRIM:SP")
-        _stated(files, [{"address": "TRIM:SP", "weight": True}])
-        result = _run(tmp_path, files)
-        assert not result.ok
-        assert any("pair-invalid" in line and "weight" in line for line in _lines(result)), _lines(
-            result
-        )
-
-    def test_a_record_naming_an_input_twice_is_refused(self, tmp_path):
-        files = _files()
-        _stated(files, [{"address": "Q1:SP", "weight": 2.0}])
-        result = _run(tmp_path, files)
-        assert not result.ok
-        assert any("pair-invalid" in line and "Q1:SP twice" in line for line in _lines(result)), (
-            _lines(result)
-        )
 
 
 class TestLimits:
@@ -204,15 +208,17 @@ class TestLimits:
     def _ranges(self, channels: list[dict[str, Any]]) -> dict[str, Any]:
         return {str(entry["address"]): entry.get("value_range") for entry in channels}
 
-    def test_a_lone_setpoint_carries_its_limits(self, tmp_path):
-        ranges = self._ranges(self._served(tmp_path, [{"address": "Q1:SP"}]))
-        assert ranges["Q1:SP"] == [-10.0, 10.0]
-
-    def test_every_summed_input_carries_its_own_limits(self, tmp_path):
-        served = self._served(tmp_path, [{"address": "Q1:SP"}, {"address": "TRIM:SP"}])
+    @pytest.mark.parametrize(
+        "limits",
+        [
+            pytest.param({"Q1:SP": [-10.0, 10.0]}, id="lone-setpoint"),
+            pytest.param({"Q1:SP": [-10.0, 10.0], "TRIM:SP": [-1.0, 1.0]}, id="every-summed-input"),
+        ],
+    )
+    def test_each_input_carries_its_own_limits(self, tmp_path, limits):
+        served = self._served(tmp_path, [{"address": address} for address in limits])
         ranges = self._ranges(served)
-        assert ranges["Q1:SP"] == [-10.0, 10.0]
-        assert ranges["TRIM:SP"] == [-1.0, 1.0]
+        assert {address: ranges[address] for address in limits} == limits
 
     def test_one_weighted_input_keeps_its_limits_off_the_quantity(self, tmp_path):
         served = self._served(tmp_path, [{"address": "Q1:SP", "weight": 2.0}])

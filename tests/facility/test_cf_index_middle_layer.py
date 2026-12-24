@@ -24,7 +24,6 @@ import pytest
 
 from osprey_facility.records import FacilityRecords
 from tests._census import census
-from tests._facility_file import FACILITY_V6
 
 if TYPE_CHECKING:
     from tests.facility._mml_built import BuiltModel
@@ -967,7 +966,7 @@ def test_a_database_that_cannot_be_written_stops_with_view_unsupported(
     assert not (tmp_path / "channel_finder" / "middle_layer.duckdb").exists()
 
 
-# --- the predicate and the registry ------------------------------------------------
+# --- the predicate -----------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -985,38 +984,6 @@ def test_the_view_is_written_when_middle_layer_is_selected(
     from osprey.facility.views.channel_finder import middle_layer_selected
 
     assert middle_layer_selected(_inputs({"channels": []}, rendered_config)) is selected
-
-
-def test_the_view_is_registered_under_channel_finder() -> None:
-    from osprey.facility.views import VIEWS
-
-    (view,) = [view for view in VIEWS if view.name == "middle_layer"]
-    assert (view.path, view.selected_by) == ("channel_finder", "channel_finder.pipeline_mode")
-    assert view.written_when(_inputs({"channels": []}, {})) == (
-        False,
-        "channel_finder.pipeline_mode",
-    )
-
-
-def test_a_render_that_selects_another_index_names_none(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    from osprey.facility import views
-    from osprey.facility.views.outputs import render_facility_outputs
-    from osprey_facility.render import FACILITY_FILE
-
-    (view,) = [view for view in views.VIEWS if view.name == "middle_layer"]
-    monkeypatch.setattr(views, "VIEWS", (view,))
-
-    written = render_facility_outputs(
-        tmp_path,
-        {"schema": FACILITY_V6, "channels": []},
-        {"channel_finder": {"pipeline_mode": "graph"}},
-        tmp_path,
-    )
-
-    assert written == [tmp_path / FACILITY_FILE]
-    assert capsys.readouterr() == ("", "")
 
 
 # --- the demo ----------------------------------------------------------------------

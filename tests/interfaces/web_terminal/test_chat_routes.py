@@ -754,28 +754,25 @@ class TestChatHandoffMapping:
         return app, patch.object(chat_module, "acquire_surface", refuse)
 
     @pytest.mark.parametrize(
-        ("refusal", "status", "slug"),
+        ("exc", "status", "slug"),
         [
-            (handoff_module.HandoffRefused.needs_interrupt, 409, "handoff_needs_interrupt"),
-            (handoff_module.HandoffRefused.outgoing_still_running, 503, "outgoing_still_running"),
+            (handoff_module.HandoffRefused.needs_interrupt("c1"), 409, "handoff_needs_interrupt"),
+            (
+                handoff_module.HandoffRefused.outgoing_still_running("c1"),
+                503,
+                "outgoing_still_running",
+            ),
+            (handoff_module.HandoffError.vanished("c1", "terminal"), 503, "outgoing_vanished"),
         ],
-        ids=["needs-interrupt", "outgoing-still-running"],
+        ids=["needs-interrupt", "outgoing-still-running", "vanished-premise"],
     )
-    def test_a_refusal_maps_to_its_status_and_slug(self, refusal, status, slug):
-        app, patched = self._refusing_app(refusal("c1"))
+    def test_a_refusal_maps_to_its_status_and_slug(self, exc, status, slug):
+        app, patched = self._refusing_app(exc)
         with patched, TestClient(app) as client:
             resp = client.post("/api/chat", json={"prompt": "x", "chat_id": "c1"})
 
         assert resp.status_code == status
         assert resp.json()["detail"]["error"] == slug
-
-    def test_a_vanished_premise_is_503_with_its_slug(self):
-        app, patched = self._refusing_app(handoff_module.HandoffError.vanished("c1", "terminal"))
-        with patched, TestClient(app) as client:
-            resp = client.post("/api/chat", json={"prompt": "x", "chat_id": "c1"})
-
-        assert resp.status_code == 503
-        assert resp.json()["detail"]["error"] == "outgoing_vanished"
 
     def test_a_client_that_hung_up_gets_no_stream(self):
         """``ChannelClosed`` is not an error to report — there is nobody to report it to."""
@@ -1805,21 +1802,20 @@ class TestIsTerminal:
 
     @pytest.mark.parametrize(
         ("event", "terminal"),
-        [({"type": "result"}, True), ({"type": "text", "content": "hi"}, False)],
-        ids=["result", "text"],
+        [
+            pytest.param({"type": "result"}, True, id="result"),
+            pytest.param({"type": "text", "content": "hi"}, False, id="text"),
+            pytest.param({"type": "error", "error_type": "Boom"}, True, id="fatal-error"),
+            # A per-message SDK error is recoverable: the stream must continue.
+            pytest.param(
+                {"type": "error", "error_type": "AssistantMessageError"},
+                False,
+                id="assistant-message-error",
+            ),
+        ],
     )
-    def test_result_is_terminal(self, event, terminal):
+    def test_a_result_or_a_fatal_error_is_terminal(self, event, terminal):
         assert chat_module.is_terminal_event(event) is terminal
-
-    def test_fatal_error_is_terminal(self):
-        assert chat_module.is_terminal_event({"type": "error", "error_type": "Boom"}) is True
-
-    def test_assistant_message_error_is_not_terminal(self):
-        """A per-message SDK error is recoverable — the stream must continue."""
-        assert (
-            chat_module.is_terminal_event({"type": "error", "error_type": "AssistantMessageError"})
-            is False
-        )
 
     @pytest.mark.parametrize(
         "frame",

@@ -188,20 +188,19 @@ def test_an_unreadable_file_is_never_memoized(tmp_path):
 # ---- one parse: ${VAR} ----
 
 
-def test_a_defaulted_variable_gives_its_default_tier(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("writes", "tier"),
+    [
+        pytest.param("${OSPREY_TEST_TIER:-asked}", "asked", id="defaulted"),
+        pytest.param("${OSPREY_TEST_TIER}", "never", id="unset"),
+    ],
+)
+def test_the_tier_a_variable_gives(tmp_path, monkeypatch, writes, tier):
     monkeypatch.delenv("OSPREY_TEST_TIER", raising=False)
     config_file = tmp_path / "config.yml"
-    config_file.write_text("control_system:\n  writes: ${OSPREY_TEST_TIER:-asked}\n")
+    config_file.write_text(f"control_system:\n  writes: {writes}\n")
 
-    assert TerminalConfigView(config_file).tier("alice") == "asked"
-
-
-def test_an_unset_variable_gives_never(tmp_path, monkeypatch):
-    monkeypatch.delenv("OSPREY_TEST_TIER", raising=False)
-    config_file = tmp_path / "config.yml"
-    config_file.write_text("control_system:\n  writes: ${OSPREY_TEST_TIER}\n")
-
-    assert TerminalConfigView(config_file).tier("alice") == "never"
+    assert TerminalConfigView(config_file).tier("alice") == tier
 
 
 def test_a_re_parse_leaves_the_environment_alone(tmp_path, monkeypatch):

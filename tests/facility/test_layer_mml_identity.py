@@ -262,10 +262,28 @@ def test_names_on_a_family_naming_no_device_is_invalid() -> None:
     )
 
 
-def test_address_names_each_slot_by_its_address_token() -> None:
-    views = [_view("Up", "G", [], ["Up:VG1/AM1", "Up:VG1/AM1:B"])]
-    ids = device_ids(views, {"Up": "First"}, {"G": "address"})
-    assert ids == [["First/VG1_AM1", "First/VG1_AM1_1"]]
+@pytest.mark.parametrize(
+    ("addresses", "answer", "ids"),
+    [
+        pytest.param(
+            ["Up:VG1/AM1", "Up:VG1/AM1:B"],
+            "address",
+            ["First/VG1_AM1", "First/VG1_AM1_1"],
+            id="address-by-its-address-token",
+        ),
+        pytest.param(
+            ["Up:VG1/AM1", "Up:VG2/AM1"],
+            ("Gauge_A", "Gauge_B"),
+            ["First/Gauge_A", "First/Gauge_B"],
+            id="a-list-in-order",
+        ),
+    ],
+)
+def test_the_answer_names_each_slot_of_a_family_naming_no_device(
+    addresses: list[str], answer: Any, ids: list[str]
+) -> None:
+    views = [_view("Up", "G", [], addresses)]
+    assert device_ids(views, {"Up": "First"}, {"G": answer}) == [ids]
 
 
 def test_address_overrides_the_names_the_export_states() -> None:
@@ -292,12 +310,6 @@ def test_a_braced_address_names_its_device_through_the_brace() -> None:
         ["First/C30_BI_BPM_1", "First/C30_BI_BPM_5"],
         ["First/LTB_BI_BPM_1", "First/LTB_BI_BPM_2"],
     ]
-
-
-def test_a_list_names_each_slot_in_order() -> None:
-    views = [_view("Up", "G", [], ["Up:VG1/AM1", "Up:VG2/AM1"])]
-    ids = device_ids(views, {"Up": "First"}, {"G": ("Gauge_A", "Gauge_B")})
-    assert ids == [["First/Gauge_A", "First/Gauge_B"]]
 
 
 def test_a_list_of_another_length_than_the_devices_is_invalid() -> None:

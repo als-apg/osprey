@@ -2732,16 +2732,26 @@ def test_create_refuses_attachment_ids(client, mock_ariel_service, route, value)
 
 
 @pytest.mark.parametrize("route", _CREATE_ROUTES)
-def test_create_refuses_an_unknown_field(client, mock_ariel_service, route):
-    """A misspelt key is named back as a 422, not silently dropped."""
-    _assert_create_refuses(
-        client,
-        mock_ariel_service,
-        route,
-        {"subject": "s", "details": "d", "subjet": "typo"},
-        loc="subjet",
-        type_="extra_forbidden",
-    )
+@pytest.mark.parametrize(
+    ("fields", "loc", "type_"),
+    [
+        pytest.param(
+            {"subject": "s", "details": "d", "subjet": "typo"},
+            "subjet",
+            "extra_forbidden",
+            id="unknown-field",
+        ),
+        pytest.param(
+            {"subject": "", "details": "d"}, "subject", "string_too_short", id="empty-subject"
+        ),
+        pytest.param(
+            {"subject": "s", "details": ""}, "details", "string_too_short", id="empty-details"
+        ),
+    ],
+)
+def test_create_refuses_a_bad_field(client, mock_ariel_service, route, fields, loc, type_):
+    """A misspelt key or an empty text is the same 422, naming the field, on both creates."""
+    _assert_create_refuses(client, mock_ariel_service, route, fields, loc=loc, type_=type_)
 
 
 def test_upload_refuses_an_unknown_field_beside_files(client, mock_ariel_service):
@@ -2754,32 +2764,6 @@ def test_upload_refuses_an_unknown_field_beside_files(client, mock_ariel_service
         loc="attachment_ids",
         type_="extra_forbidden",
         files=[("files", ("a.txt", b"hello", "text/plain"))],
-    )
-
-
-@pytest.mark.parametrize("route", _CREATE_ROUTES)
-def test_create_refuses_an_empty_subject(client, mock_ariel_service, route):
-    """An empty subject is the same 422 on both creates."""
-    _assert_create_refuses(
-        client,
-        mock_ariel_service,
-        route,
-        {"subject": "", "details": "d"},
-        loc="subject",
-        type_="string_too_short",
-    )
-
-
-@pytest.mark.parametrize("route", _CREATE_ROUTES)
-def test_create_refuses_empty_details(client, mock_ariel_service, route):
-    """Empty details are the same 422 on both creates."""
-    _assert_create_refuses(
-        client,
-        mock_ariel_service,
-        route,
-        {"subject": "s", "details": ""},
-        loc="details",
-        type_="string_too_short",
     )
 
 

@@ -41,6 +41,7 @@ import pytest
 
 from osprey_facility.records import FacilityRecords
 from tests._census import census
+from tests._facility_file import FACILITY_V6
 
 if TYPE_CHECKING:
     from tests.facility.conftest import BuiltProject
@@ -926,3 +927,43 @@ def test_the_middle_layer_view_holds_the_septum_waveform(
     middle_layer_view: dict[str, Any],
 ) -> None:
     assert any(SEK_WAVEFORM in cell for cell in middle_layer_cells(middle_layer_view))
+
+
+# --- the registry ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("name", PRE_LINE_INDEXES)
+def test_the_view_is_registered_under_channel_finder(name: str) -> None:
+    from osprey.facility.views import VIEWS, ViewInputs
+
+    (view,) = [view for view in VIEWS if view.name == name]
+    assert (view.path, view.selected_by) == ("channel_finder", "channel_finder.pipeline_mode")
+    inputs = ViewInputs(
+        records=FacilityRecords({"channels": []}),
+        rendered_config={},
+        facility_dir=Path("."),
+        served=[],
+    )
+    assert view.written_when(inputs) == (False, "channel_finder.pipeline_mode")
+
+
+@pytest.mark.parametrize("name", PRE_LINE_INDEXES)
+def test_a_render_that_selects_another_index_names_none(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], name: str
+) -> None:
+    from osprey.facility import views
+    from osprey.facility.views.outputs import render_facility_outputs
+    from osprey_facility.render import FACILITY_FILE
+
+    (view,) = [view for view in views.VIEWS if view.name == name]
+    monkeypatch.setattr(views, "VIEWS", (view,))
+
+    written = render_facility_outputs(
+        tmp_path,
+        {"schema": FACILITY_V6, "channels": []},
+        {"channel_finder": {"pipeline_mode": "graph"}},
+        tmp_path,
+    )
+
+    assert written == [tmp_path / FACILITY_FILE]
+    assert capsys.readouterr() == ("", "")

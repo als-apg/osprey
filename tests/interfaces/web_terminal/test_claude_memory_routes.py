@@ -182,9 +182,17 @@ class TestAdd:
         assert captured and captured[-1]
         assert item["writer"] == captured[-1]
 
-    def test_the_writer_is_the_forwarded_roster_account_when_known(self, client):
-        item = _add(client, "a note", {AUDIT_ACCOUNT_HEADER: "ops"})
-        assert item["writer"] == "ops"
+    @pytest.mark.parametrize(
+        ("account", "writer"),
+        [
+            pytest.param("ops", "ops", id="a-roster-account"),
+            pytest.param("not a roster word", LOGIN, id="an-unrecordable-account"),
+            pytest.param("assistant", LOGIN, id="the-assistant-is-never-the-writer"),
+        ],
+    )
+    def test_the_writer_is_the_forwarded_account_else_the_login(self, client, account, writer):
+        item = _add(client, "a note", {AUDIT_ACCOUNT_HEADER: account})
+        assert item["writer"] == writer
 
     def test_the_writer_is_never_a_raw_oidc_subject(self, client):
         item = _add(client, "a note", {AUDIT_SUBJECT_HEADER: OIDC_SUBJECT})
@@ -199,14 +207,6 @@ class TestAdd:
         item = _add(client, "a note", headers)
         assert item["writer"] == "ops"
         assert OIDC_SUBJECT not in _sidecar(client)
-
-    def test_an_unrecordable_account_falls_back_to_the_login(self, client):
-        item = _add(client, "a note", {AUDIT_ACCOUNT_HEADER: "not a roster word"})
-        assert item["writer"] == LOGIN
-
-    def test_a_forwarded_assistant_word_is_never_the_writer(self, client):
-        item = _add(client, "a note", {AUDIT_ACCOUNT_HEADER: "assistant"})
-        assert item["writer"] == LOGIN
 
     def test_empty_text_is_refused(self, client):
         response = client.post("/api/claude-memory", json={"text": "   "})

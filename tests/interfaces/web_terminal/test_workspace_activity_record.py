@@ -217,20 +217,18 @@ class TestEachWindowReadYieldsOneRow:
         [row] = _rows(app)
         assert _record(row) == outcome
 
-    def test_window_read_with_no_arguments_at_all_is_a_window_read(self, hop):
+    @pytest.mark.parametrize(
+        "arguments",
+        [
+            pytest.param(None, id="no-arguments-at-all"),
+            pytest.param({"ref": None, "capture": None}, id="null-ref-and-capture"),
+        ],
+    )
+    def test_a_call_that_names_nothing_is_a_window_read(self, hop, arguments):
         app, client = hop
         _reply_json(app, json.dumps(_answer(document=_read())).encode())
 
-        _post(client, json.dumps(_call()).encode())
-
-        [row] = _rows(app)
-        assert _record(row)["status"] == "read"
-
-    def test_window_read_with_null_ref_and_capture_is_a_window_read(self, hop):
-        app, client = hop
-        _reply_json(app, json.dumps(_answer(document=_read())).encode())
-
-        _post(client, json.dumps(_call(arguments={"ref": None, "capture": None})).encode())
+        _post(client, json.dumps(_call(arguments=arguments)).encode())
 
         [row] = _rows(app)
         assert _record(row)["status"] == "read"
@@ -244,21 +242,24 @@ class TestEachWindowReadYieldsOneRow:
         [row] = _rows(app)
         assert _record(row) == {"status": "read", "screen": ROW_SCREEN}
 
-    def test_window_read_tool_error_reads_error(self, hop):
+    @pytest.mark.parametrize(
+        "answer",
+        [
+            pytest.param(
+                {
+                    "result": {
+                        "content": [{"type": "text", "text": "browser crashed"}],
+                        "isError": True,
+                    }
+                },
+                id="tool-error",
+            ),
+            pytest.param({"error": {"code": -32602, "message": "bad"}}, id="jsonrpc-error"),
+        ],
+    )
+    def test_window_read_error_reads_error(self, hop, answer):
         app, client = hop
-        reply = _answer(document={}, structured=False, error=True)
-        reply["result"]["content"] = [{"type": "text", "text": "browser crashed"}]
-        _reply_json(app, json.dumps(reply).encode())
-
-        _post(client)
-
-        [row] = _rows(app)
-        assert _record(row) == {"status": "error"}
-
-    def test_window_read_jsonrpc_error_reads_error(self, hop):
-        app, client = hop
-        error = {"jsonrpc": "2.0", "id": 7, "error": {"code": -32602, "message": "bad"}}
-        _reply_json(app, json.dumps(error).encode())
+        _reply_json(app, json.dumps({"jsonrpc": "2.0", "id": 7, **answer}).encode())
 
         _post(client)
 

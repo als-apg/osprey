@@ -239,14 +239,39 @@ def test_a_facility_stating_no_also_is_written_as_before(tmp_path: Path) -> None
 # --- what the build refuses -----------------------------------------------------
 
 
-def test_a_further_address_that_is_no_channel_stops_the_build(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("also", "line"),
+    [
+        pytest.param(
+            ["RACK3:UNIT9:X"],
+            "facility: reference-missing: wiring SR/SR/BPM1/BPM1.x — simulation/models.yaml "
+            "`reads.also` names channel RACK3:UNIT9:X, which does not exist; fix: add channel "
+            "RACK3:UNIT9:X or correct `reads.also`",
+            id="no-channel",
+        ),
+        pytest.param(
+            ["BPM1:Y"],
+            "facility: wiring-conflict: channel BPM1:Y — wiring records SR/SR/BPM1/BPM1.x, "
+            "SR/SR/BPM1/BPM1.y each name the address; fix: name the address once, under `reads` "
+            "or an `also` of one record; only an input feeds several records",
+            id="another-record-wires",
+        ),
+        pytest.param(
+            [READING_ALSO, READING_ALSO],
+            "facility: wiring-conflict: channel RACK3:UNIT1:X — wiring record SR/SR/BPM1/BPM1.x "
+            "names the address more than once; fix: name the address once, under `reads` or an "
+            "`also` of one record; only an input feeds several records",
+            id="named-twice",
+        ),
+    ],
+)
+def test_a_further_address_the_record_may_not_name_stops_the_build(
+    tmp_path: Path, also: list[str], line: str
+) -> None:
     tree = _tree()
-    _entry(tree, READING)["also"] = ["RACK3:UNIT9:X"]
+    _entry(tree, READING)["also"] = also
 
-    assert _stop(tmp_path, tree) == (
-        "facility: reference-missing: wiring SR/SR/BPM1/BPM1.x — simulation/models.yaml `reads.also` names channel "
-        "RACK3:UNIT9:X, which does not exist; fix: add channel RACK3:UNIT9:X or correct `reads.also`"
-    )
+    assert _stop(tmp_path, tree) == line
 
 
 def _further_stop(slot: str, further: str, wid: str, own: str, code: str) -> str:
@@ -377,28 +402,6 @@ def test_an_address_two_records_name_stops_the_build(tmp_path: Path) -> None:
     )
 
 
-def test_a_further_address_another_record_wires_stops_the_build(tmp_path: Path) -> None:
-    tree = _tree()
-    _entry(tree, READING)["also"] = ["BPM1:Y"]
-
-    assert _stop(tmp_path, tree) == (
-        "facility: wiring-conflict: channel BPM1:Y — wiring records SR/SR/BPM1/BPM1.x, SR/SR/BPM1/BPM1.y each "
-        "name the address; fix: name the address once, under `reads` or an `also` of one "
-        "record; only an input feeds several records"
-    )
-
-
-def test_an_address_one_record_names_twice_stops_the_build(tmp_path: Path) -> None:
-    tree = _tree()
-    _entry(tree, READING)["also"] = [READING_ALSO, READING_ALSO]
-
-    assert _stop(tmp_path, tree) == (
-        "facility: wiring-conflict: channel RACK3:UNIT1:X — wiring record SR/SR/BPM1/BPM1.x names the "
-        "address more than once; fix: name the address once, under `reads` or an `also` of "
-        "one record; only an input feeds several records"
-    )
-
-
 def test_a_second_record_on_one_monitor_reading_stops_the_build(tmp_path: Path) -> None:
     """One reading of a monitor is one record; a second address is a further read or an ``also``."""
     tree = _tree()
@@ -496,26 +499,15 @@ def test_a_further_address_of_an_unserved_model_keeps_its_own_scenario_keys(
     assert shifted["noise"] == {READING_ALSO: {"absolute": 0.2}}
 
 
-def test_an_error_is_keyed_by_the_records_address(tmp_path: Path) -> None:
+@pytest.mark.parametrize("address", [READING, READING_ALSO], ids=["own", "further"])
+def test_an_error_is_keyed_by_the_records_address(tmp_path: Path, address: str) -> None:
     tree = _tree()
     tree["simulation/scenarios/offset.yaml"] = {
         "name": "offset",
-        "errors": {"channels": {READING: {"offset": 0.1}}},
+        "errors": {"channels": {address: {"offset": 0.1}}},
     }
 
-    scenarios = _scenarios(tmp_path, tree)
+    resolved = _scenarios(tmp_path, tree)["offset"]["errors"]["SR"]
 
-    assert scenarios["offset"]["errors"]["SR"]["targets"] == {READING: {"offset": 0.1}}
-
-
-def test_an_error_on_a_further_address_is_keyed_by_the_records_address(tmp_path: Path) -> None:
-    tree = _tree()
-    tree["simulation/scenarios/offset.yaml"] = {
-        "name": "offset",
-        "errors": {"channels": {READING_ALSO: {"offset": 0.1}}},
-    }
-
-    scenarios = _scenarios(tmp_path, tree)
-
-    assert scenarios["offset"]["errors"]["SR"]["targets"] == {READING: {"offset": 0.1}}
-    assert scenarios["offset"]["errors"]["SR"]["stated"] == [f"channels.{READING_ALSO}"]
+    assert resolved["targets"] == {READING: {"offset": 0.1}}
+    assert resolved["stated"] == [f"channels.{address}"]

@@ -77,50 +77,68 @@ def test_a_file_of_format_version_2_is_read(tmp_path: Path) -> None:
     assert path.read_bytes()[header.data_offset :] == array.tobytes()
 
 
-def test_fortran_order_is_refused(tmp_path: Path) -> None:
-    array = np.asfortranarray(np.arange(12, dtype=np.uint16).reshape(3, 4))
+@pytest.mark.parametrize(
+    ("array", "options", "message"),
+    [
+        pytest.param(
+            np.asfortranarray(np.arange(12, dtype=np.uint16).reshape(3, 4)),
+            {},
+            "it is in Fortran order",
+            id="fortran-order",
+        ),
+        pytest.param(
+            np.arange(12, dtype=np.dtype("uint16").newbyteorder(SWAPPED)),
+            {},
+            f"its elements are {SWAPPED}u2, not in this machine's byte order",
+            id="big-endian",
+        ),
+        pytest.param(
+            np.array([{"a": 1}, None], dtype=object),
+            {"allow_pickle": True},
+            "it holds Python objects",
+            id="object-array",
+        ),
+        pytest.param(
+            np.zeros(3, dtype=np.complex128),
+            {},
+            "its elements are <c16, none of the element types a waveform states",
+            id="element-type-no-waveform-states",
+        ),
+        pytest.param(
+            np.zeros(3, dtype=[("x", "<f8"), ("y", "<f8")]),
+            {},
+            "it holds records, not numbers",
+            id="record-array",
+        ),
+    ],
+)
+def test_an_array_no_waveform_can_seed_is_refused(
+    tmp_path: Path, array: np.ndarray, options: dict[str, bool], message: str
+) -> None:
+    assert _refusal(_saved(tmp_path, array, **options)) == message
 
-    assert _refusal(_saved(tmp_path, array)) == "it is in Fortran order"
 
+@pytest.mark.parametrize(
+    ("array", "kept", "message"),
+    [
+        pytest.param(
+            np.arange(12, dtype=np.uint16).reshape(3, 4),
+            -2,
+            "it holds 22 bytes of data, and its header states 24",
+            id="truncated-data",
+        ),
+        pytest.param(
+            np.arange(12, dtype=np.uint16), 40, "its header is cut short", id="cut-inside-header"
+        ),
+    ],
+)
+def test_a_file_cut_short_is_refused(
+    tmp_path: Path, array: np.ndarray, kept: int, message: str
+) -> None:
+    path = _saved(tmp_path, array)
+    path.write_bytes(path.read_bytes()[:kept])
 
-def test_big_endian_is_refused(tmp_path: Path) -> None:
-    array = np.arange(12, dtype=np.dtype("uint16").newbyteorder(SWAPPED))
-
-    assert _refusal(_saved(tmp_path, array)) == (
-        f"its elements are {SWAPPED}u2, not in this machine's byte order"
-    )
-
-
-def test_object_array_is_refused(tmp_path: Path) -> None:
-    array = np.array([{"a": 1}, None], dtype=object)
-
-    assert _refusal(_saved(tmp_path, array, allow_pickle=True)) == "it holds Python objects"
-
-
-def test_an_element_type_no_waveform_states_is_refused(tmp_path: Path) -> None:
-    assert _refusal(_saved(tmp_path, np.zeros(3, dtype=np.complex128))) == (
-        "its elements are <c16, none of the element types a waveform states"
-    )
-
-
-def test_a_record_array_is_refused(tmp_path: Path) -> None:
-    array = np.zeros(3, dtype=[("x", "<f8"), ("y", "<f8")])
-
-    assert _refusal(_saved(tmp_path, array)) == "it holds records, not numbers"
-
-
-def test_truncated_file_is_refused(tmp_path: Path) -> None:
-    path = _saved(tmp_path, np.arange(12, dtype=np.uint16).reshape(3, 4))
-    path.write_bytes(path.read_bytes()[:-2])
-
-    assert _refusal(path) == "it holds 22 bytes of data, and its header states 24"
-
-
-def test_a_file_cut_inside_its_header_is_refused(tmp_path: Path) -> None:
-    path = _saved(tmp_path, np.arange(12, dtype=np.uint16))
-    path.write_bytes(path.read_bytes()[:40])
-
-    assert _refusal(path) == "its header is cut short"
+    assert _refusal(path) == message
 
 
 def test_text_file_named_npy_is_refused(tmp_path: Path) -> None:

@@ -233,11 +233,15 @@ class TestSpans:
         assert built["SR/QD"]["place"] == "SR/A"
         assert built["SR/QD"]["provenance"]["place_from"] == "span"
 
-    def test_a_span_wraps_on_a_periodic_model(self, built):
-        assert built["SR/QF"]["place"] == "SR/B"
-
-    def test_spans_are_half_open(self, built):
-        assert built["SR/BPM1"]["place"] == "SR/B"
+    @pytest.mark.parametrize(
+        ("device", "place"),
+        [
+            pytest.param("SR/QF", "SR/B", id="a-span-wraps-on-a-periodic-model"),
+            pytest.param("SR/BPM1", "SR/B", id="spans-are-half-open"),
+        ],
+    )
+    def test_a_device_at_the_edge_of_a_span_takes_its_place(self, built, device, place):
+        assert built[device]["place"] == place
 
     def test_a_span_places_only_its_own_model_devices(self, built):
         assert built["LINE/Q1"]["s"] == pytest.approx(1.0, abs=1e-12)

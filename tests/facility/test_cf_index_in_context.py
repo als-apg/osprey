@@ -27,7 +27,6 @@ from osprey.facility.views.channel_finder import (
 from osprey_facility.errors import FacilityBuildError
 from osprey_facility.records import FacilityRecords
 from tests._builds import FRAMEWORK_CHECKS
-from tests._facility_file import FACILITY_V6
 from tests.facility.test_cf_view_parity import IN_CONTEXT_ADDITIONS, load_golden
 
 if TYPE_CHECKING:
@@ -150,38 +149,6 @@ def test_the_view_is_written_when_in_context_is_selected(
     rendered_config: dict[str, Any], selected: bool
 ) -> None:
     assert in_context_selected(_inputs({"channels": []}, rendered_config)) is selected
-
-
-def test_the_view_is_registered_under_channel_finder() -> None:
-    from osprey.facility.views import VIEWS
-
-    (view,) = [view for view in VIEWS if view.name == "in_context"]
-    assert (view.path, view.selected_by) == ("channel_finder", "channel_finder.pipeline_mode")
-    assert view.written_when(_inputs({"channels": []}, {})) == (
-        False,
-        "channel_finder.pipeline_mode",
-    )
-
-
-def test_a_render_that_selects_another_index_names_none(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    from osprey.facility import views
-    from osprey.facility.views.outputs import render_facility_outputs
-    from osprey_facility.render import FACILITY_FILE
-
-    (view,) = [view for view in views.VIEWS if view.name == "in_context"]
-    monkeypatch.setattr(views, "VIEWS", (view,))
-
-    written = render_facility_outputs(
-        tmp_path,
-        {"schema": FACILITY_V6, "channels": []},
-        {"channel_finder": {"pipeline_mode": "graph"}},
-        tmp_path,
-    )
-
-    assert written == [tmp_path / FACILITY_FILE]
-    assert capsys.readouterr() == ("", "")
 
 
 # --- the writer --------------------------------------------------------------------

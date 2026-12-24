@@ -10,6 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
 
 from osprey_facility.errors import FacilityBuildError
@@ -122,44 +123,55 @@ def test_stopped_servers_is_refused_naming_unreachable(tmp_path: Path) -> None:
 # --- refusals ----------------------------------------------------------------------------
 
 
-def test_an_unknown_word_is_refused_with_the_words(tmp_path: Path) -> None:
-    stop = _stop(tmp_path, {"channel_faults": {"offline": ["Q1:RB"]}}, "records")
+@pytest.mark.parametrize(
+    ("faults", "detail", "remedy"),
+    [
+        pytest.param(
+            {"offline": ["Q1:RB"]},
+            "`channel_faults.offline` is no channel fault",
+            "use one of `stuck`, `frozen`, `disconnected`, `unreachable`",
+            id="unknown-word",
+        ),
+        pytest.param(
+            {"stuck": "Q1:SP"},
+            "`channel_faults.stuck` is 'Q1:SP', not a list",
+            "write `stuck: [Q1:SP]`, listing addresses and selections",
+            id="one-address-not-a-list",
+        ),
+        pytest.param(
+            {"frozen": []},
+            "`channel_faults.frozen` lists no channel",
+            "list the channels it faults, or remove `channel_faults.frozen`",
+            id="lists-no-channel",
+        ),
+        pytest.param(
+            {"stuck": [{"place": "LINE", "signal": "current_setpoint"}]},
+            "`channel_faults.stuck` selection {'place': 'LINE', 'signal': 'current_setpoint'} "
+            "matches no channel",
+            "correct the selection, or remove it from `channel_faults.stuck`",
+            id="selection-matches-nothing",
+        ),
+        pytest.param(
+            {"frozen": [{"group": "bpms"}], "disconnected": ["BPM1:X"]},
+            "`channel_faults.frozen` and `channel_faults.disconnected` both reach BPM1:X",
+            "fault BPM1:X under one word",
+            id="two-words-reach-a-channel",
+        ),
+        pytest.param(
+            {"stuck": [{"signal": "current_setpoint"}]},
+            "`channel_faults.stuck` selection {'signal': 'current_setpoint'} names neither a "
+            "place nor a group",
+            "name the place or the group whose channels it selects",
+            id="selection-of-neither-place-nor-group",
+        ),
+    ],
+)
+def test_a_refused_channel_fault_says_what_to_write(
+    tmp_path: Path, faults: dict[str, Any], detail: str, remedy: str
+) -> None:
+    stop = _stop(tmp_path, {"channel_faults": faults}, "records")
 
-    assert stop.kind == "value-invalid"
-    assert stop.detail == "`channel_faults.offline` is no channel fault"
-    assert stop.remedy == "use one of `stuck`, `frozen`, `disconnected`, `unreachable`"
-
-
-def test_a_word_holding_one_address_is_refused_as_not_a_list(tmp_path: Path) -> None:
-    stop = _stop(tmp_path, {"channel_faults": {"stuck": "Q1:SP"}}, "records")
-
-    assert stop.detail == "`channel_faults.stuck` is 'Q1:SP', not a list"
-    assert stop.remedy == "write `stuck: [Q1:SP]`, listing addresses and selections"
-
-
-def test_a_word_that_lists_no_channel_is_refused(tmp_path: Path) -> None:
-    stop = _stop(tmp_path, {"channel_faults": {"frozen": []}}, "records")
-
-    assert stop.detail == "`channel_faults.frozen` lists no channel"
-    assert stop.remedy == "list the channels it faults, or remove `channel_faults.frozen`"
-
-
-def test_a_selection_that_matches_nothing_is_refused(tmp_path: Path) -> None:
-    entry = {"place": "LINE", "signal": "current_setpoint"}
-    stop = _stop(tmp_path, {"channel_faults": {"stuck": [entry]}}, "records")
-
-    assert stop.detail == f"`channel_faults.stuck` selection {entry!r} matches no channel"
-    assert stop.remedy == "correct the selection, or remove it from `channel_faults.stuck`"
-
-
-def test_a_channel_two_words_reach_is_refused(tmp_path: Path) -> None:
-    scenario = {"channel_faults": {"frozen": [{"group": "bpms"}], "disconnected": ["BPM1:X"]}}
-    stop = _stop(tmp_path, scenario, "records")
-
-    assert stop.detail == (
-        "`channel_faults.frozen` and `channel_faults.disconnected` both reach BPM1:X"
-    )
-    assert stop.remedy == "fault BPM1:X under one word"
+    assert (stop.kind, stop.detail, stop.remedy) == ("value-invalid", detail, remedy)
 
 
 def test_a_selection_that_names_a_model_is_refused(tmp_path: Path) -> None:
@@ -168,17 +180,6 @@ def test_a_selection_that_names_a_model_is_refused(tmp_path: Path) -> None:
 
     assert stop.detail == f"`channel_faults.stuck` selection {entry!r} names a model"
     assert "`place: <place>` or `group: <group>` in place of `model`" in stop.remedy
-
-
-def test_a_selection_of_neither_place_nor_group_is_refused(tmp_path: Path) -> None:
-    entry = {"signal": "current_setpoint"}
-    stop = _stop(tmp_path, {"channel_faults": {"stuck": [entry]}}, "records")
-
-    assert (
-        stop.detail
-        == f"`channel_faults.stuck` selection {entry!r} names neither a place nor a group"
-    )
-    assert stop.remedy == "name the place or the group whose channels it selects"
 
 
 def test_a_selection_reaching_a_role_the_word_does_not_fault_is_refused(tmp_path: Path) -> None:
