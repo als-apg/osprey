@@ -1,0 +1,16 @@
+row: deployment
+format: 18
+kind: automatic
+refuse_from: "2026.12"
+files: ["tiers/*.yml"]
+note: >-
+  A login file may not set `control_system.type`; the deployment decides it in
+  `profile.yml`. A login that starts on another machine names that machine as
+  `control_system.target_switch.start`. In every `tiers/*.yml` the step
+  rewrites the line `control_system.type: epics` under `config:` to
+  `control_system.target_switch.start: live`, `virtual_accelerator` to `va` and
+  `standin` to `standin`, and keeps its comment. The login asks for that target
+  when it first opens, through the ordinary target switch, and the build
+  refuses a target the deployment does not configure. A type written as a
+  nested key, set beside a start, or naming none of the three machines is left
+  for `tier-type-to-start-by-hand`.

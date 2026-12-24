@@ -1,0 +1,4 @@
+config:
+  control_system:
+    type: epics
+    writes: never
