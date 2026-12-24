@@ -250,10 +250,8 @@ artifact for wiring, checks and the brief, and supplies only the content.
 Listing both in one render is a build error. A skill an always-read rule names
 (``diagnose``, ``control-system-connections``) cannot be replaced; the build
 asks for another name. A path naming no file fails the build; a file no list names
-reaches no render, and the build warns. On a profile whose lists name nothing by path
-yet, ``osprey init --revalidate`` turns a bare entry into the path wherever the
-repo ships the file, and names every other unnamed one in ``profile.yml`` and
-each login, so its renders stay as they were.
+reaches no render, and the build warns. ``osprey scaffold claim`` names the file
+it copies by its path for you.
 
 A ``hooks:`` list names a ``hooks/<file>`` only to replace an OSPREY hook; any
 other entry is refused. Your own hooks are wired, and copied, by their
@@ -332,7 +330,7 @@ wording moved under it.
 
 ``rules:``, ``claude_md_template:`` and an ``exclude:`` entry ``rules:`` no
 longer exist. ``osprey build`` and ``osprey validate`` refuse each, in
-``profile.yml`` and in a login file; ``osprey init --revalidate`` deletes them.
+``profile.yml`` and in a login file; ``osprey upgrade`` deletes them.
 To take out a text of your own, delete its file.
 
 .. _profile-reserved-paths:
@@ -787,8 +785,7 @@ each pick a file in ``tiers/``. Each renders to
 ``build/<project_name>-<name>``. ``osprey up`` renders nothing: a login missing
 from ``build/`` stops the start and points at ``osprey build``.
 ``osprey scaffold tiers`` writes the preset's login files again, leaving any
-you edited alone. A repository that still keeps a login in ``apps/`` moves it
-with ``osprey init --revalidate`` (:doc:`/reference/cli`).
+you edited alone.
 
 .. _profile-person-files:
 
@@ -1236,8 +1233,9 @@ Upgrading OSPREY
 
 ``osprey upgrade`` applies the steps between the repository's format and this
 release's, and stops at a step you make by hand with its guide and what is
-left: do it and run ``osprey upgrade`` again. ``osprey build`` and
-``osprey validate`` refuse the repository until nothing is left.
+left: do it and run ``osprey upgrade`` again. ``osprey build``,
+``osprey validate`` and ``osprey init --revalidate`` refuse the repository until
+nothing is left.
 ``osprey upgrade --check`` shows the same steps and writes nothing. The full
 report is in the ``osprey upgrade`` section of :doc:`/reference/cli`.
 
@@ -1254,10 +1252,7 @@ has gained a bundled application, revalidate adds its entry to ``profile.yml``
 and copies the application into ``apps/``. If you already have a directory of
 that name, revalidate keeps yours and tells you so. A change you
 drop from the diff before committing is not offered again; to take it later,
-copy it from the preset by hand. An ``apps:`` block in a login file becomes the
-application's ``shown`` line in ``profile.yml``, written so every login keeps
-the applications it showed; what it cannot carry over is listed under "left
-for you".
+copy it from the preset by hand.
 
 .. _profile-root-migration:
 
@@ -1315,49 +1310,32 @@ behaviour's ``nominal`` and ``nominal_file`` become ``start`` and ``start_file``
 
 Every command that reads the sources, ``osprey build``, ``osprey up`` and
 ``osprey validate`` among them, stops before it reads or writes anything and
-prints the commands that move the repository. ``osprey down``,
-``osprey status`` and ``osprey logs`` keep working, so a running stack can still
-be stopped and watched. This repository also holds a file of its own,
-``data/notes.md``:
+names the steps left. ``osprey down``, ``osprey status`` and ``osprey logs``
+keep working, so a running stack can still be stopped and watched:
 
 .. code-block:: text
 
-   # The deployment repo at /srv/my-facility still holds sources at retired paths; nothing was read.
-   # Paste this whole block to move them to their current paths, then place by hand what is listed below it; the repo is refused until both are done:
-   cd /srv/my-facility
-   git mv data/facility facility
-   git mv data/code_review agent/code_review
-   git mv mcp_servers agent/mcp_servers
-   git mv ci-extra.yml ops/ci-extra.yml
-   perl -ni -e 'print unless $. == 636 && m{^data: data\r?$}' profile.yml
-   rmdir data 2>/dev/null || true
-   # Host steps, once the files moved:
-   #   osprey build
-   # Check by hand; the paths inside these are not rewritten:
-   #   ops/ci-extra.yml
-   # Still in data/, place by hand:
-   #   data/notes.md
-   # Content the render must see goes under facility/.
-   osprey init --revalidate /srv/my-facility
+   The repository at /srv/my-facility needs upgrading before this release reads it; nothing was read.
+     deployment: 002-regroup-deployment-root (automatic)
+     → run `cd /srv/my-facility && osprey upgrade`
 
-Paste the block whole into a shell, or run ``osprey init --revalidate``, which
-makes the same moves and prints the same lists. Tracked files move with
-``git mv``, and the lines of ``profile.yml``, ``.gitlab-ci.yml`` and
-``.dockerignore`` that name a moved path are rewritten. Three lists are left to
-you:
+``osprey upgrade`` moves the files and rewrites the lines of ``profile.yml``,
+the login files and ``.dockerignore`` that name a moved path. It does not run
+git; it prints the one ``git add`` line that stages the moves. What it cannot
+decide is left to you, and it stops there with a guide:
 
-- **Host steps.** Run each on every host the repository is deployed on. Where
-  ``osprey scaffold systemd`` wrote the unit or the boot hook, the steps install
-  it again from ``ops/``.
-- **Check by hand.** Paths inside a moved file (your CI jobs, a service's
-  Dockerfile, your scripts) are not rewritten, and neither is a value that
-  cannot be rewritten safely, such as a lifecycle ``run:`` command.
-- **Still in data/.** Nothing chooses a place for a file of your own. Move what
-  the render must see under ``facility/`` and the rest wherever you keep it; the
-  repository is refused until ``data/`` holds nothing.
+- **A file at both its retired and its current path.** Keep one and delete the
+  other.
+- **A file of your own in** ``data/``. Move what the render must see under
+  ``facility/`` and the rest wherever you keep it, then delete ``data/``.
+- **A path that is, or holds, another git repository.** Move it yourself.
+- **Lines of** ``.gitlab-ci.yml``. The upgrade never writes that file; it lists
+  the lines that name a retired path.
 
-A file at both its retired and its current path is named instead of moved: keep
-one and delete the other.
+Two things it cannot see. Read ``ops/ci-extra.yml``, each service's Dockerfile
+and your scripts for old paths. And on every host that starts the deployment
+from the ``osprey scaffold systemd`` unit or boot hook, install it again from
+``ops/``. The run prints both as a notice.
 
 Upgrade OSPREY on every host that deploys the repository before you commit the
 move: an older OSPREY does not read the moved entries. A machine repository
@@ -1516,12 +1494,6 @@ description in :doc:`/reference/cli` lists.
 deployment repo is one directory that holds nothing else, so ``osprey init``
 will not write into a directory that is already someone's. Choose an empty or
 new path; ``--force`` does not apply here.
-
-**"`requires_osprey_version` is a retired profile key"** — a profile no longer
-states an OSPREY version: CI installs the release recorded in
-``.osprey/format``. ``osprey upgrade`` deletes the key from the files inside
-the repository. Delete it yourself from a file the message names that
-``osprey upgrade`` does not rewrite, such as a base outside the repository.
 
 
 .. seealso::

@@ -160,14 +160,11 @@ no container runtime answers. To keep the old data instead, pass
 
 .. _cli-osprey-init-revalidate:
 
-``--revalidate [--preset NAME]`` — Bring an existing deployment repository to
-this OSPREY in place: the current profile vocabulary, what the presets changed
-since the repository last took them, the provider entries and keys OSPREY
-added since (every value already in ``providers.yml`` is kept), and, while the
-profile's lists name nothing by path, the repo's own
-skills, agents, output styles and hooks named by path in ``profile.yml``
-and each ``lists: own`` login (a bare entry the repo ships a file for becomes its path), so
-every render keeps what it carried.
+``--revalidate [--preset NAME]`` — Take what the bundled presets changed into
+an existing deployment repository, in place: the preset changes since the
+repository last took them, and the provider entries and keys OSPREY added since
+(every value already in ``providers.yml`` is kept). It prints a diff to review
+and commit.
 A preset change is applied only where your file still holds the preset's old
 value: an added key, panel or step you lack is added, and a removed or changed
 one you kept is removed or updated. Anything you changed yourself is left
@@ -183,35 +180,17 @@ it has and the profile lacks. A repository made before this tracking existed
 starts it on its first ``--revalidate``: nothing records what its presets said,
 so that run fills in the ``config:`` keys the profile lacks and lists whatever
 else differs from the presets under "left for you", applying none of it.
-A login file left in ``apps/`` moves to ``tiers/<name>.yml``: one never edited
-is re-emitted from the bundled login, an edited one keeps its lines and gains
-``lists: own`` and, unless it states its writes, ``control_system.writes:
-never``; where the ``tiers/`` file already exists, the output says to merge the
-two by hand. A ``landing.groups`` entry ``type: apps`` becomes
-``type: shared``; until then the build refuses it.
-An ``apps:`` block in a login file, and an application line in a retired
-spelling (a ``true`` or ``false`` for ``shown`` or ``panel_hidden``, one
-``access`` list for every login), become the application's line in
-``profile.yml``, written so every render keeps the applications it showed; a
-line it cannot write is left in place and named under "left for you".
+With no preset recorded in the profile and none named, nothing is filled in,
+and the command to run is printed under "Left for you to do by hand".
 Your deployment's own selections — the roster, the shared logins, the default
-tier, role tiers, the landing groups — are left for you and named in the
-output. Retired write keys are rewritten to the tier key
-``control_system.writes`` in every layer (:ref:`write-safety-upgrade`), and
-retired per-tool policies for switch-governed tools are removed. The retired
-scaffold gallery write switch is deleted from every file, and the output names
-each file. Prints a diff to review and commit.
+tier, role tiers, the landing groups — and ``control_system.writes`` are left
+for you and named in the output.
 
-A repository at a retired layout is moved to the current one (``git mv`` where
-tracked), and the lines that name a moved path are rewritten. What stays with
-you is printed under "Left for you to do by hand"; that includes the commands
-for a facility tree in another repository, such as a mounted machine repository
-(:ref:`upgrade order <machine-repository-upgrade>`). The retired paths and what
-the run leaves to you are under :ref:`profile-root-migration`.
-
-The step is one-way: an older OSPREY refuses the revalidated repository. To go
-back, check out the repository as it was before the commit and install the
-previous release.
+``--revalidate`` does not bring a repository to a newer format; ``osprey
+upgrade`` does. It refuses a repository that still has an upgrade step to take,
+such as one at a retired layout (:ref:`profile-root-migration`) or one that
+mounts a machine repository :ref:`not yet upgraded <machine-repository-upgrade>`,
+and names the command to run first.
 
 ``--up`` / ``-d, --detach`` / ``--dev`` — Build and start the deployment right
 away, optionally in the background or in development mode.
@@ -323,8 +302,11 @@ one table: the **deployment** row in ``.osprey/format`` covers the profile and
 the rest of the deployment's own files, and the **facility** row in
 ``.osprey-format`` at the root of the facility tree covers the machine facts.
 The facility row sits with the facility tree, so deployments that mount one
-machine repository through ``machine:`` read the same number. A missing stamp,
-or a missing row in it, reads as format 1.
+machine repository through ``machine:`` read the same number. An overlay in
+``profiles/`` whose ``machine:`` names another tree adds a row for that tree,
+shown as ``facility of profiles/<name>.yml``, whichever overlay this host
+builds. A ``machine:`` stated in an ``extends:`` base counts as the file's own.
+A missing stamp, or a missing row in it, reads as format 1.
 
 Run it anywhere inside the repository; it upgrades the deployment whose
 ``profile.yml`` is nearest, never crossing into another git repository. In a
@@ -335,7 +317,7 @@ Running an upgrade
 ------------------
 
 ``osprey upgrade`` takes each row from its format to the current one, one step
-at a time, the deployment row first and then the facility row. Each step is
+at a time, the deployment row first and then each facility row. Each step is
 one of three kinds:
 
 - **automatic** — the step rewrites the files itself. When anything in it
@@ -348,14 +330,16 @@ one of three kinds:
 
 The report lists the rows with their old and new format, then:
 
-- **Applied automatically** — each step that ran, with the files it changed.
-  Review them with ``git diff`` and commit.
+- **Applied automatically** — each step that ran, with the files it changed. A
+  file or directory it moved shows as ``old → new``. The run never calls git:
+  after a move it prints the ``git add`` line that stages both paths. Review
+  the changes with ``git diff`` and commit.
 - **Left for you** — the guided step the run stopped at: its guide and, under
   "What is left", each item still to do. Do them and run ``osprey upgrade``
   again.
 - **Notices** — the notices passed on the way.
 - **Not reached** — the steps after the one the run stopped at. A deployment
-  row that stops leaves the whole facility row unreached.
+  row that stops leaves every facility row unreached.
 
 A facility tree in another repository, such as a machine repository mounted as
 a submodule, is never written: the report says it lies outside this
@@ -374,10 +358,12 @@ the recorded release as it was and says so.
 Exits 0 when nothing is left to do, the same judgement ``--check`` makes, and 1
 otherwise.
 
-``osprey build`` and ``osprey validate`` refuse a repository that has a step
-still to take, before they read anything, and print each step left and
-``cd <repo> && osprey upgrade``. A step this release does not enforce yet,
-and every notice, prints as a warning and the command goes on.
+Every command that reads the repository's sources, ``osprey build``,
+``osprey up`` and ``osprey validate`` among them, refuses one that has a step
+still to take, before it reads anything, and prints each step left and
+``cd <repo> && osprey upgrade``. ``osprey down``, ``osprey status`` and
+``osprey logs`` keep working. A step this release does not enforce yet, and
+every notice, prints as a warning and the command goes on.
 
 Checking without writing
 ------------------------
@@ -397,7 +383,8 @@ and shows one of:
 - **no tree** — the repository has no facility tree (``facility/`` holds no
   machine facts and ``machine:`` is not set). This is not a failure.
 - **tree missing** — ``machine:`` names a directory with no
-  ``identity.yaml``; the row says where to point it.
+  ``identity.yaml``; the row says where to point it. An overlay whose machine
+  is not on this host has no row here; run the check on the host that builds it.
 
 It also shows the header ``facility.json`` is written with, beside the one
 the last build wrote; that line is for reading and never fails the check.

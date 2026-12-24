@@ -244,8 +244,8 @@ and one line in ``profile.yml`` naming it:
 The catalog is the one home for these facts, so a ``config: api.providers.*``
 key in ``profile.yml`` is refused, naming ``providers.yml`` as the place to put
 it; and a ``provider:`` the catalog does not declare is refused with the list of
-names it does declare. ``osprey init --revalidate`` refreshes the entries
-OSPREY ships and keeps yours.
+names it does declare. ``osprey init --revalidate`` adds the entries and keys
+OSPREY ships that your catalog lacks, and changes no value you have.
 
 ``osprey build`` renders the profile and the catalog into ``build/config.yml``,
 which every build wipes and re-renders; edit the two source files, never the

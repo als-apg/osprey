@@ -163,10 +163,9 @@ prints the facility format its deployments need.
 
 #. In each mounting deployment, upgrade OSPREY and run ``osprey upgrade``. It
    upgrades the deployment and leaves the machine as it is; the deployment's
-   builds refuse the machine until it moves.
-#. In the machine repository, run ``osprey upgrade`` with the same OSPREY, do
-   any step it leaves for you (a step that moves files is done with
-   ``osprey init --revalidate`` or the commands its guide prints,
-   :ref:`profile-root-migration`), and commit.
+   builds, and ``osprey init --revalidate``, refuse the machine until it moves.
+#. In the machine repository, run ``osprey upgrade`` with the same OSPREY. It
+   moves and rewrites the machine's files (:ref:`profile-root-migration`). Do
+   any step it leaves for you, and commit.
 #. In each deployment, commit the new submodule commit, then run
    ``osprey build``.

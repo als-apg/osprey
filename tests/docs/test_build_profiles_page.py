@@ -80,9 +80,6 @@ QUOTED_MESSAGES = {
     "already exists, is not empty, and is not an OSPREY deployment repo": [
         "{target} already exists, is not empty, and is not an OSPREY deployment repo",
     ],
-    "`requires_osprey_version` is a retired profile key": [
-        "`{}` is a retired profile key: CI installs the OSPREY ",
-    ],
 }
 
 

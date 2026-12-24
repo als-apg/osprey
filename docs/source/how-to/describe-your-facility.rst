@@ -73,9 +73,11 @@ with the layer and file each of its fields came from, the fields the build
 filled and the fixes applied. Both are described in full under
 :ref:`cli-osprey-facility`.
 
-A tree that still holds a file at a retired path is refused before anything is
-read, with the commands that move it (:ref:`profile-root-migration`).
-``osprey init --revalidate`` makes the same moves
+A tree in an older format, with files at
+:ref:`retired paths <profile-root-migration>` for example, is refused before
+anything is read. Run ``osprey upgrade``: it moves and rewrites the files, and
+lists what it leaves to you. ``osprey init --revalidate`` refuses such a tree
+too; it only takes what the presets changed
 (:ref:`--revalidate <cli-osprey-init-revalidate>`).
 
 Identity

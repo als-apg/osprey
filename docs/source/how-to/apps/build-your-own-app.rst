@@ -721,8 +721,8 @@ file says ``lists: add`` (the default), and hidden under ``lists: own``
 (:doc:`/how-to/build-profiles`). A written line is the whole list: without
 ``host`` the app is off the host render, and ``shown: []`` shows it to nobody.
 With web terminals off, card names and ``user:`` members select nothing, and
-lint lists them. A login file carries no ``apps:``; ``osprey init
---revalidate`` moves an older one onto the app's line.
+lint lists them. A login file carries no ``apps:``; ``osprey upgrade`` moves an
+older one onto the app's line.
 
 A card whose apps differ from the rest of its tier gets a render and an image
 of its own, named after the tier and the app: if alice runs ``readonly``, hers

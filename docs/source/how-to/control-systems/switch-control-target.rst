@@ -303,9 +303,9 @@ meant to start on the real machine. Its login file names that target:
 The value is ``va``, ``live`` or ``standin``, and a target this deployment
 configures; ``osprey build`` refuses anything else, naming the line. It also
 refuses the key in ``profile.yml``, where ``control_system.type`` is the
-start, and ``control_system.type`` in a login file. ``osprey init
---revalidate`` moves a login file's ``control_system.type`` of ``epics``,
-``virtual_accelerator`` or ``standin`` to the matching start.
+start, and ``control_system.type`` in a login file. ``osprey upgrade`` rewrites
+a login file's ``control_system.type`` of ``epics``, ``virtual_accelerator`` or
+``standin`` to the matching start.
 
 The start is a switch, not a second default. When the login opens and nobody
 has switched it yet, the start is asked for once, and the same gates answer

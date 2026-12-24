@@ -973,12 +973,13 @@ published or not: it is the pair every OSPREY demo shipped.
 
 A profile made before the roster key existed declares its demo passwords as
 ``env.defaults.OSPREY_AUTH_PW_<USER>``, which ``osprey init`` copied into
-``.env``. ``osprey build`` and ``osprey validate`` refuse such a profile.
-``osprey init . --revalidate`` deletes the defaults for you and leaves the
-roster and ``.env`` as they are, since both are yours. The ``.env`` lines keep
-working as the second rule above, so no existing login changes; give each one a
-password of its own with ``osprey users passwd <user>`` before the deployment
-leaves this machine.
+``.env``. ``osprey build`` and ``osprey validate`` refuse such a profile, and
+``osprey upgrade`` stops with a guide and lists each default left. Moving them is
+yours, because only you know which password is meant to be public: write that one
+as ``password:`` on the roster entry, then delete the default. The ``.env`` lines
+keep working as the second rule above, so no existing login changes; give each
+one a password of its own with ``osprey users passwd <user>`` before the
+deployment leaves this machine.
 
 To change one later, ``osprey users passwd alice`` prompts, rewrites that hash
 and ends alice's sessions — her own card's, and every
