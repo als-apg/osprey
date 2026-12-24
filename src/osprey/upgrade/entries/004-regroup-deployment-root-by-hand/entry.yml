@@ -1,0 +1,6 @@
+row: deployment
+format: 4
+kind: guided
+refuse_from: "2026.12"
+files: ["rules/**", "skills/**", "agents/**", "commands/**", "output-styles/**", "hooks/**", "web-terminal-context/**", "watchdogs/**", "mcp_servers/**", "services/**", "project/**", "scripts/**", "osprey.service", "ci-extra.yml", "data/**", "agent/**", "ops/**", "facility/**", "web/**", "var/runtime/**", "profile.yml", "tiers/*.yml", "personas/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml", ".dockerignore"]  # retired-spelling
+note: What `regroup-deployment-root` leaves for a person is finished here, namely an old path that is or holds another git repository, a file present at both its old and its new path, other content of `data/`, and each `data:` line, `extends:` base, `machine:` tree, path value, `pre_build` command and `.dockerignore` pattern still naming an old path.

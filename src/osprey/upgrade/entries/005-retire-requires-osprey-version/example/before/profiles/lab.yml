@@ -1,0 +1,4 @@
+extends: ../base.yml
+config:
+  timezone: America/Los_Angeles
+requires_osprey_version: '>=2026.10.0'

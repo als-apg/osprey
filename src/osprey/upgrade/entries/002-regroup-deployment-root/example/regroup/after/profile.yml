@@ -1,0 +1,14 @@
+extends: hello-world
+name: Example   # the deployment's name
+config:
+  code_review:   # the reviewer
+    prompt: ./agent/code_review/reviewer.md   # its prompt
+  facility_knowledge.bundle_path: "facility/knowledge"
+lifecycle:
+  pre_build:
+    - run: sh run.sh   # beside the script
+      cwd: ops/scripts
+  post_build:
+    - run: ls
+      cwd: data   # in the rendered tree
+

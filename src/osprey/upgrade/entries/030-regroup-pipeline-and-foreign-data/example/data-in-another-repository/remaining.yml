@@ -1,0 +1,3 @@
+- '`profile.yml` line 2 holds `data: ../shared-sources`, a directory of another repository; bring what
+  the build read there (`facility/`, `canopy/` or `landing/`) to `facility/`, `web/canopy/` and `web/landing/`
+  here, then delete the line'

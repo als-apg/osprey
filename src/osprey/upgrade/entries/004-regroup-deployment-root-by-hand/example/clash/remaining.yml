@@ -1,0 +1,5 @@
+- '`rules/safety.md` and `agent/rules/safety.md` both exist; keep the one you mean at `agent/rules/safety.md`
+  and delete `rules/safety.md`'
+- '`data/code_review/reviewer.md` and `agent/code_review/reviewer.md` both exist; keep the one you mean
+  at `agent/code_review/reviewer.md` and delete `data/code_review/reviewer.md`'
+- '`profile.yml` line 4 names `data/code_review/reviewer.md`; change it to `agent/code_review/reviewer.md`'

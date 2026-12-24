@@ -1,0 +1,8 @@
+name: Example
+config:
+  code_review.prompt: "{project_root}/data/code_review/reviewer.md"
+lifecycle:
+  pre_build:
+    - run: sh scripts/run.sh
+  validate:
+    - run: ls data/facility   # in the rendered tree

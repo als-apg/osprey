@@ -7,8 +7,10 @@ shipped entry ledgers through the real CLI:
 * an unstamped deployment in the regrouped layout that still carries the
   retired ``requires_osprey_version:`` key and the retired source ``schema:``
   headers is upgraded to current on both rows, and then builds;
-* unfinished ``002`` regroup work stops the run with that entry's guide, and a
-  re-run after the hand fix completes;
+* a source left at its old root path is moved back and git's index stays as it
+  was, with the line that stages the move printed;
+* a file at both its old and its new root path stops the run with the by-hand
+  entry's guide, and a re-run after the hand fix completes;
 * a step that fails while it is applied leaves the tree byte-identical to the
   tree before that step;
 * a deployment mounting a machine repository held as a git submodule never
@@ -19,7 +21,6 @@ shipped entry ledgers through the real CLI:
 from __future__ import annotations
 
 import contextlib
-import os
 import shutil
 from collections.abc import Iterator
 from pathlib import Path
@@ -50,6 +51,7 @@ from tests.fixtures.machine_repository import (
     git_init,
     make_machine_repository,
 )
+from tests.upgrade.entry_steps import snapshot
 
 pytestmark = [pytest.mark.slow]
 
@@ -63,9 +65,13 @@ PROFILE = repo_layout.entry("profile.yml").path
 
 #: The shipped entries, as the run names them.
 DEPLOYMENT_REGROUP = "002-regroup-deployment-root"
-DEPLOYMENT_FLOOR = "003-retire-requires-osprey-version"
+DEPLOYMENT_BY_HAND = "004-regroup-deployment-root-by-hand"
+DEPLOYMENT_FLOOR = "005-retire-requires-osprey-version"
 FACILITY_REGROUP = "002-regroup-facility-tree"
-FACILITY_HEADERS = "003-retire-source-headers"
+FACILITY_HEADERS = "004-retire-source-headers"
+
+#: The facility format a run stops at when the header entry fails.
+BEFORE_FACILITY_HEADERS = int(FACILITY_HEADERS[:3]) - 1
 
 #: The retired profile key, as a deployment of the previous release states it.
 FLOOR_LINE = 'requires_osprey_version: "2026.11"\n'
@@ -83,22 +89,6 @@ LOCK_STEP_NOTE = (
 
 
 # --- helpers -------------------------------------------------------------------------
-
-
-def _snapshot(root: Path) -> dict[str, tuple[bytes | None, int]]:
-    """Every directory, file and link under ``root``, with bytes and mode."""
-    found: dict[str, tuple[bytes | None, int]] = {}
-    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
-        here = Path(dirpath)
-        for name in dirnames:
-            path = here / name
-            link = os.readlink(path).encode() if path.is_symlink() else None
-            found[path.relative_to(root).as_posix() + "/"] = (link, path.lstat().st_mode)
-        for name in filenames:
-            path = here / name
-            data = os.readlink(path).encode() if path.is_symlink() else path.read_bytes()
-            found[path.relative_to(root).as_posix()] = (data, path.lstat().st_mode)
-    return found
 
 
 def _upgrade(*args: str, cwd: Path | None = None) -> Result:
@@ -164,7 +154,7 @@ def test_a_fresh_init_reads_current_on_both_rows_and_an_upgrade_changes_nothing(
     check = _upgrade("--check", "--repo", str(fresh))
     assert check.exit_code == 0, check.output
 
-    before = _snapshot(fresh)
+    before = snapshot(fresh)
     result = _upgrade("--repo", str(fresh))
     assert result.exit_code == 0, result.output
     assert f"deployment: format {current_deployment_format()} (current)" in result.output
@@ -172,7 +162,7 @@ def test_a_fresh_init_reads_current_on_both_rows_and_an_upgrade_changes_nothing(
     assert "Applied automatically:" not in result.output
     assert "Left for you:" not in result.output
     assert "Deployments mounting this facility tree" not in result.output
-    assert _snapshot(fresh) == before
+    assert snapshot(fresh) == before
 
 
 # --- (b) the previous release's deployment --------------------------------------------
@@ -185,7 +175,7 @@ def test_an_unstamped_regrouped_deployment_with_key_and_headers_upgrades_and_bui
     assert refused.exit_code == 1, refused.output
     assert "needs upgrading before this release reads it" in refused.output
 
-    before = _snapshot(previous)
+    before = snapshot(previous)
     result = _upgrade("--repo", str(previous))
     assert result.exit_code == 0, result.output
     assert f"deployment: {_moved(1, current_deployment_format())}" in result.output
@@ -200,7 +190,7 @@ def test_an_unstamped_regrouped_deployment_with_key_and_headers_upgrades_and_bui
     assert LOCK_STEP_NOTE.format(current_facility_format()) in result.output
     _assert_current(previous, previous / FACILITY)
 
-    after = _snapshot(previous)
+    after = snapshot(previous)
     added = sorted(set(after) - set(before))
     assert added == sorted([DEPLOYMENT_STAMP, f"{FACILITY}/{FORMAT_STAMP_NAME}"])
     assert set(before) - set(after) == set()
@@ -218,30 +208,59 @@ def test_an_unstamped_regrouped_deployment_with_key_and_headers_upgrades_and_bui
 # --- (c) unfinished guided work --------------------------------------------------------
 
 
-def test_unfinished_regroup_stops_with_its_guide_and_a_rerun_after_the_fix_completes(
+def test_a_source_left_at_its_old_path_is_moved_and_the_staging_line_printed(
     fresh: Path,
 ) -> None:
+    before = snapshot(fresh)
     (fresh / DEPLOYMENT_STAMP).unlink()
     (fresh / "agent" / "rules").rename(fresh / "rules")
-    before = _snapshot(fresh)
+    git_init(fresh)
+    commit_all(fresh, "a rule directory at its old path")
+
+    result = _upgrade("--repo", str(fresh))
+    assert result.exit_code == 0, result.output
+    assert f"  {DEPLOYMENT_REGROUP} (deployment)\n    rules → agent/rules\n" in result.output
+    assert "git add -A -- rules agent/rules\n" in result.output
+    notice = result.output.partition("003-regroup-host-steps (deployment):")[2].partition("\n")[0]
+    for place in ("`ops/ci-extra.yml`", "`ops/services/<name>/Dockerfile`", "`ops/scripts/`"):
+        assert place in notice, notice
+    assert "the paths written inside them are not rewritten" in notice
+    assert git("diff", "--cached", "--name-only", cwd=fresh).stdout == ""
+    after = snapshot(fresh)
+    assert {rel: held for rel, held in after.items() if not rel.startswith(".git/")} == before
+    _assert_current(fresh, fresh / FACILITY)
+
+
+def test_a_clash_stops_with_its_guide_and_a_rerun_after_the_fix_completes(fresh: Path) -> None:
+    (fresh / DEPLOYMENT_STAMP).unlink()
+    (kept,) = (fresh / "agent" / "rules").iterdir()
+    old = fresh / "rules" / kept.name
+    old.parent.mkdir()
+    old.write_text("# The old copy.\n", encoding="utf-8")
+    before = snapshot(fresh)
 
     stopped = _upgrade("--repo", str(fresh))
     assert stopped.exit_code == 1, stopped.output
-    assert "deployment: format 1 (older)" in stopped.output
+    assert f"deployment: format 1 → {int(DEPLOYMENT_BY_HAND[:3]) - 1} (older)" in stopped.output
     left = stopped.output.split("Left for you:", 1)[1]
-    assert f"  {DEPLOYMENT_REGROUP} (deployment)\n" in left
-    assert "    # Regroup the deployment root\n" in left
+    assert f"  {DEPLOYMENT_BY_HAND} (deployment)\n" in left
+    assert "    # Finish regrouping the deployment root\n" in left
     assert "    What is left:\n" in left
-    assert "      - `rules` is still at its old path; move it to `agent/rules`" in left
+    name = kept.name
+    assert f"      - `rules/{name}` and `agent/rules/{name}` both exist" in left
     not_reached = stopped.output.split("Not reached:", 1)[1]
     assert f"  {DEPLOYMENT_FLOOR} (deployment, automatic)" in not_reached
     assert "Applied automatically:" not in stopped.output
-    assert _snapshot(fresh) == before
+    after = snapshot(fresh)
+    del after[DEPLOYMENT_STAMP]
+    assert after == before
 
-    (fresh / "rules").rename(fresh / "agent" / "rules")
+    old.unlink()
+    old.parent.rmdir()
     finished = _upgrade("--repo", str(fresh))
     assert finished.exit_code == 0, finished.output
-    assert f"deployment: {_moved(1, current_deployment_format())}" in finished.output
+    stopped_at = int(DEPLOYMENT_BY_HAND[:3]) - 1
+    assert f"deployment: {_moved(stopped_at, current_deployment_format())}" in finished.output
     assert f"facility: format {current_facility_format()} (current)" in finished.output
     assert "Left for you:" not in finished.output
     _assert_current(fresh, fresh / FACILITY)
@@ -266,7 +285,7 @@ def failing_second_header(
 
     def replace(target: Path, data: bytes, **kw: object) -> None:
         if Path(target) == first and "before step" not in seen:
-            seen["before step"] = _snapshot(previous)
+            seen["before step"] = snapshot(previous)
         if Path(target) == second and "failed" not in seen:
             seen["failed"] = {}
             raise OSError("disk full")
@@ -282,9 +301,9 @@ def test_a_step_failing_part_way_restores_its_tree_byte_identically(
     result = _upgrade("--repo", str(previous))
     assert result.exit_code == 1, result.output
     assert "before step" in failing_second_header
-    assert _snapshot(previous) == failing_second_header["before step"]
+    assert snapshot(previous) == failing_second_header["before step"]
     assert f"deployment: {_moved(1, current_deployment_format())}" in result.output
-    assert f"facility: format 1 → {current_facility_format() - 1} (older)" in result.output
+    assert f"facility: format 1 → {BEFORE_FACILITY_HEADERS} (older)" in result.output
     assert (
         f"facility entry `{FACILITY_HEADERS}`: applying the step fails (OSError: disk full); "
         "its changes were undone"
@@ -293,7 +312,7 @@ def test_a_step_failing_part_way_restores_its_tree_byte_identically(
     assert f"{FACILITY_HEADERS} (facility)" not in applied
     for name in HEADED_FILES:
         assert (previous / FACILITY / name).read_text(encoding="utf-8").startswith(HEADER_LINE)
-    assert read_facility_stamp(previous / FACILITY).number == current_facility_format() - 1
+    assert read_facility_stamp(previous / FACILITY).number == BEFORE_FACILITY_HEADERS
 
 
 # --- (e) a machine repository held as a submodule --------------------------------------
@@ -326,20 +345,20 @@ def test_a_deployment_never_writes_into_its_submodule_machine_and_the_machine_up
 ) -> None:
     machine = mounted / SUBMODULE_MOUNT
     machine_facility = (machine / FACILITY_PATH).resolve()
-    machine_before = _snapshot(machine)
-    outer_before = _snapshot(mounted)
+    machine_before = snapshot(machine)
+    outer_before = snapshot(mounted)
 
     outer = _upgrade("--repo", str(mounted))
     assert outer.exit_code == 1, outer.output
     assert f"deployment: {_moved(1, current_deployment_format())}" in outer.output
     assert "facility: format 1 (older)" in outer.output
     assert f"  {machine_facility} lies outside this repository" in outer.output
-    assert f"  {FACILITY_REGROUP} (guided)" in outer.output
+    assert f"  {FACILITY_REGROUP} (automatic)" in outer.output
     assert f"  {FACILITY_HEADERS} (automatic)" in outer.output
     assert f"  → run `cd {machine_facility} && osprey upgrade`" in outer.output
     assert "Deployments mounting this facility tree" not in outer.output
-    assert _snapshot(machine) == machine_before
-    outer_after = _snapshot(mounted)
+    assert snapshot(machine) == machine_before
+    outer_after = snapshot(mounted)
     changed = sorted(
         rel
         for rel in set(outer_before) | set(outer_after)

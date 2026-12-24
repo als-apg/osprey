@@ -20,32 +20,37 @@ no longer staged at the repo root: `osprey build` writes them to
 copies left at the root.
 
 Every command that reads the deployment root now stops before reading anything
-when a retired path is present. It prints the `mkdir -p`, `git mv` (or `mv`)
-lines that move the sources, the edits to path values in the profile,
-`.gitlab-ci.yml` and `.dockerignore`, and the host steps; when nothing listed
-needs you first, the block's last line runs `osprey init --revalidate <repo>`.
-In `.gitlab-ci.yml` a moved path is rewritten where it is spelled as a path:
-with a directory, after `./`, `$CI_PROJECT_DIR/` or `${CI_PROJECT_DIR}/`, or as
-an `include` or `exists:` value. A path present at both the old and the new
-location is reported and left to you. To migrate, run
-`osprey init --revalidate`, or paste the printed lines.
+while `osprey upgrade` has work to do on it, and names that command. Run it to
+migrate:
 
-Upgrade OSPREY in every deployment first, then migrate each one. The refusal
-and `--revalidate` come with the new OSPREY, and an older OSPREY does not read
-the new layout. A deployment that mounts a machine repository follows the
-machine-repository upgrade order described with the facility tree change.
+- `002-regroup-deployment-root` moves the sources, merging into a directory
+  that already exists file by file, and rewrites the path values, `extends:`
+  bases and `machine:` trees of the profile and the patterns of `.dockerignore`
+  that name a moved path.
+- `003-regroup-host-steps` names what to do on the host, and the files to read
+  yourself because the paths inside them are not rewritten.
+- `004-regroup-deployment-root-by-hand` lists what is left for you: a file
+  present at both its old and its new path, a path that is or holds another git
+  repository, and every value, `extends:` base, `machine:` tree, `pre_build`
+  command or pattern still naming an old path. The run stops there until the
+  list is empty.
+- `030-regroup-pipeline-and-foreign-data` lists each `.gitlab-ci.yml` line that
+  names an old path. No command of `osprey upgrade` writes that file.
+
+Upgrade OSPREY in every deployment first, then migrate each one: an older
+OSPREY does not read the new layout. A deployment that mounts a machine
+repository follows the machine-repository upgrade order described with the
+facility tree change.
 
 Host steps, once the files have moved: run `osprey build`. If the generated
 `osprey.service` moved, copy `ops/osprey.service` to
 `~/.config/systemd/user/`, then `systemctl --user daemon-reload` and
 `systemctl --user enable --now osprey.service`. If the generated boot hook
-moved, edit the crontab with `crontab -e` and replace the `osprey-boot-hook`
-lines with the ones printed.
+moved, edit the crontab with `crontab -e` and point the `osprey-boot-hook`
+lines at `ops/scripts/`; a crontab that still names the old path does not start
+the deployment after a reboot.
 
 Check by hand; the paths inside these files are not rewritten:
 `ops/ci-extra.yml`, each `ops/services/<name>/Dockerfile`, the operator
 scripts in `ops/scripts/`, and any shell command in the profile's
-`lifecycle` `run` values. A `.gitlab-ci.yml` line that holds the bare name
-`osprey.service` or `ci-extra.yml` anywhere else is listed with its line
-number and never rewritten: in `systemctl --user enable osprey.service` it is
-the unit's name, not the file.
+`lifecycle` `run` values.
