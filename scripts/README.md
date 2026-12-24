@@ -154,7 +154,7 @@ and deletes the fragment files.
 
 **Usage**:
 ```bash
-# What the `lint` CI job and `scripts/check.py`'s changelog check run;
+# What the `checks` CI job and `scripts/check.py`'s changelog check run;
 # --worktree judges staged, unstaged and untracked files too
 uv run python scripts/changelog_fragments.py check --base origin/main
 
@@ -201,7 +201,7 @@ uv run python scripts/plugin_version.py show
 uv run python scripts/plugin_version.py bump
 uv run python scripts/plugin_version.py bump --base origin/main   # on a branch behind its base
 
-# What the `lint` CI job and `scripts/check.py`'s plugin-version check run;
+# What the `checks` CI job and `scripts/check.py`'s plugin-version check run;
 # --worktree judges staged, unstaged and untracked files too
 uv run python scripts/plugin_version.py check --base origin/main
 ```
@@ -237,7 +237,7 @@ name can reject a real tool, but a recorded name is never one the build lacks.
 **Usage**:
 ```bash
 uv run python scripts/cli_tool_inventory.py --write   # after bumping the pin
-uv run python scripts/cli_tool_inventory.py --check   # what the static-checks CI job runs
+uv run python scripts/cli_tool_inventory.py --check   # what the presets CI job runs
 ```
 
 ---
@@ -263,7 +263,7 @@ runs on it too.
 
 **Usage**:
 ```bash
-uv run python scripts/transcript_resume_probe.py              # what the static-checks CI job runs
+uv run python scripts/transcript_resume_probe.py              # what the presets CI job runs
 uv run python scripts/transcript_resume_probe.py --cli "$(uv run python scripts/pinned_claude.py)/claude"
 ```
 

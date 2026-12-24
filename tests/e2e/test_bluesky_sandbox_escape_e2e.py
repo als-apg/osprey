@@ -58,8 +58,8 @@ the next starts), not intended to run concurrently with them on one host.
 
 Gating: needs Docker; the VA image is amd64-only (PyAT/softioc have no
 aarch64 wheels), so it builds/boots under QEMU emulation on Apple Silicon --
-as heavy as ``test_va_substrate_equivalence.py``. Advisory CI lane (see
-ci.yml's ``bluesky-sandbox-escape-e2e`` job); run locally with
+as heavy as ``test_va_substrate_equivalence.py``. CI lane: the
+``bluesky-sandbox-escape-e2e`` cell of ci.yml's ``stack-e2e`` job; run locally with
 ``E2E_REUSE_IMAGES=1`` set for fast iteration once the image cache is warm.
 
 GAP FOUND WHILE WRITING THIS E2E, NOW FIXED: ``plan_validation.py``'s stage-1

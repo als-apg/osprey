@@ -189,7 +189,7 @@ and the version to the pinned Canopy commit.
 ---------------------------------
 
 Each package keeps its tests in ``packages/<package>/tests/<package>_tests/``
-with its own pytest configuration, and a standalone CI job installs it without
+with its own pytest configuration, and a standalone CI lane installs it without
 the framework and refuses the framework if it appears. The panel tests read a
 checked-in built ``facility.json``, which an osprey-facility test rebuilds from
 the fixture tree and compares byte for byte. The description helpers the

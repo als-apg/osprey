@@ -65,9 +65,9 @@ keeps them by design, and a rerun must not inherit their state.
 Gating: needs Docker; the VA image builds natively for the host arch (PyAT/
 softioc compile from source on Apple Silicon -- slow on a cold image cache).
 Lives in ``tests/e2e/`` (never collected by the fast lane -- see ``ci_check.
-sh``/ci.yml's ``test`` job's ``--ignore=tests/e2e``); runs in its own
-advisory ``bluesky-web-deploy-e2e`` CI job (mirrors ``bluesky-deploy-e2e``'s
-gating: same-repo PRs only, no secrets -- neither the bridge nor the sidecar
+sh``/ci.yml's ``test`` job's ``--ignore=tests/e2e``); runs in the
+``bluesky-web-deploy-e2e`` cell of the ``stack-e2e`` CI job (``bluesky-deploy-e2e``'s
+gating: same-repo PRs labelled ``full-ci``, no secrets -- neither the bridge nor the sidecar
 shells out to an LLM).
 """
 

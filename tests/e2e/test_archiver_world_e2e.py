@@ -83,9 +83,8 @@ from tests.e2e.profile_edits import e2e_scenario_pin, set_pairs
 pytestmark = [
     pytest.mark.slow,
     # dockerbuild: full VA image build + a real multi-service deploy -- runs in
-    # the dedicated archiver-world-e2e CI job, never the shared e2e-tests lane
-    # (the marker->--ignore pairing is enforced by
-    # tests/deployment/test_ci_workflow_wiring.py).
+    # the archiver-world-e2e cell of the stack-e2e CI job, never the shared
+    # e2e-tests lane.
     pytest.mark.dockerbuild,
     pytest.mark.skipif(shutil.which("docker") is None, reason="docker not available"),
 ]

@@ -4596,7 +4596,7 @@ def test_the_command_needs_only_the_standard_library() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Checks the retired shell gates ran that CI's lint job also runs
+# Checks the retired shell gates ran that CI's checks job also runs
 
 
 def test_a_tracked_file_that_is_gitignored_fails_and_is_named(

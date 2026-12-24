@@ -114,11 +114,6 @@ from tests.e2e._render_stub import stub_render_image
 from tests.e2e._volumes import remove_project_volumes
 from tests.e2e.profile_edits import set_pairs
 
-# ``dockerbuild`` is load-bearing, not descriptive: a guard in
-# tests/deployment/test_ci_workflow_wiring.py requires every file carrying it to
-# be --ignore'd in the shared e2e-tests lane AND given its own job. Without the
-# marker this file would be swept into that lane's glob over tests/e2e/ and the
-# expensive sidecar build would run twice per PR.
 pytestmark = [pytest.mark.dockerbuild]
 
 # The repo DIRECTORY name, which is the deployment name: the rendered

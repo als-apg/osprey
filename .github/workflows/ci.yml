@@ -60,8 +60,6 @@ permissions:
 # Every `uv sync` carries `--locked` and every `uv run` follows one. Every external action is pinned by
 # commit SHA, and no `run:` holds `${{ }}` (values go through `env:`). tests/deployment/
 # test_ci_workflow_wiring.py holds all three.
-# Every external action is pinned by commit SHA, and no `run:` holds `${{ }}` (values go through `env:`);
-# test_ci_workflow_wiring.py holds both.
 
 env:
   # No literal default: a fork points at its own gateway through the repository variable.
@@ -1506,7 +1504,7 @@ jobs:
     # The single-pass views step compiles PyORBIT3 into its image.
     timeout-minutes: 60
     # Same-repo only even without secrets: house policy for every image build-and-deploy job. No base
-    # clause: the trigger admits only main and epic/** (test_same_repo_gate_matches_the_trigger_bases),
+    # clause: the trigger admits only main and epic/**,
     # so a safety lane also runs on epic phase PRs, not first after the epic merged.
     if: >-
       (github.event_name == 'pull_request'
@@ -1827,7 +1825,7 @@ jobs:
             osprey-e2e-auth-perimeter
           timeout: 35
           step_timeout: 30
-        # Must stay under full-chain-auth-e2e's caps (test_full_chain_auth_lane_outbudgets_the_single_build_lanes).
+        # Must stay under full-chain-auth-e2e's caps.
         - lane: terminal-auth-multiuser-e2e
           name: Terminal Auth Multi-User
           module: tests/e2e/web_terminals/test_terminal_auth_multiuser_e2e.py
@@ -2258,8 +2256,7 @@ jobs:
     # Real sidecar + role-resolved tier render + audit ledgers.
     name: Full-Chain Auth E2E
     runs-on: ubuntu-latest
-    # Above the single-build auth lanes: test_full_chain_auth_lane_outbudgets_the_single_build_lanes
-    # pins the relation and test_full_chain_auth_lane_caps_are_the_measured_ones the numbers.
+    # Above the single-build auth lanes.
     timeout-minutes: 85
     if: *full-ci-pr-or-secret-revalidation
 

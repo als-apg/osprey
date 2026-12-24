@@ -156,13 +156,8 @@ from tests.e2e._deploy_support import (
 from tests.e2e._volumes import remove_project_volumes
 from tests.e2e.profile_edits import set_pairs
 
-# ``dockerbuild`` is load-bearing, not descriptive: a guard in
-# tests/deployment/test_ci_workflow_wiring.py requires every file carrying it to
-# be --ignore'd in the shared e2e-tests lane AND given its own job. Without the
-# marker this file would be swept into that lane's glob over tests/e2e/ and the
-# expensive framework build would run in the wrong lane. It is also why both
-# postures live in ONE module: a second file would need its own ignore entry and
-# its own job, and would pay for the framework build a second time.
+# Both postures live in ONE module: a second file would pay for the framework
+# build a second time.
 pytestmark = [pytest.mark.dockerbuild]
 
 #: The tier both lanes' rosters run: a bundled one, so ``osprey init`` writes

@@ -190,8 +190,7 @@ _REST_C = (
 #: The tests/cli modules of the ``cli-a`` shard, by the first letter of the name
 #: after ``test_``: a-h with tests/cli/templates is about half the directory's
 #: test time. ``cli-b`` takes every other top-level module, so a new module
-#: lands in one shard by its name; tests/deployment/test_ci_workflow_wiring.py
-#: holds that every tests/cli module is in exactly one.
+#: lands in one shard by its name.
 _CLI_A_LETTERS = "a-h"
 
 #: What the macOS cell runs: the test files, and the tests of a file (a node
@@ -630,7 +629,7 @@ _MACOS_RUNS = (
 #: The packages' own suites. They use no container, so the ``cli-b`` shard, the
 #: lightest, runs them. The engine packages' tests that need their engine skip
 #: here, naming why: PyORBIT3's run in the package's test image (the
-#: ``osprey-pyorbit`` job), dt4acc-lib's in the ``osprey-dt4acc`` job.
+#: ``osprey-pyorbit`` lane), dt4acc-lib's in the ``osprey-dt4acc`` lane.
 _PACKAGE_ROOTS = (
     "packages/osprey-connectors/tests",
     "packages/osprey-facility/tests",
@@ -663,7 +662,7 @@ UNIT_SELECTION = UnitSelection(
         ("tests/integration/test_preset_build.py", "static-checks"),
     ),
     # A `wheel_build` test reads a built facility or panels wheel; the package's
-    # standalone CI job builds one and runs them. A `canopy` test needs CANOPY installed and
+    # standalone CI lane builds one and runs them. A `canopy` test needs CANOPY installed and
     # refuses to skip; the CANOPY integration's `canopy-contract` check runs them.
     marker="not pty and not wallclock and not wheel_build and not canopy",
     quick_marker="not pty and not wallclock and not wheel_build and not canopy and not slow",
@@ -1205,7 +1204,7 @@ def _wallclock_unit_command(
 #: The component wheels' import walk, called with a package key of
 #: scripts/ci/release_streams.py. Shared with release-package.yml, so the wheel
 #: a tag publishes passes the check every pull request runs, and with ci.yml's
-#: ``osprey-panels-standalone`` job, which walks the unpublished panels wheel. Run with ``-I`` by the bare venv's
+#: ``osprey-panels-standalone`` lane, which walks the unpublished panels wheel. Run with ``-I`` by the bare venv's
 #: interpreter: neither the checkout nor ``PYTHONPATH`` can lend it a module the
 #: wheel does not ship.
 LEAN_IMPORT_WALK = "scripts/ci/lean_import_walk.py"

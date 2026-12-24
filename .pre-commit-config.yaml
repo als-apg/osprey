@@ -131,6 +131,6 @@ ci:
   autoupdate_schedule: monthly
   submodules: false
   # lint-imports and prettier run on the project's own environment (uv,
-  # node_modules), which pre-commit.ci does not build; CI's lint and frontend-js
-  # jobs run them through scripts/check.py instead.
+  # node_modules), which pre-commit.ci does not build; CI's checks job
+  # runs them through scripts/check.py instead.
   skip: [lint-imports, prettier]

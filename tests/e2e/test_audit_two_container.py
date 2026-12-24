@@ -106,10 +106,9 @@ dev-wheel stage + ``docker build`` is about seven minutes. That is why this
 module runs as a second step of the ``privilege-split-e2e`` job, whose budget
 already absorbs a cold image build and whose cleanup step reaps this module's
 ``osprey-e2e-audit2c`` prefix, rather than in the shared ``e2e-tests`` lane
-(where it is ``--ignore``d, as every ``dockerbuild``-marked module is). Riding
-as a step rather than a job means it has no ``needs:`` or ``check_pr_lane``
-entry of its own, so what keeps it honest lives in
-``tests/deployment/test_ci_workflow_wiring.py``: the step must exist, must carry
+(where it is ``--ignore``d, as every module another lane claims is). Riding
+as a step rather than a job means it has no ``needs:``
+entry of its own: the step carries
 ``if: success() || failure()`` (the default would skip it behind a red first
 step, and skipped reads like passed), and the lane fails outright if either
 module collected nothing or skipped in full. A PARTIAL skip stays a warning —

@@ -40,7 +40,7 @@ not inherit their state.
 
 Gating: needs Docker. Much lighter than the VA-backed e2e (no amd64
 emulation) -- comparable to ``test_bluesky_deploy.py``'s build+deploy time.
-Advisory CI lane (see ci.yml's ``bluesky-catalog-e2e`` job); run locally with
+CI lane: the ``bluesky-catalog-e2e`` cell of ci.yml's ``stack-e2e`` job; run locally with
 ``E2E_REUSE_IMAGES=1`` set for fast iteration once the image cache is warm.
 """
 

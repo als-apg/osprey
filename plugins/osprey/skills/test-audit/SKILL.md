@@ -179,7 +179,7 @@ or architecture contract. In OSPREY that includes:
   stdout purity on `result.stdout`);
 - config keys and their docs parity; hook and prompt bytes; template
   scaffolding and render output, including byte-exact goldens;
-- CI routing and repo guards: tests/deployment/test_ci_workflow_wiring.py,
+- CI workflow and repo guards: tests/deployment/test_ci_workflow_wiring.py,
   tests/infrastructure/test_import_time_audit.py, tests/docs guards,
   identity-literal and marker-placement guards;
 - sanctioned isolation seams (the reset-seam list in tests/README.md §2) and
@@ -215,7 +215,7 @@ not ready for deletion:
 - stronger remaining owner-boundary proof, or why no proof is needed;
 - relevant history and the reason the test or seam exists;
 - production or test-support deletion unlocked;
-- CI routing and inventories touched (ci.yml path lists, the `frontend-js`
+- CI routing and inventories touched (ci.yml path lists, the `checks`
   job for vitest files, WHITELIST,
   scripts/benchmark/matrix_e2e_config.json, markers);
 - risk and the focused validation command.
@@ -261,7 +261,7 @@ in the checkout. Run gates in the foreground. Run e2e only by path
    run one file by path, serially or with `-n 4 --dist loadfile`. Neither run
    is evidence for the other. For vitest files, run
    `npm run test:js -- <path>`, then
-   `npm run typecheck` and `npm run lint` (the `frontend-js` CI job).
+   `npm run typecheck` and `npm run lint` (the `checks` CI job).
 2. For removed source greps or plan assertions, run the command that owns the
    real contract (the CLI verb, the render, the MCP tool call, or the owning
    `scripts/` check).
@@ -272,7 +272,7 @@ in the checkout. Run gates in the foreground. Run e2e only by path
    It runs the checks the diff touches (mypy, the changelog gate, the tests
    the changed paths map to) and names the CI lanes to run. Beside it, run
    what is not a check: `uv run pytest tests/deployment/test_ci_workflow_wiring.py`
-   and tests/infrastructure/test_import_time_audit.py for routing or file
+   for workflow edits, tests/infrastructure/test_import_time_audit.py for file
    moves, and `uv run python scripts/benchmark/check_e2e_coverage.py --check-lanes`
    for e2e changes. A change the changelog gate covers needs a NEW
    `changelog.d/<ref>.internal.md` (the quick tier above runs that gate).

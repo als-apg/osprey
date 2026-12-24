@@ -258,7 +258,7 @@ use, so you can iterate without Docker or a live run:
 ## Per-PR LLM cost expectation
 
 The ``e2e-tests`` job is a hard-fail gate — as is every e2e lane: the
-``all-checks-passed`` gate has no advisory tier. Per PR, expect ~10
+``all-checks-passed`` gate has no advisory tier. Per run under the `full-ci` label, expect ~10
 SDK-driven safety scenario runs plus the SDK workflow/delegation
 pipelines (cheap at als-apg/haiku rates). The channel-finder MCP
 benchmarks (~90 queries from ``test_channel_finder_mcp_benchmarks.py``,

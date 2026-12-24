@@ -114,7 +114,7 @@ Every pull request that touches a directory the changelog gate covers needs a
 changelog fragment: a small file in ``changelog.d/`` named ``<name>.<type>.md``
 (use the issue number as the name when there is one).
 ``uv run python scripts/changelog_fragments.py check --base origin/main`` names the
-directories the gate covers in every verdict. The ``lint`` CI job checks for a fragment,
+directories the gate covers in every verdict. The ``checks`` CI job checks for a fragment,
 and ``uv run python scripts/check.py quick --changed origin/main`` checks the same thing locally. Fragments
 are folded into ``CHANGELOG.md`` when a release is cut — never add entries to
 ``CHANGELOG.md`` by hand. See ``changelog.d/README.md`` for the type list.
@@ -195,10 +195,12 @@ one lane; it reads the runs through ``gh``, so sign in to the GitHub CLI first:
    python3 scripts/ci/full_ci_on_main.py last-green
    python3 scripts/ci/full_ci_on_main.py last-green scan-agentic-e2e
 
-Everything else on a PR is unchanged: the unit, lint, docs and package lanes and
-every secret-free e2e lane (build-and-boot, deploy, bluesky, auth, podman) still
-run on every push. Those cost runner minutes, not tokens, and the deploy lanes
-are the per-PR proof that a render builds and starts.
+The unit, lint, docs and package lanes run on every push of a PR, and so do
+three end-to-end lanes: the model-free suite, the deploy lane and the multi-user
+deploy lifecycle under docker. Those cost runner minutes, not tokens, and the
+deploy lanes are the per-PR proof that a render builds and starts. Every other
+secret-free e2e lane (bluesky, auth, podman) runs on the same two events as the
+model-spending lanes.
 
 Path filtering was measured and rejected as the mechanism for the
 model-spending lanes: over the 161 PRs

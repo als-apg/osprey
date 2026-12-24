@@ -1,7 +1,7 @@
 """The image the generated reference Dockerfile builds, shared by its two e2e modules.
 
 ``test_dockerfile_e2e.py`` proves the image without a model (``dockerfile-e2e``,
-every same-repo PR); ``test_dockerfile_agent_e2e.py`` drives one real agent turn
+under the ``full-ci`` label and nightly); ``test_dockerfile_agent_e2e.py`` drives one real agent turn
 through it (``dockerfile-agent-e2e``, a model-spending lane). Both build the
 image the same way, from here, so the turn is served by the image the smoke
 tests inspect.

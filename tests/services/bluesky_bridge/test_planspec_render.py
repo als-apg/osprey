@@ -14,7 +14,7 @@ Two halves, because the field has two contracts:
   list instead of a `RowWindow`, is a mypy error rather than a surprise at the
   first poll tick. Nothing at runtime can observe that, so the type check
   proves it instead: `tests/type_contracts/planspec_render.py` holds the cases,
-  and the lint job's type check over ``[tool.mypy] files`` fails if one of them
+  and the checks job's type check over ``[tool.mypy] files`` fails if one of them
   stops holding.
 
 All plan files here are pure pydantic/stdlib — no bluesky import — so this

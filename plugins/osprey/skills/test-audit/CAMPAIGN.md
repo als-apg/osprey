@@ -30,7 +30,7 @@ prefixes. Include the subsystem's cases at shared core boundaries (e.g.
 QA and live-proof tests (its tests/e2e files, including the simulation-engine
 scenario tests and the local-only tests skipped in CI, per tests/e2e/README.md;
 and any tests/manual cases), and tests that CI routes to dedicated jobs (the
-unit-lane `--ignore` list, dependency-floor, the dedicated e2e jobs, `frontend-js` for
+unit-lane `--ignore` list, dependency-floor, the dedicated e2e jobs, `checks` for
 vitest files).
 
 Example lanes, for `connectors`:

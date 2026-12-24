@@ -3781,9 +3781,8 @@ ORM_OPERATOR_REQUEST = (
 
 @pytest.mark.slow
 # dockerbuild: builds the VA/bridge/bluesky-web images and deploys the full queue
-# stack — runs in its own CI job, never the shared e2e-tests lane (the
-# marker -> --ignore pairing is enforced by
-# tests/deployment/test_ci_workflow_wiring.py).
+# stack — runs in the scan-agentic-e2e cell of the dispatch-stack-e2e CI job,
+# never the shared e2e-tests lane.
 @pytest.mark.dockerbuild
 @pytest.mark.agentic(
     tier=1,

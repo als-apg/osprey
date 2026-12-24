@@ -8,7 +8,7 @@ the font it measured, the package's tests and its checks module are repository
 workflow and stay out. The wheel declares the ``osprey-panels`` command.
 
 The tests read one built wheel: the one ``OSPREY_PANELS_WHEEL`` names (the
-package's standalone CI job builds it once and sets the variable), or, when the
+package's standalone CI lane builds it once and sets the variable), or, when the
 variable is unset, one they build themselves into a temporary directory.
 """
 

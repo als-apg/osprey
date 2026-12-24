@@ -128,18 +128,15 @@ carried, and never quietly dropped either".
 
 CI HONESTY
 ----------
-``dockerbuild`` is load-bearing, not descriptive: the guard in
-``tests/deployment/test_ci_workflow_wiring.py`` requires every file carrying it
-to be ``--ignore``'d in the shared ``e2e-tests`` lane AND given its own job,
-which is then registered in both halves of ``all-checks-passed`` (``needs:`` so
-the roll-up waits, ``check_pr_lane`` so it cares). One more thing the lane must
+The module runs in its own job, ``full-chain-auth-e2e``, which
+``all-checks-passed`` needs, and the shared ``e2e-tests`` lane ``--ignore``s it.
+One more thing the lane must
 do to be honest, and does: FAIL on any skipped test. pytest exits 0 on an
 all-skipped run, so a runner without a container runtime — the module's only
 skip path — would otherwise post a green check over a stack it never built; the
-job reads its own junit report and refuses that. The job's ``if:`` carries the
-epic dialect — same-repo PRs whose base is ``main`` OR ``epic/*`` — because this
-lane certifies work that lands on epic phase branches first, and a safety lane
-that only runs after the merge is one that can go red inside a green gate.
+job runs pytest under ``-p no_skips`` and refuses that. The job runs on a
+same-repo PR labelled ``full-ci``, whatever base the trigger admits (``main`` or
+``epic/**``), and on the nightly revalidation of ``main``.
 
 COST, AND THE BUDGET IT IS HELD TO
 ----------------------------------
@@ -151,8 +148,7 @@ starts and the assertions add a handful more, so the expected wall time is
 ~30–35 minutes — but the worst legal path is roughly twice that, which is why
 the lane's step ceiling is 75 minutes, above the ``auth-perimeter-e2e`` and
 ``terminal-auth-multiuser-e2e`` cells of ``stack-e2e``: they build one image each,
-this one builds both. ``test_ci_workflow_wiring.py`` pins that RELATION (strictly more
-budget than either sibling) rather than the numbers. The stack is
+this one builds both. The stack is
 built ONCE for the module and every assertion below runs against it.
 
 CONTAINER-OPS SAFETY: every runtime-mutating call below names an EXACT resource

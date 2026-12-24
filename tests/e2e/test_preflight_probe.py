@@ -103,9 +103,7 @@ pytestmark = [
     # roster decides, not the model-under-test.
     pytest.mark.harness_benchmark,
     # dockerbuild: full VA/bridge image build + deploy -- runs in the
-    # dedicated orm-roundtrip-e2e CI job, never the shared e2e-tests lane
-    # (the marker->--ignore pairing is enforced by
-    # tests/deployment/test_ci_workflow_wiring.py).
+    # dedicated orm-roundtrip-e2e CI job, never the shared e2e-tests lane.
     pytest.mark.dockerbuild,
     pytest.mark.skipif(shutil.which("docker") is None, reason="docker not available"),
 ]

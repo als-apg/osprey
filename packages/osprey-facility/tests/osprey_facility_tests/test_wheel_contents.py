@@ -5,7 +5,7 @@ Schema the package hands out through
 :func:`osprey_facility.schema.published_schema`. That accessor reads package
 data, so the files must be inside the wheel at the path it resolves, not only in
 the source tree. The test reads one built wheel: the one ``OSPREY_FACILITY_WHEEL``
-names (the package's standalone CI job builds it once and sets the variable), or,
+names (the package's standalone CI lane builds it once and sets the variable), or,
 when the variable is unset, one it builds itself into a temporary directory.
 """
 
