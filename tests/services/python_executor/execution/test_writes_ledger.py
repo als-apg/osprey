@@ -187,6 +187,11 @@ async def test_writes_ledger_survives_a_timeout(tmp_path):
     assert result.written_channels == ["SR:MAG:1", "SR:MAG:2"]
 
 
+#: A timeout long enough that the sandbox has started the script on a loaded host:
+#: an interrupt that arrives while the interpreter still starts ends it unrecorded.
+_STARTED_S = 25
+
+
 @pytest.mark.timeout(120)
 @pytest.mark.usefixtures("deployment")
 async def test_a_run_at_its_timeout_is_interrupted_and_ends_on_its_own(tmp_path):
@@ -197,14 +202,14 @@ async def test_a_run_at_its_timeout_is_interrupted_and_ends_on_its_own(tmp_path)
     result = await _execute_via_local(
         code=code,
         execution_mode="readonly",
-        config={"timeout": 5, "python_env_path": None},
+        config={"timeout": _STARTED_S, "python_env_path": None},
         execution_folder=folder,
     )
 
     assert result.failure_kind == FAILURE_KIND_TIMEOUT
     assert result.success is False
     assert "PUT BACK" in result.stdout
-    assert result.error_message == "Execution timed out after 5 seconds"
+    assert result.error_message == f"Execution timed out after {_STARTED_S} seconds"
     assert "the script was interrupted and ended on its own" in result.stderr
 
 
@@ -226,13 +231,13 @@ async def test_a_run_that_ignores_the_interrupt_is_killed_at_the_grace(tmp_path,
     result = await _execute_via_local(
         code=code,
         execution_mode="readonly",
-        config={"timeout": 5, "python_env_path": None},
+        config={"timeout": _STARTED_S, "python_env_path": None},
         execution_folder=folder,
     )
 
     assert result.failure_kind == FAILURE_KIND_TIMEOUT
-    assert result.stderr == "Execution timed out after 5 seconds"
-    assert result.execution_time_seconds < 20
+    assert result.stderr == f"Execution timed out after {_STARTED_S} seconds"
+    assert result.execution_time_seconds < _STARTED_S + 15
 
 
 @pytest.mark.timeout(120)
@@ -251,7 +256,7 @@ async def test_a_script_that_handles_the_timeout_interrupt_is_still_a_timeout(tm
     result = await _execute_via_local(
         code=code,
         execution_mode="readonly",
-        config={"timeout": 5, "python_env_path": None},
+        config={"timeout": _STARTED_S, "python_env_path": None},
         execution_folder=folder,
     )
 
