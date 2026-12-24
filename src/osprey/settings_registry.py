@@ -442,7 +442,7 @@ class _Glob:
         return ".".join(segments)
 
 
-def _path_segments(path: str | Sequence[str]) -> tuple[str, ...]:
+def path_segments(path: str | Sequence[str]) -> tuple[str, ...]:
     """A config path's segments, every dotted segment expanded."""
     if isinstance(path, str):
         path = (path,)
@@ -578,7 +578,7 @@ class SettingsRegistry:
         by the most specific family glob claiming it, and ``None`` is returned
         when nothing does. A glob claims every path at or below what it names.
         """
-        segments = _path_segments(path)
+        segments = path_segments(path)
         depth, family_id = self._nearest_key_family(segments)
         best: tuple[tuple[int, int], str] | None = None
         for family in self.families:
@@ -601,7 +601,7 @@ class SettingsRegistry:
         the same depth does. A path no row answers for may still be a child of
         a map key, whose ``item`` spec stands for it.
         """
-        segments = _path_segments(dotted)
+        segments = path_segments(dotted)
         exact = self.keys.get(".".join(segments))
         if exact is not None:
             return exact
@@ -623,7 +623,7 @@ class SettingsRegistry:
         row = self.key_row(dotted)
         if row is not None:
             return row.change
-        parent = self.keys.get(".".join(_path_segments(dotted)[:-1]))
+        parent = self.keys.get(".".join(path_segments(dotted)[:-1]))
         if parent is not None and parent.item_change is not None:
             return parent.item_change
         return None
@@ -634,7 +634,7 @@ class SettingsRegistry:
         ``path`` is spelled as for :meth:`scope_of_path`; a ``<name>`` segment
         of a key stands for any one segment.
         """
-        return self._nearest_key_family(_path_segments(path))[0] > 0
+        return self._nearest_key_family(path_segments(path))[0] > 0
 
     def is_secret(self, path: str | Sequence[str]) -> bool:
         """Whether ``path`` is, or lies below, a key the manifest marks secret.
@@ -642,7 +642,7 @@ class SettingsRegistry:
         ``path`` is spelled as for :meth:`scope_of_path`; a ``<name>`` or ``*``
         segment of a key stands for any one segment.
         """
-        segments = _path_segments(path)
+        segments = path_segments(path)
         return any(
             row.secret and _parse_glob(dotted).prefix_matches(segments)
             for dotted, row in self.keys.items()
