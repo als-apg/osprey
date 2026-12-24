@@ -16,7 +16,8 @@ Wire protocol (no pickle):
   picture bytes;
 * reply -- one JSON header line ``{"ok", "format", "w", "h", "mode", "mime",
   "reason", "resized"}``, then a 4-byte big-endian length, then the rendition
-  bytes (empty when ``ok`` is false).
+  bytes (empty when ``ok`` is false). A ``decoder_failed`` header also carries
+  ``detail``, the exception that ended the decode.
 
 The worker exits on end of input. Every request is answered by
 :func:`handle_request`, which splits off the budget and calls :func:`handle`, a
@@ -87,6 +88,9 @@ BUDGET_SCALE = 0.75
 
 BUDGET_MIN_SIDE = 16
 """Smallest longest side a byte budget may shrink a rendition to."""
+
+DETAIL_MAX_CHARS = 300
+"""Longest exception text a ``decoder_failed`` reply carries."""
 
 FLATTEN_BACKGROUND = 255
 """White: the background transparency is flattened onto when a budget forces JPEG."""
@@ -218,19 +222,20 @@ def _reply(header: dict[str, Any], body: bytes = b"") -> bytes:
     return json.dumps(header).encode() + b"\n" + _LENGTH.pack(len(body)) + body
 
 
-def _refusal(reason: str) -> bytes:
-    return _reply(
-        {
-            "ok": False,
-            "format": None,
-            "w": None,
-            "h": None,
-            "mode": None,
-            "mime": None,
-            "reason": reason,
-            "resized": None,
-        }
-    )
+def _refusal(reason: str, detail: str | None = None) -> bytes:
+    header = {
+        "ok": False,
+        "format": None,
+        "w": None,
+        "h": None,
+        "mode": None,
+        "mime": None,
+        "reason": reason,
+        "resized": None,
+    }
+    if detail is not None:
+        header["detail"] = detail
+    return _reply(header)
 
 
 # -- rendering --------------------------------------------------------------------
@@ -501,8 +506,8 @@ def handle(frame: bytes, max_bytes: int | None = None) -> bytes:
     except (MemoryError, Image.DecompressionBombError, Image.DecompressionBombWarning):
         # A size failure repeats on every retry: it is a deterministic refusal.
         return _refusal("rendition_too_large")
-    except Exception:
-        return _refusal("decoder_failed")
+    except Exception as exc:
+        return _refusal("decoder_failed", f"{type(exc).__name__}: {exc}"[:DETAIL_MAX_CHARS])
     finally:
         Image.MAX_IMAGE_PIXELS = previous_limit
 
