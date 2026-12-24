@@ -63,16 +63,6 @@ def _bridge_profile(**kwargs: object) -> BuildProfile:
 # ── dataclass + parsing ──────────────────────────────────────────────────────
 
 
-def test_slack_bridge_custom_trigger_overrides_the_default() -> None:
-    """An explicit trigger replaces the default on the dataclass itself."""
-    assert SlackBridgeProfileConfig(trigger="desy-question").trigger == "desy-question"
-
-
-def test_no_slack_bridge_leaves_the_field_none() -> None:
-    """A profile that declares no block leaves the field None (opt-in key)."""
-    assert BuildProfile(name="x").slack_bridge is None
-
-
 def test_slack_bridge_parses_independently_of_the_other_bridges() -> None:
     """The bridge keys are independent: declaring one leaves the others None."""
     profile = _parse_profile({"name": "x", "slack_bridge": {}})

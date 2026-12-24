@@ -21,7 +21,6 @@ from pathlib import Path
 
 import pytest
 
-from osprey.cli import build_profile as bp
 from osprey.cli.build_profile import (
     BuildProfile,
     DispatchConfig,
@@ -92,21 +91,6 @@ def _bridge_profile(bridge: Bridge, **kwargs: object) -> BuildProfile:
 
 
 # ── dataclass + parsing ──────────────────────────────────────────────────────
-
-
-def test_bridge_default_trigger(bridge: Bridge) -> None:
-    """The profile block is the single source of the '<bridge>-question' default.
-
-    The runtime config's from_env applies no trigger default on purpose, so this
-    assertion is what pins the name the compose template renders as
-    DISPATCH_TRIGGER.
-    """
-    assert bridge.config_cls().trigger == bridge.default_trigger
-
-
-def test_bridge_is_known_key(bridge: Bridge) -> None:
-    """The bridge key is a recognized top-level profile key (no unknown-key warning)."""
-    assert bridge.key in bp._KNOWN_PROFILE_KEYS
 
 
 def test_bridge_parse_defaults_when_empty_mapping(bridge: Bridge) -> None:

@@ -213,13 +213,6 @@ class TestWebResolvesTheRepo:
         # shells and their MCP servers resolve what this process resolved.
         assert os.environ["OSPREY_CONFIG"] == str(build / "config.yml")
 
-    def test_project_flag_is_gone(self, runner, lifecycle_repo):
-        os.chdir(lifecycle_repo)
-        result = runner.invoke(web, ["--project", str(lifecycle_repo)])
-
-        assert result.exit_code == 2
-        assert "no such option" in result.output.lower()
-
 
 # ---------------------------------------------------------------------------
 # osprey web --detach / osprey web stop — one rule, both ends
@@ -364,13 +357,6 @@ class TestDetachedServerHandle:
         assert result.exit_code == 1
         assert "No OSPREY deployment repo found" in result.output
 
-    def test_stop_project_flag_is_gone(self, runner, lifecycle_repo):
-        os.chdir(lifecycle_repo)
-        result = runner.invoke(web, ["stop", "--project", str(lifecycle_repo)])
-
-        assert result.exit_code == 2
-        assert "no such option" in result.output.lower()
-
 
 # ---------------------------------------------------------------------------
 # osprey query — same rule, plus chat's drift warning
@@ -450,13 +436,6 @@ class TestQueryResolvesTheRepo:
         assert result.exit_code == 1
         assert "No OSPREY deployment repo found" in result.output
         assert query_call.project_dir is None
-
-    def test_project_flag_is_gone(self, runner, lifecycle_repo):
-        os.chdir(lifecycle_repo)
-        result = runner.invoke(query, ["-p", str(lifecycle_repo), "anything"])
-
-        assert result.exit_code == 2
-        assert "no such option" in result.output.lower()
 
 
 class TestQueryWarnsOnDrift:

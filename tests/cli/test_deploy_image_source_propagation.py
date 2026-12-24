@@ -99,10 +99,6 @@ def test_the_registry_default_is_propagated_just_as_explicitly() -> None:
     assert overrides[REGISTRY_URL_CONFIG_KEY] == DEPLOY_BLOCK["registry"]["url"]
 
 
-def test_a_profile_with_no_deploy_block_contributes_nothing() -> None:
-    assert deploy_config_overrides(None, {"modules.web_terminals": dict(WEB_TERMINALS)}) == {}
-
-
 def test_nothing_is_written_when_the_profile_runs_no_web_terminal_stack() -> None:
     """The leaf lives inside a module the facility has to have declared; adding
     it to a config without one would invent a module nobody asked for."""

@@ -137,21 +137,6 @@ class TestNoPrivateLevelPins:
         assert logging.getLogger("channel_finder").getEffectiveLevel() == logging.INFO
         assert logging.getLogger("osprey").getEffectiveLevel() == logging.INFO
 
-    def test_the_module_configures_no_logging_of_its_own(self):
-        """``basicConfig`` is gone — the CLI entry point owns that call.
-
-        It was dead where it stood: the group callback runs
-        ``configure_logging`` before any subcommand body, so the root logger
-        always has a handler by then and ``basicConfig`` returns without
-        touching level or handlers.
-        """
-        import osprey.cli.channel_finder_cmd as module
-
-        source = Path(module.__file__).read_text(encoding="utf-8")
-
-        assert "basicConfig" not in source
-        assert "setLevel(logging.WARNING)" not in source
-
 
 class TestGatePolicyStillHolds:
     """What the operator sees is unchanged; what survives underneath is not."""

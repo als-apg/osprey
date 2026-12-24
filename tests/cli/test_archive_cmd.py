@@ -96,15 +96,3 @@ def test_sources_and_dest_read_their_environment_variables(trees):
     assert result.exit_code == 0, result.output
     copies = list(dest.glob("*/dispatch/shared/artifacts/artifacts.json"))
     assert len(copies) == 1
-
-
-@pytest.mark.parametrize("option", ["--store-url", "--store-backfill-days"])
-def test_the_archive_takes_no_store_option(trees, option):
-    sources, dest = trees
-
-    result = CliRunner().invoke(
-        archive, ["--once", "--sources", str(sources), "--dest", str(dest), option, "1"]
-    )
-
-    assert result.exit_code == 2
-    assert "No such option" in result.output

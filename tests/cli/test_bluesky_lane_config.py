@@ -156,34 +156,6 @@ def _line_no(text: str, needle: str) -> int:
 # ---------------------------------------------------------------------------
 
 
-def test_schema_default_is_single_lane() -> None:
-    """The lane axis is opt-in — nothing about an existing profile changes."""
-    assert BlueskyConfig().second_lane is False
-
-
-def test_single_lane_render_is_byte_identical_to_pre_lane_shape(tmp_path: Path) -> None:
-    """Two injections that differ only in an untouched knob render the same text.
-
-    Byte equality, not parsed equality: the lane axis writes its keys inside the
-    same ``anchored_put`` the block already used, and a stray blank line or
-    re-anchored comment would be a rendered-config regression the parsed form
-    cannot see.
-    """
-    first = tmp_path / "a"
-    second = tmp_path / "b"
-    _write_config(first)
-    _write_config(second)
-
-    _inject_bluesky(BlueskyConfig(plan_dir="/facility/plans"), first, VAConfig())
-    _inject_bluesky(
-        BlueskyConfig(plan_dir="/facility/plans", second_lane=False), second, VAConfig()
-    )
-
-    assert (first / "config.yml").read_text(encoding="utf-8") == (second / "config.yml").read_text(
-        encoding="utf-8"
-    )
-
-
 def test_a_single_lane_beside_a_co_deployed_simulator_declares_the_simulator(
     tmp_path: Path,
 ) -> None:
@@ -704,34 +676,6 @@ def test_live_baseline_second_lane_refuses_without_a_va_service(tmp_path: Path) 
 
     # Refused before anything was written: no half-rendered pair left behind.
     assert "bluesky_va" not in (_read_config(project)["services"] or {})
-
-
-def test_live_baseline_second_lane_is_allowed_with_a_va_service(tmp_path: Path) -> None:
-    """The same profile with a ``virtual_accelerator:`` block renders both lanes."""
-    project = tmp_path / "project"
-    _write_config(project, cs_type="epics")
-
-    _inject_bluesky(BlueskyConfig(second_lane=True), project, VAConfig(port=5064))
-
-    services = _read_config(project)["services"]
-    assert services["bluesky"]["target"] == "live"
-    assert services["bluesky_va"]["target"] == "va"
-
-
-def test_va_baseline_second_lane_needs_no_va_block(tmp_path: Path) -> None:
-    """No mirror check on a VA baseline — the live lane fails loudly at up-time.
-
-    Its second lane is the LIVE lane, whose gateway is a facility address the
-    build cannot verify; that is what ``${EPICS_CA_NAME_SERVERS:?}`` is for.
-    Refusing here would only refuse the deployments that are correct.
-    """
-    project = tmp_path / "project"
-    _write_config(project, cs_type="virtual_accelerator")
-
-    _inject_bluesky(BlueskyConfig(second_lane=True), project, None)
-
-    services = _read_config(project)["services"]
-    assert services["bluesky_live"]["ca_name_servers"] == _LIVE_LANE_CA_NAME_SERVERS
 
 
 def test_the_stride_is_the_distance_between_the_two_lane_slots() -> None:

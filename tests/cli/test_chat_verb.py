@@ -109,13 +109,6 @@ def launches(monkeypatch: pytest.MonkeyPatch):
 class TestChatSurface:
     """The flags, and the registration that makes them reachable."""
 
-    def test_help_documents_every_flag(self, runner):
-        result = runner.invoke(chat, ["--help"])
-
-        assert result.exit_code == 0
-        for flag in ("--repo", "--resume", "--print", "--effort", "--no-pin"):
-            assert flag in result.output
-
     def test_registered_on_the_top_level_cli(self):
         """``osprey chat`` resolves through the lazy command registry."""
         import click

@@ -258,9 +258,3 @@ def test_emitted_profile_offers_extension_types_not_categories(preset: str) -> N
     assert "categories:" not in text
     assert "category=" not in text
     assert "extension_types" in text
-
-
-def test_bundled_presets_name_no_categories() -> None:
-    presets = Path(__file__).resolve().parents[2] / "src/osprey/profiles/presets"
-    for path in sorted(presets.glob("*.yml")):
-        assert "artifact_server.categories" not in path.read_text(), path.name

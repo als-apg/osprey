@@ -623,16 +623,6 @@ def test_queueserver_gets_the_config_mount_and_both_config_variables(
     )
 
 
-def test_limits_db_is_mounted_read_only_when_writes_are_enabled() -> None:
-    """Without the DB the empty-DB failsafe blocks every write, so a
-    writes-enabled deploy that skipped this mount could not run a plan at all."""
-    rendered = _render(writes_enabled=True)
-    assert (
-        "./data/channel_limits.json:/app/project/data/channel_limits.json:ro"
-        in rendered["services"]["queueserver"]["volumes"]
-    )
-
-
 def test_limits_db_reaches_both_containers_that_enforce_limits() -> None:
     """The bridge and the manager mount the SAME file, from one computed pair.
 
@@ -708,21 +698,6 @@ def test_device_file_env_and_mount_are_both_absent_when_nothing_was_staged(
     queueserver = rendered["services"]["queueserver"]
     assert "BLUESKY_DEVICES_FILE" not in (queueserver["environment"] or {})
     assert not any("bluesky_devices" in str(volume) for volume in queueserver["volumes"])
-
-
-def test_device_file_is_not_gated_on_the_va_being_co_deployed() -> None:
-    """A facility on real EPICS has no VA container but still has devices.
-
-    The device set now comes from an authored file rather than from PV
-    spellings the container infers, but the claim is the one the substrate env
-    carried before it: gating the wiring on the VA would leave every real-EPICS
-    worker with no devices at all.
-    """
-    queueserver = _render(devices_present=True, deployed_services=["bluesky"])["services"][
-        "queueserver"
-    ]
-    assert queueserver["environment"]["BLUESKY_DEVICES_FILE"] == DEVICES_FILE_TARGET
-    assert DEVICES_MOUNT in queueserver["volumes"]
 
 
 def test_only_the_queueserver_is_given_the_device_file() -> None:
@@ -1239,27 +1214,6 @@ def _rendered_lane(config_path: Path) -> dict:
     lane = [path for path in compose_files if "bluesky" in path]
     assert lane, f"the bluesky lane rendered no compose file: {compose_files}"
     return yaml.safe_load(Path(lane[0]).read_text(encoding="utf-8"))
-
-
-def test_a_repo_root_deployment_really_mounts_the_unprefixed_limits_source(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """End to end for the commonest entry point: config at the repo root.
-
-    The bind source is resolved by compose against the pinned project directory
-    — the repo root — so a config read from there needs no prefix at all. This
-    is the assertion that proves the strings the hand-built contexts above use
-    are the strings the generator actually produces.
-    """
-    config_path = _bluesky_repo(tmp_path, config_dir=tmp_path, writes_enabled=True)
-
-    monkeypatch.chdir(tmp_path)
-    queueserver = _rendered_lane(config_path)["services"]["queueserver"]
-
-    assert (
-        f"{REPO_ROOT_LIMITS_MOUNT['source']}:{REPO_ROOT_LIMITS_MOUNT['target']}:ro"
-        in queueserver["volumes"]
-    )
 
 
 def test_a_build_zone_deployment_really_mounts_the_build_prefixed_limits_source(

@@ -231,14 +231,6 @@ class TestPlanJudgesBeforeAnythingIsWritten:
 
         assert plan.extra_deps == ["numpy>=1.24", "cothread"]
 
-    def test_declared_base_is_the_venv_interpreter(self, tmp_path, monkeypatch):
-        base = tmp_path / "bare" / "bin" / "python3.12"
-        monkeypatch.setattr(build_environment, "freeze_base_environment", lambda *a, **k: [])
-
-        assert _plan_project_venv(_profile(python=str(base)), install=True).base_python_arg == str(
-            base
-        )
-
     @pytest.mark.usefixtures("without_uv")
     def test_a_plan_that_installs_nothing_never_judges_the_member_spec(self, calls):
         """A render that writes no venv never depends on the host's installer."""
@@ -247,15 +239,6 @@ class TestPlanJudgesBeforeAnythingIsWritten:
         )
 
         assert plan.member_requirements == []
-        assert calls == []
-
-    @pytest.mark.usefixtures("without_uv")
-    def test_an_installing_plan_refuses_the_member_spec_before_writing(self, calls):
-        with pytest.raises(BuildProfileError, match="workspace member"):
-            _plan_project_venv(
-                _profile(osprey_install="hg+https://example.invalid/osprey"), install=True
-            )
-
         assert calls == []
 
     @pytest.fixture

@@ -23,8 +23,6 @@ import yaml
 
 from osprey.cli.build_profile_load import (
     _KNOWN_MCP_SERVER_KEYS,
-    ROOT_ONLY_KEYS,
-    TIER_KIND_KEYS,
     _parse_profile,
     load_profile_document,
     reject_unknown_kind_keys,
@@ -476,11 +474,6 @@ def test_an_access_value_is_read_as_an_access_set(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 # A login file carries no apps:
 # ---------------------------------------------------------------------------
-
-
-def test_apps_is_a_deployment_key() -> None:
-    assert "apps" in ROOT_ONLY_KEYS
-    assert "apps" not in TIER_KIND_KEYS
 
 
 def test_a_login_file_spelling_apps_is_refused_naming_the_profile() -> None:

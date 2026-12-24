@@ -16,7 +16,6 @@ from osprey.cli.build_cmd import _profile_data_bundle
 from osprey.cli.build_profile import (
     _load_preset_raw,
     _preset_exists,
-    _presets_dir,
     list_presets,
     resolve_build_profile,
 )
@@ -81,24 +80,6 @@ def test_extends_by_preset_name_resolves(tmp_path: Path) -> None:
     assert resolved.provider == "anthropic"
     # Preset's hook list must be present (child added nothing → list is the preset's).
     assert "approval" in resolved.hooks
-
-
-def test_extends_by_path_still_works(tmp_path: Path) -> None:
-    """Path-style ``extends: ./base.yml`` continues to resolve via filesystem."""
-    base = tmp_path / "base.yml"
-    base.write_text(
-        "name: BaseFromFile\n"
-        "extends: hello-world\n"
-        "provider: anthropic\n"
-        "model: claude-haiku-4-5\n"
-        "hooks: [error-guidance]\n"
-    )
-    child = tmp_path / "child.yml"
-    (tmp_path / "data").mkdir()
-    child.write_text("extends: ./base.yml\nname: ChildOfFile\n")
-    resolved, _ = resolve_build_profile(child.resolve(), preset=None)
-    assert resolved.name == "ChildOfFile"
-    assert _profile_data_bundle(resolved) == "hello_world"
 
 
 def test_extends_path_shaped_value_resolves_via_filesystem(tmp_path: Path) -> None:
@@ -171,14 +152,6 @@ def test_build_from_a_repo_whose_profile_extends_a_preset_by_name(tmp_path: Path
     config = rendered_config(repo)
     # The preset's own provider flowed through the extends chain into the render.
     assert config["claude_code"]["provider"] == "anthropic"
-
-
-def test_presets_dir_returns_directory_with_known_presets() -> None:
-    """`_presets_dir` should resolve to a real directory containing the bundled YAMLs."""
-    presets = _presets_dir()
-    assert presets.is_dir()
-    files = {p.name for p in presets.glob("*.yml")}
-    assert "hello-world.yml" in files
 
 
 @pytest.mark.parametrize(

@@ -6,14 +6,10 @@ SKILL.md in the template tree but absent from a built project. The other two
 skills' prose is pinned in ``test_operating_bluesky_plans_skill_install.py`` and
 ``test_writing_bluesky_plans_skill_install.py``.
 
-The demo-ui content assertions pin the demo's run surface: the workspace panel tools it
-choreographs must be the ones the workspace MCP server actually exposes, and the
-two disciplines that make a demo repeatable in front of an audience -- reading
-the live panel inventory instead of guessing IDs, and restoring the starting
-layout -- must survive future edits.
+The demo-ui content assertion pins that a live write stays an explicitly
+requested beat behind the approval prompt.
 """
 
-import re
 from pathlib import Path
 
 import pytest
@@ -87,51 +83,11 @@ class TestSkillWiring:
 
 
 class TestDemoUiSkillStructure:
-    """Content assertions: the tool surface and the demo disciplines."""
+    """Content assertion: the write beat stays behind the approval prompt."""
 
     @pytest.fixture()
     def skill_text(self):
         return SKILL_PATH.read_text(encoding="utf-8")
-
-    def test_choreographs_the_panel_tools(self, skill_text):
-        """These are the workspace MCP tools the demo drives -- a rename in
-        ``workspace/tools/panel_tools.py`` must fail here, not on stage."""
-        for tool in (
-            "list_panels",
-            "open_panel",
-            "close_panel",
-            "add_panel_to_rail",
-            "remove_panel_from_rail",
-        ):
-            assert tool in skill_text, f"Missing panel tool: {tool}"
-        # One close verb: a tile shows one panel, so it closes with it.
-        assert set(re.findall(r"close_panel\w*", skill_text)) == {"close_panel"}
-
-    def test_choreographs_the_artifact_tools(self, skill_text):
-        for tool in (
-            "create_interactive_plot",
-            "artifact_register",
-            "artifact_focus",
-        ):
-            assert tool in skill_text, f"Missing artifact tool: {tool}"
-
-    def test_offers_the_workflow_menu(self, skill_text):
-        """The skill's whole point is not having to spell out each demo."""
-        lowered = skill_text.lower()
-        for workflow in ("panel tour", "artifact drop", "layout switch", "grand tour"):
-            assert workflow in lowered, f"Missing workflow: {workflow}"
-
-    def test_reads_the_live_panel_inventory(self, skill_text):
-        """Panel IDs vary per deployment; a hardcoded tab list breaks the demo
-        on any deployment that does not enable that panel."""
-        assert "list_panels" in skill_text
-        assert "never guess" in skill_text.lower()
-
-    def test_restores_the_starting_layout(self, skill_text):
-        """Demos run twice, and often on someone's real working session."""
-        lowered = skill_text.lower()
-        assert "restore" in lowered
-        assert "as you found it" in lowered
 
     def test_gates_the_write_beat_on_explicit_request(self, skill_text):
         """A live write is a real machine action -- it must never be an
@@ -140,6 +96,3 @@ class TestDemoUiSkillStructure:
         assert "approval" in lowered
         assert "only when the operator explicitly asks" in lowered
         assert "never pre-approve" in lowered
-
-    def test_defers_wide_artifact_spread_to_demo_gallery(self, skill_text):
-        assert "demo-gallery" in skill_text

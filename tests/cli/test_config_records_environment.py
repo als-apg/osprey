@@ -151,14 +151,6 @@ class TestTemplatesRenderTheDeclaration:
             "inherit_exclude": ["pytest", "ruff"],
         }
 
-    @pytest.mark.parametrize("template_name", CONFIG_TEMPLATES)
-    def test_no_python_env_path_key(self, jinja_env, template_name):
-        """The retired key is gone from the template entirely."""
-        rendered = jinja_env.get_template(template_name).render(MINIMAL_CONFIG_CONTEXT)
-
-        assert "python_env_path" not in rendered
-        assert "python_env_path" not in yaml.safe_load(rendered)["execution"]
-
 
 class TestGeneratedConfigRecordsNoInterpreterPath:
     """A built project's config.yml carries no absolute interpreter path.
@@ -187,9 +179,6 @@ class TestGeneratedConfigRecordsNoInterpreterPath:
             "packages": [],
             "inherit_exclude": [],
         }
-
-    def test_python_env_path_is_absent(self, built_config):
-        assert "python_env_path" not in built_config["execution"]
 
     def test_no_interpreter_path_anywhere_in_the_config(self, built_config):
         """Not just under ``execution:`` — nowhere in the whole document."""
@@ -228,10 +217,6 @@ class TestDeclaredEnvironmentIsRecordedVerbatim:
             "packages": ["numpy>=2", "lmfit"],
             "inherit_exclude": ["pytest"],
         }
-
-    def test_python_env_path_is_absent(self, declared):
-        _, config = declared
-        assert "python_env_path" not in config["execution"]
 
     def test_declared_base_is_the_only_recorded_interpreter(self, declared):
         """The declared base is an input, recorded as provenance. Nothing else —

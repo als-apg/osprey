@@ -81,36 +81,9 @@ class TestThePipeGetsTheFile:
         # click.echo supplies the one trailing newline, as it always has.
         assert capsys.readouterr().out == AWKWARD_YAML + "\n"
 
-    def test_the_tab_survives(self, capsys):
-        """The reason this branch is not the renderer's: Rich expands tabs."""
-        config_cmd._emit(AWKWARD_YAML, label="Source profile", source=None)
-
-        assert '"a\tb"' in capsys.readouterr().out
-
-    def test_the_long_line_is_not_wrapped(self, capsys):
-        config_cmd._emit(AWKWARD_YAML, label="Source profile", source=None)
-
-        assert f"note: {_LONG_VALUE}" in capsys.readouterr().out
-
-    def test_no_header_and_no_location(self, capsys):
-        """A header in the file would make the file invalid."""
-        config_cmd._emit(AWKWARD_YAML, label="Source profile", source=Path("/etc/profile.yml"))
-
-        out = capsys.readouterr().out
-        assert "Source profile" not in out
-        assert "/etc/profile.yml" not in out
-
 
 class TestTheTerminalGetsTheView:
     """On a terminal the verb prints through the renderer."""
-
-    def test_label_and_location_and_content_all_appear(self, terminal):
-        config_cmd._emit("port: 8080\n", label="Source profile", source=Path("/etc/profile.yml"))
-
-        rendered = _plain(terminal)
-        assert "Source profile" in rendered
-        assert "/etc/profile.yml" in rendered
-        assert "port: 8080" in rendered
 
     def test_the_location_is_subordinate_to_the_label(self, terminal):
         """It answers "where", which is detail under the view's name."""

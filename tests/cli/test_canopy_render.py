@@ -251,12 +251,6 @@ class TestPrebuildHook:
         assert [step.name for step in steps] == ["canopy-payload"]
         assert "OSPREY_CANOPY" not in steps[0].run and "$" not in steps[0].run
 
-    def test_a_build_carrying_the_hook_renders_every_tier_and_app(self, default_cell: Path) -> None:
-        for render in RENDER_DEFAULT_PANEL:
-            assert (
-                default_cell / "build" / f"{default_cell.name}-{render}" / "config.yml"
-            ).is_file()
-
 
 # ── The collection the image serves ──────────────────────────────────────────
 

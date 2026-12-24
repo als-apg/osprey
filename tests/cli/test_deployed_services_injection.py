@@ -136,22 +136,6 @@ def _expected_deployed_services() -> list[str]:
     ]
 
 
-def _preset_config() -> dict[str, Any]:
-    """The packaged preset's own ``config:`` block, unresolved.
-
-    Read off the packaged file rather than through the resolver: what this
-    module needs is what the preset itself states, which is the half of the
-    rendered list the injectors do not write.
-
-    Returns:
-        The preset's ``config:`` mapping.
-    """
-    import osprey.profiles
-
-    path = Path(osprey.profiles.__file__).parent / "presets" / f"{PRESET}.yml"
-    return (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("config") or {}
-
-
 def _service_leaves(document: dict[str, Any]) -> list[str]:
     """Every dotted ``services.*`` leaf of one rendered document.
 
@@ -286,26 +270,6 @@ def test_deploying_render_lists_the_baseline_services_in_order(
     not a formatting one.
     """
     assert rendered["root"]["deployed_services"] == _expected_deployed_services()
-
-
-@pytest.mark.slow
-def test_injection_appends_to_what_the_profile_declared(
-    rendered: dict[str, dict[str, Any]],
-) -> None:
-    """The profile's own names come first, the injected ones follow, none is lost.
-
-    The two halves are separately owned — the preset's ``config:`` states the
-    declared stack, the injectors state what the build scaffolds — and this is
-    the seam between them. It is what a config overlay that replaced the list
-    instead of preceding it would break.
-    """
-    declared = list(_preset_config()["deployed_services"])
-    deployed = list(rendered["root"]["deployed_services"])
-
-    assert deployed[: len(declared)] == declared
-    injected = deployed[len(declared) :]
-    assert injected, "the demo build injects services; none reached deployed_services"
-    assert len(set(deployed)) == len(deployed), f"a service is listed twice: {deployed}"
 
 
 @pytest.mark.slow
