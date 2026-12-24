@@ -43,6 +43,7 @@ import bisect
 import functools
 import re
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -96,6 +97,37 @@ def _rel(path: Path) -> str:
 _COMMENT_LEAD = re.compile(r"^(?:#+|//+|\*)\s*")
 
 
+@functools.cache
+def _prepared(path: Path, _modified_ns: int, _size: int) -> tuple[list[str], str, list[int]] | None:
+    """One shipped file as the sweep matches it, read once for every pattern.
+
+    Its lines, the whole file re-joined into single-spaced text, and the offset
+    of each line within that text, so a match position maps back to the line it
+    began on. ``None`` for a file that is not text. Keyed by the file's
+    modification time and size as well, so a file rewritten between two sweeps
+    is read again.
+    """
+    try:
+        text = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        return None
+    lines = text.splitlines()
+    stripped = [_COMMENT_LEAD.sub("", line.strip()) for line in lines]
+    starts: list[int] = []
+    offset = 0
+    for piece in stripped:
+        starts.append(offset)
+        offset += len(piece) + 1
+    return lines, " ".join(stripped), starts
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _prepared_files_go_with_the_module() -> Iterator[None]:
+    """The prepared files are the whole shipped tree: held for this module, not for the run."""
+    yield
+    _prepared.cache_clear()
+
+
 def _scan(pattern: re.Pattern[str]) -> list[tuple[str, int, str]]:
     """Every ``(relative path, line number, line)`` in ``src/`` matching *pattern*.
 
@@ -114,25 +146,18 @@ def _scan(pattern: re.Pattern[str]) -> list[tuple[str, int, str]]:
     hits: list[tuple[str, int, str]] = []
     for path in _shipped_files():
         try:
-            text = path.read_text(encoding="utf-8")
-        except (UnicodeDecodeError, FileNotFoundError):
+            status = path.stat()
+            prepared = _prepared(path, status.st_mtime_ns, status.st_size)
+        except FileNotFoundError:
             # A file that is gone by the time we read it ships nothing, so it
             # cannot violate a criterion. Tests elsewhere stage a temp artifact
             # under ``src/`` to model a source checkout that has run the
             # benchmark; under xdist its owning worker can unlink it between
             # this scan's glob and this read.
             continue
-        lines = text.splitlines()
-        stripped = [_COMMENT_LEAD.sub("", line.strip()) for line in lines]
-
-        # Offset of each stripped line within the joined text, so a match
-        # position maps back to the line it began on.
-        starts: list[int] = []
-        offset = 0
-        for piece in stripped:
-            starts.append(offset)
-            offset += len(piece) + 1
-        joined = " ".join(stripped)
+        if prepared is None:
+            continue
+        lines, joined, starts = prepared
 
         found: set[int] = set()
         for lineno, line in enumerate(lines, start=1):
