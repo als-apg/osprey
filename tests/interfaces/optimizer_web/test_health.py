@@ -57,9 +57,11 @@ def test_the_panel_files_are_served_with_their_pinned_types(client: TestClient) 
 
 
 def test_everything_it_serves_is_uncached(client: TestClient) -> None:
-    response = client.get("/health")
+    for path in ("/health", "/optimizer/css/shell.css"):
+        response = client.get(path)
 
-    assert response.headers["cache-control"] == "no-cache, no-store, must-revalidate"
+        assert response.status_code == 200, path
+        assert response.headers["cache-control"] == "no-cache, no-store, must-revalidate", path
 
 
 def test_the_service_url_is_the_compose_set_override(monkeypatch: pytest.MonkeyPatch) -> None:

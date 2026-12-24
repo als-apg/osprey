@@ -214,6 +214,10 @@ class TestTerminalConfigViewGates:
             ("${OSPREY_TEST_CONFIG_PANEL:-false}", None, False),
             ("${OSPREY_TEST_CONFIG_PANEL}", "false", False),
             ("${OSPREY_TEST_CONFIG_PANEL}", None, False),
+            # An unexpanded reference reads as the closed default, so only an open gate
+            # shows the expansion.
+            ("${OSPREY_TEST_CONFIG_PANEL:-true}", None, True),
+            ("${OSPREY_TEST_CONFIG_PANEL}", "true", True),
         ],
     )
     def test_a_variable_reference_is_expanded(

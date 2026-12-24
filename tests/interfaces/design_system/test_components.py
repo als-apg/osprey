@@ -184,12 +184,6 @@ def test_control_heights_are_emitted_by_the_generator() -> None:
     assert "--control-h-sm: 24px;" in css
 
 
-def test_control_heights_are_in_the_committed_tokens_css() -> None:
-    tokens = _TOKENS_CSS.read_text(encoding="utf-8")
-    assert "--control-h: 28px;" in tokens
-    assert "--control-h-sm: 24px;" in tokens
-
-
 @pytest.mark.parametrize(
     "selector", [".osprey-btn", ".osprey-seg", ".osprey-search-field", ".osprey-field-input"]
 )

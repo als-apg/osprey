@@ -196,9 +196,10 @@ def test_start_value_absent_starts_at_zero_and_zero_outside_band_stops(tmp_path:
 def test_engine_model_stop_is_the_build_stop(tmp_path: Path) -> None:
     tree = _tree()
     del tree["simulation/models.yaml"][0]["settings"]["injection"]["cycle"]
-    lines = _lines(_run(tmp_path, tree))
-    assert len(lines) == 1
-    assert lines[0].startswith(f"facility: engine-invalid: model {MODEL} — ")
+    assert _lines(_run(tmp_path, tree)) == [
+        f"facility: engine-invalid: model {MODEL} — settings key injection states no cycle map; "
+        "fix: state settings injection: {cycle: {period_s, width_s}, stages, current_per_charge}"
+    ]
 
 
 def test_engine_record_stop_names_the_wiring_record(tmp_path: Path) -> None:

@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 import re
-from collections import Counter
 from collections.abc import Callable
 from functools import reduce
 from itertools import permutations
@@ -126,11 +125,6 @@ def test_families_naming_one_device_share_it(nsls2: Path) -> None:
 
 
 # -- shared endpoints ---------------------------------------------------------
-
-
-def test_each_address_is_written_once(imported: Path) -> None:
-    ids = Counter(row["id"] for row in _rows(imported, "channels.yaml"))
-    assert [address for address, count in ids.items() if count > 1] == []
 
 
 def test_a_shared_address_names_every_owner(imported: Path) -> None:

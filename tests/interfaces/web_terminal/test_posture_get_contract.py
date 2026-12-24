@@ -1254,16 +1254,7 @@ class TestTheWriteColumns:
         )
         assert row_for(payload, "va")["write_allowed"] is True
         assert row_for(payload, "live")["write_reason"] == "switch_off"
-
-    def test_a_refused_row_carries_the_phrase_an_allowed_one_none(
-        self, make_client, tmp_path, agent_data_root
-    ):
-        with make_client(armed(tmp_path)) as client:
-            switch_on(agent_data_root, "va")
-            payload = get_posture(client)
-        assert row_for(payload, "va")["write_phrase"] is None
-        live = row_for(payload, "live")
-        assert live["write_phrase"] == refusal_phrase("switch_off", "real")
+        assert row_for(payload, "live")["write_phrase"] == refusal_phrase("switch_off", "real")
 
     def test_the_switch_is_what_the_login_recorded(self, make_client, tmp_path, agent_data_root):
         with make_client(armed(tmp_path)) as client:

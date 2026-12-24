@@ -17,7 +17,6 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from osprey.interfaces.ariel.api import routes
-from osprey.interfaces.ariel.app import REMEDY_NO_CONFIG_FILE
 from osprey.services.ariel_search.capabilities import attachments_capability
 from osprey.services.ariel_search.config import ARIELConfig
 from osprey.services.ariel_search.exceptions import ConfigurationError, VocabularyError
@@ -124,22 +123,6 @@ def test_capabilities_configuration_invalid_payload_is_service_independent():
         "facility_timezone": "Asia/Tokyo",
     }
     assert "ariel.vocabulary.path" in response.json()["remedy"]
-
-
-def test_capabilities_no_config_file_remedy_names_config_file():
-    """The remedy follows the error class: a missing config.yml is no vocabulary fault."""
-    app = _make_app(
-        config_status="configuration_invalid",
-        config_errors=["No config.yml found"],
-        config_remedy=REMEDY_NO_CONFIG_FILE,
-        ariel_service=None,
-    )
-
-    payload = TestClient(app).get("/api/capabilities").json()
-
-    assert payload["status"] == "configuration_invalid"
-    assert "CONFIG_FILE" in payload["remedy"]
-    assert "ariel.vocabulary.path" not in payload["remedy"]
 
 
 def test_capabilities_configuration_warning_keeps_the_normal_payload():

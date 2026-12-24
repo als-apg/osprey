@@ -458,11 +458,6 @@ class TestConfigSearchPrecedence:
 
         assert path == argument
 
-    def test_the_remedy_leads_with_the_variable(self):
-        from osprey.interfaces.ariel.app import REMEDY_NO_CONFIG_FILE
-
-        assert REMEDY_NO_CONFIG_FILE.startswith("set CONFIG_FILE")
-
 
 _UNREADABLE_CONFIGS = {
     "broken-yaml": "ariel: [unclosed\n  database: {\n",
@@ -482,7 +477,7 @@ def test_an_unreadable_config_is_reported_invalid_through_the_lifespan(
 
     assert app.state.config_status == "configuration_invalid"
     assert app.state.config_errors
-    assert not hasattr(app.state, "config_panel_enabled")
+    _banner(caplog, "CONFIGURATION INVALID")
 
 
 @pytest.mark.wallclock

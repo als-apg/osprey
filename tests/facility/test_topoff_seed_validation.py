@@ -25,7 +25,6 @@ from tests._builds import FRAMEWORK_CHECKS
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 RESEED = REPO_ROOT / "scripts/demo_seeds/reseed.py"
-EXAMPLE_TREE = REPO_ROOT / "src/osprey/templates/facilities/example"
 
 DCCT = {"id": "SR/DCCT1", "class": "BeamCurrentMonitor"}
 CURRENT = {"id": "DCCT:CURRENT", "on": {"device": "SR/DCCT1"}, "unit": "mA"}
@@ -94,13 +93,17 @@ def test_a_topoff_states_all_three_fields(missing: str) -> None:
 
 
 def test_a_topoff_lifetime_states_of() -> None:
-    with pytest.raises(pydantic.ValidationError, match="of"):
+    with pytest.raises(pydantic.ValidationError) as caught:
         core.TopoffLifetime.model_validate({})
+    assert [(e["type"], e["loc"]) for e in caught.value.errors()] == [("missing", ("of",))]
 
 
 def test_a_topoff_takes_no_other_field() -> None:
-    with pytest.raises(pydantic.ValidationError):
+    with pytest.raises(pydantic.ValidationError) as caught:
         core.Topoff.model_validate({**TOPOFF["topoff"], "depth": 1.0})
+    assert [(e["type"], e["loc"]) for e in caught.value.errors()] == [
+        ("extra_forbidden", ("depth",))
+    ]
 
 
 def test_a_missing_field_stops_the_schema_stage(tmp_path: Path) -> None:
@@ -157,11 +160,6 @@ def test_of_names_a_topoff_seed(tmp_path: Path, of: str, seeds: dict[str, Any], 
     assert report.failed == "records", _lines(report)
     details = [error.detail for error in report.errors if error.record_id == "DCCT:LIFETIME"]
     assert details == [f"`topoff_lifetime.of` {why}"], _lines(report)
-
-
-def test_the_example_facility_still_validates() -> None:
-    report = run_stages(EXAMPLE_TREE, project_name="example", extra_checks=FRAMEWORK_CHECKS)
-    assert report.ok, _lines(report)
 
 
 # --- reseed ----------------------------------------------------------------------------

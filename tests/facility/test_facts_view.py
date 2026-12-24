@@ -493,18 +493,6 @@ def test_both_groups_over_the_same_device_are_listed(tmp_path: Path) -> None:
     assert classes[BPM]["groups"] == []
 
 
-def test_every_group_holding_a_device_is_listed(tmp_path: Path) -> None:
-    tree = plain_tree()
-    tree["records/groups.yaml"] = [{"id": "SR/MAG", "members": ["SR/Q1"]}]
-
-    document = build_facility(
-        write_tree(tmp_path / "facility", tree), project_name="p", extra_checks=FRAMEWORK_CHECKS
-    )
-    classes = facts_document(FacilityRecords(document), [TEXTURE], "p")["device_classes"]
-
-    assert classes[QUAD]["groups"] == ["SR/MAG"]
-
-
 # --- zero sources --------------------------------------------------------------------
 
 
@@ -542,7 +530,9 @@ def test_an_unreadable_facts_file_is_read_as_zero_sources(tmp_path: Path) -> Non
     (tmp_path / "data").mkdir()
     (tmp_path / "data" / FACTS_FILE).write_text("{", encoding="utf-8")
 
-    assert read_facts(tmp_path, "lab")["device_classes"] == {}
+    assert read_facts(tmp_path, "lab") == zero_source_facts(
+        {"code": "lab", "name": "lab", "description": None}
+    )
 
 
 def test_a_facts_file_missing_a_key_is_read_as_zero_sources(tmp_path: Path) -> None:

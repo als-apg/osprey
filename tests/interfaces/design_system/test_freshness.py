@@ -8,21 +8,8 @@ committed ``static/css/tokens.css``, ``static/js/tokens.js``, and
 regenerating these three files, this test (and the equivalent
 ``build --check`` invocation) fails.
 
-This module also carries the two other things Task 1.7 is responsible
-for finalizing, both checked against the real token tree:
-
-- the CSS custom property names ``base.css`` (hand-written, a
-  different task's file) hard-depends on existing;
-- the rename-mapping table from every name the web-terminal
-  ``variables.css``/``theme-light.css`` vocabulary defines to whatever
-  the generator actually emits for it — verbatim, or a documented
-  rename. Downstream migration tasks (2.2 onward) delete those two files
-  and need this mapping to know what to point every ``var(--old-name)``
-  call site at. See the inline ``_DOCUMENTED_RENAMES`` table below for the
-  four names Task 1.1 originally missed (surfaced only once the real
-  build ran and the real CSS files were diffed against it) and the
-  ``--crt-*``/``--welcome-*`` -> ``--wt-crt-*``/``--wt-welcome-*``
-  namespacing already planned in Task 1.1.
+This module also checks, against the real token tree, that the CSS custom
+property names ``base.css`` (hand-written) hard-depends on exist.
 """
 
 from __future__ import annotations
@@ -30,11 +17,9 @@ from __future__ import annotations
 import re
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
 
-import osprey.interfaces.design_system as design_system_pkg
 from osprey.integrations.canopy import HOST_CONTRACT_NAMES
 from osprey.interfaces.design_system.generator.build import (
     DEFAULT_STATIC_DIR,
@@ -49,62 +34,6 @@ from osprey.interfaces.design_system.generator.validate import (
     gates_for_family,
     parse_color,
 )
-
-_VARIABLES_CSS = (
-    Path(design_system_pkg.__file__).parents[1]
-    / "web_terminal"
-    / "static"
-    / "css"
-    / "variables.css"
-)
-_THEME_LIGHT_CSS = (
-    Path(design_system_pkg.__file__).parents[1]
-    / "web_terminal"
-    / "static"
-    / "css"
-    / "theme-light.css"
-)
-
-#: Every name the OLD web-terminal ``variables.css``/``theme-light.css``
-#: vocabulary defines that the generator does NOT emit verbatim, mapped to
-#: the name it emits instead. Two groups:
-#:
-#: 1. ``--crt-*``/``--welcome-*`` -> ``--wt-crt-*``/``--wt-welcome-*``:
-#:    planned in Task 1.1 (these were always going to be namespaced
-#:    extension tokens, not semantic ones).
-#: 2. ``--transition-fast``, ``--transition-normal``,
-#:    ``--accent-system-tint-04``: Task 1.1
-#:    genuinely missed these four theme-independent layout/motion values
-#:    and one color tint — surfaced only by running the real build and
-#:    diffing its output against the real, hand-authored CSS files (this
-#:    task's whole purpose). All five are live dependencies of
-#:    scaffold.css/operator.css/terminal.css/files.css/settings.css/
-#:    drawer.css/sessions.css/md-rendered.css/session.html (60+ call
-#:    sites) and were added to ``tokens/interfaces/web_terminal.json``
-#:    as ``wt-*`` extension tokens rather than left bare, to avoid
-#:    reopening the flat-namespace collision risk the wt-/art-/ariel-/
-#:    lat-/cf- convention exists to close (namespace-collision is a
-#:    validated invariant, see ``validate.check_namespace_collisions``).
-#:    Every migration task that still references one of these five old
-#:    names by the time it deletes variables.css/theme-light.css must
-#:    rewrite it to the ``wt-`` name instead.
-_DOCUMENTED_RENAMES: dict[str, str] = {
-    "crt-scanline-opacity": "wt-crt-scanline-opacity",
-    "crt-vignette-opacity": "wt-crt-vignette-opacity",
-    "crt-glow-opacity": "wt-crt-glow-opacity",
-    "crt-bezel-shadow": "wt-crt-bezel-shadow",
-    "crt-scanline-bg": "wt-crt-scanline-bg",
-    "welcome-bg": "wt-welcome-bg",
-    "welcome-text": "wt-welcome-text",
-    "welcome-text-glow": "wt-welcome-text-glow",
-    "welcome-link": "wt-welcome-link",
-    "welcome-link-hover": "wt-welcome-link-hover",
-    "welcome-prompt": "wt-welcome-prompt",
-    "welcome-cursor": "wt-welcome-cursor",
-    "transition-fast": "wt-transition-fast",
-    "transition-normal": "wt-transition-normal",
-    "accent-system-tint-04": "wt-accent-system-tint-04",
-}
 
 #: CSS custom property names ``design_system/static/css/base.css``
 #: (a hand-written file) references directly. A hard constraint: whatever
@@ -246,42 +175,6 @@ def test_base_css_hard_dependency_list_matches_the_file() -> None:
         f"unpinned={sorted(referenced - set(_BASE_CSS_HARD_DEPENDENCIES))}, "
         f"stale={sorted(set(_BASE_CSS_HARD_DEPENDENCIES) - referenced)}"
     )
-
-
-# --- The rename-mapping table: every old variables.css name is accounted for -------
-
-
-@pytest.mark.skipif(
-    not (_VARIABLES_CSS.is_file() and _THEME_LIGHT_CSS.is_file()),
-    reason="web_terminal variables.css/theme-light.css already deleted (post-migration)",
-)
-def test_every_variables_css_name_is_emitted_verbatim_or_documented_renamed() -> None:
-    old_names = _declared_var_names(
-        _VARIABLES_CSS.read_text(encoding="utf-8")
-    ) | _declared_var_names(_THEME_LIGHT_CSS.read_text(encoding="utf-8"))
-
-    tree = load_token_tree(DEFAULT_TOKENS_DIR)
-    new_names = _declared_var_names(emit_css(tree))
-
-    unaccounted = sorted(
-        name
-        for name in old_names
-        if name not in new_names and _DOCUMENTED_RENAMES.get(name) not in new_names
-    )
-    assert unaccounted == [], (
-        f"old variables.css/theme-light.css name(s) {unaccounted} are neither emitted "
-        "verbatim nor covered by _DOCUMENTED_RENAMES"
-    )
-
-
-def test_documented_renames_all_resolve_to_real_emitted_names() -> None:
-    # Guards the mapping table itself against bit-rot: every declared
-    # rename target must actually exist in what the generator emits today.
-    tree = load_token_tree(DEFAULT_TOKENS_DIR)
-    new_names = _declared_var_names(emit_css(tree))
-
-    dangling = sorted(new for new in _DOCUMENTED_RENAMES.values() if new not in new_names)
-    assert dangling == [], f"_DOCUMENTED_RENAMES target(s) {dangling} are not actually emitted"
 
 
 # --- The CANOPY host adapter: canopy-host.css ---------------------------------------

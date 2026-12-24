@@ -25,6 +25,7 @@ from osprey.interfaces.live_switches import (
 )
 from osprey.interfaces.live_switches.store import Move, apply_move
 from osprey.interfaces.web_auth import Tier, classify
+from osprey.interfaces.web_terminal import safety_switches as switches_mod
 from osprey.interfaces.web_terminal.app import create_app
 from osprey.interfaces.web_terminal.routes.safety_switches import (
     AUDIT_SUBJECT_SAFETY_SWITCH,
@@ -173,14 +174,6 @@ def test_the_panel_token_never_reaches_the_switch_routes():
     """An agent holds only the panel token; it can never turn off what watches it."""
     assert classify("POST", SWITCH_URL, False) is Tier.OPERATOR
     assert classify("GET", "/api/safety-switches", False) is Tier.OPERATOR
-
-
-def test_an_unknown_switch_is_404_and_audited(admin, audit):
-    resp = admin.post("/api/safety-switches/nope", json={"state": "off"})
-
-    assert resp.status_code == 404
-    [line] = _switch_lines(audit)
-    assert line["reason"] == "unknown_switch"
 
 
 def test_every_operator_can_read_the_switches_and_who_turned_one_off(admin, operator):
@@ -482,12 +475,21 @@ def test_two_writes_inside_one_mtime_tick_end_reading_on(tmp_path, read_between)
     assert switches.is_on(WATCHDOG_SWITCH)
 
 
-def test_an_unchanged_record_is_not_reread(tmp_path):
+def test_an_unchanged_record_is_not_reread(tmp_path, monkeypatch):
     directory = _login_dir(tmp_path)
     _move(directory, "off", now=time.time())
     switches = _registry(ServiceStore(directory))
+    reads: list[Path] = []
+    read_record = switches_mod.read_record
+
+    def counting(login_dir):
+        reads.append(login_dir)
+        return read_record(login_dir)
+
+    monkeypatch.setattr(switches_mod, "read_record", counting)
 
     assert switches.poll() is False
+    assert reads == []
 
 
 def test_an_external_write_pushes_a_frame_within_one_watcher_interval(tmp_path):

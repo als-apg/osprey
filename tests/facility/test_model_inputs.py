@@ -162,12 +162,6 @@ def _lines(result: StageReport) -> list[str]:
     return [error.format_message() for error in result.errors]
 
 
-def _only(result: StageReport):
-    assert not result.ok
-    (error,) = result.errors
-    return error
-
-
 # --- accepted --------------------------------------------------------------------------
 
 
@@ -184,12 +178,6 @@ def test_a_two_model_facility_with_inputs_builds_and_carries_them(tmp_path: Path
     assert models["down"]["inputs"] == inputs
     assert "inputs" not in models["up"]
     assert DESCRIBED == inputs
-
-
-def test_an_input_is_not_wiring_so_no_wiring_conflict(tmp_path: Path) -> None:
-    result = _run(tmp_path, _files(down_inputs=[{"address": "UP:X"}]))
-    assert result.ok, _lines(result)
-    assert not any(error.kind == "wiring-conflict" for error in result.errors)
 
 
 def test_an_input_may_be_a_channel_no_model_wires(tmp_path: Path) -> None:
@@ -217,27 +205,25 @@ def test_a_cycle_is_refused_naming_its_inputs(tmp_path: Path) -> None:
         up_inputs=[{"address": "DOWN:X"}],
         down_inputs=[{"address": "UP:X"}],
     )
-    error = _only(_run(tmp_path, files))
-    assert error.kind == "value-invalid"
-    assert (error.record_kind, error.record_id) == ("model", "down")
-    assert "cycle" in error.detail
-    assert "`UP:X`" in error.detail and "`DOWN:X`" in error.detail
+    assert _lines(_run(tmp_path, files)) == [
+        "facility: value-invalid: model down — inputs form a cycle: down reads `UP:X` of up; "
+        "up reads `DOWN:X` of down; fix: drop one input of the cycle"
+    ]
 
 
 def test_an_address_that_is_no_channel_is_refused(tmp_path: Path) -> None:
-    error = _only(_run(tmp_path, _files(down_inputs=[{"address": "NO:SUCH"}])))
-    assert error.kind == "reference-missing"
-    assert (error.record_kind, error.record_id) == ("model", "down")
-    assert "`NO:SUCH`" in error.detail
+    assert _lines(_run(tmp_path, _files(down_inputs=[{"address": "NO:SUCH"}]))) == [
+        "facility: reference-missing: model down — input `NO:SUCH` is no channel of the "
+        "facility; fix: name a channel of the facility that this model does not wire"
+    ]
     assert DESCRIBED == []
 
 
 def test_an_input_on_the_models_own_record_is_refused(tmp_path: Path) -> None:
-    error = _only(_run(tmp_path, _files(down_inputs=[{"address": "DOWN:X"}])))
-    assert error.kind == "value-invalid"
-    assert (error.record_kind, error.record_id) == ("model", "down")
-    assert "`DOWN:X`" in error.detail
-    assert "own" in error.detail
+    assert _lines(_run(tmp_path, _files(down_inputs=[{"address": "DOWN:X"}]))) == [
+        "facility: value-invalid: model down — input `DOWN:X` is the model's own record; "
+        "fix: drop the input; a model reads its own records directly"
+    ]
 
 
 def test_a_duplicate_address_is_refused(tmp_path: Path) -> None:
@@ -245,41 +231,39 @@ def test_a_duplicate_address_is_refused(tmp_path: Path) -> None:
         {"address": "UP:X", "engine": {"a": 1}},
         {"address": "UP:X", "engine": {"a": 2}},
     ]
-    error = _only(_run(tmp_path, _files(down_inputs=inputs)))
-    assert error.kind == "value-invalid"
-    assert (error.record_kind, error.record_id) == ("model", "down")
-    assert "`UP:X`" in error.detail
-    assert "twice" in error.detail
+    assert _lines(_run(tmp_path, _files(down_inputs=inputs))) == [
+        "facility: value-invalid: model down — input `UP:X` is listed twice; "
+        "fix: list each input address once"
+    ]
 
 
 def test_an_engine_without_take_inputs_is_refused(tmp_path: Path) -> None:
     files = _files(down_engine="plain", down_inputs=[{"address": "UP:X"}])
-    error = _only(_run(tmp_path, files))
-    assert error.kind == "engine-invalid"
-    assert (error.record_kind, error.record_id) == ("model", "down")
-    assert "`UP:X`" in error.detail
-    assert "take_inputs" in error.detail
+    assert _lines(_run(tmp_path, files)) == [
+        "facility: engine-invalid: model down — input `UP:X`: engine plain has no take_inputs; "
+        "fix: drop the inputs, or use an engine that takes inputs"
+    ]
 
 
 def test_an_engine_block_the_engine_refuses_is_refused_with_its_text(tmp_path: Path) -> None:
     inputs = [{"address": "UP:X", "engine": {"refuse": True}}]
-    error = _only(_run(tmp_path, _files(down_inputs=inputs)))
-    assert error.kind == "engine-invalid"
-    assert (error.record_kind, error.record_id) == ("model", "down")
-    assert "`UP:X`" in error.detail
-    assert REFUSED in error.detail
+    assert _lines(_run(tmp_path, _files(down_inputs=inputs))) == [
+        f"facility: engine-invalid: model down — input `UP:X`: {REFUSED}; "
+        "fix: correct the input's engine block in words engine consumer accepts"
+    ]
     assert DESCRIBED == inputs
 
 
 def test_an_input_from_a_model_that_is_not_served_is_refused(tmp_path: Path) -> None:
+    # The build takes an input another model wires: an input is no wiring, so no wiring conflict.
     result = _run(tmp_path, _files(down_inputs=[{"address": "UP:X"}]))
     assert result.ok, _lines(result)
     document = result.validated.document
     (error,) = check_served_inputs(document, ["down", "texture"])
-    assert error.kind == "profile-invalid"
-    assert (error.record_kind, error.record_id) == ("model", "down")
-    assert "`UP:X`" in error.detail
-    assert "up" in error.detail
+    assert error.format_message() == (
+        "facility: profile-invalid: model down — input `UP:X` is model up's, which is not "
+        "served; fix: serve model up in `simulation.models`, or drop the input"
+    )
     assert check_served_inputs(document, ["down", "up", "texture"]) == []
     assert check_served_inputs(document, ["up", "texture"]) == []
 

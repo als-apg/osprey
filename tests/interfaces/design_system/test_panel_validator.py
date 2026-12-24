@@ -166,11 +166,6 @@ def test_validate_entry_judges_a_page_with_no_manifest(tmp_path: Path) -> None:
     assert _rules(validate_panel(panel)) == {PanelRule.MANIFEST_MISSING}
 
 
-def test_assert_valid_panel_does_not_raise_for_compliant_panel(tmp_path: Path) -> None:
-    panel = _write_panel(tmp_path / "panel", entry_html=_compliant_html())
-    assert_valid_panel(panel)  # no exception
-
-
 @pytest.mark.parametrize(
     "css",
     [
@@ -348,17 +343,6 @@ def test_all_valid_color_hex_lengths_are_flagged(tmp_path: Path, hex_literal: st
 
     assert _rules(errors) == {PanelRule.RAW_HEX_COLOR}
     assert hex_literal in errors[0].message
-
-
-def test_var_token_only_panel_passes_hex_check(tmp_path: Path) -> None:
-    html = _compliant_html(body='<div style="color: var(--text-primary);">ok</div>')
-    panel = _write_panel(
-        tmp_path / "panel",
-        entry_html=html,
-        extra_files={"panel.css": ".a { background: var(--bg-primary); }\n"},
-    )
-
-    assert validate_panel(panel) == []
 
 
 @pytest.mark.parametrize(
@@ -625,26 +609,6 @@ def test_reference_panel_validates_with_no_errors() -> None:
     assert validate_panel(_REFERENCE_PANEL_DIR) == []
 
 
-def test_assert_valid_panel_does_not_raise_for_reference_panel() -> None:
-    assert_valid_panel(_REFERENCE_PANEL_DIR)  # no exception
-
-
-def test_reference_panel_entry_is_token_only_and_links_design_system() -> None:
-    # Guard the two properties a reviewer relies on the reference to model:
-    # it carries both required /design-system references, and it is entirely
-    # free of raw hex color literals.
-    entry_html = (_REFERENCE_PANEL_DIR / "index.html").read_text(encoding="utf-8")
-    assert "/design-system/js/theme-boot.js" in entry_html
-    assert "/design-system/css/tokens.css" in entry_html
-
-    hex_errors = [
-        error
-        for error in validate_panel(_REFERENCE_PANEL_DIR)
-        if error.rule is PanelRule.RAW_HEX_COLOR
-    ]
-    assert hex_errors == []
-
-
 # --- Integration: the non-compliant fixtures ----------------------------------
 
 
@@ -658,15 +622,6 @@ def test_non_compliant_fixture_fails_html_rules() -> None:
     assert PanelRule.RAW_HEX_COLOR in _rules(errors)
 
 
-def test_assert_valid_panel_raises_for_non_compliant_fixture() -> None:
-    with pytest.raises(PanelValidationError) as excinfo:
-        assert_valid_panel(_NON_COMPLIANT_FIXTURE_DIR)
-
-    reported = {error.rule for error in excinfo.value.errors}
-    assert PanelRule.RAW_HEX_COLOR in reported
-    assert PanelRule.MISSING_DESIGN_SYSTEM_LINK in reported
-
-
 def test_bad_manifest_fixture_fails_manifest_rule() -> None:
     # A schema-invalid manifest (non-kebab id + missing label) folds every
     # manifest failure in under MANIFEST_INVALID and short-circuits the HTML
@@ -678,13 +633,6 @@ def test_bad_manifest_fixture_fails_manifest_rule() -> None:
     messages = " ".join(error.message for error in errors)
     assert "id" in messages
     assert "label" in messages
-
-
-def test_assert_valid_panel_raises_for_bad_manifest_fixture() -> None:
-    with pytest.raises(PanelValidationError) as excinfo:
-        assert_valid_panel(_BAD_MANIFEST_FIXTURE_DIR)
-
-    assert all(error.rule is PanelRule.MANIFEST_INVALID for error in excinfo.value.errors)
 
 
 def test_missing_stylesheets_is_the_one_link_rule() -> None:

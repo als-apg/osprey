@@ -330,7 +330,8 @@ class TestSend:
         (sent,) = response.json()["request"]["lines"]
         assert sent["reason"] == "" and sent["state"] == "sent"
         assert sent["source_fact"] == {"on": False}
-        assert "fault_id" in sent["send_verdict"]
+        # This render declares no such watchdog: the line is sent, with that verdict on it.
+        assert sent["send_verdict"]["fault_id"] == "not_proposable"
 
     def test_nothing_staged_is_refused(self, client):
         _refused(client.post(f"{P}/send"), 409, routes._STORE_SENTENCES["empty"])
@@ -362,9 +363,7 @@ class TestAfterSend:
         admin = RequestStore(store_root, ADMIN, admin=True)
         admin.transition(Side.DECISION, request_id, TOOL, "sent", "accepted", ADMIN, sender=PERSON)
         response = client.post(f"{P}/withdraw", json={"request_id": request_id, "line_id": TOOL})
-        assert response.status_code == 409
-        _assert_no_leak(response.json()["detail"])
-        assert response.json()["detail"] in routes._STORE_SENTENCES.values()
+        _refused(response, 409, routes._STORE_SENTENCES["decided"])
 
     def test_an_unknown_request_is_refused(self, client):
         self._sent(client)
@@ -577,13 +576,26 @@ def test_every_sentence_a_route_can_refuse_with_passes_the_leak_checks():
         *words["faults"].values(),
         words["no_tray"],
         words["no_admin"],
+        words["no_forge"],
         words["incoming"]["confirm_again"],
         words["review"]["nothing_changes"],
         *routes._STORE_SENTENCES.values(),
         routes._NOT_YOURS,
         routes._UNREADABLE,
         routes._HIDDEN_VALUE,
+        routes._NOT_ADMIN,
+        routes._ASSISTANT_REFUSED,
+        routes._TYPE_NAME,
+        routes._CONFLICT,
+        routes._MOVED,
+        routes._UNREACHABLE,
+        routes._UNCHECKABLE,
+        routes._NOTHING_NAMED,
+        routes._NOT_ACCEPTED,
         routes._NOT_PREPARED,
+        routes._BAD_LINK,
+        routes._STILL_PREPARING,
+        routes._PREPARE_MOVED,
         *routes._PREPARE_REFUSED.values(),
     ]
     for sentence in sentences:

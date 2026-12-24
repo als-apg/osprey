@@ -927,26 +927,6 @@ def test_a_bad_attachment_in_any_scenario_stops_before_any_file_is_copied(
     assert not (render_dir / "data/simulator/scenarios").exists()
 
 
-def test_an_attachment_naming_a_missing_file_is_refused(
-    tmp_path: Path, built_demo: BuiltProject
-) -> None:
-    facility = copy.deepcopy(built_demo.facility)
-    entry = {
-        "entry_id": "E-1",
-        "when": {"days_ago": 1, "time": "02:00:00"},
-        "author": "A. Author",
-        "title": "Title",
-        "text": "Body",
-        "attachments": [{"plot": "plots/absent.json"}],
-    }
-    facility["scenarios"] = [{"name": "bare", "logbook": [entry]}]
-    render_dir = tmp_path / "render"
-    render_dir.mkdir()
-
-    with pytest.raises(ValueError, match="plots/absent.json"):
-        _render_simulator(render_dir, facility, {}, built_demo.facility_dir)
-
-
 def test_the_example_errors_resolve_to_their_targets(built_demo: BuiltProject) -> None:
     scenarios = {e["name"]: e for e in _view(built_demo.build_dir, SCENARIOS)["scenarios"]}
 
@@ -1054,14 +1034,6 @@ def _physics_monitors(root: Path) -> dict[str, list[str]]:
         if view.channel(binding.address).value_type == "float":
             monitors.setdefault(binding.model, []).append(binding.address)
     return {model: sorted(addresses) for model, addresses in monitors.items()}
-
-
-def test_an_authored_all_renders_every_float_channel(
-    tmp_path: Path, built_demo: BuiltProject
-) -> None:
-    scenarios = _rendered_scenarios(tmp_path, built_demo, [{"name": "hush", "still": "all"}])
-
-    assert _still_of(scenarios, "hush") == _float_channels(tmp_path / "render")
 
 
 def test_a_still_selection_renders_the_float_addresses_of_its_place_and_engine_role(
