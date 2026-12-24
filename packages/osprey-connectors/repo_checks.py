@@ -429,29 +429,32 @@ CHECKS: tuple[Check, ...] = (
 
 LANES: tuple[Lane, ...] = (
     Lane(
-        "connectors-standalone",
+        "package-suites",
         "installs the connectors alone",
         ("packages/osprey-connectors/**", "pyproject.toml", "uv.lock"),
+        id="connectors-standalone",
     ),
     Lane(
-        "connectors-compat-plan",
+        "compat",
         "reads the release tags",
         (
             "scripts/ci/compat_matrix.py",
             "pyproject.toml",
         ),
+        id="connectors-compat-plan",
     ),
     Lane(
-        "connectors-compat",
+        "compat",
         "installs released frameworks",
         (
             "packages/osprey-connectors/**",
             "scripts/ci/compat_lane.py",
             "scripts/ci/compat_matrix.py",
         ),
+        id="connectors-compat",
     ),
     Lane(
-        "connectors-v1-contract",
+        "compat",
         "installs the V1 contract release's tests",
         (
             "packages/osprey-connectors/**",
@@ -459,5 +462,6 @@ LANES: tuple[Lane, ...] = (
             "scripts/ci/pytest_plugins/connectors_compat_guard.py",
             "scripts/check_connectors_v1_freeze.py",
         ),
+        id="connectors-v1-contract",
     ),
 )

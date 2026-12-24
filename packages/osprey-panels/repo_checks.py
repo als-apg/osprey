@@ -339,8 +339,9 @@ CHECKS: tuple[Check, ...] = (
 
 LANES: tuple[Lane, ...] = (
     Lane(
-        "osprey-panels-standalone",
+        "package-suites",
         "installs the panels package alone",
         ("packages/osprey-panels/**", "pyproject.toml", "uv.lock"),
+        id="osprey-panels-standalone",
     ),
 )

@@ -56,7 +56,15 @@ CANONICAL_VERSION = re.compile(rf"^{_N}\.{_N}\.{_N}(?:(?:a|b|rc){_N})?(?:\.dev{_
 FINAL_VERSION = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
 
 #: Lanes every stream requires: (ci.yml job id, rendered name prefix).
-_COMMON_LANES = (("test", "Test Python"), ("lint", "Lint and Code Quality"))
+_COMMON_LANES = (
+    ("test", "Test Python"),
+    # Lint, the frontend, the package build and the plugin install.
+    ("checks", "Lint, Frontend, Package and Plugin Checks"),
+    # Each package's framework-free suite.
+    ("package-suites", "Package Suites"),
+    # The V1 contract, and every compatibility lane the package's data says applies.
+    ("compat", "Compatibility"),
+)
 
 
 @dataclass(frozen=True)
@@ -126,14 +134,7 @@ STREAMS: tuple[Stream, ...] = (
         tag_prefix="osprey-connectors-v",
         environment="pypi-connectors",
         changelog="packages/osprey-connectors/CHANGELOG.md",
-        required_lanes=(
-            *_COMMON_LANES,
-            ("package", "Package Build"),
-            ("connectors-standalone", "Connectors Standalone Tests"),
-            ("connectors-compat", "Connectors Compat"),
-            ("connectors-v1-contract", "Connectors V1 Contract Tests"),
-            ("framework-at-connectors-floor", "Framework at Connectors Floor Tests"),
-        ),
+        required_lanes=_COMMON_LANES,
         lean_forbidden=frozenset({*_AGENT_STACK, "osprey"}),
         lean_extras=(),
         typed=True,
@@ -157,15 +158,7 @@ STREAMS: tuple[Stream, ...] = (
         tag_prefix="osprey-facility-v",
         environment="pypi-facility",
         changelog="packages/osprey-facility/CHANGELOG.md",
-        required_lanes=(
-            *_COMMON_LANES,
-            ("package", "Package Build"),
-            ("osprey-facility-standalone", "Facility Standalone Tests"),
-            ("facility-compat", "Facility Compat"),
-            ("framework-at-facility-floor", "Framework at Facility Floor Tests"),
-            # HEAD facility runs at its own connectors floor in this lane.
-            ("framework-at-connectors-floor", "Framework at Connectors Floor Tests"),
-        ),
+        required_lanes=_COMMON_LANES,
         lean_forbidden=frozenset({*_AGENT_STACK, "osprey"}),
         lean_extras=("mml",),
         typed=False,

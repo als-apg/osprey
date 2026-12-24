@@ -234,7 +234,7 @@ CHECKS: tuple[Check, ...] = (
 
 LANES: tuple[Lane, ...] = (
     Lane(
-        "osprey-dt4acc",
+        "engine-packages",
         "installs the engine package and dt4acc-lib without the framework",
         (
             "packages/osprey-dt4acc/**",
@@ -243,5 +243,6 @@ LANES: tuple[Lane, ...] = (
             "pyproject.toml",
             "uv.lock",
         ),
+        id="osprey-dt4acc",
     ),
 )

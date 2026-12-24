@@ -1371,6 +1371,32 @@ def _check_tracked_ignored(_context: Context) -> int:
     return CLEAN
 
 
+#: The most test functions the tree may hold. A new test that proves something
+#: new replaces one the suite already proves; raising the number is a decision
+#: the pull request states.
+TEST_FUNCTION_CEILING = 68506
+
+#: Prints one line per test function of the tracked test modules.
+TEST_FUNCTIONS = ("git", "grep", "-hE", r"^[[:space:]]*(async )?def test_", "--", "*test_*.py")
+
+
+def _check_test_count(_context: Context) -> int:
+    status, out = kit.capture(TEST_FUNCTIONS)
+    if status != 0:
+        kit.say(f"test-count: {shlex.join(TEST_FUNCTIONS)} exited {status}")
+        return FAILED_EXIT
+    count = len(out.splitlines())
+    if count > TEST_FUNCTION_CEILING:
+        kit.say(f"test-count: {count} test functions, over the ceiling of {TEST_FUNCTION_CEILING}")
+        kit.say(
+            "test-count: remove a test the suite already proves, or raise TEST_FUNCTION_CEILING"
+        )
+        kit.say("test-count: in scripts/repo_checks.py and say why in the pull request")
+        return FAILED_EXIT
+    kit.say(f"test-count: {count} test functions, ceiling {TEST_FUNCTION_CEILING}")
+    return CLEAN
+
+
 #: Lists every tracked prose file, NUL-separated.
 TRACKED_DOCS = ("git", "ls-files", "-z", "--", "*.md", "*.rst")
 
@@ -1867,6 +1893,8 @@ CHECKS: tuple[Check, ...] = (
     ),
     # Implemented in Python: git lists what is both tracked and ignored.
     Check("tracked-ignored", "invariant", BOTH, (), builtin=_check_tracked_ignored),
+    # Implemented in Python: git counts the test functions against the stored ceiling.
+    Check("test-count", "invariant", BOTH, (), builtin=_check_test_count),
     Check(
         "gitleaks",
         "invariant",
@@ -2162,7 +2190,7 @@ CHECKS: tuple[Check, ...] = (
 )
 
 #: The CI jobs that call the check command; every other required job is a lane.
-CALLER_JOBS = ("test", "serial-suites", "lint", "docs", "package", "frontend-js")
+CALLER_JOBS = ("test", "serial-suites", "checks", "docs")
 
 #: The paths of the scan stack: a range that touches one needs the container lanes.
 SCAN_STACK = (
@@ -2232,7 +2260,7 @@ def _va(job: str, *tests: str) -> Lane:
 
 LANES: tuple[Lane, ...] = (
     Lane(
-        "dependency-floor",
+        "package-suites",
         "dependency floor",
         (
             "pyproject.toml",
@@ -2247,9 +2275,10 @@ LANES: tuple[Lane, ...] = (
             "tests/connectors/test_simulation_integration.py",
             "tests/utils/test_timeseries.py",
         ),
+        id="dependency-floor",
     ),
     Lane(
-        "framework-at-connectors-floor",
+        "compat",
         "installs the published connectors floor",
         (
             "src/osprey/**",
@@ -2263,9 +2292,10 @@ LANES: tuple[Lane, ...] = (
             "pyproject.toml",
             "uv.lock",
         ),
+        id="framework-at-connectors-floor",
     ),
     Lane(
-        "framework-at-facility-floor",
+        "compat",
         "installs the published facility floor",
         (
             "src/osprey/**",
@@ -2280,16 +2310,19 @@ LANES: tuple[Lane, ...] = (
             "pyproject.toml",
             "uv.lock",
         ),
+        id="framework-at-facility-floor",
     ),
     Lane(
-        "optimizer",
+        "package-suites",
         "search stack and redis",
         ("packages/osprey-optimizer/**", "tests/optimizer/**", "pyproject.toml", "uv.lock"),
+        id="optimizer",
     ),
     Lane(
-        "static-checks",
+        "presets",
         "builds a project",
         ("tests/integration/test_preset_static.py", "tests/integration/test_preset_build.py"),
+        id="static-checks",
     ),
     Lane(
         "visual-theming",
@@ -2310,7 +2343,7 @@ LANES: tuple[Lane, ...] = (
             "tests/interfaces/design_system/baselines/**",
         ),
     ),
-    Lane("build-boot-smoke", "matrix", ("tests/integration/test_build_boot.py",)),
+    Lane("presets", "matrix", ("tests/integration/test_build_boot.py",), id="build-boot-smoke"),
     Lane("e2e-tests", SPENDS, ("tests/e2e/**",), "E2E Tests"),
     Lane(
         "e2e-no-model",
@@ -2343,14 +2376,25 @@ LANES: tuple[Lane, ...] = (
         "containers",
         (
             "src/osprey/**",
+            "tests/e2e/test_single_pass_views.py",
+            "tests/fixtures/pyorbit_machine/**",
+            "packages/osprey-pyorbit/**",
+        ),
+        modules=("tests/e2e/test_single_pass_views.py",),
+    ),
+    Lane(
+        "engine-package-e2e",
+        "containers",
+        (
+            "src/osprey/**",
             "scripts/va/engine_package_check.sh",
             "tests/e2e/test_engine_package_lane.py",
-            "tests/e2e/test_single_pass_views.py",
             "tests/fixtures/pyorbit_machine/**",
             "packages/osprey-pyorbit/**",
             "tests/fixtures/dt4acc_machine/**",
             "packages/osprey-dt4acc/**",
         ),
+        modules=("tests/e2e/test_engine_package_lane.py",),
     ),
     *(
         _e2e(
@@ -2495,7 +2539,7 @@ LANES: tuple[Lane, ...] = (
         "test_ca_loop_exit.py",
         "test_instance_scenarios.py",
     ),
-    Lane("plugin-smoke", "plugin install", _PLUGIN_TREES),
+    Lane("checks", "plugin install", _PLUGIN_TREES, id="plugin-smoke"),
     Lane(
         "benchmarks",
         "on-demand benchmark",
