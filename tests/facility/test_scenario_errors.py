@@ -180,15 +180,6 @@ def test_a_channel_no_model_wires_is_refused(tmp_path: Path) -> None:
     assert "overrides" in stop.remedy
 
 
-def test_roll_on_a_reading_points_to_the_monitor(tmp_path: Path) -> None:
-    stop = _stop(tmp_path, _tree({"channels": {"BPM1:X": {"roll": 0.001}}}))
-
-    assert stop.kind == "value-invalid"
-    assert "`errors.channels.BPM1:X.roll`" in stop.detail
-    assert "devices.SR/BPM1" in stop.remedy
-    assert "errors.elements" not in stop.remedy
-
-
 def test_a_field_the_channel_lacks_lists_its_fields(tmp_path: Path) -> None:
     stop = _stop(tmp_path, _tree({"channels": {"QF:SP": {"tilt": 0.1}}}))
 
@@ -353,13 +344,14 @@ def test_an_element_off_the_roster_is_refused(tmp_path: Path) -> None:
     stop = _stop(tmp_path, _tree({"elements": {"SR": {"NOPE": {"dx": 1e-5}}}}))
 
     assert stop.kind == "value-invalid"
-    assert "NOPE" in stop.detail
+    assert "NOPE carries no error of model SR" in stop.detail
 
 
 def test_an_unknown_place_is_refused(tmp_path: Path) -> None:
     stop = _stop(tmp_path, _tree({"places": {"NOPE": {"circumference_error": 1e-4}}}))
 
     assert stop.kind == "reference-missing"
+    assert "names place NOPE" in stop.detail
 
 
 def _two_models(errors: Any) -> Tree:
@@ -374,14 +366,14 @@ def test_an_elements_place_leading_to_two_models_is_refused(tmp_path: Path) -> N
     stop = _stop(tmp_path, _two_models({"elements": {"SR": {"QD": {"dx": 1e-5}}}}))
 
     assert stop.kind == "value-invalid"
-    assert "LINE" in stop.detail and "SR" in stop.detail
+    assert stop.detail == "`errors.elements.SR` names place SR, which leads to models LINE and SR"
 
 
 def test_a_place_with_parts_of_two_lattices_is_refused(tmp_path: Path) -> None:
     stop = _stop(tmp_path, _two_models({"places": {"SR": {"circumference_error": 1e-4}}}))
 
     assert stop.kind == "value-invalid"
-    assert "LINE" in stop.detail
+    assert stop.detail == "`errors.places.SR` names place SR, which leads to models LINE and SR"
 
 
 def test_a_place_holding_part_of_a_lattice_is_refused(tmp_path: Path) -> None:

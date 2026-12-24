@@ -89,7 +89,13 @@ def test_the_waveform_block_types_the_channel_the_family_wrote(spear3: Path) -> 
         "waveform",
         [3],
     )
-    assert "on" in channel or "endpoint_of" in channel
+    # The export's three TUNE devices share the channel; the import adds the device it is on.
+    assert channel["endpoint_of"] == [
+        "StorageRing/stune",
+        "StorageRing/xtune",
+        "StorageRing/ytune",
+    ]
+    assert channel["on"] == {"device": "StorageRing/MeasTune"}
 
 
 def test_the_waveform_block_wires_one_record_to_the_whole_output(spear3: Path) -> None:
@@ -182,7 +188,7 @@ def test_the_built_measured_tune_starts_from_a_waveform_of_its_shape(built: Buil
     (record,) = [r for r in wired_channels(built.wiring) if r["address"] == "MeasTune"]
 
     assert record["default"] == [0.0, 0.0, 0.0]
-    assert values.coerce(record["default"], "waveform", None, [3]) is not None
+    assert values.coerce(record["default"], "waveform", None, [3]) == [0.0, 0.0, 0.0]
 
 
 async def test_the_in_process_simulator_serves_measured_tune_as_the_deck_s_tunes(

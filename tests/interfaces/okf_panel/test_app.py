@@ -853,9 +853,7 @@ def test_asset_misnamed_text_file_is_refused(asset_bundle):
 def test_asset_pdf_is_refused(asset_bundle):
     data = b"%PDF-1.4\n%secret pdf body\n%%EOF\n"
     _put(asset_bundle / "devices" / "a.pdf", data)
-    resp = _asset(asset_bundle, "a.pdf")
-    _assert_refused(resp, resp.json()["error"], data)
-    assert resp.json()["error"] in {"not_an_image", "disallowed_type"}
+    _assert_refused(_asset(asset_bundle, "a.pdf"), "not_an_image", data)
 
 
 def test_asset_disallowed_image_type(asset_bundle):

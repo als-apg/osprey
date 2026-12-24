@@ -32,7 +32,7 @@ from fastapi.responses import JSONResponse
 from osprey.interfaces.common_middleware import (
     HTTP_MUTATION_POSTURE,
     HTTP_MUTATION_SURFACE,
-    OWNER_STATE_KEY,
+    admin_owner,
 )
 from osprey.interfaces.live_switches import SERVICE_NAME, STORE_ROOT_ENV, SWITCHES_ROUTE
 from osprey.interfaces.live_switches.store import (
@@ -45,7 +45,6 @@ from osprey.interfaces.live_switches.store import (
     read_record,
     saved_detail,
 )
-from osprey.settings_changes.store import ADMINS_ENV, admins_from
 from osprey.utils.owner_header import owner_from_header
 
 __all__ = ["AUDIT_SUBJECT_EXPIRY", "AUDIT_SUBJECT_MOVE", "create_app"]
@@ -171,17 +170,6 @@ def create_app(*, env: Mapping[str, str] | None = None, secure: bool = True) -> 
     root = Path(stated) if stated else None
     timers = _Timers(root) if root is not None else None
 
-    def the_owner(request: Request) -> str:
-        owner = owner_from_header(getattr(request.state, OWNER_STATE_KEY, None))
-        if owner is None:
-            raise HTTPException(
-                status_code=403, detail="the terminal named no admin; nothing was changed"
-            )
-        admins = admins_from(environment)
-        if environment.get(ADMINS_ENV, "").strip() and owner not in admins:
-            raise HTTPException(status_code=403, detail="only an admin moves a live switch")
-        return owner
-
     def the_root() -> Path:
         if root is None or not root.is_dir():
             raise HTTPException(status_code=503, detail=NOT_SET_UP)
@@ -221,7 +209,9 @@ def create_app(*, env: Mapping[str, str] | None = None, secure: bool = True) -> 
         """
         from osprey.audit.envelope import DECISION_ALLOWED, DECISION_REFUSED
 
-        owner = the_owner(request)
+        owner = admin_owner(
+            request, environment, untouched="changed", refused="only an admin moves a live switch"
+        )
         store = the_root()
         directory = own_dir(store, owner)
         try:

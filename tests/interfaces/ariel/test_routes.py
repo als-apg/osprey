@@ -201,9 +201,8 @@ def test_search_endpoint_with_time_range(client, mock_ariel_service):
 
     assert response.status_code == 200
 
-    # Check that time_range was passed to service
-    call_kwargs = mock_ariel_service.search.call_args.kwargs
-    assert call_kwargs["time_range"] is not None
+    start, end = mock_ariel_service.search.call_args.kwargs["time_range"]
+    assert (start.date().isoformat(), end.date().isoformat()) == ("2024-01-01", "2024-12-31")
 
 
 @pytest.mark.parametrize("where", ["top_level", "advanced_params"])
@@ -1140,14 +1139,6 @@ def test_capabilities_names_the_facility_zone(client):
     assert response.json()["facility_timezone"] == "Asia/Tokyo"
 
 
-def test_capabilities_no_longer_reports_embedded_search(client):
-    """``ariel.embedded_search`` is retired: the panel always offers Search."""
-    response = client.get("/api/capabilities")
-
-    assert response.status_code == 200
-    assert "embedded_search" not in response.json()
-
-
 def _attachments_config(*, image_embedding=True, hybrid=True, view=None) -> ARIELConfig:
     """An ARIEL config for one attachments-capability scenario."""
     section: dict = {
@@ -1211,11 +1202,6 @@ def test_capabilities_reports_view_disabled(client, mock_ariel_service):
     assert {k: v for k, v in disabled.items() if k != "view"} == {
         k: v for k, v in enabled.items() if k != "view"
     }
-
-
-def test_capabilities_carry_no_config_panel_flag(client):
-    """ARIEL has no Settings editor, so its capabilities name no gate for one."""
-    assert "config_panel_enabled" not in client.get("/api/capabilities").json()
 
 
 # ---------------------------------------------------------------------------

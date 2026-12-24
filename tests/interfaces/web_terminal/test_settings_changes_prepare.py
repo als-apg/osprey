@@ -879,16 +879,13 @@ def _agent_containers(containers: dict[str, dict[str, Any]]) -> dict[str, dict[s
 class TestForgeVariables:
     def test_only_the_forge_holders_are_named_its_variables(self, forge_deployment):
         containers = _containers(forge_deployment)
+        agents = _agent_containers(containers)
+        assert any(name.startswith("web-terminals/web-") for name in agents)
+        assert any(name.startswith("dispatch-worker") for name in agents)
         named = {name: _named(c) for name, c in containers.items() if _named(c)}
         assert set(named) == set(_FORGE_HOLDERS)
         for name, prefix in _FORGE_HOLDERS.items():
             assert all(variable.startswith(prefix) for variable in named[name]), named[name]
-
-    def test_no_terminal_or_agent_container_carries_a_forge_variable(self, forge_deployment):
-        agents = _agent_containers(_containers(forge_deployment))
-        assert any(name.startswith("web-terminals/web-") for name in agents)
-        assert any(name.startswith("dispatch-worker") for name in agents)
-        assert {name: _named(c) for name, c in agents.items() if _named(c)} == {}
 
     def test_no_web_terminal_is_handed_the_deployment_env_file(self, forge_deployment):
         """The deployment's own ``.env`` holds both forges' tokens."""
@@ -897,7 +894,11 @@ class TestForgeVariables:
             for name, c in _agent_containers(_containers(forge_deployment)).items()
             if name.startswith("web-terminals/")
         }
-        handed = {name: _env_files(c) & {".env", "./.env"} for name, c in terminals.items()}
+        assert terminals
+        handed = {
+            name: {f for f in _env_files(c) if Path(f).name == ".env"}
+            for name, c in terminals.items()
+        }
         assert {name: files for name, files in handed.items() if files} == {}
 
     def test_no_dispatch_worker_is_handed_the_deployment_env_file(self, forge_deployment):

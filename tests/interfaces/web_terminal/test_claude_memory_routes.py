@@ -190,6 +190,7 @@ class TestAdd:
         item = _add(client, "a note", {AUDIT_SUBJECT_HEADER: OIDC_SUBJECT})
         assert item["writer"] == LOGIN
         assert OIDC_SUBJECT not in json.dumps(_items(client))
+        assert LOGIN in _sidecar(client)
         assert OIDC_SUBJECT not in _sidecar(client)
         assert OIDC_SUBJECT not in _notebook(client)
 
@@ -342,7 +343,8 @@ class TestAudit:
 
     def test_the_note_text_is_never_in_the_audit_line(self, client, audit):
         _add(client, "secret words")
-        assert "secret" not in json.dumps(_note_lines(audit))
+        (line,) = _note_lines(audit)
+        assert "secret" not in json.dumps(line)
 
     def test_the_audit_line_names_the_account_never_a_raw_subject_as_writer(self, client, audit):
         _add(client, "a note", {AUDIT_SUBJECT_HEADER: OIDC_SUBJECT, AUDIT_ACCOUNT_HEADER: "ops"})

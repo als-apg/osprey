@@ -132,13 +132,18 @@ def test_a_table_is_an_inline_curve_reaching_past_its_ends_and_the_band(
     assert list(mat[:, 1] / scale) == pytest.approx([-2.5, 0.0, 1.0, 2.5, 7.0])
 
 
-def test_a_table_that_is_not_monotone_has_no_model(tmp_path: Path) -> None:
+def test_a_table_that_is_not_monotone_has_no_model(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     tree = measured_tree()
     _wiring(tree, "SR", "QD:SP")["calibration"] = {
         "curve": {"table": {"grid": [0.0, 10.0, 20.0], "values": [0.0, 1.0, 0.5]}},
         "inverse": {"table": {"grid": [0.0, 0.5, 1.0], "values": [0.0, 20.0, 10.0]}},
     }
     assert _model(tmp_path, tree, "SR", "SR_QD") is None
+    assert "view pyaml: SR leaves out 1 setpoint pyAML has no magnet model for: QD:SP" in (
+        capsys.readouterr().err
+    )
 
 
 def test_a_curve_per_slice_leaves_the_setpoint_out_with_a_note(

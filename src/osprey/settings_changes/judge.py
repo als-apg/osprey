@@ -69,7 +69,13 @@ from osprey.settings_changes.handles import (
     FileKind,
     handle_of,
 )
-from osprey.settings_registry import CHANGE_MARKS, Scope, SettingsRegistry, ValueType
+from osprey.settings_registry import (
+    CHANGE_MARKS,
+    Scope,
+    SettingsRegistry,
+    ValueType,
+    path_segments,
+)
 
 __all__ = [
     "LIMITS_MODE",
@@ -356,10 +362,6 @@ def conflict_key(line: Any, sender: str) -> tuple[str, str]:
 # The per-login rules the build shares
 
 
-def _segments(dotted: str) -> tuple[str, ...]:
-    return tuple(dotted.split("."))
-
-
 def person_choice_registry_fault(reg: SettingsRegistry, dotted: str, value: Any) -> Refusal | None:
     """The registry's refusal of a person's own setting ``dotted: value``, if any.
 
@@ -367,9 +369,9 @@ def person_choice_registry_fault(reg: SettingsRegistry, dotted: str, value: Any)
     scope is not one login is refused as not per login; a per-login setting is
     only ``approval.tools.<tool>`` set to one of :data:`PERSON_CHOICES`.
     """
-    segments = _segments(dotted)
+    segments = path_segments(dotted)
     for key, fault in SAFETY_FAULTS.items():
-        if segments[: len(_segments(key))] == _segments(key):
+        if segments[: len(path_segments(key))] == path_segments(key):
             return _refuse(fault, dotted=dotted, key=key, safety=True)
     scope = reg.scope_of_path(segments)
     if scope is not Scope.LOGIN:
@@ -401,7 +403,7 @@ def person_choice_render_fault(
     approval off; nor an action no server of the access level serves.
     ``served`` is asked only when the other two pass.
     """
-    tool = _segments(dotted)[len(_APPROVAL_TOOLS)]
+    tool = path_segments(dotted)[len(_APPROVAL_TOOLS)]
     if tool in governed:
         return _refuse(Fault.FOLLOWS_WRITE_SWITCH, dotted=dotted, tool=tool)
     if not approval_on:
@@ -454,7 +456,7 @@ def _retired(dotted: str, value: Any) -> bool:
     from osprey_connectors.errors import BuildProfileError
 
     nested: Any = _jsonable(value)
-    for segment in reversed(_segments(dotted)):
+    for segment in reversed(path_segments(dotted)):
         nested = {segment: nested}
     try:
         refuse_retired_spellings({"config": nested}, "a change line")
@@ -475,7 +477,7 @@ def key_type(reg: SettingsRegistry, dotted: str) -> tuple[str | None, tuple]:
     row = reg.key_row(dotted)
     if row is not None:
         return (None if row.type is None else row.type.value), row.values
-    parent = reg.keys.get(".".join(_segments(dotted)[:-1]))
+    parent = reg.keys.get(".".join(path_segments(dotted)[:-1]))
     if parent is not None and isinstance(parent.item, Mapping):
         kind = parent.item.get("type")
         values = parent.item.get("values") or ()
@@ -539,12 +541,14 @@ def _forbidden(line: Any) -> Refusal | None:
         if kind is LIMITS and (set(name) & _BULK_CHARACTERS):
             return _refuse(Fault.BULK_LIMITS, target=handle)
         return None
-    segments = _segments(handle)
+    segments = path_segments(handle)
     if handle == _LIMITS_BLOCK:
         return _refuse(Fault.BULK_LIMITS, target=handle)
     if segments[-2:] == _LIMITS_ENABLED_LEAF and line.new is False:
         return _refuse(Fault.LIMITS_OFF, dotted=handle)
-    if segments[: len(_segments(_SETTINGS_EDITING_CHOICE))] == _segments(_SETTINGS_EDITING_CHOICE):
+    if segments[: len(path_segments(_SETTINGS_EDITING_CHOICE))] == path_segments(
+        _SETTINGS_EDITING_CHOICE
+    ):
         return _refuse(Fault.SETTINGS_EDITING_UNASKED, dotted=handle, key=_SETTINGS_EDITING_CHOICE)
     return None
 

@@ -10,15 +10,23 @@ from __future__ import annotations
 
 import asyncio
 import io
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from fastapi.testclient import TestClient
 
 from osprey.interfaces.ariel.api import routes
 from osprey.interfaces.ariel.api.attachment_response import attachment_response
+from osprey.services.ariel_search.attachments import artifacts, attachment_id_for
+from osprey.services.ariel_search.config import ARIELConfig
 from tests._scoped_stdlib import no_child_process
-from tests.interfaces.ariel._attachments import ATT_ID, jpeg_bytes, viewable_row
+from tests.interfaces.ariel._attachments import (
+    ATT_ID,
+    PNG_URL,
+    attachment_entry,
+    jpeg_bytes,
+    viewable_row,
+)
 from tests.interfaces.ariel._routes_app import routes_app
 
 CSP = "sandbox; default-src 'none'"
@@ -43,6 +51,7 @@ def service():
     svc.repository = AsyncMock()
     svc.repository.get_attachment_original = AsyncMock(return_value=None)
     svc.repository.get_rendition = AsyncMock(return_value=None)
+    svc.config = ARIELConfig.from_dict({"database": {"uri": "postgresql://localhost:5432/test"}})
     return svc
 
 
@@ -268,31 +277,35 @@ class TestRenditionRoute:
 # ---------------------------------------------------------------------------
 
 
+#: A stored picture, the entry that carries it and the id the two derive.
+PICTURE = {"url": PNG_URL, "filename": "beam.png"}
+PICTURE_ENTRY = attachment_entry([PICTURE])
+PICTURE_ID = attachment_id_for("e-att", PICTURE)
+PICTURE_ROW = viewable_row(attachment_id=PICTURE_ID, entry_id="e-att")
+
+
 class TestWorkspaceArtifactRoute:
     def test_viewable_picture_is_copied_using_the_shared_helper(
         self, client, service, monkeypatch
     ) -> None:
-        row = viewable_row()
-        entry = {"entry_id": "e-1"}
-        summary = {"attachment_id": ATT_ID, "filename": "beam.png"}
-        copied = {"artifact_id": "artifact-1", "created": True, "attachment_id": ATT_ID}
+        copied = {"artifact_id": "artifact-1", "created": True, "attachment_id": PICTURE_ID}
+        saves = []
 
-        async def picture_for_artifact(actual_service, actual_id):
-            assert actual_service is service
-            assert actual_id == ATT_ID
-            return row, entry, summary
+        def save(row, entry, summary, **_scope):
+            saves.append((row, entry, summary["attachment_id"]))
+            return copied
 
-        monkeypatch.setattr(routes, "_picture_for_workspace_artifact", picture_for_artifact)
-        from osprey.services.ariel_search.attachments import artifacts
+        monkeypatch.setattr(artifacts, "save_viewable_picture_as_artifact", save)
+        service.repository.get_rendition.return_value = PICTURE_ROW
+        service.repository.get_entry.return_value = PICTURE_ENTRY
 
-        monkeypatch.setattr(
-            artifacts, "save_viewable_picture_as_artifact", lambda *args, **kwargs: copied
-        )
-
-        response = client.post(f"/api/attachments/{ATT_ID}/artifact")
+        response = client.post(f"/api/attachments/{PICTURE_ID}/artifact")
 
         assert response.status_code == 200
         assert response.json() == copied
+        assert saves == [(PICTURE_ROW, PICTURE_ENTRY, PICTURE_ID)]
+        service.repository.get_rendition.assert_awaited_once_with(PICTURE_ID)
+        service.repository.get_entry.assert_awaited_once_with("e-att")
 
     @pytest.fixture
     def saved(self, tmp_path, monkeypatch):
@@ -395,16 +408,27 @@ class TestWorkspaceArtifactRoute:
         assert response.json()["detail"] == "picture not available"
         service.repository.get_rendition.assert_not_called()
 
-    def test_unavailable_picture_is_404(self, client, monkeypatch) -> None:
-        async def unavailable(*_args):
-            raise routes.HTTPException(status_code=404, detail="picture not available")
+    @pytest.mark.parametrize(
+        ("row", "entry"),
+        [
+            (None, PICTURE_ENTRY),
+            ({**PICTURE_ROW, "copy_status": "pending"}, PICTURE_ENTRY),
+            (PICTURE_ROW, None),
+            (PICTURE_ROW, attachment_entry([])),
+        ],
+        ids=["no-row", "not-viewable", "no-entry", "entry-without-the-attachment"],
+    )
+    def test_unavailable_picture_is_404(self, client, service, monkeypatch, row, entry) -> None:
+        save = Mock(return_value={"artifact_id": "artifact-1"})
+        monkeypatch.setattr(artifacts, "save_viewable_picture_as_artifact", save)
+        service.repository.get_rendition.return_value = row
+        service.repository.get_entry.return_value = entry
 
-        monkeypatch.setattr(routes, "_picture_for_workspace_artifact", unavailable)
-
-        response = client.post(f"/api/attachments/{ATT_ID}/artifact")
+        response = client.post(f"/api/attachments/{PICTURE_ID}/artifact")
 
         assert response.status_code == 404
         assert response.json()["detail"] == "picture not available"
+        save.assert_not_called()
 
 
 # ---------------------------------------------------------------------------

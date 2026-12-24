@@ -928,11 +928,9 @@ def _kinds(document: dict[str, Any]) -> list[tuple[str, str]]:
     return [(stop.kind, stop.record_id) for stop in check_scenario_errors(document)]
 
 
-def test_with_nothing_declared_a_scenario_error_on_an_absent_engine_stops_as_today() -> None:
-    """No route bound: the scenario check's stop list is exactly today's, no engine-missing."""
-    today = _kinds(_scenario_document("no-such-engine"))
-
-    assert ("engine-missing", "M") not in today
+def test_with_nothing_declared_a_scenario_error_on_an_absent_engine_stops_nothing() -> None:
+    """No route bound: the scenario check skips the model and stops nothing."""
+    assert _kinds(_scenario_document("no-such-engine")) == []
 
 
 def test_while_a_route_is_bound_a_scenario_error_on_an_absent_engine_is_engine_missing() -> None:

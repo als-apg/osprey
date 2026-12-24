@@ -61,7 +61,7 @@ def parse_reply(reply: bytes) -> tuple[dict, bytes]:
     (length,) = struct.unpack(">I", rest[:4])
     body = rest[4:]
     assert len(body) == length
-    assert set(header) == HEADER_KEYS
+    assert set(header) - {"detail"} == HEADER_KEYS
     return header, body
 
 
@@ -86,6 +86,8 @@ def assert_rendition(header: dict, body: bytes, *, mime: str, mode: str | None =
 def assert_refused(reply: tuple[dict, bytes], reason: str) -> None:
     header, body = reply
     assert reason in CONTENT_SKIP_REASONS
+    # Only a failed decode names the exception behind it.
+    assert bool(header.pop("detail", None)) == (reason == "decoder_failed")
     assert header == {
         "ok": False,
         "format": None,

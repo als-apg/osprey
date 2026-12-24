@@ -327,6 +327,7 @@ async def test_ping_needs_a_provider_and_reports_one_without_a_block(tmp_path: P
         body = (await client.post("/ping", json={"provider": "nope"})).json()
     assert body["provider"] == "nope"
     assert body["status"] == "error"
+    assert body["message"] == "nope has no api.providers block"
 
 
 async def test_mcp_tags_tools_from_the_render_hook_contract(

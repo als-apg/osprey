@@ -158,7 +158,13 @@ class TestRefusals:
         path.write_bytes(b"address\nT\xe9MP\n")
         with pytest.raises(LayerSourceInvalid) as stop:
             import_list(path, tmp_path / "facility")
-        assert [error.kind for error in stop.value.errors] == ["source-invalid"]
+        (error,) = stop.value.errors
+        # Between the two stands the reason Python's decoder gives.
+        assert error.format_message().startswith(
+            "facility: source-invalid: path list.csv — is not UTF-8: "
+        )
+        assert error.format_message().endswith("; fix: save it as UTF-8")
+        assert not (tmp_path / "facility" / LAYER_DIR).exists()
 
     def test_every_refusal_is_reported(self, tmp_path: Path) -> None:
         lines = _refused(tmp_path, "address,role,device,place\nA,write,,\nB,,D,P\n")

@@ -178,6 +178,14 @@ jobs:
       timeout-minutes: 15
       run: uv run python scripts/check.py run readonly-warmups-py314
 
+    - name: Collect macOS crash reports
+      # The native stack behind a crashed xdist worker: the job log holds only its Python frames. Tests that
+      # abort a child on purpose leave reports here too.
+      if: always() && runner.os == 'macOS'
+      run: |
+        mkdir -p ci-diag/crash-reports
+        find "$HOME/Library/Logs/DiagnosticReports" -name '*.ips' -exec cp {} ci-diag/crash-reports/ \; || true
+
     - name: Summarise lane diagnostics
       if: always()
       # `python3`, not `uv run`: it still reports when the install failed.
