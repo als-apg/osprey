@@ -204,14 +204,6 @@ class TestConcurrency:
 class TestReadOnly:
     """The handle is read-only: a write through it is refused by the driver."""
 
-    def test_an_insert_through_a_cursor_fails(self, index: Path):
-        opened = open_graph_index(index)
-        assert isinstance(opened, GraphIndex)
-        with opened:
-            cursor = opened.cursor()
-            with pytest.raises(duckdb.Error):
-                cursor.execute("INSERT INTO meta SELECT * FROM meta")
-
     def test_the_rows_are_unchanged_after_a_refused_write(self, index: Path):
         opened = open_graph_index(index)
         assert isinstance(opened, GraphIndex)

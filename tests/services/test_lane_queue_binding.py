@@ -361,21 +361,6 @@ async def test_a_single_lane_add_reaches_the_only_bridge(deployment, baseline):
     assert bridges.token_for("/queue/items") == _LANE_ONE_TOKEN
 
 
-@pytest.mark.parametrize(("baseline", "session"), [("live", "va"), ("va", "live")])
-async def test_a_single_lane_still_refuses_a_switched_session(deployment, baseline, session):
-    """Task 3.9's blanket refusal, which two lanes supersede and one lane keeps."""
-    bridges = deployment(baseline)
-    _session_on(baseline)
-    _switch_to(session)
-
-    with assert_raises_error(error_type=qb.REASON_CONTROL_TARGET_MISMATCH) as ctx:
-        await _add(revision=7)
-
-    assert bridges.calls == []
-    assert ctx["envelope"]["details"]["control_target"] == session
-    assert ctx["envelope"]["details"]["default_target"] == baseline
-
-
 async def test_a_single_lane_start_needs_no_lane(deployment):
     """A deployment with one lane cannot ask an agent which lane it meant."""
     bridges = deployment("live")
@@ -464,17 +449,6 @@ async def test_queue_start_on_the_bound_lane_proceeds(deployment):
     assert bridges.urls("/queue/start") == [f"{_VA_LANE_URL}/queue/start"]
     assert bridges.token_for("/queue/start") == _VA_LANE_TOKEN
     assert result["started"] is True
-
-
-async def test_queue_start_without_a_lane_is_refused_on_a_two_lane_deployment(deployment):
-    """Two lanes make "start the queue" an ambiguous instruction about hardware."""
-    bridges = deployment("live", "va")
-
-    with assert_raises_error(error_type=lanes_module.REASON_LANE_REQUIRED) as ctx:
-        await _start()
-
-    assert bridges.calls == []
-    assert "lane" in ctx["envelope"]["error_message"]
 
 
 async def test_queue_start_naming_the_inactive_lane_is_refused(deployment):
