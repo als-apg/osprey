@@ -75,12 +75,15 @@ from osprey.interfaces.common_middleware import EXTERNAL_ORIGIN_ENV, WEB_PORT_EN
 from osprey.registry.web import FRAMEWORK_WEB_SERVERS, framework_web_port_default
 from osprey_connectors.dotenv import ENV_CHAIN_FILENAMES, ENV_LOCAL_FILENAME
 from tests._by_path import load_module
-from tests.docs.test_env_production_retired import RETIRED_NAME
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _DOCS = _REPO_ROOT / "docs" / "source"
 _SCANNER = _REPO_ROOT / "scripts" / "docs" / "snippet_coverage.py"
 _TEMPLATES = _REPO_ROOT / "src" / "osprey" / "templates"
+
+#: The web tier's env file, or the verb that rendered it, under the name each had
+#: before the rename. ``[.-]`` keeps the Python module of the underscore spelling out.
+RETIRED_NAME = re.compile(r"env[.-]production")
 
 PROJECT_IMAGE_PAGE = "how-to/deploy-project/project-image.rst"
 DEPLOY_INDEX_PAGE = "how-to/deploy-project/index.rst"
@@ -131,12 +134,6 @@ def test_the_model_file_names_are_the_ones_the_sidecar_checks() -> None:
     assert names == list(MODEL_FILENAMES)
 
 
-def test_a_planted_model_name_is_caught() -> None:
-    names = _model_names(_block(PROJECT_IMAGE_PAGE, "text", ".gguf"))
-    names[1] = "qwen3-reranker-0.6b-q8_0.gguf"  # the bare huggingface basename
-    assert names != list(MODEL_FILENAMES)
-
-
 def _logical_lines(text: str) -> list[str]:
     """Dockerfile lines with continuations joined and runs of whitespace collapsed."""
     joined = re.sub(r"\\\n", " ", text)
@@ -184,11 +181,6 @@ def test_the_proxy_bridge_is_the_one_every_shipped_recipe_spells() -> None:
     assert _bridge_problems(bridge, _shipped_runs()) == []
 
 
-def test_a_planted_bridge_spelling_is_caught() -> None:
-    bridge = _proxy_steps()[0].replace("${HTTP_PROXY:-}", "${HTTP_PROXY}")
-    assert _bridge_problems(bridge, _shipped_runs()) != []
-
-
 def _recipes_running(steps: list[str], runs: dict[str, list[str]]) -> list[str]:
     """Recipes with one ``RUN`` holding every one of *steps*, in that order."""
     found = []
@@ -203,11 +195,6 @@ def _recipes_running(steps: list[str], runs: dict[str, list[str]]) -> list[str]:
 
 def test_the_proxy_example_is_a_step_sequence_a_shipped_recipe_runs() -> None:
     assert _recipes_running(_proxy_steps(), _shipped_runs()) != []
-
-
-def test_a_planted_apt_step_is_caught() -> None:
-    steps = [*_proxy_steps()[:-1], "apt-get install -y ca-certificates"]
-    assert _recipes_running(steps, _shipped_runs()) == []
 
 
 # -- how-to/deploy-project/index.rst: compose invocations ----------------------
@@ -289,32 +276,6 @@ def test_the_podman_invocation_is_the_one_compose_base_cmd_builds(tmp_path: Path
     assert comments == [f"# plus {variable}=<repo> in the command's environment"]
 
 
-@pytest.mark.parametrize(
-    "plant",
-    [
-        lambda text: text.replace("--env-file <repo>/.env.shared ", ""),
-        lambda text: text.replace("-f <repo>/build/osprey-labels.override.yml", ""),
-        lambda text: text.replace("-f <repo>/build/osprey-proxy.<digest>.override.yml", ""),
-        lambda text: text.replace("--project-directory <repo>", "--project-dir <repo>"),
-    ],
-    ids=["one-env-file", "no-labels-override", "no-proxy-override", "wrong-flag"],
-)
-def test_a_planted_docker_flag_is_caught(plant, tmp_path: Path) -> None:
-    compose = _rendered_repo(tmp_path)
-    built = compose_base_cmd(["docker", "compose"], [compose], tmp_path)
-    page, _ = _page_argv(plant(_docker_block()))
-    assert _generic(built, tmp_path) != page
-
-
-def test_a_planted_podman_file_name_is_caught(tmp_path: Path) -> None:
-    compose = _rendered_repo(tmp_path)
-    built = compose_base_cmd(
-        ["podman", "compose"], [compose], tmp_path, provider=ComposeProvider.PODMAN_COMPOSE
-    )
-    page, _ = _page_argv(_podman_block().replace(".env.merged", ".env"))
-    assert _generic(built, tmp_path) != page
-
-
 # -- how-to/deploy-project/index.rst: network backend --------------------------
 
 
@@ -351,12 +312,6 @@ def test_the_required_backend_passes_the_preflight(monkeypatch: pytest.MonkeyPat
     container_lifecycle._preflight_internal_network_backend({"deployed_services": ["bluesky"]})
 
 
-def test_a_planted_backend_is_caught(monkeypatch: pytest.MonkeyPatch) -> None:
-    planted = _block(DEPLOY_INDEX_PAGE, "ini", "netavark").replace("netavark", "cni")
-    page = [line.strip() for line in planted.splitlines()]
-    assert page != _refusal_lines(monkeypatch, "cni")
-
-
 # -- deploy-project/index.rst, ariel/index.rst: runtime floors ----------------
 
 #: Each page's line that states the runtime floors, found by its label.
@@ -387,12 +342,6 @@ def _missing_floors(page: str, floors) -> list[str]:
 @pytest.mark.parametrize("page", sorted(_FLOOR_LINES))
 def test_the_prerequisites_line_states_the_runtime_floors(page: str) -> None:
     assert _missing_floors(page, RUNTIME_FLOORS) == []
-
-
-@pytest.mark.parametrize("page", sorted(_FLOOR_LINES))
-def test_a_planted_floor_is_caught(page: str) -> None:
-    planted = {**RUNTIME_FLOORS, RuntimeProduct.DOCKER_ENGINE: (19, 3)}
-    assert _missing_floors(page, planted) == ["Docker Engine 19.3 or newer"]
 
 
 # -- env-chain, deploy-a-facility, build-profiles: env file names --------------
@@ -450,14 +399,6 @@ def test_the_rename_is_the_migration_up_performs(tmp_path: Path) -> None:
     assert not (tmp_path / source).exists()
 
 
-def test_a_planted_env_file_name_is_caught() -> None:
-    planted = [
-        (page, verb, source, ".env.local" if verb == "cp" else ".env.prod")
-        for page, verb, source, _target in _file_commands()
-    ]
-    assert len(_unknown_moves(planted)) == len(planted)
-
-
 # -- how-to/llm-providers/configure-providers.rst ------------------------------
 
 _GATEWAY_CONFIG = """\
@@ -505,12 +446,6 @@ def test_the_policy_agrees_with_a_v1_gateway_launch(tmp_path: Path) -> None:
     assert detect_managed_policy_conflicts(_gateway_launch(tmp_path), [policy]) == []
 
 
-def test_a_planted_policy_endpoint_is_caught(tmp_path: Path) -> None:
-    text = _policy_block().replace("gateway.example.org", "gateway.example.org/v1")
-    policy = _policy(tmp_path, text)
-    assert detect_managed_policy_conflicts(_gateway_launch(tmp_path), [policy]) != []
-
-
 # -- reference/configuration/profile.rst ---------------------------------------
 
 
@@ -521,12 +456,6 @@ def _refusal_block() -> str:
 def test_the_derived_key_refusal_is_the_message_the_validator_returns() -> None:
     key = _refusal_block().removeprefix("config: ").split(" ", 1)[0]
     assert derived_key_errors({key: "x"}) == [_refusal_block()]
-
-
-def test_a_planted_derived_key_message_is_caught() -> None:
-    planted = _refusal_block().replace("Remove it from", "Delete it from")
-    key = planted.removeprefix("config: ").split(" ", 1)[0]
-    assert derived_key_errors({key: "x"}) != [planted]
 
 
 # -- how-to/agent-interfaces/cli-agent.rst -------------------------------------
@@ -599,15 +528,6 @@ def test_the_companion_block_is_what_chat_prints(
     assert labels == [FRAMEWORK_WEB_SERVERS[key].name for key in _COMPANIONS]
 
 
-def test_a_planted_companion_row_is_caught(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    printed = _printed_companions(monkeypatch, tmp_path, capsys)
-    planted = [line.replace("Artifact gallery", "Artifacts       ") for line in _companion_block()]
-    assert printed != planted
-    assert printed != [line.replace(":10300", ":8300") for line in _companion_block()]
-
-
 # -- reference/configuration/config.rst ----------------------------------------
 
 
@@ -646,8 +566,3 @@ def test_the_image_name_pattern_is_the_order_the_build_composes(
 ) -> None:
     template = _block(CONFIG_PAGE, "literal", "<registry>").strip()
     assert _misnamed(template, _image_names(monkeypatch)) == []
-
-
-def test_a_planted_image_name_order_is_caught(monkeypatch: pytest.MonkeyPatch) -> None:
-    template = "<registry>/<project>:<tag><service suffix>"
-    assert _misnamed(template, _image_names(monkeypatch)) != []

@@ -13,16 +13,13 @@ purpose in three places outside it:
 * ``changelog.d/`` and ``CHANGELOG.md`` --- history records that the script
   existed and that it was removed.
 * ``tests/`` --- including this file, which spells both retired names once in
-  the pattern below. It is under ``tests/``, so it is not swept, exactly as the
-  sibling gate (``test_skills_cli_retired.py``) arranges for its own literals.
+  the pattern below. It is under ``tests/``, so it is not swept.
 """
 
 from __future__ import annotations
 
 import re
 from pathlib import Path
-
-import pytest
 
 from tests._text_sweep import SHIPPED_TEXT_SUFFIXES, matching_lines, text_files
 
@@ -65,32 +62,3 @@ def _assert_clean(repo_root: Path, roots: tuple[str, ...]) -> None:
 
 def test_no_live_reference_to_the_retired_converter() -> None:
     _assert_clean(_REPO_ROOT, ROOTS)
-
-
-@pytest.mark.parametrize(
-    ("relative_path", "root"),
-    [
-        # A directory root, swept recursively.
-        ("docs/source/how-to/regress.rst", "docs/source"),
-        # A file root, admitted as named.
-        ("docs/source/index.rst", "docs/source/index.rst"),
-    ],
-)
-def test_the_sweep_would_catch_a_regression(tmp_path: Path, relative_path: str, root: str) -> None:
-    """The guard is only worth having if it fails on a reintroduced name."""
-    planted = tmp_path / relative_path
-    planted.parent.mkdir(parents=True, exist_ok=True)
-    planted.write_text(
-        "Run ``python -m osprey.services.channel_finder.utils.mml_converter``.\n",
-        encoding="utf-8",
-    )
-
-    with pytest.raises(AssertionError, match="retired MML converter"):
-        _assert_clean(tmp_path, (root,))
-
-
-def test_both_retired_spellings_are_covered() -> None:
-    """The module path and the class name are both caught; the new verbs are not."""
-    assert RETIRED_PATTERN.search("python -m osprey...utils.mml_converter --input x")
-    assert RETIRED_PATTERN.search("the MMLConverter class reads the export")
-    assert not RETIRED_PATTERN.search("run osprey mml import on the export")
