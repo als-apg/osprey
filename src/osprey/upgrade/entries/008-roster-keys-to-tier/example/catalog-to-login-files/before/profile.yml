@@ -1,0 +1,20 @@
+name: Example deployment
+config:
+  modules.web_terminals:
+    users:
+      - name: alice
+        access: [roster]
+    personas:
+      # One render per login file.
+      readonly:
+        build_profile: personas/readonly.yml
+      readwrite:
+        build_profile: tiers/readwrite.yml
+        project: example-readwrite
+        # The measurement archive.
+        extra_mounts:
+          - /opt/facility/data:/data:ro   # read only
+        image: registry.example.org/readwrite:1
+    # Logins everyone above may open.
+    shared:
+      - logbook

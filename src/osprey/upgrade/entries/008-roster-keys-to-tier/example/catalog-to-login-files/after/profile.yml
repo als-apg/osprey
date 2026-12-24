@@ -1,0 +1,9 @@
+name: Example deployment
+config:
+  modules.web_terminals:
+    users:
+      - name: alice
+        access: [roster]
+    # Logins everyone above may open.
+    shared:
+      - logbook

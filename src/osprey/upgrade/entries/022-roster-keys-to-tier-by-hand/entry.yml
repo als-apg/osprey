@@ -1,0 +1,12 @@
+row: deployment
+format: 22
+kind: guided
+refuse_from: "2026.12"
+files: ["profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
+note: >-
+  What `roster-keys-to-tier` leaves for a person: a roster key spelled as both
+  `persona` and `tier` with two values, and a field of the `personas` catalog
+  that has no clear place in a login file, such as `landing_group`, a setting
+  the login file already states otherwise, or an entry built from a file of
+  another name. The entry carries part of the breaking change "a profile that
+  still uses a retired spelling is refused".

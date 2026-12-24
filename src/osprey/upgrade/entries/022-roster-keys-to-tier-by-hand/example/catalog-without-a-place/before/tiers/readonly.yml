@@ -1,0 +1,2 @@
+name: Read-only
+image: registry.example.org/readonly:1

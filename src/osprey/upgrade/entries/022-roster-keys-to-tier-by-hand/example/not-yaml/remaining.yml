@@ -1,0 +1,1 @@
+- '`profile.yml` is not valid YAML and uses a retired roster key: repair it and write `tier` or `default_tier`.'
