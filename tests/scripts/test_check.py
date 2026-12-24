@@ -968,6 +968,34 @@ def test_a_cell_running_its_sibling_lanes_module_is_reported() -> None:
     }
 
 
+def live_va_problems(wf: dict[str, Any]) -> dict[str, str]:
+    """Each ``tests/va/e2e`` module not claimed by the live lane and named by exactly
+    one of its cells: the unit sweep skips these modules, so one no cell names runs nowhere."""
+    (lane,) = [lane for lane in check.LANES if lane.id == "va-live-e2e"]
+    cells = wf["jobs"][lane.job]["strategy"]["matrix"]["include"]
+    ran = [suite for cell in cells for suite in cell["suites"].split()]
+    on_disk = {p for p in check.repository_files() if fnmatch.fnmatch(p, "tests/va/e2e/test_*.py")}
+    return {
+        module: f"claimed {lane.scope.count(module)} times, run by {ran.count(module)} cells"
+        for module in sorted(on_disk | set(lane.scope) | set(ran))
+        if module not in on_disk or lane.scope.count(module) != 1 or ran.count(module) != 1
+    }
+
+
+def test_every_live_va_module_runs_in_exactly_one_cell() -> None:
+    assert live_va_problems(workflow()) == {}
+
+
+def test_a_live_va_module_no_cell_names_is_reported() -> None:
+    wf = workflow()
+    cells = wf["jobs"]["va-live-e2e"]["strategy"]["matrix"]["include"]
+    (cell,) = [c for c in cells if c["suites"].split() == ["tests/va/e2e/test_bluesky_lanes.py"]]
+    cells.remove(cell)
+    assert live_va_problems(wf) == {
+        "tests/va/e2e/test_bluesky_lanes.py": "claimed 1 times, run by 0 cells"
+    }
+
+
 #: Required jobs that are neither a caller nor a lane. The baseline push checks nothing, so
 #: no range should be told to run it; the gate needs it only so a failed push is not green.
 GATED_NON_LANES = ("visual-baselines-push",)
