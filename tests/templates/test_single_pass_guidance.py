@@ -1,6 +1,6 @@
 """A served single-pass model's questions go to its served channels.
 
-For every served model whose path does not close, the facts page lists the
+For every simulated model whose path does not close, the facts page lists the
 ``served_quantities`` record as a table: the quantity, the channel address and
 the s source of each entry, a BPM's ``bpm_phase_advance`` accepted as its phase
 and its absolute ``bpm_phase`` not. The main session's one line sends questions

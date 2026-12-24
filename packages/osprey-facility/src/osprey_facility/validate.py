@@ -184,6 +184,9 @@ _ROW: dict[str, int] = {kind: row for row, kinds in enumerate(_TABLE_ROWS) for k
 #: The seed keys that give a channel a value of its own, which a followed readback
 #: cannot keep: a write to its setpoint replaces the held value.
 _OWN_VALUE_KEYS = ("topoff", "topoff_lifetime", "linear", "pulse", "counts", "frame")
+#: The seed keys a wired channel may not state beside its start value: each gives
+#: the channel a value of its own, and a wired channel's value is its model's.
+_NOT_ON_WIRED = (*_OWN_VALUE_KEYS, "gate")
 #: The seed keys a ``frame`` stands in place of: each states the array a ``frame``
 #: computes. A ``pulse`` is not among them: it is refused on an integer waveform.
 _FRAME_REPLACES = ("start", START_FILE)
@@ -228,7 +231,7 @@ _MOTION = ("noise", "drift")
 _NOISE_TERMS = ("absolute", "relative")
 _RELATIVE = "relative"
 _RELATIVE_NOMINAL = (
-    "a relative `noise` is taken of the seed's `start`, which this seed does not state"
+    "a relative `noise` is taken of the behaviour's `start`, which this behaviour does not state"
 )
 
 
@@ -1493,7 +1496,7 @@ def check_records(
 
     Runs only on a file whose references resolve. The stops are
     ``pair-invalid``, ``value-invalid``, ``limit-invalid`` and ``behaviour-invalid``
-    (all but the nominal band, which needs the computed operating point), and
+    (all but the start-value band, which needs the computed one), and
     ``relation-invalid`` for a relation claim whose shape breaks a rule.
     A further address of a wiring record (under ``also``) states no record
     fact (:data:`osprey_facility.RECORD_FACTS`): the record's holds under each
@@ -1541,7 +1544,7 @@ def check_commands(document: Mapping[str, Any]) -> list[FacilityBuildError]:
     takes its record's ``timeout_s``, ``start_window_s`` and ``idle``;
     :func:`check_records` stops one that states any of them.
 
-    A status whose seed states ``responds`` is an unwired bool, enum, int or
+    A status whose behaviour states ``responds`` is an unwired bool, enum, int or
     string channel that states ``idle`` and no value of its own;
     ``responds.to`` names, by its record's address, a command paired with that
     status; ``for_s`` is a finite number > 0; ``value`` is typed by the
@@ -1549,8 +1552,8 @@ def check_commands(document: Mapping[str, Any]) -> list[FacilityBuildError]:
     labels. These stop with ``behaviour-invalid`` for what the seed sits beside or
     names and ``value-invalid`` for a type or a number.
 
-    A channel whose seed states ``momentary`` is an unwired bool, enum, int or
-    float command whose seed states no ``responds`` and no value of its own
+    A channel whose behaviour states ``momentary`` is an unwired bool, enum, int or
+    float command whose behaviour states no ``responds`` and no value of its own
     beside ``start``; ``for_s`` is a finite number > 0. These stop with
     ``behaviour-invalid`` for what the seed sits on or beside and ``value-invalid``
     for a type or a number.
@@ -2172,7 +2175,7 @@ class _Records:
             yield stop(
                 "behaviour-invalid",
                 f"`responds` on a channel model {models} wires",
-                f"remove `responds`; model `{models}` serves {address}",
+                "remove `responds`; the model gives the channel its value",
             )
         elif value_type == "float" or is_waveform(value_type):
             yield stop(
@@ -2251,7 +2254,7 @@ class _Records:
             yield stop(
                 "behaviour-invalid",
                 f"`momentary` on a channel model {models} wires",
-                f"remove `momentary`; model `{models}` serves {address}",
+                "remove `momentary`; the model gives the channel its value",
             )
         elif not command:
             yield stop(
@@ -2483,6 +2486,18 @@ class _Records:
         if not isinstance(seed, dict):
             return
         files = self._seed_files(channel)
+        wired = self.index.wired.get(address)
+        refused = [key for key in _NOT_ON_WIRED if key in seed] if wired else []
+        for key in refused:
+            yield self._error(
+                "behaviour-invalid",
+                "channel",
+                address,
+                files,
+                f"a `{key}` on a channel model {', '.join(sorted(wired or ()))} wires",
+                f"remove `{key}`; the model gives the channel its value",
+            )
+        seed = {key: value for key, value in seed.items() if key not in refused}
         value_type = self._type(address)
         role = channel.get("role")
         if value_type != "float":
@@ -2567,7 +2582,7 @@ class _Records:
     def _noise_record(
         self, address: str, seed: Mapping[str, Any], files: list[str]
     ) -> Iterator[FacilityBuildError]:
-        """A seed's ``noise`` states one term; a relative one needs the seed's ``start``."""
+        """A behaviour's ``noise`` states one term; a relative one needs a start value."""
         stated = [term for term in _NOISE_TERMS if term in seed["noise"]]
         if len(stated) != 1:
             yield self._error(
@@ -2579,14 +2594,16 @@ class _Records:
                 "write `noise: {absolute: <sigma>}` or `noise: {relative: <fraction>}`",
             )
             return
-        if stated == [_RELATIVE] and not _numeric(seed.get("start")):
+        # A wired channel's start value is its engine's: the compute stage reads it.
+        wired = address in self.index.wired
+        if stated == [_RELATIVE] and not wired and not _numeric(seed.get("start")):
             yield self._error(
                 "behaviour-invalid",
                 "channel",
                 address,
                 files,
                 _RELATIVE_NOMINAL,
-                "state `absolute`, or give the seed a `start`",
+                "state `absolute`, or give the behaviour a `start`",
             )
 
     def _nominal(
@@ -2600,7 +2617,7 @@ class _Records:
                 address,
                 files,
                 f"a `start` on a channel model {', '.join(sorted(wired))} wires",
-                "remove `start`; the operating point comes from the deck",
+                "remove `start`; the start value comes from the engine",
             )
             return
         yield from self._value("channel", address, files, "start", address, nominal)
@@ -2638,7 +2655,7 @@ class _Records:
             yield stop(
                 "behaviour-invalid",
                 f"a `start_file` on a channel model {', '.join(sorted(wired))} wires",
-                "remove `start_file`; the operating point comes from the deck",
+                "remove `start_file`; the start value comes from the engine",
             )
             return
         if self.facility_dir is None or address in self.broken:
@@ -2842,7 +2859,7 @@ class _Records:
             yield stop(
                 "behaviour-invalid",
                 f"a `stream` on a channel model {', '.join(sorted(wired))} wires",
-                "remove `stream`; the model serves the channel",
+                "remove `stream`; the model gives the channel its value",
             )
             return
         if "pulse" in seed:
@@ -2903,14 +2920,6 @@ class _Records:
                 "remove `counts`, or make the channel an int",
             )
             return
-        wired = self.index.wired.get(address)
-        if wired:
-            yield stop(
-                "behaviour-invalid",
-                f"a `counts` on a channel model {', '.join(sorted(wired))} wires",
-                "remove `counts`; the model serves the channel",
-            )
-            return
         if channel.get("role") == "setpoint":
             yield stop(
                 "behaviour-invalid",
@@ -2932,8 +2941,8 @@ class _Records:
         if not isinstance(counted_seed, dict) or not isinstance(counted_seed.get("stream"), dict):
             yield stop(
                 "behaviour-invalid",
-                f"`counts` names {source}, whose seed states no `stream`",
-                "name in `counts` a waveform channel whose seed states `stream`",
+                f"`counts` names {source}, whose behaviour states no `stream`",
+                "name in `counts` a waveform channel whose behaviour states `stream`",
             )
 
     def _frame(
@@ -2960,14 +2969,6 @@ class _Records:
                 "remove `frame`, or make the channel a waveform",
             )
             return
-        wired = self.index.wired.get(address)
-        if wired:
-            yield stop(
-                "behaviour-invalid",
-                f"a `frame` on a channel model {', '.join(sorted(wired))} wires",
-                "remove `frame`; the model serves the channel",
-            )
-            return
         if channel.get("role") == "setpoint":
             yield stop(
                 "behaviour-invalid",
@@ -2986,7 +2987,7 @@ class _Records:
         if not isinstance(seed.get("stream"), dict):
             yield stop(
                 "behaviour-invalid",
-                "`frame` on a channel whose seed states no `stream`",
+                "`frame` on a channel whose behaviour states no `stream`",
                 "state `stream` beside `frame`; a frame is computed at each post",
             )
             return
@@ -3138,17 +3139,6 @@ class _Records:
         self, address: str, seed: Mapping[str, Any], files: list[str]
     ) -> Iterator[FacilityBuildError]:
         """A ``topoff`` decays and refills an unwired float channel; it holds its level."""
-        wired = self.index.wired.get(address)
-        if wired:
-            yield self._error(
-                "behaviour-invalid",
-                "channel",
-                address,
-                files,
-                f"a `topoff` on a channel model {', '.join(sorted(wired))} wires",
-                "remove `topoff`; the model computes the channel's value",
-            )
-            return
         value_type = self._type(address)
         if value_type != "float":
             yield self._error(
@@ -3197,14 +3187,14 @@ class _Records:
             seed = channel.get("simulation")
             if isinstance(seed, dict) and isinstance(seed.get("topoff"), dict):
                 return
-            problem = f"`topoff_lifetime.of` {source} has no `topoff` seed"
+            problem = f"`topoff_lifetime.of` {source} has no `topoff` behaviour"
         yield self._error(
             "behaviour-invalid",
             "channel",
             address,
             files,
             problem,
-            "name in `topoff_lifetime.of` a channel whose seed carries `topoff`",
+            "name in `topoff_lifetime.of` a channel whose behaviour states `topoff`",
         )
 
     def _gate(
@@ -3591,9 +3581,9 @@ class _Records:
                 "channel",
                 address,
                 files,
-                "a relative `tolerance` is taken of the setpoint's seed `start`, which it does "
+                "a relative `tolerance` is taken of the setpoint's `start`, which it does "
                 "not state",
-                "state `absolute`, or give the setpoint a seed `start`",
+                "state `absolute`, or give the setpoint's behaviour a `start`",
             )
             return
         yield from self._seed_inside_tolerance(address, pair, str(unit), files)
@@ -3601,7 +3591,11 @@ class _Records:
     def _seed_inside_tolerance(
         self, setpoint: str, readback: str, unit: str, files: list[str]
     ) -> Iterator[FacilityBuildError]:
-        """The readback's declared motion stays inside its setpoint's tolerance."""
+        """The readback's declared motion stays inside its setpoint's tolerance.
+
+        A wired readback's relative noise is left to the compute stage, which
+        holds the start value its engine gives.
+        """
         from osprey_connectors.simulation.envelope import motion_envelope
 
         channel = self.index.channels[setpoint]
@@ -3620,7 +3614,7 @@ class _Records:
             sorted({*files, *self._seed_files(readback_channel)}),
             f"the simulated readback {readback} moves up to {envelope:g} {unit}, more than "
             f"{setpoint} settles within ({bound:g} {unit})",
-            "lower the seed's `noise`/`drift`, or widen `tolerance`",
+            "lower the behaviour's `noise`/`drift`, or widen `tolerance`",
         )
 
     # --- wiring --------------------------------------------------------------------
@@ -4044,7 +4038,7 @@ class _Records:
                 name,
                 files,
                 f"`archiver` steps {channel}, {refused[channel]}",
-                f"remove the `archiver` entry for {channel}; its history is the seed's",
+                f"remove the `archiver` entry for {channel}; its history is its behaviour's",
             )
 
     def _still(
@@ -4241,14 +4235,15 @@ class _Records:
             return
         seed = self.index.channels[address].get("simulation")
         nominal = seed.get("start") if isinstance(seed, dict) else None
-        if stated == [_RELATIVE] and not _numeric(nominal):
+        wired = address in self.index.wired
+        if stated == [_RELATIVE] and not wired and not _numeric(nominal):
             yield self._error(
                 "behaviour-invalid",
                 "scenario",
                 name,
                 files,
                 f"`{slot}`: {_RELATIVE_NOMINAL}",
-                "state `absolute`, or give the seed a `start`",
+                "state `absolute`, or give the behaviour a `start`",
             )
 
     def _override(
@@ -4940,9 +4935,10 @@ def tolerance_warnings(
         for address, channel in sorted(channels.items())
         if (bound := tolerance_bound(channel)) is not None
     }
+    starts = {address: records.engine_start(address) for address in channels}
     lines: list[str] = []
     for name in sorted(scenarios):
-        envelopes = active_envelopes(seeds, scenarios, [name])
+        envelopes = active_envelopes(seeds, scenarios, [name], starts)
         for setpoint, bound in toleranced.items():
             channel = channels[setpoint]
             readback = str(channel.get("pair", setpoint))
@@ -5061,7 +5057,7 @@ def record_writable(record: Mapping[str, Any], role: str, value_type: str) -> bo
 
 
 def tolerance_bound(channel: Mapping[str, Any]) -> float | None:
-    """A setpoint's tolerance in its unit at its operating point.
+    """A setpoint's tolerance in its unit at its start value.
 
     Args:
         channel: A setpoint channel record.

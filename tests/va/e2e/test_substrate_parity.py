@@ -301,7 +301,7 @@ class View:
 
     @property
     def status(self) -> list[str]:
-        """Every served physics model's status address."""
+        """Every simulated model's status address."""
         return list(self.reader.status_addresses().values())
 
     @property

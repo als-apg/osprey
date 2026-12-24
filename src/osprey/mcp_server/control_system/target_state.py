@@ -199,7 +199,7 @@ from osprey_connectors.workspace import resolve_shared_data_root
 logger = logging.getLogger("osprey.mcp_server.control_system.target_state")
 
 #: The control-target names. ``live`` is the real machine, ``va`` the virtual
-#: accelerator, ``standin`` the live stand-in soft IOC; every one of them is
+#: accelerator, ``standin`` the stand-in soft IOC; every one of them is
 #: always present in the record's ``targets`` mapping so a reader can describe a
 #: target it is *not* on without a second lookup. Restated here rather than
 #: imported from :mod:`osprey_connectors.types` for the same reason the path

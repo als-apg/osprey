@@ -512,7 +512,7 @@ def _va_baseline_deployment() -> dict[str, Any]:
 
 
 def _standin_deployment() -> dict[str, Any]:
-    """An EPICS deployment running the live stand-in beside its own machine.
+    """An EPICS deployment running the stand-in beside its own machine.
 
     ``standin`` is a connector type of its own, so its block is where the
     stand-in's posture is written and it never answers for ``live``.
@@ -586,7 +586,7 @@ class TestTargetLimitsPosture:
         assert posture.key(ENABLED_LEAF) == "control_system.limits_checking.enabled"
 
     # ------------------------------------------------------------------
-    # A deployment running the live stand-in
+    # A deployment running the stand-in
     # ------------------------------------------------------------------
 
     def test_standin_reads_its_own_connector_block(self) -> None:

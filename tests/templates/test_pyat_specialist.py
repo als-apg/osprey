@@ -466,4 +466,4 @@ def test_a_hand_enabled_agent_with_no_served_deck_is_left_out_with_one_line(
 ) -> None:
     assert not (texture_only.project / AGENT).exists()
     lines = [line for line in texture_only.warnings if "pyat-specialist" in line]
-    assert lines == ["Agent 'pyat-specialist' is left out: it needs a served model with a deck"]
+    assert lines == ["Agent 'pyat-specialist' is left out: it needs a simulated model with a deck"]

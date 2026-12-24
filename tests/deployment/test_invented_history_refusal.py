@@ -117,7 +117,7 @@ def test_every_other_deploy_proceeds_untouched(config):
 # The message names the machine it refused
 #
 # The pairing covers every type with no recorded past, so a deployment
-# baselined on the live stand-in reaches this refusal too — and the operator
+# baselined on the stand-in reaches this refusal too — and the operator
 # reading it has no virtual accelerator to go looking for. A message naming one
 # would send them to a `control_system:` section that says something else.
 # ---------------------------------------------------------------------------

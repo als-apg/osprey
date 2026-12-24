@@ -5,7 +5,7 @@ Verifies that:
   ``python`` server dependency.
 - resolve_agents() enables pyat-specialist by default when the python server is
   resolved and the render serves a deck-bearing model, disables it when the
-  python server is disabled or no served model has a deck, and honors a config
+  python server is disabled or no simulated model has a deck, and honors a config
   override.
 - The agent template renders the exact tools/disallowedTools/maxTurns frontmatter
   and the distinctive body behaviors, and produces no output when disabled.
@@ -176,7 +176,9 @@ class TestPyatSpecialistAgentResolved:
             )
         assert _get_agent(agents)["enabled"] is False
         lines = [r.getMessage() for r in caplog.records if "pyat-specialist" in r.getMessage()]
-        assert lines == ["Agent 'pyat-specialist' is left out: it needs a served model with a deck"]
+        assert lines == [
+            "Agent 'pyat-specialist' is left out: it needs a simulated model with a deck"
+        ]
 
     def test_a_hand_enable_with_a_served_deck_says_nothing(self, caplog):
         ctx = _base_ctx()

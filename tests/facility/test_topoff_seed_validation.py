@@ -148,8 +148,8 @@ def test_a_topoff_on_a_non_float_channel(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("of", "seeds", "why"),
     [
-        ("DCCT:OTHER", {}, "DCCT:OTHER has no `topoff` seed"),
-        ("DCCT:OTHER", {"DCCT:OTHER": {"start": 1.0}}, "DCCT:OTHER has no `topoff` seed"),
+        ("DCCT:OTHER", {}, "DCCT:OTHER has no `topoff` behaviour"),
+        ("DCCT:OTHER", {"DCCT:OTHER": {"start": 1.0}}, "DCCT:OTHER has no `topoff` behaviour"),
         ("DCCT:NOWHERE", {}, "DCCT:NOWHERE is no channel"),
     ],
     ids=["unseeded", "no-topoff", "unknown"],

@@ -13,8 +13,8 @@ import yaml
 
 from osprey_connectors.simulation.engines import wired_channels
 from osprey_facility.pairing import (
+    FOLLOWED_BEHAVIOUR,
     FOLLOWED_DEFAULT,
-    FOLLOWED_SEED,
     NOT_FOLLOWED,
     derive_pairs,
     follow_totals,
@@ -164,7 +164,7 @@ def test_each_pair_says_whether_the_simulation_follows_it_and_why() -> None:
     }
     assert follow_totals(pair_follows(channels)) == {
         FOLLOWED_DEFAULT: 1,
-        FOLLOWED_SEED: 0,
+        FOLLOWED_BEHAVIOUR: 0,
         NOT_FOLLOWED: 3,
     }
 
@@ -175,14 +175,14 @@ def test_each_pair_says_whether_the_simulation_follows_it_and_why() -> None:
         pytest.param(
             {"follows": "none"},
             NOT_FOLLOWED,
-            "the readback's seed follows none",
+            "the readback's behaviour follows none",
             {},
             id="none-stops-the-pair",
         ),
         pytest.param(
             {"follows": "SP", "noise": {"absolute": 0.1}},
-            FOLLOWED_SEED,
-            "the readback's seed follows this setpoint",
+            FOLLOWED_BEHAVIOUR,
+            "the readback's behaviour follows this setpoint",
             {"RB": "SP"},
             id="its-setpoint-makes-it-followed",
         ),
@@ -213,15 +213,17 @@ def _index_follow(setpoint: dict[str, Any]) -> Any:
 
 def test_a_seed_follows_a_labelled_setpoint_of_other_labels_by_index() -> None:
     follow, simulated = _index_follow({"value_type": "bool", "options": ["Clear", "Set"]})
-    assert (follow.follow, follow.copy) == (FOLLOWED_SEED, "index")
+    assert (follow.follow, follow.copy) == (FOLLOWED_BEHAVIOUR, "index")
     assert follow.labels == [["Clear", "Off"], ["Set", "On"]]
-    assert follow.why == "the readback's seed follows this setpoint; the state is copied by index"
+    assert (
+        follow.why == "the readback's behaviour follows this setpoint; the state is copied by index"
+    )
     assert simulated == {"STS": "CMD"}
 
 
 def test_a_seed_follows_a_number_setpoint_by_index() -> None:
     follow, simulated = _index_follow({"value_type": "float"})
-    assert (follow.follow, follow.copy) == (FOLLOWED_SEED, "index")
+    assert (follow.follow, follow.copy) == (FOLLOWED_BEHAVIOUR, "index")
     assert follow.labels == [[0, "Off"], [1, "On"]]
     assert simulated == {"STS": "CMD"}
 

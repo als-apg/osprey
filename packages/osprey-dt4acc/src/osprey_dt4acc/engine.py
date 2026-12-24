@@ -9,7 +9,7 @@ wiring as a :class:`~osprey_dt4acc.model.Dt4accModel`, :func:`undefined`
 says when its ring has no closed orbit, and :func:`error_text` reports a
 failed build in one line. :func:`error_variables` declares each element
 wired with a strength setpoint displaceable by ``dx`` and ``dy``
-(:mod:`osprey_dt4acc.faults`). :func:`response_matrix` steps every wired kick,
+(:mod:`osprey_dt4acc.errors`). :func:`response_matrix` steps every wired kick,
 on a corrector or inside a magnet, and reads the closed orbit at every wired
 monitor (:mod:`osprey_dt4acc.response`).
 
@@ -36,7 +36,7 @@ from osprey_dt4acc.deck import (
     locate,
     model_id,
 )
-from osprey_dt4acc.faults import ErrorSlot, displaced, error_variables, split_active
+from osprey_dt4acc.errors import ErrorSlot, displaced, error_variables, split_active
 from osprey_dt4acc.library import ENGINE
 from osprey_dt4acc.model import (
     Dt4accModel,

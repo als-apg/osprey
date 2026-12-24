@@ -1,10 +1,10 @@
 """The pyAML view: which models get one, what it references and how pyAML loads it.
 
-A served model that names a deck and has a measurement file gets
+A simulated model that names a deck and has a measurement file gets
 ``data/pyaml/<model>/configuration.yaml``; a periodic one also gets the design
 simulator's lattice beside it as ``lattice.json``, the engine's copy of its deck
 with the correctors' kicks as polynomials, and a ``single_pass`` one has no
-design simulator. Every other served model is named
+design simulator. Every other simulated model is named
 in a note on stderr.
 """
 
@@ -182,7 +182,7 @@ def test_a_render_with_no_measured_model_does_not_carry_the_view(tmp_path: Path)
 
 def test_a_render_serving_no_deck_model_does_not_carry_the_view(tmp_path: Path) -> None:
     wanted, reason = pyaml_view_wanted(view_inputs(tmp_path, measured_tree(), served=[]))
-    assert (wanted, reason) == (False, "no served model names a deck")
+    assert (wanted, reason) == (False, "no simulated model names a deck")
 
 
 def test_the_profile_mirror_may_not_carry_a_pyaml_view(tmp_path: Path) -> None:

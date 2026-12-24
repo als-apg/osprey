@@ -1,4 +1,4 @@
-"""A served physics model's status, read from a connector.
+"""A simulated model's status, read from a connector.
 
 :func:`model_status` answers from the composite a connector serves in process.
 :func:`read_model_status` reads a model's status channel through any
@@ -70,12 +70,12 @@ def is_error(status: str) -> bool:
 
 
 def model_status(connector: object, model: str) -> str:
-    """A served physics model's status: ``ok`` or its engine's error text.
+    """A simulated model's status: ``ok`` or its engine's error text.
 
     Args:
         connector: A connected control system connector serving a composite
             in process.
-        model: The name of a served physics model.
+        model: The name of a simulated model.
 
     Returns:
         ``ok`` while the model's engine serves it, ``no_deck`` for a model
@@ -83,7 +83,7 @@ def model_status(connector: object, model: str) -> str:
         capped by the composite.
 
     Raises:
-        ValueError: ``model`` is not a served physics model, the message naming
+        ValueError: ``model`` is not a simulated model, the message naming
             the served ones; or the connector serves no composite in process.
     """
     composite: object = getattr(connector, _COMPOSITE_ATTRIBUTE, None)
@@ -93,7 +93,7 @@ def model_status(connector: object, model: str) -> str:
 
 
 async def read_model_status(connector: object, address: str) -> str:
-    """A served physics model's status, read from its status channel.
+    """A simulated model's status, read from its status channel.
 
     Args:
         connector: A connected control system connector.

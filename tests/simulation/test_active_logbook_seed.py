@@ -351,7 +351,7 @@ def test_a_deployment_that_never_chose_starts_in_the_configured_default_set(tmp_
     active = activate_default_scenarios(config, project)
 
     assert active == ("nominal", "rf-thermal")
-    assert "anchor=" in _state_file(project).read_text()
+    assert "applied_at=" in _state_file(project).read_text()
     config = yaml.safe_load((project / "config.yml").read_text())
     ids = {entry["entry_id"] for entry in active_logbook_entries(config, project)}
     assert {"DEMO-001", "DEMO-026", "DEMO-027", "DEMO-028"} <= ids

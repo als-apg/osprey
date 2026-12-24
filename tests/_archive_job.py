@@ -154,8 +154,10 @@ def base_seed_archive(config: dict[str, Any], project_dir: Path | str) -> Archiv
     """
     from osprey.deployment import container_lifecycle
 
-    _addresses, names, anchor_s = container_lifecycle._archive_seed_state(config, Path(project_dir))
-    return archive_job.open_archive(Path(project_dir), names, anchor_s)
+    _addresses, names, applied_at_s = container_lifecycle._archive_seed_state(
+        config, Path(project_dir)
+    )
+    return archive_job.open_archive(Path(project_dir), names, applied_at_s)
 
 
 def seeded_session_artifacts(
@@ -224,7 +226,9 @@ def deploy_archive_jobs_in_process(
         monkeypatch.setattr(
             archive_job,
             "open_archive",
-            lambda project_dir, names, anchor_s: nullcontext(SimpleNamespace(addresses=channels)),
+            lambda project_dir, names, applied_at_s: nullcontext(
+                SimpleNamespace(addresses=channels)
+            ),
         )
     handed: list[RecordedArchiveJob] = []
 

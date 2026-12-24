@@ -46,7 +46,7 @@ TARGETS_META = {
         "probe_channel": "VA:BeamCurrent",
     },
     "standin": {
-        "label": "Live stand-in",
+        "label": "Stand-in",
         "endpoint": "localhost:5084",
         "probe_channel": "STANDIN:BeamCurrent",
     },
@@ -313,7 +313,7 @@ class TestSelectedRole:
             "selected_role": "writes",
         },
         "standin": {
-            "label": "Live stand-in",
+            "label": "Stand-in",
             "endpoint": "localhost:5084",
             "selected_role": "read_only",
         },

@@ -161,16 +161,16 @@ def test_a_start_value_suppresses_seed_missing(tmp_path: Path) -> None:
         pytest.param(
             "SRC",
             12.0,
-            "facility: behaviour-invalid: channel SRC — nominal 12 lies above `max_value` 10; "
-            "fix: move the operating point inside [min_value, max_value], or widen the limits "
+            "facility: behaviour-invalid: channel SRC — start value 12 lies above `max_value` 10; "
+            "fix: move the start value inside [min_value, max_value], or widen the limits "
             "record",
             id="above",
         ),
         pytest.param(
             "STORED",
             1.5,
-            "facility: behaviour-invalid: channel STORED — nominal 1.5 lies below `min_value` 5; "
-            "fix: move the operating point inside [min_value, max_value], or widen the limits "
+            "facility: behaviour-invalid: channel STORED — start value 1.5 lies below `min_value` 5; "
+            "fix: move the start value inside [min_value, max_value], or widen the limits "
             "record",
             id="below",
         ),
@@ -188,8 +188,8 @@ def test_start_value_absent_starts_at_zero_and_zero_outside_band_stops(tmp_path:
     tree = _tree()
     del _wired(tree, "STORED")["engine"]["start"]
     assert _lines(_run(tmp_path, tree)) == [
-        "facility: behaviour-invalid: channel STORED — nominal 0 lies below `min_value` 5; "
-        "fix: move the operating point inside [min_value, max_value], or widen the limits record"
+        "facility: behaviour-invalid: channel STORED — start value 0 lies below `min_value` 5; "
+        "fix: move the start value inside [min_value, max_value], or widen the limits record"
     ]
 
 
@@ -220,7 +220,7 @@ def test_topoff_seed_on_a_wired_channel_stops(tmp_path: Path) -> None:
     tree["simulation/behaviours.yaml"] = {"STORED:RD": copy.deepcopy(TOPOFF)}
     assert _lines(_run(tmp_path, tree, later=())) == [
         f"facility: behaviour-invalid: channel STORED:RD — a `topoff` on a channel model {MODEL} "
-        "wires; fix: remove `topoff`; the model computes the channel's value"
+        "wires; fix: remove `topoff`; the model gives the channel its value"
     ]
 
 
@@ -236,7 +236,7 @@ def test_nominal_on_a_wired_channel_keeps_its_stop(tmp_path: Path) -> None:
     tree["simulation/behaviours.yaml"] = {"SRC": {"start": 1.0}}
     assert _lines(_run(tmp_path, tree, later=())) == [
         f"facility: behaviour-invalid: channel SRC — a `start` on a channel model {MODEL} wires; "
-        "fix: remove `start`; the operating point comes from the deck"
+        "fix: remove `start`; the start value comes from the engine"
     ]
 
 

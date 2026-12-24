@@ -1,7 +1,7 @@
 """SC7 acceptance: default-config-check for a scaffolded Demo.
 
 A freshly scaffolded Demo project must:
-  1. Start on the live stand-in (the preset declares
+  1. Start on the stand-in (the preset declares
      ``virtual_accelerator.standin``, so a second copy of the soft IOC is
      deployed as the deployment's own third control target and is the baseline
      a session sits on — a machine that behaves like hardware and moves

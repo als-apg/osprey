@@ -1,4 +1,4 @@
-"""The model solver: a served model's response, solved on the engine image.
+"""The model solver: a simulated model's response, solved on the engine image.
 
 A deployment that declares its own engine packages (``simulation/engines.yaml``)
 has those engines installed in the virtual accelerator's image and nowhere

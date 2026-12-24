@@ -1643,7 +1643,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 import yaml
 from osprey.deployment.container_lifecycle import project_archive_job
-from osprey.simulation.apply import persisted_scenario_anchor
+from osprey.simulation.apply import persisted_apply_time
 from osprey.simulation.session_artifacts import (
     PLOT_DIV_ID,
     payloads_from_report,
@@ -1652,7 +1652,7 @@ from osprey.simulation.session_artifacts import (
 
 project, scenario, channel, stepped = Path(sys.argv[1]), sys.argv[2], sys.argv[3], float(sys.argv[4])
 config = yaml.safe_load((project / "build" / "config.yml").read_text(encoding="utf-8"))
-anchor = persisted_scenario_anchor(config, project)
+anchor = persisted_apply_time(config, project)
 if anchor is None:
     raise SystemExit("FATAL: the scenario state records no anchor")
 job = project_archive_job(project, config)

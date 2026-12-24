@@ -1,8 +1,8 @@
 """Channels over EPICS Channel Access.
 
 libca reads its settings once, when a process first uses it, and shares one set of
-connections among all that use it there. So a process has one :class:`CaNetwork`, and
-a second one is refused: no channel ever moves to another machine under its reader.
+connections among all that use it there. So a process has one network, and a second one
+is refused: no channel ever moves to another machine under its reader.
 
 aioca ties a connection to the event loop that made it. One loop, on a thread of its
 own, makes them all, so they outlast the loops of the callers.
@@ -31,18 +31,18 @@ import threading
 from collections.abc import AsyncIterator, Callable, Coroutine
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
-from typing import Annotated, ClassVar, Never, Protocol, TypeVar, cast
+from typing import ClassVar, Never, Protocol, TypeVar, cast
 
 import aioca
 from epicscorelibs.ca import cadef
-from pydantic import AfterValidator, Field
 from typing_extensions import override
 
 from osprey_connectors.v2.channels import Array, Channels, Details, Range, Reading, Update
-from osprey_connectors.v2.record import FrozenTuple, Record
+from osprey_connectors.v2.epics import EpicsNetwork, check_name
 from osprey_connectors.v2.service import Unavailable
+from osprey_connectors.v2.updates import Updates
 
-__all__ = ["CaNetwork", "ChannelAccess"]
+__all__ = ["ChannelAccess"]
 
 _T = TypeVar("_T")
 
@@ -88,37 +88,13 @@ class _Said(Protocol):
     status: int
 
 
-def _address(text: str) -> str:
-    _, colon, port = text.partition(":")
-    if colon and not 0 < int(port) < 65536:
-        raise ValueError(f"{port} is no port")
-    return text
-
-
-class CaNetwork(Record):
-    """Where a process looks for its channels: at these addresses and nowhere else.
-
-    An address is a host, with ``:port`` when that is not 5064. With ``tcp`` each is a
-    name server, reached over TCP, which passes an SSH tunnel; otherwise each is sent
-    the UDP search.
-    """
-
-    addresses: Annotated[
-        FrozenTuple[
-            Annotated[str, Field(pattern=r"^[^\s:]+(:[0-9]{1,5})?$"), AfterValidator(_address)]
-        ],
-        Field(min_length=1),
-    ]
-    tcp: bool = False
-
-
 class _Client:
     """The one Channel Access client of a process: its settings, its loop and its thread."""
 
     _lock: ClassVar[threading.Lock] = threading.Lock()
     _only: ClassVar[_Client | None] = None
 
-    def __init__(self, network: CaNetwork) -> None:
+    def __init__(self, network: EpicsNetwork) -> None:
         self.network = network
         self._pid = os.getpid()
         addresses = " ".join(network.addresses)
@@ -135,7 +111,7 @@ class _Client:
         atexit.register(self._stop)
 
     @classmethod
-    def of(cls, network: CaNetwork) -> _Client:
+    def of(cls, network: EpicsNetwork) -> _Client:
         with cls._lock:
             if cls._only is None:
                 cls._only = cls(network)
@@ -204,75 +180,6 @@ class _Subscription(aioca.Subscription):  # type: ignore[misc, no-any-unimported
         super().close(exc_info)
 
 
-class _Updates(AsyncIterator[Update]):
-    """The updates of one channel: filled on the client's loop, read on the caller's.
-
-    It holds one loss and one reading that followed it, so it stays small.
-    """
-
-    def __init__(self, client: _Client, channel: str) -> None:
-        self._caller = asyncio.get_running_loop()
-        self._filled = asyncio.Event()
-        self._lock = threading.Lock()
-        self._loss: Unavailable | None = None
-        self._reading: Reading | None = None
-        self._skipped = 0
-        self._ended = False
-        self._closed = False
-        self._following = asyncio.run_coroutine_threadsafe(self._follow(channel), client.loop())
-
-    async def _follow(self, channel: str) -> None:
-        """Subscribe anew after each loss: the channel may come back as another type."""
-        try:
-            while True:
-                subscription = _Subscription(channel, await _count(channel), self._put)
-                try:
-                    refused = await subscription.over
-                finally:
-                    subscription.close()
-                if refused:
-                    break
-                self._put(Unavailable(reason="the connection was lost"))
-        except _REFUSALS as e:
-            refused = Unavailable(reason=str(e))
-        self._put(refused, ended=True)
-
-    def close(self) -> None:
-        with self._lock:
-            self._closed = True
-        self._following.cancel()
-
-    def _put(self, now: Reading | Unavailable, *, ended: bool = False) -> None:
-        with self._lock:
-            if self._closed:  # and the caller's loop may be closed too
-                return
-            self._skipped += self._reading is not None
-            self._reading = None
-            if isinstance(now, Reading):
-                self._reading = now
-            else:
-                self._loss = now
-            self._ended = ended
-            self._caller.call_soon_threadsafe(self._filled.set)
-
-    @override
-    async def __anext__(self) -> Update:
-        while True:
-            with self._lock:
-                now = self._loss or self._reading
-                if now is not None:
-                    if self._loss is not None:
-                        self._loss = None
-                    else:
-                        self._reading = None
-                    skipped, self._skipped = self._skipped, 0
-                    return Update(now=now, skipped=skipped)
-                if self._ended:
-                    raise StopAsyncIteration
-                self._filled.clear()
-            await self._filled.wait()
-
-
 class ChannelAccess(Channels):
     """Read EPICS channels over Channel Access.
 
@@ -283,7 +190,7 @@ class ChannelAccess(Channels):
             it uses Channel Access.
     """
 
-    def __init__(self, network: CaNetwork) -> None:
+    def __init__(self, network: EpicsNetwork) -> None:
         self._client = _Client.of(network)
 
     @override
@@ -308,17 +215,19 @@ class ChannelAccess(Channels):
     @override
     @asynccontextmanager
     async def watch(self, channel: str) -> AsyncIterator[AsyncIterator[Update]]:
-        _check(channel)
-        updates = _Updates(self._client, channel)
+        check_name(channel)
+        updates = Updates()
+        following = asyncio.run_coroutine_threadsafe(_follow(channel, updates), self._client.loop())
         try:
             yield updates
         finally:
             updates.close()
+            following.cancel()
 
     async def _ask(
         self, channel: str, ask: Callable[[], _Work[_T]], deadline: float
     ) -> _T | Unavailable:
-        _check(channel)
+        check_name(channel)
         client = self._client.loop()
         connected = False
 
@@ -340,9 +249,21 @@ class ChannelAccess(Channels):
             return Unavailable(reason=f"no {what} within {deadline:g} s")
 
 
-def _check(channel: str) -> None:
-    if not channel or "\0" in channel:
-        raise ValueError(f"{channel!r} is not a channel's name")
+async def _follow(channel: str, updates: Updates) -> None:
+    """Subscribe anew after each loss: the channel may come back as another type."""
+    try:
+        while True:
+            subscription = _Subscription(channel, await _count(channel), updates.put)
+            try:
+                refused = await subscription.over
+            finally:
+                subscription.close()
+            if refused:
+                break
+            updates.put(Unavailable(reason="the connection was lost"))
+    except _REFUSALS as e:
+        refused = Unavailable(reason=str(e))
+    updates.put(refused, ended=True)
 
 
 async def _count(channel: str) -> int:

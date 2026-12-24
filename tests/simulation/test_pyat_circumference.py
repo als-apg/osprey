@@ -20,7 +20,7 @@ import pytest
 
 from osprey.facility.views.simulator import simulator_wiring
 from osprey.simulation.engines import pyat as engine
-from osprey.simulation.engines.pyat_faults import (
+from osprey.simulation.engines.pyat_errors import (
     CIRCUMFERENCE_ERROR,
     LATTICE_SCOPE,
     MAX_CIRCUMFERENCE_ERROR_M,

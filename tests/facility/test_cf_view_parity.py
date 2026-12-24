@@ -942,7 +942,7 @@ def test_the_view_is_registered_under_channel_finder(name: str) -> None:
         records=FacilityRecords({"channels": []}),
         rendered_config={},
         facility_dir=Path("."),
-        served=[],
+        simulated=[],
     )
     assert view.written_when(inputs) == (False, "channel_finder.pipeline_mode")
 

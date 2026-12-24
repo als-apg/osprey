@@ -60,12 +60,13 @@ from collections import defaultdict
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 from osprey_facility import TEXTURE, source_tree, wiring_addresses
 from osprey_facility.errors import FacilityBuildError, FacilityBuildWarning, exact_number
 from osprey_facility.pairing import simulated_pairs
 from osprey_facility.provenance import add_defaults, set_place_from
+from osprey_facility.records import FacilityRecords
 from osprey_facility.relations import (
     ACCEPTED,
     claim_keys,
@@ -77,7 +78,7 @@ from osprey_facility.scenarios import (
     check_scenario_attachments,
     check_scenario_events,
 )
-from osprey_facility.served import CONFIG_SOURCE, SIMULATION_MODELS_KEY
+from osprey_facility.simulated_models import CONFIG_SOURCE, SIMULATION_MODELS_KEY
 from osprey_facility.sources import AUTHORED
 from osprey_facility.validate import (
     Validated,
@@ -97,11 +98,14 @@ from osprey_facility.wiring_records import (
     record_channels,
 )
 
+if TYPE_CHECKING:  # pragma: no cover - typing only
+    from osprey_connectors.simulation.records import BehaviourRecord
+
 __all__ = [
     "TEXTURE",
     "check_compute",
     "check_model_inputs",
-    "check_served_inputs",
+    "check_simulated_inputs",
     "compute_ordinals",
     "resolve_groups",
 ]
@@ -392,7 +396,7 @@ def check_model_inputs(document: Mapping[str, Any]) -> list[FacilityBuildError]:
     an engine without ``take_inputs``, or one whose ``describe_input`` raises
     ``ValueError`` on the input (``engine-invalid``, carrying its text). The
     engine is asked only about inputs no other check stopped. Whether the
-    producer is served is a render's question (``check_served_inputs``).
+    producer is served is a render's question (``check_simulated_inputs``).
 
     Args:
         document: The combined document.
@@ -525,10 +529,10 @@ def _input_cycles(
     return errors
 
 
-def check_served_inputs(
+def check_simulated_inputs(
     document: Mapping[str, Any], served: Sequence[str]
 ) -> list[FacilityBuildError]:
-    """Check that every served model's inputs come from served models.
+    """Check that every simulated model's inputs come from simulated models.
 
     A render serves the models its ``simulation.models`` names; a served
     consumer whose input's producer is not served would read nothing.
@@ -555,7 +559,7 @@ def check_served_inputs(
                     [CONFIG_SOURCE, *stating_files(model, None, _MODELS_FILE)],
                     f"serve model {producer} in `{SIMULATION_MODELS_KEY}`, or drop the input",
                     record_kind="model",
-                    detail=f"input `{address}` is model {producer}'s, which is not served",
+                    detail=f"input `{address}` is model {producer}'s, which is not simulated",
                 )
                 for producer in unserved
             )
@@ -1059,8 +1063,10 @@ def _nominal_band(run: _Run) -> None:
 
     channels = {c["id"]: c for c in run.document.get("channels", [])}
     defaults: dict[str, tuple[Any, dict[str, Any]]] = {}
+    wired: set[str] = set()
     for model in run.document.get("models", []):
         for record in model.get("wiring", []):
+            wired.update(wiring_addresses(record))
             for _side, _position, entry in channel_entries(record):
                 if "default" in entry:
                     defaults[entry["address"]] = (entry["default"], record)
@@ -1117,6 +1123,10 @@ def _nominal_band(run: _Run) -> None:
                 )
             )
 
+    records = FacilityRecords(run.document)
+    starts = {address: records.engine_start(address) for address in wired}
+    _relative_noise(run, channels, starts, setpoint_of)
+
     for address, limit in limit_records(run.document).items():
         span = record_range(limit)
         if span is None or "linear" in seed(address):
@@ -1135,7 +1145,7 @@ def _nominal_band(run: _Run) -> None:
                 "channel",
                 address,
                 sorted({*files, _LIMITS_FILE}),
-                f"limits band [{low:g}, {high:g}] excludes 0 and the channel has no seed",
+                f"limits band [{low:g}, {high:g}] excludes 0 and the channel has no start value",
                 f"add a `start` for it in {source_tree.display_path(source_tree.path('behaviours'))}",
             )
             continue
@@ -1150,8 +1160,74 @@ def _nominal_band(run: _Run) -> None:
             "channel",
             address,
             sorted({*files, _LIMITS_FILE}),
-            f"{derived(address) or 'nominal'} {exact_number(value)} lies {'below' if value < low else 'above'} {side} {exact_number(bound)}",
-            "move the operating point inside [min_value, max_value], or widen the limits record",
+            f"{derived(address) or 'start value'} {exact_number(value)} lies {'below' if value < low else 'above'} {side} {exact_number(bound)}",
+            "move the start value inside [min_value, max_value], or widen the limits record",
+        )
+
+
+def _relative_noise(
+    run: _Run,
+    channels: Mapping[str, dict[str, Any]],
+    starts: Mapping[str, Any],
+    setpoint_of: Mapping[str, str],
+) -> None:
+    """The rules of a relative noise on a wired channel, whose start value its engine gives.
+
+    ``starts`` holds that value by wired address, ``None`` for a channel the
+    engine gives none, as one wired only as a weight. It has to be a number, and
+    the reading's motion at it stays inside its setpoint's tolerance.
+    """
+    from osprey_connectors.simulation.envelope import motion_envelope
+    from osprey_facility.validate import tolerance_bound
+
+    def relative(noise: Any) -> bool:
+        return isinstance(noise, dict) and "relative" in noise
+
+    def number(address: str) -> bool:
+        start = starts[address]
+        return isinstance(start, int | float) and not isinstance(start, bool)
+
+    remedy = "state `absolute`"
+    for scenario in run.document.get("scenarios", []):
+        for address, noise in sorted((scenario.get("noise") or {}).items()):
+            if address in starts and relative(noise) and not number(address):
+                run.stop(
+                    "behaviour-invalid",
+                    "scenario",
+                    scenario["name"],
+                    stating_files(scenario, "noise", _MODELS_FILE),
+                    f"`noise.{address}` is relative, and the channel has no numeric start value",
+                    remedy,
+                )
+    for address in sorted(set(starts) & set(channels)):
+        behaviour = channels[address].get("simulation")
+        if not isinstance(behaviour, dict) or not relative(behaviour.get("noise")):
+            continue
+        files = stating_files(channels[address], "simulation", _MODELS_FILE)
+        if not number(address):
+            run.stop(
+                "behaviour-invalid",
+                "channel",
+                address,
+                files,
+                "a relative `noise` on a channel whose start value is no number",
+                remedy,
+            )
+            continue
+        setpoint = setpoint_of.get(address)
+        bound = None if setpoint is None else tolerance_bound(channels[setpoint])
+        envelope = motion_envelope(cast("BehaviourRecord", behaviour), start=starts[address])
+        if setpoint is None or bound is None or envelope <= bound:
+            continue
+        unit = channels[setpoint].get("unit", "")
+        run.stop(
+            "behaviour-invalid",
+            "channel",
+            setpoint,
+            files,
+            f"the simulated readback {address} moves up to {envelope:g} {unit} at its start "
+            f"value, more than {setpoint} settles within ({bound:g} {unit})",
+            "lower the behaviour's `noise`/`drift`, or widen `tolerance`",
         )
 
 

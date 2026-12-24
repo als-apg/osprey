@@ -45,7 +45,7 @@ def topoff_view(tmp_path_factory):
 
 
 def test_live_equals_archive_at_the_same_instant(topoff_view):
-    archive = build(topoff_view, [], anchor_s=T0 + 3600.0)
+    archive = build(topoff_view, [], applied_at_s=T0 + 3600.0)
     instants = [T0 + offset for offset in (0.0, 1.5, 14.0, 29.999, 30.0, 47.25, 1800.0)]
     stored = archive.series(CURRENT, instants)
     lifetimes = archive.series(LIFETIME, instants)

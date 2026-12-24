@@ -65,7 +65,7 @@ class ViewInputs:
         facility_dir: The build's machine root, its ``data/facility``
             directory unless mounted, the source of the machine files a view
             copies.
-        served: The models the render serves, as ``resolve_served`` returned
+        simulated: The models the render simulates, as ``resolve_simulated`` returned
             them.
         reported: The notes this build has already printed; ``None`` prints
             every note.
@@ -81,7 +81,7 @@ class ViewInputs:
     records: FacilityRecords
     rendered_config: Mapping[str, Any]
     facility_dir: Path
-    served: list[str]
+    simulated: list[str]
     reported: set[str] | None = None
     built_databases: dict[str, Path] | None = None
     content_dir: Path | None = None

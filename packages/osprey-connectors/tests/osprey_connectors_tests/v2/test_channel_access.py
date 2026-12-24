@@ -23,8 +23,9 @@ import pytest
 from aioca import _catools
 from pydantic import ValidationError
 
-from osprey_connectors.v2.channel_access import CaNetwork, ChannelAccess, _reading
+from osprey_connectors.v2.channel_access import ChannelAccess, _reading
 from osprey_connectors.v2.channels import Details, Range, Update
+from osprey_connectors.v2.epics import EpicsNetwork
 from osprey_connectors.v2.service import Unavailable
 from osprey_connectors_tests._soft_ioc import (
     RecordSpec,
@@ -87,7 +88,7 @@ _channels: ChannelAccess
 def _begin(tcp: bool) -> None:
     global _ioc, _channels
     _ioc = SoftIOC(RECORDS, access=ACCESS).start()
-    _channels = ChannelAccess(CaNetwork(addresses=(_ioc.ca_address,), tcp=tcp))
+    _channels = ChannelAccess(EpicsNetwork(addresses=(_ioc.ca_address,), tcp=tcp))
 
 
 def _run(work: Callable[..., object], *args: object) -> object:
@@ -362,7 +363,7 @@ async def _leave() -> bool:
             return updates, (await anext(updates)).now
 
     updates, reading = await asyncio.to_thread(asyncio.run, watch())
-    updates._put(reading)
+    updates.put(reading)
     return updates._reading is None
 
 
@@ -411,7 +412,7 @@ async def _others() -> list[str]:
     same = ChannelAccess(_channels._client.network)
     said.append(str(same._client is _channels._client))
     for network in (
-        CaNetwork(addresses=("elsewhere",)),
+        EpicsNetwork(addresses=("elsewhere",)),
         _channels._client.network.model_copy(update={"tcp": True}),
     ):
         try:
@@ -450,8 +451,9 @@ def test_a_process_that_uses_channel_access_already_is_refused():
         "os.environ.update(EPICS_CA_AUTO_ADDR_LIST='NO', EPICS_CA_ADDR_LIST='127.0.0.1')\n"
         "import aioca\n"
         "asyncio.run(aioca.connect('X', wait=False))\n"
-        "from osprey_connectors.v2.channel_access import *\n"
-        "ChannelAccess(CaNetwork(addresses=('127.0.0.1',)))\n"
+        "from osprey_connectors.v2.channel_access import ChannelAccess\n"
+        "from osprey_connectors.v2.epics import EpicsNetwork\n"
+        "ChannelAccess(EpicsNetwork(addresses=('127.0.0.1',)))\n"
     )
     assert "something else in this process already uses Channel Access" in done.stderr
 
@@ -461,9 +463,10 @@ def test_a_process_over_tcp_reads_and_ends_at_once():
         done = _python(
             "import asyncio, os\n"
             "os.environ.update(EPICS_CA_ADDR_LIST='127.0.0.1', EPICS_CA_SERVER_PORT='1')\n"
-            "from osprey_connectors.v2.channel_access import *\n"
+            "from osprey_connectors.v2.channel_access import ChannelAccess\n"
+            "from osprey_connectors.v2.epics import EpicsNetwork\n"
             # The second name server is an address that never answers.
-            f"network = CaNetwork(addresses=('{ioc.ca_address}', '192.0.2.1'), tcp=True)\n"
+            f"network = EpicsNetwork(addresses=('{ioc.ca_address}', '192.0.2.1'), tcp=True)\n"
             "async def go():\n"
             "    ca = ChannelAccess(network)\n"
             "    print((await ca.read('AI', deadline=20)).value)\n"
@@ -486,5 +489,5 @@ def test_a_process_over_tcp_reads_and_ends_at_once():
 )
 def test_an_address_is_a_host_with_a_port_or_none(addresses):
     with pytest.raises(ValidationError):
-        CaNetwork(addresses=addresses)
-    assert CaNetwork(addresses=("gateway", "10.0.0.1:5066")).tcp is False
+        EpicsNetwork(addresses=addresses)
+    assert EpicsNetwork(addresses=("gateway", "10.0.0.1:5066")).tcp is False

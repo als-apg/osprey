@@ -11,7 +11,7 @@ duplicate reads as an empty archive rather than as a broken one.
 
 The honesty rule's build-time site is here too: declining to declare a store is
 a legal choice for most deployments, but a profile that pairs a machine this
-deployment stands up for itself — a virtual accelerator or the live stand-in —
+deployment stands up for itself — a virtual accelerator or the stand-in —
 with the mock archiver is refused outright, under the name of whichever of the
 two it selected.
 """
@@ -750,7 +750,7 @@ def test_a_store_beside_a_stated_no_archive_is_refused(config: dict[str, Any]) -
 # The refusal names the machine the profile actually selected
 #
 # The rule covers every machine a deployment stands up for itself, so a profile
-# baselined on the live stand-in is refused here too. A message naming the
+# baselined on the stand-in is refused here too. A message naming the
 # virtual accelerator would send its author to a `config:` key that says
 # `standin`, and the fix it names would be for a machine they never asked
 # for.

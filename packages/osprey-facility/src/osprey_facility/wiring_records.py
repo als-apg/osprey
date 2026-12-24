@@ -31,6 +31,7 @@ __all__ = [
     "channel_entries",
     "described_channel",
     "is_retired",
+    "is_retired_fix",
     "entry_addresses",
     "node_text",
     "one_input_channels",
@@ -65,6 +66,23 @@ def channel_entries(record: Mapping[str, Any]) -> Iterator[tuple[str, int, dict[
 def is_retired(entry: Any) -> bool:
     """Whether a wiring record, or what a wiring fix states, is in the form of one record per address."""
     return isinstance(entry, Mapping) and any(key in entry for key in ("address", "also", "sum"))
+
+
+def is_retired_fix(fix: Any) -> bool:
+    """Whether a wiring fix states a record in the form of one record per address.
+
+    A fix that sets or adds ``address``, ``also`` or ``sum`` does, and so does
+    an ``add`` whose record states neither ``inputs`` nor ``reads``: the
+    earlier form took the one address of such a record from the fix's id.
+    """
+    if not isinstance(fix, Mapping) or fix.get("kind") != "wiring":
+        return False
+    if fix.get("op") != "add":
+        return fix.get("op") == "set" and is_retired(fix.get("fields"))
+    record = fix.get("record")
+    return is_retired(record) or (
+        isinstance(record, Mapping) and INPUTS not in record and READS not in record
+    )
 
 
 def entry_addresses(entry: Mapping[str, Any]) -> list[str]:

@@ -197,7 +197,7 @@ _SERVICE_TOKEN_VAR_NOTES: dict[str, str] = {
         "machine (only on a deployment with `bluesky.second_lane`)"
     ),
     "BLUESKY_STANDIN_LAUNCH_TOKEN": (
-        "arms the plan-launch endpoint of the Bluesky lane serving the live stand-in soft "
+        "arms the plan-launch endpoint of the Bluesky lane serving the stand-in soft "
         "IOC (only on a deployment with `bluesky.second_lane`)"
     ),
     "OSPREY_TERMINAL_SECRET": (

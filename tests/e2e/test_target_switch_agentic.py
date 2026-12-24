@@ -433,7 +433,7 @@ def _profile_edits(*, bench_port: int, va_port: int) -> dict[str, Any]:
         shipped commented out in the template, so it must be set here or every
         switch fails at the probe.
     ``control_system.type: virtual_accelerator``
-        The deployment baseline. The preset baselines on its live stand-in,
+        The deployment baseline. The preset baselines on its stand-in,
         and with that stand-in nulled below the build refuses a baseline
         naming a machine nothing serves — so the baseline is set back to the
         simulator here, explicitly. It has to be the simulator: a switch
@@ -459,7 +459,7 @@ def _profile_edits(*, bench_port: int, va_port: int) -> dict[str, Any]:
         the same project image, so it goes with the dispatch stack. An empty
         mapping is the spelling because a single service cannot be nulled.
     ``virtual_accelerator.standin: null``
-        The preset ships a live stand-in on: a second virtual accelerator that
+        The preset ships a stand-in on: a second virtual accelerator that
         the build installs AS the live machine, deriving the whole ``epics``
         block from it. This lane supplies its
         own live machine — the bench IOC — so leaving the stand-in on collides
@@ -493,7 +493,7 @@ def _profile_edits(*, bench_port: int, va_port: int) -> dict[str, Any]:
         "dispatch": None,
         "services": {},
         "va_archiver": None,
-        # The preset's live stand-in is a second VA installed as the live machine:
+        # The preset's stand-in is a second VA installed as the live machine:
         # it derives the `epics` block below. This lane
         # brings its own live machine (the bench IOC), so the stand-in is both a
         # collision and a container nothing here talks to.

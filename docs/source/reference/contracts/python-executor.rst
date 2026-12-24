@@ -80,7 +80,7 @@ Measurement Tools
 =================
 
 A render that carries a pyAML view (``data/pyaml/<model>/configuration.yaml``,
-written by the build for each served model with a measurement file) adds four
+written by the build for each simulated model with a measurement file) adds four
 tools to the ``python`` server. A render without one registers none of them.
 
 ``pyaml_measure``
@@ -276,7 +276,7 @@ wrote as ``{address, before}``; a run that did not complete adds ``error``.
 ``model_response_matrix``
 -------------------------
 
-Solves a served model's response on the model's own deck, in a sandbox
+Solves a simulated model's response on the model's own deck, in a sandbox
 child stopped at the executor's timeout. It writes nothing and asks for no
 approval.
 

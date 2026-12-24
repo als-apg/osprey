@@ -29,7 +29,7 @@ def test_an_array_is_held_as_it_was_and_never_changes():
         held.setflags(write=True)
 
 
-@pytest.mark.parametrize("value", [np.array([]), np.array(["a", "bc"]), 1, 1.5, "on"])
+@pytest.mark.parametrize("value", [np.array([]), np.array(["a", "bc"]), 1, True, 1.5, "on"])
 def test_a_value_keeps_its_kind(value):
     held = _reading(value).value
     assert type(held) is type(value)

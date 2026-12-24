@@ -44,7 +44,7 @@ def _inputs(
         records=FacilityRecords(doc),
         rendered_config=rendered_config or {},
         facility_dir=Path("."),
-        served=[],
+        simulated=[],
         reported=reported,
         built_databases=built_databases,
     )

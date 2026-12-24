@@ -102,10 +102,10 @@ FACILITY_DIR = "facility"
 FACILITY_LIMITS = f"{FACILITY_DIR}/limits.yaml"
 
 #: The line a build stage prints for a setpoint that starts outside its band:
-#: the address, the nominal it starts at, the side it lies on and the edge of
+#: the address, the value it starts at, the side it lies on and the edge of
 #: the limits record it lies beyond.
 SEED_INVALID = re.compile(
-    r"^facility: behaviour-invalid: channel (?P<address>.+?) — nominal (?P<nominal>\S+) lies "
+    r"^facility: behaviour-invalid: channel (?P<address>.+?) — start value (?P<nominal>\S+) lies "
     r"(?P<side>above|below) `(?P<edge>min_value|max_value)` \S+; "
     r"fix: .*widen the limits record$"
 )
@@ -162,7 +162,7 @@ def import_facility(runner: CliRunner, repo: Path, exports: Sequence[str], mappi
 
 
 def seed_stops(stderr: str) -> dict[str, tuple[str, float]]:
-    """Every ``behaviour-invalid`` line of *stderr*: address -> the edge and the stated nominal."""
+    """Every ``behaviour-invalid`` line of *stderr*: address -> the edge and the stated start value."""
     stops: dict[str, tuple[str, float]] = {}
     for line in stderr.splitlines():
         match = SEED_INVALID.match(line)
@@ -329,7 +329,7 @@ def build_past_the_seed_stops(
 
 
 def simulator_view(repo: Path) -> dict[str, dict]:
-    """The simulator view's addresses and served models, as the container reads them."""
+    """The simulator view's addresses and simulated models, as the container reads them."""
     view = repo / SIMULATOR_VIEW
     return {
         name: json.loads((view / name).read_text(encoding="utf-8"))
@@ -679,8 +679,8 @@ class TestTheFacilityImportOfATwoZeroExport:
         ]
 
         assert lines == [
-            f"facility: behaviour-invalid: channel {address} — nominal 1.5 lies above `max_value` 1; "
-            "fix: move the operating point inside [min_value, max_value], or widen the limits "
+            f"facility: behaviour-invalid: channel {address} — start value 1.5 lies above `max_value` 1; "
+            "fix: move the start value inside [min_value, max_value], or widen the limits "
             "record"
         ]
         assert served_repo["remedied"] == (address,)

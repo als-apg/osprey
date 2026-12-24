@@ -3638,7 +3638,7 @@ def test_the_seed_is_requested_of_the_archive_job_with_what_the_start_resolved(
         "waveform_reduce_images": False,
     }
     assert request["compression"] == "zstd"
-    assert (request["names"], request["anchor_s"]) == ([], None)
+    assert (request["names"], request["applied_at_s"]) == ([], None)
     assert before <= request["t0_s"] <= datetime.now(UTC).timestamp()
 
 
@@ -3908,7 +3908,7 @@ def test_reapply_anchors_on_the_persisted_t0_not_a_fresh_one(monkeypatch, tmp_pa
     Minting a fresh T0 would slide the live VA's events, the seeded logbook and
     the archive's event windows to an instant nobody asked for, as a side effect
     of a deploy that was only supposed to rebuild the store. Reading the anchor
-    is `osprey.simulation.apply.persisted_scenario_anchor`'s job (and is tested
+    is `osprey.simulation.apply.persisted_apply_time`'s job (and is tested
     there); what this pins is that the deploy passes what it read straight
     through to `apply_scenarios` as `now`.
     """
@@ -3927,7 +3927,7 @@ def test_reapply_anchors_on_the_persisted_t0_not_a_fresh_one(monkeypatch, tmp_pa
         forwarded.update(names=names, **kwargs)
         return apply_mod.ApplyResult(active=tuple(names), logbook_seeded=0, purged=False)
 
-    monkeypatch.setattr(apply_mod, "persisted_scenario_anchor", lambda config, project_dir: anchor)
+    monkeypatch.setattr(apply_mod, "persisted_apply_time", lambda config, project_dir: anchor)
     monkeypatch.setattr(apply_mod, "apply_scenarios", _record)
     _active_in_the_view(monkeypatch, ["rf-thermal"])
 
@@ -3969,16 +3969,16 @@ def test_the_seed_state_is_the_channel_set_of_the_render_s_simulator_view(tmp_pa
     write_texture_view(tmp_path / "build", {"SR:BPM1:X": {"start": 0.5}})
     (tmp_path / "build" / "config.yml").write_text("{}\n")
 
-    addresses, names, anchor_s = container_lifecycle._archive_seed_state({}, tmp_path)
+    addresses, names, applied_at_s = container_lifecycle._archive_seed_state({}, tmp_path)
 
     assert addresses == ["SR:BPM1:X"]
-    with archive_job.open_archive(tmp_path, names, anchor_s) as archive:
+    with archive_job.open_archive(tmp_path, names, applied_at_s) as archive:
         assert archive.addresses == addresses
         assert archive.series("SR:BPM1:X", [1_760_000_000.0]) == [0.5]
 
 
 def test_the_seed_state_leaves_out_the_channel_that_counts_a_stream(tmp_path):
-    """A channel whose seed states ``counts`` is no part of the seeded history,
+    """A channel whose behaviour states ``counts`` is no part of the seeded history,
     and the start fingerprints the set the archive job's composite archives."""
     from osprey.simulation import archive_job
     from tests._simulator_view import write_texture_view
@@ -3998,10 +3998,10 @@ def test_the_seed_state_leaves_out_the_channel_that_counts_a_stream(tmp_path):
     (view / "behaviours.json").write_text(json.dumps(seeds), encoding="utf-8")
     (tmp_path / "build" / "config.yml").write_text("{}\n")
 
-    addresses, names, anchor_s = container_lifecycle._archive_seed_state({}, tmp_path)
+    addresses, names, applied_at_s = container_lifecycle._archive_seed_state({}, tmp_path)
 
     assert addresses == ["CAM1:image", "SR:BPM1:X"]
-    with archive_job.open_archive(tmp_path, names, anchor_s) as archive:
+    with archive_job.open_archive(tmp_path, names, applied_at_s) as archive:
         assert archive.addresses == addresses
 
 

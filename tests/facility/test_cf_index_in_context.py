@@ -40,7 +40,7 @@ def _inputs(doc: dict[str, Any], rendered_config: dict[str, Any] | None = None) 
         records=FacilityRecords(doc),
         rendered_config=rendered_config or {},
         facility_dir=Path("."),
-        served=[],
+        simulated=[],
     )
 
 

@@ -1,0 +1,1 @@
+`envelope.motion_envelope` takes `start` and `envelope.active_envelopes` takes `starts`, the engine's start values a relative noise on a wired reading is taken of. `SimulatorView.motion_envelope` takes it of the record's start value under each `also` address too.
