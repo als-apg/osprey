@@ -80,7 +80,7 @@ def test_the_framework_ships_the_view_writer_where_the_contract_looks() -> None:
 def test_the_connectors_open_the_view_the_framework_writes(tmp_path: Path) -> None:
     from osprey.facility.views import ViewInputs
     from osprey.facility.views.simulator import write_simulator_view
-    from osprey_facility.served import resolve_served
+    from osprey_facility.simulated_models import resolve_simulated
 
     doc = demo_facility_document()
     write_simulator_view(
@@ -89,7 +89,7 @@ def test_the_connectors_open_the_view_the_framework_writes(tmp_path: Path) -> No
             records=FacilityRecords(doc),
             rendered_config=VIEW_CONFIG,
             facility_dir=TEMPLATE_FACILITY,
-            served=resolve_served(VIEW_CONFIG, FacilityRecords(doc)),
+            simulated=resolve_simulated(VIEW_CONFIG, FacilityRecords(doc)),
             reported=None,
         ),
     )

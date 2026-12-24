@@ -1,4 +1,4 @@
-"""Each simulator instance of a deployment has an active scenario set of its own.
+"""Each simulator target of a deployment has an active scenario set of its own.
 
 One build serves both instances, so both hold the same channels; what differs
 is the set each reads. ``va`` keeps its state where a deployment with one

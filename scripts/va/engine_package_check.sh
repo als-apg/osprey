@@ -228,14 +228,16 @@ host_py() {
     }
 }
 
-# osprey in the deployment, its whole output kept in $1 (a log path).
+# osprey in the deployment, its whole output kept in $1 (a log path), its time printed.
 osprey_in_deploy() {
     local log="$1"
     shift
+    local started=${SECONDS}
     set +e
     (cd "${DEPLOY}" && "${OSPREY_BIN}" "$@") >"${log}" 2>&1
     local rc=$?
     set -e
+    echo "-- $(basename "${log}" .log): osprey $1 took $((SECONDS - started)) s"
     return "${rc}"
 }
 
@@ -1378,11 +1380,13 @@ PY
     rm -f "${DEPLOY}/uv.lock"
     site_index "${INDEX_URL}" "${INDEX_CA}"
     # This checkout is no tagged release, so `up` is told which release the
-    # images pin: the one the lane index serves.
-    export OSPREY_PIP_SPEC="osprey-framework==${REL_VERSION}"
-    osprey_in_deploy "${WORK}/build-release.log" build --repo "${DEPLOY}" --skip-deps --skip-lifecycle ||
+    # images pin: the one the lane index serves. Set per command, never exported: the
+    # project image takes it as a build arg, so a later case that saw it would build that
+    # image cold.
+    REL_SPEC="osprey-framework==${REL_VERSION}"
+    OSPREY_PIP_SPEC="${REL_SPEC}" osprey_in_deploy "${WORK}/build-release.log" build --repo "${DEPLOY}" --skip-deps --skip-lifecycle ||
         { tail -80 "${WORK}/build-release.log" >&2; fatal "the release-path build failed"; }
-    osprey_in_deploy "${WORK}/up-release.log" up -d ||
+    OSPREY_PIP_SPEC="${REL_SPEC}" osprey_in_deploy "${WORK}/up-release.log" up -d ||
         { tail -80 "${WORK}/up-release.log" >&2; fatal "osprey up (release path) failed"; }
     ca_readback_moves
     osprey_in_deploy "${WORK}/down-release.log" down || true
@@ -1643,7 +1647,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 import yaml
 from osprey.deployment.container_lifecycle import project_archive_job
-from osprey.simulation.apply import persisted_scenario_anchor
+from osprey.simulation.apply import persisted_apply_time
 from osprey.simulation.session_artifacts import (
     PLOT_DIV_ID,
     payloads_from_report,
@@ -1652,7 +1656,7 @@ from osprey.simulation.session_artifacts import (
 
 project, scenario, channel, stepped = Path(sys.argv[1]), sys.argv[2], sys.argv[3], float(sys.argv[4])
 config = yaml.safe_load((project / "build" / "config.yml").read_text(encoding="utf-8"))
-anchor = persisted_scenario_anchor(config, project)
+anchor = persisted_apply_time(config, project)
 if anchor is None:
     raise SystemExit("FATAL: the scenario state records no anchor")
 job = project_archive_job(project, config)

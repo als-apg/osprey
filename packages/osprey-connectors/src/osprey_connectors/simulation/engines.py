@@ -139,7 +139,7 @@ class EnginePlugin(Protocol):
     """The functions an engine plug-in module states.
 
     A facility build calls the first four without building a model; the
-    virtual accelerator calls ``build`` once per served model.
+    virtual accelerator calls ``build`` once per simulated model.
     ``isinstance(module, EnginePlugin)`` checks each is present, not its
     signature.
 
@@ -294,7 +294,7 @@ class EnginePlugin(Protocol):
         value_types: Mapping[str, str] | None = None,
         shapes: Mapping[str, _EngineAny] | None = None,
     ) -> Mapping[str, _EngineAny]:
-        """Each wired channel's operating point, derived from the deck."""
+        """Each wired channel's start value, derived from the deck."""
         ...
 
     def describe(self, wiring_record: _EngineAny) -> Mapping[str, _EngineAny]:

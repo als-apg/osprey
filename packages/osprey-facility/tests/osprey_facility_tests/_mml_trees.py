@@ -17,7 +17,7 @@ parametrises from the rows instead of naming trees of its own:
 * ``check`` -- the parity checks the tree takes. ``A``: pyAT replays the
   Middle Layer's own model recipe on the built deck and meets the tree's
   ``<stem>.model.json``, which only a tree a real Middle Layer exported has.
-  ``B``: a measurement on the served model meets pyAT's exact physics on the
+  ``B``: a measurement on the simulated model meets pyAT's exact physics on the
   same lattice. ``C`` names a capability list and is proven by no tree.
 * ``boots`` -- the install recipe ends in a container serving the tree's own
   channels (``tests/va/e2e/test_mml_trees_boot.py``).

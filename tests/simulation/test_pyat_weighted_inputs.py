@@ -251,13 +251,13 @@ class TestReads:
             assert held == pytest.approx(0.0, abs=BAND * scale)
 
 
-class TestSupplyFaults:
-    def test_a_supply_fault_written_alone_on_a_strength_acts_at_once(self, model):
+class TestSupplyErrors:
+    def test_a_supply_error_written_alone_on_a_strength_acts_at_once(self, model):
         currents = np.array([0.3, 0.0, 0.0, 0.0, 0.0])
         model.set(dict(zip(SUPPLIES, currents.tolist(), strict=True)))
         before = _held(model)
 
-        # The strength is no channel and holds no input of its own: the fault
+        # The strength is no channel and holds no input of its own: the error
         # converts the sum of the supplies it holds.
         model.set({"SH1A-C04-H/cal_factor": 2.0})
 

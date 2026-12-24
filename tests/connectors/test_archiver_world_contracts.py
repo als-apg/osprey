@@ -391,7 +391,7 @@ class World:
         """
         epochs = epoch_seconds_array(stamps)
         assert epochs is not None
-        archive = build(self.root / "data" / "simulator", [], anchor_s=T0.timestamp())
+        archive = build(self.root / "data" / "simulator", [], applied_at_s=T0.timestamp())
         documents = _synthesize_documents(archive, epochs)
         return {pv: [document[pv] for document in documents] for pv in channels}
 
@@ -784,11 +784,11 @@ class TestScenarioSwitchHonesty:
         """
         world.seed(T0)
         collection = world.collection
-        anchor_s = T0.timestamp()
+        applied_at_s = T0.timestamp()
         horizon = oldest_sample(collection).timestamp()
 
-        old_window = event_window(_script(_rf_thermal(), CAVITY_TEMP), anchor_s, horizon)
-        new_window = event_window(_script(_cavity_trip(), CAVITY_TEMP), anchor_s, horizon)
+        old_window = event_window(_script(_rf_thermal(), CAVITY_TEMP), applied_at_s, horizon)
+        new_window = event_window(_script(_cavity_trip(), CAVITY_TEMP), applied_at_s, horizon)
         assert old_window[1] < new_window[0], "the two windows must leave a gap between them"
         span = (old_window[0], new_window[1])
         gap = (old_window[1], new_window[0])
@@ -799,7 +799,7 @@ class TestScenarioSwitchHonesty:
         world.apply(["cavity-trip"])
 
         live = {
-            pv: event_subwindows(_script(_cavity_trip(), pv), anchor_s, horizon)
+            pv: event_subwindows(_script(_cavity_trip(), pv), applied_at_s, horizon)
             for pv in (CAVITY_TEMP,)
         }
         stranded, mis_stamped = [], []
@@ -837,9 +837,9 @@ class TestScenarioSwitchHonesty:
     async def test_the_old_scenarios_window_reads_clean_again(self, world):
         """Switching to another fault has to erase the first one, not stack it."""
         world.seed(T0)
-        anchor_s = T0.timestamp()
+        applied_at_s = T0.timestamp()
         horizon = oldest_sample(world.collection).timestamp()
-        old_window = event_window(_script(_rf_thermal(), CAVITY_TEMP), anchor_s, horizon)
+        old_window = event_window(_script(_rf_thermal(), CAVITY_TEMP), applied_at_s, horizon)
         start = datetime.fromtimestamp(old_window[0], UTC)
         end = datetime.fromtimestamp(old_window[1], UTC)
 
@@ -872,10 +872,10 @@ class TestOverlappingWindows:
     @pytest.mark.asyncio
     async def test_each_channel_is_rewritten_over_its_own_window_only(self, world):
         world.seed(T0)
-        anchor_s = T0.timestamp()
+        applied_at_s = T0.timestamp()
         horizon = oldest_sample(world.collection).timestamp()
-        temp = event_subwindows(_script(_rf_thermal(), CAVITY_TEMP), anchor_s, horizon)
-        power = event_subwindows(_script(_rf_thermal(), CAVITY_POWER), anchor_s, horizon)
+        temp = event_subwindows(_script(_rf_thermal(), CAVITY_TEMP), applied_at_s, horizon)
+        power = event_subwindows(_script(_rf_thermal(), CAVITY_POWER), applied_at_s, horizon)
         assert len(temp) == len(power) == 1
         assert temp[0][0] < power[0][0] < temp[0][1] < power[0][1], (
             "the two windows must overlap without being the same window"
@@ -917,9 +917,9 @@ class TestOverlappingWindows:
         """Sparse documents are legal, so an insert outside a channel's window
         must simply omit it rather than give it invented resolution."""
         world.seed(T0)
-        anchor_s = T0.timestamp()
+        applied_at_s = T0.timestamp()
         horizon = oldest_sample(world.collection).timestamp()
-        power = event_subwindows(_script(_rf_thermal(), CAVITY_POWER), anchor_s, horizon)
+        power = event_subwindows(_script(_rf_thermal(), CAVITY_POWER), applied_at_s, horizon)
 
         world.apply(["rf-thermal"])
 

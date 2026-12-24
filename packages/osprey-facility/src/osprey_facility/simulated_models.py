@@ -18,12 +18,12 @@ from osprey_facility import TEXTURE
 from osprey_facility.errors import FacilityBuildError, quoted_slots
 from osprey_facility.records import ChannelSelection, FacilityRecords
 
-__all__ = ["CONFIG_SOURCE", "SIMULATION_MODELS_KEY", "resolve_served", "served_scope"]
+__all__ = ["CONFIG_SOURCE", "SIMULATION_MODELS_KEY", "resolve_simulated", "simulated_scope"]
 
-#: The dotted config key that names the served models.
+#: The dotted config key that names the simulated models.
 SIMULATION_MODELS_KEY = "simulation.models"
 
-#: The file ``resolve_served`` reads the key from.
+#: The file ``resolve_simulated`` reads the key from.
 CONFIG_SOURCE = "config.yml"
 
 
@@ -38,7 +38,7 @@ def _invalid(detail: str, remedy: str) -> FacilityBuildError:
     )
 
 
-def resolve_served(rendered_config: Mapping[str, Any], records: FacilityRecords) -> list[str]:
+def resolve_simulated(rendered_config: Mapping[str, Any], records: FacilityRecords) -> list[str]:
     """Compute the models one render serves.
 
     Args:
@@ -46,7 +46,7 @@ def resolve_served(rendered_config: Mapping[str, Any], records: FacilityRecords)
         records: The build's facility file's records.
 
     Returns:
-        The served model names: the physics models sorted by name, then
+        The simulated model names: the physics models sorted by name, then
         ``texture``.
 
     Raises:
@@ -81,10 +81,10 @@ def resolve_served(rendered_config: Mapping[str, Any], records: FacilityRecords)
     return [*sorted(set(requested) - {TEXTURE}), TEXTURE]
 
 
-def served_scope(records: FacilityRecords, served: list[str]) -> list[Mapping[str, Any]]:
+def simulated_scope(records: FacilityRecords, served: list[str]) -> list[Mapping[str, Any]]:
     """The channels the served simulator holds.
 
-    Each served physics model's selection, plus every channel in no model's
+    Each simulated model's selection, plus every channel in no model's
     selection, served or not: a channel on a device the file assigns to an
     unserved model is that model's and is not served. With no physics model
     served, every channel.

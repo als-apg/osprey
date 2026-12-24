@@ -1,6 +1,6 @@
 """``osprey sim status`` on a virtual accelerator target, against both instances.
 
-A target served by a separate process reports each served physics model's
+A target served by a separate process reports each simulated model's
 status on its status channel, ``<code>:SIM:<model>:STATUS``, and ``sim status``
 reads it through the target's connector. This module boots two real
 ``osprey-va-full`` containers over one simulator view, the sandbox (the ``va``

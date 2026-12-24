@@ -321,7 +321,7 @@ def test_the_only_thing_missing_after_injection_is_the_probe_channel(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# The live stand-in: a second instance of the same service, a THIRD target
+# The stand-in: a second instance of the same service, a THIRD target
 # ---------------------------------------------------------------------------
 #
 # ``virtual_accelerator.standin: <port>`` deploys a SECOND soft-IOC

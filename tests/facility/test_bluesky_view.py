@@ -54,7 +54,7 @@ def _inputs(channels: list[dict[str, Any]], services: dict[str, Any] | None = No
         records=FacilityRecords({"channels": channels}),  # type: ignore[arg-type]
         rendered_config={"services": services or {}},
         facility_dir=Path("."),
-        served=[],
+        simulated=[],
     )
 
 
@@ -417,7 +417,7 @@ def _rendered(
         records=FacilityRecords(doc),  # type: ignore[arg-type]
         rendered_config={"services": services, "control_system": {"type": system}},
         facility_dir=Path("."),
-        served=[],
+        simulated=[],
         reported=reported,
     )
 

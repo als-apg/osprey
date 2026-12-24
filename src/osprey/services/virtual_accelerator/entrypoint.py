@@ -98,7 +98,7 @@ VA_INSTANCES = ("virtual_accelerator", "standin")
 
 #: The directory the model logs are appended in: the mount target of every
 #: virtual accelerator compose block, whose host side is ``var/simulator/`` for
-#: the virtual accelerator and ``var/simulator/standin/`` for the live stand-in.
+#: the virtual accelerator and ``var/simulator/standin/`` for the stand-in.
 LOG_DIR = Path("/var/simulator")
 
 #: The health record the runner rewrites after every publishing pass: the one
@@ -386,7 +386,7 @@ def main() -> None:
     step_clock = StepClock(step_s=tick_interval_s)
 
     # The served machine evolves: the runner's timed passes advance it between
-    # ticks at the fast period, and post each waveform whose seed states a
+    # ticks at the fast period, and post each waveform whose behaviour states a
     # stream at its rate. An osprey-connectors whose composite takes no
     # ``streams`` posts none.
     build = partial(

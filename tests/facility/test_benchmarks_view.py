@@ -55,7 +55,7 @@ def _inputs(facility_dir: Path, config: dict[str, Any]) -> views.ViewInputs:
         records=FacilityRecords({"channels": []}),
         rendered_config=config,
         facility_dir=facility_dir,
-        served=[],
+        simulated=[],
     )
 
 

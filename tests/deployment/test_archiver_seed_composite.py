@@ -108,7 +108,7 @@ def _activate(root: Path, config: dict[str, Any], names: list[str], anchor: date
     view = json.loads((SimulatorView.path_for_project(root) / "scenarios.json").read_text())
     targets = {scenario["name"]: set() for scenario in view["scenarios"]}
     path = resolve_simulation_state_dir(config, root) / "active_scenarios"
-    write_active_state(path, targets, names, anchor=anchor)
+    write_active_state(path, targets, names, applied_at=anchor)
 
 
 # -- the demo's physics monitors -----------------------------------------------
@@ -296,7 +296,7 @@ def test_the_archive_composite_places_the_event_from_the_anchor_it_is_given(
     )
     at = [T0.timestamp() + SPIKE_OFFSET_S]
 
-    assert build(view, ["burst"], anchor_s=T0.timestamp()).series(PRESSURE, at) == [
+    assert build(view, ["burst"], applied_at_s=T0.timestamp()).series(PRESSURE, at) == [
         pytest.approx(6e-9)
     ]
 
@@ -485,7 +485,7 @@ def test_applying_one_set_then_another_leaves_none_of_the_first_s_events(store) 
     _apply(root, ["warm"])
 
     stored = _stored(collection)
-    archive = build(root / "data" / "simulator", ["warm"], anchor_s=ANCHOR.timestamp())
+    archive = build(root / "data" / "simulator", ["warm"], applied_at_s=ANCHOR.timestamp())
     moments = sorted(stored)
     expected = archive.samples(
         archive.addresses, [moment.replace(tzinfo=UTC).timestamp() for moment in moments]

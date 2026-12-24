@@ -14,7 +14,7 @@ the configuration and facility trees below. A change that alters the view of a
 facility without inputs on purpose replaces them, and says why.
 
 Replaced since: the four ``addresses.json`` digests, retaken when the view began
-listing the IOC health addresses, which are part of the view of every served
+listing the IOC health addresses, which are part of the view of every simulated
 model, and retaken again when the key that lists them, ``ioc_health``, took its
 server word, ``server_health``; with the old spelling put back each file has
 the previous digest; and the injection fixture's ``variables.json``, whose request record now

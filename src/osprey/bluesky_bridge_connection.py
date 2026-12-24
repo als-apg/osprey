@@ -114,7 +114,7 @@ LANE_ONE = "bluesky"
 #: a project's own venv, which can import nothing from OSPREY at all.
 #:
 #: The keys are :data:`osprey_connectors.types.CONTROL_TARGETS` -- the whole
-#: vocabulary a lane can serve, ``standin`` included, because the live stand-in
+#: vocabulary a lane can serve, ``standin`` included, because the stand-in
 #: is a third machine with a connector block of its own rather than a mode of
 #: ``live``. Restated as literals rather than imported so this stays a leaf
 #: module; the equality is pinned by test rather than left to hope.

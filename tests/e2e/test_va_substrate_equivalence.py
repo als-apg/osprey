@@ -1438,7 +1438,7 @@ def test_p6_model_rpc_refuses_untokened_write_then_takes_the_other(
                 for address, gap in gaps_after.items()
                 if abs(gap - gaps_before[address]) > quiet[address]
             )
-            # A BPM reading error sits between the served model and the client,
+            # A BPM reading error sits between the simulated model and the client,
             # never in the model: it must perturb the one BPM's served reading
             # and leave every other served value where the physics put it.
             assert len(moved) == 1, (

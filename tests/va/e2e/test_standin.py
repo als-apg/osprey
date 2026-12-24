@@ -1,4 +1,4 @@
-"""The live stand-in, as an operator meets it: a third machine on the wire.
+"""The stand-in, as an operator meets it: a third machine on the wire.
 
 ``virtual_accelerator.standin`` stands a **second** virtual accelerator up
 and wires it in as the deployment's own ``standin`` control target — its own
@@ -858,7 +858,7 @@ class TestTheStandInIsADifferentMachine:
 
         Mounted at ``/var/simulator`` the way the stand-in's compose block mounts
         ``var/simulator/standin/``; the composite appends a ``built`` record per
-        served physics model when it starts, before the container serves.
+        simulated model when it starts, before the container serves.
         """
         log = endpoints.standin_logs / f"{DEMO_PHYSICS_MODEL}.log"
         records = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]

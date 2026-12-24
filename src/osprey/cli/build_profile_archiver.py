@@ -189,7 +189,7 @@ class VAArchiverConfig:
     """How often one of those samples is additionally kept for the full
     retention span. Recorded reality survives at the tail cadence as the dense
     copy ages out, which is what keeps steady-state storage bounded while
-    leaving no hole where the seeded history ended. Must equal
+    leaving no hole where the generated history ended. Must equal
     :attr:`tail_cadence_sec`: the seed and the recorder write one history, and
     two tail cadences would put its seeded and live parts on different grids."""
 
@@ -539,7 +539,7 @@ def va_archiver_errors(
     # The seed and the live recorder write the same history, waveforms
     # included: the seed lays its tail down at one cadence and the recorder
     # carries it forward at its own. Two different numbers leave live and
-    # seeded history on two grids that disagree where they meet, and the build
+    # generated history on two grids that disagree where they meet, and the build
     # is the earliest place a profile author can see that.
     if (
         cfg.tail_cadence_sec >= 1
@@ -645,7 +645,7 @@ def va_mock_archiver_errors(config: Any) -> list[str]:
     The rule covers every machine a deployment stands up for itself
     (:data:`~osprey_connectors.types.INVENTED_HISTORY_TYPES`), so the message
     names the one this profile selected rather than assuming the virtual
-    accelerator: a facility baselining on the live stand-in is told about the
+    accelerator: a facility baselining on the stand-in is told about the
     stand-in, which is the only type its `config:` block actually carries.
 
     Args:

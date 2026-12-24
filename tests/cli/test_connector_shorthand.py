@@ -7,7 +7,7 @@ preset, ``--set`` edit, ``extends`` parent, or a hand-written profile loaded
 directly — so it can never be accepted and then ignored. Its
 value is validated against the settable connector types, so a misspelling
 fails the build instead of resolving to a control system the facility never
-asked for. That list is the initable one plus the live stand-in: a deployment
+asked for. That list is the initable one plus the stand-in: a deployment
 may be pointed at the soft IOC it already runs, while ``osprey init`` — which
 has no stand-in to point a fresh project at — refuses the flag outright.
 """
@@ -375,7 +375,7 @@ def test_osprey_set_retires_the_shorthands_it_rewrites(tmp_path: Path) -> None:
 
 # ── the stand-in is settable, not initable ───────────────────────────────────
 #
-# The live stand-in is a control target of its own, reached by pointing a
+# The stand-in is a control target of its own, reached by pointing a
 # deployment at the soft IOC it already runs. That makes it a legal value for
 # the shorthand — `osprey set connector=standin` is the flip an operator
 # performs — and an illegal one for `osprey init`, which materializes a fresh

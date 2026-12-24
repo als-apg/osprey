@@ -5,7 +5,7 @@ the archiver store. **The archive belongs to the machine it records**, and the
 store this recorder writes into holds the virtual accelerator's seeded past —
 so the virtual accelerator is what it samples, on every deployment.
 
-A deployment that stands a live stand-in up has two IOCs, and the stand-in is
+A deployment that stands a stand-in up has two IOCs, and the stand-in is
 not a candidate. It rehearses the facility's real machine, so the past it is
 shown is the real machine's (the archiver appliance, when the deployment names
 one); the deployment's own store stays the virtual accelerator's, and nothing
