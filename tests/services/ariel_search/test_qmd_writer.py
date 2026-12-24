@@ -346,6 +346,11 @@ class TestWriteEntry:
         assert path.stat().st_mtime_ns != before
         assert "corrected text" in path.read_text(encoding="utf-8")
 
+    def test_metadata_only_change_is_detected(self, tmp_path):
+        """Changes outside raw_text still count as changes."""
+        write_entry(tmp_path, make_entry())
+        assert write_entry(tmp_path, make_entry(author="asmith")) is True
+
     def test_touched_timestamp_alone_is_not_a_change(self, tmp_path):
         """A bumped updated_at does not rewrite an otherwise identical entry."""
         write_entry(tmp_path, make_entry())
@@ -428,6 +433,36 @@ class TestCaptionsLine:
     def test_control_characters_in_captions_are_stripped(self):
         document = render_entry(make_entry(attachment_text="trip\x00 here"))
         assert "Captions: trip here" in document
+
+    @pytest.mark.asyncio
+    async def test_qmd_export_and_qmd_resync_write_identical_bytes(self, monkeypatch, tmp_path):
+        from osprey.services.ariel_search import cli_operations as ops
+        from osprey.services.ariel_search.enhancement.qmd_export import QmdExportModule
+        from tests.services.ariel_search._cli_ops_doubles import _patch_pool
+        from tests.services.ariel_search.conftest import _FakePool
+
+        row = make_entry(attachment_text=_CAPTIONS, keywords=["rf"], summary="RF trip.")
+        exported, resynced = tmp_path / "exported", tmp_path / "resynced"
+        module = QmdExportModule()
+        module.configure({"mirror_path": str(exported)})
+        await module.enhance(dict(row), None)  # type: ignore[arg-type]
+
+        _patch_pool(monkeypatch, _FakePool(rows_for={"FROM enhanced_entries": [dict(row)]}))
+        result = await ops.run_qmd_resync(
+            {
+                "database": {"uri": "postgresql://localhost/test"},
+                "enhancement_modules": {
+                    "qmd_export": {"enabled": True, "mirror_path": str(resynced)}
+                },
+            },
+            rebuild=True,
+        )
+
+        assert result is not None and result.written == 1
+        relative = mirror_path(exported, row).relative_to(exported)
+        exported_bytes = (exported / relative).read_bytes()
+        assert exported_bytes == (resynced / relative).read_bytes()
+        assert b"Captions: [picture a.png - upstream caption] dipole trip" in exported_bytes
 
 
 # ---------------------------------------------------------------------------

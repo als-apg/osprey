@@ -436,22 +436,16 @@ class TestGenericJSONAdapterConvertEntry:
 class TestALSLogbookAdapterHTTP:
     """Tests for ALS HTTP mode configuration and time windowing."""
 
-    def _make_config(
-        self,
-        source_url: str = "https://logbook.example.com/olog/rpc.php",
-        proxy_url: str | None = None,
-        verify_ssl: bool = False,
-        chunk_days: int = 365,
-    ) -> ARIELConfig:
+    def _make_config(self, chunk_days: int = 365) -> ARIELConfig:
         """Create config with ALS HTTP ingestion settings."""
         return ARIELConfig.from_dict(
             {
                 "database": {"uri": "postgresql://test"},
                 "ingestion": {
                     "adapter": "als_logbook",
-                    "source_url": source_url,
-                    "proxy_url": proxy_url,
-                    "verify_ssl": verify_ssl,
+                    "source_url": "https://logbook.example.com/olog/rpc.php",
+                    "proxy_url": None,
+                    "verify_ssl": False,
                     "chunk_days": chunk_days,
                 },
             }

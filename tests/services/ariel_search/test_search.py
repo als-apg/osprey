@@ -588,6 +588,29 @@ class TestUnbalancedQuotes:
         """parse_query drops the unpaired quote and keeps its words as search text."""
         assert parse_query('"beam loss') == ("beam loss", {}, [])
 
+    @pytest.mark.asyncio
+    async def test_keyword_search_unbalanced_quotes(self):
+        """keyword_search handles unbalanced quotes without error."""
+        from unittest.mock import AsyncMock, MagicMock
+
+        from osprey.services.ariel_search.config import ARIELConfig
+        from osprey.services.ariel_search.search.keyword import keyword_search
+
+        config = ARIELConfig.from_dict(
+            {
+                "database": {"uri": "postgresql://localhost/test"},
+                "search_modules": {"keyword": {"enabled": True}},
+            }
+        )
+
+        mock_repo = MagicMock()
+        attach_fake_fts(mock_repo, has_v2=False, has_copy_state=False)
+        mock_repo.keyword_search = AsyncMock(return_value=[])
+        mock_repo.fuzzy_search = AsyncMock(return_value=[])
+
+        await keyword_search('"beam loss', mock_repo, config)
+        assert mock_repo.keyword_search.call_args.kwargs["params"][0] == "beam loss"
+
 
 class TestQueryLengthTruncation:
     """Tests for query length truncation (GAP-C002, TEST-H003)."""
@@ -630,9 +653,6 @@ class TestQueryLengthTruncation:
         mock_repo.keyword_search.assert_called_once()
         assert mock_repo.keyword_search.call_args.kwargs["params"][0] == sent
         assert ("Query truncated from" in caplog.text) is truncated
-
-
-# === Edge Case Tests (EDGE-004 to EDGE-016) ===
 
 
 class TestBoundaryValues:
@@ -713,11 +733,6 @@ class TestEmbeddingGenerationFailure:
         assert "Embedding service unavailable" in str(raised.value)
         assert raised.value.model_name == "test-model"
         mock_repo.semantic_search.assert_not_called()
-
-
-# ==============================================================================
-# Quality Improvements (QUAL-003, QUAL-005, QUAL-009, QUAL-010)
-# ==============================================================================
 
 
 class TestEmbeddingGenerationQuality:

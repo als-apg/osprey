@@ -7,6 +7,8 @@ import math
 import pytest
 
 from osprey.services.ariel_search.search.fusion import (
+    MIN_SIMILARITY,
+    RELATIVE_MARGIN,
     FusedHit,
     ImageHit,
     fuse_lanes,
@@ -23,6 +25,12 @@ def _order(result: list[FusedHit]) -> list[str]:
 
 def _by_id(result: list[FusedHit]) -> dict[str, FusedHit]:
     return {hit.entry_id: hit for hit in result}
+
+
+class TestDefaults:
+    def test_module_constants(self):
+        assert MIN_SIMILARITY == 0.45
+        assert RELATIVE_MARGIN == 0.08
 
 
 class TestPassThrough:

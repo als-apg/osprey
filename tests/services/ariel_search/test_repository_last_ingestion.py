@@ -99,6 +99,21 @@ class TestGetLastIngestion:
         assert "connection reset by peer" in exc_info.value.message
         assert exc_info.value.__cause__ is driver_error
 
+    async def test_get_last_successful_run_still_filters_by_source(
+        self,
+        fake_pool_factory,
+    ) -> None:
+        """The per-source watermark is untouched; the two are separate readers."""
+        completed = datetime(2026, 3, 4, 5, 6, tzinfo=UTC)
+        pool = fake_pool_factory(results=[[(completed,)]])
+        repo = ARIELRepository(pool, _make_config())
+
+        assert await repo.get_last_successful_run("als_logbook") == completed
+
+        sql, params = pool.calls[0]
+        assert "source_system = %s" in _sql_body(sql)
+        assert params == ["als_logbook"]
+
 
 class TestServiceStatusUsesTheRepository:
     """``ARIELService.get_status`` reads the watermark through the repository."""

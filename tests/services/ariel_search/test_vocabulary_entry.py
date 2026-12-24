@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from osprey.services.ariel_search.vocabulary.entry import (
+    CAUSE_PHRASES,
     classify_build_keys,
 )
 from osprey.services.ariel_search.vocabulary.expand import (
@@ -459,3 +460,13 @@ class TestClassifyBuildKeys:
     def test_classify_rejects_unparseable_running_key(self):
         with pytest.raises(ValueError, match="unrecognized running build key"):
             classify_build_keys({"r1": 1}, "nope")
+
+    def test_classify_cause_phrases_cover_every_code(self):
+        assert CAUSE_PHRASES == {
+            "input_rule": "with a different input rule",
+            "unexpanded": "without entry expansion",
+            "expanded": "with entry expansion",
+            "expansion_rule": "with a different expansion rule",
+            "vocabulary": "with a different vocabulary",
+            "unrecognized": "with an unrecognized build key",
+        }
