@@ -48,6 +48,7 @@ def stub_service() -> tuple[FastAPI, list[dict[str, Any]]]:
                 "path": "/" + path,
                 "body": raw.decode() if raw else None,
                 "headers": {k.lower(): v for k, v in request.headers.items()},
+                "terminal_secrets": request.headers.getlist(TERMINAL_SECRET_HEADER),
             }
         )
         if path == "text":
@@ -146,7 +147,7 @@ class TestCredentials:
         terminal(httpx.ASGITransport(app=service)).get(
             "/probe/health", headers={TERMINAL_SECRET_HEADER: "forged"}
         )
-        assert seen[0]["headers"][TERMINAL_SECRET_HEADER.lower()] == SECRET
+        assert seen[0]["terminal_secrets"] == [SECRET]
 
     def test_a_backend_off_loopback_is_never_called(self) -> None:
         service, seen = stub_service()

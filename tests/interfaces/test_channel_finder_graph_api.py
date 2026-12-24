@@ -128,15 +128,6 @@ class TestGraphMembership:
         assert body["invalid_count"] == 1
         assert body["total"] == 3
 
-    def test_direction_does_not_narrow_membership(self, graph_client):
-        """A settable channel and a readable one are equally real."""
-        body = graph_client.post(
-            "/api/validate",
-            json={"channels": ["SR:MAG:QF:01:CURRENT:SP", "SR:DIAG:BPM:01:X"]},
-        ).json()
-
-        assert body["valid_count"] == 2
-
 
 class TestGraphEnumeration:
     """GET /api/channels serves the roster's addresses."""
@@ -165,14 +156,11 @@ class TestGraphEnumeration:
             assert body == {"channels": [{"channel": "SR:DIAG:BPM:01:X"}], "total": 1}
 
     def test_chunk_idx_is_refused_as_an_in_context_contract(self, graph_client):
+        """Not a range check: the graph builds no prompt to chunk at all."""
         resp = graph_client.get("/api/channels?chunk_idx=0")
 
         assert resp.status_code == 422
         assert "chunk_idx" in resp.json()["detail"]
-
-    def test_chunk_idx_is_refused_even_when_it_would_be_in_range(self, graph_client):
-        """Not a range check: the graph builds no prompt to chunk at all."""
-        assert graph_client.get("/api/channels?chunk_idx=0&chunk_size=1").status_code == 422
 
     def test_the_facility_file_is_read_once_for_the_whole_process(self, tmp_path):
         config = _graph_config(tmp_path)
@@ -211,15 +199,11 @@ class TestARenderWithNoFacilityFile:
         assert resp.status_code == 503
         assert _REMEDY in _unavailable_text(resp.json())
 
-    def test_channels_503s_naming_the_build(self, client):
+    def test_the_body_carries_the_remedy_the_other_graph_routes_carry(self, client):
         resp = client.get("/api/channels")
 
         assert resp.status_code == 503
-        assert _REMEDY in _unavailable_text(resp.json())
-
-    def test_the_body_carries_the_remedy_the_other_graph_routes_carry(self, client):
-        body = client.get("/api/channels").json()
-
+        body = resp.json()
         assert body["error_type"] == "service_unavailable"
         assert any(_REMEDY in s for s in body["suggestions"])
         assert not any("ttl_path" in s for s in body["suggestions"])

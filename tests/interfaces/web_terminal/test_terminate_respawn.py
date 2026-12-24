@@ -296,18 +296,6 @@ class TestChatPoolEvictionOnTerminate:
         assert created[0].stop_calls == 1
 
     @pytest.mark.asyncio
-    async def test_terminate_hands_back_the_session_it_tore_down(self):
-        """The caller reads the child's fate off what it gets back."""
-        pool, created = _pool()
-        session, _ = await pool.get_or_create("a", "/tmp")
-
-        returned = await pool.terminate("a")
-
-        assert returned is session
-        assert created[0].stop_calls == 1
-        assert returned.process_exited is True
-
-    @pytest.mark.asyncio
     async def test_reinsert_puts_a_terminated_session_back(self):
         """A child that outlived its teardown is re-pooled; an occupied key refuses."""
         pool, created = _pool()

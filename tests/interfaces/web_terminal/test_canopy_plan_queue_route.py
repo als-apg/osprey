@@ -187,7 +187,7 @@ def test_an_answer_with_no_sentence_is_given_one(client, host) -> None:  # noqa:
     resp = client.post(ROUTE, json=PRESS)
 
     assert resp.status_code == 422
-    assert isinstance(resp.json()["detail"]["detail"], str)
+    assert resp.json()["detail"]["detail"].strip()
 
 
 def test_a_bridge_that_does_not_answer_says_the_outcome_is_not_known(client, host) -> None:
@@ -223,9 +223,9 @@ def test_a_launch_token_the_browser_sends_is_never_forwarded(client, host) -> No
     )
 
     (call,) = _bridge_calls(client)
-    sent = {name.lower(): value for name, value in call["headers"].items()}
-    assert "x-launch-token" not in sent
-    assert sent["x-osprey-owner"] == "alice-b"
+    sent = [(name.lower(), value) for name, value in call["headers"].items()]
+    assert "x-launch-token" not in dict(sent)
+    assert [value for name, value in sent if name == "x-osprey-owner"] == ["alice-b"]
 
 
 @pytest.mark.parametrize(
@@ -259,7 +259,7 @@ def test_a_terminal_without_the_viewer_queues_nothing(client, host) -> None:
 
     resp = client.post(ROUTE, json=PRESS)
 
-    assert resp.status_code in (404, 503)
+    assert resp.status_code == 404
     assert "keys" not in host
     assert _bridge_calls(client) == []
 

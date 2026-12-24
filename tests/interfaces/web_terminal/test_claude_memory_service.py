@@ -6,6 +6,7 @@ writer the page's sidecar recorded for it, never a file name or a path.
 
 from __future__ import annotations
 
+import fcntl
 import json
 import threading
 from pathlib import Path
@@ -13,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from osprey.agent_runner.project_paths import claude_project_dir
+from osprey.interfaces.web_terminal import claude_memory_service
 from osprey.interfaces.web_terminal.claude_memory_service import (
     MEMORY_TRUNCATION_LIMIT,
     NOTES_ENTRIES_PATH,
@@ -202,7 +204,7 @@ def test_notes_past_the_load_limit_are_flagged(service, memory_dir):
     assert notes["past_load_limit"] is True
     flags = [i["past_load_limit"] for i in notes["items"]]
     assert flags[:MEMORY_TRUNCATION_LIMIT] == [False] * MEMORY_TRUNCATION_LIMIT
-    assert all(flags[MEMORY_TRUNCATION_LIMIT:])
+    assert flags[MEMORY_TRUNCATION_LIMIT:] == [True] * 5
 
 
 # ── add / edit / delete ───────────────────────────────────────────────
@@ -293,9 +295,23 @@ def test_delete_leaves_no_doubled_blank_line(service, memory_dir):
     assert _notebook(memory_dir) == "para one\n\npara two\n"
 
 
-def test_writes_hold_the_lock_beside_the_notebook(service, memory_dir):
+def test_writes_hold_the_lock_beside_the_notebook(service, memory_dir, monkeypatch):
+    lock = memory_dir / notes_entries().LOCK_NAME
+    replace = claude_memory_service.atomic_replace
+    written = []
+
+    def replace_under_the_lock(path, *args, **kwargs):
+        with lock.open() as other, pytest.raises(BlockingIOError):
+            fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        written.append(path.name)
+        return replace(path, *args, **kwargs)
+
+    monkeypatch.setattr(claude_memory_service, "atomic_replace", replace_under_the_lock)
     service.add_note("x", by="carol")
-    assert (memory_dir / notes_entries().LOCK_NAME).is_file()
+
+    assert sorted(written) == sorted(["MEMORY.md", notes_entries().META_NAME])
+    with lock.open() as other:  # and given back once the note is saved
+        fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
     assert sorted(p.name for p in memory_dir.glob("*.md")) == ["MEMORY.md"]
 
 

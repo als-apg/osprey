@@ -398,7 +398,6 @@ _ROOT_FILES = {
     "bluesky": ("bluesky_devices.yml",),
 }
 
-_MIDDLE_LAYER = "data/channel_finder/middle_layer"
 
 #: The pyAML configuration of the model the example's added group has members in.
 _SR_PYAML = "data/pyaml/SR/configuration.yaml"
@@ -529,7 +528,8 @@ def test_example_additions_leave_the_other_views_unmoved(
     shipped = _view_files(example_renders["shipped", mode])
     pre = _view_files(example_renders["pre", mode])
     differing = _differing(shipped, pre)
-    # The devices the example adds hold no channel, so no channel-finder index moves.
+    # The racks, supplies and hosts the example adds hold no channel, and SR/VS03 is a
+    # section, so no channel-finder index moves.
     # The group it adds holds two wired devices, so the SR pyAML view gains its array.
     facts = {f"data/{name}" for name in _ROOT_FILES["facts"]}
     assert set(differing) == facts | {_SR_PYAML}, differing
@@ -553,15 +553,6 @@ def test_the_pyaml_view_gains_the_added_group_as_one_array(
     assert {k: v for k, v in shipped.items() if k != "arrays"} == {
         k: v for k, v in pre.items() if k != "arrays"
     }
-
-
-def test_middle_layer_gains_nothing_from_the_example_additions(
-    example_renders: dict[Any, dict[str, bytes]],
-) -> None:
-    # The racks, supplies and hosts hold no channel, and SR/VS03 is a section.
-    shipped = json.loads(example_renders["shipped", "middle_layer"][f"{_MIDDLE_LAYER}.json"])
-    pre = json.loads(example_renders["pre", "middle_layer"][f"{_MIDDLE_LAYER}.json"])
-    assert shipped == pre
 
 
 def _additions(pre: Any, shipped: Any, path: str = "") -> dict[str, Any]:

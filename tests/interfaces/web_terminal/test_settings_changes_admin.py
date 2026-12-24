@@ -332,7 +332,10 @@ class TestAccept:
     def test_a_withdrawn_line_is_not_accepted(self, client, store_root, render):
         request_id = _seed(store_root, render, CHECK, False, True)
         RequestStore(store_root, SENDER).withdraw(SENDER, request_id, CHECK)
-        assert _accept(client, request_id, CHECK).status_code == 409
+        response = _accept(client, request_id, CHECK)
+        assert response.status_code == 409
+        assert response.json()["detail"] == routes._STORE_SENTENCES["bad_move"]
+        assert _state(store_root, request_id, CHECK) == (RequesterState.WITHDRAWN, None)
 
     def test_an_unknown_line_is_not_found(self, client):
         assert _accept(client, "0" * 32, CHECK).status_code == 404

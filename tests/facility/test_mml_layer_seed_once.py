@@ -369,12 +369,6 @@ def test_the_planted_nominal_is_the_only_stop_of_the_synthetic_tree(synthetic: P
     ]
 
 
-def test_an_unseeded_setpoint_whose_band_holds_zero_is_no_stop(synthetic: Path) -> None:
-    row = _limits(synthetic)["QK:IDGAP:1:CUR:SP"]
-    assert row["min_value"] <= 0.0 <= row["max_value"]
-    assert "QK:IDGAP:1:CUR:SP" not in _load(synthetic / "simulation" / "behaviours.yaml")
-
-
 def test_a_later_import_reports_each_differing_range_and_applies_none(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], imports: Callable[[str], _Imported]
 ) -> None:

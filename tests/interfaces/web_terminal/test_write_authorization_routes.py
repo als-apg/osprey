@@ -343,7 +343,11 @@ class TestApproval:
             403,
             "owner_mismatch",
         )
-        assert approve(client, "../../etc/passwd").status_code in (400, 404)
+        response = approve(client, "../../etc/passwd")
+        assert (response.status_code, response.json()["detail"]["reason"]) == (
+            400,
+            routes.REASON_INVALID_ID,
+        )
         assert own_grants() == ()
 
     def test_a_machine_this_render_does_not_configure_is_refused(self, client, requests_dir):
@@ -412,7 +416,12 @@ class TestDecline:
             403,
             "owner_mismatch",
         )
-        assert decline(client, "../../etc/passwd").status_code in (400, 404)
+        # No slash in it: one with slashes matches no route and never reaches the id check.
+        response = decline(client, "not-an-id")
+        assert (response.status_code, response.json()["detail"]["reason"]) == (
+            400,
+            routes.REASON_INVALID_ID,
+        )
         assert own_grants() == ()
 
     def test_a_login_whose_ceiling_is_never_can_still_decline(

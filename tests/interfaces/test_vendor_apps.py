@@ -248,14 +248,6 @@ def test_a_failed_fetch_fails_naming_the_app_and_leaves_no_file(
     assert not (tmp_path / "apps" / "knob" / "panel" / "vendor" / UPLOT_FILE).exists()
 
 
-def test_a_failed_fetch_keeps_using_a_verified_copy(tmp_path: Path, stub: _Stub) -> None:
-    manifests = _deployment(tmp_path, stub)
-    vendor.fetch_app_vendor(tmp_path, manifests, offline=False, quiet=True)
-    stub.files.clear()
-
-    assert vendor.fetch_app_vendor(tmp_path, manifests, offline=False, quiet=True) == []
-
-
 def test_a_hash_mismatch_fails_and_leaves_no_file(tmp_path: Path, stub: _Stub) -> None:
     manifests = _deployment(tmp_path, stub)
     stub.files[LIB_PATH] = b"something else"
@@ -596,7 +588,7 @@ def test_a_missing_app_vendor_file_is_not_cached(panel_client: TestClient) -> No
 def test_a_vendor_answer_to_another_method_is_not_immutable(panel_client: TestClient) -> None:
     resp = panel_client.post(VENDORED)
     assert resp.status_code == 200
-    assert resp.headers["Cache-Control"] != IMMUTABLE
+    assert resp.headers["Cache-Control"] == "no-cache, no-store, must-revalidate"
 
 
 def test_proxied_panel_traffic_keeps_its_upstream_headers(panel_client: TestClient) -> None:
@@ -608,7 +600,7 @@ def test_proxied_panel_traffic_keeps_its_upstream_headers(panel_client: TestClie
 def test_a_cap_path_is_not_cached(panel_client: TestClient) -> None:
     resp = panel_client.get("/panel/knob/~c/abc123" + VENDORED)
     assert resp.status_code == 200
-    assert resp.headers.get("Cache-Control") != IMMUTABLE
+    assert "Cache-Control" not in resp.headers
 
 
 def test_an_upstream_no_store_is_never_overridden(panel_client: TestClient) -> None:

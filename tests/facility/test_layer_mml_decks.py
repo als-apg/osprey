@@ -41,6 +41,21 @@ STORAGE = (
     ("nsls2", "nsls2.storagering", "StorageRing"),
 )
 
+#: The families of each storage model's mapping whose elements its export places: every
+#: wired family states an ``ATIndex``, but the nsls2 ``RF``, which binds the built cavity.
+PLACED = {
+    "spear3": {
+        *("BPMx", "BPMy", "HCM", "VCM", "BEND", "SkewQuad", "RF"),
+        *("QF", "QD", "QFC", "QDX", "QFX", "QDY", "QFY", "QDZ", "QFZ", "Q9S"),
+        *("SF", "SD", "SFM", "SDM"),
+    },
+    "nsls2": {
+        *("BPMx", "BPMy", "HCM", "VCM", "SQ", "RF"),
+        *("QH1", "QH2", "QH3", "QL1", "QL2", "QL3", "QM1", "QM2"),
+        *("SM2", "SH1", "SL2"),
+    },
+}
+
 
 def _fixture(tree: str, stem: str, raw: str) -> tuple[Model, Any, dict, dict]:
     """One model, its saved deck, its export's Accelerator Objects and accelerator data."""
@@ -55,8 +70,14 @@ def _fixture(tree: str, stem: str, raw: str) -> tuple[Model, Any, dict, dict]:
 
 
 @pytest.fixture(scope="module", params=STORAGE, ids=[tree for tree, _, _ in STORAGE])
-def addressed(request: pytest.FixtureRequest) -> Addressing:
-    model, deck, ao, ad = _fixture(*request.param)
+def storage(request: pytest.FixtureRequest) -> tuple[str, str, str]:
+    fixture: tuple[str, str, str] = request.param
+    return fixture
+
+
+@pytest.fixture(scope="module")
+def addressed(storage: tuple[str, str, str]) -> Addressing:
+    model, deck, ao, ad = _fixture(*storage)
     return address_elements(model, deck, ao, ad)
 
 
@@ -85,8 +106,11 @@ def test_every_monitor_name_is_unique(addressed: Addressing) -> None:
     assert sorted(name for name, count in names.items() if count > 1) == []
 
 
-def test_every_wired_family_the_export_places_binds_elements(addressed: Addressing) -> None:
-    assert {"BPMx", "BPMy", "HCM", "VCM"} <= set(addressed.bindings)
+def test_every_wired_family_the_export_places_binds_elements(
+    storage: tuple[str, str, str], addressed: Addressing
+) -> None:
+    assert set(addressed.bindings) == PLACED[storage[0]]
+    assert all(addressed.bindings.values())
 
 
 def test_a_device_is_named_for_its_family_and_row() -> None:

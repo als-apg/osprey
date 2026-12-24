@@ -165,11 +165,6 @@ def test_a_file_that_cannot_be_read_is_refused(tmp_path):
     assert message.endswith(REBUILD)
 
 
-def test_an_absent_file_is_an_absence(tmp_path):
-    with pytest.raises(FileNotFoundError):
-        load_facility(tmp_path / "facility.json")
-
-
 def test_an_absent_file_is_not_a_refusal(tmp_path):
     with pytest.raises(FileNotFoundError) as caught:
         load_facility(tmp_path / "facility.json")

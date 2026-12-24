@@ -319,7 +319,7 @@ def test_staging_avoids_names_the_draft_has_elsewhere_and_takes_a_store(store, t
     )
     assert Path(path) == other.resolve() / DRAFT / "plot-2.png"
     assert not store.exists()
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Invalid draft id"):
         stage_draft_files("../x", [("a", b"")])
 
 

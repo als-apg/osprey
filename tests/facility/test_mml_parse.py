@@ -85,13 +85,6 @@ def test_the_excerpt_parses_like_mml(section: str) -> None:
     assert _shape(_section(section, prefer_mml=False)) == _shape(_section(section))
 
 
-@pytest.mark.parametrize("section", sorted(mml.LATTICES))
-def test_the_excerpt_parses_on_its_own(section: str) -> None:
-    parsed = _section(section, prefer_mml=False)
-    assert parsed.name == section
-    assert len(parsed.elements) > 20
-
-
 # --- beam order -------------------------------------------------------------------
 
 
@@ -165,17 +158,15 @@ def test_a_repeated_drift_is_occurrence_indexed() -> None:
 
 def test_occurrences_number_from_one_in_beam_order() -> None:
     for section in mml.LATTICES:
+        parsed = _section(section)
+        assert parsed.name == section
+        assert len(parsed.elements) > 20, section
         seen: dict[str, int] = {}
-        for element in _section(section).elements:
+        for element in parsed.elements:
             seen[element.name] = seen.get(element.name, 0) + 1
             assert element.occurrence == seen[element.name], element
             assert element.section == section
-
-
-def test_deck_element_keys_are_unique() -> None:
-    for section in mml.LATTICES:
-        keys = _keys(section)
-        assert len(keys) == len(set(keys)), section
+            assert element.deck_element == f"{section}:{element.name}#{element.occurrence}"
 
 
 # --- element values ---------------------------------------------------------------

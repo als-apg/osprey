@@ -529,6 +529,8 @@ def test_a_running_watchdog_reads_the_renders_copy_of_its_text(facts, reg, tmp_p
 def test_assistant_lists_the_render(name, facts, reg) -> None:
     fact = facts[name]
     result = payload.assistant(fact, reg)
+    assert result["label"] == next(s for s in reg.sections if s.id == "assistant").label
+    assert result["tabs"] == _plain(_copy(reg, "assistant")["tabs"])
     assert [h["name"] for h in result["helpers"]] == [h.name for h in fact.helpers]
     assert [s["name"] for s in result["skills"]] == [s.name for s in fact.skills]
     assert [i["name"] for i in result["instructions"]["items"]] == [
@@ -857,17 +859,19 @@ def test_a_secret_marked_value_is_refused(facts, reg, dotted, build) -> None:
         build(facts["regular"], reg=secret)
 
 
-def test_a_secret_ancestor_covers_the_tool_values(facts, reg) -> None:
-    keys = dict(reg.keys)
-    row = next(r for d, r in keys.items() if d.startswith("approval.tools.") and r.label)
-    keys[row.dotted] = dataclasses.replace(row, secret=True)
-    secret = dataclasses.replace(reg, keys=MappingProxyType(keys))
-    short = row.dotted.rsplit(".", 1)[-1]
-    tools = dict(facts["regular"].config["approval"]["tools"])
-    tools[short] = "always"
+def test_a_tools_own_secret_row_covers_its_value(facts, reg) -> None:
+    dotted = next(d for d, r in reg.keys.items() if d.startswith("approval.tools.") and r.label)
+    tools = {**facts["regular"].config["approval"]["tools"], dotted.rsplit(".", 1)[-1]: "always"}
     fact = _with_approval(facts["regular"], {"enabled": True, "tools": tools})
     with pytest.raises(SecretValueRefused):
-        payload.permissions(fact, secret)
+        payload.permissions(fact, _marking_secret(reg, dotted))
+
+
+def test_a_secret_ancestor_covers_the_tool_values(facts, reg) -> None:
+    """Marking ``approval.tools`` alone, no tool's own row, refuses a tool's value."""
+    assert facts["regular"].config["approval"]["tools"]
+    with pytest.raises(SecretValueRefused):
+        payload.permissions(facts["regular"], _marking_secret(reg, "approval.tools"))
 
 
 # ── change objects: what a login may propose (Decision 16) ─────────────────
@@ -1066,15 +1070,6 @@ def test_a_running_watchdog_is_listed_on_with_a_turn_off_change(facts, reg) -> N
 def _watchdog_row(fact, reg, name: str) -> dict:
     rows = payload.checks(fact, reg, login=_ADMIN)["watchdog"]["rows"]
     return next(row for row in rows if row["name"] == name)
-
-
-def test_a_switched_off_shipped_watchdog_reads_its_preset_heading(facts, reg) -> None:
-    fact = facts["regular"]
-    assert "guard-circumvention" in fact.watchdogs_off
-    row = _watchdog_row(fact, reg, "guard-circumvention")
-    assert row["on"] is False
-    assert row["label"] == "Guard circumvention"
-    assert row["label"] != row["name"]
 
 
 def test_a_running_shipped_watchdog_reads_its_preset_heading(facts, reg) -> None:
@@ -1317,7 +1312,9 @@ def test_a_login_with_requests_has_its_requests_row(facts, reg, tmp_path) -> Non
         "rows"
     ]
     row = next(row for row in rows if row["id"] == "requests")
+    assert row["count"] == 2
     assert row["counts"] == {"sent": 2, "accepted": 0, "declined": 0, "in_pull_request": 0}
+    assert row["value"] is None
     assert row["copy"] == _plain(_copy(reg, "requests")["first_screen"])
     assert "incoming" not in [row["id"] for row in rows]
 
@@ -1340,16 +1337,6 @@ def _seed_sent(environ: dict[str, str]) -> None:
     store.put_line(_ALICE, loosen, by=DraftedBy.PERSON)
     store.put_line(_ALICE, tighten, by=DraftedBy.PERSON)
     store.send(_ALICE)
-
-
-def test_the_requests_row_counts_the_logins_sent_lines(facts, reg, tmp_path) -> None:
-    environ = _environ(tmp_path)
-    _seed_sent(environ)
-    rows = payload.overview(facts["person"], reg=reg, login=_ALICE, environ=environ)["rows"]
-    row = next(row for row in rows if row["id"] == "requests")
-    assert row["count"] == 2
-    assert row["counts"]["sent"] == 2
-    assert row["value"] is None
 
 
 def _accept_all(environ: dict[str, str]) -> None:
@@ -1681,9 +1668,14 @@ def test_an_open_ended_switch_off_has_no_until_and_no_reason(facts, reg) -> None
 
 
 def test_without_switches_every_running_check_reads_on(facts, reg) -> None:
-    served = payload.checks(facts["regular"], reg)
-    assert served["code_review"]["state"]["kind"] in {"on", "build"}
-    assert all(row["state"]["kind"] != "login" for row in served["watchdog"]["rows"])
+    fact = _review(facts["regular"], True)
+    fact = dataclasses.replace(
+        fact, config={**fact.config, "watchdogs": {"pace-check": {"enabled": True}}}
+    )
+    served = payload.checks(fact, reg)
+    assert served["code_review"]["state"]["kind"] == "on"
+    states = {row["name"]: row["state"]["kind"] for row in served["watchdog"]["rows"]}
+    assert states == {"pace-check": "on"} | dict.fromkeys(fact.watchdogs_off, "build")
 
 
 def test_the_watchdog_switch_goes_by_the_watchdog_s_own_name(reg) -> None:
@@ -1957,8 +1949,7 @@ def test_a_shared_part_names_its_other_readers_and_when_they_read(facts, reg) ->
     copy = _copy(reg, "assistant")
     fact = facts["regular"]
     shared = next((p for p in fact.instructions if len({r.home for r in p.readers}) > 1), None)
-    if shared is None:
-        pytest.skip("this render places no part in two texts")
+    assert shared is not None, "the demo render places a part in two texts"
     served = payload.assistant(fact, reg)["texts"]
     places = [t for t in served if any(p["name"] == shared.name for p in t["parts"])]
     assert len(places) > 1
@@ -1987,13 +1978,17 @@ def test_the_outline_starts_each_part_afresh() -> None:
 
 
 def test_every_present_headed_part_outlines_from_level_one(facts, reg) -> None:
+    fact = facts["regular"]
+    bodies = {piece.name: piece.body for piece in fact.instructions}
     outlined = 0
-    for text in payload.assistant(facts["regular"], reg)["texts"]:
+    for text in payload.assistant(fact, reg)["texts"]:
         for part in text["parts"]:
+            if part["shown"] == "gap":
+                continue
+            assert part["outline"] == payload._outline(bodies[part["name"]]), part["name"]
             if part["outline"]:
                 outlined += 1
                 assert part["outline"][0]["level"] == 1
-                assert part["title"] is None or part["outline"]
     assert outlined
 
 
@@ -2055,12 +2050,6 @@ def test_the_search_index_carries_the_headings_in_the_texts(facts, reg) -> None:
     assert len(headings) == len(served) > 0
     assert {h["name"] for h in headings} == {heading for _, heading in served}
     assert all(h["section"] == "assistant" for h in headings)
-
-
-def test_todays_instruction_fields_stay(facts, reg) -> None:
-    served = payload.assistant(facts["regular"], reg)
-    assert set(served) >= {"label", "tabs", "instructions", "helpers", "skills", "texts"}
-    assert served["instructions"]["items"]
 
 
 # ── the texts' header, groups, greyed runs, change flags and fill-ins ──────
@@ -2458,18 +2447,21 @@ def test_a_skill_the_build_leaves_out_is_served_as_a_greyed_row_with_its_reason(
     fact = facts["regular"]
     copy = _copy(reg, "assistant")
     served = payload.assistant(fact, reg)
-    left_out = {
-        r.home.removeprefix("skill:")
-        for p in fact.instructions
-        for r in p.readers
-        if r.installed is False and r.home.startswith("skill:")
-    } - {skill.name for skill in fact.skills}
+    carried = {skill.name for skill in fact.skills}
+    # Each once, in the order the record names them.
+    left_out = list(
+        dict.fromkeys(
+            name
+            for p in fact.instructions
+            for r in p.readers
+            if r.installed is False
+            and r.home.startswith("skill:")
+            and (name := r.home.removeprefix("skill:")) not in carried
+        )
+    )
     assert left_out, "the demo render leaves some skill out"
     rows = served["skills_left_out"]
-    assert [row["name"] for row in rows] == sorted(
-        {row["name"] for row in rows}, key=[row["name"] for row in rows].index
-    )
-    assert {row["name"] for row in rows} == left_out
+    assert [row["name"] for row in rows] == left_out
     for row in rows:
         assert set(row) == {"name", "gap"}
         gap = row["gap"]

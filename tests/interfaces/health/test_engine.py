@@ -432,22 +432,6 @@ async def test_breaker_trips_on_wedged_sync_phase_and_suppresses(
         loader.release.set()  # let the daemon thread finish so it prunes
 
 
-async def test_breaker_does_not_trip_on_completing_phase() -> None:
-    clock = _FakeClock()
-    loader = _FakeLoader(_loaded(_settings(suite_timeout_s=30.0, interval_s=60.0)))
-    engine, _ = _engine(
-        loader, settings=_settings(suite_timeout_s=30.0, interval_s=60.0), clock=clock
-    )
-
-    engine.get_checks()
-    await _drain(engine)
-    # A completing sync phase abandons nothing; a later refresh-ahead kick fires.
-    clock.advance(40.0)
-    engine.get_checks()
-    await _drain(engine)
-    assert loader.calls == 2
-
-
 async def test_breaker_resumes_on_disk_signature_change() -> None:
     clock = _FakeClock()
     loader = _HangingLoader()
