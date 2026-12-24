@@ -182,6 +182,9 @@ def test_graph_probe_device_on_the_example_is_drawn_from_the_lane_model(
     assert device.class_count_in_facility == sum(
         d.get("class") == device.klass for d in document["devices"]
     )
+    assert device.class_count_positioned == sum(
+        d.get("class") == device.klass and "s" in d for d in document["devices"]
+    )
     assert device.class_span == (same_class[0], same_class[-1])
     gaps = [b - a for a, b in zip(same_class, same_class[1:], strict=False)]
     assert device.class_spacing == (min(gaps), max(gaps))

@@ -73,6 +73,7 @@ its own gating decorators instead.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import logging
 import re
@@ -175,6 +176,7 @@ _RECORDED_DEVICE = ProbeDevice(
     last_in_class=("DIPOLE36", 179.276),
     class_count_in_model=36,
     class_count_in_facility=53,
+    class_count_positioned=52,
     class_per_place=3,
     class_span=(6.781, 179.276),
     class_spacing=(2.775, 9.628),
@@ -536,10 +538,18 @@ def rubric(device: ProbeDevice) -> str:
     )
     if device.class_count_in_facility != device.class_count_in_model:
         outside = device.class_count_in_facility - device.class_count_in_model
+        whole = f"{device.class_count_in_facility}"
+        unplaced = device.class_count_in_facility - device.class_count_positioned
+        if unplaced:
+            whole = (
+                f"{whole}, of which {unplaced} carry no position along any line, so a "
+                f"machine-wide total of {device.class_count_positioned} (the positioned "
+                f"{label}s) is as correct as {device.class_count_in_facility}"
+            )
         census = (
             f"Census, and BOTH figures are correct depending on what is being counted: "
             f"{census}, while the machine as a whole holds "
-            f"{device.class_count_in_facility} — the other {outside} are outside the "
+            f"{whole} — the other {outside} are outside the "
             f"{top}. An answer that attributes the machine-wide figure "
             f"({device.class_count_in_facility}) to the {top}, or the {top} figure "
             f"({device.class_count_in_model}) to the machine as a whole, IS wrong under "
@@ -904,3 +914,22 @@ def test_rubric_says_what_the_ordinal_counts() -> None:
     key = rubric(_RECORDED_DEVICE)
     assert "ordinal 1 among the dipoles of its place" in key
     assert "ordinal 1\n    within its place" not in key and "ordinal 1 within its place" not in key
+
+
+@pytest.mark.harness_benchmark
+def test_rubric_accepts_the_machine_wide_count_of_positioned_devices() -> None:
+    """A device of the class with no position is not in a count taken by position.
+
+    A Sonnet run listed the dipoles by position, got one fewer than the facility
+    file holds (the booster's ramp supply is filed as a dipole and has no
+    position) and was failed for fabricating the total.
+    """
+    device = _RECORDED_DEVICE
+    key = rubric(device)
+    assert f"machine-wide total of {device.class_count_positioned}" in key
+    assert f"as correct as {device.class_count_in_facility}" in key
+
+    every_one_placed = dataclasses.replace(
+        device, class_count_positioned=device.class_count_in_facility
+    )
+    assert "carry no position" not in rubric(every_one_placed)

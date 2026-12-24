@@ -367,6 +367,11 @@ class ProbeDevice:
     class, which is what "relative to the other dipoles" asks for.
     ``last_in_class`` is the last device of the class by ``s``, the one a
     closed line wraps round to from the first.
+
+    The class has two machine-wide counts. ``class_count_in_facility`` is every
+    device of the class; ``class_count_positioned`` leaves out those with no
+    position along a line (a ramp supply filed under the magnets it drives). An
+    agent that lists the class by position counts the second.
     """
 
     device_id: str
@@ -392,6 +397,7 @@ class ProbeDevice:
     last_in_class: tuple[str, float]
     class_count_in_model: int
     class_count_in_facility: int
+    class_count_positioned: int
     class_per_place: int
     class_span: tuple[float, float]
     class_spacing: tuple[float, float]
@@ -507,6 +513,9 @@ def graph_probe_device(document: dict[str, Any], *, model: str) -> ProbeDevice:
         last_in_class=(of_class[-1]["names"][0], of_class[-1]["s"]),
         class_count_in_model=per_class[klass],
         class_count_in_facility=sum(d.get("class") == klass for d in document["devices"]),
+        class_count_positioned=sum(
+            d.get("class") == klass and "s" in d for d in document["devices"]
+        ),
         class_per_place=Counter(per_place.values()).most_common(1)[0][0],
         class_span=(same_class[0], same_class[-1]),
         class_spacing=(min(gaps), max(gaps)) if gaps else (0.0, 0.0),
