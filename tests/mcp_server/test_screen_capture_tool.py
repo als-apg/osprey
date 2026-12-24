@@ -149,7 +149,7 @@ async def test_screenshot_display_mode(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "target", [pytest.param("12345", id="wid"), pytest.param("Phoebus", id="app-name")]
+    "target", [pytest.param("12345", id="wid"), pytest.param("Terminal", id="app-name")]
 )
 async def test_screenshot_window_delegates_the_target(tmp_path, monkeypatch, target):
     """Window mode hands a numeric WID or an app name to the backend unchanged."""
@@ -355,12 +355,12 @@ async def test_manage_window_bring_to_front(tmp_path, monkeypatch):
 
     with patch(_BACKEND_PATCH, return_value=backend):
         fn = _get_manage_window()
-        result = await fn(app="Phoebus", action="bring_to_front")
+        result = await fn(app="Terminal", action="bring_to_front")
 
     data = extract_response_dict(result)
     assert data["status"] == "success"
     assert data["action"] == "bring_to_front"
-    backend.bring_to_front.assert_called_once_with("Phoebus")
+    backend.bring_to_front.assert_called_once_with("Terminal")
 
 
 async def test_manage_window_move(tmp_path, monkeypatch):

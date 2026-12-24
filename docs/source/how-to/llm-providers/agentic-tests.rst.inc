@@ -49,11 +49,11 @@
 
    **Helper with omitClaudeMd sees no project instructions**
       | *Asks:* Dispatch a project helper whose frontmatter sets omitClaudeMd: true and ask it to quote every instruction sentence carrying a marker word.
-      | *Passes if:* the helper reports neither the CLAUDE.md marker nor the .claude/rules marker
+      | *Passes if:* the helper reports neither the marker in CLAUDE.md nor the one in a .claude/rules file
 
    **Helper without omitClaudeMd sees project instructions**
       | *Asks:* Dispatch a project helper without omitClaudeMd and ask it to quote every instruction sentence carrying a marker word.
-      | *Passes if:* the helper quotes both the CLAUDE.md marker and the .claude/rules marker, so the probe can see project text when it is there
+      | *Passes if:* the helper quotes both the marker in CLAUDE.md and the one in a .claude/rules file, so the probe can see project text when it is there
 
    **List a sector's BPMs**
       | *Asks:* Which BPMs sit in sector 1 of the storage ring, in beam order, and where?
