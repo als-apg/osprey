@@ -10,13 +10,13 @@
 rows:
   # --- format stamps -------------------------------------------------------
   - name: deployment-format
-    value: 3
+    value: 38
     written_by: deployment stamp (.osprey/format)
     defined: {entries: src/osprey/upgrade/entries, row: deployment}
     readers: osprey upgrade --check compares the stamp with the number the shipped entries reach
     mismatch: older lists the entries `osprey upgrade` applies; newer asks to install a newer release
   - name: facility-format
-    value: 3
+    value: 15
     written_by: facility stamp (.osprey-format at the root of the facility tree)
     defined: {entries: packages/osprey-facility/src/osprey_facility/entries, row: facility}
     readers: osprey upgrade --check compares the stamp with the number the shipped entries reach
@@ -66,9 +66,9 @@ rows:
       - {file: packages/osprey-panels/src/osprey_panels/document.py, pattern: '^READS: frozenset\[str\] = frozenset\(\{("[^"]*")\}\)'}
       - {file: packages/osprey-panels/pyproject.toml, pattern: '^reads = \[("[^"]*")\]$'}
   - name: simulator-served-models-schema
-    value: osprey.facility.served_models/1
+    value: osprey.facility.simulated_models/1
     written_by: build (simulator view)
-    defined: {file: packages/osprey-connectors/src/osprey_connectors/simulation/view.py, constant: SERVED_MODELS_SCHEMA}
+    defined: {file: packages/osprey-connectors/src/osprey_connectors/simulation/view.py, constant: SIMULATED_MODELS_SCHEMA}
     readers: the simulator compares it exactly
     mismatch: ViewSchemaError; rebuild
   - name: simulator-addresses-schema
@@ -96,7 +96,7 @@ rows:
     readers: the simulator compares it exactly
     mismatch: ViewSchemaError; rebuild
   - name: simulator-scenarios-schema
-    value: osprey.facility.scenarios/4
+    value: osprey.facility.scenarios/5
     written_by: build (simulator view)
     defined: {file: packages/osprey-connectors/src/osprey_connectors/simulation/view.py, constant: SCENARIOS_SCHEMA}
     readers: the simulator compares it exactly
@@ -183,7 +183,7 @@ rows:
     readers: compared exactly
     mismatch: ignored
   - name: build-pieces-record-schema
-    value: 3
+    value: 4
     written_by: build (pieces record)
     defined: {file: src/osprey/cli/build_persistence.py, constant: PIECES_RECORD_SCHEMA}
     readers: compared exactly

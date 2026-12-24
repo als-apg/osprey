@@ -39,8 +39,12 @@ To see where your repository stands against the OSPREY you have installed, run:
    osprey upgrade --check
 
 It shows each row as current, older or newer, lists the changes an older row
-is behind on, and writes nothing. What each state means and what to do about
-it is in the ``osprey upgrade`` section of :doc:`/reference/cli`.
+is behind on, and writes nothing. ``osprey upgrade`` then takes those changes
+one at a time. A change may rewrite, delete or move files; a file or a whole
+directory it moved is reported as ``old → new``. A move never replaces something
+already at the new path and never reaches into another git repository; what is
+left where it was is listed for you to place. What each state means and what to
+do about it is in the ``osprey upgrade`` section of :doc:`/reference/cli`.
 
 The facility row is its own number, not the version in the ``facility.json``
 header. The header is the contract with the readers of ``facility.json`` and
@@ -75,3 +79,44 @@ a row's value differs from its defining place, when a mirror has not been
 updated with it, when an assignment to one of these numbers appears somewhere
 the row does not list, or when this table is out of date.
 ``scripts/check_versioned_things.py write`` regenerates the table.
+
+Shipping a format change
+------------------------
+
+One of the two stamp rows rises by one when a release adds a folder
+``<format>-<slug>/`` to that row's directory. Its ``entry.yml`` says what
+changed, from which release an unchanged repository is refused, and whether the
+change is automatic, guided or a notice.
+
+An automatic change is a function ``plan(root)`` in ``step.py``. It writes
+nothing itself: it returns one mapping from paths, relative to the row's root,
+to what happens there, and OSPREY checks the plan, applies it and puts every
+file back if any part fails.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Value
+     - Meaning
+   * - bytes
+     - Write this content to the path.
+   * - ``None``
+     - Delete the file at the path.
+   * - a string
+     - Move what is at this path, a file or a whole directory, to the key.
+
+.. code-block:: python
+
+   def plan(root):
+       return {
+           "simulation/behaviours.yaml": "simulation/seeds.yaml",  # new path: old path
+       }
+
+An empty mapping means there is nothing to do. Moves run first, so a file that
+moves and changes is written at its new path. A plan is refused whole when it
+moves onto something that exists, moves something that does not, or names a path
+outside the root, behind a linked directory or in another git repository. Leave
+such a case out of the plan and name it in a guided change that follows.
+The full rules, and the files a guided change needs, are in the
+``osprey_facility.ledger`` module.

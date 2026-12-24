@@ -12,14 +12,14 @@
      - ``On mismatch``
      - ``Mirrors``
    * - ``deployment-format``
-     - ``3``
+     - ``38``
      - ``deployment stamp (.osprey/format)``
      - ``src/osprey/upgrade/entries/ (the deployment ledger)``
      - ``osprey upgrade --check compares the stamp with the number the shipped entries reach``
      - ``older lists the entries `osprey upgrade` applies; newer asks to install a newer release``
      - ``none``
    * - ``facility-format``
-     - ``3``
+     - ``15``
      - ``facility stamp (.osprey-format at the root of the facility tree)``
      - ``packages/osprey-facility/src/osprey_facility/entries/ (the facility ledger)``
      - ``osprey upgrade --check compares the stamp with the number the shipped entries reach``
@@ -68,9 +68,9 @@
      - ``refuse; rebuild``
      - ``packages/osprey-facility/src/osprey_facility/reading.py ^READS: frozenset\[str\] = frozenset\(\{("[^"]*")\}\); packages/osprey-panels/src/osprey_panels/document.py ^READS: frozenset\[str\] = frozenset\(\{("[^"]*")\}\); packages/osprey-panels/pyproject.toml ^reads = \[("[^"]*")\]$``
    * - ``simulator-served-models-schema``
-     - ``osprey.facility.served_models/1``
+     - ``osprey.facility.simulated_models/1``
      - ``build (simulator view)``
-     - ``packages/osprey-connectors/src/osprey_connectors/simulation/view.py SERVED_MODELS_SCHEMA``
+     - ``packages/osprey-connectors/src/osprey_connectors/simulation/view.py SIMULATED_MODELS_SCHEMA``
      - ``the simulator compares it exactly``
      - ``ViewSchemaError; rebuild``
      - ``none``
@@ -103,7 +103,7 @@
      - ``ViewSchemaError; rebuild``
      - ``none``
    * - ``simulator-scenarios-schema``
-     - ``osprey.facility.scenarios/4``
+     - ``osprey.facility.scenarios/5``
      - ``build (simulator view)``
      - ``packages/osprey-connectors/src/osprey_connectors/simulation/view.py SCENARIOS_SCHEMA``
      - ``the simulator compares it exactly``
@@ -201,7 +201,7 @@
      - ``ignored``
      - ``none``
    * - ``build-pieces-record-schema``
-     - ``3``
+     - ``4``
      - ``build (pieces record)``
      - ``src/osprey/cli/build_persistence.py PIECES_RECORD_SCHEMA``
      - ``compared exactly``
