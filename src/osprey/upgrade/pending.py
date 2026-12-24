@@ -8,7 +8,9 @@ entry is written for the tree the format before it leaves. Every later entry is
 loaded at all, so a current row runs no entry code.
 
 **Has work.** An automatic entry has work when ``plan(root)`` returns a
-non-empty dict; a guided entry when ``remaining(root)`` returns a non-empty
+non-empty dict, each key a path whose value is new bytes, ``None`` (delete) or
+the ``str`` path it moves from; the values are held to their rules when the
+plan is applied, not here. A guided entry when ``remaining(root)`` returns a non-empty
 list, whose sentences are what is left by hand. A notice never has work and
 runs no code.
 
@@ -26,28 +28,36 @@ ledger) are judged by the callers before they call :func:`pending`.
 
 from __future__ import annotations
 
-import sys
-import types
-import uuid
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, cast
 
-from osprey_facility.ledger import LedgerEntry, entries_between
+from osprey.upgrade.stamp import UNSTAMPED_FORMAT, row_format
+from osprey_facility.ledger import (
+    EntryCodeUnloadable,
+    LedgerEntry,
+    entries_between,
+    load_entry_function,
+)
 
 if TYPE_CHECKING:
     from osprey.upgrade.locate import RowLocation
 
-__all__ = ["EntryCodeError", "Pending", "Verdict", "entry_answer", "pending", "running_release"]
+__all__ = [
+    "EntryCodeError",
+    "Pending",
+    "Verdict",
+    "entry_answer",
+    "entry_name",
+    "pending",
+    "running_release",
+]
 
 Verdict = Literal["block", "warn", "notice", "none", "not_reached"]
 
 #: The code file and function each kind of entry runs.
 _CODE = {"automatic": ("step.py", "plan"), "guided": ("check.py", "remaining")}
-
-#: The format a row without a stamp, or a stamp without the row, stands at.
-_UNSTAMPED_FORMAT = 1
 
 
 @dataclass(frozen=True)
@@ -56,13 +66,16 @@ class Pending:
 
     ``left`` holds what is left by hand for a guided entry with work, or the
     one sentence saying why the entry's code could not answer; it is empty
-    otherwise.
+    otherwise. ``answer`` is what the entry's code answered, the plan dict or
+    the guided sentences, so whoever acts on the entry never runs its code a
+    second time; it is ``None`` when the code did not run or could not answer.
     """
 
     entry: LedgerEntry
     has_work: bool
     left: list[str]
     verdict: Verdict
+    answer: dict[object, object] | list[str] | None = None
 
 
 class EntryCodeError(Exception):
@@ -93,30 +106,16 @@ def running_release(version: str | None = None) -> tuple[int, int] | None:
 def _entry_function(entry: LedgerEntry) -> Callable[[Path], object]:
     """The ``plan`` or ``remaining`` function of ``entry``, loaded from its folder.
 
-    The file runs as a module under a name no import can see afterwards.
     Raises :class:`EntryCodeError` when the entry kind runs no code, the file
     cannot be read or run, or it defines no such function.
     """
     if entry.kind not in _CODE:
-        raise EntryCodeError(f"{_name(entry)}: a {entry.kind} entry runs no code")
+        raise EntryCodeError(f"{entry_name(entry)}: a {entry.kind} entry runs no code")
     filename, function_name = _CODE[entry.kind]
-    path = entry.path / filename
-    module_name = f"_osprey_ledger_entry_{uuid.uuid4().hex}"
-    module = types.ModuleType(module_name)
-    module.__file__ = str(path)
-    sys.modules[module_name] = module
     try:
-        exec(compile(path.read_bytes(), str(path), "exec"), module.__dict__)
-    except Exception as exc:  # entry code may fail any way; report it
-        raise EntryCodeError(
-            f"{_name(entry)}: `{filename}` fails to load ({type(exc).__name__}: {exc})"
-        ) from exc
-    finally:
-        sys.modules.pop(module_name, None)
-    function = getattr(module, function_name, None)
-    if not callable(function):
-        raise EntryCodeError(f"{_name(entry)}: `{filename}` defines no `{function_name}(root)`")
-    return cast(Callable[[Path], object], function)
+        return load_entry_function(entry.path / filename, function_name)
+    except EntryCodeUnloadable as exc:
+        raise EntryCodeError(f"{entry_name(entry)}: {exc}") from exc
 
 
 def pending(
@@ -134,8 +133,7 @@ def pending(
     if root is None:
         raise ValueError(f"the {location.row} row has no root to judge its entries on")
     read = location.read
-    stamped = read.number if read is not None and read.number is not None else None
-    after = _UNSTAMPED_FORMAT if stamped is None else stamped
+    after = UNSTAMPED_FORMAT if read is None else row_format(read)
     judged: list[Pending] = []
     stopped = False
     for entry in entries_between(entries, after, location.current):
@@ -157,18 +155,19 @@ def _judge(entry: LedgerEntry, root: Path, release: tuple[int, int] | None) -> P
     except EntryCodeError as exc:
         return Pending(entry, has_work=True, verdict="block", left=[str(exc)])
     if not answer:
-        return Pending(entry, has_work=False, left=[], verdict="none")
+        return Pending(entry, has_work=False, left=[], verdict="none", answer=answer)
     verdict: Verdict = "warn" if _in_window(entry, release) else "block"
     left = answer if isinstance(answer, list) else []
-    return Pending(entry, has_work=True, left=left, verdict=verdict)
+    return Pending(entry, has_work=True, left=left, verdict=verdict, answer=answer)
 
 
 def entry_answer(entry: LedgerEntry, root: Path) -> dict[object, object] | list[str]:
     """What ``entry``'s code answers on ``root``: the plan dict, or the guided sentences.
 
     Raises :class:`EntryCodeError` when the code cannot be loaded, raises, or
-    answers in a shape other than its kind's: a dict for ``plan``, a list of
-    strings for ``remaining``.
+    answers in a shape other than its kind's: a dict for ``plan`` (its keys and
+    values are checked when it is applied), a list of strings for
+    ``remaining``.
     """
     function = _entry_function(entry)
     _filename, name = _CODE[entry.kind]
@@ -176,18 +175,18 @@ def entry_answer(entry: LedgerEntry, root: Path) -> dict[object, object] | list[
         answer = function(root)
     except Exception as exc:  # entry code may fail any way; report it
         raise EntryCodeError(
-            f"{_name(entry)}: `{name}(root)` raises {type(exc).__name__}: {exc}"
+            f"{entry_name(entry)}: `{name}(root)` raises {type(exc).__name__}: {exc}"
         ) from exc
     if entry.kind == "automatic":
         if not isinstance(answer, dict):
             raise EntryCodeError(
-                f"{_name(entry)}: `plan(root)` returns {type(answer).__name__}, "
-                "not a dict of paths to bytes or None"
+                f"{entry_name(entry)}: `plan(root)` returns {type(answer).__name__}, "
+                "not a dict of paths to bytes, None or the path a file moves from"
             )
         return cast(dict[object, object], answer)
     if not (isinstance(answer, list) and all(isinstance(item, str) for item in answer)):
         raise EntryCodeError(
-            f"{_name(entry)}: `remaining(root)` returns {answer!r}, not a list of sentences"
+            f"{entry_name(entry)}: `remaining(root)` returns {answer!r}, not a list of sentences"
         )
     return answer
 
@@ -203,5 +202,6 @@ def _date(text: str) -> tuple[int, int]:
     return int(year), int(month)
 
 
-def _name(entry: LedgerEntry) -> str:
+def entry_name(entry: LedgerEntry) -> str:
+    """How a sentence about the run names ``entry``: its row and its folder."""
     return f"{entry.row} entry `{entry.path.name}`"

@@ -6,8 +6,8 @@ what is left, and records the running release in ``.osprey/format`` once the
 deployment row is current. The command prints what the run did and left; the
 engine is imported only when the command runs.
 
-``--check`` reads the two rows of the format stamp -- the deployment row in the
-repository's ``.osprey/format`` and the facility row at the root of the
+``--check`` reads the rows of the format stamp -- the deployment row in the
+repository's ``.osprey/format`` and the facility row at the root of each
 facility tree -- and places each against the number the installed packages
 reach, listing the ledger entries an older row still has to take. It also shows
 the readers' contract of ``facility.json``: the header this release writes and
@@ -21,7 +21,7 @@ release would refuse is still reported on. It imports nothing from the build.
 from __future__ import annotations
 
 import json
-import os
+import shlex
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING, Any
 import click
 
 from osprey.cli.repo_resolver import repo_option
-from osprey.upgrade.stamp import OK_STATES, PACKAGE_OF_ROW, RowState
+from osprey.upgrade.stamp import OK_STATES, PACKAGE_OF_ROW, RowState, row_format
 
 if TYPE_CHECKING:
     from osprey.upgrade.engine import UpgradeReport
@@ -59,66 +59,55 @@ def _entry_document(entry: LedgerEntry) -> dict[str, Any]:
     return {"format": entry.format, "kind": entry.kind, "slug": entry.slug, "note": entry.note}
 
 
-def _stamp_row(location: RowLocation, ledger: tuple[list[LedgerEntry], list[str]]) -> _Row:
-    """The ``--check`` row for one located stamp row, judged against its ledger."""
-    from osprey.upgrade.stamp import evaluate
+def _stamp_row(location: RowLocation, entries: list[LedgerEntry]) -> _Row:
+    """The ``--check`` row for one located stamp row, its stop as the locator words it.
+
+    A row stopped by keys naming no known row keeps its own state here: each
+    such key is a row of its own (:func:`_unknown_row`).
+    """
+    from osprey_facility.format_stamp import FORMAT_STAMP_NAME
     from osprey_facility.ledger import entries_between
 
-    row = location.row
-    package = PACKAGE_OF_ROW[row]
+    row = location.label
     read = location.read
     shown = location.shown
     current = location.current
+    stop = location.stop
     if read is None:
         # Only the facility row is located without a stamp read: no tree, a
         # missing mount, or a profile naming no readable roots.
-        from osprey_facility.format_stamp import FORMAT_STAMP_NAME
-
-        return _Row(
-            row,
-            location.state,
-            None,
-            current,
-            shown,
-            location.root is not None and (location.root / FORMAT_STAMP_NAME).is_file(),
-            "",
-            location.sentence,
-        )
-    entries, errors = ledger
+        present = location.root is not None and (location.root / FORMAT_STAMP_NAME).is_file()
+        if stop is not None:
+            return _Row(row, stop.state, None, current, shown, present, stop.message, stop.remedy)
+        return _Row(row, location.state, None, current, shown, present, _no_tree_message(), None)
     base = _Row(row, "", read.number, current, shown, read.present, "", None)
-    if errors:
-        base.state = RowState.UNREADABLE
-        base.message = f"the {package} installed ships ledger entries that do not load"
-        base.remedy = f"reinstall {package}: " + "; ".join(errors)
+    if stop is not None and stop.state is not RowState.UNKNOWN_ROW:
+        base.state = stop.state
+        base.message = stop.message
+        base.remedy = stop.remedy
         return base
-    if evaluate(read, current) is RowState.UNREADABLE:
-        base.state = RowState.UNREADABLE
-        base.message = f"the stamp at {shown} cannot be read"
-        base.remedy = read.error
-        return base
-    number = 1 if read.number is None else read.number
+    number = row_format(read)
     if not read.present:
         said = f"the stamp file {shown} is absent, which reads as format 1"
     elif read.number is None:
-        said = f"the stamp at {shown} has no `{row}` row, which reads as format 1"
+        said = f"the stamp at {shown} has no `{location.row}` row, which reads as format 1"
     else:
         said = f"the stamp at {shown} says format {number}"
     state = location.state
     base.state = state
-    if state is RowState.CURRENT:
-        base.message = f"{said}, the format this release reads"
-    elif state is RowState.OLDER:
+    if state is RowState.OLDER:
         base.message = f"{said}; this release reads format {current}{location.older_because or ''}"
         base.remedy = location.remedy_there if location.foreign else "run `osprey upgrade`"
         base.entries = [_entry_document(e) for e in entries_between(entries, number, current)]
     else:
-        base.message = f"{said}, newer than format {current}, which this release reads"
-        base.remedy = f"install a newer {package}"
+        base.message = f"{said}, the format this release reads"
     return base
 
 
 def _unknown_row(file: str, name: str, value: object, owner: str) -> _Row:
     """The ``unknown_row`` row for a stamp key that names no row this release knows."""
+    from osprey.upgrade.locate import unknown_key_message
+
     return _Row(
         name,
         RowState.UNKNOWN_ROW,
@@ -126,23 +115,15 @@ def _unknown_row(file: str, name: str, value: object, owner: str) -> _Row:
         None,
         file,
         True,
-        f"the stamp at {file} holds a `{name}` row this release does not know",
+        unknown_key_message(file, name),
         f"install a newer {PACKAGE_OF_ROW[owner]}",
     )
 
 
-def _without_stamp_message(location: RowLocation, repository: Path) -> str:
-    """The message of a row that has no stamp to read."""
+def _no_tree_message() -> str:
+    """The message of a deployment that has no facility tree to number."""
     from osprey import repo_layout
 
-    if location.state is RowState.UNREADABLE:
-        return f"where the facility tree lies cannot be read from {location.shown}"
-    if location.state is RowState.TREE_MISSING and location.root is not None:
-        named = os.path.relpath(location.root, repository)
-        return (
-            f"`machine:` names {named}, which holds no identity.yaml, "
-            "so there is no facility tree to read"
-        )
     return (
         f"{repo_layout.entry('facility').path}/ holds no machine facts and profile.yml "
         "states no `machine:`, so the deployment has no facility tree to number"
@@ -156,11 +137,8 @@ def _rows(locations: RowLocations) -> list[_Row]:
 
     rows: list[_Row] = []
     for location in locations.rows:
-        ledger = load_ledger(ledger_directory(location.row), location.row)
-        row = _stamp_row(location, ledger)
-        if location.read is None:
-            row.message = _without_stamp_message(location, locations.repository)
-        rows.append(row)
+        entries, _errors = load_ledger(ledger_directory(location.row), location.row)
+        rows.append(_stamp_row(location, entries))
         rows.extend(
             _unknown_row(file, key, value, location.row)
             for file, key, value in locations.unknown
@@ -293,11 +271,15 @@ def _print_run(report: UpgradeReport) -> None:
             for item in elsewhere.pending:
                 entry = item.entry
                 output.report(f"  {entry.format:03d}-{entry.slug} ({entry.kind}): {entry.note}")
-            remedy = (
-                f"run `{elsewhere.command}`" if elsewhere.command else elsewhere.sentence
-            ) or outcome.sentence
-            if remedy:
-                output.report(f"  → {remedy}")
+            if outcome.state not in OK_STATES:
+                remedy = (
+                    f"run `{elsewhere.command}`" if elsewhere.command else elsewhere.sentence
+                ) or outcome.sentence
+                if remedy:
+                    output.report(f"  → {remedy}")
+        elif outcome.stop is not None:
+            output.report(f"  {outcome.stop.message}")
+            output.report(f"  → {outcome.stop.remedy}")
         elif outcome.sentence:
             output.report(f"  → {outcome.sentence}")
     if report.applied:
@@ -306,6 +288,9 @@ def _print_run(report: UpgradeReport) -> None:
             output.report(f"  {applied.format:03d}-{applied.slug} ({applied.row})")
             for name in applied.files:
                 output.report(f"    {name}")
+        if report.staged:
+            paths = " ".join(shlex.quote(path) for path in report.staged)
+            output.report(f"Stage the moves from the repository root: git add -A -- {paths}")
     if report.left:
         output.report("Left for you:")
         for left in report.left:
@@ -327,7 +312,7 @@ def _print_run(report: UpgradeReport) -> None:
             output.report(f"  {skipped.format:03d}-{skipped.slug} ({skipped.row}, {skipped.kind})")
     for outcome in report.rows:
         if (
-            outcome.row == "facility"
+            outcome.row != "deployment"
             and outcome.before is not None
             and outcome.after is not None
             and outcome.after > outcome.before
