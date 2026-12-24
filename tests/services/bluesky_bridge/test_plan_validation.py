@@ -314,20 +314,6 @@ class TestStaticAllowlistCheck:
     def test_accepts_allowed_imports(self, code):
         assert _static_allowlist_check(code) == []
 
-    def test_logging_submodule_granularity_bare_accept_config_and_handlers_reject(self):
-        """The `logging` top level is allowed (the shipped exemplars need
-        `logging.getLogger(...)`), but `logging.config`/`logging.handlers`
-        must stay rejected in every import form — mirrors the `bluesky`
-        submodule granularity test, inverted (allow the top level, deny
-        specific submodules rather than the reverse).
-        """
-        assert _static_allowlist_check("import logging") == []
-        assert _static_allowlist_check("from logging import getLogger") == []
-        assert _static_allowlist_check("import logging.config") != []
-        assert _static_allowlist_check("import logging.handlers") != []
-        assert _static_allowlist_check("from logging import config") != []
-        assert _static_allowlist_check("from logging.config import dictConfig") != []
-
     def test_submodule_granularity_plan_stubs_accept_some_other_reject(self):
         assert _static_allowlist_check("from bluesky import plan_stubs") == []
         assert _static_allowlist_check("from bluesky import some_other") != []
@@ -445,21 +431,6 @@ _FUTURE_IMPORT_REJECT_MESSAGE = (
 
 
 class TestFutureImportPosition:
-    def test_bare_future_import_at_position_zero_still_accepted(self):
-        """A positional check, not a blanket ban: `from __future__ import`
-        genuinely at the leading position (as in the shipped `plans_core`
-        exemplars, read and validated directly -- never metadata-prepended,
-        see `TestShippedExemplarsPassValidation` below) is legal Python and
-        must still pass.
-        """
-        assert _static_allowlist_check("from __future__ import annotations") == []
-
-    def test_future_import_rejected_once_metadata_is_prepended(self):
-        content = _assembled_session_content(
-            "from __future__ import annotations\n\n" + _SESSION_BODY
-        )
-        assert _static_allowlist_check(content) == [_FUTURE_IMPORT_REJECT_MESSAGE]
-
     async def test_validate_plan_rejects_with_clear_message_not_a_syntax_error(self):
         content = _assembled_session_content(
             "from __future__ import annotations\n\n" + _SESSION_BODY

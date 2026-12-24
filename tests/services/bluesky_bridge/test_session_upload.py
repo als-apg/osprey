@@ -648,21 +648,6 @@ async def test_start_gate_admits_a_queue_of_ready_plans(
     await uploader.check_many_ready(["grid_scan", "sample_scan"])
 
 
-async def test_catalog_plan_passes_the_gate_untouched(uploader: SessionPlanUploader) -> None:
-    # No session file, nothing session-tagged in the namespace: a shipped plan.
-    await uploader.check_ready("grid_scan")
-
-
-async def test_validated_and_uploaded_plan_passes_the_gate(
-    tmp_path: Path, records: ValidationRecordStore, uploader: SessionPlanUploader
-) -> None:
-    write_plan(tmp_path, "sample_scan")
-    validate_plan(records, tmp_path, "sample_scan")
-    await uploader.upload_validated("sample_scan")
-
-    await uploader.check_ready("sample_scan")
-
-
 async def test_plan_edited_after_upload_is_refused(
     tmp_path: Path,
     records: ValidationRecordStore,

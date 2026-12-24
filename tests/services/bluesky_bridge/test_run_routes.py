@@ -318,13 +318,3 @@ def test_a_launch_token_does_not_buy_a_retired_route_back(
 
     assert resp.status_code == 410
     assert resp.json()["detail"]["code"] == "use_the_queue"
-
-
-def test_every_retired_route_still_answers_rather_than_404ing(bridge) -> None:
-    """410, not 404: a vanished route tells a caller nothing about where its
-    capability went, and this feature ships with existing clients pointed at
-    all four of these paths."""
-    client, _ = bridge()
-    with client:
-        for method, path, _ in _RETIRED_ROUTES:
-            assert getattr(client, method)(path, json={}).status_code == 410

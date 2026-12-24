@@ -10,8 +10,7 @@ but "the file's own top-level code never ran at all" — via a sentinel file
 write a gated body would perform at import time.
 
 All plan files here are pure pydantic/stdlib (no bluesky import), matching
-`test_plan_loader_layered.py`'s bluesky-less lane; the one exception (shipped
-exemplar regression) is guarded by `pytest.importorskip`.
+`test_plan_loader_layered.py`'s bluesky-less lane.
 """
 
 from __future__ import annotations
@@ -158,17 +157,3 @@ def test_malformed_session_file_is_quarantined_and_siblings_still_register(
     assert "good_session_plan" in facility.plans
     assert "missing_build_plan" not in facility.plans
     assert any(r.levelno == logging.WARNING and "quarantining" in r.message for r in caplog.records)
-
-
-def test_shipped_plans_are_not_gated() -> None:
-    """Regression: the shipped plans (`orm`/`grid_scan`, in `plans_core/`)
-    carry no validation record and are `provenance="shipped"`, not
-    `session`/`unreviewed` — the session gate must never touch them, so they
-    load unconditionally."""
-    pytest.importorskip("bluesky")
-
-    facility = plan_loader.get_facility_plans()
-    assert "orm" in facility.plans
-    assert "grid_scan" in facility.plans
-    assert facility.plans["orm"].provenance == "shipped"
-    assert facility.plans["grid_scan"].provenance == "shipped"

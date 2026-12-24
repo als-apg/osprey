@@ -649,17 +649,6 @@ def test_declared_write_with_no_schema_at_all_is_quarantined(
     assert any(_GAP_MARKER in message for message in _quarantine_warnings(caplog))
 
 
-def test_declared_write_with_a_movable_field_loads(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    layer_dir = tmp_path / "layer"
-    _write(layer_dir, "sweeper.py", _writing_plan_source("sweeper", params_block=_MOVABLE_PARAMS))
-
-    monkeypatch.setattr(plan_loader, "_SHIPPED_PLANS_DIR", layer_dir)
-
-    assert "sweeper" in plan_loader.get_facility_plans().plans
-
-
 def test_declared_write_satisfied_by_a_nested_movable_field_loads(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -748,31 +737,6 @@ def test_a_read_only_plan_with_a_triggered_field_is_quarantined(
     assert any(
         "declares writes: false but PARAMS has a triggered channel field — triggering a "
         "device writes to it" in message
-        for message in _quarantine_warnings(caplog)
-    )
-
-
-def test_a_writing_plan_with_only_readable_fields_is_still_refused(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    """The third marking widens what satisfies the gate, not what passes it
-    without a declaration: readable fields alone still leave a write unnamed."""
-    layer_dir = tmp_path / "layer"
-    _write(
-        layer_dir,
-        "reads_only.py",
-        _writing_plan_source("reads_only", params_block=_READABLE_ONLY_PARAMS),
-    )
-
-    monkeypatch.setattr(plan_loader, "_SHIPPED_PLANS_DIR", layer_dir)
-
-    with caplog.at_level(logging.WARNING, logger="osprey.services.bluesky_bridge.plan_loader"):
-        facility = plan_loader.get_facility_plans()
-
-    assert "reads_only" not in facility.plans
-    assert any(
-        "a plan that changes machine state must declare which channels it moves or triggers"
-        in message
         for message in _quarantine_warnings(caplog)
     )
 

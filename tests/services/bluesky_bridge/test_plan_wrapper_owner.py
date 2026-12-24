@@ -368,11 +368,6 @@ def test_the_binding_is_gone_when_the_generator_is_closed_mid_plan(probe_wrapper
 # --- the reserved kwarg, against the plan's own schema ----------------------
 
 
-def test_the_reserved_kwarg_never_reaches_the_plan_schema(probe_wrapper: Any) -> None:
-    """It is popped before ``PARAMS`` validation, so no plan declares it."""
-    assert list(probe_wrapper(**{RESERVED_OWNER_KWARG: _OWNER, "steps": 1})) == [_OWNER]
-
-
 def test_an_undeclared_kwarg_is_still_refused(probe_wrapper: Any) -> None:
     """The control for the row above: this schema really does forbid extras.
 

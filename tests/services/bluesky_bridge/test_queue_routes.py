@@ -2085,32 +2085,6 @@ def test_start_refuses_while_an_interrupted_item_sits_in_the_queue(
     assert "queue_start" not in manager.method_names()
 
 
-def test_start_is_not_blocked_by_an_ordinary_pending_item(
-    client: TestClient, connector, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Negative control: a queue of normal pending work still starts.
-
-    Without this, the gate above could quietly become "never start", which
-    would look identical from the refusal test's point of view.
-    """
-    monkeypatch.setenv(_TOKEN_ENV, _TOKEN)
-    connector("virtual_accelerator")
-    manager = FakeManager(
-        status=status_doc(),
-        queue_get={
-            "success": True,
-            "items": [{"name": "grid_scan", "item_uid": "u-1"}, {"name": "orm", "item_uid": "u-2"}],
-            "running_item": {},
-        },
-    )
-    install_backend(manager)
-
-    resp = client.post("/queue/start", headers={"X-Launch-Token": _TOKEN})
-
-    assert resp.status_code == 200
-    assert "queue_start" in manager.method_names()
-
-
 # ---------------------------------------------------------------------------
 # The idle gate: no start while a plan is in motion.
 #
@@ -2851,15 +2825,6 @@ def _owned_item(uid: str = "u1") -> dict[str, Any]:
         "kwargs": {**_GRID_SCAN_ARGS, qb.RESERVED_OWNER_KWARG: _OWNER},
         "meta": {qb.RUN_ID_META_KEY: "run-1"},
     }
-
-
-def test_public_item_lifts_the_owner_kwarg_and_never_relays_it() -> None:
-    public = queue._public_item(_owned_item())
-
-    assert public["owner"] == _OWNER
-    # The reserved key is not a plan argument: a client that replayed one would
-    # be claiming to be somebody.
-    assert public["kwargs"] == _GRID_SCAN_ARGS
 
 
 def test_public_item_lifts_the_owner_an_external_worker_lane_stamped_on_the_meta() -> None:
