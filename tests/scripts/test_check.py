@@ -158,6 +158,19 @@ def test_the_checks_are_well_formed() -> None:
     assert malformed(check.CHECKS) == []
 
 
+def test_a_check_in_no_tier_is_reported() -> None:
+    tierless = dataclasses.replace(BY_ID["mypy"], id="orphan", tiers=frozenset())
+    assert malformed((*check.CHECKS, tierless)) == ["orphan: in no tier"]
+
+
+def test_a_duplicate_id_and_an_unknown_tier_are_reported() -> None:
+    twin = dataclasses.replace(BY_ID["ruff"], tiers=frozenset({"nightly"}))
+    assert malformed((*check.CHECKS, twin)) == [
+        "ruff: declared twice",
+        "ruff: unknown tier in ['nightly']",
+    ]
+
+
 def test_the_js_check_lane_opens_the_test_it_runs(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -451,6 +464,15 @@ def test_every_invariant_test_exists() -> None:
     assert "tests/integrations/canopy/test_contract_marker.py" in canopy.INVARIANT_TESTS
 
 
+def test_the_package_boundary_scan_runs_on_every_change() -> None:
+    """The facility boundary test scans framework modules outside ``src/osprey/facility``.
+
+    Its dynamic-spelling scan reads all of ``src/osprey``, so a change to a
+    framework module alone can break it: change selection must never leave it out.
+    """
+    assert "tests/facility/test_package_boundary.py" in fw.INVARIANT_TESTS
+
+
 def test_every_invariant_test_runs_in_its_owners_invariant_check() -> None:
     """Each module's invariant tests are the files of an invariant check it declares."""
     for path, module in check.DECLARED.modules.items():
@@ -484,6 +506,14 @@ def test_every_module_that_reads_the_tests_tree_is_an_invariant_test() -> None:
     it, so the invariant-tests check, which no change selection leaves out,
     runs it."""
     assert _tree_readers_outside(INVARIANT_TESTS) == []
+
+
+@pytest.mark.parametrize(
+    "reader",
+    ["tests/test_no_legacy_symbols.py", "tests/integrations/canopy/test_contract_marker.py"],
+)
+def test_a_tree_reader_left_out_of_the_invariant_tests_is_named(reader: str) -> None:
+    assert _tree_readers_outside(tuple(p for p in INVARIANT_TESTS if p != reader)) == [reader]
 
 
 #: The container starters every recipe calls; a helper module that spells one
@@ -569,6 +599,59 @@ def test_no_invariant_test_reaches_a_container_engine() -> None:
     assert reaching == {}
 
 
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import tests._mongo_container\n",
+        "from tests import _graphdb_container\n",
+        "import pytest\n\n@pytest.mark.dockerbuild\ndef test_x():\n    pass\n",
+    ],
+    ids=["imports-a-recipe", "imports-a-recipe-from-its-package", "carries-an-engine-marker"],
+)
+def test_a_source_that_reaches_a_container_engine_is_named(source: str) -> None:
+    assert _engine_reaches(source) != []
+
+
+@pytest.mark.parametrize(
+    ("source", "reaches"),
+    [
+        ("from .. import _rec\n", True),
+        ("import tests._helper\n", True),
+        ("from .._helper import x\n", True),
+        ("import tests._cycle_a\n", True),
+        ("import tests._plain\n", False),
+    ],
+    ids=[
+        "relative-import-of-a-recipe",
+        "helper-that-imports-a-recipe",
+        "relative-helper",
+        "helper-cycle",
+        "helper-without-a-recipe",
+    ],
+)
+def test_a_relative_or_helper_import_of_a_recipe_is_named(
+    tmp_path: Path, source: str, reaches: bool
+) -> None:
+    tests = tmp_path / "tests"
+    (tests / "sub").mkdir(parents=True)
+    modules = {
+        "__init__.py": "",
+        "sub/__init__.py": "",
+        "_rec.py": "start_or_skip(None)\n",
+        "_helper.py": "from tests import _rec\n",
+        "_cycle_a.py": "import tests._cycle_b\n",
+        "_cycle_b.py": "import tests._cycle_a\nimport tests._rec\n",
+        "_plain.py": "import json\n",
+    }
+    for name, text in modules.items():
+        (tests / name).write_text(text)
+    found = _engine_reaches(
+        source, frozenset({"tests._rec"}), here=("tests", "sub", "test_x.py"), root=tmp_path
+    )
+    assert (found != []) is reaches
+    assert all("tests._rec" in line for line in found)
+
+
 def test_each_engine_marker_is_declared() -> None:
     pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     declared = {
@@ -595,6 +678,62 @@ def test_the_need_probes_of_the_new_toolchains_name_their_install(
     assert "--frozen" in fw.WORKFLOW_LINT_PROBE
 
 
+_PREAMBLE = (
+    "from pathlib import Path\nROOT = Path(__file__).resolve().parents[1]\n"
+    'ROOTS = ("src", "tests")\n'
+)
+
+
+@pytest.mark.parametrize(
+    ("body", "reads"),
+    [
+        ('def scan(files=tuple((ROOT / "tests").rglob("*.py"))):\n    return files\n', True),
+        (
+            "def mark(found):\n    return lambda f: f\n\n\n"
+            '@mark(sorted((ROOT / "tests").glob("*.py")))\ndef scan():\n    return 1\n',
+            True,
+        ),
+        ('FILES = [p for root in ROOTS for p in (ROOT / root).rglob("*")]\n', True),
+        (
+            'for root in ROOTS:\n    pass\nroot = "docs"\nFILES = list((ROOT / root).rglob("*"))\n',
+            False,
+        ),
+        (
+            "def scan(root):\n    for root in ROOTS:\n        pass\n"
+            '    return list((ROOT / "docs" / root).rglob("*"))\n',
+            False,
+        ),
+        (
+            "def names():\n    for root in ROOTS:\n        print(root)\n"
+            '    for root in ("docs",):\n        list((ROOT / root).rglob("*"))\n',
+            False,
+        ),
+        ("for root in ROOTS:\n    FILES = list((ROOT / root).rglob('*'))\n", True),
+        ("FILES = text_files(ROOT, ROOTS)\n", True),
+        ('FILES = text_files(ROOT, roots=("docs", "tests"))\n', True),
+        ('FILES = text_files(ROOT, ("src", "docs"))\n', False),
+        ("from tests._tree_scan import test_modules\n", True),
+        ("from . import _tree_scan\n", True),
+    ],
+    ids=[
+        "argument-default",
+        "decorator",
+        "comprehension-over-roots",
+        "name-rebound-after-loop",
+        "other-path-after-loop",
+        "other-loop-after-loop",
+        "loop-over-roots",
+        "walker-over-roots",
+        "walker-over-literal-roots",
+        "walker-elsewhere",
+        "tree-reader-import",
+        "relative-tree-reader-import",
+    ],
+)
+def test_the_tree_reader_rule_follows_where_a_name_is_bound(body: str, reads: bool) -> None:
+    assert _source_reads_the_tests_tree(_PREAMBLE + body, ("tests", "test_sample.py")) is reads
+
+
 def test_every_literal_scope_path_exists() -> None:
     scopes = (
         *(c.scope for c in check.CHECKS),
@@ -609,6 +748,32 @@ def test_every_literal_scope_path_exists() -> None:
 def test_every_ignored_path_exists_and_has_a_host() -> None:
     assert [p for p, _ in fw.UNIT_SELECTION.ignores if not (REPO_ROOT / p).exists()] == []
     assert unhosted(fw.UNIT_SELECTION, check.CHECKS, check.LANES) == []
+
+
+def test_an_ignore_whose_host_is_gone_is_reported() -> None:
+    without = tuple(lane for lane in check.LANES if lane.id != "build-boot-smoke")
+    assert unhosted(fw.UNIT_SELECTION, check.CHECKS, without) == [
+        "tests/integration/test_build_boot.py"
+    ]
+
+
+def test_an_ignore_outside_its_hosts_scope_is_reported() -> None:
+    moved = dataclasses.replace(fw.UNIT_SELECTION, ignores=(("tests/cli/test_main.py", "live-ca"),))
+    assert unhosted(moved, check.CHECKS, check.LANES) == ["tests/cli/test_main.py"]
+
+
+def test_an_ignore_is_hosted_by_a_lane_id_not_by_the_job_its_cell_shares() -> None:
+    """Five lanes share ``dispatch-stack-e2e``; each hosts only its own module."""
+    ignores = (
+        ("tests/e2e/test_dispatch_deploy.py", "dispatch-deploy-e2e"),
+        ("tests/e2e/test_host_record_e2e.py", "dispatch-deploy-e2e"),
+        ("tests/e2e/test_plan_stack_agentic.py", "dispatch-stack-e2e"),
+    )
+    shared = dataclasses.replace(fw.UNIT_SELECTION, ignores=ignores)
+    assert unhosted(shared, check.CHECKS, check.LANES) == [
+        "tests/e2e/test_host_record_e2e.py",
+        "tests/e2e/test_plan_stack_agentic.py",
+    ]
 
 
 def workflow() -> dict[str, Any]:
@@ -732,6 +897,94 @@ def test_every_e2e_module_runs_in_exactly_one_place() -> None:
     named = [p for lane in check.LANES for p in lane.modules or () if "*" not in p]
     assert [p for p in named if not (REPO_ROOT / p).is_file()] == []
     assert [p for p in fw.E2E_OFF_CI if not (REPO_ROOT / p).is_file()] == []
+
+
+def test_a_module_two_lanes_claim_is_reported() -> None:
+    twin = kit.Lane("twin-e2e", "containers", ("tests/e2e/test_two_shape_boot.py",))
+    assert e2e_hosting_problems(workflow(), (*check.LANES, twin)) == {
+        "tests/e2e/test_two_shape_boot.py": "claimed by ['two-shape-boot-e2e', 'twin-e2e']"
+    }
+
+
+def test_a_lane_module_the_shared_lane_still_runs_is_reported() -> None:
+    wf = workflow()
+    steps = wf["jobs"][fw.SHARED_E2E_LANE]["steps"]
+    step = next(s for s in steps if s.get("name") == SHARED_E2E_STEP)
+    assert SHARED_E2E_SPLICE[1] in step["run"], "the shared lane splices no list; stale"
+    step["run"] = step["run"].replace(SHARED_E2E_SPLICE[1], "")
+    problems = e2e_hosting_problems(wf, check.LANES)
+    assert problems["tests/e2e/test_two_shape_boot.py"] == (
+        "hosted by two-shape-boot-e2e, run by ['e2e-tests', 'two-shape-boot-e2e']"
+    )
+    assert len(problems) == len(fw.e2e_shared_ignores(check.LANES, check.repository_files()))
+
+
+def test_a_lane_module_its_step_no_longer_splices_is_reported() -> None:
+    wf = workflow()
+    step = next(
+        s for s in wf["jobs"]["e2e-no-model"]["steps"] if LANE_MODULES_SPLICE[1] in s.get("run", "")
+    )
+    step["run"] = step["run"].replace(LANE_MODULES_SPLICE[1], "")
+    (lane,) = [lane for lane in check.LANES if lane.id == "e2e-no-model"]
+    assert e2e_hosting_problems(wf, check.LANES) == dict.fromkeys(
+        lane.modules or (), "hosted by e2e-no-model, run by []"
+    )
+
+
+def test_a_job_running_a_module_no_lane_gives_it_is_reported() -> None:
+    wf = workflow()
+    wf["jobs"]["e2e-no-model"]["steps"].append(
+        {"name": "stray", "run": "uv run pytest tests/e2e/test_ariel_search.py"}
+    )
+    assert e2e_hosting_problems(wf, check.LANES) == {
+        "tests/e2e/test_ariel_search.py": (
+            "hosted by e2e-tests, run by ['e2e-no-model', 'e2e-tests']"
+        )
+    }
+
+
+def test_a_lane_module_its_job_no_longer_runs_is_reported() -> None:
+    wf = workflow()
+    include = wf["jobs"]["stack-e2e"]["strategy"]["matrix"]["include"]
+    kept = [c for c in include if c.get("module") != "tests/e2e/test_tiled_roundtrip.py"]
+    assert len(kept) == len(include) - 1, "no tiled-roundtrip cell; stale"
+    include[:] = kept
+    assert e2e_hosting_problems(wf, check.LANES) == {
+        "tests/e2e/test_tiled_roundtrip.py": "hosted by stack-e2e, run by []"
+    }
+
+
+def test_a_cell_running_its_sibling_lanes_module_is_reported() -> None:
+    """In a job hosting several lanes, each cell runs its own lane's module only."""
+    wf = workflow()
+    include = wf["jobs"]["dispatch-stack-e2e"]["strategy"]["matrix"]["include"]
+    scan = next(c for c in include if c.get("lane") == "scan-agentic-e2e")
+    scan["module"] = "tests/e2e/test_host_record_e2e.py"
+    assert e2e_hosting_problems(wf, check.LANES) == {
+        "tests/e2e/test_host_record_e2e.py": (
+            "hosted by host-record-e2e, run by ['host-record-e2e', 'scan-agentic-e2e']"
+        ),
+        "tests/e2e/test_plan_stack_agentic.py": "hosted by scan-agentic-e2e, run by []",
+    }
+
+
+#: Required jobs that are neither a caller nor a lane. The baseline push checks nothing, so
+#: no range should be told to run it; the gate needs it only so a failed push is not green.
+GATED_NON_LANES = ("visual-baselines-push",)
+
+
+def test_every_required_ci_job_is_a_caller_or_a_lane() -> None:
+    jobs = workflow()["jobs"]
+    ids = [lane.id for lane in check.LANES]
+    assert len(ids) == len(set(ids))
+    lanes = list(dict.fromkeys(lane.job for lane in check.LANES))
+    assert [job for job in (*lanes, *check.CALLER_JOBS, *GATED_NON_LANES) if job not in jobs] == []
+    assert not set(GATED_NON_LANES) & set(lanes)
+    required = jobs["all-checks-passed"]["needs"]
+    exempt = set(check.CALLER_JOBS) | set(GATED_NON_LANES)
+    assert sorted(set(required) - set(lanes) - exempt) == []
+    # The warm-ups run on main pushes only, so a revalidation dispatch would read them as skipped lanes.
+    assert set(lanes) - set(required) == {"benchmarks", "qmd-cache-warmup", "deploy-cache-warmup"}
 
 
 # ---------------------------------------------------------------------------
@@ -1423,6 +1676,23 @@ def test_the_macos_subset_names_tests_that_exist() -> None:
     assert _unresolved(listed) == []
 
 
+def test_the_macos_subset_names_tests_that_exist__mutation_renames_a_test() -> None:
+    pool = "tests/connectors/ipc/test_pool.py"
+    unit = fw.UNIT_SELECTION
+    entries = (pool, f"{pool}::test_no_such_test", f"{pool}::spawns", "tests/test_no_such_file.py")
+    assert _unresolved(entries) == list(entries[1:])
+    connectors = (
+        "packages/osprey-connectors/tests/osprey_connectors_tests/test_write_authorization.py"
+    )
+    assert _unresolved((connectors,)) == []
+    assert _unresolved((connectors,), dataclasses.replace(unit, roots=("tests/",))) == [connectors]
+    stores = (
+        "tests/stores/test_artifact_two_file_entries.py::TestOutsideStoreDirectoryIsNeverUnlinked"
+    )
+    method = f"{stores}::test_symlinked_companion_escaping_the_store_survives"
+    assert _covered_twice((stores, method, pool, f"{pool}::test_x")) == [method, f"{pool}::test_x"]
+
+
 def _dropped_keeps(unit: Any) -> dict[str, str]:
     """The keeps the macOS selection of *unit* runs no test of, with why each matters."""
     paths = {entry.partition("::")[0] for entry in fw.unit_argv("full", shard="macos", unit=unit)}
@@ -1432,6 +1702,14 @@ def _dropped_keeps(unit: Any) -> dict[str, str]:
 def test_the_macos_subset_keeps_what_macos_can_answer() -> None:
     assert [p for p in MACOS_KEEPS if not (REPO_ROOT / p).is_file()] == []
     assert _dropped_keeps(fw.UNIT_SELECTION) == {}
+
+
+def test_the_macos_subset_keeps_what_macos_can_answer__mutation_drops_a_keep() -> None:
+    unit = fw.UNIT_SELECTION
+    pool = "tests/connectors/ipc/test_pool.py"
+    kept = tuple(e for e in unit.subsets["macos"] if e.partition("::")[0] != pool)
+    narrowed = dataclasses.replace(unit, subsets={"macos": kept})
+    assert _dropped_keeps(narrowed) == {pool: MACOS_KEEPS[pool]}
 
 
 #: The platform's name for macOS, outside the guard's comparisons so it does not match itself.
@@ -1501,6 +1779,49 @@ def test_a_test_file_that_branches_on_darwin_is_in_the_macos_subset() -> None:
             if fw._is_pytest_file(file.name) and not fw._hosted_outside_sweep(path):
                 unlisted += _darwin_unlisted(path, file.read_text("utf-8"), listed)
     assert unlisted == []
+
+
+def test_a_test_file_that_branches_on_darwin__mutation_skips_unless_darwin() -> None:
+    source = (
+        "import platform, sys\n"
+        "@pytest.mark.skipif(sys.platform != 'darwin', reason='macOS only')\n"
+        "def test_a(): ...\n"
+        "def test_b():\n"
+        "    if platform.system() == 'Darwin': ...\n"
+        "    assert sys.platform.startswith('darwin')\n"
+    )
+    assert _darwin_branches(source) == [2, 5, 6]
+    faked = (
+        "# sys.platform == 'darwin' is not read here\n"
+        "def test_c(monkeypatch):\n"
+        "    monkeypatch.setattr(sys, 'platform', 'darwin')\n"
+        "    mock_sys.platform = 'darwin'\n"
+    )
+    assert _darwin_branches(faked) == []
+
+
+def test_a_test_file_that_branches_on_darwin__mutation_adds_a_darwin_test() -> None:
+    listed = fw.UNIT_SELECTION.subsets["macos"]
+    worker = "tests/imaging/test_render_worker.py"
+    source = (REPO_ROOT / worker).read_text("utf-8")
+    added = "\ndef test_added():\n    if sys.platform == 'darwin': ...\n"
+    assert _darwin_unlisted(worker, source, listed) == []
+    assert _darwin_unlisted(worker, source + added, listed) == [f"{worker}::test_added"]
+    path = "tests/test_x.py"
+    source = (
+        "@pytest.mark.skipif(sys.platform != 'darwin', reason='macOS only')\n"
+        "class TestK:\n"
+        "    def test_k(self): ...\n"
+        "class TestL:\n"
+        "    def test_l(self):\n"
+        "        if sys.platform == 'darwin': ...\n"
+        "def _helper():\n"
+        "    if sys.platform == 'darwin': ...\n"
+    )
+    assert _darwin_unlisted(path, source, (f"{path}::TestL",)) == [f"{path}::TestK::test_k"]
+    assert _darwin_unlisted(path, source, (f"{path}::TestK::test_k", f"{path}::TestL")) == []
+    assert _darwin_unlisted(path, source, (path,)) == []
+    assert _darwin_unlisted(path, source, ()) == [path]
 
 
 def test_both_tiers_deselect_the_canopy_contract() -> None:
@@ -1958,6 +2279,14 @@ def test_a_helper_script_selects_only_its_mirror() -> None:
     assert selected("quick", "scripts/scenario_plots.py")["pytest"] == check.Selection(
         check.PATHS, ("tests/scripts/test_scenario_plots.py",)
     )
+
+
+@pytest.mark.parametrize(
+    "path", ["scripts/plugin_version.py", "scripts/run_bounded.py", "scripts/check.py"]
+)
+def test_a_script_a_check_runs_through_selects_the_scripts_tests(path: str) -> None:
+    assert path in check.SHAPING_SCRIPTS
+    assert selected("quick", path)["pytest"] == check.Selection(check.PATHS, ("tests/scripts",))
 
 
 def test_a_file_under_a_tests_directory_selects_that_directory() -> None:

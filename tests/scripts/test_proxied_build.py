@@ -71,6 +71,12 @@ _APT = "CONNECT deb.debian.org:443 HTTP/1.1"
 _PIP = "CONNECT files.pythonhosted.org:443 HTTP/1.1"
 
 
+def test_the_script_runs_in_strict_mode() -> None:
+    """These steps grep for evidence of absence, which is exactly the shape a
+    swallowed pipeline status turns into a silent pass."""
+    assert "\nset -euo pipefail\n" in _SCRIPT.read_text()
+
+
 @pytest.mark.parametrize(
     ("lines", "message"),
     [

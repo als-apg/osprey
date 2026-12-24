@@ -282,6 +282,16 @@ def check(repo: Path, capsys, base: str = "main") -> tuple[int, str, str]:
 
 
 class TestCheck:
+    def test_the_sentences_are_the_lint_steps_own(self):
+        assert pv.PLUGIN_TREE == ("plugins", ".claude-plugin", ".agents/plugins")
+        assert pv.UNTOUCHED == "plugin tree untouched — no version bump required"
+        assert pv.NEW_MANIFEST == "new plugin manifest — no bump required"
+        assert pv.UNCHANGED == "plugin tree changed without a version bump"
+        assert pv.not_newer("2026.9.0", "2026.9.1", "main") == (
+            "plugin tree changed without a version bump — 2026.9.0 is not newer than 2026.9.1"
+            " at main; run python scripts/plugin_version.py bump --base main"
+        )
+
     def test_an_untouched_tree_owes_no_bump(self, repo, capsys):
         on_work(repo, {Path("README.md"): "changed\n"})
         assert check(repo, capsys) == (0, pv.UNTOUCHED + "\n", "")

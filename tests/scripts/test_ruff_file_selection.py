@@ -203,6 +203,22 @@ def test_every_ruff_invocation_checks_the_whole_repository() -> None:
     assert not narrowed, "ruff must check `.`, as the pre-commit hook does:\n" + "\n".join(narrowed)
 
 
+def test_a_declared_directory_list_is_reported() -> None:
+    source = (
+        'CHECKS = (Check("ruff", ("uv", "run", "ruff", "check", "src/", "tests/")),)\n'
+        'FIX = (("uv", "run", "ruff", "format", "."), ("scope/**", 1))\n'
+    )
+    assert [paths for _, paths in _paths_checked(_declared_command_lines(source))] == [
+        ["src/", "tests/"],
+        ["."],
+    ]
+
+
+def test_the_check_command_declares_both_ruff_checks() -> None:
+    found = _paths_checked(_surface_text(CHECK_SCRIPT))
+    assert len(found) >= 2, f"{CHECK_SCRIPT} declares {len(found)} ruff commands"
+
+
 #: The codes of the hygiene rules; a noqa naming one carries its reason.
 HYGIENE_CODES = re.compile(r"^(?:T20\d|T100|ERA001|S10[5-7]|TD003)$")
 
@@ -300,3 +316,15 @@ def test_every_hygiene_noqa_gives_its_reason() -> None:
             continue
         unreasoned += [f"{path}:{line}" for line in _unreasoned_hygiene_noqa(source)]
     assert not unreasoned, "write the reason as `# noqa: CODE -- reason`:\n" + "\n".join(unreasoned)
+
+
+def test_a_hygiene_noqa_without_a_reason_is_found() -> None:
+    source = (
+        'print("x")  # noqa: T201\n'
+        "# ruff: noqa: ERA001\n"
+        'token = "x"  # noqa: E501, S105\n'
+        'print("x")  # noqa: T201 -- the reason\n'
+        "import os  # noqa: F401\n"
+        'x = "# noqa: T201"\n'
+    )
+    assert _unreasoned_hygiene_noqa(source) == [1, 2, 3]
