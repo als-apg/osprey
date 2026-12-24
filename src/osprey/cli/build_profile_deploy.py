@@ -26,7 +26,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from osprey.cli.build_profile_document import RETIRED_CATALOG_KEY, RETIRED_DEFAULT_TIER_KEY
 from osprey_connectors.connection import ENV_NAME_RE
 from osprey_connectors.errors import BuildProfileError
 from osprey_connectors.types import (
@@ -35,14 +34,14 @@ from osprey_connectors.types import (
     LIMITS_CHECKING_LEAF,
     LIMITS_LEAVES,
     LIMITS_MODES,
-    RETIRED_CONTROL_SYSTEM_TYPES,
     SERVING_KEY,
     SERVING_LEAF,
     SERVING_MODES,
     SET_CONTROL_SYSTEM_TYPES,
     STANDIN,
+    TARGET_VA,
     VIRTUAL_ACCELERATOR,
-    retired_type_message,
+    resolve_target,
     serving_value_error,
 )
 
@@ -71,8 +70,12 @@ _PROFILE_OWNED_KEYS: dict[str, str] = {
     "timezone": "the profile's `config:` key `system.timezone`",
     "control_system": "the profile's `config:` key `control_system.type`",
     "users": "the profile's `config:` key `modules.web_terminals.users`",
-    RETIRED_CATALOG_KEY: "one file per tier in `tiers/` and per app in `apps/` beside profile.yml",
-    RETIRED_DEFAULT_TIER_KEY: "the profile's `config:` key `modules.web_terminals.default_tier`",
+    "personas": (  # retired-spelling
+        "one file per tier in `tiers/` and per app in `apps/` beside profile.yml"
+    ),
+    "default_persona": (  # retired-spelling
+        "the profile's `config:` key `modules.web_terminals.default_tier`"
+    ),
     "ci_image_prefix": (
         "the profile's `config:` key `images.base_registry`, the registry standing in for "
         "docker.io (it keeps Docker Hub's paths, so the jobs pull `library/python:3.12-slim` "
@@ -887,8 +890,8 @@ def limits_block_errors(config: Mapping[str, Any]) -> list[str]:
         * a per-type block stating one of its two leaves — the message names
           the connector type, the leaf the profile did state, and the missing
           leaf;
-        * a retired control-system type name, a leftover block under one, or
-          a simulator ``serving`` value the deployment cannot run — see
+        * a simulator ``serving`` value the deployment cannot run, or a
+          connector block that leaves it no control target — see
           :func:`_control_system_value_errors`;
         * a limits block, deployment-wide or per type, writing a leaf other
           than ``enabled`` and ``mode``, or a ``mode`` that is not one of the
@@ -982,54 +985,31 @@ def limits_block_errors(config: Mapping[str, Any]) -> list[str]:
 
 
 def _control_system_value_errors(config: Mapping[str, Any]) -> list[str]:
-    """Refuse a retired type name, and a ``serving`` value no reader accepts.
+    """Refuse a ``serving`` value no reader accepts, and a section no target resolves on.
 
-    Five refusals, each naming the line to change:
+    Four refusals, each naming the line to change:
 
-    * a ``control_system.type`` value in the retired table — the message is the
-      one every refusal of it quotes, naming the new spelling;
-    * any ``control_system.connector.<retired>`` block. A leftover block would
-      otherwise count as a real machine when ``live`` is derived, and beside
-      the facility's own block it makes ``live`` ambiguous;
-    * a ``serving`` value outside the two venues; a retired one (``served``)
-      is named with the value that replaces it;
+    * a ``serving`` value outside the two venues;
     * a ``serving`` leaf under the stand-in's connector block. The stand-in
       always runs in its container, so the leaf would be read by nothing;
     * ``serving: in_process`` on a deployment whose stated type is another
       type. A host child for ``va`` on such a deployment states its own type,
       and the leaf would otherwise flip the container ``va`` names into the
-      simulator in process.
+      simulator in process;
+    * a section :func:`~osprey_connectors.types.resolve_target` refuses for the
+      simulator, the target every section otherwise has: such a deployment
+      comes up with no control target at all.
     """
+    from osprey.deployment.web_terminals.lint import _nest_dotted
+
     from .build_profile_reach import spelled_values
 
     errors: list[str] = []
+    try:
+        resolve_target(_nest_dotted(dict(config)).get(_CONTROL_SYSTEM_KEY), TARGET_VA)
+    except ValueError as exc:
+        errors.append(str(exc))
     types_stated = spelled_values(config, f"{_CONTROL_SYSTEM_KEY}.type")
-    for spelling, value in types_stated:
-        if isinstance(value, str) and value in RETIRED_CONTROL_SYSTEM_TYPES:
-            errors.append(
-                f"The profile's config: block writes `{spelling}`. {retired_type_message(value)}"
-            )
-
-    retired_blocks: dict[str, str] = {}
-    for written, rendered, _value in _rendered_leaf_paths(config):
-        below = rendered[len(_CONNECTOR_SEGMENTS) :]
-        if (
-            tuple(rendered[: len(_CONNECTOR_SEGMENTS)]) == _CONNECTOR_SEGMENTS
-            and below
-            and below[0] in RETIRED_CONTROL_SYSTEM_TYPES
-        ):
-            retired_blocks.setdefault(below[0], written)
-    for spelling, value in spelled_values(config, _CONNECTOR_PREFIX):
-        if isinstance(value, dict):
-            for key in value:
-                if key in RETIRED_CONTROL_SYSTEM_TYPES:
-                    retired_blocks.setdefault(key, f"{spelling}: {key}")
-    for retired, written in sorted(retired_blocks.items()):
-        errors.append(
-            f"The profile's config: block writes `{written}`, a "
-            f"`{_CONNECTOR_PREFIX}.{retired}` block. {retired_type_message(retired)}"
-        )
-
     servings = spelled_values(config, SERVING_KEY)
     for spelling, value in servings:
         if value not in SERVING_MODES:
@@ -1044,11 +1024,7 @@ def _control_system_value_errors(config: Mapping[str, Any]) -> list[str]:
             f"in its container ({CONTAINER}); remove `{standin_serving}`."
         )
     foreign = sorted(
-        {
-            str(value)
-            for _spelling, value in types_stated
-            if value and value != VIRTUAL_ACCELERATOR and value not in RETIRED_CONTROL_SYSTEM_TYPES
-        }
+        {str(value) for _spelling, value in types_stated if value and value != VIRTUAL_ACCELERATOR}
     )
     if foreign and any(value == IN_PROCESS for _spelling, value in servings):
         errors.append(
