@@ -59,7 +59,7 @@ def _wiring(document: dict[str, Any], name: str) -> list[dict[str, Any]]:
 def _served(document: dict[str, Any], name: str) -> dict[str, dict[str, Any]]:
     """Each address the simulator serves for a model, with what it serves under it.
 
-    Read from the simulator view's wiring, which is what a served model is
+    Read from the simulator view's wiring, which is what a simulated model is
     built from, not from the facility file's records.
     """
     from osprey.facility.views.simulator import simulator_wiring

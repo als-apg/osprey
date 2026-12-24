@@ -15,7 +15,7 @@ import yaml
 from osprey.simulation.engines import pyat as pyat_engine
 from osprey_connectors.simulation.engines import ENGINE_GROUP
 from osprey_facility.build import LATER_STAGES
-from osprey_facility.compute import check_model_inputs, check_served_inputs
+from osprey_facility.compute import check_model_inputs, check_simulated_inputs
 from osprey_facility.validate import StageReport, run_stages
 from tests._builds import FRAMEWORK_CHECKS
 
@@ -186,7 +186,7 @@ def test_an_input_may_be_a_channel_no_model_wires(tmp_path: Path) -> None:
     assert result.ok, _lines(result)
     assert DESCRIBED == inputs
     document = result.validated.document
-    assert check_served_inputs(document, ["down"]) == []
+    assert check_simulated_inputs(document, ["down"]) == []
 
 
 def test_a_facility_without_inputs_calls_no_input_hook(tmp_path: Path) -> None:
@@ -259,13 +259,13 @@ def test_an_input_from_a_model_that_is_not_served_is_refused(tmp_path: Path) -> 
     result = _run(tmp_path, _files(down_inputs=[{"address": "UP:X"}]))
     assert result.ok, _lines(result)
     document = result.validated.document
-    (error,) = check_served_inputs(document, ["down", "texture"])
+    (error,) = check_simulated_inputs(document, ["down", "texture"])
     assert error.format_message() == (
         "facility: profile-invalid: model down — input `UP:X` is model up's, which is not "
-        "served; fix: serve model up in `simulation.models`, or drop the input"
+        "simulated; fix: serve model up in `simulation.models`, or drop the input"
     )
-    assert check_served_inputs(document, ["down", "up", "texture"]) == []
-    assert check_served_inputs(document, ["up", "texture"]) == []
+    assert check_simulated_inputs(document, ["down", "up", "texture"]) == []
+    assert check_simulated_inputs(document, ["up", "texture"]) == []
 
 
 def test_the_check_runs_on_a_document_alone() -> None:

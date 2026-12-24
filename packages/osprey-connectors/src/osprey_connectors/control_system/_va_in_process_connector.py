@@ -3,7 +3,7 @@
 The connector serves exactly the channel and status addresses of the simulator view
 ``osprey build`` writes at ``data/simulator/`` beside the rendered config,
 through the composite (:class:`~osprey_connectors.simulation.composite.Composite`):
-the texture and one physics child per served model whose engine is not
+the texture and one physics child per simulated model whose engine is not
 ``texture``. An address outside the view is refused with
 ``<address> is not a channel of this facility``.
 

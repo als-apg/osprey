@@ -12,12 +12,12 @@ charge, plus, while the RF is on, the stored current times the sum per unit
 stored current, the whole times the monitor's own sum gain; it never falls
 below the floor. The beam position is the
 sum-weighted mix of the stored beam, which sits at zero, and the injected
-bunch, plus position noise. The monitor's own read-out faults -- the ones its
+bunch, plus position noise. The monitor's own read-out errors -- the ones its
 orbit reading carries, handed in as one function of the (x, y) pair -- then
 act on that position, as they act on an orbit reading. The sum gain is the sum array's alone: the mix and the test
 for beam read the sum of a monitor with a gain of 1. Where that beam sum is
 at or below the floor there is no beam to read: the positions are floor
-noise, much larger than a beam signal, and no fault shows. With the pilot
+noise, much larger than a beam signal, and no error shows. With the pilot
 tone on, a spike lands on every sample whose index is a multiple of the
 tone's period, in all three arrays.
 
@@ -39,7 +39,7 @@ is read button by button instead, in this order:
    (:func:`pickup_position`). No button signal reads as no beam.
 4. Beam is seen where that beam sum, button gains included, exceeds the
    floor.
-5. Position noise, then the monitor's read-out faults, floor noise and tone,
+5. Position noise, then the monitor's read-out errors, floor noise and tone,
    as without a pickup.
 6. The sum array is the beam sum times the monitor's sum gain, plus noise,
    floored, plus tone, as without a pickup.
@@ -78,7 +78,7 @@ __all__ = [
 #: The subkey of an array's noise stream, between the address and the shot.
 NOISE_SUBKEY = b":turn_noise:"
 
-#: The subkey of the stream a monitor's noise fault reads on a position array.
+#: The subkey of the stream a monitor's noise error reads on a position array.
 FAULT_NOISE_SUBKEY = b":readout_noise:"
 
 #: The subkey of an array's tone spikes, between the address and the shot.
@@ -373,7 +373,7 @@ def monitor_turn_arrays(
     addresses: tuple[str, str, str],
     shot: int,
     readout: TurnReadout,
-    faults: Callable[[np.ndarray, np.ndarray], tuple[Any, Any]] | None = None,
+    errors: Callable[[np.ndarray, np.ndarray], tuple[Any, Any]] | None = None,
     sum_gain: float = 1.0,
     pickup: Pickup | None = None,
     button_gains: Sequence[float] | None = None,
@@ -398,7 +398,7 @@ def monitor_turn_arrays(
             each array's noise.
         shot: The shot's value, which keys every array's noise.
         readout: The calibration and electronics.
-        faults: The monitor's own read-out faults: called once with the two
+        errors: The monitor's own read-out errors: called once with the two
             beam-position arrays, in metres, it returns what the monitor
             reads of them. ``None`` is a perfect monitor.
         sum_gain: The monitor's own factor on the beam sum, injected and
@@ -482,8 +482,8 @@ def monitor_turn_arrays(
             )
         )
         physics = signals.sum(axis=0)
-    if faults is not None:
-        x, y = faults(x, y)
+    if errors is not None:
+        x, y = errors(x, y)
     x, y = (
         floor_and_tone(
             np.asarray(position, dtype=np.float64),

@@ -842,7 +842,7 @@ def select_correctors(
     always named: a corrector-sweeping plan sweeps one model's correctors and
     reads that model's monitors (:func:`select_bpms` with the same ``model``),
     since a corrector of one model moves no monitor of another and a sweep
-    size one model holds another may refuse. ``None`` takes every served
+    size one model holds another may refuse. ``None`` takes every simulated
     model's, and is only for a lane that checks against every wired channel.
 
     Returns a dict of ``sp_address -> (sp_address, rb_address)`` -- the
@@ -876,7 +876,7 @@ def select_bpms(
 
     ``model`` keeps only the monitors that model's bindings wire, and is
     always named: a corrector-sweeping plan reads the monitors of the model
-    whose correctors it sweeps. ``None`` takes every served model's, and is
+    whose correctors it sweeps. ``None`` takes every simulated model's, and is
     only for a lane that checks against every wired channel.
 
     Returns a dict of ``read_address -> read_address`` -- the readback's device

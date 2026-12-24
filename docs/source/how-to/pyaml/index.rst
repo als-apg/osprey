@@ -28,12 +28,12 @@ A deployment whose build writes a pyAML view gives the agent four tools on the
 - ``pyaml_correct`` computes a tune or chromaticity correction and writes
   nothing.
 - ``pyaml_apply`` writes a computed correction to the control target.
-- ``model_response_matrix`` solves a served model's orbit response on its deck.
+- ``model_response_matrix`` solves a simulated model's orbit response on its deck.
 
 When the tools are there
 ========================
 
-The build writes ``data/pyaml/<model>/configuration.yaml`` for each served
+The build writes ``data/pyaml/<model>/configuration.yaml`` for each simulated
 model that names a deck and has a measurement file under
 ``facility/simulation/measurement/`` (see :doc:`/how-to/describe-your-facility`). This file
 is the model's *pyAML view*. The tools take and return channel addresses; a
@@ -191,7 +191,7 @@ response matrix has rank 2, to move both planes. Otherwise the build notes why.
 The model's answer
 ==================
 
-``model_response_matrix`` solves the orbit response of a served model on its
+``model_response_matrix`` solves the orbit response of a simulated model on its
 own deck, without touching the machine and without asking for approval. Its
 rows and columns carry the same addresses and device ids, so a measured matrix
 and the model's line up entry by entry.

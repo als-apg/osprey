@@ -1510,8 +1510,8 @@ block (see :ref:`va-two-venues`):
        request there takes a shot; see
        :ref:`Shots in process <va-in-process-evolve>`. Read in process only.
 
-The live stand-in
------------------
+The stand-in
+------------
 
 ``standin`` deploys a second simulator container on its own Channel Access
 port and gives the deployment a third control target, ``standin``, dialled
@@ -1591,7 +1591,7 @@ The ``va_archiver`` block
 A deployment that serves simulated channels still needs somewhere to keep what
 those channels did. Declaring ``va_archiver:`` is what gives it one: the build
 adds a MongoDB store and a recorder to the service stack, ``osprey up``
-seeds the store with history and then records the running simulator into it, and
+generates history into the store and then records the running simulator into it, and
 the ``mongodb_archiver`` connector reads it back.
 
 .. code-block:: yaml
@@ -1666,8 +1666,8 @@ presence is the decision, not its contents.
      - ``tail_cadence_sec``
      - Seconds between the archived traces of a waveform stored as block means.
        A whole multiple of ``tail_cadence_sec``. A waveform archived whole keeps
-       one trace every ``tail_cadence_sec``. The seed and the recorder both
-       follow it, every trace is kept for ``retention_days``, and the build
+       one trace every ``tail_cadence_sec``. The generated history and the recorder
+       both follow it, every trace is kept for ``retention_days``, and the build
        states what the archived waveforms cost (see
        :ref:`va-archive-waveform-cadence`).
    * - ``waveform_reduce_images``
@@ -1708,7 +1708,7 @@ presence is the decision, not its contents.
      - Memory limit of the store's container, as compose's ``mem_limit`` takes
        it (``2g``, ``512m`` or a byte count). The store sizes its cache from
        this limit; without one it would grow toward half the host's memory
-       during a base seed.
+       while the base history is written.
    * - ``username`` / ``auth_database``
      - ``osprey`` / ``admin``
      - The database user the deployment creates and the agent connects as, and
@@ -1733,7 +1733,7 @@ by name, rather than silently having one copy win:
   ``.auth.source``, ``.auth.username``, ``.auth.password_env``, ``.timeout_s`` —
   all derived from the keys above;
 - the shape knobs, written to ``va_archiver.*`` in the rendered ``config.yml``
-  for the seeder and the recorder to read;
+  for the archive job and the recorder to read;
 - ``health.categories.archiver``, from the channel the build derives from the
   facility file or a stated ``freshness_channel``, an override checked against it.
 
@@ -1758,7 +1758,7 @@ store and then reads something else beside it.
    block and select ``mongodb_archiver``, or point the archiver at a store you
    run yourself. A project meant to keep no history states it,
    ``config: {archiver.type: no_archiver}``: the build then renders no store,
-   recorder or seed job, every archive reader answers that there is none, and
+   recorder or archive job, every archive reader answers that there is none, and
    the build refuses this block beside that type. A project may also serve the
    simulator in process
    (``control_system.connector.virtual_accelerator.serving: in_process``), which
@@ -1992,7 +1992,7 @@ build** and prints the valid set:
        in the facility file applies on every lane whenever it is wider. A
        setpoint without one settles, on a lane that serves the simulator,
        within its readback's motion band, ``|drift.amplitude|`` + 6 × the
-       noise sigma (a ``relative`` sigma taken at the behaviour's ``start``), and
+       noise sigma (a ``relative`` sigma taken at the start value), and
        on a live or stand-in lane within this floor; the build warns once per
        such lane with the count. The default is a float-noise bound, right for
        a readback that a controller echoes back exactly.
@@ -2019,7 +2019,7 @@ Whether a deployment can execute plans at all is not set here: it follows from
 the control system the deployment runs. See :doc:`/how-to/bluesky/queue` for
 what the stack looks like when it is up.
 
-**The machine a plan lane runs on.** The build writes it as
+**The control target a plan lane runs on.** The build writes it as
 ``services.bluesky.target`` from the lane's wiring: ``va`` beside a deployed
 virtual accelerator, ``standin`` on a stand-in deployment. Two shapes are
 wired outside the build:

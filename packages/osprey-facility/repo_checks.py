@@ -272,7 +272,6 @@ UNNARROWED: frozenset[str] = frozenset(
         "osprey_facility.validate.ordered_slots",
         "osprey_facility.validate.schema_document",
         "osprey_facility.validate.sort_errors",
-        "osprey_facility.validate.tolerance_bound",
     }
 )
 

@@ -1,19 +1,19 @@
 """The archiver recorder: the live half of a deployment's stored history.
 
-A deployed OSPREY project's archive has two authors. The base seeder writes a
-deterministic synthesized history once per deploy, so the archive reaches back
+A deployed OSPREY project's archive has two authors. The archive job writes a
+deterministic generated history once, so the archive reaches back
 before the machine was switched on. This service writes what happened *after*
 that: it reads the running control system over Channel Access on a fixed
 cadence and stores each reading in the same collection, on the same timeline,
 in the same ``{date, <PV>: value}`` documents. There is one store and one
-timeline — a reader cannot tell seeded history from recorded history except by
+timeline — a reader cannot tell generated history from recorded history except by
 the one thing that should distinguish them, which is when it happened.
 
 It records the ``va`` target only, and only while the endpoint that target
 dials is this deployment's own virtual accelerator in its container, whatever
 ``control_system.type`` says. It never records the stand-in or ``live``. In
 every other case it idles: a real machine's readings do not belong in an
-archive whose earlier half is synthesized, and the simulator in process puts
+archive whose earlier half is generated, and the simulator in process puts
 no channels on a network to sample. It re-reads those facts from the mounted config on
 an interval rather than latching them at startup, so the documented
 post-build flip takes effect without restarting the service. The rule lives
@@ -24,7 +24,7 @@ expiry tiers :func:`~osprey.services.archiver_recorder.store.expiry_for`
 assigns. Every sample is kept for the hot span; the samples that land on the
 tail grid are kept for the full retention window. Recorded reality therefore
 thins out as it ages instead of vanishing, and it thins to exactly the cadence
-the seeded tail already uses, so there is no visible seam at the point where
+the generated tail already uses, so there is no visible seam at the point where
 the dense copy expires.
 
 The service ships as a compose template only — it runs the virtual

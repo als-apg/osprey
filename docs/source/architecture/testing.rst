@@ -209,21 +209,20 @@ simulator view under ``build/data/simulator/``. Every key is in
 :ref:`reference-scenario-files`.
 
 **Composition and one clock.** ``osprey sim apply <names>`` makes the names the
-active set; ``nominal`` is always in it. Two scenarios compose only when no two
-of them write the same target, a channel or one field of a channel's or an
-element's error, and a set that breaks the rule is refused before anything is
-written. Two fields of one error target compose, and so do an override and an
-error on one channel. An error target is a target of its model: two models
-that each hold an element of one name are two
-machines, and a scenario of each composes with the other. Archive events are not a
-target, so ``vacuum-burst`` and ``rf-thermal``, which both script the beam
-current, compose. Apply fixes one anchor time and resolves everything against
+active set; ``nominal`` is always in it. Two scenarios conflict when both change
+one channel, one field of a channel's or an element's error, or one driver, and a
+set that holds a conflict is refused before anything is
+written. Two fields of one error compose, and so do an override and an
+error on one channel. An element belongs to its model: two models may each hold
+an element of one name, and a scenario of each composes with the other. Archive
+events never conflict, so ``vacuum-burst`` and ``rf-thermal``, which both script the beam
+current, compose. Apply fixes one apply time and resolves everything against
 it: an archive event placed with ``at_when`` and the logbook entry that narrates
-it land on the same instant. ``--now`` freezes the anchor, so a seeded run is
+it land on the same instant. ``--now`` sets the apply time, so a run is
 reproducible.
 
 **What apply writes.** The active set goes into
-``var/agent_data/simulation/active_scenarios`` for the ``va`` instance, or
+``var/agent_data/simulation/active_scenarios`` for ``va``, or
 ``var/agent_data/simulation/standin/active_scenarios`` for ``--target
 standin``. For the ``va`` set, the ARIEL logbook is purged and reseeded from
 the active scenarios' own entries, the stored archive is rebuilt for the set
@@ -231,7 +230,7 @@ up to the apply time, and the past sessions are replaced with the set's, so
 live values, history and narrative tell one story. A set applied to the
 stand-in changes nothing stored. ``tests/e2e/sdk_helpers.activate_scenarios``
 rewrites only the set's event windows of the archive and leaves the sessions
-alone, so a lane does not pay for a full archive seed per activation.
+alone, so a lane does not pay for generating the whole history per activation.
 
 **Two venues, one simulator.** The simulator serves the same view in process and
 from its container over Channel Access (:ref:`va-two-venues`). Either re-reads

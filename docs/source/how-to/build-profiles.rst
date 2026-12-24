@@ -158,7 +158,7 @@ the render, never back into ``facility/``:
      data/facility_facts.json             the facts view
      data/facility_facts.md               the facts view, as markdown
      data/simulator/                      the simulator view and its decks
-     data/pyaml/<model>/                  the pyAML view, per served model with a measurement file
+     data/pyaml/<model>/                  the pyAML view, per simulated model with a measurement file
      data/graph/facility.ttl              the graph view
      data/channel_databases/graph.duckdb  the channel search index, when the profile has a graph store
      data/channel_finder/<mode>.json      the channel-finder view, in every mode but graph
@@ -367,7 +367,7 @@ channel:
    * - ``data/channel_limits.json``
      - the build, from ``facility/limits.yaml``
    * - ``data/pyaml/<model>/``
-     - the build: the pyAML view, per served model with a measurement file
+     - the build: the pyAML view, per simulated model with a measurement file
        (``facility/simulation/measurement/<model>.yaml``)
 
 A profile that targets one of these is rejected at build time, with the owning

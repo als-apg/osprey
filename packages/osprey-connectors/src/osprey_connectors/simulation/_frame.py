@@ -1,6 +1,6 @@
 """The array of a ``frame`` seed: a background, a spot on it and noise, as whole counts.
 
-A waveform channel whose seed states ``frame`` posts a picture computed at
+A waveform channel whose behaviour states ``frame`` posts a picture computed at
 each post: the background, plus a spot whose centre, size and intensity other
 channels state, plus noise drawn per pixel, cut to the range from 0 to the
 ceiling and cast to the channel's element type.

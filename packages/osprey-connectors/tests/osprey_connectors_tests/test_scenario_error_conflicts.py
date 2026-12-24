@@ -23,8 +23,8 @@ def test_a_device_error_meets_an_element_error_of_the_same_field_on_one_of_its_e
         element=_errors("SR", {"QFB": {"dx": 2e-5}}),
     )
 
-    (overlap,) = validate_composition(view, ["device", "element"])
-    assert (overlap.target, overlap.first, overlap.second) == ("QFB/dx", "device", "element")
+    (conflict,) = validate_composition(view, ["device", "element"])
+    assert (conflict.target, conflict.first, conflict.second) == ("QFB/dx", "device", "element")
 
 
 def test_a_device_error_and_an_element_error_of_another_field_combine() -> None:
@@ -97,14 +97,14 @@ def test_two_fields_on_one_setpoint_combine() -> None:
     assert validate_composition(view, ["polarity", "factor"]) == []
 
 
-def test_one_field_on_one_target_conflicts_and_the_overlap_names_the_field() -> None:
+def test_one_field_on_one_target_conflicts_and_the_conflict_names_the_field() -> None:
     view = _view(
         one=_errors("SR", {"BPM1:X": {"offset": 1e-4, "gain": 1.02}}),
         two=_errors("SR", {"BPM1:X": {"offset": 2e-4, "polarity": -1}}),
     )
 
-    (overlap,) = validate_composition(view, ["one", "two"])
-    assert (overlap.target, overlap.first, overlap.second) == ("BPM1:X/offset", "one", "two")
+    (conflict,) = validate_composition(view, ["one", "two"])
+    assert (conflict.target, conflict.first, conflict.second) == ("BPM1:X/offset", "one", "two")
 
 
 def test_an_inactive_error_still_counts() -> None:
@@ -128,8 +128,8 @@ def test_a_channel_fault_meets_a_supply_error_on_its_setpoint(
         supply=_errors("SR", {"QF:SP": {"cal_factor": 0.5}}),
     )
 
-    (overlap,) = validate_composition(view, list(order))
-    assert (overlap.target, overlap.first, overlap.second) == ("QF:SP", *order)
+    (conflict,) = validate_composition(view, list(order))
+    assert (conflict.target, conflict.first, conflict.second) == ("QF:SP", *order)
 
 
 @pytest.mark.parametrize("order", [("frozen", "readout"), ("readout", "frozen")])

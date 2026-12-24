@@ -179,6 +179,17 @@ const { setFacts, starterPrompts, capabilitySentence, chipRow } = vi.hoisted(() 
   chipRow: vi.fn(() => document.createElement('div')),
 }));
 
+// The watchdog alert polls for as long as its page lives, and a test's page never
+// goes away: a poll left running would reach a later test as an unstubbed request.
+const WATCHDOG_ALERT_PATH =
+  '../../../src/osprey/interfaces/web_terminal/static/js/watchdog-alert.js';
+
+/** @param {() => Promise<unknown>} importOriginal */
+async function watchdogAlertUnstarted(importOriginal) {
+  const actual = /** @type {Record<string, unknown>} */ (await importOriginal());
+  return { ...actual, initWatchdogAlert: () => {} };
+}
+
 /** Minimal ok-JSON fetch Response stand-in. @param {any} body */
 function jsonOk(body) {
   return { ok: true, status: 200, statusText: 'OK', json: async () => body };
@@ -271,6 +282,7 @@ async function freshImport() {
   vi.doMock(DOCK_IFRAME_PATH, dockIframeWithGlowSpy);
   vi.doMock(TERMINAL_PATH, terminalWithVerbSpies);
   vi.doMock(SESSIONS_PATH, sessionsWithVerbSpies);
+  vi.doMock(WATCHDOG_ALERT_PATH, watchdogAlertUnstarted);
   vi.doMock(FIRST_CONTACT_PATH, () => ({
     setFacts,
     starterPrompts,

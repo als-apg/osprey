@@ -181,7 +181,7 @@ def _gateway_collision_errors(standin: int, config: Any) -> list[str]:
             errors.append(
                 f"virtual_accelerator.standin ({standin}) collides with the "
                 f"profile's `config:` {dotted} ({port}) — the virtual accelerator and "
-                f"its live stand-in are two endpoints, never one"
+                f"its stand-in are two endpoints, never one"
             )
     return errors
 

@@ -57,7 +57,7 @@ from osprey_connectors.types import (
     talks_to_network,
 )
 from osprey_facility.errors import FacilityBuildError
-from osprey_facility.served import SIMULATION_MODELS_KEY
+from osprey_facility.simulated_models import SIMULATION_MODELS_KEY
 
 from .build_profile_archiver import _expand_dotted, parse_va_archiver_block
 from .build_profile_deploy import _limits_block_leaf, _rendered_leaf_paths, parse_deploy_block
@@ -1142,7 +1142,7 @@ def service_family(name: str) -> str:
     A plan lane beyond lane one (``bluesky_va``, ``bluesky_live``,
     ``bluesky_standin``) is an instance of the bluesky service, rendered off its
     template, so it is closed against ``services.bluesky.*``. Every other
-    service — the live stand-in included — is its own family.
+    service — the stand-in included — is its own family.
     """
     return LANE_ONE if name in SECOND_LANE_KEYS.values() else name
 

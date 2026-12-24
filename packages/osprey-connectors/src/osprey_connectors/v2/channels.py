@@ -45,13 +45,14 @@ class Reading(Record):
     ``at`` is the channel's own time stamp, to the microsecond; one that never got a
     value can say 1990, where EPICS starts to count. The state of an enumeration is
     its number, which :class:`Details` names. ``severity`` is 0 no alarm, 1 minor,
-    2 major, 3 invalid, and ``alarm`` the condition in the protocol's own word.
+    2 major, 3 invalid, and ``alarm`` the condition in the protocol's own word. What
+    the server leaves out, which PV Access allows, is ``None``.
     """
 
-    at: Instant
-    value: int | float | str | FrozenArray
-    severity: int
-    alarm: str
+    at: Instant | None
+    value: bool | int | float | str | FrozenArray
+    severity: int | None
+    alarm: str | None
 
     @override
     def __eq__(self, other: object) -> bool:
@@ -78,7 +79,8 @@ class Details(Record):
     ``states`` are the names of an enumeration, by number. ``display`` is the range to
     show it on, ``control`` the one the server keeps it in, and past ``warning`` and
     ``alarm`` it may raise a minor and a major alarm. ``writable`` is whether the
-    server lets this process write to it; OSPREY's own rules are not in it.
+    server lets this process write to it, ``None`` where the protocol does not say;
+    OSPREY's own rules are not in it.
     """
 
     units: str | None
@@ -88,13 +90,14 @@ class Details(Record):
     control: Range | None
     warning: Range | None
     alarm: Range | None
-    writable: bool
+    writable: bool | None
 
 
 class Update(Record):
     """The newest a watched channel said, or why it says nothing.
 
-    ``skipped`` is how many readings came after the last update and before this one.
+    ``skipped`` is how many readings came here after the last update and before this
+    one. A server or a network in a hurry may drop more, and does not say so.
     """
 
     now: Reading | Unavailable

@@ -13,7 +13,7 @@ are genuinely different files:
   ``data/simulator/`` that every command reads;
 - the repo root anchors ``var/agent_data/simulation/``, where the mutable
   active-scenario state lives, because a scenario switch has to survive
-  ``osprey build`` wiping the render; each simulator instance holds a set of
+  ``osprey build`` wiping the render; each simulator target holds a set of
   its own there, and ``--target`` names whose (see
   :mod:`osprey.simulation.targets`);
 - the repo root also holds the ``.env`` the stored archive's password is read
@@ -52,7 +52,7 @@ _STORE_DEADLINE_S = 30.0
 
 
 def _parse_now(now_iso: str) -> datetime:
-    """Parse an ISO-8601 ``--now`` anchor into an aware datetime.
+    """Parse an ISO-8601 ``--now`` apply time into an aware datetime.
 
     A naive value takes the facility timezone — the same zone
     :func:`osprey.simulation.apply.apply_scenarios` resolves seeded logbook
@@ -60,18 +60,18 @@ def _parse_now(now_iso: str) -> datetime:
     on the facility clock rather than silently landing in UTC.
     """
     try:
-        anchor = datetime.fromisoformat(now_iso)
+        applied_at = datetime.fromisoformat(now_iso)
     except ValueError:
         output.fail(
             f"The --now value {now_iso!r} is not valid ISO-8601",
             "An instant looks like 2024-03-18T12:00:00.",
         )
         raise SystemExit(1) from None
-    if anchor.tzinfo is None:
+    if applied_at.tzinfo is None:
         from osprey_connectors.config import get_facility_timezone
 
-        anchor = anchor.replace(tzinfo=get_facility_timezone())
-    return anchor
+        applied_at = applied_at.replace(tzinfo=get_facility_timezone())
+    return applied_at
 
 
 # ---------------------------------------------------------------------------
@@ -127,8 +127,8 @@ _target_option = click.option(
     type=click.Choice(SIMULATOR_TARGETS),
     default=None,
     help=(
-        "The simulator instance whose scenario set is meant: va, or standin for the "
-        "live stand-in. Defaults to the default target when that is one of the two, "
+        "The simulator target whose scenario set is meant: va, or standin for the "
+        "stand-in. Defaults to the default target when that is one of the two, "
         "else va; refused when that default is the stand-in and none is deployed."
     ),
 )
@@ -141,11 +141,11 @@ def _resolve_sim_target(
 
     A command that names none acts on the default target when that is a
     simulator target, else on ``va``. The lines name the target
-    when the caller did, or when the deployment runs more than one simulator
-    instance; a deployment with one prints what it always did.
+    when the caller did, or when the deployment runs both simulator
+    targets; a deployment with one prints what it always did.
 
     The set is shared when the render on disk still mounts one scenario state
-    into both instances (see
+    into both targets (see
     :func:`~osprey.deployment.compose_generator.render_shares_scenario_state`):
     both follow the ``va`` set until the deployment is built again, so a command
     that names no target acts on that set and its lines say so.
@@ -167,9 +167,9 @@ def _resolve_sim_target(
     deployed = deployed_simulator_targets(config)
     if target == TARGET_STANDIN and TARGET_STANDIN not in deployed:
         output.fail(
-            "This deployment runs no live stand-in",
+            "This deployment runs no stand-in",
             f"`{SIMULATOR_SERVICES[TARGET_STANDIN]}` is not one of its deployed services, "
-            "so no simulator instance reads that scenario set.",
+            "so no simulator target reads that scenario set.",
             f"use --target {TARGET_VA}, or state `virtual_accelerator.standin: true` in "
             "the profile and run 'osprey build'",
         )
@@ -178,7 +178,7 @@ def _resolve_sim_target(
     if shared and target == TARGET_STANDIN:
         output.fail(
             "The stand-in has no scenario set of its own yet",
-            "This render mounts one scenario state into both simulator instances, so the "
+            "This render mounts one scenario state into both simulator targets, so the "
             f"stand-in follows the {TARGET_VA} set.",
             f"run 'osprey build', then 'osprey up'; or use --target {TARGET_VA} to change "
             "the set both follow",
@@ -191,18 +191,28 @@ def _resolve_sim_target(
         output.fail(
             "The default target is the stand-in, which this deployment does not run",
             "With no --target the command would act on the stand-in's scenario set, "
-            "which no simulator instance here reads.",
+            "which no simulator target here reads.",
             f"name the set with --target {TARGET_VA}",
         )
         raise SystemExit(1)
     return resolved, target is not None or len(deployed) > 1, False
 
 
-#: Said by a command that acted on a set both simulator instances still follow.
+#: Said by a command that acted on a set both simulator targets still follow.
 _SHARED_SET_NOTE = (
-    "(both simulator instances follow this set: run 'osprey build', then 'osprey up', "
+    "(both simulator targets follow this set: run 'osprey build', then 'osprey up', "
     "to give each a set of its own)"
 )
+
+
+def _require_readable_state(config: dict, repo_root: Path) -> None:
+    """Exit with the fix when an active-scenario file is one an older OSPREY wrote."""
+    from osprey.simulation.targets import scenario_state_refusal
+
+    refusal = scenario_state_refusal(config, repo_root)
+    if refusal is not None:
+        output.fail("The active scenarios cannot be read", refusal)
+        raise SystemExit(1)
 
 
 def _require_simulator_view(repo_root: Path) -> SimulatorView:
@@ -240,7 +250,7 @@ def format_model_status(status: str) -> str:
     if state == MODEL_OK:
         return status
     if state == MODEL_NO_DECK:
-        return f"{status} (not built by design; its channels are the texture's)"
+        return f"{status} (not built by design; its channels are the behaviour model's)"
     return f"FAILED: {status}"
 
 
@@ -259,9 +269,9 @@ def _view_scenarios(view: SimulatorView) -> dict[str, Any]:
     return {str(scenario["name"]): scenario for scenario in view.scenarios()}
 
 
-def _overlap_records(log: Path) -> list[dict[str, Any]]:
-    """The overlap records a model log holds, in file order; none when it is absent."""
-    from osprey_connectors.simulation.state import OVERLAP_EVENT
+def _conflict_records(log: Path) -> list[dict[str, Any]]:
+    """The conflict records a model log holds, in file order; none when it is absent."""
+    from osprey_connectors.simulation.state import CONFLICT_EVENT
 
     try:
         text = log.read_text(encoding="utf-8")
@@ -273,7 +283,7 @@ def _overlap_records(log: Path) -> list[dict[str, Any]]:
             record = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if isinstance(record, dict) and record.get("event") == OVERLAP_EVENT:
+        if isinstance(record, dict) and record.get("event") == CONFLICT_EVENT:
             records.append(record)
     return records
 
@@ -326,7 +336,7 @@ def sim_group() -> None:
 def list_command(repo: Path | None, target: str | None) -> None:
     """List available scenarios (the active set is marked with *).
 
-    Each simulator instance has an active set of its own; --target names whose
+    Each simulator target has an active set of its own; --target names whose
     is marked.
     """
     from osprey.simulation.no_effect import without_effect
@@ -335,13 +345,14 @@ def list_command(repo: Path | None, target: str | None) -> None:
 
     repo_root, config = _resolve_deployment(repo)
     view = _require_simulator_view(repo_root)
+    _require_readable_state(config, repo_root)
     target, named, shared = _resolve_sim_target(config, repo_root, target)
     active = resolve_active_scenarios(active_scenarios(config, repo_root, target))
     scenarios = _view_scenarios(view)
     if named:
         output.report(f"active set of {target}:")
     elif shared:
-        output.report("active set of both simulator instances:")
+        output.report("active set of both simulator targets:")
     for scenario in view.scenarios():
         name = str(scenario["name"])
         marker = "*" if name in active else " "
@@ -393,6 +404,7 @@ def status_command(repo: Path | None, target: str | None) -> None:
             output.fail(f"The {target} target is not configured", str(exc))
             raise SystemExit(1) from None
     view = _require_simulator_view(repo_root)
+    _require_readable_state(config, repo_root)
     models = [model.name for model in view.physics_models()]
     addresses = (
         None
@@ -415,7 +427,7 @@ def status_command(repo: Path | None, target: str | None) -> None:
     not_run = sorted(model.name for model in view.models() if not model.simulated)
     if not_run:
         output.report(
-            f"not run here: {', '.join(not_run)} (their channels stay at their start values)"
+            f"not run here: {', '.join(not_run)} (the behaviour model answers their channels)"
         )
 
     from osprey_connectors.simulation.composite import log_dir
@@ -428,11 +440,11 @@ def status_command(repo: Path | None, target: str | None) -> None:
 
 
 def _report_active_set(config: dict, repo_root: Path, connector_type: str) -> list[str] | None:
-    """The active scenario set of the simulator instance a connector type reaches.
+    """The active scenario set of the simulator target a connector type reaches.
 
-    ``None`` for a target that is no simulator instance. The set is printed only
-    on a deployment that runs two instances; with one there is one set to speak
-    of. On a render that still mounts one scenario state into both instances,
+    ``None`` for a target that is no simulator target. The set is printed only
+    on a deployment that runs both; with one there is one set to speak
+    of. On a render that still mounts one scenario state into both targets,
     the set is the one both follow.
     """
     from osprey.deployment.compose_generator import render_shares_scenario_state
@@ -450,7 +462,7 @@ def _report_active_set(config: dict, repo_root: Path, connector_type: str) -> li
     named = len(deployed_simulator_targets(config)) > 1
     if named and render_shares_scenario_state(config, repo_root):
         active = resolve_active_scenarios(active_scenarios(config, repo_root, HISTORY_TARGET))
-        output.report(f"active scenarios on both simulator instances: {', '.join(active)}")
+        output.report(f"active scenarios on both simulator targets: {', '.join(active)}")
         return active
     active = resolve_active_scenarios(active_scenarios(config, repo_root, target))
     if named:
@@ -459,9 +471,9 @@ def _report_active_set(config: dict, repo_root: Path, connector_type: str) -> li
 
 
 def _report_logs(logs: Path, models: list[str], standin: bool) -> None:
-    """Print each model's log path and the overlap records it holds."""
+    """Print each model's log path and the conflict records it holds."""
     from osprey.utils.workspace import SIMULATOR_STANDIN_LOG_SUBDIR
-    from osprey_connectors.simulation.state import format_overlap_record
+    from osprey_connectors.simulation.state import format_conflict_record
 
     # The stand-in appends its model logs in its own subdirectory of the simulator
     # log directory, so the line and the records name the file its server writes.
@@ -470,32 +482,33 @@ def _report_logs(logs: Path, models: list[str], standin: bool) -> None:
     for model in models:
         log = logs / f"{model}.log"
         output.report(f"log: {log}")
-        for record in _overlap_records(log):
-            output.report(format_overlap_record(model, record))
+        for record in _conflict_records(log):
+            output.report(format_conflict_record(model, record))
 
 
 @sim_group.command("reset")
 @repo_option
 @_target_option
 def reset_command(repo: Path | None, target: str | None) -> None:
-    """Put a simulator instance into its start state.
+    """Put a simulator target into its start state.
 
     Every model is rebuilt at the active scenarios and every client write is
     dropped, as after 'osprey sim apply' of the same set; the in-process
-    simulator drops the writes it journalled too. The set and its anchor stay,
-    and nothing stored is touched. --target names the instance.
+    simulator drops the writes it journalled too. The set and its apply time stay,
+    and nothing stored is touched. --target names it.
     """
     from osprey.simulation.apply import NoActiveSetError, reset_target
 
     repo_root, config = _resolve_deployment(repo)
     _require_simulator_view(repo_root)
+    _require_readable_state(config, repo_root)
     target, named, shared = _resolve_sim_target(config, repo_root, target)
     try:
         active = reset_target(config, repo_root, target)
     except NoActiveSetError:
         output.fail(
             f"No scenario set was ever applied to {target}",
-            "A reset returns an instance to the start state of its active set.",
+            "A reset returns a simulator to the start state of its active set.",
             f"run 'osprey sim apply nominal --no-seed --target {target}' to apply one",
         )
         raise SystemExit(1) from None
@@ -527,7 +540,7 @@ def reset_command(repo: Path | None, target: str | None) -> None:
     envvar="OSPREY_SIM_NOW",
     metavar="ISO8601",
     help=(
-        "Freeze the apply-time anchor T0 to an ISO-8601 instant "
+        "Set the apply time to an ISO-8601 instant "
         "(e.g. 2024-03-18T12:00:00) so seeded logbook dates are reproducible. "
         "A naive value takes the facility timezone. Defaults to wall-clock now. "
         "Falls back to the OSPREY_SIM_NOW environment variable."
@@ -555,8 +568,8 @@ def apply_command(
     --no-seed-logbook or --no-seed-archiver to leave one store alone, or
     --no-seed to touch no stored data and no past sessions.
 
-    Each simulator instance has an active set of its own, and --target names
-    whose is replaced. The stored data follows the va instance: a set applied
+    Each simulator target has an active set of its own, and --target names
+    whose is replaced. The stored data follows va: a set applied
     to the stand-in changes its telemetry and nothing stored.
     """
     from osprey.simulation.apply import (
@@ -576,7 +589,7 @@ def apply_command(
     repo_root, config = _resolve_deployment(repo)
     _require_simulator_view(repo_root)
     target, named, shared = _resolve_sim_target(config, repo_root, target)
-    # The stored data follows one instance's set, so a set applied to the
+    # The stored data follows one target's set, so a set applied to the
     # other is never seeded, whatever the flags say.
     telemetry_only = target != HISTORY_TARGET
     seed_logbook = not (no_seed or no_seed_logbook or telemetry_only)
@@ -596,15 +609,15 @@ def apply_command(
     # would refuse to serve.
     try:
         scenarios = require_view_scenarios(repo_root)
-        overlaps = validate_composition(
+        conflicts = validate_composition(
             {name: scenario_targets(scenario) for name, scenario in scenarios.items()},
             resolve_active_scenarios(names),
         )
     except ValueError as exc:
         output.fail("Cannot activate these scenarios", str(exc))
         raise SystemExit(1) from None
-    if overlaps:
-        output.fail("Cannot activate these scenarios", "; ".join(map(str, overlaps)))
+    if conflicts:
+        output.fail("Cannot activate these scenarios", "; ".join(map(str, conflicts)))
         raise SystemExit(1)
 
     # The archive rewrite's own refusals belong here too, not inside it: a

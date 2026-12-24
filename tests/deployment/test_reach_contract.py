@@ -102,7 +102,7 @@ def _injected_services() -> set[str]:
     injector beside lane 1's block, reusing lane 1's service template — so
     neither scan above sees it, and without this it could never be missing.
 
-    The live stand-in (``virtual_accelerator.standin``) is the same case:
+    The stand-in (``virtual_accelerator.standin``) is the same case:
     the VA injector writes a second ``services.standin`` block beside
     ``services.virtual_accelerator``, and the second container renders from the
     virtual_accelerator template, so no scan above names it either.
@@ -309,7 +309,7 @@ def test_every_projected_key_lives_under_a_known_prefix():
 
 
 # ---------------------------------------------------------------------------
-# The live stand-in, whose port every render is told
+# The stand-in, whose port every render is told
 # ---------------------------------------------------------------------------
 
 _STANDIN_PORT = 5074
@@ -450,7 +450,7 @@ def test_the_standin_consumer_has_nothing_to_dial_without_gateways():
     # On with nothing to dial is the state the build refuses: the stand-in was
     # stood up and the connector that reaches it was left pointing nowhere.
     assert consumer.is_on(config) and not consumer.resolves(config)
-    assert any("live stand-in" in error for error in reach_errors(config))
+    assert any("stand-in" in error for error in reach_errors(config))
 
 
 def test_a_deployment_with_no_standin_switches_the_consumer_off():

@@ -28,7 +28,7 @@ A kick is ``kind: kick`` on its plane, so a steerer inside a sextupole is
 stepped as a corrector; a ``main_strength`` or a multipole component is
 ``kind: strength``, an RF property ``kind: rf``. dt4acc-lib's ``dx``, ``dy``
 and ``roll`` are not wired: a displacement is a scenario error
-(:mod:`osprey_dt4acc.faults`).
+(:mod:`osprey_dt4acc.errors`).
 
 Every record refreshes ``pass``. :func:`describe` checks what the record alone
 shows; :func:`check_record` checks it against the deck too: the element is

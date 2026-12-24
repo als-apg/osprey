@@ -293,7 +293,7 @@ if source:
 else:
     from osprey_facility.build import build_facility
     from osprey_facility.records import FacilityRecords
-    from osprey_facility.served import resolve_served
+    from osprey_facility.simulated_models import resolve_simulated
     from osprey.facility.views import ViewInputs
     from osprey.facility.views.simulator import write_simulator_view
     from osprey.registry.scenario_servers import check_scenario_servers
@@ -315,7 +315,7 @@ else:
             records=records,
             rendered_config=config,
             facility_dir=facility,
-            served=resolve_served(config, records),
+            simulated=resolve_simulated(config, records),
             reported=None,
         ),
     )

@@ -248,7 +248,7 @@ class ArchiverEvent(TypedDict, total=False):
 
     * ``shape`` is one of the five shapes, and the event states exactly one
       position key: ``at`` (a window fraction from 0 to 1), ``at_offset``
-      (seconds from the activation anchor), ``at_time`` (an ``HH:MM[:SS]``
+      (seconds from the activation applied_at), ``at_time`` (an ``HH:MM[:SS]``
       time of day) or ``at_when``.
     * A ``step`` or ``ramp`` states ``to``; a ``spike`` ``amplitude`` and
       ``width``; a ``burst`` ``amplitude`` and ``decay_s``, and ``tail_share``
@@ -305,25 +305,8 @@ class _ErrorRecord(TypedDict):
     inactive: NotRequired[str]
 
 
-class _InactiveChannelFault(TypedDict):
-    """A scenario's channel fault that has no effect, and why.
-
-    ``fault`` is the fault word; ``inactive`` says why it has no effect, as on
-    a channel of a model the deployment does not simulate; ``model`` names
-    that model.
-    """
-
-    fault: str
-    inactive: str
-    model: str
-
-
 class ScenarioRecord(TypedDict, total=False):
-    """One scenario of ``scenarios.json``.
-
-    ``channel_faults`` holds the faults the simulator applies;
-    ``inactive_channel_faults`` those it does not, by address.
-    """
+    """One scenario of ``scenarios.json``."""
 
     name: Required[str]
     description: str
@@ -335,7 +318,6 @@ class ScenarioRecord(TypedDict, total=False):
     couple: Mapping[str, Sequence[CouplingTerm]]
     noise: Mapping[str, NoiseRecord]
     channel_faults: Mapping[str, str]
-    inactive_channel_faults: Mapping[str, _InactiveChannelFault]
     still: Sequence[str]
     errors: Mapping[str, _ErrorRecord]
 
@@ -350,8 +332,8 @@ class SimulatedModelsDocument(TypedDict):
 class AddressesDocument(TypedDict):
     """``addresses.json``: every channel address, sorted, and the simulator's own addresses.
 
-    ``status`` lists each served physics model's status address and
-    ``server_health`` each served model's server health addresses; a build
+    ``status`` lists each simulated model's status address and
+    ``server_health`` each simulated model's server health addresses; a build
     that wrote none lists none.
     """
 

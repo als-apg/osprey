@@ -49,7 +49,7 @@ TIER_NEVER = {
     }
 }
 
-#: A deployment that runs the live stand-in beside its ring and its simulator.
+#: A deployment that runs the stand-in beside its ring and its simulator.
 WITH_STANDIN = {
     "control_system": {
         "type": "epics",

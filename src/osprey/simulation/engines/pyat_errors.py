@@ -30,16 +30,16 @@ publishes; the rest of the chain acts on the published number.
 **A monitor has one chain, whatever is read through it.** :func:`readout`
 reads the orbit readings a model serves; :func:`monitor_reads` reads beam
 positions handed in the deck's unit -- a turn-by-turn ring's turn arrays,
-sample by sample -- through the same monitor's same faults. Both run
-:func:`_chain`, so a fault stated once on a monitor's orbit reading acts on
+sample by sample -- through the same monitor's same errors. Both run
+:func:`_chain`, so an error stated once on a monitor's orbit reading acts on
 everything that monitor reports, in one order: roll, offset, polarity, noise,
 gain.
 
-**The sum of a turn-by-turn monitor has one fault, its own gain.** The
+**The sum of a turn-by-turn monitor has one error, its own gain.** The
 monitor's ``turn_sum`` record carries ``gain`` (:data:`SUM_GAIN_IDENTITY`),
 held on the monitor's element as :data:`SUM_GAIN_ATTRIBUTE`: the factor on what that monitor's sum reads of the beam,
 injected and stored, so two monitors read one charge differently. It is the
-sum's alone: no position reads it, and the position faults never reach the
+sum's alone: no position reads it, and the position errors never reach the
 sum.
 
 **A monitor that states a pickup carries one gain per button.** Its
@@ -50,12 +50,12 @@ on that button's signal, before the sum and the positions are formed from the
 buttons. An imbalance between the buttons so shows as an offset in the
 positions, with no offset stated.
 
-**A fault multiplies what the model states of the monitor.** A model may
+**An error multiplies what the model states of the monitor.** A model may
 state a monitor's known signal level with its settings (the turn-by-turn
 block's ``levels``): a base value of the sum gain and of each button gain.
 The base is part of the model, present under every scenario and written by
-none; the monitor reads the beam with the base times the fault
-(:func:`sum_gain`, :func:`button_gains`). A fault is so the deviation from
+none; the monitor reads the beam with the base times the error
+(:func:`sum_gain`, :func:`button_gains`). An error is so the deviation from
 the base, and at its identity the monitor reads its stated level.
 
 **Element errors are keyed by the element, not by an address.** One series
@@ -79,7 +79,7 @@ under ``error_elements`` (:func:`error_elements`), each ``{element: <name>,
 multipoles: <bool>}``, and :func:`error_variables` merges them with what the
 wiring implies: one roster, whichever way an element came to be on it.
 
-**One fault is the lattice's own.** A ring built longer or shorter than its
+**One error is the lattice's own.** A ring built longer or shorter than its
 design belongs to no element and no address, so a ``periodic`` model declares
 ``lattice/circumference_error`` (:data:`CIRCUMFERENCE_ERROR`), in metres. It
 is seeded once, when the model is built, by scaling every drift
@@ -109,7 +109,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 #: The readout fields every monitor readback carries on its own axis, each at
 #: its identity: a monitor that reports the true orbit position exactly, and
 #: what each readout attribute reads on an element that does not carry it.
-#: The key order is the order a monitor's fault variables are declared in.
+#: The key order is the order a monitor's error variables are declared in.
 READOUT_IDENTITY: dict[str, float] = {
     "offset": 0.0,
     "gain": 1.0,
@@ -124,7 +124,7 @@ SUPPLY_IDENTITY: dict[str, float] = {"cal_factor": 1.0, "cal_offset": 0.0, "pola
 
 _SUPPLY_PREFIX = "supply_"
 
-#: What separates a wired address from a field in a error name.
+#: What separates a wired address from a field in an error name.
 ERROR_SEPARATOR = "/"
 
 #: The roll a monitor carries once, at its identity.
@@ -134,13 +134,13 @@ ROLL_IDENTITY = 0.0
 #: The wiring signal of a turn-by-turn monitor's sum array, the record that
 #: carries the monitor's sum gain.
 SUM_SIGNAL = "turn_sum"
-#: The one fault field a sum record carries, and its identity: a monitor
+#: The one error field a sum record carries, and its identity: a monitor
 #: whose sum reads the beam at the ring's own sum per unit charge.
 SUM_GAIN = "gain"
 SUM_GAIN_IDENTITY = 1.0
 #: The element attribute that holds a monitor's sum gain.
 SUM_GAIN_ATTRIBUTE = "readout_gain_sum"
-#: The fault field of a pickup's button gain is this and the button's number,
+#: The error field of a pickup's button gain is this and the button's number,
 #: from 1; the sum record of a monitor that states a pickup carries one per
 #: button.
 BUTTON_GAIN_PREFIX = "button_"
@@ -416,7 +416,7 @@ class ErrorSlot:
 
     Attributes:
         address: The wired address, or the element name for an element error.
-        field: The fault field, such as ``offset``, ``cal_factor``, ``dx`` or
+        field: The error field, such as ``offset``, ``cal_factor``, ``dx`` or
             ``dB2``.
         value_range: The inclusive ``(min, max)`` a value must lie in, or
             ``None`` where only well-formedness bounds it.
@@ -726,15 +726,15 @@ def _monitors(model: Any) -> dict[str, dict[str, _Plane]]:
     return monitors
 
 
-def _readout_faults(element: Any) -> dict[str, float]:
+def _readout_errors(element: Any) -> dict[str, float]:
     """:func:`bpm_read`'s error keywords and the roll as ``element`` holds them, identity where absent."""
-    faults = {
+    errors = {
         f"{field}_{axis}": float(getattr(element, f"readout_{field}_{axis}", identity))
         for field, identity in READOUT_IDENTITY.items()
         for axis in _AXES
     }
-    faults[ROLL] = float(getattr(element, f"readout_{ROLL}", ROLL_IDENTITY))
-    return faults
+    errors[ROLL] = float(getattr(element, f"readout_{ROLL}", ROLL_IDENTITY))
+    return errors
 
 
 def button_field(number: int) -> str:
@@ -754,13 +754,13 @@ def button_gains(
 
     Args:
         element: A monitor's deck element, which holds the button gain
-            faults.
+            errors.
         buttons: How many buttons its pickup has.
         base: The base value of each button's gain the model states, in
             order; ``None`` for a monitor that states none, every base 1.
 
     Returns:
-        Each button's base times its fault in order, the fault 1 for a
+        Each button's base times its error in order, the error 1 for a
         button the element holds none for; ``None`` where all are 1.
     """
     gains = [
@@ -773,10 +773,10 @@ def button_gains(
 
 
 def sum_gain(element: Any, base: float = SUM_GAIN_IDENTITY) -> float:
-    """The factor on the beam sum a monitor reads: its base times its fault.
+    """The factor on the beam sum a monitor reads: its base times its error.
 
     Args:
-        element: A monitor's deck element, which holds the sum gain fault;
+        element: A monitor's deck element, which holds the sum gain error;
             1 where it holds none.
         base: The base value of the sum gain the model states; 1 for a
             monitor that states none.
@@ -840,7 +840,7 @@ def _physics(plane: _Plane, published: Any) -> Any:
 
 def _chain(
     planes: Mapping[str, _Plane],
-    faults: Mapping[str, float],
+    errors: Mapping[str, float],
     x: Any,
     y: Any,
     normal_x: Any,
@@ -857,7 +857,7 @@ def _chain(
     Args:
         planes: The monitor's ``x`` and ``y`` planes; a plane no record reads
             is published in the deck's unit.
-        faults: :func:`_readout_faults` of the monitor's element.
+        errors: :func:`_readout_errors` of the monitor's element.
         x: The horizontal position, in the unit plane ``x`` publishes.
         y: The vertical position, in the unit plane ``y`` publishes.
         normal_x: The standard normal draw the horizontal noise scales.
@@ -867,14 +867,14 @@ def _chain(
         ``(reading_x, reading_y)``, each in its plane's published unit.
     """
     plane_x, plane_y = planes.get("x", _UNREAD), planes.get("y", _UNREAD)
-    roll = faults[ROLL]
+    roll = errors[ROLL]
     if roll != ROLL_IDENTITY:
         turned_x, turned_y = rolled(_physics(plane_x, x), _physics(plane_y, y), roll)
         x, y = _published(plane_x, turned_x), _published(plane_y, turned_y)
     return bpm_read(
         x,
         y,
-        **{keyword: value for keyword, value in faults.items() if keyword != ROLL},
+        **{keyword: value for keyword, value in errors.items() if keyword != ROLL},
         cal_x=0.0,
         cal_y=0.0,
         normal_x=normal_x,
@@ -922,16 +922,16 @@ def readout(model: Any, values: Mapping[str, float], t_ms: int | float) -> dict[
                 f"monitor {element_name!r} is read on {addresses}; "
                 f"values hold no reading of {missing}"
             )
-        faults = _readout_faults(model.simulator.element(element_name))
+        errors = _readout_errors(model.simulator.element(element_name))
         x_address = planes["x"].address if "x" in planes else None
         y_address = planes["y"].address if "y" in planes else None
         reading_x, reading_y = _chain(
             planes,
-            faults,
+            errors,
             0.0 if x_address is None else float(values[x_address]),
             0.0 if y_address is None else float(values[y_address]),
-            _normal(x_address, faults["noise_x"], t_ms),
-            _normal(y_address, faults["noise_y"], t_ms),
+            _normal(x_address, errors["noise_x"], t_ms),
+            _normal(y_address, errors["noise_y"], t_ms),
         )
         if x_address is not None:
             read[x_address] = float(reading_x)
@@ -953,10 +953,10 @@ def monitor_reads(
     The monitor's chain (:func:`_chain`) on positions that are no served
     orbit reading -- a turn-by-turn ring's turn arrays. The errors are the
     ones the monitor's orbit readings carry, read off the same element, so a
-    fault stated once acts on both. Each position goes to the unit its
+    error stated once acts on both. Each position goes to the unit its
     plane's orbit reading publishes, where the offset and the noise width
     are stated, through the chain, and back to the deck's unit. A monitor
-    with no fault reads the positions as given, unconverted.
+    with no error reads the positions as given, unconverted.
 
     Args:
         model: The model the monitor belongs to, as for :func:`readout`.
@@ -971,23 +971,23 @@ def monitor_reads(
     Returns:
         ``(reading_x, reading_y)`` in the deck's unit, shaped like the input.
     """
-    faults = _readout_faults(model.simulator.element(element_name))
+    errors = _readout_errors(model.simulator.element(element_name))
     identity = {
         **{f"{name}_{axis}": value for name, value in READOUT_IDENTITY.items() for axis in _AXES},
         ROLL: ROLL_IDENTITY,
     }
-    if faults == identity:
+    if errors == identity:
         return x, y
     planes = _monitors(model).get(element_name, {})
     plane_x, plane_y = planes.get("x", _UNREAD), planes.get("y", _UNREAD)
 
     def normal(axis: str) -> Any:
-        if normals is None or faults[f"noise_{axis}"] == 0.0:
+        if normals is None or errors[f"noise_{axis}"] == 0.0:
             return 0.0
         return normals(axis)
 
     reading_x, reading_y = _chain(
-        planes, faults, _published(plane_x, x), _published(plane_y, y), normal("x"), normal("y")
+        planes, errors, _published(plane_x, x), _published(plane_y, y), normal("x"), normal("y")
     )
     return _physics(plane_x, reading_x), _physics(plane_y, reading_y)
 

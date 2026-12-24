@@ -1656,6 +1656,35 @@ class TestSeedRules:
         error = _rule(tmp_path, files, "behaviour-invalid")
         assert error.detail == "a `start` on a channel model optics wires"
 
+    @pytest.mark.parametrize(
+        "behaviour",
+        [
+            {"linear": {"Q1:RB": 1.0}},
+            {"gate": {"inputs": {"Q1:RB": "OFF"}, "gated": 0.5}},
+            {"pulse": {"driver": "Q1:RB", "enable": "Q1:RB"}},
+            {"topoff": {"ceiling": 5.0, "lifetime_h": 1.0, "period_s": 1.0}},
+            {"topoff_lifetime": {"of": "Q1:RB"}},
+            {"counts": "Q1:RB"},
+        ],
+        ids=lambda behaviour: next(iter(behaviour)),
+    )
+    def test_a_key_that_gives_a_wired_channel_its_value_is_refused(
+        self, tmp_path: Path, behaviour: dict[str, Any]
+    ) -> None:
+        (key,) = behaviour
+        files = _tree(
+            **{
+                "simulation/models.yaml": [_wired("BPM1:X")],
+                "simulation/behaviours.yaml": {"BPM1:X": {**behaviour, "clamp": [-1, 1]}},
+            }
+        )
+        errors = [e for e in _run(tmp_path, files).errors if e.record_id == "BPM1:X"]
+        # The one rule alone: what the key itself holds is not judged as well.
+        (error,) = errors
+        assert error.kind == "behaviour-invalid"
+        assert error.detail == f"a `{key}` on a channel model optics wires"
+        assert f"remove `{key}`; the model gives the channel its value" in error.format_message()
+
     def test_non_integral_nominal_on_an_int_channel(self, tmp_path: Path) -> None:
         files = _with_channels(
             {"id": "T", "value_type": "int"},
@@ -2197,7 +2226,7 @@ class TestCounterRules:
         error = _rule(tmp_path, _stream_tree(seeds=seeds), "behaviour-invalid")
         assert (error.record_id, error.detail) == (
             COUNTER["id"],
-            "`counts` names BPM1:SUM, whose seed states no `stream`",
+            "`counts` names BPM1:SUM, whose behaviour states no `stream`",
         )
 
     def test_a_counter_of_a_missing_channel(self, tmp_path: Path) -> None:

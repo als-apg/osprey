@@ -413,7 +413,7 @@ class TestInContextIndexRender:
             records=FacilityRecords(built.facility),
             rendered_config={"channel_finder": {"pipeline_mode": "in_context"}},
             facility_dir=built.facility_dir,
-            served=[],
+            simulated=[],
         )
         (target,) = write_in_context(tmp_path, inputs)
         return target

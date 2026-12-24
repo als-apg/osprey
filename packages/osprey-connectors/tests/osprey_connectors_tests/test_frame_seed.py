@@ -1,4 +1,4 @@
-"""A waveform whose seed states ``frame`` posts a picture computed at each post.
+"""A waveform whose behaviour states ``frame`` posts a picture computed at each post.
 
 The picture is a background, a spot whose centre, size and intensity other
 channels state, and noise, as whole counts from 0 to a ceiling. The tests here

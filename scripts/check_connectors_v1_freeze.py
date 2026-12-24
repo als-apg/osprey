@@ -109,9 +109,6 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
         "osprey_connectors.simulation.records.ScenarioRecord.errors",
         # Whether a channel fault still answers: `unreachable` gives no answer.
         "osprey_connectors.simulation.channel_faults.ChannelFault.answers",
-        # A scenario's channel faults on channels the deployment does not
-        # simulate, listed apart with why they have no effect.
-        "osprey_connectors.simulation.records.ScenarioRecord.inactive_channel_faults",
         # The reason the view gives for scenario content on a model not simulated.
         "osprey_connectors.simulation.view.INACTIVE_NOT_SIMULATED",
         # The reset of a simulator target: its readers rebuild, nothing is written.
@@ -164,6 +161,19 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
         "osprey_connectors.simulation.engines.BARE_QUANTITY_WORDS",
         "osprey_connectors.simulation.engines.wired_channels",
         "osprey_connectors.simulation.view.Model.wiring",
+        # Renamed apply time: an instant placed on the apply time (was anchored_instant).
+        "osprey_connectors.simulation.series.placed_instant",
+        # Renamed conflict: two scenarios that change one thing conflict (was Overlap).
+        "osprey_connectors.simulation.state.CONFLICT_EVENT",
+        "osprey_connectors.simulation.state.Conflict",
+        "osprey_connectors.simulation.state.Conflict.__init__",
+        "osprey_connectors.simulation.state.Conflict.__str__",
+        "osprey_connectors.simulation.state.Conflict.first",
+        "osprey_connectors.simulation.state.Conflict.motion",
+        "osprey_connectors.simulation.state.Conflict.second",
+        "osprey_connectors.simulation.state.Conflict.target",
+        "osprey_connectors.simulation.state.conflict_record",
+        "osprey_connectors.simulation.state.format_conflict_record",
         # Additive: the state of a login that has no control target, opt-in
         # through control_system.target_switch.targets (#3451).
         "osprey_connectors.control_context.ControlContext.no_target",
@@ -225,6 +235,13 @@ ACCEPTED_REMOVALS: frozenset[str] = frozenset(
         "osprey_connectors.simulation.view.IOC_HEALTH_SIGNALS",
         "osprey_connectors.simulation.view.PERIODIC_IOC_HEALTH",
         "osprey_connectors.simulation.view.SimulatorView.ioc_health_by_model",
+        # Renamed placed_instant: a scenario's instants sit on its apply time.
+        "osprey_connectors.simulation.series.anchored_instant",
+        # Renamed conflict: Conflict, conflict_record, format_conflict_record and CONFLICT_EVENT.
+        "osprey_connectors.simulation.state.OVERLAP_EVENT",
+        "osprey_connectors.simulation.state.Overlap",
+        "osprey_connectors.simulation.state.format_overlap_record",
+        "osprey_connectors.simulation.state.overlap_record",
     }
 )
 
@@ -293,10 +310,11 @@ ACCEPTED_CHANGES: dict[str, tuple[str, ...]] = {
         "'osprey_connectors.control_system._opcua_connector', 'OPCUAConnector', 'OPC UA "
         "control system connector (requires asyncua)'), BuiltinConnector(types.STANDIN, "
         "'control_system', 'osprey_connectors.control_system._epics_connector', "
-        "'EPICSConnector', 'Live stand-in connector: the facility-shaped soft IOC a deployment "
-        "runs for itself, served over Channel Access'), BuiltinConnector(types.MOCK_ARCHIVER, "
-        "'archiver', 'osprey_connectors.archiver._mock_archiver_connector', "
-        "'MockArchiverConnector', 'Mock archiver connector for development and testing'), "
+        "'EPICSConnector', 'Stand-in connector: the facility-shaped soft IOC a "
+        "deployment runs for itself, served over Channel Access'), "
+        "BuiltinConnector(types.MOCK_ARCHIVER, 'archiver', "
+        "'osprey_connectors.archiver._mock_archiver_connector', 'MockArchiverConnector', "
+        "'Mock archiver connector for development and testing'), "
         "BuiltinConnector(types.EPICS_ARCHIVER, 'archiver', "
         "'osprey_connectors.archiver._epics_archiver_connector', 'EPICSArchiverConnector', "
         "'EPICS Archiver Appliance connector'), BuiltinConnector(types.MONGODB_ARCHIVER, "
@@ -365,6 +383,19 @@ ACCEPTED_CHANGES: dict[str, tuple[str, ...]] = {
     "osprey_connectors.types.STANDIN_TYPES": (
         "Attribute value was changed: (LIVE_STANDIN,) -> (STANDIN,)",
     ),
+    # The text calls the stand-in by its one name (was the live stand-in).
+    "osprey_connectors.honesty.VA_MOCK_ARCHIVER_WHY": (
+        "Attribute value was changed: 'a virtual accelerator and the live stand-in are "
+        "machines this deployment stands up for itself, with no past anybody recorded, "
+        "while the mock archiver synthesizes history at read time. Paired, the agent "
+        "reports a past that never happened and nothing can catch it — the one failure a "
+        "simulated facility exists to make visible rather than to have.' -> 'a virtual "
+        "accelerator and the stand-in are machines this deployment stands up for itself, "
+        "with no past anybody recorded, while the mock archiver synthesizes history at "
+        "read time. Paired, the agent reports a past that never happened and nothing can "
+        "catch it — the one failure a simulated facility exists to make visible rather "
+        "than to have.'",
+    ),
     # Renamed no_deck: a deckless model's status has one spelling, no_deck.
     "osprey_connectors.simulation.status.STATUS_NO_DECK": (
         "Attribute value was changed: 'no deck' -> 'no_deck'",
@@ -373,6 +404,29 @@ ACCEPTED_CHANGES: dict[str, tuple[str, ...]] = {
     "osprey_connectors.simulation.view.Model.__init__": (
         "Parameter was removed: [positional or keyword] served: bool = None -> None",
         "Parameter was added as required: None -> [positional or keyword] simulated: bool = None",
+    ),
+    # Renamed apply time: what an apply records is its apply time (was its anchor).
+    "osprey_connectors.simulation.archive.ArchiveComposite.__init__": (
+        "Parameter was removed: [keyword-only] anchor_s: float = None -> None",
+        "Parameter was added as required: None -> [keyword-only] applied_at_s: float = None",
+    ),
+    "osprey_connectors.simulation.archive.build": (
+        "Parameter was removed: [keyword-only] anchor_s: float | None = None -> None",
+    ),
+    "osprey_connectors.simulation.state.write_active_state": (
+        "Parameter was removed: [keyword-only] anchor: datetime | None = None -> None",
+    ),
+    "osprey_connectors.simulation.series.apply_events": (
+        "Parameter was removed: [positional or keyword] anchor: float = None -> None",
+        "Parameter was added as required: None -> [positional or keyword] applied_at: float = None",
+    ),
+    "osprey_connectors.simulation.series.event_positions": (
+        "Parameter was removed: [positional or keyword] anchor: float = None -> None",
+        "Parameter was added as required: None -> [positional or keyword] applied_at: float = None",
+    ),
+    "osprey_connectors.simulation.series.step_end": (
+        "Parameter was removed: [positional or keyword] anchor: float = None -> None",
+        "Parameter was added as required: None -> [positional or keyword] applied_at: float = None",
     ),
     # The view's wiring records are one per quantity of a node.
     "osprey_connectors.simulation.view.VARIABLES_SCHEMA": (
@@ -397,6 +451,10 @@ ACCEPTED_UNSEEN_CHANGES: dict[str, str] = {
     "osprey_connectors.simulation.view.SimulatorView": (
         "refuses a behaviours.json that states `seeds`, or a record that states `nominal` "
         "or `nominal_array`, naming the new key, where the tag read them as absent"
+    ),
+    "osprey_connectors.simulation.state.parse_active_state": (
+        "refuses a state file that states `anchor=`, naming `applied_at=`, where the tag "
+        "read it as the apply time"
     ),
     "osprey_connectors.simulation.composite.Composite.reset": (
         "rebuilds every model at the active scenarios, as an apply does, where the tag "

@@ -480,7 +480,7 @@ class TestBuildIntegration:
 
         ``control_system.type`` is the un-named key here — the overlay says
         nothing about it, so it stays whatever the tracked profile baselined,
-        which for the exemplar is the live stand-in."""
+        which for the exemplar is the stand-in."""
         config = rendered_config(variant_repo)
         assert config["control_system"]["type"] == "virtual_accelerator"
         assert config["project_name"] == variant_repo.name

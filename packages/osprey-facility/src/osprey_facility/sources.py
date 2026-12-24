@@ -54,6 +54,7 @@ from osprey_facility.wiring_records import (
     INPUTS,
     channel_entries,
     is_retired,
+    is_retired_fix,
     node_text,
     record_channels,
     same_element_quantity,
@@ -706,10 +707,8 @@ class _Reader:
             self.sources.fixes = fixes
             held = fixes.get("fixes") if isinstance(fixes, dict) else None
             for fix in held if isinstance(held, list) else []:
-                if isinstance(fix, dict) and fix.get("kind") == "wiring":
-                    stated = fix.get("fields") if fix.get("op") == "set" else fix.get("record")
-                    if is_retired(stated):
-                        self.retired_wiring.add(self._rel(self._slot_file("fixes")))
+                if is_retired_fix(fix):
+                    self.retired_wiring.add(self._rel(self._slot_file("fixes")))
         self._read_wiring()
         self._read_documents()
         self._read_policy()
