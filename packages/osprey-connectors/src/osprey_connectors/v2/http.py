@@ -27,7 +27,7 @@ from osprey_connectors.v2.service import (
     tls_context,
 )
 
-__all__ = ["HttpReader", "HttpService", "PasswordLogin", "TokenLogin"]
+__all__ = ["HttpReader", "HttpService", "PasswordLogin", "TokenLogin", "authorization"]
 
 #: A reply is one record of the service's, or a list of them.
 _ReplyT = TypeVar("_ReplyT", bound=ForeignRecord | tuple[ForeignRecord, ...])
@@ -97,7 +97,7 @@ class HttpReader:
 
     def __init__(self, service: HttpService) -> None:
         self._url = service.url
-        self._headers = _authorization(service.auth)
+        self._headers = authorization(service.auth)
         self._tls = tls_context(service.ca_bundle)
 
     async def get(
@@ -166,8 +166,12 @@ class HttpReader:
             return Unavailable(reason=f"malformed response: {where}: {first['msg']}")
 
 
-def _authorization(login: TokenLogin | PasswordLogin | None) -> dict[str, str]:
-    """The login as the header it is sent in."""
+def authorization(login: TokenLogin | PasswordLogin | None) -> dict[str, str]:
+    """The header that carries *login*, or none.
+
+    Raises:
+        ValueError: Its variable holds no usable secret.
+    """
     if login is None:
         return {}
     if isinstance(login, PasswordLogin):
