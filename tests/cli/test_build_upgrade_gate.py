@@ -31,8 +31,8 @@ pytestmark = [pytest.mark.slow]
 
 PROJECT = "demo"
 
-#: The deployment's guided entry that regroups its root.
-REGROUP = "002-regroup-deployment-root (guided)"
+#: The deployment's entry that regroups its root.
+REGROUP = "002-regroup-deployment-root (automatic)"
 
 
 @pytest.fixture(scope="module")
@@ -111,14 +111,6 @@ def test_every_validate_form_is_gated(unfinished: Path, form: list[str]) -> None
     _assert_one_regroup_refusal(result.output, unfinished)
 
 
-def test_retired_layout_still_refused_when_stamped_current(current: Path) -> None:
-    (current / "agent" / "rules").rename(current / "rules")
-    result = CliRunner().invoke(cli, ["validate", "--repo", str(current)])
-    assert result.exit_code == 1, result.output
-    assert "needs upgrading" not in result.output
-    assert "retired paths" in result.output
-
-
 # --- the gate's verdicts -----------------------------------------------------------------
 
 
@@ -156,6 +148,25 @@ def test_unreadable_stamp_refused(current: Path) -> None:
     with pytest.raises(UpgradeRefused) as refused:
         refuse_pending_upgrade(current)
     assert f"the stamp at {DEPLOYMENT_STAMP} cannot be read" in refused.value.format_message()
+
+
+def test_check_upgrade_and_build_print_one_stop_for_an_unreadable_stamp(current: Path) -> None:
+    from osprey.upgrade.locate import locate_rows
+
+    write_deployment_stamp_text(current, "deployment: [not, a, number\n")
+    stop = locate_rows(current).row("deployment").stop
+    assert stop is not None
+    runs = {
+        "check": ["upgrade", "--check", "--repo", str(current)],
+        "upgrade": ["upgrade", "--repo", str(current)],
+        "build": ["build", "--repo", str(current), "--skip-deps"],
+    }
+    for name, args in runs.items():
+        result = CliRunner().invoke(cli, args, terminal_width=400)
+        assert result.exit_code == 1, (name, result.output)
+        flat = " ".join(result.output.split())
+        assert f"the stamp at {DEPLOYMENT_STAMP} cannot be read" in flat, (name, result.output)
+        assert f"→ {' '.join(stop.remedy.split())}" in flat, (name, result.output)
 
 
 def test_refusal_prints_without_error_prefix(unfinished: Path) -> None:

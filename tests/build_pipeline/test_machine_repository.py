@@ -36,8 +36,10 @@ from click.testing import CliRunner, Result
 
 from osprey.cli.main import cli
 from osprey.cli.validate_cmd import validate
+from osprey.upgrade.stamp import current_deployment_format, write_deployment_stamp
 from osprey.utils.workspace import IMAGE_DIR_NAME, PROFILE_FILENAME
 from osprey_connectors.workspace import BUILD_DIR_NAME
+from osprey_facility.format_stamp import current_facility_format, write_facility_stamp
 from osprey_facility.render import FACILITY_FILE, facility_digest
 from tests.cli._lifecycle_build import invoke_build, profile_hash
 from tests.fixtures.machine_repository import (
@@ -114,6 +116,11 @@ def _deployment(parent: Path, name: str, source: Path, mount: str, *, submodule:
         shutil.copytree(source, repo / mount, symlinks=True)
         commit_all(repo, "the deployment")
     return repo
+
+
+def _stamp_deployment(repo: Path) -> None:
+    """Stamp the deployment row current, so no format notice precedes the findings."""
+    write_deployment_stamp(repo, current_deployment_format(), release=None)
 
 
 def _facility_validate(repo: Path) -> Result:
@@ -355,6 +362,8 @@ def test_a_restated_record_stops_validate(mounted: tuple[Path, str]) -> None:
     restated = repo / FACILITY_PATH / record
     restated.parent.mkdir(parents=True)
     shutil.copy2(repo / mount / FACILITY_PATH / record, restated)
+    _stamp_deployment(repo)
+    write_facility_stamp(repo / mount / FACILITY_PATH, current_facility_format())
 
     result = _facility_validate(repo)
 
@@ -369,6 +378,7 @@ def test_an_uninitialised_submodule_stops_validate(machine_source: Path, tmp_pat
     upstream = _deployment(tmp_path, "upstream", machine_source, SUBMODULE_MOUNT, submodule=True)
     # A clone without --recurse-submodules leaves the mount an empty directory.
     clone = _clone(upstream, tmp_path / "deployment")
+    _stamp_deployment(clone)
     assert (clone / SUBMODULE_MOUNT).is_dir()
     assert not any((clone / SUBMODULE_MOUNT).iterdir())
 
@@ -381,17 +391,16 @@ def test_an_uninitialised_submodule_stops_validate(machine_source: Path, tmp_pat
     assert "git submodule update --init" in result.stderr
 
 
-def test_a_machine_scenario_still_marked_start_is_refused(
-    machine_source: Path, tmp_path: Path
-) -> None:
+def test_a_machine_scenario_marked_start_is_refused(machine_source: Path, tmp_path: Path) -> None:
     clone = _clone(machine_source, tmp_path / "example-machine")
     scenario = clone / FACILITY_PATH / "simulation" / "scenarios" / f"{START_SCENARIO}.yaml"
     scenario.write_text(
         scenario.read_text(encoding="utf-8").rstrip("\n") + "\nstart: true\n", encoding="utf-8"
     )
+    write_facility_stamp(clone / FACILITY_PATH, current_facility_format())
 
     result = _facility_validate(clone)
 
     assert result.exit_code == 1, result.output
-    assert "`start` is no scenario key" in result.stderr
-    assert f"list `{START_SCENARIO}` under `{DEFAULT_SCENARIOS_KEY}`" in result.stderr
+    assert "unknown key `start`" in result.stderr
+    assert f"simulation/scenarios/{START_SCENARIO}.yaml" in result.stderr

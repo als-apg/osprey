@@ -29,6 +29,7 @@ from osprey.cli.scaffold_cmd import (
 )
 from osprey.cli.templates.manifest import MANIFEST_FILENAME
 from osprey.docs_links import SETUP_DOCS_URL
+from osprey.upgrade.stamp import current_deployment_format, write_deployment_stamp
 from osprey.utils.workspace import TIERS_DIRNAME
 from tests._renders import tier_render
 from tests.cli._lifecycle_build import invoke_build
@@ -894,6 +895,7 @@ class TestPromptsUnclaim:
             "# from profile\n", encoding="utf-8"
         )
         update_config_add_user_owned(pair.project, "rules/safety")
+        write_deployment_stamp(pair.repo, current_deployment_format(), release=None)
 
         result = CliRunner().invoke(scaffold, ["unclaim", "rules/safety", "--repo", str(pair.repo)])
 

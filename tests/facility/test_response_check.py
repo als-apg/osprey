@@ -22,7 +22,9 @@ import yaml
 from click.testing import CliRunner, Result
 
 from osprey.cli.main import cli
+from osprey.upgrade.stamp import current_deployment_format, write_deployment_stamp
 from osprey_facility.build import build_facility
+from osprey_facility.format_stamp import current_facility_format, write_facility_stamp
 from osprey_facility.layers.mml import response_check
 from osprey_facility.layers.mml.importer import LAYER_DIR, import_mml
 from osprey_facility.layers.mml.mapping import MAPPING_FILE
@@ -80,7 +82,10 @@ SYNTHETIC_WIDENED: dict[str, tuple[str, float]] = {OUTSIDE: ("max_value", 2.0)}
 
 
 def _repo(root: Path, tree: str) -> Path:
-    """A repo whose ``facility/`` is one fixture tree, imported and building clean."""
+    """A repo whose ``facility/`` is one fixture tree, imported and building clean.
+
+    Both rows are stamped current, so no format notice precedes the check's lines.
+    """
     facility = root / "facility"
     target = facility / MAPPING_FILE
     target.parent.mkdir(parents=True)
@@ -90,6 +95,8 @@ def _repo(root: Path, tree: str) -> Path:
     if tree == "synthetic":
         widen(facility, SYNTHETIC_WIDENED)
     (root / "profile.yml").write_text("name: scratch\nproject_name: scratch\n", encoding="utf-8")
+    write_deployment_stamp(root, current_deployment_format(), release=None)
+    write_facility_stamp(facility, current_facility_format())
     return root
 
 

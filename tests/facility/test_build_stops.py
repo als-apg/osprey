@@ -36,6 +36,7 @@ from osprey.utils.workspace import TIERS_DIRNAME
 from osprey_connectors.simulation.state import STILL_SCENARIO
 from osprey_facility.build import build_facility
 from osprey_facility.errors import KINDS, FacilityBuildError
+from osprey_facility.format_stamp import FORMAT_STAMP_NAME
 from osprey_facility.records import FacilityRecords
 from tests._builds import FRAMEWORK_CHECKS, init_project, run_build
 from tests._facility_file import FACILITY_V5
@@ -3731,12 +3732,14 @@ def _clear_facility_records(facility: Path) -> None:
 
     A knowledge page links records of the machine it ships with, so it leaves
     with that machine; a case that tests a page link writes its own page. The
-    ``knowledge`` directory stays, empty: the profile binds it.
+    ``knowledge`` directory stays, empty: the profile binds it. The format stamp
+    stays too: a case's tree is written in the current format, so no format
+    notice precedes its line.
     """
     for entry in facility.iterdir():
         if entry.is_dir() and not entry.is_symlink():
             shutil.rmtree(entry)
-        else:
+        elif entry.name != FORMAT_STAMP_NAME:
             entry.unlink()
     (facility / "knowledge").mkdir()
 

@@ -3564,7 +3564,7 @@ def _layer_files(repo_root: Path) -> list[tuple[ProfileKind, Path]]:
     """Every layer file a build of *repo_root* renders a project for.
 
     :func:`~osprey.cli.profile_root.layer_files` — the direct children of
-    ``tiers/`` and the retired layer directory — which is the same listing the
+    ``tiers/`` — which is the same listing the
     content-hash fold and the staleness digests read through
     :func:`~osprey.cli.build_profile_merge.profile_inputs`. The build and the
     fingerprint have to agree exactly: a file the fingerprint covers but the render skips would make an
@@ -3577,14 +3577,11 @@ def _layer_files(repo_root: Path) -> list[tuple[ProfileKind, Path]]:
 
     Raises:
         BuildProfileError: When a layer does not anchor back at *repo_root*
-            (see the containment check below), two layer files share a
-            name, which would render two projects into one directory, or
-            ``apps/`` holds a plain login file
-            (:func:`~osprey.cli.profile_root.refuse_plain_app_files`).
+            (see the containment check below), or two layer files share a
+            name, which would render two projects into one directory.
     """
-    from .profile_root import layer_files, refuse_plain_app_files, resolve_profile_root
+    from .profile_root import layer_files, resolve_profile_root
 
-    refuse_plain_app_files(repo_root)
     layers = layer_files(repo_root)
 
     # The property the rest of this rests on: a file found in a layer directory
@@ -4975,13 +4972,11 @@ def _build_repo(
 
     logger.debug("Building %s", repo_root)
 
-    # A repo whose stamp rows stop this release, or holding anything at a
-    # retired path, stops before the first write and before the profile is read.
-    from osprey.repo_retired import refuse_retired_layout
+    # A repo whose stamp rows stop this release stops before the first write and
+    # before the profile is read.
     from osprey.upgrade.gate import refuse_pending_upgrade
 
     refuse_pending_upgrade(repo_root)
-    refuse_retired_layout(repo_root)
 
     # The durable zone first: a fresh clone carries no git-ignored directory,
     # and the render below records paths into it.
@@ -5050,10 +5045,9 @@ def _build_repo(
         # Where machine facts and the deployment's own content are read,
         # resolved once for the whole build. A named machine root that is
         # missing (an uninitialised submodule) or overlaps the facility tree
-        # stops here, and so does a facility tree holding sources at retired
-        # paths: before any output directory exists or a lifecycle step runs.
+        # stops here, before any output directory exists or a lifecycle step
+        # runs.
         facility_roots = build_profile.resolved_facility_roots(repo_root)
-        refuse_retired_layout(repo_root, facility_roots)
 
         # The engine packages the machine declares, judged statically before
         # anything touches a container runtime: the declaration's own
@@ -5519,7 +5513,7 @@ def _build_repo(
                 output.note(
                     f"⚠ {artifact} reaches no render: no list names it. Add it to the "
                     f"{field}: list of profile.yml, or of the login that should "
-                    f"carry it, or run `osprey init --revalidate`."
+                    f"carry it."
                 )
 
             # The agent record's credential files, before the compose files

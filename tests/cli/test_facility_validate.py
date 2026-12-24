@@ -28,6 +28,7 @@ from osprey.cli.build_persistence import read_pieces_record
 from osprey.cli.facility_cmd import _relation_summary
 from osprey.cli.main import cli
 from osprey_connectors.workspace import BUILD_DIR_NAME
+from osprey_facility.format_stamp import current_facility_format, write_facility_stamp
 from osprey_facility.render import FACILITY_FILE
 from tests._builds import Restorable, init_project, run_build
 from tests.facility._appendix_a import (
@@ -125,6 +126,7 @@ def test_a_clean_repo_exits_0_and_prints_only_its_limits_findings(
     facility_dir = repo / repo_layout.entry("facility").path
     shutil.rmtree(facility_dir)
     example_without_appendix_a(facility_dir)
+    write_facility_stamp(facility_dir, current_facility_format())
     asked: list[Any] = []
 
     def _ask(config: Any = None) -> list[str]:

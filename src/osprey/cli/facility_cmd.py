@@ -294,7 +294,7 @@ def _build_in_memory(
     try:
         resolved, overlays = _main_profile(repo_root)
         name = _project_name(resolved, repo_root)
-        roots = _facility_roots(resolved, repo_root)
+        roots = resolved.profile.resolved_facility_roots(repo_root)
     except (BuildProfileError, ValueError, RuntimeError) as error:
         fail("The profile does not resolve.", str(error))
         ctx.exit(1)
@@ -686,7 +686,7 @@ def import_group() -> None:
 
 
 def _deployment_root(ctx: click.Context, repo: Path | None) -> Path:
-    """The deployment repo *repo* selects, as :func:`osprey.repo_retired.deployment_root` finds it.
+    """The deployment repo *repo* selects, as :func:`osprey.repo_roots.deployment_root` finds it.
 
     A directory outside every deployment that holds an engine declaration —
     a machine repository's checkout, or a facility tree with no profile beside
@@ -694,7 +694,7 @@ def _deployment_root(ctx: click.Context, repo: Path | None) -> Path:
     deployment's build records, so only a deployment can reach them. Without
     a declaration the repo-not-found error stands.
     """
-    from osprey.repo_retired import deployment_root
+    from osprey.repo_roots import deployment_root
 
     from .repo_resolver import RepoNotFoundError
 
@@ -785,6 +785,22 @@ def _main_profile(repo_root: Path) -> tuple[LoadedProfile, tuple[Path, ...]]:
     return resolve_build_document(repo_root / PROFILE_FILENAME, None, overlays), overlays
 
 
+def _profile_and_roots(ctx: click.Context, repo_root: Path) -> tuple[LoadedProfile, FacilityRoots]:
+    """The repo's resolved main profile and the facility roots it names.
+
+    Exits 1 with the refusal printed when either does not resolve.
+    """
+    from osprey_connectors.errors import BuildProfileError
+
+    try:
+        resolved = _main_profile(repo_root)[0]
+        roots = resolved.profile.resolved_facility_roots(repo_root)
+    except (BuildProfileError, ValueError, RuntimeError) as error:
+        fail("The profile does not resolve.", str(error))
+        ctx.exit(1)
+    return resolved, roots
+
+
 def _project_name(resolved: LoadedProfile, repo_root: Path) -> str:
     """The project's name as the build is given it: the profile's ``project_name:``.
 
@@ -798,27 +814,6 @@ def _project_name(resolved: LoadedProfile, repo_root: Path) -> str:
     from .build_cmd import _profile_project_name
 
     return _profile_project_name(resolved.profile.project_name, repo_root)
-
-
-def _facility_roots(resolved: LoadedProfile, repo_root: Path) -> FacilityRoots:
-    """Where a resolved profile's machine facts and deployment content are read.
-
-    Every verb that reads or writes the facility resolves its roots here, so
-    a tree holding sources at retired paths stops each one before anything is
-    classified, read or written.
-
-    Raises:
-        FacilityBuildError: When a stated ``machine:`` root is missing or
-            overlaps the facility tree.
-        RetiredRootRefused: When the repo holds something at a retired path.
-        RetiredLayoutRefused: When either root holds a source at a retired
-            path.
-    """
-    from osprey.repo_retired import refuse_retired_layout
-
-    roots = resolved.profile.resolved_facility_roots(repo_root)
-    refuse_retired_layout(repo_root, roots)
-    return roots
 
 
 def _shown(path: Path, repo_root: Path) -> str:
@@ -1164,18 +1159,12 @@ def import_mml(ctx: click.Context, exports: tuple[Path, ...], repo: Path | None)
       - The sub-machine's simulator model loaded, so THERING holds its
         lattice; the export refuses without it.
     """
-    from osprey_connectors.errors import BuildProfileError
     from osprey_facility.errors import FacilityUsageError, MappingProblems
     from osprey_facility.layers.mml.importer import import_mml as run_import
     from osprey_facility.layers.mml.mapping import MAPPING_FILE, MappingError
 
     repo_root = _deployment_root(ctx, repo)
-    try:
-        resolved = _main_profile(repo_root)[0]
-        roots = _facility_roots(resolved, repo_root)
-    except (BuildProfileError, ValueError, RuntimeError) as error:
-        fail("The profile does not resolve.", str(error))
-        ctx.exit(1)
+    resolved, roots = _profile_and_roots(ctx, repo_root)
     facility_dir = roots.machine
     held_facts = facility_held_facts(repo_root)
 
@@ -1228,16 +1217,10 @@ def import_pyaml(
     the last group exits 1 and writes nothing, unless --allow-partial is
     given; then the rest is written and the group stays printed.
     """
-    from osprey_connectors.errors import BuildProfileError
     from osprey_facility.layers.pyaml.importer import import_pyaml as run_import
 
     repo_root = _deployment_root(ctx, repo)
-    try:
-        resolved = _main_profile(repo_root)[0]
-        roots = _facility_roots(resolved, repo_root)
-    except (BuildProfileError, ValueError, RuntimeError) as error:
-        fail("The profile does not resolve.", str(error))
-        ctx.exit(1)
+    resolved, roots = _profile_and_roots(ctx, repo_root)
     facility_dir = roots.machine
     held_facts = facility_held_facts(repo_root)
 
@@ -1294,18 +1277,13 @@ def import_list(ctx: click.Context, listing: Path, repo: Path | None) -> None:
     device, when the header names an unknown column, or while the profile does
     not resolve.
     """
-    from osprey.repo_retired import deployment_root
-    from osprey_connectors.errors import BuildProfileError
+    from osprey.repo_roots import deployment_root
     from osprey_facility.layers.list import import_list as run_import
 
     from .facility_report import report_lines
 
     repo_root = deployment_root(repo)
-    try:
-        roots = _facility_roots(_main_profile(repo_root)[0], repo_root)
-    except (BuildProfileError, ValueError, RuntimeError) as error:
-        fail("The profile does not resolve.", str(error))
-        ctx.exit(1)
+    _resolved, roots = _profile_and_roots(ctx, repo_root)
 
     held_facts = facility_held_facts(repo_root)
     _replace_or_refuse(ctx, "list", roots, repo_root)
@@ -1368,16 +1346,11 @@ def import_relations(
     name is refused, when any table has a row the layer refuses, or while the
     profile does not resolve.
     """
-    from osprey.repo_retired import deployment_root
-    from osprey_connectors.errors import BuildProfileError
+    from osprey.repo_roots import deployment_root
     from osprey_facility.layers.relations import import_relations as run_import
 
     repo_root = deployment_root(repo)
-    try:
-        roots = _facility_roots(_main_profile(repo_root)[0], repo_root)
-    except (BuildProfileError, ValueError, RuntimeError) as error:
-        fail("The profile does not resolve.", str(error))
-        ctx.exit(1)
+    _resolved, roots = _profile_and_roots(ctx, repo_root)
 
     held_facts = facility_held_facts(repo_root)
     written = run_import(
@@ -1468,8 +1441,7 @@ def export_mml(
     absent, when an input is under its unkeyed name, or while the profile does
     not resolve.
     """
-    from osprey.repo_retired import deployment_root
-    from osprey_connectors.errors import BuildProfileError
+    from osprey.repo_roots import deployment_root
     from osprey_facility.layers.mml.configuration import export_configuration
     from osprey_facility.layers.mml.generate import (
         GenerateError,
@@ -1478,11 +1450,7 @@ def export_mml(
     )
 
     repo_root = deployment_root(repo)
-    try:
-        roots = _facility_roots(_main_profile(repo_root)[0], repo_root)
-    except (BuildProfileError, ValueError, RuntimeError) as error:
-        fail("The profile does not resolve.", str(error))
-        ctx.exit(1)
+    _resolved, roots = _profile_and_roots(ctx, repo_root)
 
     try:
         files = export_configuration(roots.machine, ring, mode, parts)

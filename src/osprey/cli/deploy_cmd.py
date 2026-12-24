@@ -685,10 +685,10 @@ def up_verb(
     from osprey.cli.summary_card import owns_summary_card, print_summary_card
     from osprey.deployment.container_lifecycle import up_as_built
     from osprey.deployment.container_ownership import ForeignCheckoutError
-    from osprey.repo_retired import deployment_root
+    from osprey.repo_roots import deployment_root
 
-    # Before anything starts, stops, renders or mints: a repo holding anything
-    # at a retired path is refused at the verb's entry, `--as-built` included.
+    # Before anything starts, stops, renders or mints: a repo that needs
+    # `osprey upgrade` is refused at the verb's entry, `--as-built` included.
     repo_root = deployment_root(repo)
     # Asked before the reporter is installed, so a start chained from `init --up`
     # leaves the card to the verb that owns the run (see `owns_summary_card`).
@@ -942,7 +942,7 @@ def restart_verb(
     from osprey.cli.summary_card import owns_summary_card, print_summary_card
     from osprey.deployment.container_lifecycle import restart_deployment
     from osprey.deployment.container_ownership import ForeignCheckoutError
-    from osprey.repo_retired import deployment_root
+    from osprey.repo_roots import deployment_root
 
     # Before anything stops, renders or mints, as `osprey up` refuses.
     repo_root = deployment_root(repo)

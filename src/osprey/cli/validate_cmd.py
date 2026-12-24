@@ -154,8 +154,9 @@ def person_rule_inputs(
     Raises:
         BuildProfileError: When the access level's file does not resolve.
     """
+    from osprey.utils.workspace import TIERS_DIRNAME
+
     from .build_profile_person import access_level_apps, access_level_profile, deployment_apps
-    from .profile_root import TIERS_DIRNAME
 
     tier_file = Path(repo_root) / TIERS_DIRNAME / f"{level}.yml"
     tier_render = access_level_profile(repo_root, tier_file, overlays)
@@ -360,16 +361,14 @@ def _render_groups(repo_root: Path, overlays: tuple[Path, ...]) -> tuple[RenderG
 def _deployment_around(profile_file: Path) -> Path | None:
     """The deployment *profile_file* belongs to, read off where it lies; None when there is none.
 
-    A file in a layer directory (``tiers/``, ``apps/`` or a retired one)
-    belongs to the directory above it, any other file to its own directory;
-    that directory is a deployment when it holds the deployment's profile.
+    A deployment holds its profiles at its root or one directory below it,
+    whatever release named that directory, so the file's own directory is asked
+    first and the one above it second.
     """
-    from osprey.utils.workspace import LAYER_DIR_KINDS, RETIRED_LAYER_DIRS
-
     parent = profile_file.resolve().parent
-    in_layer_dir = parent.name in LAYER_DIR_KINDS or parent.name in RETIRED_LAYER_DIRS
-    root_dir = parent.parent if in_layer_dir else parent
-    return root_dir if (root_dir / PROFILE_FILENAME).is_file() else None
+    return next(
+        (root for root in (parent, parent.parent) if (root / PROFILE_FILENAME).is_file()), None
+    )
 
 
 def check_profile_file(profile_file: Path) -> None:
@@ -399,14 +398,8 @@ def check_profile_file(profile_file: Path) -> None:
         UpgradeRefused: When the deployment the file belongs to needs
             ``osprey upgrade`` or a newer release first, the same stop
             ``osprey build`` raises, before the profile is read.
-        RetiredRootRefused: When the deployment the file belongs to holds
-            anything at a retired root path, the same stop ``osprey build``
-            raises, before the profile is read.
-        RetiredLayoutRefused: When the facility tree holds a source at a
-            retired path, the same stop ``osprey build`` raises.
     """
     from osprey.deployment.web_terminals.auth_credentials import retired_password_default_errors
-    from osprey.repo_retired import refuse_retired_layout
     from osprey.upgrade.gate import refuse_pending_upgrade
 
     from .build_profile import resolve_build_profile
@@ -431,8 +424,8 @@ def check_profile_file(profile_file: Path) -> None:
     layer_refusal = bundled_layer_file_refusal(profile_file)
     if layer_refusal is not None:
         raise click.UsageError(layer_refusal)
-    # A deployment whose stamp rows stop this release stops here, before the
-    # retired-layout refusal and before any of its profiles is read.
+    # A deployment whose stamp rows stop this release stops here, before any of
+    # its profiles is read.
     deployment_root = _deployment_around(profile_file)
     if deployment_root is not None:
         refuse_pending_upgrade(deployment_root)
@@ -440,17 +433,10 @@ def check_profile_file(profile_file: Path) -> None:
     try:
         root_dir, kind = resolve_profile_root(profile_file)
     except BuildProfileError as e:
-        # A deployment at a retired root layout gets that refusal first, as
-        # every other command gives it: it is the wider stop.
-        if deployment_root is not None:
-            refuse_retired_layout(deployment_root)
         raise click.UsageError(str(e)) from e
     # The file belongs to a deployment when its profile root holds the
-    # deployment's profile; a deployment holding anything at a retired path
-    # stops here, before any of its profiles is read.
+    # deployment's profile.
     deployment = (root_dir / PROFILE_FILENAME).is_file()
-    if deployment:
-        refuse_retired_layout(root_dir)
 
     variant = VariantSelection(name=None, path=None)
     try:
@@ -474,15 +460,8 @@ def check_profile_file(profile_file: Path) -> None:
 
     # Where the deployment reads its facility, checked exactly as the build
     # checks it: a `machine:` naming an empty submodule or overlapping the
-    # facility tree, or a facility tree holding sources at retired paths, stops
-    # here with the same facility stop the build would raise.
+    # facility tree stops here with the same facility stop the build would raise.
     facility_roots = build_profile.resolved_facility_roots(profile_dir)
-    if deployment:
-        refuse_retired_layout(root_dir, facility_roots)
-    else:
-        from osprey_facility.retired import refuse_retired
-
-        refuse_retired(facility_roots.machine, facility_roots.content)
 
     # The engine packages the machine declares, judged as the build judges them
     # before it runs any engine: the declaration's own refusals, a declared wheel

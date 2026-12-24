@@ -165,7 +165,7 @@ def card(as_json: bool, repo: Path | None) -> None:
     import json
     from contextlib import nullcontext
 
-    from osprey.repo_retired import deployment_root
+    from osprey.repo_roots import deployment_root
 
     from .build_profile import resolve_build_profile
     from .main import lifecycle_reporter
@@ -252,7 +252,7 @@ def panels(as_json: bool, html_path: Path | None, repo: Path | None) -> None:
     import json
     from contextlib import nullcontext
 
-    from osprey.repo_retired import deployment_root
+    from osprey.repo_roots import deployment_root
 
     from .main import lifecycle_reporter
     from .output import machine_mode
@@ -320,7 +320,7 @@ def renders(as_json: bool, repo: Path | None) -> None:
     import json
     from contextlib import nullcontext
 
-    from osprey.repo_retired import deployment_root
+    from osprey.repo_roots import deployment_root
 
     from .main import lifecycle_reporter
     from .output import machine_mode
