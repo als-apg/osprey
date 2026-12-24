@@ -85,7 +85,7 @@ jobs:
         python-version: ['3.11', '3.12', '3.14']
         os: [ubuntu-latest]
         # Shards are defined by the pytest check; a new test directory lands in rest-b.
-        shard: [cli-a, cli-b, rest-a, rest-b, rest-c]
+        shard: [cli-a, cli-b, cli-c, rest-a, rest-b, rest-c, rest-d, rest-e]
         # macOS is one job running only _MACOS_RUNS (repo_checks.py): the account's macOS ceiling is 5 jobs.
         include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"python-version":"3.12","os":"macos-latest","shard":"macos"}]' || '[{"python-version":"3.11","os":"macos-latest","shard":"macos"},{"python-version":"3.12","os":"macos-latest","shard":"macos"}]') }}
         # PRs run 3.12 only, except `full-ci` and Dependabot PRs; serial-suites carries the same exclude.
@@ -1004,9 +1004,19 @@ jobs:
 
   visual-theming:
     # Playwright over the design system.
-    name: Behavioral + Visual Theming Tests
+    name: Behavioral + Visual Theming Tests — ${{ matrix.part }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # Two halves of the browser suites by test time: the web terminal's, and every other panel's
+        # with the screenshot tool's. A new directory under tests/interfaces lands in `panels`.
+        include:
+        - part: terminal
+          select: tests/interfaces/web_terminal
+        - part: panels
+          select: tests/interfaces tests/docs/screenshots --ignore=tests/interfaces/web_terminal
     # No `if:`: nothing else runs the browser suites, and UI changes come from outside `interfaces/`.
     env:
       OSPREY_OFFLINE: "1"
@@ -1077,13 +1087,17 @@ jobs:
         key: ${{ steps.playwright-key.outputs.key }}
 
     # `loadfile`: a file's tests share module fixtures. Every browser-marked module but those
-    # visual-theming-agent runs. The slowest test takes about a minute and the step 14 to 18: a test
+    # visual-theming-agent runs. The slowest test takes about a minute and each half's step 7 to 9: a test
     # stuck far past that fails at --timeout with its name and every thread's stack (`signal`, as in
     # the unit lane), and the step cap ends anything else stuck before the runner is lost.
     - name: Run behavioral theming suite
       timeout-minutes: 30
+      env:
+        SELECT: ${{ matrix.select }}
+      # $SELECT is a list of pytest arguments: it is split on purpose.
       run: |
-        uv run pytest -n 4 --dist loadfile -m browser tests/interfaces tests/docs/screenshots \
+        # shellcheck disable=SC2086
+        uv run pytest -n 4 --dist loadfile -m browser $SELECT \
           --ignore=tests/interfaces/test_watchdog_e2e.py \
           --ignore=tests/interfaces/web_terminal/test_auth_login_browser.py \
           --ignore=tests/interfaces/web_terminal/test_ariel_embedded_agent_browser.py \

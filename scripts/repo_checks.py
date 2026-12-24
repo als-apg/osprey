@@ -167,31 +167,36 @@ TEST_MIRRORS: tuple[tuple[str, str], ...] = (
 #: The test directories of the ``rest-a`` shard.
 _REST_A = (
     "tests/facility",
-    "tests/deployment",
-    "tests/scripts",
     "tests/apps",
     "tests/build_pipeline",
 )
 
-#: The test directories of the ``rest-c`` shard. None of them uses a session
-#: container another shard uses (agent_record's ClickHouse is its own; the
-#: shared Mongo, Neo4j and Postgres sessions stay in ``rest-b``), so no
-#: container is started in two jobs.
+#: The test directories of the ``rest-c``, ``rest-d`` and ``rest-e`` shards. None
+#: of them uses a session container another shard uses (agent_record's ClickHouse
+#: is its own; the shared Mongo, Neo4j and Postgres sessions stay in ``rest-b``),
+#: so no container is started in two jobs.
 _REST_C = (
     "tests/interfaces",
+    "tests/infrastructure",
+    "tests/templates",
+)
+_REST_D = (
+    "tests/deployment",
+    "tests/scripts",
+)
+_REST_E = (
     "tests/mcp_server",
     "tests/hooks",
     "tests/agent_record",
-    "tests/infrastructure",
     "tests/docs",
-    "tests/templates",
 )
 
-#: The tests/cli modules of the ``cli-a`` shard, by the first letter of the name
-#: after ``test_``: a-h with tests/cli/templates is about half the directory's
-#: test time. ``cli-b`` takes every other top-level module, so a new module
-#: lands in one shard by its name.
-_CLI_A_LETTERS = "a-h"
+#: The tests/cli modules of the three cli shards, by the first letter of the name
+#: after ``test_``: each range is about a third of the directory's test time, and
+#: a new module lands in one shard by its name. ``cli-a`` also takes
+#: tests/cli/templates; ``cli-c`` takes every module the other two leave.
+_CLI_A_LETTERS = "a-c"
+_CLI_B_LETTERS = "d-l"
 
 #: What the macOS cell runs: the test files, and the tests of a file (a node
 #: ID, ``path::name`` or ``path::Class::name``, every parametrization of it),
@@ -626,7 +631,7 @@ _MACOS_RUNS = (
     "tests/test_e2e_chart_value_reading_build.py",
 )
 
-#: The packages' own suites. They use no container, so the ``cli-b`` shard, the
+#: The packages' own suites. They use no container, so the ``rest-d`` shard, the
 #: lightest, runs them. The engine packages' tests that need their engine skip
 #: here, naming why: PyORBIT3's run in the package's test image (the
 #: ``osprey-pyorbit`` lane), dt4acc-lib's in the ``osprey-dt4acc`` lane.
@@ -669,12 +674,18 @@ UNIT_SELECTION = UnitSelection(
     shards={
         "cli-a": (("tests/cli",), (f"tests/cli/test_[!{_CLI_A_LETTERS}]*",)),
         "cli-b": (
-            ("tests/cli", *_PACKAGE_ROOTS),
-            ("tests/cli/templates", f"tests/cli/test_[{_CLI_A_LETTERS}]*"),
+            ("tests/cli",),
+            ("tests/cli/templates", f"tests/cli/test_[!{_CLI_B_LETTERS}]*"),
+        ),
+        "cli-c": (
+            ("tests/cli",),
+            ("tests/cli/templates", f"tests/cli/test_[{_CLI_A_LETTERS}{_CLI_B_LETTERS}]*"),
         ),
         "rest-a": (_REST_A, ()),
-        "rest-b": (("tests/",), ("tests/cli", *_REST_A, *_REST_C)),
+        "rest-b": (("tests/",), ("tests/cli", *_REST_A, *_REST_C, *_REST_D, *_REST_E)),
         "rest-c": (_REST_C, ()),
+        "rest-d": ((*_REST_D, *_PACKAGE_ROOTS), ()),
+        "rest-e": (_REST_E, ()),
     },
     subsets={"macos": _MACOS_RUNS},
     # A dead worker ends the sweep with its report instead of being replaced.
