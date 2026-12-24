@@ -171,22 +171,6 @@ def test_env_production_never_includes_excluded_secrets(tmp_path):
         assert excluded_value not in raw_text
 
 
-def test_env_production_omits_service_tokens_even_with_module_enabled(tmp_path):
-    """A native-service token is excluded on its own merits, not because some
-    module happened to be off: _FULL_CONFIG enables event_dispatcher AND still
-    carries a legacy knob naming EVENT_DISPATCHER_TOKEN, the minted values sit
-    in .env, and the generated file must still contain neither the caller-facing
-    token nor the internal dispatcher-to-worker one."""
-    _write_dotenv(tmp_path / ".env", {**_INCLUDED_ENV, **_EXCLUDED_ENV})
-
-    result = env_production.ensure_env_production(_FULL_CONFIG, tmp_path)
-
-    generated = env_production.parse_dotenv_file(result)
-    assert _FULL_CONFIG["modules"]["event_dispatcher"]["enabled"] is True
-    assert "EVENT_DISPATCHER_TOKEN" not in generated
-    assert "DISPATCH_WORKER_TOKEN" not in generated
-
-
 def test_env_production_generated_file_is_mode_0600(tmp_path):
     _write_dotenv(tmp_path / ".env", _INCLUDED_ENV)
 

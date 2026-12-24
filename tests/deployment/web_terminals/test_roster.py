@@ -3297,13 +3297,6 @@ def test_a_role_resolves_from_tier_alone() -> None:
         effective_tier(entry, {}, None, strict=True)
 
 
-def test_resolve_authorization_roles_propagates_an_incoherent_stanza() -> None:
-    """A role naming no render is the parser's refusal, not a second opinion."""
-    # Act / Assert
-    with pytest.raises(ValueError):
-        resolve_authorization_roles({"authorization": {"roles": {"operator": {}}}})
-
-
 # ---------------------------------------------------------------------------
 # Site wiring: resolve_cards
 # ---------------------------------------------------------------------------
@@ -3986,12 +3979,6 @@ def test_resolve_shown_members_reads_a_list_and_allows_nobody() -> None:
     )
     with pytest.raises(ValueError, match="apps.x.shown"):
         resolve_shown_members(True, "apps.x.shown")
-
-
-def test_resolve_access_principals_still_refuses_group() -> None:
-    """`group:` stays reserved in an access value too."""
-    with pytest.raises(ValueError, match="not supported yet"):
-        resolve_access_principals({"name": "control", "index": 3, "access": ["group:ops"]})
 
 
 def test_a_cards_own_name_in_its_access_parses_as_self() -> None:

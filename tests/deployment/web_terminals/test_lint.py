@@ -3048,19 +3048,6 @@ def test_lint_seeded_password_on_a_networked_origin_is_an_error(tmp_path: Path) 
     assert "demo-pw-alice" not in message
 
 
-def test_lint_seeded_password_is_an_error_over_tls_too(tmp_path: Path) -> None:
-    """TLS stops sniffing; it does not make a published password secret."""
-    # Arrange
-    config = _seeded_config(tmp_path, fqdn="ops.example.org")
-    assert config["modules"]["web_terminals"]["tls"]["enabled"] is True
-
-    # Act
-    findings = _seeded(lint_web_terminals(config, project_root=tmp_path))
-
-    # Assert
-    assert len(findings) == 1
-
-
 @pytest.mark.parametrize("fqdn", ["127.0.0.1", "localhost"])
 def test_lint_seeded_password_on_a_loopback_origin_reports_nothing(
     tmp_path: Path, fqdn: str

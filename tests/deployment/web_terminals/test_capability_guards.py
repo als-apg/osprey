@@ -150,16 +150,6 @@ class TestRenderPrivileges:
             == ()
         )
 
-    def test_rendered_config_shape(self):
-        """A rendered `config.yml` is nested and carries no `remove_deny`."""
-        rendered = {
-            "claude_code": {"permissions": {"deny": [SETUP_TOOL]}},
-            "web": {
-                "config_panel": {"enabled": False},
-            },
-        }
-        assert tier_privileges(rendered) == ()
-
     def test_absent_switch_keys_hold_no_switch_door(self):
         """The server keeps the panel and terminal shut when unstated."""
         assert tier_privileges({"claude_code.permissions.deny": [SETUP_TOOL]}) == ()

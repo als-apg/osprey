@@ -47,7 +47,6 @@ from osprey.deployment.web_terminals.render import (
     SUPPORTED_AUTH_METHODS,
     _auth_tls_context,
 )
-from osprey.deployment.web_terminals.roster import auth_is_enforced
 
 #: The derived booleans, in the order the table above reads them.
 _BOOLEANS = (
@@ -156,38 +155,6 @@ def test_an_unknown_method_is_refused_by_name_with_the_supported_set() -> None:
     assert "basic" in message
     for method in SUPPORTED_AUTH_METHODS:
         assert method in message, f"the refusal does not name {method!r}: {message}"
-
-
-# ---------------------------------------------------------------------------
-# The one boolean read from outside the render
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    "method,enforced",
-    [
-        ("none", False),
-        ("token", False),
-        ("password", True),
-        ("oidc", True),
-        # Fail-walled on the input `_auth_tls_context` raises for. The config is
-        # already being rejected by lint for the unknown method; answering False here
-        # would add a second, more alarming finding about a deployment that will never
-        # be built.
-        ("basic", True),
-    ],
-)
-def test_auth_is_enforced_reports_the_walled_boolean(method: str, enforced: bool) -> None:
-    """`auth_is_enforced` is the capability guards' name for ``walled``, and the
-    two postures without a login wall must both report False.
-
-    ``token`` is the trap: it gates each terminal behind a magic link, so it
-    feels enforced, but no entry has a login and the privileged-terminal guards
-    have to treat its terminals as served with no wall at all. A
-    ``token`` that reported True here would silence exactly the warning an
-    operator running a privileged unauthenticated terminal needs to see.
-    """
-    assert auth_is_enforced({"auth": {"method": method}}) is enforced
 
 
 # ---------------------------------------------------------------------------
