@@ -38,6 +38,7 @@ KNOB: dict[str, Any] = with_contract(
             "approval": [{"tool": "knob_write", "prompt": "Write the knob"}],
         },
         "agents": ["knob-helper", "knob-guide"],
+        "skills": ["knob-tune"],
     }
 )
 
@@ -59,6 +60,8 @@ AGENT_MD = (
 
 GUIDE_MD = AGENT_MD.replace("knob-helper", "knob-guide")
 
+SKILL_MD = "---\nname: knob-tune\ndescription: Tune the knob.\n---\n\nTurn it gently.\n"
+
 NOTE = (
     "- **knob-helper** — For questions about the knob, delegate to knob-helper; "
     "do not call `knob_read` yourself."
@@ -73,12 +76,21 @@ SHOWN = ["host", "tier:readwrite", "tier:readonly", "tier:admin", "tier:asker"]
 
 
 def _knob_repo(root: Path, *, build: bool = True) -> Path:
+    """The exemplar with the application: its agents, a skill and two model pins."""
     repo = build_exemplar_repo(root / EXEMPLAR_DIRNAME)
     app_dir = repo / "apps" / "knob"
     (app_dir / "agents").mkdir(parents=True)
     (app_dir / "app.yml").write_text(yaml.safe_dump(KNOB, sort_keys=False), encoding="utf-8")
     (app_dir / "agents" / "knob-helper.md").write_text(AGENT_MD, encoding="utf-8")
     (app_dir / "agents" / "knob-guide.md").write_text(GUIDE_MD, encoding="utf-8")
+    tune = app_dir / "skills" / "knob-tune"
+    (tune / "references").mkdir(parents=True)
+    (tune / "SKILL.md").write_text(SKILL_MD, encoding="utf-8")
+    (tune / "references" / "gain.md").write_text("gain table\n", encoding="utf-8")
+    # A skill directory the manifest does not declare: it stays behind.
+    stray = app_dir / "skills" / "knob-stray"
+    stray.mkdir(parents=True)
+    (stray / "SKILL.md").write_text("---\nname: knob-stray\ndescription: d\n---\n", "utf-8")
     with (repo / "profile.yml").open("a", encoding="utf-8") as profile:
         profile.write("\n" + yaml.safe_dump({"apps": {"knob": {"shown": SHOWN}}}, sort_keys=False))
     (repo / "tiers" / "quiet.yml").write_text(
@@ -101,12 +113,6 @@ def _knob_repo(root: Path, *, build: bool = True) -> Path:
         result = invoke_build(repo)
         assert result.exit_code == 0, result.output
     return repo
-
-
-@pytest.fixture(scope="module")
-def agents_repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """The exemplar with the application, built once; two profiles pin the helper's model."""
-    return _knob_repo(tmp_path_factory.mktemp("agents"))
 
 
 #: The renders that show the application: the root login, and a login file.
@@ -135,8 +141,10 @@ def _allowed(render: Path) -> list[str]:
 
 
 @pytest.mark.parametrize("login", SHOWING)
-def test_a_showing_login_carries_the_agent_file(agents_repo: Path, login: str | None) -> None:
-    render = _render(agents_repo, login)
+def test_a_showing_login_carries_the_agent_file(
+    built_knob_exemplar: Path, login: str | None
+) -> None:
+    render = _render(built_knob_exemplar, login)
     agent_file = render / ".claude" / "agents" / "knob-helper.md"
     text = agent_file.read_text(encoding="utf-8")
 
@@ -147,26 +155,30 @@ def test_a_showing_login_carries_the_agent_file(agents_repo: Path, login: str | 
 
 
 @pytest.mark.parametrize("login", SHOWING)
-def test_the_brief_carries_the_agents_note(agents_repo: Path, login: str | None) -> None:
-    brief = (_render(agents_repo, login) / "CLAUDE.md").read_text(encoding="utf-8")
+def test_the_brief_carries_the_agents_note(built_knob_exemplar: Path, login: str | None) -> None:
+    brief = (_render(built_knob_exemplar, login) / "CLAUDE.md").read_text(encoding="utf-8")
     assert NOTE in brief
 
 
 @pytest.mark.parametrize("login", SHOWING)
-def test_the_agent_may_be_delegated_to(agents_repo: Path, login: str | None) -> None:
-    assert "Task(knob-helper)" in _allowed(_render(agents_repo, login))
+def test_the_agent_may_be_delegated_to(built_knob_exemplar: Path, login: str | None) -> None:
+    assert "Task(knob-helper)" in _allowed(_render(built_knob_exemplar, login))
 
 
-def test_a_login_that_hides_the_application_carries_none_of_its_agents(agents_repo: Path) -> None:
-    render = _render(agents_repo, "quiet")
+def test_a_login_that_hides_the_application_carries_none_of_its_agents(
+    built_knob_exemplar: Path,
+) -> None:
+    render = _render(built_knob_exemplar, "quiet")
     assert not (render / ".claude" / "agents" / "knob-helper.md").exists()
     assert "knob-helper" not in (render / "CLAUDE.md").read_text(encoding="utf-8")
     assert "Task(knob-helper)" not in _allowed(render)
 
 
-def test_the_agent_runs_the_main_model_unless_pinned(agents_repo: Path) -> None:
+def test_the_agent_runs_the_main_model_unless_pinned(built_knob_exemplar: Path) -> None:
     def model(login: str | None, agent: str) -> str:
-        return _model_line(_render(agents_repo, login) / ".claude" / "agents" / f"{agent}.md")
+        return _model_line(
+            _render(built_knob_exemplar, login) / ".claude" / "agents" / f"{agent}.md"
+        )
 
     assert model(None, "knob-helper") == f"model: {PINNED}"
     assert model("asker", "knob-helper") == f"model: {PINNED}"
@@ -240,12 +252,12 @@ def test_the_model_line_goes_inside_the_frontmatter_the_loader_read(
     assert parse_agent(text.replace(f"model: {PINNED}\n", ""), app="knob", name="knob-helper")
 
 
-def test_the_page_lists_each_helper_with_its_roster_line(agents_repo: Path) -> None:
+def test_the_page_lists_each_helper_with_its_roster_line(built_knob_exemplar: Path) -> None:
     """The settings page lists each framework helper with the line the roster gives it."""
     from osprey.interfaces.web_terminal.settings_page.render_reader import read_render
     from osprey.registry.mcp import FRAMEWORK_AGENTS
 
-    built = agents_repo / "build"
+    built = built_knob_exemplar / "build"
     claude_md = (built / "CLAUDE.md").read_text(encoding="utf-8")
     page = {helper.name: helper.description for helper in read_render(built).helpers}
     framework = set(page) & set(FRAMEWORK_AGENTS)

@@ -600,3 +600,21 @@ def exemplar_built_from_outside(tmp_path_factory: pytest.TempPathFactory) -> dic
         _build_exemplar_from_outside,
     )
     return built
+
+
+@pytest.fixture(scope="session")
+def built_knob_exemplar(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The exemplar with the ``knob`` application, built once per run.
+
+    The application carries two agents and a skill, and the host profile and
+    one login pin an agent's model (``tests.cli.test_app_agents_build._knob_repo``).
+    Tests read it and never write to it. Outside xdist the session builds it;
+    under xdist the workers share one build in the run's base temp directory.
+    """
+    from tests._builds import _built_once
+    from tests.cli.test_app_agents_build import _knob_repo
+
+    repo: Path = _built_once(
+        tmp_path_factory, "built-knob-exemplar", "built-knob-exemplar.pickle", _knob_repo
+    )
+    return repo
