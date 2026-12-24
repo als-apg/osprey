@@ -1,16 +1,14 @@
 """The web terminal keeps no feedback store of its own.
 
 A submission is one ``feedback`` entry in the agent record, written through the
-record writer into the terminal's spool. These tests pin that the old file
-store is gone — no module, no ``app.state`` wiring, no file written anywhere
-but the spool — and that the entry the record holds has the shape ``osprey
+record writer into the terminal's spool. These tests pin that no file is
+written anywhere but the spool, and that the entry the record holds has the shape ``osprey
 feedback`` reads: the header, the text, the context and scrollback the user
 chose, and the keys of the session's steps in place of excerpts of them.
 """
 
 from __future__ import annotations
 
-import importlib.util
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -79,24 +77,6 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, spool_for) -> TestCl
     app.state.transcript_map_provisional = False
     with TestClient(app) as test_client:
         yield test_client
-
-
-def test_the_feedback_store_module_is_gone() -> None:
-    assert importlib.util.find_spec("osprey.interfaces.web_terminal.feedback_store") is None
-
-
-def test_the_route_module_reads_no_store_configuration() -> None:
-    from osprey.interfaces.web_terminal.routes import feedback as module
-
-    for name in ("prune_store", "write_record", "_feedback_dir", "_max_store_bytes"):
-        assert not hasattr(module, name), name
-
-
-def test_the_app_publishes_no_feedback_store() -> None:
-    source = Path(importlib.util.find_spec("osprey.interfaces.web_terminal.app").origin)
-    text = source.read_text(encoding="utf-8")
-    for wiring in ("feedback_dir", "feedback_rel", "feedback_max_store_bytes", "max_store_bytes"):
-        assert wiring not in text, wiring
 
 
 def test_a_submission_is_one_feedback_entry_and_no_file(

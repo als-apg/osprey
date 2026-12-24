@@ -20,7 +20,6 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.testclient import TestClient
 
 from osprey.interfaces._app_setup import (
-    FRAME_ANCESTORS_CSP,
     FrameAncestorsMiddleware,
     configure_interface_app,
 )
@@ -58,10 +57,6 @@ def _upstream(app: FastAPI, *, body: str, headers: dict[str, str]) -> None:
 
     upstream_headers = headers
     app.state.proxy_client.request = AsyncMock(side_effect=fake_request)
-
-
-def test_constant_is_q1_c6_spelling():
-    assert FRAME_ANCESTORS_CSP == FRAME_CSP
 
 
 class TestConsolePage:

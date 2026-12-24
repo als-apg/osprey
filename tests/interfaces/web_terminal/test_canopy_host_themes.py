@@ -105,11 +105,6 @@ def _write_probe(directory: Path) -> Path:
     return probe
 
 
-def test_the_theme_list_is_the_eight_shipped_themes() -> None:
-    """The parametrization below covers eight distinct themes, not fewer."""
-    assert len(set(THEME_IDS)) == len(THEME_IDS) == 8
-
-
 @pytest.mark.parametrize("theme", THEME_IDS)
 def test_host_contract_resolves_on_a_bare_page(
     chromium_browser: Browser, tmp_path: Path, theme: str

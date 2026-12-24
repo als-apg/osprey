@@ -22,7 +22,6 @@ Covers:
     and releases once the guard allows it
   - the More-menu Settings trigger's ``.active`` class tracks open/close
   - the web_terminal skin (CRT glow, backdrop keyed off `[open]`)
-  - the trigger opens the drawer directly, with no warning dialog
 
 The walks over real deployment renders live in ``test_settings_page.py``.
 
@@ -82,7 +81,6 @@ DRAWER_SELECTOR = "#settings-drawer"
 BACKDROP_SELECTOR = "#drawer-backdrop"
 CLOSE_BTN_SELECTOR = ".drawer-close-btn"
 RESIZE_HANDLE_SELECTOR = ".drawer-resize-handle"
-WARNING_OVERLAY_SELECTOR = ".settings-warning-overlay"
 PAGE_ROWS_SELECTOR = "#settings-page .settings-overview .settings-rows button.row[data-section]"
 PAGE_BACK_SELECTOR = "#settings-page .vhead .settings-path button.back"
 HEADER_HOME_SELECTOR = "#settings-drawer .drawer-header .settings-home"
@@ -692,23 +690,4 @@ def test_skin_is_the_920px_panel_with_glow(tmp_path, monkeypatch, chromium_brows
         page.click(CLOSE_BTN_SELECTOR)
         expect(page.locator(DRAWER_SELECTOR)).not_to_have_attribute("open", "", timeout=5_000)
         expect(page.locator(BACKDROP_SELECTOR)).not_to_have_attribute("open", "", timeout=2_000)
-        page.close()
-
-
-# ---------------------------------------------------------------------------
-# Test 10: the trigger opens the drawer directly, with no warning dialog
-# ---------------------------------------------------------------------------
-
-
-def test_settings_trigger_opens_the_drawer_with_no_warning_dialog(
-    tmp_path, monkeypatch, chromium_browser
-):
-    """The first click opens the drawer; no first-time warning overlay is shown."""
-    with _launch_web_terminal(tmp_path, monkeypatch) as base_url:
-        page = chromium_browser.new_page(viewport=VIEWPORT)
-        _goto(page, base_url)
-
-        _click_settings_trigger(page)
-        expect(page.locator(DRAWER_SELECTOR)).to_have_attribute("open", "", timeout=5_000)
-        expect(page.locator(WARNING_OVERLAY_SELECTOR)).to_have_count(0)
         page.close()

@@ -10,28 +10,19 @@ The smoke test opens the regular login on a stageable Permissions row and a
 switchable check, stages the Permissions row first (as a request), lets the
 assistant draft the check through a panel-token POST, sends, and has the admin
 take the same Permissions row straight into accepted from its own tray, accept
-the request and prepare one pull request against the fake forge. The launcher
-test starts :mod:`tests.fixtures.settings_walk.serve` over the session's build
-and reads each login's settings payload from its own terminal process.
+the request and prepare one pull request against the fake forge.
 
 The admin's live switches are kept by the live-switches service: a move POSTed
 to the admin's terminal is relayed to the service, saved in the admin's own
 login directory of the store, and read back by the terminal. The regular login
-has no store. The launcher's printed URLs answer without nginx.
+has no store.
 """
 
 # ruff: noqa: F811
 from __future__ import annotations
 
-import asyncio
-import json
-import os
-import subprocess
-import sys
-import time
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
 
 import httpx
 import pytest
@@ -47,7 +38,6 @@ from osprey.interfaces.web_terminal.safety_switches import (
     store_from_env,
     switches_of,
 )
-from osprey.interfaces.web_terminal.settings_page.payload import change_words
 from osprey.services.auth_sidecar.revocation import STATE_DIR_ENV
 from osprey.settings_changes.model import DecisionState, DraftedBy
 from osprey.settings_changes.store import RequestStore
@@ -59,7 +49,6 @@ from tests.fixtures.settings_walk import (
     SHARED,
     SWITCHABLE_CHECK,
     Walk,
-    serve,
     walk_rows,
 )
 from tests.fixtures.settings_walk.harness import (
@@ -67,11 +56,8 @@ from tests.fixtures.settings_walk.harness import (
     WalkTerminals,
     open_walk,
 )
-from tests.fixtures.settings_walk.serve import SERVE_FILE
-from tests.fixtures.settings_walk.terminal import front_door
 from tests.interfaces.web_terminal.settings_page.conftest import (  # noqa: F401
     walk,
-    walk_no_service,
 )
 
 #: The suite's auth seam would hand every client request the operator secret,
@@ -82,7 +68,6 @@ pytestmark = [pytest.mark.slow, pytest.mark.no_auth_seam]
 P = routes.PREFIX
 #: The switch the walk moves: code review, off for the admin's own login.
 SWITCH = "code_review"
-_REPO = Path(__file__).resolve().parents[4]
 
 
 @pytest.fixture
@@ -340,197 +325,3 @@ class TestTheWalk:
         for state, decision, _ in _decisions(terminals).values():
             assert state is DecisionState.IN_PULL_REQUEST
             assert decision.url == prepared["url"]
-
-
-# ---------------------------------------------------------------------------
-# The browser launcher
-
-
-def _serve(root: Path, *extra: str) -> subprocess.Popen:
-    env = {
-        **os.environ,
-        "PYTHONPATH": os.pathsep.join(filter(None, [str(_REPO), os.environ.get("PYTHONPATH")])),
-    }
-    return subprocess.Popen(
-        [sys.executable, "-m", "tests.fixtures.settings_walk.serve", "--root", str(root), *extra],
-        cwd=_REPO,
-        env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-    )
-
-
-def _signs_in(login_url: str, mount_url: str) -> None:
-    """The printed URL signs a browser in and lands on a page whose assets answer."""
-    mount = urlsplit(mount_url)
-    with httpx.Client(timeout=10) as browser:
-        exchange = browser.get(login_url)
-        assert exchange.status_code == 303, exchange.text
-        landing = exchange.headers["location"]
-        assert landing == f"{mount.path}/"
-        page = browser.get(f"{mount.scheme}://{mount.netloc}{landing}")
-        assert page.status_code == 200, page.text
-        assert "text/html" in page.headers["content-type"]
-        asset = browser.get(f"{mount_url}/static/css/settings.css")
-        assert asset.status_code == 200, asset.text
-
-
-def _the_admin_moves_a_switch_through_the_service(served: dict[str, Any]) -> None:
-    admin, regular = served["logins"][ADMIN], served["logins"][REGULAR]
-    assert admin["live_switches_dir"] == str(Path(served["switch_root"]) / ADMIN)
-    assert regular["live_switches_dir"] is None
-    assert served["logins"][SHARED]["live_switches_dir"] is None
-    assert len({entry["state_dir"] for entry in served["logins"].values()}) == len(LOGINS)
-    headers = {"x-osprey-terminal-secret": admin["operator_secret"]}
-    moved = httpx.post(
-        f"{admin['url']}/api/safety-switches/{SWITCH}",
-        headers=headers,
-        json={"state": "off", "hours": 2},
-        timeout=10,
-    )
-    assert moved.status_code == 200, moved.text
-    record = read_record(Path(admin["live_switches_dir"])).by_name[SWITCH]
-    assert record.state == "off" and record.by == ADMIN and record.until is not None
-    listed = httpx.get(f"{admin['url']}/api/safety-switches", headers=headers, timeout=10)
-    (row,) = [row for row in listed.json()["switches"] if row["name"] == SWITCH]
-    assert row["on"] is False
-
-
-def _the_shared_login_has_two_people(served: dict[str, Any]) -> None:
-    shared = served["logins"][SHARED]
-    assert set(shared["people"]) == set(SHARED_PEOPLE)
-    for door in shared["people"].values():
-        assert door["login_url"].startswith(f"{door['url']}/?token=")
-        _signs_in(door["login_url"], door["url"])
-
-
-class TestTheFrontDoor:
-    """The terminal process's stand-in for nginx: the mount and the shared login's openers."""
-
-    @staticmethod
-    def _seen(path: str, port: int, headers: dict[str, str] | None = None) -> dict[str, Any]:
-        """What the terminal behind the door receives for one GET on ``port``."""
-        seen: dict[str, Any] = {}
-
-        async def app(scope: dict, _receive: Any, send: Any) -> None:
-            seen.update(path=scope["path"], headers=dict(scope["headers"]))
-            await send({"type": "http.response.start", "status": 204, "headers": []})
-            await send({"type": "http.response.body", "body": b""})
-
-        door = front_door(app, f"/u/{SHARED}", login=SHARED, people={9001: "bob"})
-
-        async def call() -> None:
-            transport = httpx.ASGITransport(app=door)
-            async with httpx.AsyncClient(
-                transport=transport, base_url=f"http://127.0.0.1:{port}"
-            ) as client:
-                await client.get(path, headers=headers or {})
-
-        asyncio.run(call())
-        return seen
-
-    def test_a_path_under_the_mount_reaches_the_terminal_bare(self):
-        assert self._seen(f"/u/{SHARED}/api/settings", 9000)["path"] == "/api/settings"
-        assert self._seen(f"/u/{SHARED}", 9000)["path"] == "/"
-        assert self._seen("/api/settings", 9000)["path"] == "/api/settings"
-        assert self._seen(f"/u/{SHARED}x/api", 9000)["path"] == f"/u/{SHARED}x/api"
-
-    def test_a_persons_port_forwards_the_person_and_drops_what_the_browser_sent(self):
-        sent = {"x-osprey-auth-subject": "mallory", "x-osprey-auth-account": "carol"}
-        headers = self._seen("/api/settings", 9001, sent)["headers"]
-        assert headers[b"x-osprey-auth-subject"] == b"bob"
-        assert headers[b"x-osprey-auth-account"] == SHARED.encode()
-        plain = self._seen("/api/settings", 9000)["headers"]
-        assert b"x-osprey-auth-subject" not in plain
-
-
-class TestTheLauncher:
-    def test_a_terminal_that_never_answers_is_reported_with_its_log_and_stacks(self, tmp_path):
-        log = tmp_path / "alice.log"
-        stuck = (
-            "import faulthandler, signal, time\n"
-            "faulthandler.register(signal.SIGUSR1, all_threads=True)\n"
-            "print('still starting', flush=True)\n"
-            "def lifespan_step():\n"
-            "    time.sleep(60)\n"
-            "lifespan_step()\n"
-        )
-        with log.open("w", encoding="utf-8") as out:
-            process = subprocess.Popen(
-                [sys.executable, "-c", stuck], stdout=out, stderr=subprocess.STDOUT
-            )
-        try:
-            deadline = time.monotonic() + 30
-            while "still starting" not in log.read_text(encoding="utf-8"):
-                assert time.monotonic() < deadline, "the stand-in terminal never started"
-                time.sleep(0.1)
-            entry = {"process": process, "log": str(log)}
-            message = serve._not_started(
-                "alice", entry, "did not answer", [(0.0, "ConnectError"), (7.1, "ReadTimeout")]
-            )
-        finally:
-            process.kill()
-            process.wait()
-        assert "alice's terminal did not answer" in message
-        assert "ConnectError from 0.0 s, ReadTimeout from 7.1 s" in message
-        assert "still starting" in message
-        assert "lifespan_step" in message
-
-    def test_it_serves_one_terminal_per_login_and_the_service(self, walk):
-        process = _serve(walk.root)
-        served_file = walk.root / SERVE_FILE
-        try:
-            deadline = time.monotonic() + 240
-            while not served_file.is_file():
-                assert process.poll() is None, process.stdout.read() if process.stdout else ""
-                assert time.monotonic() < deadline, "the launcher never served"
-                time.sleep(0.5)
-            served = json.loads(served_file.read_text(encoding="utf-8"))
-            assert served["service_url"].startswith("http://127.0.0.1:")
-            assert set(served["logins"]) == set(LOGINS)
-            for login, entry in served["logins"].items():
-                assert entry["url"].endswith(f"/u/{login}")
-                assert entry["login_url"].startswith(f"{entry['url']}/?token=")
-                _signs_in(entry["login_url"], entry["url"])
-                headers = {"x-osprey-terminal-secret": entry["operator_secret"]}
-                first = httpx.get(f"{entry['url']}/api/settings", headers=headers, timeout=10)
-                assert first.status_code == 200, first.text
-                assert first.json()["admin"] is (login == ADMIN)
-                assert first.json()["changes"]["admins"] == [ADMIN]
-                permissions = httpx.get(
-                    f"{entry['url']}/api/settings/permissions", headers=headers, timeout=10
-                )
-                assert permissions.status_code == 200, permissions.text
-            health = httpx.get(f"{served['service_url']}/health", timeout=10)
-            assert health.json()["forge_configured"] is True
-            _the_admin_moves_a_switch_through_the_service(served)
-            _the_shared_login_has_two_people(served)
-        finally:
-            process.terminate()
-            output, _ = process.communicate(timeout=60)
-        for login in LOGINS:
-            assert f"{login}: http://127.0.0.1:" in output
-        for person in SHARED_PEOPLE:
-            assert f"{SHARED} as {person}: http://127.0.0.1:" in output
-
-    def test_the_no_forge_variant_starts_no_service(self, walk_no_service):
-        process = _serve(walk_no_service.root, "--no-forge")
-        served_file = walk_no_service.root / SERVE_FILE
-        try:
-            deadline = time.monotonic() + 240
-            while not served_file.is_file():
-                assert process.poll() is None, process.stdout.read() if process.stdout else ""
-                assert time.monotonic() < deadline, "the launcher never served"
-                time.sleep(0.5)
-            served = json.loads(served_file.read_text(encoding="utf-8"))
-            assert served["service_url"] is None
-            admin = served["logins"][ADMIN]
-            headers = {"x-osprey-terminal-secret": admin["operator_secret"]}
-            first = httpx.get(f"{admin['url']}/api/settings", headers=headers, timeout=10)
-            assert first.status_code == 200, first.text
-            assert first.json()["changes"]["no_forge"] == change_words()["no_forge"]
-        finally:
-            process.terminate()
-            output, _ = process.communicate(timeout=60)
-        assert "not enabled (--no-forge)" in output

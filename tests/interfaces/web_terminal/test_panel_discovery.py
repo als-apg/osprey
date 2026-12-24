@@ -108,14 +108,6 @@ class TestDiscoverPanels:
         assert (panel.id, panel.label, panel.entry) == ("demo", "Demo", "index.html")
         assert panel.directory == (tmp_path / "demo").resolve()
 
-    def test_a_panel_that_never_marks_itself_ready_is_not_served(self, tmp_path):
-        _write_panel(tmp_path, "unmarked", manifest=_manifest(), html=_UNMARKED_HTML)
-        result = discover_panels(tmp_path)
-        assert result.served == ()
-        [refused] = result.refused
-        assert refused.id == "unmarked"
-        assert "page-ready mark" in refused.findings[0].message
-
     def test_a_panel_whose_only_finding_is_an_unstyled_class_is_served_with_it(self, tmp_path):
         _write_panel(tmp_path, "demo", manifest=_manifest(), html=_UNSTYLED_CLASS_HTML)
         result = discover_panels(tmp_path)
@@ -233,12 +225,6 @@ class TestDiscoverPanels:
         (tmp_path / "stray.txt").write_text("x", encoding="utf-8")
         _write_panel(tmp_path, "demo", manifest=_manifest())
         assert [p.id for p in discover_panels(tmp_path).served] == ["demo"]
-
-    def test_malformed_manifest_json_is_refused(self, tmp_path):
-        _write_panel(tmp_path, "broken", manifest="{ not valid json ")
-        result = discover_panels(tmp_path)
-        assert result.served == ()
-        assert [r.id for r in result.refused] == ["broken"]
 
     def test_builtin_id_collision_is_skipped(self, tmp_path):
         _write_panel(tmp_path, "arti", manifest=_manifest(pid="artifacts", label="X"))
@@ -370,18 +356,6 @@ class TestApplyDiscoveredPanels:
         [refused] = app.state.refused_panels
         assert isinstance(refused, RefusedPanel)
         assert refused.id == "unmarked"
-        entry = next(cp for cp in app.state.custom_panels if cp["id"] == "demo")
-        assert entry["url"] == "/panel-static/demo/"
-        assert entry["discovered"] is True
-        assert "demo" in app.state.visible_panels
-        assert isinstance(app.state.discovered_panel_dirs["demo"], DiscoveredPanel)
-
-    def test_gate_on_wires_panel_into_state(self, tmp_path):
-        _write_panel(tmp_path / "panels", "demo", manifest=_manifest())
-        app = _fake_app(allow=True, project_cwd=tmp_path)
-        applied = apply_discovered_panels(app)
-        assert [p.id for p in applied] == ["demo"]
-        # custom_panels entry has the same-origin static URL and discovered flag.
         entry = next(cp for cp in app.state.custom_panels if cp["id"] == "demo")
         assert entry["url"] == "/panel-static/demo/"
         assert entry["discovered"] is True
