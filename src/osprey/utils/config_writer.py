@@ -97,7 +97,9 @@ def _deepest_trailing_slot(container: Any) -> tuple[Any, Any, int] | None:
     Descends through nested non-empty containers, because that is where ruamel
     parks a section-trailing comment block. Returns ``(owner, key_or_index,
     slot_index)`` addressing ``owner.ca.items[key_or_index][slot_index]``, or
-    None for empty/non-commented containers.
+    None for empty/non-commented containers. A container written on one line
+    (flow style) is not entered: what follows its bracket hangs on its own key,
+    and a comment inside it would be written between its items.
     """
     while True:
         if isinstance(container, CommentedMap) and len(container):
@@ -109,7 +111,8 @@ def _deepest_trailing_slot(container: Any) -> tuple[Any, Any, int] | None:
         else:
             return None
         value = container[last]
-        if isinstance(value, (CommentedMap, CommentedSeq)) and len(value):
+        nested = isinstance(value, (CommentedMap, CommentedSeq)) and len(value)
+        if nested and not value.fa.flow_style():
             container = value
             continue
         return container, last, slot
