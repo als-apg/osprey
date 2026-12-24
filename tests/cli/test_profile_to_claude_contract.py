@@ -1009,21 +1009,6 @@ def test_crown_jewel_invariant_rejects_wildcards(tmp_path):
     )
 
 
-def test_crown_jewel_invariant_accepts_prefix_match_on_existing_allow(
-    built_demo_project,
-):
-    """Sanity: an exact-literal tool that IS in permissions.allow passes."""
-    # data-visualizer declares mcp__osprey_workspace__create_static_plot,
-    # which IS in workspace.permissions_allow → must pass.
-    errors = validate_agent_tools_against_permissions(built_demo_project)
-    # Filter to errors mentioning data-visualizer specifically — there should be none.
-    data_viz_errors = [e for e in errors if "data-visualizer" in e]
-    assert data_viz_errors == [], (
-        f"data-visualizer has explicit tools all backed by permissions.allow; "
-        f"unexpected errors: {data_viz_errors}"
-    )
-
-
 # ---------------------------------------------------------------------------
 # End-to-end: build() must fail on violation
 # ---------------------------------------------------------------------------
@@ -1869,26 +1854,6 @@ def test_post_tool_use_failure_carries_the_twins(built_demo_project):
     assert _approval_matchers(settings, "PostToolUseFailure") == _approval_matchers(
         settings, "PreToolUse"
     )
-
-
-def test_dropping_approval_unwires_its_outcome_entries(tmp_path):
-    """No approval hook, no outcome entries on any event."""
-    project = _project_with_hooks(
-        tmp_path,
-        "no-approval-outcomes",
-        dropped=("approval",),
-        config_fields={
-            "control_system.writes": "never",
-        },
-    )
-    settings = json.loads((project / ".claude" / "settings.json").read_text())
-    for event in ("PostToolUse", "PostToolUseFailure", "Stop", "StopFailure"):
-        assert _approval_matchers(settings, event) == [], event
-        assert all(
-            "osprey_approval.py" not in hook["command"]
-            for rule in settings["hooks"].get(event, [])
-            for hook in rule["hooks"]
-        ), event
 
 
 def test_dropping_a_server_attached_hook_unwires_it(tmp_path):

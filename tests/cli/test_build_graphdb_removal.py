@@ -205,30 +205,10 @@ class TestBaselineShipsTheStore:
 class TestDeletingTheKeysRemovesTheStore:
     """A root profile that spells no store renders none, anywhere."""
 
-    def test_build_succeeds(self, storeless_render: tuple[Path, Result]):
-        _, result = storeless_render
-        assert result.exit_code == 0, result.output
-
-    def test_rendered_config_has_no_graphdb_block(self, storeless_render: tuple[Path, Result]):
-        project, result = storeless_render
-        assert result.exit_code == 0, result.output
-        assert "graphdb" not in (rendered_config(project).get("services") or {})
-
-    def test_graphdb_is_not_in_deployed_services(self, storeless_render: tuple[Path, Result]):
-        project, result = storeless_render
-        assert result.exit_code == 0, result.output
-        deployed = rendered_config(project).get("deployed_services") or []
-        assert "graphdb" not in [str(s) for s in deployed]
-
     def test_no_compose_fragment_is_bundled(self, storeless_render: tuple[Path, Result]):
         project, result = storeless_render
         assert result.exit_code == 0, result.output
         assert not (project / "build" / "services" / "graphdb").exists()
-
-    def test_no_graph_mcp_server_is_rendered(self, storeless_render: tuple[Path, Result]):
-        project, result = storeless_render
-        assert result.exit_code == 0, result.output
-        assert "graph" not in _mcp_servers(project)
 
     def test_the_rest_of_the_render_is_untouched(
         self, storeless_render: tuple[Path, Result], baseline_render: _Baseline

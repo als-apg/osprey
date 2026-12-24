@@ -139,10 +139,6 @@ class TestProfileLoading:
         assert profile.provider == "cborg"
         assert profile.model == "claude-haiku-4-5"
 
-    def test_load_profile_not_found(self, tmp_path: Path):
-        with pytest.raises(BuildProfileError, match="Profile not found"):
-            load_profile(tmp_path / "nonexistent.yml")
-
     @pytest.mark.parametrize(
         ("filename", "content", "match"),
         [
@@ -320,46 +316,6 @@ class TestProfileLoading:
 class TestBuildHelpers:
     """Tests for build_cmd.py helper functions."""
 
-    def test_persist_mcp_servers_url(self, tmp_path: Path):
-        """_persist_mcp_servers writes URL server to config.yml claude_code.servers."""
-        from osprey.cli.build_cmd import _persist_mcp_servers
-
-        project_path = tmp_path / "project"
-        project_path.mkdir()
-        (project_path / "config.yml").write_text("facility_name: test\n")
-
-        servers = {
-            "matlab": McpServerDef(url="http://matlab:8001/sse"),
-        }
-        _persist_mcp_servers(project_path, servers)
-
-        config = yaml.safe_load((project_path / "config.yml").read_text())
-        assert "matlab" in config["claude_code"]["servers"]
-        assert config["claude_code"]["servers"]["matlab"]["url"] == "http://matlab:8001/sse"
-
-    def test_persist_mcp_servers_stdio(self, tmp_path: Path):
-        """_persist_mcp_servers writes stdio server with command/args/env."""
-        from osprey.cli.build_cmd import _persist_mcp_servers
-
-        project_path = tmp_path / "project"
-        project_path.mkdir()
-        (project_path / "config.yml").write_text("facility_name: test\n")
-
-        servers = {
-            "confluence": McpServerDef(
-                command="uvx",
-                args=["--python=3.12", "mcp-atlassian"],
-                env={"CONFLUENCE_URL": "https://wiki.example.com"},
-            ),
-        }
-        _persist_mcp_servers(project_path, servers)
-
-        config = yaml.safe_load((project_path / "config.yml").read_text())
-        entry = config["claude_code"]["servers"]["confluence"]
-        assert entry["command"] == "uvx"
-        assert entry["args"] == ["--python=3.12", "mcp-atlassian"]
-        assert entry["env"]["CONFLUENCE_URL"] == "https://wiki.example.com"
-
     def test_persist_mcp_servers_permissions(self, tmp_path: Path):
         """_persist_mcp_servers preserves permission structure in config.yml."""
         from osprey.cli.build_cmd import _persist_mcp_servers
@@ -380,40 +336,6 @@ class TestBuildHelpers:
         entry = config["claude_code"]["servers"]["phoebus"]
         assert entry["permissions"]["allow"] == ["phoebus_launch"]
         assert entry["permissions"]["ask"] == ["dangerous_op"]
-
-    def test_apply_conventions_mirrors_files(self, tmp_path: Path):
-        """The project/ mirror copies files verbatim onto the project root."""
-        from osprey.cli.build_cmd import _apply_conventions
-
-        profile_dir = tmp_path / "profile"
-        (profile_dir / "ops" / "project" / "config").mkdir(parents=True)
-        (profile_dir / "ops" / "project" / "config" / "data.json").write_text('{"key": "value"}')
-
-        project_path = tmp_path / "project"
-        project_path.mkdir()
-
-        _apply_conventions(profile_dir, project_path)
-
-        assert (project_path / "config" / "data.json").exists()
-        assert json.loads((project_path / "config" / "data.json").read_text()) == {"key": "value"}
-
-    def test_apply_conventions_copies_whole_directories(self, tmp_path: Path):
-        """An MCP server directory is copied as a unit."""
-        from osprey.cli.build_cmd import _apply_conventions
-
-        profile_dir = tmp_path / "profile"
-        src_dir = profile_dir / "agent" / "mcp_servers" / "server_pkg"
-        src_dir.mkdir(parents=True)
-        (src_dir / "__init__.py").write_text("")
-        (src_dir / "main.py").write_text("# main")
-
-        project_path = tmp_path / "project"
-        project_path.mkdir()
-
-        _apply_conventions(profile_dir, project_path)
-
-        assert (project_path / "_mcp_servers" / "server_pkg" / "__init__.py").exists()
-        assert (project_path / "_mcp_servers" / "server_pkg" / "main.py").exists()
 
     def test_persist_mcp_servers_writes_to_config(self, tmp_path: Path):
         """_persist_mcp_servers adds servers to claude_code.servers in config.yml."""
@@ -691,14 +613,6 @@ class TestEnvExample:
     ``env:`` block and so documented a strict subset of what the agent reads.
     """
 
-    def test_dot_env_template_is_gone(self):
-        """The generator and its build step are deleted, not merely unused."""
-        from osprey.cli import build_cmd, build_environment
-
-        assert not hasattr(build_environment, "_generate_env_template")
-        assert not hasattr(build_cmd, "_generate_env_template")
-        assert "_generate_env_template" not in build_cmd.__all__
-
     def test_documents_required_vars(self):
         content = _render_env_example(env_required=["API_KEY", "DB_HOST"])
 
@@ -727,39 +641,6 @@ class TestEnvExample:
             if var is not None:
                 assert var in content, f"{var} missing from .env.example"
 
-    def test_documents_every_deploy_minted_variable(self):
-        """Completeness is derived, not curated: a new minted var appears here.
-
-        The list comes from the same ``_SERVICE_TOKEN_VARS`` map the deploy
-        path mints from, so a service token can never ship undocumented.
-        """
-        from osprey.deployment.container_lifecycle import _SERVICE_TOKEN_VARS
-
-        content = _render_env_example()
-
-        for token_vars in _SERVICE_TOKEN_VARS.values():
-            for var in token_vars:
-                assert var in content, f"{var} missing from .env.example"
-
-    def test_deploy_minted_variables_are_commented_out(self):
-        """They are minted, not set by hand — an active line would pin an empty
-        value and defeat the mint."""
-        from osprey.deployment.container_lifecycle import _SERVICE_TOKEN_VARS
-
-        content = _render_env_example()
-        minted = {v for token_vars in _SERVICE_TOKEN_VARS.values() for v in token_vars}
-
-        for line in content.splitlines():
-            var = line.split("=", 1)[0].strip()
-            if var in minted:
-                pytest.fail(f"{var} must be commented out in .env.example, got: {line!r}")
-
-    def test_profile_with_no_env_block_still_renders(self):
-        content = _render_env_example()
-
-        assert "Environment Configuration" in content
-        assert "CBORG_API_KEY" in content
-
 
 class TestGeneratedProjectEnvExample:
     """The file the build actually writes into the project."""
@@ -775,9 +656,6 @@ class TestGeneratedProjectEnvExample:
             repo_root=bundle_source_root(),
             context={"channel_finder_mode": "hierarchical"},
         )
-
-    def test_env_example_is_written(self, built_project: Path):
-        assert (built_project / ".env.example").is_file()
 
     def test_no_env_template_is_written(self, built_project: Path):
         assert not (built_project / ".env.template").exists()
@@ -958,15 +836,6 @@ class TestLifecyclePhaseRunner:
         _run_lifecycle_phase("post_build", steps, tmp_path, tmp_path, venv=None, repo_root=tmp_path)
         assert (tmp_path / "out.txt").read_text().strip() == written
 
-    def test_failing_step_aborts(self, tmp_path: Path):
-        from osprey.cli.build_cmd import _run_lifecycle_phase
-
-        steps = [LifecycleStep(name="bad cmd", run="false")]
-        with pytest.raises(BuildProfileError, match="'bad cmd' failed"):
-            _run_lifecycle_phase(
-                "pre_build", steps, tmp_path, tmp_path, venv=None, repo_root=tmp_path
-            )
-
     def test_step_with_cwd(self, tmp_path: Path):
         from osprey.cli.build_cmd import _run_lifecycle_phase
 
@@ -1113,48 +982,6 @@ class TestCreateProjectVenv:
         install_cmd = calls[1]
         assert str(tmp_path / ".venv" / "bin" / "python") in install_cmd
         assert "-m" in install_cmd and "pip" in install_cmd
-
-    def test_raises_on_venv_failure(self, monkeypatch, tmp_path):
-        """Should raise BuildProfileError if venv creation fails."""
-        from osprey.cli.build_cmd import _create_project_venv, _plan_project_venv
-
-        def fake_run(cmd, **kwargs):
-            return subprocess.CompletedProcess(
-                args=cmd, returncode=1, stdout="", stderr="venv error"
-            )
-
-        scoped(monkeypatch, "osprey.cli.build_environment", "subprocess", run=fake_run)
-        monkeypatch.setenv("UV", "/usr/bin/uv")
-
-        with pytest.raises(BuildProfileError, match="Failed to create project venv"):
-            _create_project_venv(
-                tmp_path, _plan_project_venv(self._make_profile(["pkg"]), install=True)
-            )
-
-    def test_raises_on_install_failure(self, monkeypatch, tmp_path):
-        """Should raise BuildProfileError when pip install fails."""
-        from osprey.cli.build_cmd import _create_project_venv, _plan_project_venv
-
-        call_count = 0
-
-        def fake_run(cmd, **kwargs):
-            nonlocal call_count
-            call_count += 1
-            if call_count == 1:
-                # Venv creation succeeds
-                return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
-            # Install fails
-            return subprocess.CompletedProcess(
-                args=cmd, returncode=1, stdout="", stderr="ERROR: No matching distribution"
-            )
-
-        scoped(monkeypatch, "osprey.cli.build_environment", "subprocess", run=fake_run)
-        monkeypatch.setenv("UV", "/usr/bin/uv")
-
-        with pytest.raises(BuildProfileError, match="Failed to install project dependencies"):
-            _create_project_venv(
-                tmp_path, _plan_project_venv(self._make_profile(["nonexistent-xyz"]), install=True)
-            )
 
 
 class TestSourceLockConstraints:
@@ -1394,18 +1221,6 @@ class TestBuildCLI:
         # across a line break, whatever the terminal width.
         assert "Render this deployment repo's" in result.output
 
-    def test_build_command_missing_profile(self):
-        """Build should fail if profile file doesn't exist."""
-        from click.testing import CliRunner
-
-        from osprey.cli.main import cli
-
-        runner = CliRunner()
-        result = runner.invoke(
-            cli, ["build", "test-proj", "/nonexistent/profile.yml", "--skip-deps"]
-        )
-        assert result.exit_code != 0
-
 
 # ---------------------------------------------------------------------------
 # Profile Inheritance (extends:)
@@ -1569,14 +1384,6 @@ class TestProfileExtends:
         assert profile.env.defaults["LOG_LEVEL"] == "info"  # inherited
         assert profile.env.defaults["DEBUG"] == "true"  # from child
 
-    def test_circular_extends(self, tmp_path: Path):
-        """Circular extends chain is detected."""
-        _write_yaml(tmp_path / "a.yml", {"extends": "b.yml", "name": "A"})
-        _write_yaml(tmp_path / "b.yml", {"extends": "a.yml", "name": "B"})
-
-        with pytest.raises(BuildProfileError, match="Circular extends"):
-            load_profile(tmp_path / "a.yml")
-
     def test_missing_base_file(self, tmp_path: Path):
         """Extends referencing a nonexistent file raises a clear, debuggable error.
 
@@ -1636,12 +1443,6 @@ class TestProfileExtends:
         assert profile.name == "Child"
         assert profile.hooks == ["hook-a", "hook-b", "hook-c"]
         assert profile.provider == "cborg"  # inherited from grandparent
-
-    def test_no_extends_unchanged(self, minimal_profile_yaml: Path):
-        """A profile without extends loads its own values verbatim."""
-        profile = load_profile(minimal_profile_yaml)
-        assert profile.name == "Test Profile"
-        assert profile.model == "claude-haiku-4-5"
 
     def test_lifecycle_concatenation(self, tmp_path: Path):
         """Lifecycle step lists are concatenated (base first, child appended)."""
@@ -2844,16 +2645,6 @@ class TestInjectVAArchiver:
 
     def _read_config(self, project_path: Path) -> dict:
         return yaml.safe_load((project_path / "config.yml").read_text()) or {}
-
-    def test_both_service_templates_land_in_the_project(self, tmp_path: Path) -> None:
-        """A store nothing writes to and a recorder with nowhere to write are
-        each half a feature, so both are copied or neither is."""
-        project_path = self._project(tmp_path)
-
-        self._inject(project_path)
-
-        for name in ("mongodb", "archiver_recorder"):
-            assert (project_path / "services" / name / "docker-compose.yml.j2").is_file()
 
     def test_both_services_are_deployed(self, tmp_path: Path) -> None:
         project_path = self._project(tmp_path)

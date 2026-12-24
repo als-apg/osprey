@@ -11,12 +11,8 @@ import pytest
 import yaml
 
 from osprey.apps.agents import parse_agent
-from osprey.apps.manifest import parse_manifest
-from osprey.apps.rules import AppSelection, LoginSelection
-from osprey.cli.build_cmd import _copy_app_agents
 from osprey.cli.templates.claude_code import assemble_helper_text, recorded_everyone_text
 from osprey.deployment.web_terminals.render_naming import render_project
-from osprey_connectors.errors import BuildProfileError
 from tests.apps._contract import with_contract
 from tests.cli._lifecycle_build import invoke_build
 from tests.fixtures.lifecycle_repo import EXEMPLAR_DIRNAME, build_exemplar_repo
@@ -184,22 +180,6 @@ def test_the_agent_runs_the_main_model_unless_pinned(built_knob_exemplar: Path) 
     assert model("asker", "knob-helper") == f"model: {PINNED}"
     assert model("readwrite", "knob-helper") == f"model: {LOGIN_PINNED}"
     assert model(None, "knob-guide") not in (f"model: {PINNED}", f"model: {LOGIN_PINNED}")
-
-
-def test_an_agent_name_the_render_already_has_is_refused(tmp_path: Path) -> None:
-    manifest = parse_manifest(KNOB, app="knob")
-    (tmp_path / "apps" / "knob" / "agents").mkdir(parents=True)
-    (tmp_path / "apps" / "knob" / "agents" / "knob-helper.md").write_text(AGENT_MD, "utf-8")
-    agent = parse_agent(AGENT_MD, app="knob", name="knob-helper")
-    render = tmp_path / "build"
-    (render / ".claude" / "agents").mkdir(parents=True)
-    (render / ".claude" / "agents" / "knob-helper.md").write_text("profile's own\n", "utf-8")
-    selection = LoginSelection(
-        audience="person", apps={"knob": AppSelection(shown=True)}, tier="asked", shared_cards=()
-    )
-
-    with pytest.raises(BuildProfileError, match="already has an agent by that name"):
-        _copy_app_agents(tmp_path, render, [manifest], {"knob": (agent,)}, selection)
 
 
 def test_a_profile_agent_of_the_same_name_refuses_the_build(

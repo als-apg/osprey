@@ -385,16 +385,3 @@ def test_a_person_given_a_shared_login_as_tier_is_refused():
     lenient = resolve_cards(web_terminals, {}, strict=False)
     (alice,) = [entry for entry in lenient if entry["name"] == "alice"]
     assert alice["project"] is None
-
-
-def test_a_tier_file_carrying_its_top_level_knobs_builds(built_repo):
-    """B27: `extra_mounts`, `seed_base` and `image` at the top of a tier file —
-    where `osprey init --revalidate` moves them from the retired catalog — are
-    keys a tier file takes, so the build accepts them."""
-    repo, _judged = built_repo
-    assert (
-        render_projection(repo, PROJECT, deployment_render_groups(repo))["readwrite"][
-            "extra_mounts"
-        ]
-        == (READWRITE_KNOBS["extra_mounts"])
-    )

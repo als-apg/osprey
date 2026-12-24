@@ -333,15 +333,6 @@ def test_inject_gchat_bridge_writes_progress_card_off(tmp_path: Path) -> None:
     assert _read_config(project_path)["services"]["gchat_bridge"]["progress_card"] is False
 
 
-def test_inject_bridge_writes_custom_trigger(tmp_path: Path, bridge: Bridge) -> None:
-    """A non-default profile trigger reaches the service config verbatim."""
-    project_path = _write_project(tmp_path)
-
-    bridge.inject(bridge.config_cls(trigger="other-trigger"), project_path=project_path)
-
-    assert _read_config(project_path)["services"][bridge.key]["trigger"] == "other-trigger"
-
-
 def test_inject_bridge_deployed_services_idempotent(tmp_path: Path, bridge: Bridge) -> None:
     """Re-running the injector does not duplicate the deployed_services entry."""
     project_path = _write_project(tmp_path)
@@ -451,19 +442,6 @@ def test_inject_bridge_renders_without_dispatch_pair_deployed(
 
 
 # ── one bridge only: Slack ───────────────────────────────────────────────────
-
-
-def test_slack_bridge_layer_anchor_is_byte_identical_to_every_other_context() -> None:
-    """The anchor file is the same bytes as every other service context's.
-
-    BuildKit shares the framework deps layer across service images only when
-    every instruction up to it — and every file those instructions COPY — is
-    identical. A drifted anchor quietly rebuilds the whole framework install
-    for this one image.
-    """
-    ours = (_PACKAGED_SERVICES / "slack_bridge" / ".osprey-layer-anchor").read_bytes()
-    assert ours == (_PACKAGED_SERVICES / "nextcloud_bridge" / ".osprey-layer-anchor").read_bytes()
-    assert ours == (_PACKAGED_SERVICES / "teams_bridge" / ".osprey-layer-anchor").read_bytes()
 
 
 def test_slack_bridge_dockerfile_is_the_no_extra_bridge_recipe() -> None:

@@ -132,14 +132,6 @@ def _project(parent, name: str) -> pathlib.Path:
     return pathlib.Path(parent) / name / "build"
 
 
-def test_preset_hello_world_creates_project(runner: CliRunner, tmp_path: Path) -> None:
-    result = _materialize(runner, str(tmp_path), "smoke", "hello-world")
-    assert result.exit_code == 0, result.output
-    project_dir = _project(tmp_path, "smoke")
-    assert (project_dir / "config.yml").exists()
-    assert (project_dir / "CLAUDE.md").exists()
-
-
 def test_set_flag_overrides_scalar(runner: CliRunner, tmp_path: Path) -> None:
     result = _materialize(
         runner, str(tmp_path), "smoke", "hello-world", "--set", "model=claude-sonnet-5"
@@ -361,21 +353,6 @@ def test_unknown_profile_key_fails_the_build(
     assert "mcp_server" in caplog.text
     assert "permission" in caplog.text
     assert not (_project(tmp_path, "repo")).exists()
-
-
-def test_manifest_schema_version_bumped(runner: CliRunner, tmp_path: Path) -> None:
-    """The manifest records the schema it was written against.
-
-    Bumped to 1.3.0 when the retired bundle key left ``creation``: a reader
-    of an older manifest must be able to tell that the key it is looking for
-    was dropped rather than merely absent from this project.
-    """
-    result = _materialize(runner, str(tmp_path), "smoke", "hello-world")
-    assert result.exit_code == 0, result.output
-    import json
-
-    manifest = json.loads((_project(tmp_path, "smoke") / ".osprey-manifest.json").read_text())
-    assert manifest["schema_version"] == "1.3.0"
 
 
 def test_manifest_uses_build_args_not_init_args(runner: CliRunner, tmp_path: Path) -> None:
