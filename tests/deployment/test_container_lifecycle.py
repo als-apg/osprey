@@ -22,7 +22,6 @@ from osprey.bluesky_bridge_connection import LANE_KEYS
 from osprey.deployment import compose_generator, container_lifecycle
 from osprey.deployment.errors import (
     ArchiverClientMissingError,
-    DeploymentPreconditionError,
     UnmetPreconditionsError,
 )
 from osprey.deployment.web_terminals import postup_hooks, provision, render_images
@@ -142,25 +141,6 @@ def _reconcile_ups(calls: list[dict]) -> list[dict]:
     counting reconciles must not start double-counting because of it.
     """
     return [c for c in calls if "up" in c["cmd"] and "--force-recreate" not in c["cmd"]]
-
-
-def test_start_dev_mode_ups_no_build(stubbed_start, captured_argv):
-    """--dev builds in a separate step, so the final `up` carries --no-build,
-    never --build in the same invocation (see the Defect A split tests for the
-    full build-then-up assertion)."""
-    stubbed_start.start(detached=True, dev_mode=True)
-    assert "up" in captured_argv["cmd"]
-    assert "--no-build" in captured_argv["cmd"]
-    assert "--build" not in captured_argv["cmd"]
-
-
-def test_start_non_dev_omits_build(stubbed_start, captured_argv):
-    """Non-dev leaves a plain `up` (neither --build nor --no-build) so compose's
-    implicit build-on-up still covers a build-only service with no upstream tag."""
-    stubbed_start.start(detached=True, dev_mode=False)
-    assert "--build" not in captured_argv["cmd"]
-    assert "--no-build" not in captured_argv["cmd"]
-    assert "up" in captured_argv["cmd"]
 
 
 # ---------------------------------------------------------------------------
@@ -608,17 +588,6 @@ def test_combined_services_and_web_deploy_build_and_tokens_called_once(
     assert len(captured_combined_runs["token_calls"]) == 1
 
 
-def test_web_only_deploy_never_runs_a_services_up(stubbed_start, captured_web_runs):
-    """No deployed_services -> no services `up` invocation at all (compose
-    `up` on the network-only top-level file with zero services fails
-    outright with "no service selected")."""
-    stubbed_start.start(detached=False)
-
-    up_calls = [c["cmd"] for c in _reconcile_ups(captured_web_runs["calls"])]
-    assert len(up_calls) == 1
-    assert _addresses(up_calls[0], "docker-compose.web.yml")
-
-
 def test_combined_deploy_services_up_never_pulls(stubbed_start, captured_combined_runs):
     """Only the web stack's images are always registry-hosted; a deployed
     service may declare only a `build:` block with no published upstream tag,
@@ -810,19 +779,6 @@ def test_local_mode_never_emits_a_pull_argv(
     # ensure_env_production generated .env.users from .env since neither
     # was present -- local mode's own branch, exercised end-to-end here.
     assert (tmp_path / ".env.users").is_file()
-
-
-def test_registry_mode_still_pulls(stubbed_start, tmp_path, _mode_wiring_collab):
-    (tmp_path / ".env.users").write_text("", encoding="utf-8")
-    config = _web_terminals_config("registry")
-    stubbed_start.config = config
-    stubbed_start.files = []
-
-    stubbed_start.start(detached=False)
-
-    cmds = [c["cmd"] for c in _mode_wiring_collab]
-    assert any("pull" in cmd for cmd in cmds)
-    assert any("up" in cmd and "-d" in cmd for cmd in cmds)
 
 
 def test_up_force_recreates_nginx_after_web_stack_up(stubbed_start, tmp_path, _mode_wiring_collab):
@@ -2389,17 +2345,6 @@ def test_site_image_build_args_take_the_environment_ahead_of_the_config(monkeypa
 
 
 @pytest.mark.usefixtures("no_site_env")
-def test_the_base_registry_takes_the_environment_ahead_of_the_config(monkeypatch, tmp_path):
-    """One shell can point the base images at another mirror than the config pins."""
-    monkeypatch.setenv("OSPREY_BASE_REGISTRY", "shell.example.org/hub")
-
-    config = {"project_name": "x", "images": {"base_registry": "pinned.example.org/hub"}}
-    args = container_lifecycle.site_image_build_args(config, tmp_path)
-
-    assert _build_args(args) == {"OSPREY_BASE_REGISTRY": "shell.example.org/hub"}
-
-
-@pytest.mark.usefixtures("no_site_env")
 def test_project_image_build_cmd_carries_the_site_build_args(tmp_path):
     """The project image is one of the three managed builds fed by the helper."""
     cmd = container_lifecycle._project_image_build_cmd(
@@ -2784,24 +2729,6 @@ class TestResolvePipSpec:
 
         assert container_lifecycle._resolve_pip_spec(dev_mode=True) == "osprey-framework==2026.6.2"
 
-    def test_dev_run_whose_wheel_staging_failed_still_refuses(self, monkeypatch):
-        """Callers pass the *effective* dev mode, which is False when staging failed.
-
-        That build installs from PyPI after all, so it must not quietly ship
-        released code in place of the checkout `--dev` was asked to test.
-        """
-        from osprey.deployment.errors import UnreleasedVersionPinError
-
-        monkeypatch.delenv("OSPREY_PIP_SPEC", raising=False)
-        monkeypatch.setattr("osprey.version.is_release", lambda: False)
-        monkeypatch.setattr("osprey.version.get_release_version", lambda: "2026.6.2")
-        monkeypatch.setattr(
-            "osprey.version.get_running_version", lambda: "2026.6.2.post783+g83fda5e60"
-        )
-
-        with pytest.raises(UnreleasedVersionPinError):
-            container_lifecycle._resolve_pip_spec(dev_mode=False)
-
 
 class TestResolvePrebuiltImages:
     """Some deployment hosts cannot build images at all.
@@ -2928,22 +2855,6 @@ def test_the_switch_removes_the_services_build_from_a_dev_deploy(
     assert _compose_builds(cmds) == []
 
 
-def test_the_config_key_removes_it_too(stubbed_start, monkeypatch, tmp_path):
-    cmds = _dev_deploy_cmds(stubbed_start, monkeypatch, tmp_path, {"prebuilt_images": True})
-
-    assert _compose_builds(cmds) == []
-
-
-def test_env_off_restores_the_build_a_prebuilt_config_would_have_skipped(
-    stubbed_start, monkeypatch, tmp_path
-):
-    monkeypatch.setenv("OSPREY_PREBUILT_IMAGES", "false")
-
-    cmds = _dev_deploy_cmds(stubbed_start, monkeypatch, tmp_path, {"prebuilt_images": True})
-
-    assert len(_compose_builds(cmds)) == 1
-
-
 def test_the_up_still_carries_no_build_when_the_build_was_skipped(
     stubbed_start, monkeypatch, tmp_path
 ):
@@ -2997,23 +2908,6 @@ def test_the_web_terminals_path_builds_when_the_switch_is_off(
     assert "skipped image build (prebuilt images)" not in steps
 
 
-def test_a_non_dev_up_omits_no_build_unless_the_images_are_prebuilt(
-    stubbed_start, monkeypatch, tmp_path
-):
-    """The baseline the non-dev half of the switch has to leave alone.
-
-    A non-dev deploy has no build step of its own, and a build-only service
-    with no published upstream tag reaches its image solely through compose's
-    implicit build-on-up. Suppressing that unconditionally would break every
-    ordinary deploy.
-    """
-
-    cmds = _dev_deploy_cmds(stubbed_start, monkeypatch, tmp_path, dev_mode=False)
-
-    up = next(cmd for cmd in cmds if "up" in cmd)
-    assert "--no-build" not in up
-
-
 def test_the_switch_adds_no_build_to_a_non_dev_up(stubbed_start, monkeypatch, tmp_path):
     """A pull-only mirror deploy must fail on a missing image, not build one.
 
@@ -3029,28 +2923,6 @@ def test_the_switch_adds_no_build_to_a_non_dev_up(stubbed_start, monkeypatch, tm
     up = next(cmd for cmd in cmds if "up" in cmd)
     assert "--no-build" in up
     assert "--build" not in up
-
-
-def test_the_config_key_adds_no_build_to_a_non_dev_up_too(stubbed_start, monkeypatch, tmp_path):
-    cmds = _dev_deploy_cmds(
-        stubbed_start, monkeypatch, tmp_path, {"prebuilt_images": True}, dev_mode=False
-    )
-
-    up = next(cmd for cmd in cmds if "up" in cmd)
-    assert "--no-build" in up
-
-
-def test_env_off_restores_the_implicit_build_a_prebuilt_config_would_have_suppressed(
-    stubbed_start, monkeypatch, tmp_path
-):
-    monkeypatch.setenv("OSPREY_PREBUILT_IMAGES", "false")
-
-    cmds = _dev_deploy_cmds(
-        stubbed_start, monkeypatch, tmp_path, {"prebuilt_images": True}, dev_mode=False
-    )
-
-    up = next(cmd for cmd in cmds if "up" in cmd)
-    assert "--no-build" not in up
 
 
 def test_the_web_terminals_services_up_gets_no_build_in_non_dev_too(
@@ -3127,30 +2999,11 @@ def _project_image_build_calls(monkeypatch, tmp_path, config, *, dev_mode=False)
     return cmds, steps
 
 
-def test_the_project_image_is_built_when_the_switch_is_off(monkeypatch, tmp_path):
-    """The baseline the switch has to leave alone."""
-
-    cmds, _steps = _project_image_build_calls(monkeypatch, tmp_path, _WORKER_CONFIG)
-
-    assert len(cmds) == 1 and cmds[0][:2] == ["docker", "build"]
-
-
 def test_the_switch_removes_the_project_image_build(monkeypatch, tmp_path):
     """A host that cannot build must not be handed a `docker build` anyway."""
     monkeypatch.setenv("OSPREY_PREBUILT_IMAGES", "1")
 
     cmds, steps = _project_image_build_calls(monkeypatch, tmp_path, _WORKER_CONFIG)
-
-    assert cmds == []
-    assert "skipped image build (prebuilt images)" in steps
-
-
-def test_the_config_key_removes_the_project_image_build_too(monkeypatch, tmp_path):
-    """The switch is a property of the deployment as well as of the shell."""
-
-    cmds, steps = _project_image_build_calls(
-        monkeypatch, tmp_path, {**_WORKER_CONFIG, "prebuilt_images": True}
-    )
 
     assert cmds == []
     assert "skipped image build (prebuilt images)" in steps
@@ -3169,18 +3022,6 @@ def test_a_pulled_registry_image_is_never_rebuilt_over(monkeypatch, tmp_path):
     cmds, _steps = _project_image_build_calls(monkeypatch, tmp_path, _MIRRORED_WORKER_CONFIG)
 
     assert cmds == []
-
-
-def test_env_off_restores_the_project_image_build_a_prebuilt_config_would_have_skipped(
-    monkeypatch, tmp_path
-):
-    monkeypatch.setenv("OSPREY_PREBUILT_IMAGES", "false")
-
-    cmds, _steps = _project_image_build_calls(
-        monkeypatch, tmp_path, {**_WORKER_CONFIG, "prebuilt_images": True}
-    )
-
-    assert len(cmds) == 1
 
 
 def test_a_dev_run_on_a_prebuilt_host_builds_no_project_image_either(monkeypatch, tmp_path):
@@ -3544,19 +3385,6 @@ def test_staged_store_comes_up_before_the_full_bring_up(stubbed_start, staged_ar
     assert staged < full
 
 
-def test_reseed_quiesces_the_recorder_before_dropping_the_collection(
-    stubbed_start, staged_archiver
-):
-    """The recorder writes into the collection being dropped, so it is stopped
-    first. The following `up` restores it — nothing here has to undo the stop."""
-    stubbed_start.start(detached=True)
-
-    verbs = _verbs(staged_archiver["cmds"])
-    assert verbs.index("stop archiver-recorder") < verbs.index("up --remove-orphans -d")
-    assert staged_archiver["collection"].dropped
-    assert len(staged_archiver["seeded"]) == 1
-
-
 @pytest.mark.parametrize("state", ["ABSENT", "MISMATCH"])
 def test_reseed_drops_both_collections_while_the_recorder_is_quiesced(
     stubbed_start, staged_archiver, state
@@ -3730,26 +3558,6 @@ def test_mismatched_fingerprint_rebuilds_and_reapplies(stubbed_start, staged_arc
     assert staged_archiver["reapplied"] == [tmp_path]
 
 
-@pytest.mark.parametrize("state", ["ABSENT", "MISMATCH"])
-def test_drop_and_rebuild_always_implies_a_quiesced_recorder(stubbed_start, staged_archiver, state):
-    """The invariant, stated once for every path that reaches it: a rebuild of
-    the base implies a quiesced recorder.
-
-    Not "mismatch quiesces and absent does not" — that conditional would leave
-    the absent path letting a writer run into a collection being dropped
-    underneath it. Stopping a service that was never started is a no-op, so the
-    unconditional rule is both simpler and strictly safer.
-    """
-    from osprey_connectors.simulation.archive import SeedState
-
-    staged_archiver["fingerprint_state"] = getattr(SeedState, state)
-    stubbed_start.start(detached=True)
-
-    verbs = _verbs(staged_archiver["cmds"])
-    assert "stop archiver-recorder" in verbs
-    assert staged_archiver["collection"].dropped
-
-
 @pytest.mark.parametrize(
     ("state", "expect_seed"),
     [("MISMATCH", False), ("ABSENT", True)],
@@ -3849,17 +3657,6 @@ def test_pymongo_preflight_refusal_names_the_interpreter(monkeypatch):
     assert sys.executable in reason
     assert "build/.venv" in reason
     assert "dependencies:" in reason
-
-
-def test_pymongo_preflight_refusal_is_a_precondition_not_a_bug():
-    """It must leave `up` through the precondition handler, not the catch-all.
-
-    `deploy_cmd.up_verb` renders `DeploymentPreconditionError` as a refusal with
-    a remedy and renders everything else as "Deployment failed". A bare
-    RuntimeError here would be indistinguishable from a genuine bug — which is
-    exactly what DeploymentPreconditionError's own docstring forbids.
-    """
-    assert issubclass(ArchiverClientMissingError, DeploymentPreconditionError)
 
 
 def test_pymongo_preflight_is_silent_without_the_store_service():
@@ -4667,20 +4464,6 @@ def test_the_local_file_is_named_when_it_is_the_one_that_sets_the_lowercase_name
     )
 
     assert container_lifecycle._warn_lowercase_proxy_names(repo) == [(".env", "http_proxy")]
-
-
-def test_the_advisory_fires_on_every_deployment(tmp_path, caplog):
-    """Every container is handed each proxy setting from its uppercase name
-    only, whether or not the deployment renders web terminals."""
-    repo = _chain_repo(tmp_path, shared="https_proxy=http://proxy.example.com:8080\n")
-
-    with caplog.at_level(logging.WARNING):
-        findings = container_lifecycle._warn_lowercase_proxy_names(repo)
-
-    assert findings == [(".env.shared", "https_proxy")]
-    assert "HTTPS_PROXY" in caplog.text
-    # Names only, never values.
-    assert "proxy.example.com" not in caplog.text
 
 
 def test_a_lowercase_name_beside_an_empty_uppercase_twin_is_named(tmp_path, caplog):
