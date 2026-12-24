@@ -374,3 +374,8 @@ def test_synthetic_scan_attributes_sites_to_outermost_function(synthetic: _Scann
 )
 def test_synthetic_coverage_rule(synthetic: _Scanner, line: int, covered: bool, why: str) -> None:
     assert _coverage(synthetic)[line] is covered, why
+
+
+def test_uncovered_site_reports_file_and_line(synthetic: _Scanner) -> None:
+    site = next(s for s in synthetic.sites if s.line == 15)
+    assert site.where() == "fake.py:15: ca_array_put in fake.open_door"

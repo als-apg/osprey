@@ -221,6 +221,13 @@ def test_readonly_refuses_aliased_caput(monkeypatch):
         _w("SR:MAG:QF:01:CURRENT:SP", 150)
 
 
+def test_readonly_refuses_getattr_caput(monkeypatch):
+    epics = _install_fake_epics(monkeypatch)
+    _run_guard("readonly")
+    with pytest.raises(RuntimeError, match=_REFUSAL):
+        getattr(epics, "ca" + "put")("SR:MAG:QF:01:CURRENT:SP", 150)
+
+
 def test_readonly_refuses_pv_put(monkeypatch):
     epics = _install_fake_epics(monkeypatch)
     _run_guard("readonly")

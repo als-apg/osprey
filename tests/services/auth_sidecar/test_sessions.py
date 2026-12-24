@@ -15,6 +15,7 @@ from osprey.services.auth_sidecar.sessions import (
     PAYLOAD_VERSION,
     SIGNATURE_SALT,
     SessionCodec,
+    SessionState,
     UnlockedUser,
 )
 from tests.services.auth_sidecar._helpers import FakeClock
@@ -510,6 +511,13 @@ def test_state_defaults_to_wall_clock_time() -> None:
     decoded = codec.decode(codec.encode(state))
 
     assert decoded.is_unlocked("alice", time.time()) is True
+
+
+def test_state_is_hashable() -> None:
+    """Frozen all the way down, so a state can key a cache or land in a set."""
+    state = SessionState(session_id="s", issued_at=0.0).with_user("alice", expires_at=1.0)
+
+    assert len({state, state}) == 1
 
 
 # --- the OIDC subject -------------------------------------------------------

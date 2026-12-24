@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 
 import pytest
 
 from osprey.services.code_review.contract import (
+    FAILURE_KINDS,
     SURFACE_EXECUTE,
     SURFACE_NOTEBOOK,
     ReviewFailure,
@@ -25,6 +27,30 @@ def _failure(text: str) -> ReviewFailure:
     assert isinstance(result, ReviewFailure), f"expected a failure, got {result!r}"
     assert result.kind == "unparseable"
     return result
+
+
+def test_contract_constants_and_types() -> None:
+    assert (SURFACE_EXECUTE, SURFACE_NOTEBOOK) == ("execute", "notebook")
+    assert FAILURE_KINDS == (
+        "config",
+        "prompt",
+        "timeout",
+        "budget",
+        "unparseable",
+        "unavailable",
+        "runner",
+        "skipped",
+    )
+    request = ReviewRequest(surface=SURFACE_EXECUTE, code="x = 1", subject="s")
+    assert request.description is None
+    assert request.mode is None
+    assert request.script_args == ()
+    assert request.notebook is None
+    assert request.cell is None
+    assert ReviewVerdict(verdict="pass", reasons=()).suggested_revision is None
+    for frozen in (request, ReviewVerdict("pass", ()), ReviewFailure("runner", "m")):
+        with pytest.raises(dataclasses.FrozenInstanceError):
+            frozen.code = "y"  # type: ignore[misc,union-attr]
 
 
 @pytest.mark.parametrize(

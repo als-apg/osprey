@@ -15,6 +15,22 @@ from osprey_connectors.errors import ChannelLimitsViolationError
 class TestChannelLimitsConfig:
     """Test ChannelLimitsConfig dataclass."""
 
+    def test_create_basic_config(self):
+        """Test creating a basic channel config."""
+        config = ChannelLimitsConfig(
+            channel_address="TEST:PV", min_value=0.0, max_value=100.0, writable=True
+        )
+        assert config.channel_address == "TEST:PV"
+        assert config.min_value == 0.0
+        assert config.max_value == 100.0
+        assert config.writable is True
+        assert config.max_step is None
+
+    def test_create_config_with_max_step(self):
+        """Test creating config with max_step."""
+        config = ChannelLimitsConfig(channel_address="TEST:PV", max_step=5.0, writable=True)
+        assert config.max_step == 5.0
+
     def test_writable_has_no_default(self):
         """A record states its own writability; none is assumed for it."""
         with pytest.raises(TypeError, match="writable"):
@@ -42,6 +58,17 @@ class TestLimitsValidator:
             ),
         }
         policy = {"mode": "exclusive"}
+        return LimitsValidator(test_db, policy)
+
+    @pytest.fixture
+    def permissive_validator(self):
+        """Create validator with permissive policy."""
+        test_db = {
+            "TEST:PV": ChannelLimitsConfig(
+                channel_address="TEST:PV", min_value=0.0, max_value=100.0, writable=True
+            )
+        }
+        policy = {"mode": "optional"}
         return LimitsValidator(test_db, policy)
 
     @pytest.fixture
@@ -153,9 +180,30 @@ class TestLimitsValidator:
     # Unlisted PV Tests
     # =========================================================================
 
+    def test_unlisted_pv_passes_in_permissive_mode(self, permissive_validator):
+        """Test that unlisted PV passes when policy allows them."""
+        permissive_validator.validate("UNKNOWN:PV", 42.0)  # Should not raise
+
     # =========================================================================
     # Step Size Tests (with I/O mocking)
     # =========================================================================
+
+    def test_max_step_violation(self, step_validator):
+        """Test that excessive step size raises exception."""
+        # The caller supplies the read; here it answers a known current value.
+        reader = MagicMock(return_value=50.0)
+
+        # This should work: step=5 (from 50 to 55)
+        step_validator.validate("TEST:PV:STEP", 55.0, read_current=reader)
+
+        # This should fail: step=45 (from 50 to 95)
+        with pytest.raises(ChannelLimitsViolationError) as exc_info:
+            step_validator.validate("TEST:PV:STEP", 95.0, read_current=reader)
+
+        error = exc_info.value
+        assert error.violation_type == "MAX_STEP_EXCEEDED"
+        assert error.current_value == 50.0
+        assert error.max_step == 10.0
 
     @pytest.mark.parametrize(
         "current_value",
@@ -171,6 +219,13 @@ class TestLimitsValidator:
 
         with pytest.raises(ChannelLimitsViolationError) as exc_info:
             step_validator.validate("TEST:PV:STEP", 55.0, read_current=reader)
+
+        assert exc_info.value.violation_type == "STEP_CHECK_FAILED"
+
+    def test_max_step_without_a_reader_blocks_write(self, step_validator):
+        """Test that a caller with no way to read the channel is refused."""
+        with pytest.raises(ChannelLimitsViolationError) as exc_info:
+            step_validator.validate("TEST:PV:STEP", 55.0)
 
         assert exc_info.value.violation_type == "STEP_CHECK_FAILED"
 
@@ -228,6 +283,26 @@ class TestLimitsValidator:
         error_msg = str(exc_info.value)
         assert "Invalid JSON in channel limits database" in error_msg
         assert "JSONDecodeError" in str(type(exc_info.value.__cause__))
+
+    def test_load_database_invalid_json_with_trailing_comma(self, tmp_path):
+        """Test that trailing comma in JSON raises clear error."""
+        db_file = tmp_path / "trailing_comma.json"
+        # This is the actual error case we had - trailing comma
+        db_file.write_text('{\n  "PV1": {"min_value": 0.0},\n}')
+
+        with pytest.raises(ValueError) as exc_info:
+            LimitsValidator._load_limits_database(str(db_file))
+
+        error_msg = str(exc_info.value)
+        assert "Invalid JSON" in error_msg
+
+    def test_load_database_missing_file_raises_error(self):
+        """Test that missing database file raises ValueError."""
+        with pytest.raises(ValueError) as exc_info:
+            LimitsValidator._load_limits_database("/nonexistent/file.json")
+
+        error_msg = str(exc_info.value)
+        assert "Failed to load channel limits database" in error_msg
 
     def test_load_database_fails_closed_on_an_invalid_entry(self, tmp_path):
         """One bad entry fails the whole load, naming the channel.
@@ -371,6 +446,99 @@ class TestLimitsValidator:
     # Relative database_path resolution base (R4 container fix)
     # =========================================================================
 
+    def test_from_config_resolves_relative_path_against_config_file_dir(
+        self, monkeypatch, tmp_path
+    ):
+        """A relative database_path resolves against CONFIG_FILE's directory
+        when CONFIG_FILE is set, NOT against project_root.
+
+        Simulates the container deploy: config.yml (and CONFIG_FILE) live
+        under the mounted /app/project, while project_root is the flattened
+        HOST build path — which does not exist in the container and must
+        NOT be used as the resolution base.
+        """
+        # CONFIG_FILE dir: where the mounted config.yml actually lives.
+        container_dir = tmp_path / "app_project"
+        container_dir.mkdir()
+        db_file = container_dir / "data" / "channel_limits.json"
+        db_file.parent.mkdir()
+        db_file.write_text(
+            json.dumps({"TEST:PV": {"writable": True, "min_value": 0.0, "max_value": 100.0}})
+        )
+        monkeypatch.setenv("CONFIG_FILE", str(container_dir / "config.yml"))
+
+        # project_root: a HOST path that does NOT exist in this environment
+        # either — proves resolution did not fall through to it.
+        bogus_project_root = tmp_path / "host_build_path_does_not_exist"
+
+        def config_side_effect(key, default):
+            if key == "control_system":
+                return {
+                    "limits_checking": {
+                        "enabled": True,
+                        "database_path": "data/channel_limits.json",
+                        "mode": "exclusive",
+                    }
+                }
+            elif key == "control_system.limits_checking.enabled":
+                return True
+            elif key == "control_system.limits_checking.database_path":
+                return "data/channel_limits.json"
+            elif key == "control_system.limits_checking.mode":
+                return "exclusive"
+            elif key == "project_root":
+                return str(bogus_project_root)
+            return default
+
+        with patch("osprey_connectors.config.get_config_value", side_effect=config_side_effect):
+            validator = LimitsValidator.from_config()
+
+        assert validator is not None
+        assert len(validator.limits) == 1
+        assert "TEST:PV" in validator.limits
+
+    def test_from_config_resolves_relative_path_against_project_root_when_no_config_file(
+        self, monkeypatch, tmp_path
+    ):
+        """Unchanged host/local behavior: with CONFIG_FILE unset, a relative
+        database_path still resolves against project_root.
+        """
+        monkeypatch.delenv("CONFIG_FILE", raising=False)
+
+        project_root = tmp_path / "project"
+        project_root.mkdir()
+        db_file = project_root / "data" / "channel_limits.json"
+        db_file.parent.mkdir()
+        db_file.write_text(
+            json.dumps({"TEST:PV": {"writable": True, "min_value": 0.0, "max_value": 100.0}})
+        )
+
+        def config_side_effect(key, default):
+            if key == "control_system":
+                return {
+                    "limits_checking": {
+                        "enabled": True,
+                        "database_path": "data/channel_limits.json",
+                        "mode": "exclusive",
+                    }
+                }
+            elif key == "control_system.limits_checking.enabled":
+                return True
+            elif key == "control_system.limits_checking.database_path":
+                return "data/channel_limits.json"
+            elif key == "control_system.limits_checking.mode":
+                return "exclusive"
+            elif key == "project_root":
+                return str(project_root)
+            return default
+
+        with patch("osprey_connectors.config.get_config_value", side_effect=config_side_effect):
+            validator = LimitsValidator.from_config()
+
+        assert validator is not None
+        assert len(validator.limits) == 1
+        assert "TEST:PV" in validator.limits
+
 
 class TestChannelLimitsViolationError:
     """Test ChannelLimitsViolationError exception class."""
@@ -408,3 +576,16 @@ class TestChannelLimitsViolationError:
         error_msg = str(error)
         assert "Current Value: 50.0" in error_msg
         assert "Maximum Step Size: 10.0" in error_msg
+
+    def test_inherits_from_exception(self):
+        """Test that exception inherits from Exception (framework-level)."""
+        error = ChannelLimitsViolationError(
+            channel_address="TEST:PV",
+            value=150.0,
+            violation_type="MAX_EXCEEDED",
+            violation_reason="Test",
+        )
+
+        assert isinstance(error, Exception)
+        assert error.channel_address == "TEST:PV"
+        assert error.violation_type == "MAX_EXCEEDED"

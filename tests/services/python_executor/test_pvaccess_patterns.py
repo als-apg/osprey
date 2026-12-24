@@ -85,6 +85,12 @@ def test_the_setter_pattern_names_every_put_the_installed_binding_has():
                 assert any(re.search(p, code) for p in writes), f"{name} is not detected"
 
 
+def test_every_pvaccess_pattern_compiles():
+    """Invalid regexes are swallowed at match time - catch them here instead."""
+    for pattern in PVACCESS_WRITE_PATTERNS + PVACCESS_READ_PATTERNS:
+        re.compile(pattern)
+
+
 # ============================================================================
 # Writes - realistic pvaPy code an agent could produce
 # ============================================================================

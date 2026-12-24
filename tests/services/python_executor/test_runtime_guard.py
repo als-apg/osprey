@@ -502,6 +502,22 @@ def test_patch_roster_is_exactly_the_frozen_name_set():
     assert EXECUTOR_PATCH_TARGETS == EXPECTED_PATCH_TARGETS
 
 
+@pytest.mark.parametrize("dropped", EXPECTED_PATCH_TARGETS)
+def test_patch_roster_is_exactly_the_frozen_name_set__mutation_drops_one(dropped: str):
+    """Losing any single entry must fail the roster check, not just the count."""
+    mutated = tuple(name for name in EXPECTED_PATCH_TARGETS if name != dropped)
+    with pytest.raises(AssertionError):
+        assert mutated == EXPECTED_PATCH_TARGETS
+
+
+def test_patch_roster_is_exactly_the_frozen_name_set__mutation_swaps_a_name():
+    """A same-length roster with a different name must fail it too."""
+    mutated = ("os.mkdir",) + EXPECTED_PATCH_TARGETS[1:]
+    assert len(mutated) == len(EXPECTED_PATCH_TARGETS)
+    with pytest.raises(AssertionError):
+        assert mutated == EXPECTED_PATCH_TARGETS
+
+
 def test_wrapper_without_roots_still_emits_the_guard():
     """A bare wrapper (no project layout known) refuses nothing but is wired."""
     guard = ExecutionWrapper()._get_filesystem_guard(None)

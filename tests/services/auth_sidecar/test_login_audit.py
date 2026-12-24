@@ -704,6 +704,11 @@ class TestTheSharedWriterDoesTheWriting:
     """The sidecar supplies the envelope; the one record writer supplies the
     body shaping and the append, so neither is re-implemented one service over."""
 
+    def test_the_reused_seam_exists(self) -> None:
+        """A rename in the writer must fail here, not in production."""
+        assert callable(writer.record_envelope)
+        assert callable(record_writer.write)
+
     @pytest.mark.usefixtures("zone")
     def test_the_write_goes_through_the_record_writer(
         self, monkeypatch: pytest.MonkeyPatch
