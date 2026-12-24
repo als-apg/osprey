@@ -51,7 +51,6 @@ from osprey.cli.templates.person_text import (
     person_texts,
     place_person_texts,
 )
-from osprey.phoebus_agent_access import agent_access as phoebus_agent_access
 from osprey.services.watchdog.config import WATCHDOGS_BLOCK
 from osprey.utils.workspace import session_hold_dir
 from osprey_connectors import yaml_loader
@@ -474,7 +473,6 @@ def config_derived_context(config: dict, project_dir: Path) -> dict[str, Any]:
         config_needs_dispatcher_token,
     )
     from osprey.facility.views.facts import hook_measurement, read_facts
-    from osprey.mcp_server.http import phoebus_bridge_default
     from osprey_connectors.types import connector_transport
     from osprey_connectors.workspace import agent_data_base_dir
 
@@ -558,17 +556,6 @@ def config_derived_context(config: dict, project_dir: Path) -> dict[str, Any]:
         # server, read the way the two above are. The predicate is the same
         # "this project shows that panel" the dispatcher key rests on.
         **panel_declared_context(lambda panel_id: config_declares_panel(config, panel_id)),
-        # Render-time fallback for the phoebus server's PHOEBUS_BRIDGE_URL env
-        # entry, derived from the same phoebus.host/phoebus.port the backend is
-        # deployed on. One spelling with the runtime resolution (the shared
-        # helper in osprey.mcp_server.http), so the rendered client and the
-        # deployed bridge cannot drift onto different ports.
-        "phoebus_bridge_default": phoebus_bridge_default(config),
-        # `phoebus.agent_access`, the key resolve_servers reads to decide
-        # whether phoebus_drive is offered. It must be merged before
-        # resolve_servers runs, which both render paths do, so both refuse an
-        # unknown value.
-        "phoebus_agent_access": _phoebus_agent_access(config),
         # The agent facts the build wrote: the facts page and the channel-finder
         # terminology tables render from them.
         "facility_facts": facility_facts,
@@ -935,22 +922,6 @@ def _middle_layer_families(facility: dict[str, Any]) -> dict[str, list[dict[str,
             {"name": family, "system": system if qualified else None} for system, family in pairs
         ]
     return out
-
-
-def _phoebus_agent_access(config: dict) -> str:
-    """The ``phoebus.agent_access`` value: ``"read"`` (default) or ``"read_write"``.
-
-    The refusal happens at build, not at launch: a typo that fell back to
-    ``read`` would silently withhold a tool the profile asked for, and one that
-    fell back to ``read_write`` would offer a tool the profile never granted.
-
-    Raises:
-        BuildProfileError: If the value is neither ``read`` nor ``read_write``.
-    """
-    try:
-        return phoebus_agent_access(config)
-    except ValueError as exc:
-        raise BuildProfileError(str(exc)) from exc
 
 
 def _ariel_attachment_view(config: dict) -> bool:
@@ -1742,8 +1713,7 @@ def build_claude_code_context(
     #   is denied: the runtime switch decides each call.
     #   Every write tool stays behind `ask` unless its own rule carries BOTH the
     #   writes-check hook and an approval hook (`rule_carries_both_write_hooks`,
-    #   the test `governed_write_tools` is built on, so `phoebus_drive` leaves
-    #   `ask` here while keeping its policy). Such a tool is pulled from `ask`:
+    #   the test `governed_write_tools` is built on). Such a tool is pulled from `ask`:
     #   its approval hook decides the prompt from the switch's position, and with
     #   the switch off writes-check refuses it before any operator is offered an
     #   approval for a write the switch forbids. A tool missing either hook keeps

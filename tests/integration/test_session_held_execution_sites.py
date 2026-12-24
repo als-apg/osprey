@@ -1,9 +1,9 @@
 """Every write a held session starts is refused where it executes.
 
 The hold is read by the write tools, the executor's launch gate, the Bluesky
-queue, the Phoebus drive, the audit middleware's clamp, an application tool
-server's approved-call check and the connector inside an executed script, so an
-approval granted before a flag opened buys nothing.
+queue, the audit middleware's clamp, an application tool server's approved-call
+check and the connector inside an executed script, so an approval granted before
+a flag opened buys nothing.
 The ways out of what a flag was raised about stay open: a plain ``queue_stop``,
 ``stop_run`` and ``control_target_set`` are never refused ``session_held``.
 """
@@ -26,7 +26,6 @@ from fastmcp.exceptions import ToolError
 from osprey.mcp_server.bluesky.server_context import initialize_server_context, reset_server_context
 from osprey.mcp_server.bluesky.tools import queue, stop
 from osprey.mcp_server.control_system.tools import channel_write
-from osprey.mcp_server.phoebus.tools import bridge_tools
 from osprey.mcp_server.python_executor import executor
 from osprey.mcp_server.python_executor.tools._execution_gates import enforce_posture_clamp
 from osprey.mcp_server.sandbox_env import scrub_sandbox_child_env
@@ -57,7 +56,6 @@ OPS = [{"channel": "SR:TEST:SP", "value": 1.0}]
 
 QUEUE = "osprey.mcp_server.bluesky.tools.queue"
 STOP = "osprey.mcp_server.bluesky.tools.stop"
-PHOEBUS = "osprey.mcp_server.phoebus.tools.bridge_tools"
 
 
 @pytest.fixture(autouse=True)
@@ -67,7 +65,6 @@ def deployment(tmp_path, monkeypatch) -> Iterator[Path]:
     isolate_verdict_environment(monkeypatch, data)
     monkeypatch.delenv(SESSION_ID, raising=False)
     monkeypatch.delenv(session_hold.HOLD_DIR_ENV_VAR, raising=False)
-    monkeypatch.setenv("PHOEBUS_REQUIRE_HANDLE", "0")
     monkeypatch.setenv("BLUESKY_LAUNCH_TOKEN", TOKEN)
     monkeypatch.chdir(tmp_path)
     config = tmp_path / "config.yml"
@@ -75,7 +72,6 @@ def deployment(tmp_path, monkeypatch) -> Iterator[Path]:
         yaml.dump(
             {
                 "control_system": SECTION,
-                "phoebus": {"agent_access": "read_write"},
                 "approval": ASKING,
             }
         ),
@@ -148,20 +144,6 @@ def test_channel_write_passes_its_gate_after_the_release(deployment):
         channel_write._check_write_verdict(None, config)
     _release()
     assert channel_write._check_write_verdict(None, config) is None
-
-
-# -- the Phoebus drive -------------------------------------------------------
-
-
-@pytest.mark.usefixtures("hold_root")
-async def test_phoebus_drive_is_refused(stamps):
-    _flag()
-    with patch(f"{PHOEBUS}._http_post_drive") as post:
-        with stamps.approved("phoebus_drive"):
-            with assert_raises_error(error_type="writes_disabled") as ctx:
-                await get_tool_fn(bridge_tools.phoebus_drive)(widget="SetButton", verb="click")
-    post.assert_not_called()
-    _assert_held(ctx["envelope"])
 
 
 # -- the Bluesky queue -------------------------------------------------------
@@ -628,7 +610,6 @@ def test_a_kernel_with_no_session_is_not_held(deployment, monkeypatch):
         "osprey.mcp_server.audit_middleware",
         "osprey.mcp_server.bluesky.tools.queue",
         "osprey.mcp_server.control_system.tools.channel_write",
-        "osprey.mcp_server.phoebus.tools.bridge_tools",
         "osprey.mcp_server.python_executor.tools._execution_gates",
     ],
 )

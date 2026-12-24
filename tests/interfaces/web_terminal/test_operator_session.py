@@ -614,10 +614,10 @@ class TestStandingRules:
     def test_every_entry_of_the_side_effect_surface_is_refused_a_session_allow(self, tmp_path):
         """The render's own write list is read, so each entry is tried by a tool it covers."""
         _write_hook_config(
-            tmp_path, ["mcp__phoebus__phoebus_drive", "mcp__facility__.*", "mcp__controls__x"]
+            tmp_path, ["mcp__plc__set_value", "mcp__facility__.*", "mcp__controls__x"]
         )
         surface = read_only_disallowed_tools(tmp_path)
-        assert "mcp__phoebus__phoebus_drive" in surface
+        assert "mcp__plc__set_value" in surface
         for entry in surface:
             if entry.endswith(".*"):
                 tool = entry[: -len(".*")] + "probe"
@@ -663,12 +663,6 @@ class TestStandingRules:
         surface = read_only_disallowed_tools(tmp_path)
         assert "mcp__controls__control_target_set" in surface
         tool = "mcp__controls__control_target_set"
-        assert _standing_rules(tool, _session_allow(tool), surface) == []
-
-    def test_phoebus_drive_is_never_offered_a_session_allow(self, tmp_path):
-        """Regression pin: the phoebus family was outside the hand-written prefixes."""
-        surface = read_only_disallowed_tools(tmp_path)
-        tool = "mcp__phoebus__phoebus_drive"
         assert _standing_rules(tool, _session_allow(tool), surface) == []
 
     def test_a_tool_off_the_surface_keeps_its_session_allow(self, tmp_path):

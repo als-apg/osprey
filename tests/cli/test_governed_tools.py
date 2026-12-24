@@ -42,7 +42,6 @@ GOVERNED = (
 )
 
 NOT_GOVERNED = (
-    "mcp__phoebus__phoebus_drive",
     "mcp__controls__control_target_set",
     "mcp__osprey_workspace__setup_patch",
     "mcp__bluesky__queue_stop",
@@ -65,7 +64,7 @@ def _preset_servers(preset: str) -> dict[str, Any]:
         if key.startswith(prefix):
             name, _, leaf = key[len(prefix) :].partition(".")
             servers.setdefault(name, {})[leaf] = value
-    for name in ("bluesky", "phoebus", "ariel"):
+    for name in ("bluesky", "ariel"):
         servers[name] = {"enabled": True}
     return servers
 
@@ -90,7 +89,7 @@ class TestShippedPresets:
     def governed(self, request: pytest.FixtureRequest) -> list[str]:
         servers = resolve_servers(
             {"servers": _preset_servers(request.param)},
-            {"event_dispatcher_wired": True, "phoebus_agent_access": "read_write"},
+            {"event_dispatcher_wired": True},
         )
         return governed_write_tools(servers)
 
@@ -102,11 +101,9 @@ class TestShippedPresets:
     def test_a_tool_that_keeps_its_policy(self, governed: list[str], tool: str) -> None:
         assert tool not in governed
 
-    def test_the_guarded_and_stage1_tools_are_governed_but_the_drive(
-        self, governed: list[str]
-    ) -> None:
+    def test_the_guarded_and_stage1_tools_are_governed(self, governed: list[str]) -> None:
         shorts = {tool.rsplit("__", 1)[1] for tool in governed}
-        assert {*GUARDED_TOOLS, *STAGE1_TOOLS} - shorts == {"phoebus_drive"}
+        assert {*GUARDED_TOOLS, *STAGE1_TOOLS} <= shorts
 
     def test_nothing_else_is_governed(self, governed: list[str]) -> None:
         """Nothing outside the shipped six: a new member is a decision, not an accident."""
@@ -162,18 +159,16 @@ class TestRender:
     def test_an_absent_list_still_renders_the_key(self, ctx: dict[str, Any]) -> None:
         assert self._hook_config({"servers": [], **ctx})["governed_tools"] == []
 
-    def test_a_policy_keeping_tool_still_leaves_ask_on_an_armed_render(self, tmp_path: Any) -> None:
-        """The unask rule is both hooks, so ``phoebus_drive`` keeps today's render."""
+    def test_every_governed_tool_leaves_ask_on_an_armed_render(self, tmp_path: Any) -> None:
+        """The unask rule is both hooks, which is what makes a tool governed."""
         manager = TemplateManager()
         config = {
             "control_system": {"type": "mock", "writes": "allowed"},
-            "phoebus": {"agent_access": "read_write"},
-            "claude_code": {"servers": {"phoebus": {"enabled": True}}},
+            "claude_code": {"servers": {"bluesky": {"enabled": True}}},
         }
         ctx = build_claude_code_context(manager.template_root, manager.jinja_env, tmp_path, config)
         remove_ask = ctx["facility_permissions"]["remove_ask"]
-        assert "mcp__phoebus__phoebus_drive" in remove_ask
-        assert "mcp__phoebus__phoebus_drive" not in ctx["governed_tools"]
+        assert "mcp__bluesky__queue_start" in ctx["governed_tools"]
         assert set(ctx["governed_tools"]) <= set(remove_ask)
 
 
@@ -229,8 +224,7 @@ class TestAskCapable:
         assert ask_capable(_rendered(approval), tool) is True
 
     def test_a_policy_keeping_tool_still_reads_its_policy(self) -> None:
-        rendered = _rendered(phoebus={"enabled": True})
-        assert ask_capable(rendered, "phoebus_drive") is False
+        assert ask_capable(_rendered(), "control_target_set") is False
 
     def test_a_clones_tool_counts_by_its_short_name(self) -> None:
         rendered = _rendered(python={"enabled": False}, pyva={"extends": "python"})

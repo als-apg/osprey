@@ -44,14 +44,14 @@ def _refusal(text: str, source: str = "profile.yml") -> str:
 
 def test_the_framework_set_is_the_registry_producers() -> None:
     servers = resolve_servers(
-        {"servers": {name: {"enabled": True} for name in ("bluesky", "phoebus", "ariel")}},
-        {"event_dispatcher_wired": True, "phoebus_agent_access": "read_write"},
+        {"servers": {name: {"enabled": True} for name in ("bluesky", "ariel")}},
+        {"event_dispatcher_wired": True},
     )
     shorts = {tool.rsplit("__", 1)[-1] for tool in governed_write_tools(servers)}
     assert shorts == set(governed_policy_tools({}))
     assert {"channel_write", "execute", "execute_file", "pyaml_measure"} <= shorts
     assert {"queue_add", "queue_start"} <= shorts
-    for kept in ("entry_create", "setup_patch", "manual_fire", "phoebus_drive", "queue_stop"):
+    for kept in ("entry_create", "setup_patch", "manual_fire", "queue_stop"):
         assert kept not in shorts
 
 

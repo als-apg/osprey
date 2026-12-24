@@ -537,7 +537,7 @@ def inject_provider_env(
     The env step copies **every** key of the project's env chain into
     ``environ``, not just API keys: on the host launch paths the ``claude`` CLI
     expands ``.mcp.json`` ``${VAR}`` references (``EPICS_CA_ADDR_LIST``,
-    ``PHOEBUS_BRIDGE_URL``, ``BLUESKY_*``) from ``os.environ``, so this is a
+    ``BLUESKY_*``) from ``os.environ``, so this is a
     full host-propagation contract — narrowing it would silently break control-
     system MCP addressing. The one exception is the shell-only launch
     variables, which :func:`osprey_connectors.config.apply_env_chain` skips, so

@@ -93,7 +93,7 @@ FIX_MISSING = (
 
 SERVERS = (
     "ariel, bluesky, canopy, channel-directory, channel-finder, controls, event_dispatcher,"
-    " graph, health, optimizer, osprey_facility_knowledge, osprey_workspace, phoebus, python"
+    " graph, health, optimizer, osprey_facility_knowledge, osprey_workspace, python"
 )
 
 TURN = "sessions[0].parts[0].turns[0]"

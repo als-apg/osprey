@@ -19,11 +19,11 @@ import pytest
 from osprey.interfaces.common_middleware import TERMINAL_USER_ENV
 from osprey.interfaces.web_terminal.app import _load_panel_config, _substitute_url_prefix
 
-_NOVNC = "/vnc.html?path={url_prefix_dir}panel/phoebus/websockify&autoconnect=1"
+_NOVNC = "/vnc.html?path={url_prefix_dir}panel/display/websockify&autoconnect=1"
 
 
 def _config(path: str) -> dict:
-    return {"web": {"panels": {"phoebus": {"url": "http://127.0.0.1:19922", "path": path}}}}
+    return {"web": {"panels": {"display": {"url": "http://127.0.0.1:19922", "path": path}}}}
 
 
 def _custom_path(path: str) -> str:
@@ -35,7 +35,7 @@ def _custom_path(path: str) -> str:
 
 def test_placeholders_resolve_behind_the_front_door(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(TERMINAL_USER_ENV, "alice")
-    assert _custom_path(_NOVNC) == ("/vnc.html?path=u/alice/panel/phoebus/websockify&autoconnect=1")
+    assert _custom_path(_NOVNC) == ("/vnc.html?path=u/alice/panel/display/websockify&autoconnect=1")
     assert _custom_path("{url_prefix}/dashboard") == "/u/alice/dashboard"
 
 
@@ -44,7 +44,7 @@ def test_placeholders_resolve_to_nothing_in_the_single_origin_shape(
 ) -> None:
     """No prefix ⇒ the noVNC path has no leading slash and the root path stays root."""
     monkeypatch.delenv(TERMINAL_USER_ENV, raising=False)
-    assert _custom_path(_NOVNC) == "/vnc.html?path=panel/phoebus/websockify&autoconnect=1"
+    assert _custom_path(_NOVNC) == "/vnc.html?path=panel/display/websockify&autoconnect=1"
     assert _custom_path("{url_prefix}/dashboard") == "/dashboard"
 
 

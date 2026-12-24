@@ -49,7 +49,6 @@ WRITERS: dict[str, list[bool]] = {
     # a tool's own data record
     "mcp_server/control_system/tools/archiver_read.py": [False],
     "mcp_server/control_system/tools/channel_read.py": [False, False, False],
-    "mcp_server/phoebus/tools/bridge_tools.py": [False],
     "mcp_server/workspace/tools/screen_capture.py": [False],
     "mcp_server/python_executor/tools/pyaml_measure.py": [False],
     # what a person gave, or a seeded session: never a run's output

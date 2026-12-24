@@ -82,7 +82,7 @@ def _preset_servers(preset: str) -> dict[str, Any]:
         if key.startswith(prefix):
             name, _, leaf = key[len(prefix) :].partition(".")
             servers.setdefault(name, {})[leaf] = value
-    for name in ("bluesky", "phoebus", "ariel"):
+    for name in ("bluesky", "ariel"):
         servers[name] = {"enabled": True}
     return servers
 
@@ -94,7 +94,7 @@ def governed() -> frozenset[str]:
     for preset in ("hello-world", "demo"):
         servers = resolve_servers(
             {"servers": _preset_servers(preset)},
-            {"event_dispatcher_wired": True, "phoebus_agent_access": "read_write"},
+            {"event_dispatcher_wired": True},
         )
         tools.update(tool.rsplit("__", 1)[-1] for tool in governed_write_tools(servers))
     return frozenset(tools)

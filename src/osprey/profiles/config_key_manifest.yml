@@ -2867,8 +2867,6 @@ keys:
   claude_code.servers.health.enabled: {covered-by: claude_code.servers.health, default: derived, default_note: the health server's FRAMEWORK_SERVERS default_enabled}
   claude_code.servers.graph: {covered-by: claude_code.servers, default: n/a}
   claude_code.servers.graph.enabled: {covered-by: claude_code.servers.graph, default: derived, default_note: the graph server's FRAMEWORK_SERVERS default_enabled}
-  claude_code.servers.phoebus: {covered-by: claude_code.servers, rendered: false, default: n/a}
-  claude_code.servers.phoebus.enabled: {covered-by: claude_code.servers.phoebus, rendered: false, default: derived, default_note: the phoebus server's FRAMEWORK_SERVERS default_enabled}
   claude_code.servers.<server>.hooks:
     evidence: 'spec\.get\("hooks", \{\}\)\.get\("pre_tool_use"'
     rendered: false
@@ -3963,81 +3961,6 @@ keys:
       link. A value that is not a positive integer is logged and the default
       kept; a value above 200 is logged and capped at 200.
     default: 20
-
-  # ── Phoebus display bridge ──────────────────────────────────────────
-  # The `phoebus` server is off in every preset, so nothing renders these keys;
-  # a deployment that enables the server states them in its profile's `config:` block.
-  phoebus.host:
-    rendered: false
-    evidence: 'ph\.get\("host", "127\.0\.0\.1"\)'
-    note: >-
-      Host of the Phoebus agent bridge the phoebus server talks to, and half of
-      the fallback the build renders into its PHOEBUS_BRIDGE_URL. No preset
-      carries it.
-    default: 127.0.0.1
-  phoebus.port:
-    rendered: false
-    evidence: 'ph\.get\("port", 7979\)'
-    note: >-
-      Port of the Phoebus agent bridge; it must match the bridge's own port
-      preference. No preset carries it.
-    default: 7979
-  phoebus.panels:
-    path: protect
-    rendered: false
-    data-map: true
-    evidence: 'load_osprey_config\(\)\.get\("phoebus", \{\}\)\.get\("panels", \{\}\)'
-    note: >-
-      Panel name to display-file path, the names phoebus_open_panel opens. An
-      entry may instead be a mapping: `file`, the path, and `macros`, the list
-      of macro names the panel takes; a panel that lists none takes none. The
-      names are the deployment's own vocabulary, so this is a data map; no
-      preset carries it.
-    default: {}
-  phoebus.require_handle:
-    rendered: false
-    evidence: 'config\.get\("phoebus", \{\}\)\.get\("require_handle", False\)'
-    note: >-
-      Refuses the implicit "active" display, so callers on a shared Phoebus
-      pass a handle or a display name; PHOEBUS_REQUIRE_HANDLE outranks it. No
-      preset carries it.
-    default: false
-  phoebus.agent_access:
-    rendered: false
-    evidence: 'phoebus\.get\("agent_access", READ\)'
-    note: >-
-      read offers the perceive, snapshot, open-panel and lookup tools only, and
-      the server refuses a drive. read_write also offers phoebus_drive, still
-      behind the approval prompt and control_system.writes. Any other
-      value is refused by name at build and by the server. No preset carries it.
-    default: read
-  phoebus.snapshot_dir:
-    path: {exempt: 'runtime-output'}
-    rendered: false
-    evidence: '\(config\.get\("phoebus", \{\}\) or \{\}\)\.get\("snapshot_dir"\)'
-    note: >-
-      Directory phoebus_snapshot writes its PNG files to. No preset carries it.
-    default: derived
-    default_note: <agent_data.base_dir>/screenshots, anchored on the project root
-  phoebus.plot_dir:
-    path: {exempt: 'runtime-output'}
-    rendered: false
-    evidence: '\(config\.get\("phoebus", \{\}\) or \{\}\)\.get\("plot_dir"\)'
-    note: >-
-      Directory phoebus_open_databrowser writes its .plt files to. No preset
-      carries it.
-    default: derived
-    default_note: <agent_data.base_dir>/plots, anchored on the project root
-  phoebus.archiver_url:
-    rendered: false
-    evidence: 'config\.get\("phoebus", \{\}\)\.get\("archiver_url"\)'
-    note: >-
-      Archiver bound into the Data Browser plots phoebus_open_databrowser
-      generates. No preset carries it.
-    default: no-fallback
-    default_note: >-
-      unset, the generated .plt binds no archiver and plots show live values
-      only; PHOEBUS_ARCHIVER_URL outranks the key when set
 
   # ── Health suite ────────────────────────────────────────────────────
   # The `health:` section is unset in all five templates — the built-in checks
@@ -5224,6 +5147,20 @@ deleted:
   # `osprey init --revalidate`, which deletes it (`refuse_retired_gallery_write_key`).
 - web.scaffold_gallery
 - web.scaffold_gallery.write_enabled  # retired-spelling
+  # The Phoebus bridge: the `phoebus` MCP server that drove a running Phoebus
+  # product, and the section it read. The parse point refuses each key, naming
+  # `osprey init --revalidate`, which deletes it (`refuse_retired_bridge_keys`).
+- phoebus
+- phoebus.host
+- phoebus.port
+- phoebus.panels
+- phoebus.require_handle
+- phoebus.agent_access
+- phoebus.snapshot_dir
+- phoebus.plot_dir
+- phoebus.archiver_url
+- claude_code.servers.phoebus
+- claude_code.servers.phoebus.enabled
   # OSPREY no longer deletes channel readings, so no window bounds them.
 - control_system.channel_read_artifact_retention
   # The channel directory's EPICS-worded spellings. Core names are control-system
@@ -6198,7 +6135,6 @@ page_sections:
         optimizer: the optimizer
         osprey_facility_knowledge: the facility documents
         osprey_workspace: the workspace and its panels
-        phoebus: operator screens
         python: Python runs
       # The two groups of the Instructions tab, by who reads the rules in it:
       # each group's title and its "?" sentence.
@@ -6654,7 +6590,6 @@ page_sections:
         project_name: the deployment name
         settings_draft_offered: whether setup may draft settings
         agent_data_root: the data folder
-        phoebus_agent_access: operator screen access
         system.timezone: the facility time zone
         the helper the text is composed for: the helper the text is written for
         the channel finder's name for a missing level: the channel database's name for "no value at this level"
@@ -6855,7 +6790,6 @@ page_sections:
       # in `follows_write_switch`.
       write_switch_actions:
         channel_write: Channel writes
-        phoebus_drive: Writes from operator screens
         execute: Python runs
         execute_file: Python runs
         pyaml_measure: PyAML measurements
@@ -7313,7 +7247,6 @@ setting_families:
     takes_effect: rebuild
     keys:
       - web.*
-      - phoebus.*
       - screen_capture.*
   services-and-network:
     label: Services and network

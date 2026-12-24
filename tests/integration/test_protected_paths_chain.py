@@ -496,15 +496,6 @@ STATED: tuple[Stated, ...] = (
         _config_relative("logbook/export.json"),
     ),
     Stated(
-        "phoebus.panels",
-        "phoebus.panels",
-        LOGIN,
-        {"main": {"file": "displays/main.bob"}},
-        "file",
-        "resolve_config_relative_path",
-        _config_relative("displays/main.bob"),
-    ),
-    Stated(
         "web.panels.canopy.theme_file",
         "web.panels.canopy.theme_file",
         LOGIN,
