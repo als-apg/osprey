@@ -190,6 +190,15 @@ CASES = (
         must_map={"alice": "asked"},
         must_omit=("bob", "carol", "dave"),
     ),
+    # The same under an untiered worker, whose map another staging step writes.
+    Case(
+        id="build-account-is-sign-in-decided-card-untiered-worker",
+        build_account="bob",
+        worker_tier=None,
+        edits=(_DISPATCH_TIER_LINE, *_SIGN_IN_PICKS),
+        must_map={"alice": "asked"},
+        must_omit=("bob", "carol", "dave"),
+    ),
     # The build account names a shared app card, not a person: it is a roster
     # card, so it is not filled in at the root tier, and no person rule maps it.
     Case(

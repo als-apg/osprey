@@ -16,6 +16,7 @@ class Web:
     """Answers every request with *status*, *headers* and *body*, and records it.
 
     ``routes`` is the body of a path that answers with its own.
+    ``missing`` are paths it answers HTTP 404.
     ``turns`` are bodies it answers with first, each once.
     ``cut`` is how many bytes of the body it announces and does not send.
     ``release`` is set for it to answer at all; clear it for one that hangs.
@@ -26,6 +27,7 @@ class Web:
     headers: dict[str, str] = field(default_factory=dict)
     body: bytes = b"{}"
     routes: dict[str, bytes] = field(default_factory=dict)
+    missing: set[str] = field(default_factory=set)
     turns: list[bytes] = field(default_factory=list)
     cut: int = 0
     release: threading.Event = field(default_factory=threading.Event)
@@ -46,10 +48,11 @@ def web() -> Iterator[Web]:
             headers = {name.lower(): value for name, value in self.headers.items()}
             state.asked.append((self.command, self.path, headers, sent))
             state.release.wait(30)
-            self.send_response(state.status)
+            path = self.path.partition("?")[0]
+            self.send_response(404 if path in state.missing else state.status)
             for name, value in state.headers.items():
                 self.send_header(name, value)
-            body = state.routes.get(self.path.partition("?")[0], state.body)
+            body = state.routes.get(path, state.body)
             if state.turns:
                 body = state.turns.pop(0)
             self.send_header("Content-Length", str(len(body) + state.cut))
