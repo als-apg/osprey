@@ -3009,6 +3009,17 @@ def test_the_switch_removes_the_project_image_build(monkeypatch, tmp_path):
     assert "skipped image build (prebuilt images)" in steps
 
 
+def test_the_config_key_removes_the_project_image_build_too(monkeypatch, tmp_path):
+    """The switch is a property of the deployment as well as of the shell."""
+
+    cmds, steps = _project_image_build_calls(
+        monkeypatch, tmp_path, {**_WORKER_CONFIG, "prebuilt_images": True}
+    )
+
+    assert cmds == []
+    assert "skipped image build (prebuilt images)" in steps
+
+
 def test_a_pulled_registry_image_is_never_rebuilt_over(monkeypatch, tmp_path):
     """The failure the switch prevents on a host that CAN build.
 

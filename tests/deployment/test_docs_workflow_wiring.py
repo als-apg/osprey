@@ -16,7 +16,11 @@ keep a publish from destroying the published site, and the token's privilege.
    only that one arm may set ``first_deploy=true``. Any other status exits with
    it, because ``--allow-empty-site`` on a merely-unreachable remote publishes
    a tree containing this build alone and deletes every other version.
-5. **Least privilege.** The workflow token is read-only and only the job that
+5. **Deploying runs are serialised, pull requests are not**, via the
+   ``docs-${{ ... }}`` concurrency group, and a deploy that has started is
+   never cancelled: the tree replaces gh-pages wholesale, so two interleaved
+   deploys lose a version and a cancelled one leaves it half-written.
+6. **Least privilege.** The workflow token is read-only and only the job that
    publishes holds ``contents: write``.
 
 Everything loads docs.yml with ``yaml.safe_load`` and asserts against the parsed
@@ -60,6 +64,11 @@ RETHROW = 'exit "$rc"'
 DEPLOY_GATE = "steps.plan.outputs.deploy == 'true'"
 #: Substrings in a ``run:`` that mean the step handles the publishable tree.
 STAGING_TOKENS = ("deployment", "gh-pages-existing")
+
+#: Exact strings — the concurrency behaviour is the assertion, not an
+#: approximation of it. Pull requests key on ``github.run_id`` so they get a
+#: group per run; everything else collapses onto ``docs-deploy``.
+CONCURRENCY_GROUP = "docs-${{ github.event_name == 'pull_request' && github.run_id || 'deploy' }}"
 
 ALLOW_EMPTY_FLAG = "--allow-empty-site"
 #: The fetch step's probe result reaches the stage step through ``env:``; the
@@ -288,6 +297,43 @@ def test_fetch_step_treats_only_a_missing_branch_as_a_first_deploy__mutation_dro
     step["run"] = str(step["run"]).replace(LS_REMOTE_PROBE, "git ls-remote")
     with pytest.raises(AssertionError):
         _assert_fetch_fails_closed(mutated)
+
+
+# ---------------------------------------------------------------------------
+# (5) deploying runs serialise; pull requests get a group per run
+# ---------------------------------------------------------------------------
+
+
+def _assert_concurrency(wf: dict[str, Any]) -> None:
+    concurrency = wf["concurrency"]
+    assert concurrency["group"] == CONCURRENCY_GROUP, (
+        "pull requests must key on github.run_id so they never queue behind a deploy"
+    )
+    assert concurrency["cancel-in-progress"] is False, (
+        "a deploy that has started must always finish; cancelling it mid-push "
+        "can leave gh-pages half-written"
+    )
+
+
+def test_concurrency_separates_pull_requests_from_deploys(workflow: dict[str, Any]) -> None:
+    _assert_concurrency(workflow)
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        # The old ``"pages"`` group put PR builds in the deploy queue.
+        pytest.param("group", "pages", id="shares-one-group"),
+        pytest.param("cancel-in-progress", True, id="flips-cancel"),
+    ],
+)
+def test_concurrency_separates_pull_requests_from_deploys__mutation_is_refused(
+    key: str, value: Any
+) -> None:
+    mutated = copy.deepcopy(_load_workflow())
+    mutated["concurrency"][key] = value
+    with pytest.raises(AssertionError):
+        _assert_concurrency(mutated)
 
 
 # ---------------------------------------------------------------------------

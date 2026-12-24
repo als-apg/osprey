@@ -1788,6 +1788,10 @@ class TestTheOwnershipSweep:
 # ── the control identity ─────────────────────────────────────────────────────
 
 
+#: The privilege drop, spelled exactly once in the shipped script.
+_EXEC_FORM = re.compile(r'^[ \t]*exec gosu osprey "\$@"$', re.MULTILINE)
+
+
 class TestTheAppStateDirs:
     """``OSPREY_APP_STATE_DIRS`` names a LIST, and every entry gets what a
     single-directory variable gets: the join, the write probe and the prune."""
@@ -1862,6 +1866,11 @@ class TestTheIdentityStepShape:
         call = re.search(r"^\s*apply_control_identity\b(.*)$", text[text.index("main() {") :], re.M)
         assert call is not None
         assert "||" not in call.group(1), call.group(0)
+
+    def test_the_osprey_account_is_kept(self, text: str):
+        """Every by-name step still names ``osprey``: the module keeps that
+        line, so the drop and the probes do not change."""
+        assert _EXEC_FORM.search(text)
 
 
 class TestTheIdentityOnARootStart:
