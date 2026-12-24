@@ -460,7 +460,9 @@ panel keeps the picture and the data.
 Restore setpoints from an entry
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Open the entry in the Logbook panel. Each logged screen in it has two buttons:
+A logged screen keeps its setpoints as they were, so you can return to them
+without typing each value. Open the entry in the Logbook panel. Each logged
+screen in it has two buttons:
 
 - **Reopen screen** opens the screen in the **SCREENS** panel with its recorded
   macros and tab pages. It shows the present values, not the recorded ones.
@@ -482,8 +484,8 @@ after another and stop at the first one that is refused or that the machine does
 not read back as sent. Those already sent are not undone.
 
 If the screen was recorded on another control target, the entry says so and
-offers only **Reopen screen**. A personal draft, or a screen that is no longer
-in the library, has neither button.
+offers only **Reopen screen**. A screen from a personal store, or one that is no
+longer in the library, has neither button.
 
 .. _canopy-queue-plan:
 
