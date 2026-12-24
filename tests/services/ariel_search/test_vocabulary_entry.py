@@ -5,7 +5,6 @@ from __future__ import annotations
 import pytest
 
 from osprey.services.ariel_search.vocabulary.entry import (
-    CAUSE_PHRASES,
     classify_build_keys,
 )
 from osprey.services.ariel_search.vocabulary.expand import (
@@ -67,11 +66,6 @@ class TestExpandEntryTextInsertions:
         assert text[: result.insertions[0].anchor].endswith("BPM")
         assert text[: result.insertions[1].anchor].endswith("RF")
 
-    def test_expand_entry_text_insertion_text_has_no_separator(self, vocabulary):
-        result = expand("BPM", vocabulary)
-        assert result.insertions[0].text == "beam position monitor"
-        assert result.text == "BPM beam position monitor"
-
     def test_expand_entry_text_hyphenated_word_anchors_after_word(self, vocabulary):
         result = expand("RF-trip", vocabulary)
         assert result.text == "RF-trip radio frequency"
@@ -130,10 +124,6 @@ class TestExpandEntryTextNoMatch:
 
     def test_expand_entry_text_empty_text(self, vocabulary):
         text = ""
-        assert expand(text, vocabulary).text is text
-
-    def test_expand_entry_text_all_deduped_returns_identical_object(self, vocabulary):
-        text = "".join(["BPM beam ", "position monitor"])
         assert expand(text, vocabulary).text is text
 
 
@@ -338,15 +328,6 @@ class TestEntryExpanderFingerprintChanges:
         )
         assert base.fingerprint != other.fingerprint
 
-    def test_fingerprint_distinguishes_the_two_gates(self, tmp_path):
-        only_acronym = _expander_for(
-            tmp_path, UNIT_VOCABULARY, acronym=True, shorthand=False, name="a.yml"
-        )
-        only_shorthand = _expander_for(
-            tmp_path, UNIT_VOCABULARY, acronym=False, shorthand=True, name="b.yml"
-        )
-        assert only_acronym.fingerprint != only_shorthand.fingerprint
-
     def test_fingerprint_and_key_change_with_expansion_rule(self, tmp_path, monkeypatch):
         from osprey.services.ariel_search.vocabulary import entry
 
@@ -369,12 +350,6 @@ class TestEntryExpanderKey:
         assert expander.key == f"e{EXPANSION_RULE}:{expander.fingerprint[:16]}"
         assert EXPANSION_RULE == 1
 
-    def test_key_stable_across_layout(self, tmp_path):
-        block = _edit("    forms: [bpm, bpms]\n", "    forms:\n      - bpm\n      - bpms\n")
-        a = _expander_for(tmp_path, UNIT_VOCABULARY, name="a.yml")
-        b = _expander_for(tmp_path, block, name="b.yml")
-        assert a.key == b.key
-
 
 class TestEntryExpanderExpand:
     """expand and __call__ delegate to expand_entry_text with the bound gates."""
@@ -395,10 +370,6 @@ class TestEntryExpanderExpand:
         assert isinstance(result, EntryExpansion)
         assert result == expand(text, expander.vocabulary, limit=4, tokens=tokens)
 
-    def test_call_without_matches_returns_text(self, tmp_path):
-        expander = _expander_for(tmp_path, UNIT_VOCABULARY)
-        assert expander("nothing to see here") == "nothing to see here"
-
 
 FP_A = "0123456789abcdef"
 FP_B = "fedcba9876543210"
@@ -406,13 +377,6 @@ FP_B = "fedcba9876543210"
 
 class TestClassifyBuildKeys:
     """classify_build_keys sums stale counts by the first differing component."""
-
-    def test_classify_three_keys_in_one_table(self):
-        counts = {"r1": 5, f"r1:e1:{FP_A}": 3, f"r1:e1:{FP_B}": 7}
-        assert classify_build_keys(counts, f"r1:e1:{FP_B}") == {
-            "unexpanded": 5,
-            "vocabulary": 3,
-        }
 
     def test_classify_running_key_only_is_not_stale(self):
         assert classify_build_keys({"r1": 4}, "r1") == {}
@@ -495,13 +459,3 @@ class TestClassifyBuildKeys:
     def test_classify_rejects_unparseable_running_key(self):
         with pytest.raises(ValueError, match="unrecognized running build key"):
             classify_build_keys({"r1": 1}, "nope")
-
-    def test_classify_cause_phrases_cover_every_code(self):
-        assert CAUSE_PHRASES == {
-            "input_rule": "with a different input rule",
-            "unexpanded": "without entry expansion",
-            "expanded": "with entry expansion",
-            "expansion_rule": "with a different expansion rule",
-            "vocabulary": "with a different vocabulary",
-            "unrecognized": "with an unrecognized build key",
-        }

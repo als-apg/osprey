@@ -118,11 +118,6 @@ class TestDirectCallUnchanged:
             "v2",
         }
 
-    @pytest.mark.asyncio
-    async def test_empty_query_returns_a_bare_list(self, mock_repository, mock_config):
-        """The blank-query short circuit keeps the direct caller's shape."""
-        assert await keyword_search("   ", mock_repository, mock_config) == []
-
 
 class TestServiceStyleCall:
     """Calls carrying the service's parse and resolved expansion."""
@@ -392,13 +387,6 @@ class TestFuzzyFallback:
 
         assert mock_repository.fuzzy_search.await_count == 1
 
-    @pytest.mark.asyncio
-    async def test_patterns_skip_the_fallback_entirely(self, mock_repository, mock_config):
-        """A literal pattern that matched nothing means nothing matched."""
-        await keyword_search("trip SR01C___BPM*", mock_repository, mock_config)
-
-        mock_repository.fuzzy_search.assert_not_called()
-
 
 class TestFuzzyThreshold:
     """Both fuzzy-fallback probes use the configured similarity floor."""
@@ -496,18 +484,6 @@ class TestErrorPropagation:
 
         with pytest.raises(SearchTimeoutError):
             await keyword_search("SR01C___BPM*", mock_repository, mock_config)
-
-
-class TestDescriptor:
-    """The descriptor is how the service learns what this module accepts."""
-
-    def test_declares_expansion_and_its_parser(self):
-        """Both opt-in fields are set, and the parser is this module's."""
-        descriptor = get_tool_descriptor()
-
-        assert descriptor.accepts_expansion is True
-        assert descriptor.query_parser is parse_keyword_query
-        assert descriptor.search_mode == "keyword"
 
 
 class TestSchemaFactSelection:

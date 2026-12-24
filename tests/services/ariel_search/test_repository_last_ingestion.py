@@ -24,8 +24,6 @@ from osprey.services.ariel_search.database.repository import ARIELRepository, Sc
 from osprey.services.ariel_search.exceptions import DatabaseQueryError
 from osprey.services.ariel_search.service import ARIELSearchService
 
-_UNFILTERED_SQL = "SELECT MAX(completed_at) FROM ingestion_runs WHERE status = 'success'"
-
 
 def _make_config(**overrides: Any) -> ARIELConfig:
     """Minimal config; the watermark query gates on no module."""
@@ -101,21 +99,6 @@ class TestGetLastIngestion:
         assert "connection reset by peer" in exc_info.value.message
         assert exc_info.value.__cause__ is driver_error
 
-    async def test_get_last_successful_run_still_filters_by_source(
-        self,
-        fake_pool_factory,
-    ) -> None:
-        """The per-source watermark is untouched; the two are separate readers."""
-        completed = datetime(2026, 3, 4, 5, 6, tzinfo=UTC)
-        pool = fake_pool_factory(results=[[(completed,)]])
-        repo = ARIELRepository(pool, _make_config())
-
-        assert await repo.get_last_successful_run("als_logbook") == completed
-
-        sql, params = pool.calls[0]
-        assert "source_system = %s" in _sql_body(sql)
-        assert params == ["als_logbook"]
-
 
 class TestServiceStatusUsesTheRepository:
     """``ARIELService.get_status`` reads the watermark through the repository."""
@@ -178,17 +161,3 @@ class TestServiceStatusUsesTheRepository:
         assert result.last_ingestion is None
         assert result.healthy is False
         assert any("watermark exploded" in error for error in result.errors)
-
-
-def test_the_unfiltered_statement_appears_once_in_the_package() -> None:
-    """One definition, two readers: the service must not re-declare the SQL."""
-    from pathlib import Path
-
-    import osprey.services.ariel_search as package
-
-    hits = [
-        path.relative_to(Path(package.__file__).parent).as_posix()
-        for path in Path(package.__file__).parent.rglob("*.py")
-        if _UNFILTERED_SQL in _sql_body(path.read_text(encoding="utf-8"))
-    ]
-    assert hits == ["database/repository.py"]

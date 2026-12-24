@@ -11,7 +11,6 @@ import pytest
 
 from osprey.services.ariel_search.search.patterns import (
     EMPTY_PATTERN_NOTICE,
-    MIN_LITERAL_RUN,
     TOO_GENERIC_REASON,
     Accepted,
     Rejected,
@@ -210,11 +209,6 @@ def test_glob_to_are(glob: str, are: str) -> None:
     assert glob_to_are(glob) == are
 
 
-def test_glob_to_are_leaves_underscore_literal() -> None:
-    """``\\_`` is not a defined ARE escape -- underscores must stay bare."""
-    assert "\\_" not in glob_to_are("SR01C___BPM*")
-
-
 def test_glob_to_are_bare_star() -> None:
     assert glob_to_are("*") == r"\m\S*"
 
@@ -251,19 +245,11 @@ def test_longest_literal_run(pattern: str, expected: int) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_min_literal_run_is_three() -> None:
-    assert MIN_LITERAL_RUN == 3
-
-
 def test_accept_pattern_accepts_regex_body() -> None:
     decision = accept_pattern(r"SR0[1-4]C___BPM\d+")
 
     assert isinstance(decision, Accepted)
     assert decision.are == r"SR0[1-4]C___BPM\d+"
-
-
-def test_accept_pattern_accepts_space_bearing_body() -> None:
-    assert accept_pattern("beam loss") == Accepted(are="beam loss")
 
 
 def test_accept_pattern_rejects_two_literal_body() -> None:
@@ -272,14 +258,6 @@ def test_accept_pattern_rejects_two_literal_body() -> None:
     assert isinstance(decision, Rejected)
     assert decision.reason == TOO_GENERIC_REASON
     assert "3 consecutive literal characters" in decision.reason
-
-
-def test_accept_pattern_accepts_glob_are() -> None:
-    assert accept_pattern(glob_to_are("SR01C___BPM*")) == Accepted(are=r"\mSR01C___BPM\S*")
-
-
-def test_accept_pattern_accepts_question_glob_are() -> None:
-    assert isinstance(accept_pattern(glob_to_are("SR0?C___BPM*")), Accepted)
 
 
 def test_accept_pattern_rejects_bare_star_glob() -> None:

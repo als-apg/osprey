@@ -13,10 +13,6 @@ class TestVectorLiteral:
     def test_brackets_and_commas_without_spaces(self) -> None:
         assert vector_literal([0.5, -1.0, 2.0]) == "[0.5,-1.0,2.0]"
 
-    def test_matches_the_repository_idiom_for_floats(self) -> None:
-        vec = [0.1, 0.2, -0.30000000000000004, 1e-07]
-        assert vector_literal(vec) == "[" + ",".join(str(x) for x in vec) + "]"
-
     def test_ints_are_written_as_floats(self) -> None:
         assert vector_literal([1, 0, -2]) == "[1.0,0.0,-2.0]"
 

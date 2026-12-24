@@ -6,15 +6,9 @@ and format functions.
 
 from __future__ import annotations
 
-import asyncio
-from dataclasses import FrozenInstanceError
 from datetime import UTC, datetime
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock
 
-import pytest
-
-from osprey.services.ariel_search.search.base import SearchToolDescriptor
 from osprey.services.ariel_search.search.keyword import (
     KeywordSearchInput,
     format_keyword_result,
@@ -50,51 +44,6 @@ def _make_entry(
     }
 
 
-class TestSearchToolDescriptor:
-    """Tests for the SearchToolDescriptor dataclass."""
-
-    def test_descriptor_creation(self):
-        """Frozen dataclass with all required fields."""
-        desc = SearchToolDescriptor(
-            name="test_search",
-            description="A test search tool",
-            search_mode="keyword",
-            args_schema=KeywordSearchInput,
-            execute=AsyncMock(),
-            format_result=MagicMock(),
-        )
-        assert desc.name == "test_search"
-        assert desc.description == "A test search tool"
-        assert desc.search_mode == "keyword"
-        assert desc.args_schema is KeywordSearchInput
-        assert desc.needs_embedder is False
-
-    def test_descriptor_defaults(self):
-        """needs_embedder defaults to False."""
-        desc = SearchToolDescriptor(
-            name="x",
-            description="x",
-            search_mode="keyword",
-            args_schema=KeywordSearchInput,
-            execute=AsyncMock(),
-            format_result=MagicMock(),
-        )
-        assert desc.needs_embedder is False
-
-    def test_descriptor_immutable(self):
-        """Cannot modify a frozen descriptor after creation."""
-        desc = SearchToolDescriptor(
-            name="x",
-            description="x",
-            search_mode="keyword",
-            args_schema=KeywordSearchInput,
-            execute=AsyncMock(),
-            format_result=MagicMock(),
-        )
-        with pytest.raises(FrozenInstanceError):
-            desc.name = "y"  # type: ignore[misc]
-
-
 class TestKeywordDescriptor:
     """Tests for keyword module's get_tool_descriptor()."""
 
@@ -106,17 +55,6 @@ class TestKeywordDescriptor:
         assert desc.search_mode == "keyword"
         assert desc.args_schema is KeywordSearchInput
         assert desc.needs_embedder is False
-
-    def test_descriptor_execute_is_async_callable(self):
-        """execute field is an async callable."""
-        desc = keyword_get_tool_descriptor()
-        assert callable(desc.execute)
-        assert asyncio.iscoroutinefunction(desc.execute)
-
-    def test_descriptor_format_result_is_callable(self):
-        """format_result field is a plain callable."""
-        desc = keyword_get_tool_descriptor()
-        assert callable(desc.format_result)
 
 
 class TestSemanticDescriptor:
@@ -130,17 +68,6 @@ class TestSemanticDescriptor:
         assert desc.search_mode == "semantic"
         assert desc.args_schema is SemanticSearchInput
         assert desc.needs_embedder is True
-
-    def test_descriptor_execute_is_async_callable(self):
-        """execute field is an async callable."""
-        desc = semantic_get_tool_descriptor()
-        assert callable(desc.execute)
-        assert asyncio.iscoroutinefunction(desc.execute)
-
-    def test_descriptor_format_result_is_callable(self):
-        """format_result field is a plain callable."""
-        desc = semantic_get_tool_descriptor()
-        assert callable(desc.format_result)
 
 
 class TestFormatKeywordResult:

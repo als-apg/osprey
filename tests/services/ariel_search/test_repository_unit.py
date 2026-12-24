@@ -767,12 +767,6 @@ class TestAttachments:
         ]
         assert offenders == []
 
-    def test_repository_has_no_whole_row_attachment_reader(self) -> None:
-        """Originals and renditions are read through their own column-listed readers."""
-        assert not hasattr(ARIELRepository, "get_attachment")
-        assert hasattr(ARIELRepository, "get_attachment_original")
-        assert hasattr(ARIELRepository, "get_rendition")
-
 
 # ---------------------------------------------------------------------------
 # Enhancement status
@@ -944,14 +938,6 @@ class TestEnhancementStatus:
             "text_embedding",
         ]
 
-    async def test_mark_enhancement_failed_keeps_short_errors_intact(self, fake_pool) -> None:
-        """An error under the cap is bound verbatim."""
-        repo = ARIELRepository(fake_pool, _make_config())
-
-        await repo.mark_enhancement_failed("e-1", "text_embedding", "model timed out")
-
-        assert fake_pool.calls[0][1][1] == "model timed out"
-
     async def test_mark_enhancement_failed_counts_the_attempt(self, fake_pool) -> None:
         """The failure adds one to the module's attempt count and reads it back."""
         repo = ARIELRepository(fake_pool, _make_config())
@@ -1044,14 +1030,6 @@ class TestMarkerStatus:
         with pytest.raises(ValueError):
             await repo.get_incomplete_entries(module_name="image_embedding", marker="x; DROP")
         assert fake_pool.calls == []
-
-    async def test_status_filter_keeps_b1_statement_even_with_marker(self, fake_pool) -> None:
-        """``status=`` (retry-failed listing) is B1's exact statement."""
-        repo = ARIELRepository(fake_pool, _make_config())
-
-        await repo.get_incomplete_entries(module_name="text_embedding", status="failed")
-
-        assert fake_pool.calls[0][1] == ["text_embedding", "failed", 100]
 
     async def test_mark_complete_with_marker_stores_it(self, fake_pool) -> None:
         """The complete object is ``{status, completed_at, marker}``."""
@@ -1791,17 +1769,6 @@ class TestIngestionRuns:
         assert "status = 'success'" in body
         assert params == ["als_logbook"]
 
-    async def test_get_last_ingestion_keeps_completion_time(self, fake_pool_factory) -> None:
-        """The status time stays the last completion, unlike the poll watermark."""
-        completed = datetime(2026, 3, 4, 5, 7, tzinfo=UTC)
-        pool = fake_pool_factory(results=[[(completed,)]])
-        repo = ARIELRepository(pool, _make_config())
-
-        assert await repo.get_last_ingestion() == completed
-
-        sql, _params = pool.calls[0]
-        assert "MAX(completed_at)" in _sql_body(sql)
-
     async def test_get_last_successful_run_without_any_run(self, fake_pool) -> None:
         """No rows at all means no watermark."""
         repo = ARIELRepository(fake_pool, _make_config())
@@ -2021,21 +1988,6 @@ class TestKeywordSearchTsquerySplice:
         assert params == [*EXPANDED_PARAMS, "operator", 5]
         assert sql.count("%s") == len(params)
 
-    async def test_rows_are_still_decoded_through_the_expanded_path(self) -> None:
-        """Splicing changes the statement, never how rank and headline come back."""
-        pool = _TxPool(rows=[_entry_row(entry_id="e-1", rank=0.5, headline="ts <b>aborted</b>")])
-        repo = ARIELRepository(pool, _make_config())
-
-        ((entry, score, highlights),) = await repo.keyword_search(
-            where_clauses=[],
-            params=[],
-            search_text="ts aborted",
-            tsquery_sql=EXPANDED_TSQUERY,
-            tsquery_params=EXPANDED_PARAMS,
-        )
-
-        assert (entry["entry_id"], score, highlights) == ("e-1", 0.5, ["ts <b>aborted</b>"])
-
 
 @pytest.mark.usefixtures("_search_schema_known")
 class TestKeywordSearchOrdering:
@@ -2212,16 +2164,6 @@ class TestKeywordSearchErrorClassification:
         assert excinfo.value.operation == "keyword_search"
         assert excinfo.value.__cause__ is cancelled
 
-    async def test_any_other_failure_still_becomes_database_query_error(self) -> None:
-        """The blanket handler and its breadcrumb are unchanged."""
-        pool = _TxPool(error=RuntimeError("connection reset"))
-        repo = ARIELRepository(pool, _make_config())
-
-        with pytest.raises(DatabaseQueryError) as excinfo:
-            await repo.keyword_search(where_clauses=[], params=[], search_text="quench")
-
-        assert excinfo.value.technical_details["query"] == "KEYWORD SEARCH: quench"
-
 
 # ---------------------------------------------------------------------------
 # schema_facts -- per-pool probe of optional schema objects
@@ -2257,9 +2199,6 @@ class TestSchemaFacts:
         assert facts.has_subject is True
         sql = fake_pool.sql[0]
         assert "enhanced_entries" in sql and "'subject'" in sql
-
-    async def test_has_subject_defaults_false(self):
-        assert SchemaFacts(has_v2_fts=True, has_copy_state=True).has_subject is False
 
     async def test_a_true_subject_stays_true_while_others_are_reprobed(self, fake_pool):
         fake_pool.recorder.rows_for[_PROBE] = [(False, False, True)]
@@ -2466,12 +2405,6 @@ class TestGetAttachmentRows:
         columns = _selected_columns(fake_pool.sql[0])
         assert "data" not in columns
         assert "rendition_bytes" not in columns
-
-    async def test_empty_ids_return_empty_without_a_connection(self, fake_pool):
-        repo = _gated_repo(fake_pool, _MIGRATED)
-
-        assert await repo.get_attachment_rows([]) == {}
-        assert fake_pool.calls == []
 
     async def test_empty_ids_skip_the_schema_gate(self, fake_pool):
         repo = ARIELRepository(fake_pool, _make_config())

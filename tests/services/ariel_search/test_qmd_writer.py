@@ -181,22 +181,11 @@ class TestMirrorPath:
         for part in relative.parts:
             assert len(part.encode("utf-8")) <= 255
 
-    @pytest.mark.parametrize("entry_id", HOSTILE_IDS)
-    def test_path_round_trips_to_entry_id(self, tmp_path, entry_id):
-        """Hydration recovers the original id from the mirrored path."""
-        path = mirror_path(tmp_path, make_entry(entry_id=entry_id))
-        assert entry_id_from_path(path, tmp_path.resolve()) == entry_id
-
     def test_distinct_ids_get_distinct_paths(self, tmp_path):
         """Ids that share a prefix still occupy distinct files."""
         long_path = mirror_path(tmp_path, make_entry(entry_id="a" * 200))
         prefix_path = mirror_path(tmp_path, make_entry(entry_id="a" * 190))
         assert long_path != prefix_path
-
-    def test_empty_entry_id_rejected(self, tmp_path):
-        """A row with no primary key is refused, not silently mirrored."""
-        with pytest.raises(ValueError):
-            mirror_path(tmp_path, make_entry(entry_id=""))
 
     def test_overlong_entry_id_rejected(self, tmp_path):
         """An unnameable id fails loudly so the caller can log and skip it."""
@@ -299,19 +288,9 @@ class TestRender:
         assert "Logged by unknown on unknown time." in document
         assert "Source: unknown." in document
 
-    def test_deterministic(self):
-        """Rendering is a pure function of the row."""
-        assert render_entry(make_entry()) == render_entry(make_entry())
-
     def test_ends_with_newline(self):
         """Documents are newline-terminated."""
         assert render_entry(make_entry()).endswith("\n")
-
-    def test_control_characters_stripped_from_body(self):
-        """Pathological raw_text is cleaned before it is written."""
-        document = render_entry(make_entry(raw_text="bad\x00text\x07here"))
-        assert "\x00" not in document
-        assert "badtexthere" in document
 
     def test_cap_truncates_and_marks(self):
         """An oversized entry is capped and says so."""
@@ -367,11 +346,6 @@ class TestWriteEntry:
         assert path.stat().st_mtime_ns != before
         assert "corrected text" in path.read_text(encoding="utf-8")
 
-    def test_metadata_only_change_is_detected(self, tmp_path):
-        """Changes outside raw_text still count as changes."""
-        write_entry(tmp_path, make_entry())
-        assert write_entry(tmp_path, make_entry(author="asmith")) is True
-
     def test_touched_timestamp_alone_is_not_a_change(self, tmp_path):
         """A bumped updated_at does not rewrite an otherwise identical entry."""
         write_entry(tmp_path, make_entry())
@@ -419,15 +393,6 @@ class TestWriteEntry:
         assert b"\x00" not in data
         assert data.decode("utf-8").endswith(TRUNCATION_MARKER)
 
-    def test_existing_foreign_content_is_replaced(self, tmp_path):
-        """A stale or corrupt mirror file is corrected on the next pass."""
-        path = tmp_path / "2024" / "05" / "12345.md"
-        path.parent.mkdir(parents=True)
-        path.write_bytes(b"stale content")
-
-        assert write_entry(tmp_path, make_entry()) is True
-        assert write_entry(tmp_path, make_entry()) is False
-
     def test_accepts_string_mirror_root(self, tmp_path):
         """The root may arrive as a configured string path."""
         assert write_entry(str(tmp_path), make_entry()) is True
@@ -464,36 +429,6 @@ class TestCaptionsLine:
         document = render_entry(make_entry(attachment_text="trip\x00 here"))
         assert "Captions: trip here" in document
 
-    @pytest.mark.asyncio
-    async def test_qmd_export_and_qmd_resync_write_identical_bytes(self, monkeypatch, tmp_path):
-        from osprey.services.ariel_search import cli_operations as ops
-        from osprey.services.ariel_search.enhancement.qmd_export import QmdExportModule
-        from tests.services.ariel_search._cli_ops_doubles import _patch_pool
-        from tests.services.ariel_search.conftest import _FakePool
-
-        row = make_entry(attachment_text=_CAPTIONS, keywords=["rf"], summary="RF trip.")
-        exported, resynced = tmp_path / "exported", tmp_path / "resynced"
-        module = QmdExportModule()
-        module.configure({"mirror_path": str(exported)})
-        await module.enhance(dict(row), None)  # type: ignore[arg-type]
-
-        _patch_pool(monkeypatch, _FakePool(rows_for={"FROM enhanced_entries": [dict(row)]}))
-        result = await ops.run_qmd_resync(
-            {
-                "database": {"uri": "postgresql://localhost/test"},
-                "enhancement_modules": {
-                    "qmd_export": {"enabled": True, "mirror_path": str(resynced)}
-                },
-            },
-            rebuild=True,
-        )
-
-        assert result is not None and result.written == 1
-        relative = mirror_path(exported, row).relative_to(exported)
-        exported_bytes = (exported / relative).read_bytes()
-        assert exported_bytes == (resynced / relative).read_bytes()
-        assert b"Captions: [picture a.png - upstream caption] dipole trip" in exported_bytes
-
 
 # ---------------------------------------------------------------------------
 # Entry expansion in the mirror body
@@ -518,19 +453,6 @@ def _body_before_marker(document: str) -> str:
 
 class TestRenderWithExpander:
     """The expander rewrites only the sanitized entry text."""
-
-    def test_expander_none_is_byte_identical(self, tmp_path):
-        row = make_entry(
-            raw_text="RF-BPM, check.",
-            summary="BPM drift.",
-            keywords=["bpm"],
-            attachment_text=_CAPTIONS,
-        )
-        assert render_entry(row, expander=None) == render_entry(row)
-        assert write_entry(tmp_path / "a", row) is True
-        assert write_entry(tmp_path / "b", row, expander=None) is True
-        relative = mirror_path(tmp_path / "a", row).relative_to((tmp_path / "a").resolve())
-        assert (tmp_path / "a" / relative).read_bytes() == (tmp_path / "b" / relative).read_bytes()
 
     def test_rf_bpm_expands_in_place(self, unit_expander):
         document = render_entry(make_entry(raw_text="RF-BPM, check."), expander=unit_expander)

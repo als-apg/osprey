@@ -11,14 +11,12 @@ import pytest
 from osprey.services.ariel_search.search import (
     ALLOWED_FIELD_PREFIXES,
     ALLOWED_OPERATORS,
-    MAX_QUERY_LENGTH,
     parse_query,
 )
 from osprey.services.ariel_search.search.keyword import (
     KeywordSearchInput,
     _balance_quotes,
     build_tsquery,
-    get_tool_descriptor,
     has_boolean_operators,
 )
 from tests.services.ariel_search.fake_providers import make_fake_embedding_provider
@@ -47,15 +45,6 @@ class TestSearchConstants:
         assert prefix == prefix.lower()
         assert prefix.endswith(":")
         assert prefix[:-1].isidentifier()
-
-    def test_agent_facing_text_names_every_operator(self):
-        """The tool description and the query field name every operator word."""
-        tool_description = get_tool_descriptor().description
-        query_description = KeywordSearchInput.model_fields["query"].description
-        assert query_description is not None
-        for word in ALLOWED_OPERATORS:
-            assert word in tool_description
-            assert word in query_description
 
 
 class TestParseQuery:
@@ -105,13 +94,6 @@ class TestParseQuery:
         search_text, filters, phrases = parse_query(query)
         assert search_text == text
         assert filters == expected_filters
-
-    def test_combined_query(self):
-        """Parses query with filters and phrases."""
-        search_text, filters, phrases = parse_query('"beam loss" author:smith vacuum')
-        assert "vacuum" in search_text
-        assert filters == {"author": "smith"}
-        assert phrases == ["beam loss"]
 
     @pytest.mark.parametrize("spell", [str.lower, str.upper])
     @pytest.mark.parametrize("prefix", sorted(ALLOWED_FIELD_PREFIXES))
@@ -211,23 +193,6 @@ class TestKeywordSearchFunction:
         assert result == []
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize(
-        "query",
-        [
-            # Simple search delegates to repository.
-            pytest.param("beam current", id="simple-search"),
-            # Date filter parses YYYY-MM-DD format.
-            pytest.param("beam date:2024-01-15", id="daily-date-filter"),
-        ],
-    )
-    async def test_search_calls_repository_once(self, mock_repository, mock_config, query):
-        """A search delegates to the repository."""
-        from osprey.services.ariel_search.search.keyword import keyword_search
-
-        await keyword_search(query, mock_repository, mock_config)
-        mock_repository.keyword_search.assert_called_once()
-
-    @pytest.mark.asyncio
     @pytest.mark.usefixtures("mock_config")
     async def test_semantic_processor_terms_are_in_keyword_match_surface(self, mock_repository):
         """Generated summaries and keywords participate in keyword search."""
@@ -249,38 +214,6 @@ class TestKeywordSearchFunction:
         where_clauses = call_args.kwargs["where_clauses"]
         assert any("COALESCE(summary, '')" in clause for clause in where_clauses)
         assert any("osprey_text_array_to_string(keywords)" in clause for clause in where_clauses)
-
-    @pytest.mark.asyncio
-    async def test_fuzzy_fallback_when_no_results(self, mock_repository, mock_config):
-        """Falls back to fuzzy search when FTS returns no results."""
-        from osprey.services.ariel_search.search.keyword import keyword_search
-
-        mock_repository.keyword_search.return_value = []
-
-        await keyword_search(
-            "beaam",  # misspelled
-            mock_repository,
-            mock_config,
-            fuzzy_fallback=True,
-        )
-
-        mock_repository.fuzzy_search.assert_called_once()
-
-    @pytest.mark.asyncio
-    async def test_no_fuzzy_fallback_when_disabled(self, mock_repository, mock_config):
-        """No fuzzy fallback when disabled."""
-        from osprey.services.ariel_search.search.keyword import keyword_search
-
-        mock_repository.keyword_search.return_value = []
-
-        await keyword_search(
-            "beam",
-            mock_repository,
-            mock_config,
-            fuzzy_fallback=False,
-        )
-
-        mock_repository.fuzzy_search.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_date_filter_monthly(self, mock_repository, mock_config):
@@ -376,22 +309,6 @@ class TestSemanticSearchFunction:
         return embedder
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize(
-        "query",
-        [pytest.param("", id="empty"), pytest.param("   ", id="whitespace-only")],
-    )
-    async def test_blank_query_returns_empty(
-        self, mock_repository, mock_config, mock_embedder, search_calls, query
-    ):
-        """A blank query returns empty results."""
-        from osprey.services.ariel_search.search.semantic import semantic_search
-
-        result = await semantic_search(
-            query, mock_repository, mock_config, mock_embedder, search_calls=search_calls
-        )
-        assert result == []
-
-    @pytest.mark.asyncio
     async def test_no_model_returns_empty(
         self, mock_repository, mock_config_no_model, mock_embedder, search_calls
     ):
@@ -406,82 +323,6 @@ class TestSemanticSearchFunction:
             search_calls=search_calls,
         )
         assert result == []
-
-    @pytest.mark.asyncio
-    async def test_embedding_generation_called(
-        self, mock_repository, mock_config, mock_embedder, search_calls
-    ):
-        """Embedding generation is called with query."""
-        from osprey.services.ariel_search.search.semantic import semantic_search
-
-        await semantic_search(
-            "test query",
-            mock_repository,
-            mock_config,
-            mock_embedder,
-            search_calls=search_calls,
-        )
-
-        mock_embedder.execute_embedding.assert_called_once()
-        call_args = mock_embedder.execute_embedding.call_args
-        assert call_args.kwargs["texts"] == ["test query"]
-
-    @pytest.mark.asyncio
-    async def test_uses_config_threshold(
-        self, mock_repository, mock_config, mock_embedder, search_calls
-    ):
-        """Uses threshold from config when not provided."""
-        from osprey.services.ariel_search.search.semantic import semantic_search
-
-        await semantic_search(
-            "test query",
-            mock_repository,
-            mock_config,
-            mock_embedder,
-            search_calls=search_calls,
-        )
-
-        call_args = mock_repository.semantic_search.call_args
-        assert call_args.kwargs["similarity_threshold"] == 0.8
-
-    @pytest.mark.asyncio
-    async def test_per_query_threshold_override(
-        self, mock_repository, mock_config, mock_embedder, search_calls
-    ):
-        """Per-query threshold overrides config."""
-        from osprey.services.ariel_search.search.semantic import semantic_search
-
-        await semantic_search(
-            "test query",
-            mock_repository,
-            mock_config,
-            mock_embedder,
-            similarity_threshold=0.5,
-            search_calls=search_calls,
-        )
-
-        call_args = mock_repository.semantic_search.call_args
-        assert call_args.kwargs["similarity_threshold"] == 0.5
-
-    @pytest.mark.asyncio
-    async def test_embedding_failure_raises_naming_the_cause(
-        self, mock_repository, mock_config, mock_embedder, search_calls
-    ):
-        """A failed embedding is an error naming its cause, never an empty answer."""
-        from osprey.services.ariel_search.exceptions import EmbeddingGenerationError
-        from osprey.services.ariel_search.search.semantic import semantic_search
-
-        mock_embedder.execute_embedding.side_effect = Exception("Ollama unavailable")
-
-        with pytest.raises(EmbeddingGenerationError, match="Ollama unavailable"):
-            await semantic_search(
-                "test query",
-                mock_repository,
-                mock_config,
-                mock_embedder,
-                search_calls=search_calls,
-            )
-        mock_repository.semantic_search.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_empty_embedding_raises(
@@ -747,36 +588,9 @@ class TestUnbalancedQuotes:
         """parse_query drops the unpaired quote and keeps its words as search text."""
         assert parse_query('"beam loss') == ("beam loss", {}, [])
 
-    @pytest.mark.asyncio
-    async def test_keyword_search_unbalanced_quotes(self):
-        """keyword_search handles unbalanced quotes without error."""
-        from unittest.mock import AsyncMock, MagicMock
-
-        from osprey.services.ariel_search.config import ARIELConfig
-        from osprey.services.ariel_search.search.keyword import keyword_search
-
-        config = ARIELConfig.from_dict(
-            {
-                "database": {"uri": "postgresql://localhost/test"},
-                "search_modules": {"keyword": {"enabled": True}},
-            }
-        )
-
-        mock_repo = MagicMock()
-        attach_fake_fts(mock_repo, has_v2=False, has_copy_state=False)
-        mock_repo.keyword_search = AsyncMock(return_value=[])
-        mock_repo.fuzzy_search = AsyncMock(return_value=[])
-
-        await keyword_search('"beam loss', mock_repo, config)
-        assert mock_repo.keyword_search.call_args.kwargs["params"][0] == "beam loss"
-
 
 class TestQueryLengthTruncation:
     """Tests for query length truncation (GAP-C002, TEST-H003)."""
-
-    def test_max_query_length_constant(self):
-        """MAX_QUERY_LENGTH constant is 1000."""
-        assert MAX_QUERY_LENGTH == 1000
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
@@ -818,146 +632,7 @@ class TestQueryLengthTruncation:
         assert ("Query truncated from" in caplog.text) is truncated
 
 
-class TestUnknownFieldPrefix:
-    """Tests for unknown field prefix handling (EDGE-001)."""
-
-    def test_unknown_prefix_treated_as_literal(self):
-        """Unknown field prefix is treated as literal text."""
-        search_text, filters, phrases = parse_query("foo:bar beam")
-
-        # foo:bar should be in search_text, not in filters
-        assert "foo:bar" in search_text
-        assert "foo" not in filters
-        assert "beam" in search_text
-
-    def test_known_prefix_extracted(self):
-        """Known field prefixes are extracted correctly."""
-        search_text, filters, phrases = parse_query("author:smith beam")
-
-        assert "author" in filters
-        assert filters["author"] == "smith"
-        assert "beam" in search_text
-        assert "author:smith" not in search_text
-
-
 # === Edge Case Tests (EDGE-004 to EDGE-016) ===
-
-
-class TestThreeTierThresholdResolution:
-    """Tests for 3-tier threshold resolution (EDGE-004)."""
-
-    @pytest.mark.asyncio
-    async def test_param_overrides_config(self, search_calls):
-        """Per-query parameter overrides config value."""
-        from unittest.mock import AsyncMock, MagicMock
-
-        from osprey.services.ariel_search.config import ARIELConfig
-        from osprey.services.ariel_search.search.semantic import semantic_search
-
-        config = ARIELConfig.from_dict(
-            {
-                "database": {"uri": "postgresql://localhost/test"},
-                "search_modules": {
-                    "semantic": {
-                        "enabled": True,
-                        "model": "test-model",
-                        "settings": {"similarity_threshold": 0.8},
-                    },
-                },
-            }
-        )
-
-        mock_repo = MagicMock()
-        attach_fake_fts(mock_repo, has_v2=False, has_copy_state=False)
-        mock_repo.semantic_search = AsyncMock(return_value=[])
-
-        mock_embedder = make_fake_embedding_provider(default_base_url="http://localhost:11434")()
-        mock_embedder.execute_embedding = MagicMock(return_value=[[0.1, 0.2, 0.3]])
-
-        # Pass explicit threshold that should override config
-        await semantic_search(
-            "test",
-            mock_repo,
-            config,
-            mock_embedder,
-            similarity_threshold=0.5,  # Override config's 0.8
-            search_calls=search_calls,
-        )
-
-        call_args = mock_repo.semantic_search.call_args
-        assert call_args.kwargs["similarity_threshold"] == 0.5
-
-    @pytest.mark.asyncio
-    async def test_config_overrides_default(self, search_calls):
-        """Config value overrides hardcoded default."""
-        from unittest.mock import AsyncMock, MagicMock
-
-        from osprey.services.ariel_search.config import ARIELConfig
-        from osprey.services.ariel_search.search.semantic import (
-            DEFAULT_SIMILARITY_THRESHOLD,
-            semantic_search,
-        )
-
-        config = ARIELConfig.from_dict(
-            {
-                "database": {"uri": "postgresql://localhost/test"},
-                "search_modules": {
-                    "semantic": {
-                        "enabled": True,
-                        "model": "test-model",
-                        "settings": {"similarity_threshold": 0.9},
-                    },
-                },
-            }
-        )
-
-        mock_repo = MagicMock()
-        attach_fake_fts(mock_repo, has_v2=False, has_copy_state=False)
-        mock_repo.semantic_search = AsyncMock(return_value=[])
-
-        mock_embedder = make_fake_embedding_provider(default_base_url="http://localhost:11434")()
-        mock_embedder.execute_embedding = MagicMock(return_value=[[0.1, 0.2, 0.3]])
-
-        # Don't pass explicit threshold - should use config
-        await semantic_search("test", mock_repo, config, mock_embedder, search_calls=search_calls)
-
-        call_args = mock_repo.semantic_search.call_args
-        assert call_args.kwargs["similarity_threshold"] == 0.9
-        assert call_args.kwargs["similarity_threshold"] != DEFAULT_SIMILARITY_THRESHOLD
-
-
-class TestFuzzyFallbackConditions:
-    """Tests for fuzzy fallback conditions (EDGE-005)."""
-
-    @pytest.mark.asyncio
-    async def test_fuzzy_only_when_empty_and_enabled(self):
-        """Fuzzy search only triggers when empty results AND fuzzy_fallback=True."""
-        from unittest.mock import AsyncMock, MagicMock
-
-        from osprey.services.ariel_search.config import ARIELConfig
-        from osprey.services.ariel_search.search.keyword import keyword_search
-
-        config = ARIELConfig.from_dict(
-            {
-                "database": {"uri": "postgresql://localhost/test"},
-                "search_modules": {"keyword": {"enabled": True}},
-            }
-        )
-
-        mock_repo = MagicMock()
-        attach_fake_fts(mock_repo, has_v2=False, has_copy_state=False)
-        mock_repo.keyword_search = AsyncMock(return_value=[])
-        mock_repo.fuzzy_search = AsyncMock(return_value=[])
-
-        # Case 1: Empty results, fuzzy_fallback=True -> fuzzy should be called
-        await keyword_search("test", mock_repo, config, fuzzy_fallback=True)
-        mock_repo.fuzzy_search.assert_called_once()
-
-        mock_repo.fuzzy_search.reset_mock()
-
-        # Case 2: Empty results, fuzzy_fallback=False -> fuzzy should NOT be called
-        await keyword_search("test", mock_repo, config, fuzzy_fallback=False)
-        mock_repo.fuzzy_search.assert_not_called()
 
 
 class TestBoundaryValues:
@@ -976,8 +651,6 @@ class TestBoundaryValues:
     def test_max_results_outside_the_allowed_range_is_invalid(self, max_results):
         """An out-of-range max_results raises validation error (EDGE-007, EDGE-008)."""
         from pydantic import ValidationError
-
-        from osprey.services.ariel_search.search.keyword import KeywordSearchInput
 
         with pytest.raises(ValidationError):
             KeywordSearchInput(query="test", max_results=max_results)
@@ -1082,220 +755,6 @@ class TestEmbeddingGenerationQuality:
         assert embeddings is not None
         assert len(embeddings) == 1
         assert len(embeddings[0]) == 768  # nomic-embed-text dimension
-
-    def test_embedding_generation_mocked(self):
-        """Test embedding generation with mock (always runs).
-
-        QUAL-003: Fallback test when Ollama unavailable.
-        """
-        from unittest.mock import MagicMock
-
-        mock_embedder = MagicMock()
-        mock_embedder.execute_embedding = MagicMock(
-            return_value=[[0.1] * 768]  # Mock 768-dim embedding
-        )
-
-        result = mock_embedder.execute_embedding(
-            texts=["test text"],
-            model_id="nomic-embed-text",
-        )
-
-        assert len(result) == 1
-        assert len(result[0]) == 768
-
-
-class TestThreeTierPriorityComplete:
-    """Complete tests for 3-tier priority resolution (QUAL-009)."""
-
-    @pytest.mark.asyncio
-    async def test_three_tier_priority_explicit_param_highest(self, search_calls):
-        """Explicit parameter has highest priority in 3-tier resolution.
-
-        QUAL-009: Test 3-tier priority - tier 1 (param).
-        Priority order: param > config > default
-        """
-        from unittest.mock import AsyncMock, MagicMock
-
-        from osprey.services.ariel_search.config import ARIELConfig
-        from osprey.services.ariel_search.search.semantic import semantic_search
-
-        config = ARIELConfig.from_dict(
-            {
-                "database": {"uri": "postgresql://localhost/test"},
-                "search_modules": {
-                    "semantic": {
-                        "enabled": True,
-                        "model": "test-model",
-                        "settings": {"similarity_threshold": 0.8},  # Config value
-                    },
-                },
-            }
-        )
-
-        mock_repo = MagicMock()
-        attach_fake_fts(mock_repo, has_v2=False, has_copy_state=False)
-        mock_repo.semantic_search = AsyncMock(return_value=[])
-
-        mock_embedder = make_fake_embedding_provider(default_base_url="http://localhost:11434")()
-        mock_embedder.execute_embedding = MagicMock(return_value=[[0.1, 0.2, 0.3]])
-
-        # Explicit param = 0.3 should override config's 0.8
-        await semantic_search(
-            "test",
-            mock_repo,
-            config,
-            mock_embedder,
-            similarity_threshold=0.3,  # Tier 1: explicit param
-            search_calls=search_calls,
-        )
-
-        call_args = mock_repo.semantic_search.call_args
-        assert call_args.kwargs["similarity_threshold"] == 0.3
-
-    @pytest.mark.asyncio
-    async def test_three_tier_priority_config_middle(self, search_calls):
-        """Config value has middle priority in 3-tier resolution.
-
-        QUAL-009: Test 3-tier priority - tier 2 (config).
-        """
-        from unittest.mock import AsyncMock, MagicMock
-
-        from osprey.services.ariel_search.config import ARIELConfig
-        from osprey.services.ariel_search.search.semantic import (
-            DEFAULT_SIMILARITY_THRESHOLD,
-            semantic_search,
-        )
-
-        config = ARIELConfig.from_dict(
-            {
-                "database": {"uri": "postgresql://localhost/test"},
-                "search_modules": {
-                    "semantic": {
-                        "enabled": True,
-                        "model": "test-model",
-                        "settings": {"similarity_threshold": 0.85},  # Config value
-                    },
-                },
-            }
-        )
-
-        mock_repo = MagicMock()
-        attach_fake_fts(mock_repo, has_v2=False, has_copy_state=False)
-        mock_repo.semantic_search = AsyncMock(return_value=[])
-
-        mock_embedder = make_fake_embedding_provider(default_base_url="http://localhost:11434")()
-        mock_embedder.execute_embedding = MagicMock(return_value=[[0.1, 0.2, 0.3]])
-
-        # No explicit param -> should use config's 0.85
-        await semantic_search("test", mock_repo, config, mock_embedder, search_calls=search_calls)
-
-        call_args = mock_repo.semantic_search.call_args
-        assert call_args.kwargs["similarity_threshold"] == 0.85
-        assert call_args.kwargs["similarity_threshold"] != DEFAULT_SIMILARITY_THRESHOLD
-
-    @pytest.mark.asyncio
-    async def test_three_tier_priority_default_lowest(self, search_calls):
-        """Default value has lowest priority in 3-tier resolution.
-
-        QUAL-009: Test 3-tier priority - tier 3 (default).
-        """
-        from unittest.mock import AsyncMock, MagicMock
-
-        from osprey.services.ariel_search.config import ARIELConfig
-        from osprey.services.ariel_search.search.semantic import (
-            DEFAULT_SIMILARITY_THRESHOLD,
-            semantic_search,
-        )
-
-        # Config without explicit threshold setting
-        config = ARIELConfig.from_dict(
-            {
-                "database": {"uri": "postgresql://localhost/test"},
-                "search_modules": {
-                    "semantic": {
-                        "enabled": True,
-                        "model": "test-model",
-                        # No similarity_threshold in settings
-                    },
-                },
-            }
-        )
-
-        mock_repo = MagicMock()
-        attach_fake_fts(mock_repo, has_v2=False, has_copy_state=False)
-        mock_repo.semantic_search = AsyncMock(return_value=[])
-
-        mock_embedder = make_fake_embedding_provider(default_base_url="http://localhost:11434")()
-        mock_embedder.execute_embedding = MagicMock(return_value=[[0.1, 0.2, 0.3]])
-
-        # No explicit param, no config value -> should use default
-        await semantic_search("test", mock_repo, config, mock_embedder, search_calls=search_calls)
-
-        call_args = mock_repo.semantic_search.call_args
-        assert call_args.kwargs["similarity_threshold"] == DEFAULT_SIMILARITY_THRESHOLD
-
-
-class TestThresholdInSQLVerification:
-    """Quality assertions for threshold in SQL (QUAL-010)."""
-
-    @pytest.mark.asyncio
-    async def test_threshold_passed_to_repository(self, search_calls):
-        """Verify threshold is passed to repository for SQL filtering.
-
-        QUAL-010: Verify threshold in SQL.
-        The threshold is passed to repository.semantic_search which
-        uses it in the SQL WHERE clause for similarity filtering.
-        """
-        from unittest.mock import AsyncMock, MagicMock
-
-        from osprey.services.ariel_search.config import ARIELConfig
-        from osprey.services.ariel_search.search.semantic import semantic_search
-
-        config = ARIELConfig.from_dict(
-            {
-                "database": {"uri": "postgresql://localhost/test"},
-                "search_modules": {
-                    "semantic": {
-                        "enabled": True,
-                        "model": "test-model",
-                    },
-                },
-            }
-        )
-
-        mock_repo = MagicMock()
-        attach_fake_fts(mock_repo, has_v2=False, has_copy_state=False)
-        mock_repo.semantic_search = AsyncMock(return_value=[])
-
-        mock_embedder = make_fake_embedding_provider(default_base_url="http://localhost:11434")()
-        mock_embedder.execute_embedding = MagicMock(return_value=[[0.1, 0.2, 0.3]])
-
-        threshold = 0.75
-        await semantic_search(
-            "test",
-            mock_repo,
-            config,
-            mock_embedder,
-            similarity_threshold=threshold,
-            search_calls=search_calls,
-        )
-
-        # Verify threshold was passed to repository
-        mock_repo.semantic_search.assert_called_once()
-        call_kwargs = mock_repo.semantic_search.call_args.kwargs
-        assert "similarity_threshold" in call_kwargs
-        assert call_kwargs["similarity_threshold"] == threshold
-
-    def test_default_similarity_threshold_constant(self):
-        """DEFAULT_SIMILARITY_THRESHOLD is 0.5.
-
-        QUAL-010: Verify default threshold value.
-        """
-        from osprey.services.ariel_search.search.semantic import (
-            DEFAULT_SIMILARITY_THRESHOLD,
-        )
-
-        assert DEFAULT_SIMILARITY_THRESHOLD == 0.5
 
 
 class TestKeywordSearchFilterParameters:

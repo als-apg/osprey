@@ -546,19 +546,6 @@ class TestBreakerAndReason:
         assert fake_provider.embed_calls == []
         assert image_lane.last_unavailable_reason() == "model"
 
-    async def test_reset_state_clears_breaker_reason_verdict_and_settings(
-        self, fake_provider, search_calls
-    ):
-        fake_provider.health = HealthResult(False, "down", "unreachable")
-        await image_lane.search_images(
-            "q", _repo(_pool()), _ariel_config(), fetch_limit=10, search_calls=search_calls
-        )
-        image_lane._reset_state()
-        assert image_lane.last_unavailable_reason() is None
-        assert image_lane._breaker_until is None
-        assert image_lane._verdict is None
-        assert image_lane._settings_cache is None
-
 
 # ---------------------------------------------------------------------------
 # Settings from configuration

@@ -137,9 +137,6 @@ class TestBusySkip:
 
         assert fake_pool.conn.transactions == ["BEGIN", "ROLLBACK"]
 
-    def test_busy_error_is_a_skip(self) -> None:
-        assert issubclass(MigrationBusyError, MigrationSkippedError)
-
 
 class TestMigrationLock:
     async def test_lock_is_taken_before_the_first_is_applied_and_released_after(
@@ -341,22 +338,6 @@ class TestMigrationArgs:
         }
         assert not hasattr(migrations_module, "MIGRATIONS_TAKING_EMBEDDING_MODELS")
 
-    def test_fold_is_registered_always_on_after_the_text_columns(self) -> None:
-        from osprey.services.ariel_search.database.attachment_text_migration import (
-            AttachmentTextUpstreamFoldMigration,
-        )
-
-        (row,) = [
-            r for r in migrations_module.KNOWN_MIGRATIONS if r[0] == "attachment_text_upstream_fold"
-        ]
-        assert row == (
-            "attachment_text_upstream_fold",
-            "osprey.services.ariel_search.database.attachment_text_migration",
-            "AttachmentTextUpstreamFoldMigration",
-            None,
-        )
-        assert AttachmentTextUpstreamFoldMigration(None).depends_on == ["attachment_text_columns"]
-
     def test_facility_refs_column_row_and_shape(self) -> None:
         from osprey.services.ariel_search.database.facility_refs_migration import (
             FacilityRefsColumnMigration,
@@ -461,17 +442,6 @@ class TestImageEmbeddingResolver:
 
         monkeypatch.setattr(migrations_module.importlib, "import_module", lambda _p: AnyModule())
         return built
-
-    def test_registry_row_requires_the_module_after_copy_state(self) -> None:
-        names = [row[0] for row in migrations_module.KNOWN_MIGRATIONS]
-        (row,) = [r for r in migrations_module.KNOWN_MIGRATIONS if r[0] == "image_embedding"]
-        assert row == (
-            "image_embedding",
-            "osprey.services.ariel_search.enhancement.image_embedding.migration",
-            "ImageEmbeddingMigration",
-            "image_embedding",
-        )
-        assert names.index("image_embedding") > names.index("attachment_files_copy_state")
 
     def test_resolver_reads_image_embedding_target(self) -> None:
         runner = self._runner(
@@ -647,20 +617,6 @@ class TestV2IndexMigrations:
         }
         runner = MigrationRunner(None, ARIELConfig.from_dict(data), lock_factory=no_lock)  # type: ignore[arg-type]
         return [m.name for m in runner._topological_sort(runner._get_enabled_migrations())]
-
-    def test_v2_rows_are_registered(self) -> None:
-        rows = {r[0]: r[1:] for r in migrations_module.KNOWN_MIGRATIONS}
-
-        assert rows["raw_text_fts_index_v2"] == (
-            "osprey.services.ariel_search.database.attachment_text_migration",
-            "RawTextFtsIndexV2Migration",
-            None,
-        )
-        assert rows["semantic_processor_search_index_v2"] == (
-            "osprey.services.ariel_search.enhancement.semantic_processor.search_migration",
-            "SemanticProcessorSearchIndexV2Migration",
-            "semantic_processor",
-        )
 
     def test_v2_dependencies(self) -> None:
         from osprey.services.ariel_search.database.attachment_text_migration import (

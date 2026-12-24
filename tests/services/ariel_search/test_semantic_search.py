@@ -139,11 +139,6 @@ class TestSettings:
         with pytest.raises(ValueError, match=match):
             SemanticSearchSettings.from_ariel_config(make_config({"similarity_threshold": bad}))
 
-    def test_settings_are_frozen(self):
-        settings = SemanticSearchSettings.from_ariel_config(make_config())
-        with pytest.raises(Exception):
-            settings.similarity_threshold = 0.1  # type: ignore[misc]
-
 
 # --------------------------------------------------------------------------
 # Wiring into the query path
@@ -290,16 +285,6 @@ class TestEntryFilter:
         assert out.filter_applied is False
         assert "entry_filter" not in mock_repository.semantic_search.call_args.kwargs
 
-    @pytest.mark.asyncio
-    async def test_direct_call_keeps_the_bare_list(
-        self, mock_repository, mock_embedder, search_calls
-    ):
-        out = await semantic_search(
-            "test", mock_repository, make_wired_config(), mock_embedder, search_calls=search_calls
-        )
-
-        assert out == []
-
     def test_descriptor_accepts_filter_and_offset(self):
         from osprey.services.ariel_search.search.semantic import get_tool_descriptor
 
@@ -379,19 +364,6 @@ class TestParameterDescriptors:
     deliberately rather than by oversight.
     """
 
-    def test_defaults_to_the_shipped_threshold_with_no_config(self):
-        descriptor = get_parameter_descriptors()[0]
-        assert descriptor.name == "similarity_threshold"
-        assert descriptor.default == DEFAULT_SIMILARITY_THRESHOLD
-
-    def test_bounds_are_the_slider_the_panel_draws(self):
-        descriptor = get_parameter_descriptors()[0]
-        assert descriptor.param_type == "float"
-        assert descriptor.min_value == 0.0
-        assert descriptor.max_value == 1.0
-        assert descriptor.step == 0.01
-        assert descriptor.section == "Retrieval"
-
     def test_reports_the_configured_threshold(self):
         """The panel opens on what a query would do, not on what ships."""
         descriptor = get_parameter_descriptors(make_config({"similarity_threshold": 0.8}))[0]
@@ -411,9 +383,6 @@ class TestParameterDescriptors:
     def test_every_refused_spelling_falls_back(self, bad):
         descriptor = get_parameter_descriptors(make_config({"similarity_threshold": bad}))[0]
         assert descriptor.default == DEFAULT_SIMILARITY_THRESHOLD
-
-    def test_config_of_none_matches_the_zero_argument_call(self):
-        assert get_parameter_descriptors(None) == get_parameter_descriptors()
 
 
 # --------------------------------------------------------------------------

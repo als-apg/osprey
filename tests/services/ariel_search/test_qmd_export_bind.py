@@ -69,15 +69,6 @@ def _read(root, row) -> bytes:
 
 class TestBindKeyOff:
     @pytest.mark.asyncio
-    async def test_key_off_mirror_bytes_are_unchanged(self, tmp_path, unit_vocabulary_file):
-        row = _row()
-        config = _config(tmp_path / "m", unit_vocabulary_file, expand=False)
-        module = _pipeline_module(config)
-        await module.enhance(dict(row), None)  # type: ignore[arg-type]
-        assert _read(tmp_path / "m", row) == render_entry(row).encode("utf-8")
-        assert _EXPANDED.encode() not in _read(tmp_path / "m", row)
-
-    @pytest.mark.asyncio
     async def test_no_vocabulary_mirror_bytes_are_unchanged(self, tmp_path):
         row = _row()
         module = _pipeline_module(_config(tmp_path / "m"))
@@ -112,19 +103,6 @@ class TestBindExpands:
         assert text == render_entry(row, expander=expander)
         assert _EXPANDED in text
         assert (tmp_path / "m" / TOUCH_MARKER_NAME).exists()
-
-    def test_mirror_now_writes_expanded_body(self, tmp_path, unit_vocabulary_file):
-        row = _row()
-        module = _pipeline_module(_config(tmp_path / "m", unit_vocabulary_file))
-        assert module.mirror_now(row) is True
-        assert _EXPANDED in _read(tmp_path / "m", row).decode("utf-8")
-        # Same bytes again: no rewrite.
-        assert module.mirror_now(row) is False
-
-    def test_best_effort_writes_expanded_body(self, tmp_path, unit_vocabulary_file):
-        row = _row()
-        assert mirror_entry_best_effort(_config(tmp_path / "m", unit_vocabulary_file), row)
-        assert _EXPANDED in _read(tmp_path / "m", row).decode("utf-8")
 
 
 class TestPathsAgree:

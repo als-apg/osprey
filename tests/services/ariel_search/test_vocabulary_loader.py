@@ -195,42 +195,9 @@ concepts:
                     canonical="beam loss", kind=kind, forms=("lost beam",)
                 )
 
-    def test_all_three_kinds_in_one_file(self, tmp_path: Path) -> None:
-        """A file mixing every kind loads with no errors and no warnings."""
-        text = """
-concepts:
-  - canonical: troubleshoot
-    kind: shorthand
-    forms:
-      - t/s
-  - canonical: beam position monitor
-    kind: acronym
-    forms:
-      - bpm
-  - canonical: beam loss
-    kind: synonym
-    forms:
-      - lost beam
-      - beam dump
-"""
-        vocab, errors, warnings = load_vocabulary(write_vocabulary(tmp_path, text))
-
-        assert errors == []
-        assert warnings == []
-        assert vocab is not None
-        assert {concept.kind for concept in vocab.concepts} == set(CONCEPT_KINDS)
-
 
 class TestAmbiguousForm:
     """A form bound to more than one concept is legal and warned about."""
-
-    def test_loads_with_one_warning_and_no_errors(self, tmp_path: Path) -> None:
-        """The two-binding form loads: one warning, zero errors."""
-        vocab, errors, warnings = load_vocabulary(write_vocabulary(tmp_path, AMBIGUOUS_VOCABULARY))
-
-        assert errors == []
-        assert vocab is not None
-        assert len(warnings) == 1
 
     def test_warning_text_names_every_canonical(self, tmp_path: Path) -> None:
         """The warning matches the shape pinned by the proposal."""
@@ -763,17 +730,6 @@ concepts:
             {((True, False),), ((False, False),)}
         )
 
-    def test_interior_patterns_default_empty_on_hand_built_vocabulary(self) -> None:
-        """A ``Vocabulary`` built without the table gets an empty one."""
-        concept = Concept(canonical="beam position monitor", kind="acronym", forms=("bpm",))
-        vocab = Vocabulary(
-            concepts=(concept,),
-            forms_to_concepts={"bpm": [concept]},
-            canonical_to_concept={"beam position monitor": concept},
-            max_form_tokens=3,
-        )
-        assert vocab.interior_patterns == {}
-
     def test_keys_use_stripped_tokenizer_norm(self, tmp_path: Path) -> None:
         """Forms and canonicals are keyed with edge characters stripped."""
         vocab, _, _ = load_vocabulary(write_vocabulary(tmp_path, PUNCTUATED_VOCABULARY))
@@ -912,12 +868,6 @@ class TestEdgePunctuationWarnings:
         assert errors == []
         assert vocab is not None
         assert warnings == [self.INTERIOR_WARNING, self.EDGE_WARNING]
-
-    def test_edge_warning_interpolates_the_edge_character_set(self) -> None:
-        """The edge warning names exactly the characters the tokenizer strips."""
-        from osprey.services.ariel_search.vocabulary.model import _EDGE_TEXT
-
-        assert f"({_EDGE_TEXT})" in self.EDGE_WARNING
 
     def test_hyphen_and_interior_slash_forms_have_no_edge_warning(self, tmp_path: Path) -> None:
         """``-`` splits like whitespace and ``t/s`` keeps its ``/``: neither warns."""

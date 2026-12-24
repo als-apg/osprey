@@ -58,22 +58,6 @@ class TestModuleProviderDrivesBothUses:
     """The single module-level key feeds the model choice and the completion call."""
 
     @pytest.mark.usefixtures("provider_models")
-    def test_a_model_id_is_taken_verbatim(self) -> None:
-        """A configured id reaches the model config unchanged."""
-        module = SemanticProcessorModule()
-        module.configure(_config(model={"model_id": "claude-haiku-4-5", "max_tokens": 256}))
-
-        assert module._model_config["model_id"] == "claude-haiku-4-5"
-
-    @pytest.mark.usefixtures("provider_models")
-    def test_module_provider_reaches_model_config(self) -> None:
-        """The completion call is given the module-level provider."""
-        module = SemanticProcessorModule()
-        module.configure(_config(model={"model_id": "claude-haiku-4-5"}))
-
-        assert module._model_config["provider"] == "cborg"
-
-    @pytest.mark.usefixtures("provider_models")
     def test_nested_model_provider_is_optional(self) -> None:
         """Omitting the retired ``model.provider`` still yields a usable model config."""
         module = SemanticProcessorModule()

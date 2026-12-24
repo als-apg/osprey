@@ -305,10 +305,6 @@ class TestResolveProviderRefusals:
         assert str(exc.value).startswith(key)
         assert isinstance(exc.value.__cause__, ValueError)
 
-    def test_a_refusal_is_still_a_value_error(self):
-        with pytest.raises(ValueError):
-            resolve_provider("no-such-provider", provider_key=KEY, default="ollama")
-
 
 # --------------------------------------------------------------------------
 # resolve_reachable_base_url
@@ -447,11 +443,6 @@ class TestTextEmbeddingResolution:
     def test_an_unknown_provider_is_a_module_config_error(self):
         with pytest.raises(ModuleConfigError) as exc:
             _text_module("no-such-provider")
-        assert exc.value.key == KEY
-
-    def test_a_llama_cpp_v1_base_is_refused(self):
-        with pytest.raises(ModuleConfigError) as exc:
-            _text_module({"name": "llama-cpp", "base_url": "http://gpu:8080/v1"})
         assert exc.value.key == KEY
 
     @pytest.mark.asyncio

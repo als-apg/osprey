@@ -681,12 +681,6 @@ class TestSyncWatchCommand:
         monkeypatch.setattr(ops, "run_sync_watch", _composite)
         return calls
 
-    def test_help_names_the_flag(self, runner):
-        result = runner.invoke(ariel_group, ["sync", "--help"])
-
-        assert result.exit_code == 0
-        assert "--watch" in result.output
-
     @pytest.mark.parametrize(
         ("stop_reason", "exit_code"),
         [

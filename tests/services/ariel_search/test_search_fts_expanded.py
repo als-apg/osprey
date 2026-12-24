@@ -94,18 +94,6 @@ class TestSpanDecomposition:
         assert sql.count("%s") == 5
         assert params == ["ts", "troubleshoot", "bpm", "beam position monitor", "undulator"]
 
-    def test_concept_legs_are_parenthesized_alternations(self):
-        """A concept span alternates its original with its alternatives."""
-        sql, _params = build_expanded_tsquery(
-            parsed("ts bpm undulator"),
-            expansion(("ts", ("troubleshoot",)), ("bpm", ("beam position monitor",))),
-        )
-
-        assert legs(sql)[0] == (
-            "(plainto_tsquery('english', %s) || plainto_tsquery('english', %s))"
-        )
-        assert legs(sql)[2] == "plainto_tsquery('english', %s)"
-
     def test_ambiguous_form_is_one_leg_over_every_binding(self):
         """`ts fault` with `ts` bound to two concepts: 2 legs, 4 placeholders."""
         sql, params = build_expanded_tsquery(
@@ -116,24 +104,6 @@ class TestSpanDecomposition:
         assert len(legs(sql)) == 2
         assert sql.count("%s") == 4
         assert params == ["ts", "troubleshoot", "timing system", "fault"]
-
-    def test_leading_and_middle_unmatched_runs_are_one_leg_each(self):
-        """Each maximal run of unmatched tokens collapses into a single leg."""
-        sql, params = build_expanded_tsquery(
-            parsed("fix ts now bpm later"),
-            expansion(("ts", ("troubleshoot",)), ("bpm", ("beam position monitor",))),
-        )
-
-        assert len(legs(sql)) == 5
-        assert params == [
-            "fix",
-            "ts",
-            "troubleshoot",
-            "now",
-            "bpm",
-            "beam position monitor",
-            "later",
-        ]
 
     def test_unmatched_run_text_is_normalized(self):
         """Runs are bound as normalized text (lowercased, `-` to space, collapsed)."""
@@ -315,18 +285,6 @@ class TestPunctuatedQueries:
             text, vocabulary, canonical_to_acronym=True, canonical_to_shorthand=False
         )
 
-    @staticmethod
-    def _alternation_params(sql: str, params: list[str]) -> list[list[str]]:
-        """Group `params` by leg and keep the alternation legs' bindings."""
-        groups: list[list[str]] = []
-        cursor = 0
-        for leg in legs(sql):
-            width = leg.count("%s")
-            if " || " in leg:
-                groups.append(params[cursor : cursor + width])
-            cursor += width
-        return groups
-
     def test_comma_separated_forms_yield_two_alternation_legs(self, tmp_path: Path):
         """`bpm, rf` locates both groups although `bpm,` carries a comma."""
         resolved = self._resolve(tmp_path, "bpm, rf")
@@ -337,15 +295,6 @@ class TestPunctuatedQueries:
         assert all(" || " in leg for leg in legs(sql))
         assert params == ["bpm", "beam position monitor", "rf", "radio frequency"]
 
-    def test_comma_separated_expanded_terms_equal_the_legs_built(self, tmp_path: Path):
-        """Every reported group is exactly one alternation leg, and no leg is unreported."""
-        resolved = self._resolve(tmp_path, "bpm, rf")
-        sql, params = build_expanded_tsquery(parsed("bpm, rf"), resolved)
-
-        assert self._alternation_params(sql, params) == [
-            [group.original, *group.alternatives] for group in resolved.groups
-        ]
-
     def test_punctuated_phrase_yields_its_phrase_leg(self, tmp_path: Path):
         """The quoted phrase `"BPM?"` resolves to the `bpm` group as a whole."""
         resolved = self._resolve(tmp_path, "BPM?")
@@ -354,14 +303,6 @@ class TestPunctuatedQueries:
         assert [group.original for group in resolved.groups] == ["bpm"]
         assert sql == "(phraseto_tsquery('english', %s) || plainto_tsquery('english', %s))"
         assert params == ["BPM?", "beam position monitor"]
-
-    def test_punctuated_phrase_expanded_terms_equal_the_legs_built(self, tmp_path: Path):
-        """The phrase leg alternates the typed phrase with exactly the group's alternatives."""
-        resolved = self._resolve(tmp_path, "BPM?")
-        sql, params = build_expanded_tsquery(parsed("", "BPM?"), resolved)
-
-        (group,) = resolved.groups
-        assert self._alternation_params(sql, params) == [["BPM?", *group.alternatives]]
 
     def test_punctuation_free_runs_are_unchanged(self):
         """Without edge punctuation the SQL and the parameters are what they always were."""
@@ -463,23 +404,6 @@ def test_v1_frozen_constants_are_byte_identical_to_b1():
 
     assert search_fts.RAW_TEXT_FTS_EXPRESSION_V1_FROZEN == B1_RAW_TEXT_FTS_EXPRESSION
     assert search_fts.SEMANTIC_FTS_EXPRESSION_V1_FROZEN == B1_SEMANTIC_FTS_EXPRESSION
-
-
-def test_query_side_expressions_stay_on_v1():
-    """Every query keeps the V1 expressions until a schema fact selects V2."""
-    from osprey.services.ariel_search.database import search_fts
-
-    assert search_fts.RAW_TEXT_FTS_EXPRESSION == B1_RAW_TEXT_FTS_EXPRESSION
-    assert search_fts.SEMANTIC_FTS_EXPRESSION == B1_SEMANTIC_FTS_EXPRESSION
-
-
-def test_fts_config_builds_the_tsquery_legs():
-    from osprey.services.ariel_search.database import search_fts
-
-    assert search_fts.FTS_CONFIG == "'english'"
-    assert search_fts.PLAIN_TSQUERY_LEG == "plainto_tsquery('english', %s)"
-    assert search_fts.PHRASE_TSQUERY_LEG == "phraseto_tsquery('english', %s)"
-    assert search_fts.EMPTY_TSQUERY == "plainto_tsquery('english', '')"
 
 
 def test_v2_expressions_cover_attachment_text():

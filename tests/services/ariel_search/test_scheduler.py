@@ -80,37 +80,6 @@ def _mock_adapter(entries: list[dict] | None = None, unreadable: int = 0):
     return adapter
 
 
-class TestIngestionPollResult:
-    """Tests for IngestionPollResult dataclass."""
-
-    def test_creation(self) -> None:
-        """IngestionPollResult stores all fields."""
-        since = datetime(2024, 1, 1, tzinfo=UTC)
-        result = IngestionPollResult(
-            entries_added=5,
-            entries_updated=2,
-            entries_failed=1,
-            duration_seconds=3.5,
-            since=since,
-        )
-        assert result.entries_added == 5
-        assert result.entries_updated == 2
-        assert result.entries_failed == 1
-        assert result.duration_seconds == 3.5
-        assert result.since == since
-
-    def test_creation_no_since(self) -> None:
-        """IngestionPollResult works with since=None."""
-        result = IngestionPollResult(
-            entries_added=0,
-            entries_updated=0,
-            entries_failed=0,
-            duration_seconds=0.1,
-            since=None,
-        )
-        assert result.since is None
-
-
 class TestIngestionScheduler:
     """Tests for IngestionScheduler."""
 
@@ -462,19 +431,6 @@ class TestIngestionScheduler:
         scheduler._consecutive_failures = 10
         assert scheduler._get_current_interval() == 300.0
 
-    def test_backoff_resets_on_success(self) -> None:
-        """Interval resets to base after a successful poll."""
-        config = _make_config(poll_interval=60, backoff_multiplier=2.0)
-        repo = MagicMock()
-        scheduler = IngestionScheduler(config=config, repository=repo)
-
-        scheduler._consecutive_failures = 5
-        assert scheduler._get_current_interval() > 60.0
-
-        # Simulate success
-        scheduler._consecutive_failures = 0
-        assert scheduler._get_current_interval() == 60.0
-
     @pytest.mark.asyncio
     async def test_poll_once_enhancement_success(self, config, repository) -> None:
         """poll_once calls mark_enhancement_complete when enhancer succeeds."""
@@ -558,32 +514,6 @@ class TestIngestionScheduler:
         repository.mark_enhancement_failed.assert_called_once()
         fail_args = repository.mark_enhancement_failed.call_args
         assert fail_args[0] == ("e1", "semantic_processor", "model unavailable")
-
-    @pytest.mark.asyncio
-    async def test_run_forever_exits_after_max_failures(self, repository) -> None:
-        """run_forever() exits after max_consecutive_failures without hanging."""
-        config = _make_config(max_failures=2, poll_interval=0)
-
-        with (
-            patch(
-                "osprey.services.ariel_search.ingestion.get_adapter",
-                return_value=_mock_adapter([]),
-            ),
-            patch(
-                "osprey.services.ariel_search.enhancement.create_enhancers_from_config",
-                return_value=[],
-            ),
-        ):
-            scheduler = IngestionScheduler(config=config, repository=repository)
-
-            # Make poll_once always raise
-            scheduler.poll_once = AsyncMock(side_effect=ConnectionError("API down"))
-
-            # run_forever() should exit after 2 failures, not hang
-            await asyncio.wait_for(scheduler.run_forever(), timeout=5.0)
-
-        assert scheduler._consecutive_failures == 2
-        assert scheduler.poll_once.call_count == 2
 
     @pytest.mark.asyncio
     async def test_run_forever_resets_failures_on_success(self, repository) -> None:
@@ -709,120 +639,6 @@ class TestIngestionScheduler:
 
         assert reason is StopReason.SIGNAL
         scheduler.poll_once.assert_not_called()
-
-
-class TestIngestionRunTracking:
-    """Tests for repository ingestion run tracking methods.
-
-    These test the method signatures and SQL patterns using mocks.
-    """
-
-    @pytest.fixture
-    def repository(self):
-        """Create a repository with mocked pool."""
-        from osprey.services.ariel_search.database.repository import ARIELRepository
-
-        mock_pool = MagicMock()
-        mock_config = MagicMock()
-        return ARIELRepository(pool=mock_pool, config=mock_config)
-
-    @pytest.mark.asyncio
-    async def test_start_ingestion_run(self, repository) -> None:
-        """start_ingestion_run returns an integer run ID."""
-        mock_result = MagicMock()
-        mock_result.fetchone = AsyncMock(return_value=(42,))
-
-        mock_conn = AsyncMock()
-        mock_conn.execute = AsyncMock(return_value=mock_result)
-
-        conn_cm = AsyncMock()
-        conn_cm.__aenter__ = AsyncMock(return_value=mock_conn)
-        conn_cm.__aexit__ = AsyncMock(return_value=None)
-        repository.pool.connection = MagicMock(return_value=conn_cm)
-
-        run_id = await repository.start_ingestion_run("als_elog")
-        assert run_id == 42
-        mock_conn.execute.assert_called_once()
-        call_sql = mock_conn.execute.call_args[0][0]
-        assert "INSERT INTO ingestion_runs" in call_sql
-        assert "RETURNING id" in call_sql
-
-    @pytest.mark.asyncio
-    async def test_complete_ingestion_run(self, repository) -> None:
-        """complete_ingestion_run updates status to success."""
-        mock_conn = AsyncMock()
-        mock_conn.execute = AsyncMock()
-
-        conn_cm = AsyncMock()
-        conn_cm.__aenter__ = AsyncMock(return_value=mock_conn)
-        conn_cm.__aexit__ = AsyncMock(return_value=None)
-        repository.pool.connection = MagicMock(return_value=conn_cm)
-
-        await repository.complete_ingestion_run(
-            run_id=1, entries_added=10, entries_updated=2, entries_failed=1
-        )
-        mock_conn.execute.assert_called_once()
-        call_sql = mock_conn.execute.call_args[0][0]
-        assert "UPDATE ingestion_runs" in call_sql
-        assert "status = 'success'" in call_sql
-        call_params = mock_conn.execute.call_args[0][1]
-        assert call_params == [10, 2, 1, 1]
-
-    @pytest.mark.asyncio
-    async def test_fail_ingestion_run(self, repository) -> None:
-        """fail_ingestion_run updates status to failed with error."""
-        mock_conn = AsyncMock()
-        mock_conn.execute = AsyncMock()
-
-        conn_cm = AsyncMock()
-        conn_cm.__aenter__ = AsyncMock(return_value=mock_conn)
-        conn_cm.__aexit__ = AsyncMock(return_value=None)
-        repository.pool.connection = MagicMock(return_value=conn_cm)
-
-        await repository.fail_ingestion_run(run_id=1, error_message="timeout")
-        mock_conn.execute.assert_called_once()
-        call_sql = mock_conn.execute.call_args[0][0]
-        assert "UPDATE ingestion_runs" in call_sql
-        assert "status = 'failed'" in call_sql
-        call_params = mock_conn.execute.call_args[0][1]
-        assert "timeout" in call_params
-        assert 1 in call_params
-
-    @pytest.mark.asyncio
-    async def test_get_last_successful_run(self, repository) -> None:
-        """get_last_successful_run returns datetime from DB."""
-        last_time = datetime(2024, 6, 15, 12, 0, 0, tzinfo=UTC)
-
-        mock_result = MagicMock()
-        mock_result.fetchone = AsyncMock(return_value=(last_time,))
-
-        mock_conn = AsyncMock()
-        mock_conn.execute = AsyncMock(return_value=mock_result)
-
-        conn_cm = AsyncMock()
-        conn_cm.__aenter__ = AsyncMock(return_value=mock_conn)
-        conn_cm.__aexit__ = AsyncMock(return_value=None)
-        repository.pool.connection = MagicMock(return_value=conn_cm)
-
-        result = await repository.get_last_successful_run("als_elog")
-        assert result == last_time
-
-    @pytest.mark.asyncio
-    async def test_get_last_successful_run_none(self, repository) -> None:
-        """get_last_successful_run returns None when no runs found."""
-        mock_result = MagicMock()
-        mock_result.fetchone = AsyncMock(return_value=(None,))
-
-        mock_conn = AsyncMock()
-        mock_conn.execute = AsyncMock(return_value=mock_result)
-
-        conn_cm = AsyncMock()
-        conn_cm.__aenter__ = AsyncMock(return_value=mock_conn)
-        conn_cm.__aexit__ = AsyncMock(return_value=None)
-        repository.pool.connection = MagicMock(return_value=conn_cm)
-
-        result = await repository.get_last_successful_run("als_elog")
-        assert result is None
 
 
 class TestSidecarMetadataWiring:

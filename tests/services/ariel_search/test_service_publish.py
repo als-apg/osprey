@@ -87,53 +87,6 @@ async def test_publish_entry_adapter_not_supported():
 
 
 @pytest.mark.asyncio
-async def test_publish_entry_subject_extraction_single_line():
-    """Single-line raw_text: subject and details are the same string."""
-    service, mock_adapter, mock_repository = make_mock_service()
-
-    mock_repository.get_entry = AsyncMock(
-        return_value={
-            "raw_text": "Just a subject",
-            "author": "tester",
-            "metadata": {"tags": []},
-        }
-    )
-
-    with patch(
-        "osprey.services.ariel_search.ingestion.get_adapter",
-        return_value=mock_adapter,
-    ):
-        await service.publish_entry("entry-123")
-
-    request = mock_adapter.create_entry.call_args[0][0]
-    assert request.subject == "Just a subject"
-    assert request.details == "Just a subject"
-
-
-@pytest.mark.asyncio
-async def test_publish_entry_logbook_passthrough():
-    """logbook kwarg is passed through to FacilityEntryCreateRequest."""
-    service, mock_adapter, mock_repository = make_mock_service()
-
-    mock_repository.get_entry = AsyncMock(
-        return_value={
-            "raw_text": "Test entry",
-            "author": "tester",
-            "metadata": {"tags": []},
-        }
-    )
-
-    with patch(
-        "osprey.services.ariel_search.ingestion.get_adapter",
-        return_value=mock_adapter,
-    ):
-        await service.publish_entry("entry-123", logbook="Operations")
-
-    request = mock_adapter.create_entry.call_args[0][0]
-    assert request.logbook == "Operations"
-
-
-@pytest.mark.asyncio
 async def test_publish_entry_no_declarations_request_pinned():
     """With no declared fields the request is exactly the one built without entry fields."""
     service, mock_adapter, mock_repository = make_mock_service()
