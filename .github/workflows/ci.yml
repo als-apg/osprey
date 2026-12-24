@@ -1010,13 +1010,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Two halves of the browser suites by test time: the web terminal's, and every other panel's
-        # with the screenshot tool's. A new directory under tests/interfaces lands in `panels`.
+        # Two halves of the browser suites by test time. `terminal` takes the web terminal's
+        # subdirectories and its modules outside the letter range; `panels` takes those inside it,
+        # every other panel's suite and the screenshot tool's. A new directory under
+        # tests/interfaces lands in `panels`.
         include:
         - part: terminal
-          select: tests/interfaces/web_terminal
+          select: >-
+            tests/interfaces/web_terminal
+            --ignore-glob=tests/interfaces/web_terminal/test_[oq-z]*
         - part: panels
-          select: tests/interfaces tests/docs/screenshots --ignore=tests/interfaces/web_terminal
+          select: >-
+            tests/interfaces tests/docs/screenshots
+            --ignore-glob=tests/interfaces/web_terminal/*/*
+            --ignore-glob=tests/interfaces/web_terminal/test_[!oq-z]*
     # No `if:`: nothing else runs the browser suites, and UI changes come from outside `interfaces/`.
     env:
       OSPREY_OFFLINE: "1"
