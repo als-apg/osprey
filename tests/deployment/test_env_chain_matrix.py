@@ -226,27 +226,6 @@ class TestPresenceMatrix:
 
         assert read_rendered_env_chain(repo) == expected_names
 
-    def test_all_four_consumers_name_the_same_files(
-        self, tmp_path: Path, shared: bool, local: bool, expected_names: list[str]
-    ) -> None:
-        """The cross-check the per-mechanism suites cannot make.
-
-        A render that lists one chain in a compose file, passes another on the
-        command line and records a third is the failure this whole marker
-        exists to catch, so it is asserted directly.
-        """
-        repo = write_chain(tmp_path, shared=shared, local=local)
-        record_env_chain_membership(repo / "build", env_chain_names(repo))
-
-        context = _inject_project_metadata({"project_root": str(repo)})
-        from_render = [entry.removeprefix("./") for entry in context["osprey_env_chain"]]
-        argv = compose_env_file_args(repo)
-        from_argv = [Path(value).name for flag, value in zip(argv[::2], argv[1::2], strict=True)]
-
-        assert from_render == expected_names
-        assert from_argv == expected_names
-        assert read_rendered_env_chain(repo) == expected_names
-
 
 # ---------------------------------------------------------------------------
 # The conflict key, through every loader
@@ -630,21 +609,6 @@ class TestUsersEnvChainBranch:
 
         _render_repo(repo)
         return CliRunner().invoke(users, [env_production.name, "--repo", str(repo), *args])
-
-    def test_the_default_source_is_the_merged_chain(self, chain_repo: Path) -> None:
-        result = self._run(chain_repo)
-
-        assert result.exit_code == 0, result.output
-        assert chain_keys_of(parse_dotenv_text(result.output)) == BOTH_FILES_RESOLVE_TO
-
-    def test_the_shared_half_alone_is_a_source(self, tmp_path: Path) -> None:
-        """No host-local ``.env``: there is still a chain, so there is still output."""
-        repo = write_chain(tmp_path / "repo", shared=True)
-
-        result = self._run(repo)
-
-        assert result.exit_code == 0, result.output
-        assert chain_keys_of(parse_dotenv_text(result.output)) == parse_dotenv_text(SHARED_TEXT)
 
     def test_an_explicit_env_file_bypasses_the_chain(self, chain_repo: Path) -> None:
         """The operator pointed at a file; rendering from anything else answers

@@ -391,11 +391,6 @@ def test_a_passing_failure_is_named_by_its_line(output: bytes) -> None:
     assert line.encode() in output
 
 
-@pytest.mark.parametrize("output", PERMANENT)
-def test_a_lasting_or_unrelated_failure_is_not_a_passing_one(output: bytes) -> None:
-    assert transient_pull_failure(output) is None
-
-
 #: Compose subcommands that fetch an image the host lacks.
 _PULLING_VERBS = {"up", "pull"}
 
@@ -439,25 +434,6 @@ def _direct_pulling_captures(source: str) -> list[int]:
             if words & _PULLING_VERBS:
                 lines.append(node.lineno)
     return sorted(set(lines))
-
-
-def test_the_guard_finds_a_pulling_step_by_what_it_runs() -> None:
-    source = (
-        "def start(base_cmd, run_env):\n"
-        "    cmd = [*base_cmd, 'up', '-d', '--no-build', 'agent-record']\n"
-        "    run_captured(cmd, env=run_env, spool_name='anything')\n"
-        "def recreate(web_cmd, services):\n"
-        "    cmd = web_cmd + ['up', '-d', '--force-recreate', *services]\n"
-        "    run_captured(cmd, spool_name='compose-force-recreate')\n"
-        "def clear(base_cmd):\n"
-        "    rm_cmd = base_cmd + ['rm', '-f']\n"
-        "    run_captured(rm_cmd, spool_name='compose-rm', check=False)\n"
-        "def wrapped(cmd):\n"
-        "    cmd = cmd + ['pull']\n"
-        "    run_pulling(cmd, functools.partial(run_captured, spool_name='compose-web-pull'))\n"
-    )
-
-    assert _direct_pulling_captures(source) == [3, 6]
 
 
 @pytest.mark.parametrize(

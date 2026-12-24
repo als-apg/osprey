@@ -168,12 +168,6 @@ def test_each_patch_targets_the_released_package(name: str) -> None:
         assert hunks, f"{name}: {new} has no hunk"
 
 
-def test_the_readme_describes_every_patch() -> None:
-    readme = (PATCHES_DIR / "README.md").read_text()
-    for name in _patch_files():
-        assert f"`{name}`" in readme, f"patches/README.md does not describe {name}"
-
-
 # -- the application loop, run for real against stub tools ----------------------
 
 

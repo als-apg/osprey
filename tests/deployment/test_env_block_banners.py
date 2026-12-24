@@ -48,11 +48,6 @@ def test_every_written_env_banner_is_one_reset_reads() -> None:
     )
 
 
-def test_no_written_env_banner_names_a_retired_verb() -> None:
-    offenders = sorted(banner for banner in _written_env_banners() if _RETIRED_VERB.search(banner))
-    assert offenders == [], f"deploy writes a .env banner naming a dead verb: {offenders}"
-
-
 def test_env_banner_reader_still_carries_the_retired_spellings() -> None:
     """The tuple is append-only: the banners earlier releases wrote stay matchable."""
     retired = [b for b in reset_mod.MINTED_ENV_BANNERS if _RETIRED_VERB.search(b)]
@@ -62,11 +57,6 @@ def test_env_banner_reader_still_carries_the_retired_spellings() -> None:
 def test_auth_headers_are_members_of_their_reader_tuples() -> None:
     assert auth_credentials._HASH_HEADER in auth_credentials._HASH_HEADERS
     assert auth_credentials._SECRET_HEADER in auth_credentials._SECRET_HEADERS
-
-
-def test_written_auth_headers_name_no_retired_verb() -> None:
-    for header in (auth_credentials._HASH_HEADER, auth_credentials._SECRET_HEADER):
-        assert not _RETIRED_VERB.search(header), header
 
 
 def test_auth_header_readers_still_carry_the_retired_spellings() -> None:

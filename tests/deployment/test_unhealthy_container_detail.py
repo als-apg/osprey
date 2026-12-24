@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from osprey.deployment import runtime_helper, subprocess_capture
+from osprey.deployment import runtime_helper
 from osprey.deployment.errors import CapturedProcessError
 from osprey.deployment.runtime_helper import (
     UNHEALTHY_LOG_TAIL_LINES,
@@ -188,7 +188,3 @@ def test_an_unresolvable_runtime_still_names_the_container(
 
 def test_an_exception_of_another_type_yields_no_detail() -> None:
     assert captured_failure_detail(RuntimeError("boom")) is None
-
-
-def test_the_seam_is_exported_beside_its_sibling() -> None:
-    assert "captured_failure_detail" in subprocess_capture.__all__

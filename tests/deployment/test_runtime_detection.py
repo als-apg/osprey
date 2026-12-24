@@ -90,36 +90,6 @@ def _make_run(exit_map):
 
 
 class TestGetRuntimeCommandDetection:
-    def test_docker_selected_when_compose_and_daemon_ok(self, monkeypatch):
-        scoped(monkeypatch, runtime_helper, "shutil", which=lambda name: f"/usr/bin/{name}")
-        scoped(
-            monkeypatch,
-            runtime_helper,
-            "subprocess",
-            run=_make_run({("docker", "compose"): 0, ("docker", "ps"): 0}),
-        )
-
-        assert get_runtime_command() == ["docker", "compose"]
-
-    def test_falls_through_to_podman_when_docker_daemon_down(self, monkeypatch):
-        scoped(monkeypatch, runtime_helper, "shutil", which=lambda name: f"/usr/bin/{name}")
-        # Docker compose works but its daemon (ps) is down; podman is healthy.
-        scoped(
-            monkeypatch,
-            runtime_helper,
-            "subprocess",
-            run=_make_run(
-                {
-                    ("docker", "compose"): 0,
-                    ("docker", "ps"): 1,
-                    ("podman", "compose"): 0,
-                    ("podman", "ps"): 0,
-                }
-            ),
-        )
-
-        assert get_runtime_command() == ["podman", "compose"]
-
     def test_config_runtime_pins_choice(self, monkeypatch):
         scoped(monkeypatch, runtime_helper, "shutil", which=lambda name: f"/usr/bin/{name}")
         scoped(

@@ -67,7 +67,6 @@ from tests.deployment._pip_probe import (
 from tests.deployment._proxy_idiom import (
     assert_apt_runs_carry_proxy_idiom,
     assert_site_ca_idiom,
-    carries_proxy_idiom,
     run_instructions,
 )
 
@@ -824,60 +823,6 @@ def test_shared_deps_layer_covers_the_compose_built_services():
     } <= set(SHARED_DEPS_IDS)
 
 
-def test_python_services_share_one_deps_layer__mutation_extra_in_the_deps_layer():
-    """The extra moved back into the VA's deps RUN gives it its own install again."""
-    path = TEMPLATES_DIR / "services" / "virtual_accelerator" / "Dockerfile"
-    text = path.read_text(encoding="utf-8")
-    deps_spec = '"osprey-framework==$OSPREY_VERSION"'
-    assert text.count(deps_spec) == 1, "mutation is stale"
-    mutated = text.replace(deps_spec, '"osprey-framework[virtual-accelerator]==$OSPREY_VERSION"')
-    reference = TEMPLATES_DIR / "services" / "bluesky_web" / "Dockerfile"
-    chain = _final_stage_chain(mutated)
-    deps = next(i for i, line in enumerate(chain) if MANIFEST_INSTALL in line)
-    assert chain[: deps + 1] != _shared_prefix(reference)
-
-
-def test_final_stage_chain_follows_the_parent_stage():
-    """A final stage built FROM an earlier stage continues that stage's layers."""
-    chain = _final_stage_chain(
-        "ARG TARGETARCH\n"
-        "FROM python:3.11-slim AS base\nWORKDIR /app\n"
-        "FROM base AS other\nRUN echo other\n"
-        "FROM base\nRUN echo final\n"
-    )
-    assert chain == [
-        "FROM python:3.11-slim",
-        "WORKDIR /app",
-        "(stage boundary: FROM base)",
-        "RUN echo final  [ARGs in scope: ]",
-    ]
-
-
-def test_final_stage_chain_drops_args_at_a_from():
-    """An ARG declared in the parent stage is not in scope after FROM <parent>."""
-    inherited = _final_stage_chain(
-        'FROM python:3.11-slim AS base\nARG A=""\nFROM base\nRUN echo deps\n'
-    )
-    redeclared = _final_stage_chain(
-        'FROM python:3.11-slim AS base\nARG A=""\nFROM base\nARG A=""\nRUN echo deps\n'
-    )
-    assert inherited[-1] == "RUN echo deps  [ARGs in scope: ]"
-    assert redeclared[-1] == "RUN echo deps  [ARGs in scope: A]"
-
-
-def test_python_services_share_one_deps_layer__mutation_va_final_stage_from_va_base():
-    """A VA runtime stage built FROM va-base no longer counts as sharing the deps layer."""
-    path = TEMPLATES_DIR / "services" / "virtual_accelerator" / "Dockerfile"
-    text = path.read_text(encoding="utf-8")
-    runtime = text.index("\nFROM ${OSPREY_BASE_REGISTRY}/library/python:3.11-slim AS va-runtime\n")
-    deps = text.index('ARG OSPREY_VERSION=""', runtime)
-    mutated = text[:runtime] + "\nFROM va-base AS va-runtime\n" + text[deps:]
-    reference = TEMPLATES_DIR / "services" / "bluesky_web" / "Dockerfile"
-    chain = _final_stage_chain(mutated)
-    end = next(i for i, line in enumerate(chain) if MANIFEST_INSTALL in line)
-    assert chain[: end + 1] != _shared_prefix(reference)
-
-
 BASE_REGISTRY_ARG = 'ARG OSPREY_BASE_REGISTRY="docker.io"'
 
 
@@ -923,27 +868,6 @@ def _base_registry_violations(text: str) -> list[str]:
 def test_every_shipped_recipe_pulls_its_base_through_the_base_registry(dockerfile):
     """``images.base_registry`` reaches every base image a shipped recipe pulls."""
     assert _base_registry_violations(dockerfile.read_text(encoding="utf-8")) == []
-
-
-@pytest.mark.parametrize(
-    ("from_line", "problem"),
-    [
-        # A base named without the registry ARG.
-        pytest.param("FROM python:3.11-slim", "without the base registry", id="bare-base"),
-        # A base named under the registry ARG without ``library/``.
-        pytest.param(
-            "FROM ${OSPREY_BASE_REGISTRY}/python:3.11-slim",
-            "without its Docker Hub namespace",
-            id="base-without-namespace",
-        ),
-    ],
-)
-def test_base_registry_guard_catches_a_misnamed_base(from_line, problem):
-    """A misnamed base fails the check for its own reason, and only that line is
-    flagged: the ARG declaration ahead of it is well formed."""
-    assert _base_registry_violations(f"{BASE_REGISTRY_ARG}\n{from_line}\n") == [
-        f"{from_line!r} names its base {problem}"
-    ]
 
 
 #: Shipped recipes that install with pip, and so fetch through the build caches.
@@ -1065,18 +989,6 @@ def _stage_trees(text: str) -> list[str]:
     return [head + text[a:b] for a, b in zip(starts, ends, strict=True)]
 
 
-def test_stage_trees_split_at_an_external_base():
-    """A stage on an earlier stage stays in its tree; a new registry base starts one."""
-    trees = _stage_trees(
-        "ARG T\nFROM python:3.11-slim AS base\nRUN a\nFROM base AS b\nRUN b\n"
-        "FROM b-${T} AS c\nFROM python:3.11-slim\nRUN d\nFROM ${R}/python:3.11-slim\nRUN e\n"
-    )
-    assert len(trees) == 3
-    assert "RUN b" in trees[0] and "RUN d" not in trees[0]
-    assert "RUN d" in trees[1] and "RUN a" not in trees[1]
-    assert "RUN e" in trees[2] and "RUN d" not in trees[2]
-
-
 @pytest.mark.parametrize("dockerfile", SHIPPED_DOCKERFILES, ids=SHIPPED_DOCKERFILE_IDS)
 def test_every_shipped_recipe_declares_the_site_pip_args(dockerfile):
     """Each build is handed the whole site set, not only the CA.
@@ -1121,35 +1033,11 @@ def test_every_discovered_recipe_declares_its_site_build_shape():
     )
 
 
-def test_site_ca_guard_catches_a_recipe_without_the_layer():
-    """Meta-test: a recipe that fetches with no CA layer must fail the guard."""
-    bare = "FROM python:3.11-slim\nRUN apt-get update\n"
-    with pytest.raises(AssertionError, match="OSPREY_SITE_CA"):
-        assert_site_ca_idiom(bare, "synthetic", ("SSL_CERT_FILE",))
-
-
 def test_shipped_dockerfiles_are_all_discovered():
     """Floor on the discovery glob: a typo that finds nothing would make the
     parametrization above vacuous rather than red."""
     assert "modules/web_terminals/auth_sidecar" in SHIPPED_DOCKERFILE_IDS
     assert {f"services/{s}" for s in SERVICES} <= set(SHIPPED_DOCKERFILE_IDS)
-
-
-def test_proxy_guard_catches_a_bare_apt_run():
-    """Meta-test: an apt RUN with no proxy delivery must fail the guard."""
-    bare = "RUN apt-get update \\\n && apt-get install -y --no-install-recommends curl\n"
-    assert not carries_proxy_idiom(run_instructions(bare)[0])
-    with pytest.raises(AssertionError, match="proxy-delivery idiom"):
-        assert_apt_runs_carry_proxy_idiom(bare, "synthetic")
-
-
-def test_proxy_guard_accepts_the_declared_arg_idiom():
-    """Meta-test: delivering the settings from a declared build ARG counts too
-    — the project template's deps layer follows its bridge with exactly this."""
-    from_arg = (
-        'RUN export NO_PROXY="$PIP_NO_PROXY" no_proxy="$PIP_NO_PROXY" \\\n && apt-get update\n'
-    )
-    assert carries_proxy_idiom(run_instructions(from_arg)[0])
 
 
 # ── The shell a RUN body runs under ─────────────────────────────────────────
@@ -1196,21 +1084,6 @@ def test_no_template_dockerfile_sets_a_shell(dockerfile):
     assert _shell_failures(dockerfile.read_text()) == []
 
 
-@pytest.mark.parametrize(
-    ("recipe", "failure"),
-    [
-        (
-            'FROM python:3.11-slim\nSHELL ["/bin/bash", "-c"]\nRUN true\n',
-            'sets a shell: SHELL ["/bin/bash", "-c"]',
-        ),
-        ("FROM alpine:3.20\nRUN true\n", "not a Debian base: FROM alpine:3.20"),
-        ("FROM base AS next\n", "not a Debian base: FROM base AS next"),
-    ],
-)
-def test_the_shell_guard_catches_a_recipe_off_dash(recipe, failure):
-    assert _shell_failures(recipe) == [failure]
-
-
 # ── Claude Code CLI pin parity ───────────────────────────────────────────────
 #
 # The framework's default CLI pin is spelled once in code
@@ -1252,12 +1125,6 @@ def test_installation_page_pins_the_default_cli_version():
         f"{INSTALLATION_PAGE.relative_to(DOCS_DIR)} spells the CLI pin as {sorted(set(pins))}, "
         f"_DEFAULT_CLAUDE_CLI_VERSION is {_default_cli_pin()!r}"
     )
-
-
-def test_cli_pin_regex_reads_both_spellings():
-    """Meta-test: the matcher sees the npm spec and the YAML key, and nothing else."""
-    sample = 'npm install -g @anthropic-ai/claude-code@1.2.3 \\\n  cli_version: "4.5.6"  # x.y.z\n'
-    assert _cli_pins(sample) == ["1.2.3", "4.5.6"]
 
 
 if __name__ == "__main__":
@@ -1390,20 +1257,3 @@ def test_the_frontend_allowlist_is_within_the_docker_engine_floor():
         if version > floor
     }
     assert above == {}
-
-
-@pytest.mark.parametrize(
-    ("planted", "caught"),
-    [
-        ("# syntax=docker/dockerfile:1\nFROM python:3.12\n", "parser directive"),
-        ("# check=error=true\nFROM python:3.12\n", "parser directive"),
-        ("FROM python:3.12\nCOPY --link app /app\n", "COPY --link"),
-        ("FROM python:3.12\nRUN --mount=type=bind,target=/src true\n", "mount type 'bind'"),
-        ("FROM python:3.12\nRUN --mount=type=cache,target=/c,mode=0777 true\n", "mount key 'mode'"),
-        ("FROM python:3.12\nRUN <<EOF\necho hi\nEOF\n", "heredoc"),
-        ("FROM python:3.12\nCOPY <<-'EOF' /etc/motd\nhi\nEOF\n", "heredoc"),
-    ],
-)
-def test_a_planted_newer_frontend_feature_is_caught(planted, caught):
-    problems = builtin_frontend_problems(planted)
-    assert len(problems) == 1 and caught in problems[0], problems

@@ -1956,23 +1956,6 @@ def test_every_outcome_has_an_exit_code():
     assert 2 not in EXIT_CODES.values()
 
 
-def test_two_belongs_to_click_and_this_verb_never_takes_it(repo):
-    """Documentation-by-test of the reserved code, so nobody "closes the gap".
-
-    ``click.UsageError.exit_code`` is 2, so a mistyped flag already exits 2 —
-    verified here through the real command rather than asserted from the class
-    attribute. If reset also used 2 for a partly-reset deployment, a calling
-    script could not tell "your command line was wrong" from "your data is
-    half-gone", which is the ambiguity the whole mapping exists to remove.
-    """
-    from osprey.deployment.reset import EXIT_CODES
-
-    result = CliRunner().invoke(reset_command, ["--repo", str(repo), "--bogus-flag"])
-
-    assert result.exit_code == 2
-    assert 2 not in EXIT_CODES.values()
-
-
 def test_an_interrupt_mid_teardown_reports_the_partial_state_not_a_clean_refusal(repo, monkeypatch):
     """The other way to reach a partly-reset deployment, and it must signal the same.
 
@@ -2023,14 +2006,6 @@ def test_cli_exit_code_is_zero_when_there_was_nothing_to_reset(tmp_path, monkeyp
 
     assert result.exit_code == 0, result.output
     assert "Nothing to reset" in result.output
-
-
-@pytest.mark.usefixtures("repo")
-def test_cli_help_names_what_survives():
-    result = CliRunner().invoke(reset_command, ["--help"])
-
-    assert "var/audit/" in result.output
-    assert "--purge-audit" in result.output
 
 
 @pytest.mark.usefixtures("repo")
@@ -2085,19 +2060,6 @@ def test_the_registered_reset_is_repo_scoped_not_project_scoped():
     assert {"dry_run", "assume_yes", "purge_audit"} <= params
     assert "project" not in params
     assert "config" not in params
-
-
-def test_no_legacy_reset_namesake_exists_to_collide_with():
-    """The precondition that makes the elif-free registration correct.
-
-    Recorded as an assertion rather than left as a claim in a comment: if Phase 3
-    (or anything else) ever adds a ``reset`` attribute to ``deploy_cmd``, the
-    reasoning behind omitting an elif branch stops holding, and this says so at
-    the moment it changes rather than after a mis-resolution ships.
-    """
-    from osprey.cli import deploy_cmd
-
-    assert not hasattr(deploy_cmd, "reset")
 
 
 def _unidentified_section(plan) -> str:

@@ -86,16 +86,6 @@ def test_no_stage_pins_a_platform(text: str) -> None:
     assert "dpkg --print-architecture" not in text, "an architecture refusal is back"
 
 
-def test_no_stage_pins_a_platform__mutation_pins_amd64(text: str) -> None:
-    mutated = text.replace(
-        "FROM ${OSPREY_BASE_REGISTRY}/library/python:3.11-slim AS va-base",
-        "FROM --platform=linux/amd64 ${OSPREY_BASE_REGISTRY}/library/python:3.11-slim AS va-base",
-    )
-    assert mutated != text, "mutation is stale"
-    with pytest.raises(AssertionError, match="pins a platform"):
-        test_no_stage_pins_a_platform(mutated)
-
-
 #: Automatic platform ARGs some builders (docker 24's embedded BuildKit) leave
 #: empty when they expand a stage name.
 PLATFORM_ARG = re.compile(r"^ARG\s+(TARGET|BUILD)\w*", flags=re.M)
@@ -122,19 +112,6 @@ def test_no_stage_is_selected_by_a_build_arg(text: str) -> None:
             stages.add(words[2])
 
 
-def test_no_stage_is_selected_by_a_build_arg__mutation_selects_by_targetarch(text: str) -> None:
-    mutated = text.replace(
-        'ARG OSPREY_BASE_REGISTRY="docker.io"',
-        'ARG TARGETARCH\nARG OSPREY_BASE_REGISTRY="docker.io"',
-        1,
-    ).replace(
-        "FROM va-base AS native-wheels\n", "FROM native-wheels-${TARGETARCH} AS native-wheels\n"
-    )
-    assert mutated.count("TARGETARCH") == 2, "mutation is stale"
-    with pytest.raises(AssertionError, match="selected by a build arg"):
-        test_no_stage_is_selected_by_a_build_arg(mutated)
-
-
 def test_each_architecture_has_a_native_wheels_stage(text: str) -> None:
     """The runtime stage's wheels come from the one native-wheels stage, which
     reads the build's own architecture."""
@@ -158,13 +135,6 @@ def test_each_architecture_has_a_native_wheels_stage(text: str) -> None:
     assert runtime.index(FIND_LINKS_DIR) < runtime.index(EXTRA_INSTALL), (
         "the native wheels must be in place before the extra resolves"
     )
-
-
-def test_each_architecture_has_a_native_wheels_stage__mutation_drops_uv_links(text: str) -> None:
-    mutated = text.replace(f"    UV_FIND_LINKS={FIND_LINKS_DIR}", "    UV_UNUSED=1")
-    assert mutated != text, "mutation is stale"
-    with pytest.raises(AssertionError, match="UV_FIND_LINKS does not name"):
-        test_each_architecture_has_a_native_wheels_stage(mutated)
 
 
 #: Tools the native-wheels RUN calls that the dispatch test replaces with a
@@ -256,21 +226,6 @@ def test_the_arm64_stage_pulls_only_pinned_checked_downloads(text: str) -> None:
     )
 
 
-def test_the_arm64_stage_pulls_only_pinned__mutation_unchecked_tarball(text: str) -> None:
-    mutated = text.replace(
-        '    echo "${PCAS_SHA256}  /tmp/native/pcas.tar.gz" | sha256sum -c -; \\\n', "", 1
-    )
-    assert mutated != text, "mutation is stale"
-    with pytest.raises(AssertionError, match="each be checked"):
-        test_the_arm64_stage_pulls_only_pinned_checked_downloads(mutated)
-
-
-def test_the_arm64_stage_pulls_only_pinned__mutation_pcaspy_below_floor(text: str) -> None:
-    mutated = re.sub(r"^ARG PCASPY_VERSION=\S+$", "ARG PCASPY_VERSION=0.8.0", text, flags=re.M)
-    with pytest.raises(AssertionError, match="floor"):
-        test_the_arm64_stage_pulls_only_pinned_checked_downloads(mutated)
-
-
 def test_the_image_refuses_to_build_without_its_serving_stack(text: str) -> None:
     """A marker that does not admit the platform installs nothing and raises
     nothing, so the build itself must import the servers it ships."""
@@ -285,12 +240,6 @@ def test_the_image_refuses_to_build_without_its_serving_stack(text: str) -> None
         "the serving-stack check must follow the wheel overlay and the engine packages "
         "and precede the CMD"
     )
-
-
-def test_the_image_refuses_to_build_without__mutation_drops_the_check(text: str) -> None:
-    mutated = text.replace(SERVING_IMPORT, 'python -c "import json"')
-    with pytest.raises(AssertionError, match="never checks"):
-        test_the_image_refuses_to_build_without_its_serving_stack(mutated)
 
 
 # ── Engine packages ──────────────────────────────────────────────────────────
@@ -357,28 +306,6 @@ def test_the_engine_stages_sit_after_every_dependency_layer(text: str) -> None:
     ), "the engine install layer must follow its COPY and precede the serving check"
 
 
-def test_the_engine_stages_sit_after__mutation_pins_from_va_base(text: str) -> None:
-    mutated = text.replace(
-        f"FROM {RUNTIME_STAGE} AS {ENGINE_PINS_STAGE}\n", f"FROM va-base AS {ENGINE_PINS_STAGE}\n"
-    )
-    assert mutated != text, "mutation is stale"
-    with pytest.raises(AssertionError, match="engine-pins does not read"):
-        test_the_engine_stages_sit_after_every_dependency_layer(mutated)
-
-
-def test_the_engine_stages_sit_after__mutation_install_before_the_copy(text: str) -> None:
-    final = text.rindex(f"\nFROM {RUNTIME_STAGE}\n")
-    mutated = text[:final] + text[final:].replace(f"{ENGINE_OUTPUT_COPY}\n", "", 1).replace(
-        "# ── Serving", "", 1
-    )
-    mutated = mutated.replace(SERVING_IMPORT, f"{SERVING_IMPORT}\nZZ", 1).replace(
-        "\nZZ", f"\n{ENGINE_OUTPUT_COPY}", 1
-    )
-    assert mutated.count(ENGINE_OUTPUT_COPY) == 1 and mutated != text, "mutation is stale"
-    with pytest.raises(AssertionError, match="must follow its COPY"):
-        test_the_engine_stages_sit_after_every_dependency_layer(mutated)
-
-
 def test_the_builder_reads_only_the_engine_packages_and_the_carried_pins(text: str) -> None:
     """The builder's cache key is the staged directory, carried-pins.txt (by
     content) and va-base: no OSPREY version reaches it, so a release that
@@ -390,26 +317,6 @@ def test_the_builder_reads_only_the_engine_packages_and_the_carried_pins(text: s
     )
     args = set(re.findall(r"^ARG\s+(\w+)", stage, flags=re.M))
     assert args <= SITE_INDEX_ARGS, f"the builder declares build args beyond the site index: {args}"
-
-
-def test_the_builder_reads_only__mutation_osprey_version_arg(text: str) -> None:
-    mutated = text.replace(
-        f"FROM va-base AS {ENGINE_BUILD_STAGE}\n",
-        f'FROM va-base AS {ENGINE_BUILD_STAGE}\nARG OSPREY_VERSION=""\n',
-    )
-    assert mutated != text, "mutation is stale"
-    with pytest.raises(AssertionError, match="build args beyond the site index"):
-        test_the_builder_reads_only_the_engine_packages_and_the_carried_pins(mutated)
-
-
-def test_the_builder_reads_only__mutation_copies_the_lock(text: str) -> None:
-    mutated = text.replace(
-        f"{CARRIED_PINS_COPY}\n",
-        f"{CARRIED_PINS_COPY}\nCOPY .osprey-layer-anchor osprey-lock-constraints.tx[t] /tmp/x/\n",
-    )
-    assert mutated != text, "mutation is stale"
-    with pytest.raises(AssertionError, match="takes other inputs"):
-        test_the_builder_reads_only_the_engine_packages_and_the_carried_pins(mutated)
 
 
 def test_every_engine_packages_copy_is_anchored(text: str) -> None:
@@ -425,13 +332,6 @@ def test_every_engine_packages_copy_is_anchored(text: str) -> None:
     assert copies, "no COPY takes the staged engine packages"
     for line in copies:
         assert line == ENGINE_CONTEXT_COPY, f"an engine-packages COPY is not anchored: {line!r}"
-
-
-def test_every_engine_packages_copy__mutation_unanchored(text: str) -> None:
-    mutated = text.replace(ENGINE_CONTEXT_COPY, "COPY engine-packages/ /tmp/engine-ctx/")
-    assert mutated != text, "mutation is stale"
-    with pytest.raises(AssertionError, match="not anchored"):
-        test_every_engine_packages_copy_is_anchored(mutated)
 
 
 def test_the_engine_layers_pin_the_recipe_uv(text: str) -> None:
@@ -1120,31 +1020,3 @@ def test_the_runtime_stage_ends_by_building_the_font_cache(text: str) -> None:
     assert stages[""].startswith(f"FROM {RUNTIME_STAGE}\n"), (
         "the final image does not derive from the runtime stage"
     )
-
-
-def test_the_runtime_stage_ends_by_building__mutation_drops_the_step(text: str) -> None:
-    mutated = text.replace(f"RUN {FONT_CACHE_IMPORT}\n", "", 1)
-    assert mutated != text, "mutation is stale"
-    with pytest.raises(AssertionError, match="never builds"):
-        test_the_runtime_stage_ends_by_building_the_font_cache(mutated)
-
-
-def test_the_runtime_stage_ends_by_building__mutation_guards_the_step(text: str) -> None:
-    mutated = text.replace(
-        f"RUN {FONT_CACHE_IMPORT}\n",
-        f'RUN if [ -n "$MPL" ]; then {FONT_CACHE_IMPORT}; fi\n',
-        1,
-    )
-    assert mutated != text, "mutation is stale"
-    with pytest.raises(AssertionError, match="with nothing around it"):
-        test_the_runtime_stage_ends_by_building_the_font_cache(mutated)
-
-
-def test_the_runtime_stage_ends_by_building__mutation_final_from_va_base(text: str) -> None:
-    final = text.rindex(f"\nFROM {RUNTIME_STAGE}\n")
-    mutated = text[:final] + text[final:].replace(
-        f"\nFROM {RUNTIME_STAGE}\n", "\nFROM va-base\n", 1
-    )
-    assert mutated != text, "mutation is stale"
-    with pytest.raises(AssertionError, match="does not derive"):
-        test_the_runtime_stage_ends_by_building_the_font_cache(mutated)

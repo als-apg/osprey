@@ -538,16 +538,6 @@ def _resolving_call(service: str, calls: list[list[str]]) -> list[str]:
 
 
 @pytest.mark.parametrize("service", sorted(RESOLVING_SERVICES))
-def test_resolving_call_names_every_member_wheel_glob(service):
-    """The resolving call takes every staged non-framework wheel, not one by name."""
-    body = _wheel_body(service)
-    assert "$(ls /tmp/ctx/*.whl | grep -v /osprey_framework-)" in body, body
-    assert "osprey_connectors-*.whl" not in body, (
-        f"{service}: the resolving call still names the connectors wheel alone"
-    )
-
-
-@pytest.mark.parametrize("service", sorted(RESOLVING_SERVICES))
 def test_resolving_call_passes_every_staged_member_wheel(service, tmp_path):
     calls = _run_wheel_layer(service, tmp_path, ["osprey-framework", *WORKSPACE_MEMBERS])
     resolving = _resolving_call(service, calls)

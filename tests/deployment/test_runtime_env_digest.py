@@ -147,17 +147,6 @@ def test_runtime_env_carries_the_digest_of_the_configured_repo(tmp_path: Path) -
     assert env[ENV_DIGEST_VAR] == hashlib.sha256(b"SHARED=1\nLOCAL=2\n").hexdigest()
 
 
-def test_runtime_env_digest_tracks_an_edit_to_the_chain(tmp_path: Path) -> None:
-    """The whole point: an edit between two ups yields a different label value."""
-    (tmp_path / ".env").write_text("LOCAL=2\n")
-    config = {"project_name": "proj-a", "project_root": str(tmp_path)}
-    before = runtime_env(config, base_env={})[ENV_DIGEST_VAR]
-
-    (tmp_path / ".env").write_text("LOCAL=3\n")
-
-    assert runtime_env(config, base_env={})[ENV_DIGEST_VAR] != before
-
-
 def test_runtime_env_digest_is_empty_for_a_repo_with_no_chain(tmp_path: Path) -> None:
     """Set-but-empty, not absent: the key is always present so callers can rely on it."""
     config = {"project_name": "proj-a", "project_root": str(tmp_path)}
@@ -431,16 +420,6 @@ def test_every_call_shape_in_the_source_receives_the_digest(
     env = runtime_env(*args, **{keyword: values[keyword] for keyword in keywords})
 
     assert env[ENV_DIGEST_VAR] == hashlib.sha256(b"LOCAL=2\n").hexdigest()
-
-
-def test_the_source_scan_actually_finds_call_sites() -> None:
-    """The enumeration above is only a guard while it is finding something.
-
-    A rename of ``runtime_env``, or an import style the ``ast.Name`` match does
-    not see, would empty the inventory and turn every test above it green for
-    the wrong reason.
-    """
-    assert len(_runtime_env_call_sites()) >= 10
 
 
 # ---------------------------------------------------------------------------

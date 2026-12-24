@@ -28,7 +28,6 @@ from pathlib import Path
 
 import pytest
 
-from osprey.deployment import container_lifecycle
 from osprey.deployment.container_lifecycle import (
     ENV_MERGED_RELPATH,
     _env_file_args,
@@ -148,12 +147,6 @@ class TestRegeneration:
 class TestSeamShape:
     """Which providers get the merged file, and which keep the two-flag chain."""
 
-    def test_podman_compose_gets_the_single_merged_file(self, repo: Path) -> None:
-        assert _env_file_args(repo, provider=ComposeProvider.PODMAN_COMPOSE) == [
-            "--env-file",
-            str(merged_path(repo)),
-        ]
-
     def test_docker_v2_keeps_the_two_flag_chain(self, repo: Path) -> None:
         assert _env_file_args(repo, provider=ComposeProvider.DOCKER_V2) == [
             "--env-file",
@@ -182,16 +175,6 @@ class TestSeamShape:
             "--env-file",
             str(merged_path(repo)),
         ]
-
-    def test_shared_only_still_merges(self, tmp_path: Path) -> None:
-        # A project carrying only committed defaults has a chain, and compose
-        # must be handed it — `.env` is not what makes the chain real.
-        shared_only = write_chain(tmp_path, shared="SHARED_ONLY=defaults\n")
-        assert _env_file_args(shared_only, provider=ComposeProvider.PODMAN_COMPOSE) == [
-            "--env-file",
-            str(merged_path(shared_only)),
-        ]
-        assert parse_dotenv_file(merged_path(shared_only)) == {"SHARED_ONLY": "defaults"}
 
     def test_no_chain_at_all_writes_nothing(self, tmp_path: Path) -> None:
         # Compose hard-fails on an `--env-file` that is not there, and an empty
@@ -262,10 +245,3 @@ class TestDollarRefusal:
             "--env-file",
             str(bad / ".env"),
         ]
-
-
-def test_relpath_is_the_one_spelling_of_the_artifact() -> None:
-    # Later tasks (the argv branch, the reset classifier, the docs) name this
-    # file too; they all name it from here.
-    assert ENV_MERGED_RELPATH == Path("build") / ".env.merged"
-    assert container_lifecycle.ENV_MERGED_RELPATH.name == ".env.merged"

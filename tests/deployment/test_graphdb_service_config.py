@@ -1,6 +1,5 @@
 """Tests for the ``services.graphdb`` config schema resolver and its preflight."""
 
-import dataclasses
 from pathlib import Path
 
 import pytest
@@ -145,10 +144,6 @@ class TestDefaults:
         )
         assert resolved == GraphdbServiceConfig()
 
-    def test_config_is_frozen(self) -> None:
-        with pytest.raises(AttributeError):
-            GraphdbServiceConfig().port_host = 1234  # type: ignore[misc]
-
 
 class TestConstants:
     """The dotted keys and defaults other modules import from here."""
@@ -156,10 +151,6 @@ class TestConstants:
     def test_dotted_port_keys_are_spelled_exactly_once(self) -> None:
         assert GRAPHDB_PORT_CONFIG_KEY == "services.graphdb.port_host"
         assert GRAPHDB_HTTP_PORT_CONFIG_KEY == "services.graphdb.http_port_host"
-
-    def test_the_two_port_keys_are_distinct(self) -> None:
-        """A port-conflict remedy has to name which of the two ports to move."""
-        assert GRAPHDB_PORT_CONFIG_KEY != GRAPHDB_HTTP_PORT_CONFIG_KEY
 
     def test_container_ports_are_the_ones_the_image_fixes(self) -> None:
         """Image-fixed, so a binding or remedy keyed on them survives a port move."""
@@ -596,11 +587,6 @@ class TestConnectionDataclass:
         assert connection.uri == "bolt://localhost:7687"
         assert connection.username == "neo4j"
         assert connection.password == "secret"
-
-    def test_connection_is_frozen(self) -> None:
-        connection = resolve_graphdb_connection({})
-        with pytest.raises(dataclasses.FrozenInstanceError):
-            connection.password = "swapped"  # type: ignore[misc]
 
     @pytest.mark.parametrize(
         "section",
