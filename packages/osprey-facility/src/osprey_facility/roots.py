@@ -8,7 +8,9 @@ deployment's own content is read from the **content root**, ``facility/``.
 Without the key the one tree plays both roles: :meth:`FacilityRoots.single`.
 
 The predicates are path arithmetic on relative paths and never touch the disk;
-:func:`holds_machine_facts` is the one function here that reads a directory.
+:func:`holds_machine_facts` reads a directory, and :func:`repository_root` asks
+git which work tree holds one, so a reader tells the deployment repository from
+a machine repository mounted inside or beside it.
 Every copy, hash and fold of the machine root filters its entries through
 :func:`is_machine_entry`, so the digest, the profile-input fold, the render copy
 and image staging agree on what a machine fact is. The engine packages a tree
@@ -20,6 +22,7 @@ is bookkeeping about the tree, never a fact of it: :func:`is_tree_metadata`.
 
 from __future__ import annotations
 
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path, PurePath, PurePosixPath
 
@@ -33,6 +36,7 @@ __all__ = [
     "is_machine_entry",
     "is_tree_metadata",
     "is_vcs_metadata",
+    "repository_root",
 ]
 
 DEPLOYMENT_CONTENT_DIRS: tuple[str, ...] = tuple(
@@ -140,3 +144,22 @@ def holds_machine_facts(root: Path) -> bool:
             continue
         return True
     return False
+
+
+def repository_root(directory: Path) -> Path | None:
+    """The top of the git work tree holding *directory*, or ``None``.
+
+    ``None`` also when git is not installed or *directory* does not exist.
+    """
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(directory), "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return None
+    if result.returncode != 0 or not result.stdout.strip():
+        return None
+    return Path(result.stdout.strip()).resolve()
