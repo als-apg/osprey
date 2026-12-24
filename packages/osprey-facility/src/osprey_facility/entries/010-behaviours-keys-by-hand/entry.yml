@@ -1,0 +1,6 @@
+row: facility
+format: 10
+kind: guided
+refuse_from: "2026.12"
+files: ["simulation/behaviours.yaml", "records/channels.yaml"]
+note: What `behaviours-keys` leaves for a person is finished here, namely each channel that still states `nominal`, most often because it states `start` as well.

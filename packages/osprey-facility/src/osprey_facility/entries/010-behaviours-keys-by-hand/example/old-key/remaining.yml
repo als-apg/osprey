@@ -1,0 +1,4 @@
+- '`simulation/behaviours.yaml` line 2: `SR:DIAG:DCCT:01:CURRENT:RB` states both `nominal` and `start`;
+  keep the value you mean as `start` and delete `nominal`'
+- '`simulation/behaviours.yaml` line 5: `SR:VAC:IP:01:STATE` states `nominal`; rename the key to `start`'
+- '`records/channels.yaml` line 4: `SR:VAC:CCG:01:PRESSURE:RB` states `nominal`; rename the key to `start`'

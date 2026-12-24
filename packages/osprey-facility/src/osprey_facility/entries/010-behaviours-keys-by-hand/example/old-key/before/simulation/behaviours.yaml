@@ -1,0 +1,5 @@
+SR:DIAG:DCCT:01:CURRENT:RB:
+  nominal: 500.0
+  start: 400.0
+SR:VAC:IP:01:STATE:
+  nominal: 'TRUE'

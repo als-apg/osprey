@@ -1,0 +1,10 @@
+# How each channel no model drives behaves; `nominal` is where it starts.
+SR:DIAG:DCCT:01:CURRENT:RB:
+  nominal: 500.0  # mA, the nominal: beam current
+  noise:
+    absolute: 0.05
+SR:VAC:IP:01:STATE: {"nominal": 'TRUE'}
+SR:nominal:01:TEMP:
+  noise: {absolute: 0.1}
+  # Air temperature.
+  nominal: 22.0

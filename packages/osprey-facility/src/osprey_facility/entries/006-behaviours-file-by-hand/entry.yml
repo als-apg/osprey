@@ -1,0 +1,6 @@
+row: facility
+format: 6
+kind: guided
+refuse_from: "2026.12"
+files: ["simulation/seeds.yaml", "simulation/behaviours.yaml"]
+note: What `behaviours-file` leaves for a person is finished here, namely a `simulation/seeds.yaml` beside a `simulation/behaviours.yaml`, or one in a `simulation/` that is a link or another git repository.

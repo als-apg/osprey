@@ -1,0 +1,5 @@
+# How each channel no model drives behaves.
+SR:DIAG:DCCT:01:CURRENT:RB:
+  start: 400.0  # mA
+  noise:
+    absolute: 0.05

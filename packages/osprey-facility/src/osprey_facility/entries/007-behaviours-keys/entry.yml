@@ -1,0 +1,6 @@
+row: facility
+format: 7
+kind: automatic
+refuse_from: "2026.12"
+files: ["simulation/behaviours.yaml", "records/channels.yaml"]
+note: The value a simulated channel starts at is `start`, not `nominal`. The step renames the key for each channel in `simulation/behaviours.yaml` and in each `simulation` mapping of `records/channels.yaml`, and keeps every other byte, comments included. A channel that states both keys, and a file reached through a symbolic link or in another git repository, is left for `behaviours-keys-by-hand`.
