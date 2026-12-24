@@ -406,6 +406,20 @@ class TestDemoCorpus:
         view = built_demo.build_dir / "data" / "graph" / "facility.ttl"
         return parse_corpus(view.read_text(encoding="utf-8"))
 
+    def test_the_shipped_corpus_writes_every_row(self, demo: ParsedCorpus, tmp_path: Path):
+        """Row counts only. The build's time budget is asserted in test_scale.py
+        (``DEMO_BUILD_SECONDS``), which runs alone on the scale lane; here the
+        test shares a runner with three other workers, and a wall clock read
+        under that contention measures the scheduler, not the writer.
+        """
+        path = tmp_path / "graph.duckdb"
+        report = _build(demo, path, corpus_filename="facility.ttl")
+
+        assert report.binding_count == 4775
+        assert report.class_count == 38
+        assert read_rows(path, "SELECT count(*) FROM bindings") == [(4775,)]
+        assert read_rows(path, "SELECT count(*) FROM classes") == [(38,)]
+
     def test_every_binding_row_survives_with_its_lists(self, demo: ParsedCorpus, tmp_path: Path):
         path = tmp_path / "graph.duckdb"
         _build(demo, path)
