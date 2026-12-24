@@ -690,6 +690,125 @@ class TestNonStreamErrorTranslation:
         assert out.json()["error"]["type"] == "api_error"
 
 
+def _responses_lines(*events: dict) -> list[str]:
+    """Responses SSE lines carrying *events*."""
+    return [line for e in events for line in (f"event: {e['type']}", _sse_line(e), "")]
+
+
+class TestResponsesRoute:
+    """The ``openai_route="responses"`` app: OpenAI's ``/v1/responses``."""
+
+    def test_a_request_goes_to_the_responses_endpoint(self, monkeypatch):
+        reply = {
+            "status": "completed",
+            "output": [{"type": "message", "content": [{"type": "output_text", "text": "PONG"}]}],
+            "usage": {"input_tokens": 3, "output_tokens": 1},
+        }
+        captured = _install_fake_stream_client(
+            monkeypatch,
+            post_behavior=lambda: httpx.Response(
+                200, json=reply, request=httpx.Request("POST", "http://x")
+            ),
+        )
+        app = create_proxy_app("https://api.openai.com/v1", "k", openai_route="responses")
+
+        resp = TestClient(app).post(
+            "/v1/messages",
+            json={"model": "gpt-6-sol", "messages": [{"role": "user", "content": "ping"}]},
+        )
+
+        assert captured["post_url"] == "https://api.openai.com/v1/responses"
+        assert resp.json()["content"] == [{"type": "text", "text": "PONG"}]
+        assert resp.json()["usage"] == {"input_tokens": 3, "output_tokens": 1}
+
+    def test_a_streamed_reply_translates_text_and_a_function_call(self, monkeypatch):
+        call = {"type": "function_call", "call_id": "call_9", "name": "task_update"}
+        done_call = {**call, "arguments": '{"taskId": 7}'}
+        lines = _responses_lines(
+            {"type": "response.created", "response": {"status": "in_progress"}},
+            {
+                "type": "response.output_item.added",
+                "output_index": 0,
+                "item": {"type": "reasoning"},
+            },
+            {"type": "response.output_item.done", "output_index": 0, "item": {"type": "reasoning"}},
+            {"type": "response.output_item.added", "output_index": 1, "item": {"type": "message"}},
+            {"type": "response.output_text.delta", "output_index": 1, "delta": "Check"},
+            {"type": "response.output_text.delta", "output_index": 1, "delta": "ing."},
+            {"type": "response.output_item.done", "output_index": 1, "item": {"type": "message"}},
+            {"type": "response.output_item.added", "output_index": 2, "item": call},
+            {"type": "response.function_call_arguments.delta", "output_index": 2, "delta": "{"},
+            {"type": "response.output_item.done", "output_index": 2, "item": done_call},
+            {
+                "type": "response.completed",
+                "response": {
+                    "status": "completed",
+                    "output": [done_call],
+                    "usage": {"input_tokens": 40, "output_tokens": 9},
+                },
+            },
+        )
+        captured = _install_fake_stream_client(
+            monkeypatch, stream_resp=_FakeStreamResp(200, lines=lines)
+        )
+        app = create_proxy_app("https://api.openai.com/v1", "k", openai_route="responses")
+
+        resp = TestClient(app).post(
+            "/v1/messages",
+            json={
+                "model": "gpt-6-sol",
+                "stream": True,
+                "tools": [{"name": "task_update", "input_schema": _TASK_UPDATE_SCHEMA}],
+                "messages": [{"role": "user", "content": "x"}],
+            },
+        )
+
+        assert captured["stream_url"] == "https://api.openai.com/v1/responses"
+        events = _parse_sse(resp.text)
+        assert [name for name, _ in events] == [
+            "message_start",
+            "content_block_start",
+            "content_block_delta",
+            "content_block_delta",
+            "content_block_stop",
+            "content_block_start",
+            "content_block_delta",
+            "content_block_stop",
+            "message_delta",
+            "message_stop",
+        ]
+        assert events[5][1]["index"] == 1
+        assert events[5][1]["content_block"]["id"] == "call_9"
+        # The id sent as a number reaches the tool as the string its schema asks for.
+        assert json.loads(events[6][1]["delta"]["partial_json"]) == {"taskId": "7"}
+        assert events[8][1]["delta"]["stop_reason"] == "tool_use"
+        assert events[8][1]["usage"] == {"input_tokens": 40, "output_tokens": 9}
+
+    def test_a_failed_stream_becomes_an_error_event(self, monkeypatch):
+        failed = {
+            "type": "response.failed",
+            "response": {"status": "failed", "error": {"message": "boom"}},
+        }
+        _install_fake_stream_client(
+            monkeypatch, stream_resp=_FakeStreamResp(200, lines=_responses_lines(failed))
+        )
+        app = create_proxy_app("https://api.openai.com/v1", "k", openai_route="responses")
+
+        resp = TestClient(app).post(
+            "/v1/messages",
+            json={
+                "model": "gpt-6-sol",
+                "stream": True,
+                "messages": [{"role": "user", "content": "x"}],
+            },
+        )
+
+        assert _parse_sse(resp.text)[-1] == (
+            "error",
+            {"type": "error", "error": {"type": "api_error", "message": "boom"}},
+        )
+
+
 class _NonRaisingResp:
     """Wrap a real httpx.Response so raise_for_status raises HTTPStatusError.
 
