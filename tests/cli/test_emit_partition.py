@@ -589,6 +589,27 @@ def test_no_comment_names_a_default_layout_port(preset: str) -> None:
     assert offenders == [], _layout_port_failure(preset, offenders)
 
 
+def test_an_unmarked_comment_naming_a_layout_port_is_an_offender() -> None:
+    line = f"# the gateway listens on {DEFAULT_PORT_BASE}"
+
+    assert _unmarked_layout_port_comments(f"{line}\nkey: 1\n") == [line]
+
+
+def test_a_marker_exempts_only_the_numbers_it_declares() -> None:
+    line = f"# reachable at {DEFAULT_PORT_BASE}"
+    text = f"# Not a deployment port: 5432 is the store's own convention.\n{line}\n"
+
+    assert _unmarked_layout_port_comments(text) == [line]
+
+
+def test_a_marker_stops_covering_a_comment_out_of_reach() -> None:
+    line = f"# reachable at {DEFAULT_PORT_BASE}"
+    filler = "\n".join("# filler" for _ in range(_COMMENT_REACH))
+    text = f"# Not a deployment port: {DEFAULT_PORT_BASE} is elsewhere.\n{filler}\n{line}\n"
+
+    assert _unmarked_layout_port_comments(text) == [line]
+
+
 @pytest.mark.parametrize("mode", sorted(VALID_CHANNEL_FINDER_MODES))
 @pytest.mark.parametrize("preset", ("demo",))
 def test_no_comment_freezes_the_channel_finder_mode(preset: str, mode: str) -> None:

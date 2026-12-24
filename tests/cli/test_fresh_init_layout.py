@@ -3,7 +3,8 @@
 ``facility/`` always, ``web/`` only for a preset that ships web content, and
 never the dissolved ``data/``. The repo paths the written profile names (the
 CANOPY theme, the knowledge bundle, the landing notices) point into those
-trees and exist there.
+trees and exist there, and no file the init writes tells the operator to edit
+a ``data/`` source tree.
 """
 
 from __future__ import annotations
@@ -93,3 +94,18 @@ def test_every_repo_path_the_demo_profile_names_exists(demo: Path) -> None:
     for rel in paths:
         assert rel.split("/", 1)[0] in {FACILITY, WEB}, rel
         assert (demo / rel).exists(), rel
+
+
+@pytest.mark.parametrize("repo_name", ["demo", "hello_world"])
+def test_no_written_text_file_names_a_data_source_tree(repo_name: str, request) -> None:
+    """No root file sends the operator to ``data/README.md`` or a ``data/`` source path."""
+    repo: Path = request.getfixturevalue(repo_name)
+    offenders = []
+    for path in sorted(repo.iterdir()):
+        if not path.is_file() or path.suffix not in {".md", ".yml", ".yaml", ""}:
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        for needle in ("data/README.md", "data/facility/", "data/landing/", "data/canopy/"):
+            if needle in text:
+                offenders.append(f"{path.relative_to(repo)}: {needle}")
+    assert offenders == []

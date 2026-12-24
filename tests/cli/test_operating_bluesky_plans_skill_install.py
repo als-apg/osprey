@@ -2,14 +2,21 @@
 
 Its framework wiring and install are covered in ``test_demo_ui_skill_install.py``.
 
-``TestOperatingBlueskyPlansStopHonesty`` pins that the skill tells the truth
-about halting: that a plain ``queue_stop`` halts the queue only after the
-running item finishes, that ``stop_run`` aborts the plan already in motion,
-and that a failed abort is never reported as a halt. What the abort costs is
-pinned in ``test_says_the_new_sentence_and_not_the_old``.
-The class's last test is the inverse pin: wording that denies any abort ("no OSPREY
-surface does", "out-of-band") must not sit next to the tool that performs
-one, because that combination tells an agent not to reach for a working halt.
+The content assertions pin the rules the skill states for the draft-first run
+surface: ``set_draft`` -> human review -> ``queue_add(draft_revision)`` ->
+``queue_start`` -> watch.
+
+One group here is a safety pin rather than a documentation check, and it
+fails in the direction that matters:
+
+* ``TestOperatingBlueskyPlansStopHonesty`` pins that the skill tells the truth
+  about halting — that a plain ``queue_stop`` halts the queue only after the
+  running item finishes, that ``stop_run`` aborts the plan already in motion,
+  and that a failed abort is never reported as a halt. What the abort costs is
+  pinned in ``test_says_the_new_sentence_and_not_the_old``.
+  The class's last test is the inverse pin: wording that denies any abort ("no OSPREY
+  surface does", "out-of-band") must not sit next to the tool that performs
+  one, because that combination tells an agent not to reach for a working halt.
 """
 
 import re
@@ -33,12 +40,62 @@ def _prose(text: str) -> str:
 
 
 class TestOperatingBlueskyPlansSkillStructure:
-    """Content assertions: the refusal codes and the arming gates."""
+    """Content assertions: the draft-first run surface and its choreography."""
 
     @pytest.fixture()
     def skill_text(self):
         path = TEMPLATE_ROOT / "claude" / "skills" / "operating-bluesky-plans" / "SKILL.md"
         return path.read_text(encoding="utf-8")
+
+    def test_documents_add_then_start_only_when_stopped(self, skill_text):
+        """Add comes first; start is a separate step taken only on a stopped queue.
+
+        The queue is armed or stopped, and the skill must teach both halves:
+        an add runs at once on an armed queue, and `queue_start` is for the
+        stopped one -- never a reflex after every add.
+        """
+        assert skill_text.index("queue_add") < skill_text.index("queue_start")
+        lowered = skill_text.lower()
+        assert "armed" in lowered and "stopped" in lowered
+        assert "only while the queue is stopped" in lowered
+
+    @pytest.mark.parametrize(
+        "phrases",
+        [
+            # get_run is status only; analysing a run starts from its rows.
+            pytest.param(
+                (
+                    "reading a run back means get_run_data",
+                    "before you analyse or report anything about it",
+                    "holds no measured value",
+                    "never analyse or report on a run you launched without first reading its rows "
+                    "with get_run_data",
+                ),
+                id="reading-a-launched-run-back-is-get_run_data",
+            ),
+            pytest.param(
+                (
+                    "a value's unit is the one the run declares for its column",
+                    "say the unit is not stated, never assume one",
+                    "each entry of columns is {name, unit}, in the order a row's values follow",
+                ),
+                id="a-unit-is-the-one-the-run-declares",
+            ),
+        ],
+    )
+    def test_says_how_to_read_a_run_back(self, skill_text, phrases):
+        prose = _prose(skill_text)
+        for phrase in phrases:
+            assert phrase in prose
+
+    # --- the choreography ---
+
+    def test_stage_complete_config_in_one_call(self, skill_text):
+        """A partial draft is a launchable hazard -- staging must be one call."""
+        assert "set_draft" in skill_text
+        lowered = skill_text.lower()
+        assert "piecemeal" in lowered
+        assert "revision" in lowered
 
     def test_documents_bridge_refusal_codes(self, skill_text):
         """Refusals are machine-readable and relayed verbatim, so the skill must
@@ -56,6 +113,14 @@ class TestOperatingBlueskyPlansSkillStructure:
         ):
             assert code in skill_text, f"Missing refusal code: {code}"
         assert "detail.code" in skill_text, "the skill must say to branch on detail.code"
+
+    def test_documents_capability_handling(self, skill_text):
+        """A browse-only deployment composes and validates but never runs."""
+        assert "can_execute" in skill_text
+        assert "queue_status" in skill_text
+        lowered = skill_text.lower()
+        assert "browse-only" in lowered
+        assert "verbatim" in lowered, "the capability detail carries the flip command verbatim"
 
     def test_documents_arming_gates(self, skill_text):
         assert "control_system.writes" in skill_text
@@ -149,6 +214,113 @@ class TestOperatingBlueskyPlansStopHonesty:
                 f"the skill still carries pre-abort wording {retired!r} -- it now "
                 f"contradicts stop_run"
             )
+
+
+class TestOperatingBlueskyPlansFigureNarration:
+    """Safety pins: how the skill tells an agent to read a run's figure.
+
+    A figure is the one read whose payload can be misread into a claim about
+    the machine. Each pin below guards a specific misreading that the
+    ``get_run_figure`` docstring already refuses to make, so the skill and the
+    tool cannot drift into telling an operator different stories:
+
+    * a ``reason`` is the bridge's default view, which is real data -- prose
+      that lets it read as a failure turns "this plan draws no view of its own"
+      into "the plan went wrong";
+    * a decimated series is thinned, not short, and a ``null`` is a gap rather
+      than a zero or a count of missed readings;
+    * a ``heatmap_summary``'s largest cells are the strongest readings, NOT an
+      outlier test -- the ``orm`` plan ships real anomaly-score panels, and
+      calling the summary's cells anomalies contradicts them.
+    """
+
+    @pytest.fixture()
+    def skill_text(self):
+        path = TEMPLATE_ROOT / "claude" / "skills" / "operating-bluesky-plans" / "SKILL.md"
+        return path.read_text(encoding="utf-8")
+
+    @pytest.mark.parametrize(
+        "phrases",
+        [
+            pytest.param(
+                (
+                    "a reason is a default view, never an error",
+                    "no_render",
+                    "there is nothing wrong to report",
+                ),
+                id="a-reason-is-a-default-view-not-an-error",
+            ),
+            # Rows that could not be read come back as an error, not a figure, and the
+            # difference between "could not read" and "recorded nothing" is the
+            # difference between a retry and a wrong conclusion about the run.
+            pytest.param(
+                (
+                    "service_unavailable",
+                    "source_unavailable",
+                    'never "the run recorded nothing"',
+                ),
+                id="unreadable-rows-are-an-error-not-an-empty-run",
+            ),
+            pytest.param(
+                ("read it again rather than calling it final",), id="partial-means-read-again"
+            ),
+            pytest.param(
+                (
+                    "n of source_points points shown",
+                    "never report the returned count as how many points the run took",
+                ),
+                id="decimation-is-narrated-as-thinning",
+            ),
+            pytest.param(
+                (
+                    "a null value is a gap, never a zero",
+                    "never say how many readings were missed",
+                ),
+                id="nulls-are-gaps-never-zeros-or-counts",
+            ),
+            # The pin that protects the ``orm`` plan's real anomaly panels.
+            pytest.param(
+                (
+                    "largest_magnitude",
+                    "do not call them anomalies",
+                    "never state a cell value the summary does not contain",
+                ),
+                id="heatmap-summary-cells-are-not-anomalies",
+            ),
+        ],
+    )
+    def test_guards_against_a_misreading(self, skill_text, phrases):
+        prose = _prose(skill_text)
+        for phrase in phrases:
+            assert phrase in prose
+
+
+class TestOperatingBlueskyPlansWatchToTheEnd:
+    """A launched run is watched to a final state, and a run that outlasts the
+    session is reported with how long it still needs, never as the measurement."""
+
+    @pytest.fixture()
+    def skill_text(self):
+        path = TEMPLATE_ROOT / "claude" / "skills" / "operating-bluesky-plans" / "SKILL.md"
+        return path.read_text(encoding="utf-8")
+
+    @pytest.mark.parametrize(
+        "phrases",
+        [
+            pytest.param(
+                ("watched until it reaches a final state", "wait_s", "how long it still needs"),
+                id="a-launched-run-is-watched-to-its-end",
+            ),
+            pytest.param(
+                ("take it, say which you took and why",),
+                id="the-clearly-best-reading-is-taken-and-named",
+            ),
+        ],
+    )
+    def test_says_how_a_run_is_reported(self, skill_text, phrases):
+        prose = _prose(skill_text)
+        for phrase in phrases:
+            assert phrase in prose
 
 
 @pytest.mark.parametrize(

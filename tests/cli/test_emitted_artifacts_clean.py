@@ -41,6 +41,7 @@ from osprey.cli.deploy_scaffold_templates import (
     render,
 )
 from osprey.port_layout import INDEX_MAX, default_port
+from tests.cli.test_init_verb import RETIRED_VERB_STRINGS
 from tests.fixtures.lifecycle_repo import (
     GITLAB_CI_YML,
     VERIFY_SH,
@@ -51,6 +52,19 @@ from tests.fixtures.lifecycle_repo import (
 #: as the render's version keeps both sides of a byte comparison symbolic, so
 #: the comparison stays meaningful across releases.
 VERSION_SENTINEL = "@OSPREY_VERSION@"
+
+#: Spellings that only make sense in the retired sibling-project layout, where a
+#: repo held its profile under ``profile/`` and its build under
+#: ``build/<project-name>/``. The three-zone repo has neither, so any of these
+#: in an emitted file is a path that will not resolve on the deploy host.
+RETIRED_LAYOUT_STRINGS = (
+    "OSPREY_PROJECT_NAME",
+    "OSPREY_BUILD_DIR",
+    "OSPREY_PROFILE",
+    "--project",
+    "profile/profile.yml",
+    "profile/services/",
+)
 
 #: Every ``osprey`` command the emitted pipeline runs, in the order it runs
 #: them. Pinned as a literal rather than read back off the render: this list IS
@@ -103,6 +117,25 @@ def rendered(profile: dict[str, Any], deploy: DeployConfig, exemplar_repo: Path)
 
 
 # ── SC-8: no emitted artifact names a retired verb ───────────────────────────
+
+
+@pytest.mark.parametrize("name", (".gitlab-ci.yml", VERIFY_PATH))
+def test_no_emitted_deploy_file_names_a_retired_verb(rendered: dict[str, str], name: str) -> None:
+    """SC-8, for the two files ``init`` does not write and its sweep cannot see."""
+    assert [verb for verb in RETIRED_VERB_STRINGS if verb in rendered[name]] == []
+
+
+@pytest.mark.parametrize("name", (".gitlab-ci.yml", VERIFY_PATH))
+def test_no_emitted_deploy_file_assumes_the_sibling_project_layout(
+    rendered: dict[str, str], name: str
+) -> None:
+    """Every path is repo-relative: no ``profile/`` prefix, no ``build/<name>/``.
+
+    Checked apart from the verb sweep because it fails silently. A command
+    naming a directory that is not there parses fine and only goes wrong on a
+    host, where it reads as a broken deployment rather than a broken pipeline.
+    """
+    assert [token for token in RETIRED_LAYOUT_STRINGS if token in rendered[name]] == []
 
 
 # ── The command surface the pipeline runs ────────────────────────────────────

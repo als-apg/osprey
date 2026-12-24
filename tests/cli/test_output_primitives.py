@@ -206,6 +206,17 @@ def test_report_style_rides_on_the_text_not_the_call():
     assert visible(buffer.getvalue()) == ["osprey-demo — running"]
 
 
+@pytest.mark.parametrize("fn", [report, note], ids=["report", "note"])
+def test_takes_prose_positionally(fn):
+    """The copy guard reads prose out of positional arguments only.
+
+    Positional-only, so a call site cannot quietly hide a printed sentence from
+    the guard by naming the argument.
+    """
+    with pytest.raises(TypeError):
+        fn(text="deployment created")
+
+
 def test_report_prints_a_blank_separator_line():
     console, buffer = recording_console()
     install_reporter(ConsoleReporter(console))
@@ -294,6 +305,11 @@ def test_section_prints_through_the_mounted_region(live, capsys):
     assert capsys.readouterr().out == ""
 
 
+def test_section_takes_its_title_positionally():
+    with pytest.raises(TypeError):
+        section(title="endpoints", items={})  # type: ignore[call-arg]
+
+
 # -- warn -------------------------------------------------------------------
 
 
@@ -344,6 +360,13 @@ def test_warn_is_colored_on_a_terminal_and_only_on_its_summary(recording_err):
     lines = recording_err.getvalue().splitlines()
     assert "\x1b[" in lines[0]
     assert "\x1b[" not in lines[1]
+
+
+def test_warn_takes_its_prose_positionally():
+    with pytest.raises(TypeError):
+        warn(summary="no theme in the profile")  # type: ignore[call-arg]
+    with pytest.raises(TypeError):
+        warn("no theme in the profile", detail="used the default")  # type: ignore[call-arg]
 
 
 # -- fail -------------------------------------------------------------------
@@ -431,6 +454,15 @@ def test_fail_is_colored_on_a_terminal_summary_and_remedy_arrow_only(recording_e
         "  port 8080 is already bound",
         "  → free the port",
     ]
+
+
+def test_fail_takes_its_prose_positionally():
+    with pytest.raises(TypeError):
+        fail(summary="could not start the web service")  # type: ignore[call-arg]
+    with pytest.raises(TypeError):
+        fail("could not start", cause="port 8080 is bound")  # type: ignore[call-arg]
+    with pytest.raises(TypeError):
+        fail("could not start", None, remedy="free the port")  # type: ignore[call-arg]
 
 
 # -- fail without the mark ---------------------------------------------------
@@ -791,6 +823,11 @@ def test_report_fact_prints_one_line_in_the_step_column(capsys):
     assert logger.key_info_messages == ["minted 2 service auth token(s) → .env"]
 
 
+def test_report_fact_takes_its_prose_positionally():
+    with pytest.raises(TypeError):
+        output.report_fact(_RecordingLogger(), message="minted a token")  # type: ignore[call-arg]
+
+
 def test_a_wrote_row_waits_for_the_flush(capsys):
     """The inline line prints now; the row prints once, at the flush, aligned."""
     install_reporter(PhaseReporter(color=False))
@@ -1007,6 +1044,13 @@ def test_warn_fact_marks_its_record_as_printed():
     logger = _RecordingLogger()
     output.warn_fact(logger, "reachable")
     assert logger.warning_extras == [{PRINTED: True}]
+
+
+def test_warn_fact_takes_its_prose_positionally():
+    with pytest.raises(TypeError):
+        output.warn_fact(_RecordingLogger(), summary="reachable")  # type: ignore[call-arg]
+    with pytest.raises(TypeError):
+        output.warn_fact(_RecordingLogger(), "reachable", detail="why")  # type: ignore[call-arg]
 
 
 def test_warn_fact_honors_machine_mode(capsys):
