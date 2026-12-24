@@ -236,11 +236,10 @@ _FOLDER_NAME_ALLOWED: dict[str, int] = {
     # The migration message proposes the normalized folder name.
     "cli/build_cmd.py": 1,
     # Display labels that fall back to the folder when the profile has no `name:`:
-    # phase titles, the CI pipeline title, `init --revalidate`'s reference header.
+    # phase titles and the CI pipeline title.
     "cli/deploy_cmd.py": 1,
     "cli/deploy_scaffold.py": 1,
     "cli/deploy_scaffold_templates.py": 2,
-    "cli/init_revalidate.py": 1,
 }
 
 _FOLDER_NAME_RE = re.compile(r"repo_root\.name|-\{delta\.stem\}")

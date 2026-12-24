@@ -1185,7 +1185,7 @@ def _stamp_written_repo(target: Path, *, first_ever: bool) -> list[str]:
         click.ClickException: When a stamp cannot be written; the message is
             the stamp writer's repair sentence.
     """
-    from osprey.repo_retired import profile_facility_roots
+    from osprey.repo_roots import profile_facility_roots
     from osprey.upgrade import stamp
     from osprey_facility.format_stamp import (
         StampWriteError,
@@ -1544,14 +1544,13 @@ def _reject_shorthand_flags(command: Callable) -> Callable:
 @click.option(
     "--revalidate",
     is_flag=True,
-    help="Bring an existing deployment repo to this OSPREY in place — the current "
-    "profile vocabulary, what its presets changed since the repo last took them "
-    "(applied only where you kept the preset's value; your edits are left alone), "
-    "the provider entries OSPREY added since (your values are kept), its "
-    "own skills/agents/rules/output styles/hooks "
-    "named where they render today — and print the diff. Only on a repo that holds "
-    "profile.yml; with --preset, switches to that preset and fills from it; not with "
-    "--force or --reset.",
+    help="Take what the bundled presets changed into an existing deployment repo, in "
+    "place, and print the diff: the preset changes since the repo last took them "
+    "(applied only where you kept the preset's value; your edits are left alone) "
+    "and the provider entries OSPREY added since (your values are kept). Only on a "
+    "repo that holds profile.yml; one in an older format is brought up with "
+    "`osprey upgrade` first. With --preset, switches to that preset and fills from "
+    "it; not with --force or --reset.",
 )
 @click.option("--up", "start", is_flag=True, help="Build the deployment and start it.")
 @click.option("-d", "--detach", "detached", is_flag=True, help="With --up: run in the background.")
@@ -1645,12 +1644,12 @@ def init(
     _reinstate_held_source_zone(target)
     # A run that replaces an existing deployment's source zone (`--force`, and
     # `--reset`, which implies its file half) judges that deployment first: one
-    # holding anything at a retired path stops before the zone is held aside,
-    # so its operator content is never replaced from an unmigrated layout.
+    # that needs `osprey upgrade` stops before the zone is held aside, so its
+    # operator content is never replaced from a layout this release does not read.
     if (force or reset) and (target / PROFILE_FILENAME).is_file():
-        from osprey.repo_retired import refuse_retired_layout
+        from osprey.upgrade.gate import refuse_pending_upgrade
 
-        refuse_retired_layout(target)
+        refuse_pending_upgrade(target)
     # Write-once is a promise about the REPO, not about one materialization, so
     # the question has to be asked here — before `_replacing_source_zone` moves
     # profile.yml aside. Inside the materializer a `--force` or `--reset` run
@@ -1838,11 +1837,12 @@ def init(
 
 
 def _revalidate(directory: Path | None, *, preset: str | None, conflicts: dict[str, bool]) -> None:
-    """``osprey init --revalidate``: bring an existing repo up to date and print the diff.
+    """``osprey init --revalidate``: apply what the presets changed and print the diff.
 
     It edits a repo that exists, so every flag that makes or remakes one is
     refused with it rather than silently ignored. ``--preset`` is the one it
-    takes: the preset the profile is filled from.
+    takes: the preset the profile is filled from. A repo ``osprey build``
+    refuses as unfinished is refused here the same way, before it is read.
     """
     named = [flag for flag, given in conflicts.items() if given]
     if named:
@@ -1856,14 +1856,17 @@ def _revalidate(directory: Path | None, *, preset: str | None, conflicts: dict[s
             f"--revalidate rewrites an existing deployment repo, and {target} holds no "
             f"profile.yml. To create one, run `osprey init <dir> --preset <name>`."
         )
-    from .init_revalidate import revalidate_repo
+    from osprey.upgrade.gate import refuse_pending_upgrade
 
+    from .init_revalidate import NO_PRESET_STEP, revalidate_repo
+
+    refuse_pending_upgrade(target)
     try:
         result = revalidate_repo(target, preset=preset)
     except BuildProfileError as e:
         raise click.UsageError(str(e)) from e
-    if not result.changed and result.manual_steps:
-        output.report(f"{target}: nothing to rewrite here; the steps below are left to you.")
+    if not result.changed and result.preset is None:
+        output.report(f"{target}: nothing to rewrite here; the step below is left to you.")
     elif not result.changed:
         output.report(f"{target}: already current; nothing to rewrite.")
     else:
@@ -1889,10 +1892,6 @@ def _revalidate(directory: Path | None, *, preset: str | None, conflicts: dict[s
             "Recorded what the presets produce today in .osprey/preset-base/; commit it "
             "with the rest. A change you drop from the diff is not offered again."
         )
-    if result.retired_keys or result.retired_policies:
-        output.report("Deleted retired keys:")
-        for line in [*result.retired_policies, *result.retired_keys]:
-            output.note(line)
     if result.applied:
         output.report(f"Applied {len(result.applied)} change(s) the presets made:")
         for line in result.applied:
@@ -1903,10 +1902,9 @@ def _revalidate(directory: Path | None, *, preset: str | None, conflicts: dict[s
         output.report("Preset changes left for you (not applied; not shown again):")
         for line in result.left_for_you:
             output.note(line)
-    if result.manual_steps:
+    if result.preset is None:
         output.report("Left for you to do by hand:")
-        for step in result.manual_steps:
-            output.note(step)
+        output.note(NO_PRESET_STEP)
 
 
 def _reset_project_name(target: Path) -> str:

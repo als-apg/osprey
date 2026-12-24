@@ -93,6 +93,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from unittest.mock import patch
@@ -3359,8 +3360,13 @@ def saved_preset_copy(files: dict[str, str]) -> dict[str, str]:
     """
     from osprey.cli.build_profile_updates import covered_files, saved_copy_texts
 
-    nowhere = Path("/nonexistent-exemplar-root")
-    return saved_copy_texts(nowhere, covered_files(nowhere, texts=files))
+    with tempfile.TemporaryDirectory() as scratch:
+        root = Path(scratch)
+        for rel, text in files.items():
+            path = root / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        return saved_copy_texts(root, covered_files(root))
 
 
 def _exemplar_source_texts(*, with_ci: bool = False) -> dict[str, str]:

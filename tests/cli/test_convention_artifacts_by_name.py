@@ -32,6 +32,7 @@ from osprey.cli.profile_conventions import (
     convention_selections,
     split_convention_selection,
 )
+from osprey.upgrade.stamp import current_deployment_format, write_deployment_stamp
 from osprey_connectors.errors import BuildProfileError
 from tests._builds import BuiltProject, Restorable
 from tests.fixtures.lifecycle_repo import build_exemplar_repo, preserved_environ
@@ -121,6 +122,7 @@ def _named_repo(dest: Path) -> Path:
     _insert_after(logbook, "agents:", "  - agents/house-search")
     # The deployment's own safety rule replaces OSPREY's in every render.
     _write(repo / "agent" / "rules" / "safety.md", HOUSE_SAFETY)
+    write_deployment_stamp(repo, current_deployment_format(), release=None)
     return repo
 
 
@@ -361,6 +363,7 @@ def test_build_and_validate_refuse_replacing_the_diagnose_skill(tmp_path: Path) 
     repo = build_exemplar_repo(tmp_path / PROJECT)
     _write(repo / "agent" / "skills" / "diagnose" / "SKILL.md", _SKILL.format(name="diagnose"))
     _swap_entry(repo / "profile.yml", "diagnose", "skills/diagnose")
+    write_deployment_stamp(repo, current_deployment_format(), release=None)
 
     validated = CliRunner().invoke(validate, ["--repo", str(repo)])
     built = run_build(repo, tmp_path)
@@ -398,28 +401,7 @@ def test_a_qualified_exclusion_drops_the_selection_too(tmp_path: Path) -> None:
     assert "diagnose" in skills
 
 
-# ── the migration ────────────────────────────────────────────────────────────
-
-#: What an existing deployment's renders all carried before the by-name rule:
-#: every facility artifact, in every render.
-_EVERYTHING = {
-    "skills/house-report",
-    "skills/house-diag",
-    "agents/house-search",
-    "rules/house-rule",
-    "output-styles/house-terse",
-    "hooks/house_guard.py",
-}
-
-
-def spell_before_by_name(repo: Path) -> Path:
-    """*repo*'s lists as ``osprey init`` wrote them before the by-name rule.
-
-    The retired ``rules:`` list selects the facility description by its bare
-    name, so no list names an artifact by its path.
-    """
-    _insert_before_config(repo / "profile.yml", "rules:\n  - safety\n  - facility\n")
-    return repo
+# ── a preset refresh selects nothing ────────────────────────────────────────
 
 
 def _revalidate(repo: Path) -> Result:
@@ -427,81 +409,6 @@ def _revalidate(repo: Path) -> Result:
 
     with preserved_environ():
         return CliRunner().invoke(init, [str(repo), "--revalidate"], catch_exceptions=False)
-
-
-@pytest.fixture(scope="module")
-def migrated(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, dict[str, str]]:
-    """A deployment that ships one artifact of every kind and names none, revalidated once.
-
-    The hook is wired in profile.yml's ``config:``, the way a deployment wired
-    one before: every render inherits the declaration, and before the by-name
-    rule every render carried the file, so every render ran it.
-    """
-    outside = tmp_path_factory.mktemp("migrated")
-    repo = spell_before_by_name(build_exemplar_repo(outside / PROJECT))
-    write_house_artifacts(repo)
-    # A shadow of the library `safety` rule, which profile.yml and every app
-    # select by its bare name: before, it replaced the library rule everywhere.
-    _write(repo / "agent" / "rules" / "safety.md", HOUSE_SAFETY)
-    _insert_before_config(
-        repo / "profile.yml", "", "  claude_code.hooks.PreToolUse:\n    - hooks/house_guard.py\n"
-    )
-    first = _revalidate(repo)
-    assert first.exit_code == 0, first.output
-    after_first = {
-        rel: (repo / rel).read_text(encoding="utf-8")
-        for rel in ("profile.yml", *(f"tiers/{p.name}" for p in _own_logins(repo)))
-    }
-    result = run_build(repo, outside)
-    assert result.exit_code == 0, result.output
-    return repo, after_first
-
-
-@pytest.mark.parametrize("render", RENDERS)
-def test_revalidate_keeps_every_render_carrying_what_it_carried(
-    migrated: tuple[Path, dict[str, str]], render: str | None
-) -> None:
-    root = render_dir(migrated[0], render)
-    assert house_artifacts(root) == _EVERYTHING
-    assert wired_house_hooks(root)
-    assert "HOUSE SAFETY" in (composed_piece(root, "safety") or "")
-
-
-def test_revalidate_names_them_in_profile_and_own_list_logins_but_not_tiers(
-    migrated: tuple[Path, dict[str, str]],
-) -> None:
-    repo, _ = migrated
-    profile = yaml.safe_load((repo / "profile.yml").read_text(encoding="utf-8"))
-    assert {"skills/house-report", "skills/house-diag"} <= set(profile["skills"])
-    assert "output-styles/house-terse" in profile["output_styles"]
-    for tier in (repo / "tiers").glob("*.yml"):
-        if tier in _own_logins(repo):
-            continue
-        assert "house" not in tier.read_text(encoding="utf-8"), tier.name
-
-
-def test_revalidate_lists_no_facility_hook_its_declaration_wires(
-    migrated: tuple[Path, dict[str, str]],
-) -> None:
-    repo, _ = migrated
-    for rel in ("profile.yml", *(f"tiers/{p.name}" for p in _own_logins(repo))):
-        hooks = yaml.safe_load((repo / rel).read_text(encoding="utf-8")).get("hooks") or []
-        assert not [h for h in hooks if "house" in h], rel
-
-
-def test_revalidate_deletes_the_retired_rules_list(
-    migrated: tuple[Path, dict[str, str]],
-) -> None:
-    repo, _ = migrated
-    for rel in ("profile.yml", *(f"tiers/{p.name}" for p in _own_logins(repo))):
-        assert "rules" not in yaml.safe_load((repo / rel).read_text(encoding="utf-8")), rel
-
-
-def test_a_second_revalidate_changes_nothing(migrated: tuple[Path, dict[str, str]]) -> None:
-    repo, after_first = migrated
-    assert _revalidate(repo).exit_code == 0
-    for rel, text in after_first.items():
-        assert (repo / rel).read_text(encoding="utf-8") == text, rel
 
 
 def _selections(repo: Path) -> dict[str, dict]:
@@ -518,11 +425,11 @@ def _selections(repo: Path) -> dict[str, dict]:
     return kept
 
 
-def test_revalidate_leaves_a_repo_already_under_the_by_name_rule_selecting_what_it_did(
+def test_revalidate_leaves_every_selection_as_it_was(
     tmp_path: Path,
 ) -> None:
     # This repo names one skill of its own for the deployment and another for
-    # one app, and leaves the rest unnamed, so they reach no render. Naming them now would
+    # one app, and leaves the rest unnamed, so they reach no render. Naming them would
     # widen every render, and every app would gain the host's session hook.
     repo = build_exemplar_repo(tmp_path / PROJECT)
     write_house_artifacts(repo)
@@ -685,78 +592,6 @@ def test_a_mapped_host_guard_is_one_hook_group_in_every_render(
     assert guards[0]["matcher"] == "Bash|Edit"
 
 
-def test_revalidate_keeps_a_host_session_hook_in_each_app_by_its_own_declaration(
-    tmp_path: Path,
-) -> None:
-    """Before by-name selection an app inherited every host declaration; revalidate keeps it."""
-    repo = spell_before_by_name(build_exemplar_repo(tmp_path / PROJECT))
-    _write(repo / "agent" / "hooks" / _NOTE_HOOK, _HOOK).chmod(0o755)
-    _insert_before_config(
-        repo / "profile.yml", "", f"  claude_code.hooks.SessionStart:\n    - hooks/{_NOTE_HOOK}\n"
-    )
-    assert _revalidate(repo).exit_code == 0
-    for app in _own_logins(repo):
-        config = yaml.safe_load(app.read_text(encoding="utf-8"))["config"]
-        assert config["claude_code.hooks.SessionStart"] == [f"hooks/{_NOTE_HOOK}"], app.name
-        assert "hooks/" not in "".join(yaml.safe_load(app.read_text("utf-8"))["hooks"])
-    once = {p.name: p.read_text(encoding="utf-8") for p in _own_logins(repo)}
-    assert _revalidate(repo).exit_code == 0
-    assert {p.name: p.read_text(encoding="utf-8") for p in _own_logins(repo)} == once
-
-    built = run_build(repo, tmp_path)
-    assert built.exit_code == 0, built.output
-    for render in RENDERS:
-        root = render_dir(repo, render)
-        assert _wired(root, _NOTE_HOOK), render
-        assert (root / ".claude" / "hooks" / _NOTE_HOOK).is_file(), render
-
-
-def test_revalidate_appends_to_an_app_file_and_changes_no_other_byte(tmp_path: Path) -> None:
-    import difflib
-
-    repo = build_exemplar_repo(tmp_path / PROJECT)
-    write_house_artifacts(repo)
-    # A profile from before the by-name rule.
-    spell_before_by_name(repo)
-    app = repo / "tiers" / "logbook.yml"
-    text = app.read_text(encoding="utf-8")
-    # Spellings a re-dump does not keep: quoting, an explicit null, an empty
-    # value, a flow list with a comment, and comments around the lists.
-    text = text.replace(
-        "default_panel: ariel", "default_panel: 'ariel'   # quoted, single\n# a lone comment"
-    )
-    text = text.replace(
-        "output_styles:\n  - control-operator  # Terse, actionable output style",
-        "output_styles: [control-operator]  # a flow list, with a comment",
-    )
-    text += "image:\nseed_base: null\n"
-    app.write_text(text, encoding="utf-8")
-
-    assert _revalidate(repo).exit_code == 0
-    after = app.read_text(encoding="utf-8")
-
-    changes = [
-        line
-        for line in difflib.ndiff(text.splitlines(), after.splitlines())
-        if line[:2] in ("- ", "+ ")
-    ]
-    removed = [line[2:] for line in changes if line.startswith("- ")]
-    added = [line[2:].strip() for line in changes if line.startswith("+ ")]
-    # The one-line flow list grows in place; every other change is an added entry.
-    assert removed == ["output_styles: [control-operator]  # a flow list, with a comment"]
-    assert (
-        "output_styles: [control-operator, output-styles/house-terse]  # a flow list, with a comment"
-        in added
-    )
-    # A facility hook is wired by declaration and a rule placed by existence,
-    # never listed.
-    assert sorted(a for a in added if a.startswith("- ")) == sorted(
-        f"- {name}"
-        for name in _EVERYTHING
-        - {"output-styles/house-terse", "hooks/house_guard.py", "rules/house-rule"}
-    )
-
-
 # ── a shadow of a library artifact stands in for it everywhere ──────────────
 
 _HOUSE_MARK = "# HOUSE COPY of the kill switch\n"
@@ -797,21 +632,6 @@ def _assert_shadow_wired(repo: Path, wiring: dict[str | None, str], renders) -> 
         shipped = root / ".claude" / "hooks" / _WRITES_CHECK_FILE
         assert shipped.read_text(encoding="utf-8").endswith(_HOUSE_MARK), render
         assert _hook_wiring(root) == wiring[render], render
-
-
-def test_a_migrated_shadow_of_the_kill_switch_is_wired_where_the_library_one_was(
-    tmp_path: Path, library_wiring: dict[str | None, str]
-) -> None:
-    repo = spell_before_by_name(build_exemplar_repo(tmp_path / PROJECT))
-    _ship_writes_check(repo)
-
-    assert _revalidate(repo).exit_code == 0
-    hooks = yaml.safe_load((repo / "profile.yml").read_text(encoding="utf-8"))["hooks"]
-    assert f"hooks/{_WRITES_CHECK_FILE}" in hooks and "writes-check" not in hooks
-    built = run_build(repo, tmp_path)
-    assert built.exit_code == 0, built.output
-
-    _assert_shadow_wired(repo, library_wiring, RENDERS)
 
 
 @pytest.mark.parametrize("armed", [True, False])

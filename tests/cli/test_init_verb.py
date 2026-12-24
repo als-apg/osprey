@@ -804,6 +804,35 @@ def test_force_replaces_the_source_zone_and_nothing_else(
     assert replaced_marker not in (exemplar_repo / "profile.yml").read_text(encoding="utf-8")
 
 
+def test_force_keeps_operator_content_beside_the_entries_it_replaces(
+    exemplar_repo: Path, runner: CliRunner
+) -> None:
+    """Under ``agent/`` and ``ops/`` only the preset's own entries are replaced."""
+    from osprey.cli.profile_cmd import MATERIALIZED_SOURCE_ENTRIES
+
+    replaced = ("agent/context", "agent/watchdogs", "agent/code_review")
+    assert set(replaced) <= set(MATERIALIZED_SOURCE_ENTRIES)
+    kept = (
+        "agent/rules/operator.md",
+        "agent/skills/operator-skill/SKILL.md",
+        "ops/osprey.service",
+        "ops/services/worker/Dockerfile",
+        "ops/project/notes.md",
+    )
+    for rel in (*kept, *(f"{entry}/operator-note.md" for entry in replaced)):
+        path = exemplar_repo / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(SENTINEL, encoding="utf-8")
+
+    result = init_exemplar(runner, exemplar_repo, "--force")
+
+    assert result.exit_code == 0, result.output
+    for rel in kept:
+        assert (exemplar_repo / rel).read_text(encoding="utf-8") == SENTINEL, rel
+    for entry in replaced:
+        assert not (exemplar_repo / entry / "operator-note.md").exists(), entry
+
+
 def test_the_preserve_promise_an_operator_reads_names_the_seeded_directory(
     runner: CliRunner,
 ) -> None:

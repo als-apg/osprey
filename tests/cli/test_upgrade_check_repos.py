@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 
 import pytest
@@ -21,29 +22,37 @@ from click.testing import CliRunner, Result
 from osprey import repo_layout
 from osprey.cli.main import cli
 from osprey.upgrade.stamp import (
+    DEPLOYMENT_ENTRIES,
     DEPLOYMENT_STAMP,
     current_deployment_format,
     write_deployment_stamp,
 )
 from osprey_facility.format_stamp import (
+    FACILITY_ENTRIES,
     FORMAT_STAMP_NAME,
     current_facility_format,
     write_facility_stamp,
 )
 from tests._builds import init_project
-from tests.cli.test_init_revalidate import _previous_release_repo
+from tests.fixtures import previous_release
 from tests.fixtures.machine_repository import FACILITY_PATH, make_machine_repository
+from tests.fixtures.previous_release import previous_release_repo
 
 pytestmark = [pytest.mark.slow]
 
 #: The facility tree, relative to the deployment.
 FACILITY = repo_layout.entry("facility").path
 
-#: The format-break entries this release ships, one per row.
+#: The entries that name the breaks the repositories here meet.
 DEPLOYMENT_ENTRY = "regroup-deployment-root"
 FLOOR_ENTRY = "retire-requires-osprey-version"
 FACILITY_ENTRY = "regroup-facility-tree"
 HEADERS_ENTRY = "retire-source-headers"
+
+
+def _shipped(directory: Path) -> list[str]:
+    """The slug of every entry folder in ``directory``, in format order."""
+    return [path.name[4:] for path in sorted(directory.glob("[0-9][0-9][0-9]-*"))]
 
 
 def _snapshot(root: Path) -> dict[str, bytes | None]:
@@ -125,10 +134,10 @@ def test_a_fresh_init_is_stamped_current_and_exits_0_showing_every_row(fresh: Pa
 def test_a_2026_11_repo_with_a_retired_profile_key_lists_both_format_breaks(
     tmp_path: Path,
 ) -> None:
-    repo = _previous_release_repo(tmp_path / "als-exemplar")
+    repo = previous_release_repo(tmp_path / "als-exemplar")
     profile = repo / repo_layout.entry("profile.yml").path
     profile.write_text(profile.read_text(encoding="utf-8") + "data: data\n", encoding="utf-8")
-    (former,) = repo_layout.entry("facility").moved_from
+    former = repo_layout.FORMER_FACILITY_DIR
 
     document, code = _document(repo)
     assert code == 1
@@ -137,8 +146,12 @@ def test_a_2026_11_repo_with_a_retired_profile_key_lists_both_format_breaks(
     facility = _row(document, "facility")
     assert deployment["state"] == facility["state"] == "older"
     assert facility["path"] == f"{former}/{FORMAT_STAMP_NAME}"
-    assert [entry["slug"] for entry in deployment["entries"]] == [DEPLOYMENT_ENTRY, FLOOR_ENTRY]
-    assert [entry["slug"] for entry in facility["entries"]] == [FACILITY_ENTRY, HEADERS_ENTRY]
+    deployment_slugs = [entry["slug"] for entry in deployment["entries"]]
+    facility_slugs = [entry["slug"] for entry in facility["entries"]]
+    assert deployment_slugs == _shipped(DEPLOYMENT_ENTRIES)
+    assert facility_slugs == _shipped(FACILITY_ENTRIES)
+    assert {DEPLOYMENT_ENTRY, FLOOR_ENTRY} <= set(deployment_slugs)
+    assert {FACILITY_ENTRY, HEADERS_ENTRY} <= set(facility_slugs)
 
     result = _check([repo], "--check", "--repo", str(repo))
     assert result.exit_code == 1
@@ -203,3 +216,19 @@ def test_a_deployment_with_no_facility_and_no_machine_is_no_tree(tmp_path: Path)
     document, code = _document(repo)
     assert _row(document, "facility")["state"] == "no_tree"
     assert code == 0
+
+
+# --- the previous release's repo, as the tests lay it ------------------------------------
+
+
+def test_a_swap_whose_exemplar_text_moved_names_that_text(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    files = previous_release.exemplar_source_files()
+    tier_line = "    default_tier: readonly   # used for any user below with no tier\n"
+    assert files["profile.yml"].count(tier_line) == 1
+    files["profile.yml"] = files["profile.yml"].replace(tier_line, "    default_tier: operator\n")
+    monkeypatch.setattr(previous_release, "exemplar_source_files", lambda: files)
+
+    with pytest.raises(AssertionError, match=re.escape(tier_line.strip())):
+        previous_release_repo(tmp_path / "als-exemplar")
