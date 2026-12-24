@@ -1,10 +1,9 @@
-"""The retired ``schema:`` source header: refused by name, deleted by ``osprey upgrade``.
+"""The retired ``schema:`` source header: deleted by ``osprey upgrade``, a key no source has.
 
 A facility source states no format; the stamp at the root of the facility tree
-records it. A source in the header set that still carries a top-level
-``schema`` key is refused at the parse point with the file named and the fix,
-never as an unknown key. ``or run `osprey upgrade``` is added only while the
-tree's stamp is below format 3, the format whose entry deletes the header.
+records it. The entry deletes the header line from every source that carried
+one, and the build refuses a top-level ``schema`` key as it refuses any key a
+source does not have.
 """
 
 from __future__ import annotations
@@ -18,16 +17,13 @@ import pytest
 from osprey_facility.combine import combine
 from osprey_facility.format_stamp import (
     FACILITY_ENTRIES,
-    FORMAT_STAMP_NAME,
     current_facility_format,
-    write_facility_stamp,
 )
-from osprey_facility.ledger import _verify_examples, load_ledger
+from osprey_facility.ledger import load_ledger, verify_examples
 from osprey_facility.sources import Sources, load_sources
 
-ENTRY = FACILITY_ENTRIES / "003-retire-source-headers"
+ENTRY = FACILITY_ENTRIES / "004-retire-source-headers"
 TEMPLATES = Path(__file__).resolve().parents[4] / "src" / "osprey" / "templates" / "facilities"
-UPGRADE = "or run `osprey upgrade`"
 
 
 def _step() -> ModuleType:
@@ -54,9 +50,9 @@ def test_the_entry_examples_hold() -> None:
     entries, problems = load_ledger(FACILITY_ENTRIES, "facility")
     assert problems == []
     [entry] = [e for e in entries if e.slug == "retire-source-headers"]
-    assert (entry.format, entry.kind, entry.warn_from) == (3, "automatic", None)
-    assert _verify_examples(entry) == []
-    assert current_facility_format() == 3
+    assert (entry.format, entry.kind, entry.warn_from) == (4, "automatic", None)
+    assert verify_examples(entry) == []
+    assert current_facility_format() == 15
 
 
 def test_the_example_carries_a_header_in_the_format_2_behaviours_and_a_scenario() -> None:
@@ -109,6 +105,35 @@ def test_a_header_the_line_edit_cannot_remove_stops_the_plan(tmp_path: Path) -> 
         _step().plan(tmp_path)
 
 
+@pytest.mark.parametrize("rel", ["scenarios/.draft.yaml", "simulation/measurement/.ring.yaml"])
+def test_the_step_deletes_the_header_of_a_hidden_keyed_file_the_reader_reads(
+    tmp_path: Path, rel: str
+) -> None:
+    _write(tmp_path, rel, "schema: osprey.facility.x/1\nkey: 1\n")
+    assert _step().plan(tmp_path) == {rel: b"key: 1\n"}
+
+
+@pytest.mark.parametrize("through", ["file", "directory"])
+def test_a_symlinked_source_with_a_header_is_never_rewritten_through_the_link(
+    tmp_path: Path, through: str
+) -> None:
+    root = tmp_path / "facility"
+    elsewhere = _write(tmp_path, "elsewhere/warm.yaml", "schema: osprey.facility.x/1\nkey: 1\n")
+    (root / "simulation").mkdir(parents=True)
+    if through == "file":
+        (root / "simulation" / "scenarios").mkdir()
+        (root / "simulation" / "scenarios" / "warm.yaml").symlink_to(elsewhere)
+    else:
+        (root / "simulation" / "scenarios").symlink_to(elsewhere.parent, target_is_directory=True)
+    assert _step().plan(root) == {}
+
+
+def test_the_note_says_a_symlinked_source_is_left_for_the_person() -> None:
+    entries, _problems = load_ledger(FACILITY_ENTRIES, "facility")
+    [entry] = [e for e in entries if e.slug == "retire-source-headers"]
+    assert "symbolic link" in entry.note
+
+
 def test_the_step_leaves_files_outside_the_set_and_nested_keys_alone(tmp_path: Path) -> None:
     _write(tmp_path, "imported/mml/mapping.yaml", "schema: osprey.facility.mml/1\n")
     _write(tmp_path, "records/channels.yaml", "- id: A\n")
@@ -127,67 +152,41 @@ def test_the_bundled_facilities_carry_no_header(name: str) -> None:
 # --- the readers --------------------------------------------------------------
 
 
-def _header_error(root: Path):
-    loaded = load_sources(root)
-    [error] = loaded.errors
-    assert (error.kind, error.record_kind) == ("source-invalid", "path")
-    assert "unknown key" not in error.detail
-    return error
-
-
 @pytest.mark.parametrize(
     "rel",
     [
         "identity.yaml",
         "limits.yaml",
-        "simulation/behaviours.yaml",
         "provenance/policy.yaml",
-        "provenance/fixes.yaml",
         "simulation/scenarios/warm.yaml",
         "simulation/measurement/ring.yaml",
     ],
 )
-def test_a_header_is_refused_by_name_with_the_upgrade_below_format_3(
-    tmp_path: Path, rel: str
-) -> None:
+def test_a_header_is_refused_as_an_unknown_key(tmp_path: Path, rel: str) -> None:
     _write(tmp_path, rel, "schema: osprey.facility.x/1\n")
-    error = _header_error(tmp_path)
-    assert error.record_id == f"{rel}.schema"
-    assert error.remedy == f"remove the `schema:` line from {rel} {UPGRADE}"
+    [error] = load_sources(tmp_path).errors
+    assert error.kind == "source-invalid"
+    assert "unknown key `schema`" in error.detail
+    assert rel in error.remedy
 
 
-def test_a_tree_stamped_at_format_3_is_not_sent_to_the_upgrade(tmp_path: Path) -> None:
-    _write(tmp_path, "identity.yaml", "schema: osprey.facility.identity/1\ncode: demo\n")
-    write_facility_stamp(tmp_path, 3)
-    error = _header_error(tmp_path)
-    assert error.remedy == "remove the `schema:` line from identity.yaml"
+def test_a_behaviours_header_is_refused(tmp_path: Path) -> None:
+    """Every top-level key there is an address, so the header is an address with no mapping."""
+    _write(tmp_path, "simulation/behaviours.yaml", "schema: osprey.facility.x/1\n")
+    [error] = load_sources(tmp_path).errors
+    assert (error.kind, error.record_id) == (
+        "source-invalid",
+        "simulation/behaviours.yaml.schema",
+    )
 
 
-def test_a_tree_stamped_below_format_3_is_sent_to_the_upgrade(tmp_path: Path) -> None:
-    _write(tmp_path, "identity.yaml", "schema: osprey.facility.identity/1\ncode: demo\n")
-    write_facility_stamp(tmp_path, 2)
-    assert _header_error(tmp_path).remedy.endswith(UPGRADE)
-
-
-def test_an_unreadable_stamp_gives_no_upgrade_hint(tmp_path: Path) -> None:
-    _write(tmp_path, "identity.yaml", "schema: osprey.facility.identity/1\ncode: demo\n")
-    _write(tmp_path, FORMAT_STAMP_NAME, "facility: [\n")
-    assert _header_error(tmp_path).remedy == "remove the `schema:` line from identity.yaml"
-
-
-def test_a_fixes_header_is_reported_once_through_the_build(tmp_path: Path) -> None:
+def test_a_fixes_header_is_refused_as_an_unknown_key(tmp_path: Path) -> None:
     _write(tmp_path, "provenance/fixes.yaml", "schema: osprey.facility.fixes/1\nfixes: []\n")
     loaded = load_sources(tmp_path)
-    assert [e.record_id for e in loaded.errors] == ["provenance/fixes.yaml.schema"]
-    assert combine(loaded.sources).errors == []
-
-
-def test_combine_refuses_a_fixes_header_by_name() -> None:
-    result = combine(Sources(fixes={"schema": "osprey.facility.fixes/1", "fixes": []}))
-    [error] = result.errors
+    assert loaded.errors == []
+    [error] = combine(loaded.sources).errors
     assert error.record_id == "provenance/fixes.yaml.schema"
-    assert "unknown key" not in error.detail
-    assert error.remedy == "remove the `schema:` line from provenance/fixes.yaml"
+    assert error.detail == "is an unknown key"
 
 
 def test_fixes_without_a_header_combine_cleanly() -> None:

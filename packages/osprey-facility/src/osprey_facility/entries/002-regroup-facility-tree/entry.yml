@@ -1,6 +1,6 @@
 row: facility
 format: 2
-kind: guided
+kind: automatic
 refuse_from: "2026.12"
-files: ["classes.yaml", "signals.yaml", "models.yaml", "seeds.yaml", "decks/**", "measurement/**", "scenarios/**", "fixes.yaml", "documents.yaml", "policy.yaml", "vocabulary/**", "simulation/**", "provenance/**"]
-note: The facility tree is regrouped into `vocabulary/`, `simulation/` and `provenance/`, and authored `deck:` values gain the `simulation/` prefix; `osprey init --revalidate` moves the files, and a mounted machine repository is moved in its own repository.
+files: ["classes.yaml", "signals.yaml", "models.yaml", "seeds.yaml", "decks/**", "measurement/**", "scenarios/**", "fixes.yaml", "documents.yaml", "policy.yaml", "benchmarks/**", "vocabulary/**", "simulation/**", "provenance/**"]
+note: The facility tree is regrouped into `vocabulary/`, `simulation/` and `provenance/`, the channel-finder benchmark queries move to `benchmarks/channel_finder/`, and authored `deck:` values gain the `simulation/` prefix. A mounted machine repository is moved in its own repository, once every deployment that mounts it runs this release.

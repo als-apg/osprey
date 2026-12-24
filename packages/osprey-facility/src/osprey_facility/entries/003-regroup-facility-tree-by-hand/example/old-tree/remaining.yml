@@ -1,0 +1,5 @@
+- '`classes.yaml` is still at its old path; move it to `vocabulary/classes.yaml`'
+- '`models.yaml` is still at its old path; move it to `simulation/models.yaml`'
+- '`decks` is still at its old path; move it to `simulation/decks`'
+- '`models.yaml` line 4 names the deck `decks/sr.json`; change it to `simulation/decks/sr.json`'
+- '`models.yaml` line 5 names the deck `decks/bts.json`; change it to `simulation/decks/bts.json`'

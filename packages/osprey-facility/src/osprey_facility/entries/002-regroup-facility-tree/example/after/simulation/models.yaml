@@ -1,3 +1,0 @@
-- name: lattice
-  engine: pyat
-  deck: simulation/decks/lattice.json
