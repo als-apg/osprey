@@ -1,0 +1,18 @@
+name: Logbook
+
+# The logbook brief instead of the control-room one.
+claude_md_template: CLAUDE.logbook.md.j2
+
+# ── What this login drops ─────────────────────────────────────────────
+exclude:
+  hooks:
+    - limits            # No limits to enforce
+  # No Python here.
+  rules:
+    - python-execution    # The sandbox is off
+    - data-visualization
+  skills:
+    - diagnose
+
+config:
+  web.theme: main

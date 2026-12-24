@@ -1,0 +1,18 @@
+name: Storage Ring
+extends: shared/base.yml
+
+hooks:
+  - approval          # Ask before any write
+
+# What the assistant is told in every session.
+rules:
+  - safety            # Core safety rules: never write without approval
+  - rules/facility
+  # The `timezone` rule is left out.
+
+# Named workflows the assistant can run on request.
+skills: []
+
+# The control-room brief.
+claude_md_template: CLAUDE.md.j2
+default_panel: ariel

@@ -1,0 +1,2 @@
+- '`agent/rules/safety.md` replaces OSPREY''s text of that name, so its frontmatter may state only `based_on`;
+  replace the frontmatter with `based_on: fc3058096a379f6b8cf3403255eeffffdd8cb3b227810d462cce089735b7f87b`'

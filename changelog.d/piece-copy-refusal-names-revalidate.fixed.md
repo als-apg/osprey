@@ -1,1 +1,1 @@
-The refusal of an instruction file written by an older release (`agent/rules/facility.md` with `summary` and `description`) names `osprey init --revalidate`, which rewrites it.
+`osprey upgrade` rewrites an instruction file written by an older release (`agent/rules/facility.md` with `summary` and `description`) to the form `osprey build` reads (entry `016-rule-files-to-agent-rules`).

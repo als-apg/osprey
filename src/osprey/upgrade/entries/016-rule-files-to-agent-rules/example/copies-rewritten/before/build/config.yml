@@ -1,0 +1,4 @@
+scaffold:
+  user_owned:
+    - rules/facility
+    - rules/beam-operations

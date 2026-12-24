@@ -1,0 +1,17 @@
+row: deployment
+format: 26
+kind: guided
+refuse_from: "2026.12"
+files:
+  - "agent/rules/**/*.md"
+  - "build/**/.claude/rules/**/*"
+  - "build/**/config.yml"
+  - "build/**/.osprey-manifest.json"
+  - "build/**/CLAUDE.md"
+  - "var/agent_data/claude-md/**/CLAUDE.md"
+note: >-
+  What the move of a build's own rule files to `agent/rules/` leaves for you: a
+  rule file whose name `agent/rules/` already gives to different text, and the
+  text of a `CLAUDE.md` you had claimed. The entry carries part of the breaking
+  change "OSPREY places the assistant's instruction text by what a login
+  enables".

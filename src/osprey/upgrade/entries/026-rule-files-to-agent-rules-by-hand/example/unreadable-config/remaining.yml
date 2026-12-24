@@ -1,0 +1,2 @@
+- '`build/config.yml` cannot be read, so it does not say which files in `build/.claude/rules/` are yours;
+  move yours to `agent/rules/`, then delete that directory'
