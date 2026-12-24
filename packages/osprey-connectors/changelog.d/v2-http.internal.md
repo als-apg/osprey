@@ -1,1 +1,0 @@
-Add `osprey_connectors.v2.http`, the client the V2 readers reach a web service through. It sends a `GET`, or a `POST` of a query to `/search`, and nothing else, and it returns the record asked for or `Unavailable`. The package now requires `httpx`.

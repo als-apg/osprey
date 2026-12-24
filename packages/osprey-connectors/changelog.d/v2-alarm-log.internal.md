@@ -1,1 +1,0 @@
-Add the alarm log to `osprey_connectors.v2`. Its history holds a channel's alarms, each at the instant it was logged; its configuration is the last one not deleted, `None` when the log holds none, and never what a deletion or the old end of a move left behind. An empty answer counts only while the logger's database is connected. The V1 alarm log is unchanged.
