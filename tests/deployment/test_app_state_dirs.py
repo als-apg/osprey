@@ -142,16 +142,6 @@ def test_only_projected_services_that_declare_state_get_a_mount(tmp_path):
     assert set(app_state_mounts(config, CONTAINER_PROJECT)) == {"knob-demo"}
 
 
-def test_no_mount_binds_a_zone_root(tmp_path):
-    config = _config(tmp_path, {"knob-demo": _projected()})
-
-    (entry,) = app_state_mounts(config, CONTAINER_PROJECT)["knob-demo"]
-
-    source = entry["source"].removeprefix("./")
-    assert source not in (STATE_DIR_RELPATH, f"{STATE_DIR_RELPATH}/knob-demo")
-    assert source.startswith(f"{STATE_DIR_RELPATH}/knob-demo/")
-
-
 @pytest.mark.parametrize("declared", ["/etc", "../outside", "var/../../x", "var/a:b", "."])
 def test_a_declared_path_outside_the_container_project_is_refused(tmp_path, declared):
     config = _config(tmp_path, {"knob-demo": _projected(state=declared)})

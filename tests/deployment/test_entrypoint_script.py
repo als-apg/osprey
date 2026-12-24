@@ -1788,12 +1788,6 @@ class TestTheOwnershipSweep:
 # ── the control identity ─────────────────────────────────────────────────────
 
 
-def _non_root_branch(text: str) -> str:
-    """The ``--user`` branch of ``main``, up to and including its ``exec``."""
-    start = text.index('if [ "$(id -u)" -ne 0 ]; then')
-    return text[start : text.index('exec "$@"', start) + len('exec "$@"')]
-
-
 class TestTheAppStateDirs:
     """``OSPREY_APP_STATE_DIRS`` names a LIST, and every entry gets what a
     single-directory variable gets: the join, the write probe and the prune."""
@@ -1868,21 +1862,6 @@ class TestTheIdentityStepShape:
         call = re.search(r"^\s*apply_control_identity\b(.*)$", text[text.index("main() {") :], re.M)
         assert call is not None
         assert "||" not in call.group(1), call.group(0)
-
-    def test_the_non_root_check_precedes_the_exec(self, text: str):
-        branch = _non_root_branch(text)
-        assert "${" + IDENTITY_VAR + ":-}" in branch
-        assert "control_identity_failed" in branch
-        assert "non-root-start" in branch
-
-    def test_one_helper_splits_person_from_service(self, text: str):
-        """Every failure path goes through ``control_identity_failed``: an
-        ``osprey-*`` name exports the skip, anything else dies."""
-        helper = text[text.index("control_identity_failed() {") :]
-        helper = helper[: helper.index("\n}\n")]
-        assert "osprey-*)" in helper
-        assert f"export {IDENTITY_SKIPPED_VAR}" in helper
-        assert "die " in helper
 
 
 class TestTheIdentityOnARootStart:

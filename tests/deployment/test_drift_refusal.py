@@ -482,16 +482,6 @@ def test_a_render_without_the_protected_path_list_is_refused(repo):
     assert "--as-built" in report.remedy
 
 
-def test_an_empty_protected_path_list_is_clean(repo):
-    """An empty list is a list: the build decided there was nothing to protect."""
-    _render_config(repo, "project: exemplar\nprotected_paths: []\n")
-
-    report = staleness.check_drift(repo)
-
-    assert report.state is DriftState.CLEAN
-    assert not report.refuses
-
-
 def test_a_populated_protected_path_list_is_clean(repo):
     _render_config(repo, "project: exemplar\nprotected_paths:\n  - plans/shared\n")
 

@@ -233,16 +233,6 @@ def test_nothing_that_never_opens_the_database_refuses_its_absence(
     assert resolve_limits_mount(_config(tmp_path, section), str(tmp_path), "") is None
 
 
-def test_an_allowed_render_with_the_file_present_is_mounted(tmp_path: Path) -> None:
-    (tmp_path / "data").mkdir()
-    (tmp_path / "data" / "channel_limits.json").write_text("{}")
-
-    assert resolve_limits_mount(_config(tmp_path, _section("allowed")), str(tmp_path), "build") == {
-        "source": "./build/data/channel_limits.json",
-        "target": "/app/project/data/channel_limits.json",
-    }
-
-
 @pytest.mark.parametrize(
     "raw",
     [

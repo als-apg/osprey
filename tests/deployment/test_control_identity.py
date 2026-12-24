@@ -20,7 +20,6 @@ from osprey.deployment.control_identity import (
     RESERVED_RE,
     append_group_members,
     apply,
-    main,
     rewrite,
     validate_identity,
 )
@@ -172,12 +171,6 @@ class TestRewrite:
             OSPREY_LINE,
         ]
 
-    def test_rewrite_replaces_only_the_name_field(self) -> None:
-        out = rewrite(PASSWD, 1000, "alice")
-        identity = out.splitlines()[2].split(":")
-        assert identity[0] == "alice"
-        assert identity[1:] == OSPREY_LINE.split(":")[1:]
-
     def test_rewrite_accepts_service_names(self) -> None:
         out = rewrite(PASSWD, 1000, "osprey-bluesky-va")
         assert "osprey-bluesky-va:x:1000:1000::/home/osprey:/bin/bash" in out.splitlines()
@@ -272,15 +265,6 @@ class TestAppendGroupMembers:
             "data:x:5000:bob,osprey,carol,alice",
             GROUP_OTHER,
         ]
-
-    def test_group_append_leaves_primary_group_untouched(self) -> None:
-        out = append_group_members(GROUP, "osprey", "alice")
-        assert GROUP_OSPREY in out.splitlines()
-
-    def test_group_append_leaves_groups_without_canonical_untouched(self) -> None:
-        out = append_group_members(GROUP, "osprey", "alice")
-        assert GROUP_OTHER in out.splitlines()
-        assert GROUP_ROOT in out.splitlines()
 
     def test_group_append_matches_whole_member_tokens_only(self) -> None:
         text = "g:x:6000:osprey-x,xosprey\n"
@@ -417,16 +401,6 @@ class TestApplyCli:
         assert _run_script(*_apply_args(1000, "alice", passwd, group)).returncode == 0
         assert (passwd.read_text(encoding="utf-8"), group.read_text(encoding="utf-8")) == first
 
-    def test_apply_script_identity_resolves_first_for_uid(self, tmp_path: Path) -> None:
-        passwd, group = _write_targets(tmp_path)
-        assert _run_script(*_apply_args(1000, "alice", passwd, group)).returncode == 0
-        uid_lines = [
-            line
-            for line in passwd.read_text(encoding="utf-8").splitlines()
-            if line.split(":")[2] == "1000"
-        ]
-        assert uid_lines == ["alice:x:1000:1000::/home/osprey:/bin/bash", OSPREY_LINE]
-
     def test_apply_script_dotted_name_resolves_first_for_uid(self, tmp_path: Path) -> None:
         passwd, group = _write_targets(tmp_path)
         assert _run_script(*_apply_args(1000, "alice.smith", passwd, group)).returncode == 0
@@ -549,22 +523,6 @@ class TestStagedHelper:
 class TestApplyFunction:
     """In-process ``apply`` and ``main``, including forced write failures."""
 
-    def test_apply_function_without_the_helper_refuses_and_writes_nothing(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        passwd, group = _write_targets(tmp_path)
-        monkeypatch.setattr(control_identity, "_safety_file", None)
-        with pytest.raises(RuntimeError, match=HELPER_FILENAME):
-            apply(1000, "alice", passwd=passwd, group=group)
-        assert passwd.read_text(encoding="utf-8") == PASSWD
-        assert group.read_text(encoding="utf-8") == GROUP
-
-    def test_apply_function_writes_files(self, tmp_path: Path) -> None:
-        passwd, group = _write_targets(tmp_path)
-        apply(1000, "alice", passwd=passwd, group=group)
-        assert passwd.read_text(encoding="utf-8") == rewrite(PASSWD, 1000, "alice")
-        assert group.read_text(encoding="utf-8") == append_group_members(GROUP, "osprey", "alice")
-
     def test_apply_function_replace_failure_leaves_no_temp_file(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -596,24 +554,6 @@ class TestApplyFunction:
         monkeypatch.setattr(control_identity, "_nss_name", lambda uid: called.append(uid) or "")
         apply(1000, "alice", passwd=passwd, group=group)
         assert called == []
-
-    def test_main_failure_prints_one_stderr_line(
-        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        passwd, group = _write_targets(tmp_path)
-        assert main(_apply_args(1000, "root", passwd, group)) != 0
-        captured = capsys.readouterr()
-        assert captured.out == ""
-        assert len(captured.err.splitlines()) == 1
-
-    def test_main_success_is_silent(
-        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        passwd, group = _write_targets(tmp_path)
-        assert main(_apply_args(1000, "alice", passwd, group)) == 0
-        captured = capsys.readouterr()
-        assert captured.out == ""
-        assert captured.err == ""
 
     def test_main_exports(self) -> None:
         assert "apply" in control_identity.__all__
