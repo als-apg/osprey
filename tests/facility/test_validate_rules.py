@@ -402,11 +402,11 @@ class TestSchemaStage:
         assert result.ok, _lines(result)
         assert "limits" not in result.validated.document
 
-    def test_a_limits_header_is_refused_by_name(self, tmp_path: Path) -> None:
+    def test_a_limits_header_is_refused_as_an_unknown_key(self, tmp_path: Path) -> None:
         files = _tree(**{"limits.yaml": "schema: osprey.facility.limits/1\n"})
         error = _one(tmp_path, files, "load")
-        assert (error.kind, error.record_id) == ("source-invalid", "limits.yaml.schema")
-        assert error.remedy.startswith("remove the `schema:` line from limits.yaml")
+        assert (error.kind, error.record_id) == ("source-invalid", "limits.yaml")
+        assert error.detail == "unknown key `schema`"
 
     def test_a_defaults_block_is_an_unknown_key(self, tmp_path: Path) -> None:
         files = _tree(**{"limits.yaml": {"defaults": {"writable": False, "confirm": True}}})
@@ -1368,7 +1368,7 @@ class TestStillRules:
             ({"place": "SR", "kind": "bpm"}, "has no key `kind`"),
             ({"engine_role": "monitor"}, "names neither a place nor a group"),
             ({}, "names neither a place nor a group"),
-            ({"model": "optics"}, "names a model"),
+            ({"model": "optics"}, "has no key `model`"),
             ({"place": "SR", "engine_role": "sensor"}, "an engine role, not 'sensor'"),
             ({"place": "SR", "plane": "z"}, "a wiring plane, not 'z'"),
             ({"place": 7}, "a selection's values are strings, not 7"),

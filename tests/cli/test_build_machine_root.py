@@ -174,7 +174,7 @@ def test_the_machine_root_is_a_known_root_entry(initialised: Path) -> None:
 # --- stops ----------------------------------------------------------------------------
 
 
-def test_a_machine_scenario_still_marked_start_stops_the_build(repo: Path) -> None:
+def test_a_machine_scenario_marked_start_stops_the_build(repo: Path) -> None:
     scenario = repo / MACHINE_DIR / "simulation" / "scenarios" / "rf-thermal.yaml"
     scenario.write_text(
         scenario.read_text(encoding="utf-8").rstrip("\n") + "\nstart: true\n", encoding="utf-8"
@@ -183,8 +183,8 @@ def test_a_machine_scenario_still_marked_start_stops_the_build(repo: Path) -> No
     result = run_build(repo)
 
     assert result.exit_code == 1, result.output
-    assert "`start` is no scenario key" in result.stderr
-    assert f"list `rf-thermal` under `{DEFAULT_SCENARIOS_KEY}`" in result.stderr
+    assert "unknown key `start`" in result.stderr
+    assert "simulation/scenarios/rf-thermal.yaml" in result.stderr
 
 
 def test_a_shipped_limits_file_stops_with_the_machine_limits_remedy(repo: Path) -> None:

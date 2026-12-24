@@ -55,12 +55,6 @@ def selection_refusal(entry: Mapping[str, Any]) -> tuple[str, str] | None:
     Returns:
         ``(why, remedy)``: ``why`` follows "selection <entry> ".
     """
-    if "model" in entry:
-        return (
-            "names a model",
-            "a selection names the place or the group that holds the channels, never a "
-            "model: write `place: <place>` or `group: <group>` in place of `model`",
-        )
     unknown = sorted(str(key) for key in entry if key not in _SELECTION_KEYS)
     if unknown:
         return f"has no key `{unknown[0]}`", f"use only {', '.join(_SELECTION_KEYS)}"

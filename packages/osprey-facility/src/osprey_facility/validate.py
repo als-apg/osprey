@@ -85,10 +85,9 @@ from osprey_facility.plan_names import is_plan_name
 from osprey_facility.reading import FACILITY_HEADER
 from osprey_facility.records import FacilityRecords
 from osprey_facility.relations import shape_problems
-from osprey_facility.retired import refuse_retired
 from osprey_facility.scenario_channels import channel_fault_stops, selection_refusal
 from osprey_facility.scenario_errors import BLOCKS as ERROR_BLOCKS
-from osprey_facility.sources import REFUSED_KEYS, Sources, group_families, load_sources
+from osprey_facility.sources import Sources, group_families, load_sources
 
 if TYPE_CHECKING:
     from osprey_connectors.simulation.engine_runtime import EngineRoute
@@ -337,12 +336,7 @@ def run_stages(
 
     Returns:
         The first failing stage and all of its errors, or a clean report.
-
-    Raises:
-        RetiredLayoutRefused: Either root still holds a source at a retired
-            path; no stage runs.
     """
-    refuse_retired(facility_dir, content_dir)
     validated = Validated(
         facility_dir,
         project_name,
@@ -557,8 +551,6 @@ def check_schema(document: Mapping[str, Any], sources: Sources) -> list[Facility
     """
     failures: dict[tuple[Any, ...], Mapping[str, Any]] = {}
     for loc, item in _model_failures(document):
-        if _refused_scenario_key(loc):
-            continue
         failures.setdefault(_path(loc), item)
     errors = [_schema_error(document, sources, loc, item) for loc, item in failures.items()]
     for index, scenario in enumerate(document.get("scenarios") or []):
@@ -574,47 +566,6 @@ def check_schema(document: Mapping[str, Any], sources: Sources) -> list[Facility
                     f"write `overrides` in {rel} as a mapping",
                     record_kind="path",
                     detail=f"{rel} `overrides` is not a mapping",
-                )
-            )
-        if "faults" in scenario:
-            errors.append(
-                FacilityBuildError(
-                    "source-invalid",
-                    f"scenarios.{index}.faults",
-                    [rel],
-                    f"state the errors in {rel} under `errors`, by where each sits: "
-                    f"{', '.join(ERROR_BLOCKS)}; `errors` names no model",
-                    record_kind="path",
-                    detail=f"{rel} states `faults`, which `errors` replaced",
-                )
-            )
-        if "stopped_servers" in scenario:
-            errors.append(
-                FacilityBuildError(
-                    "source-invalid",
-                    f"scenarios.{index}.stopped_servers",
-                    [rel],
-                    f"state the channels that give no answer in {rel} under "
-                    "`channel_faults.unreachable`, as addresses or selections such as "
-                    "`{place: <place>}`; a scenario names no server",
-                    record_kind="path",
-                    detail=f"{rel} states `stopped_servers`, which "
-                    "`channel_faults.unreachable` replaced",
-                )
-            )
-        errors.extend(_start_mark_errors(scenario, index, rel))
-        by_address = _address_keyed_faults(scenario.get("channel_faults"))
-        if by_address:
-            address, word = by_address[0]
-            errors.append(
-                FacilityBuildError(
-                    "source-invalid",
-                    f"scenarios.{index}.channel_faults",
-                    [rel],
-                    f"key `channel_faults` in {rel} by the fault word, each listing its "
-                    f"addresses and selections: `{word}: [{address}]`",
-                    record_kind="path",
-                    detail=f"{rel} `channel_faults` is keyed by address",
                 )
             )
         if scenario.get("errors") is not None and not _errors_shape(scenario["errors"]):
@@ -744,24 +695,6 @@ def _measurement_shape(
             )
 
 
-def _address_keyed_faults(value: Any) -> list[tuple[str, str]]:
-    """The ``<address>: <word>`` pairs of a ``channel_faults`` block in the retired form.
-
-    A block keyed by the fault word holds lists; one entry holding a word in
-    place of a list is the form keyed by address. A key that is a fault word is
-    never an address: a word holding a string is a word whose list is missing.
-    """
-    from osprey_connectors.simulation.channel_faults import CHANNEL_FAULTS
-
-    if not isinstance(value, dict):
-        return []
-    return [
-        (str(key), held)
-        for key, held in value.items()
-        if isinstance(held, str) and str(key) not in CHANNEL_FAULTS
-    ]
-
-
 def _errors_shape(value: Any) -> bool:
     """Whether a scenario's ``errors`` maps only its blocks, each to a mapping."""
     if not isinstance(value, dict) or not set(map(str, value)) <= set(ERROR_BLOCKS):
@@ -773,11 +706,6 @@ def _errors_shape(value: Any) -> bool:
 
 #: The tags pydantic appends to a location for each member of a union.
 _UNION_TAGS = frozenset({"str", "float", "int", "bool", "LinearTerm"})
-
-
-def _refused_scenario_key(loc: Sequence[Any]) -> bool:
-    """Whether *loc* is a scenario key the scenario check refuses with its remedy."""
-    return len(loc) == 3 and loc[0] == "scenarios" and loc[2] in REFUSED_KEYS["Scenario"]
 
 
 def _path(loc: Sequence[Any]) -> tuple[Any, ...]:
@@ -854,43 +782,6 @@ def _path_files(document: Mapping[str, Any], sources: Sources, loc: tuple[Any, .
     ):
         return [source_tree.path("behaviours")]
     return stating_files(record, str(rest[0]) if rest else None)
-
-
-#: The profile key that states a deployment's start set, which a scenario's
-#: retired ``start`` and ``start_on`` marks moved to.
-_START_SET_KEY = "simulation.default_scenarios"
-
-
-def _start_mark_errors(
-    scenario: Mapping[str, Any], index: int, rel: str
-) -> list[FacilityBuildError]:
-    """Refuse a scenario's ``start`` and ``start_on``: the start set is the deployment's.
-
-    ``start_on`` naming simulator targets points at each target's list of the
-    per-target ``simulation.default_scenarios`` mapping.
-    """
-    name = str(scenario.get("name"))
-    errors = []
-    for key in ("start", "start_on"):
-        if key not in scenario:
-            continue
-        targets = scenario[key] if key == "start_on" else None
-        if isinstance(targets, list) and targets and all(isinstance(t, str) for t in targets):
-            where = " and ".join(f"`{_START_SET_KEY}.{target}`" for target in targets)
-        else:
-            where = f"`{_START_SET_KEY}`"
-        errors.append(
-            FacilityBuildError(
-                "source-invalid",
-                f"scenarios.{index}.{key}",
-                [rel],
-                f"remove `{key}` from {rel} and list `{name}` under {where} "
-                "in the deployment's profile",
-                record_kind="path",
-                detail=f"`{key}` is no scenario key: the start set is `{_START_SET_KEY}`",
-            )
-        )
-    return errors
 
 
 def _scenario_file(scenario: Mapping[str, Any]) -> str:
@@ -1078,14 +969,6 @@ class _References:
             "document": self.index.documents,
         }[kind]
         return rid in table
-
-    def _known_channel(self, address: str) -> bool:
-        """True for a channel, a channel a fix dropped, or a former address."""
-        return (
-            address in self.index.channels
-            or ("channel", address) in self.dropped
-            or address in self.index.former
-        )
 
     def _missing(
         self,
@@ -3954,9 +3837,8 @@ class _Records:
     ) -> Iterator[FacilityBuildError]:
         """A scenario's ``channel_faults``: each fault word listing addresses and selections.
 
-        The form keyed by address is refused at the schema stage; here a block
-        that is no mapping of words to lists, an unknown word and a malformed
-        selection stop, then what the block resolves to
+        A block that is no mapping of words to lists, an unknown word and a
+        malformed selection stop, then what the block resolves to
         (:func:`~osprey_facility.scenario_channels.channel_fault_stops`).
         """
         from osprey_connectors.simulation.channel_faults import CHANNEL_FAULTS
@@ -3969,8 +3851,6 @@ class _Records:
             str(word) not in CHANNEL_FAULTS and not isinstance(entries, list)
             for word, entries in block.items()
         ):
-            if _address_keyed_faults(block):
-                return
             yield self._error(
                 "value-invalid",
                 "scenario",
@@ -3979,8 +3859,6 @@ class _Records:
                 f"`channel_faults` is {block!r}, not a mapping of fault word to a list",
                 f"write `channel_faults` keyed by {words}, each listing addresses and selections",
             )
-            return
-        if _address_keyed_faults(block):
             return
         unlisted = [
             (str(word), entries)

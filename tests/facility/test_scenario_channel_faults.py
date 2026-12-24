@@ -105,27 +105,24 @@ def test_unreachable_takes_a_channel_of_any_role(tmp_path: Path) -> None:
     assert report.ok, [error.format_message() for error in report.errors]
 
 
-# --- the old spellings -------------------------------------------------------------------
-
-
-def test_the_address_keyed_form_is_refused_naming_the_word_keyed_one(tmp_path: Path) -> None:
-    stop = _stop(tmp_path, {"channel_faults": {"Q1:SP": "stuck"}}, "schema")
-
-    assert stop.kind == "source-invalid"
-    assert "keyed by address" in stop.detail
-    assert "`stuck: [Q1:SP]`" in stop.remedy
-
-
-def test_stopped_servers_is_refused_naming_unreachable(tmp_path: Path) -> None:
-    stop = _stop(tmp_path, {"stopped_servers": ["sim-SR"]}, "schema")
-
-    assert stop.kind == "source-invalid"
-    assert "`stopped_servers`" in stop.detail
-    assert "`channel_faults.unreachable`" in stop.remedy
-    assert "{place: <place>}" in stop.remedy
-
-
 # --- refusals ----------------------------------------------------------------------------
+
+
+def test_a_block_keyed_by_address_is_refused_with_the_words(tmp_path: Path) -> None:
+    stop = _stop(tmp_path, {"channel_faults": {"Q1:SP": "stuck"}}, "records")
+
+    assert stop.kind == "value-invalid"
+    assert "not a mapping of fault word to a list" in stop.detail
+    assert stop.remedy == (
+        "write `channel_faults` keyed by `stuck`, `frozen`, `disconnected`, `unreachable`, "
+        "each listing addresses and selections"
+    )
+
+
+def test_stopped_servers_is_a_key_no_scenario_has(tmp_path: Path) -> None:
+    stop = _stop(tmp_path, {"stopped_servers": ["sim-SR"]}, "load")
+
+    assert (stop.kind, stop.detail) == ("source-invalid", "unknown key `stopped_servers`")
 
 
 def test_an_unknown_word_is_refused_with_the_words(tmp_path: Path) -> None:
@@ -171,8 +168,8 @@ def test_a_selection_that_names_a_model_is_refused(tmp_path: Path) -> None:
     entry = {"model": "SR", "signal": "current_setpoint"}
     stop = _stop(tmp_path, {"channel_faults": {"stuck": [entry]}}, "records")
 
-    assert stop.detail == f"`channel_faults.stuck` selection {entry!r} names a model"
-    assert "`place: <place>` or `group: <group>` in place of `model`" in stop.remedy
+    assert stop.detail == f"`channel_faults.stuck` selection {entry!r} has no key `model`"
+    assert stop.remedy == "use only place, group, signal, engine_role, plane"
 
 
 def test_a_selection_of_neither_place_nor_group_is_refused(tmp_path: Path) -> None:
@@ -231,5 +228,5 @@ def test_a_still_selection_that_names_a_model_is_refused(tmp_path: Path) -> None
     entry = {"model": "SR", "signal": "current_readback"}
     stop = _stop(tmp_path, {"still": [entry]}, "records")
 
-    assert stop.detail == f"`still` selection {entry!r} names a model"
-    assert "in place of `model`" in stop.remedy
+    assert stop.detail == f"`still` selection {entry!r} has no key `model`"
+    assert stop.remedy == "use only place, group, signal, engine_role, plane"

@@ -74,14 +74,12 @@ from osprey_facility.sources import (
     KEYED_SETS,
     KIND_CLASS,
     RECORD_FILES,
-    RETIRED_HEADER,
     SET_VALUED_SLOTS,
     Sources,
     citation_dates,
     group_families,
     keyed_clashes,
     keyed_order,
-    retired_header_remedy,
 )
 
 __all__ = [
@@ -363,11 +361,7 @@ class _Combiner:
         if not isinstance(data, dict):
             self._shape_error(FIXES_FILE, "is not a mapping", "write it as a mapping")
             return []
-        if "schema" in data:
-            self._shape_error(
-                f"{FIXES_FILE}.schema", RETIRED_HEADER, retired_header_remedy(FIXES_FILE)
-            )
-        for key in sorted(set(data) - {"schema", "fixes"}, key=str):
+        for key in sorted(set(data) - {"fixes"}, key=str):
             self._shape_error(f"{FIXES_FILE}.{key}", "is an unknown key", f"remove `{key}`")
         entries = data.get("fixes") or []
         if not isinstance(entries, list):

@@ -2,9 +2,8 @@
 
 A facility tree's files moved into groups (``vocabulary/``, ``simulation/``,
 ``provenance/``) and the benchmark queries into ``benchmarks/channel_finder``.
-A deployment still holding a retired path is refused, so prose, a skill, a
-template or a docstring that tells a reader to write one sends them straight
-into that refusal. This sweep reads the shipped text for each retired path in
+No build reads a retired path, so prose, a skill, a template or a docstring that
+tells a reader to write one loses them the source. This sweep reads the shipped text for each retired path in
 its path-shaped spellings, anchored at the facility root:
 
 - ``facility/<old>``, the root as messages name it, wherever a tree sits
@@ -15,7 +14,7 @@ its path-shaped spellings, anchored at the facility root:
   ``imported/<layer>/decks`` are the current places).
 
 A bare file name, ``classes.yaml`` in a sentence, is not path-shaped and is not
-read. The retired paths come from :func:`osprey_facility.source_tree.retired_moves`
+read. The retired paths come from :data:`tests._former_facility_layout.FORMER_SOURCES`
 alone; the sweep keeps no list of its own.
 
 The swept text is the prose under ``docs/source`` and ``plugins``, the
@@ -24,10 +23,9 @@ every docstring under ``src`` and ``packages/*/src``. Code strings are the
 spelling guard's (``test_facility_spelling_guard.py``), and a tree listing
 (a line that is only a path) is checked by hand, not here.
 
-Exempt as whole files: the changelogs by name, the frozen floor schema, the
-source-tree table that declares the retired paths, and the simulator view
-modules (the view the build writes keeps ``decks/`` and ``scenarios/`` at its
-own root). A line that must name a retired path on purpose is listed in
+Exempt as whole files: the changelogs by name, the frozen floor schema, and the
+simulator view modules (the view the build writes keeps ``decks/`` and
+``scenarios/`` at its own root). A line that must name a retired path on purpose is listed in
 :data:`LINE_ALLOWLIST` with its reason; an entry that no longer matches its
 line fails, so the list cannot rot.
 """
@@ -41,6 +39,7 @@ from collections.abc import Collection, Iterable, Iterator, Mapping
 from pathlib import Path
 
 from osprey_facility import source_tree
+from tests._former_facility_layout import FORMER_DECK_PREFIX, FORMER_SOURCES
 from tests._text_sweep import text_files
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -63,11 +62,10 @@ DOCSTRING_ROOTS = (
     *sorted(f"packages/{p.name}/src" for p in (REPO_ROOT / "packages").iterdir() if p.is_dir()),
 )
 
-#: Whole files that declare the retired paths, describe the simulator view, or
-#: are fixed at the version they describe.
+#: Whole files that describe the simulator view or are fixed at the version they
+#: describe.
 EXEMPT_FILES = frozenset(
     {
-        "packages/osprey-facility/src/osprey_facility/source_tree.py",
         "packages/osprey-facility/src/osprey_facility/schema/_generated/facility-4.schema.json",
         "src/osprey/facility/views/simulator.py",
         "packages/osprey-connectors/src/osprey_connectors/simulation/view.py",
@@ -80,10 +78,6 @@ EXEMPT_NAMES = frozenset({"CHANGELOG.md"})
 #: ``(path, text the line contains) -> reason`` for lines that name a retired
 #: path on purpose.
 LINE_ALLOWLIST: Mapping[tuple[str, str], str] = {
-    (
-        "packages/osprey-facility/src/osprey_facility/entries/002-regroup-facility-tree/check.py",
-        "``deck:`` value counts while it starts with ``decks/``",
-    ): "the format-2 entry names the deck value it reports",
     (
         "docs/source/how-to/build-profiles.rst",
         "* - ``models.yaml``, ``scenarios/``, ``measurement/``, ``decks/``",
@@ -136,11 +130,8 @@ LINE_ALLOWLIST: Mapping[tuple[str, str], str] = {
 
 
 def retired_paths() -> tuple[tuple[str, bool], ...]:
-    """Each retired path with whether it was a directory, from the source-tree table."""
-    return tuple(
-        (old, "." not in old.rsplit("/", 1)[-1])
-        for old, _new, _content in source_tree.retired_moves()
-    )
+    """Each retired path with whether it was a directory."""
+    return tuple((former.old, former.is_dir) for former in FORMER_SOURCES)
 
 
 def _patterns(retired: Iterable[tuple[str, bool]]) -> tuple[re.Pattern[str], ...]:
@@ -153,8 +144,7 @@ def _patterns(retired: Iterable[tuple[str, bool]]) -> tuple[re.Pattern[str], ...
     rooted = re.compile(
         rf"(?<![\w.-]){re.escape(source_tree.display_path(''))}(?:{olds})(?![\w.-])"
     )
-    deck_old, _deck_new = source_tree.retired_deck_prefix()
-    deck = re.compile(rf"\bdeck:\s*[\"'`]*{re.escape(deck_old)}")
+    deck = re.compile(rf"\bdeck:\s*[\"'`]*{re.escape(FORMER_DECK_PREFIX)}")
     patterns = [rooted, deck]
     if dirs:
         patterns.append(re.compile(rf"(?<![\w./-])(?:{dirs})/"))
@@ -280,7 +270,6 @@ def test_retired_paths_are_known() -> None:
     assert retired["classes.yaml"] is False
     assert retired["decks"] is True
     assert retired["benchmarks/cross_paradigm/queries"] is True
-    assert source_tree.retired_deck_prefix()[0] == "decks/"
 
 
 def test_no_retired_facility_spellings() -> None:

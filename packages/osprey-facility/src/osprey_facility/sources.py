@@ -49,8 +49,6 @@ import yaml
 from osprey_connectors import yaml_loader
 from osprey_facility import PN_LOCAL, source_tree
 from osprey_facility.errors import FacilityBuildError
-from osprey_facility.format_stamp import read_facility_stamp
-from osprey_facility.retired import refuse_retired
 
 __all__ = [
     "AUTHORED",
@@ -61,9 +59,7 @@ __all__ = [
     "KIND_CLASS",
     "LAYER_OWN_FILES",
     "RECORD_FILES",
-    "REFUSED_KEYS",
     "RELATIONS_MARK",
-    "RETIRED_HEADER",
     "SET_VALUED_SLOTS",
     "LoadResult",
     "SourceRecord",
@@ -74,7 +70,6 @@ __all__ = [
     "keyed_clashes",
     "keyed_order",
     "load_sources",
-    "retired_header_remedy",
     "slot_names",
 ]
 
@@ -296,32 +291,6 @@ KIND_CLASS: dict[str, str] = {
 #: The files authored at the facility root; any other root ``*.yaml`` is a stray.
 _TOP_FILES = _top_files()
 
-#: The facility format whose ``osprey upgrade`` entry deletes a source's
-#: ``schema:`` header. A tree stamped at it or above has nothing left for
-#: ``osprey upgrade`` to do about a header.
-_HEADER_REMOVED_AT_FORMAT = 3
-
-#: Why a source's top-level ``schema`` key is refused.
-RETIRED_HEADER = (
-    "`schema:` is a retired header: a facility source states no format, the stamp "
-    "at the root of the facility tree records it"
-)
-
-
-def retired_header_remedy(rel: str, *, upgrade_removes_it: bool = False) -> str:
-    """The fix for the source *rel* that still carries a ``schema:`` header.
-
-    Args:
-        rel: The source file, relative to the facility root.
-        upgrade_removes_it: Whether the tree's facility stamp is below the
-            format whose ``osprey upgrade`` entry deletes the header.
-    """
-    fix = f"remove the `schema:` line from {rel}"
-    if upgrade_removes_it:
-        fix += " or run `osprey upgrade`"
-    return fix
-
-
 _CORE_SCHEMA = Path(__file__).parent / "schema" / "core.yaml"
 
 
@@ -475,20 +444,6 @@ def group_families(value: Any) -> tuple[str, ...]:
     return (str(value),)
 
 
-#: Slots a class kept in ``core.yaml`` under an old name, by class: old name to
-#: the name that replaced it. A source stating one is refused, naming the new one.
-_RETIRED_SLOTS: Mapping[str, Mapping[str, str]] = {
-    "Behaviour": {"nominal": "start", "nominal_file": "start_file"},
-}
-
-#: Keys a class no longer has whose refusal is not a rename: ``validate.py``
-#: refuses each and names what replaced it, so neither the key check nor the
-#: schema check reports them.
-REFUSED_KEYS: Mapping[str, frozenset[str]] = {
-    "Scenario": frozenset({"faults", "stopped_servers", "start", "start_on"}),
-}
-
-
 @cache
 def slot_names(class_name: str) -> frozenset[str]:
     """The slot names ``core.yaml`` declares for one class.
@@ -593,12 +548,7 @@ def load_sources(facility_dir: Path) -> LoadResult:
 
     Returns:
         The sources and every stop found.
-
-    Raises:
-        RetiredLayoutRefused: The directory still holds a source at a
-            retired path; nothing is read.
     """
-    refuse_retired(facility_dir)
     return _Reader(facility_dir).read()
 
 
@@ -649,8 +599,6 @@ class _Reader:
         self._read_measurement()
         fixes = self._parse(self._slot_file("fixes"))
         if fixes is not _ABSENT:
-            if isinstance(fixes, dict):
-                fixes = self._strip_header(fixes, source_tree.path("fixes"))
             self.sources.fixes = fixes
         self._read_documents()
         self._read_policy()
@@ -685,7 +633,7 @@ class _Reader:
         if not isinstance(data, dict):
             self._path_error(self._rel(path), "is not a mapping", "write it as a mapping")
             return None
-        return self._strip_header(data, self._rel(path))
+        return data
 
     def _list(self, path: Path) -> list[Any] | None:
         data = self._parse(path)
@@ -697,28 +645,6 @@ class _Reader:
             self._path_error(self._rel(path), "is not a list", "write it as a list of records")
             return None
         return data
-
-    def _strip_header(self, data: dict[str, Any], rel: str) -> dict[str, Any]:
-        """*data* without a top-level ``schema`` key, which is refused by name."""
-        if "schema" not in data:
-            return data
-        self._path_error(
-            f"{rel}.schema",
-            RETIRED_HEADER,
-            retired_header_remedy(rel, upgrade_removes_it=self._upgrade_removes_headers()),
-        )
-        return {k: v for k, v in data.items() if k != "schema"}
-
-    def _upgrade_removes_headers(self) -> bool:
-        """Whether the facility stamp is below the format whose entry deletes headers.
-
-        An absent stamp is format 1; an unreadable one gives no ``osprey upgrade``
-        hint, since the upgrade refuses it too.
-        """
-        read = read_facility_stamp(self.root)
-        if read.error is not None:
-            return False
-        return (1 if read.number is None else read.number) < _HEADER_REMOVED_AT_FORMAT
 
     def _read_identity(self) -> None:
         rel = source_tree.path("identity")
@@ -840,9 +766,6 @@ class _Reader:
         words = CLAIM_WORDS.get(kind, ())
         stated = {k: v for k, v in row.items() if k not in words}
         self._check_keys(stated, KIND_CLASS[kind], COMPUTED_SLOTS[kind], kind, rid, rel)
-        behaviour = stated.get("simulation")
-        if kind == "channel" and isinstance(behaviour, dict):
-            self._check_retired(behaviour, "Behaviour", kind, rid, rel)
         if kind == "channel":
             on = row.get("on")
             if isinstance(on, dict) and "device" in on and "place" in on:
@@ -1107,26 +1030,6 @@ class _Reader:
 
     # --- checks -------------------------------------------------------------
 
-    def _check_retired(
-        self,
-        row: Mapping[str, Any],
-        class_name: str,
-        record_kind: str,
-        record_id: str,
-        rel: str,
-    ) -> None:
-        """Refuse each slot of ``row`` that ``class_name`` keeps under an old name."""
-        for key, new in _RETIRED_SLOTS.get(class_name, {}).items():
-            if key in row:
-                self._error(
-                    "source-invalid",
-                    record_kind,
-                    record_id,
-                    rel,
-                    f"`{key}` is now `{new}`",
-                    f"rename `{key}` to `{new}` in {rel}",
-                )
-
     def _check_keys(
         self,
         row: Mapping[str, Any],
@@ -1137,12 +1040,7 @@ class _Reader:
         rel: str,
     ) -> None:
         allowed = slot_names(class_name)
-        retired = _RETIRED_SLOTS.get(class_name, {})
-        refused = REFUSED_KEYS.get(class_name, frozenset())
-        self._check_retired(row, class_name, record_kind, record_id, rel)
         for key in row:
-            if key in retired or key in refused:
-                continue
             if key in computed:
                 self._error(
                     "source-invalid",

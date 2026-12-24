@@ -1,7 +1,7 @@
 """Moving facility sources by editing only the layout declaration.
 
 A fresh interpreter rebinds the declaration's registry to a layout that is
-neither the declared one nor any retired one: the vocabulary under ``terms/``,
+not the declared one: the vocabulary under ``terms/``,
 the provenance files under ``sources/``, the limits under ``machine/``, the
 simulation sources under ``sim/`` and the benchmark queries under
 ``benchmarks/queries``, before any consumer is imported. It then imports the
@@ -10,10 +10,8 @@ from trees in ``tmp_path``. Nothing in the repository moves.
 
 Expected: every table that names a moved source follows it; the reader loads
 each source from its new path and records that path as provenance; a
-validator's error names the new path; imported layers stay flat; the retired
-paths stay declared; the same files left at the declared layout's locations
-are not read; and a tree left at the retired paths is refused, with moves and
-deck edits that land on the substituted layout.
+validator's error names the new path; imported layers stay flat; and the same
+files left at the declared layout's locations are not read.
 """
 
 from __future__ import annotations
@@ -109,15 +107,6 @@ _DECLARED_TREE: dict[str, Any] = {
     "simulation/measurement/ring.yaml": {},
 }
 
-#: Sources at the retired paths, with a deck value under the retired decks directory.
-_RETIRED_TREE: dict[str, Any] = {
-    "identity.yaml": {"code": "demo"},
-    "classes.yaml": _CLASSES,
-    "models.yaml": f"- name: ring\n  engine: {_ENGINE}\n  deck: decks/ring.json\n",
-    "decks/ring.json": "{}\n",
-    "scenarios/quiet.yaml": _SCENARIO,
-}
-
 #: A seed for an address no channel has: a validator stop on the seeds file.
 _BAD_SEED_TREE: dict[str, Any] = {
     "records/places.yaml": _PLACES,
@@ -141,14 +130,13 @@ source_tree._FACILITY_SLOTS = source_tree._with_paths(json.loads(sys.argv[1]))
 
 from osprey_facility import combine, compute, knowledge_links, layers, sources, validate, wiring
 from osprey_facility.build import build_facility
-from osprey_facility.errors import RetiredLayoutRefused
 from osprey_facility.layers import list as list_layer
 from osprey_facility.layers import relations as relations_layer
 from osprey_facility.layers.mml import decks as mml_decks
 from osprey_facility.layers.mml import mapping as mml_mapping
 from osprey_facility.layers.mml import seed as mml_seed
 
-moved, declared, bad_seed, retired = (Path(arg) for arg in sys.argv[2:6])
+moved, declared, bad_seed = (Path(arg) for arg in sys.argv[2:5])
 
 
 def errors(found):
@@ -174,18 +162,6 @@ def loaded(root):
         "measurement": sorted(got.measurement),
         "records": [[r.kind, r.id, r.layer, r.file] for r in got.records],
     }
-
-
-def refused(read):
-    try:
-        read()
-    except RetiredLayoutRefused as stop:
-        return {
-            "moves": [[m.old, m.new] for m in stop.layout.moves],
-            "deck_edits": [[e.old, e.new] for e in stop.layout.deck_edits],
-            "message": stop.message,
-        }
-    return None
 
 
 def provenance(document):
@@ -221,7 +197,7 @@ def register_engine(name):
     )
 
 
-register_engine(sys.argv[6])
+register_engine(sys.argv[5])
 document = build_facility(moved, project_name="demo", extra_checks=())
 report = validate.run_stages(bad_seed, project_name="demo", extra_checks=())
 
@@ -252,8 +228,6 @@ print(json.dumps({
         "decks slot": source_tree.path("decks"),
         "in-context queries": source_tree.path("in_context_queries"),
         "tree queries": source_tree.path("tree_queries"),
-        "retired moves": source_tree.retired_moves(),
-        "retired deck prefix": source_tree.retired_deck_prefix(),
     },
     "moved": loaded(moved),
     "provenance": provenance(document),
@@ -263,12 +237,6 @@ print(json.dumps({
     },
     "declared": loaded(declared),
     "bad_seed": {"failed": report.failed, "errors": errors(report.errors)},
-    "retired": {
-        "load_sources": refused(lambda: sources.load_sources(retired)),
-        "run_stages": refused(
-            lambda: validate.run_stages(retired, project_name="demo", extra_checks=())
-        ),
-    },
 }, default=sorted))
 """
 
@@ -292,7 +260,6 @@ def probe(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
             ("moved", _MOVED_TREE),
             ("declared", _DECLARED_TREE),
             ("bad", _BAD_SEED_TREE),
-            ("retired", _RETIRED_TREE),
         )
     ]
     done = subprocess.run(
@@ -391,27 +358,6 @@ def test_the_moved_directories_and_their_files_follow(probe: dict[str, Any]) -> 
     assert tables["tree queries"] == "benchmarks/queries/tree_queries.json"
 
 
-def test_the_retired_paths_stay_declared_and_point_at_the_moved_layout(
-    probe: dict[str, Any],
-) -> None:
-    tables = probe["tables"]
-    assert tables["retired moves"] == [
-        ["classes.yaml", "terms/classes.yaml", False],
-        ["signals.yaml", "terms/signals.yaml", False],
-        ["models.yaml", "sim/models.yaml", False],
-        ["seeds.yaml", "sim/behaviours.yaml", False],
-        ["simulation/seeds.yaml", "sim/behaviours.yaml", False],
-        ["fixes.yaml", "sources/fixes.yaml", False],
-        ["documents.yaml", "sources/documents.yaml", False],
-        ["policy.yaml", "sources/policy.yaml", False],
-        ["scenarios", "sim/scenarios", False],
-        ["measurement", "sim/measurement", False],
-        ["decks", "sim/decks", False],
-        ["benchmarks/cross_paradigm/queries", "benchmarks/queries", True],
-    ]
-    assert tables["retired deck prefix"] == ["decks/", "sim/decks/"]
-
-
 # --- the reader on the moved tree ------------------------------------------------------
 
 
@@ -497,28 +443,3 @@ def test_a_root_file_that_moved_away_is_refused_as_a_stray(probe: dict[str, Any]
         if e["detail"] == "is not a facility source file"
     )
     assert strays == ["limits.yaml"]
-
-
-# --- the retired locations ------------------------------------------------------------
-
-
-def test_sources_left_at_the_retired_locations_are_refused(probe: dict[str, Any]) -> None:
-    for entry in ("load_sources", "run_stages"):
-        refused = probe["retired"][entry]
-        assert refused is not None, entry
-        assert refused["moves"] == [
-            ["classes.yaml", "terms/classes.yaml"],
-            ["models.yaml", "sim/models.yaml"],
-            ["scenarios", "sim/scenarios"],
-            ["decks", "sim/decks"],
-        ]
-        assert refused["deck_edits"] == [["decks/ring.json", "sim/decks/ring.json"]]
-
-
-def test_the_refusal_prints_commands_for_the_substituted_layout(probe: dict[str, Any]) -> None:
-    lines = probe["retired"]["load_sources"]["message"].splitlines()
-    assert "mkdir -p terms" in lines
-    assert "mkdir -p sim" in lines
-    assert "mv decks sim/decks" in lines
-    assert "perl -pi -e 's{decks/}{sim/decks/} if $. == 3' sim/models.yaml" in lines
-    assert lines[-1].startswith("osprey init --revalidate ")

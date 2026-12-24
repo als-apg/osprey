@@ -138,14 +138,13 @@ class TestPolicy:
         assert loaded.sources.policy is None
         assert "policy" not in combine(loaded.sources).document
 
-    def test_a_policy_header_is_refused_by_name(self, tmp_path: Path) -> None:
+    def test_a_policy_header_is_refused_as_an_unknown_key(self, tmp_path: Path) -> None:
         loaded = load_sources(
             _write(tmp_path, {"provenance/policy.yaml": "schema: osprey.facility.policy/1\n"})
         )
         [error] = loaded.errors
-        assert error.record_id == "provenance/policy.yaml.schema"
-        assert "unknown key" not in error.detail
-        assert error.remedy.startswith("remove the `schema:` line from provenance/policy.yaml")
+        assert error.record_id == "provenance/policy.yaml"
+        assert error.detail == "unknown key `schema`"
 
     def test_every_relation_type_is_a_precedence_key(self, tmp_path: Path) -> None:
         precedence = {name: ["spec"] for name in relation_types()}
@@ -178,11 +177,6 @@ class TestPolicy:
         assert error.record_id == where
         assert f"unknown key `{key}`" in error.detail
         assert "provenance/policy.yaml" in error.format_message()
-
-    def test_bad_header_is_refused(self, tmp_path: Path) -> None:
-        error = _one(_load_errors(tmp_path, {"provenance/policy.yaml": {"schema": "policy-1"}}))
-        assert error.sources == ("provenance/policy.yaml",)
-        assert "header" in error.detail
 
     def test_policy_not_a_mapping_is_refused(self, tmp_path: Path) -> None:
         error = _one(_load_errors(tmp_path, {"provenance/policy.yaml": ["default"]}))
