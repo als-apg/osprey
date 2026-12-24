@@ -77,6 +77,9 @@ def _rendered_web_terminals(repo: Path) -> dict:
 def built_repo(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, list[dict]]:
     """The exemplar, built once for the module; plus every view the lint judged.
 
+    Its ``readwrite`` tier file carries the top-level knobs a tier file takes;
+    no other login file sets one.
+
     The build runs end to end with the real profile lint, from a working
     directory outside the repo (``--repo``), so the projection must come from
     the repo the build was pointed at, never from the cwd. The lint is wrapped,
@@ -92,7 +95,7 @@ def built_repo(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, list[dic
         return real_profile_config_errors(view, *args, **kwargs)
 
     outside = tmp_path_factory.mktemp("renders")
-    repo = build_exemplar_repo(outside / "deployments" / PROJECT)
+    repo = _with_readwrite_knobs(build_exemplar_repo(outside / "deployments" / PROJECT))
     with pytest.MonkeyPatch.context() as patch, preserved_environ():
         patch.setattr(lint, "profile_config_errors", record)
         patch.chdir(outside)
@@ -130,7 +133,9 @@ def test_built_entries_carry_only_the_derived_keys_when_no_file_sets_a_knob(buil
     renders = _rendered_web_terminals(repo)["renders"]
 
     for name, entry in renders.items():
-        assert set(entry) == DERIVED_KEYS, name
+        knobs = READWRITE_KNOBS if name == "readwrite" else {}
+        assert set(entry) == DERIVED_KEYS | set(knobs), name
+        assert {key: entry[key] for key in knobs} == knobs, name
         assert entry["tier"] == name
         assert entry["build_profile"] == f"tiers/{name}.yml"
 
@@ -382,14 +387,11 @@ def test_a_person_given_a_shared_login_as_tier_is_refused():
     assert alice["project"] is None
 
 
-def test_a_tier_file_carrying_its_top_level_knobs_builds(tmp_path: Path):
+def test_a_tier_file_carrying_its_top_level_knobs_builds(built_repo):
     """B27: `extra_mounts`, `seed_base` and `image` at the top of a tier file —
     where `osprey init --revalidate` moves them from the retired catalog — are
     keys a tier file takes, so the build accepts them."""
-    repo = _with_readwrite_knobs(build_exemplar_repo(tmp_path / PROJECT))
-    with preserved_environ():
-        result = invoke_build(repo)
-    assert result.exit_code == 0, result.output
+    repo, _judged = built_repo
     assert (
         render_projection(repo, PROJECT, deployment_render_groups(repo))["readwrite"][
             "extra_mounts"
