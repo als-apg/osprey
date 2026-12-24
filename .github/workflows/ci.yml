@@ -497,8 +497,8 @@ jobs:
 
     - name: Decide whether the PyORBIT3 image suite applies
       # The image compiles PyORBIT3, a quarter of an hour on a cold cache. A pull request runs it when it
-      # touches the engine package, its fixtures or its acceptance suite, or carries `full-ci`; every
-      # other event (the nightly on main included) runs it.
+      # touches the engine package (its lane declaration and prose aside), its fixtures, its acceptance
+      # suite or the lock, or carries `full-ci`; every other event (the nightly on main included) runs it.
       id: image
       env:
         EVENT_NAME: ${{ github.event_name }}
@@ -507,7 +507,8 @@ jobs:
       run: |
         run=true
         if [ "$EVENT_NAME" = pull_request ] && [ "$HAS_FULL_CI" != true ]; then
-          if git diff --quiet "$BASE...HEAD" -- packages/osprey-pyorbit tests/engines tests/fixtures/pyorbit_machine uv.lock; then run=false; fi
+          if git diff --quiet "$BASE...HEAD" -- packages/osprey-pyorbit tests/engines tests/fixtures/pyorbit_machine uv.lock \
+            ':!packages/osprey-pyorbit/repo_checks.py' ':!packages/osprey-pyorbit/README.md' ':!packages/osprey-pyorbit/CHANGELOG.md'; then run=false; fi
         fi
         echo "run=$run" >> "$GITHUB_OUTPUT"
         echo "PyORBIT3 image suite: run=$run"
