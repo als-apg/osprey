@@ -30,7 +30,11 @@ from osprey_facility import DEFAULT_ROLE, source_tree
 from osprey_facility.errors import FacilityBuildError, quoted_slots
 from osprey_facility.records import FacilityRecords
 from osprey_facility.scenario_channels import channel_faults
-from osprey_facility.served import SIMULATION_MODELS_KEY, resolve_served, served_scope
+from osprey_facility.simulated_models import (
+    SIMULATION_MODELS_KEY,
+    resolve_simulated,
+    simulated_scope,
+)
 
 if TYPE_CHECKING:
     from osprey.cli.build_profile_archiver import VAArchiverConfig
@@ -60,9 +64,9 @@ PROFILE_SOURCE = entry("profile.yml").path
 #: The profile key that states the archive's freshness channel.
 FRESHNESS_CHANNEL_KEY = "va_archiver.freshness_channel"
 
-#: The one line of a build whose served models hold no channel to derive.
+#: The one line of a build whose simulated models hold no channel to derive.
 NO_READBACK_WARNING = (
-    "facility: the served models hold no readback; no probe or freshness channel derived"
+    "facility: the simulated models hold no readback; no probe or freshness channel derived"
 )
 
 #: The profile key that turns ARIEL's shorthand expansion on.
@@ -97,7 +101,7 @@ class _Inputs:
 
     The served readbacks are computed once per run and only for a render that
     serves the simulator or carries a ``va_archiver:`` block, so a build whose
-    served models hold none says so once.
+    simulated models hold none says so once.
     """
 
     def __init__(
@@ -142,19 +146,19 @@ class _Inputs:
         return bool(dotted_get(self.profile, block) or dotted_get(self.rendered_config, block))
 
     @cached_property
-    def served(self) -> list[str]:
+    def simulated(self) -> list[str]:
         """The models the render serves, the profile's ``simulation.models`` over the render's."""
         models = self.stated(SIMULATION_MODELS_KEY)
         if models is None:
-            return resolve_served(self.rendered_config, self.records)
-        return resolve_served({"simulation": {"models": models}}, self.records)
+            return resolve_simulated(self.rendered_config, self.records)
+        return resolve_simulated({"simulation": {"models": models}}, self.records)
 
     @cached_property
     def readbacks(self) -> list[Mapping[str, Any]]:
         """The served simulator's readbacks by address; empty, and said once, when it holds none."""
         if not self.serves_simulator and self.va_archiver is None:
             return []
-        readbacks = _readback_channels(served_scope(self.records, self.served))
+        readbacks = _readback_channels(simulated_scope(self.records, self.simulated))
         if not readbacks and (self.reported is None or NO_READBACK_WARNING not in self.reported):
             click.echo(NO_READBACK_WARNING, err=True)
             if self.reported is not None:
@@ -278,7 +282,7 @@ def _check_probe_answers(inputs: _Inputs) -> None:
 def _derive_probe(inputs: _Inputs) -> Any:
     if not inputs.serves_simulator:
         return None
-    # Read before the stated value, so a build whose served models hold no
+    # Read before the stated value, so a build whose simulated models hold no
     # readback says so whether or not it states its own probe.
     readbacks = inputs.readbacks
     if not readbacks or inputs.stated(SERVED_PROBE_KEYS[0]) is not None:
@@ -508,7 +512,7 @@ def fill_facility_settings(
     Raises:
         FacilityBuildError: ``profile-invalid`` naming the first setting whose
             stated value the facility contradicts, or ``simulation.models``
-            when the served models do not resolve.
+            when the simulated models do not resolve.
     """
     inputs = _Inputs(
         records,

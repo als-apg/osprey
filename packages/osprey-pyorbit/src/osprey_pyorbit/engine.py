@@ -719,7 +719,7 @@ def start_values(
     value_types: Mapping[str, str] | None = None,
     shapes: Mapping[str, Iterable[int]] | None = None,
 ) -> dict[str, float | list[Any]]:
-    """Derive each wired channel's operating point from the deck.
+    """Derive each wired channel's start value from the deck.
 
     A setpoint and a readback start at the deck's design value of the
     element attribute they name -- a cavity's ``rfcavity@amp`` or
@@ -961,7 +961,7 @@ def response_matrix(
 ) -> ResponseMatrix:
     """Step each corrector by central difference and read every wired BPM.
 
-    A model of its own is built from the wiring, so no served model moves.
+    A model of its own is built from the wiring, so no simulated model moves.
     Each corrector is held at ``start + step/2`` and ``start - step/2`` in
     turn, the BPMs read in their hardware units, and the corrector put back.
     A corrector with an arm the beam has no solve for is left out of the

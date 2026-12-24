@@ -1468,7 +1468,7 @@ def _parse_env_var_name(value: Any, label: str, problems: list[str]) -> str | No
 def declared_engine_serving_errors(
     config: Mapping[str, Any], records: Any, declared: Mapping[str, str]
 ) -> list[str]:
-    """Refuse a served model on a declared engine that the simulator runs in process.
+    """Refuse a simulated model on a declared engine that the simulator runs in process.
 
     A declared engine runs only in the virtual accelerator's image, so a model
     on one cannot be served by the simulator in the agent's own Python. Each
@@ -1486,7 +1486,7 @@ def declared_engine_serving_errors(
         declared: Each declared engine name, with the distribution declaring it.
 
     Returns:
-        One message per served model on a declared engine, when any target
+        One message per simulated model on a declared engine, when any target
         serves the simulator in process; empty otherwise.
     """
     from osprey_connectors.honesty import target_section
@@ -1498,7 +1498,7 @@ def declared_engine_serving_errors(
         resolve_target,
     )
     from osprey_facility.engine_packages import DECLARATION_FILE
-    from osprey_facility.served import resolve_served
+    from osprey_facility.simulated_models import resolve_simulated
 
     if not declared:
         return []
@@ -1528,7 +1528,7 @@ def declared_engine_serving_errors(
     if not in_process:
         return []
 
-    served = set(resolve_served(config, records))
+    served = set(resolve_simulated(config, records))
     errors: list[str] = []
     for model in records.of_kind("model"):
         name = str(model.get("id"))

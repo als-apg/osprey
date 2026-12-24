@@ -101,7 +101,7 @@ def _wiring_defaults(view: SimulatorView) -> dict[str, float]:
 
 
 def _seed_nominals(view: SimulatorView) -> dict[str, float]:
-    """Every writable texture setpoint whose seed states a nominal, as Channel Access reads it.
+    """Every writable texture setpoint whose behaviour states a nominal, as Channel Access reads it.
 
     A bool or enum seed states a label, which Channel Access reads as its index.
     """

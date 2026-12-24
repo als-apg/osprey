@@ -89,7 +89,7 @@ def test_va_gateways_never_render_a_live_port():
         )
 
 
-#: The port the shipped build-profile example gives the live stand-in VA — the
+#: The port the shipped build-profile example gives the stand-in VA — the
 #: first index of the layout's VA band at the default base.
 _STANDIN_PORT = default_port("va_standin", base=DEFAULT_PORT_BASE)
 
@@ -115,7 +115,7 @@ def test_va_gateway_port_override_stays_documented():
 def test_no_gateway_port_example_can_steer_an_operator_onto_the_standin():
     """No commented port example ships, so none can name the wrong port.
 
-    The shipped build-profile puts the live stand-in VA on the first port of
+    The shipped build-profile puts the stand-in VA on the first port of
     the layout's VA band via ``virtual_accelerator.standin``. An example
     an operator uncomments verbatim would point the primary VA's gateways at
     the stand-in, so the preset documents the override in prose and ships no
@@ -198,7 +198,7 @@ def test_live_gateway_acknowledgment_ships_only_as_a_comment():
 def test_acknowledgment_prose_sits_directly_above_its_own_key():
     """The explanation must be attached to the key it explains, and to no other.
 
-    No build writes ``live_gateway_acknowledged``: the live stand-in is a third
+    No build writes ``live_gateway_acknowledged``: the stand-in is a third
     control target of its own (``standin``), and ``live`` still means the
     machine the facility authored, so the key stays the operator's to fill in.
     That makes the prose above it the only explanation they get. The preset

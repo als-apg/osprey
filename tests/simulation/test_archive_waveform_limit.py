@@ -381,7 +381,7 @@ def small_archive(tmp_path_factory):
             LINE: ([4], "float64", [1.0, 2.0, 3.0, 4.0]),
         },
     )
-    with build(view, [], anchor_s=T0.timestamp()) as built:
+    with build(view, [], applied_at_s=T0.timestamp()) as built:
         yield built
 
 
@@ -555,7 +555,7 @@ def test_the_seed_of_large_frames_costs_a_few_frames_not_one_copy_an_instant(tmp
     )
     scalars, waveforms = StubCollection(), _CountingStore()
 
-    with build(_view(tmp_path, frames), [], anchor_s=T0.timestamp()) as archive:
+    with build(_view(tmp_path, frames), [], applied_at_s=T0.timestamp()) as archive:
         tracemalloc.start()
         try:
             seed_base(scalars, archive, knobs, t0=T0, waveforms=waveforms)

@@ -1,4 +1,4 @@
-"""Every served physics model's status on one control target.
+"""Every simulated model's status on one control target.
 
 :func:`target_model_statuses` builds the connector a control target selects and
 reads each model's status through it: from the composite a simulator served in
@@ -78,7 +78,7 @@ async def target_model_statuses(
     Args:
         section: The ``control_system:`` config section.
         target: The control target, or ``None`` for the deployment's own.
-        models: The served physics models to report.
+        models: The simulated models to report.
         addresses: Each model's status address, or ``None`` for a target
             served in process.
 
@@ -122,7 +122,7 @@ async def read_in_child(
     Args:
         section: The ``control_system:`` config section.
         target: The control target.
-        models: The served physics models to report.
+        models: The simulated models to report.
         addresses: Each model's status address.
         config_path: The rendered config the child reads as ``CONFIG_FILE``,
             which decides the port of a gateway that states none.

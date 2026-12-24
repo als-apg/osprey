@@ -59,7 +59,7 @@ Test IOC port isolation
 ``test-ioc-safety`` is a packaged skill; no profile selects it. The agent
 opens it before it starts, stops or configures a test IOC, wherever the
 deployment's connector speaks Channel Access: an EPICS machine, the served
-virtual accelerator, the live stand-in. Under any other connector the agent is
+virtual accelerator, the stand-in. Under any other connector the agent is
 not given it.
 
 The skill exists because EPICS Channel Access broadcasts on UDP by default. A

@@ -262,7 +262,7 @@ CONTROL_TARGETS = [TARGET_LIVE, TARGET_VA, TARGET_STANDIN]
 VIRTUAL_ACCELERATOR_TYPE = "virtual_accelerator"
 SIMULATED_TYPES = (VIRTUAL_ACCELERATOR_TYPE,)
 
-#: The live stand-in's own connector type, and the tuple of types that serve it.
+#: The stand-in's own connector type, and the tuple of types that serve it.
 #: Served by the EPICS connector but keyed apart from ``epics``, so that the
 #: facility's authored block stays the one thing ``live`` can mean. Reachable
 #: only through the ``standin`` target: a stand-in is a machine in its own

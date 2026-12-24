@@ -598,7 +598,7 @@ config:
   # not turn it on; without this line you would deploy a store and not read it.
   # The store's coordinates (`archiver.mongodb_archiver.*`) are derived from
   # that block, so they are not written here. The alternatives are
-  # "mock_archiver" (synthesized history), "epics_archiver" (an Archiver
+  # "mock_archiver" (generated history), "epics_archiver" (an Archiver
   # Appliance, configured below), "doocs_archiver" (DOOCS local history),
   # "mya_archiver" (MYA over the myquery HTTP service) and "no_archiver" (this
   # deployment keeps no history).
@@ -1418,7 +1418,7 @@ config:
   # the facility's scenarios; `osprey sim apply` replaces the set.
   # demo-history also seeds the sidebar's example sessions on first deploy.
   # Absent or [] starts in nominal alone; a stated set is checked at build.
-  # A list starts every simulator instance in the set; {va: [...],
+  # A list starts every simulator target in the set; {va: [...],
   # standin: [...]} gives the simulator and the stand-in each its own.
   simulation.default_scenarios: [rf-thermal, demo-history]
 
@@ -2295,7 +2295,7 @@ ENV_EXAMPLE = """\
 # BLUESKY_TILED_API_KEY=  # bluesky — the key the bridge presents to the co-deployed Tiled catalog
 # BLUESKY_VA_LAUNCH_TOKEN=  # bluesky_va — arms the plan-launch endpoint of the second Bluesky lane, the one serving the virtual accelerator (only on a deployment with `bluesky.second_lane`)
 # BLUESKY_LIVE_LAUNCH_TOKEN=  # bluesky_live — arms the plan-launch endpoint of the second Bluesky lane, the one serving the live machine (only on a deployment with `bluesky.second_lane`)
-# BLUESKY_STANDIN_LAUNCH_TOKEN=  # bluesky_standin — arms the plan-launch endpoint of the Bluesky lane serving the live stand-in soft IOC (only on a deployment with `bluesky.second_lane`)
+# BLUESKY_STANDIN_LAUNCH_TOKEN=  # bluesky_standin — arms the plan-launch endpoint of the Bluesky lane serving the stand-in soft IOC (only on a deployment with `bluesky.second_lane`)
 # OSPREY_TERMINAL_SECRET=  # bluesky_web, change_proposals, live_switches, optimizer_web — the operator login secret for the web gates of the bluesky-web, change-proposals, live-switches and optimizer-web services
 # OPTIMIZER_LAUNCH_TOKEN=  # optimizer, optimizer_web — arms the optimizer API's routes that start runs, write to the machine or load a model
 # ARIEL_DB_PASSWORD=  # postgresql — ARIEL Postgres password (also fills the agent's derived DSN)

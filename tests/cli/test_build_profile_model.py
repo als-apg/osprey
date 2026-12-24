@@ -54,7 +54,7 @@ def test_an_unreadable_user_access_seeds_no_ports_instead_of_failing_validate(tm
 
     A roster entry whose `access` the vocabulary refuses would otherwise raise a
     bare ValueError out of `validate` — reached for any profile carrying a
-    live stand-in — where nothing is there to turn it into a report. It drops
+    stand-in — where nothing is there to turn it into a report. It drops
     out of the ledger instead, seeding no ports of its own while its neighbour
     keeps hers, and lint reports the value by name on its own path.
     """

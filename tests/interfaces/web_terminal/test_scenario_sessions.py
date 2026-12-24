@@ -96,7 +96,7 @@ def _seed_document() -> dict:
                 ],
             }
         )
-    return {"version": 1, "anchor": ANCHOR.isoformat(), "sessions": sessions}
+    return {"version": 1, "applied_at": ANCHOR.isoformat(), "sessions": sessions}
 
 
 def _app(**state) -> SimpleNamespace:
@@ -350,7 +350,7 @@ def _write_later_seed(path: Path) -> None:
 
 
 def _write_empty_seed(path: Path) -> None:
-    path.write_text(json.dumps({"version": 1, "anchor": ANCHOR.isoformat(), "sessions": []}))
+    path.write_text(json.dumps({"version": 1, "applied_at": ANCHOR.isoformat(), "sessions": []}))
 
 
 def _add_operator_session(h) -> str:

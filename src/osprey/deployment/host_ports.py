@@ -135,7 +135,7 @@ _SERVICE_REMEDY_KEYS = {
     # The Channel Access port's key. The pvAccess binding is told apart by its
     # configured port and resolved before this table (see `_is_va_pva_binding`).
     "virtual-accelerator": "services.virtual_accelerator.port",
-    # The SECOND virtual accelerator, when a project asked for a live stand-in
+    # The SECOND virtual accelerator, when a project asked for a stand-in
     # (``virtual_accelerator.standin``). It is the same image on its own
     # Channel Access port, rendered from the same template as instance 1, so
     # its published port is contestable in the same way — and its own key is

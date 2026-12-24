@@ -53,7 +53,7 @@ from tests.mcp_server._report_root import state_root as state_root
 TARGETS_META = {
     "live": {"label": "Example storage ring", "endpoint": "gw:5064"},
     "va": {"label": "Virtual accelerator", "endpoint": "localhost:5074"},
-    "standin": {"label": "Live stand-in", "endpoint": "localhost:5084"},
+    "standin": {"label": "Stand-in", "endpoint": "localhost:5084"},
 }
 
 #: The report's whole vocabulary, in ``ServerReport``'s terms. A writer that
@@ -860,7 +860,7 @@ class TestPublishTargets:
             "selected_role": "read_only",
         },
         "va": {"label": "Virtual accelerator", "endpoint": "localhost:5074"},
-        "standin": {"label": "Live stand-in", "endpoint": "localhost:5084"},
+        "standin": {"label": "Stand-in", "endpoint": "localhost:5084"},
     }
 
     @pytest.mark.usefixtures("started")

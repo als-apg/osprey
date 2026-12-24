@@ -2888,7 +2888,7 @@ def _inject_va_archiver(va_archiver: VAArchiverConfig, project_path: Path) -> No
         va_archiver.retention_days,
     )
     logger.debug(
-        "    History:    `osprey up` seeds the base series before the "
+        "    History:    `osprey up` generates the history before the "
         "stack starts (minutes on a first deploy, skipped when the knobs have "
         "not changed). Until then the archive is empty and archiver reads "
         "honestly return nothing."

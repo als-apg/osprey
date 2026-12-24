@@ -106,14 +106,14 @@ def render_facility_outputs(
     from osprey.facility import views
     from osprey.facility.views.pyaml import check_measured_decks, check_view_elements
     from osprey_facility.records import FacilityRecords
-    from osprey_facility.served import resolve_served
+    from osprey_facility.simulated_models import resolve_simulated
 
     records = FacilityRecords(doc)
     inputs = views.ViewInputs(
         records=records,
         rendered_config=rendered_config,
         facility_dir=facility_dir,
-        served=resolve_served(rendered_config, records),
+        simulated=resolve_simulated(rendered_config, records),
         reported=omitted_reported,
         built_databases=built_databases,
         content_dir=content_dir,
@@ -147,7 +147,7 @@ def _write_view(
     """Write one view into a render, or copy it from an earlier render of the build.
 
     The writer is handed the config keys it reads and nothing else, and a view
-    written from the same keys, the same served models, the same engine
+    written from the same keys, the same simulated models, the same engine
     registry and the same bound engine route is the same bytes; its notes were printed by the render that wrote
     it, and the build prints each once. A copy writes the files, and makes their
     directories, in the order the writer did: a directory lists its entries in
@@ -165,7 +165,7 @@ def _write_view(
         return view.write(root, inputs)
     key = (
         view.name,
-        tuple(inputs.served),
+        tuple(inputs.simulated),
         json.dumps(inputs.rendered_config, default=repr),
         metadata.entry_points,
         bound_route(),

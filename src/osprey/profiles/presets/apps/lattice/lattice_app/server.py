@@ -3,7 +3,7 @@
 Every route is a read. A deck model's result is computed the first time anyone asks for
 it and kept (:mod:`lattice_app.jobs`); what runs, on which decks and with which settings
 is the deployment's choice (:mod:`lattice_app.config`), not the caller's, which is what
-keeps one result shared by every terminal. A served model's result is read from the
+keeps one result shared by every terminal. A simulated model's result is read from the
 simulator on every request and never kept (:mod:`lattice_app.served`).
 """
 
@@ -80,7 +80,7 @@ def _energy(model: Model, asked: float | None) -> float | None:
 
 
 def _refuse_energy(model: Model, asked: float | None) -> None:
-    """Refuse an energy for a served model, which has no energy axis."""
+    """Refuse an energy for a simulated model, which has no energy axis."""
     if asked is not None:
         raise HTTPException(
             400,
@@ -119,7 +119,7 @@ def create_app(
             omitted.
         cache: Where results are kept; the declared state directory when omitted.
         runner: Runs one worker.
-        served: Reads served models; one to the deployment's default target when
+        served: Reads simulated models; one to the deployment's default target when
             omitted.
     """
     error: str | None = None
@@ -257,7 +257,7 @@ def create_app(
         """One analysis's result, computed if nobody has asked for it yet.
 
         Waits up to ``wait_s`` for a running computation; the answer's ``status`` says
-        whether the tables are in it. A served model's result is read now, whatever
+        whether the tables are in it. A simulated model's result is read now, whatever
         ``wait_s`` says: ``ready`` with the tables and their ``read_at``, or
         ``unavailable`` with the ``reason``.
         """
@@ -282,7 +282,7 @@ def create_app(
         format: str = "csv",
         table: str | None = None,
     ) -> PlainTextResponse:
-        """A ready result's table as a CSV or SDDS file; a served model's, read now."""
+        """A ready result's table as a CSV or SDDS file; a simulated model's, read now."""
         if format not in FORMATS:
             raise HTTPException(400, f"there is no format {format}; the formats: csv, sdds")
         selected = find(model)

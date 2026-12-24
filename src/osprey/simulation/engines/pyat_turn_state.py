@@ -463,7 +463,7 @@ class TurnByTurnModel(PyATLatticeModel):
     ) -> tuple[dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]], TurnReading]:
         """Each monitor's ``(x, y, sum)`` arrays for one tracked shot, and the shot's reading."""
         from osprey.simulation.engines import pyat_turn_readout, pyat_turns
-        from osprey.simulation.engines.pyat_faults import button_gains, sum_gain
+        from osprey.simulation.engines.pyat_errors import button_gains, sum_gain
         from osprey.simulation.engines.pyat_variables import pilot_tone_on, rf_on
 
         state = self.turn_state
@@ -547,7 +547,7 @@ class TurnByTurnModel(PyATLatticeModel):
                 addresses=addresses,
                 shot=shot,
                 readout=settings.readout,
-                faults=self._faults(name, x_address, y_address, shot),
+                errors=self._errors(name, x_address, y_address, shot),
                 sum_gain=sum_gain(element, 1.0 if level is None else level.sum),
                 pickup=pickup,
                 button_gains=None
@@ -559,17 +559,17 @@ class TurnByTurnModel(PyATLatticeModel):
             )
         return arrays, reading
 
-    def _faults(
+    def _errors(
         self, monitor: str, x_address: str, y_address: str, shot: int
     ) -> Callable[[np.ndarray, np.ndarray], tuple[Any, Any]]:
         """What ``monitor`` reads of a shot's beam positions, as a function of the (x, y) pair.
 
-        The read-out faults its element carries
-        (:func:`~osprey.simulation.engines.pyat_faults.monitor_reads`), the
-        ones its orbit readings are read through. A noise fault is drawn per
+        The read-out errors its element carries
+        (:func:`~osprey.simulation.engines.pyat_errors.monitor_reads`), the
+        ones its orbit readings are read through. A noise error is drawn per
         sample, keyed on the position array's address and the shot.
         """
-        from osprey.simulation.engines.pyat_faults import monitor_reads
+        from osprey.simulation.engines.pyat_errors import monitor_reads
         from osprey.simulation.engines.pyat_turn_readout import FAULT_NOISE_SUBKEY, sample_draws
 
         addresses = {"x": x_address, "y": y_address}
@@ -578,10 +578,10 @@ class TurnByTurnModel(PyATLatticeModel):
         def normals(axis: str) -> np.ndarray:
             return sample_draws(addresses[axis], FAULT_NOISE_SUBKEY, shot, samples)
 
-        def faults(x: np.ndarray, y: np.ndarray) -> tuple[Any, Any]:
+        def errors(x: np.ndarray, y: np.ndarray) -> tuple[Any, Any]:
             return monitor_reads(self, monitor, x, y, normals=normals)
 
-        return faults
+        return errors
 
     def _validate_binding(self, name: str, variable: Variable) -> None:
         """Check a turn variable's monitor; defer everything else."""

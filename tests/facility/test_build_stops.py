@@ -2341,8 +2341,8 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         ),
         (
             "facility: value-invalid: channel Q1:SP — a relative `tolerance` is taken of the "
-            "setpoint's seed `start`, which it does not state; fix: state `absolute`, or give "
-            "the setpoint a seed `start`"
+            "setpoint's `start`, which it does not state; fix: state `absolute`, or give "
+            "the setpoint's behaviour a `start`"
         ),
     ),
     "value_invalid__tolerance_on_further_address": (
@@ -2540,15 +2540,15 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
             limits({"address": "Q2:SP", "min_value": 0.0, "max_value": 1.0}),
         ),
         (
-            "facility: behaviour-invalid: channel Q2:SP — nominal 5 lies above `max_value` 1; fix: "
-            "move the operating point inside [min_value, max_value], or widen the limits record"
+            "facility: behaviour-invalid: channel Q2:SP — start value 5 lies above `max_value` 1; fix: "
+            "move the start value inside [min_value, max_value], or widen the limits record"
         ),
     ),
     "seed_invalid__nominal_wired": (
         _plain(put("simulation/models.yaml", [NO_DECK]), seeds(**{"Q1:SP": {"start": 1.0}})),
         (
             "facility: behaviour-invalid: channel Q1:SP — a `start` on a channel model optics wires; "
-            "fix: remove `start`; the operating point comes from the deck"
+            "fix: remove `start`; the start value comes from the engine"
         ),
     ),
     "seed_invalid__motion_on_setpoint": (
@@ -2561,9 +2561,9 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
     "seed_invalid__relative_noise_without_nominal": (
         _plain(seeds(**{"BPM1:X": {"noise": {"relative": 0.01}}})),
         (
-            "facility: behaviour-invalid: channel BPM1:X — a relative `noise` is taken of the seed's "
-            "`start`, which this seed does not state; fix: state `absolute`, or give the seed a "
-            "`start`"
+            "facility: behaviour-invalid: channel BPM1:X — a relative `noise` is taken of the "
+            "behaviour's `start`, which this behaviour does not state; fix: state `absolute`, or "
+            "give the behaviour a `start`"
         ),
     ),
     "seed_invalid__seed_beyond_tolerance": (
@@ -2574,7 +2574,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         ),
         (
             "facility: behaviour-invalid: channel Q1:SP — the simulated readback Q1:RB moves up to "
-            "0.06 A, more than Q1:SP settles within (0.01 A); fix: lower the seed's "
+            "0.06 A, more than Q1:SP settles within (0.01 A); fix: lower the behaviour's "
             "`noise`/`drift`, or widen `tolerance`"
         ),
     ),
@@ -2655,7 +2655,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         ),
         (
             "facility: behaviour-invalid: channel INJ:SHOT:BUSY — `responds` on a channel model CHAIN "
-            "wires; fix: remove `responds`; model `CHAIN` serves INJ:SHOT:BUSY"
+            "wires; fix: remove `responds`; the model gives the channel its value"
         ),
     ),
     "seed_invalid__responds_without_idle": (
@@ -2745,7 +2745,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         ),
         (
             "facility: behaviour-invalid: channel INJ:SHOT:REQ — `momentary` on a channel model CHAIN "
-            "wires; fix: remove `momentary`; model `CHAIN` serves INJ:SHOT:REQ"
+            "wires; fix: remove `momentary`; the model gives the channel its value"
         ),
     ),
     "seed_invalid__momentary_no_command": (
@@ -2796,7 +2796,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         ),
         (
             "facility: behaviour-missing: channel Q2:SP — limits band [1, 2] excludes 0 and the "
-            "channel has no seed; fix: add a `start` for it in facility/simulation/behaviours.yaml"
+            "channel has no start value; fix: add a `start` for it in facility/simulation/behaviours.yaml"
         ),
     ),
     "limit_invalid__writable": (
@@ -3710,7 +3710,7 @@ VIEW_STAGE: frozenset[str] = frozenset(
 
 #: The view inputs of a render whose config sets nothing.
 _NO_CONFIG = ViewInputs(
-    records=FacilityRecords({}), rendered_config={}, facility_dir=Path(), served=[]
+    records=FacilityRecords({}), rendered_config={}, facility_dir=Path(), simulated=[]
 )
 
 #: The lines a build may print before a stop in a render: the main render has

@@ -393,7 +393,7 @@ quirks worth knowing:
    Whether a deployment can execute plans at all is decided by its control
    system. The queue worker builds its devices over Channel Access, so the
    connectors that speak it execute plans — ``epics``, ``virtual_accelerator``
-   and the live stand-in — and every other one browses. A deployment serving
+   and the stand-in — and every other one browses. A deployment serving
    the simulator in process browses because it speaks no Channel Access; a
    connector for another protocol browses because no device layer for it
    exists yet, which is a gap in the plan stack rather than a property of the

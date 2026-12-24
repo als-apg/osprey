@@ -2283,7 +2283,7 @@ def _default_target(config: dict) -> str:
     key was dropped) would render "no lane serves your target" over a deployment
     whose lanes cover it perfectly.
 
-    ``va`` for a virtual accelerator, ``standin`` for the live stand-in, and
+    ``va`` for a virtual accelerator, ``standin`` for the stand-in, and
     ``live`` for everything else. A stand-in deployment answering ``live`` here
     would name its lanes for the facility's own machine, which is the one
     direction a wrong answer must never go.

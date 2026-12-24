@@ -30,7 +30,7 @@ from osprey_connectors.types import (
 )
 from osprey_facility import DEFAULT_ROLE, TEXTURE
 from osprey_facility.records import ChannelSelection, FacilityRecords
-from osprey_facility.served import resolve_served
+from osprey_facility.simulated_models import resolve_simulated
 from tests._builds import BuiltProject, init_project, run_build
 
 VA_PROBE_KEY = SERVED_PROBE_KEYS[0]
@@ -100,7 +100,7 @@ def built(built_demo: BuiltProject) -> dict[str, Any]:
     root = built_demo.repo / "build"
     config = yaml.safe_load((root / "config.yml").read_text(encoding="utf-8"))
     records = FacilityRecords(built_demo.facility)
-    served = resolve_served(config, records)
+    served = resolve_simulated(config, records)
     return {
         "config": config,
         "records": records,

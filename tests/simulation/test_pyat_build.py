@@ -18,7 +18,7 @@ from lume_pyat.exceptions import OrbitSolveError
 
 from osprey.facility.views.simulator import simulator_wiring
 from osprey.simulation.engines import pyat as engine
-from osprey.simulation.engines import pyat_faults
+from osprey.simulation.engines import pyat_errors
 from osprey.simulation.engines.pyat_model import CHROMATICITY, TUNES
 from osprey_connectors.simulation.engines import record_addresses, wired_channels
 from osprey_facility.errors import FacilityBuildError
@@ -98,8 +98,8 @@ class TestImports:
         )
         assert result.returncode == 0, result.stderr
 
-    def test_readout_is_the_fault_readout(self):
-        assert engine.readout is pyat_faults.readout
+    def test_readout_is_the_error_readout(self):
+        assert engine.readout is pyat_errors.readout
 
 
 class TestErrorVariables:
@@ -108,14 +108,14 @@ class TestErrorVariables:
         declared = {
             name: variable
             for name, variable in model.supported_variables.items()
-            if pyat_faults.ERROR_SEPARATOR in name
+            if pyat_errors.ERROR_SEPARATOR in name
         }
 
         # Element errors are seeded once at build, never model variables.
         roster = {
             name: slot
             for name, slot in engine.error_variables(demo["wiring"]).items()
-            if slot.scope in (pyat_faults.ADDRESS_SCOPE, pyat_faults.MONITOR_SCOPE)
+            if slot.scope in (pyat_errors.ADDRESS_SCOPE, pyat_errors.MONITOR_SCOPE)
         }
 
         assert sorted(roster) == sorted(declared)
@@ -132,7 +132,7 @@ class TestErrorVariables:
         assert (slot.address, slot.element, slot.scope) == (
             "BPM01",
             "BPM01",
-            pyat_faults.MONITOR_SCOPE,
+            pyat_errors.MONITOR_SCOPE,
         )
         assert f"{MONITOR_X}/roll" not in roster
         assert "SR:DIAG:BPM:01:POSITION:Y/roll" not in roster
@@ -165,7 +165,7 @@ class TestActiveScenario:
         assert element(model, "QF01").PolynomB[1] == strength
         assert model.get(readings) == orbit
 
-    def test_an_active_fault_seed_lands_on_its_element(self, demo):
+    def test_an_active_error_seed_lands_on_its_element(self, demo):
         model = build(demo, {f"{MONITOR_X}/offset": 1.0e-4})
         assert element(model, "BPM01").readout_offset_x == 1.0e-4
         model.reset()
