@@ -30,12 +30,16 @@ import base64
 import binascii
 import json
 import logging
-import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Literal
 
+from osprey.services.ariel_search.attachments import (
+    SCREEN_RECORDS_KEY,
+    jsonb_safe,
+    screen_record_channels,
+)
 from osprey.services.ariel_search.enhancement.status import (
     SQL_STATES,
     EnhancementContext,
@@ -187,13 +191,6 @@ _TIME_BOUNDS = ("start", "end")
 
 #: The reserved key of the screen-record channel names; never a dimension.
 CHANNEL_KEY = "channel"
-
-#: The metadata key of an entry's screen-record digests, each with a
-#: ``channels`` list (``attachments.SCREEN_RECORDS_KEY``).
-_RECORDS_KEY = "screen_records"
-
-#: What ``jsonb`` refuses inside a string. The digests hold U+FFFD in its place.
-_NOT_JSONB_RE = re.compile("[\0\ud800-\udfff]")
 
 
 class FilterValidationError(ValueError):
@@ -350,24 +347,9 @@ def _parse_channels(raw: Any) -> tuple[str, ...]:
     return tuple(dict.fromkeys(raw))
 
 
-def _digest_name(channel: str) -> str:
-    """``channel`` as a digest stores it."""
-    return _NOT_JSONB_RE.sub("\ufffd", channel)
-
-
 def _lists_channel(entry: Mapping[str, Any], channel: str) -> bool:
     """Whether any screen record of ``entry`` lists exactly ``channel``."""
-    metadata = entry.get("metadata")
-    digests = metadata.get(_RECORDS_KEY) if isinstance(metadata, Mapping) else None
-    if not isinstance(digests, list):
-        return False
-    name = _digest_name(channel)
-    return any(
-        isinstance(digest, Mapping)
-        and isinstance(digest.get("channels"), list)
-        and name in digest["channels"]
-        for digest in digests
-    )
+    return jsonb_safe(channel) in screen_record_channels(entry.get("metadata"))
 
 
 def _lists_channel_sql(alias: str, channel: str) -> tuple[str, list[Any]]:
@@ -376,7 +358,7 @@ def _lists_channel_sql(alias: str, channel: str) -> tuple[str, list[Any]]:
     Containment on the whole ``metadata`` column: the only form its GIN index
     (``idx_entries_metadata``) serves.
     """
-    wanted = {_RECORDS_KEY: [{"channels": [_digest_name(channel)]}]}
+    wanted = {SCREEN_RECORDS_KEY: [{"channels": [jsonb_safe(channel)]}]}
     return f"{alias}.metadata @> %s::jsonb", [json.dumps(wanted)]
 
 
