@@ -71,10 +71,10 @@ def _callee(node: ast.Call) -> str | None:
     return None
 
 
-def _stdlib_names(tree: ast.Module) -> frozenset[str]:
-    """Every name *tree* binds to ``subprocess`` / ``shutil``, aliases included."""
+def _stdlib_names(nodes: list[ast.AST]) -> frozenset[str]:
+    """Every name a tree's *nodes* bind to ``subprocess`` / ``shutil``, aliases included."""
     names = set(STDLIB_MODULES)
-    for node in ast.walk(tree):
+    for node in nodes:
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             names.update(
                 alias.asname
@@ -104,11 +104,11 @@ def _wide_target(node: ast.expr, stdlib_names: frozenset[str]) -> bool:
 
 def wide_patches(source: str) -> list[int]:
     """The lines of *source* that patch ``subprocess`` / ``shutil`` for the whole process."""
-    tree = ast.parse(source)
-    stdlib_names = _stdlib_names(tree)
+    nodes = list(ast.walk(ast.parse(source)))
+    stdlib_names = _stdlib_names(nodes)
     return sorted(
         node.lineno
-        for node in ast.walk(tree)
+        for node in nodes
         if isinstance(node, ast.Call)
         and _callee(node) in _PATCHERS
         and (target := _target(node)) is not None
