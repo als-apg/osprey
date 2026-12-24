@@ -301,7 +301,7 @@ never the prompt.
        ``tests/va/e2e/test_sim_apply_va.py``
    * - ``orm-dual-error``
      - The BPM inversion and corrector HCM01 at half gain at once.
-     - ``tests/facility/test_scenarios.py``
+     - ``tests/facility/test_simulator_view.py``
    * - ``demo-history``
      - Three past agent sessions with the archive events and logbook entries
        behind them.
