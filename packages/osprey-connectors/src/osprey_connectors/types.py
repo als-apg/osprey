@@ -80,7 +80,6 @@ __all__ = [
     "MYA_ARCHIVER",
     "NO_ARCHIVER",
     "OPCUA",
-    "RETIRED_CONTROL_SYSTEM_TYPES",
     "SERVING_KEY",
     "SERVING_LEAF",
     "SERVING_MODES",
@@ -116,7 +115,6 @@ __all__ = [
     "resolve_control_system_type",
     "resolve_serving",
     "resolve_target",
-    "retired_type_message",
     "serving_value_error",
     "speaks_channel_access",
     "switch_capable",
@@ -178,9 +176,6 @@ SERVING_LEAF = "serving"
 CONTAINER = "container"
 IN_PROCESS = "in_process"
 SERVING_MODES = (CONTAINER, IN_PROCESS)
-#: Venue values no deployment may state any more, each with the value that
-#: replaces it. Refused, never read as their replacement.
-_RETIRED_SERVING_VALUES = {"served": CONTAINER}
 SERVING_KEY = f"control_system.connector.{VIRTUAL_ACCELERATOR}.{SERVING_LEAF}"
 
 # -- Transports: the wire a connector speaks --
@@ -203,11 +198,11 @@ _TRANSPORTS = {
     OPCUA: _TRANSPORT_OPCUA,
 }
 
-# -- Retired type names --
-#: Type names no deployment may state any more, each with the type that now
-#: means it. A table rather than a missing registration, so that every site
-#: refusing one says what to write instead.
-RETIRED_CONTROL_SYSTEM_TYPES = {"mock": VIRTUAL_ACCELERATOR, "live_standin": STANDIN}
+#: Connector blocks a config rendered by an earlier release may carry, keyed by
+#: a name no connector type has. :func:`resolve_target` resolves nothing on such
+#: a section: read like any other block, one would count as a real machine when
+#: ``live`` is derived.
+_RENAMED_CONNECTOR_BLOCKS = ("mock", "live_standin")
 
 #: What a factory says when it builds from a section that states no type.
 UNSET_TYPE_WARNING = (
@@ -378,17 +373,7 @@ def _states_type(section: object) -> TypeGuard[dict[object, object]]:
 
 
 def serving_value_error(value: object) -> str:
-    """Why *value* is no venue: the refusal text every reader of the leaf gives.
-
-    A retired value is named with the value that replaces it, so the deployment
-    is told what to write instead.
-    """
-    replacement = _RETIRED_SERVING_VALUES.get(value) if isinstance(value, str) else None
-    if replacement is not None:
-        return (
-            f"{SERVING_KEY} is {value!r}, a retired value: write {replacement!r} instead. "
-            f"The venue is {CONTAINER!r} or {IN_PROCESS!r}."
-        )
+    """Why *value* is no venue: the refusal text every reader of the leaf gives."""
     return f"{SERVING_KEY} is {value!r}; it is {CONTAINER!r} or {IN_PROCESS!r}."
 
 
@@ -402,8 +387,7 @@ def resolve_serving(section: object) -> str:
     :data:`CONTAINER`: only the simulator has an in-process venue.
 
     Raises:
-        ValueError: when the leaf holds a value outside :data:`SERVING_MODES`;
-            a retired value is named with the value that replaces it.
+        ValueError: when the leaf holds a value outside :data:`SERVING_MODES`.
     """
     if not _states_type(section):
         return IN_PROCESS
@@ -466,25 +450,6 @@ def talks_to_network(section: object, connector_type: str | None = None) -> bool
     known, so it is not assumed to dial nothing.
     """
     return connector_transport(section, connector_type) != TRANSPORT_IN_PROCESS
-
-
-def retired_type_message(value: str) -> str:
-    """The one sentence every site refusing a retired type name quotes."""
-    replacement = RETIRED_CONTROL_SYSTEM_TYPES.get(value, VIRTUAL_ACCELERATOR)
-    if replacement == STANDIN:
-        return (
-            f"`{value}` is retired: the stand-in's connector type is `{STANDIN}` "
-            f"(`control_system.type: {STANDIN}`, its block "
-            f"`control_system.connector.{STANDIN}`, its service `services.{STANDIN}`). "
-            "Run `osprey init --revalidate` to rename it in the profile, then rebuild "
-            "with `osprey build`."
-        )
-    return (
-        f"`{value}` is retired: the simulator in process is `control_system.type: "
-        f"{replacement}` with `{SERVING_KEY}: {IN_PROCESS}` (`osprey set "
-        f"connector={replacement} config.{SERVING_KEY}={IN_PROCESS}`), then "
-        "rebuild with `osprey build`."
-    )
 
 
 #: The one block under ``archiver:`` a connector's settings are read from,
@@ -650,16 +615,18 @@ def resolve_target(section: object, target: object) -> str:
     Raises:
         ValueError: If *target* is not a known target (including ``None`` and
             blank), if it is ``live`` on a deployment with no single
-            derivable live control system, or if the section still carries a
-            connector block under a retired type name.
+            derivable live control system, or if the section carries a connector
+            block of :data:`_RENAMED_CONNECTOR_BLOCKS`.
     """
     connectors = section.get("connector") if isinstance(section, dict) else None
     if isinstance(connectors, dict):
-        for retired in RETIRED_CONTROL_SYSTEM_TYPES:
-            if retired in connectors:
+        for name in _RENAMED_CONNECTOR_BLOCKS:
+            if name in connectors:
                 raise ValueError(
-                    f"The config carries a `control_system.connector.{retired}` block. "
-                    f"{retired_type_message(retired)}"
+                    f"The config carries a `control_system.connector.{name}` block, and no "
+                    f"connector type is named {name!r}. In the profile's `config:`, rename the "
+                    "block to the connector type it configures or remove it, then rebuild "
+                    "with `osprey build`."
                 )
     if target == TARGET_VA:
         return VIRTUAL_ACCELERATOR
