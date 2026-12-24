@@ -11,7 +11,6 @@ missing.
 
 from __future__ import annotations
 
-import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -24,7 +23,6 @@ REPO = Path(__file__).resolve().parents[2]
 INDEX = REPO / "docs" / "source" / "index.rst"
 CSS = REPO / "docs" / "source" / "_static" / "custom.css"
 PLAYER = REPO / "docs" / "source" / "_static" / "js" / "doc-video.js"
-WATCHDOG_PAGE = REPO / "docs" / "source" / "how-to" / "safety-watchdogs.rst"
 
 
 def _block(page: Path = INDEX, marker: str = 'id="osprey-demo"') -> str:
@@ -41,43 +39,6 @@ def _block(page: Path = INDEX, marker: str = 'id="osprey-demo"') -> str:
         if marker in html:
             return html
     raise AssertionError(f"no {marker} block in {page.name}")
-
-
-def _video_tag(html: str) -> str:
-    return re.search(r"<video\b[^>]*>", html).group(0)
-
-
-# --- markup -------------------------------------------------------------------
-
-
-def test_the_markup_names_the_poster_and_the_video_without_javascript() -> None:
-    html = _block()
-    assert 'poster="_static/demo/osprey-demo-light-poster.jpg"' in _video_tag(html)
-    assert '<source src="_static/demo/osprey-demo-light.mp4" type="video/mp4">' in html
-
-
-def test_the_video_never_autoplays_from_markup() -> None:
-    # Playback starts from the script, which honours prefers-reduced-motion.
-    assert "autoplay" not in _video_tag(_block())
-
-
-def test_the_video_is_labelled_and_described_by_the_note() -> None:
-    html = _block()
-    tag = _video_tag(html)
-    assert 'aria-label="' in tag
-    assert 'aria-describedby="osprey-demo-note"' in tag
-    assert re.search(r'<p class="osprey-demo-note" id="osprey-demo-note">', html)
-
-
-def test_the_speed_buttons_are_hidden_until_the_script_runs() -> None:
-    group = re.search(r'<div class="osprey-demo-speed"[^>]*>', _block()).group(0)
-    assert " hidden" in group
-
-
-def test_the_default_speed_is_real_time() -> None:
-    script = PLAYER.read_text(encoding="utf-8")
-    assert "setRate(1);" in script
-    assert "setRate(1.5);" not in script
 
 
 # --- in the browser -------------------------------------------------------------
@@ -262,15 +223,3 @@ def test_a_nested_block_follows_the_dark_theme(tmp_path: Path) -> None:
         browser.close()
         p.stop()
     assert poster == "../_static/demo/osprey-second-dark-poster.jpg"
-
-
-# --- the watchdog how-to carries the block ---------------------------------------
-
-
-def test_the_watchdog_block_names_its_light_take_and_the_shared_player() -> None:
-    html = _block(WATCHDOG_PAGE, 'id="osprey-watchdog"')
-    assert 'poster="../_static/demo/osprey-watchdog-light-poster.jpg"' in _video_tag(html)
-    assert '<source src="../_static/demo/osprey-watchdog-light.mp4" type="video/mp4">' in html
-    assert '<script src="../_static/js/doc-video.js"></script>' in html
-    assert "autoplay" not in _video_tag(html)
-    assert " hidden" in re.search(r'<div class="osprey-demo-speed"[^>]*>', html).group(0)

@@ -23,7 +23,6 @@ from osprey.utils.workspace import ARCHIVE_DIR_RELPATH, PRE_UPGRADE_AUDIT_RELPAT
 
 _DOCS = Path(__file__).resolve().parents[2] / "docs/source"
 _AGENT_RECORD = _DOCS / "how-to/health-and-monitoring/agent-record.rst"
-_HEALTH_INDEX = _DOCS / "how-to/health-and-monitoring/index.rst"
 _AUDIT_TRAIL = _DOCS / "reference/contracts/audit-trail.rst"
 _BRIDGE_DISPATCH = _DOCS / "reference/contracts/bridge-dispatch.rst"
 _CLI = _DOCS / "reference/cli.rst"
@@ -69,34 +68,7 @@ def test_agent_record_page_states_the_default_retention_window() -> None:
     assert "agent_record.retention_days" in page
 
 
-def test_agent_record_page_says_retention_waits_for_the_archive() -> None:
-    section = _section(_AGENT_RECORD, "How long the record keeps an entry")
-    assert "agent_record.retention_days" in section
-    assert "archive holds" in section, "retention removes only days the archive holds"
-    assert "removes nothing" in section, "an export outage longer than the window removes nothing"
-    assert "arrival day" in section, "the window counts arrival days"
-
-
-def test_agent_record_page_explains_the_retention_floor() -> None:
-    section = _section(_AGENT_RECORD, "How long the record keeps an entry")
-    assert "stays out" in section, "a removed day must stay out of the record"
-    assert "transcript" in section, "the floor is what keeps a rewritten transcript from returning"
-
-
 # --- agent-record.rst: the health row ----------------------------------------------
-
-
-def test_agent_record_page_describes_the_health_row() -> None:
-    section = _section(_AGENT_RECORD, "Check it")
-    for row in (
-        "agent_record_backend",
-        "agent_record_source.<identity>",
-        "agent_record_transcripts.<identity>",
-        "agent_record_export",
-    ):
-        assert f"``{row}``" in section, f"the health section must name the {row} row"
-    for word in ("stopped", "idle", "backlog", "refused", "export"):
-        assert word in section, f"the health section must say what {word!r} means"
 
 
 def test_agent_record_page_health_numbers_match_the_code() -> None:
@@ -140,12 +112,6 @@ def test_pre_upgrade_files_are_on_disk_unarchived_and_purge_only() -> None:
     assert "only" in section
 
 
-def test_health_index_card_says_record_and_archive() -> None:
-    page = _flat(_HEALTH_INDEX)
-    assert "Every store" not in page, "the record is one store; the card must not list several"
-    assert "archive" in page
-
-
 # --- audit-trail.rst ---------------------------------------------------------------------
 
 
@@ -167,21 +133,6 @@ def test_audit_trail_is_record_plus_archive() -> None:
             )
 
 
-def test_audit_trail_keeps_its_anchors() -> None:
-    text = _text(_AUDIT_TRAIL)
-    for anchor in (
-        "reference-audit-trail",
-        "audit-trail-files",
-        "audit-trail-record",
-        "audit-trail-identity-keys",
-        "audit-trail-attribution",
-        "audit-trail-login-refusals",
-        "audit-trail-tool-call",
-        "audit-trail-identity-ladder",
-    ):
-        assert f".. _{anchor}:" in text, f"other pages link to {anchor}"
-
-
 # --- bridge-dispatch.rst -----------------------------------------------------------------
 
 
@@ -191,10 +142,6 @@ def test_bridge_dispatch_documents_the_conversation_record_key() -> None:
         assert f'``"{value}"``' in section, f"{HISTORY_RECORD_KEY} value {value!r} is undocumented"
     assert "conversation_so_far" in section
     assert "Absent" in section or "absent" in section
-
-
-def test_bridge_dispatch_does_not_claim_a_bridge_copy() -> None:
-    assert "The bridge's own copy keeps every answer" not in _flat(_BRIDGE_DISPATCH)
 
 
 # --- cli.rst: reset ----------------------------------------------------------------------

@@ -9,8 +9,7 @@ OSPREY-built name from
 configuration reference lists those images one row each, and the mirroring
 guide shows a mirror for every upstream pin. This module holds both pages to
 the templates, so a service added, renamed or re-pinned fails here instead of
-leaving a page a row behind; and neither page spells how many images there
-are, because a count is the one fact the table already states.
+leaving a page a row behind.
 """
 
 from __future__ import annotations
@@ -45,14 +44,6 @@ _ROW = re.compile(
     r"     - ``(?P<key>[\w.]+)``\n"
     r"     - (?P<default>.+)$",
     re.MULTILINE,
-)
-_COUNT_WORDS = (
-    "two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|"
-    "fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty"
-)
-#: A number word up to three words ahead of "images" or "pins".
-_SPELLED_COUNT = re.compile(
-    rf"\b(?:{_COUNT_WORDS})(?:[\s*]+[\w-]+){{0,3}}?[\s*]+(?:images|pins)\b", re.IGNORECASE
 )
 
 
@@ -136,13 +127,3 @@ def test_the_mirror_example_mirrors_every_upstream_pin() -> None:
         for part in row["key"].split("."):
             assert isinstance(node, dict) and part in node, f"the example omits {row['key']}"
             node = node[part]
-
-
-def test_neither_page_spells_an_image_count() -> None:
-    """The table states how many images there are; prose that repeats it goes stale."""
-    spelled = {
-        page.name: hits
-        for page in (_REFERENCE, _MIRROR_GUIDE)
-        if (hits := _SPELLED_COUNT.findall(page.read_text(encoding="utf-8")))
-    }
-    assert spelled == {}

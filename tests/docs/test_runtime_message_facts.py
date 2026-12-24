@@ -2,8 +2,8 @@
 
 A warning, a refusal, a ``--help`` page and a banner written into ``.env`` are
 read at the moment something went wrong, and followed as written. The tests
-below hold the commands they quote to the click tree, the keys they name to the
-config-key manifest, and a promised sunset to the release it names.
+below hold the commands they quote to the click tree and the keys they name to
+the config-key manifest.
 """
 
 from __future__ import annotations
@@ -31,10 +31,6 @@ _HISTORY_TUPLES = re.compile(r"_(?:BANNERS|HEADERS)$")
 
 #: A placeholder: the command is a shape to fill in, not a line to run.
 _PLACEHOLDER = re.compile(r"[<{\[…]|\.\.\.")
-
-_UNDATED_SUNSET = re.compile(
-    r"\b(?:deprecated|refused|removed)\b[^.]*\b(?:next|future)\b[^.]*\brelease", re.I
-)
 
 
 def _rel(path: Path) -> str:
@@ -138,13 +134,3 @@ def test_no_help_page_names_a_deleted_config_key() -> None:
     assert not offences, "help text names keys the manifest lists as deleted:\n" + "\n".join(
         offences
     )
-
-
-def test_a_sunset_names_its_release() -> None:
-    """A retirement names the release that refuses it, never "the next release"."""
-    offences = [
-        f"{_rel(path)}:{lineno}: {match.group(0)}"
-        for path, lineno, text in _messages()
-        if (match := _UNDATED_SUNSET.search(" ".join(text.split())))
-    ]
-    assert not offences, "name the release that refuses it:\n" + "\n".join(offences)

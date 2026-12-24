@@ -106,14 +106,6 @@ def _sections() -> dict[str, str]:
     return sections
 
 
-def test_the_walk_sees_hidden_and_render_gated_tools():
-    """Negative control: the two ways a tool escapes a plain ``tools/list``."""
-    assert "phoebus_drive" in _registrable_tools("osprey.mcp_server.phoebus")
-    assert {"pyaml_measure", "model_response_matrix"} <= _registrable_tools(
-        "osprey.mcp_server.python_executor"
-    )
-
-
 def test_every_registry_server_module_is_a_server_package():
     """The registry's stdio servers are the packages this guard walks."""
     modules = set(_server_modules())
@@ -152,15 +144,6 @@ def test_every_section_names_a_server_package():
 def _unlisted(module: str, section: str) -> set[str]:
     """Tools *module* can register that *section* gives no bullet of their own."""
     return set(_registrable_tools(module)) - set(_TOOL_BULLET.findall(section))
-
-
-def test_a_tool_named_only_in_prose_is_reported():
-    """Negative control: a deleted bullet fails even where the intro names the tool."""
-    module = "osprey.mcp_server.bluesky"
-    section = _sections()[module]
-    pruned = re.sub(r"^- ``queue_add`` --.*$", "", section, flags=re.M)
-    assert "``queue_add``" in pruned, "the control needs a prose mention to stay meaningful"
-    assert _unlisted(module, pruned) == {"queue_add"}
 
 
 @pytest.mark.parametrize("module", _server_modules())

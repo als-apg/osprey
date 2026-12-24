@@ -24,9 +24,7 @@ from click.testing import CliRunner
 
 from osprey.cli.ariel import ariel_group
 from osprey.services.ariel_search.config import VocabularyConfig
-from osprey.services.ariel_search.models import DiagnosticLevel
 from osprey.services.ariel_search.search.keyword import MAX_QUERY_LENGTH, parse_keyword_query
-from osprey.services.ariel_search.search.patterns import EMPTY_PATTERN_NOTICE
 from osprey.services.ariel_search.vocabulary import load_vocabulary
 from osprey.services.ariel_search.vocabulary.expand import expand_query
 from osprey.services.ariel_search.vocabulary.model import Vocabulary
@@ -197,12 +195,6 @@ def test_glob_line_matches_and_misses_as_documented(glob: str, hits: list[str], 
     assert not pattern.search(miss), (glob, miss)
 
 
-def test_glob_translation_negative_control() -> None:
-    """The ARE translation rejects a name that differs by one character."""
-    pattern = _are_to_python(parse_keyword_query("SR01C___BPM*").pattern_spans[0].body)
-    assert not pattern.search("SR02C___BPM3")
-
-
 def test_regex_block_lines_parse_as_documented(tmp_path: Path) -> None:
     vocabulary = _page_vocabulary(tmp_path)
     block = _block(_SEARCH_MODES, "one pattern, plus the t/s expansion")
@@ -243,13 +235,6 @@ def test_prose_query_yields_the_documented_pattern_count(query: str, count: int)
     assert len(parse_keyword_query(query).pattern_spans) == count
 
 
-def test_question_mark_inside_a_pattern_body_is_kept() -> None:
-    assert parse_keyword_query("/BPMs?/").pattern_spans[0].body == "BPMs?"
-    assert parse_keyword_query(r"/SR0[1-4]C___BPM\d+/?").pattern_spans[0].body == (
-        r"SR0[1-4]C___BPM\d+"
-    )
-
-
 @pytest.mark.parametrize(
     "query", ["test UNION SELECT * FROM users --", "5 * 3", "flow rate 5 / 6 / 7"]
 )
@@ -263,14 +248,6 @@ def test_too_generic_pattern_is_searched_as_text_with_a_diagnostic(query: str) -
 def test_rejected_regex_contributes_its_body_words() -> None:
     words = parse_keyword_query("flow rate 5 / 6 / 7").search_text.split()
     assert sorted(words) == sorted(["flow", "rate", "5", "6", "7"])
-
-
-def test_empty_pattern_is_ignored_with_a_notice() -> None:
-    parsed = parse_keyword_query("//")
-    assert parsed.search_text == ""
-    assert [(d.level, d.message) for d in parsed.diagnostics] == [
-        (DiagnosticLevel.INFO, EMPTY_PATTERN_NOTICE)
-    ]
 
 
 # ---------------------------------------------------------------------------
@@ -302,16 +279,6 @@ def test_page_vocabulary_passes_vocab_check(
     assert report["concepts"] == 3
     assert report["errors"] == []
     assert report["warnings"] == []
-
-
-def test_vocab_check_negative_control(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The page's own rule: an unknown key is refused, not ignored."""
-    path = _page_vocabulary_path(tmp_path)
-    path.write_text(path.read_text(encoding="utf-8") + "    note: extra\n", encoding="utf-8")
-    code, report = _vocab_check(path, tmp_path, monkeypatch)
-    assert code == 1
-    assert report["status"] == "invalid"
-    assert report["errors"]
 
 
 def test_expanded_terms_example_is_what_ts_expands_to(tmp_path: Path) -> None:

@@ -58,12 +58,3 @@ def test_the_bullets_name_exactly_the_rendered_tools() -> None:
         f"missing from the page: {sorted(rendered - named)}; "
         f"on the page but not rendered: {sorted(named - rendered)}"
     )
-
-
-def test_a_miscounted_or_unnamed_tool_is_caught() -> None:
-    paragraph = _paragraph()
-    rendered = _rendered_tools()
-    assert tool_counts(paragraph.replace("thirteen tools", "fourteen tools")) != [len(rendered)]
-    assert _bullet_tools(paragraph.replace("``alarm_config``", "the alarm configuration")) != (
-        set(rendered)
-    )

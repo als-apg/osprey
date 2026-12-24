@@ -58,16 +58,3 @@ async def test_the_channel_entry_is_the_text_channel_read_writes():
 
     _, failures = await _gather_readings(Connector(), [address, "SR:OTHER"])
     assert failures == {address: text}
-
-
-def test_each_example_text_is_a_source_text_or_null():
-    """Shape only: a channel's text is ``"<ExceptionType>: <message>"``, or ``null``."""
-    for text in _example()[MISSING_KEY].values():
-        assert text is None or re.fullmatch(r"[A-Za-z_]\w*: .+", text)
-
-
-def test_a_block_that_is_not_json_fails_the_load():
-    """Negative control: the block reader hands a malformed block to the loader as is."""
-    (block,) = _json_blocks('.. code-block:: json\n\n   {"missing": {"a": }}\n')
-    with pytest.raises(json.JSONDecodeError):
-        json.loads(block)

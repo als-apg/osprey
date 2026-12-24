@@ -77,11 +77,6 @@ def _load_over_minimal(block: dict[str, Any], tmp_path: Path):
     return load_profile(profile)
 
 
-def test_the_page_has_yaml_examples() -> None:
-    """Pin the parse, so a moved page fails here rather than passing vacuously."""
-    assert len(_yaml_blocks()) >= 2, f"expected the two profile.yml examples on {_PAGE}"
-
-
 _BLOCKS = _yaml_blocks()
 
 

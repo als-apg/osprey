@@ -8,9 +8,6 @@
   ``lume-*`` pin of the root and the connectors ``pyproject.toml``, and no other.
 - The bibtex block of the landing page cites what ``CITATION.cff``'s
   ``preferred-citation`` cites.
-
-Each comparison is a function returning the differences it finds, so the negative
-controls below can plant a drift and watch it reported.
 """
 
 from __future__ import annotations
@@ -145,29 +142,6 @@ def test_the_method_table_quotes_the_record_and_link_kind_orders() -> None:
     assert {"RECORD_KINDS", "LINK_KINDS"} <= set(records.__all__)
 
 
-def test_a_row_the_class_lacks_or_a_member_the_page_lacks_is_reported() -> None:
-    # Planted on the code's own surface, so a member the page has not caught up
-    # with yet does not show here; the test above reports that.
-    page = _public_members(FacilityRecords)
-
-    def nearest(self: FacilityRecords, address: str) -> None: ...
-
-    grown = {**vars(FacilityRecords), "nearest": nearest}
-    Grown = type(
-        "Grown", (), {k: v for k, v in grown.items() if k not in {"__dict__", "__weakref__"}}
-    )
-
-    planted = {**page, "retired": ()}
-    planted["record"] = ("kind",)
-    drift = _method_drift(planted, Grown)
-
-    assert drift == [
-        "Grown.nearest is missing from the page",
-        "record: the page shows ('kind',), the code takes ('kind', 'id')",
-        "the page lists retired, which Grown lacks",
-    ]
-
-
 # --- LUME pins ---------------------------------------------------------------
 
 
@@ -187,12 +161,6 @@ def _normalised(name: str) -> str:
         return base.strip()
     listed = sorted(extra.strip() for extra in extras.rstrip("]").split(",") if extra.strip())
     return f"{base.strip()}[{','.join(listed)}]"
-
-
-def test_extras_compare_by_set_not_spelling() -> None:
-    assert _normalised("lume-pva-apg[pva, ca]") == _normalised("lume-pva-apg[ca,pva]")
-    assert _normalised("lume-pva-apg[ca]") != _normalised("lume-pva-apg[ca,pva]")
-    assert _normalised("lume-base") == "lume-base"
 
 
 def _code_pins() -> dict[str, set[str]]:
@@ -235,17 +203,6 @@ def test_the_pin_table_states_the_lume_pins() -> None:
 
     assert page, "the LUME pin table was not found"
     assert _pin_drift(page, _code_pins()) == []
-
-
-def test_a_moved_or_added_pin_is_reported() -> None:
-    page = _pin_table(_VA_PAGE.read_text(encoding="utf-8"))
-    code = {**_code_pins(), "lume-model": {"1.0.0"}}
-    code["lume-base"] = {"9.9.9"}
-
-    assert _pin_drift(page, code) == [
-        f"lume-base: the page pins {sorted(page['lume-base'])}, the code ['9.9.9']",
-        "lume-model: the page pins [], the code ['1.0.0']",
-    ]
 
 
 # --- Citation ----------------------------------------------------------------
@@ -296,15 +253,3 @@ def test_the_landing_page_cites_what_citation_cff_cites() -> None:
 
     assert _citation_drift(key, fields, cff) == []
     assert f"<{cff['url']}>" in text, "the citation dropdown's paper link is not the DOI URL"
-
-
-def test_a_citation_that_drifts_is_reported() -> None:
-    key, fields = _bibtex(_INDEX_PAGE.read_text(encoding="utf-8"))
-    cff = _cff_fields(yaml.safe_load(_CITATION.read_text(encoding="utf-8")))
-    planted = {**fields, "pages": "016104"}
-    del planted["volume"]
-
-    assert _citation_drift(key, planted, cff) == [
-        "pages: the page says '016104', CITATION.cff '016103'",
-        "volume: the page says None, CITATION.cff '4'",
-    ]

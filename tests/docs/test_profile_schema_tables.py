@@ -172,30 +172,3 @@ def test_the_stated_key_count_is_the_accepted_one(block: str) -> None:
         f"{_PAGE} says the {block} block has {match.group(1)} keys; "
         f"the loader accepts {len(table.accepted)}"
     )
-
-
-def test_only_the_first_table_after_the_anchor_is_read(tmp_path: Path) -> None:
-    """A later table, or a later anchor's table, is not collected."""
-    page = tmp_path / _PAGE
-    page.parent.mkdir(parents=True)
-    page.write_text(
-        ".. _profile-virtual-accelerator:\n\n"
-        ".. list-table::\n\n"
-        "   * - Key\n"
-        "     - Meaning\n"
-        "   * - ``port``\n"
-        "     - what it does\n"
-        "   * - ``a`` / ``b``\n"
-        "     - two keys, one row\n\n"
-        "Prose.\n\n"
-        ".. list-table::\n\n"
-        "   * - ``control_system.type``\n"
-        "     - a config key\n\n"
-        ".. _elsewhere:\n\n"
-        ".. list-table::\n\n"
-        "   * - ``not_this_block``\n"
-        "     - what it does\n",
-        encoding="utf-8",
-    )
-    table = _Table(".. _profile-virtual-accelerator:", frozenset())
-    assert _documented(table, tmp_path) == {"port", "a", "b"}

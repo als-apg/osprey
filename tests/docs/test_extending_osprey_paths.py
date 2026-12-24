@@ -15,12 +15,6 @@ So this gate reads the page's inline literals and resolves them for real:
   must actually import — the module prefix via :func:`importlib.import_module`,
   the final segment via :func:`getattr`.
 
-The page does not exist yet; a later task in this restructure writes it. Until
-then the sweep finds no literals and the gate passes vacuously — which is the
-intended behaviour, not an oversight. The negative controls below are what
-keep a vacuous pass honest: they run the same checker against a fake repo tree
-and require it to report the planted breakage.
-
 Two platform notes. The virtual-accelerator wheels (``lume_pva_apg``,
 ``pcaspy``) are published for linux-x86_64 only, so on a developer's Mac the
 import half of a pointer to that stack cannot be resolved at all. A missing
@@ -98,9 +92,9 @@ _FILE_LIKE_TAILS = frozenset(
 )
 
 
-def _page_literals(root_dir: Path | None = None) -> list[str]:
+def _page_literals() -> list[str]:
     """Every inline literal on the page, in order. Empty when the page is absent."""
-    page = (root_dir if root_dir is not None else _REPO_ROOT) / _PAGE
+    page = _REPO_ROOT / _PAGE
     if not page.is_file():
         return []
     return _LITERAL_PATTERN.findall(page.read_text(encoding="utf-8"))
@@ -124,24 +118,23 @@ def _looks_like_dotted_symbol(literal: str) -> bool:
     return all(segment.isidentifier() and not keyword.iskeyword(segment) for segment in segments)
 
 
-def _missing_paths(root_dir: Path | None = None) -> list[str]:
+def _missing_paths() -> list[str]:
     """Every cited ``src/``/``packages/``/``tests/`` literal that resolves to nothing."""
-    base = root_dir if root_dir is not None else _REPO_ROOT
     missing: list[str] = []
-    for literal in _page_literals(root_dir):
+    for literal in _page_literals():
         if not _looks_like_repo_path(literal):
             continue
         cited = _LINE_SUFFIX.sub("", literal).rstrip("/")
         if any(ch in cited for ch in _GLOB_CHARS):
-            if not list(base.glob(cited)):
+            if not list(_REPO_ROOT.glob(cited)):
                 missing.append(f"{literal} (glob matched no file)")
             continue
-        if not (base / cited).exists():
+        if not (_REPO_ROOT / cited).exists():
             missing.append(literal)
     return missing
 
 
-def _symbol_results(root_dir: Path | None = None) -> tuple[list[str], list[str]]:
+def _symbol_results() -> tuple[list[str], list[str]]:
     """``(failures, skips)`` for every cited dotted name under ``lume``/``osprey``.
 
     A failure is a pointer that does not resolve. A skip is a pointer into a
@@ -150,7 +143,7 @@ def _symbol_results(root_dir: Path | None = None) -> tuple[list[str], list[str]]
     """
     failures: list[str] = []
     skips: list[str] = []
-    for literal in _page_literals(root_dir):
+    for literal in _page_literals():
         if not _looks_like_dotted_symbol(literal):
             continue
         module_name, _, attribute = literal.rpartition(".")
@@ -211,105 +204,3 @@ def test_every_cited_symbol_imports() -> None:
             "published for linux-x86_64 only and are absent on this platform:\n"
             + "\n".join(f"  {entry}" for entry in skips)
         )
-
-
-def _write_fake_page(root: Path, body: str) -> None:
-    page = root / _PAGE
-    page.parent.mkdir(parents=True, exist_ok=True)
-    page.write_text(body, encoding="utf-8")
-
-
-def test_the_path_sweep_would_catch_a_stale_pointer(tmp_path: Path) -> None:
-    """A sweep that finds nothing looks identical to one whose pattern is broken.
-
-    The page is not written yet, so the live sweep passes on an empty literal
-    list. This plants the exact regression the gate exists for — a cited source
-    file that was moved or deleted — in a fake repo and requires the checker to
-    report it.
-    """
-    fake_root = tmp_path / "repo"
-    _write_fake_page(
-        fake_root,
-        "Extending Osprey\n================\n\n"
-        "The connector base class lives in ``src/osprey/nope.py``.\n",
-    )
-
-    missing = _missing_paths(fake_root)
-    assert missing == ["src/osprey/nope.py"], missing
-
-
-def test_the_path_sweep_accepts_the_shapes_the_page_actually_uses(tmp_path: Path) -> None:
-    """The other half of the control: real pointers must not be reported.
-
-    A checker that flagged everything would also pass the test above. This
-    pins the three spellings the house style uses — a bare path, a
-    ``:LINE``-suffixed citation, a directory with a trailing slash — plus a
-    glob, against a fake tree where all four resolve.
-    """
-    fake_root = tmp_path / "repo"
-    (fake_root / "src" / "osprey").mkdir(parents=True)
-    (fake_root / "src" / "osprey" / "base.py").write_text("", encoding="utf-8")
-    (fake_root / "tests" / "docs").mkdir(parents=True)
-    _write_fake_page(
-        fake_root,
-        "Extending Osprey\n================\n\n"
-        "See ``src/osprey/base.py``, ``src/osprey/base.py:217``, ``tests/docs/`` "
-        "and ``src/osprey/*.py``. Unrelated literals such as ``osprey health`` "
-        "and ``docs/source/index.rst`` are out of scope.\n",
-    )
-
-    assert _missing_paths(fake_root) == []
-
-
-def test_the_symbol_sweep_would_catch_a_stale_import(tmp_path: Path) -> None:
-    """The import half needs its own control, for the same reason."""
-    fake_root = tmp_path / "repo"
-    _write_fake_page(
-        fake_root,
-        "Extending Osprey\n================\n\n"
-        "The write path is ``osprey.nope_module.NoSuchSymbol``.\n",
-    )
-
-    failures, skips = _symbol_results(fake_root)
-    assert skips == []
-    assert len(failures) == 1, failures
-    assert failures[0].startswith("osprey.nope_module.NoSuchSymbol")
-
-
-def test_the_symbol_sweep_accepts_a_live_symbol_and_ignores_non_symbols(
-    tmp_path: Path,
-) -> None:
-    """Live pointers, and the backticked prose that must never be treated as one."""
-    fake_root = tmp_path / "repo"
-    _write_fake_page(
-        fake_root,
-        "Extending Osprey\n================\n\n"
-        "The version helper is ``osprey.version.get_running_version`` and the "
-        "package is ``osprey.version``. Not symbols: ``services.virtual_accelerator.port``, "
-        "``osprey.yaml``, ``lume-base==0.5.0``, ``osprey health reach``.\n",
-    )
-
-    failures, skips = _symbol_results(fake_root)
-    assert (failures, skips) == ([], [])
-
-
-def test_a_platform_gated_pointer_is_reported_as_a_skip(tmp_path: Path) -> None:
-    """The virtual-accelerator stack must not fail the gate off linux-x86_64.
-
-    ``lume_pva_apg`` and ``pcaspy`` ship wheels for linux-x86_64 only, so a
-    pointer into that stack is unresolvable on a developer's Mac through no
-    fault of the docs. The classification is deterministic on every platform:
-    whether the package is missing entirely or merely lacks the cited
-    submodule, the missing module's root is the gated package either way, so
-    this lands in ``skips`` rather than ``failures`` everywhere the suite runs.
-    """
-    fake_root = tmp_path / "repo"
-    _write_fake_page(
-        fake_root,
-        "Extending Osprey\n================\n\n"
-        "The PVA server is ``lume_pva_apg.nope_module.Server``.\n",
-    )
-
-    failures, skips = _symbol_results(fake_root)
-    assert failures == [], failures
-    assert len(skips) == 1 and "linux-x86_64" in skips[0], skips

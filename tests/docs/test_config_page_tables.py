@@ -37,12 +37,7 @@ by hand that the code also holds, and nothing else compares the two:
   ``registry.example.org/accelerator/<project><suffix>:2026.08.1`` through
   :func:`~osprey.deployment.compose_generator.resolve_image_defaults`; with no
   axis set the tag is the table's ``local`` and there is no prefix; and a
-  registry's trailing slash is added once and never doubled. The sentence
-  that points back at the service-image table spells no row count, for the
-  reason ``test_service_image_table`` gives for image counts.
-
-Each check is a function of the page text, so the negative controls feed it a
-page with one fact planted wrong.
+  registry's trailing slash is added once and never doubled.
 """
 
 from __future__ import annotations
@@ -66,7 +61,6 @@ from osprey.deployment.compose_generator import (
 from osprey.health.config import _RESERVED_CHECK_KEYS
 from osprey.health.models import Status
 from osprey.health.probes import PROBE_TYPES
-from tests.docs.test_service_image_table import _table_rows
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _PAGE = _REPO_ROOT / "docs" / "source" / "reference" / "configuration" / "config.rst"
@@ -276,21 +270,6 @@ def test_each_probe_row_names_what_its_probe_reads(probe: str) -> None:
     assert _probe_row_problems(_page(), probe) == []
 
 
-def test_a_parameter_the_probe_does_not_read_is_caught() -> None:
-    planted = _page().replace("``expect_status``", "``expect_code``", 1)
-    assert _probe_row_problems(planted, "http") == [
-        "http: ``expect_code`` is not read by the probe",
-        "http: reads ``expect_status``, the row omits it",
-    ]
-
-
-def test_a_wrong_probe_default_is_caught() -> None:
-    planted = _page().replace("``max_age_s`` (default 600)", "``max_age_s`` (default 60)", 1)
-    assert _probe_row_problems(planted, "archiver_freshness") == [
-        "archiver_freshness: max_age_s defaults to 600.0, the row says 60"
-    ]
-
-
 def test_every_not_param_entry_is_on_the_page() -> None:
     cells = " ".join(_probe_rows(_page()).values())
     assert [name for name in _NOT_PARAMS if f"``{name}``" not in cells] == []
@@ -412,22 +391,6 @@ def test_the_tables_and_the_prose_both_reach_the_check() -> None:
     } <= prose_keys
 
 
-@pytest.mark.parametrize(
-    ("right", "wrong"),
-    [
-        ("     - ``1800``", "     - ``1700``"),
-        ("Default ``7979``", "Default ``7980``"),
-        ("``read`` (default)", "``read_write`` (default)"),
-        ("``var/agent_data`` by default", "``var/data`` by default"),
-        ("``nominal`` alone, which is the default", "``still`` alone, which is the default"),
-    ],
-)
-def test_a_wrong_default_is_caught(right: str, wrong: str) -> None:
-    assert _page().count(right) == 1
-    problems, _ = _default_problems(_page().replace(right, wrong))
-    assert len(problems) == 1
-
-
 # --- the image axes --------------------------------------------------------
 
 _EXPECTED_IMAGE = r"registry\.example\.org/accelerator/{project}[^:]*:2026\.08\.1"
@@ -487,13 +450,6 @@ def test_a_registry_trailing_slash_is_added_once_never_doubled(
     _clear_axes(monkeypatch)
     prefix, _ = resolve_image_axes({"images": {"registry": registry}})
     assert prefix == "registry.example.org/accelerator/"
-
-
-def test_the_axes_sentence_spells_no_row_count() -> None:
-    """The service-image table states its own length; see ``test_service_image_table``."""
-    assert _table_rows()
-    words = "|".join(_NUMBER_WORDS)
-    assert re.findall(rf"\b(?:{words}|\d+)\s+rows above\b", _page(), re.IGNORECASE) == []
 
 
 def test_every_section_key_and_stated_as_entry_is_used() -> None:

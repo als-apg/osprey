@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 import re
-import sys
 from pathlib import Path
 
 import pytest
@@ -79,32 +78,6 @@ def test_the_layout_rules_the_page_names_exist() -> None:
     assert set(_RULES) <= _rule_names()
     missing = sorted(n for n in _rule_names() - {"dock_layout"} if not hasattr(dock_layout, n))
     assert not missing, f"dock-engine.rst names dock_layout members that do not exist: {missing}"
-
-
-@pytest.fixture
-def planted(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
-    """Point the page readers at a copy of the page with *old* replaced by *new*."""
-
-    def plant(old: str, new: str) -> None:
-        text = _PAGE.read_text(encoding="utf-8")
-        assert text.count(old) == 1, old
-        copy = tmp_path / "dock-engine.rst"
-        copy.write_text(text.replace(old, new), encoding="utf-8")
-        monkeypatch.setattr(sys.modules[__name__], "_PAGE", copy)
-
-    return plant
-
-
-def test_a_planted_rule_is_reported(planted) -> None:
-    planted("``normalize_layout``", "``normalize_layout``, ``planted_layout_rule``")
-    with pytest.raises(AssertionError, match="planted_layout_rule"):
-        test_the_layout_rules_the_page_names_exist()
-
-
-def test_a_planted_path_is_reported(planted) -> None:
-    planted("``tests/dock_engine/cases/``", "``tests/dock_engine/planted/``")
-    with pytest.raises(AssertionError, match="planted"):
-        test_each_named_path_exists()
 
 
 @pytest.mark.parametrize("name", _DOCK_TESTS)

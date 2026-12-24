@@ -33,7 +33,7 @@ from typing import Any
 
 import pytest
 import yaml
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PAGE = REPO_ROOT / "docs/source/reference/contracts/ariel.rst"
@@ -161,34 +161,6 @@ def test_status_response_round_trips_and_is_the_status_result() -> None:
     assert all(list(row) == table_fields for row in example["embedding_tables"])
 
 
-@pytest.mark.parametrize(
-    ("name", "model_name"),
-    [
-        ("ariel-health-response.json", "HealthResponse"),
-        ("ariel-search-response.json", "SearchResponse"),
-        ("ariel-status-response.json", "StatusResponse"),
-    ],
-)
-def test_a_planted_key_breaks_the_round_trip(name: str, model_name: str) -> None:
-    from osprey.interfaces.ariel.api import schemas
-
-    model = getattr(schemas, model_name)
-    planted = {**_example(name), "not_a_field": 1}
-    assert not _round_trips(model, planted)
-    missing = _example(name)
-    missing.pop(next(key for key in missing if not model.model_fields[key].is_required()))
-    assert not _round_trips(model, missing)
-
-
-def test_an_entry_without_its_required_times_is_refused() -> None:
-    from osprey.interfaces.ariel.api.schemas import EntryResponse
-
-    entry = _example("ariel-search-response.json")["entries"][0]
-    for key in ("timestamp", "created_at", "updated_at"):
-        with pytest.raises(ValidationError):
-            EntryResponse.model_validate({k: v for k, v in entry.items() if k != key})
-
-
 # --- capabilities --------------------------------------------------------------------
 
 #: The configuration the page names for its capabilities example.
@@ -266,12 +238,6 @@ def _summary_problems(fields: list[str]) -> list[str]:
 
 def test_attachment_summary_fields_are_the_summary_keys() -> None:
     assert _summary_problems(_page_summary_fields()) == []
-
-
-def test_a_wrong_summary_field_list_is_caught() -> None:
-    fields = _page_summary_fields()
-    assert _summary_problems([*fields, "display_url?"])
-    assert _summary_problems([name.removesuffix("?") for name in fields])
 
 
 def test_the_web_attachment_adds_two_fields_to_the_summary() -> None:

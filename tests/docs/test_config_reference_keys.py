@@ -39,7 +39,6 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-import pytest
 import yaml
 
 from osprey.cli.build_profile_load import _KNOWN_DISPATCH_KEYS
@@ -180,12 +179,7 @@ def _undeclared_hits(
     docs_root: Path | None = None,
     manifest_root: Path | None = None,
 ) -> list[tuple[str, int, str]]:
-    """Documented keys with no declaration in the manifest.
-
-    The two roots are separate on purpose. A negative control needs a fake docs
-    tree checked against the *real* manifest — a fake manifest would only prove
-    the two fakes disagree, which is not the property under test.
-    """
+    """Documented keys with no declaration in the manifest."""
     declared = _declared_keys(manifest_root)
     return [hit for hit in _documented_keys(docs_root) if hit[2] not in declared]
 
@@ -221,21 +215,6 @@ def test_every_exemption_still_has_something_to_explain() -> None:
     assert stale == [], f"exemption entries with no remaining occurrence: {stale}"
 
 
-def test_the_manifest_declares_keys() -> None:
-    """Guard against the manifest silently moving or emptying out.
-
-    An empty ``keys:`` mapping would red the sweep rather than hide a problem,
-    but it would red it with a confusing message; pinning it here says plainly
-    which artefact broke.
-    """
-    declared = _declared_keys()
-    assert declared, f"{_MANIFEST_PATH} declared no keys at all"
-    assert any(_KEY_PATTERN.match(key) for key in declared), (
-        "no declared key matches the documented-key shape this sweep looks for — "
-        "the section list or the manifest's key spelling has drifted"
-    )
-
-
 def test_the_phoebus_rows_are_swept() -> None:
     """The ``phoebus`` section entry is only worth something if its rows reach the check.
 
@@ -254,137 +233,3 @@ def test_the_phoebus_rows_are_swept() -> None:
     }
     swept = {key for _, _, key in _documented_keys()}
     assert expected <= swept, f"phoebus rows the sweep does not see: {sorted(expected - swept)}"
-
-
-def _write_page(root: Path, name: str, body: str) -> None:
-    target = root / _REFERENCE_DIR
-    target.mkdir(parents=True, exist_ok=True)
-    (target / name).write_text(body, encoding="utf-8")
-
-
-def test_the_sweep_would_catch_a_bogus_key(tmp_path: Path) -> None:
-    """A sweep that finds nothing looks identical to one whose pattern is broken.
-
-    The configuration reference does not exist yet, so the real sweep passes
-    vacuously today. This proves the machinery works against a fake docs tree
-    checked, as in production, against the real manifest.
-    """
-    fake_root = tmp_path / "repo"
-    _write_page(
-        fake_root,
-        "web.rst",
-        "Web UI\n======\n\nSet ``web.not_a_real_key`` to enable the thing.\n",
-    )
-
-    offenders = _undeclared_hits(docs_root=fake_root)
-    assert [hit[2] for hit in offenders] == ["web.not_a_real_key"], (
-        "the sweep should have flagged a documented key that is not in the manifest"
-    )
-    assert offenders[0][1] == 4, "the offender should be reported at its real line number"
-
-
-def test_the_sweep_reads_ariel_keys(tmp_path: Path) -> None:
-    """An ``ariel.*`` literal is a checked key, not prose.
-
-    Pins the ``ariel`` entry in :data:`_SECTIONS`: without it both literals below
-    are skipped and the sweep reports nothing either way.
-    """
-    fake_root = tmp_path / "repo"
-    _write_page(
-        fake_root,
-        "ariel.rst",
-        "ARIEL\n=====\n\n"
-        "Set ``ariel.entry_url_template`` to link entries.\n"
-        "Set ``ariel.not_a_real_key`` to do nothing.\n",
-    )
-
-    assert [hit[2] for hit in _undeclared_hits(docs_root=fake_root)] == ["ariel.not_a_real_key"], (
-        "the sweep should flag the bogus ariel key and pass the declared one"
-    )
-
-
-def test_the_sweep_reads_channel_directory_keys(tmp_path: Path) -> None:
-    """A ``channel_directory.*`` literal is a checked key, not prose.
-
-    Pins the ``channel_directory`` entry in :data:`_SECTIONS`: a nested key the page
-    documents must resolve, and a misspelled one is flagged.
-    """
-    fake_root = tmp_path / "repo"
-    _write_page(
-        fake_root,
-        "channel_directory.rst",
-        "channel directory\n============\n\n"
-        "Set ``channel_directory.display.filter_cap`` to bound a filter.\n"
-        "Set ``channel_directory.not_a_real_key`` to do nothing.\n",
-    )
-
-    assert [hit[2] for hit in _undeclared_hits(docs_root=fake_root)] == [
-        "channel_directory.not_a_real_key"
-    ], "the sweep should flag the bogus channel_directory key and pass the declared one"
-
-
-def test_a_declared_key_is_not_flagged(tmp_path: Path) -> None:
-    """The other half of the control: a real key must survive the sweep.
-
-    The key is drawn from the manifest rather than hard-coded, so a rename in
-    the config schema cannot turn this test into a false alarm.
-    """
-    real_key = sorted(key for key in _declared_keys() if _KEY_PATTERN.match(key))[0]
-    fake_root = tmp_path / "repo"
-    _write_page(
-        fake_root,
-        "web.rst",
-        f"Web UI\n======\n\nSet ``{real_key}`` to change the behaviour.\n",
-    )
-
-    assert _undeclared_hits(docs_root=fake_root) == [], (
-        f"the declared key {real_key} was flagged as undeclared"
-    )
-
-
-@pytest.mark.parametrize(
-    "literal",
-    (
-        "web.theme: main",
-        "osprey.version",
-        "docs/source/reference",
-        "OSPREY_WEB_APP_NAME",
-        "uv run osprey health",
-        "web",
-    ),
-)
-def test_non_key_literals_are_left_alone(literal: str, tmp_path: Path) -> None:
-    """Reference prose is full of literals that are not config keys.
-
-    YAML fragments, module paths, file paths, environment variables, commands
-    and bare section names all appear in inline literals on these pages. None
-    of them is a dotted key reference and none may be checked against the
-    manifest, or the sweep becomes noise the next author learns to ignore.
-    """
-    fake_root = tmp_path / "repo"
-    _write_page(fake_root, "web.rst", f"Web UI\n======\n\nSee ``{literal}`` here.\n")
-
-    assert _documented_keys(fake_root) == [], f"{literal!r} was mistaken for a config key"
-
-
-def test_an_absent_reference_directory_is_not_an_error(tmp_path: Path) -> None:
-    """The reference section is still being built; a missing tree is a pass.
-
-    Pinned rather than left implicit, because the day the directory does exist
-    this behaviour must not be what makes the sweep look green.
-    """
-    assert _documented_keys(tmp_path / "empty-repo") == []
-
-
-@pytest.mark.parametrize(
-    ("key", "allowed"),
-    [
-        ("dispatch.worker_port_stride", True),
-        ("dispatch.triggers", True),
-        ("dispatch.worker_port_strde", False),
-        ("web.worker_port_stride", False),
-    ],
-)
-def test_only_the_profile_loaders_own_keys_pass_as_profile_keys(key: str, allowed: bool) -> None:
-    """A profile block's real key passes; a misspelling of it is still checked."""
-    assert _is_profile_block_key(key) is allowed

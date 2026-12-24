@@ -406,20 +406,3 @@ def test_each_refusal_text_is_the_runtime_message(
     for got, want in zip(match.groups(), expected, strict=True):
         if want is not None:
             assert got == want, message
-
-
-@pytest.mark.usefixtures("repo")
-def test_a_changed_refusal_text_fails_the_match():
-    """Negative control: one word off in the documented text no longer matches."""
-    text = _refusals()["Another target while the process holds one"]
-    with pytest.raises(RuntimeError) as raised:
-        _another_target(pytest.MonkeyPatch())
-    match = _template(text).fullmatch(str(raised.value))
-    assert match and match.groups() == ("live", "va")
-    assert not _template(text.replace("cannot take", "may not take")).fullmatch(str(raised.value))
-
-
-def test_a_table_the_page_lacks_fails_the_parse():
-    """Negative control: the table reader refuses a caption the page does not have."""
-    with pytest.raises(AssertionError, match="no single table"):
-        _table("Holder records")

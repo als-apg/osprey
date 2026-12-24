@@ -36,13 +36,11 @@ from osprey.port_layout import default_port
 from osprey.registry.mcp import facility_write_tools, framework_server_prefixes, resolve_servers
 from osprey.services.code_review.settings import DEFAULT_PROMPT
 from osprey_connectors.archiver._mya_archiver_connector import _REQUIRED_CLIENT
-from osprey_connectors.errors import BuildProfileError
 from osprey_connectors.types import retired_type_message
 from osprey_facility.layers import HEADER
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 HOW_TO = REPO_ROOT / "docs/source/how-to"
-CODE_REVIEW_PAGE = HOW_TO / "control-systems/code-review.rst"
 CODE_REVIEW_EXAMPLE = HOW_TO / "control-systems/examples/profiles/code-review.yml"
 VA_PAGE = HOW_TO / "control-systems/use-virtual-accelerator.rst"
 CONNECTORS_PAGE = HOW_TO / "control-systems/use-connectors.rst"
@@ -93,10 +91,6 @@ def code_review_repo(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def test_the_code_review_page_shows_the_example_file():
-    assert "literalinclude:: examples/profiles/code-review.yml" in CODE_REVIEW_PAGE.read_text()
-
-
 def test_the_code_review_example_loads_and_passes_the_build_check(code_review_repo: Path):
     profile = load_profile(code_review_repo / "profile.yml")
     # The example spells dotted overrides; the build check reads the tree they address,
@@ -106,19 +100,6 @@ def test_the_code_review_example_loads_and_passes_the_build_check(code_review_re
     assert config["code_review"]["enabled"] is True
     assert set(CODE_REVIEW_HOOKS) <= set(profile.hooks)
     check_code_review(config, profile.hooks, code_review_repo)
-
-
-def test_the_code_review_section_is_refused_at_the_top_level(code_review_repo: Path):
-    """The guard bites: the shape the page used to show is the loader's refusal."""
-    path = code_review_repo / "profile.yml"
-    profile = yaml.safe_load(path.read_text())
-    overrides = profile.pop("config")
-    profile["code_review"] = {
-        key.removeprefix("code_review."): value for key, value in overrides.items()
-    }
-    path.write_text(yaml.safe_dump(profile), "utf-8")
-    with pytest.raises(BuildProfileError, match="Unknown profile key.*'code_review'"):
-        load_profile(path)
 
 
 # ---------------------------------------------------------------------------

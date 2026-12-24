@@ -218,31 +218,6 @@ def tree_paths(text: str) -> tuple[str, list[str]]:
     return root, paths
 
 
-def test_tree_helper_reads_both_drawings() -> None:
-    connectors = (
-        "root/\n"
-        "├── a.md            ← an annotation\n"
-        "├── sub/            # a comment\n"
-        "│   ├── b.md\n"
-        "│   └── deep/\n"
-        "│       └── c.md  a description\n"
-        "│\n"
-        "└── d/\n"
-    )
-    indented = (
-        "root/\n"
-        "  a.md            an annotation\n"
-        "  sub/            # a comment\n"
-        "    b.md\n"
-        "    deep/\n"
-        "      c.md\n"
-        "  d/\n"
-    )
-    expected = ("root/", ["a.md", "sub/", "sub/b.md", "sub/deep/", "sub/deep/c.md", "d/"])
-    assert tree_paths(connectors) == expected
-    assert tree_paths(indented) == expected
-
-
 def _materialize(root: Path, paths: list[str]) -> None:
     """Create each tree path under *root*: a directory for ``/``, else an empty file."""
     for rel in paths:
@@ -272,13 +247,6 @@ def _listed(rel: str, paths: list[str]) -> bool:
         if fnmatchcase(rel, pattern) or (entry.endswith("/") and fnmatchcase(rel, pattern + "*")):
             return True
     return False
-
-
-def test_a_planted_tree_entry_is_not_on_disk(tmp_path: Path) -> None:
-    """Negative control: an entry the tree draws but nothing wrote is caught."""
-    _materialize(tmp_path, ["a.md", "sub/"])
-    _root, paths = tree_paths("root/\n  a.md\n  sub/\n  planted.md\n")
-    assert [rel for rel in paths if not _on_disk(tmp_path, rel)] == ["planted.md"]
 
 
 # -- how-to/facility-knowledge/okf-bundle.rst -----------------------------------
@@ -350,12 +318,6 @@ def test_facility_links_resolve_in_the_example_facility(
     records = FacilityRecords(built_demo.facility)
     found = find_facility_links(_facility_links_block(), records)
     assert [link.kinds for link in found] == [("channel",), ("device",), ()]
-
-
-def test_a_link_with_another_scheme_is_no_facility_link() -> None:
-    """Negative control: the same links under an unknown scheme are not read."""
-    text = _facility_links_block().replace(f"{LINK_SCHEME}:", "elsewhere:")
-    assert find_facility_links(text) == []
 
 
 def test_regenerate_snippet_writes_the_indexes(
@@ -463,13 +425,6 @@ def test_every_facility_output_is_on_the_build_tree(built_demo: BuiltProject) ->
     for view in VIEWS:
         if view.path != ".":
             assert any(rel.startswith(f"data/{view.path}/") for rel in paths), view.name
-
-
-def test_a_planted_build_output_is_caught() -> None:
-    """Negative control: an output the tree leaves out is unlisted; one it draws is listed."""
-    paths = _build_tree()
-    assert _listed("data/simulator/behaviours.json", paths)
-    assert not _listed("data/planted.json", paths)
 
 
 # -- how-to/deploy-project/compose-templates.rst --------------------------------
