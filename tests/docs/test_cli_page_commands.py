@@ -49,6 +49,7 @@ from functools import lru_cache
 from pathlib import Path
 
 import click
+import pytest
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -357,3 +358,35 @@ def test_every_registered_verb_is_documented() -> None:
         if path not in documented and not command.hidden
     )
     assert not missing, f"{_PAGE} has no row for:\n" + "\n".join(missing)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("``osprey up [-d|--detached]``", []),
+        ("``osprey --verbose build --repo x``", []),
+        ("``osprey chat --effort high``", []),
+        ("``osprey chat --effort low|high``", []),
+        ("``osprey chat --effort EFFORT``", []),
+        ("``osprey deploy``", [(1, "osprey has no verb deploy")]),
+        ("``osprey up --bogus``", [(1, "osprey up: no option --bogus")]),
+        ("``osprey up -q``", [(1, "osprey up: no option -q")]),
+        (
+            "``osprey chat --effort=extreme``",
+            [(1, "osprey chat: --effort extreme is not one of ")],
+        ),
+        (
+            "``osprey chat --effort low|extreme``",
+            [(1, "osprey chat: --effort extreme is not one of ")],
+        ),
+    ],
+)
+def test_bad_verbs_options_and_choices_fail(text: str, expected: list[tuple[int, str]]) -> None:
+    """A dead verb, an undeclared option and a value outside a fixed choice are reported.
+
+    Each expected message is a prefix, so the test does not restate a choice list.
+    """
+    found = _problems(text)
+    assert [line for line, _problem in found] == [line for line, _prefix in expected]
+    for (_line, problem), (_line_expected, prefix) in zip(found, expected, strict=True):
+        assert problem.startswith(prefix), problem

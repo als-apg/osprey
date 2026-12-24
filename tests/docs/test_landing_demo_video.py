@@ -11,6 +11,7 @@ missing.
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -39,6 +40,21 @@ def _block(page: Path = INDEX, marker: str = 'id="osprey-demo"') -> str:
         if marker in html:
             return html
     raise AssertionError(f"no {marker} block in {page.name}")
+
+
+def _video_tag(html: str) -> str:
+    return re.search(r"<video\b[^>]*>", html).group(0)
+
+
+def test_the_video_never_autoplays_from_markup() -> None:
+    # Playback starts from the script, which honours prefers-reduced-motion.
+    assert "autoplay" not in _video_tag(_block())
+
+
+def test_the_default_speed_is_real_time() -> None:
+    script = PLAYER.read_text(encoding="utf-8")
+    assert "setRate(1);" in script
+    assert "setRate(1.5);" not in script
 
 
 # --- in the browser -------------------------------------------------------------

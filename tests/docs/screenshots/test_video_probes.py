@@ -153,6 +153,14 @@ def test_terminal_focused_true_and_false():
     assert terminal_focused(FakePage(focused=False)) is False
 
 
+def test_terminal_focused_checks_helper_textarea():
+    page = FakePage(focused=True)
+    terminal_focused(page)
+    script, _ = page.evaluated[0]
+    assert "document.activeElement" in script
+    assert "xterm-helper-textarea" in script
+
+
 def test_xterm_text_reads_rows():
     page = FakePage(texts=["line one\nline two"])
     assert xterm_text(page) == "line one\nline two"
@@ -325,3 +333,13 @@ def test_draft_not_ready(state):
 
 def test_draft_ready_without_ariel_panel_is_false():
     assert draft_ready(FakePage()) is False
+
+
+def test_draft_script_checks_image_and_canvas():
+    page = _draft_page({"banner": True, "image": True, "greyLevels": 3})
+    draft_ready(page)
+    ariel = page.children[video_probes.ARIEL_IFRAME]
+    script = ariel.evaluated[0][0]  # type: ignore[attr-defined]
+    assert "#file-preview img" in script
+    assert "naturalWidth > 0" in script
+    assert "getImageData" in script

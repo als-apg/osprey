@@ -131,6 +131,12 @@ def _normalized(program: str) -> str:
     return " ".join(program.split())
 
 
+def test_health_page_jq_programs_are_the_tested_ones() -> None:
+    page = (CONTRACTS / "health-json.rst").read_text()
+    spelled = {_normalized(program) for _, program in _jq_programs(page)}
+    assert spelled == {_normalized(program) for program in _JQ_EXPECTED}
+
+
 @pytest.mark.skipif(shutil.which("jq") is None, reason="jq is not installed")
 def test_health_page_jq_recipes_run_over_the_example() -> None:
     page = (CONTRACTS / "health-json.rst").read_text()

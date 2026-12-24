@@ -81,6 +81,10 @@ def test_each_selected_object_is_in_its_file() -> None:
             assert options["start-at"] in text, (path, options)
 
 
+def test_the_table_lists_the_refusals() -> None:
+    assert len(_refusals()) == 10
+
+
 @pytest.mark.parametrize("refusal", _refusals())
 def test_each_refusal_is_spelled_by_the_code(refusal: str) -> None:
     source = _source_text()

@@ -233,3 +233,30 @@ def test_the_phoebus_rows_are_swept() -> None:
     }
     swept = {key for _, _, key in _documented_keys()}
     assert expected <= swept, f"phoebus rows the sweep does not see: {sorted(expected - swept)}"
+
+
+def _write_page(root: Path, name: str, body: str) -> None:
+    target = root / _REFERENCE_DIR
+    target.mkdir(parents=True, exist_ok=True)
+    (target / name).write_text(body, encoding="utf-8")
+
+
+def test_the_sweep_would_catch_a_bogus_key(tmp_path: Path) -> None:
+    """A sweep that finds nothing looks identical to one whose pattern is broken.
+
+    The configuration reference does not exist yet, so the real sweep passes
+    vacuously today. This proves the machinery works against a fake docs tree
+    checked, as in production, against the real manifest.
+    """
+    fake_root = tmp_path / "repo"
+    _write_page(
+        fake_root,
+        "web.rst",
+        "Web UI\n======\n\nSet ``web.not_a_real_key`` to enable the thing.\n",
+    )
+
+    offenders = _undeclared_hits(docs_root=fake_root)
+    assert [hit[2] for hit in offenders] == ["web.not_a_real_key"], (
+        "the sweep should have flagged a documented key that is not in the manifest"
+    )
+    assert offenders[0][1] == 4, "the offender should be reported at its real line number"

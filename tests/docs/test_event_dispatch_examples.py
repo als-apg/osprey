@@ -203,6 +203,12 @@ def test_a_cron_example_has_a_schedule_the_cron_source_runs(trigger):
         assert schedule == trigger.schedule
 
 
+def test_the_examples_show_both_kinds_of_cron_schedule():
+    triggers = [t for param in _cron_triggers() for t in param.values]
+    assert any(t.schedule is not None for t in triggers), "no clock-time cron example"
+    assert any(t.schedule is None for t in triggers), "no interval cron example"
+
+
 class _FakeConnector:
     """Records the channels the source subscribes to; never touches CA."""
 
@@ -226,6 +232,10 @@ def _epics_ca_examples() -> list[Path]:
         for path in TRIGGER_EXAMPLES
         if any(t.source == "epics_ca" for t in load_triggers(str(path))[1])
     ]
+
+
+def test_the_examples_show_an_epics_ca_trigger():
+    assert _epics_ca_examples(), "no epics_ca trigger in the examples"
 
 
 @pytest.mark.parametrize("path", _epics_ca_examples(), ids=lambda p: p.name)

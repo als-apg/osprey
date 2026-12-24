@@ -534,8 +534,63 @@ def test_every_undeclared_entry_is_still_spelled() -> None:
     assert stale == []
 
 
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("ariel:\n  ingestion:\n    adapter: als_logbook\n", []),
+        (
+            "ariel:\n  ingestion:\n    adaptr: x\n",
+            ["ariel.ingestion.adaptr is not a key the code reads"],
+        ),
+        ("config:\n  web.theme: dark\n", []),
+        ("config:\n  web.thme: dark\n", ["config: web.thme is not a key the code reads"]),
+        # ``dispatch`` is both a profile block and a config section
+        # (``dispatch.denied_app_tools``): a typo fails both readings.
+        (
+            "dispatch:\n  netwrok: host\n",
+            [
+                "as config: dispatch.netwrok is not a key the code reads",
+                "as profile: dispatch.netwrok is not a key the dispatch block accepts",
+            ],
+        ),
+        ("dispatch:\n  network: host\n", []),
+        ("dispatch:\n  denied_app_tools: []\n", []),
+        ("services:\n  qmd:\n    models_dir: /srv\n", []),
+        ("services:\n  ariel_sync:\n    template: osprey.ariel_sync\n", []),
+        ("health:\n  categories:\n    host:\n      checks: []\n", []),
+        (
+            "watchdogs:\n  guard:\n    enabeld: true\n",
+            ["watchdogs.guard.enabeld is not a key one watchdogs entry accepts"],
+        ),
+        (
+            "contrl_system:\n  type: epics\n",
+            ["root keys ['contrl_system'] are neither config sections nor build-profile keys"],
+        ),
+    ],
+)
+def test_the_check_catches_a_misspelled_key(text: str, expected: list[str]) -> None:
+    """Negative controls: each reading flags a misspelling and passes the real key."""
+    assert _problems(Block("fake.rst", 1, text)) == expected
+
+
 def test_a_core_health_category_with_checks_is_refused() -> None:
     """``parse_health_config`` sees what the ledger cannot."""
     text = "health:\n  categories:\n    providers:\n      checks: []\n"
     [problem] = _problems(Block("fake.rst", 1, text))
     assert "cannot redefine built-in category" in problem
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "name: demo\nconfig:\n  ariel.ingestion.adaptr: x\n",
+        "name: demo\nextends: control-assistant\nconfig:\n  modules.web_terminals.tls.enabeld: true\n",
+        "config:\n  health:\n    titel: Beamline\n",
+    ],
+)
+def test_a_misspelled_key_in_a_profile_config_block_still_fails(text: str) -> None:
+    """No content rule takes a profile with a ``config:`` block out of the check."""
+    block = Block("fake.rst", 1, text)
+    assert _other_file(_parse(block)) is None
+    [problem] = _problems(block)
+    assert problem.startswith("config: ") and "is not a key the code reads" in problem

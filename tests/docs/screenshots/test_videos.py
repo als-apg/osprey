@@ -212,6 +212,12 @@ def test_an_unset_needs_env_skips_only_that_video(recorder, monkeypatch, capsys)
     assert err.splitlines() == ["skipped video: second needs DOCS_VIDEO_TEST_KEY"]
 
 
+def test_the_landing_records_only_once_the_facility_overview_is_drawn() -> None:
+    from docs.screenshots.video_landing import overview_drawn
+
+    assert LANDING.before_record is overview_drawn
+
+
 class _OverviewPage:
     """A page whose Screens tile answers each read with the next of *states*."""
 

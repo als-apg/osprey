@@ -1,7 +1,8 @@
 """Unit tests for the demo-video overlay init script and its Python helpers.
 
 CI-safe: the helpers are exercised against a fake page that records calls, and the
-init script gets a syntax check when ``node`` is on PATH. No browser is launched.
+init script is checked as text (plus a syntax check when ``node`` is on PATH). No
+browser is launched.
 """
 
 from __future__ import annotations
@@ -41,8 +42,23 @@ def _reset_positions(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# OVERLAY_JS
+# OVERLAY_JS text
 # ---------------------------------------------------------------------------
+
+
+def _first_statement(js: str) -> str:
+    body = js.strip()
+    assert body.startswith("(() => {"), "init script must be a self-invoking wrapper"
+    return body[len("(() => {") :].lstrip().splitlines()[0]
+
+
+def test_overlay_js_begins_with_top_frame_guard():
+    assert _first_statement(OVERLAY_JS) == "if (window.top !== window) return;"
+
+
+def test_overlay_js_queues_calls_until_mounted():
+    assert "queue.push(call)" in OVERLAY_JS
+    assert "while (queue.length) apply(queue.shift())" in OVERLAY_JS
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not on PATH")
