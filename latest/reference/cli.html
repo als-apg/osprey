@@ -670,13 +670,63 @@ the run leaves to you are under <a class="reference internal" href="../how-to/bu
 build refuses, is rewritten to one record per quantity
 (<a class="reference internal" href="../how-to/describe-your-facility.html#facility-models-and-decks"><span class="std std-ref">Models and decks</span></a>): <code class="docutils literal notranslate"><span class="pre">simulation/models.yaml</span></code>, each
 <code class="docutils literal notranslate"><span class="pre">imported/&lt;layer&gt;/models.yaml</span></code> and the wiring fixes of
-<code class="docutils literal notranslate"><span class="pre">provenance/fixes.yaml</span></code>. Text outside the rewritten records is left as it
-was, and the comment of a record that joins another stays with the joined
-record. A calibration or an <code class="docutils literal notranslate"><span class="pre">also</span></code> that one file states for an address
-another file wires becomes a wiring fix. A wired channel on no device or
-place is given a device named <code class="docutils literal notranslate"><span class="pre">&lt;model&gt;/&lt;address&gt;</span></code>; the output lists each
-with its channels, for you to rename. For a facility tree in another
-repository the output names the command to run there,
+<code class="docutils literal notranslate"><span class="pre">provenance/fixes.yaml</span></code>. Text outside the rewritten records and fixes is
+left as it was. A calibration or an <code class="docutils literal notranslate"><span class="pre">also</span></code> that one file states for an
+address another file wires becomes a wiring fix.</p>
+<p>Comments are kept where the line they belong to is kept:</p>
+<ul class="simple">
+<li><p>The comment lines above an old record stand above the record it became. For
+a readback that joined its setpoint, that is the setpoint’s record.</p></li>
+<li><p>A comment above a key that the new record or fix still states stays above
+that key, and a comment behind an <code class="docutils literal notranslate"><span class="pre">address</span></code> stays behind the channel’s
+entry under <code class="docutils literal notranslate"><span class="pre">inputs</span></code> or <code class="docutils literal notranslate"><span class="pre">reads</span></code>.</p></li>
+<li><p>In a rewritten fix, a comment behind a one-line value (<code class="docutils literal notranslate"><span class="pre">op</span></code>, <code class="docutils literal notranslate"><span class="pre">id</span></code>,
+<code class="docutils literal notranslate"><span class="pre">why</span></code>) stays behind it.</p></li>
+</ul>
+<p>Three kinds of comment are not kept: one inside a value the run changes, such
+as between the entries of a <code class="docutils literal notranslate"><span class="pre">sum</span></code>; one on a key the new record or fix no
+longer states, such as the <code class="docutils literal notranslate"><span class="pre">engine</span></code> line of a readback that joined its
+setpoint; and one on a fix that joined another. The output lists each of them
+with its file and the line it stood on before the run, so that you can put it
+back.</p>
+<p>A YAML anchor and its aliases stay where the anchor’s lines are kept; a value
+whose anchor went with a joined record is written out in full. If the copied
+text of a file does not read back, its rewritten records are written out anew
+and the output names the file.</p>
+<p>The run reads every new file back and compares it with the records it worked
+out, so a tree is rewritten whole or left as it was. It does not build the
+facility. The output therefore names <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">facility</span> <span class="pre">validate</span></code> as your next
+step.</p>
+<p>A wiring fix named one address and now names one record, so the fixes of a
+setpoint, of its readback and of the channels its <code class="docutils literal notranslate"><span class="pre">sum</span></code> names become one fix
+of their record, with the <code class="docutils literal notranslate"><span class="pre">why</span></code> of each joined in the order they were
+stated. A <code class="docutils literal notranslate"><span class="pre">set</span></code> of <code class="docutils literal notranslate"><span class="pre">sum</span></code> becomes the record’s <code class="docutils literal notranslate"><span class="pre">inputs</span></code>: the setpoint
+first, then each address of the sum with its <code class="docutils literal notranslate"><span class="pre">weight</span></code>. A <code class="docutils literal notranslate"><span class="pre">set</span></code> of
+<code class="docutils literal notranslate"><span class="pre">slices</span></code> becomes the record’s <code class="docutils literal notranslate"><span class="pre">slices</span></code> when it names the record’s elements
+in their order, since a readback took the weights of its setpoint before.
+For the same reason a readback whose slices name its setpoint’s elements and
+state no <code class="docutils literal notranslate"><span class="pre">weight</span></code> or <code class="docutils literal notranslate"><span class="pre">factor</span></code> joins the setpoint’s record and takes its
+slices; one that states weights of its own that differ is a problem. A
+<code class="docutils literal notranslate"><span class="pre">set</span></code> of <code class="docutils literal notranslate"><span class="pre">calibration</span></code> or <code class="docutils literal notranslate"><span class="pre">also</span></code> and a <code class="docutils literal notranslate"><span class="pre">drop</span></code> are carried over the same
+way. A sum that takes a setpoint of another device states its own device under
+<code class="docutils literal notranslate"><span class="pre">on</span></code>. A fix that the earlier build refused is refused here too, because it
+was never applied: a <code class="docutils literal notranslate"><span class="pre">set</span></code> whose <code class="docutils literal notranslate"><span class="pre">was</span></code> is missing or does not state what
+the layers hold, and two fixes of one record. For every other fix <code class="docutils literal notranslate"><span class="pre">was</span></code> is
+written again for each field the new fix sets. An <code class="docutils literal notranslate"><span class="pre">add</span></code>
+fix whose record states no <code class="docutils literal notranslate"><span class="pre">address</span></code> takes it from the fix’s id: the <code class="docutils literal notranslate"><span class="pre">add</span></code>
+fixes of one quantity become one record, and an <code class="docutils literal notranslate"><span class="pre">add</span></code> with an empty record
+that only wires a channel a sum names is removed, because an input needs no
+record of its own; its <code class="docutils literal notranslate"><span class="pre">why</span></code> is joined onto the fix that states the sum.
+The run stops at a fix whose outcome the tree does not decide and says what to
+state instead: a <code class="docutils literal notranslate"><span class="pre">sum</span></code> set for a channel that is only read or with an entry
+that names no address, <code class="docutils literal notranslate"><span class="pre">slices</span></code> that name other elements than the record’s,
+or the same elements in another order, or that are set for a readback alone, a
+<code class="docutils literal notranslate"><span class="pre">drop</span></code> of a setpoint that still has further inputs, and a <code class="docutils literal notranslate"><span class="pre">set</span></code> of any
+other field.</p>
+<p>A wired channel on no device or place is given a device named
+<code class="docutils literal notranslate"><span class="pre">&lt;model&gt;/&lt;address&gt;</span></code>; the output lists each with its channels, for you to
+rename. For a facility tree in another repository the output names the command
+to run there,
 <code class="docutils literal notranslate"><span class="pre">python</span> <span class="pre">-m</span> <span class="pre">osprey_facility.wiring_rewrite</span> <span class="pre">&lt;facility</span> <span class="pre">directory&gt;</span></code>. Records the
 run cannot rewrite stop it with the reason for each, and nothing is changed.</p>
 <p>The step is one-way: an older OSPREY refuses the revalidated repository. To go
