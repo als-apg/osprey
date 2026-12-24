@@ -5,7 +5,7 @@
   entries it never touches, in the order the computed ``--force`` help names them.
 - The profile-sources list of ``architecture/python-executor.rst`` holds exactly
   :data:`~osprey.mcp_server.python_executor.executor.PROFILE_SOURCE_ENTRIES` without
-  the retired paths, which stay protected but are not listed for operators. The list
+  the former names, which stay protected but are not listed for operators. The list
   is grouped by kind, so it compares as a set.
 
 Each comparison is a function taking the code-side table and returning the
@@ -138,13 +138,12 @@ def _scaffolded_names() -> list[str]:
 
 
 def _unlisted_source_entries() -> set[str]:
-    """The protected names the page leaves out: retired paths and moved-from names."""
-    source = repo_layout.rows_in_zone(repo_layout.Zone.SOURCE)
-    return {*repo_layout.retired_paths(source), *repo_layout.moved_from_top_level_names(source)}
+    """The protected names the page leaves out: those an earlier release kept sources under."""
+    return set(repo_layout.PROTECTED_FORMER_NAMES)
 
 
 def _live_source_entries(entries: Sequence[str]) -> list[str]:
-    """*entries* without the retired paths and moved-from names of the source zone."""
+    """*entries* without the former names."""
     unlisted = _unlisted_source_entries()
     return [entry for entry in entries if entry not in unlisted]
 
@@ -232,17 +231,13 @@ def test_the_protected_paths_list_is_the_live_profile_source_set() -> None:
     assert _protected_drift(_executor_page(), _live_source_entries(PROFILE_SOURCE_ENTRIES)) == []
 
 
-def test_the_retired_and_moved_from_paths_are_protected_but_not_listed() -> None:
-    source = repo_layout.rows_in_zone(repo_layout.Zone.SOURCE)
-    retired = repo_layout.retired_paths(source)
-    live = set(repo_layout.top_level_names(repo_layout.ROOT_ENTRIES))
-    moved = {move.old.split("/", 1)[0] for move in repo_layout.retired_moves()} - live
+def test_the_former_names_are_protected_but_not_listed() -> None:
+    former = _unlisted_source_entries()
     listed = {_top_level(name) for name in _executor_page()}
 
-    assert retired
-    assert moved
-    assert {*retired, *moved} <= set(PROFILE_SOURCE_ENTRIES)
-    assert not {*retired, *moved} & listed
+    assert former
+    assert former <= set(PROFILE_SOURCE_ENTRIES)
+    assert not former & listed
 
 
 # --- negative controls -------------------------------------------------------

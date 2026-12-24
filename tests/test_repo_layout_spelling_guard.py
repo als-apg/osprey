@@ -28,6 +28,7 @@ from pathlib import Path, PurePosixPath
 import pytest
 
 from osprey import repo_layout
+from tests._former_root_layout import DISSOLVED, FORMER_PATHS
 from tests._layout_spelling import (
     CATEGORIES,
     EQUAL_TO_SOURCE,
@@ -79,8 +80,6 @@ def _keys() -> frozenset[str]:
 
 _CATALOG = "src/osprey/agent_runner/build_artifacts/catalog.py"
 _CONVENTIONS = "src/osprey/cli/profile_conventions.py"
-_GALLERY = "src/osprey/interfaces/web_terminal/scaffold_gallery_service.py"
-_TEMPLATE_MANAGER = "src/osprey/cli/templates/manager.py"
 
 #: ``(file, constant text) -> (count, category)`` for each site still allowed
 #: to spell a guarded path.
@@ -129,7 +128,7 @@ def test_every_guarded_spelling_is_a_declared_path() -> None:
             repo_layout.child_display_path(item.parent, item.key)
             for item in repo_layout.ROOT_CHILDREN
         }
-        | {move.old for move in repo_layout.retired_moves()}
+        | {former.old for former in FORMER_PATHS}
     )
     for spelling in GUARDED:
         assert spelling in declared or any(path.startswith(f"{spelling}/") for path in declared), (
@@ -148,9 +147,11 @@ def test_every_guarded_moved_from_path_has_its_successor_guarded() -> None:
     can read; its moved-from path stays guarded alone.
     """
     missing = [
-        move.new
-        for move in repo_layout.retired_moves()
-        if move.old in GUARDED and move.new not in GUARDED and not _PLAIN_WORD.fullmatch(move.new)
+        former.new
+        for former in FORMER_PATHS
+        if former.old in GUARDED
+        and former.new not in GUARDED
+        and not _PLAIN_WORD.fullmatch(former.new)
     ]
     assert missing == []
 
@@ -159,14 +160,12 @@ def test_every_guarded_moved_from_path_has_its_successor_guarded() -> None:
 
 
 def _dissolved_children() -> dict[str, frozenset[str]]:
-    """Each dissolved directory's name beside the names its moved-out children had."""
+    """The dissolved directory's name beside the names its moved-out children had."""
+    prefix = f"{DISSOLVED}/"
     return {
-        name: frozenset(
-            move.old.split("/")[1]
-            for move in repo_layout.retired_moves()
-            if move.old.startswith(f"{name}/")
+        DISSOLVED: frozenset(
+            former.old.split("/")[1] for former in FORMER_PATHS if former.old.startswith(prefix)
         )
-        for name in repo_layout.dissolved_names()
     }
 
 
@@ -230,7 +229,7 @@ def test_no_join_spells_a_dissolved_directorys_old_child() -> None:
 
 def test_the_join_check_knows_the_dissolved_children() -> None:
     children = _dissolved_children()
-    assert set(children) == set(repo_layout.dissolved_names()) == {"data"}
+    assert set(children) == {"data"}
     assert {"facility", "canopy", "landing", ".runtime", "code_review"} <= children["data"]
     assert "bluesky_curve" in children["data"]
 

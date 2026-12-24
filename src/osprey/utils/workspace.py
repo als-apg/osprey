@@ -30,12 +30,11 @@ from types import MappingProxyType
 from typing import Final
 
 from osprey.repo_layout import (
+    PROTECTED_FORMER_NAMES,
     Zone,
     child_display_path,
     entry,
     layer_rows,
-    moved_from_top_level_names,
-    retired_paths,
     rows_in_zone,
     top_level_names,
 )
@@ -60,7 +59,6 @@ __all__ = [
     "NO_PROTECTED_PATHS_CONSEQUENCE",
     "PROTECTED_PATHS_CONFIG_KEY",
     "RECORD_DIR_RELPATH",
-    "RETIRED_LAYER_DIRS",
     "RUNTIME_DIR_RELPATH",
     "SIMULATOR_STANDIN_LOG_SUBDIR",
     "SPOOL_DIR_RELPATH",
@@ -124,25 +122,17 @@ LAYER_DIR_KINDS: Mapping[str, str] = MappingProxyType(
     {row.path: row.layer_kind for row in layer_rows() if row.layer_kind is not None}
 )
 
-#: Each retired layer directory -> the live directory its files are read as,
-#: with one warning naming the move. Closing the deprecation window is deleting
-#: the retired path from its row.
-RETIRED_LAYER_DIRS: Mapping[str, str] = MappingProxyType(
-    {retired: row.path for row in layer_rows() for retired in row.retired_paths}
-)
-
-#: Every directory beside ``profile.yml`` whose files are layers: the live ones
-#: in listing order, then the retired ones.
-LAYER_DIRNAMES: tuple[str, ...] = (*LAYER_DIR_KINDS, *RETIRED_LAYER_DIRS)
+#: Every directory beside ``profile.yml`` whose files are layers, in listing
+#: order.
+LAYER_DIRNAMES: tuple[str, ...] = tuple(LAYER_DIR_KINDS)
 
 
 def layer_dir_kind(dirname: str) -> str | None:
     """The kind word (``"tier"``) a layer directory's files are read as.
 
-    A retired directory answers with its successor's kind; any other name is
-    not a layer directory and answers ``None``.
+    Any other name is not a layer directory and answers ``None``.
     """
-    return LAYER_DIR_KINDS.get(RETIRED_LAYER_DIRS.get(dirname, dirname))
+    return LAYER_DIR_KINDS.get(dirname)
 
 
 #: Where the build stages the container-destined copy of a project, under the
@@ -449,16 +439,17 @@ def protected_roots_from_entries(
 
 
 def source_zone_entries() -> tuple[str, ...]:
-    """The profile source zone, as repo-root-relative names.
+    """The profile source zone, as repo-root-relative names, once each.
 
     The top-level name each source-zone row of :mod:`osprey.repo_layout`
-    occupies at the deployment root, then every retired path, then the
-    top-level name of every path a row has moved from, in declaration order.
-    Everything a build reads to produce a render: a write there changes what
-    the next render allows.
+    occupies at the deployment root, in declaration order, then the names
+    earlier releases kept sources under
+    (:data:`~osprey.repo_layout.PROTECTED_FORMER_NAMES`). Everything a build
+    reads to produce a render, now or once ``osprey upgrade`` has moved it: a
+    write there changes what the next render allows.
     """
-    rows = rows_in_zone(Zone.SOURCE)
-    return (*top_level_names(rows), *retired_paths(rows), *moved_from_top_level_names(rows))
+    live = top_level_names(rows_in_zone(Zone.SOURCE))
+    return tuple(dict.fromkeys((*live, *PROTECTED_FORMER_NAMES)))
 
 
 #: The directory under Claude Code's state root that holds every project's

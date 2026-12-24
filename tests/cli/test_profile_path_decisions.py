@@ -39,8 +39,8 @@ from osprey.cli.build_protected_paths import (
     PROFILE_PATH_FIELDS,
     emit_protected_paths,
 )
-from osprey.repo_retired import PATH_KEYS
 from osprey.utils.workspace import TIERS_DIRNAME
+from tests._former_root_layout import PATH_KEYS
 
 PRESET_DIR = Path(__file__).resolve().parents[2] / "src" / "osprey" / "profiles" / "presets"
 

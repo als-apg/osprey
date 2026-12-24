@@ -91,10 +91,10 @@ _PERIMETER_OPEN_VALUE = "open"
 #: control-system one and is not something readwrite approval buys.
 #:
 #: The top-level name each source-zone row of :mod:`osprey.repo_layout` occupies
-#: at the deployment root, then every retired path, then the top-level name of
-#: every path a row has moved from, in declaration order. A group such as
-#: ``agent`` is protected whole; a moved-from name stays protected while an
-#: unmigrated tree may still hold it. The build's convention table
+#: at the deployment root, in declaration order, then the names earlier releases
+#: kept sources under. A group such as ``agent`` is protected whole; a former
+#: name stays protected because a repo ``osprey upgrade`` has not brought forward
+#: still holds its sources there. The build's convention table
 #: and its source-zone table are views of the same rows, so an entry added to
 #: the source zone there is protected here without an edit. The declaration is
 #: a leaf below ``osprey.cli`` and is read directly: importing the CLI would run

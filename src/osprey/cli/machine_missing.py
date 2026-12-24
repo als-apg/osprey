@@ -26,15 +26,15 @@ def machine_missing_remedy(named: str, machine: Path) -> str:
     Returns:
         The sentence that says where ``machine:`` should point. When the
         named directory holds a facility directory at the facility row's
-        path, or at a former location of that row, the sentence names it:
+        path, or where an earlier release kept it, the sentence names it:
         ``machine:`` then likely names the repository top. Otherwise it says
         where a machine repository holds its facility.
     """
     facility_in_repo = repo_layout.entry("facility").path
     # A machine repository is another deployment root on its own release: its
-    # facility sits at the facility row's path, or at that row's former
-    # location on a release before the move.
-    spellings = (facility_in_repo, *repo_layout.former_locations(facility_in_repo))
+    # facility sits at the facility row's path, or where an earlier release
+    # kept it.
+    spellings = (facility_in_repo, repo_layout.FORMER_FACILITY_DIR)
     found = next((rel for rel in spellings if machine.joinpath(*rel.split("/")).is_dir()), None)
     if found is not None:
         hint = (

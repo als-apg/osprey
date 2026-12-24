@@ -55,10 +55,10 @@ from osprey.services.python_executor.execution.wrapper import (
 )
 from osprey.utils.workspace import (
     PRE_UPGRADE_AUDIT_RELPATH,
-    RETIRED_LAYER_DIRS,
     RUNTIME_DIR_RELPATH,
     TIERS_DIRNAME,
 )
+from tests._former_root_layout import DISSOLVED, FORMER_LOGIN_DIR, FORMER_PATHS
 from tests.services.python_executor._child_env import child_env
 
 _GUARD_BANNER = "OSPREY filesystem guard"
@@ -622,13 +622,13 @@ def test_protected_roots_cover_render_zone_sources_and_ledger(project: _Project)
         project.root / "profile.yml",
         project.root / TIERS_DIRNAME,
         project.root / "apps",
-        *(project.root / retired for retired in RETIRED_LAYER_DIRS),
+        project.root / FORMER_LOGIN_DIR,
         project.root / "project",
         project.root / "agent",
         project.root / "skills",
         project.root / repo_layout.entry("facility").path,
         project.root / repo_layout.entry("web").path,
-        *(project.root / name for name in repo_layout.dissolved_names()),
+        project.root / DISSOLVED,
     ):
         assert expected.resolve() in protected, expected
 
@@ -639,7 +639,7 @@ def test_content_row_and_dissolved_name_writes_are_refused(project: _Project, na
     assert name in (
         repo_layout.entry("facility").path,
         repo_layout.entry("web").path,
-        *repo_layout.dissolved_names(),
+        DISSOLVED,
     )
     out = project.probe(f"os.makedirs({str(project.root / name / 'new')!r})")
     assert out.startswith("REFUSED:"), out
@@ -686,17 +686,13 @@ def test_every_convention_source_is_a_path_executed_code_may_not_write(tmp_path:
     assert len(PROFILE_SOURCE_ENTRIES) == len(set(PROFILE_SOURCE_ENTRIES))
 
 
-def test_every_path_a_row_moved_from_stays_protected(tmp_path: Path):
-    """An unmigrated tree still holds the old top-level names; the guard refuses them too."""
-    from osprey.repo_layout import retired_moves
-
+def test_every_path_an_earlier_release_kept_sources_at_stays_protected(tmp_path: Path):
+    """A repo not brought forward still holds the old names; the guard refuses them too."""
     root = tmp_path.resolve()
     protected = set(resolve_protected_roots(tmp_path, entries=()))
-    moves = retired_moves()
-    assert moves
-    for move in moves:
-        assert move.old.split("/", 1)[0] in PROFILE_SOURCE_ENTRIES, move.old
-        assert any((root / move.old).is_relative_to(entry) for entry in protected), move.old
+    for old in (FORMER_LOGIN_DIR, *(former.old for former in FORMER_PATHS)):
+        assert old.split("/", 1)[0] in PROFILE_SOURCE_ENTRIES, old
+        assert any((root / old).is_relative_to(entry) for entry in protected), old
 
 
 def test_executor_loads_no_cli_module():

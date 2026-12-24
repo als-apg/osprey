@@ -1,8 +1,8 @@
 """The pages that tell an operator how a repository leaves its retired paths state what the code does.
 
 - ``how-to/build-profiles.rst`` holds the one retired-to-current map: every
-  move of :func:`osprey.repo_layout.retired_moves` and, under its facility
-  marker row, every move of :func:`osprey_facility.source_tree.retired_moves`,
+  move of :data:`tests._former_root_layout.FORMER_PATHS` and, under its facility
+  marker row, every move of :data:`tests._former_facility_layout.FORMER_SOURCES`,
   and nothing else. It names the deck-value rewrite.
 - The ``--revalidate`` entry of ``reference/cli.rst`` links to that map and
   names the heading the hand-done steps print under.
@@ -17,8 +17,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from osprey import repo_layout
-from osprey_facility import source_tree
+from tests._former_facility_layout import DECK_PREFIX, FORMER_DECK_PREFIX, FORMER_SOURCES
+from tests._former_root_layout import FORMER_PATHS
 
 _DOCS = Path(__file__).resolve().parents[2] / "docs" / "source"
 _CLI_PAGE = _DOCS / "reference" / "cli.rst"
@@ -93,8 +93,8 @@ def _lane(path: str) -> str:
 
 
 def _code_moves() -> tuple[Moves, Moves]:
-    root = {(_lane(move.old), _lane(move.new)) for move in repo_layout.retired_moves()}
-    facility = {(old, new) for old, new, _content in source_tree.retired_moves()}
+    root = {(_lane(former.old), _lane(former.new)) for former in FORMER_PATHS}
+    facility = {(former.old, former.new) for former in FORMER_SOURCES}
     return root, facility
 
 
@@ -126,9 +126,8 @@ def test_map_reader_sees_a_dropped_path() -> None:
 
 def test_the_map_names_the_deck_rewrite() -> None:
     section = _map_section()
-    old_prefix, new_prefix = source_tree.retired_deck_prefix()
-    assert f"``{old_prefix}``" in section
-    assert f"``{new_prefix}``" in section
+    assert f"``{FORMER_DECK_PREFIX}``" in section
+    assert f"``{DECK_PREFIX}``" in section
 
 
 def test_revalidate_entry_links_the_map_and_names_the_hand_steps() -> None:

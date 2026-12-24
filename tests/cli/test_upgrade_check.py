@@ -310,7 +310,7 @@ def test_a_tree_where_the_earlier_release_kept_it_reads_older(tmp_path: Path) ->
     from osprey import repo_layout
 
     root = _repo(tmp_path / "repo", facts=False)
-    (former,) = repo_layout.entry("facility").moved_from
+    former = repo_layout.FORMER_FACILITY_DIR
     earlier = root.joinpath(*former.split("/"))
     earlier.mkdir(parents=True)
     (earlier / "identity.yaml").write_text("code: OLD\n")
@@ -518,7 +518,7 @@ def test_a_retired_layout_is_checked_not_refused(tmp_path: Path) -> None:
     from osprey import repo_layout
 
     root = _repo(tmp_path / "repo", "name: demo\ndata: data\n", facts=False)
-    (former,) = repo_layout.entry("facility").moved_from
+    former = repo_layout.FORMER_FACILITY_DIR
     earlier = root.joinpath(*former.split("/"))
     earlier.mkdir(parents=True)
     (earlier / "identity.yaml").write_text("code: OLD\n")
