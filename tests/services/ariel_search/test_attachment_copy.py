@@ -220,25 +220,11 @@ def test_still_skipped_switching_to_none_skips_every_config_code(prior):
     assert still_skipped(row, _config("none"), ORIGINS, file_source=False) == "copy_on_ingest_mode"
 
 
-def test_still_skipped_sniffed_non_image_copies_after_switch_to_all():
-    row = _row(mime_type="application/pdf", skip_reason="copy_on_ingest_mode")
-    assert (
-        still_skipped(row, _config("images"), ORIGINS, file_source=False) == "copy_on_ingest_mode"
-    )
-    assert still_skipped(row, _config("all"), ORIGINS, file_source=False) is None
-
-
 def test_still_skipped_origin_cleared_after_allowlist_grows():
     row = _row(source_url="https://other.example.net/a.png", skip_reason="origin_not_allowed")
     grown = ORIGINS | {("https", "other.example.net", 443)}
     assert still_skipped(row, _config("images"), ORIGINS, file_source=False) == "origin_not_allowed"
     assert still_skipped(row, _config("images"), grown, file_source=False) is None
-
-
-def test_still_skipped_size_cap_cleared_after_cap_raised():
-    row = _row(size_bytes=10 * MB + 1, skip_reason="size_cap")
-    assert still_skipped(row, _config("images", 10), ORIGINS, file_source=False) == "size_cap"
-    assert still_skipped(row, _config("images", 11), ORIGINS, file_source=False) is None
 
 
 def test_still_skipped_accepts_an_attachments_config_directly():

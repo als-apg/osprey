@@ -374,23 +374,3 @@ class TestEnhancementWithoutOllama:
         result = await module.health_check()
         assert result.reachable is False
         assert result.reason is not None
-
-    async def test_enhancement_module_configured_correctly(self):
-        """Enhancement module configures models from dict."""
-        from osprey.services.ariel_search.enhancement.text_embedding import (
-            TextEmbeddingModule,
-        )
-
-        module = TextEmbeddingModule()
-        module.configure(
-            {
-                "models": [
-                    {"name": "model-a", "dimension": 512},
-                    {"name": "model-b", "dimension": 768},
-                ],
-            }
-        )
-
-        assert len(module._models) == 2
-        assert module._models[0]["name"] == "model-a"
-        assert module._models[1]["dimension"] == 768

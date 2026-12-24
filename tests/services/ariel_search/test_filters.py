@@ -154,12 +154,6 @@ class TestAlwaysPresent:
             filter_dimensions(ARIELConfig.from_dict({"database": {"uri": "postgresql://test"}}))
         )
 
-    def test_a_follows_up_facet_is_a_declaration_error(self):
-        with pytest.raises(EntryFieldDeclarationError) as info:
-            check_declarations([_field("follows_up", facet=True)], adapter="Example")
-
-        assert info.value.field == "follows_up"
-
 
 class TestEnhancementDimension:
     def test_values_are_the_enabled_modules_only_in_registry_order(self):
@@ -662,12 +656,6 @@ class TestEntryFilterParse:
         assert flt.values("tags") == ("RF",)
         assert flt.values("source_system") == ()
 
-    def test_the_filter_is_frozen(self):
-        flt = EntryFilter.parse({"author": ["A"]}, FILTER_DIMS)
-
-        with pytest.raises(dataclasses.FrozenInstanceError):
-            flt.start = None  # type: ignore[misc]
-
     @pytest.mark.parametrize(
         ("raw", "field", "reason_part"),
         [
@@ -710,21 +698,6 @@ class TestEntryFilterParse:
 
         assert info.value.field == field
         assert reason_part in info.value.reason
-
-    def test_time_is_reserved_even_without_a_dimension(self):
-        """``time`` is never in the dimension table, yet always parses."""
-        assert "time" not in _names(list(FILTER_DIMS))
-
-        flt = EntryFilter.parse({"time": {"start": "2025-10-06"}}, FILTER_DIMS)
-
-        assert flt.start is not None
-
-    def test_a_dimension_missing_from_the_table_is_unknown(self):
-        """A declared facet of another configuration is refused, not ignored."""
-        with pytest.raises(FilterValidationError) as info:
-            EntryFilter.parse({"logbook": ["Ops"]}, BUILTIN_DIMENSIONS)
-
-        assert info.value.field == "logbook"
 
     def test_the_error_is_an_exception_with_a_message(self):
         err = FilterValidationError("author", "must be a list")

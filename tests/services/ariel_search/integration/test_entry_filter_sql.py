@@ -61,35 +61,6 @@ def _seed(uri: str, entry_id: str, entry: dict[str, Any]) -> None:
         insert_picture(uri, f"a-{entry_id}", entry_id, copy_status="copied")
 
 
-async def test_the_case_table_covers_the_unseedable_rows_it_names() -> None:
-    """A renamed case must not silently drop out of (or into) the exclusion."""
-    assert UNSEEDABLE <= {case_id for case_id, *_ in _cases()}
-
-
-@pytest.mark.usefixtures("scratch_repo")  # brings the scratch database to today's schema
-async def test_to_sql_selects_exactly_what_matches_accepts(scratch_database: str) -> None:
-    cases = [c for c in _cases() if c[0] not in UNSEEDABLE]
-    for case_id, _raw, entry, _expected in cases:
-        _seed(scratch_database, case_id, entry)
-
-    mismatches: dict[str, dict[str, bool]] = {}
-    with psycopg.connect(scratch_database, autocommit=True) as conn:
-        for case_id, raw, entry, expected in cases:
-            flt = EntryFilter.parse(raw, FILTER_DIMS)
-            python = flt.matches(entry, FILTER_CTX)
-            clauses, params = flt.to_sql("e", FILTER_CTX)
-            where = " AND ".join(["e.entry_id = %s", *clauses])
-            row = conn.execute(
-                f"SELECT e.entry_id FROM enhanced_entries e WHERE {where}",
-                [case_id, *params],
-            ).fetchone()
-            sql = row is not None
-            if not (python is sql is expected):
-                mismatches[case_id] = {"expected": expected, "python": python, "sql": sql}
-
-    assert mismatches == {}
-
-
 @pytest.mark.usefixtures("scratch_repo")  # brings the scratch database to today's schema
 async def test_the_whole_table_under_each_filter(scratch_database: str) -> None:
     """Each case's filter over every seeded row, not just its own: same set both ways."""

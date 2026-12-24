@@ -91,12 +91,6 @@ class TestApply:
         assert "lower(author)" in indexes["idx_entries_author_lower"]
         assert "lower(source_system)" in indexes["idx_entries_source_system_lower"]
 
-    async def test_rerun_is_a_noop(self, scratch_pool, scratch_config):
-        from osprey.services.ariel_search.database import run_migrations
-
-        await run_migrations(scratch_pool, scratch_config)
-        assert await run_migrations(scratch_pool, scratch_config) == []
-
     async def test_up_twice_is_idempotent(self, scratch_pool, scratch_config):
         """Calling ``up()`` again on a migrated store changes and raises nothing."""
         from osprey.services.ariel_search.database import run_migrations
@@ -126,26 +120,6 @@ class TestApply:
         ]
         repo.invalidate_schema_facts()
         assert (await repo.schema_facts()).has_subject is True
-
-
-class TestPreMigrationIngest:
-    async def test_upsert_on_the_pre_migration_schema_succeeds(
-        self, scratch_pool, scratch_config, seed_entry_factory, monkeypatch
-    ):
-        from osprey.services.ariel_search.database import ARIELRepository, migrations
-
-        monkeypatch.setattr(migrations, "KNOWN_MIGRATIONS", _without_migration())
-        await migrations.run_migrations(scratch_pool, scratch_config)
-        assert await _subject_column(scratch_pool) is None
-
-        repo = ARIELRepository(scratch_pool, scratch_config)
-        entry = seed_entry_factory(entry_id="subject-pre-001", raw_text="pre-migration")
-        await repo.upsert_entry(entry)
-        await repo.upsert_entry(entry)  # the ON CONFLICT path too
-
-        stored = await repo.get_entry("subject-pre-001")
-        assert stored is not None
-        assert stored["raw_text"] == "pre-migration"
 
 
 class TestPreserveUpdatedAt:

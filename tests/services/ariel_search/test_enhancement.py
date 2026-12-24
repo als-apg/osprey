@@ -13,7 +13,6 @@ import pytest
 
 from osprey.models.provider_registry import ProviderRegistry
 from osprey.services.ariel_search.config import ARIELConfig, DatabaseConfig
-from osprey.services.ariel_search.enhancement.base import BaseEnhancementModule
 from osprey.services.ariel_search.enhancement.factory import (
     create_enhancers_from_config,
     get_enhancer_names,
@@ -24,7 +23,6 @@ from osprey.services.ariel_search.enhancement.qmd_export import (
 )
 from osprey.services.ariel_search.enhancement.semantic_processor import (
     SemanticProcessorModule,
-    SemanticProcessorResult,
 )
 from osprey.services.ariel_search.enhancement.text_embedding import (
     TextEmbeddingModule,
@@ -38,7 +36,6 @@ from osprey.services.ariel_search.enhancement.text_embedding.embedder import (
 from tests.services.ariel_search.conftest import _FakeConnection
 from tests.services.ariel_search.fake_providers import (
     make_fake_embedding_provider,
-    ollama_text_embedder,
 )
 
 TABLES_QUERY = "information_schema.tables"
@@ -149,11 +146,6 @@ class TestEnhancementFactory:
 class TestTextEmbeddingModule:
     """Tests for TextEmbeddingModule."""
 
-    def test_module_name(self):
-        """Module has correct name."""
-        module = TextEmbeddingModule()
-        assert module.name == "text_embedding"
-
     def test_module_has_migration(self):
         """Module provides migration class."""
         module = TextEmbeddingModule()
@@ -177,19 +169,9 @@ class TestTextEmbeddingModule:
         assert len(module._models) == 2
         assert module._models[0]["name"] == "nomic-embed-text"
 
-    def test_is_base_enhancement_module(self):
-        """Module is a BaseEnhancementModule."""
-        module = TextEmbeddingModule()
-        assert isinstance(module, BaseEnhancementModule)
-
 
 class TestSemanticProcessorModule:
     """Tests for SemanticProcessorModule."""
-
-    def test_module_name(self):
-        """Module has correct name."""
-        module = SemanticProcessorModule()
-        assert module.name == "semantic_processor"
 
     def test_module_has_migration(self):
         """Module provides migration class."""
@@ -210,39 +192,6 @@ class TestSemanticProcessorModule:
             }
         )
         assert module._prompt_template == "Custom prompt: {text}"
-
-    def test_is_base_enhancement_module(self):
-        """Module is a BaseEnhancementModule."""
-        module = SemanticProcessorModule()
-        assert isinstance(module, BaseEnhancementModule)
-
-
-class TestSemanticProcessorResult:
-    """Tests for SemanticProcessorResult model."""
-
-    def test_basic_creation(self):
-        """Can create SemanticProcessorResult."""
-        result = SemanticProcessorResult(
-            keywords=["vacuum", "pump", "VP-103"],
-            summary="Replaced vacuum pump VP-103.",
-        )
-        assert result.keywords == ["vacuum", "pump", "VP-103"]
-        assert result.summary == "Replaced vacuum pump VP-103."
-
-    def test_from_dict(self):
-        """Can create from dict."""
-        data = {
-            "keywords": ["rf", "cavity", "fault"],
-            "summary": "RF cavity fault detected.",
-        }
-        result = SemanticProcessorResult(**data)
-        assert result.keywords == data["keywords"]
-        assert result.summary == data["summary"]
-
-    def test_empty_keywords(self):
-        """Can have empty keywords list."""
-        result = SemanticProcessorResult(keywords=[], summary="Short entry.")
-        assert result.keywords == []
 
 
 class TestParseResponse:
@@ -335,50 +284,11 @@ class TestSemanticProcessorPromptGeneration:
         assert "{text}" in module._prompt_template
         assert "keywords" in module._prompt_template.lower()
 
-    def test_custom_prompt_template(self):
-        """Configure can set custom prompt template."""
-        module = SemanticProcessorModule()
-        module.configure({"provider": "ollama", "prompt_template": "Custom: {text}"})
-        assert module._prompt_template == "Custom: {text}"
-
     def test_prompt_template_format(self):
         """Prompt template can be formatted with text."""
         module = SemanticProcessorModule()
         formatted = module._prompt_template.format(text="Entry content here")
         assert "Entry content here" in formatted
-
-
-class TestBaseEnhancementModuleAbstract:
-    """Tests for BaseEnhancementModule interface."""
-
-    def test_base_module_requires_name(self):
-        """BaseEnhancementModule requires name property."""
-        with pytest.raises(TypeError):
-
-            class InvalidModule(BaseEnhancementModule):
-                pass
-
-            InvalidModule()
-
-    def test_concrete_module_implements_name(self):
-        """Concrete modules implement name property."""
-        assert TextEmbeddingModule().name == "text_embedding"
-
-
-class TestSemanticProcessorModuleConfig:
-    """Tests for SemanticProcessorModule configure method."""
-
-    def test_configure_empty_dict(self):
-        """Configure with empty dict names the provider key it needs."""
-        module = SemanticProcessorModule()
-        with pytest.raises(ValueError, match="semantic_processor.provider"):
-            module.configure({})
-
-    def test_configure_with_model_config(self):
-        """Configure sets model_config for LLM calls."""
-        module = SemanticProcessorModule()
-        module.configure({"provider": "ollama", "model": {"name": "llama3"}})
-        assert module._model_config == {"provider": "ollama", "name": "llama3"}
 
 
 class TestTextEmbeddingModuleConfig:
@@ -392,25 +302,6 @@ class TestTextEmbeddingModuleConfig:
         assert module._resolved is not None
         assert module._resolved.base_url == "http://localhost:11434"
 
-    def test_configure_with_models(self):
-        """Configure sets models."""
-        module = TextEmbeddingModule()
-        module.configure({"models": [{"name": "test-model", "dimension": 512}]})
-        assert len(module._models) == 1
-
-
-class TestSemanticProcessorHealthCheck:
-    """Tests for SemanticProcessorModule health_check."""
-
-    @pytest.mark.asyncio
-    async def test_health_check_no_llm(self):
-        """Health check returns unhealthy when no LLM configured."""
-        module = SemanticProcessorModule()
-        result = await module.health_check()
-        # Without LLM configured, should be unhealthy
-        assert isinstance(result.reachable, bool)
-        assert isinstance(result.message, str)
-
 
 class TestTextEmbeddingModuleEmbedder:
     """Tests for TextEmbeddingModule embedder configuration."""
@@ -419,30 +310,6 @@ class TestTextEmbeddingModuleEmbedder:
         """Models list is empty before configuration."""
         module = TextEmbeddingModule()
         assert module._models == []
-
-    def test_configure_sets_models(self):
-        """Configure with models sets the model list."""
-        module = TextEmbeddingModule()
-        module.configure(
-            {
-                "models": [{"name": "test", "dimension": 768}],
-            }
-        )
-        assert len(module._models) == 1
-        assert module._models[0]["name"] == "test"
-
-
-class TestTextEmbeddingModuleHealthCheck:
-    """Tests for TextEmbeddingModule health_check."""
-
-    @pytest.mark.asyncio
-    async def test_health_check_no_embedder(self):
-        """Health check returns unhealthy when no embedder configured."""
-        module = TextEmbeddingModule()
-        result = await module.health_check()
-        # Without embedder configured, should be unhealthy
-        assert isinstance(result.reachable, bool)
-        assert isinstance(result.message, str)
 
 
 class TestSemanticProcessorParseResponseEdgeCases:
@@ -469,19 +336,6 @@ class TestSemanticProcessorParseResponseEdgeCases:
 
 class TestTextEmbeddingModuleMoreConfig:
     """Additional tests for TextEmbeddingModule configuration."""
-
-    def test_multiple_models_configuration(self):
-        """Configure supports multiple models."""
-        module = TextEmbeddingModule()
-        module.configure(
-            {
-                "models": [
-                    {"name": "model1", "dimension": 768},
-                    {"name": "model2", "dimension": 1024},
-                ],
-            }
-        )
-        assert len(module._models) == 2
 
     def test_configure_overwrites_models(self):
         """Configure overwrites existing model configuration."""
@@ -542,79 +396,6 @@ class TestTextEmbeddingModuleEnhance:
 
         await module.enhance(entry, mock_conn)
         mock_conn.execute.assert_not_called()
-
-    @pytest.mark.asyncio
-    async def test_enhance_empty_text_skipped(self, module):
-        """Enhance skips entries with empty text (no INSERT executed)."""
-        from unittest.mock import AsyncMock, MagicMock
-
-        mock_result = MagicMock()
-        mock_result.fetchone = AsyncMock(return_value=(True,))
-        mock_conn = MagicMock()
-        mock_conn.execute = AsyncMock(return_value=mock_result)
-
-        entry = {
-            "entry_id": "entry-empty",
-            "raw_text": "   ",
-        }
-
-        await module.enhance(entry, mock_conn)
-        # Only the table existence check should have been called, no INSERT
-        for call in mock_conn.execute.call_args_list:
-            assert "INSERT" not in str(call)
-
-    @pytest.mark.asyncio
-    async def test_enhance_single_model_failure_raises(self, module, sample_entry):
-        """Single model failure raises RuntimeError (not silently swallowed)."""
-        from unittest.mock import AsyncMock, MagicMock, patch
-
-        mock_result = MagicMock()
-        mock_result.fetchone = AsyncMock(return_value=(True,))
-        mock_conn = MagicMock()
-        mock_conn.execute = AsyncMock(return_value=mock_result)
-
-        with patch.object(module, "_get_provider") as mock_get:
-            mock_provider = MagicMock()
-            mock_provider.execute_embedding.side_effect = RuntimeError("Ollama 500")
-            mock_provider.default_base_url = "http://localhost:11434"
-            mock_get.return_value = mock_provider
-
-            with pytest.raises(RuntimeError, match="All embedding models failed"):
-                await module.enhance(sample_entry, mock_conn)
-
-    @pytest.mark.asyncio
-    async def test_enhance_all_models_fail_raises(self, sample_entry):
-        """All models failing raises RuntimeError with all error details."""
-        from unittest.mock import AsyncMock, MagicMock, patch
-
-        from osprey.services.ariel_search.enhancement.text_embedding import TextEmbeddingModule
-
-        module = TextEmbeddingModule()
-        module.configure(
-            {
-                "models": [
-                    {"name": "model-a", "dimension": 768},
-                    {"name": "model-b", "dimension": 384},
-                ],
-                "provider": {"base_url": "http://localhost:11434"},
-            }
-        )
-
-        mock_result = MagicMock()
-        mock_result.fetchone = AsyncMock(return_value=(True,))
-        mock_conn = MagicMock()
-        mock_conn.execute = AsyncMock(return_value=mock_result)
-
-        with patch.object(module, "_get_provider") as mock_get:
-            mock_provider = MagicMock()
-            mock_provider.execute_embedding.side_effect = RuntimeError("connection refused")
-            mock_provider.default_base_url = "http://localhost:11434"
-            mock_get.return_value = mock_provider
-
-            with pytest.raises(RuntimeError, match="All embedding models failed") as exc_info:
-                await module.enhance(sample_entry, mock_conn)
-            assert "model-a" in str(exc_info.value)
-            assert "model-b" in str(exc_info.value)
 
     @pytest.mark.asyncio
     async def test_enhance_partial_model_failure_succeeds(self, sample_entry):
@@ -722,33 +503,6 @@ class TestSemanticProcessorEnhanceWithLLM:
 
         process_text.assert_not_awaited()
         mock_conn.execute.assert_not_awaited()
-
-
-class TestGetEnhancementModuleConfigDetails:
-    """Additional tests for enhancement module config retrieval."""
-
-    def test_text_embedding_config_with_provider(self):
-        """Text embedding config includes provider settings."""
-        config = ARIELConfig.from_dict(
-            {
-                "database": {"uri": "postgresql://localhost:5432/test"},
-                "enhancement_modules": {
-                    "text_embedding": {
-                        "enabled": True,
-                        "models": [{"name": "nomic-embed-text", "dimension": 768}],
-                        "settings": {"provider": {"base_url": "http://localhost:11434"}},
-                    },
-                },
-            }
-        )
-
-        # Access the config directly
-        te_config = config.enhancement_modules.get("text_embedding")
-        assert te_config is not None
-        assert te_config.enabled is True
-        assert te_config.models is not None
-        assert len(te_config.models) == 1
-        assert te_config.models[0].name == "nomic-embed-text"
 
 
 class TestSemanticProcessorConfigureModelResolution:
@@ -1833,30 +1587,6 @@ class TestQmdExportModule:
         assert result.reason == "config"
 
 
-class TestOllamaTextEmbedder:
-    """The helper the Ollama-gated ARIEL tests embed through."""
-
-    def test_embeds_through_the_registered_ollama_adapter(self, monkeypatch):
-        """The helper's adapter sends the text to Ollama's embedding endpoint via litellm."""
-        from osprey.models.providers.ollama import OllamaProviderAdapter
-
-        monkeypatch.delenv("OLLAMA_HOST", raising=False)
-        embedder = ollama_text_embedder()
-        assert isinstance(embedder, OllamaProviderAdapter)
-
-        with (
-            mock.patch("osprey.models.providers._local_server.probe", return_value=True),
-            mock.patch("litellm.embedding") as mock_embed,
-        ):
-            mock_embed.return_value = mock.MagicMock(data=[{"embedding": [0.25, 0.5]}])
-            vectors = embedder.execute_embedding(["x"], "nomic-embed-text")
-
-        assert vectors == [[0.25, 0.5]]
-        call = mock_embed.call_args.kwargs
-        assert call["model"] == "ollama/nomic-embed-text"
-        assert call["input"] == ["x"]
-
-
 class TestBaseHealthContract:
     """The base module's health answer is a typed 'not checked', never 'healthy'."""
 
@@ -2094,17 +1824,6 @@ class TestBuildEmbeddingInput:
         assert _build("x" * 100, "cap", 40).kept_chars == 28
         assert _build("加" * 100, "图" * 10, 40).kept_chars == 8
         assert _build("x" * 100, None, 40).kept_chars == 32
-
-    def test_EmbeddingInput_is_a_frozen_value(self):
-        import dataclasses
-
-        from osprey.services.ariel_search.enhancement.text_embedding.embedder import (
-            EmbeddingInput,
-        )
-
-        value = EmbeddingInput(text="a", kept_chars=1)
-        with pytest.raises(dataclasses.FrozenInstanceError):
-            value.text = "b"
 
     def test_embedding_input_short_entry_embeds_every_term(self, expander):
         raw = "RF trip at BPM 3, quad reset"

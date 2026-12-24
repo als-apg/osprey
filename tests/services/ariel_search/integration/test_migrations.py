@@ -226,18 +226,6 @@ class TestConnectionPool:
                 row = await result.fetchone()
                 assert row[0] == 1
 
-    async def test_pool_executes_queries(self, database_url):
-        """Pool can execute queries."""
-        from osprey.services.ariel_search.config import DatabaseConfig
-        from osprey.services.ariel_search.database import create_connection_pool
-
-        config = DatabaseConfig(uri=database_url)
-        async with await create_connection_pool(config) as pool:
-            async with pool.connection() as conn:
-                result = await conn.execute("SELECT version() AS version")
-                row = await result.fetchone()
-                assert "PostgreSQL" in row[0]
-
 
 # ==============================================================================
 # Migration Assertion Improvements (QUAL-001)

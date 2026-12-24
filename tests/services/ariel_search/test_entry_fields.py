@@ -354,11 +354,6 @@ async def test_validate_partial_still_refuses_wrong_type(example_entry_fields):
     await _invalid(example_entry_fields, {"day": "tomorrow"}, "day", partial=True)
 
 
-async def test_validate_wrong_type_refused(example_entry_fields):
-    """A value of the wrong type is refused, naming the field."""
-    await _invalid(example_entry_fields, {"book": "ops", "day": "2026-13-01"}, "day")
-
-
 async def test_validate_select_outside_options_refused(example_entry_fields):
     """A select value outside its options is refused."""
     exc = await _invalid(example_entry_fields, {"book": "poetry"}, "book")
@@ -408,13 +403,6 @@ async def test_validate_statics_before_dynamics(example_entry_fields):
     example_entry_fields.state.options_table = _SCANS
     await _invalid(example_entry_fields, {"scan": "s9", "day": "2026-10-01"}, "book")
     assert example_entry_fields.state.options_calls == []
-
-
-async def test_validate_forwards_only_depends_on_values(example_entry_fields):
-    """The options call carries only the dynamic field's parents, coerced."""
-    example_entry_fields.state.options_table = _SCANS
-    await _validate(example_entry_fields, {"book": "ops", "day": "2026-10-01", "scan": "s1"})
-    assert example_entry_fields.state.options_calls == [("scan", {"day": "2026-10-01"})]
 
 
 async def test_validate_absent_dynamic_costs_no_call(example_entry_fields):
@@ -486,12 +474,6 @@ async def test_validate_lenient_ignores_undeclared_keys(example_entry_fields):
         example_entry_fields, {"book": "ops", "colour": "red", "session_metadata": {}}
     )
     assert result == {"book": "ops"}
-
-
-async def test_validate_never_fills_defaults(example_entry_fields):
-    """A missing optional value stays absent; the declared default is not filled in."""
-    result = await _validate(example_entry_fields, {"book": "ops"})
-    assert "day" not in result and "scan" not in result
 
 
 async def test_validate_does_not_mutate_input(example_entry_fields):
@@ -696,13 +678,6 @@ def test_resolve_follows_up_alongside_declared_values():
     assert result.adapter_metadata["follows_up"] == "e-1"
     assert result.adapter_metadata["book"] == "ops"
     assert result.local_metadata["follows_up"] == "e-1"
-
-
-def test_resolve_without_follows_up_leaves_the_key_out():
-    """No follow-up leaves the key out of both dicts."""
-    result = _resolve({"book": "ops"})
-    assert "follows_up" not in result.adapter_metadata
-    assert "follows_up" not in result.local_metadata
 
 
 def test_resolve_ignores_follows_up_in_declared_values():

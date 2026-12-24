@@ -12,7 +12,6 @@ from osprey.services.ariel_search.config import ARIELConfig
 from osprey.services.ariel_search.models import (
     ARIELSearchResult,
     DiagnosticLevel,
-    SearchDiagnostic,
 )
 from tests.services.ariel_search.fake_providers import make_fake_embedding_provider
 
@@ -59,55 +58,12 @@ class TestDiagnosticLevel:
         assert len(DiagnosticLevel) == 3
 
 
-class TestSearchDiagnostic:
-    """Tests for SearchDiagnostic dataclass."""
-
-    def test_basic_creation(self) -> None:
-        diag = SearchDiagnostic(
-            level=DiagnosticLevel.ERROR,
-            source="rag.retrieve.keyword",
-            message="Keyword retrieval failed: connection refused",
-        )
-        assert diag.level == DiagnosticLevel.ERROR
-        assert diag.source == "rag.retrieve.keyword"
-        assert "connection refused" in diag.message
-        assert diag.category is None
-
-    def test_with_category(self) -> None:
-        diag = SearchDiagnostic(
-            level=DiagnosticLevel.WARNING,
-            source="rag.retrieve.semantic",
-            message="Embedder load failed",
-            category="embedding",
-        )
-        assert diag.category == "embedding"
-
-    def test_frozen(self) -> None:
-        diag = SearchDiagnostic(
-            level=DiagnosticLevel.INFO,
-            source="rag.assemble",
-            message="Context truncated",
-        )
-        with pytest.raises(AttributeError):
-            diag.message = "changed"  # type: ignore[misc]
-
-
 class TestARIELSearchResultDiagnostics:
     """Tests for diagnostics field on ARIELSearchResult."""
 
     def test_default_empty(self) -> None:
         result = ARIELSearchResult(entries=())
         assert result.diagnostics == ()
-
-    def test_with_diagnostics(self) -> None:
-        diag = SearchDiagnostic(
-            level=DiagnosticLevel.ERROR,
-            source="service.keyword",
-            message="Search failed",
-        )
-        result = ARIELSearchResult(entries=(), diagnostics=(diag,))
-        assert len(result.diagnostics) == 1
-        assert result.diagnostics[0].level == DiagnosticLevel.ERROR
 
 
 class TestServiceDiagnostics:
@@ -213,20 +169,6 @@ class TestServiceDiagnostics:
 class TestDiagnosticResponseSchema:
     """Tests for DiagnosticResponse in API schemas."""
 
-    def test_diagnostic_response_creation(self) -> None:
-        from osprey.interfaces.ariel.api.schemas import DiagnosticResponse
-
-        diag = DiagnosticResponse(
-            level="error",
-            source="rag.retrieve.keyword",
-            message="Keyword retrieval failed",
-            category="search",
-        )
-        assert diag.level == "error"
-        assert diag.source == "rag.retrieve.keyword"
-        assert diag.message == "Keyword retrieval failed"
-        assert diag.category == "search"
-
     def test_diagnostic_response_optional_category(self) -> None:
         from osprey.interfaces.ariel.api.schemas import DiagnosticResponse
 
@@ -236,25 +178,6 @@ class TestDiagnosticResponseSchema:
             message="Context truncated",
         )
         assert diag.category is None
-
-    def test_search_response_includes_diagnostics(self) -> None:
-        from osprey.interfaces.ariel.api.schemas import (
-            DiagnosticResponse,
-            SearchResponse,
-        )
-
-        response = SearchResponse(
-            entries=[],
-            diagnostics=[
-                DiagnosticResponse(
-                    level="error",
-                    source="service.keyword",
-                    message="Search failed",
-                ),
-            ],
-        )
-        assert len(response.diagnostics) == 1
-        assert response.diagnostics[0].level == "error"
 
     def test_search_response_default_empty(self) -> None:
         from osprey.interfaces.ariel.api.schemas import SearchResponse

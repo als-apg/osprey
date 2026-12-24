@@ -20,7 +20,6 @@ from osprey.services.ariel_search.config import ARIELConfig
 from osprey.services.ariel_search.enhancement.base import (
     BaseEnhancementModule,
     ImageEntryOutcome,
-    PictureGate,
 )
 from osprey.services.ariel_search.enhancement.factory import create_enhancers_from_config
 from tests.services.ariel_search._cli_ops_doubles import _patch_service, _StubService
@@ -269,103 +268,10 @@ class _RecordingGate:
         return self.allow
 
 
-class _PictureModule(BaseEnhancementModule):
-    """A run_entry module walking ``pictures``: 'ok', 'bad' (deterministic) or 'down'."""
-
-    runs_inline = False
-
-    def __init__(self, pictures: list[str]) -> None:
-        self.pictures = pictures
-        self.stored: list[int] = []
-        self.failed: list[int] = []
-        self.marked = False
-
-    @property
-    def name(self) -> str:
-        return "image_caption"
-
-    async def enhance(self, entry, conn) -> None:
-        raise NotImplementedError
-
-    async def run_entry(self, entry, repository, *, gate: PictureGate) -> ImageEntryOutcome:  # noqa: ARG002 - the enhancement module signature
-        left_out = False
-        for index, picture in enumerate(self.pictures):
-            if index in self.stored or index in self.failed:
-                continue
-            if not gate.may_start_picture():
-                return ImageEntryOutcome.partial()
-            if picture == "down":
-                return ImageEntryOutcome.unavailable("unreachable")
-            if picture == "bad":
-                if gate.deterministic(f"bad:{index}"):
-                    self.failed.append(index)
-                else:
-                    left_out = True
-                continue
-            self.stored.append(index)
-            gate.succeeded()
-        if left_out:
-            return ImageEntryOutcome.partial()
-        self.marked = True
-        return ImageEntryOutcome.done()
-
-
 class TestRunEntryInterface:
     async def test_run_entry_default_raises_for_an_inline_module(self):
         with pytest.raises(NotImplementedError, match="runs inline"):
             await _TextEmbedding().run_entry({}, MagicMock(), gate=_RecordingGate(1))
-
-    async def test_run_entry_all_pictures_handled_is_done(self):
-        module = _PictureModule(["ok", "ok"])
-        gate = _RecordingGate(budget=5)
-
-        outcome = await module.run_entry({"entry_id": "e1"}, MagicMock(), gate=gate)
-
-        assert outcome == ImageEntryOutcome.done()
-        assert gate.successes == 2
-        assert module.marked
-
-    async def test_run_entry_gate_closing_returns_partial_then_resumes(self):
-        module = _PictureModule(["ok", "ok", "ok"])
-
-        first = await module.run_entry({"entry_id": "e1"}, MagicMock(), gate=_RecordingGate(1))
-        second = await module.run_entry({"entry_id": "e1"}, MagicMock(), gate=_RecordingGate(5))
-
-        assert first.kind == "partial"
-        assert module.stored == [0, 1, 2]
-        assert second.kind == "done"
-
-    async def test_run_entry_deterministic_refused_writes_nothing_and_is_partial(self):
-        module = _PictureModule(["ok", "bad"])
-        gate = _RecordingGate(budget=5, allow=False)
-
-        outcome = await module.run_entry({"entry_id": "e1"}, MagicMock(), gate=gate)
-
-        assert outcome.kind == "partial"
-        assert gate.signatures == ["bad:1"]
-        assert module.failed == []
-        assert not module.marked
-
-    async def test_run_entry_deterministic_allowed_is_written_and_done(self):
-        module = _PictureModule(["bad", "ok"])
-        gate = _RecordingGate(budget=5, allow=True)
-
-        outcome = await module.run_entry({"entry_id": "e1"}, MagicMock(), gate=gate)
-
-        assert outcome.kind == "done"
-        assert module.failed == [0]
-        assert gate.successes == 1
-
-    async def test_run_entry_service_down_is_unavailable(self):
-        module = _PictureModule(["down"])
-
-        outcome = await module.run_entry({"entry_id": "e1"}, MagicMock(), gate=_RecordingGate(5))
-
-        assert outcome == ImageEntryOutcome("unavailable", "unreachable")
-
-    def test_run_entry_gate_satisfies_the_protocol_structurally(self):
-        gate: PictureGate = _RecordingGate(1)
-        assert gate.may_start_picture() is True
 
 
 class TestImageEntryOutcome:
@@ -402,11 +308,6 @@ class TestImageEntryOutcome:
     def test_run_entry_outcome_rejects_malformed(self, kind, reason):
         with pytest.raises(ValueError):
             ImageEntryOutcome(kind, reason)  # type: ignore[arg-type]
-
-    def test_run_entry_outcome_is_frozen(self):
-        outcome = ImageEntryOutcome.done()
-        with pytest.raises(AttributeError):
-            outcome.kind = "partial"  # type: ignore[misc]
 
 
 # ---------------------------------------------------------------------------

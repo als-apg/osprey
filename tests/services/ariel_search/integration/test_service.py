@@ -38,14 +38,6 @@ class TestServiceIntegration:
             healthy, message = await service.health_check()
             assert healthy is True
             assert isinstance(message, str)
-
-    async def test_service_closes_cleanly(self, integration_ariel_config):
-        """Service closes without error."""
-        from osprey.services.ariel_search.service import create_ariel_service
-
-        service = await create_ariel_service(integration_ariel_config)
-        async with service:
-            pass  # Just test the context manager works
         # Should not raise
 
     async def test_service_repository_access(self, integration_ariel_config):

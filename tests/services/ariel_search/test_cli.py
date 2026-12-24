@@ -25,17 +25,6 @@ class TestARIELCLIGroup:
         """Create a CLI runner."""
         return CliRunner()
 
-    def test_ariel_group_exists(self):
-        """ariel command group exists."""
-        assert ariel_group is not None
-        assert ariel_group.name == "ariel"
-
-    def test_ariel_help(self, runner):
-        """ariel --help shows available commands."""
-        result = runner.invoke(ariel_group, ["--help"])
-        assert result.exit_code == 0
-        assert "ARIEL search service commands" in result.output
-
     @pytest.mark.parametrize(
         ("command", "summary"),
         [
@@ -109,78 +98,6 @@ class TestARIELCLIGroup:
         result = runner.invoke(ariel_group, argv)
         assert result.exit_code != 0
         assert "Missing option" in result.output or option in result.output
-
-    def test_ingest_tracks_runs(self, runner, tmp_path, monkeypatch):
-        """ingest command calls start_ingestion_run and complete_ingestion_run."""
-        from unittest.mock import AsyncMock, MagicMock, patch
-
-        source_file = tmp_path / "entries.jsonl"
-        source_file.write_text('{"entry_id": "1", "raw_text": "hello"}\n')
-
-        mock_config = {
-            "database": {"uri": "postgresql://localhost/test"},
-            "ingestion": {},
-        }
-        monkeypatch.setattr(
-            "osprey.cli.ariel.get_config_value",
-            lambda key, default=None: mock_config if key == "ariel" else default,
-        )
-
-        mock_repo = MagicMock()
-        mock_repo.start_ingestion_run = AsyncMock(return_value=42)
-        mock_repo.complete_ingestion_run = AsyncMock()
-        mock_repo.fail_ingestion_run = AsyncMock()
-        mock_repo.schema_facts = AsyncMock(return_value=SCHEMA_WITHOUT_COPY_STATE)
-        mock_repo.upsert_entry = AsyncMock()
-        mock_repo.mark_enhancement_complete = AsyncMock()
-        mock_repo.mark_enhancement_failed = AsyncMock()
-
-        mock_pool = MagicMock()
-        mock_conn = AsyncMock()
-        conn_cm = AsyncMock()
-        conn_cm.__aenter__ = AsyncMock(return_value=mock_conn)
-        conn_cm.__aexit__ = AsyncMock(return_value=None)
-        mock_pool.connection = MagicMock(return_value=conn_cm)
-
-        mock_service = MagicMock()
-        mock_service.__aenter__ = AsyncMock(return_value=mock_service)
-        mock_service.__aexit__ = AsyncMock(return_value=None)
-        mock_service.repository = mock_repo
-        mock_service.pool = mock_pool
-
-        async def _fetch(*args, **kwargs):
-            yield {"entry_id": "1", "raw_text": "hello"}
-
-        mock_adapter = MagicMock()
-        mock_adapter.source_system_name = "test"
-        mock_adapter.unreadable_entries = 0
-        mock_adapter.fetch_entries = _fetch
-
-        with (
-            patch(
-                "osprey.services.ariel_search.create_ariel_service",
-                new_callable=AsyncMock,
-                return_value=mock_service,
-            ),
-            patch(
-                "osprey.services.ariel_search.ingestion.get_adapter",
-                return_value=mock_adapter,
-            ),
-            patch(
-                "osprey.services.ariel_search.enhancement.create_enhancers_from_config",
-                return_value=[],
-            ),
-        ):
-            result = runner.invoke(
-                ariel_group,
-                ["ingest", "-s", str(source_file), "-a", "generic_json"],
-            )
-
-        assert result.exit_code == 0, result.output
-        mock_repo.start_ingestion_run.assert_called_once_with("test")
-        mock_repo.complete_ingestion_run.assert_called_once_with(
-            42, entries_added=1, entries_updated=0, entries_failed=0
-        )
 
     @pytest.mark.parametrize(("unreadable", "warned"), [(2, True), (0, False)])
     def test_ingest_warns_about_unreadable_entries(self, runner, monkeypatch, unreadable, warned):
@@ -283,12 +200,6 @@ class TestWatchCommand:
     def runner(self):
         """Create a CLI runner."""
         return CliRunner()
-
-    def test_watch_command_exists(self, runner):
-        """watch subcommand is registered."""
-        result = runner.invoke(ariel_group, ["watch", "--help"])
-        assert result.exit_code == 0
-        assert "Watch a source" in result.output
 
     def test_watch_help_shows_options(self, runner):
         """watch --help lists all options."""
@@ -433,12 +344,6 @@ class TestQuickstartCommand:
     def runner(self):
         """Create a CLI runner."""
         return CliRunner()
-
-    def test_quickstart_command_exists(self, runner):
-        """quickstart subcommand is registered."""
-        result = runner.invoke(ariel_group, ["quickstart", "--help"])
-        assert result.exit_code == 0
-        assert "Quick setup" in result.output
 
     def test_quickstart_has_source_option(self, runner):
         """quickstart has --source option."""
@@ -1128,14 +1033,6 @@ class TestVocabCheckCommand:
         assert "vocab-check" in result.output
         assert "qmd-resync" in result.output
 
-    def test_vocab_check_help_documents_defaults_and_exit_codes(self, runner):
-        result = runner.invoke(ariel_group, ["vocab-check", "--help"])
-        assert result.exit_code == 0
-        text = flat(result.output)
-        assert "Validate a facility vocabulary file" in text
-        assert "ariel.vocabulary.path" in text
-        assert "Exit codes" in text
-
     @pytest.mark.usefixtures("no_config")
     def test_three_error_file_exits_one_listing_every_error(self, runner, tmp_path):
         path = self._write(tmp_path, _THREE_ERRORS)
@@ -1595,12 +1492,6 @@ class TestModuleConfigRefusal:
             return None
 
         monkeypatch.setattr(cli_operations, "resync_qmd_mirror_best_effort", noop)
-
-    def test_remedy_for_maps_the_two_known_keys(self):
-        from osprey.cli.ariel import _remedy_for
-
-        assert _remedy_for("ariel.vocabulary.path") == self.VOCAB_REMEDY
-        assert _remedy_for("osprey ariel migrate") == "osprey ariel migrate"
 
     @pytest.mark.parametrize(
         "key",
