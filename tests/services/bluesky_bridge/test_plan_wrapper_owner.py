@@ -369,10 +369,11 @@ def test_the_binding_is_gone_when_the_generator_is_closed_mid_plan(probe_wrapper
 
 
 def test_an_undeclared_kwarg_is_still_refused(probe_wrapper: Any) -> None:
-    """The control for the row above: this schema really does forbid extras.
+    """This schema really does forbid extras: an undeclared key beside the owner is refused.
 
-    Without this, "the reserved key validated fine" would be true of every key
-    and would pin nothing.
+    It is the control for every test here that passes the reserved key: without
+    it, "the reserved key validated fine" would be true of every key and would
+    pin nothing.
     """
     with pytest.raises(ValidationError):
         list(probe_wrapper(**{RESERVED_OWNER_KWARG: _OWNER, "bogus": 1}))
