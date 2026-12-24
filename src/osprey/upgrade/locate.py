@@ -3,7 +3,7 @@
 :func:`locate_rows` is the one answer ``osprey upgrade --check``, the upgrade
 engine, the build gate and the stamp writers share. It finds the repository a
 command runs in, then places each known row: the ``deployment`` row in the
-deployment's ``.osprey/format`` and the ``facility`` row at the root of the
+deployment's ``.osprey/format`` and a ``facility`` row at the root of each
 facility tree, with the row's state against the number the installed ledger
 reaches. Keys of either stamp file that name no known row are listed apart and
 never change a row's state.
@@ -21,6 +21,14 @@ Neither inside git is a refusal naming the top-level and, when a deployment
 lies above it, that deployment and the command to run there; outside git it is
 :func:`~osprey.cli.repo_resolver.find_repo_root`'s own error.
 
+**Trees.** ``profile.yml`` names the first facility row's tree. Each overlay in
+``profiles/`` whose ``machine:`` names another tree adds a row of its own,
+carrying the overlay's path, so a tree only one host builds is judged like the
+rest. A ``machine:`` stated in an ``extends:`` base counts as the file's own. An
+overlay naming a directory that holds no tree adds none: the machine may be
+there only on the host that builds it, and the build of that overlay says when
+it is missing.
+
 **Foreign.** A facility root is foreign when it lies outside the repository
 directory (the deployment, or a profile-less machine root itself), or in a
 different git top-level; the top-levels are compared as values, ``None``
@@ -28,7 +36,18 @@ different git top-level; the top-levels are compared as values, ``None``
 an upgrade run. It carries the command to run in it, ``cd <root> && osprey
 upgrade``, only when discovery from that root lands on the same root as a
 row that is not foreign; otherwise it carries a sentence saying why it cannot
-be upgraded from its own directory.
+be upgraded from its own directory. A tree only an overlay names, holding a
+``.git`` entry git cannot answer for, is foreign too, its sentence naming the
+overlay and git's reason: it is judged by its stamp like any other and stops
+nothing else.
+
+**Stops.** A row this release cannot take any further carries its
+:class:`RowStop`, judged here once for every surface that reports it: a ledger
+of the row's package that does not load, a stamp that cannot be read, a stamp
+newer than the ledger reaches, keys naming rows this release does not know,
+and, for a facility row with no stamp to read, a profile naming no readable
+roots or a mount holding no tree. The first that applies, in that order, is the
+row's stop.
 
 The module reads files and asks git for top-levels; it writes nothing and
 imports nothing from the build.
@@ -42,18 +61,49 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from osprey.upgrade.stamp import RowState, ledger_directory
+from osprey.upgrade.stamp import (
+    DEPLOYMENT_STAMP,
+    PACKAGE_OF_ROW,
+    RowState,
+    current_deployment_format,
+    evaluate,
+    ledger_directory,
+    read_deployment_stamp,
+)
 from osprey.utils.workspace import PROFILE_FILENAME
 from osprey_facility.format_stamp import StampRead
-from osprey_facility.retired import repository_root
+from osprey_facility.roots import repository_root
 
-__all__ = ["RowLocation", "RowLocations", "locate_rows"]
+__all__ = ["RowLocation", "RowLocations", "RowStop", "locate_rows", "unknown_key_message"]
 
 #: The file whose directory is a machine root, as a mounting deployment requires.
 _IDENTITY = "identity.yaml"
 
 #: Where a deployment and a machine repository keep their facility tree.
 _FACILITY = "facility"
+
+
+@dataclass(frozen=True)
+class RowStop:
+    """Why a row stops before any ledger entry runs, in the words every surface prints.
+
+    ``message`` says what is wrong and ``remedy`` what repairs it; a report
+    prints the message on the row's line and the remedy after ``→``.
+    """
+
+    state: RowState
+    message: str
+    remedy: str
+
+    @property
+    def sentence(self) -> str:
+        """The stop on one line: the message, then the remedy."""
+        return f"{self.message}; {self.remedy}"
+
+
+def unknown_key_message(file: str, name: str) -> str:
+    """What is wrong with a stamp file holding the key ``name`` of no known row."""
+    return f"the stamp at {file} holds a `{name}` row this release does not know"
 
 
 @dataclass(frozen=True)
@@ -64,10 +114,11 @@ class RowLocation:
     is no tree or it cannot be told. ``state`` is a :class:`RowState`;
     ``older_because`` is the clause of a row that is older because its tree
     still lies where an earlier release kept it. ``command`` is the command that
-    upgrades a foreign root in its own directory; ``sentence`` is the repair of
-    a row that has no command: why a foreign root cannot be upgraded from its
-    own directory, a missing mount's remedy, or why the profile names no
-    readable roots.
+    upgrades a foreign root in its own directory; ``sentence`` says why a
+    foreign root without one cannot be upgraded from its own directory.
+    ``stop`` is the row's :class:`RowStop` when it cannot be taken any further,
+    else ``None``. ``overlay`` is the overlay file naming a facility tree
+    ``profile.yml`` does not, ``None`` for every other row.
     """
 
     row: str
@@ -80,6 +131,13 @@ class RowLocation:
     foreign: bool = False
     command: str | None = None
     sentence: str | None = None
+    stop: RowStop | None = None
+    overlay: str | None = None
+
+    @property
+    def label(self) -> str:
+        """The row's name in a report, telling the tree of an overlay from the profile's own."""
+        return f"{self.row} of {self.overlay}" if self.overlay else self.row
 
     @property
     def remedy_there(self) -> str | None:
@@ -93,7 +151,8 @@ class RowLocations:
 
     ``repository`` is the directory the run acts on: the deployment, or a
     profile-less machine root. ``deployment`` says which: a profile-less
-    machine repository has no deployment row. ``unknown`` holds one
+    machine repository has no deployment row. The facility row of the tree
+    ``profile.yml`` names comes before those of the overlays. ``unknown`` holds one
     ``(file, key, value)`` per stamp key naming no known row, ``file`` as the
     owning row's ``shown``.
     """
@@ -104,7 +163,7 @@ class RowLocations:
     unknown: list[tuple[str, str, object]] = field(default_factory=list)
 
     def row(self, name: str) -> RowLocation | None:
-        """The location of the row called ``name``, or ``None`` when there is none."""
+        """The first location of the row called ``name``, or ``None`` when there is none."""
         return next((location for location in self.rows if location.row == name), None)
 
 
@@ -134,10 +193,10 @@ def locate_rows(
 # --- discovery ---------------------------------------------------------------------------
 
 
-def _refused(message: str, start: Path) -> Exception:
+def _refused(message: str, start: Path, *, held_aside: Path | None = None) -> Exception:
     from osprey.cli.repo_resolver import RepoNotFoundError
 
-    return RepoNotFoundError(message, searched_from=start)
+    return RepoNotFoundError(message, searched_from=start, held_aside=held_aside)
 
 
 def _git_entry(directory: Path) -> bool:
@@ -194,6 +253,7 @@ def _held_aside(directory: Path, start: Path) -> Exception:
         "Re-run the init that was interrupted:\n"
         f"    osprey init {directory} --preset <NAME>",
         start,
+        held_aside=directory,
     )
 
 
@@ -264,13 +324,29 @@ def _shown(path: Path, repository: Path) -> str:
 
 
 class _Context:
-    """One locate call's repository, its git top-level and what it has learned."""
+    """One locate call's repository, its git top-level, its ledgers and what it has learned.
 
-    def __init__(self, repository: Path, start: Path, *, trip: bool) -> None:
+    ``unknown`` collects the keys of each stamp file read that name no known
+    row, as :attr:`RowLocations.unknown` lists them.
+    """
+
+    def __init__(
+        self, repository: Path, start: Path, ledgers: Mapping[str, Path] | None, *, trip: bool
+    ) -> None:
         self.repository = repository
         self.start = start
         self.top = _top(repository, start)
+        self.ledgers = ledgers
         self.trip = trip
+        self.unknown: list[tuple[str, str, object]] = []
+
+    def ledger(self, row: str) -> Path:
+        """The entry directory of ``row`` this call judges against."""
+        return ledger_directory(row, self.ledgers)
+
+    def note_unknown(self, shown: str, read: StampRead) -> None:
+        """List the keys of the stamp shown as ``shown`` that name no known row."""
+        self.unknown.extend((shown, str(key), value) for key, value in read.unknown_rows.items())
 
     def foreign(self, root: Path) -> bool:
         resolved = root.resolve()
@@ -289,12 +365,12 @@ def _round_trip(root: Path, ledgers: Mapping[str, Path] | None) -> tuple[str | N
     except RepoNotFoundError:
         reached = "no OSPREY deployment or machine repository"
     else:
-        facility = there.row("facility")
-        if (
-            facility is not None
-            and facility.root is not None
-            and facility.root.resolve() == root
-            and not facility.foreign
+        if any(
+            row.row == "facility"
+            and row.root is not None
+            and row.root.resolve() == root
+            and not row.foreign
+            for row in there.rows
         ):
             return f"cd {root} && osprey upgrade", None
         reached = str(there.repository)
@@ -304,6 +380,42 @@ def _round_trip(root: Path, ledgers: Mapping[str, Path] | None) -> tuple[str | N
     )
 
 
+def _read_stop(
+    context: _Context, row: str, read: StampRead, current: int, shown: str
+) -> RowStop | None:
+    """The stop of a row whose stamp was read, in the order the module names, else ``None``."""
+    from osprey_facility.ledger import load_ledger
+
+    package = PACKAGE_OF_ROW[row]
+    _entries, errors = load_ledger(context.ledger(row), row)
+    if errors:
+        return RowStop(
+            RowState.UNREADABLE,
+            f"the {package} installed ships ledger entries that do not load",
+            f"reinstall {package}: " + "; ".join(errors),
+        )
+    if read.error is not None:
+        return RowStop(RowState.UNREADABLE, f"the stamp at {shown} cannot be read", read.error)
+    if evaluate(read, current) is RowState.NEWER:
+        return RowStop(
+            RowState.NEWER,
+            f"the stamp at {shown} says format {read.number}, newer than format {current}, "
+            "which this release reads",
+            f"install a newer {package}",
+        )
+    names = [name for file, name, _value in context.unknown if file == shown]
+    if names:
+        message = (
+            unknown_key_message(shown, names[0])
+            if len(names) == 1
+            else f"the stamp at {shown} holds "
+            + ", ".join(f"`{name}`" for name in names)
+            + " rows this release does not know"
+        )
+        return RowStop(RowState.UNKNOWN_ROW, message, f"install a newer {package}")
+    return None
+
+
 def _read_row(
     context: _Context,
     row: str,
@@ -311,20 +423,30 @@ def _read_row(
     read: StampRead,
     current: int,
     shown: str,
-    ledgers: Mapping[str, Path] | None,
     *,
     older_because: str | None = None,
+    overlay: str | None = None,
 ) -> RowLocation:
-    from osprey.upgrade.stamp import evaluate
+    from osprey.cli.repo_resolver import RepoNotFoundError
 
     state = evaluate(read, current)
     if older_because is not None and state is not RowState.UNREADABLE:
         state = RowState.OLDER
-    foreign = row == "facility" and context.foreign(root)
     command = sentence = None
-    if foreign:
+    try:
+        foreign = row == "facility" and context.foreign(root)
+    except RepoNotFoundError:
+        if overlay is None:
+            raise
+        foreign = True
+        sentence = (
+            f"{overlay} names {root}, and git cannot answer for the .git entry there: "
+            f"{_git_reason(root)}; repair that repository (or git's access to it), then run "
+            "the command again"
+        )
+    if foreign and sentence is None:
         if context.trip:
-            command, sentence = _round_trip(root.resolve(), ledgers)
+            command, sentence = _round_trip(root.resolve(), context.ledgers)
         else:
             sentence = f"{root} lies outside the repository at {context.repository}"
     return RowLocation(
@@ -338,18 +460,19 @@ def _read_row(
         foreign=foreign,
         command=command,
         sentence=sentence,
+        stop=_read_stop(context, row, read, current, shown),
+        overlay=overlay,
     )
 
 
 def _facility_at(
     context: _Context,
     root: Path,
-    ledgers: Mapping[str, Path] | None,
-    unknown: list[tuple[str, str, object]],
     *,
     older_because: str | None = None,
+    overlay: str | None = None,
 ) -> RowLocation:
-    """The facility row of the tree at ``root``; its stamp's unknown keys join ``unknown``."""
+    """The facility row of the tree at ``root``; its stamp's unknown keys join the context's."""
     from osprey_facility.format_stamp import (
         FORMAT_STAMP_NAME,
         current_facility_format,
@@ -358,34 +481,48 @@ def _facility_at(
 
     read = read_facility_stamp(root)
     shown = _shown(root / FORMAT_STAMP_NAME, context.repository)
-    unknown.extend((shown, str(key), value) for key, value in read.unknown_rows.items())
-    current = current_facility_format(ledger_directory("facility", ledgers))
+    context.note_unknown(shown, read)
+    current = current_facility_format(context.ledger("facility"))
     return _read_row(
-        context, "facility", root, read, current, shown, ledgers, older_because=older_because
+        context,
+        "facility",
+        root,
+        read,
+        current,
+        shown,
+        older_because=older_because,
+        overlay=overlay,
     )
 
 
-def _facility_row(
-    context: _Context, ledgers: Mapping[str, Path] | None, unknown: list[tuple[str, str, object]]
-) -> RowLocation:
+def _facility_row(context: _Context) -> RowLocation:
     from osprey import repo_layout
     from osprey.cli.machine_missing import machine_missing_remedy
-    from osprey.repo_retired import ProfileRootsUnread, profile_facility_roots
+    from osprey.repo_roots import ProfileRootsUnread, profile_facility_roots
     from osprey_facility.format_stamp import FORMAT_STAMP_NAME, current_facility_format
     from osprey_facility.roots import holds_machine_facts
 
     repository = context.repository
-    current = current_facility_format(ledger_directory("facility", ledgers))
+    current = current_facility_format(context.ledger("facility"))
     roots = profile_facility_roots(repository)
     if isinstance(roots, ProfileRootsUnread):
         profile = repo_layout.entry("profile.yml").path
-        return RowLocation(
-            "facility", None, None, current, RowState.UNREADABLE, profile, sentence=roots.sentence
+        stop = RowStop(
+            RowState.UNREADABLE,
+            f"where the facility tree lies cannot be read from {profile}",
+            roots.sentence,
         )
+        return RowLocation("facility", None, None, current, RowState.UNREADABLE, profile, stop=stop)
     if roots.mounted:
         machine = roots.machine
-        if not (machine / _IDENTITY).is_file():
+        if not os.path.isfile(machine / _IDENTITY):
             named = os.path.relpath(machine, repository)
+            stop = RowStop(
+                RowState.TREE_MISSING,
+                f"`machine:` names {named}, which holds no {_IDENTITY}, "
+                "so there is no facility tree to read",
+                machine_missing_remedy(named, machine),
+            )
             return RowLocation(
                 "facility",
                 machine,
@@ -393,52 +530,61 @@ def _facility_row(
                 current,
                 RowState.TREE_MISSING,
                 _shown(machine / FORMAT_STAMP_NAME, repository),
-                sentence=machine_missing_remedy(named, machine),
+                stop=stop,
             )
-        return _facility_at(context, machine, ledgers, unknown)
+        return _facility_at(context, machine)
     if holds_machine_facts(roots.content):
-        return _facility_at(context, roots.content, ledgers, unknown)
+        return _facility_at(context, roots.content)
     facility = repo_layout.entry("facility")
-    for former in facility.moved_from:
-        earlier = repository.joinpath(*former.split("/"))
-        if holds_machine_facts(earlier):
-            return _facility_at(
-                context,
-                earlier,
-                ledgers,
-                unknown,
-                older_because=(
-                    f", and the facility tree is still at {former}/, where an earlier "
-                    f"release kept it, not at {facility.path}/"
-                ),
-            )
+    former = repo_layout.FORMER_FACILITY_DIR
+    earlier = repository.joinpath(*former.split("/"))
+    if holds_machine_facts(earlier):
+        return _facility_at(
+            context,
+            earlier,
+            older_because=(
+                f", and the facility tree is still at {former}/, where an earlier "
+                f"release kept it, not at {facility.path}/"
+            ),
+        )
     return RowLocation("facility", None, None, current, RowState.NO_TREE, None)
+
+
+def _overlay_rows(context: _Context, own: RowLocation) -> list[RowLocation]:
+    """One facility row per tree an overlay names and no row before it, ``own`` first, does."""
+    from osprey.repo_roots import overlay_facility_roots
+    from osprey_facility.roots import holds_machine_facts
+
+    rows: list[RowLocation] = []
+    seen = {own.root.resolve()} if own.root is not None else set()
+    for overlay, roots in overlay_facility_roots(context.repository).items():
+        tree = roots.machine.resolve()
+        try:
+            holds = os.path.isfile(tree / _IDENTITY) if roots.mounted else holds_machine_facts(tree)
+        except OSError:  # a tree this user cannot look into is none this host can judge
+            holds = False
+        if tree in seen or not holds:
+            continue
+        seen.add(tree)
+        rows.append(_facility_at(context, tree, overlay=overlay))
+    return rows
 
 
 def _locate(
     start: Path, repo_root: Path | None, ledgers: Mapping[str, Path] | None, *, trip: bool
 ) -> RowLocations:
-    from osprey.upgrade.stamp import (
-        DEPLOYMENT_STAMP,
-        current_deployment_format,
-        read_deployment_stamp,
-    )
-
     if repo_root is None:
         repository, deployment = _discover(start)
     else:
         repository = repo_root.resolve()
         deployment = (repository / PROFILE_FILENAME).is_file()
-    context = _Context(repository, start, trip=trip)
-    unknown: list[tuple[str, str, object]] = []
+    context = _Context(repository, start, ledgers, trip=trip)
     if not deployment:
-        row = _facility_at(context, repository, ledgers, unknown)
-        return RowLocations(repository, False, [row], unknown)
+        return RowLocations(repository, False, [_facility_at(context, repository)], context.unknown)
     read = read_deployment_stamp(repository)
-    current = current_deployment_format(ledger_directory("deployment", ledgers))
-    unknown.extend((DEPLOYMENT_STAMP, str(key), value) for key, value in read.unknown_rows.items())
-    rows = [
-        _read_row(context, "deployment", repository, read, current, DEPLOYMENT_STAMP, ledgers),
-        _facility_row(context, ledgers, unknown),
-    ]
-    return RowLocations(repository, True, rows, unknown)
+    current = current_deployment_format(context.ledger("deployment"))
+    context.note_unknown(DEPLOYMENT_STAMP, read)
+    row = _read_row(context, "deployment", repository, read, current, DEPLOYMENT_STAMP)
+    facility = _facility_row(context)
+    overlays = _overlay_rows(context, facility)
+    return RowLocations(repository, True, [row, facility, *overlays], context.unknown)

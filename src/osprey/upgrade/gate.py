@@ -4,19 +4,22 @@
 given, as ``osprey upgrade --check`` does, and stops a command before it reads
 the profile when the repository is not one this release can read as it stands:
 
-- a stamp newer than this release reads, or holding a row it does not know,
-  names the package to install newer and the stamp file;
-- an unreadable stamp names its reason;
+- a row the locator stopped (a stamp newer than this release reads, holding a
+  row it does not know, or unreadable; a ledger that does not load) prints its
+  :class:`~osprey.upgrade.locate.RowStop` as ``--check`` and ``osprey
+  upgrade`` print it: the message on the row's line, the remedy after ``→``;
 - a ledger entry above a row's stamp that still has work and whose verdict is
   ``block`` names each such entry and its kind, and the command that does the
   work: ``cd <root> && osprey upgrade`` for a row of this repository, the
   machine repository's own command (or the sentence saying why there is none)
   for a facility tree that lies outside it.
 
-Every stop of one repository is one refusal. ``warn`` verdicts and notices
-above a stamp print as warnings and let the command go on. A row with no
-stamp to read (no facility tree, a missing mount, a profile naming no readable
-roots) is left to the profile loader, which reports it in its own words.
+The tree of every overlay in ``profiles/`` is judged, whichever overlay the
+host builds. Every stop of one repository is one refusal. ``warn`` verdicts
+and notices above a stamp print as warnings and let the command go on. A row
+with no stamp to read (no facility tree, a missing mount, a profile naming no
+readable roots) is left to the profile loader, which reports it in its own
+words.
 
 The module imports nothing from the build.
 """
@@ -76,36 +79,15 @@ def refuse_pending_upgrade(repo_root: Path) -> None:
     release = running_release()
     stops: list[str] = []
     for location in locations.rows:
-        read = location.read
-        if read is None or location.root is None:
+        if location.read is None or location.root is None:
             continue
-        package = stamp.PACKAGE_OF_ROW[location.row]
-        entries, errors = load_ledger(stamp.ledger_directory(location.row), location.row)
-        if errors:
-            stops.append(f"  {location.row}: reinstall {package}: " + "; ".join(errors))
-            continue
-        if read.error is not None:
-            stops.append(f"  {location.row}: the stamp at {location.shown} cannot be read")
-            stops.append(f"    - {read.error}")
-            continue
-        if stamp.evaluate(read, location.current) is RowState.NEWER:
-            stops.append(
-                f"  {location.row}: the stamp at {location.shown} says format {read.number}, "
-                f"newer than format {location.current}, which this release reads"
-            )
-            stops.append(f"  → install a newer {package}")
-            continue
-        unknown = [name for file, name, _ in locations.unknown if file == location.shown]
-        if unknown:
-            stops.extend(
-                f"  {location.row}: the stamp at {location.shown} holds a `{name}` row "
-                "this release does not know"
-                for name in unknown
-            )
-            stops.append(f"  → install a newer {package}")
+        if location.stop is not None:
+            stops.append(f"  {location.label}: {location.stop.message}")
+            stops.append(f"  → {location.stop.remedy}")
             continue
         if location.state is not RowState.OLDER:
             continue
+        entries, _errors = load_ledger(stamp.ledger_directory(location.row), location.row)
         judged = pending(location, entries, release)
         blocked = [item for item in judged if item.verdict == "block"]
         for item in judged:
@@ -113,18 +95,18 @@ def refuse_pending_upgrade(repo_root: Path) -> None:
             named = f"{entry.format:03d}-{entry.slug} ({entry.kind})"
             if item.verdict == "warn":
                 output.warn(
-                    f"{location.row}: {named} has work left; releases from "
+                    f"{location.label}: {named} has work left; releases from "
                     f"{entry.refuse_from} refuse to build until it is done",
                     "\n".join([*item.left, f"→ {_remedy(location, locations.repository)}"]),
                 )
             elif item.verdict == "notice":
-                output.warn(f"{location.row}: {named}", entry.note)
+                output.warn(f"{location.label}: {named}", entry.note)
         if not blocked:
             continue
         where = (
-            f"{location.row} at {location.root} (outside this repository)"
+            f"{location.label} at {location.root} (outside this repository)"
             if location.foreign
-            else location.row
+            else location.label
         )
         for item in blocked:
             entry = item.entry

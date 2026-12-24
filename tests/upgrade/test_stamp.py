@@ -10,6 +10,7 @@ directories, and :func:`evaluate` over every state a file's own row can be in.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -115,6 +116,19 @@ def test_the_writer_defaults_current_to_the_shipped_entries(tmp_path: Path) -> N
     assert read_deployment_stamp(tmp_path).number == current_deployment_format()
     with pytest.raises(StampWriteError):
         write_deployment_stamp(tmp_path, current_deployment_format() + 1)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root writes into a read-only directory")
+def test_an_osprey_directory_that_cannot_be_created_is_refused_with_its_sentence(
+    tmp_path: Path,
+) -> None:
+    tmp_path.chmod(0o555)
+    try:
+        with pytest.raises(StampWriteError, match=r"\.osprey: the directory cannot be created"):
+            write_deployment_stamp(tmp_path, 2, current=3)
+        assert not (tmp_path / DEPLOYMENT_STAMP).parent.exists()
+    finally:
+        tmp_path.chmod(0o755)
 
 
 def test_a_release_build_records_exactly_its_release(

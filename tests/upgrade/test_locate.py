@@ -15,9 +15,11 @@ import pytest
 
 from osprey.cli.repo_resolver import HELD_SOURCE_ZONE_DIRNAME, RepoNotFoundError
 from osprey.upgrade import locate
-from osprey.upgrade.locate import RowLocations, locate_rows
-from osprey.upgrade.stamp import RowState
+from osprey.upgrade.locate import RowLocations, RowStop, locate_rows
+from osprey.upgrade.stamp import DEPLOYMENT_STAMP, RowState
+from osprey_facility.format_stamp import FORMAT_STAMP_NAME
 from tests.fixtures.machine_repository import git_init, make_machine_repository
+from tests.upgrade.stamp_files import write_deployment_stamp_text, write_facility_stamp_text
 
 # --- helpers -----------------------------------------------------------------------------
 
@@ -210,7 +212,171 @@ def test_a_mount_that_does_not_exist_is_tree_missing_never_foreign(tmp_path: Pat
     assert row.state is RowState.TREE_MISSING
     assert row.foreign is False
     assert row.command is None
+    assert row.stop is not None and row.stop.state is RowState.TREE_MISSING
+    assert row.stop.message == (
+        "`machine:` names ../nowhere, which holds no identity.yaml, "
+        "so there is no facility tree to read"
+    )
+    assert row.stop.remedy
+
+
+def _overlay(deployment: Path, name: str, machine: str) -> None:
+    (deployment / "profiles").mkdir(exist_ok=True)
+    (deployment / "profiles" / f"{name}.yml").write_text(f"machine: {machine}\n", encoding="utf-8")
+
+
+def test_a_machine_only_an_overlay_names_has_its_own_row(tmp_path: Path) -> None:
+    deployment = _stamped_deployment(tmp_path / "deploy")
+    _machine(deployment / "machine")
+    _overlay(deployment, "lab", "machine")
+    _overlay(deployment, "second", "./machine")
+    locations = locate_rows(deployment)
+    assert [(row.label, row.shown, row.foreign) for row in locations.rows] == [
+        ("deployment", DEPLOYMENT_STAMP, False),
+        ("facility", f"facility/{FORMAT_STAMP_NAME}", False),
+        ("facility of profiles/lab.yml", f"machine/{FORMAT_STAMP_NAME}", False),
+    ]
+    assert _facility(locations).overlay is None
+
+
+def test_an_overlays_machine_in_another_repository_is_foreign(tmp_path: Path) -> None:
+    deployment = _stamped_deployment(tmp_path / "deploy")
+    machine = _machine(deployment / "machine")
+    git_init(machine)
+    _overlay(deployment, "lab", "machine")
+    [row] = [row for row in locate_rows(deployment).rows if row.overlay]
+    assert row.foreign and row.command == f"cd {machine.resolve()} && osprey upgrade"
+
+
+@pytest.mark.parametrize("machine", ["../only-on-the-lab-host", "facility"])
+def test_an_overlay_naming_no_other_tree_here_adds_no_row(tmp_path: Path, machine: str) -> None:
+    deployment = _stamped_deployment(tmp_path / "deploy")
+    _overlay(deployment, "lab", machine)
+    assert [row.row for row in locate_rows(deployment).rows] == ["deployment", "facility"]
+
+
+def test_a_machine_stated_in_a_base_has_its_row(tmp_path: Path) -> None:
+    deployment = _stamped_deployment(tmp_path / "deploy")
+    _machine(deployment / "site")
+    _machine(deployment / "lab")
+    (deployment / "site.yml").write_text("machine: site\n", encoding="utf-8")
+    (deployment / "lab.yml").write_text("machine: lab\n", encoding="utf-8")
+    (deployment / "profile.yml").write_text("extends: site.yml\n", encoding="utf-8")
+    _overlay(deployment, "lab", "lab")
+    (deployment / "profiles" / "lab.yml").write_text("extends: lab.yml\n", encoding="utf-8")
+    assert [(row.label, row.shown) for row in locate_rows(deployment).rows[1:]] == [
+        ("facility", f"site/{FORMAT_STAMP_NAME}"),
+        ("facility of profiles/lab.yml", f"lab/{FORMAT_STAMP_NAME}"),
+    ]
+
+
+@pytest.mark.parametrize("machine", ["lab", ""])
+def test_an_overlay_tree_this_user_cannot_look_into_adds_no_row(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, machine: str
+) -> None:
+    """``Path.is_file`` raises on such a tree before Python 3.14."""
+    deployment = _stamped_deployment(tmp_path / "deploy")
+    _machine(deployment / "machine")
+    (deployment / "profile.yml").write_text("machine: machine\n", encoding="utf-8")
+    (deployment / "lab").mkdir()
+    (deployment / "facility" / "closed.yaml").write_text("a: 1\n", encoding="utf-8")
+    _overlay(deployment, "lab", machine)
+    real = Path.is_file
+
+    def is_file(path: Path, **kwargs: bool) -> bool:
+        if path.name == "closed.yaml" or path.parent.name == "lab":
+            raise PermissionError(13, "Permission denied", str(path))
+        return real(path, **kwargs)
+
+    monkeypatch.setattr(Path, "is_file", is_file)
+    assert [row.label for row in locate_rows(deployment).rows] == ["deployment", "facility"]
+
+
+def test_an_overlay_tree_git_cannot_answer_for_stops_only_itself(tmp_path: Path) -> None:
+    deployment = _stamped_deployment(tmp_path / "deploy")
+    git_init(deployment)
+    machine = _machine(deployment / "machines" / "lab")
+    (machine / ".git").write_text("gitdir: ../../.git/modules/lab\n", encoding="utf-8")
+    _overlay(deployment, "lab", "machines/lab")
+    _deployment_row, facility, row = locate_rows(deployment).rows
+    assert not facility.foreign
+    assert row.foreign and row.command is None and row.stop is None
     assert row.sentence is not None
+    assert row.sentence.startswith(f"profiles/lab.yml names {machine.resolve()}, and git cannot")
+    assert "not a git repository" in row.sentence
+    (deployment / "profile.yml").write_text("machine: machines/lab\n", encoding="utf-8")
+    assert "holds a .git entry" in _refused(deployment, deployment)
+
+
+# --- stops -------------------------------------------------------------------------------
+
+
+def _stamped_deployment(root: Path) -> Path:
+    deployment = _deployment(root)
+    _machine(deployment / "facility")
+    return deployment
+
+
+def test_a_readable_current_row_carries_no_stop(tmp_path: Path) -> None:
+    deployment = _stamped_deployment(tmp_path / "deploy")
+    locations = locate_rows(deployment)
+    assert [row.stop for row in locations.rows] == [None, None]
+
+
+def test_an_unreadable_stamp_stops_with_its_file_and_reason(tmp_path: Path) -> None:
+    deployment = _stamped_deployment(tmp_path / "deploy")
+    write_deployment_stamp_text(deployment, "deployment: [1\n")
+    stop = locate_rows(deployment).row("deployment").stop
+    assert stop is not None and stop.state is RowState.UNREADABLE
+    assert stop.message == f"the stamp at {DEPLOYMENT_STAMP} cannot be read"
+    assert str(deployment.resolve() / DEPLOYMENT_STAMP) in stop.remedy
+
+
+def test_a_newer_stamp_stops_naming_the_package(tmp_path: Path) -> None:
+    deployment = _stamped_deployment(tmp_path / "deploy")
+    write_facility_stamp_text(deployment / "facility", "facility: 99\n")
+    row = _facility(locate_rows(deployment))
+    assert row.stop == RowStop(
+        RowState.NEWER,
+        f"the stamp at facility/{FORMAT_STAMP_NAME} says format 99, newer than format "
+        f"{row.current}, which this release reads",
+        "install a newer osprey-facility",
+    )
+
+
+def test_unknown_keys_stop_their_row_once_naming_every_key(tmp_path: Path) -> None:
+    deployment = _stamped_deployment(tmp_path / "deploy")
+    write_deployment_stamp_text(deployment, "deployment: 1\nfuture: 1\n")
+    one = locate_rows(deployment).row("deployment").stop
+    assert one == RowStop(
+        RowState.UNKNOWN_ROW,
+        f"the stamp at {DEPLOYMENT_STAMP} holds a `future` row this release does not know",
+        "install a newer osprey-framework",
+    )
+    write_deployment_stamp_text(deployment, "deployment: 1\nfuture: 1\nlater: 2\n")
+    two = locate_rows(deployment).row("deployment").stop
+    assert two is not None and two.state is RowState.UNKNOWN_ROW
+    assert two.message == (
+        f"the stamp at {DEPLOYMENT_STAMP} holds `future`, `later` rows this release does not know"
+    )
+    assert _facility(locate_rows(deployment)).stop is None
+
+
+def test_an_unloadable_ledger_stops_before_the_stamp_is_judged(tmp_path: Path) -> None:
+    deployment = _stamped_deployment(tmp_path / "deploy")
+    write_deployment_stamp_text(deployment, "deployment: [1\n")
+    ledger = tmp_path / "ledger"
+    ledger.mkdir()
+    (ledger / "stray.txt").write_text("not an entry\n")
+    stop = locate_rows(deployment, ledgers={"deployment": ledger}).row("deployment").stop
+    assert stop is not None and stop.state is RowState.UNREADABLE
+    assert stop.message == "the osprey-framework installed ships ledger entries that do not load"
+    assert stop.remedy.startswith("reinstall osprey-framework: ")
+
+
+def test_the_one_line_sentence_joins_message_and_remedy() -> None:
+    stop = RowStop(RowState.NEWER, "the stamp is ahead", "install a newer osprey-facility")
+    assert stop.sentence == "the stamp is ahead; install a newer osprey-facility"
 
 
 # --- the round trip ----------------------------------------------------------------------
@@ -282,6 +448,21 @@ def test_a_half_moved_zone_with_its_identity_in_place_is_held_aside(tmp_path: Pa
     _machine(top / "facility")
     with pytest.raises(RepoNotFoundError) as refused:
         locate_rows(top / "facility")
+    assert refused.value.held_aside == top.resolve()
+
+
+def test_a_held_aside_zone_the_resolver_does_not_name_still_carries_held_aside(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import osprey.cli.repo_resolver as repo_resolver
+
+    top = tmp_path / "deploy"
+    git_init(top)
+    (top / HELD_SOURCE_ZONE_DIRNAME).mkdir()
+    monkeypatch.setattr(repo_resolver, "find_repo_root", lambda directory: directory)
+    with pytest.raises(RepoNotFoundError) as refused:
+        locate_rows(top)
+    assert "held aside" in str(refused.value)
     assert refused.value.held_aside == top.resolve()
 
 

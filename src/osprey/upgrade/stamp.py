@@ -21,6 +21,7 @@ This module imports nothing from the build.
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
@@ -45,10 +46,12 @@ __all__ = [
     "PACKAGE_OF_ROW",
     "ReleaseRecorded",
     "RowState",
+    "UNSTAMPED_FORMAT",
     "current_deployment_format",
     "evaluate",
     "ledger_directory",
     "read_deployment_stamp",
+    "row_format",
     "write_deployment_stamp",
 ]
 
@@ -65,6 +68,10 @@ Each entry folder is named ``<format:03d>-<slug>``. The directory may be
 absent, which means the framework ships no entry and the deployment format
 is 1.
 """
+
+
+UNSTAMPED_FORMAT: Final = 1
+"""The format of a row whose stamp file is absent, or holds no such row."""
 
 
 class RowState(StrEnum):
@@ -116,17 +123,22 @@ def read_deployment_stamp(repo_root: Path) -> StampRead:
     return read_stamp_file(repo_root / DEPLOYMENT_STAMP, _ROW)
 
 
+def row_format(read: StampRead) -> int:
+    """The format a stamp that can be read gives its own row, :data:`UNSTAMPED_FORMAT` when none."""
+    return UNSTAMPED_FORMAT if read.number is None else read.number
+
+
 def evaluate(read: StampRead, current: int) -> RowState:
     """Place the file's own row against ``current``, the installed release's number.
 
-    An unreadable file is :attr:`RowState.UNREADABLE`. An absent file, or a
-    file without its own row, is at format 1. Keys of other rows never change
+    An unreadable file is :attr:`RowState.UNREADABLE`; any other is at its
+    :func:`row_format`. Keys of other rows never change
     the result; this function returns only ``current``, ``older``, ``newer``
     or ``unreadable``.
     """
     if read.error is not None:
         return RowState.UNREADABLE
-    number = 1 if read.number is None else read.number
+    number = row_format(read)
     if number < current:
         return RowState.OLDER
     if number > current:
@@ -167,9 +179,10 @@ def write_deployment_stamp(
 
     ``current`` defaults to :func:`current_deployment_format`. The ``.osprey``
     directory is created when missing and removed again when the write is
-    refused; every refusal is the
-    :class:`~osprey_facility.format_stamp.StampWriteError` of
-    :func:`~osprey_facility.format_stamp.write_stamp_file`.
+    refused. Every refusal is a
+    :class:`~osprey_facility.format_stamp.StampWriteError`: the one of
+    :func:`~osprey_facility.format_stamp.write_stamp_file`, or the sentence
+    saying the ``.osprey`` directory cannot be created.
 
     ``release`` is the OSPREY release to record. By default it is resolved from
     the running build: a released build records exactly its own release, newer
@@ -195,7 +208,13 @@ def write_deployment_stamp(
                 f"OSPREY {get_running_version()} is not a released build, so it records no release"
             )
     created = not path.parent.exists()
-    path.parent.mkdir(exist_ok=True)
+    try:
+        path.parent.mkdir(exist_ok=True)
+    except OSError as exc:
+        raise StampWriteError(
+            f"{path.parent}: the directory cannot be created ({exc.strerror or exc}); "
+            f"make {repo_root} writable"
+        ) from exc
     try:
         write_stamp_file(
             path,
@@ -206,7 +225,8 @@ def write_deployment_stamp(
         )
     except StampWriteError:
         if created:
-            path.parent.rmdir()
+            with contextlib.suppress(OSError):
+                path.parent.rmdir()
         raise
     return ReleaseRecorded(
         before=before,
