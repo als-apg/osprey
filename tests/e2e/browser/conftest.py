@@ -280,12 +280,6 @@ class Operator:
         self.canopy = frame
         return frame
 
-    def close_screens(self) -> None:
-        """Close the operator window: no CANOPY page is open afterwards."""
-        if self.page is not None:
-            self.page.close()
-        self.page = self.canopy = None
-
     def page_record(self, screen_id: str, timeout_s: float = 60.0) -> dict[str, Any]:
         """The record the operator's page mounts for *screen_id*, once it is drawn."""
         assert self.canopy is not None, "no SCREENS panel is open"
@@ -496,15 +490,12 @@ class _Agent(ScriptedModel):
     def __init__(self):
         super().__init__([[ScriptedCall("unused")]])
         self.conversation = []
-        self.naming = 0
 
     def note_unexpected(self, method, path):
         # The hub names each chat session in one OpenAI-protocol completion on
         # the same provider (osprey.services.session_naming). That is no agent
         # turn; refused, the session keeps its first-prompt title.
         if method == "POST" and path.split("?")[0].endswith("/chat/completions"):
-            with self._lock:
-                self.naming += 1
             return
         super().note_unexpected(method, path)
 
@@ -557,7 +548,6 @@ _agent.stop()
 print(json.dumps({
     "conversation": _strip(_agent.conversation),
     "credentials_ok": all(r.credential == SCRIPTED_AUTH_TOKEN for r in _agent.requests),
-    "requests": len(_agent.requests),
     "unexpected": _agent.unexpected,
 }))
 '''
@@ -589,12 +579,10 @@ class AgentRun:
     """What the scripted model saw of one turn, read once the turn is over."""
 
     calls: list[ToolCall] = field(default_factory=list)
-    requests: int = 0
 
     def load(self, report: dict[str, Any]) -> None:
         assert report["unexpected"] == [], f"requests the scripted model refused: {report}"
         assert report["credentials_ok"], "a scripted request presented another credential"
-        self.requests = report["requests"]
         uses: list[dict[str, Any]] = []
         results: dict[str, Any] = {}
         for message in report["conversation"]:

@@ -22,14 +22,13 @@ from osprey.profiles.sidecar_panels import CANOPY_PANEL_ID
 from osprey.services.ariel_search.screen_record import digest, parse_record, write_record_list
 from tests.interfaces.ariel._attachments import ATT_ID, attachment_entry
 from tests.interfaces.ariel._routes_app import routes_app
-from tests.services.ariel_search.test_screen_record import _bytes
+from tests.services.ariel_search.test_screen_record import _bytes, _widget
+from tests.services.ariel_search.test_screen_record import _record as record_document
 
 from ._proxy_fakes import _lower, panel_app
+from .test_screen_log_route import CONFIG, LOGBOOK, VIEWER, _upstream
 
-VIEWER = "http://127.0.0.1:9999"
-LOGBOOK = "http://127.0.0.1:9998"
 ROUTE = "/panel/canopy/record-restore"
-CONFIG = "/panel/canopy/config.json"
 ENTRY = "2026-12-21-a"
 TARGET = {"label": "Virtual accelerator", "binding": "va@3"}
 
@@ -58,31 +57,8 @@ def _channel(name: str, **changes: Any) -> dict[str, Any]:
 
 def _record(*channels: dict[str, Any], **changes: Any) -> dict[str, Any]:
     """A record with one widget per channel."""
-    return {
-        "format": "canopy-screen-record",
-        "version": 1,
-        "origin": "window",
-        "status": "drawn",
-        "valueSource": "live",
-        "target": TARGET,
-        "screen": _screen(),
-        "openedAt": "2026-12-21T16:00:00.000Z",
-        "capturedAt": "2026-12-21T16:05:12.345Z",
-        "view": {"tabs": {}},
-        "widgets": [
-            {
-                "key": f"#w{i}",
-                "nodeId": f"w{i}",
-                "type": "input",
-                "parent": None,
-                "channels": [channel],
-            }
-            for i, channel in enumerate(channels)
-        ],
-        "writes": [],
-        "truncated": None,
-        **changes,
-    }
+    widgets = [_widget(f"w{i}", channel) for i, channel in enumerate(channels)]
+    return record_document(**{"target": TARGET, "screen": _screen(), "widgets": widgets} | changes)
 
 
 def _screen(category: str = "library") -> dict[str, Any]:
@@ -119,25 +95,11 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         entries[entry] = attachment_entry([], metadata={"screen_records": digests})
         files[ATT_ID] = {"filename": "screen-records.json", "data": write_record_list(parsed)}
 
-    async def request(*, method, url, headers, content, follow_redirects=True):  # noqa: ARG001
-        if not url.startswith(LOGBOOK):
-            return httpx.Response(200, json={"apiUrl": "api"})
-        if isinstance(upstream.reply, Exception):
-            raise upstream.reply
-        if upstream.reply is not None:
-            return upstream.reply
-        transport = httpx.ASGITransport(app=logbook, raise_app_exceptions=False)
-        async with httpx.AsyncClient(transport=transport) as direct:
-            return await direct.request(method, url, headers=headers, content=content)
-
-    upstream = AsyncMock(side_effect=request)
-    upstream.reply = None
     for app, test_client in panel_app(workspace, []):
         setattr(app.state, _PANEL_STATE_MAP[CANOPY_PANEL_ID], VIEWER)
         setattr(app.state, _PANEL_STATE_MAP["ariel"], LOGBOOK)
-        app.state.proxy_client.request = upstream
         test_client.state = app.state
-        test_client.upstream = upstream
+        test_client.upstream = _upstream(app, logbook)
         test_client.log = log
         _serve(monkeypatch, "va")
         yield test_client
