@@ -184,7 +184,11 @@ jobs:
     - name: Summarise lane diagnostics
       if: always()
       # `python3`, not `uv run`: it still reports when the install failed.
-      run: python3 scripts/ci/diag_summary.py ci-diag >> "$GITHUB_STEP_SUMMARY" || true
+      # The shard's coverage report rides with the diagnostics, so the shards' union can be read
+      # from one run's artifacts.
+      run: |
+        python3 scripts/ci/diag_summary.py ci-diag >> "$GITHUB_STEP_SUMMARY" || true
+        if [ -f coverage.xml ]; then cp coverage.xml ci-diag/coverage.xml; fi
 
     - name: Upload lane diagnostics
       if: always()
