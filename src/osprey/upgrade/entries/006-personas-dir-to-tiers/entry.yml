@@ -1,0 +1,13 @@
+row: deployment
+format: 6
+kind: automatic
+refuse_from: "2026.12"
+files: ["personas/*", "tiers/*"]
+note: >-
+  Login files live in `tiers/`; the directory `personas/` is retired. The step
+  moves every `personas/<name>.yml` to `tiers/<name>.yml`, its text unchanged.
+  It leaves a login file whose name `tiers/` already holds, a file that is not
+  a login file, and a directory that is a link or a separate git repository;
+  the next entry lists each of these for you. A path to `personas/` in your own
+  scripts or pipeline is not rewritten. The step carries part of the breaking
+  change "a profile that still uses a retired spelling is refused".

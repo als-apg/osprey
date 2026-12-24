@@ -1,0 +1,3 @@
+# Reads only.
+config:
+  control_system.writes: never   # no writes from this login
