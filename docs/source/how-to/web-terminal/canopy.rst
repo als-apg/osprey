@@ -470,22 +470,30 @@ screen in it has two buttons:
   Press **Restore setpoints** in that bar to open the write dialog. Nothing is
   written before you confirm it.
 
-The dialog lists each channel's present value beside the recorded one. Clear
-the checkbox of every channel you do not want to write. Only controls that set
-a value are offered, such as entry fields and sliders, and only those on the
-screen as it is now. Push buttons are left out. A recorded value that the screen
-cannot write now is listed as *not restorable* with the reason, for example a
-value outside the control's range. A setpoint without one usable recorded value,
-such as a channel that was disconnected when the screen was logged, is not
-listed.
+The dialog lists each channel's present value beside the recorded one. For a
+control that sets one bit, it shows the bit and the whole number that would be
+sent now, not the recorded number. Clear the checkbox of every channel you do
+not want to write. Only controls that set a value are offered, such as entry
+fields and sliders, and only those on the screen as it is now. Push buttons are
+left out. A recorded value that the screen cannot write now is listed as *not
+restorable* with the reason, for example a value outside the control's range. A
+setpoint without one usable recorded value, such as a channel that was
+disconnected when the screen was logged, is not listed. If the record was cut,
+the dialog says that setpoints may be missing.
+
+A control with a write password asks for it before the dialog opens. Without
+the password it is listed as *not restorable*.
 
 Every write is checked like any write from a screen. The writes are sent one
 after another and stop at the first one that is refused or that the machine does
-not read back as sent. Those already sent are not undone.
+not read back as sent. They also stop when the control target changes, or when a
+control would now send something else than the dialog showed. Those already sent
+are not undone.
 
-If the screen was recorded on another control target, the entry says so and
-offers only **Reopen screen**. A screen from a personal store, or one that is no
-longer in the library, has neither button.
+If the screen was recorded on another control target, or its values were not
+live, the entry says so and offers only **Reopen screen**. A screen from a
+personal store, or one that is no longer in the library, has neither button. A
+user without the CANOPY panel sees neither button on any entry.
 
 .. _canopy-queue-plan:
 
