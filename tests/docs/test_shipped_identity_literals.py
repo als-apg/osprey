@@ -156,8 +156,6 @@ DENIED: tuple[Denied, ...] = (
         ),
         sample="  epics_gateway: cagw-alsdmz.example-site.org:5064",
         roots=REPO_ROOTS,
-        # A case that asserts the literal's absence has to spell it.
-        allow=frozenset({"tests/mcp_server/test_phoebus_plt_generator.py"}),
     ),
     Denied(
         name="maintainers' gateway host",
@@ -547,7 +545,6 @@ def test_an_entry_on_the_repo_roots_reaches_them() -> None:
     scanned = {str(path.relative_to(_REPO_ROOT)) for path in _sources(_REPO_ROOT, REPO_ROOTS)}
     for required in (
         "tests/services/bluesky_bridge/test_live_rows.py",
-        "tests/mcp_server/test_phoebus_plt_generator.py",
         "scripts/qmd_probe/export_corpus.py",
         "tests/vitest.setup.mjs",
     ):

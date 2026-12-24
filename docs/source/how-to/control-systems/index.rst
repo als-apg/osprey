@@ -45,14 +45,6 @@ real hardware for production.
       Rehearse a piece of work on the simulator, then run the same work on the
       live machine without rebuilding the project or restarting anything.
 
-   .. grid-item-card:: Connect the Agent to Phoebus Displays
-      :link: phoebus-bridge
-      :link-type: doc
-      :shadow: md
-
-      Let the agent open, read and drive live Phoebus displays through the
-      agent bridge.
-
    .. grid-item-card:: Review the Agent's Code
       :link: code-review
       :link-type: doc
@@ -68,5 +60,4 @@ real hardware for production.
    use-connectors-standalone
    use-virtual-accelerator
    switch-control-target
-   phoebus-bridge
    code-review

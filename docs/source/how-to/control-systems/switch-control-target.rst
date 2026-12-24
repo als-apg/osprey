@@ -323,8 +323,8 @@ as for any switch:
 - A read-only run is refused the start, like any switch. Whether a run is
   read-only is decided when it starts, not by the build, so ``osprey build``
   cannot warn you about it.
-- Home is still the default target, and ``osprey health``, Phoebus and the
-  first plan lane stay pinned to it.
+- Home is still the default target, and ``osprey health`` and the first plan
+  lane stay pinned to it.
 
 .. _switch-login-targets:
 
@@ -357,7 +357,7 @@ The login is then never on any other target:
   without a list. With no control target, channel reads and writes are refused
   as ``no_control_target``, and the message names the start's own refusal.
   Scripts and notebooks raise ``NoControlTargetError`` with the same words.
-  Phoebus, health and the plan lanes refuse in the same words. The chip reads
+  Health and the plan lanes refuse in the same words. The chip reads
   *No control target*, and the agent's control-context block reads
   ``target: none`` with the start's line and a ``targets:`` line under it.
 - The same holds wherever a login reaches a machine without a channel call:
@@ -366,9 +366,9 @@ The login is then never on any other target:
   The channel directory and application backends learn this from the login's
   record, so in the moment between the login starting and its record first
   being written they still answer for the default.
-- Phoebus and health read only the default target, whatever target the login
-  is on. If your list leaves the default out, they refuse as
-  ``no_control_target`` even while the login is on one of its own targets.
+- Health reads only the default target, whatever target the login is on. If
+  your list leaves the default out, it refuses as ``no_control_target`` even
+  while the login is on one of its own targets.
 - A read-only run is refused the start, like any switch. So in a read-only run,
   a login whose list leaves the default out never gets a control target.
 - While the login has no control target, its start is asked again every 30
@@ -708,15 +708,10 @@ must not quietly land on another.
   the same way and says to re-run the cell, because a kernel re-reads the
   target before every cell (:doc:`../web-terminal/notebooks`).
 
-Finally, two surfaces stay deliberately pinned to the deployment's default target while
-a login is on another target. They say so rather than following along:
-
-- Driving a Phoebus widget is refused.
-- ``osprey health`` keeps reporting against the default target, with an added line
-  naming the targets.
-
-Both talk to the deployment's own configured stack, which a target switch does not
-move.
+Finally, ``osprey health`` stays deliberately pinned to the deployment's default target
+while a login is on another target. It says so rather than following along: it keeps
+reporting against the default target, with an added line naming the targets. It talks
+to the deployment's own configured stack, which a target switch does not move.
 
 Failures name the target they happened on
 =========================================

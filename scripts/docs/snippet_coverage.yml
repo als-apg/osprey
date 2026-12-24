@@ -407,12 +407,6 @@ tested:
     contains: "jlab-archiver-client>=4.0.1"
     what: the version floor equals the connector's _REQUIRED_CLIENT
   - test: tests/docs/test_howto_quoted_facts.py
-    pages: [how-to/control-systems/phoebus-bridge.rst]
-    languages: [bash]
-    kind: pins
-    contains: "curl http://127.0.0.1:7979/displays"
-    what: the curl line equals the bridge tool's hint
-  - test: tests/docs/test_howto_quoted_facts.py
     pages: [how-to/agent-interfaces/cli-agent.rst]
     languages: [json]
     kind: pins
