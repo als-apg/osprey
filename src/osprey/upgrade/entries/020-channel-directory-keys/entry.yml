@@ -1,0 +1,17 @@
+row: deployment
+format: 20
+kind: automatic
+refuse_from: "2026.12"
+files: ["profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
+note: >-
+  The channel directory's keys under `config:` have control-system-neutral
+  names. The step renames the section `pv_directory` to `channel_directory`,
+  its `display.ioc_health_suffixes` to `display.server_health_suffixes`, and
+  the switch `claude_code.servers.pv-directory` to
+  `claude_code.servers.channel-directory`, in `profile.yml`, every `extends`
+  base in this repository, every login file and every variant. The values stay
+  as they are. Where one file states a key under both names, the step changes
+  neither and entry 029 lists the place. The server's tools were renamed too
+  (`pv_record` is `channel_record`, `ioc_record` is `server_record`): search
+  your own prompts, skills and permission rules for the old names. The entry
+  carries the change "`osprey upgrade` renames the channel directory's keys".

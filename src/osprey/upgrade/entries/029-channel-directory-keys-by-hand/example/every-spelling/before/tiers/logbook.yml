@@ -1,0 +1,6 @@
+name: Logbook
+config:
+  claude_code:
+    servers:
+      pv-directory.enabled: false
+      channel-directory.enabled: false

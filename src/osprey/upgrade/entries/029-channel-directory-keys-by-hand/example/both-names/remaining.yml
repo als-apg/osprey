@@ -1,0 +1,2 @@
+- '`profile.yml`: `config: pv_directory` is retired; state it as `channel_directory`, and delete the old key'
+- '`profile.yml`: `config: pv_directory: display: ioc_health_suffixes` is retired; state it as `channel_directory.display.server_health_suffixes`, and delete the old key'

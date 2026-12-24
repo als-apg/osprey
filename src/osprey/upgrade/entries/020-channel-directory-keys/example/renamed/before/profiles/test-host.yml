@@ -1,0 +1,7 @@
+name: Test host
+extends: ../profile.yml
+exclude:
+  config:
+    pv_directory.display.hidden_properties: [owner]
+config:
+  pv_directory: null

@@ -1,0 +1,4 @@
+name: Logbook
+config:
+  # Channel records and alarms are the `channel-finder` login's.
+  claude_code.servers.channel-directory.enabled: false

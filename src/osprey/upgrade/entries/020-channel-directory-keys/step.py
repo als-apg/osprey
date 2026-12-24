@@ -1,0 +1,173 @@
+"""Rename the channel directory's EPICS-worded ``config:`` keys, in every spelling.
+
+Only the key text changes, and the old names in the comment directly above a
+renamed key; every other byte stays. A key one file states under both names is
+left alone there, and so is a file that is a link or lies outside this
+repository.
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Iterator
+from pathlib import Path
+
+import yaml
+
+_OLD_SECTION, _NEW_SECTION = "pv_directory", "channel_directory"
+_OLD_SUFFIXES, _NEW_SUFFIXES = "ioc_health_suffixes", "server_health_suffixes"
+_OLD_SERVER, _NEW_SERVER = "pv-directory", "channel-directory"
+_SERVERS = ("claude_code", "servers")
+_RENAMES = (
+    (_OLD_SECTION, _NEW_SECTION),
+    (_OLD_SUFFIXES, _NEW_SUFFIXES),
+    (_OLD_SERVER, _NEW_SERVER),
+)
+
+_LAYER_DIRS = ("tiers", "profiles")
+_YAML_SUFFIXES = (".yml", ".yaml")
+
+
+def plan(root: Path) -> dict[str, bytes | None]:
+    root = Path(os.path.normpath(root))
+    changes: dict[str, bytes | None] = {}
+    for path in _profile_files(root):
+        if not _is_own_file(path, root):
+            continue
+        try:
+            text = path.read_bytes().decode("utf-8")
+            document = yaml.compose(text, Loader=yaml.SafeLoader)
+        except (yaml.YAMLError, UnicodeDecodeError):
+            continue
+        renamed = _renamed(text, document)
+        if renamed != text:
+            changes[path.relative_to(root).as_posix()] = renamed.encode("utf-8")
+    return changes
+
+
+def _renamed(text: str, document: yaml.Node | None) -> str:
+    """*text* with every key it states under one old name only under the new one."""
+    keys: dict[int, yaml.Node] = {}
+    spelled: dict[int, str] = {}
+    for block in _config_blocks(document):
+        for key, old, new in _due(block):
+            start, end = key.start_mark.index, key.end_mark.index
+            keys[start] = key
+            spelled[start] = spelled.get(start, text[start:end]).replace(old, new, 1)
+    # From the end, so the offsets before each edit still hold.
+    for start in sorted(keys, reverse=True):
+        head, tail = text[:start], text[keys[start].end_mark.index :]
+        text = _comment_renamed(head) + spelled[start] + tail
+    return text
+
+
+def _due(block: yaml.MappingNode) -> Iterator[tuple[yaml.Node, str, str]]:
+    """Each key node to respell, with the segment it changes."""
+    clash = bool(_spellings(block, (_OLD_SECTION,)) and _spellings(block, (_NEW_SECTION,)))
+    pairs: list[tuple[tuple[str, ...], str]] = [((*_SERVERS, _OLD_SERVER), _NEW_SERVER)]
+    pairs.append(((_NEW_SECTION, "display", _OLD_SUFFIXES), _NEW_SUFFIXES))
+    if not clash:
+        pairs.append(((_OLD_SECTION, "display", _OLD_SUFFIXES), _NEW_SUFFIXES))
+        pairs.append(((_OLD_SECTION,), _NEW_SECTION))
+    for old, new in pairs:
+        if not _spellings(block, (*old[:-1], new)):
+            yield from ((key, old[-1], new) for key in _spellings(block, old))
+
+
+def _spellings(
+    node: yaml.MappingNode, target: tuple[str, ...], path: tuple[str, ...] = ()
+) -> list[yaml.Node]:
+    """The key nodes below *node* that spell the last segment of *target*, dotted or nested."""
+    found: list[yaml.Node] = []
+    for key, value in node.value:
+        if not isinstance(key, yaml.ScalarNode):
+            continue
+        full = (*path, *key.value.split("."))
+        if full[: len(target)] == target:
+            found.append(key)
+        elif (
+            full == target[: len(full)]
+            and isinstance(value, yaml.MappingNode)
+            # An alias stands before its key; the anchored text is not this key's.
+            and value.start_mark.index > key.start_mark.index
+        ):
+            found.extend(_spellings(value, target, full))
+    return found
+
+
+def _config_blocks(document: yaml.Node | None) -> list[yaml.MappingNode]:
+    """The document's ``config:`` and ``exclude: config:`` blocks, both keyed by config key."""
+    blocks = [_child(document, "config"), _child(_child(document, "exclude"), "config")]
+    return [block for block in blocks if isinstance(block, yaml.MappingNode)]
+
+
+def _child(node: yaml.Node | None, name: str) -> yaml.Node | None:
+    if not isinstance(node, yaml.MappingNode):
+        return None
+    return next((value for key, value in node.value if key.value == name), None)
+
+
+def _comment_renamed(head: str) -> str:
+    """*head*, which ends at a key, with the old names in the comment above that key renamed."""
+    lines = head.splitlines(keepends=True)
+    index = len(lines) - 1
+    if index < 1 or lines[index].strip():
+        return head
+    while index > 0 and lines[index - 1].lstrip().startswith("#"):
+        index -= 1
+        for old, new in _RENAMES:
+            lines[index] = lines[index].replace(old, new)
+    return "".join(lines)
+
+
+def _profile_files(root: Path) -> list[Path]:
+    """``profile.yml``, its ``extends`` chain, and every login and variant file with its own."""
+    found: list[Path] = []
+    pending = [root / "profile.yml"]
+    for dirname in _LAYER_DIRS:
+        layer_dir = root / dirname
+        if layer_dir.is_dir():
+            pending.extend(
+                path
+                for path in sorted(layer_dir.iterdir())
+                if path.suffix in _YAML_SUFFIXES and not path.name.startswith(".")
+            )
+    while pending:
+        path = pending.pop(0)
+        if path in found or not path.is_file():
+            continue
+        found.append(path)
+        base = _extends(path)
+        if base is not None:
+            pending.extend(Path(os.path.normpath(at / base)) for at in _anchors(path, root))
+    return found
+
+
+def _anchors(path: Path, root: Path) -> list[Path]:
+    """The directories an ``extends`` of *path* is looked up from.
+
+    A build lays a variant over ``profile.yml`` before it follows ``extends``, so
+    a variant names its base from the root.
+    """
+    return [path.parent, root] if path.parent == root / "profiles" else [path.parent]
+
+
+def _extends(path: Path) -> str | None:
+    try:
+        document = yaml.safe_load(path.read_bytes().decode("utf-8"))
+    except (yaml.YAMLError, UnicodeDecodeError):
+        return None
+    base = document.get("extends") if isinstance(document, dict) else None
+    return base if isinstance(base, str) else None
+
+
+def _is_own_file(path: Path, root: Path) -> bool:
+    """Whether *path* is a real file of this repository: no link, and no nested repository."""
+    if not path.is_relative_to(root) or path.is_symlink():
+        return False
+    parents = path.relative_to(root).parents
+    return not any(
+        (root / parent).is_symlink() or os.path.lexists(root / parent / ".git")
+        for parent in parents
+        if parent != Path(".")
+    )

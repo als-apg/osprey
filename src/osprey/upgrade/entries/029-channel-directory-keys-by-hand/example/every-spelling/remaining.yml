@@ -1,0 +1,4 @@
+- '`profile.yml`: `config: pv_directory.type` is retired; state it as `channel_directory.type`, and delete the old key'
+- '`profile.yml`: `config: channel_directory: display.ioc_health_suffixes` is retired; state it as `channel_directory.display.server_health_suffixes`, and delete the old key'
+- '`profile.yml`: `exclude: config: pv_directory.display.hidden_properties` is retired; state it as `channel_directory.display.hidden_properties`, and delete the old key'
+- '`tiers/logbook.yml`: `config: claude_code: servers: pv-directory.enabled` is retired; state it as `claude_code.servers.channel-directory.enabled`, and delete the old key'
