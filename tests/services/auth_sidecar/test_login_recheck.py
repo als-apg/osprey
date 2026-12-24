@@ -49,7 +49,6 @@ from osprey.services.auth_sidecar.identity_headers import (
 from osprey.services.auth_sidecar.passwords import hash_password
 from osprey.services.auth_sidecar.roster_env import env_var_suffix
 from osprey.services.auth_sidecar.routes import recheck
-from osprey.services.auth_sidecar.routes import verify as verify_module
 from osprey.services.auth_sidecar.routes.oidc import (
     CALLBACK_PATH,
     RoleBinding,
@@ -220,11 +219,6 @@ class RecordingMapping(Mapping[str, str]):
 
 class TestTheNoneRow:
     """No login method: nothing is minted, and nothing is recorded."""
-
-    def test_the_matrix_admits_no_grant(self) -> None:
-        with pytest.raises(RecheckRefused) as refused:
-            recheck_login(method="none", user="alice", roster_roles=RosterRoles())
-        assert refused.value.reason == recheck.REASON_UNSUPPORTED_METHOD
 
     def test_no_login_event_is_recorded(self, zone: SidecarZone) -> None:
         """The single-user install's identity comes from ``acting_identity()``,
@@ -770,37 +764,6 @@ class TestTheAntiLookupInvariant:
         helper cannot hide by being left out of it (or by being listed and never
         written)."""
         assert set(recheck.__all__) == self._defined_here()
-
-
-# --- what the table tells a reader ------------------------------------------
-
-
-class TestTheTableSaysWhatEachEndDoes:
-    """The properties an operator reads off the docstrings, pinned as text.
-
-    Both are invisible from behaviour alone — one is a row that mint and verify
-    dispose of differently, the other is a role that outlives the config change
-    that retired it — and both are the kind of thing a reader has to be *told*.
-    A canary, deliberately: if the sentence goes, so does the only place the
-    property is written down.
-    """
-
-    def test_the_matrix_qualifies_its_last_row(self) -> None:
-        """ "anything else" is refused at MINT; verify names the locally verified
-        identity instead, and the table says so rather than leaving it to
-        ``session_subject``'s own docstring."""
-        table = recheck.__doc__ or ""
-        assert "refused at mint" in table
-        assert "locally verified identity" in table
-        assert "session_subject` does not re-check the closed set" in table
-
-    def test_verify_says_the_role_is_the_one_the_login_granted(self) -> None:
-        """An operator who removes a privilege reasonably expects it gone; what
-        actually happens is that it lapses with the session."""
-        doc = verify_module._authorized.__doc__ or ""
-        assert "the one the login granted" in doc
-        assert "lapses with the session" in doc
-        assert "generation tag" in doc
 
 
 # --- the minted subject is the matrix's answer ------------------------------

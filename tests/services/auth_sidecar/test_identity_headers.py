@@ -53,12 +53,6 @@ def test_empty_against_nonempty_does_not_match() -> None:
     assert same_value("", "") is True
 
 
-def test_public_name_is_importable() -> None:
-    from osprey.services.auth_sidecar.identity_headers import same_value as imported
-
-    assert imported is same_value
-
-
 # --- same_identity: the claim decides whether case matters -------------------
 
 

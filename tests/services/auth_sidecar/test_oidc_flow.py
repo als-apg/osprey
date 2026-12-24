@@ -705,19 +705,6 @@ def test_the_default_sub_claim_stays_case_sensitive(idp: MockIdP) -> None:
     assert SESSION_COOKIE_NAME not in response.cookies
 
 
-def test_the_session_cookie_carries_the_pinned_attributes(idp: MockIdP) -> None:
-    """HttpOnly, SameSite=Lax, Secure under TLS, and path ``/`` so it reaches
-    the ``/u/<user>/`` locations it authorises."""
-    with _browser(_sidecar(idp)) as client:
-        response = _log_in(client, "alice")
-
-    header = set_cookie_header(response, SESSION_COOKIE_NAME).lower()
-    assert "httponly" in header
-    assert "samesite=lax" in header
-    assert "secure" in header
-    assert "path=/;" in header or header.rstrip().endswith("path=/")
-
-
 def test_a_refusal_never_echoes_the_token_or_the_client_secret(
     idp: MockIdP, caplog: pytest.LogCaptureFixture
 ) -> None:

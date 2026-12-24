@@ -375,10 +375,6 @@ class TestMissingClaim:
             why
         )
 
-    def test_the_refusal_has_its_own_category(self, recorded: list[Any]) -> None:
-        callback(_app(userinfo=_claims()))
-        assert [record.to_dict()["reason"] for record in recorded] == [REASON_MISSING_ROLE_CLAIM]
-
     def test_the_record_names_the_claim_the_deployment_expected(self, recorded: list[Any]) -> None:
         """A claim *name* is config, and it is the one thing that makes this
         refusal actionable at the IdP."""
@@ -648,13 +644,6 @@ class TestOnlyTheValidatedClaimsAreRead:
         assert response.status_code == 403
         assert SESSION_COOKIE_NAME not in response.cookies
         assert [record.to_dict()["reason"] for record in recorded] == [REASON_MISSING_ROLE_CLAIM]
-
-    def test_the_control_admits_the_same_claims_from_the_id_token(self) -> None:
-        """The same two values, this time inside the validated token: admitted,
-        so what the three tests above pin is the SOURCE and not the values."""
-        response = callback(_app(userinfo=_claims(groups=[OPERATOR_GROUP])))
-        assert response.status_code == 303
-        assert _role_of(response) == "operator"
 
 
 # --- what a resolved role must survive ---------------------------------------

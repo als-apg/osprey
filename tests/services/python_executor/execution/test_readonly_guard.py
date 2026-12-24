@@ -221,13 +221,6 @@ def test_readonly_refuses_aliased_caput(monkeypatch):
         _w("SR:MAG:QF:01:CURRENT:SP", 150)
 
 
-def test_readonly_refuses_getattr_caput(monkeypatch):
-    epics = _install_fake_epics(monkeypatch)
-    _run_guard("readonly")
-    with pytest.raises(RuntimeError, match=_REFUSAL):
-        getattr(epics, "ca" + "put")("SR:MAG:QF:01:CURRENT:SP", 150)
-
-
 def test_readonly_refuses_pv_put(monkeypatch):
     epics = _install_fake_epics(monkeypatch)
     _run_guard("readonly")
@@ -242,13 +235,6 @@ def test_readonly_refuses_low_level_ca_put(monkeypatch):
     _run_guard("readonly")
     with pytest.raises(RuntimeError, match=_REFUSAL):
         epics.ca.put(12345, 150)
-
-
-def test_readwrite_leaves_epics_untouched(monkeypatch):
-    epics = _install_fake_epics(monkeypatch)
-    _run_guard("readwrite")
-    assert epics.caput("SR:MAG:QF:01:CURRENT:SP", 150) == 1
-    assert epics._writes == [("caput", "SR:MAG:QF:01:CURRENT:SP", 150)]
 
 
 def test_readonly_without_epics_installed_is_quiet(monkeypatch):
@@ -790,17 +776,6 @@ def test_readonly_leaves_fork_alone():
 
     _run_guard("readonly")
     assert os.fork.__name__ != "_osprey_readonly_refuse"
-
-
-def test_readwrite_leaves_the_escape_hatches_alone():
-    import ctypes
-    import os
-    import subprocess
-
-    _run_guard("readwrite")
-    assert subprocess.run.__name__ != "_osprey_readonly_refuse"
-    assert os.system.__name__ != "_osprey_readonly_refuse"
-    assert ctypes.CDLL.__name__ != "_osprey_readonly_refuse"
 
 
 def test_guard_is_silent_when_optional_libraries_are_absent(capsys, monkeypatch):

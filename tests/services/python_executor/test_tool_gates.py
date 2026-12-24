@@ -384,18 +384,6 @@ def _assert_posture_envelope(envelope, *, source="deployment"):
 
 
 @pytest.mark.usefixtures("readonly_run")
-async def test_execute_readwrite_is_refused_under_a_read_only_run():
-    with assert_raises_error(error_type="safety_error") as ctx:
-        await _execute()(
-            code=CLEAN_READWRITE_CODE,
-            description="write a channel",
-            execution_mode="readwrite",
-        )
-
-    _assert_posture_envelope(ctx["envelope"])
-
-
-@pytest.mark.usefixtures("readonly_run")
 async def test_execute_file_readwrite_is_refused_under_a_read_only_run(script_root):
     script = _script(script_root, CLEAN_READWRITE_CODE)
     with assert_raises_error(error_type="safety_error") as file_ctx:

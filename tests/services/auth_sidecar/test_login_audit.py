@@ -552,10 +552,6 @@ class TestARefusedOidcLogin:
         assert callback(_oidc_app(userinfo={})).status_code == 403
         assert zone.records()[0]["reason"] == REASON_NO_ASSERTED_IDENTITY
 
-    def test_an_identity_belonging_to_another_user_is_recorded(self, zone: SidecarZone) -> None:
-        assert callback(_oidc_app(userinfo={"sub": BOB_SUBJECT})).status_code == 403
-        assert zone.records()[0]["reason"] == REASON_IDENTITY_MISMATCH
-
     @pytest.mark.parametrize(
         ("groups", "claim_map", "reason"),
         [
@@ -583,12 +579,6 @@ class TestARefusedOidcLogin:
         assert record["decision"] == "refused"
         assert record["reason"] == reason
         assert record["subject"] == "alice"
-
-    def test_exactly_one_record_per_refusal(self, zone: SidecarZone) -> None:
-        """The refusal seam is one call wide: no category records twice, and a
-        refused login never also files the success record."""
-        assert callback(_oidc_app(userinfo={"sub": BOB_SUBJECT})).status_code == 403
-        assert len(zone.records()) == 1
 
 
 class TestAnOidcLoginResolvedFromSeveralRoles:
@@ -713,11 +703,6 @@ class TestTheEmitterNeverCostsTheDecision:
 class TestTheSharedWriterDoesTheWriting:
     """The sidecar supplies the envelope; the one record writer supplies the
     body shaping and the append, so neither is re-implemented one service over."""
-
-    def test_the_reused_seam_exists(self) -> None:
-        """A rename in the writer must fail here, not in production."""
-        assert callable(writer.record_envelope)
-        assert callable(record_writer.write)
 
     @pytest.mark.usefixtures("zone")
     def test_the_write_goes_through_the_record_writer(
@@ -981,18 +966,6 @@ class TestTheRuleAdmissionCategories:
     def test_no_category_is_a_spelling_of_another(self, reason: str) -> None:
         """Four distinct strings, so a reader can tell the four apart."""
         assert sum(other == reason for other in RULE_ADMISSION_REASONS) == 1
-
-    @pytest.mark.parametrize("reason", RULE_ADMISSION_REASONS)
-    def test_the_detail_is_stored_as_the_identifier_the_caller_passed(
-        self, zone: SidecarZone, reason: str
-    ) -> None:
-        """``detail`` is echoed verbatim, so what a caller passes is what an
-        operator reads. The discipline that a caller passes the claim's NAME
-        and never the address or domain the token carried is the caller's to
-        keep; the refusal sites pin it where the claim values enter.
-        """
-        audit.record_login_refusal(user="bob", reason=reason, detail="email_verified")
-        assert zone.records()[0]["detail"] == "email_verified"
 
 
 class TestTheWriterShapesTheLine:

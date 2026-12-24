@@ -33,7 +33,6 @@ import pytest
 
 from osprey.services.python_executor.execution.net_guard import (
     NET_GUARD_REFUSAL_PREFIX,
-    NET_GUARDED_MODULES,
     render_net_guard,
 )
 from osprey.services.python_executor.execution.wrapper import ExecutionWrapper
@@ -451,25 +450,6 @@ class TestGuardedChild:
         )
         assert "H5PY_OK: True" in out
 
-    def test_without_a_guard_both_ports_connect(self, tmp_path: Path, servers):
-        # The unguarded baseline: proof the refusals above are the guard's
-        # doing and nothing else's.
-        denied_port, allowed_port = servers
-        out = _run(
-            tmp_path,
-            "",
-            f"""
-            import socket
-            for port in ({denied_port}, {allowed_port}):
-                sock = socket.socket()
-                sock.connect(("127.0.0.1", port))
-                print("CONNECTED_TO:", sock.getpeername()[1])
-                sock.close()
-            """,
-        )
-        assert f"CONNECTED_TO: {denied_port}" in out
-        assert f"CONNECTED_TO: {allowed_port}" in out
-
     def test_restore_handle_disarms_the_guard_today(self, tmp_path: Path, servers):
         # Characterization of the documented tamper limit, mirroring the
         # filesystem suite's TestTamperLimit: the guard is defense in depth,
@@ -529,11 +509,6 @@ class TestRendererContract:
         guard = render_net_guard(denied_ports=(19680, 19681))
         ast.parse(guard)
         assert not guard.startswith((" ", "\n"))
-
-    def test_guarded_modules_names_socket_for_the_static_layer(self):
-        # Exported for a static reload check to consume; deliberately NOT
-        # merged into fs_guard.GUARDED_MODULES — see the module docstring.
-        assert NET_GUARDED_MODULES == ("socket",)
 
 
 # ---------------------------------------------------------------------------

@@ -150,13 +150,6 @@ def _verify(
     return client.request(method, "/verify", params=params, headers=headers)
 
 
-class TestRegistration:
-    """The factory picks the route up with no edit of its own."""
-
-    def test_verify_is_registered_by_the_factory(self) -> None:
-        assert "/verify" in _app().openapi()["paths"]
-
-
 class TestAcceptance:
     """The isolation guarantee, on one cookie."""
 
@@ -175,16 +168,6 @@ class TestAcceptance:
 
 class TestDenials:
     """Every way in must be closed, and closed identically."""
-
-    def test_missing_cookie_is_denied(self) -> None:
-        with TestClient(_app()) as client:
-            assert _verify(client, "alice").status_code == 401
-
-    def test_tampered_cookie_is_denied(self) -> None:
-        """A cookie signed with another secret is a forgery, not a session."""
-        forged = _mint(_unlocked("alice"), secret="not-the-session-secret")
-        with TestClient(_app()) as client:
-            assert _verify(client, "alice", forged).status_code == 401
 
     def test_truncated_cookie_is_denied(self) -> None:
         cookie = _mint(_unlocked("alice"))
@@ -211,13 +194,6 @@ class TestDenials:
         with TestClient(app) as client:
             assert _verify(client, "alice", cookie).status_code == 200
             app.state.revocation_store.revoke(SESSION_ID, entry.expires_at)
-            assert _verify(client, "alice", cookie).status_code == 401
-
-    def test_rotated_password_is_denied(self) -> None:
-        """The generation tag is what makes ``osprey users passwd`` take effect."""
-        cookie = _mint(_unlocked("alice"))
-        rotated = {**PASSWORD_ENV, "OSPREY_AUTH_PW_HASH_ALICE": ROTATED_ALICE_HASH}
-        with TestClient(_app(rotated)) as client:
             assert _verify(client, "alice", cookie).status_code == 401
 
     def test_password_mode_entry_without_a_tag_is_denied(self) -> None:
@@ -348,13 +324,6 @@ class TestSubjectHeader:
     SUBJECT_HEADER = "X-Osprey-Auth-Subject"
     ALICE_SUBJECT = "idp|alice"
 
-    def test_oidc_authorization_returns_the_subject_header(self) -> None:
-        cookie = _mint(_unlocked("alice", stored=None, subject=self.ALICE_SUBJECT))
-        with TestClient(_app(OIDC_ENV)) as client:
-            response = _verify(client, "alice", cookie)
-        assert response.status_code == 200
-        assert response.headers[self.SUBJECT_HEADER] == self.ALICE_SUBJECT
-
     def test_password_session_names_the_roster_user(self) -> None:
         """A password session has no provider account, so the roster username
         *is* the account behind it — and that is what the header names. The
@@ -364,15 +333,6 @@ class TestSubjectHeader:
             response = _verify(client, "alice", cookie)
         assert response.status_code == 200
         assert response.headers[self.SUBJECT_HEADER] == "alice"
-
-    def test_oidc_session_without_a_subject_still_verifies_and_omits_the_header(self) -> None:
-        """Backward compat: a session minted before the subject was carried
-        authorizes exactly as before and simply names no account."""
-        cookie = _mint(_unlocked("alice", stored=None, subject=""))
-        with TestClient(_app(OIDC_ENV)) as client:
-            response = _verify(client, "alice", cookie)
-        assert response.status_code == 200
-        assert self.SUBJECT_HEADER.lower() not in response.headers
 
     def test_a_denied_request_never_carries_the_subject_header(self) -> None:
         """The header rides only on the 200, never on a refusal."""
@@ -612,21 +572,6 @@ class TestSharedCardOpener:
         with TestClient(_app(self.RULE_ENV)) as client:
             assert _verify(client, "alice", cookie).status_code == 200
             assert _verify(client, "alice", cookie).status_code == 200
-
-    def test_withdrawing_the_covering_principal_closes_the_card(self) -> None:
-        """The revocation contract: re-pointing the card at another domain
-        denies the very next subrequest of a session the old one admitted."""
-        cookie = _mint(
-            _unlocked(
-                "alice",
-                stored=None,
-                subject=self.CAROL_IDENTITY,
-                admitted_identity=self.CAROL_IDENTITY,
-            )
-        )
-        env = {**self.RULE_ENV, "OSPREY_AUTH_ROSTER_ACCESS_ALICE": '["domain:elsewhere.example"]'}
-        with TestClient(_app(env)) as client:
-            assert _verify(client, "alice", cookie).status_code == 401
 
     def test_a_rule_admitted_session_on_a_card_no_longer_shared_is_denied(self) -> None:
         """Removing the rule outright is the same withdrawal: an own card

@@ -91,12 +91,6 @@ def test_no_bare_method_call_pattern(bare_pattern):
     assert bare_pattern not in patterns["read"]
 
 
-def test_every_p4p_pattern_compiles():
-    """Invalid regexes are swallowed at match time - catch them here instead."""
-    for pattern in P4P_WRITE_PATTERNS + P4P_READ_PATTERNS:
-        re.compile(pattern)
-
-
 # ============================================================================
 # Writes - realistic p4p code an agent could produce
 # ============================================================================

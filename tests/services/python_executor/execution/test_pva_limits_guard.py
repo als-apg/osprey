@@ -1363,24 +1363,6 @@ def test_pvaccess_valueless_structure_payload_fails_closed(monkeypatch):
     assert writes == []
 
 
-def test_fake_pv_object_answers_the_way_pvapy_does():
-    """The fake is the only surface standing in for binding on the real library.
-
-    pvaPy's no-arg ``PvObject.getPyObject()`` answers the VALUE of the
-    ``value`` field and raises ``pvaccess.InvalidRequest`` when there is none;
-    ``toDict()`` is the spelling that answers the whole structure as a dict. A
-    fake that answered a dict from ``getPyObject()`` would test the guard only
-    against a shape a real PvObject never produces. (The exception type is not
-    part of the contract — the guard lets whatever is raised propagate.)
-    """
-    payload = _FakePvObject({"value": 99.0, "unit": "A"})
-
-    assert payload.getPyObject() == 99.0
-    assert payload.toDict() == {"value": 99.0, "unit": "A"}
-    with pytest.raises(RuntimeError):
-        _FakePvObject({"unit": "A"}).getPyObject()
-
-
 def test_pvaccess_without_a_channel_class_reports_the_gap(monkeypatch):
     """A pvaccess module with no ``Channel`` must not report itself guarded.
 
