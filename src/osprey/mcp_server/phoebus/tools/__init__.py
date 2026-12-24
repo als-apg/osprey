@@ -1,1 +1,0 @@
-"""Phoebus MCP tool modules."""

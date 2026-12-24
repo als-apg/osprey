@@ -18,6 +18,86 @@ and folded into the `[Unreleased]` section below when a release is cut:
 
 ## [Unreleased]
 
+## [2026.12.6] - 2026-12-24
+
+### Added
+
+- `osprey_facility.wiring_rewrite.rewrite_wiring` rewrites a facility's wiring, wiring fixes
+  included, from one record per address to one record per quantity. It keeps comments
+  where it can and names each one the new text does not hold.
+- `osprey_facility.scenario_rewrite.rewrite_scenarios` rewrites scenarios that
+  still state `faults`, `stopped_servers`, `start`, `channel_faults` by address or
+  a `still` selection by `model`, and leaves a file whole, with the reason, where
+  the facility does not decide what replaces an entry.
+- `find_retired` reports each authored file and imported layer that still writes a behaviour
+  key under its retired name as a `KeyRename` in `RetiredLayout.key_edits`, and `move_script`
+  renames those keys after the moves.
+- A behaviour may state `frame` on a streamed waveform of two dimensions and an
+  integer `element_type`: `background` (`file`, `alternatives` with
+  `used_while`), `spot`, `noise` and `ceiling`. The build checks the files
+  against the channel's shape and type, the channels a frame names against
+  their value types, and the factors against their ranges.
+- A reading a model wires may state its `noise` as `relative`, in its behaviour or in a
+  scenario. The build checks it against the setpoint's `tolerance` at the start value the
+  engine gives, and refuses it on a wired channel without a numeric start value.
+- `osprey_facility.layers.pyaml.kicks.polynomial_kicks` copies a pyAT lattice with named
+  kicks as dipole polynomials, for every engine whose deck is a pyAT lattice file.
+
+### Changed
+
+- **Breaking change:** `facility.json` is now `osprey.facility.facility/6`, and
+  `osprey_facility.reading` reads `/6` only. Rebuild an older document.
+- **Breaking change:** a wiring record is one quantity of a node (`on`, `inputs`, `reads`,
+  with `also` and `weight` on the channel entry), and its id is `<model>/<node>/<quantity>`.
+  A tree that still states `address`, `also` or `sum` on a wiring record is refused with
+  `RetiredWiringRefused`; `python -m osprey_facility.wiring_rewrite <facility directory>`
+  rewrites it. Several layers may state `inputs` and `reads` of one record; `inputs` that
+  start with different addresses are a `layer-conflict`.
+- **Breaking change:** a channel's simulation is its behaviour, no longer its seed.
+  The file `simulation/seeds.yaml` is `simulation/behaviours.yaml`, and its keys `nominal` and
+  `nominal_file` are `start` and `start_file`, also in `facility.json`. The old path and keys
+  are refused with a message naming the new ones. `Seed` is `Behaviour`,
+  `osprey_facility.seed_files` is `osprey_facility.behaviour_files`, the error kinds
+  `seed-invalid` and `seed-missing` are `behaviour-invalid` and `behaviour-missing`, and
+  `follows.json` marks a pair `behaviour` where it said `seed`.
+- **Breaking change:** a scenario's errors are read from `errors`, by where each
+  sits (`channels`, `devices`, `elements`, `places`), and resolved to their
+  model. A scenario that states `faults`, or an error as a bare value, is refused. Write
+  `errors: {channels: {<address>: {polarity: -1}}}` where you wrote
+  `faults: {<model>: {<address>: {polarity: -1}}}`.
+- **Breaking change:** a scenario's `channel_faults` is keyed by the fault word, each word
+  listing addresses and selections. The form keyed by address, `stopped_servers` and a
+  selection that names a model are refused; list the channels that give no answer under
+  `channel_faults.unreachable`.
+- **Breaking change:** a scenario's `start` and `start_on` are refused. List the scenario in
+  the deployment's `simulation.default_scenarios` instead. The module `osprey_facility.start`
+  is removed.
+- **Breaking change:** the build refuses `linear`, `gate`, `pulse` and `topoff_lifetime` on a
+  channel a model wires, as it does `start` and `topoff`: the model gives the channel its
+  value. Remove the key, or take the channel out of the model's wiring.
+- **Breaking change:** the module `osprey_facility.served` is
+  `osprey_facility.simulated_models`, with `resolve_simulated` and `simulated_scope` (were
+  `resolve_served` and `served_scope`).
+- `osprey-facility` requires `osprey-connectors` 2026.12.5 or newer.
+- The `pyaml` extra now needs `accelerator-middle-layer-apg` 0.4.0.post2, and the `trm` and
+  `crm` kinds name their response-matrix file as `$path(<file>)`, the form that release reads.
+- `osprey facility import pyaml` now imports octupoles, magnets that share a setpoint, and
+  magnets and arrays no measurement names, and no longer reports a magnet whose name differs
+  from its setpoint address.
+- The check for sources at retired paths parses the facility's YAML files with
+  libyaml when it is installed, several times faster on a large facility.
+
+### Fixed
+
+- A magnet group role of a measurement file (`hcor`, `vcor`, `quad`, `sext`) now
+  holds only the setpoints that set a magnet: those the model wires to a lattice
+  element, by `element` or by `slices`. An input a supply sums into its setpoint used to be
+  a member too. A role a registered kind declares is unchanged.
+- The pyaml import now reports each array the generated pyAML view would leave
+  out, cut, rename or reorder, where it used to import the array without a word.
+- `osprey_facility.schema.compat.classify` counts a renamed `$defs` entry, whose `$ref`s
+  follow it, as additive when the definition itself only grows.
+
 ## [2026.12.5] - 2026-12-19
 
 ### Changed

@@ -63,7 +63,6 @@ from osprey.deployment.web_terminals.roster import (
     renders_needing_facility_bundle,
     renders_needing_graphdb_password,
     renders_needing_launch_token_by_lane,
-    renders_needing_phoebus_handles,
     renders_with_open_shell,
     roster_entries,
     settings_json_deny_entries,
@@ -1286,7 +1285,6 @@ def resolve_render_inputs(config: Any, repo_root: Path | str) -> dict[str, Any]:
         "ariel_mirror_renders": renders_needing_ariel_mirror(config, root),
         "ariel_mirror_gid": shared_corpus_group_add(resolve_ariel_mirror_dir(config, root), config),
         # A pure read of each render's rendered config, like the grants above.
-        "phoebus_handle_renders": renders_needing_phoebus_handles(config, root),
         "stop_grace_renders": render_stop_grace(config, root),
         # The roster's operator secrets, read back off the deploy .env (see
         # _terminal_secrets for the None case and why it is not an open door).

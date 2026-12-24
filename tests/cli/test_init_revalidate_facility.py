@@ -267,7 +267,7 @@ _NEW_LAYER = (
 )
 
 
-def test_an_imported_layer_is_renamed_and_a_scenario_reshape_is_left_by_hand(
+def test_an_imported_layer_is_renamed_and_an_undecided_scenario_is_left_by_hand(
     tmp_path: Path,
 ) -> None:
     root = init_project(tmp_path, "hello-world", "plant")
@@ -286,12 +286,12 @@ def test_an_imported_layer_is_renamed_and_a_scenario_reshape_is_left_by_hand(
 
     assert result.exit_code == 0, result.output
     assert (facility / "imported/mml/channels.yaml").read_text(encoding="utf-8") == _NEW_LAYER
-    assert "rewrite each by hand" in result.output
-    assert f"{_FACILITY}/simulation/scenarios/warm.yaml: `faults`" in result.output
+    assert "rewrite it by hand" in result.output
+    assert f"{_FACILITY}/simulation/scenarios/warm.yaml: `faults" in result.output
     assert find_retired(facility).empty
 
 
-def test_a_mounted_machine_gets_the_imported_renames_and_the_reshape_printed(
+def test_a_mounted_machine_gets_the_imported_renames_and_the_rewrite_printed(
     tmp_path: Path,
 ) -> None:
     machine = tmp_path / "machine"
@@ -314,7 +314,7 @@ def test_a_mounted_machine_gets_the_imported_renames_and_the_reshape_printed(
     assert "nothing to rewrite here" in result.output
     output = result.output
     assert "imported/mml/channels.yaml" in output and "perl " in output, output
-    assert f"{(machine / 'simulation/scenarios/warm.yaml').resolve()}: `stopped_servers`" in output
+    assert f"python -m osprey_facility.scenario_rewrite {machine.resolve()}" in output
 
 
 def test_a_current_tree_has_nothing_to_do(tmp_path: Path) -> None:

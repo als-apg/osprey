@@ -3586,7 +3586,7 @@ async def proxy_panel_ws(panel_id: str, path: str, websocket: WebSocket):
 
             async def client_to_upstream():
                 # receive() (not receive_text()) — binary-protocol panels
-                # (e.g. the noVNC/RFB phoebus stream) send bytes frames,
+                # (e.g. a noVNC/RFB stream) send bytes frames,
                 # which receive_text() rejects, killing the relay.
                 nonlocal held
                 try:

@@ -1,1 +1,0 @@
-**Breaking change:** the build refuses `linear`, `gate`, `pulse` and `topoff_lifetime` on a channel a model wires, as it does `start` and `topoff`: the model gives the channel its value. Remove the key, or take the channel out of the model's wiring.

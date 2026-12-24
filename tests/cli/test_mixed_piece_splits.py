@@ -51,9 +51,7 @@ ENTRY_LISTS: dict[str, str] = {
 #: carries more switches than whole-sentence cases can spell out: each is one
 #: generated part naming its settings.
 SWITCHES_PAST_FOUR: dict[str, str] = {
-    "skill-setup-mode-config-reference-servers": (
-        "the server table: one switch per server, and one inside the phoebus row"
-    ),
+    "skill-setup-mode-config-reference-servers": "the server table: one switch per server",
 }
 
 #: Every made-from-settings part that carries prose, named one by one: the

@@ -19,8 +19,8 @@ by hand that the code also holds, and nothing else compares the two:
   back to.
 * **Stated defaults.** Every ``Key / Default`` table row, and every default a
   sentence or a ``What it does`` cell states outside a code block in one of
-  the forms of :data:`_STATED_DEFAULT` ("Default ``7979``", "(default 500)",
-  "``read`` (default)", "``var/agent_data`` by default", "``x`` …, which is
+  the forms of :data:`_STATED_DEFAULT` ("Default ``5000``", "(default 500)",
+  "``public`` (the default)", "``var/agent_data`` by default", "``x`` …, which is
   the default", "on by default", "unset by default" and the like), equals the ``default:`` column of
   ``src/osprey/profiles/config_key_manifest.yml`` for its key. A sentence's key
   is its section's, for a section listed in :data:`_SECTION_KEYS`; else the
@@ -397,8 +397,6 @@ def test_the_tables_and_the_prose_both_reach_the_check() -> None:
     prose_keys = {key for key, _ in _prose_defaults(_page())}
     assert {"web.chat_max_sessions", "web.panels.canopy.vole_bytes_max"} <= table_keys
     assert {
-        "phoebus.port",
-        "phoebus.agent_access",
         "python_executor.execution_timeout_seconds",
         "ariel.entry_text.read_chars",
         "ariel.entry_url_template",
@@ -416,8 +414,8 @@ def test_the_tables_and_the_prose_both_reach_the_check() -> None:
     ("right", "wrong"),
     [
         ("     - ``1800``", "     - ``1700``"),
-        ("Default ``7979``", "Default ``7980``"),
-        ("``read`` (default)", "``read_write`` (default)"),
+        ("Default ``5000``", "Default ``5001``"),
+        ("``public`` (the default)", "``private`` (the default)"),
         ("``var/agent_data`` by default", "``var/data`` by default"),
         ("``nominal`` alone, which is the default", "``still`` alone, which is the default"),
     ],

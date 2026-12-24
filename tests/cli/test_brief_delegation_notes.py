@@ -36,7 +36,6 @@ def _ctx(enabled: dict[str, bool], extra: list[dict] | None = None) -> dict:
         "project_root": "/tmp/test-project",
         "current_python_env": "/usr/bin/python3",
         "agent_data_root": DEFAULT_AGENT_DATA_BASE_DIR,
-        "phoebus_agent_access": "read",
         "facility_name": "Test Facility",
         "facility_permissions": {},
     }
