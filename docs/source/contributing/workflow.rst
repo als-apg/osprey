@@ -196,10 +196,11 @@ one lane; it reads the runs through ``gh``, so sign in to the GitHub CLI first:
    python3 scripts/ci/full_ci_on_main.py last-green scan-agentic-e2e
 
 The unit, lint, docs and package lanes run on every push of a PR, and so do
-three end-to-end lanes: the model-free suite, the deploy lane and the multi-user
-deploy lifecycle under docker. Those cost runner minutes, not tokens, and the
+five end-to-end lanes: the model-free suite, the deploy lane, the multi-user
+deploy lifecycle under docker, the privilege split and the full-chain auth
+lane. Those cost runner minutes, not tokens, and the
 deploy lanes are the per-PR proof that a render builds and starts. Every other
-secret-free e2e lane (bluesky, auth, podman) runs on the same two events as the
+secret-free e2e lane (bluesky, the auth perimeter, podman) runs on the same two events as the
 model-spending lanes.
 
 Path filtering was measured and rejected as the mechanism for the

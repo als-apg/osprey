@@ -1536,7 +1536,7 @@ jobs:
     # Same-repo only even without secrets: house policy for every image build-and-deploy job. No base
     # clause: the trigger admits only main and epic/**,
     # so a safety lane also runs on epic phase PRs, not first after the epic merged.
-    if: >-
+    if: &same-repo-pr-or-secret-revalidation >-
       (github.event_name == 'pull_request'
       && github.event.pull_request.head.repo.full_name == github.repository)
       || (github.event_name == 'workflow_dispatch' && inputs.revalidate_secret_lanes)
@@ -2079,7 +2079,8 @@ jobs:
     runs-on: ubuntu-latest
     # The job `name:` names only the first module: branch protection matches on it.
     timeout-minutes: 120
-    if: *full-ci-pr-or-secret-revalidation
+    # A security boundary: a break must red the pull request, not the next nightly.
+    if: *same-repo-pr-or-secret-revalidation
 
     steps:
     - *checkout-full-history
@@ -2289,7 +2290,8 @@ jobs:
     runs-on: ubuntu-latest
     # Above the single-build auth lanes.
     timeout-minutes: 85
-    if: *full-ci-pr-or-secret-revalidation
+    # A security boundary: a break must red the pull request, not the next nightly.
+    if: *same-repo-pr-or-secret-revalidation
 
     steps:
     - *checkout-full-history

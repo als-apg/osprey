@@ -151,16 +151,16 @@ advisory lane. What differs is the event that starts a lane.
      - ``e2e-no-model``
      - containers, but no secret and no image push
    * - a pull request from a branch of the repository
-     - ``deploy-e2e``, ``multi-user-deploy-lifecycle-e2e`` under docker (only
-       when the pull request's base is ``main``)
+     - ``deploy-e2e``, ``privilege-split-e2e``, ``full-chain-auth-e2e``,
+       ``multi-user-deploy-lifecycle-e2e`` under docker (only when the pull
+       request's base is ``main``)
      - they build and deploy images; house policy keeps that to same-repo
        branches
    * - a pull request labelled ``full-ci``
      - ``agent-record-e2e``, ``stack-e2e``, ``va-live-e2e``,
        ``orm-roundtrip-e2e``, ``teams-slack-bridge-e2e``,
-       ``privilege-split-e2e``, ``dockerfile-e2e``, ``full-chain-auth-e2e``,
-       ``two-shape-boot-e2e``, ``qmd-sidecar-e2e``, ``engine-package-e2e``,
-       ``multi-user-deploy-lifecycle-e2e`` under podman
+       ``dockerfile-e2e``, ``two-shape-boot-e2e``, ``qmd-sidecar-e2e``,
+       ``engine-package-e2e``, ``multi-user-deploy-lifecycle-e2e`` under podman
      - each takes minutes of image builds and deploys, and in a month of pull
        requests almost never failed alone
    * - a pull request labelled ``full-ci``
