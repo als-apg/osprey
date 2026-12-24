@@ -1772,9 +1772,10 @@ jobs:
     # cold: deploy-cache-warmup writes no tag for the engine-lane recipe. The young-pin and release cases
     # reach the lane's own package index by a public wildcard-DNS name (<gateway>.sslip.io), since pip
     # verifies TLS by name; ENGINE_LANE_INDEX_NAME names another resolvable name where that DNS is barred.
+    # `-s` streams the script's output, so the job log times each case.
     - name: Engine package lane
       timeout-minutes: 75
-      run: uv run pytest tests/e2e/test_engine_package_lane.py -v --tb=short
+      run: uv run pytest tests/e2e/test_engine_package_lane.py -v --tb=short -s
 
     # A killed lane step never runs the script's EXIT trap; remove its stack and images by exact name.
     - name: Clean up any stranded engine-lane resources

@@ -79,26 +79,32 @@ def test_the_engine_package_lane_passes(tmp_path: Path) -> None:
     env = dict(os.environ)
     env.setdefault("VENV_PY", sys.executable)
     env["ENGINE_LANE_WORKDIR"] = str(tmp_path / "lane")
-    with host_stack_lock(LOCK):
+    log = tmp_path / "lane.log"
+    # Through tee, so CI running with `-s` shows each case as it finishes; without it pytest
+    # captures the same output and shows it on failure.
+    with (
+        host_stack_lock(LOCK),
+        subprocess.Popen(["tee", str(log)], stdin=subprocess.PIPE) as tee,
+    ):
         done = subprocess.run(
             ["bash", str(SCRIPT)],
             cwd=REPO_ROOT,
             env=env,
-            capture_output=True,
-            text=True,
+            stdout=tee.stdin,
+            stderr=subprocess.STDOUT,
             timeout=TIMEOUT_S,
             check=False,
         )
-    output = f"--- stdout ---\n{done.stdout}\n--- stderr ---\n{done.stderr}"
+    output = log.read_text(encoding="utf-8", errors="replace")
     assert done.returncode == 0, f"the engine-package lane failed (rc={done.returncode})\n{output}"
-    assert "PASS: engine-package lane" in done.stdout, output
+    assert "PASS: engine-package lane" in output, output
     if "pyorbit" in env.get("ENGINE_LANE_CASES", "pyorbit").split():
         # The pyorbit case's proof lines, so a run that skipped them cannot pass.
-        assert "== 10b pyorbit: a corrector write moves a downstream BPM" in done.stdout, output
-        assert "TIMING: gate-A write to " in done.stdout, output
+        assert "== 10b pyorbit: a corrector write moves a downstream BPM" in output, output
+        assert "TIMING: gate-A write to " in output, output
     if "dt4acc" in env.get("ENGINE_LANE_CASES", "dt4acc").split():
         # The dt4acc case's proof lines, so a run that skipped them cannot pass.
-        assert "== 11a dt4acc: built " in done.stdout, output
-        assert "== 11b dt4acc: a corrector write moves every monitor by the response matrix" in (
-            done.stdout
+        assert "== 11a dt4acc: built " in output, output
+        assert (
+            "== 11b dt4acc: a corrector write moves every monitor by the response matrix" in output
         ), output
