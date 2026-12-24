@@ -1018,6 +1018,31 @@ ignore_imports = [
 ]
 
 [[tool.importlinter.contracts]]
+id = "connectors-v2-one-write"
+name = "Only the write broker's two forms can put a value on the machine"
+type = "protected"
+protected_modules = ["osprey_connectors.v2._machine"]
+allowed_importers = [
+    "osprey_connectors.v2.broker",
+    "osprey_connectors.v2.broker_server",
+    "osprey_connectors.v2.local_writer",
+]
+
+[[tool.importlinter.contracts]]
+id = "connectors-v2-servers"
+name = "No client loads the servers of the V2 write path, which need an extra"
+type = "protected"
+protected_modules = [
+    "osprey_connectors.v2._serving",
+    "osprey_connectors.v2.authorization_server",
+    "osprey_connectors.v2.broker_server",
+]
+allowed_importers = [
+    "osprey_connectors.v2.authorization_server",
+    "osprey_connectors.v2.broker_server",
+]
+
+[[tool.importlinter.contracts]]
 id = "connectors-layers"
 name = "The connector package's top-level modules, in layers"
 # Every top-level module of osprey_connectors, highest first: a module may

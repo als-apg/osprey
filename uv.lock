@@ -5482,6 +5482,7 @@ name = "osprey-connectors"
 source = { editable = "packages/osprey-connectors" }
 dependencies = [
     { name = "aioca" },
+    { name = "cryptography" },
     { name = "httpx" },
     { name = "lume-base" },
     { name = "numpy" },
@@ -5500,6 +5501,14 @@ dependencies = [
 alarm-state = [
     { name = "aiokafka" },
 ]
+write-servers = [
+    { name = "authlib" },
+    { name = "httpx" },
+    { name = "itsdangerous" },
+    { name = "jinja2" },
+    { name = "starlette" },
+    { name = "uvicorn" },
+]
 
 [package.dev-dependencies]
 dev = [
@@ -5515,7 +5524,12 @@ dev = [
 requires-dist = [
     { name = "aioca", specifier = ">=2.1" },
     { name = "aiokafka", marker = "extra == 'alarm-state'", specifier = ">=0.12" },
+    { name = "authlib", marker = "extra == 'write-servers'", specifier = ">=1.7.2" },
+    { name = "cryptography", specifier = ">=45" },
     { name = "httpx", specifier = ">=0.28.1" },
+    { name = "httpx", marker = "extra == 'write-servers'", specifier = ">=0.28.1" },
+    { name = "itsdangerous", marker = "extra == 'write-servers'", specifier = ">=2.2.0" },
+    { name = "jinja2", marker = "extra == 'write-servers'", specifier = ">=3.1" },
     { name = "lume-base", specifier = "==0.5.0" },
     { name = "numpy", specifier = ">=2.2.6" },
     { name = "p4p", specifier = ">=4.3" },
@@ -5526,9 +5540,11 @@ requires-dist = [
     { name = "python-dotenv", specifier = ">=1.1.0" },
     { name = "pyyaml", specifier = ">=6.0.2" },
     { name = "rich", specifier = ">=14.0.0" },
+    { name = "starlette", marker = "extra == 'write-servers'", specifier = ">=1.3" },
     { name = "typing-extensions", specifier = ">=4.4.0" },
+    { name = "uvicorn", marker = "extra == 'write-servers'", specifier = ">=0.52.1" },
 ]
-provides-extras = ["alarm-state"]
+provides-extras = ["alarm-state", "write-servers"]
 
 [package.metadata.requires-dev]
 dev = [
