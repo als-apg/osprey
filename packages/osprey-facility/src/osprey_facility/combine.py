@@ -11,12 +11,16 @@ state one key differently conflict.
 
 Then the fixes apply as a set — ``set`` and ``add`` first, then ``drop`` — and
 the conflict check runs over what is left: two present unequal values on a
-field no ``set`` names stop the build (``layer-conflict``). Three set slots are
+field no ``set`` names stop the build (``layer-conflict``). Some list slots are
 joined instead (``UNIONED``): a group carries every member any source states
 (``members-disagree`` warns when the sources differ), and a place or device
 carries every ``scheme_names`` entry any source states, where one
 ``(name, scheme)`` key two sources give different contents still stops the
-build. Last, the schema
+build. A wiring record carries every channel any source states under
+``inputs`` and under ``reads``: a layer adds a read or a further input to a
+record another layer states, and nothing warns. One address two sources state
+differently stops the build, and so do two sources whose ``inputs`` start with
+different addresses, since a record's first input is its setpoint. Last, the schema
 defaults are filled and recorded in each record's provenance: a channel that
 states no description but names a signal is given one composed from its
 owner, its signal and its unit, recorded as a default; a setpoint that
@@ -225,7 +229,8 @@ class CombineResult:
             that removed it (a channel's or model's wiring records name the
             channel's or model's fix).
         warnings: One ``members-disagree`` per group whose sources state
-            different members, sorted by group id.
+            different members, sorted by group id. A wiring record whose
+            sources state different channels warns nothing.
     """
 
     document: dict[str, Any]
@@ -247,7 +252,10 @@ def combine(sources: Sources) -> CombineResult:
         fixes.yaml entry of the wrong shape, and ``value-invalid`` for a kind's
         settings transform that fails or patches a setting already stated. A
         group's ``members`` are the union of what its sources state; sources
-        that differ warn ``members-disagree`` unless a fix names the field.
+        that differ warn ``members-disagree`` unless a fix names the field. A
+        wiring record's ``inputs`` and ``reads`` are joined too, and only a
+        channel or a setpoint its sources state differently is a
+        ``layer-conflict``.
     """
     return _Combiner(sources).run()
 
@@ -869,7 +877,9 @@ class _Combiner:
                     self._keys_differ(record, name, values)
                     continue
                 if _unioned(record.kind, name, values):
-                    if name in KEYED_SETS:
+                    if record.kind == "wiring":
+                        self._channels_differ(record, name, values)
+                    elif name in KEYED_SETS:
                         self._keys_disagree(record, name, values)
                     else:
                         self._members_disagree(record, values)
@@ -922,6 +932,59 @@ class _Combiner:
                     f"to {FIXES_FILE}",
                     record_kind=record.kind,
                     detail=f"`{name}` states two contents for key {key}: {layers}",
+                )
+            )
+
+    def _channels_differ(self, record: _Record, name: str, values: list[_Value]) -> None:
+        """Stop where the sources of a wiring record contradict each other on its channels.
+
+        A source that states a channel the others do not adds it, which is
+        what a layer is for. One address stated with two contents is a
+        contradiction, and so are two setpoints: the first input of a record
+        is the channel that sets it, and each further one is added to it.
+        """
+        stated: dict[str, list[tuple[_Value, Any]]] = {}
+        for value in values:
+            for entry in value.value:
+                if isinstance(entry, dict):
+                    stated.setdefault(str(entry.get("address")), []).append((value, entry))
+        for address, entries in stated.items():
+            if all(_same(entries[0][1], entry) for _value, entry in entries[1:]):
+                continue
+            shown = "; ".join(
+                f"{value.layer}={_show(entry)}"
+                for value, entry in sorted(entries, key=lambda held: str(held[0].layer))
+            )
+            self.errors.append(
+                FacilityBuildError(
+                    "layer-conflict",
+                    record.id,
+                    record.files(),
+                    f"state the entry of {address} alike in each source, or add a `set` fix "
+                    f"for `{name}` to {FIXES_FILE}",
+                    record_kind=record.kind,
+                    detail=f"`{name}` states {address} differently: {shown}",
+                )
+            )
+        firsts = {
+            str(value.layer): str(value.value[0].get("address"))
+            for value in values
+            if name == INPUTS and value.value and isinstance(value.value[0], dict)
+        }
+        if len(set(firsts.values())) > 1:
+            shown = "; ".join(f"{layer}={address}" for layer, address in sorted(firsts.items()))
+            self.errors.append(
+                FacilityBuildError(
+                    "layer-conflict",
+                    record.id,
+                    record.files(),
+                    "state the record's setpoint first under `inputs` in each source that "
+                    f"states inputs, or add a `set` fix for `inputs` to {FIXES_FILE}",
+                    record_kind=record.kind,
+                    detail=(
+                        f"`inputs` starts with different addresses: {shown}; the first input "
+                        "of a record is its setpoint, and each further one is added to it"
+                    ),
                 )
             )
 

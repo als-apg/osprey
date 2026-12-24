@@ -371,6 +371,17 @@ until they agree or a ``set`` fix names ``members``. A place's or device's
 ``scheme_names`` are joined too, so a layer can add a name to a record another
 layer states; one name in one scheme that two layers state with different
 content is still a ``layer-conflict``.
+A wiring record's ``inputs`` and ``reads`` are joined as well, so a layer can
+add a channel to a record another layer states: the hand-kept
+``simulation/models.yaml`` adds a second read, or a further input after the
+setpoint, to a quantity an imported layer wires, and the build says nothing.
+Two layers that contradict each other still stop the build with
+``layer-conflict``: one address stated with a different ``calibration``,
+``weight`` or ``also``, or ``inputs`` that start with different addresses,
+because the first input of a record is its setpoint. A layer that adds an
+input therefore states the setpoint first and its own channel after it. The
+build does not notice a layer that still wires a channel another layer has
+stopped wiring, as long as the channel record exists.
 A channel's behaviour (``simulation``, which ``simulation/behaviours.yaml`` states too) is joined
 per key: one layer may state ``follows`` and another the behaviour's values, and
 only one key two layers state differently is a ``layer-conflict``.
