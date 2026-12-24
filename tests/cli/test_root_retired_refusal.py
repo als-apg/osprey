@@ -64,8 +64,9 @@ def initialised(tmp_path_factory: pytest.TempPathFactory) -> Path:
 def small(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """A hello-world deployment as `osprey init` writes it.
 
-    For a case of its own tree whose refusal comes before anything of the
-    deployment is read: the demo's tree is met by every command in ``unmigrated``.
+    For a case of its own tree whose refusal comes before the profile is
+    validated or anything is written: the demo's tree is met by every command in
+    ``unmigrated``.
     """
     return init_project(tmp_path_factory.mktemp("retired-root-small"), "hello-world", PROJECT)
 
