@@ -20,6 +20,7 @@ from tests.e2e.tool_errors import (
     argument_validation_error,
     assert_no_tool_errors,
     error_type,
+    harness_input_refusal,
     tool_answer,
     tool_error_count,
     viz_execution_error,
@@ -164,3 +165,34 @@ def test_arguments_refused_by_the_tool_signature_are_exempt_only_on_an_mcp_tool(
         with pytest.raises(AssertionError):
             assert_no_tool_errors(_run(other), exempt=argument_validation_error)
     assert not argument_validation_error(_trace(result=BAD_ARGUMENTS))
+
+
+#: Claude Code's answer to a call that leaves out a required parameter, as a
+#: Sonnet run of the logbook delegation test recorded it on the ``Agent`` tool.
+MISSING_PARAMETER = (
+    "<tool_use_error>InputValidationError: Agent failed due to the following issue:\n"
+    "The required parameter `description` is missing</tool_use_error>"
+)
+
+
+def test_an_input_claude_code_refuses_is_a_tool_answer():
+    """The tool never ran and the agent was told why; other harness errors still fail."""
+    refused = _trace("Agent", result=MISSING_PARAMETER, is_error=True)
+
+    assert harness_input_refusal(refused)
+    assert tool_answer(refused)
+    assert_no_tool_errors(_run(refused, _trace()))
+    assert tool_error_count(_run(refused, _trace())) == 1
+    for other in (
+        _trace(
+            "Agent",
+            result="<tool_use_error>Agent type 'x' not found</tool_use_error>",
+            is_error=True,
+        ),
+        _trace(result="it said " + MISSING_PARAMETER, is_error=True),
+        _trace(result=_envelope("internal_error"), is_error=True),
+    ):
+        assert not harness_input_refusal(other)
+        with pytest.raises(AssertionError):
+            assert_no_tool_errors(_run(other))
+    assert not harness_input_refusal(_trace("Agent", result=MISSING_PARAMETER))

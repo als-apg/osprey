@@ -10,7 +10,9 @@ measured on a working system.
 A tool answer does not: a working tool told the agent that its input is
 refused (``validation_error``) or that what it looked up does not exist
 (``not_found``). Both envelopes come from
-:func:`osprey.mcp_server.errors.make_error`. The call cost the agent a step,
+:func:`osprey.mcp_server.errors.make_error`. Claude Code refusing a call whose
+input does not fit the tool's schema (:func:`harness_input_refusal`) is the
+same answer one layer up. The call cost the agent a step,
 so it stays a tool error in the run's metrics (:func:`tool_error_count`), but
 pass or fail is decided by the test's own result checks.
 
@@ -49,9 +51,26 @@ def error_type(result: str | None) -> str | None:
     return kind if isinstance(kind, str) else None
 
 
+#: How Claude Code answers a call whose input does not fit the tool's schema (a
+#: required parameter left out, a value of the wrong type). The tool never ran.
+_HARNESS_INPUT_REFUSAL = "<tool_use_error>InputValidationError:"
+
+
+def harness_input_refusal(trace: Any) -> bool:
+    """Whether *trace* is Claude Code refusing a call whose input does not fit the tool's schema.
+
+    The check runs before the tool does, for built-in and MCP tools alike, and
+    the agent is told which parameter is wrong. That is the input refused, like
+    ``validation_error``, not a fault of the stack.
+    """
+    return bool(trace.is_error) and (trace.result or "").lstrip().startswith(_HARNESS_INPUT_REFUSAL)
+
+
 def tool_answer(trace: Any) -> bool:
     """Whether *trace* is a working tool's answer rather than a fault of the stack."""
-    return bool(trace.is_error) and error_type(trace.result) in TOOL_ANSWERS
+    return bool(trace.is_error) and (
+        error_type(trace.result) in TOOL_ANSWERS or harness_input_refusal(trace)
+    )
 
 
 def tool_error_count(result: Any) -> int:
