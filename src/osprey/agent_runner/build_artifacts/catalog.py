@@ -3870,7 +3870,7 @@ _SKILL_PIECES: tuple[InstructionPiece, ...] = (
         "setup-mode",
         f"{_SKILL_DIR}/setup-mode/config-reference-servers.md.j2",
         "Each MCP server, what it is for, and whether this login has it.",
-        settings=("enabled_servers", "channel_finder_pipeline", "phoebus_agent_access"),
+        settings=("enabled_servers", "channel_finder_pipeline"),
     ),
     _skill_piece(
         "skill-setup-mode-config-reference-environment",

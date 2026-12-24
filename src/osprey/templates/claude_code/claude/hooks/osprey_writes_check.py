@@ -5,7 +5,7 @@ name: Writes Kill Switch
 description: Blocks write operations the write verdict refuses, and every write in a read-only run
 summary: Blocks write operations in a read-only run or when the write switch is off for their machine
 event: PreToolUse
-tools: channel_write, phoebus_drive, execute, execute_file, pyaml_measure, pyaml_apply, queue_add, queue_start
+tools: channel_write, execute, execute_file, pyaml_measure, pyaml_apply, queue_add, queue_start
 safety_layer: 1
 ---
 

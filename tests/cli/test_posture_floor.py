@@ -275,7 +275,7 @@ class TestEffectivePolicy:
         assert GUARDED_TOOLS == ("execute", "execute_file", "pyaml_measure", "pyaml_apply")
 
     def test_the_stage1_tools(self) -> None:
-        assert STAGE1_TOOLS == ("channel_write", "queue_start", "queue_add", "phoebus_drive")
+        assert STAGE1_TOOLS == ("channel_write", "queue_start", "queue_add")
 
     def test_a_tool_entry_wins_over_the_default(self) -> None:
         rendered = _rendered(approval=_approval(execute="selective"))
@@ -467,29 +467,29 @@ class TestApprovalHookSelected:
         )
         check_approval_hook_selected(rendered, [APPROVAL_HOOK])
 
-    def test_an_asking_policy_tool_on_an_enabled_server_stops(self) -> None:
+    def test_an_ungoverned_guarded_tool_asking_by_its_policy_stops(self) -> None:
         skipped = dict.fromkeys((*GUARDED_TOOLS, *STAGE1_TOOLS), "skip")
         rendered = _rendered(
-            approval=_approval(**{**skipped, "phoebus_drive": "always"}),
-            claude_code={"servers": {**_NO_GOVERNED_SERVERS, "phoebus": {"enabled": True}}},
+            approval=_approval(**{**skipped, "execute": "always"}),
+            claude_code={"servers": _NO_GOVERNED_SERVERS},
         )
         with pytest.raises(FacilityBuildError) as stop:
             check_approval_hook_selected(rendered, ["error-guidance"])
         assert (
-            "guarded tool `phoebus_drive` is put to a human under `approval.tools.phoebus_drive`"
+            "guarded tool `execute` is put to a human under `approval.tools.execute`"
         ) in stop.value.format_message()
         check_approval_hook_selected(rendered, [APPROVAL_HOOK])
 
-    def test_a_refused_tool_on_an_enabled_server_stops_and_says_refused(self) -> None:
+    def test_a_refused_guarded_tool_stops_and_says_refused(self) -> None:
         skipped = dict.fromkeys((*GUARDED_TOOLS, *STAGE1_TOOLS), "skip")
         rendered = _rendered(
-            approval=_approval(**{**skipped, "phoebus_drive": "refuse"}),
-            claude_code={"servers": {**_NO_GOVERNED_SERVERS, "phoebus": {"enabled": True}}},
+            approval=_approval(**{**skipped, "execute": "refuse"}),
+            claude_code={"servers": _NO_GOVERNED_SERVERS},
         )
         with pytest.raises(FacilityBuildError) as stop:
             check_approval_hook_selected(rendered, ["error-guidance"])
         assert (
-            "guarded tool `phoebus_drive` is refused under `approval.tools.phoebus_drive`"
+            "guarded tool `execute` is refused under `approval.tools.execute`"
         ) in stop.value.format_message()
 
     @pytest.mark.parametrize(
@@ -498,7 +498,6 @@ class TestApprovalHookSelected:
             ("channel_write", "controls"),
             ("queue_start", "bluesky"),
             ("queue_add", "bluesky"),
-            ("phoebus_drive", "phoebus"),
         ],
     )
     def test_an_asking_stage1_tool_on_a_disabled_server_passes(

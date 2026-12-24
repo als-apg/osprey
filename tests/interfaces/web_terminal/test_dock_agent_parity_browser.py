@@ -2,13 +2,12 @@
 
 Every write here is made by calling the real MCP tool function
 (``drop_panel``, ``close_panel``, ``open_panel``, ``open_panel_set``,
-``arrange_workspace``; ARIEL's and Phoebus's own open paths) with the tool's
+``arrange_workspace``; ARIEL's own open path) with the tool's
 HTTP base pointed at a live web terminal. The tool posts to
 ``/api/panel-op/<op>``, the server relays one ``panel_op`` frame to the
 browser that holds the dock, that browser runs it on its layout holder and
 posts the outcome back; the tool returns the resulting layout and ``rev`` or
-raises the named refusal. Nothing in between is stubbed except Phoebus's own
-bridge (there is no Phoebus product here; its web-terminal open is real).
+raises the named refusal. Nothing in between is stubbed.
 
 What is proven, against what a person does in the same dock:
 
@@ -41,8 +40,8 @@ What is proven, against what a person does in the same dock:
   screen.
 - **Which browser tab answers.** Closing the reporting browser tab moves the
   next write to the other open tab; with none open, ``no_dock_client``.
-- **ARIEL and Phoebus** open their panels through the same op path, one dock
-  tile each time, in the one browser tab that holds the dock.
+- **ARIEL** opens its panel through the same op path, one dock tile each
+  time, in the one browser tab that holds the dock.
 
 Run:
 
@@ -86,10 +85,9 @@ except ImportError:  # pragma: no cover - the chromium fixture skips first
 pytestmark = [pytest.mark.browser, pytest.mark.slow]
 
 VIEWPORT = {"width": 1600, "height": 1000}
-#: The five generic services, then the two whose own MCP servers open them.
+#: The five generic services, then the one whose own MCP server opens it.
 KEYS = ["svc-a", "svc-b", "svc-c", "svc-d", "svc-e"]
 ARIEL = "ariel"
-PHOEBUS = "phoebus"
 TERMINAL = "terminal"
 #: Rect tolerance between the person's result and the agent's.
 PX = 2
@@ -213,7 +211,7 @@ def _hub(tmp_path: Path) -> Iterator[Hub]:
     (workspace / "seed_artifact.txt").write_text("seed\n")
     keys_log = tmp_path / "shell-keys.log"
     keys_log.write_bytes(b"")
-    all_keys = [*KEYS, ARIEL, PHOEBUS]
+    all_keys = [*KEYS, ARIEL]
     with ExitStack() as stack:
         urls = [stack.enter_context(_service(key)) for key in all_keys]
         custom = [
@@ -1533,27 +1531,21 @@ def test_closing_the_reporting_tab_moves_writes_to_the_other(tmp_path, chromium_
 
 
 # ---------------------------------------------------------------------------
-# ARIEL and Phoebus open through the op path
+# ARIEL opens through the op path
 # ---------------------------------------------------------------------------
 
 
-def test_ariel_and_phoebus_open_through_the_op_path_in_one_tab(
-    tmp_path, chromium_browser, monkeypatch
-):
-    """ARIEL's and Phoebus's own open paths each land in one dock tile, in one browser tab.
+def test_ariel_opens_through_the_op_path_in_one_tab(tmp_path, chromium_browser):
+    """ARIEL's own open path lands in one dock tile, in one browser tab.
 
-    ARIEL opens through its tool's ``open {member: ariel, url}`` helper, Phoebus
-    through ``phoebus_open_panel`` (its bridge stubbed; ``OSPREY_SERVER_NAME``
-    names its panel). Opening twice keeps one tile of each; each opens in a new
-    tile by the agent's default (ARIEL below the operator's A, Phoebus beside
-    ARIEL), so nothing on screen is replaced;
-    the dock client answers each op once through ``/api/panel-op-result``; the
-    other browser tab, which is not the dock client, never changes.
+    ARIEL opens through its tool's ``open {member: ariel, url}`` helper.
+    Opening twice keeps one tile; it opens in a new tile by the agent's default
+    (below the operator's A), so nothing on screen is replaced; the dock client
+    answers each op once through ``/api/panel-op-result``; the other browser
+    tab, which is not the dock client, never changes.
     """
     from osprey.mcp_server.ariel.tools.entry import _focus_ariel_panel
-    from osprey.mcp_server.phoebus.tools import bridge_tools
 
-    monkeypatch.setenv("OSPREY_SERVER_NAME", PHOEBUS)
     with _hub(tmp_path) as hub:
         other = _open(chromium_browser, hub)
         other_before = _settle(other)
@@ -1582,23 +1574,7 @@ def test_ariel_and_phoebus_open_through_the_op_path_in_one_tab(
             expect(_iframe(page, ARIEL)).to_have_count(1)
             _assert_terminal_shown(page, state)
         assert len(answers) == 2 and all('"layout"' in body for body in answers), answers
-
-        with (
-            patch.object(bridge_tools, "_resolve_panel_resource", return_value="/x/overview.bob"),
-            patch.object(
-                bridge_tools,
-                "_http_post_open",
-                return_value=(200, {"id": "d-1", "resource": "/x/overview.bob", "ready": True}),
-            ),
-        ):
-            for _ in range(2):
-                raw = _run_async(get_tool_fn(bridge_tools.phoebus_open_panel), name="overview")
-                assert json.loads(raw)["focused"] is True, raw
-                state = _settle(page)
-                assert _keys(state).count(PHOEBUS) == 1, state["shape"]
-                expect(_bar(page, PHOEBUS)).to_have_count(1)
-        assert len(answers) == 4, answers
-        expected = f"row[column[{S('a')},row[{ARIEL},{PHOEBUS}]],{TERMINAL}]"
+        expected = f"row[column[{S('a')},{ARIEL}],{TERMINAL}]"
         assert state["shape"] == expected, state["shape"]
         expect(_iframe(page, ARIEL)).to_have_count(1)
         expect(_iframe(page, ARIEL)).to_be_visible()

@@ -57,7 +57,6 @@ _QUEUE_MOD = "osprey.mcp_server.bluesky.tools.queue"
 _FOCUS_MOD = "osprey.mcp_server.workspace.tools.focus_tools"
 _ARIEL_ENTRY_MOD = "osprey.mcp_server.ariel.tools.entry"
 _ARIEL_PUBLISH_MOD = "osprey.mcp_server.ariel.tools.publish"
-_PHOEBUS_MOD = "osprey.mcp_server.phoebus.tools.bridge_tools"
 _EXECUTE_MOD = "osprey.mcp_server.python_executor.tools.python_execute"
 _EXECUTE_FILE_MOD = "osprey.mcp_server.python_executor.tools.python_execute_file"
 _SETUP_MOD = "osprey.mcp_server.workspace.tools.setup"
@@ -668,213 +667,6 @@ async def test_ariel_entry_publish_not_supported_no_emit(_ariel_context):
     ):
         with assert_raises_error(error_type="not_supported"):
             await _get_ariel_tool("publish", "entry_publish")(entry_id="e1")
-
-    notify.assert_not_called()
-
-
-# ── phoebus_drive ───────────────────────────────────────────────────────────
-#
-# Bridge contract this section pins: on HTTP 200 the bridge reports ``fired``,
-# which is true only when a real interactive control was driven. A synthetic
-# drive that resolves no control still answers 200 with ``fired: false`` and
-# nothing was written — that must stay silent. A semantic ``type`` writes the
-# widget's PV through the runtime without firing a GUI control, so it reports
-# ``fired: false`` even though the value landed — that must emit.
-
-
-@pytest.fixture
-def _phoebus_active_display_allowed(monkeypatch):
-    """Pin require-handle mode OFF so ``display="active"`` reaches the bridge.
-
-    Without this the setting falls through to whatever config.yml the test
-    process resolves, which would make the emit paths depend on ambient state.
-    """
-    monkeypatch.setenv("PHOEBUS_REQUIRE_HANDLE", "0")
-
-
-@pytest.fixture
-def _phoebus_drive_offered(tmp_path, monkeypatch) -> ApprovalStamps:
-    """A deployment that offers the drive, with its machine switched on.
-
-    OSPREY_CONFIG names a config whose ``phoebus.agent_access`` is
-    ``read_write`` and whose tier allows writes, and the baseline ``live`` is
-    switched on — without these the drive is refused before any emit path runs;
-    those refusals are tested elsewhere. Approval is unstated, so it asks: wrap
-    each drive in ``with _phoebus_drive_offered.approved("phoebus_drive"):``.
-    """
-    stamps = _arm(tmp_path, monkeypatch, "live")
-    config_file = tmp_path / "phoebus_drive_offered.yml"
-    config_file.write_text(
-        yaml.dump(
-            {
-                "phoebus": {"agent_access": "read_write"},
-                "control_system": {"type": "epics", "writes": "allowed"},
-            }
-        )
-    )
-    monkeypatch.setenv("OSPREY_CONFIG", str(config_file))
-    reset_verdict_state()
-    yield stamps
-    reset_verdict_state()
-
-
-def _get_phoebus_drive():
-    from osprey.mcp_server.phoebus.tools.bridge_tools import phoebus_drive
-
-    return get_tool_fn(phoebus_drive)
-
-
-def _phoebus_bridge(status: int, body: dict):
-    """Patch the drive HTTP boundary with one canned bridge response."""
-    return patch(f"{_PHOEBUS_MOD}._http_post_drive", return_value=(status, body))
-
-
-async def test_phoebus_drive_click_fired_emits(
-    _phoebus_drive_offered, _phoebus_active_display_allowed
-):
-    """A click that fired a control wrote to the machine — emit once, kind channel."""
-    with (
-        _phoebus_bridge(200, {"fired": True, "detail": "fired via ButtonBase.fire()"}),
-        patch(f"{_PHOEBUS_MOD}.notify_agent_activity_async") as notify,
-    ):
-        with _phoebus_drive_offered.approved("phoebus_drive"):
-            result = await _get_phoebus_drive()(widget="SetButton", verb="click")
-
-    assert extract_response_dict(result)["fired"] is True
-    notify.assert_called_once_with("phoebus_drive", "channel", detail="click SetButton on active")
-
-
-async def test_phoebus_drive_synthetic_type_fired_emits(_phoebus_drive_offered):
-    """A synthetic type that fired echoes the normalized verb and the display ref."""
-    with (
-        _phoebus_bridge(200, {"fired": True, "detail": "committed 42"}),
-        patch(f"{_PHOEBUS_MOD}.notify_agent_activity_async") as notify,
-    ):
-        with _phoebus_drive_offered.approved("phoebus_drive"):
-            await _get_phoebus_drive()(
-                widget="Setpoint", verb="TYPE", value="42", display="handle:d-3"
-            )
-
-    notify.assert_called_once_with("phoebus_drive", "channel", detail="type Setpoint on handle:d-3")
-
-
-async def test_phoebus_drive_synthetic_200_not_fired_no_emit(
-    _phoebus_drive_offered, _phoebus_active_display_allowed
-):
-    """Bridge contract: a synthetic 200 with fired=false resolved no control — no write."""
-    with (
-        _phoebus_bridge(200, {"fired": False, "detail": "no interactive control resolved"}),
-        patch(f"{_PHOEBUS_MOD}.notify_agent_activity_async") as notify,
-    ):
-        with _phoebus_drive_offered.approved("phoebus_drive"):
-            result = await _get_phoebus_drive()(widget="Readback", verb="type", value="42")
-
-    assert extract_response_dict(result)["fired"] is False
-    notify.assert_not_called()
-
-
-@pytest.mark.parametrize("verb,mode", [("type", "semantic"), ("TYPE", "SEMANTIC")])
-async def test_phoebus_drive_semantic_type_not_fired_emits(
-    _phoebus_drive_offered, verb, mode, _phoebus_active_display_allowed
-):
-    """Bridge contract: semantic type writes the PV directly and reports fired=false — emit.
-
-    Parametrized over verb/mode case because the emit condition compares the
-    NORMALIZED ``verb_l``/``mode_l``: comparing the raw arguments would silence
-    this write for the equally supported upper-case spelling.
-    """
-    with (
-        _phoebus_bridge(200, {"fired": False, "detail": "wrote PV SR:CORR:SP"}),
-        patch(f"{_PHOEBUS_MOD}.notify_agent_activity_async") as notify,
-    ):
-        with _phoebus_drive_offered.approved("phoebus_drive"):
-            await _get_phoebus_drive()(widget="Setpoint", verb=verb, value="1.5", mode=mode)
-
-    notify.assert_called_once_with("phoebus_drive", "channel", detail="type Setpoint on active")
-
-
-async def test_phoebus_drive_semantic_click_bypass_no_emit(
-    _phoebus_drive_offered, _phoebus_active_display_allowed
-):
-    """Semantic mode bypasses click entirely — nothing was driven, so emit nothing."""
-    with (
-        _phoebus_bridge(200, {"fired": False, "detail": "semantic mode bypasses click"}),
-        patch(f"{_PHOEBUS_MOD}.notify_agent_activity_async") as notify,
-    ):
-        with _phoebus_drive_offered.approved("phoebus_drive"):
-            await _get_phoebus_drive()(widget="SetButton", verb="click", mode="semantic")
-
-    notify.assert_not_called()
-
-
-@pytest.mark.parametrize(
-    "kwargs",
-    [
-        {"widget": "0", "verb": "frobnicate"},
-        {"widget": "0", "verb": "click", "mode": "warp"},
-        {"widget": "0", "verb": "type"},
-    ],
-)
-async def test_phoebus_drive_validation_refusal_no_emit(
-    _phoebus_drive_offered, kwargs, _phoebus_active_display_allowed
-):
-    """Argument validation refuses before the bridge is contacted — emit nothing."""
-    with (
-        patch(f"{_PHOEBUS_MOD}._http_post_drive") as post,
-        patch(f"{_PHOEBUS_MOD}.notify_agent_activity_async") as notify,
-    ):
-        with assert_raises_error(error_type="validation_error"):
-            with _phoebus_drive_offered.approved("phoebus_drive"):
-                await _get_phoebus_drive()(**kwargs)
-
-    post.assert_not_called()
-    notify.assert_not_called()
-
-
-async def test_phoebus_drive_handle_required_refusal_no_emit(_phoebus_drive_offered, monkeypatch):
-    """Require-handle mode refuses implicit 'active' before any drive — emit nothing."""
-    monkeypatch.setenv("PHOEBUS_REQUIRE_HANDLE", "1")
-
-    with (
-        patch(f"{_PHOEBUS_MOD}._http_post_drive") as post,
-        patch(f"{_PHOEBUS_MOD}.notify_agent_activity_async") as notify,
-    ):
-        with assert_raises_error(error_type="phoebus_handle_required"):
-            with _phoebus_drive_offered.approved("phoebus_drive"):
-                await _get_phoebus_drive()(widget="SetButton", verb="click")
-
-    post.assert_not_called()
-    notify.assert_not_called()
-
-
-async def test_phoebus_drive_bridge_rejected_no_emit(
-    _phoebus_drive_offered, _phoebus_active_display_allowed
-):
-    """A non-200 from the bridge means no widget was driven — emit nothing."""
-    with (
-        _phoebus_bridge(400, {"error": "Unknown widget '0'", "status": 400}),
-        patch(f"{_PHOEBUS_MOD}.notify_agent_activity_async") as notify,
-    ):
-        with assert_raises_error(error_type="phoebus_rejected"):
-            with _phoebus_drive_offered.approved("phoebus_drive"):
-                await _get_phoebus_drive()(widget="0", verb="click")
-
-    notify.assert_not_called()
-
-
-async def test_phoebus_drive_unreachable_no_emit(
-    _phoebus_drive_offered, _phoebus_active_display_allowed
-):
-    """An unreachable bridge never drove anything — emit nothing."""
-    import urllib.error
-
-    with (
-        patch(f"{_PHOEBUS_MOD}._http_post_drive", side_effect=urllib.error.URLError("refused")),
-        patch(f"{_PHOEBUS_MOD}.notify_agent_activity_async") as notify,
-    ):
-        with assert_raises_error(error_type="phoebus_unreachable"):
-            with _phoebus_drive_offered.approved("phoebus_drive"):
-                await _get_phoebus_drive()(widget="SetButton", verb="click")
 
     notify.assert_not_called()
 
@@ -1502,10 +1294,10 @@ async def test_manage_window_emits_ui_activity(action, kwargs):
         _screen_backend(),
         patch(f"{_SCREEN_MOD}.notify_agent_activity_async") as notify,
     ):
-        result = await _get_manage_window()(app="Phoebus", action=action, **kwargs)
+        result = await _get_manage_window()(app="Terminal", action=action, **kwargs)
 
     assert extract_response_dict(result)["status"] == "success"
-    notify.assert_called_once_with("manage_window", "ui", detail=f"{action} Phoebus")
+    notify.assert_called_once_with("manage_window", "ui", detail=f"{action} Terminal")
 
 
 async def test_manage_window_detail_preserves_app_name_case():
@@ -1527,7 +1319,7 @@ async def test_manage_window_unknown_action_no_emit(action):
         patch(f"{_SCREEN_MOD}.notify_agent_activity_async") as notify,
     ):
         with assert_raises_error(error_type="validation_error"):
-            await _get_manage_window()(app="Phoebus", action=action, x=1, y=2)
+            await _get_manage_window()(app="Terminal", action=action, x=1, y=2)
 
     notify.assert_not_called()
 
@@ -1548,7 +1340,7 @@ async def test_manage_window_incomplete_parameters_no_emit(action, kwargs):
         patch(f"{_SCREEN_MOD}.notify_agent_activity_async") as notify,
     ):
         with assert_raises_error(error_type="validation_error"):
-            await _get_manage_window()(app="Phoebus", action=action, **kwargs)
+            await _get_manage_window()(app="Terminal", action=action, **kwargs)
 
     notify.assert_not_called()
 
@@ -1561,7 +1353,7 @@ async def test_manage_window_backend_failure_no_emit(action, kwargs):
         patch(f"{_SCREEN_MOD}.notify_agent_activity_async") as notify,
     ):
         with assert_raises_error(error_type="platform_error"):
-            await _get_manage_window()(app="Phoebus", action=action, **kwargs)
+            await _get_manage_window()(app="Terminal", action=action, **kwargs)
 
     notify.assert_not_called()
 

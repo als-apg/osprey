@@ -62,7 +62,6 @@ MCP_SERVERS: tuple[str, ...] = (
     "graph",
     "health",
     "optimizer",
-    "phoebus",
     "python_executor",
     "workspace",
 )

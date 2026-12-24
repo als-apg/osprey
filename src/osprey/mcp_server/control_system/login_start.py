@@ -3,8 +3,8 @@
 A login file may name the control target its sessions start on, in
 ``control_system.target_switch.start``. The deployment's default target
 (``control_system.type``) stays what it is: it is where the login's record is
-created, where the login comes home to, and what health, the plan lanes and
-Phoebus follow.
+created, where the login comes home to, and what health and the plan lanes
+follow.
 
 The start is reached the one way any target is reached: by a switch request.
 Whichever process opens the login's record (the web terminal when one runs,

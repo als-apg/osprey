@@ -45,8 +45,11 @@ in place, with the round-trip writer so every comment the operator kept survives
    step left to do by hand.
    In the same files, ``approval.tools.<tool>`` for a switch-governed tool and
    the retired gallery write switch ``web.scaffold_gallery.write_enabled`` (any
-   spelling, its bare block included) are deleted with their own comments;
-   each file that lost one is reported. Neither leaves a step by hand.
+   spelling, its bare block included) and every key of the removed Phoebus
+   bridge (the ``phoebus`` section, its server entry, a server with
+   ``extends: phoebus`` and an ``approval.tools`` policy for one of its tools)
+   are deleted with their own comments; each file that lost one is reported.
+   None leaves a step by hand.
 6. What the presets changed since the repo last took them is applied
    (:mod:`osprey.cli.build_profile_updates`): the delta between the saved copy
    under ``.osprey/preset-base/`` and what the presets produce today, in
@@ -206,6 +209,7 @@ from .build_profile_document import (
     governed_policy_spellings,
     governed_policy_tools,
     retired_approval_policy_message,
+    retired_bridge_spellings,
     retired_gallery_write_spellings,
     retired_write_answer,
     write_spellings_conflict,
@@ -1237,6 +1241,43 @@ def _drop_gallery_write_key(document: Any, rel: str, report: list[str]) -> bool:
     report.append(
         f"{rel}: `{RETIRED_GALLERY_WRITE_KEY}` deleted: the scaffold gallery no longer writes"
     )
+    return True
+
+
+def _drop_bridge_keys(document: Any, rel: str, report: list[str]) -> bool:
+    """Remove every key of the removed Phoebus bridge from one document, in place.
+
+    The spellings the parse point refuses
+    (:func:`~osprey.cli.build_profile_document.retired_bridge_spellings`), each
+    with its own comment; a mapping the removal empties goes too. Nothing reads
+    them, so nothing is left to do by hand. Each document that lost one is
+    reported in *report* (:attr:`RevalidateResult.retired_keys`).
+
+    Returns:
+        Whether anything was removed.
+    """
+    config = document.get("config") if isinstance(document, dict) else None
+    hits = retired_bridge_spellings(config)
+    if not hits:
+        return False
+    for _dotted, chain in hits:
+        container, key = chain[-1]
+        if key not in container:
+            continue
+        _drop_node(container, key, _predecessor(container, key), _key_column(container, key, 0))
+        node = container
+        for parent, parent_key in reversed(chain[:-1]):
+            if len(node) or parent.get(parent_key) is not node:
+                break
+            _drop_node(
+                parent,
+                parent_key,
+                _predecessor(parent, parent_key),
+                _key_column(parent, parent_key, 0),
+            )
+            node = parent
+    spelled = ", ".join(f"`{dotted}`" for dotted, _chain in hits)
+    report.append(f"{rel}: {spelled} deleted: the Phoebus bridge was removed")
     return True
 
 
@@ -4745,6 +4786,7 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
     for rel, doc in list(documents.items()):
         _drop_governed_policies(doc, rel, result.retired_policies)
         _drop_gallery_write_key(doc, rel, result.retired_keys)
+        _drop_bridge_keys(doc, rel, result.retired_keys)
         rewrote = _rewrite_write_keys(doc, rel, steps)
         dumped = _dump_text(doc)
         text = _rewrite_write_prose(dumped, rel, steps, rewrote=rewrote)
@@ -4760,6 +4802,7 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
             )
         _drop_governed_policies(parent, rel, result.retired_policies)
         _drop_gallery_write_key(parent, rel, result.retired_keys)
+        _drop_bridge_keys(parent, rel, result.retired_keys)
         rewrote = _rewrite_write_keys(parent, rel, steps)
         dumped = _dump_text(parent)
         if dumped != unchanged:
@@ -4795,6 +4838,7 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
             continue
         dropped = _drop_governed_policies(layer_doc, rel, result.retired_policies)
         dropped = _drop_gallery_write_key(layer_doc, rel, result.retired_keys) or dropped
+        dropped = _drop_bridge_keys(layer_doc, rel, result.retired_keys) or dropped
         dropped = _rename_standin_key(layer_doc, rel) or dropped
         rewrote = _rewrite_write_keys(layer_doc, rel, steps, shared=rel in shared_files)
         moved_type = _move_tier_type(layer_doc, rel, steps)

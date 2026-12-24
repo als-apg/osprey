@@ -327,7 +327,7 @@ class TestTheStamp:
         [
             ("queue_add", "queue_start"),
             ("queue_start", "queue_add"),
-            ("channel_write", "phoebus_drive"),
+            ("channel_write", "queue_start"),
             ("execute", "channel_write"),
         ],
     )
@@ -408,11 +408,11 @@ class TestTheApprovedFields:
         )
 
     def test_a_field_beyond_the_executors_is_compared_too(self, stamps: ApprovalStamps) -> None:
-        stamps.ask("phoebus_drive", approved_screen="a.bob")
+        stamps.ask("queue_add", approved_plan="a")
 
-        assert _require("phoebus_drive", _ASKING, approved={"approved_screen": "a.bob"}) is None
-        refusal = _require("phoebus_drive", _ASKING, approved={"approved_screen": "b.bob"})
-        assert refusal is not None and "`approved_screen` differs" in refusal.message
+        assert _require("queue_add", _ASKING, approved={"approved_plan": "a"}) is None
+        refusal = _require("queue_add", _ASKING, approved={"approved_plan": "b"})
+        assert refusal is not None and "`approved_plan` differs" in refusal.message
 
     def test_a_refusal_reads_as_its_message(self) -> None:
         assert str(Refusal(APPROVAL_MISSING, _NO_RECORD)) == _NO_RECORD
@@ -440,7 +440,7 @@ class TestTheRequiredFields:
             "approved_target",
             "approved_view_sha256",
         )
-        for tool in ("channel_write", "phoebus_drive", "queue_add", "queue_start"):
+        for tool in ("channel_write", "queue_add", "queue_start"):
             assert required_fields(tool) == ()
 
     def test_the_guarded_run_rule_is_the_hooks_binding(self) -> None:

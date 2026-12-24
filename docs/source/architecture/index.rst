@@ -25,8 +25,8 @@ architecture of their own, and how all of it is tested:
       :link-type: doc
       :shadow: md
 
-      The six ways a write reaches the machine through the connector, the
-      Phoebus drive that bypasses it, and the checks and gates on each path.
+      The six ways a write reaches the machine through the connector, and the
+      checks and gates on each path.
 
    .. grid-item-card:: Retrieval Paths
       :link: retrieval-paths

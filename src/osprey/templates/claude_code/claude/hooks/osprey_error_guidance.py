@@ -85,7 +85,6 @@ ERROR_CLASS_MAP = {
     "target_switch_failed": "Connection",
     "bluesky_bridge_unreachable": "Connection",
     "optimizer_unreachable": "Connection",
-    "phoebus_unreachable": "Connection",
     "gallery_unreachable": "Connection",
     "web_terminal_unreachable": "Connection",
     # The panel tools' workspace is not there to answer: no Web Terminal is
@@ -138,8 +137,6 @@ ERROR_CLASS_MAP = {
     "set_draft_no_argument": "Validation",
     "draft_conflict": "Validation",
     "plan_write_rejected": "Validation",
-    "phoebus_handle_required": "Validation",
-    "phoebus_rejected": "Validation",
     # These name the valid set in the message: pick from it.
     "unknown_category": "Validation",
     "unknown_panel": "Validation",
@@ -261,8 +258,6 @@ ERROR_CLASS_MAP = {
     # details.detail say which. A 404, 409 or 422 is relayed as not_found,
     # optimizer_conflict or validation_error instead.
     "optimizer_error": "Internal",
-    "phoebus_error": "Internal",
-    "phoebus_open_failed": "Internal",
     "gallery_error": "Internal",
     # Bluesky bridge refusals that need an operator.
     "config_unreadable": "Internal",

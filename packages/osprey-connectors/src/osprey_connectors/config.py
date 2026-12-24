@@ -542,9 +542,8 @@ def load_project_dotenv(root: str | Path | None = None) -> None:
 
     This is the env → environ passthrough the framework depends on: it
     feeds the ``${VAR}`` references Claude Code expands in ``.mcp.json`` at MCP
-    server launch time (``EPICS_CA_ADDR_LIST``, ``PHOEBUS_BRIDGE_URL``,
-    ``BLUESKY_*``), and it makes the chain the source of truth for API keys over
-    a stale shell export. Every key in the files is passed through, not a
+    server launch time (``EPICS_CA_ADDR_LIST``, ``BLUESKY_*``), and it makes the
+    chain the source of truth for API keys over a stale shell export. Every key in the files is passed through, not a
     declared subset — narrowing it would drop Channel Access addressing with no
     error. The one exception is the shell-only launch variables
     (:func:`_is_shell_only_env_var`): :func:`apply_env_chain` leaves them as the
