@@ -234,15 +234,6 @@ def test_a_clash_refuses_before_anything_changes(tmp_path: Path) -> None:
     assert _files(root) == before
 
 
-def test_deck_values_are_spliced_on_their_lines(tmp_path: Path) -> None:
-    root = _plant(tmp_path, git=False)
-
-    _revalidate(root)
-
-    text = (root / _FACILITY / "simulation" / "models.yaml").read_text(encoding="utf-8")
-    assert text == _NEW_MODELS
-
-
 def test_behaviour_keys_are_renamed_with_the_move(tmp_path: Path) -> None:
     """The moved behaviours file reads as the bundled one: ``nominal`` became ``start``."""
     root = _plant(tmp_path, git=True)

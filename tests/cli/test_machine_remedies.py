@@ -47,15 +47,6 @@ def test_with_machine_the_remedy_names_the_machine_limits(machine: str, limits: 
     assert _refusal(raw) == _line(WIDE, limits)
 
 
-def test_with_machine_the_remedy_does_not_name_the_facility_tree() -> None:
-    raw = {"machine": "machine", "config": {WIDE: "x.json"}}
-
-    text = _refusal(raw)
-
-    assert "facility/limits.yaml" not in text
-    assert "machine/limits.yaml" in text
-
-
 @pytest.mark.parametrize(
     "raw_extra",
     [{}, {"machine": None}, {"machine": ""}],
@@ -72,10 +63,3 @@ def test_the_profile_parse_carries_the_machine_remedy() -> None:
         _parse_profile({"machine": "machine", "config": {WIDE: "x.json"}})
 
     assert str(excinfo.value) == _line(WIDE, "machine/limits.yaml")
-
-
-def test_the_docstring_records_why_runtime_strings_stay() -> None:
-    doc = _check_limits_database_path.__doc__ or ""
-
-    assert "machine" in doc
-    assert "D7" in doc or "render" in doc

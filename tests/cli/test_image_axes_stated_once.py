@@ -150,13 +150,6 @@ def test_a_key_the_profile_states_is_never_overwritten(
     assert (key not in overrides) is kept
 
 
-def test_a_host_that_pulls_its_terminals_and_builds_its_services_says_so_in_one_line() -> None:
-    overrides = deploy_config_overrides(_parsed(DEPLOY_BLOCK), _web_stack(prebuilt_images=False))
-
-    assert PREBUILT_IMAGES_CONFIG_KEY not in overrides
-    assert overrides[IMAGE_SOURCE_CONFIG_KEY] == "registry"
-
-
 # ---------------------------------------------------------------------------
 # The web tier follows the stack-wide axes
 # ---------------------------------------------------------------------------

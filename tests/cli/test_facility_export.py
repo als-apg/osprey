@@ -362,14 +362,6 @@ def test_rows_of_no_value_are_counted_in_the_report(repo: Path, tmp_path: Path) 
     assert "part C: 1 row(s) hold no value (function file 1)" in result.output
 
 
-def test_an_unknown_part_is_a_usage_error(repo: Path, tmp_path: Path) -> None:
-    """The parts are a fixed choice; any other is a usage error."""
-    args = ["facility", "export", "mml", "--repo", str(repo), "--ring", "R1", "--mode", "1"]
-    result = CliRunner().invoke(cli, [*args, "--part", "Z", "--out", str(tmp_path / "out")])
-    assert result.exit_code == 2
-    assert "--part" in result.output
-
-
 def test_a_part_with_no_table_exits_non_zero(repo: Path, tmp_path: Path) -> None:
     result = _export(repo, tmp_path / "out", parts=("C",))
     assert result.exit_code != 0

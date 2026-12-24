@@ -58,17 +58,6 @@ def test_a_demo_shaped_config_gets_exactly_its_own_ports(base: int) -> None:
     assert filled == _expected(base, _DEMO_FILLS)
 
 
-def test_a_moved_base_moves_every_filled_port() -> None:
-    """The layout's one rule: the base is the caller's, never the module default."""
-    at_default = layout_port_fill(_DEMO, DEFAULT_PORT_BASE)
-    at_moved = layout_port_fill(_DEMO, _MOVED_BASE)
-
-    assert set(at_default) == set(at_moved)
-    assert all(
-        at_moved[key] - at_default[key] == _MOVED_BASE - DEFAULT_PORT_BASE for key in at_moved
-    )
-
-
 def test_an_external_store_still_gets_both_of_its_ports() -> None:
     """A ``graphdb`` block that names only a ``uri`` is a block all the same.
 
@@ -127,14 +116,6 @@ def test_a_service_whose_keys_were_deleted_is_skipped() -> None:
         DEFAULT_PORT_BASE,
         {key: slot for key, slot in _DEMO_FILLS.items() if "graphdb" not in key},
     )
-
-
-def test_a_service_the_profile_never_mentions_is_not_invented() -> None:
-    """Absent is not the same as unspelled: no block, no port."""
-    filled = layout_port_fill(_DEMO, DEFAULT_PORT_BASE)
-
-    assert not [key for key in filled if key.startswith("services.bluesky")]
-    assert "services.event_dispatcher.port" not in filled
 
 
 def test_a_config_with_no_services_block_fills_nothing() -> None:

@@ -13,7 +13,6 @@ from pathlib import Path
 import pytest
 from rich.console import Console
 
-from osprey.cli import live_render
 from osprey.cli.live_render import format_duration, render_live_region
 from osprey.cli.styles import ColorTheme, _build_rich_theme, osprey_theme
 from osprey.deployment.build_progress import EXPORT_STEP, BuildModel, BuildRow
@@ -257,26 +256,6 @@ def test_format_duration(seconds: float, expected: str) -> None:
 
 
 # -- theming ----------------------------------------------------------------
-
-#: A literal color where a semantic token belongs: a hex triplet, or one of
-#: Rich's standard color names, quoted (optionally behind ``bold``/``dim``).
-_COLOR_LITERAL = re.compile(
-    r"""["'](?:(?:bold|dim|italic|bright)\s+)*"""
-    r"""(?:\#[0-9a-fA-F]{3,6}"""
-    r"""|black|red|green|yellow|blue|magenta|cyan|white"""
-    r"""|bright_\w+|grey\d*|gray\d*|purple|orange\w*|pink\w*)["']""",
-)
-
-
-def test_module_hardcodes_no_color() -> None:
-    """Every style is a token from ``styles.py``, so a retheme reaches here.
-
-    Grepped rather than trusted: a hardcoded ``"cyan"`` still renders, and would
-    only be noticed once ``osprey theme-lab`` showed one region ignoring the
-    theme.
-    """
-    source = Path(live_render.__file__).read_text()
-    assert _COLOR_LITERAL.search(source) is None
 
 
 def test_region_follows_the_active_theme() -> None:

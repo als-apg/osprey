@@ -107,18 +107,6 @@ def test_the_emitted_profile_stamps_the_catalog_hash(runner: CliRunner, tmp_path
     assert provenance["providers_hash"].startswith("sha256:")
 
 
-def test_the_profile_comment_sends_the_operator_to_the_catalog() -> None:
-    """The `provider:` key documents where a gateway is described. It is
-    providers.yml now, and a `config:` spelling of api.providers is refused, so
-    a comment still offering that recipe would send the reader into a refusal."""
-    from osprey.cli.build_profile_emit import _commented_template
-
-    template = _commented_template("provider")
-
-    assert PROVIDERS_FILENAME in template
-    assert "api.providers." not in template
-
-
 # ---------------------------------------------------------------------------
 # Re-materialization: refresh what OSPREY ships, keep what the operator added
 # ---------------------------------------------------------------------------

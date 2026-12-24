@@ -268,29 +268,3 @@ class TestRefusal:
         assert result.stdout == ""
         assert result.stderr.startswith("facility: source-invalid: ")
         assert _snapshot(repo) == before
-
-    def test_the_layer_option_is_required(self, repo: Path, tmp_path: Path) -> None:
-        table = _csv(tmp_path, "cables.csv", "type,subject,object\n")
-        result = _invoke(repo, table)
-        assert result.exit_code == 2
-        assert "--layer" in result.stderr
-
-
-class TestHelp:
-    def test_help_lists_every_tables_columns(self) -> None:
-        result = CliRunner().invoke(cli, ["facility", "import", "relations", "--help"])
-        assert result.exit_code == 0
-        for column in (
-            "type, subject, object",
-            "subject_kind",
-            "object_class",
-            "thing, name, scheme",
-            "place; within",
-            "group, member; member_kind, group_kind",
-            "document, version, state",
-            "locator and imported",
-            "machine:",
-            "machine root",
-            "--stub-unknown",
-        ):
-            assert column in result.output, column

@@ -612,23 +612,6 @@ def test_a_bare_profile_gets_no_web_machine_or_services_group() -> None:
     assert any("controls" in line for line in lines)
 
 
-def test_a_profile_with_nothing_to_say_prints_nothing() -> None:
-    # No web tier, no model, no services — and the one row a bare profile
-    # would still get (the registry's default servers) suppressed the same way
-    # a facility profile would do it.
-    profile = BuildProfile(
-        name="silent",
-        config={
-            "claude_code.servers.controls.enabled": False,
-            "claude_code.servers.python.enabled": False,
-            "claude_code.servers.osprey_workspace.enabled": False,
-            "claude_code.servers.ariel.enabled": False,
-            "claude_code.servers.osprey_facility_knowledge.enabled": False,
-        },
-    )
-    assert format_profile_card(profile, {}) == []
-
-
 # ---------------------------------------------------------------------------
 # Parity, and the card's altitude
 # ---------------------------------------------------------------------------

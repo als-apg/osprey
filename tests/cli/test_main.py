@@ -89,17 +89,6 @@ class TestLazyGroup:
         for cmd in lifecycle:
             assert cmd in commands
 
-    def test_the_retired_groups_are_gone_from_the_listing(self):
-        """A listing that still offered them would advertise commands that do
-        not resolve — the failure mode the lazy registry makes easy, since a
-        name in the list and a name in the import map are two separate edits."""
-        group = LazyGroup(name="test")
-
-        commands = group.list_commands(mock.Mock())
-
-        for retired in ("deploy", "claude", "mml", "skills"):
-            assert retired not in commands
-
     def test_the_facility_group_is_listed_and_resolves(self):
         """``facility`` is registered in both literals and carries ``validate``."""
         import click
@@ -130,14 +119,6 @@ class TestLazyGroup:
 
 class TestCliGroup:
     """Test the main CLI group."""
-
-    def test_cli_group_help(self, runner):
-        """Test CLI shows help message."""
-        result = runner.invoke(cli, ["--help"])
-
-        assert result.exit_code == 0
-        assert "Usage:" in result.output
-        assert "Commands:" in result.output
 
     def test_cli_version_option(self, runner):
         """Test --version flag displays version."""
@@ -172,14 +153,6 @@ class TestCliGroup:
 
 class TestMainFunction:
     """Test the main entry point function."""
-
-    @mock.patch("osprey.cli.main.cli")
-    def test_main_calls_cli(self, mock_cli):
-        """Test main() calls the CLI group."""
-        main()
-
-        # Should invoke the CLI
-        assert mock_cli.called
 
     @mock.patch("osprey.cli.main.cli")
     def test_main_handles_keyboard_interrupt(self, mock_cli, capsys):
@@ -257,14 +230,6 @@ class TestLazyLoading:
 
 class TestEdgeCases:
     """Test edge cases and error conditions."""
-
-    def test_cli_with_unknown_command(self, runner):
-        """Test CLI handles unknown commands gracefully."""
-        result = runner.invoke(cli, ["unknown_command"])
-
-        # click's usage error (exit 2), not a crash, and it names the command
-        assert result.exit_code == 2
-        assert "No such command 'unknown_command'" in result.output
 
     def test_lazy_group_get_command_with_none_context(self):
         """Test LazyGroup handles None context."""

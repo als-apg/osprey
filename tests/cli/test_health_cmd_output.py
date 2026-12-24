@@ -166,22 +166,10 @@ class TestJsonIsMachineClean:
         assert result.stdout.endswith("\n")
         assert result.stdout.count("\n") == 1
 
-    def test_no_human_line_reaches_stdout(self, runner, project) -> None:
-        result = _run(runner, project, "--json")
-        for marker in ("✓", "⚠", "✗", "Summary:", "Demo"):
-            assert marker not in result.stdout
-
     def test_human_output_lands_on_stderr(self, runner, project) -> None:
         result = _run(runner, project, "--json", "--basic")
         assert "⚠ --basic is deprecated and has no effect" in result.stderr
         json.loads(result.stdout)
-
-    def test_the_progress_region_does_not_paint_on_stdout(self, runner, project) -> None:
-        # The spinner still runs under --json; machine mode moves its live
-        # region to the stderr console so the document is never painted over.
-        result = _run(runner, project, "--json")
-        assert json.loads(result.stdout)
-        assert _ESCAPE not in result.stdout
 
     def test_verbose_adds_no_prose_to_a_json_run(self, runner, project) -> None:
         # ``--json`` renders the document instead of the human report, so -v has

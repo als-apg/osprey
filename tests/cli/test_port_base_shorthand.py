@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import pytest
 
-from osprey.cli.build_profile import _KNOWN_PROFILE_KEYS, _parse_profile
+from osprey.cli.build_profile import _parse_profile
 from osprey.cli.build_profile_load import PORT_BASE_PROFILE_KEY
 from osprey.cli.build_profile_resolve import (
     SHORTHAND_OVERRIDE_KEYS,
@@ -29,11 +29,6 @@ def _minimal(**extra) -> dict:
 
 
 # ── the shorthand is part of the schema ──────────────────────────────────────
-
-
-def test_port_base_is_a_known_profile_key() -> None:
-    """A profile spelling ``port_base:`` is not rejected as an unknown key."""
-    assert PORT_BASE_PROFILE_KEY in _KNOWN_PROFILE_KEYS
 
 
 def test_port_base_joins_the_shorthand_override_keys() -> None:

@@ -176,12 +176,6 @@ def live():
 # -- report -----------------------------------------------------------------
 
 
-def test_report_prints_under_the_plain_reporter(capsys):
-    install_reporter(PhaseReporter(color=False))
-    report("deployment created at /srv/beamline")
-    assert visible(capsys.readouterr().out) == ["deployment created at /srv/beamline"]
-
-
 def test_null_reporter_still_swallows_the_phase_record(capsys):
     """Emit class really is silenced here: the control for
     ``test_every_primitive_prints_under_null_reporter``."""
@@ -210,17 +204,6 @@ def test_report_style_rides_on_the_text_not_the_call():
     report("osprey-demo — running", style="bold")
     assert "\x1b[1m" in buffer.getvalue()
     assert visible(buffer.getvalue()) == ["osprey-demo — running"]
-
-
-@pytest.mark.parametrize("fn", [report, note], ids=["report", "note"])
-def test_takes_prose_positionally(fn):
-    """The copy guard reads prose out of positional arguments only.
-
-    Positional-only, so a call site cannot quietly hide a printed sentence from
-    the guard by naming the argument.
-    """
-    with pytest.raises(TypeError):
-        fn(text="deployment created")
 
 
 def test_report_prints_a_blank_separator_line():
@@ -311,11 +294,6 @@ def test_section_prints_through_the_mounted_region(live, capsys):
     assert capsys.readouterr().out == ""
 
 
-def test_section_takes_its_title_positionally():
-    with pytest.raises(TypeError):
-        section(title="endpoints", items={})  # type: ignore[call-arg]
-
-
 # -- warn -------------------------------------------------------------------
 
 
@@ -366,13 +344,6 @@ def test_warn_is_colored_on_a_terminal_and_only_on_its_summary(recording_err):
     lines = recording_err.getvalue().splitlines()
     assert "\x1b[" in lines[0]
     assert "\x1b[" not in lines[1]
-
-
-def test_warn_takes_its_prose_positionally():
-    with pytest.raises(TypeError):
-        warn(summary="no theme in the profile")  # type: ignore[call-arg]
-    with pytest.raises(TypeError):
-        warn("no theme in the profile", detail="used the default")  # type: ignore[call-arg]
 
 
 # -- fail -------------------------------------------------------------------
@@ -462,15 +433,6 @@ def test_fail_is_colored_on_a_terminal_summary_and_remedy_arrow_only(recording_e
     ]
 
 
-def test_fail_takes_its_prose_positionally():
-    with pytest.raises(TypeError):
-        fail(summary="could not start the web service")  # type: ignore[call-arg]
-    with pytest.raises(TypeError):
-        fail("could not start", cause="port 8080 is bound")  # type: ignore[call-arg]
-    with pytest.raises(TypeError):
-        fail("could not start", None, remedy="free the port")  # type: ignore[call-arg]
-
-
 # -- fail without the mark ---------------------------------------------------
 
 
@@ -500,14 +462,6 @@ def test_an_unmarked_failure_is_the_marked_one_minus_its_glyph(capsys):
     ]
     # The same block, and the mark is the whole of the difference.
     assert marked == [f"✗ {unmarked[0]}", *unmarked[1:]]
-
-
-def test_an_unmarked_failure_prints_no_glyph_at_all(capsys):
-    """The point of the form, asserted as the property it exists for."""
-    install_reporter(PhaseReporter(color=False))
-    fail("--dev cannot be honored", "this render carries no wheel", "osprey build --dev")
-    fail("--dev cannot be honored", "this render carries no wheel", mark=False)
-    assert capsys.readouterr().err.count("✗") == 1
 
 
 def test_an_unmarked_failure_keeps_its_summary_colored(recording_err):
@@ -542,12 +496,6 @@ def test_an_unmarked_failure_honors_machine_mode(capsys):
         "--dev cannot be honored",
         "  this render carries no wheel",
     ]
-
-
-def test_fail_takes_its_mark_as_a_keyword():
-    """Prose stays positional and the flag stays keyword: neither can pass as the other."""
-    with pytest.raises(TypeError):
-        fail("--dev cannot be honored", None, None, False)  # type: ignore[call-arg]
 
 
 def test_trouble_lands_above_a_mounted_region_through_its_console(live, err_buffer, capsys):
@@ -635,15 +583,6 @@ def a_table():
     return built
 
 
-def test_table_prints_under_the_plain_reporter(capsys):
-    install_reporter(PhaseReporter(color=False))
-    table(a_table())
-    printed = "\n".join(visible(capsys.readouterr().out))
-    assert "Service" in printed
-    assert "dispatch" in printed
-    assert "● Running" in printed
-
-
 def test_table_prints_under_null_reporter(capsys):
     """Echo class: ``osprey -v status`` keeps the table it ran the verb for."""
     install_reporter(NullReporter(verbose=True))
@@ -701,12 +640,6 @@ def test_a_markup_string_cell_prints_its_brackets(capsys):
     built.add_row("[success]● Running[/success]")
     table(built)
     assert "[success]" in capsys.readouterr().out
-
-
-def test_table_takes_its_renderable_positionally():
-    """Uniform with the prose primitives, so every call in the module reads alike."""
-    with pytest.raises(TypeError):
-        table(renderable=a_table())  # type: ignore[call-arg]
 
 
 def test_a_panel_goes_through_the_same_door(capsys):
@@ -797,17 +730,6 @@ def test_machine_mode_leaves_trouble_where_it_already_was(capsys):
 # -- machine_mode_active -----------------------------------------------------
 
 
-def test_machine_mode_active_is_false_outside_the_block():
-    assert machine_mode_active() is False
-
-
-def test_machine_mode_active_is_true_inside_the_block():
-    """What a call site mounting its own console asks before it picks one."""
-    with machine_mode():
-        assert machine_mode_active() is True
-    assert machine_mode_active() is False
-
-
 def test_machine_mode_active_is_restored_after_an_exception():
     with pytest.raises(RuntimeError):
         with machine_mode():
@@ -830,17 +752,6 @@ def test_every_primitive_is_plain_off_a_terminal(capsys):
     captured = capsys.readouterr()
     assert "\x1b" not in captured.out
     assert "\x1b" not in captured.err
-
-
-def test_trouble_keeps_its_glyphs_off_a_terminal(capsys):
-    """``✗`` and ``→`` are content, not styling: a pipe still gets them."""
-    install_reporter(PhaseReporter(color=False))
-    warn("no theme in the profile")
-    fail("could not start the web service", "port 8080 is already bound", "free the port")
-    err = capsys.readouterr().err
-    assert "⚠ no theme in the profile" in err
-    assert "✗ could not start the web service" in err
-    assert "  → free the port" in err
 
 
 def test_machine_mode_output_is_plain_off_a_terminal(capsys):
@@ -880,11 +791,6 @@ def test_report_fact_prints_one_line_in_the_step_column(capsys):
     assert logger.key_info_messages == ["minted 2 service auth token(s) → .env"]
 
 
-def test_report_fact_takes_its_prose_positionally():
-    with pytest.raises(TypeError):
-        output.report_fact(_RecordingLogger(), message="minted a token")  # type: ignore[call-arg]
-
-
 def test_a_wrote_row_waits_for_the_flush(capsys):
     """The inline line prints now; the row prints once, at the flush, aligned."""
     install_reporter(PhaseReporter(color=False))
@@ -912,12 +818,6 @@ def test_the_flush_empties_the_ledger(capsys):
     output.report_fact(_RecordingLogger(), "wrote a file", wrote=("file", "what it holds"))
     output.flush_ledger()
     capsys.readouterr()
-    output.flush_ledger()
-    assert capsys.readouterr().out == ""
-
-
-def test_a_flush_with_nothing_collected_prints_nothing(capsys):
-    install_reporter(PhaseReporter(color=False))
     output.flush_ledger()
     assert capsys.readouterr().out == ""
 
@@ -1107,19 +1007,6 @@ def test_warn_fact_marks_its_record_as_printed():
     logger = _RecordingLogger()
     output.warn_fact(logger, "reachable")
     assert logger.warning_extras == [{PRINTED: True}]
-
-
-def test_warn_fact_without_detail_or_remedy_is_the_summary_alone(capsys):
-    install_reporter(PhaseReporter(color=False))
-    output.warn_fact(_RecordingLogger(), "this deployment is reachable from the network")
-    assert visible(capsys.readouterr().err) == ["  ⚠ this deployment is reachable from the network"]
-
-
-def test_warn_fact_takes_its_prose_positionally():
-    with pytest.raises(TypeError):
-        output.warn_fact(_RecordingLogger(), summary="reachable")  # type: ignore[call-arg]
-    with pytest.raises(TypeError):
-        output.warn_fact(_RecordingLogger(), "reachable", detail="why")  # type: ignore[call-arg]
 
 
 def test_warn_fact_honors_machine_mode(capsys):

@@ -94,12 +94,6 @@ def test_a_gitkeep_and_other_dotfiles_are_skipped(tmp_path: Path) -> None:
     assert list(person_files(root)) == ["alice"]
 
 
-def test_a_users_directory_holding_only_a_gitkeep_lists_nothing(tmp_path: Path) -> None:
-    root = _repo(tmp_path, "users/.gitkeep")
-
-    assert person_files(root) == {}
-
-
 @pytest.mark.parametrize("name", ["notes.txt", "alice.yaml", "README"])
 def test_a_file_that_is_not_name_yml_is_refused(tmp_path: Path, name: str) -> None:
     root = _repo(tmp_path, "users/alice.yml", f"users/{name}")

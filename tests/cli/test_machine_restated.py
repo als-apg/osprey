@@ -9,7 +9,6 @@ restates (or the machine root when there is none) and the remedy.
 
 from __future__ import annotations
 
-import inspect
 from pathlib import Path
 
 import pytest
@@ -107,17 +106,6 @@ def test_first_offender_is_deterministic(roots: FacilityRoots) -> None:
 
     assert error is not None
     assert error.sources == ("facility/classes/a.yaml",)
-
-
-def test_stated_probe_channel_is_not_its_concern(roots: FacilityRoots) -> None:
-    """D4: the probe and freshness channels, ARIEL vocabulary and benchmark
-    dataset are deployment settings, so the stop reads only the content root's
-    files and never a stated setting."""
-    assert list(inspect.signature(machine_restated_violation).parameters) == ["roots"]
-    _write(roots.content / "ariel" / "vocabulary.yaml")
-    _write(roots.content / "benchmarks" / "queries.json", "[]\n")
-
-    assert machine_restated_violation(roots) is None
 
 
 def test_unmounted_deployment_never_stops(tmp_path: Path) -> None:

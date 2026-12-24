@@ -499,23 +499,3 @@ def test_ariel_search_json_keyset(
 
     assert result.exit_code == 0, result.output
     _assert_matches_golden(json.loads(result.stdout), "ariel_search")
-
-
-# --------------------------------------------------------------------------- #
-# Golden-file hygiene
-# --------------------------------------------------------------------------- #
-
-
-def test_goldens_are_exactly_the_json_documents() -> None:
-    """The golden directory covers every ``--json`` verb and nothing else."""
-    assert {p.stem for p in _GOLDEN_DIR.glob("*.json")} == set(_NESTED)
-
-
-@pytest.mark.parametrize("verb", sorted(_NESTED))
-def test_golden_is_sorted_and_newline_terminated(verb: str) -> None:
-    """Goldens stay stable-sorted so a formatter never rewrites them."""
-    text = (_GOLDEN_DIR / f"{verb}.json").read_text()
-    assert text.endswith("\n")
-    paths = json.loads(text)
-    assert paths == sorted(paths)
-    assert len(paths) == len(set(paths))

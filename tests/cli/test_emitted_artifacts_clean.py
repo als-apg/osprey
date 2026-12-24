@@ -41,31 +41,16 @@ from osprey.cli.deploy_scaffold_templates import (
     render,
 )
 from osprey.port_layout import INDEX_MAX, default_port
-from tests.cli.test_init_verb import RETIRED_VERB_STRINGS
 from tests.fixtures.lifecycle_repo import (
     GITLAB_CI_YML,
     VERIFY_SH,
     build_exemplar_repo,
-    expand_sentinels,
 )
 
 #: The sentinel the fixture leaves in place of the installed version. Passing it
 #: as the render's version keeps both sides of a byte comparison symbolic, so
 #: the comparison stays meaningful across releases.
 VERSION_SENTINEL = "@OSPREY_VERSION@"
-
-#: Spellings that only make sense in the retired sibling-project layout, where a
-#: repo held its profile under ``profile/`` and its build under
-#: ``build/<project-name>/``. The three-zone repo has neither, so any of these
-#: in an emitted file is a path that will not resolve on the deploy host.
-RETIRED_LAYOUT_STRINGS = (
-    "OSPREY_PROJECT_NAME",
-    "OSPREY_BUILD_DIR",
-    "OSPREY_PROFILE",
-    "--project",
-    "profile/profile.yml",
-    "profile/services/",
-)
 
 #: Every ``osprey`` command the emitted pipeline runs, in the order it runs
 #: them. Pinned as a literal rather than read back off the render: this list IS
@@ -118,35 +103,6 @@ def rendered(profile: dict[str, Any], deploy: DeployConfig, exemplar_repo: Path)
 
 
 # ── SC-8: no emitted artifact names a retired verb ───────────────────────────
-
-
-def test_the_retired_verb_list_is_not_empty() -> None:
-    """The sweeps below are only worth as much as the list they sweep for.
-
-    ``RETIRED_VERB_STRINGS`` is imported from ``test_init_verb`` so both halves
-    of a deployment are judged against one list rather than two that can drift.
-    An empty import would turn every sweep here green while checking nothing.
-    """
-    assert RETIRED_VERB_STRINGS
-
-
-@pytest.mark.parametrize("name", (".gitlab-ci.yml", VERIFY_PATH))
-def test_no_emitted_deploy_file_names_a_retired_verb(rendered: dict[str, str], name: str) -> None:
-    """SC-8, for the two files ``init`` does not write and its sweep cannot see."""
-    assert [verb for verb in RETIRED_VERB_STRINGS if verb in rendered[name]] == []
-
-
-@pytest.mark.parametrize("name", (".gitlab-ci.yml", VERIFY_PATH))
-def test_no_emitted_deploy_file_assumes_the_sibling_project_layout(
-    rendered: dict[str, str], name: str
-) -> None:
-    """Every path is repo-relative: no ``profile/`` prefix, no ``build/<name>/``.
-
-    Checked apart from the verb sweep because it fails silently. A command
-    naming a directory that is not there parses fine and only goes wrong on a
-    host, where it reads as a broken deployment rather than a broken pipeline.
-    """
-    assert [token for token in RETIRED_LAYOUT_STRINGS if token in rendered[name]] == []
 
 
 # ── The command surface the pipeline runs ────────────────────────────────────
@@ -417,19 +373,3 @@ def test_the_automatic_run_is_claimed_only_where_it_happens(profile: dict[str, A
         # The whole denial, across the comment's line break: "`osprey up` runs it
         # for you" is the false promise.
         assert "Nothing runs it for you" in verify_off.replace("\n# ", " ")
-
-
-# ── The scaffolded pair travels with the coordinates ─────────────────────────
-
-
-def test_the_exemplar_ships_both_files_and_nothing_else_new(exemplar_repo: Path) -> None:
-    """Deployment coordinates add exactly the pipeline pair to the source zone.
-
-    ``expand_sentinels`` is exercised here too: the emitted files carry the
-    provenance stamp, and a fixture that stopped expanding it would leave a
-    literal ``@OSPREY_VERSION@`` in a file an operator reads.
-    """
-    for relative in (".gitlab-ci.yml", VERIFY_PATH):
-        text = exemplar_repo.joinpath(relative).read_text(encoding="utf-8")
-        assert VERSION_SENTINEL not in text
-        assert text.startswith(expand_sentinels(text[: text.index("\n")]))

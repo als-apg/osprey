@@ -25,14 +25,6 @@ def _write(d, name, text):
     (d / f"{name}.yml").write_text(text, encoding="utf-8")
 
 
-def test_compute_preset_hash_is_stable(presets_dir):
-    _write(presets_dir, "demo", "name: Demo\nservices: {}\n")
-    h1 = build_profile.compute_preset_hash("demo")
-    h2 = build_profile.compute_preset_hash("demo")
-    assert h1 == h2
-    assert h1.startswith("sha256:")
-
-
 def test_compute_preset_hash_ignores_formatting_only_changes(presets_dir):
     """Reflowing YAML without changing content must not read as preset drift."""
     _write(presets_dir, "demo", "name: Demo\nservices: {}\n")

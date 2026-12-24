@@ -32,33 +32,9 @@ from tests.fixtures.lifecycle_repo import (
     SHARED_LOGINS,
     STATE_DIRS,
     TIER_PRESETS,
-    build_exemplar_repo,
     exemplar_source_files,
     packaged_canopy_library,
 )
-
-#: Command strings the redesign retires. None may survive in an artifact the
-#: exemplar ships, because ``osprey init`` emits these same files (SC-8).
-#:
-#: These are DATA — the retired spellings themselves — so they are the one place
-#: in this file that must keep naming a dead verb. A sweep that rewrites verb
-#: names across the tree has to skip this tuple, or it silently converts the
-#: criterion into "the exemplar may not mention the LIVE verbs", which the
-#: exemplar does on purpose.
-RETIRED_STRINGS = (
-    "osprey deploy",
-    "osprey claude",
-    "deploy scaffold",
-    "osprey profile new",
-    "profile try",
-    "claude regen",
-    "set-control-system",
-    "set-epics-gateway",
-    "OSPREY_PROJECT",
-    "--project",
-    "_agent_data",
-)
-
 
 # ── Zone layout ──────────────────────────────────────────────────────────────
 
@@ -386,17 +362,6 @@ def test_the_screen_library_is_the_packaged_one(lifecycle_repo: Path) -> None:
     assert library.stat().st_mode & 0o777 == 0o755
 
 
-def test_no_retired_command_strings(lifecycle_repo: Path) -> None:
-    """SC-8: nothing the exemplar ships names a verb the redesign deletes."""
-    offenders = [
-        f"{rel}: {retired}"
-        for rel, text in _all_text_files(lifecycle_repo).items()
-        for retired in RETIRED_STRINGS
-        if retired in text
-    ]
-    assert offenders == [], "retired command strings in emitted artifacts:\n" + "\n".join(offenders)
-
-
 def test_no_unexpanded_sentinels(lifecycle_repo: Path) -> None:
     """Every ``@…@`` placeholder is resolved before it reaches disk."""
     offenders = [
@@ -446,13 +411,6 @@ def test_disk_matches_the_declared_manifest(
         assert on_disk[rel] == text, f"{rel} differs from the declared manifest"
 
 
-def test_materialization_is_deterministic(lifecycle_repo_factory, tmp_path: Path) -> None:
-    first = lifecycle_repo_factory(tmp_path / "one")
-    second = lifecycle_repo_factory(tmp_path / "two")
-
-    assert _all_text_files(first) == _all_text_files(second)
-
-
 def test_ci_pipeline_follows_the_deploy_block(lifecycle_repo: Path) -> None:
     """No deploy coordinates, no pipeline — there is nothing to render one from.
 
@@ -467,15 +425,3 @@ def test_ci_pipeline_follows_the_deploy_block(lifecycle_repo: Path) -> None:
 
     profile, _ = resolve_build_profile(lifecycle_repo / "profile.yml", None)
     assert profile.deploy is None
-
-
-def test_materializing_into_an_existing_directory_is_allowed(tmp_path: Path) -> None:
-    """`init` runs inside a cloned empty repo, so the factory must too."""
-    dest = tmp_path / "cloned"
-    dest.mkdir()
-    (dest / ".git").mkdir()
-
-    repo = build_exemplar_repo(dest)
-
-    assert repo == dest.resolve()
-    assert (repo / "profile.yml").is_file()

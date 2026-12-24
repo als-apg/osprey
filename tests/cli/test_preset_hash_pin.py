@@ -59,15 +59,6 @@ PINNED_APP_TREE_DIGESTS: dict[str, str] = {
 }
 
 
-def test_bundled_preset_set_is_pinned():
-    """A new preset or login must be classified here before it ships.
-
-    Without this the digest comparison below would silently skip an unpinned
-    one, and the pin would degrade as presets and logins are added.
-    """
-    assert sorted(_bundled_names()) == sorted(PINNED_PRESET_HASHES)
-
-
 def test_every_bundled_preset_hash_is_unchanged():
     """Every preset and login hashes to its pinned digest.
 

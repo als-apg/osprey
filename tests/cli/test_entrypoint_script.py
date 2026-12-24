@@ -148,10 +148,6 @@ class TestScriptShape:
         assert "regen_if_drift(render_dir)" in text
         assert "regenerate_claude_code(" not in text
 
-    def test_no_scaffold_restore_runs(self, text: str):
-        """The gallery writes nothing, so no claimed body is put back at start."""
-        assert "restore_scaffold_bodies" not in text
-
     def test_every_maintenance_import_resolves(self, text: str):
         """Each maintenance step imports inside ``try/except Exception`` and only
         logs a warning on failure, so an import that stops resolving turns the

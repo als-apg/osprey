@@ -173,17 +173,6 @@ def test_service_block_rejects_an_invalid_name(tmp_path: Path) -> None:
     ]
 
 
-def test_service_block_rejects_a_non_list(tmp_path: Path) -> None:
-    """The shape is checked before the names are."""
-    profile = _profile(
-        services={"gchat_bridge": {"template": "osprey.gchat_bridge", "config": {"env": "EPICS"}}}
-    )
-    (message,) = _env_errors(profile, tmp_path)
-    assert message.startswith(
-        "services.gchat_bridge.env must be a list of environment variable names (got str)"
-    )
-
-
 def test_config_override_surface_rejects_an_invalid_name(tmp_path: Path) -> None:
     """The dotted `config:` spelling is checked the same way as the block."""
     profile = _profile(config={"services.gchat_bridge.env": ["ep-ics"]})

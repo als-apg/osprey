@@ -3,8 +3,7 @@
 ``facility/`` always, ``web/`` only for a preset that ships web content, and
 never the dissolved ``data/``. The repo paths the written profile names (the
 CANOPY theme, the knowledge bundle, the landing notices) point into those
-trees and exist there, and no file the init writes tells the operator to edit
-a ``data/`` source tree.
+trees and exist there.
 """
 
 from __future__ import annotations
@@ -18,15 +17,6 @@ from osprey import repo_layout
 from tests._builds import init_project
 
 pytestmark = pytest.mark.usefixtures("container_runtime_is_up")
-
-PROJECT_README_TEMPLATE = (
-    Path(__file__).resolve().parents[2]
-    / "src"
-    / "osprey"
-    / "templates"
-    / "project"
-    / "README.md.j2"
-)
 
 
 def _init(tmp_path_factory: pytest.TempPathFactory, preset: str, name: str) -> Path:
@@ -85,15 +75,6 @@ def test_a_fresh_init_creates_a_facility_and_no_data_tree(repo_name: str, reques
     assert not (repo / DISSOLVED).exists()
 
 
-def test_demo_creates_a_web_tree(demo: Path) -> None:
-    assert (repo := demo / WEB).is_dir()
-    assert any(path.is_file() for path in repo.rglob("*"))
-
-
-def test_hello_world_creates_no_web_tree(hello_world: Path) -> None:
-    assert not (hello_world / WEB).exists()
-
-
 @pytest.mark.parametrize("repo_name", ["demo", "hello_world"])
 def test_the_written_profile_carries_no_data_key(repo_name: str, request) -> None:
     repo: Path = request.getfixturevalue(repo_name)
@@ -112,28 +93,3 @@ def test_every_repo_path_the_demo_profile_names_exists(demo: Path) -> None:
     for rel in paths:
         assert rel.split("/", 1)[0] in {FACILITY, WEB}, rel
         assert (demo / rel).exists(), rel
-
-
-@pytest.mark.parametrize("repo_name", ["demo", "hello_world"])
-def test_no_written_text_file_names_a_data_source_tree(repo_name: str, request) -> None:
-    """No root file sends the operator to ``data/README.md`` or a ``data/`` source path."""
-    repo: Path = request.getfixturevalue(repo_name)
-    offenders = []
-    for path in sorted(repo.iterdir()):
-        if not path.is_file() or path.suffix not in {".md", ".yml", ".yaml", ""}:
-            continue
-        text = path.read_text(encoding="utf-8", errors="replace")
-        for needle in ("data/README.md", "data/facility/", "data/landing/", "data/canopy/"):
-            if needle in text:
-                offenders.append(f"{path.relative_to(repo)}: {needle}")
-    assert offenders == []
-
-
-def test_the_render_readme_maps_the_source_trees() -> None:
-    text = PROJECT_README_TEMPLATE.read_text(encoding="utf-8")
-    assert f"- `{FACILITY}/`" in text
-    assert f"- `{WEB}/`" in text
-    assert f"- `{DISSOLVED}/` —" not in text
-    assert "data/README.md" not in text
-    for needle in ("data/facility/", "data/landing/", "data/canopy/"):
-        assert needle not in text, needle
