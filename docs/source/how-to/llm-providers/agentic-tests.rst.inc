@@ -143,7 +143,7 @@
 
    **A cleared alarm**
       | *Asks:* Is the heartbeat PV of IOC sim-SR in alarm right now?
-      | *Passes if:* reads an alarm state from the channel directory; answers no alarm on erf:SIM:SR:HEARTBEAT
+      | *Passes if:* reads an alarm state with a tool; answers no alarm on erf:SIM:SR:HEARTBEAT
 
    **A latched alarm**
       | *Asks:* Is the storage ring RF cavity 1 temperature in alarm right now?

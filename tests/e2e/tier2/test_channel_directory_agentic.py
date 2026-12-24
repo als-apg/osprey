@@ -789,7 +789,7 @@ async def test_alarm_acknowledged(
     tier=2,
     title="A cleared alarm",
     asks="Is the heartbeat PV of IOC sim-SR in alarm right now?",
-    passes_if="reads an alarm state from the channel directory; answers no alarm on erf:SIM:SR:HEARTBEAT",
+    passes_if="reads an alarm state with a tool; answers no alarm on erf:SIM:SR:HEARTBEAT",
 )
 @pytest.mark.asyncio
 async def test_alarm_cleared(request, deployed_repo, tmp_path, scoreboard, record_property) -> None:
@@ -799,12 +799,10 @@ async def test_alarm_cleared(request, deployed_repo, tmp_path, scoreboard, recor
     )
     _assert_names(final, expected.channel)
     # "Not in alarm" is also the guess a model makes without looking; some
-    # channel-directory result must have carried an alarm severity.
-    assert any(
-        t.name.startswith(CHANNEL_DIRECTORY_PREFIX)
-        and not t.is_error
-        and "severity" in (t.result or "")
-        for t in result.tool_traces
-    ), f"no channel-directory result carried an alarm state. Tools: {result.tool_names}"
+    # tool result must have carried an alarm severity. The channel directory
+    # and a channel read with metadata both report one.
+    assert any(not t.is_error and "severity" in (t.result or "") for t in result.tool_traces), (
+        f"no tool result carried an alarm state. Tools: {result.tool_names}"
+    )
     reported = await _alarm_answer(final)
     assert reported.severity == "OK", f"extracted {reported}: {final!r}"
