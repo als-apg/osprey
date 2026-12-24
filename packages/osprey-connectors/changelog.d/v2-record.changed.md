@@ -1,1 +1,0 @@
-osprey-connectors now depends on pydantic (`>=2.11.2,<3`). It is used only by `osprey_connectors.v2`, the V2 API that is being built beside V1 one module at a time; V2 is not supported until a release announces it, and nothing in V1 changes.

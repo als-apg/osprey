@@ -1,1 +1,0 @@
-Add EPICS PV Access to `osprey_connectors.v2`, behind the same interface as Channel Access: a channel's value with its time and alarm, its units, limits and state names, or its updates as they come. What a server leaves out reads as `None`. The V1 EPICS connector is unchanged.
