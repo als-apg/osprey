@@ -56,7 +56,6 @@ from osprey.deployment.web_terminals.roster import (
     config_needs_facility_bundle,
     config_needs_graphdb_password,
     config_needs_launch_token_for,
-    config_needs_phoebus_handles,
     config_stop_period,
     resolve_cards,
     roster_entries,
@@ -295,7 +294,6 @@ def test_reach(stack: Path, config: dict, served: dict[str, roster.ServedRender]
         "graphdb_renders": config_needs_graphdb_password,
         "facility_bundle_renders": config_needs_facility_bundle,
         "ariel_mirror_renders": config_needs_ariel_mirror,
-        "phoebus_handle_renders": config_needs_phoebus_handles,
         "archiver_credential_renders": lambda cfg: bool(config_archiver_credential_envs(cfg)),
         "archiver_ca_bundle_renders": lambda cfg: bool(config_archiver_ca_bundles(cfg)),
         "channel_directory_credential_renders": lambda cfg: bool(

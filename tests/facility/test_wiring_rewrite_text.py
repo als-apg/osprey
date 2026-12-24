@@ -354,6 +354,7 @@ def test_a_devices_file_that_is_no_list_is_a_problem_and_nothing_is_written(
 
     assert planned.problems == done.problems
     assert len(done.problems) == 1
+    assert f"{DEVICES} is no list of records" in done.problems[0]
     assert _texts(root) == before
     assert old_form_files(root) == [MODELS]
 

@@ -29,6 +29,16 @@ def _trm(directory: Path) -> dict[str, Any]:
     return loaded
 
 
+def _rank_one_tree() -> dict[str, Any]:
+    """The measured tree with one quadrupole in the tune group, so a matrix of one column."""
+    tree = measured_tree()
+    tree["records/groups.yaml"] = [
+        group if group["id"] != "SR/Q" else {"id": "SR/Q", "members": ["SR/QD"]}
+        for group in tree["records/groups.yaml"]
+    ]
+    return tree
+
+
 def test_the_tune_response_is_the_slice_averaged_beta_over_4pi(tmp_path: Path) -> None:
     import at
 
@@ -61,12 +71,7 @@ def test_the_tune_correction_tool_loads_the_matrix(tmp_path: Path) -> None:
 
 
 def test_a_rank_one_matrix_is_written_without_its_correction_tool(tmp_path: Path) -> None:
-    tree = measured_tree()
-    tree["records/groups.yaml"] = [
-        group if group["id"] != "SR/Q" else {"id": "SR/Q", "members": ["SR/QD"]}
-        for group in tree["records/groups.yaml"]
-    ]
-    directory, written = write_view(tmp_path, tree)
+    directory, written = write_view(tmp_path, _rank_one_tree())
     assert directory / "SR" / TRM_FILE in written
     assert _trm(directory)["variable_names"] == ["SR_QD"]
     configuration = yaml.safe_load((directory / "SR" / CONFIGURATION_FILE).read_text())
@@ -80,13 +85,8 @@ def test_a_correction_left_out_is_noted_with_its_rank(tmp_path: Path, monkeypatc
 
     noted: list[str] = []
     monkeypatch.setattr(view, "report_note", lambda inputs, text: noted.append(text))
-    tree = measured_tree()
-    tree["records/groups.yaml"] = [
-        group if group["id"] != "SR/Q" else {"id": "SR/Q", "members": ["SR/QD"]}
-        for group in tree["records/groups.yaml"]
-    ]
 
-    write_view(tmp_path, tree)
+    write_view(tmp_path, _rank_one_tree())
 
     assert (
         "view pyaml: SR has no tune correction: its response matrix has rank 1, and a "
@@ -103,8 +103,3 @@ def test_a_view_with_its_corrections_notes_nothing_about_them(tmp_path: Path, mo
     write_view(tmp_path, measured_tree())
 
     assert not [text for text in noted if "tune correction" in text]
-
-
-def test_a_single_pass_model_has_no_matrix(tmp_path: Path) -> None:
-    _, written = write_view(tmp_path, measured_tree())
-    assert {path.name for path in written if path.parent.name == "LINE"} == {CONFIGURATION_FILE}

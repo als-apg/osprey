@@ -211,7 +211,7 @@ describe('tool vocabulary', () => {
     // Built-ins arrive unprefixed.
     expect(normaliseToolName('Read')).toBe('read');
     // Only the mcp prefix is stripped -- the rest of the name survives.
-    expect(normaliseToolName('mcp__osprey__phoebus_drive')).toBe('phoebus_drive');
+    expect(normaliseToolName('mcp__osprey__queue_start')).toBe('queue_start');
   });
 
   test('normaliseToolName strips underscored server names too', () => {

@@ -270,10 +270,9 @@ class TestPrefixInjection:
                 assert f'"{target}": "{target}"' in body
 
             # The prefix global must be set before any module script loads.
-            first_module_idx = body.find('type="module"')
-            if first_module_idx != -1:
-                assert prefix_idx < first_module_idx
-                assert importmap_idx < first_module_idx
+            first_module_idx = body.index('type="module"')
+            assert prefix_idx < first_module_idx
+            assert importmap_idx < first_module_idx
 
             # Relative URLs resolve against the page, never a <base>.
             assert "<base" not in body.lower()

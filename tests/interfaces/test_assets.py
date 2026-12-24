@@ -139,17 +139,13 @@ class TestFingerprint:
 
 class TestModuleGraph:
     def test_lists_everything_statically_reachable_once(self, assets):
+        """Dynamic imports (``lazy.js``) and missing files (``missing.js``) are left out."""
         assert assets.module_graph(["/static/js/app.js"]) == (
             "/static/js/app.js",
             "/static/js/lib/a.js",
             "/design-system/js/shared.js",
             "/static/js/lib/b.js",
         )
-
-    def test_leaves_out_dynamic_imports_and_missing_files(self, assets):
-        graph = assets.module_graph(["/static/js/app.js"])
-        assert "/static/js/lib/lazy.js" not in graph
-        assert "/static/js/lib/missing.js" not in graph
 
     def test_follows_an_edit(self, assets, static_dir):
         assets.module_graph(["/static/js/lib/b.js"])
@@ -180,6 +176,7 @@ class TestServing:
         resp = client.get("/static/_v/0000000000000000/js/app.js")
         assert resp.status_code == 200
         assert resp.headers["cache-control"] == CACHE_REVALIDATE
+        assert resp.text == client.get("/static/js/app.js").text
 
     def test_a_missing_file_is_a_404_under_either_name(self, client, assets):
         assert client.get("/static/js/nope.js").status_code == 404
@@ -346,6 +343,7 @@ class TestStyleBundles:
         stale = client.get("/static/_v/0000000000000000/_bundle/shell.css")
         assert stale.status_code == 200
         assert stale.headers["cache-control"] == CACHE_REVALIDATE
+        assert stale.content == bundled.bundle("shell").body
 
     def test_an_unknown_bundle_is_a_404(self, bundled, client):
         version = bundled.version()

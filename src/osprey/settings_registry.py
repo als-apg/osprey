@@ -20,7 +20,7 @@ The manifest carries three things this module reads:
   ``proposable`` row must state a ``direction``. A map's ``item`` may carry the
   change fields too: they answer for a child that has no row of its own. Every
   other field is kept verbatim in :attr:`KeyRow.raw`.
-* ``page_sections:`` — the ordered ``{id, label, copy, provisional}`` list of
+* ``page_sections:`` — the ordered ``{id, label, copy}`` list of
   settings-page sections; the one place a section name and its page copy live.
 * ``setting_families:`` — ``id -> {label, meaning, scope, change_by,
   agent_may_change, safety, takes_effect, page, keys, protects_unlisted,
@@ -29,8 +29,7 @@ The manifest carries three things this module reads:
   all" leaves for the admin to decide one by one. Absent, every mark is
   skipped. A line's reason is always optional; no rule asks for one.
 * ``change_copy:`` — every word of the settings-changes flow that is not a
-  page section's own, as page copy (text, or lists and maps of text), plus an
-  optional ``provisional`` flag.
+  page section's own, as page copy (text, or lists and maps of text).
 * ``admin_shows:`` — which requests row the admin login's first screen shows
   (:class:`AdminShows`). Absent, ``incoming``.
 
@@ -90,9 +89,6 @@ _FAMILIES_SECTION = "setting_families"
 _CHANGE_RULES_SECTION = "change_rules"
 _CHANGE_COPY_SECTION = "change_copy"
 _ADMIN_SHOWS_SECTION = "admin_shows"
-
-#: The ``change_copy`` entry that flags its words as not yet settled.
-_PROVISIONAL = "provisional"
 
 #: The marks a change line can carry: a computed loosening or tightening, and an
 #: action that reaches beyond OSPREY.
@@ -193,7 +189,7 @@ _ITEM_FIELDS = frozenset({"type", "values", "direction", *_CHANGE_FLAGS})
 _CHANGE_RULES_FIELDS = ("accept_all_skips",)
 
 #: Fields of one ``page_sections`` entry.
-_SECTION_FIELDS = frozenset({"id", "label", "copy", "provisional"})
+_SECTION_FIELDS = frozenset({"id", "label", "copy"})
 
 #: Fields every family must carry.
 _FAMILY_REQUIRED = (
@@ -283,13 +279,11 @@ class PageSection:
         copy: Read-only view of the section's page copy: sentences, value
             words and empty states, as text or as lists and maps of text. The
             page writes these words; it never composes its own.
-        provisional: Whether the owner has yet to settle the label and copy.
     """
 
     id: str
     label: str
     copy: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
-    provisional: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -448,7 +442,7 @@ class _Glob:
         return ".".join(segments)
 
 
-def _path_segments(path: str | Sequence[str]) -> tuple[str, ...]:
+def path_segments(path: str | Sequence[str]) -> tuple[str, ...]:
     """A config path's segments, every dotted segment expanded."""
     if isinstance(path, str):
         path = (path,)
@@ -542,8 +536,7 @@ class SettingsRegistry:
         sections: The page sections, in page order.
         change_rules: Which marked change lines "accept all" skips.
         change_copy: Read-only view of the settings-changes flow's words (the
-            manifest's ``change_copy`` block without its ``provisional`` flag).
-        change_copy_provisional: Whether the owner has yet to settle those words.
+            manifest's ``change_copy`` block).
         admin_shows: Which requests row the admin's first screen shows.
     """
 
@@ -554,7 +547,6 @@ class SettingsRegistry:
     _family_ids: Mapping[str, str] = field(repr=False, compare=False)
     change_rules: ChangeRules = ChangeRules()
     change_copy: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
-    change_copy_provisional: bool = False
     admin_shows: AdminShows = AdminShows.INCOMING
     #: The protection table, filled on first use by :meth:`_protection`.
     _protection_memo: dict[str, tuple[tuple[str, ...], frozenset[tuple[str, ...]]]] = field(
@@ -586,7 +578,7 @@ class SettingsRegistry:
         by the most specific family glob claiming it, and ``None`` is returned
         when nothing does. A glob claims every path at or below what it names.
         """
-        segments = _path_segments(path)
+        segments = path_segments(path)
         depth, family_id = self._nearest_key_family(segments)
         best: tuple[tuple[int, int], str] | None = None
         for family in self.families:
@@ -609,7 +601,7 @@ class SettingsRegistry:
         the same depth does. A path no row answers for may still be a child of
         a map key, whose ``item`` spec stands for it.
         """
-        segments = _path_segments(dotted)
+        segments = path_segments(dotted)
         exact = self.keys.get(".".join(segments))
         if exact is not None:
             return exact
@@ -631,7 +623,7 @@ class SettingsRegistry:
         row = self.key_row(dotted)
         if row is not None:
             return row.change
-        parent = self.keys.get(".".join(_path_segments(dotted)[:-1]))
+        parent = self.keys.get(".".join(path_segments(dotted)[:-1]))
         if parent is not None and parent.item_change is not None:
             return parent.item_change
         return None
@@ -642,7 +634,7 @@ class SettingsRegistry:
         ``path`` is spelled as for :meth:`scope_of_path`; a ``<name>`` segment
         of a key stands for any one segment.
         """
-        return self._nearest_key_family(_path_segments(path))[0] > 0
+        return self._nearest_key_family(path_segments(path))[0] > 0
 
     def is_secret(self, path: str | Sequence[str]) -> bool:
         """Whether ``path`` is, or lies below, a key the manifest marks secret.
@@ -650,7 +642,7 @@ class SettingsRegistry:
         ``path`` is spelled as for :meth:`scope_of_path`; a ``<name>`` or ``*``
         segment of a key stands for any one segment.
         """
-        segments = _path_segments(path)
+        segments = path_segments(path)
         return any(
             row.secret and _parse_glob(dotted).prefix_matches(segments)
             for dotted, row in self.keys.items()
@@ -944,18 +936,13 @@ def _parse_sections(raw: Any, problems: _Problems) -> tuple[PageSection, ...]:
             continue
         if any(section.id == section_id for section in sections):
             problems.add(f"page section {section_id!r}: duplicate id")
-        provisional = entry.get("provisional", False)
-        if not isinstance(provisional, bool):
-            problems.add(f"page section {section_id!r}: provisional must be true or false")
         copy: Mapping[str, Any] = MappingProxyType({})
         raw_copy = entry.get("copy", {})
         if isinstance(raw_copy, Mapping):
             copy = _freeze_copy(f"page section {section_id!r} copy", raw_copy, problems)
         else:
             problems.add(f"page section {section_id!r}: copy must be a map")
-        sections.append(
-            PageSection(id=section_id, label=label, copy=copy, provisional=provisional is True)
-        )
+        sections.append(PageSection(id=section_id, label=label, copy=copy))
     return tuple(sections)
 
 
@@ -982,18 +969,15 @@ def _freeze_copy(where: str, value: Any, problems: _Problems) -> Any:
     return value
 
 
-def _parse_change_copy(raw: Any, problems: _Problems) -> tuple[Mapping[str, Any], bool]:
-    """The ``change_copy`` block as read-only page copy, and its provisional flag."""
+def _parse_change_copy(raw: Any, problems: _Problems) -> Mapping[str, Any]:
+    """The ``change_copy`` block as read-only page copy."""
     if raw is None:
-        return MappingProxyType({}), False
+        return MappingProxyType({})
     if not isinstance(raw, Mapping):
         problems.add(f"{_CHANGE_COPY_SECTION} must be a map")
-        return MappingProxyType({}), False
-    provisional = raw.get(_PROVISIONAL, False)
-    if not isinstance(provisional, bool):
-        problems.add(f"{_CHANGE_COPY_SECTION}.{_PROVISIONAL} must be true or false")
-    words = {name: part for name, part in raw.items() if name != _PROVISIONAL}
-    return _freeze_copy(_CHANGE_COPY_SECTION, words, problems), provisional is True
+        return MappingProxyType({})
+    words: Mapping[str, Any] = _freeze_copy(_CHANGE_COPY_SECTION, raw, problems)
+    return words
 
 
 def _parse_admin_shows(raw: Any, problems: _Problems) -> AdminShows:
@@ -1217,9 +1201,7 @@ def load_registry(path: Path) -> SettingsRegistry:
     parsed = (_parse_family(str(fid), raw, problems) for fid, raw in raw_families.items())
     families = tuple(family for family in parsed if family is not None)
     change_rules = _parse_change_rules(document.get(_CHANGE_RULES_SECTION), problems)
-    change_copy, change_copy_provisional = _parse_change_copy(
-        document.get(_CHANGE_COPY_SECTION), problems
-    )
+    change_copy = _parse_change_copy(document.get(_CHANGE_COPY_SECTION), problems)
     admin_shows = _parse_admin_shows(document.get(_ADMIN_SHOWS_SECTION), problems)
     problems.raise_if_any(path)
 
@@ -1235,7 +1217,6 @@ def load_registry(path: Path) -> SettingsRegistry:
         _family_ids=MappingProxyType(resolved),
         change_rules=change_rules,
         change_copy=change_copy,
-        change_copy_provisional=change_copy_provisional,
         admin_shows=admin_shows,
     )
 

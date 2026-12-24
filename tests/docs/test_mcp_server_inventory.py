@@ -4,8 +4,7 @@
 in-tree MCP server registers. That list is kept by hand, so it drifts without a
 sound: a tool ships and the page keeps describing the old surface, or a tool is
 renamed and the page keeps the dead name. :mod:`tests.docs.test_panel_tool_docs`
-and :mod:`tests.docs.test_phoebus_tool_docs` hold two slices of the page; this
-guard holds all of it, in both directions:
+holds one slice of the page; this guard holds all of it, in both directions:
 
 * every server package under ``src/osprey/mcp_server/`` with a ``server.py``
   has a section on the page, introduced by its ``Package:`` line;
@@ -15,7 +14,8 @@ guard holds all of it, in both directions:
 "Can register" is wider than what one process lists. The live FastMCP
 singleton is read after its tool modules are imported, with
 ``list_tools(run_middleware=False)`` so a tool a middleware hides from
-``tools/list`` (``phoebus_drive`` outside ``read_write``) still counts. A tool a
+``tools/list`` (ARIEL's ``sql_query`` where the SQL tool is not offered) still
+counts. A tool a
 server registers only on some renders is added by a ``register(server)``
 function in its tools package, called by ``create_server()`` when the render
 qualifies (the pyAML tools of ``python_executor``); every such function is

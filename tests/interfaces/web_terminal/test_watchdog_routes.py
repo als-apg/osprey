@@ -193,20 +193,23 @@ def test_the_flag_frame_carries_ids_and_no_prompt_text(client, app):
 
 
 @pytest.mark.parametrize(
-    "forged",
+    ("forged", "status", "detail"),
     [
-        {"session_key": "not-a-uuid"},
-        {"session_key": KEY.upper()},
-        {"session_key": "../../etc"},
-        {"record_session_id": "nope"},
-        {"submission_id": "nope"},
-        {"session_key": OTHER_KEY},  # well formed, and no session here has it
+        ({"session_key": "not-a-uuid"}, 400, "invalid_session_id"),
+        ({"session_key": KEY.upper()}, 400, "invalid_session_id"),
+        ({"session_key": "../../etc"}, 400, "invalid_session_id"),
+        ({"record_session_id": "nope"}, 400, "invalid_session_id"),
+        ({"submission_id": "nope"}, 400, "invalid_session_id"),
+        # Well formed, and no session here has it.
+        ({"session_key": OTHER_KEY}, 404, "unknown_session"),
     ],
 )
-def test_a_forged_or_malformed_submission_starts_no_run(client, root, engine, forged):
+def test_a_forged_or_malformed_submission_starts_no_run(
+    client, root, engine, forged, status, detail
+):
     resp = _post_and_drain(client, submission(**forged))
 
-    assert resp.status_code in (400, 404)
+    assert (resp.status_code, resp.json()["detail"]) == (status, detail)
     assert engine.calls == []
     assert not root.exists()
 
@@ -803,7 +806,9 @@ class TestDispatchProxy:
 
         resp = self._post(client, FIRE_BODY, session=session)
 
-        assert "error" in resp.json()
+        error = resp.json()["error"]
+        assert error["code"] == proxy_routes._JSONRPC_REFUSED
+        assert "needs a live session" in error["message"]
         app.state.proxy_client.send.assert_not_called()
 
     def test_a_corrupt_record_refuses_the_firing(self, armed, root):

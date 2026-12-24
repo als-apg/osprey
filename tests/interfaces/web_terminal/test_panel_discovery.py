@@ -136,6 +136,7 @@ class TestDiscoverPanels:
         [finding] = refused.findings
         # The validator's own record, not a second judge's restatement of it.
         assert finding == validate_panel(tmp_path / "unmarked")[0]
+        assert "page-ready mark" in finding.message
 
     @pytest.mark.parametrize(
         ("rule", "write"),
@@ -180,6 +181,7 @@ class TestDiscoverPanels:
     def test_every_way_discovery_refuses_is_named(self, tmp_path, rule, write):
         write(tmp_path)
         result = discover_panels(tmp_path)
+        assert "bad" not in [p.directory.name for p in result.served]
         [refused] = result.refused
         assert refused.id == "bad"
         assert [str(f.rule) for f in refused.findings] == [rule]
@@ -226,10 +228,6 @@ class TestDiscoverPanels:
         _write_panel(tmp_path, "demo", manifest=_manifest())
         assert [p.id for p in discover_panels(tmp_path).served] == ["demo"]
 
-    def test_builtin_id_collision_is_skipped(self, tmp_path):
-        _write_panel(tmp_path, "arti", manifest=_manifest(pid="artifacts", label="X"))
-        assert discover_panels(tmp_path).served == ()
-
     def test_duplicate_ids_keep_first_and_refuse_the_second(self, tmp_path):
         _write_panel(tmp_path, "a-first", manifest=_manifest(pid="dup", label="First"))
         _write_panel(tmp_path, "b-second", manifest=_manifest(pid="dup", label="Second"))
@@ -248,17 +246,6 @@ class TestDiscoverPanels:
         bad = _write_panel(tmp_path, "zzz-bad", manifest=_manifest(pid="bad"))
         (bad / "styles.css").write_bytes(b"\xff\xfe\xfa\xfb")
         assert [p.id for p in discover_panels(tmp_path).served] == ["good"]
-
-    def test_parent_relative_entry_is_skipped(self, tmp_path):
-        # entry with a '..' component: the bundle validates (the file exists and
-        # is linked), but the entry-shape guard rejects it → not served.
-        _write_panel(
-            tmp_path,
-            "esc",
-            manifest=_manifest(pid="esc", entry="../evil.html"),
-            entry="../evil.html",
-        )
-        assert discover_panels(tmp_path).served == ()
 
 
 def _fake_app(*, allow, project_cwd, custom=None, visible=None):

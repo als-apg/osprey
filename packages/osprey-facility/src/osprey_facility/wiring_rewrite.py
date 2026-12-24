@@ -93,7 +93,7 @@ from osprey_facility.wiring_records import (
     target_key,
 )
 
-__all__ = ["Rewrite", "old_form_files", "rewrite_wiring"]
+__all__ = ["Rewrite", "old_form_files", "replace_files", "rewrite_wiring"]
 
 _WHY = "No layer places the channel; the build places every wired channel."
 _FOLDED = "Stated for the address alone in {file}; the record is another layer's."
@@ -201,7 +201,7 @@ def rewrite_wiring(facility_dir: Path, *, write: bool = True) -> Rewrite:
         if gone:
             done.lost[path.relative_to(facility_dir).as_posix()] = gone
     if write:
-        _replace(texts)
+        replace_files(texts)
     return done
 
 
@@ -233,14 +233,19 @@ def _lost_comments(before: str, after: str) -> list[str]:
     return lost
 
 
-def _replace(texts: Mapping[Path, str]) -> None:
-    """Write each text beside its file, then put each in the file's place."""
+def replace_files(texts: Mapping[Path, str]) -> None:
+    """Write each text beside its file, then put each in the file's place.
+
+    A file whose first line ends in CRLF keeps those line ends.
+    """
     staged: list[tuple[Path, Path]] = []
     try:
         for path, text in texts.items():
             path.parent.mkdir(parents=True, exist_ok=True)
             beside = path.with_name(f".{path.name}.rewritten")
-            beside.write_text(text, encoding="utf-8")
+            first = path.read_bytes().partition(b"\n")[0] if path.is_file() else b""
+            newline = "\r\n" if first.endswith(b"\r") else None
+            beside.write_text(text, encoding="utf-8", newline=newline)
             staged.append((beside, path))
     except OSError:
         for beside, _path in staged:
@@ -424,7 +429,7 @@ def _inline(doc: _Text, node: Any) -> str | None:
 
 
 class _Entry:
-    """One old wiring entry of a file: the lines of each of its keys."""
+    """One mapping of a file: the lines of each of its keys."""
 
     def __init__(self, doc: _Text, node: Any, span: tuple[int, int]) -> None:
         self.doc = doc
@@ -442,7 +447,7 @@ class _Entry:
         firsts = [(name, key.start_mark.line) for name, (key, _value) in self.pairs.items()]
         if [line for _name, line in firsts] != sorted({line for _name, line in firsts}):
             raise _Stop(
-                f"{doc.rel} line {span[0] + 1}: a wiring record is not written one key "
+                f"{doc.rel} line {span[0] + 1}: a record is not written one key "
                 f"to a line; {_BY_HAND}"
             )
         carried: list[str] = []

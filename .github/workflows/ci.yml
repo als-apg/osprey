@@ -179,6 +179,14 @@ jobs:
       timeout-minutes: 15
       run: uv run python scripts/check.py run readonly-warmups-py314
 
+    - name: Collect macOS crash reports
+      # The native stack behind a crashed xdist worker: the job log holds only its Python frames. Tests that
+      # abort a child on purpose leave reports here too.
+      if: always() && runner.os == 'macOS'
+      run: |
+        mkdir -p ci-diag/crash-reports
+        find "$HOME/Library/Logs/DiagnosticReports" -name '*.ips' -exec cp {} ci-diag/crash-reports/ \; || true
+
     - name: Summarise lane diagnostics
       if: always()
       # `python3`, not `uv run`: it still reports when the install failed.
@@ -1242,7 +1250,7 @@ jobs:
 
     - name: Commit new/updated Linux baselines back to the PR branch
       if: steps.head.outputs.current == 'true'
-      uses: stefanzweifel/git-auto-commit-action@d0b01107b5db882071f96de5dd4b54961ea93f4c  # v7.2.1
+      uses: stefanzweifel/git-auto-commit-action@ba8f12b1ba51822476f48735ae8e6308bd9f8be6  # v7.3.1
       with:
         commit_message: "chore(visual): update Linux-rendered theming baseline(s) [skip ci]"
         file_pattern: 'tests/interfaces/design_system/baselines/*.png'
@@ -1613,9 +1621,10 @@ jobs:
     # cold: deploy-cache-warmup writes no tag for the engine-lane recipe. The young-pin and release cases
     # reach the lane's own package index by a public wildcard-DNS name (<gateway>.sslip.io), since pip
     # verifies TLS by name; ENGINE_LANE_INDEX_NAME names another resolvable name where that DNS is barred.
+    # `-s` streams the script's output, so the job log times each case.
     - name: Engine package lane
       timeout-minutes: 75
-      run: uv run pytest tests/e2e/test_engine_package_lane.py -v --tb=short
+      run: uv run pytest tests/e2e/test_engine_package_lane.py -v --tb=short -s
 
     # A killed lane step never runs the script's EXIT trap; remove its stack and images by exact name.
     - name: Clean up any stranded engine-lane resources

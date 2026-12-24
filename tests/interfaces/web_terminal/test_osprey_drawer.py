@@ -614,13 +614,19 @@ def test_a_notebook_that_lands_after_close_leaves_the_page_unloaded(
 
         # The first listing lands only now, after the reset.
         assert held, "the first listing was never intercepted"
-        with page.expect_response(_is_notes_listing):
+        with page.expect_response(_is_notes_listing) as landed:
             held[0].continue_()
+        landed.value.finished()
+        # Two frames: long enough for a late render to have reached the page.
+        page.evaluate(
+            "() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
+        )
         expect(page.locator("#settings-page .settings-detail")).to_have_count(0)
         expect(page.locator("#settings-page .notes-footer")).to_have_count(0)
 
         _open_settings_drawer(page)
         expect(page.locator(PAGE_ROWS_SELECTOR)).to_have_count(5, timeout=5_000)
+        expect(page.locator("#settings-page .notes-footer")).to_have_count(0)
         with page.expect_request(_is_notes_listing):
             _open_section(page, "notes")
         expect(page.locator("#settings-page .notes-footer")).to_have_count(1, timeout=5_000)

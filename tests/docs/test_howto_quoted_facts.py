@@ -11,8 +11,8 @@ failing test here:
 * the channel addresses the channel-finder page names exist in the preset;
 * the ``mcp_servers:`` keys the add-server page names are keys the loader reads;
 * every route in the Bluesky bridge route table is a route the bridge serves;
-* the mya client floor, the Phoebus ``curl`` hint and the ``osprey query
-  --json`` keys match their sources;
+* the mya client floor and the ``osprey query --json`` keys match their
+  sources;
 * the seed header the facility import page quotes is the import's own.
 """
 
@@ -44,14 +44,12 @@ HOW_TO = REPO_ROOT / "docs/source/how-to"
 CODE_REVIEW_EXAMPLE = HOW_TO / "control-systems/examples/profiles/code-review.yml"
 VA_PAGE = HOW_TO / "control-systems/use-virtual-accelerator.rst"
 CONNECTORS_PAGE = HOW_TO / "control-systems/use-connectors.rst"
-PHOEBUS_PAGE = HOW_TO / "control-systems/phoebus-bridge.rst"
 CHANNEL_FINDER_PAGE = HOW_TO / "use-channel-finder.rst"
 ADD_SERVER_PAGE = HOW_TO / "agent-interfaces/add-mcp-server.rst"
 CLI_AGENT_PAGE = HOW_TO / "agent-interfaces/cli-agent.rst"
 QUEUE_PAGE = HOW_TO / "bluesky/queue.rst"
 IMPORT_MML_PAGE = HOW_TO / "import-mml-export.rst"
 PRESET_CHANNELS = REPO_ROOT / "src/osprey/templates/facilities/example/records/channels.yaml"
-PHOEBUS_TOOLS = REPO_ROOT / "src/osprey/mcp_server/phoebus/tools/bridge_tools.py"
 QUERY_KEYSET = REPO_ROOT / "tests/cli/data/json_keysets/query.json"
 
 _HTTP_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
@@ -289,13 +287,6 @@ def test_every_route_in_the_queue_table_is_one_the_bridge_serves():
 def test_the_mya_client_floor_is_the_connectors_floor():
     floors = re.findall(r"jlab-archiver-client>=([\d.]+)", CONNECTORS_PAGE.read_text())
     assert floors == [_REQUIRED_CLIENT]
-
-
-def test_the_phoebus_curl_line_is_the_servers_hint():
-    command = _code_block(PHOEBUS_PAGE, "bash", "the server's own error message").strip()
-    hint = re.search(r"e\.g\. (curl [^\s\"]+?)\.?\"", PHOEBUS_TOOLS.read_text())
-    assert hint is not None
-    assert command == hint.group(1)
 
 
 def test_the_query_json_example_has_the_recorded_keys():

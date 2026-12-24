@@ -325,16 +325,16 @@ class TestBuildHelpers:
         (project_path / "config.yml").write_text("facility_name: test\n")
 
         servers = {
-            "phoebus": McpServerDef(
-                url="http://phoebus:8003/sse",
-                permissions={"allow": ["phoebus_launch"], "ask": ["dangerous_op"]},
+            "plc": McpServerDef(
+                url="http://plc:8003/sse",
+                permissions={"allow": ["plc_status"], "ask": ["dangerous_op"]},
             ),
         }
         _persist_mcp_servers(project_path, servers)
 
         config = yaml.safe_load((project_path / "config.yml").read_text())
-        entry = config["claude_code"]["servers"]["phoebus"]
-        assert entry["permissions"]["allow"] == ["phoebus_launch"]
+        entry = config["claude_code"]["servers"]["plc"]
+        assert entry["permissions"]["allow"] == ["plc_status"]
         assert entry["permissions"]["ask"] == ["dangerous_op"]
 
     def test_persist_mcp_servers_writes_to_config(self, tmp_path: Path):
@@ -1934,7 +1934,7 @@ def test_build_channel_finder_agent_requires_mode(tmp_path: Path, caplog) -> Non
 
 def test_build_context_warns_when_remove_ask_overrides_gated_tool(tmp_path: Path, caplog) -> None:
     """A facility permissions.remove_ask (or allow) entry naming an enabled
-    server's approval-gated tool — e.g. an extends clone's phoebus_drive —
+    server's approval-gated tool — e.g. an extends clone's queue_start —
     must emit a build-time warning: it auto-approves the tool at the
     permission layer, and approval policies apply to every instance of a
     template (no per-instance gating)."""
@@ -1955,10 +1955,8 @@ def test_build_context_warns_when_remove_ask_overrides_gated_tool(tmp_path: Path
 
     config = yaml.safe_load((project / "config.yml").read_text())
     cc = config.setdefault("claude_code", {})
-    cc.setdefault("servers", {})["phoebus2"] = {"extends": "phoebus"}
-    cc["permissions"] = {"remove_ask": ["mcp__phoebus2__phoebus_drive"]}
-    # The warning exists only while the drive is offered.
-    config["phoebus"] = {"agent_access": "read_write"}
+    cc.setdefault("servers", {})["bluesky2"] = {"extends": "bluesky"}
+    cc["permissions"] = {"remove_ask": ["mcp__bluesky2__queue_start"]}
 
     with caplog.at_level(logging.WARNING):
         claude_code.build_claude_code_context(
@@ -1966,7 +1964,7 @@ def test_build_context_warns_when_remove_ask_overrides_gated_tool(tmp_path: Path
         )
 
     assert any(
-        "mcp__phoebus2__phoebus_drive" in r.message and "approval-gated" in r.message
+        "mcp__bluesky2__queue_start" in r.message and "approval-gated" in r.message
         for r in caplog.records
     ), f"expected approval-overlap warning; got: {[r.message for r in caplog.records]}"
 

@@ -348,7 +348,7 @@ def fake_bridge(approval, bridge_calls, monkeypatch):
 #: A render naming the framework servers a hook test calls, and nothing else.
 #: The hooks know a framework tool only under these prefixes; a render with no
 #: ``framework_prefixes`` reads none, and every gate takes its stricter branch.
-FRAMEWORK_PREFIXES = ["mcp__controls__", "mcp__python__", "mcp__bluesky__", "mcp__phoebus__"]
+FRAMEWORK_PREFIXES = ["mcp__controls__", "mcp__python__", "mcp__bluesky__"]
 FRAMEWORK_HOOK_CONFIG = {
     "server_prefixes": FRAMEWORK_PREFIXES,
     "approval_prefixes": FRAMEWORK_PREFIXES,

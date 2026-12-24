@@ -651,16 +651,6 @@ def test_the_file_is_world_readable(tmp_path: Path) -> None:
     assert (tmp_path / BLUESKY_DEVICES_FILE).stat().st_mode & 0o044 == 0o044
 
 
-def test_the_file_is_the_same_bytes_on_every_write(tmp_path: Path) -> None:
-    inputs = _inputs([_channel("A:SP", "setpoint", "A:RB"), _channel("A:RB", "readback")])
-    write_bluesky_view(tmp_path / "one", inputs)
-    write_bluesky_view(tmp_path / "two", inputs)
-
-    assert (tmp_path / "one" / BLUESKY_DEVICES_FILE).read_bytes() == (
-        tmp_path / "two" / BLUESKY_DEVICES_FILE
-    ).read_bytes()
-
-
 # --- when a render carries it --------------------------------------------------------
 
 

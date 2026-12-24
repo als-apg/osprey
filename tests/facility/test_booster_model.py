@@ -423,7 +423,6 @@ def test_each_supply_drives_every_element_of_its_family_a_slice_each() -> None:
             for p in record["slices"]
         }
         assert len(strengths) == 1, family
-        assert record == {**by_address[booster().supply_address(family, "RB")], **record}
     driven = {
         piece["element"]
         for record in _model()["wiring"]

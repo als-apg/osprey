@@ -573,20 +573,21 @@ def test_overlay_agent_frontmatter_preserved(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def test_extends_phoebus2_rendered_artifacts(tmp_path, monkeypatch):
-    """A config-declared extends clone (claude_code.servers.phoebus2.extends:
-    phoebus, applied via the dotted-override path a facility declares in
-    config.yml) renders exactly like the deleted framework phoebus2 entry:
+def test_extends_clone_rendered_artifacts(tmp_path, monkeypatch):
+    """A config-declared extends clone (claude_code.servers.bluesky2.extends:
+    bluesky, applied via the dotted-override path a facility declares in
+    config.yml) renders like its template under its own name:
 
-    * .mcp.json: python -m osprey.mcp_server.phoebus with the ${...} bridge URL
-      preserved literally — even with PHOEBUS2_BRIDGE_URL set in the build env.
-    * settings.json: the four reads in allow, drive + open_panel in ask (and
-      NOT in allow), PreToolUse approval hook under exactly
-      mcp__phoebus2__phoebus_drive (drive-only — no wildcard rule).
-    * hook_config.json: both phoebus prefixes in server/approval prefixes.
-    * phoebus.agent_access is read_write, because only a deployment that offers
-      the drive renders it into ask.
+    * .mcp.json: python -m osprey.mcp_server.bluesky with the ${...} bridge URL
+      preserved literally — even with BLUESKY2_BRIDGE_URL set in the build env.
+    * settings.json: the template's reads in allow, the arming pair in ask (and
+      NOT in allow), PreToolUse approval hooks under exactly
+      mcp__bluesky2__queue_add and mcp__bluesky2__queue_start (per tool — no
+      wildcard rule).
+    * hook_config.json: both bluesky prefixes in server/approval prefixes.
     """
+    from osprey.registry.mcp import FRAMEWORK_SERVERS
+
     manager = TemplateManager()
     project = create_project_with_manifest(
         manager,
@@ -602,52 +603,44 @@ def test_extends_phoebus2_rendered_artifacts(tmp_path, monkeypatch):
     config_update_fields(
         project / "config.yml",
         {
-            "claude_code.servers.phoebus.enabled": True,
-            "phoebus.agent_access": "read_write",
-            "claude_code.servers.phoebus2.extends": "phoebus",
-            "claude_code.servers.phoebus2.env.PHOEBUS_BRIDGE_URL": (
-                "${PHOEBUS2_BRIDGE_URL:-http://127.0.0.1:7980}"
-            ),
+            "claude_code.servers.bluesky.enabled": True,
+            "claude_code.servers.bluesky2.extends": "bluesky",
+            "claude_code.servers.bluesky2.env.BLUESKY_BRIDGE_URL": "${BLUESKY2_BRIDGE_URL:-}",
         },
     )
 
     # Set during the regen: claude_code.servers.*.env must stay literal anyway
     # (expanded by Claude Code at MCP launch, not at build time).
-    monkeypatch.setenv("PHOEBUS2_BRIDGE_URL", "http://10.0.0.5:7980")
+    monkeypatch.setenv("BLUESKY2_BRIDGE_URL", "http://10.0.0.5:9000")
     manager.regenerate_claude_code(project)
 
     mcp = json.loads((project / ".mcp.json").read_text())
-    p2 = mcp["mcpServers"]["phoebus2"]
-    assert p2["args"] == ["-m", "osprey.mcp_server.phoebus"]
+    p2 = mcp["mcpServers"]["bluesky2"]
+    assert p2["args"] == ["-m", "osprey.mcp_server.bluesky"]
     assert p2["command"], "clone must render the framework interpreter command"
-    assert p2["env"]["PHOEBUS_BRIDGE_URL"] == "${PHOEBUS2_BRIDGE_URL:-http://127.0.0.1:7980}"
+    assert p2["env"]["BLUESKY_BRIDGE_URL"] == "${BLUESKY2_BRIDGE_URL:-}"
     assert p2["env"]["OSPREY_CONFIG"].endswith("/config.yml")
 
     settings = json.loads((project / ".claude" / "settings.json").read_text())
     allow = set(settings["permissions"]["allow"])
     ask = set(settings["permissions"]["ask"])
-    for tool in (
-        "phoebus_list_displays",
-        "phoebus_perceive",
-        "phoebus_perceive_region",
-        "phoebus_snapshot",
-        "phoebus_open_panel",
-    ):
-        assert f"mcp__phoebus2__{tool}" in allow, f"mcp__phoebus2__{tool} missing from allow"
-    for tool in ("phoebus_drive",):
-        assert f"mcp__phoebus2__{tool}" in ask, f"mcp__phoebus2__{tool} missing from ask"
-        assert f"mcp__phoebus2__{tool}" not in allow
+    for tool in FRAMEWORK_SERVERS["bluesky"].permissions_allow:
+        assert f"mcp__bluesky2__{tool}" in allow, f"mcp__bluesky2__{tool} missing from allow"
+    for tool in ("queue_add", "queue_start"):
+        assert f"mcp__bluesky2__{tool}" in ask, f"mcp__bluesky2__{tool} missing from ask"
+        assert f"mcp__bluesky2__{tool}" not in allow
 
     pre = settings["hooks"]["PreToolUse"]
-    drive_rules = [r for r in pre if r["matcher"] == "mcp__phoebus2__phoebus_drive"]
-    assert len(drive_rules) == 1, "expected exactly one drive-only approval rule for the clone"
-    assert any("osprey_approval.py" in h["command"] for h in drive_rules[0]["hooks"])
-    assert not any(r["matcher"] == "mcp__phoebus2__.*" for r in pre), (
-        "clone must be drive-only gated, not wildcard-gated"
+    for tool in ("queue_add", "queue_start"):
+        rules = [r for r in pre if r["matcher"] == f"mcp__bluesky2__{tool}"]
+        assert len(rules) == 1, f"expected exactly one approval rule for the clone's {tool}"
+        assert any("osprey_approval.py" in h["command"] for h in rules[0]["hooks"])
+    assert not any(r["matcher"] == "mcp__bluesky2__.*" for r in pre), (
+        "clone must be gated per tool, not wildcard-gated"
     )
 
     hook_cfg = json.loads((project / ".claude" / "hooks" / "hook_config.json").read_text())
-    for prefix in ("mcp__phoebus__", "mcp__phoebus2__"):
+    for prefix in ("mcp__bluesky__", "mcp__bluesky2__"):
         assert prefix in hook_cfg["server_prefixes"]
         assert prefix in hook_cfg["approval_prefixes"]
 

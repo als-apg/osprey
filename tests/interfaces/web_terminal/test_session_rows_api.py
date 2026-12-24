@@ -871,6 +871,8 @@ class TestAuditOnlyStreams:
                         entry(FRESH, 100 + n, c.KIND_AUDIT, {"event": "web_auth"})
                         for n in range(30)
                     ],
+                    # Inside the scan cut, so the listing has a row to delete.
+                    entry(T1, 200, c.KIND_PROMPT, {"text": "again"}),
                 ]
             )
             reader = rd.RecordReader(backend, _config(), limits=rd.Limits(scan_rows=10))
@@ -890,6 +892,7 @@ class TestAuditOnlyStreams:
         assert body["record"] == session_record.RECORD_INCOMPLETE
         # The audit stream is no conversation: it is not listed as one.
         assert FRESH not in _by_id(body)
+        assert set(_by_id(body)) == {T1}
         for row in body["sessions"]:
             resp = client.delete(f"/api/sessions/{row['transcript_id']}")
             assert resp.status_code == 200, (row, resp.text)

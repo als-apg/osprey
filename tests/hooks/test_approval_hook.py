@@ -2821,9 +2821,9 @@ def test_the_hook_restates_the_view_writers_names(hook_module):
 # The write switch's position decides for a governed tool
 # ---------------------------------------------------------------------------
 
-GOVERNED_PREFIXES = ["mcp__controls__", "mcp__python__", "mcp__bluesky__", "mcp__phoebus__"]
+GOVERNED_PREFIXES = ["mcp__controls__", "mcp__python__", "mcp__bluesky__"]
 
-#: A render whose governed set is the framework's; `phoebus_drive` keeps its policy.
+#: A render whose governed set is the framework's.
 GOVERNED_HOOK_CONFIG = {
     "server_prefixes": GOVERNED_PREFIXES,
     "framework_prefixes": GOVERNED_PREFIXES,
@@ -2835,7 +2835,6 @@ GOVERNED_HOOK_CONFIG = {
         "mcp__python__pyaml_measure",
         "mcp__bluesky__queue_add",
         "mcp__bluesky__queue_start",
-        "mcp__phoebus__phoebus_drive",
     ],
     "governed_tools": [
         "mcp__controls__channel_write",
@@ -2848,14 +2847,23 @@ GOVERNED_HOOK_CONFIG = {
     "lane_addressed_tools": ["queue_add", "queue_start", "queue_stop", "queue_remove"],
 }
 
+#: A facility write tool that is not governed: a ``control_system.write_tools``
+#: entry on an approval-only server keeps its own policy.
+POLICY_WRITE = "mcp__plc__set_output"
+POLICY_WRITE_CALL = {"value": 1.5}
+POLICY_WRITE_HOOK_CONFIG = {
+    **GOVERNED_HOOK_CONFIG,
+    "server_prefixes": [*GOVERNED_PREFIXES, "mcp__plc__"],
+    "approval_prefixes": [*GOVERNED_PREFIXES, "mcp__plc__"],
+    "write_tools": [*GOVERNED_HOOK_CONFIG["write_tools"], POLICY_WRITE],
+}
+
 CHANNEL_WRITE = "mcp__controls__channel_write"
 CHANNEL_WRITE_CALL = {"operations": [{"channel": "TEST:PV", "value": 1.0}]}
 EXECUTE = "mcp__python__execute"
 READONLY_CODE = {"code": "x = 1\n", "execution_mode": "readonly"}
 READWRITE_CODE = {"code": "x = 1\n", "execution_mode": "readwrite"}
 STORE_CODE = {"code": "print('control_context.json')\n", "execution_mode": "readonly"}
-PHOEBUS_DRIVE = "mcp__phoebus__phoebus_drive"
-PHOEBUS_CALL = {"widget": "QF_setpoint", "verb": "set", "value": "1.5"}
 QUEUE_ADD = "mcp__bluesky__queue_add"
 QUEUE_START = "mcp__bluesky__queue_start"
 
@@ -3057,10 +3065,12 @@ def test_a_refused_governed_write_defers(governed):
     ("policy", "expected"),
     [("skip", "allow"), ("always", "ask")],
 )
-def test_phoebus_drive_at_allowed_follows_its_policy(governed, policy, expected):
-    approval = {"enabled": True, "default_policy": "always", "tools": {"phoebus_drive": policy}}
+def test_an_ungoverned_write_at_allowed_follows_its_policy(governed, policy, expected):
+    approval = {"enabled": True, "default_policy": "always", "tools": {"set_output": policy}}
 
-    result = governed.run(PHOEBUS_DRIVE, PHOEBUS_CALL, "allowed", approval)
+    result = governed.run(
+        POLICY_WRITE, POLICY_WRITE_CALL, "allowed", approval, hook_config=POLICY_WRITE_HOOK_CONFIG
+    )
 
     assert _decision(result) == expected
     if expected == "ask":
@@ -3069,8 +3079,12 @@ def test_phoebus_drive_at_allowed_follows_its_policy(governed, policy, expected)
         assert "position" not in stamp
 
 
-def test_phoebus_drive_still_defers_when_refused(governed):
-    assert governed.run(PHOEBUS_DRIVE, PHOEBUS_CALL, "off") is None
+def test_an_ungoverned_write_still_defers_when_refused(governed):
+    result = governed.run(
+        POLICY_WRITE, POLICY_WRITE_CALL, "off", hook_config=POLICY_WRITE_HOOK_CONFIG
+    )
+
+    assert result is None
 
 
 def test_a_dispatch_run_at_allowed_sends_an_ask_carrying_the_binding(dispatch_run):

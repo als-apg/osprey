@@ -235,11 +235,6 @@ class TestWalkIsLoadBearing:
             f"{MIN_GATED_ROUTES}: {sorted(gated)}"
         )
 
-    def test_every_route_in_the_allowlist_still_exists(self, disabled_client):
-        walked = {(method, path) for method, path, _ in _walk(disabled_client)}
-        stale = sorted(set(DELIBERATELY_UNGATED) - walked)
-        assert stale == [], f"DELIBERATELY_UNGATED names routes that no longer exist: {stale}"
-
     def test_allowlist_entries_carry_a_reason(self):
         blank = sorted(route for route, why in DELIBERATELY_UNGATED.items() if not why.strip())
         assert blank == [], f"allowlisted routes with no reason: {blank}"
@@ -248,24 +243,14 @@ class TestWalkIsLoadBearing:
 class TestEveryWalkedRouteIsGated:
     """The completeness claim itself."""
 
-    def test_gated_routes_all_refuse_with_403(self, disabled_client):
-        statuses = _statuses(disabled_client)
-        open_routes = {
-            route: status
-            for route, status in statuses.items()
-            if status != 403 and route not in DELIBERATELY_UNGATED
-        }
-        assert open_routes == {}, (
-            "routes answered a disabled tier without a 403 — either gate them, or "
-            f"add them to DELIBERATELY_UNGATED with a reason: {open_routes}"
-        )
-
     def test_ungated_routes_are_exactly_the_allowlist(self, disabled_client):
         statuses = _statuses(disabled_client)
         ungated = {route for route, status in statuses.items() if status != 403}
         assert ungated == set(DELIBERATELY_UNGATED), (
             "the set of routes outside the gate has drifted from the recorded "
-            f"decision: found {sorted(ungated)}, recorded {sorted(DELIBERATELY_UNGATED)}"
+            "decision — gate each new one, or add it to DELIBERATELY_UNGATED with a "
+            "reason, and drop entries for routes that are gone: "
+            f"found {sorted(ungated)}, recorded {sorted(DELIBERATELY_UNGATED)}"
         )
 
 
