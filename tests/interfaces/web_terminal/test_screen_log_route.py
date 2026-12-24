@@ -7,7 +7,6 @@ ASGI transport, so what a draft holds is read from the logbook itself.
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock
@@ -31,6 +30,8 @@ from osprey.interfaces.web_auth import WebCredentials, get_web_credentials
 from osprey.interfaces.web_terminal.routes import proxy
 from osprey.interfaces.web_terminal.routes.proxy import _PANEL_STATE_MAP
 from osprey.profiles.sidecar_panels import CANOPY_PANEL_ID
+from tests.services.ariel_search.test_screen_record import _bytes
+from tests.services.ariel_search.test_screen_record import _record as record_document
 
 from ._proxy_fakes import _lower, panel_app
 
@@ -42,30 +43,8 @@ PNG = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + b"\x00" * 24
 
 
 def _record(title: str = "RF overview", **changes: Any) -> bytes:
-    record = {
-        "format": "canopy-screen-record",
-        "version": 1,
-        "origin": "window",
-        "status": "drawn",
-        "valueSource": "live",
-        "target": {"label": "Production", "binding": "prod"},
-        "screen": {
-            "category": "library",
-            "id": "sr/rf-overview",
-            "rev": "3f2a9c1",
-            "title": title,
-            "macros": {},
-            "source": {"type": "bob-converter"},
-        },
-        "openedAt": "2026-12-21T16:00:00.000Z",
-        "capturedAt": "2026-12-21T16:05:12.345Z",
-        "view": {"tabs": {}},
-        "widgets": [],
-        "writes": [],
-        "truncated": None,
-        **changes,
-    }
-    return json.dumps(record, separators=(",", ":"), ensure_ascii=False).encode()
+    screen = record_document()["screen"] | {"title": title}
+    return _bytes(record_document(screen=screen, **changes))
 
 
 @pytest.fixture
@@ -115,7 +94,8 @@ def _upstream(app, logbook):
             raise mock.reply
         if mock.reply is not None:
             return mock.reply
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=logbook)) as direct:
+        transport = httpx.ASGITransport(app=logbook, raise_app_exceptions=False)
+        async with httpx.AsyncClient(transport=transport) as direct:
             return await direct.request(method, url, headers=headers, content=content)
 
     mock = AsyncMock(side_effect=request)
