@@ -1,0 +1,9 @@
+name: operator
+config:
+  control_system:
+    writes: asked
+    target_switch: {drain_timeout_s: 60, start: live}
+    connector:
+      epics:
+        timeout: 3
+  modules.web_terminals.landing.notices: [Shift change at 8]

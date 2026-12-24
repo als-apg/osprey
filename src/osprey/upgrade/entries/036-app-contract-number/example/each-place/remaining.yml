@@ -1,0 +1,4 @@
+- "`apps/beam-notes/app.yml` declares no `contract`: check the application against contract 1, then add `contract: 1`."
+- "`apps/broken/app.yml` is not valid YAML and declares no `contract`: repair it, check the application against contract 1, then add `contract: 1`."
+- "`apps/quoted/app.yml` declares a `contract` that is not a whole number: check the application against contract 1, then write `contract: 1`."
+- "`apps/shift-plan/app.yml` declares no `contract`: check the application against contract 1, then add `contract: 1`."

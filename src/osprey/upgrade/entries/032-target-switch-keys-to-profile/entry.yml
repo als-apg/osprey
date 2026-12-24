@@ -1,0 +1,10 @@
+row: deployment
+format: 32
+kind: guided
+refuse_from: "2026.12"
+files: ["tiers/*.yml"]
+note: >-
+  A login file in `tiers/` no longer sets a `config:` key the deployment decides
+  for every login, such as `control_system.target_switch.drain_timeout_s`,
+  `bluesky.plan_dirs` or `modules.web_terminals.users`. Such a key belongs in
+  `profile.yml`. The build refuses a login file that sets one.

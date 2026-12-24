@@ -1,0 +1,5 @@
+name: beamline
+skills:
+  - artifacts
+  - skills/diagnose      # our own fault tree
+  - skills/orbit-check

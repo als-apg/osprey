@@ -1,0 +1,8 @@
+name: beamline
+mcp_servers:
+  site:
+    command: python
+    args: [-m, site_tools]
+    writes: [push, reset]
+config:
+  control_system.write_tools: []

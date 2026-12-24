@@ -1,0 +1,4 @@
+- "`profile.yml` line 11 declares `OSPREY_AUTH_PW_ALICE` under `env.defaults`: write a public starting password as `password:` on the login's entry in `modules.web_terminals.users`, and delete this default."
+- "`profile.yml` line 12 declares `OSPREY_AUTH_PW_BOB` under `env.defaults`: write a public starting password as `password:` on the login's entry in `modules.web_terminals.users`, and delete this default."
+- "`profiles/broken.yml` is not valid YAML and names `OSPREY_AUTH_PW_CAROL` on line 3: repair the file, then remove the password from `env.defaults`."
+- "`profiles/night.yml` line 1 declares `OSPREY_AUTH_PW_NIGHT_SHIFT` under `env.defaults`: write a public starting password as `password:` on the login's entry in `modules.web_terminals.users`, and delete this default."

@@ -1,0 +1,9 @@
+name: admin
+config:
+  control_system.writes: allowed
+  control_system.target_switch.live_gateway_acknowledged: true
+  control_system.target_switch.start: va
+  bluesky:
+    plan_dirs:
+      - facility/plans
+      - facility/expert-plans
