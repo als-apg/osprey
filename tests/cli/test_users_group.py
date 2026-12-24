@@ -227,6 +227,12 @@ class TestCommandSurface:
         }
         assert offered == VERB_OPTIONS[verb]
 
+    def test_remove_requires_a_user(self, runner):
+        result = runner.invoke(users, ["remove", "--archive"])
+
+        assert result.exit_code == 2
+        assert "missing argument 'user'" in result.output.lower()
+
     def test_archive_and_purge_are_mutually_exclusive(self, runner):
         """Rejected before any repo is resolved: it is a usage mistake."""
         result = runner.invoke(users, ["remove", "alice", "--archive", "--purge"])

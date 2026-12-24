@@ -1,8 +1,11 @@
-"""The writing-bluesky-plans skill names what the code allows.
+"""Tests for the writing-bluesky-plans skill's prose.
 
 Its framework wiring and install are covered in ``test_demo_ui_skill_install.py``.
-Each test here keys the skill's text to the code it describes: the validator's
-import allowlists and the ``write_plan`` signature.
+
+The content assertions pin the session-plan flow as it actually runs: author
+-> ``validate_plan`` (whose PASS also uploads the validated bytes for that
+content hash) -> stage into the shared draft -> ``queue_add`` ->
+``queue_start``.
 """
 
 import ast
@@ -19,13 +22,45 @@ AUTHORING_TOOLS = (
 )
 
 
+def _prose(text: str) -> str:
+    """Lowercased skill text with markdown decoration and line wrapping removed.
+
+    Same helper as in ``test_operating_bluesky_plans_skill_install.py``: the
+    sentence-level pins assert what the prose SAYS, so a cosmetic re-wrap or an
+    emphasis change must not fail them, while a weakened sentence still does.
+    """
+    return re.sub(r"\s+", " ", re.sub(r"[*`]", "", text)).lower()
+
+
 class TestWritingBlueskyPlansSkillStructure:
-    """The skill's allowlists and documented call follow the code's own."""
+    """Content assertions: allowlist, validate-before-launch flow, bps.sleep guidance."""
 
     @pytest.fixture()
     def skill_text(self):
         path = TEMPLATE_ROOT / "claude" / "skills" / "writing-bluesky-plans" / "SKILL.md"
         return path.read_text(encoding="utf-8")
+
+    # --- plan-file format ---
+
+    def test_documents_both_gates_a_writing_plan_must_clear(self, skill_text):
+        """The two refusals an author actually hits, with their own remedies.
+
+        Quoted close enough to be recognizable when one lands: the load-gate
+        quarantine (writes without a movable or triggered field) and the
+        dry-run point-count rejection.
+        """
+        prose = _prose(skill_text)
+        assert "declares writes: true but no movable or triggered channel field in params" in prose
+        assert "declares writes: false but params has a triggered channel field" in prose
+        assert "dry-run gate:" in prose
+        assert "opened a run that declares no point count" in prose
+        assert "declares that it moves channels but opened no run" in prose
+
+    def test_documents_the_default_gate(self, skill_text):
+        """A default its own field refuses quarantines the plan at load."""
+        prose = _prose(skill_text)
+        assert "every default, written or made by a factory, is held to the field's own" in prose
+        assert "a plan whose default fails is quarantined at load" in prose
 
     # --- the allowlist ---
 
@@ -42,6 +77,37 @@ class TestWritingBlueskyPlansSkillStructure:
             assert allowed in skill_text, f"Missing allowed import: {allowed}"
         for allowed in sorted(plan_validation._ALLOWED_TOP_LEVEL_MODULES - {"__future__"}):
             assert allowed in skill_text, f"Missing allowed import: {allowed}"
+
+    @pytest.mark.parametrize(
+        "names",
+        [
+            # Backticked: a bare "os" is also inside "osprey".
+            pytest.param(
+                ("`epics`", "`os`", "`subprocess`", "`ctypes`", "`importlib`", "`socket`"),
+                id="forbidden-imports",
+            ),
+            pytest.param(
+                ("caput(", "caget(", "_osprey_connector", "write_channel("), id="ca-pattern-scan"
+            ),
+            # The foot-gun.
+            pytest.param(("bps.sleep", "time.sleep", "RunEngine"), id="bps-sleep-guidance"),
+            pytest.param(("write_plan", "validate_plan"), id="write-and-validate-tools"),
+            pytest.param(("set_draft", "queue_add", "queue_start", "list_plans"), id="run-tools"),
+            # A PASS triggers a script upload for that content hash, and the verdict is
+            # preserved regardless of how the upload went.
+            pytest.param(("upload", "uploaded", "content_hash"), id="upload-block-on-validate"),
+            # One panel carries exactly one mark; an author has to know which three
+            # exist before choosing between them.
+            pytest.param(
+                ("Figure", "Panel", "LinesMark", "BarsMark", "HeatmapMark"), id="figure-vocabulary"
+            ),
+        ],
+    )
+    def test_documents_the_names_an_author_needs(self, skill_text, names):
+        for name in names:
+            assert name in skill_text, f"Missing from the skill: {name}"
+
+    # --- author -> validate -> run -> contribute workflow ---
 
     def test_documents_the_current_write_plan_call(self, skill_text):
         """The call is four arguments, and channels are not among them.
@@ -64,6 +130,19 @@ class TestWritingBlueskyPlansSkillStructure:
         )
         assert 'write_plan(name, writes, body, description="")' in skill_text
 
+    def test_a_channel_without_a_limits_record_is_normal(self, skill_text):
+        """A plan's default excursion never waits on a limits record."""
+        assert "many channels have no record, which is normal" in _prose(skill_text)
+
+    def test_documents_revalidation_on_edit(self, skill_text):
+        """The validation record is content-hash keyed, and the hash is
+        re-checked at enqueue AND at queue start."""
+        lowered = skill_text.lower()
+        assert "content hash" in lowered
+        assert "session_plan_" in skill_text, "the re-validate signal is a session_plan_* code"
+
+    # --- the plan's own view ---
+
     def test_documents_the_osprey_modules_a_plan_may_import(self, skill_text):
         """Keyed to the validator's own constant, and bidirectional.
 
@@ -79,3 +158,14 @@ class TestWritingBlueskyPlansSkillStructure:
         """
         named = set(re.findall(r"osprey\.[\w.]*\w", skill_text))
         assert named == set(plan_validation._ALLOWED_OSPREY_SUBMODULES)
+
+    # --- explicit out-of-scope guidance ---
+
+    def test_explicitly_rules_out_bba_and_tune_scan(self, skill_text):
+        """BBA/tune-scan must appear only as a named anti-pattern, never as a
+        plan option to author (memory: shipped plans are `orm` (ORM) +
+        n-d `grid_scan` ONLY; bba/tune_scan "always creeps in")."""
+        assert "propose a bba or tune-scan plan" in _prose(skill_text)
+        assert "tune-scan" in skill_text
+        assert "out of scope" in skill_text.lower()
+        assert "only accelerator plan patterns" in _prose(skill_text)
