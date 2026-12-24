@@ -196,6 +196,18 @@ def test_tier_opens_with_its_preset_comment(tier: str) -> None:
     assert lines[1].startswith("# ") and len(lines[1]) > 2
 
 
+@pytest.mark.parametrize(
+    ("tier", "writes"),
+    [
+        ("readonly", "never"),
+        ("readwrite", "asked"),
+        ("admin", "allowed"),
+    ],
+)
+def test_tier_pins_write_posture(tier: str, writes: str) -> None:
+    assert _stated_writes(_load_tier(tier)["config"]) == writes
+
+
 def test_readonly_tier_adds_no_panels_skills_or_privileges() -> None:
     document = _load_tier("readonly")
     assert "web_panels" not in document
@@ -1780,6 +1792,15 @@ class TestWritePostureMatrix:
         # Flat dotted keys, never a nested `control_system:` mapping — which
         # would replace the rendered subtree and drop the sibling keys.
         assert "control_system" not in own
+
+    def test_every_app_states_never(self) -> None:
+        """Each app states the write boundary in its own file, the same way:
+        ``never``, which is also what the composer pins on every app render."""
+        stated = {
+            app: _stated_writes(_own_config("tiers", app)) for app in list(SHARED_LOGIN_NAMES)
+        }
+
+        assert stated == dict.fromkeys(list(SHARED_LOGIN_NAMES), "never")
 
     @pytest.mark.parametrize("app", ["channel-finder", "knowledge", "logbook"])
     def test_every_app_keeps_the_deployments_targets(

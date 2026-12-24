@@ -1621,6 +1621,17 @@ class TestRepoFlagIsAuthoritative:
 
         assert observed["kwargs"]["port"] == port
 
+    def test_osprey_config_points_at_the_render(
+        self, reserve_port, tmp_path, lifecycle_repo, runner, monkeypatch
+    ):
+        """Child processes (PTY shells, MCP servers) resolve config via OSPREY_CONFIG."""
+        _result, observed, repo, _port = self._invoke_from_elsewhere(
+            reserve_port, tmp_path, lifecycle_repo, runner, monkeypatch
+        )
+
+        expected = (repo / "build" / "config.yml").resolve()
+        assert Path(observed["osprey_config"]).resolve() == expected
+
     def test_explicit_flag_beats_stale_osprey_config_export(
         self, reserve_port, tmp_path, lifecycle_repo, runner, monkeypatch
     ):
