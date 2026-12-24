@@ -183,7 +183,10 @@ EXTRACT_INSTRUCTIONS = (
     "the recent dip was, 'same' if it calls them alike; null if it does not say. "
     "A size counts as stated when the answer gives it directly, gives the two levels it "
     "ran between (a fall from 300 to 290 mA is 10), or gives a range for it (use the "
-    "midpoint). Do no other arithmetic, and leave a field null when none of these holds."
+    "midpoint). Do no other arithmetic, and leave a field null when none of these holds. "
+    "When the answer gives more than one figure for the same event (a first step and the "
+    "whole fall, a level part of the way down), take the whole size: from the level before "
+    "the loss to the lowest level, the figure the answer itself uses in its comparison."
 )
 
 _LARGER_PHRASE = {
