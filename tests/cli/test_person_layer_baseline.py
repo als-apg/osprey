@@ -309,11 +309,33 @@ def observed(tmp_path_factory: pytest.TempPathFactory) -> dict[str, dict[str, An
     }
 
 
+def test_a_quoted_repo_identity_normalizes_as_a_bare_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import osprey.deployment.compose_generator as compose_generator
+
+    monkeypatch.setattr(compose_generator, "repo_identity", lambda _repo: "096780950e46")
+    normalizer = _Normalizer(tmp_path)
+    assert normalizer.bytes(b'id: "096780950e46"') == normalizer.bytes(b"id: 096780950e46")
+    assert normalizer.bytes(b"id: 096780950e46") == f"id: {REPO_ID_PLACEHOLDER}".encode()
+
+
 def test_the_golden_names_its_base_and_its_exclusions() -> None:
     golden = load_golden()
     assert len(golden["base_sha"]) == 40
     assert golden["excluded"] == list(EXCLUDED)
     assert set(golden["deployments"]) == set(DEPLOYMENTS)
+
+
+def test_the_fixture_is_two_people_on_readonly_without_person_files() -> None:
+    assert not (FIXTURE_DIR / "users").exists()
+    profile = yaml.safe_load((FIXTURE_DIR / "profile.yml").read_text(encoding="utf-8"))
+    people = profile["config"]["modules.web_terminals.users"]
+    assert [(p["name"], p["tier"]) for p in people] == [
+        ("alice", "readonly"),
+        ("bob", "readonly"),
+    ]
+    assert sorted(p.name for p in (FIXTURE_DIR / "tiers").iterdir()) == ["readonly.yml"]
 
 
 @pytest.mark.parametrize("deployment", DEPLOYMENTS)

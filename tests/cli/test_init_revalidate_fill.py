@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import io
 import shutil
+import subprocess
 from collections.abc import Iterator, Sequence
 from pathlib import Path
 
@@ -36,6 +37,7 @@ from osprey.cli.build_profile_merge import compute_preset_hash
 from osprey.cli.build_profile_presets import PRESET_DATA_BUNDLE_KEY
 from osprey.cli.build_profile_updates import PRESET_BASE_DIR, read_saved_copy
 from osprey.cli.init_cmd import init
+from osprey.cli.main import cli
 from osprey.cli.validate_cmd import validate
 from osprey.profiles.providers import PROVIDERS_FILENAME, packaged_catalog_path
 from tests._builds import init_project, strip_machine
@@ -51,6 +53,8 @@ DROPPED_BRANCHES = ("approval.", "archiver.", "hooks.debug")
 #: once, in its ``deploy:`` block, and its roster runs two tiers and shares none
 #: of the apps the demo preset ships.
 EXEMPLAR = Path(__file__).resolve().parents[1] / "deployment" / "goldens" / "exemplar-profile"
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
 
 #: The selection keys a preset only ever gives an example of.
 SELECTIONS = (
@@ -1250,6 +1254,12 @@ def test_a_preset_switch_says_it_is_one(runner: CliRunner, demo_repo: Path) -> N
 # ---------------------------------------------------------------------------
 
 
+def test_the_retired_expand_verb_is_gone(runner: CliRunner) -> None:
+    result = runner.invoke(cli, ["profile", "expand"])
+
+    assert result.exit_code == 2
+
+
 def test_set_names_the_retired_key_for_what_it_is(runner: CliRunner, tmp_path: Path) -> None:
     """``osprey set app_template=...`` gets the retired-key message, naming revalidate."""
     from osprey.cli.set_cmd import set as set_cmd
@@ -1261,3 +1271,33 @@ def test_set_names_the_retired_key_for_what_it_is(runner: CliRunner, tmp_path: P
 
     assert result.exit_code == 0, result.output
     assert "osprey init --revalidate" in result.output
+
+
+def test_every_remedy_names_the_one_migration_verb() -> None:
+    """No tracked text tells an operator to run the retired verb."""
+    retired = "profile " + "expand"
+    listed = subprocess.run(
+        ["git", "ls-files", "--", "src", "docs", "plugins", "tests"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    ).stdout.splitlines()
+    this_file = Path(__file__).resolve().relative_to(REPO_ROOT).as_posix()
+    # The previous release's profile text, held as the revalidate gate's swaps.
+    previous_release = "tests/cli/test_init_revalidate.py"
+    offenders = []
+    for rel in listed:
+        if rel in (this_file, previous_release, "CHANGELOG.md"):
+            continue
+        path = REPO_ROOT / rel
+        if not path.is_file():
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (UnicodeDecodeError, OSError):
+            continue
+        if retired in text:
+            offenders.append(rel)
+    assert offenders == []
