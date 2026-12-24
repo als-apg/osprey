@@ -269,7 +269,7 @@ def test_a_login_held_in_memory_is_refused_naming_the_file(tmp_path):
     [
         # Scoped to the login's tier by a family deeper than the deployment key above it.
         "config:\n  control_system.writes: asked\n",
-        "config:\n  phoebus.panels:\n    main:\n      file: a.bob\n",
+        "config:\n  web.panels.canopy.screen_sets:\n    control-room: /srv/screens\n",
         "config:\n  approval.tools.channel_read: always\n",
         # The facility hook wiring and the served-model list are the access level's.
         "config:\n  claude_code.hooks.PreToolUse:\n    - {script: a.py}\n",

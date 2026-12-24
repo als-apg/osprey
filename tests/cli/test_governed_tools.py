@@ -247,7 +247,7 @@ class TestAskCapable:
     def test_a_section_the_registry_refuses_fails_closed(self) -> None:
         """A run-time check answers rather than raises, and it answers ask."""
         spec = _facility(writes=["go"], hooks={"pre_tool_use": ["writes_check"]})
-        assert ask_capable(_rendered(plc=spec), "phoebus_drive") is True
+        assert ask_capable(_rendered(plc=spec), "control_target_set") is True
 
     def test_an_empty_render_resolves_the_registry_defaults(self) -> None:
         """``channel_write`` passes ``{}`` for a config it cannot read."""

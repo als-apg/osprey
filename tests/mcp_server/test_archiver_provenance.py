@@ -18,7 +18,7 @@ The third behaviour covered here is the health suite's side of the same fact:
 informational row rendered from the shared ``target_banner`` helper.
 
 The agent-data root is stamped into ``tmp_path`` by the ``control_context_root``
-fixture (the shape ``test_phoebus_baseline_guard`` uses) so no test can see — or
+fixture (the shape ``test_switch_gate`` uses) so no test can see — or
 write — a real deployment's control-context record.
 """
 
