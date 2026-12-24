@@ -110,7 +110,6 @@ def test_a_document_with_no_governed_policy_is_untouched() -> None:
           approval.tools.entry_create: always
           approval.tools.setup_patch: always
           approval.tools.manual_fire: always
-          approval.tools.phoebus_drive: always
         """
     raw = _parse(text)
     assert raw == yaml.safe_load(textwrap.dedent(text))
