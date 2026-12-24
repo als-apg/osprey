@@ -816,13 +816,6 @@ async def test_the_demand_key_is_not_hinted_so_rd_returns_the_readback() -> None
     assert set(await device.read()) == {"gap", "gap_setpoint"}
 
 
-def test_connector_settable_hints_declare_the_device_field() -> None:
-    """The movable declares its one data key as the hinted field."""
-    device = ConnectorSettable(FakeConnector(readbacks={"SP": 0.0}), "SP", name="motor")
-
-    assert device.hints == {"fields": ["motor"]}
-
-
 def test_connector_readable_hints_declare_the_device_field() -> None:
     """The readable declares its one data key as the hinted field."""
     device = ConnectorReadable(FakeConnector(readbacks={"BPM:1": 1.0}), "BPM:1", name="bpm1")

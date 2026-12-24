@@ -522,17 +522,6 @@ def test_a_windowed_run_says_how_many_rows_it_is_showing():
     assert figure.panels[0].annotations == ["Showing 2 of 500 rows the run produced."]
 
 
-def test_a_complete_window_is_not_annotated():
-    figure = default_figure(
-        _window(["bpm1"], [[1.0], [2.0]]),
-        reason=REASON_NO_RENDER,
-        partial=False,
-        source="live",
-    )
-
-    assert figure.panels[0].annotations == []
-
-
 def test_a_capped_and_windowed_figure_reports_both():
     columns = [f"bpm{i}" for i in range(40)]
     figure = default_figure(

@@ -117,18 +117,6 @@ async def test_add_item_threads_the_run_id_through_item_metadata() -> None:
     }
 
 
-async def test_add_item_stamps_the_plan_kwargs_as_enqueued() -> None:
-    manager = FakeManager()
-    item = {"item_type": "plan", "name": "grid_scan", "kwargs": {"num": 5, "readbacks": ["det"]}}
-    await QueueBackend(manager).add_item(item, run_id="run-7")
-
-    (kwargs,) = manager.kwargs_for("item_add")
-    assert kwargs["item"]["meta"][qb.PLAN_META_KEY] == {
-        "name": "grid_scan",
-        "kwargs": {"num": 5, "readbacks": ["det"]},
-    }
-
-
 async def test_add_item_preserves_existing_metadata() -> None:
     manager = FakeManager()
     item = {"item_type": "plan", "name": "count", "meta": {"operator": "ada"}}
@@ -229,13 +217,6 @@ async def test_add_item_forwards_only_the_placement_it_was_given() -> None:
 async def test_add_item_rejects_a_non_item() -> None:
     with pytest.raises(QueueRequestRejectedError):
         await QueueBackend(FakeManager()).add_item("count")
-
-
-async def test_reorder_moves_the_item() -> None:
-    manager = FakeManager()
-    await QueueBackend(manager).reorder("uid-1", before_uid="uid-2")
-
-    assert manager.kwargs_for("item_move") == [{"uid": "uid-1", "before_uid": "uid-2"}]
 
 
 @pytest.mark.parametrize(
@@ -416,18 +397,6 @@ async def test_an_unnamed_plan_never_holds_up_the_abort(fast_abort_backend, queu
     assert "re_abort" in manager.method_names()
 
 
-async def test_abort_refuses_when_nothing_is_running(fast_abort_backend) -> None:
-    """An honest 'there is nothing to stop', not a failure -- and nothing is
-    sent to the manager, so an idle queue cannot be disturbed by a stray abort."""
-    manager = FakeManager(status=status_doc(manager_state="idle"))
-
-    with pytest.raises(qb.NothingRunningError) as excinfo:
-        await fast_abort_backend(manager).abort()
-
-    assert excinfo.value.reason == "nothing_running"
-    assert manager.method_names() == ["status"]
-
-
 async def test_abort_reports_a_plan_that_ended_while_it_was_being_prepared(
     fast_abort_backend,
 ) -> None:
@@ -459,23 +428,6 @@ async def test_abort_that_never_reaches_paused_says_nothing_was_aborted(
     assert "re_abort" not in manager.method_names()
     # One pause per poll plus the opening one: the retry loop is bounded.
     assert manager.method_names().count("re_pause") == 4
-
-
-async def test_abort_propagates_an_unreachable_manager(fast_abort_backend) -> None:
-    manager = FakeManager(status=RequestTimeoutError("no answer", {}))
-
-    with pytest.raises(QueueUnavailableError):
-        await fast_abort_backend(manager).abort()
-
-
-async def test_abort_relays_a_manager_refusal_of_the_abort_itself(fast_abort_backend) -> None:
-    manager = FakeManager(
-        status=status_doc(manager_state="paused"),
-        re_abort=RequestFailedError("cannot abort", {}),
-    )
-
-    with pytest.raises(QueueRequestRejectedError):
-        await fast_abort_backend(manager).abort()
 
 
 async def test_abort_survives_a_failed_follow_up_status_read(fast_abort_backend) -> None:

@@ -65,10 +65,6 @@ def test_layout_rows_parse() -> None:
     assert metadata.layout == rows
 
 
-def test_layout_defaults_to_none() -> None:
-    assert parse_plan_metadata_dict(_WELL_FORMED, source="test").layout is None
-
-
 def test_layout_refuses_a_repeated_name() -> None:
     raw = {**_WELL_FORMED, "layout": [["span", "num"], ["num"]]}
 

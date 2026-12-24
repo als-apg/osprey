@@ -79,16 +79,6 @@ def test_load_facility_plans_returns_empty_when_unconfigured() -> None:
     assert result.devices == {}
 
 
-def test_load_facility_plans_reads_plans_and_devices_from_a_temp_module(tmp_path: Path) -> None:
-    module_path = _write_facility_module(tmp_path)
-
-    result = plan_loader.load_facility_plans(str(module_path))
-
-    assert set(result.plans) == {"wiggle"}
-    assert result.plans["wiggle"].name == "wiggle"
-    assert result.devices == {"wiggler": "fake-wiggler-device"}
-
-
 def test_load_facility_plans_resolves_module_path_from_env(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

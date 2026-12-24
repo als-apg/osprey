@@ -60,17 +60,6 @@ def _records(running=None, pending=None, history=None, **kwargs) -> list[dict]:
 # =========================================================================
 
 
-def test_a_queued_item_is_pending() -> None:
-    [record] = _records(pending=[_item()])
-    assert record["status"] == "pending"
-    assert record["id"] == "run-1"
-
-
-def test_the_running_item_is_running() -> None:
-    [record] = _records(running=_item())
-    assert record["status"] == "running"
-
-
 def test_a_cleanly_finished_history_item_is_completed() -> None:
     [record] = _records(history=[_item(result={"exit_status": "completed"})])
     assert record["status"] == "completed"

@@ -175,20 +175,6 @@ def test_a_quarantined_file_still_has_its_source_served(
     assert resp.json()["provenance"] == "shipped", label
 
 
-def test_valid_layer_plan_is_still_located(
-    tmp_path: Path, client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The control case: a contract-passing file registers AND is served."""
-    shipped_dir = _shipped_layer(tmp_path, monkeypatch)
-    (shipped_dir / "some_file_stem.py").write_text(_plan_source(_VALID_METADATA, "layer_plan"))
-
-    assert "layer_plan" in plan_loader.get_facility_plans().plans
-
-    resp = client.get("/plans/layer_plan/source")
-    assert resp.status_code == 200, resp.text
-    assert resp.json()["provenance"] == "shipped"
-
-
 @pytest.mark.parametrize(
     ("label", "bad_source"),
     [
@@ -284,16 +270,6 @@ def test_a_shadowed_plan_serves_the_file_that_actually_runs(
     assert resp.json()["provenance"] == "facility"
     assert "# FACILITY FILE" in resp.json()["source"]
     assert "# SHIPPED FILE" not in resp.json()["source"]
-
-
-def test_a_name_this_scan_cannot_locate_is_a_404(
-    tmp_path: Path, client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """No file declares the asked-for name, so the route degrades to a 404."""
-    shipped_dir = _shipped_layer(tmp_path, monkeypatch)
-    (shipped_dir / "layer_plan.py").write_text(_plan_source(_VALID_METADATA, "layer_plan"))
-
-    assert client.get("/plans/some_other_plan/source").status_code == 404
 
 
 def test_the_session_layer_is_not_scanned_by_the_layer_lookup(

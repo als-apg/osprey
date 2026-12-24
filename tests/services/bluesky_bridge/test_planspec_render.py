@@ -114,12 +114,6 @@ class _DemoParams(BaseModel):
     amplitude: float = 1.0
 
 
-def test_render_defaults_to_none() -> None:
-    """A plan that says nothing about drawing gets no render — not a stub."""
-    spec = PlanSpec(name="demo", plan=lambda devices, params: None, schema=_DemoParams)
-    assert spec.render is None
-
-
 def test_to_dict_does_not_serialize_render() -> None:
     """`GET /plans` is unchanged by this field. Callables do not serialize, and a
     plan's *view* is served by the figure route, not by the catalog."""

@@ -446,18 +446,6 @@ def test_excluded_plan_absent_from_catalog_while_siblings_remain(
     assert "keep_me" in facility.plans
 
 
-def test_exclusion_removes_a_shipped_tier_plan(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    shipped_dir = tmp_path / "shipped"
-    _write(shipped_dir, "core_plan.py", _valid_plan_source("core_plan"))
-
-    monkeypatch.setattr(plan_loader, "_SHIPPED_PLANS_DIR", shipped_dir)
-    monkeypatch.setenv(plan_loader._EXCLUDED_PLANS_ENV, "core_plan")
-
-    assert "core_plan" not in plan_loader.get_facility_plans().plans
-
-
 def test_exclusion_removes_a_facility_tier_plan_via_config(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

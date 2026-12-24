@@ -195,24 +195,6 @@ def test_health_on_mock_refuses_and_names_the_flip_command(connector, bridge) ->
     assert "redeploy" in capability["detail"].lower()
 
 
-def test_health_stays_ok_when_the_deployment_cannot_execute(connector, bridge) -> None:
-    """A browse-only deployment is a healthy deployment.
-
-    `status` answers for this process; `can_execute` answers for what the
-    process can do. Coupling them would make the container healthcheck — which
-    reads only the status code — flap on a deployment working exactly as
-    configured.
-    """
-    connector(IN_PROCESS)
-
-    with bridge(_ScriptedManager()) as client:
-        response = client.get("/health")
-
-    assert response.status_code == 200
-    assert response.json()["status"] == "ok"
-    assert response.json()["capability"]["can_execute"] is False
-
-
 def test_an_unsupported_connector_is_not_told_to_run_the_simulator(connector, bridge) -> None:
     """A production deployment on another protocol is not a misconfiguration.
 

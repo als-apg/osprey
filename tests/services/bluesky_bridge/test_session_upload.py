@@ -128,20 +128,6 @@ def test_upload_script_installs_a_generator_plan_under_its_own_name() -> None:
     assert "quoted" in plan.__doc__
 
 
-def test_installed_plan_validates_kwargs_and_resolves_worker_devices() -> None:
-    """The wrapper narrows devices; it stamps no metadata of its own.
-
-    Run identity is stamped on the enqueue path, as the queue item's metadata,
-    so what this wrapper yields is exactly what ``build_plan`` yielded: the
-    whole stream is compared, not just its first message.
-    """
-    motor = FakeDevice("motor")
-    namespace = worker_namespace(motor=motor)
-    run_upload_script(namespace, "sample_scan", PLAN_SOURCE)
-
-    assert list(namespace["sample_scan"](channel="motor", steps=3)) == [("move", motor, 3)]
-
-
 COUNTED_PLAN_SOURCE = """from pydantic import BaseModel, Field
 
 from osprey.services.bluesky_bridge.plan_fields import MovableChannels

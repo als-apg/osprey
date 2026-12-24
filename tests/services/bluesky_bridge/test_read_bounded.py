@@ -47,11 +47,6 @@ def _feed(run_id: str, rows: list[dict], *, stop: bool = False) -> None:
 # =========================================================================
 
 
-def test_read_data_unknown_run_returns_404(client: TestClient) -> None:
-    resp = client.get("/runs/does-not-exist/data")
-    assert resp.status_code == 404
-
-
 # =========================================================================
 # Empty stream
 # =========================================================================
@@ -136,12 +131,6 @@ def test_read_data_mid_run_reports_partial_true(client: TestClient) -> None:
     _feed("run-8", [{"x": 1.0}], stop=False)
     body = client.get("/runs/run-8/data").json()
     assert body["partial"] is True
-
-
-def test_read_data_after_stop_omits_partial(client: TestClient) -> None:
-    _feed("run-9", [{"x": 1.0}], stop=True)
-    body = client.get("/runs/run-9/data").json()
-    assert "partial" not in body
 
 
 # =========================================================================

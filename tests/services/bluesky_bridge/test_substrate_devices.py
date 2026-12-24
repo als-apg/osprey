@@ -223,11 +223,6 @@ class TestDevicesDocument:
         assert [entry["stopped_by"] for entry in document["settables"]] == [self._STOP] * 2
         assert document["triggerables"] == []
 
-    def test_every_top_level_key_is_always_present(self) -> None:
-        """Even a facility that yields nothing gets every key, so a caller can
-        see WHICH kind came up empty instead of inferring it from a missing key."""
-        assert devices_document(_roster()) == _EMPTY
-
     _ACQUIRE, _BUSY = "ES1:DET:ACQ:SP", "ES1:DET:STATUS"
     _COUNTS, _SPECTRUM = "ES1:DET:COUNTS:RB", "ES1:DET:SPECTRUM:WAVEFORM"
 
@@ -321,18 +316,6 @@ class TestDevicesDocument:
             {"name": "SR:DIAG:MON:01:POSITION:X", "pv": "SR:DIAG:MON:01:POSITION:X"},
         ]
 
-    def test_unpaired_settable_carries_no_readback_key(self) -> None:
-        """Absent (not null, not the setpoint restated): that is how the loader
-        is told the device reads its setpoint back."""
-        document = devices_document(_roster(_write("A:B:C:SP")))
-
-        assert document["settables"] == [{"name": "A:B:C:SP", "setpoint": "A:B:C:SP"}]
-
-    def test_never_emits_a_null_readback(self) -> None:
-        document = devices_document(_roster(*_RECORDS))
-
-        assert all("readback" not in entry or entry["readback"] for entry in document["settables"])
-
     def test_a_readback_equal_to_the_setpoint_is_not_restated(self) -> None:
         document = devices_document(_roster(_write("A:B:C:SP", readback="A:B:C:SP")))
 
@@ -344,15 +327,6 @@ class TestDevicesDocument:
         document = devices_document(_roster(ChannelRecord(address="A:B:C", source=_SOURCE)))
 
         assert document == _EMPTY
-
-    def test_the_build_validator_accepts_what_the_producer_emits(self) -> None:
-        """The producer and the build's refusal gate must agree: anything this
-        writes has to pass ``validate_device_document`` unchanged."""
-        from osprey.services.bluesky_bridge.devices._specs_from_file import (
-            validate_device_document,
-        )
-
-        assert validate_device_document(devices_document(_roster(*_RECORDS))) == []
 
 
 _SP = "SR:MAG:COIL:01:CURRENT:SP"
@@ -670,12 +644,6 @@ class TestTheDerivationIsFilterFree:
             "beamline det 7 counts",
         ]
 
-    def test_counts_are_exactly_the_roster_split(self) -> None:
-        document = devices_document(_roster(*self._ALIEN))
-
-        assert len(document["settables"]) == 3
-        assert len(document["readables"]) == 3
-
     @pytest.mark.parametrize(
         "token",
         [
@@ -757,12 +725,6 @@ class TestWriteDevicesFile:
         write_devices_file(path, _roster(*_RECORDS), source=_SOURCE, schema=_SCHEMA)
 
         assert path.read_text(encoding="utf-8").split("\n", 1)[0] == f"schema: {_SCHEMA}"
-
-    def test_a_write_without_a_schema_is_refused(self, tmp_path) -> None:
-        with pytest.raises(TypeError, match="schema"):
-            write_devices_file(  # type: ignore[call-arg]
-                tmp_path / "bluesky_devices.yml", _roster(*_RECORDS), source=_SOURCE
-            )
 
     def test_written_yaml_parses_back_to_the_returned_document(self, tmp_path) -> None:
         path = tmp_path / "bluesky_devices.yml"

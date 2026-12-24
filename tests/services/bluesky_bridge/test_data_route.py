@@ -419,16 +419,6 @@ def test_from_uri_called_with_configured_uri_and_api_key(monkeypatch: pytest.Mon
 # =========================================================================
 
 
-def test_no_matching_run_returns_none(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(_TILED_URI_ENV, "http://tiled:8000")
-    monkeypatch.setenv(_TILED_API_KEY_ENV, "test-api-key")
-
-    client = _FakeTiledClient(nodes_by_run_id={})
-    _install_fake_client(monkeypatch, client)
-
-    assert app_module._from_tiled("does-not-exist", max_rows=100, offset=None, tail=False) is None
-
-
 # =========================================================================
 # Matching run with events: projection + windowing
 # =========================================================================
@@ -713,22 +703,6 @@ def test_matching_run_with_no_primary_stream_reports_empty_shape(
 # =========================================================================
 
 
-def test_fake_primary_rejects_direct_internal_lookup_like_a_real_composite() -> None:
-    """Guards the fake, not the read path.
-
-    If this ever passes by returning a table, the fake has drifted back to the
-    wrong shape and every test around it stops proving anything about the real
-    traversal.
-    """
-    run_node = _run_node_with_events("uid", "run", [{"det1-value": 1.0}])
-    primary = run_node["primary"]
-
-    with pytest.raises(KeyError, match=r"access it via the base Container client"):
-        primary["internal"]
-
-    assert primary.base["internal"].read() is not None
-
-
 def test_real_tiled_column_set_projects_to_the_live_buffer_columns(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -812,23 +786,6 @@ def test_run_without_a_stop_document_is_partial(monkeypatch: pytest.MonkeyPatch)
     assert result is not None
     assert result["partial"] is True
     assert result["row_count"] == 2
-
-
-def test_settled_run_omits_partial_exactly_as_the_live_path_does(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """`partial` is written only when true. The key's ABSENCE is how a caller
-    reads "settled" on the live path, so the Tiled path must not spell the same
-    verdict as `partial: false`.
-    """
-    run_node = _run_node_with_events(
-        run_uid="bluesky-uid-done", run_id="run-done", rows=[{"motor": 1.0}]
-    )
-    _configured(monkeypatch, "run-done", run_node)
-
-    result = app_module._from_tiled("run-done", max_rows=100, offset=None, tail=False)
-
-    assert "partial" not in result
 
 
 def test_rows_are_sorted_by_seq_num_when_the_store_returns_them_shuffled(

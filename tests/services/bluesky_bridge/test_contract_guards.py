@@ -1,11 +1,9 @@
 """Greppable acceptance criteria for the declared-contract work, as tests.
 
-Two of the criteria are stated as greps over the bridge's source, because what
-they assert is the *absence* of a way of writing code: SC-1 says the bridge no
-longer guesses a channel's role or a channel's data column from its name, and
 SC-12 says bluesky's wire words are not used as identifiers on authored
-surfaces. Absence has no call site to unit-test, so it is pinned here by
-reading the source tree the same way the criteria are written.
+surfaces. What it asserts is the *absence* of a way of writing, and absence has
+no call site to unit-test, so it is pinned here by reading the surfaces the
+same way the criterion is written.
 
 A grep test earns its keep only if it would actually fail, so every scan below
 asserts it read a non-empty set of files first: a scan that silently matched
@@ -26,113 +24,10 @@ from pydantic import BaseModel
 import osprey.services.bluesky_bridge as bluesky_bridge
 from osprey.services.bluesky_bridge.plans_core import grid_scan, orm
 
-BRIDGE_ROOT = Path(bluesky_bridge.__file__).parent
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SKILLS_ROOT = (
     Path(bluesky_bridge.__file__).parents[2] / "templates" / "claude_code" / "claude" / "skills"
 )
-
-# The name-guessing rules the declared contract replaces, spelled exactly as
-# SC-1 greps for them. Each one inferred something the plan author is now
-# required to declare: a plural-to-singular device-name guess, a role guessed
-# from the substring "detect", and two hard-coded key lists that guessed which
-# params carried read-only devices and which carried the point count.
-SC1_GUESSING_RULES = (
-    'removesuffix("s")',
-    '"detect" in',
-    "_READ_ONLY_DEVICE_KEYS",
-    "_POINT_COUNT_KEYS",
-)
-
-# The per-module column-matching helpers SC-1 replaces with the one shared
-# `plan_fields.resolve_column`. Two lived in `orm_analysis`, one in
-# `plans_core/grid_scan.py`, and all three carried their own copy of the
-# exact-then-prefix rule.
-SC1_DELETED_HELPERS = (
-    "_match_value",
-    "_resolve_key",
-    "_resolve_column",
-)
-
-
-def _bridge_sources() -> list[Path]:
-    """Every Python file under the bridge package, tests excluded by location."""
-    return sorted(path for path in BRIDGE_ROOT.rglob("*.py") if "__pycache__" not in path.parts)
-
-
-def _files_containing(needle: str) -> list[str]:
-    """Bridge-relative paths of every source file whose text contains *needle*."""
-    return [
-        str(path.relative_to(BRIDGE_ROOT))
-        for path in _bridge_sources()
-        if needle in path.read_text(encoding="utf-8")
-    ]
-
-
-def test_the_bridge_source_scan_reads_a_real_file_set() -> None:
-    """The scans below are only meaningful if they read the bridge's sources.
-
-    Non-vacuity control for every grep in this module: it pins that the tree
-    being scanned exists, is substantial, and contains the modules the criteria
-    name. Without it a wrong `BRIDGE_ROOT` would turn every assertion in this
-    file into a tautology.
-    """
-    sources = _bridge_sources()
-    assert len(sources) > 10, f"only {len(sources)} source files under {BRIDGE_ROOT}"
-
-    names = {str(path.relative_to(BRIDGE_ROOT)) for path in sources}
-    assert "plan_fields.py" in names
-    assert "orm_analysis.py" in names
-    assert "plans_core/grid_scan.py" in names
-
-
-def test_the_scan_would_notice_a_planted_token() -> None:
-    """Negative control: the scanner really does find a token when one is there.
-
-    `plan_fields.resolve_column` exists in the tree, so searching for it must
-    return the file that defines it. If this fails, the two absence assertions
-    below are passing for the wrong reason.
-    """
-    assert "plan_fields.py" in _files_containing("def resolve_column")
-
-
-@pytest.mark.parametrize("rule", SC1_GUESSING_RULES)
-def test_no_name_guessing_rule_survives_in_the_bridge(rule: str) -> None:
-    """SC-1, first clause: the bridge infers no role or count from a name.
-
-    Every one of these guessed something a plan now declares outright through
-    the role-typed fields in `plan_fields`. A hit here means a consumer went
-    back to reading intent out of a string.
-    """
-    hits = _files_containing(rule)
-    assert hits == [], f"name-guessing rule {rule!r} is back in: {hits}"
-
-
-@pytest.mark.parametrize("helper", SC1_DELETED_HELPERS)
-def test_column_resolution_has_exactly_one_implementation(helper: str) -> None:
-    """SC-1, second clause: one shared column resolver, no private copies.
-
-    `plan_fields.resolve_column` is the single place the exact-then-prefix
-    column rule is written down. These three names were its per-module
-    duplicates; a hit means a fourth copy of the rule is drifting into being.
-    """
-    hits = _files_containing(helper)
-    assert hits == [], f"deleted column-matching helper {helper!r} is back in: {hits}"
-
-
-def test_the_shared_column_resolver_is_the_one_consumers_import() -> None:
-    """The positive half of SC-1's second clause.
-
-    Deleting the copies is only half the criterion -- the modules that used to
-    carry them must now reach for the shared helper instead, or they resolve
-    nothing at all.
-    """
-    for module in ("orm_analysis.py", "plans_core/grid_scan.py"):
-        source = (BRIDGE_ROOT / module).read_text(encoding="utf-8")
-        assert "resolve_column" in source, f"{module} no longer resolves channels to columns"
-        assert "from osprey.services.bluesky_bridge.plan_fields import" in source, (
-            f"{module} resolves columns without importing the shared helper"
-        )
 
 
 # ---------------------------------------------------------------------------

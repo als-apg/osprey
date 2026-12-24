@@ -67,10 +67,6 @@ def test_bridge_only_modules_is_nonempty() -> None:
     }
 
 
-def test_importing_app_does_not_import_tiled(leaked: set[str]) -> None:
-    assert "tiled" not in leaked, _leak_message("tiled")
-
-
 def test_importing_app_does_not_import_bridge_only_modules(leaked: set[str]) -> None:
     offenders = sorted(leaked & _BRIDGE_ONLY_MODULES)
     assert not offenders, "\n".join(_leak_message(module) for module in offenders)

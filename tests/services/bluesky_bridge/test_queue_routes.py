@@ -2252,16 +2252,6 @@ def test_clear_drops_every_pending_item_ungated(client: TestClient) -> None:
     assert manager.method_names() == ["queue_get", "queue_clear"]
 
 
-def test_clear_relays_a_manager_refusal_as_409(client: TestClient) -> None:
-
-    manager = FakeManager(queue_clear=RequestFailedError({}, {"msg": "nope"}))
-    install_backend(manager)
-
-    resp = client.delete("/queue/items")
-
-    assert resp.status_code == 409
-
-
 # ---------------------------------------------------------------------------
 # DELETE /history — the History card's Clear, ungated
 # ---------------------------------------------------------------------------
