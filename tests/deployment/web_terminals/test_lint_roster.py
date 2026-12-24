@@ -344,3 +344,23 @@ def test_derived_entries_are_never_people() -> None:
     # Assert
     assert "web_terminals.empty_users" in _codes(findings, "warn")
     assert "web_terminals.duplicate_user" not in _codes(findings)
+
+
+def test_render_on_the_deployment_project_names_the_project_image() -> None:
+    """The shadow rule keeps its logic and names the image it guards: the project's."""
+    # Arrange
+    config = _config(
+        image_source="local",
+        users=[{"name": "alice", "index": 0, "tier": "readonly"}],
+        default_tier="readonly",
+        renders=_renders(readonly=tier_render("readonly", "demo", project_path="build/demo")),
+    )
+    config["project_name"] = "demo"
+
+    # Act
+    findings = _only(lint_web_terminals(config), "web_terminals.render_shadows_project_image")
+
+    # Assert
+    assert len(findings) == 1
+    assert "the project image" in findings[0].message
+    assert "dispatch worker" not in findings[0].message

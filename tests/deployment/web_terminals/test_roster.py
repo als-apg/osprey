@@ -1049,6 +1049,15 @@ def test_normalize_users_drops_the_retired_login_key() -> None:
         assert result == [{"name": "ariel", "index": 2}], repr(spelling)
 
 
+def test_no_reader_of_the_retired_login_key_survives() -> None:
+    """`entry_requires_login` was the single reading of the key that render,
+    provisioning and the `users passwd` refusal shared. With the key gone it has
+    no question left to answer, and a surviving predicate would be an invitation
+    to grow the key back."""
+    assert not hasattr(renders_module, "entry_requires_login")
+    assert not hasattr(renders_module, "unauthenticated_privileged_terminal_problems")
+
+
 def test_resolve_cards_carries_no_login_marker() -> None:
     """Neither the default tier nor a pinned one lets the retired key ride
     through onto a resolved entry."""

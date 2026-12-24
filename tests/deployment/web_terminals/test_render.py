@@ -247,6 +247,25 @@ def test_render_is_deterministic() -> None:
     assert first == second
 
 
+def test_compose_parses_as_yaml_with_one_service_and_its_volumes_per_user() -> None:
+    """The compose overlay is valid YAML: one web-<user> service + nginx, three volumes per user."""
+    # Arrange
+    config = copy.deepcopy(_MULTI_USER_CONFIG)
+    users = config["modules"]["web_terminals"]["users"]
+
+    # Act
+    artifacts = render_web_terminals(config)
+    compose = yaml.safe_load(artifacts["docker-compose.web.yml"])
+
+    # Assert
+    assert set(compose["services"].keys()) == {"nginx", *(f"web-{u}" for u in users)}
+    assert set(compose["volumes"].keys()) == {
+        volume
+        for u in users
+        for volume in (f"{u}-claude-config", f"{u}-claude-projects", f"{u}-agent-data")
+    }
+
+
 def test_nginx_image_defaults_when_config_omits_it() -> None:
     """With no `nginx_image` in config, the nginx service uses the public default tag."""
     # Arrange
@@ -503,6 +522,40 @@ def test_nginx_fragment_proxy_disables_buffering_and_raises_read_timeout_for_sse
     assert len(timeout_matches) == len(users)
     for value in timeout_matches:
         assert int(value) > 60, "proxy_read_timeout must be raised above nginx's 60s default"
+
+
+def test_nginx_fragment_has_trailing_slash_redirect_per_user() -> None:
+    """A no-trailing-slash `/u/<user>` bookmark 301-redirects into `/u/<user>/`
+    rather than silently falling through to the landing page at `/`."""
+    # Arrange
+    config = copy.deepcopy(_MULTI_USER_CONFIG)
+    users = config["modules"]["web_terminals"]["users"]
+
+    # Act
+    artifacts = render_web_terminals(config)
+    nginx_conf = artifacts["nginx/nginx.conf"]
+
+    # Assert
+    for user in users:
+        assert f"location = /u/{user} {{" in nginx_conf
+        assert f"return 301 /u/{user}/;" in nginx_conf
+
+
+def test_landing_renders_one_card_per_user_in_users_group() -> None:
+    """The auto-populated `users` group renders one landing card per configured user."""
+    # Arrange
+    config = copy.deepcopy(_MULTI_USER_CONFIG)
+    users = config["modules"]["web_terminals"]["users"]
+
+    # Act
+    artifacts = render_web_terminals(config)
+    landing_html = artifacts["nginx/landing.html"]
+
+    # Assert
+    assert landing_html.count('class="landing-card-label"') == len(users)
+    for user in users:
+        assert f">{user}<" in landing_html
+        assert f'href="/u/{user}/"' in landing_html
 
 
 def test_landing_zero_users_suppresses_users_group_and_shows_empty_state() -> None:
