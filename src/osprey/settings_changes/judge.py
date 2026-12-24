@@ -469,14 +469,14 @@ def person_skill_fault(
 
 def _retired(dotted: str, value: Any) -> bool:
     """Whether ``dotted: value`` is a spelling the build retired."""
-    from osprey.cli.build_profile_document import RetiredSpellingError, refuse_retired_spellings
+    from osprey.cli.build_profile_document import RetiredSpellingError, refuse_unsafe_spellings
     from osprey_connectors.errors import BuildProfileError
 
     nested: Any = _jsonable(value)
     for segment in reversed(_segments(dotted)):
         nested = {segment: nested}
     try:
-        refuse_retired_spellings({"config": nested}, "a change line")
+        refuse_unsafe_spellings({"config": nested}, "a change line")
     except RetiredSpellingError:
         return True
     except BuildProfileError:

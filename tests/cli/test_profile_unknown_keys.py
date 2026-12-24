@@ -101,10 +101,10 @@ def test_unknown_key_in_an_extends_parent_is_rejected(fake_presets: Path, tmp_pa
     [
         # ``--set`` cannot inject a key the schema does not define either.
         ("nonsense=1", "'nonsense'"),
-        # `--set app_template=...` is refused like any other retired spelling.
-        ("app_template=hello_world", "no longer a profile key"),
+        # The app-template selector is a preset key, not a profile key.
+        ("app_template=hello_world", "'app_template'"),
     ],
-    ids=["unknown-key", "retired-app-template"],
+    ids=["unknown-key", "app-template"],
 )
 def test_a_set_pair_cannot_inject_a_key_the_schema_does_not_define(
     fake_presets: Path, set_pair: str, match: str
@@ -153,32 +153,17 @@ def test_every_bundled_login_passes_its_kind_schema(dirname: str, kind: str) -> 
 # ---------------------------------------------------------------------------
 
 
-def test_app_template_refusal_names_expand(tmp_path: Path) -> None:
-    """A profile emitted before this schema still carries `app_template:`.
-
-    The build no longer renders an app template, so the config that key used to
-    stand for is not supplied from anywhere — the profile has to spell it. The
-    generic unknown-key error would send the operator to delete the key and
-    leave them with a deployment silently missing what the template used to
-    contribute, so this one key gets a message naming the verb that fills the
-    gap in.
-    """
+def test_app_template_is_refused_as_an_unknown_key(tmp_path: Path) -> None:
+    """The app-template selector is a preset key, and no profile key."""
     profile = _write_yaml(tmp_path / "p.yml", {"name": "p", "app_template": "demo"})
 
-    with pytest.raises(BuildProfileError) as excinfo:
+    with pytest.raises(BuildProfileError, match=r"Unknown profile key.*'app_template'"):
         load_profile(profile)
-
-    message = str(excinfo.value)
-    assert "app_template is no longer a profile key" in message
-    assert "osprey init --revalidate" in message
-    # Not the generic "did you mean" / key-list wording: that one tells the
-    # operator to delete the key, which loses the config it stood for.
-    assert "valid keys are:" not in message
 
 
 @pytest.mark.usefixtures("fake_presets")
 def test_app_template_is_refused_through_extends_too(tmp_path: Path) -> None:
-    """Inheritance is not a laundering path for the retired key either.
+    """Inheritance is not a laundering path for the key either.
 
     A hand-written parent profile is an ordinary profile document, so the key
     is refused wherever on the chain it is spelled — unlike a bundled preset,
@@ -187,7 +172,7 @@ def test_app_template_is_refused_through_extends_too(tmp_path: Path) -> None:
     parent = _write_yaml(tmp_path / "parent.yml", {"name": "parent", "app_template": "hello_world"})
     child = _write_yaml(tmp_path / "child.yml", {"name": "child", "extends": str(parent)})
 
-    with pytest.raises(BuildProfileError, match="no longer a profile key"):
+    with pytest.raises(BuildProfileError, match=r"Unknown profile key.*'app_template'"):
         resolve_build_profile(child, None)
 
 

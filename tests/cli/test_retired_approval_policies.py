@@ -2,9 +2,8 @@
 
 The write switch's slider (off / asked / allowed) decides whether a governed
 write asks, so ``approval.tools.<tool>`` for one of those tools is read for no
-answer. The parse point refuses it, naming the slider and
-``osprey init --revalidate``, which drops it; every other tool keeps its
-policy. The governed set is the framework's, plus the tools the same
+answer. The parse point refuses it, naming the slider; every other tool keeps
+its policy. The governed set is the framework's, plus the tools the same
 document's own ``mcp_servers`` hand to both write hooks.
 """
 
@@ -26,7 +25,7 @@ from osprey.cli.build_profile_resolve import resolve_build_document
 from osprey.registry.mcp import governed_write_tools, resolve_servers
 from osprey_connectors.errors import BuildProfileError
 
-_REMEDY = "Run `osprey init --revalidate` to drop it."
+_REMEDY = "so a per-tool policy for it is not read; delete it."
 
 
 def _parse(text: str, source: str = "profile.yml"):

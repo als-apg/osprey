@@ -5,11 +5,8 @@ per-server and per-section shapes that only the parser can see (MCP
 command/url/port exclusivity, mapping-vs-scalar sections) and rejecting keys
 the schema does not define, both at the top level and inside the closed
 ``environment:`` and ``bluesky:`` blocks, and inside the closed blocks of the
-otherwise open ``config:`` block (the bundled services). A ``config:`` key the
-agent record replaced is refused with its replacement named
-(:func:`~osprey.agent_record.config.refuse_retired_config_keys`).
-:func:`load_profile` is the
-plain single-file entry point; the preset/override/``--set`` layering path in
+otherwise open ``config:`` block (the bundled services). :func:`load_profile` is
+the plain single-file entry point; the preset/override/``--set`` layering path in
 :mod:`osprey.cli.build_profile_resolve` reuses :func:`_parse_profile` after it has
 assembled its own raw dict.
 """
@@ -26,8 +23,7 @@ from functools import lru_cache
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from osprey import repo_layout
-from osprey.agent_record.config import parse_agent_record_block, refuse_retired_config_keys
+from osprey.agent_record.config import parse_agent_record_block
 from osprey.bluesky_bridge_connection import LANE_ONE, SECOND_LANE_KEYS
 from osprey.config_guards import is_positive_int
 from osprey.dispatch_pool_defaults import DEFAULT_MAX_CONCURRENT_RUNS, DEFAULT_MAX_QUEUE_DEPTH
@@ -48,12 +44,10 @@ from osprey_connectors.simulation import (
     resolve_tick_s,
 )
 from osprey_connectors.types import (
-    RETIRED_CONTROL_SYSTEM_TYPES,
     SET_CONTROL_SYSTEM_TYPES,
     TARGET_STANDIN,
     TARGET_VA,
     default_target,
-    retired_type_message,
     talks_to_network,
 )
 from osprey_facility.errors import FacilityBuildError
@@ -63,23 +57,18 @@ from .build_profile_archiver import _expand_dotted, parse_va_archiver_block
 from .build_profile_deploy import _limits_block_leaf, _rendered_leaf_paths, parse_deploy_block
 from .build_profile_document import (
     RENDER_KEYS,
-    RETIRED_APP_LINE_FIX,
-    RETIRED_EXCLUDE_RULES_REFUSAL,
-    RETIRED_INSTRUCTION_KEYS,
     _normalize_empty_collections,
     _parse_profile_document,
     _read_profile_document,
-    drop_retired_default_panel,
-    retired_app_line_spellings,
 )
 from .build_profile_merge import (
+    EXCLUDE_RULES_REFUSAL,
     ResolvedProfileDocument,
     refuse_inputs_outside_repository,
     resolve_profile_document,
 )
 from .build_profile_model import SERVICE_AXES, BuildProfile
 from .build_profile_presets import (
-    PRESET_DATA_BUNDLE_KEY,
     PRESET_FACILITY_KEY,
     bundled_service_names,
 )
@@ -107,6 +96,12 @@ from .build_profile_schema import (
     SlackBridgeProfileConfig,
     TeamsBridgeProfileConfig,
     VAConfig,
+)
+from .build_profile_servers import (
+    _KNOWN_MCP_SERVER_KEYS,
+    _config_server_definitions,
+    _refuse_second_server_spelling,
+    _refuse_unknown_server_keys,
 )
 from .build_sources import ConfigProvenance, ProfileLines, profile_lines
 from .profile_root import ProfileKind, person_name, resolve_profile_root
@@ -336,13 +331,11 @@ def load_profile_document(path: Path, *, track_provenance: bool = False) -> Load
         raise BuildProfileError(f"Profile must be a YAML mapping, got {type(raw).__name__}")
 
     root, kind = resolve_profile_root(path)
-    _refuse_retired_floor(raw, path, root)
     if kind.is_layer:
         reject_unknown_kind_keys(raw, kind, layer_file_label(path))
 
     provenance = ConfigProvenance() if track_provenance else None
     document = resolve_profile_document(raw, path, provenance=provenance)
-    _refuse_inherited_floor(raw, path, document)
     if provenance is not None:
         provenance.root = document.root_dir
         provenance.settle(record_shorthand_folds(document.raw, provenance))
@@ -569,10 +562,6 @@ _KNOWN_PROVENANCE_KEYS = frozenset(
 
 _LOGGER = logging.getLogger(__name__)
 
-# Keys recognized inside one ``mcp_servers.<name>`` entry, derived from the
-# dataclass so a new field is a known key the moment it exists. An unknown key
-# is refused.
-_KNOWN_MCP_SERVER_KEYS = frozenset(f.name for f in fields(McpServerDef))
 
 #: The keys of one ``apps.<name>`` entry in a profile, from its dataclass.
 _APP_ENTRY_KEYS = frozenset(f.name for f in fields(AppEntry))
@@ -638,18 +627,12 @@ def _member_problems(name: str, key: str, members: Any) -> list[str]:
 def _app_line_problems(name: str, entry: Mapping[Any, Any]) -> list[str]:
     """Every problem with the ``shown``, ``panel_hidden`` and ``access`` keys of one line.
 
-    A retired spelling (a boolean or a single value for every render) is named
-    with its replacement; anything else is checked as a member list or a
-    mapping keyed by members. The access sets themselves are
-    :meth:`BuildProfile.validate`'s.
+    ``shown`` is checked as a member list, the other two as a mapping keyed by
+    members. The access sets themselves are :meth:`BuildProfile.validate`'s.
     """
-    retired = retired_app_line_spellings({"apps": {name: dict(entry)}})
-    problems = [
-        f"{spelling.problem}. Run `osprey init --revalidate` to {RETIRED_APP_LINE_FIX}."
-        for spelling in retired
-    ]
+    problems: list[str] = []
     shown = entry.get("shown")
-    if shown is not None and not isinstance(shown, bool):
+    if shown is not None:
         from osprey.deployment.web_terminals.roster import resolve_shown_members
 
         try:
@@ -657,7 +640,7 @@ def _app_line_problems(name: str, entry: Mapping[Any, Any]) -> list[str]:
         except ValueError as exc:
             problems.append(f"{exc}.")
     panel_hidden = entry.get("panel_hidden")
-    if panel_hidden is not None and not isinstance(panel_hidden, bool):
+    if panel_hidden is not None:
         if not isinstance(panel_hidden, dict):
             problems.append(
                 f"apps.{name}.panel_hidden must be a mapping from member to true or false "
@@ -671,7 +654,7 @@ def _app_line_problems(name: str, entry: Mapping[Any, Any]) -> list[str]:
                 if not isinstance(value, bool)
             )
     access = entry.get("access")
-    if access is not None and not isinstance(access, list | str):
+    if access is not None:
         if not isinstance(access, dict):
             problems.append(
                 f"apps.{name}.access must be a mapping from member to its access set "
@@ -750,26 +733,6 @@ def _raise_app_block_problems(raw: Mapping[Any, Any], where: str) -> None:
         raise BuildProfileError(
             f"Invalid application keys in {where}:\n" + "\n".join(f"  - {p}" for p in problems)
         )
-
-
-def _tier_apps_refusal(raw: Mapping[Any, Any], where: str) -> str | None:
-    """Why a login file's ``apps:`` block is refused, or ``None`` when it spells none.
-
-    Who sees an application is its line in the deployment's ``profile.yml``,
-    one line per application naming every render that shows it; a login file
-    selects nothing.
-    """
-    if "apps" not in raw:
-        return None
-    apps = raw.get("apps")
-    names = sorted(str(name) for name in apps) if isinstance(apps, dict) else []
-    spelled = ", ".join(f"apps.{name}" for name in names) or "apps"
-    return (
-        f"{where} spells {spelled}, and a login file no longer selects applications: "
-        f"who sees an application is its line in the deployment's {PROFILE_FILENAME}, "
-        f"e.g. `apps.<app>.shown: [host, tier:<tier>]`. Move the choice there and delete "
-        f"apps: from {where}, or run `osprey init --revalidate` to move it."
-    )
 
 
 def _parse_apps(raw: Mapping[str, Any]) -> dict[str, AppEntry]:
@@ -1250,19 +1213,6 @@ def reject_unknown_closed_config_keys(config: Any) -> None:
                 )
 
 
-#: What a profile that still carries the retired ``app_template:`` key is told.
-#: It gets its own message rather than the generic unknown-key one because the
-#: key was valid in every profile emitted before this schema: the build no
-#: longer renders an app template, so the config the template used to supply
-#: has to be written into the profile's own ``config:`` block, and
-#: ``osprey init --revalidate`` is what writes it.
-_RETIRED_APP_TEMPLATE_REFUSAL = (
-    "app_template is no longer a profile key — the config an app template used "
-    "to supply is now written out in this profile's own `config:` block. Run "
-    "`osprey init --revalidate` to fill in every key this profile is missing and "
-    "drop the key."
-)
-
 #: What a profile that spells the preset-side ``facility:`` key is told. The
 #: key only names which bundled facility ``osprey init`` copies into
 #: ``facility/``; a profile's facility is the tree beside it.
@@ -1291,92 +1241,6 @@ def _retired_tier_refusal() -> FacilityBuildError:
             "`tier` is not a profile key; the `in_context` tag on a channel "
             "selects the in_context subset"
         ),
-    )
-
-
-_RETIRED_DATA_KEY = "data"
-
-_RETIRED_DATA_REFUSAL = (
-    f"`{_RETIRED_DATA_KEY}:` is a retired profile key: the deployment's facility tree is "
-    f"`{repo_layout.entry('facility').path}/` and its web content "
-    f"`{repo_layout.entry('web').path}/`, both beside the profile, so nothing names them. "
-    f"Delete the `{_RETIRED_DATA_KEY}:` line; `osprey init --revalidate` migrates a "
-    f"repository that still holds a `{_RETIRED_DATA_KEY}/` tree."
-)
-
-
-#: The retired version-floor key. A deployment's CI installs the release its
-#: stamp records, so no profile file states a version.
-RETIRED_FLOOR_KEY = "requires_osprey_version"
-
-#: The deployment format whose ``osprey upgrade`` entry deletes
-#: :data:`RETIRED_FLOOR_KEY`. A repository stamped at it or above has nothing
-#: left for ``osprey upgrade`` to do about the key.
-_FLOOR_REMOVED_AT_FORMAT = 3
-
-_RETIRED_FLOOR_REFUSAL = (
-    f"`{RETIRED_FLOOR_KEY}` is a retired profile key: CI installs the OSPREY "
-    "release recorded in `.osprey/format`, so no profile states a version."
-)
-
-
-def retired_floor_refusal(where: str, *, upgrade_removes_it: bool = False) -> BuildProfileError:
-    """The refusal for a profile file that spells :data:`RETIRED_FLOOR_KEY`.
-
-    Args:
-        where: How the message names the file that spells the key.
-        upgrade_removes_it: Whether ``osprey upgrade`` deletes the key from
-            that file: it sits inside the repository and the repository's
-            stamp is below the format whose entry deletes it.
-    """
-    fix = f"Remove `{RETIRED_FLOOR_KEY}` from {where}"
-    if upgrade_removes_it:
-        fix += " or run `osprey upgrade`"
-    return BuildProfileError(f"{_RETIRED_FLOOR_REFUSAL} {fix}.")
-
-
-def _upgrade_removes_floor(root: Path) -> bool:
-    """Whether the deployment stamp at *root* is below the format that deletes the key."""
-    from osprey.upgrade.stamp import read_deployment_stamp
-
-    read = read_deployment_stamp(root)
-    if read.error is not None:
-        return False
-    return (1 if read.number is None else read.number) < _FLOOR_REMOVED_AT_FORMAT
-
-
-def _refuse_retired_floor(raw: Mapping[Any, Any], path: Path, root: Path) -> None:
-    """Refuse the retired floor key in the file *path*, as written, named from *root*."""
-    if RETIRED_FLOOR_KEY not in raw:
-        return
-    try:
-        where = path.resolve().relative_to(root.resolve()).as_posix()
-    except ValueError:
-        raise retired_floor_refusal(str(path)) from None
-    raise retired_floor_refusal(where, upgrade_removes_it=_upgrade_removes_floor(root))
-
-
-def _refuse_inherited_floor(
-    raw: dict[str, Any], path: Path, document: ResolvedProfileDocument
-) -> None:
-    """Refuse the retired floor key a profile inherits, naming the base that spells it.
-
-    The file itself was checked as it was read, so a key left in the resolved
-    document came from what it extends. A base inside the repository renders
-    relative to the root; one outside it, or a bundled preset, is outside what
-    ``osprey upgrade`` may rewrite.
-    """
-    if RETIRED_FLOOR_KEY not in document.raw:
-        return
-    provenance = ConfigProvenance()
-    traced = resolve_profile_document(raw, path, provenance=provenance, warn=False)
-    provenance.root = traced.root_dir
-    source = provenance.field_source(RETIRED_FLOOR_KEY) or "a profile it extends"
-    where = source.rsplit(":", 1)[0] if ":" in source else source
-    inside = not Path(where).is_absolute() and (traced.root_dir / where).is_file()
-    raise retired_floor_refusal(
-        source,
-        upgrade_removes_it=inside and _upgrade_removes_floor(traced.root_dir),
     )
 
 
@@ -1500,28 +1364,19 @@ def _check_limits_database_path(raw: dict[str, Any]) -> None:
 
 
 def _refuse_retired_keys(raw: Mapping[Any, Any]) -> None:
-    """Refuse a top-level key no profile file may spell, each with its own message.
+    """Refuse a key no profile file may spell, each with its own message.
 
     Raises:
-        BuildProfileError: If *raw* names a preset-only or retired key.
+        BuildProfileError: If *raw* names a preset-only key, or excludes rule files.
         FacilityBuildError: ``profile-invalid`` if it spells ``tier``.
     """
-    if PRESET_DATA_BUNDLE_KEY in raw:
-        raise BuildProfileError(_RETIRED_APP_TEMPLATE_REFUSAL)
     if PRESET_FACILITY_KEY in raw:
         raise BuildProfileError(_PRESET_FACILITY_REFUSAL)
     if _RETIRED_TIER_KEY in raw:
         raise _retired_tier_refusal()
-    if _RETIRED_DATA_KEY in raw:
-        raise BuildProfileError(_RETIRED_DATA_REFUSAL)
-    if RETIRED_FLOOR_KEY in raw:
-        raise retired_floor_refusal("the profile")
-    for key, refusal in RETIRED_INSTRUCTION_KEYS.items():
-        if key in raw:
-            raise BuildProfileError(refusal)
     exclude = raw.get("exclude")
     if isinstance(exclude, Mapping) and "rules" in exclude:
-        raise BuildProfileError(RETIRED_EXCLUDE_RULES_REFUSAL)
+        raise BuildProfileError(EXCLUDE_RULES_REFUSAL)
 
 
 def _reject_unknown_keys(raw: dict[str, Any]) -> None:
@@ -1567,14 +1422,11 @@ def reject_unknown_kind_keys(raw: Mapping[Any, Any], kind: ProfileKind, where: s
     if kind is ProfileKind.ROOT:
         _reject_unknown_keys(dict(raw))
         return
-    if RETIRED_FLOOR_KEY in raw:
-        raise retired_floor_refusal(where)
     _refuse_retired_keys(raw)
 
     legal = known_profile_keys(kind)
     offenders = sorted({key for key in raw if isinstance(key, str)} - legal)
     app_problems = _lists_problems(raw) if kind is ProfileKind.TIER else []
-    apps_refusal = _tier_apps_refusal(raw, where) if kind is ProfileKind.TIER else None
     if not offenders and not app_problems:
         return
 
@@ -1593,8 +1445,6 @@ def reject_unknown_kind_keys(raw: Mapping[Any, Any], kind: ProfileKind, where: s
             f"Remove or correct them — valid keys in a {kind.value} are: "
             f"{', '.join(known)}."
         )
-    if apps_refusal:
-        message += "\n" + apps_refusal
     if app_problems:
         message += (
             ("\n" if message else "")
@@ -1886,8 +1736,6 @@ def _apply_connector_shorthand(raw: dict[str, Any]) -> dict[str, Any]:
             f"one of: {', '.join(known)}."
         )
     value = value.strip()
-    if value in RETIRED_CONTROL_SYSTEM_TYPES:
-        raise BuildProfileError(retired_type_message(value))
     if value not in SET_CONTROL_SYSTEM_TYPES:
         # Case-insensitive first: difflib scores 'EPICS' against 'epics' at
         # zero, so the likeliest mistake would otherwise get no suggestion.
@@ -2034,99 +1882,6 @@ def _block(raw: Mapping[str, Any], key: str) -> dict[str, Any]:
     return {} if value is None else value
 
 
-def _config_server_definitions(raw: dict[str, Any]) -> dict[str, Any]:
-    """``config:``'s ``claude_code.servers`` tree, whichever spelling addressed it."""
-    claude_code = _expand_dotted(raw.get("config")).get("claude_code")
-    servers = claude_code.get("servers") if isinstance(claude_code, dict) else None
-    return servers if isinstance(servers, dict) else {}
-
-
-def _refuse_second_server_spelling(name: str, config_servers: dict[str, Any]) -> None:
-    """Refuse a server defined both in ``mcp_servers`` and in ``config:``.
-
-    ``claude_code.servers.<name>`` is where the build persists a profile
-    server, so a definition key there (anything ``mcp_servers`` takes) is the
-    same server spelled twice, and which one the render keeps would depend on
-    write order. An ``enabled`` switch alone is not a definition.
-    """
-    entry = config_servers.get(name)
-    if not isinstance(entry, dict):
-        return
-    spelled = sorted(k for k in entry if k in _KNOWN_MCP_SERVER_KEYS)
-    if spelled:
-        raise BuildProfileError(
-            f"MCP server '{name}' is defined under both `mcp_servers.{name}` and "
-            f"`config: claude_code.servers.{name}` ({', '.join(spelled)}), two "
-            f"spellings of one server. Keep `mcp_servers.{name}` only."
-        )
-
-
-#: The keys of a ``config: claude_code.servers.<name>`` entry: a server's
-#: definition, the switch that turns it on or off, the framework server it is a
-#: second instance of, and the address block the build persists.
-_CONFIG_SERVER_KEYS = _KNOWN_MCP_SERVER_KEYS | {"enabled", "extends", "network"}
-
-
-def _refuse_unknown_server_keys(
-    name: str,
-    sdef: dict[str, Any],
-    where: str | None = None,
-    known: frozenset[str] = _KNOWN_MCP_SERVER_KEYS,
-) -> None:
-    """Refuse a key a server entry does not define, naming the closest known one.
-
-    Args:
-        name: The server's name.
-        sdef: Its entry.
-        where: The entry's key path; default ``mcp_servers.<name>``.
-        known: The keys the entry may spell.
-    """
-    where = where or f"mcp_servers.{name}"
-    for key in sdef:
-        if key in known:
-            continue
-        close = difflib.get_close_matches(str(key), sorted(known), n=1)
-        hint = f" (did you mean '{close[0]}'?)" if close else ""
-        raise BuildProfileError(
-            f"MCP server '{name}' (`{where}`) has unknown key '{key}'{hint}. Rename or "
-            f"delete it; known keys: {', '.join(sorted(known))}"
-        )
-
-
-def refuse_config_server_spellings(raw: Mapping[str, Any], source: str) -> None:
-    """Refuse what ``mcp_servers.<name>`` refuses, spelled under ``config: claude_code.servers``.
-
-    A server spelled there is rendered as one declared in ``mcp_servers``, so
-    an unknown key — a ``write:`` for ``writes:`` gates nothing — and a retired
-    hook preset are refused here too, naming the key path the profile holds.
-
-    Args:
-        raw: One raw profile mapping; not changed.
-        source: How to name the document in the error.
-
-    Raises:
-        BuildProfileError: On the first such spelling.
-    """
-    from osprey.registry.mcp import hook_preset_refusal
-
-    if not isinstance(raw, dict):
-        return
-    for name, spec in _config_server_definitions(raw).items():
-        if not isinstance(spec, dict):
-            continue
-        where = f"config.claude_code.servers.{name}"
-        try:
-            _refuse_unknown_server_keys(str(name), spec, where, _CONFIG_SERVER_KEYS)
-        except BuildProfileError as refused:
-            raise BuildProfileError(f"{source}: {refused}") from None
-        hooks = spec.get("hooks")
-        presets = hooks.get("pre_tool_use") if isinstance(hooks, dict) else None
-        if isinstance(presets, list):
-            refusal = hook_preset_refusal(str(name), presets)
-            if refusal is not None:
-                raise BuildProfileError(f"{source} (`{where}`): {refusal}")
-
-
 def _parse_server_hooks(name: str, hooks: Any) -> dict[str, list[str]]:
     """``mcp_servers.<name>.hooks``: ``{pre_tool_use: [<preset>, ...]}`` or absent."""
     if hooks is None:
@@ -2266,7 +2021,6 @@ def _parse_profile(raw: dict[str, Any]) -> BuildProfile:
     _normalize_empty_collections(raw)
     _reject_unknown_keys(raw)
     _raise_app_block_problems(raw, "the profile")
-    drop_retired_default_panel(raw)
     _check_simulation_periods(raw)
     _check_default_scenarios(raw)
     _check_limits_database_path(raw)
@@ -2519,11 +2273,6 @@ def _parse_profile(raw: dict[str, Any]) -> BuildProfile:
     if va_raw is not None:
         if not isinstance(va_raw, dict):
             raise BuildProfileError("Profile 'virtual_accelerator' must be a mapping")
-        if "live_standin" in va_raw:
-            raise BuildProfileError(
-                "virtual_accelerator.live_standin is now virtual_accelerator.standin; "
-                "rename the key."
-            )
         _reject_unknown_block_keys(va_raw, _KNOWN_VA_KEYS, "virtual_accelerator")
         virtual_accelerator = VAConfig(
             port=va_raw.get("port", VAConfig.port),
@@ -2655,7 +2404,6 @@ def _parse_profile(raw: dict[str, Any]) -> BuildProfile:
     # no single permissions list to check the shape of.
     _reject_mixed_claude_code_spellings(config)
     _reject_permission_list_shapes(config)
-    refuse_retired_config_keys(config)
     reject_unknown_closed_config_keys(config)
     if isinstance(config, dict):
         try:

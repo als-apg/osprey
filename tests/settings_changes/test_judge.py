@@ -185,7 +185,15 @@ def test_turning_the_limits_check_on_is_not_forbidden(reg) -> None:
 
 @pytest.mark.parametrize(
     ("handle", "new"),
-    [("control_system.writes_enabled", True), ("approval.tools.execute", "skip")],
+    [
+        ("control_system.writes_enabled", True),
+        ("control_system.write_tools", ["mcp__site__push"]),
+        ("approval.tools.execute", "skip"),
+        (
+            "modules.web_terminals.users",
+            [{"name": "bob", "persona": "readonly"}],  # retired-spelling
+        ),
+    ],
 )
 def test_retired_spellings_are_refused(reg, handle: str, new: Any) -> None:
     line = _raw_line(handle, None, new, FileKind.PROFILE)

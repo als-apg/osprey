@@ -2,9 +2,8 @@
 
 ``control_system.writes_enabled`` and every
 ``control_system.connector.<type>.writes_enabled`` are refused, naming the tier
-key and ``osprey init --revalidate``, which rewrites them to
-``control_system.writes: allowed | never`` by one rule
-(:func:`retired_write_answer`): ``allowed`` when any retired leaf is a literal
+line to write in their place, ``control_system.writes: allowed | never``, by one
+rule (:func:`retired_write_answer`): ``allowed`` when any retired leaf is a literal
 ``True``, else ``never``. The oracle for that rule is the retired-leaf reader
 of the section the render would write from the raw document. A silent
 document is untouched, and a document spelling both the retired keys and the
@@ -34,8 +33,6 @@ from osprey.cli.build_profile_presets import _presets_dir
 from osprey.utils.config_writer import config_update_fields
 from osprey_connectors.errors import BuildProfileError
 from osprey_connectors.types import tier_writes
-
-_REMEDY = "Run `osprey init --revalidate` to rewrite it."
 
 
 def _parse(text: str, source: str = "profile.yml"):
@@ -223,7 +220,7 @@ def test_every_retired_document_is_refused_and_answers_as_its_tier(config, expec
     message = str(refused.value)
     assert message.startswith("profile.yml: `control_system.")
     assert "`control_system.writes: never | asked | allowed`" in message
-    assert message.endswith(_REMEDY)
+    assert message.endswith(f"`control_system.writes: {expected}`.")
     assert raw == {"config": config}
 
 
@@ -259,7 +256,7 @@ _SHARED_SUCCESSORS = ("knowledge", "logbook")
 
 #: The one successor that deliberately states a lower ceiling than its retired
 #: predecessor reads as: the read-write tier ships `asked` (FR4), so its logins
-#: keep today's prompts, while an un-revalidated `writes_enabled: true` reads as
+#: keep today's prompts, while an un-edited `writes_enabled: true` reads as
 #: the top word, `allowed`. Every other successor states the predecessor's word.
 _LOWERED_SUCCESSORS = {"readwrite": "asked"}
 
@@ -277,7 +274,9 @@ def test_every_previous_release_document_is_refused_and_its_successor_states_its
         answer = retired_write_answer(old["config"])
         assert answer is not None, path
         assert answer == doc._retired_tier(_expanded_section(old["config"])), path
-        with pytest.raises(BuildProfileError, match="osprey init --revalidate"):
+        with pytest.raises(
+            BuildProfileError, match="control_system.writes_enabled|connector.va.writes_enabled"
+        ):
             _read_profile_document(path)
 
         new_path = presets / successor
@@ -402,7 +401,9 @@ def _render_shared(path: Path) -> dict[str, Any]:
     ],
 )
 def test_a_shared_login_spelling_a_retired_key_is_refused(text, tmp_path):
-    with pytest.raises(BuildProfileError, match="osprey init --revalidate"):
+    with pytest.raises(
+        BuildProfileError, match="control_system.writes_enabled|connector.va.writes_enabled"
+    ):
         _render_shared(_shared_login(tmp_path, text))
 
 
@@ -424,17 +425,18 @@ def test_a_retired_key_is_refused_wherever_its_file_lives(rel, tmp_path):
 
 # ── mixed spellings are refused ──────────────────────────────────────────────
 
-_REVALIDATE = "Run `osprey init --revalidate` to rewrite it."
-
 
 @pytest.mark.parametrize(
     ("config", "fix"),
     [
         (
             "  control_system.writes_enabled: true\n  control_system.writes: allowed\n",
-            _REVALIDATE,
+            "; delete `control_system.writes_enabled`.",
         ),
-        ("  control_system:\n    writes_enabled: false\n    writes: never\n", _REVALIDATE),
+        (
+            "  control_system:\n    writes_enabled: false\n    writes: never\n",
+            "; delete `control_system.writes_enabled`.",
+        ),
         (
             "  control_system.writes: never\n  control_system:\n    writes_enabled: true\n",
             "delete `control_system.writes_enabled` and keep `control_system.writes` set to the "
@@ -449,13 +451,13 @@ _REVALIDATE = "Run `osprey init --revalidate` to rewrite it."
         (
             "  control_system:\n    connector:\n      va: {writes_enabled: false}\n"
             "  control_system.writes: never\n",
-            _REVALIDATE,
+            "; delete `control_system.connector.va.writes_enabled`.",
         ),
     ],
     ids=["agree-dotted", "agree-nested", "disagree", "disagree-per-type", "agree-per-type"],
 )
 def test_a_document_spelling_both_keys_is_refused_naming_the_source(config, fix, tmp_path):
-    """Agreeing spellings are revalidate's to resolve; disagreeing ones name the line to delete."""
+    """Every refusal names the retired line to delete."""
     path = _write(tmp_path / "profile.yml", "config:\n" + config)
     with pytest.raises(BuildProfileError) as excinfo:
         _read_profile_document(path, "my-profile.yml")
@@ -463,5 +465,3 @@ def test_a_document_spelling_both_keys_is_refused_naming_the_source(config, fix,
     assert message.startswith("my-profile.yml: ")
     assert "writes_enabled" in message
     assert fix in message
-    if fix != _REVALIDATE:
-        assert "revalidate" not in message

@@ -251,7 +251,7 @@ def _switch_watchdog(data: Any, name: str, on: bool) -> None:
 def _apply_person(text: str, lines: Sequence[Line]) -> str:
     from ruamel.yaml import CommentedMap
 
-    from osprey.cli.build_profile_document import refuse_retired_spellings
+    from osprey.cli.build_profile_document import refuse_unsafe_spellings
 
     handle = _yaml_for(text)
     data = _load(handle, text, FileKind.PERSON)
@@ -264,7 +264,7 @@ def _apply_person(text: str, lines: Sequence[Line]) -> str:
             _switch_skill(data, name, _switch(line))
             continue
         value = thaw(line.new)
-        refuse_retired_spellings({_CONFIG: {line.handle: value}}, _PERSON_SOURCE)
+        refuse_unsafe_spellings({_CONFIG: {line.handle: value}}, _PERSON_SOURCE)
         config = data.get(_CONFIG)
         if config is None:
             config = CommentedMap()

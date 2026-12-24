@@ -30,6 +30,7 @@ from osprey.cli.build_profile_load import (
     reject_unknown_kind_keys,
 )
 from osprey.cli.profile_root import ProfileKind
+from osprey.upgrade.stamp import current_deployment_format, write_deployment_stamp
 from osprey.utils.workspace import LAYER_DIR_KINDS
 from osprey_connectors.errors import BuildProfileError
 
@@ -155,8 +156,8 @@ def test_the_root_kind_uses_the_root_set() -> None:
         reject_unknown_kind_keys({"name": "p", "image": "x"}, ProfileKind.ROOT, "p")
 
 
-def test_a_retired_preset_key_keeps_its_own_message_in_a_layer() -> None:
-    with pytest.raises(BuildProfileError, match="no longer a profile key"):
+def test_a_preset_only_key_is_refused_in_a_layer() -> None:
+    with pytest.raises(BuildProfileError, match="Unknown tier key.*'app_template'"):
         reject_unknown_kind_keys({"app_template": "x"}, ProfileKind.TIER, "tiers/ro.yml")
 
 
@@ -185,14 +186,6 @@ def test_the_loader_refuses_extends_in_a_tier_naming_the_tier_keys(tmp_path: Pat
     layer = _write_yaml(repo / "tiers" / "ro.yml", {"name": "ro", "extends": "hello-world"})
 
     with pytest.raises(BuildProfileError, match="valid keys in a tier are:"):
-        load_profile_document(layer)
-
-
-def test_the_loader_refuses_a_login_file_left_in_apps(tmp_path: Path) -> None:
-    repo = _repo(tmp_path)
-    layer = _write_yaml(repo / "apps" / "lb.yml", {"name": "lb", "lists": "own"})
-
-    with pytest.raises(BuildProfileError, match="apps/lb.yml is a login file"):
         load_profile_document(layer)
 
 
@@ -250,6 +243,7 @@ def test_a_tier_carrying_roster_config_is_refused(tmp_path: Path, key: str) -> N
     layer = _write_yaml(
         repo / "tiers" / "ro.yml", {"name": "ro", "config": {key: _ROSTER_CONFIG[key]}}
     )
+    write_deployment_stamp(repo, current_deployment_format(), release=None)
 
     result = CliRunner().invoke(validate, [str(layer)])
 
@@ -268,6 +262,7 @@ def test_build_and_validate_refuse_a_deployment_key_in_a_tier_alike(tmp_path: Pa
         repo / "tiers" / "ro.yml",
         {"name": "ro", "config": {"web.theme": "dark", "images": {"tag": "dev"}}},
     )
+    write_deployment_stamp(repo, current_deployment_format(), release=None)
 
     with pytest.raises(BuildProfileError) as excinfo:
         resolve_build_document(layer, None)
@@ -298,19 +293,6 @@ def test_validate_refuses_a_deployment_key_in_a_tier_file(tmp_path: Path) -> Non
     assert result.exit_code == 2, result.output
     assert "Unknown tier key(s) in tiers/ro.yml" in result.output
     assert "valid keys in a tier are:" in result.output
-
-
-def test_validate_refuses_a_login_file_left_in_apps(tmp_path: Path) -> None:
-    from osprey.cli.validate_cmd import validate
-
-    repo = _repo(tmp_path)
-    layer = _write_yaml(repo / "apps" / "lb.yml", {"name": "lb", "provider": "x"})
-
-    result = CliRunner().invoke(validate, [str(layer)])
-
-    assert result.exit_code != 0, result.output
-    assert "apps/lb.yml is a login file" in result.output
-    assert "osprey init --revalidate" in result.output
 
 
 def test_set_names_the_keys_legal_in_the_profile(tmp_path: Path) -> None:
