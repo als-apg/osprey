@@ -1,0 +1,6 @@
+name: Base
+apps:
+  trim:
+    shown: [host, roster]
+  viewer:
+    shown: [host, tier:readonly]

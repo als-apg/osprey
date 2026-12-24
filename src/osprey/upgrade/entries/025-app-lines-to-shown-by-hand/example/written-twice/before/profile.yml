@@ -1,0 +1,9 @@
+name: Twice
+apps:
+  trim:
+    shown: true
+  viewer: &viewer
+    shown: false
+  scope: *viewer
+  trim:
+    shown: false

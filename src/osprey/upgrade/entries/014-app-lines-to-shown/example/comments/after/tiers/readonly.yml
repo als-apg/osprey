@@ -1,0 +1,6 @@
+# Read-only.
+name: Read only
+
+# Nothing else changes here.
+config:
+  control_system.writes: never

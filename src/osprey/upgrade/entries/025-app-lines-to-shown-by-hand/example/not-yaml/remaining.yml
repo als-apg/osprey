@@ -1,0 +1,2 @@
+- '`profile.yml` line 4 spells the retired `apps.trim.shown: true`; list the members that see the app, such as `[host, roster]`, or `[]` for nobody'
+- '`tiers/broken.yml` is not valid YAML and has `apps:` on line 2; fix the file, then write each app''s line in `profile.yml` by member'

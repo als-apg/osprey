@@ -1,0 +1,9 @@
+row: deployment
+format: 25
+kind: guided
+refuse_from: "2026.12"
+files: ["profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
+note: >-
+  The apps `app-lines-to-shown` could not carry are finished by hand:
+  who sees an app is the `shown` line of its entry in `profile.yml`,
+  and a login file takes no `apps:`. The build refuses what is left.

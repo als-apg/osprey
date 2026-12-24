@@ -1,0 +1,5 @@
+name: Preset base
+extends: demo
+apps:
+  trim:
+    shown: [logbook]

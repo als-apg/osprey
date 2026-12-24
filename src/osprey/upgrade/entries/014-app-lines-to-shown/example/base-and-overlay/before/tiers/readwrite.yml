@@ -1,0 +1,4 @@
+name: Read and write
+apps:
+  viewer:
+    shown: false

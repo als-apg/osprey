@@ -1,0 +1,7 @@
+# The lab variant: gamma is open to alice wherever it is shown.
+apps:
+  gamma-like:
+    access:
+      roster: [user:alice]
+      logbook: [user:alice, user:carol]
+    shown: [tier:readwrite, logbook]

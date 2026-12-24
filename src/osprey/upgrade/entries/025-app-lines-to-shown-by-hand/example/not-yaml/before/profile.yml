@@ -1,0 +1,4 @@
+name: Not YAML
+apps:
+  trim:
+    shown: true
