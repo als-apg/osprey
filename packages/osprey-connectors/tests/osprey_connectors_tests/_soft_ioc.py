@@ -232,7 +232,8 @@ class SoftIOC:
     IOC exits first or ``ready_timeout`` (a liveness deadline) passes.
     ``kill()`` signals the process group; ``restart()`` is kill + start on the
     same ports and the same db; ``stop()`` (and leaving the ``with`` block) also
-    removes the working directory when the IOC created it.
+    removes the working directory when the IOC created it. ``access`` is the text of an
+    access security file, which decides who may read and write.
     """
 
     def __init__(
@@ -242,10 +243,12 @@ class SoftIOC:
         workdir: str | os.PathLike[str] | None = None,
         ports: IOCPorts | None = None,
         ready_timeout: float = READY_TIMEOUT_S,
+        access: str | None = None,
     ) -> None:
         self.db_text = render_db(records)
         self.ports = ports or IOCPorts.probe()
         self.ready_timeout = ready_timeout
+        self.access = access
         self._own_workdir = workdir is None
         self.workdir = Path(workdir) if workdir is not None else None
         self._proc: subprocess.Popen[str] | None = None
@@ -337,10 +340,21 @@ class SoftIOC:
         db_path = self.workdir / "soft_ioc.db"
         db_path.write_text(self.db_text)
 
+        program = ["-m", "epicscorelibs.ioc"]
+        if self.access is not None:
+            rules = self.workdir / "access.acf"
+            rules.write_text(self.access)
+            # The IOC takes its rules before it starts, or never.
+            program = [
+                "-c",
+                "from epicscorelibs import ioc; "
+                f"ioc.dbCore.asSetFilename({str(rules).encode()!r}); ioc.main()",
+            ]
+
         self._lines = []
         self._ready = threading.Event()
         self._proc = subprocess.Popen(
-            [sys.executable, "-m", "epicscorelibs.ioc", "-d", str(db_path)],
+            [sys.executable, *program, "-d", str(db_path)],
             stdin=subprocess.PIPE,  # code.interact reads it; open stdin keeps the IOC up
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,  # "IOC Running" is written to stderr
@@ -419,6 +433,14 @@ class SoftIOC:
             self._reader = None
         if proc.stdout is not None:
             proc.stdout.close()
+
+    def shell(self, command: str) -> None:
+        """Have the running IOC carry out one iocsh *command*, ``dbpf X 5`` for one."""
+        if self._proc is None or self._proc.stdin is None:
+            raise SoftIOCError("soft IOC is not running")
+        run = "__import__('epicscorelibs.ioc', fromlist=['ioc']).iocshCmd"
+        self._proc.stdin.write(f"{run}({command.encode()!r})\n")
+        self._proc.stdin.flush()
 
     def wait_ca_listening(self, timeout: float = 5.0) -> None:
         """Block until the CA server accepts TCP connections (it does by "IOC Running")."""
