@@ -633,7 +633,8 @@ def test_the_plan_job_output_names_every_key(
     monkeypatch.setattr(compat, "reachable_tags", _head_tags(case))
     assert compat.main(["--package", case.package.key, "github-output"]) == 0
     pairs = dict(line.split("=", 1) for line in output.read_text().splitlines())
-    assert set(pairs) == {"matrix", "floor", "floor-applicable", "floor-reason"}
+    assert set(pairs) == {"matrix", "frameworks", "floor", "floor-applicable", "floor-reason"}
+    assert pairs["frameworks"].split() == list(compat.supported_frameworks(case.package))
     assert (pairs["floor-reason"] == "") == (pairs["floor-applicable"] == "true")
     frameworks = compat.supported_frameworks(case.package)
     assert json.loads(pairs["matrix"]) == compat.matrix(case.package, frameworks)

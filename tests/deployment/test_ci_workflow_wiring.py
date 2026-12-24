@@ -935,30 +935,11 @@ PACKAGE_DISTS = {
 #: package and, for a stream with a compatibility contract, its compat lane and
 #: the framework at its floor. Facility also requires the framework at the
 #: connectors floor, the lane in which HEAD facility runs at its own floor.
-PACKAGE_LANES = {
-    "connectors": frozenset(
-        {
-            "test",
-            "lint",
-            "package",
-            "connectors-standalone",
-            "connectors-compat",
-            "connectors-v1-contract",
-            "framework-at-connectors-floor",
-        }
-    ),
-    "facility": frozenset(
-        {
-            "test",
-            "lint",
-            "package",
-            "osprey-facility-standalone",
-            "facility-compat",
-            "framework-at-facility-floor",
-            "framework-at-connectors-floor",
-        }
-    ),
-}
+#: Both streams require the same jobs: the unit shards, the checks, the package
+#: suites and the compatibility job.
+PACKAGE_LANES = dict.fromkeys(
+    ("connectors", "facility"), frozenset({"test", "checks", "package-suites", "compat"})
+)
 
 
 def _stream_table() -> ModuleType:
@@ -1124,10 +1105,6 @@ def _release_streams() -> Any:
 COMPAT_STREAMS = tuple(s.key for s in _release_streams().STREAMS if s.compat)
 
 
-def _plan_job(key: str) -> str:
-    return f"{key}-compat-plan"
-
-
 def _load_nightly() -> dict[str, Any]:
     return yaml.safe_load(NIGHTLY_YML.read_text())
 
@@ -1139,7 +1116,7 @@ def nightly() -> dict[str, Any]:
 
 def _required_lane_problems(wf: dict[str, Any]) -> list[str]:
     """Each stream's required lane that is not a ci.yml job of that rendered
-    name the gate waits for, and each compat plan job the gate does not wait for."""
+    name the gate waits for."""
     jobs = _jobs(wf)
     needs = set(jobs["all-checks-passed"]["needs"])
     problems = []
@@ -1152,9 +1129,6 @@ def _required_lane_problems(wf: dict[str, Any]) -> list[str]:
                 problems.append(f"{stream.key}: {job_id} is not named {prefix!r}…")
             if job_id not in needs:
                 problems.append(f"{stream.key}: all-checks-passed does not need {job_id}")
-    for key in COMPAT_STREAMS:
-        if _plan_job(key) not in needs:
-            problems.append(f"all-checks-passed does not need {_plan_job(key)}")
     return problems
 
 

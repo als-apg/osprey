@@ -272,26 +272,13 @@ def test_a_panels_tag_is_refused_like_any_unknown_ref(version):
         assert rs.main([command, ref]) == 1
 
 
-EXPECTED_LANES = {
-    "connectors": [
-        "test=Test Python",
-        "lint=Lint and Code Quality",
-        "package=Package Build",
-        "connectors-standalone=Connectors Standalone Tests",
-        "connectors-compat=Connectors Compat",
-        "connectors-v1-contract=Connectors V1 Contract Tests",
-        "framework-at-connectors-floor=Framework at Connectors Floor Tests",
-    ],
-    "facility": [
-        "test=Test Python",
-        "lint=Lint and Code Quality",
-        "package=Package Build",
-        "osprey-facility-standalone=Facility Standalone Tests",
-        "facility-compat=Facility Compat",
-        "framework-at-facility-floor=Framework at Facility Floor Tests",
-        "framework-at-connectors-floor=Framework at Connectors Floor Tests",
-    ],
-}
+_LANES = [
+    "test=Test Python",
+    "checks=Lint, Frontend, Package and Plugin Checks",
+    "package-suites=Package Suites",
+    "compat=Compatibility",
+]
+EXPECTED_LANES = {"connectors": _LANES, "facility": _LANES}
 
 
 @pytest.mark.parametrize("key", list(EXPECTED_LANES))
