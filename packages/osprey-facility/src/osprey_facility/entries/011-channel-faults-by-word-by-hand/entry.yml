@@ -1,0 +1,6 @@
+row: facility
+format: 11
+kind: guided
+refuse_from: "2026.12"
+files: ["simulation/scenarios/*.yaml"]
+note: What `channel-faults-by-word` leaves for a person is finished here, namely each entry of a scenario's `channel_faults` that is still keyed by an address, most often because its word is not a fault word.

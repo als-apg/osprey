@@ -1,0 +1,1 @@
+- '`simulation/scenarios/mixed.yaml` line 4: `channel_faults` states `SR:DIAG:BPM:01:POSITION:X: frozen`; list the address under its word, `frozen: [SR:DIAG:BPM:01:POSITION:X]`'

@@ -1,0 +1,6 @@
+summary: One word nobody knows
+channel_faults:
+  stuck:
+    - SR:MAG:HCM:01:CURRENT:SP
+    - SR:MAG:HCM:02:CURRENT:SP
+  SR:DIAG:BPM:01:POSITION:X: jammed  # ask operations

@@ -1,0 +1,12 @@
+# A corrector that takes writes and does nothing.
+summary: Five faulted channels
+channel_faults:  # one per kind
+  SR:MAG:HCM:01:CURRENT:SP: stuck  # takes the write
+  # Both planes of one monitor.
+  SR:DIAG:BPM:01:POSITION:X: frozen
+  SR:DIAG:BPM:01:POSITION:Y: frozen  # same cable
+  SR:MAG:HCM:02:CURRENT:SP: stuck
+  SR:VAC:GAUGE:01:PRESSURE:RB: disconnected
+
+# Everything else is still.
+still: [SR:DIAG:DCCT:01:CURRENT:RB]

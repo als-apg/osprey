@@ -1,0 +1,4 @@
+summary: Both forms in one block
+channel_faults:
+  stuck: [SR:MAG:HCM:01:CURRENT:SP]
+  SR:DIAG:BPM:01:POSITION:X: frozen
