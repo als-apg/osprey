@@ -105,7 +105,7 @@ RECORD_FIELDS = (
 #: ``model`` and ``view_sha256`` name the measurement and the view it was
 #: computed on, ``modulation``, ``by`` and ``correctors`` are the request as
 #: resolved (``correctors`` the device ids given, or ``None`` for every
-#: corrector), ``deltas`` is the step of each corrector, and ``supplies`` has
+#: corrector), ``deltas`` is the step of each corrector, and ``shared_supplies`` has
 #: one entry per shared supply the measurement writes: ``address``, ``before``
 #: (the setpoint it holds) and ``after`` (the setpoint pyAML's split of its
 #: magnet's present strengths gives it), in the channel's ``unit`` (``""``
@@ -119,7 +119,7 @@ PREVIEW_FIELDS = (
     "by",
     "correctors",
     "deltas",
-    "supplies",
+    "shared_supplies",
 )
 
 #: The ``tool`` of a preview record.

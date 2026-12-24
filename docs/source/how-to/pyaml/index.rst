@@ -138,7 +138,8 @@ Every write of one measurement runs under the control target's run lock:
   measurement is stepped; see `Measure a magnet set from shared supplies`_.
 - After such a stop, the result's ``moved`` lists each setpoint whose write may
   have gone out, an unknown outcome included, with its value before the call,
-  and ``restored`` names those written back to that value.
+  ``restored`` names those written back to that value, and ``not_restored``
+  maps every other one to why it is not back.
   The ``pyaml-tools`` skill tells the agent to report these setpoints to the
   operator.
 - A measurement that reaches the execution timeout is stopped as a cancelled

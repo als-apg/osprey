@@ -461,6 +461,9 @@ def test_a_run_that_saved_nothing_names_no_data_file(gated, tmp_path, success):
     assert "data_file" not in envelope["details"]
 
 
+NOT_BACK = "the run stopped before it was written back"
+
+
 def _stopped_line(**changes: Any) -> str:
     return _line(
         **{
@@ -473,6 +476,7 @@ def _stopped_line(**changes: Any) -> str:
             "moved": [["SCOR:H:SP", 0.25]],
             "restored": [],
         }
+        | ({} if "restored" in changes else {"not_restored": {"SCOR:H:SP": NOT_BACK}})
         | changes
     )
 
@@ -486,6 +490,7 @@ def test_a_stopped_run_answers_what_it_did_not_measure_and_what_it_moved(gated):
     assert answer["missing"] == {"orm": None}
     assert answer["moved"] == [{"address": "SCOR:H:SP", "device": "SR/COR1", "before": 0.25}]
     assert answer["restored"] == [], "the setpoint is where the run stopped"
+    assert answer["not_restored"] == {"SCOR:H:SP": NOT_BACK}
     assert "restore" not in answer
 
 
@@ -673,7 +678,7 @@ def _preview(rendered: Path, **changes: Any) -> dict[str, Any]:
         "model": "SR",
         "view_sha256": _view_sha256(rendered),
         "deltas": {"SR_COR1_h": 1e-5},
-        "supplies": SUPPLIES,
+        "shared_supplies": SUPPLIES,
     }
     return line | changes
 
@@ -824,9 +829,9 @@ def test_a_killed_run_on_a_record_names_where_the_shared_supplies_were(gated, st
 
     envelope = _error(kind="orm", record=name)
 
-    assert envelope["details"]["shared_supplies_before"] == [
-        {"address": "SR:SH1:PS1:SP", "before": 1.0},
-        {"address": "SR:SH1:PS2:SP", "before": 0.0},
+    assert envelope["details"]["shared_supplies"] == [
+        {"address": "SR:SH1:PS1:SP", "before": 1.0, "after": 0.25, "unit": None},
+        {"address": "SR:SH1:PS2:SP", "before": 0.0, "after": 0.75, "unit": None},
     ]
     assert (
         "Before the run the shared supplies held: SR:SH1:PS1:SP 1.0, SR:SH1:PS2:SP 0.0"

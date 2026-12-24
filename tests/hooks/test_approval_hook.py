@@ -2370,7 +2370,7 @@ def _store_preview(stamp_dir, **changes):
         "model": "SR",
         "view_sha256": hashlib.sha256(_VIEW_BYTES).hexdigest(),
         "deltas": {"SH1-H": 1e-5, "HC2": 1e-5},
-        "supplies": [
+        "shared_supplies": [
             {"address": _SUPPLIES[0], "before": 1.0, "after": 0.25, "unit": "A"},
             {"address": _SUPPLIES[1], "before": 0.0, "after": 0.75, "unit": ""},
         ],
@@ -2434,7 +2434,7 @@ def test_a_measurement_that_writes_shared_supplies_without_a_record_is_denied(
         ({"kind": "trm"}, 'is of "trm" on "SR", not orm on SR'),
         ({"view_sha256": "cd" * 32}, "was computed on another pyAML view of SR"),
         (
-            {"supplies": [{"address": _SUPPLIES[0], "before": 1.0, "after": 0.25}]},
+            {"shared_supplies": [{"address": _SUPPLIES[0], "before": 1.0, "after": 0.25}]},
             "is of other shared supplies than orm on SR writes",
         ),
     ],
@@ -2459,7 +2459,7 @@ def test_a_unit_that_is_not_plain_unit_text_is_shown_quoted(
         {"address": _SUPPLIES[0], "before": 1.0, "after": 0.25, "unit": hostile},
         {"address": _SUPPLIES[1], "before": 0.0, "after": 0.75, "unit": ""},
     ]
-    name = _store_preview(stamp_dir, supplies=rows)
+    name = _store_preview(stamp_dir, shared_supplies=rows)
 
     result = _measure_shared(hook_runner, make_config, tmp_path, name)
 

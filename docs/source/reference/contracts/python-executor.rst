@@ -158,7 +158,7 @@ pyAML's; that move past a bound, or a shared supply with no ``max_step``,
 refuses the measurement before any write. A run that completes, stops or
 fails writes every setpoint of such a magnet back to the value it held, each
 one tried whatever the others did and an interrupt held until all were;
-``not_restored`` maps each one that could not be written to what failed, and
+one that could not be written is in ``not_restored`` with what failed, and
 a completed measurement is kept. A killed run leaves each where it stopped.
 ``resplit`` lists each one the first step moved as
 ``{address, device, before, after}``.
@@ -198,8 +198,10 @@ fixed name; a run that names any other file saves nothing, answers
 ``data_file`` as ``null`` and says why in ``data_file_refused``. Every result
 carries ``moved``, each setpoint the call moved as ``{address, device, before}``
 with its value before the call, ``restored``, the addresses of ``moved`` whose
-last write put that value back, to the rounding of the step (every other one
-is where the run left it), and
+last write put that value back, to the rounding of the step,
+``not_restored``, each other address of ``moved`` mapped to why it is not back
+(the run stopped before it was written back, the write back failed, or the run
+ended with it at another value; absent when every one is back), and
 ``missing``: ``{}`` for a completed run;
 for a stopped run each step not measured, keyed as the steps are, or the kind
 when none is left, mapped to the first line of what stopped the run, or ``null`` when
@@ -208,8 +210,8 @@ nothing raised (see
 interrupted as a cancelled one is and answers as a stopped run with
 ``timed_out: true``; one killed 30 seconds later, or killed otherwise, fails
 naming ``written_channels`` and, on a preview record,
-``shared_supplies_before``: each shared supply with the setpoint the record
-says it held. A
+``shared_supplies``: each shared supply as the record has it (``address``,
+``before``, ``after``, ``unit``). A
 refusal means no setpoint moved; a completed run whose result cannot be read
 answers ``execution_error`` with the saved measurement named in
 ``details.data_file``, never a refusal.
@@ -243,7 +245,7 @@ no preview. The result is the record and its name, ``record``:
        every corrector.
    * - ``deltas``
      - The step of each magnet or group, by its name in the view.
-   * - ``supplies``
+   * - ``shared_supplies``
      - One entry per shared supply the measurement writes: ``address``,
        ``before`` (the setpoint it holds) and ``after`` (the setpoint pyAML's
        split of its magnet's present strengths gives it), in the channel's

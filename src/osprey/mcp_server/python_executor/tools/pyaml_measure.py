@@ -251,7 +251,7 @@ def _script(
 
 
 def _preview_supplies(record: str | None, args: MeasureArgs) -> list[dict[str, Any]] | None:
-    """The ``supplies`` of the preview record a call named, refused unless it is of this call."""
+    """The ``shared_supplies`` of the preview record a call named, refused unless it is of this call."""
     from osprey.mcp_server.python_executor.tools._pyaml_correction import load_record
 
     if record is None:
@@ -269,7 +269,7 @@ def _preview_supplies(record: str | None, args: MeasureArgs) -> list[dict[str, A
             f"the pyAML view of {args.model} changed since preview record {record} was computed",
             again,
         )
-    rows = stored["supplies"]
+    rows = stored["shared_supplies"]
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         _refuse(f"preview record {record} is not a preview record", again)
     return rows
@@ -318,7 +318,7 @@ def _raise_unparsed(
     could not list its setpoints, so its envelope names the channels it
     attempted (``written_channels``) and says it does not know which were
     written back; for a run on a preview record it also names each shared
-    supply with the setpoint the record says it held (``shared_supplies_before``).
+    supply as the record has it (``shared_supplies``: address, before, after, unit).
     """
     from osprey.mcp_server.python_executor.tools._response_builder import (
         SUBSYSTEM,
@@ -343,8 +343,9 @@ def _raise_unparsed(
     held = ""
     if supplies:
         # A killed run wrote nothing back; the record says where the shared supplies were.
-        payload["shared_supplies_before"] = [
-            {"address": row.get("address"), "before": row.get("before")} for row in supplies
+        payload["shared_supplies"] = [
+            {key: row.get(key) for key in ("address", "before", "after", "unit")}
+            for row in supplies
         ]
         held = "\nBefore the run the shared supplies held: " + ", ".join(
             f"{row.get('address')} {row.get('before')!r}" for row in supplies
@@ -486,8 +487,9 @@ async def pyaml_measure(
         magnet the first step moved to pyAML's split as
         ``{address, device, before, after}`` (the run writes each back when
         it completes, stops or fails), ``timed_out`` (``true``, only for a run the execution timeout
-        stopped), ``not_restored`` only when a supply
-        could not be written back (address to what failed), and ``missing``:
+        stopped), ``not_restored``, present when a setpoint of ``moved`` is not
+        back: each such address mapped to why, so it and ``restored`` cover
+        ``moved``, and ``missing``:
         ``{}`` for a
         completed run; for a stopped run each device not measured,
         or the kind when none is left, mapped to the first line of what

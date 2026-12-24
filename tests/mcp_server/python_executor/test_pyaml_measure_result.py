@@ -47,7 +47,7 @@ def _orm(**changes: Any) -> dict[str, Any]:
         "variables": ["SR_COR1_h", "SR_COR1_v"],
         "data_file": "/exec/pyaml_measure_orm.json",
         "moved": [["SCOR:H:SP", 0.25]],
-        "restored": [],
+        "restored": ["SCOR:H:SP"],
         "missing": {},
     } | changes
 
@@ -182,12 +182,38 @@ def test_a_moved_that_is_not_address_value_pairs_is_an_error(moved: Any):
 
 def test_a_result_names_the_moved_setpoints_that_were_written_back():
     moved = [["SCOR:H:SP", 0.25], ["SCOR:V:SP", 0.5]]
-    line = _stopped_orm() | {"moved": moved, "restored": ["SCOR:V:SP"]}
+    why = {"SCOR:H:SP": "the run stopped before it was written back"}
+    line = _stopped_orm() | {"moved": moved, "restored": ["SCOR:V:SP"], "not_restored": why}
 
     result = parse_measure_result(_line(**line), "orm", matrix=True)
 
     assert result["moved"] == moved
     assert result["restored"] == ["SCOR:V:SP"]
+    assert result["not_restored"] == why
+
+
+def test_a_result_with_every_moved_setpoint_back_has_no_not_restored():
+    assert "not_restored" not in parse_measure_result(_line(**_orm()), "orm", matrix=True)
+
+
+@pytest.mark.parametrize(
+    "not_restored",
+    [
+        pytest.param(None, id="left-out"),
+        pytest.param({}, id="empty"),
+        pytest.param({"SCOR:H:SP": ""}, id="no-reason"),
+        pytest.param({"SCOR:H:SP": "why", "SCOR:V:SP": "why"}, id="names-one-that-is-back"),
+        pytest.param({"SCOR:H:SP": "why", "RF:SP": "why"}, id="names-one-never-moved"),
+    ],
+)
+def test_restored_and_not_restored_must_cover_what_moved(not_restored: Any):
+    moved = [["SCOR:H:SP", 0.25], ["SCOR:V:SP", 0.5]]
+    line = _stopped_orm() | {"moved": moved, "restored": ["SCOR:V:SP"]}
+    if not_restored is not None:
+        line["not_restored"] = not_restored
+
+    with pytest.raises(MeasureResultError, match="not_restored"):
+        parse_measure_result(_line(**line), "orm", matrix=True)
 
 
 @pytest.mark.parametrize(
@@ -227,7 +253,8 @@ def test_a_completed_line_that_names_something_missing_is_an_error():
 def test_a_non_finite_before_value_is_spelled():
     moved = [["SCOR:H:SP", "nan"], ["SCOR:V:SP", "-inf"], ["RF:SP", 5.0e8]]
 
-    result = parse_measure_result(_line(**_orm(moved=moved)), "orm", matrix=True)
+    back = [address for address, _before in moved]
+    result = parse_measure_result(_line(**_orm(moved=moved, restored=back)), "orm", matrix=True)
 
     assert result["moved"] == moved
 

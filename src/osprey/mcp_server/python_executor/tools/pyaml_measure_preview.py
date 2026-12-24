@@ -88,7 +88,7 @@ def _checked_record(line: dict[str, Any], args: MeasureArgs) -> dict[str, Any]:
     from osprey.mcp_server.python_executor.tools._response_builder import SUBSYSTEM
 
     record = {"tool": PREVIEW_TOOL, **line, **request_of(args)}
-    rows = record.get("supplies")
+    rows = record.get("shared_supplies")
     usable = (
         all(name in record for name in PREVIEW_FIELDS)
         and isinstance(rows, list)
@@ -144,7 +144,7 @@ async def pyaml_measure_preview(
         JSON: ``record`` (the name ``pyaml_measure`` takes), ``tool``
         (``measure``), ``kind``, ``model``, ``view_sha256``, ``modulation``,
         ``by`` and ``correctors`` as resolved, ``deltas`` (the step of each
-        corrector) and ``supplies``, one entry per shared supply
+        corrector) and ``shared_supplies``, one entry per shared supply
         the measurement writes with ``address``, ``before`` and ``after`` (the
         setpoint in its channel's unit).
     """

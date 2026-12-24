@@ -4518,7 +4518,7 @@ _PYAML_RECORD_NAME = re.compile(r"[0-9a-f]{64}")
 #: The rows of a preview record, which ``pyaml_measure_preview`` stores in the
 #: same directory: each shared supply a measurement writes, with the setpoint it
 #: holds (``before``) and the one the first step's split gives it (``after``).
-_PYAML_PREVIEW_ROWS = "supplies"
+_PYAML_PREVIEW_ROWS = "shared_supplies"
 
 #: A unit the prompt shows as written: letters, digits and the signs units use.
 _PYAML_PLAIN_UNIT = re.compile(r"[A-Za-z0-9/%.^*-]{1,16}")
@@ -4528,7 +4528,7 @@ def _correction_record(hook_input, name, rows="setpoints") -> dict:
     """The record stored under *name*, its bytes hashing to it.
 
     A correction record, which ``pyaml_correct`` stored and ``pyaml_apply``
-    names, lists its ``setpoints``; with *rows* ``supplies``, the preview
+    names, lists its ``setpoints``; with *rows* ``shared_supplies``, the preview
     record ``pyaml_measure_preview`` stored and ``pyaml_measure`` names.
 
     Raises:

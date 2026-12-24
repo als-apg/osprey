@@ -315,7 +315,8 @@ its old value and names those the tool wrote back.
   stopped or failed.
 - ``pyaml_measure`` also names the setpoints of ``moved`` whose last write put
   that value back (``restored``). A write back that raised, or whose outcome is
-  unknown, is not named.
+  unknown, is not named there. Every other setpoint of ``moved`` is in
+  ``not_restored``, mapped to why; the key is absent when all are back.
 - A run that reaches the execution timeout is interrupted as a cancelled run
   is, so it stops, writes back and reports as one. A run still alive 30
   seconds later is killed.

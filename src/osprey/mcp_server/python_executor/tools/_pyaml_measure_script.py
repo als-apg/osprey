@@ -36,7 +36,7 @@ resolved measurement request. The script runs in the executor sandbox
    record's starting setpoint within its settle bound; rendered as a preview
    (``pyaml_measure_preview``), the script stops here and prints
    ``OSPREY_PYAML_MEASURE_PREVIEW <json>`` with ``kind``, ``model``,
-   ``view_sha256``, ``deltas`` and ``supplies``, each ``{address, before,
+   ``view_sha256``, ``deltas`` and ``shared_supplies``, each ``{address, before,
    after, unit}``, in place of the result line;
 4. prints one ``OSPREY_PYAML_MEASURE <json>`` line, also when the measurement
    stopped or an exception escaped it; the exception then ends the script.
@@ -50,10 +50,11 @@ Result line fields (JSON object):
   value is spelled as Python spells it (``"nan"``, ``"inf"``, ``"-inf"``);
 * ``restored``: the addresses of ``moved`` whose last write put that value
   back; every other one is where the run left it;
-* ``not_restored``, only when a power converter of a combined-function magnet
-  could not be written back at the end of the run: its address mapped to the
-  first line of what failed; a completed measurement is kept and saved all
-  the same;
+* ``not_restored``, present when an address of ``moved`` is not in
+  ``restored``: each such address mapped to why (the run stopped before it
+  was written back, the write back failed with the first line of what
+  failed, or the run ended with it at another value), so the two cover
+  ``moved``; a completed measurement is kept and saved all the same;
 * ``resplit``, for a kind that steps magnets: ``[address, before, after]`` of
   each power converter of a combined-function magnet that held another split
   of the magnet's strengths than pyAML writes, with the value the first step
@@ -126,7 +127,7 @@ class MeasureScript:
         preview: Whether the script only computes what the measurement would
             write and prints it under :data:`PREVIEW_TAG`; it then runs
             readonly and steps nothing.
-        record_supplies: The ``supplies`` of the preview record the call
+        record_supplies: The ``shared_supplies`` of the preview record the call
             named, or ``None`` when it named none.
     """
 
@@ -340,14 +341,14 @@ def bind_record():
         refuse("the record's setpoints are not what the first step writes: " + "; ".join(disagree))
 
 
-#: address -> first line of what failed, for each power converter put-back could not write.
+#: address -> first line of what failed, for each supply put-back could not write.
 NOT_RESTORED = {}
 
 
 def put_back():
     """Write every held power converter back to what it held before the run.
 
-    Runs to its end: each power converter is tried whatever the others did,
+    Runs to its end: each supply is tried whatever the others did,
     one that cannot be written is noted in ``NOT_RESTORED``, and an interrupt
     that arrives meanwhile is held and delivered once all were tried.
     """
@@ -853,6 +854,23 @@ def missing(variables, recorder, text):
     return {KIND: text}
 
 
+def note_not_restored(result):
+    """Add ``not_restored`` to a result: each address of ``moved`` that is not back, with why."""
+    back = set(result["restored"])
+    left = {}
+    for address in [*(address for address, _before in result["moved"]), *NOT_RESTORED]:
+        if address in back or address in left:
+            continue
+        if address in NOT_RESTORED:
+            left[address] = f"the write back failed: {NOT_RESTORED[address]}"
+        elif result["completed"]:
+            left[address] = "the run ended with it at another value"
+        else:
+            left[address] = "the run stopped before it was written back"
+    if left:
+        result["not_restored"] = left
+
+
 def main():
     root = execution_root()
     try:
@@ -870,7 +888,7 @@ def main():
             "model": MODEL,
             "view_sha256": digest,
             "deltas": fields.get("deltas") or {},
-            "supplies": SUPPLIES,
+            "shared_supplies": SUPPLIES,
         }
         print(RESULT_TAG, json.dumps(preview), flush=True)
         return
@@ -889,16 +907,14 @@ def main():
             restored=list(getattr(exc, "restored_setpoints", None) or ()),
             missing=missing(variables, recorder, first_line(exc)),
         )
-        if NOT_RESTORED:
-            result["not_restored"] = dict(NOT_RESTORED)
+        note_not_restored(result)
         print(RESULT_TAG, json.dumps(result), flush=True)
         raise
 
     result["completed"] = run.completed
     result["moved"] = pairs(run.moved)
     result["restored"] = list(run.restored)
-    if NOT_RESTORED:
-        result["not_restored"] = dict(NOT_RESTORED)
+    note_not_restored(result)
     if not run.completed:
         result["missing"] = missing(variables, recorder, None)
         print(RESULT_TAG, json.dumps(result), flush=True)

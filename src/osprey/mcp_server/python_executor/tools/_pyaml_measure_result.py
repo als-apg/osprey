@@ -16,9 +16,8 @@ one kind, told by the caller whether the kind's result is a response matrix
   whose ``max_step`` bounded a step; a group adds ``delta_basis``; an RF step
   adds ``rf_span_hz`` and ``rf_limited_by``, the chromaticity monitor
   ``e_delta_used``;
-* ``not_restored``, only when a power converter of a combined-function magnet
-  could not be written back at the end of the run: its address mapped to the
-  first line of what failed;
+* ``not_restored``, present when an address of ``moved`` is not in
+  ``restored``: each such address mapped to why, so the two cover ``moved``;
 * ``resplit``, where the kind steps magnets: ``[address, before, after]`` of
   each power converter of a combined-function magnet the first step moved to
   pyAML's split of the magnet's strengths; the run writes each back at its end;
@@ -188,6 +187,27 @@ def _restored(line: Mapping[str, Any], moved: list[list[Any]]) -> list[str]:
     return list(value)
 
 
+def _not_restored(
+    line: Mapping[str, Any], moved: list[list[Any]], restored: list[str]
+) -> dict[str, str]:
+    """Why each address of ``moved`` that is not in ``restored`` is not back.
+
+    The two cover ``moved``: a line that leaves one out, or names one that is
+    back or was never moved, is an error.
+    """
+    value = line.get("not_restored", {})
+    owed = [address for address, _before in moved if address not in restored]
+    if (
+        not isinstance(value, dict)
+        or sorted(value) != sorted(owed)
+        or not all(isinstance(why, str) and why for why in value.values())
+    ):
+        raise MeasureResultError(
+            f"'not_restored' does not say why each of {owed} is not back: {value!r}"
+        )
+    return {address: value[address] for address in owed}
+
+
 def _resplit(line: Mapping[str, Any]) -> list[list[Any]]:
     """Each re-split power converter's ``[address, before, after]``."""
     value = line["resplit"]
@@ -290,11 +310,9 @@ def parse_measure_result(
             result[name] = _number(line[name], name)
     if "resplit" in line:
         result["resplit"] = _resplit(line)
-    if "not_restored" in line:
-        failed = line["not_restored"]
-        if not isinstance(failed, dict):
-            raise MeasureResultError(f"'not_restored' is not an object: {failed!r}")
-        result["not_restored"] = {str(address): str(why) for address, why in failed.items()}
+    left = _not_restored(line, result["moved"], result["restored"])
+    if left:
+        result["not_restored"] = left
 
     if completed:
         if matrix:

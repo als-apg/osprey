@@ -760,6 +760,10 @@ def test_a_stopped_measurement_ends_with_its_result_listing_what_it_moved(
     assert result["missing"] == {QUADS[1]: None}
     assert result["moved"] == [[QUADS[0], 0.0], [QUADS[1], 0.0]]
     assert result["restored"] == []
+    # a stopped plain run: every setpoint it moved is named with why it is not back
+    assert result["not_restored"] == dict.fromkeys(
+        QUADS[:2], "the run stopped before it was written back"
+    )
     assert "GUARDED_RUN_RESTORE" not in captured.out + captured.err
     assert machine.values == dict.fromkeys(QUADS, 0.5), "nothing is written back"
 

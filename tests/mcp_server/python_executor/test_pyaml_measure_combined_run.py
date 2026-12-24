@@ -168,7 +168,7 @@ class Rendered:
         """
         if record == "previewed":
             line = self.preview(capsys, modulation) if self.shared else {}
-            record = line.get("supplies")
+            record = line.get("shared_supplies")
         return self._line(capsys, modulation, escapes, record_supplies=record)
 
     def written(self) -> list[str]:
@@ -297,6 +297,7 @@ def test_the_approval_list_names_every_address_the_run_writes(
     assert [address for address, _ in result["moved"]] == approved
     # every channel started on what its magnet's strengths give, so each is back there
     assert result["restored"] == approved
+    assert "not_restored" not in result, "a completed run with every setpoint back names none"
     assert {address: render.machine._state[address] for address in approved} == pytest.approx(
         dict.fromkeys(approved, 0.0), abs=1e-12
     )
@@ -431,8 +432,8 @@ def test_the_preview_names_every_shared_supply_with_what_the_first_step_gives_it
     assert preview["kind"] == "orm" and preview["model"] == render.model
     assert preview["view_sha256"] == render.record["sha256"]
     assert list(preview["deltas"]) == CORRECTORS
-    assert [row["address"] for row in preview["supplies"]] == _MATRIX_SUPPLIES
-    for row in preview["supplies"]:
+    assert [row["address"] for row in preview["shared_supplies"]] == _MATRIX_SUPPLIES
+    for row in preview["shared_supplies"]:
         assert row["before"] == OTHER_SPLIT[row["address"]]
         assert row["after"] == pytest.approx(0.0, abs=1e-9)
 
@@ -444,10 +445,10 @@ def test_the_run_moves_each_supply_as_the_preview_record_says(
     render = rendered(_with_matrix(), start=OTHER_SPLIT)
     preview = render.preview(capsys, modulation)
 
-    result = render.run(capsys, modulation, record=preview["supplies"])
+    result = render.run(capsys, modulation, record=preview["shared_supplies"])
 
     assert result["completed"] is True
-    shown = [[row["address"], row["before"], row["after"]] for row in preview["supplies"]]
+    shown = [[row["address"], row["before"], row["after"]] for row in preview["shared_supplies"]]
     assert result["resplit"] == shown
     # the step the preview sized is the step the run takes
     step = render.preview(capsys, modulation)["deltas"]["HC1-H"]
@@ -457,7 +458,7 @@ def test_the_run_moves_each_supply_as_the_preview_record_says(
 def test_supplies_that_hold_pyamls_split_are_previewed_as_staying(rendered, capsys) -> None:
     preview = rendered(_with_matrix()).preview(capsys, "bipolar")
 
-    assert [(row["before"], row["after"]) for row in preview["supplies"]] == [(0.0, 0.0)] * 4
+    assert [(row["before"], row["after"]) for row in preview["shared_supplies"]] == [(0.0, 0.0)] * 4
 
 
 def test_a_run_that_writes_shared_supplies_refuses_without_a_record(rendered, capsys) -> None:
@@ -474,7 +475,7 @@ def test_a_run_that_writes_shared_supplies_refuses_without_a_record(rendered, ca
 
 def test_a_supply_that_moved_since_the_preview_refuses_the_run(rendered, capsys) -> None:
     render = rendered(_with_matrix(), start=OTHER_SPLIT)
-    supplies = render.preview(capsys, "bipolar")["supplies"]
+    supplies = render.preview(capsys, "bipolar")["shared_supplies"]
     first = _MATRIX_SUPPLIES[0]
     BOUNDS[first] = 0.01
     render.machine._state[first] = OTHER_SPLIT[first] + 0.02
@@ -490,7 +491,7 @@ def test_a_supply_that_moved_since_the_preview_refuses_the_run(rendered, capsys)
 
 def test_a_supply_within_its_settle_bound_of_the_preview_still_runs(rendered, capsys) -> None:
     render = rendered(_with_matrix(), start=OTHER_SPLIT)
-    supplies = render.preview(capsys, "bipolar")["supplies"]
+    supplies = render.preview(capsys, "bipolar")["shared_supplies"]
     first = _MATRIX_SUPPLIES[0]
     # the split of every supply follows the one that moved, each within its own bound
     BOUNDS.update(dict.fromkeys(_MATRIX_SUPPLIES, 0.01))
@@ -501,7 +502,7 @@ def test_a_supply_within_its_settle_bound_of_the_preview_still_runs(rendered, ca
 
 def test_a_record_of_other_supplies_refuses_the_run(rendered, capsys) -> None:
     render = rendered(_with_matrix())
-    supplies = render.preview(capsys, "bipolar")["supplies"][:-1]
+    supplies = render.preview(capsys, "bipolar")["shared_supplies"][:-1]
 
     result = render.run(capsys, "bipolar", record=supplies)
 
@@ -527,7 +528,7 @@ def test_a_record_that_shows_another_split_than_the_run_writes_refuses_the_run(
 ) -> None:
     """A record is checked, never trusted: the run computes the split itself."""
     render = rendered(_with_matrix(), start=OTHER_SPLIT)
-    supplies = render.preview(capsys, "bipolar")["supplies"]
+    supplies = render.preview(capsys, "bipolar")["shared_supplies"]
     forged = [dict(row, after=row["before"]) for row in supplies]
 
     result = render.run(capsys, "bipolar", record=forged)
@@ -541,7 +542,7 @@ def test_a_record_that_shows_another_split_than_the_run_writes_refuses_the_run(
 
 def test_a_record_that_states_another_unit_refuses_the_run(rendered, capsys) -> None:
     render = rendered(_with_matrix(), start=OTHER_SPLIT)
-    supplies = render.preview(capsys, "bipolar")["supplies"]
+    supplies = render.preview(capsys, "bipolar")["shared_supplies"]
     assert {row["unit"] for row in supplies} == {""}
 
     result = render.run(capsys, "bipolar", record=[dict(row, unit="kA") for row in supplies])
@@ -609,7 +610,9 @@ def test_a_supply_that_cannot_be_written_back_does_not_discard_the_measurement(
     assert result["missing"] == {}
     assert Path(result["data_file"]).is_file()
     assert list(result["not_restored"]) == [second]
+    assert result["not_restored"][second].startswith("the write back failed: ")
     assert "the supply tripped" in result["not_restored"][second]
+    assert sorted([*result["restored"], second]) == sorted(a for a, _ in result["moved"])
     assert second not in result["restored"]
     # every other supply was still tried and is back
     others = {a: v for a, v in OTHER_SPLIT.items() if a != second}
