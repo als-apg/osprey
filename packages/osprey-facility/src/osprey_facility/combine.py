@@ -978,8 +978,9 @@ class _Combiner:
                     "layer-conflict",
                     record.id,
                     record.files(),
-                    "state the record's setpoint first under `inputs` in each source that "
-                    f"states inputs, or add a `set` fix for `inputs` to {FIXES_FILE}",
+                    "in a source that adds an input, restate the record's setpoint first "
+                    "and the added input after it, or add a `set` fix for `inputs` to "
+                    f"{FIXES_FILE}",
                     record_kind=record.kind,
                     detail=(
                         f"`inputs` starts with different addresses: {shown}; the first input "

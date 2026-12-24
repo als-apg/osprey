@@ -127,7 +127,7 @@ def test_two_layers_that_name_different_setpoints_stop_the_build(tmp_path: Path)
     stopped = _stopped(tmp_path, tree)
 
     assert "`inputs` starts with different addresses: authored=TRIM:SP; mml=QD:SP" in stopped
-    assert "state the record's setpoint first under `inputs`" in stopped
+    assert "restate the record's setpoint first and the added input after it" in stopped
 
 
 def test_a_set_fix_settles_a_channel_two_layers_state_differently(tmp_path: Path) -> None:

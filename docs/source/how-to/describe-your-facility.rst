@@ -379,8 +379,21 @@ Two layers that contradict each other still stop the build with
 ``layer-conflict``: one address stated with a different ``calibration``,
 ``weight`` or ``also``, or ``inputs`` that start with different addresses,
 because the first input of a record is its setpoint. A layer that adds an
-input therefore states the setpoint first and its own channel after it. The
-build does not notice a layer that still wires a channel another layer has
+input therefore restates the setpoint first and puts its own channel after it.
+Where an imported layer wires ``inputs: [{address: QD:SP}]``, the hand-kept
+file adds a trim like this:
+
+.. code-block:: yaml
+
+   - name: SR
+     wiring:
+       - element: QD
+         inputs:
+           - address: QD:SP      # the record's setpoint, as the import states it
+           - address: TRIM:SP    # the input this layer adds
+
+With ``TRIM:SP`` alone under ``inputs``, the build stops and names both
+addresses. The build does not notice a layer that still wires a channel another layer has
 stopped wiring, as long as the channel record exists.
 A channel's behaviour (``simulation``, which ``simulation/behaviours.yaml`` states too) is joined
 per key: one layer may state ``follows`` and another the behaviour's values, and
