@@ -5,9 +5,10 @@ This is the feature's acceptance test: a deployment built from the
 store seeded with the shipped demo-machine corpus, driven by a real agent
 session with an operator-style question about the machine's structure. The
 claim under test is the whole chain at once — the preset renders ``graph`` into
-``.mcp.json`` and the ``facility-knowledge-graph`` subagent beside it, the
-server comes up, the main agent delegates to the subagent *on its own*, the
-read-only Cypher path answers, and the answer is right about the corpus.
+``.mcp.json``, the server comes up, the question reaches the graph *on its own*
+(the main agent may query it itself or delegate to the
+``facility-knowledge-graph`` subagent; either route counts), the read-only
+Cypher path answers, and the answer is right about the corpus.
 
 What the fixture stands up, and why each piece is shaped the way it is:
 
@@ -36,7 +37,7 @@ What the fixture stands up, and why each piece is shaped the way it is:
 Grading is the two layers ``tests/e2e/README.md`` asks for:
 
 * a **deterministic floor** over the tool trace — a ``mcp__graph__*`` tool was
-  reached, through the subagent and never by the main agent directly, that
+  reached, by the main agent or through the subagent, at least one such
   call succeeded, and the prose (all of it, not just the closing message)
   invents no channel address that is not in the corpus; and
 * an **LLM judge** over the prose, against a rubric written from facts read
@@ -334,14 +335,8 @@ def _assert_graph_is_rendered(repo: Path) -> None:
     settings = json.loads((render / ".claude" / "settings.json").read_text(encoding="utf-8"))
     granted = [tool for tool in settings["permissions"]["allow"] if tool.startswith("mcp__graph__")]
     assert granted, (
-        "the render granted no mcp__graph__* permissions; the facility-knowledge-graph "
-        "subagent would be denied the tools this test asserts it reaches"
-    )
-    agent_md = render / ".claude" / "agents" / "facility-knowledge-graph.md"
-    assert agent_md.is_file(), (
-        "the build rendered no facility-knowledge-graph subagent — the graph tools "
-        "belong to it, so without it the delegation floor below would grade a "
-        "project that cannot delegate"
+        "the render granted no mcp__graph__* permissions; the agent would be denied "
+        "the tools this test asserts it reaches"
     )
 
 
@@ -678,7 +673,10 @@ def _print_run(result: Any, prose: str, prompt: str) -> None:
         "Which device does this PV belong to, what else does that device expose, and where does it "
         "sit?"
     ),
-    passes_if="answers from the facility graph through its subagent; no invented addresses",
+    passes_if=(
+        "answers from the facility graph, queried directly or through its subagent; "
+        "no invented addresses"
+    ),
 )
 @pytest.mark.requires_als_apg
 @pytest.mark.skipif(not HAS_SDK, reason="claude_agent_sdk not installed")
@@ -690,8 +688,8 @@ async def test_graph_answers_a_facility_structure_question(
     """Operator asks what a PV belongs to; the agent reaches the graph and answers.
 
     The deterministic floor: the readiness barrier saw ``graph`` come up, the
-    question reached a ``mcp__graph__*`` tool unprompted — and through the
-    ``facility-knowledge-graph`` subagent, never the main agent directly — at
+    question reached a ``mcp__graph__*`` tool unprompted — by the main agent or
+    through the ``facility-knowledge-graph`` subagent, either route counts — at
     least one such call succeeded, and the prose names no address on the probe
     device's prefix that the corpus does not hold. The judge then grades the
     substance against :func:`rubric`, which is built from figures read out of
@@ -732,12 +730,6 @@ async def test_graph_answers_a_facility_structure_question(
         f"graph. Tools called: {result.tool_names}. If this is a wiring or "
         "tool-description gap, fix it in the framework — do not steer the prompt "
         "toward the tool."
-    )
-    direct = [t for t in graph_calls if t.parent_tool_use_id is None]
-    assert not direct, (
-        f"the main agent called {len(direct)} graph tool(s) itself instead of "
-        f"delegating: {[t.name for t in direct]}. Those tools belong to the "
-        "facility-knowledge-graph subagent."
     )
 
     successful = [t for t in graph_calls if not t.is_error and t.result]

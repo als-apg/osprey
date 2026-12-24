@@ -150,8 +150,9 @@ ARCHIVER_TOOL = "mcp__controls__archiver_read"
 #: The archive holds the planted depth under the DCCT's top-off sawtooth and its
 #: sample noise: plateau means give the depth itself, and max minus min over the
 #: samples overshoots it by up to one tooth plus the noise at both extremes. The
-#: fixture derives that allowance from the seed; nothing is added for reading.
-RECENT_TOLERANCE_MA = fixture.RECENT_ALLOWANCE_MA
+#: fixture derives that allowance from the seed. Half a milliamp is added for an
+#: answer that rounds its reading to a whole mA (60.70 read, "about 61" said).
+RECENT_TOLERANCE_MA = fixture.RECENT_ALLOWANCE_MA + 0.5
 
 #: The plot-read value is a 24-pixel feature on a 350-pixel axis, so a quarter
 #: either way separates a reading from a guess.
