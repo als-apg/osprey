@@ -527,12 +527,20 @@ def test_the_root_of_a_roster_deployment_is_projected_too(roster_repo: Path) -> 
     ],
 )
 def test_the_root_of_a_roster_deployment_follows_its_tier(
-    lifecycle_repo: Path, tier: str, routes: list[dict[str, str]], token: bool
+    request: pytest.FixtureRequest, tier: str, routes: list[dict[str, str]], token: bool
 ) -> None:
-    _with_knob(_one_card(lifecycle_repo))
-    _set_config(lifecycle_repo, "control_system.writes", tier)
+    if tier == "asked":
+        # The word the exemplar's root authors: ``roster_repo`` is that build.
+        repo = request.getfixturevalue("roster_repo")
+    else:
+        repo = request.getfixturevalue("lifecycle_repo")
+        _with_knob(_one_card(repo))
+        _set_config(repo, "control_system.writes", tier)
+        _built(repo)
+    render = rendered_config(repo)
+    assert tier_writes(render["control_system"]) == tier
 
-    panel = _knob_panel(rendered_config(_built(lifecycle_repo)))
+    panel = _knob_panel(render)
 
     assert panel["agent_routes"] == routes
     assert ("launch_token_env" in panel) is token
