@@ -94,15 +94,22 @@ in place, with the round-trip writer so every comment the operator kept survives
    are renamed in place (``nominal`` to ``start``), and wiring stated one
    record per address is rewritten to one record per quantity, with a device
    added for each wired channel no layer placed. A scenario of the 2026.11.1
-   form is then rewritten where the tree decides every entry of it, and its
-   ``start: true`` becomes an entry of the profile's start set; a scenario
-   with an undecided entry is left whole and the entry printed, and so are
-   scenarios that can no longer be active together. A tree in another
-   repository (a mounted machine repository, a submodule) is not touched: the
-   commands that move it, rename its keys and rewrite its wiring and its
-   scenarios are printed
-   as steps left to do by hand. A file at both a retired path and its
-   successor, or wiring that cannot be rewritten, stops the rewrite.
+   form (``faults``, ``stopped_servers``, ``start``, ``channel_faults`` keyed
+   by address, a ``still`` selection by model) is then rewritten where the
+   tree decides every entry of it, and its ``start: true`` becomes an entry of
+   the profile's start set. What is left is printed as steps to do by hand:
+   each entry the tree does not decide, by file, its scenario left whole to
+   rewrite by hand; each pair of scenarios that could be active together
+   before and are refused together now, with the channels both change, to
+   activate one of or to change; for a scenario that stopped a server, the
+   server's status and health addresses, which still answer while it is
+   active, to correct a description that says otherwise; and each comment the
+   rewrite did not keep, at its line before the run, to put back. A tree in
+   another repository (a mounted machine repository, a submodule) is not
+   touched: the commands that move it, rename its keys and rewrite its wiring
+   and its scenarios are printed as steps left to do by hand, the scenario
+   rewrite last. A file at both a retired path and its successor, or wiring
+   that cannot be rewritten, stops the rewrite.
 11. Nothing is kept in a render's ``.claude/rules/``. Each rule file there
    that ``build/`` or a login render holds as the deployment's own (an edited
    facility description, a claimed copy) moves into ``agent/rules/<name>.md``;
