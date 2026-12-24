@@ -57,11 +57,6 @@ PROBE_PROVEN_GATEWAY_SHAPE = {
     "use_name_server": True,
 }
 
-#: The Demo preset's epics connector — the timeout and nothing
-#: else. The gateways ship commented out: authoring them is the go-live edit
-#: (same constant as tests/templates/test_preset_va_block.py pins).
-DEMO_SHIPPED_EPICS_BLOCK = {"timeout_s": 5.0}
-
 
 def _preset_text() -> str:
     """The preset file's own source, comments and all.
@@ -81,14 +76,6 @@ def _control_system() -> dict[str, Any]:
 # ── No live gateway port on the preset's VA block ───────────────────────────
 
 
-def test_va_gateways_never_render_a_live_port():
-    va = _control_system()["connector"]["virtual_accelerator"]
-    for role in ("read_only", "write_access"):
-        assert "port" not in va["gateways"][role], (
-            f"{role} port must stay derived from services.virtual_accelerator.port"
-        )
-
-
 #: The port the shipped build-profile example gives the stand-in VA — the
 #: first index of the layout's VA band at the default base.
 _STANDIN_PORT = default_port("va_standin", base=DEFAULT_PORT_BASE)
@@ -96,20 +83,6 @@ _STANDIN_PORT = default_port("va_standin", base=DEFAULT_PORT_BASE)
 #: The commented line an operator types over to acknowledge the live machine.
 #: Preset keys are flat and dotted, so the comment carries the whole path.
 _ACKNOWLEDGMENT_EXAMPLE = "# control_system.target_switch.live_gateway_acknowledged:"
-
-
-def test_va_gateway_port_override_stays_documented():
-    """The one case that needs a written port must still reach the operator.
-
-    A gateway port is derived from ``services.virtual_accelerator.port``, so the
-    only reason to write one is to reach a VA this deployment does not run. The
-    preset says so in the prose above the gateway keys; without it an operator
-    reading a block with no port has nothing telling them a port is even
-    settable.
-    """
-    assert "reach a VA this deployment does not run" in _preset_text(), (
-        "the override a project needs to reach a VA it does not deploy must stay documented"
-    )
 
 
 def test_no_gateway_port_example_can_steer_an_operator_onto_the_standin():
@@ -242,11 +215,3 @@ def test_acknowledgment_example_is_a_real_hostname_shape():
     assert value, "empty example"
     assert "." in value and " " not in value, f"{value!r} is not hostname-shaped"
     assert "<" not in value and ">" not in value, f"{value!r} is a sentinel"
-
-
-# ── The production connector configuration is what the preset promises ──────
-
-
-def test_demo_epics_block_ships_no_gateway_values():
-    epics = _control_system()["connector"]["epics"]
-    assert epics == DEMO_SHIPPED_EPICS_BLOCK

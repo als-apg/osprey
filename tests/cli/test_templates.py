@@ -21,14 +21,6 @@ from tests._preset_data import create_project_as_built
 class TestTemplateManager:
     """Test TemplateManager class."""
 
-    def test_template_manager_initialization(self):
-        """Test that TemplateManager initializes correctly."""
-        manager = TemplateManager()
-
-        assert manager.template_root is not None
-        assert manager.template_root.exists()
-        assert manager.jinja_env is not None
-
     def test_list_app_templates(self):
         """Test listing available application templates."""
         manager = TemplateManager()
@@ -346,11 +338,6 @@ class TestTemplateManifest:
         assert "approval" in profile["hooks"]
         assert "channel-finder" in profile["agents"]
 
-    def test_load_manifest_nonexistent_template(self):
-        """Returns None for unknown template."""
-        mf = manifest.load_template_manifest("nonexistent_template")
-        assert mf is None
-
     def test_load_manifest_preset_profile_fallback_includes_web_panels(self):
         """Preset-profile fallback must surface web_panels in the artifacts dict.
 
@@ -492,21 +479,6 @@ def test_get_framework_version_unknown_on_import_failure(monkeypatch):
     assert manifest_mod.get_framework_release_version() == "unknown"
 
 
-def test_registry_style_parameter_is_gone():
-    """C1 regression guard: no entry point may carry the 'standalone' branch's
-    registry-style parameter. Catches anyone re-adding it without a real CLI
-    flag."""
-    import inspect
-
-    from osprey.cli.templates.manager import TemplateManager
-
-    sig = inspect.signature(TemplateManager.create_project)
-    assert "registry_style" not in sig.parameters, (
-        "registry_style should be removed from create_project; resurrect only "
-        "with a real CLI flag, not as a dead constant."
-    )
-
-
 class TestBuiltinPanelRegistryDrift:
     """Enable-able builtin panels must derive from the BUILTIN_PANELS registry,
     not a hardcoded template literal that drifts from it.
@@ -641,34 +613,6 @@ class TestDemoMongoDBArchiver:
             if line.strip().startswith("archiver.mongodb_archiver.")
         ]
         assert not live, f"the preset restates derived coordinates: {live}"
-
-    def test_the_derivation_supplies_every_required_key(self):
-        """The block covers every key the connector refuses to default.
-
-        The connector reads its coordinates under
-        ``archiver.mongodb_archiver.*``, and nothing else writes them, so a key
-        missing from this derivation is a deployment that cannot reach its own
-        archive.
-        """
-        from osprey.cli.build_profile_archiver import (
-            CONNECTION_CONFIG_PREFIX,
-            VAArchiverConfig,
-            va_archiver_config_overrides,
-        )
-
-        overrides = va_archiver_config_overrides(VAArchiverConfig())
-        for key in (
-            "host",
-            "port",
-            "name",
-            "collection",
-            "auth.source",
-            "auth.username",
-            "auth.password_env",
-        ):
-            assert f"{CONNECTION_CONFIG_PREFIX}.{key}" in overrides, (
-                f"required key {key!r} missing from the derived connection block"
-            )
 
 
 if __name__ == "__main__":

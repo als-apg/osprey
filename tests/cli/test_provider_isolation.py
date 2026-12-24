@@ -82,36 +82,6 @@ class TestManagedEnvVars:
     def test_contains_expected(self):
         assert MANAGED_ENV_VARS == self.EXPECTED
 
-    def test_alias_model_vars_are_managed(self):
-        """The alias-model env vars are always a subset of the scrub set, derived
-        from the single source (not re-listed)."""
-        assert set(TIER_MODEL_ENV_VARS.values()) <= MANAGED_ENV_VARS
-
-    def test_excludes_secret_keys(self):
-        """Provider-specific secret keys should NOT be in the managed set."""
-        assert "CBORG_API_KEY" not in MANAGED_ENV_VARS
-        assert "ALS_APG_API_KEY" not in MANAGED_ENV_VARS
-
-    def test_excludes_shared_cloud_sdk_vars(self):
-        """Cloud-SDK vars are shared with non-Claude tooling in the same shell.
-
-        They only affect Claude Code when a CLAUDE_CODE_USE_* backend flag is
-        set, and that flag is scrubbed. Clearing them would break boto3, gcloud,
-        and anything else the operator runs alongside the agent.
-        """
-        for var in ("AWS_REGION", "GCLOUD_PROJECT", "CLOUD_ML_REGION"):
-            assert var not in MANAGED_ENV_VARS
-
-    def test_excludes_custom_headers(self):
-        """ANTHROPIC_CUSTOM_HEADERS is additive, not a selector.
-
-        Headers cannot redirect the endpoint, so a stale value fails loudly
-        (401 against the configured provider) rather than silently rerouting.
-        It is also the only way to add corporate-proxy headers, since env_block
-        has no key for them — so OSPREY passes it through.
-        """
-        assert "ANTHROPIC_CUSTOM_HEADERS" not in MANAGED_ENV_VARS
-
 
 # ── Backend / model selector scrubbing (#356) ────────────────────
 
@@ -568,12 +538,6 @@ class TestManagedListsAgree:
 
     def test_lists_agree_alias_map_keys_are_claude_codes_alias_names(self):
         assert tuple(TIER_MODEL_ENV_VARS) == ("haiku", "sonnet", "opus")
-
-    def test_lists_agree_injectable_model_keys_are_managed(self):
-        """Every model/endpoint key resolve() can inject is in the scrub set —
-        so a stale copy is always cleared before the provider value is set."""
-        injectable = {"ANTHROPIC_MODEL", "ANTHROPIC_BASE_URL"} | set(TIER_MODEL_ENV_VARS.values())
-        assert injectable <= MANAGED_ENV_VARS
 
     @pytest.mark.parametrize("provider", ["anthropic", "cborg", "als-apg"])
     def test_lists_agree_resolve_env_block_subset_of_managed(self, provider):

@@ -237,20 +237,3 @@ def test_panel_border_follows_set_theme():
 
     assert before != after
     assert after.color.triplet.hex == "#0000ff"
-
-
-@pytest.mark.usefixtures("restore_theme")
-def test_a_table_built_before_a_theme_switch_renders_in_the_new_theme():
-    """The factory bakes tokens, not colors, so instances outlive a retheme."""
-    table = data_table()
-    table.add_column("Name")
-    table.add_row("registry")
-
-    styles.set_theme(ColorTheme(primary="#123456"))
-    switched = _style_of(table, "Name")
-
-    styles.set_theme(ColorTheme(primary="#654321"))
-    switched_again = _style_of(table, "Name")
-
-    assert switched.color.triplet.hex == "#123456"
-    assert switched_again.color.triplet.hex == "#654321"

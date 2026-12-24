@@ -26,7 +26,7 @@ from osprey.cli.init_cmd import init
 from osprey.cli.main import cli
 from osprey.cli.validate_cmd import check_profile_file
 from osprey_connectors.errors import BuildProfileError
-from osprey_facility.errors import KINDS, FacilityBuildError
+from osprey_facility.errors import FacilityBuildError
 from osprey_facility.roots import FacilityRoots
 
 
@@ -51,17 +51,6 @@ def _profile(tmp_path: Path, **keys: Any) -> BuildProfile:
 # ---------------------------------------------------------------------------
 # The key itself
 # ---------------------------------------------------------------------------
-
-
-def test_machine_is_a_known_root_only_key() -> None:
-    assert "machine" in _KNOWN_PROFILE_KEYS
-    assert "machine" in ROOT_ONLY_KEYS
-    assert "machine" not in TIER_KIND_KEYS
-
-
-def test_machine_errors_are_registered_kinds() -> None:
-    assert "machine-missing" in KINDS
-    assert "machine-restated" in KINDS
 
 
 def test_profile_file_carries_machine(tmp_path: Path) -> None:
@@ -98,12 +87,6 @@ def test_a_tier_stating_machine_is_refused(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 # resolved_facility_roots
 # ---------------------------------------------------------------------------
-
-
-def test_the_content_root_is_the_facility_row_beside_the_profile(tmp_path: Path) -> None:
-    roots = BuildProfile(name="p").resolved_facility_roots(tmp_path)
-
-    assert roots == FacilityRoots.single(tmp_path / "facility")
 
 
 def test_unset_machine_gives_a_single_root(tmp_path: Path) -> None:

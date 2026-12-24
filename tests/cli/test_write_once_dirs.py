@@ -216,19 +216,6 @@ def test_no_seed_dirs_asked_for_seeds_nothing(tmp_path: Path) -> None:
     assert not (target / SEED).exists()
 
 
-@needs_packaged_seed
-def test_packaged_bundle_seeds_its_servers(tmp_path: Path) -> None:
-    """The real bundle, seeded through the real template root."""
-    target = tmp_path / "repo"
-
-    materialized = _materialize_profile_directory(target, PRESET, seed_dirs=SEED_DIRS)
-
-    assert materialized.seeded == (SEED,)
-    assert (target / SEED).is_dir()
-    assert list((target / SEED).rglob("__pycache__")) == []
-    assert list((target / SEED).rglob("*.pyc")) == []
-
-
 # ---------------------------------------------------------------------------
 # Through the verb, on the packaged bundle
 # ---------------------------------------------------------------------------

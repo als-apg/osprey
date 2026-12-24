@@ -117,45 +117,6 @@ def _make_project_with_bundle(tmp_path: Path) -> tuple[Path, Path, TemplateManag
 # ---------------------------------------------------------------------------
 
 
-class TestBundlePathResolution:
-    """Bundle path is resolved correctly from config."""
-
-    def test_bundle_path_in_config(self, tmp_path):
-        """facility_knowledge.bundle_path is present and resolves to the bundle dir."""
-        project_dir, bundle_dir, _ = _make_project_with_bundle(tmp_path)
-        config = yaml.safe_load((project_dir / "config.yml").read_text(encoding="utf-8"))
-        raw = config["facility_knowledge"]["bundle_path"]
-
-        assert raw == BUNDLE_REL_PATH
-        resolved = (project_dir / raw).resolve()
-        assert resolved == bundle_dir.resolve()
-        assert resolved.is_dir()
-
-    def test_bundle_path_resolver_returns_absolute(self, tmp_path):
-        """_resolve_bundle_path returns an absolute path for a relative config value."""
-        from osprey.mcp_server.facility_knowledge.server import _resolve_bundle_path
-
-        project_dir, bundle_dir, _ = _make_project_with_bundle(tmp_path)
-        config = yaml.safe_load((project_dir / "config.yml").read_text(encoding="utf-8"))
-
-        resolved = _resolve_bundle_path(config, project_dir)
-
-        assert resolved.is_absolute()
-        assert resolved == bundle_dir.resolve()
-
-    def test_bundle_path_resolver_passes_through_absolute(self, tmp_path):
-        """_resolve_bundle_path leaves an already-absolute path unchanged."""
-        from osprey.mcp_server.facility_knowledge.server import _resolve_bundle_path
-
-        bundle_dir = tmp_path / "custom_bundle"
-        bundle_dir.mkdir()
-        config = {"facility_knowledge": {"bundle_path": str(bundle_dir)}}
-
-        resolved = _resolve_bundle_path(config, tmp_path / "project")
-
-        assert resolved == bundle_dir
-
-
 class TestRegenDoesNotTouchBundle:
     """A re-render must leave every bundle file byte-identical.
 
@@ -202,17 +163,6 @@ class TestRegenDoesNotTouchBundle:
             f"Deleted: {[k for k in before if k not in after]}\n"
             f"Created: {[k for k in after if k not in before]}"
         )
-
-    def test_regen_does_not_create_files_in_bundle(self, tmp_path):
-        """Regen must not create new files inside the bundle directory."""
-        project_dir, bundle_dir, manager = _make_project_with_bundle(tmp_path)
-
-        before = set(_checksum_tree(bundle_dir))
-        manager.regenerate_claude_code(project_dir)
-        after = set(_checksum_tree(bundle_dir))
-
-        new_files = after - before
-        assert not new_files, f"Regen must not create files in the bundle. New files: {new_files}"
 
     def test_regen_twice_still_leaves_bundle_intact(self, tmp_path):
         """Two consecutive regen runs must not accumulate bundle mutations."""

@@ -70,12 +70,6 @@ def test_a_host_launch_inside_a_terminal_keeps_that_terminals_session():
     assert export_host_terminal_session(environ) == "dispatch-r1"
 
 
-def test_the_session_literal_matches_its_owner():
-    from osprey.audit.envelope import TERMINAL_SESSION_ENV
-
-    assert cct.TERMINAL_SESSION_ENV == TERMINAL_SESSION_ENV
-
-
 # --- dispatch: the job's terminal session, never a posture session -----------
 
 

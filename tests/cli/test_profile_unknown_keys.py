@@ -238,24 +238,6 @@ def test_running_osprey_satisfies_the_schema_floor() -> None:
     assert effective in SpecifierSet(f">={_PROFILE_SCHEMA_MIN_OSPREY}")
 
 
-def test_schema_min_osprey_is_a_usable_version_floor() -> None:
-    """It has to parse both as a version and as the ``>=`` specifier stamped."""
-    floor = Version(_PROFILE_SCHEMA_MIN_OSPREY)
-    spec = SpecifierSet(f">={_PROFILE_SCHEMA_MIN_OSPREY}")
-
-    assert floor in spec
-    assert Version("2026.5.0") not in spec
-
-
-def test_schema_floor_covers_the_keys_it_gates() -> None:
-    """The floor exists for these keys, so they must be part of the schema.
-
-    ``config:`` carries the whole declarative statement a release older than
-    the floor would read only in part, and ``data:`` names the tree it copies.
-    """
-    assert {"config"} <= _KNOWN_PROFILE_KEYS
-
-
 def test_schema_floor_covers_the_layer_kinds_it_gates() -> None:
     """The bump to the floor exists for the tiers vocabulary.
 

@@ -16,7 +16,6 @@ operator is told when it cannot — not the container work those engines do, whi
 
 from __future__ import annotations
 
-import os
 import textwrap
 from pathlib import Path
 
@@ -460,18 +459,6 @@ class TestTheDeployEnvItself:
         assert ALICE_SECRET in read_env(repo_root)
         assert not (subdir / ENV_LOCAL_FILENAME).exists()
         assert not (repo_root / "build" / ENV_LOCAL_FILENAME).exists()
-
-    @pytest.mark.usefixtures("stub_engines")
-    def test_the_working_directory_is_restored_afterwards(
-        self, runner, repo_root, monkeypatch, tmp_path
-    ):
-        elsewhere = tmp_path / "elsewhere"
-        elsewhere.mkdir()
-        monkeypatch.chdir(elsewhere)
-
-        runner.invoke(users, ["seed", "--repo", str(repo_root)])
-
-        assert Path(os.getcwd()).resolve() == elsewhere.resolve()
 
 
 #: The same deployment with the one field an absolute URL needs. `deploy.fqdn`

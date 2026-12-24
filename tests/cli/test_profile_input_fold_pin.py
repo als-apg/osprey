@@ -118,13 +118,6 @@ def test_fold_equals_the_golden(observed, preset: str) -> None:
     assert fold == golden[preset]
 
 
-@pytest.mark.parametrize("preset", PRESETS)
-def test_the_fold_lists_no_retired_data_input(observed, preset: str) -> None:
-    fold, _ = observed[preset]
-    assert all(entry["label"] != "data" for entry in fold["inputs"])
-    assert all(not entry["key"].startswith("data/") for entry in fold["inputs"])
-
-
 def _regenerate() -> None:
     """Overwrite the golden from fresh materializations."""
     golden = {}

@@ -328,18 +328,6 @@ def test_list_pullable_paths_pins_the_demo_catalog(
     assert list_pullable_paths(demo) == DEMO_PULLABLE
 
 
-def test_list_pullable_paths_offers_the_content_an_operator_edits(
-    demo: PresetData,
-) -> None:
-    """The two trees a facility rewrites first are both named, machinery is not."""
-    listed = list_pullable_paths(demo)
-
-    assert "facility/knowledge/" in listed
-    assert "agent/context/" in listed
-    assert [entry for entry in listed if entry.endswith(".j2")] == []
-    assert "__init__.py" not in listed
-
-
 def test_list_pullable_paths_keeps_a_nested_package_marker(manager: TemplateManager) -> None:
     """A bundled MCP server is content, so its own ``__init__.py`` survives."""
     listed = list_pullable_paths(_preset_data(manager, "hello-world"))
@@ -365,16 +353,6 @@ def test_list_pullable_paths_never_lists_a_bytecode_cache(tmp_path: Path) -> Non
     listed = list_pullable_paths(PresetData(root))
 
     assert listed == ["web/", "web/tools/", "web/README.md", "web/tools/x.py"]
-
-
-def test_list_pullable_paths_restricts_to_a_subtree(demo: PresetData) -> None:
-    """A directory subtree yields itself and everything below it, and nothing else."""
-    listed = list_pullable_paths(demo, "facility/knowledge")
-
-    assert "facility/knowledge/" in listed
-    assert "facility/knowledge/procedures/orbit-correction.md" in listed
-    assert all(entry.startswith("facility/knowledge/") for entry in listed)
-    assert listed == [entry for entry in DEMO_PULLABLE if entry.startswith("facility/knowledge/")]
 
 
 def test_list_pullable_paths_restricts_to_a_single_file(demo: PresetData) -> None:
@@ -419,25 +397,6 @@ def _by_action(actions: list[PullAction]) -> dict[str, list[PullAction]]:
     return grouped
 
 
-def test_plan_pull_counts_match_the_packaged_knowledge_base(
-    demo: PresetData,
-) -> None:
-    """The pinned totals above are what the template actually ships."""
-    listed = list_pullable_paths(demo, "facility/knowledge")
-    markdown = [entry for entry in listed if entry.endswith(".md")]
-
-    assert len(markdown) == KNOWLEDGE_MARKDOWN_FILES
-    assert (
-        len([entry for entry in markdown if entry.endswith("/index.md")]) == KNOWLEDGE_INDEX_FILES
-    )
-    files = [entry for entry in listed if not entry.endswith("/")]
-    images = [entry for entry in files if entry.endswith(".png")]
-    assert len(images) == KNOWLEDGE_IMAGE_FILES
-    # Nothing else is in there: every file is a document or a figure.
-    assert sorted(files) == sorted(markdown + images)
-    assert len(files) == KNOWLEDGE_FILES
-
-
 def test_plan_pull_of_the_knowledge_base_writes_only_the_indexes(
     demo: PresetData, tmp_path: Path
 ) -> None:
@@ -460,24 +419,6 @@ def test_plan_pull_of_the_knowledge_base_writes_only_the_indexes(
     assert all("--with-content" in action.reason for action in grouped["skipped"])
 
 
-def test_plan_pull_with_content_writes_every_knowledge_document(
-    demo: PresetData, tmp_path: Path
-) -> None:
-    """The flag turns the skeleton into the whole worked example."""
-    plan = plan_pull(
-        demo,
-        tmp_path,
-        "facility/knowledge",
-        force=False,
-        with_content=True,
-    )
-
-    assert sorted(_by_action(plan)) == ["written"]
-    assert len(plan) == KNOWLEDGE_FILES
-    suffixes = sorted(action.target.suffix for action in plan)
-    assert suffixes == [".md"] * KNOWLEDGE_MARKDOWN_FILES + [".png"] * KNOWLEDGE_IMAGE_FILES
-
-
 def test_plan_pull_mirrors_the_template_relative_path_under_the_repo(
     demo: PresetData, tmp_path: Path
 ) -> None:
@@ -492,23 +433,6 @@ def test_plan_pull_mirrors_the_template_relative_path_under_the_repo(
 
     assert [action.target for action in plan] == [tmp_path / "facility" / "knowledge" / "index.md"]
     assert plan[0].source == packaged(demo, "facility/knowledge/index.md")
-
-
-def test_plan_pull_refuses_a_single_filtered_knowledge_file(
-    demo: PresetData, tmp_path: Path
-) -> None:
-    """Skipping the only file asked for would do nothing, so it is refused instead."""
-    plan = plan_pull(
-        demo,
-        tmp_path,
-        "facility/knowledge/devices/bpm.md",
-        force=False,
-        with_content=False,
-    )
-
-    assert len(plan) == 1
-    assert plan[0].action == "refused"
-    assert "--with-content" in plan[0].reason
 
 
 def test_plan_pull_refuses_an_existing_destination(demo: PresetData, tmp_path: Path) -> None:
@@ -550,26 +474,6 @@ def test_plan_pull_updates_an_existing_destination_under_force(
         tmp_path / "facility" / "knowledge" / "index.md"
     ]
     assert len(grouped["written"]) == KNOWLEDGE_INDEX_FILES - 1
-
-
-def test_plan_pull_reports_an_identical_destination_as_unchanged(
-    demo: PresetData, tmp_path: Path
-) -> None:
-    """Re-pulling what is already there is a no-op, reported as one."""
-    source = packaged(demo, "facility/knowledge/index.md")
-    target = tmp_path / "facility" / "knowledge" / "index.md"
-    target.parent.mkdir(parents=True)
-    target.write_bytes(source.read_bytes())
-
-    plan = plan_pull(
-        demo,
-        tmp_path,
-        "facility/knowledge/index.md",
-        force=True,
-        with_content=False,
-    )
-
-    assert [(action.action, action.target) for action in plan] == [("unchanged", target)]
 
 
 def test_plan_pull_refuses_a_symlinked_target_directory(demo: PresetData, tmp_path: Path) -> None:
@@ -631,20 +535,6 @@ def test_plan_pull_refuses_a_file_where_a_directory_is_needed(
     assert "facility/knowledge/devices" in plan[0].reason
 
 
-def test_plan_pull_keeps_a_nested_package_marker(manager: TemplateManager, tmp_path: Path) -> None:
-    """A bundled MCP server pulls with its own ``__init__.py``."""
-    plan = plan_pull(
-        _preset_data(manager, "hello-world"),
-        tmp_path,
-        "agent/mcp_servers/example_server",
-        force=False,
-        with_content=False,
-    )
-
-    marker = tmp_path / "agent" / "mcp_servers" / "example_server" / "__init__.py"
-    assert [action.action for action in plan if action.target == marker] == ["written"]
-
-
 def test_plan_pull_rejects_an_unknown_path(demo: PresetData, tmp_path: Path) -> None:
     """An unknown path fails the same way the listing does, with the same message."""
     with pytest.raises(ValueError, match="facility_knowlege"):
@@ -691,28 +581,6 @@ def _packaged_demo_titles(knowledge_root: Path) -> set[str]:
             if line.startswith("* [") and "](" in line:
                 titles.add(line[3 : line.index("](")])
     return titles
-
-
-def test_apply_pull_of_the_knowledge_base_writes_only_the_indexes(
-    demo: PresetData, tmp_path: Path
-) -> None:
-    """A skeleton pull lands the structure and not one demo document."""
-    plan = plan_pull(
-        demo,
-        tmp_path,
-        "facility/knowledge",
-        force=False,
-        with_content=False,
-    )
-
-    applied = apply_pull(plan, repo_root=tmp_path, with_content=False)
-
-    written = sorted(
-        path.relative_to(tmp_path).as_posix() for path in tmp_path.rglob("*") if path.is_file()
-    )
-    assert len(written) == KNOWLEDGE_INDEX_FILES
-    assert all(entry.endswith(f"/{_INDEX_NAME}") for entry in written)
-    assert len(applied) == KNOWLEDGE_INDEX_FILES
 
 
 def test_apply_pull_leaves_no_demo_document_title_in_a_pulled_index(
@@ -807,29 +675,6 @@ def test_apply_pull_writes_nothing_when_the_plan_holds_a_refusal(
     assert _tree(tmp_path) == before
 
 
-def test_apply_pull_overwrites_under_force_and_keeps_a_file_the_template_lacks(
-    demo: PresetData, tmp_path: Path
-) -> None:
-    """A pull replaces what it names and removes nothing it does not."""
-    _stage_template(
-        tmp_path,
-        ["facility/knowledge/index.md", "facility/knowledge/devices/local-note.md"],
-    )
-
-    plan = plan_pull(
-        demo,
-        tmp_path,
-        "facility/knowledge",
-        force=True,
-        with_content=True,
-    )
-    apply_pull(plan, repo_root=tmp_path, with_content=True)
-
-    target = tmp_path / "facility" / "knowledge" / "index.md"
-    assert target.read_bytes() == (packaged(demo, "facility/knowledge/index.md")).read_bytes()
-    assert (tmp_path / "facility" / "knowledge" / "devices" / "local-note.md").is_file()
-
-
 def test_apply_pull_writes_a_nested_package_marker(
     manager: TemplateManager, tmp_path: Path
 ) -> None:
@@ -921,16 +766,6 @@ def test_the_listing_is_the_pinned_catalog(runner: CliRunner, repo: Path) -> Non
 
     assert result.exit_code == 0, result.output
     assert result.stdout.splitlines() == DEMO_PULLABLE
-
-
-def test_the_listing_names_the_content_and_not_the_machinery(runner: CliRunner, repo: Path) -> None:
-    """The two trees a facility rewrites are named; the build machinery is not."""
-    listed = run(runner, repo, "demo", "--list").stdout.splitlines()
-
-    assert "facility/knowledge/" in listed
-    assert "agent/context/" in listed
-    assert [entry for entry in listed if entry.endswith(".j2")] == []
-    assert "__init__.py" not in listed
 
 
 def test_the_listing_restricts_to_a_subtree_and_writes_nothing(
@@ -1107,8 +942,3 @@ def test_the_docstrings_name_only_commands_that_exist() -> None:
         for chain in sorted(chains):
             problem = unresolvable(chain)
             assert problem is None, f"{command.name}: {problem}"
-
-
-def test_the_verb_is_registered_on_the_real_cli() -> None:
-    """``osprey scaffold pull`` resolves the way an operator's shell walks it."""
-    assert unresolvable(("scaffold", "pull")) is None

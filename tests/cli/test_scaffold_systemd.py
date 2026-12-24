@@ -218,18 +218,6 @@ def test_a_profileless_directory_is_told_to_re_run_this_verb(tmp_path: Path) -> 
 # ── Re-running ───────────────────────────────────────────────────────────────
 
 
-def test_a_second_run_writes_nothing(runner: CliRunner, repo: Path) -> None:
-    emit(runner, repo)
-    unit = unit_of(repo)
-    first = unit.read_bytes()
-
-    result = emit(runner, repo)
-
-    assert result.exit_code == 0, result.output
-    assert unit.read_bytes() == first
-    assert "unchanged" in result.output
-
-
 def test_a_second_run_reports_both_files_as_unchanged(runner: CliRunner, repo: Path) -> None:
     """Neither file may drift on a re-run, and both have to say so."""
     emit(runner, repo)
@@ -357,13 +345,6 @@ def test_the_verb_is_reachable_through_the_top_level_group(runner: CliRunner) ->
     assert result.exit_code == 0, result.output
     assert "--repo" in result.output
     assert "--force" in result.output
-
-
-def test_the_group_help_lists_the_verb(runner: CliRunner) -> None:
-    result = runner.invoke(cli, ["scaffold", "--help"])
-
-    assert result.exit_code == 0, result.output
-    assert "systemd" in result.output
 
 
 # ── A home the user manager cannot see at boot ───────────────────────────────

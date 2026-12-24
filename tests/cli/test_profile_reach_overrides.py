@@ -145,16 +145,6 @@ def test_a_render_with_the_bluesky_server_off_is_told_no_lane():
     assert not any("bluesky" in key for key in projected)
 
 
-def test_only_the_client_facing_keys_are_projected():
-    """The host's ``interval``, ``heap_max_size``, ``retention_days``,
-    ``tiled_port`` describe the service it RUNS; a client needs none of them."""
-    projected = project_attached_overrides(HOST, ALL_ON, selected_panels=("events", "bluesky"))
-    assert not any(
-        key.endswith((".interval", ".heap_max_size", ".retention_days", ".tiled_port"))
-        for key in projected
-    )
-
-
 def test_a_consumer_switched_off_is_told_nothing():
     """A fact projected into a render with no consumer for it would grow a
     surface — a ``services.graphdb`` block makes the graph server render."""

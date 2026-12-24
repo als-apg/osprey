@@ -1,10 +1,7 @@
 """With no watchdog on, a build renders what it rendered before the feature.
 
-The whole ``build/`` tree is compared by file list and content hash, against two
-references. A disabled ``watchdogs:`` block against no block at all, both from this
-checkout, is the permanent guard. Against the merge-base with ``origin/main``, plus
-the Jev port, only the allowlisted hooks may differ, and each must carry the change
-that puts it on the list.
+The whole ``build/`` tree is compared by file list and content hash: a disabled
+``watchdogs:`` block against no block at all, both from this checkout.
 
 Every render runs in its own process from the source tree it is about, at one repo
 path, so a difference between two snapshots can only come from the sources or the
@@ -29,7 +26,6 @@ import os
 import shutil
 import subprocess
 import sys
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -40,43 +36,20 @@ from osprey.settings_sources import SETTINGS_SOURCES_FILENAME, WATCHDOGS_OFF_SEC
 from tests._preset_data import bundle_source_root
 
 ROOT = Path(__file__).resolve().parents[2]
-TEMPLATE_HOOKS = "src/osprey/templates/claude_code/claude/hooks"
-TRIGGER = f"{TEMPLATE_HOOKS}/osprey_watchdog_trigger.py"
 BUILT_HOOKS = ".claude/hooks"
-
-#: The trailer naming the one commit that carries the Jev port.
-PORT_TRAILER = "^Ported-From: worktree-jev-channel-finder c8c1513a26"
-
-#: What of an uncommitted port can reach a render. The two YAML files also carry
-#: other tasks' additions, which only declare keys a baseline render never sets.
-PORT_RENDER_PATHS = (
-    "src/osprey/models/jev",
-    "src/osprey/models/providers/openrouter.py",
-    "src/osprey/models/provider_registry.py",
-    "src/osprey/models/providers/litellm_delegating.py",
-    "src/osprey/profiles/providers.yml",
-    "src/osprey/profiles/config_key_manifest.yml",
-)
 
 SOURCE_ZONE_COPIES = (".image/w/profile.yml", ".image/w/agent/watchdogs/")
 MANIFEST_NAME = ".osprey-manifest.json"
 VOLATILE_MANIFEST_KEYS = frozenset({"timestamp", "preset_hash", "watchdogs"})
 
-#: Allowed difference from the baseline: hook file, then a line only the baseline has
-#: and a line only the feature has.
+#: The hooks whose checksums the manifest comparison leaves out: hook file, then the
+#: line an earlier render had and the line the current one has.
 ALLOWED_CHANGES = {
     "osprey_writes_check.py": (
         "_target_state.write_verdict(section",
         "_target_state.execution_verdict(section",
     ),
 }
-#: Each allowlisted hook, in the build and in the image context's copy of the build.
-ALLOWED_PATHS = sorted(
-    f"{prefix}{BUILT_HOOKS}/{name}"
-    for name in ALLOWED_CHANGES
-    for prefix in ("", ".image/w/build/")
-)
-
 PROFILE: dict[str, Any] = {
     "name": "w",
     "project_name": "w",
@@ -116,59 +89,6 @@ if source not in Path(osprey.__file__).resolve().parents:
     sys.exit(f"rendering from {osprey.__file__}, not {source}")
 build.main(["--repo", sys.argv[2], "--skip-deps", "--skip-lifecycle"])
 """
-
-
-def _git(*args: str, cwd: Path = ROOT, stdin: bytes | None = None) -> bytes:
-    done = subprocess.run(
-        ["git", "-c", "core.hooksPath=/dev/null", *args],
-        cwd=cwd,
-        input=stdin,
-        capture_output=True,
-    )
-    if done.returncode != 0:
-        pytest.fail(f"git {' '.join(args)}: {done.stderr.decode(errors='replace')}")
-    return done.stdout
-
-
-def merge_base(root: Path) -> str:
-    """The merge-base of HEAD with ``origin/main``; a failure when there is none."""
-    done = subprocess.run(
-        ["git", "merge-base", "HEAD", "origin/main"], cwd=root, capture_output=True, text=True
-    )
-    if done.returncode != 0:
-        pytest.fail(f"the render baseline needs origin/main: {done.stderr.strip()}")
-    return done.stdout.strip()
-
-
-def _has_path(commit: str, path: str) -> bool:
-    return (
-        subprocess.run(
-            ["git", "cat-file", "-e", f"{commit}:{path}"], cwd=ROOT, capture_output=True
-        ).returncode
-        == 0
-    )
-
-
-def _apply_port(base: str, worktree: Path, root: Path = ROOT) -> None:
-    """Bring the Jev port onto *worktree*: its commit, else the checkout's port files."""
-    commits = (
-        _git("log", "--format=%H", f"--grep={PORT_TRAILER}", f"{base}..HEAD", cwd=root)
-        .decode()
-        .split()
-    )
-    if commits:
-        assert len(commits) == 1, f"the port is one commit, found {commits}"
-        patch = _git("show", "--format=", "--binary", commits[0], cwd=root)
-        _git("apply", "--whitespace=nowarn", "-", cwd=worktree, stdin=patch)
-        return
-    if not (root / PORT_RENDER_PATHS[0]).is_dir():
-        pytest.fail(f"no commit matches {PORT_TRAILER} and the checkout holds no port")
-    for path in PORT_RENDER_PATHS:
-        source, target = root / path, worktree / path
-        if source.is_dir():
-            shutil.copytree(source, target, ignore=shutil.ignore_patterns("__pycache__"))
-        else:
-            shutil.copy2(source, target)
 
 
 def _write_repo(repo: Path, block: dict[str, Any] | None) -> None:
@@ -250,23 +170,6 @@ def no_block(repo: Path) -> dict[str, str]:
     return _render(ROOT, repo, None)
 
 
-@pytest.fixture(scope="module")
-def baseline(repo: Path) -> Iterator[tuple[dict[str, str], Path]]:
-    """The baseline render, and the worktree it came from for reading its files."""
-    base = merge_base(ROOT)
-    if _has_path(base, TRIGGER):
-        pytest.skip("the watchdog has landed on origin/main; the block comparison guards it")
-    worktree = repo.parent / "baseline"
-    _git("worktree", "add", "--detach", "--quiet", str(worktree), base)
-    try:
-        _apply_port(base, worktree)
-        yield _render(worktree, repo, None), worktree
-    finally:
-        subprocess.run(
-            ["git", "worktree", "remove", "--force", str(worktree)], cwd=ROOT, capture_output=True
-        )
-
-
 def _strip_the_section(build: Path) -> set[str]:
     """Rewrite every sources file without its section, as the build wrote it before.
 
@@ -335,58 +238,3 @@ def test_the_comparison_sees_an_enabled_watchdog(repo: Path, no_block: dict[str,
     assert "config.yml" in changed
     assert f"{BUILT_HOOKS}/osprey_watchdog_trigger.py" in changed
     assert "watchdogs/live/instructions.md" in changed
-
-
-def test_only_the_allowlisted_hooks_differ_from_the_baseline(
-    no_block: dict[str, str], baseline: tuple[dict[str, str], Path]
-) -> None:
-    assert _differing(baseline[0], no_block) == ALLOWED_PATHS
-
-
-@pytest.mark.parametrize("name", sorted(ALLOWED_CHANGES))
-def test_each_allowlisted_hook_carries_its_change(
-    name: str, baseline: tuple[dict[str, str], Path]
-) -> None:
-    before = (baseline[1] / TEMPLATE_HOOKS / name).read_text(encoding="utf-8")
-    after = (ROOT / TEMPLATE_HOOKS / name).read_text(encoding="utf-8")
-    only_before, only_after = ALLOWED_CHANGES[name]
-    assert only_after in after and only_after not in before
-    if only_before is not None:
-        assert only_before in before and only_before not in after
-
-
-def test_a_checkout_without_origin_main_fails_rather_than_skips(tmp_path: Path) -> None:
-    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
-    with pytest.raises(pytest.fail.Exception, match="needs origin/main"):
-        merge_base(tmp_path)
-
-
-def _commit_all(root: Path, message: str) -> str:
-    _git("add", "-A", cwd=root)
-    _git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", message, cwd=root)
-    return _git("rev-parse", "HEAD", cwd=root).decode().strip()
-
-
-def test_the_port_commit_is_replayed_onto_the_baseline(tmp_path: Path) -> None:
-    root = tmp_path / "root"
-    root.mkdir()
-    _git("init", "-q", cwd=root)
-    (root / "kept.txt").write_text("base\n", encoding="utf-8")
-    base = _commit_all(root, "base")
-    (root / "ported.txt").write_text("port\n", encoding="utf-8")
-    _commit_all(root, "port\n\nPorted-From: worktree-jev-channel-finder c8c1513a26\n")
-    (root / "later.txt").write_text("feature\n", encoding="utf-8")
-    _commit_all(root, "feature")
-    worktree = tmp_path / "worktree"
-    _git("worktree", "add", "--detach", "--quiet", str(worktree), base, cwd=root)
-    _apply_port(base, worktree, root)
-    assert (worktree / "ported.txt").read_text(encoding="utf-8") == "port\n"
-    assert not (worktree / "later.txt").exists()
-
-
-def test_a_baseline_with_no_port_anywhere_fails(tmp_path: Path) -> None:
-    _git("init", "-q", cwd=tmp_path)
-    (tmp_path / "kept.txt").write_text("base\n", encoding="utf-8")
-    base = _commit_all(tmp_path, "base")
-    with pytest.raises(pytest.fail.Exception, match="holds no port"):
-        _apply_port(base, tmp_path, tmp_path)

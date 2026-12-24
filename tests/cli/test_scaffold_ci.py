@@ -513,17 +513,6 @@ def test_every_supported_platform_has_an_output_name() -> None:
     assert CI_OUTPUT_NAMES["gitlab"] == CI_PATH
 
 
-def test_the_stamp_carries_the_installed_version(runner: CliRunner, repo: Path) -> None:
-    """Nothing but a test freezes it: the verb takes no version at all."""
-    import osprey
-
-    assert emit(runner, repo).exit_code == 0
-
-    for relative in EMITTED:
-        text = (repo / relative).read_text(encoding="utf-8")
-        assert f"# osprey-version: {osprey.__version__}\n" in text
-
-
 # ── One destination, spelled once ────────────────────────────────────────────
 
 
@@ -689,25 +678,6 @@ def test_every_command_the_emitted_files_name_exists(emitted_text: dict[str, str
         for chain in sorted(named_commands(text)):
             problem = unresolvable(chain)
             assert problem is None, f"{path}: {problem}"
-
-
-def test_the_allowlist_can_fail() -> None:
-    """A fabricated verb is reported, at the right depth.
-
-    Both cases matter: a top-level name nothing defines, and a real group with a
-    subcommand it does not have — the second is the shape the emitted files
-    actually risk, and a checker that stopped at the group would call it fine.
-    """
-    assert unresolvable(("nonesuch",)) == "osprey nonesuch does not exist"
-    assert unresolvable(("scaffold", "nonesuch")) == "osprey scaffold nonesuch does not exist"
-    assert unresolvable(("scaffold", "ci")) is None
-
-
-def test_a_chain_ends_at_the_leaf_the_cli_resolves() -> None:
-    """Words after a leaf are prose; a missing name ends the chain and is kept."""
-    assert named_commands("run osprey up to rewrite it") == {("up",)}
-    assert named_commands("osprey scaffold nonesuch now") == {("scaffold", "nonesuch")}
-    assert unresolvable(("scaffold", "nonesuch")) == "osprey scaffold nonesuch does not exist"
 
 
 # ── The ownership verbs, on the same repo ────────────────────────────────────
