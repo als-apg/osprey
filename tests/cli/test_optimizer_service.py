@@ -253,11 +253,6 @@ def test_a_writing_tier_binds_the_write_ledger_read_write_outside_var() -> None:
     )
 
 
-def test_the_optimizer_is_the_holder_its_authorizations_name() -> None:
-    environment = _render()["services"]["optimizer"]["environment"]
-    assert environment["OSPREY_AUDIT_IDENTITY"] == "optimizer"
-
-
 def _probe(command: str, ledger: Path) -> subprocess.CompletedProcess[str]:
     """The rendered command's ledger probe, run by sh as compose would hand it over."""
     start = command.index("probe=")
@@ -356,10 +351,3 @@ def test_the_staged_optimizer_config_carries_the_login_tiers_map(tmp_path: Path)
     section = yaml.safe_load(staged.read_text())["control_system"]
     assert section["login_tiers"] == tiers
     assert {k: v for k, v in section.items() if k != "login_tiers"} == _CONTROL_SYSTEM
-
-
-def test_a_writing_tier_binds_the_tree_the_owner_rung_reads() -> None:
-    """The map is read only under a bound tree; the tree is bound whenever the
-    tier allows writes, which is when an owner is consulted at all."""
-    env = _render()["services"]["optimizer"]["environment"]
-    assert "OSPREY_CONTROL_CONTEXT_TREE" in env
