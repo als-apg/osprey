@@ -47,17 +47,21 @@ along the ring" is prose that only a reader can grade; a channel-address answer
 is checkable against the corpus by string equality, and a cheaper gate that
 proves the same thing is the better gate.
 
-**Why the standalone graph server is switched off.** ``demo``
-declares ``services.graphdb``, so a graph-paradigm render carries *both* the
-standalone ``graph`` server (the facility-knowledge-graph subagent's) and the
-``channel-finder`` one — two doors onto the same store. Left open, which door
-the model picks is a coin flip, and a run that answered perfectly through
-``mcp__graph__read_cypher`` would prove nothing about the paradigm. So the run
-passes ``disallowed_tools=["mcp__graph"]``, the CLI's server-level deny form:
-no agent in the session can see that server at all — the deny reaches the
-facility-knowledge-graph subagent too — and the only remaining route to the
-store is the one under test. The channel-finder subagent is unaffected, since
-``mcp__graph__*`` is not in its vocabulary to begin with.
+**Why the deployment has one door onto the store.** ``demo`` ships two: the
+standalone ``graph`` server, read by the facility-knowledge-graph helper, and
+the ``channel-finder`` one. Left as shipped, which helper the model sends an
+address question to is its own judgement, and a run that answered perfectly
+through ``mcp__graph__read_cypher`` would prove nothing about the paradigm. So
+this deployment is built with that helper switched off
+(``claude_code.agents.facility-knowledge-graph.enabled: false``): the build
+renders neither the helper nor the instruction that routes to it. The run also
+passes ``disallowed_tools=["mcp__graph"]``, the CLI's server-level deny form,
+so the main agent cannot query the standalone server itself. The only route to
+the store is the one under test.
+
+Denying the server alone is not enough. The helper stays advertised with no
+tool that works, and a model that picks it for "the first dipole in the ring"
+reports, correctly, that the lookup failed: a Sonnet run did exactly that.
 
 Budget: ``max_turns=14``, ``max_budget_usd=1.5`` — the same envelope as the
 sibling, because it is the same shape of work: the subagent will usually read
@@ -119,6 +123,9 @@ logger = logging.getLogger(__name__)
 
 #: The paradigm under test, spelled once.
 GRAPH_MODE = "graph"
+#: The helper that reads the same store through the standalone ``graph``
+#: server. This deployment runs without it; see the module docstring.
+GRAPH_HELPER = "facility-knowledge-graph"
 
 #: What the subagent's ``tools:`` frontmatter must carry, qualified. Derived
 #: from the registry so this module cannot drift from the vocabulary the render
@@ -192,6 +199,7 @@ def graph_paradigm_repo(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Pa
             template="demo",
             provider="als-apg",
             channel_finder_mode=GRAPH_MODE,
+            without_agents=(GRAPH_HELPER,),
         )
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -241,6 +249,28 @@ def seeded_graph_paradigm_project(
 # ---------------------------------------------------------------------------
 # The render half — no Docker, no credential, no agent
 # ---------------------------------------------------------------------------
+
+
+@pytest.mark.slow
+@pytest.mark.harness_benchmark
+def test_render_offers_no_helper_for_the_shut_graph_server(graph_paradigm_repo: Path) -> None:
+    """The helper whose server the live run denies is not in the deployment.
+
+    A helper left advertised with no tool that works is a route the model may
+    take and cannot finish. No helper definition and no rule names it. (The
+    ``diagnose`` skill does, in its advice on reading a failed graph call; that
+    sends no question anywhere.)
+    """
+    claude = render_dir(graph_paradigm_repo) / ".claude"
+    assert (claude / "agents" / "channel-finder.md").is_file()
+    assert not (claude / "agents" / f"{GRAPH_HELPER}.md").exists()
+    named = [
+        str(path.relative_to(claude))
+        for part in ("agents", "rules")
+        for path in sorted((claude / part).rglob("*.md"))
+        if GRAPH_HELPER in path.read_text(encoding="utf-8")
+    ]
+    assert not named, f"the render still routes to {GRAPH_HELPER}: {named}"
 
 
 @pytest.mark.slow
@@ -554,10 +584,10 @@ async def test_channel_finder_graph_paradigm_answers_an_address_question(
         prompt,
         max_turns=14,
         max_budget_usd=1.5,
-        # The other door onto the same store — the facility-knowledge-graph
-        # subagent's standalone server — shut for every agent in the session;
-        # see the module docstring. ``mcp__graph`` (no trailing ``__*``) is the
-        # CLI's server-level deny form.
+        # The standalone server onto the same store, shut for the main agent;
+        # its helper is not in this deployment at all. See the module
+        # docstring. ``mcp__graph`` (no trailing ``__*``) is the CLI's
+        # server-level deny form.
         disallowed_tools=["mcp__graph"],
     )
     prose = _all_assistant_text(result)

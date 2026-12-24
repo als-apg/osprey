@@ -29,7 +29,7 @@ import os
 import shutil
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -370,6 +370,7 @@ def init_project(
     connector: str = "virtual_accelerator",
     archiver: str = "mock_archiver",
     dev: bool = False,
+    without_agents: Sequence[str] = (),
 ) -> Path:
     """Create a deployment repo at ``tmp_path/name`` and build it; return the repo root.
 
@@ -441,6 +442,12 @@ def init_project(
     answers from a file. A test whose subject IS the graph paradigm names
     ``graph`` explicitly and stands the store up itself.
 
+    ``without_agents`` switches the named helpers off with the profile's own
+    ``claude_code.agents.<name>.enabled: false``, so the build renders neither
+    the helper nor the instructions that route to it. A test that takes a
+    helper's tools away takes the helper away with them: an agent sent to a
+    helper that cannot work is not being measured.
+
     ``provider`` is required (keyword-only) — every test callsite must name
     it explicitly. Each provider gates on different credentials (CBORG needs
     LBLnet/VPN; als-apg needs ``ALS_APG_API_KEY``; anthropic-direct needs
@@ -502,6 +509,8 @@ def init_project(
     # host-local one, which keeps the embedded backend: a ClickHouse store runs
     # only in a stack.
     pins["agent_record"] = {"backend": "embedded"}
+    for agent in without_agents:
+        pins["config"][f"claude_code.agents.{agent}.enabled"] = False
     init_args.extend(set_pairs(pins))
     init_args.extend(["--set", f"port_base={e2e_port_base()}"])
     if channel_finder_mode is not None:
