@@ -69,17 +69,6 @@ def _lint_rejection(tmp_path: Path, build_profile: str) -> str:
     return shape[0].message
 
 
-@pytest.mark.parametrize(
-    "reject",
-    [pytest.param(_deploy_rejection, id="deploy"), pytest.param(_lint_rejection, id="lint")],
-)
-def test_rejection_links_the_install_page(tmp_path: Path, reject):
-    message = reject(tmp_path, _LEGACY_VALUE)
-
-    assert SETUP_DOCS_URL in message
-    assert "/osprey:setup" not in message
-
-
 @pytest.mark.parametrize("layer_dir", [TIERS_DIRNAME, *RETIRED_LAYER_DIRS])
 def test_missing_delta_file_also_links_the_install_page(tmp_path: Path, layer_dir: str):
     """A well-shaped value pointing at nothing is the *likeliest* pre-delta

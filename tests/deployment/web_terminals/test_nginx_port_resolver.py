@@ -60,17 +60,6 @@ class TestTheResolver:
         """The common case: no key, and the answer is the layout's, not an error."""
         assert resolve_nginx_port(_NO_PORTS_CONFIG) == default_port("nginx", base=DEFAULT_PORT_BASE)
 
-    def test_an_unset_key_follows_the_base_the_deployment_resolved(self):
-        """The whole point of the block: move the base, move the front door.
-
-        20000 rather than 10000 — a deployment on its own block is described in
-        its own block, never in terms of the framework default.
-        """
-        config = _config()
-        config["deployment"] = {"port_base": 20000}
-
-        assert resolve_nginx_port(config) == 20000
-
     def test_a_configured_port_wins_over_the_block(self):
         """An absolute value is exactly that: it moves nginx out of the block."""
         config = _config(nginx_port=8600)

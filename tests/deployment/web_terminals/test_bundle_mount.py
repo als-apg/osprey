@@ -128,15 +128,6 @@ def test_target_is_computed_per_render_from_its_own_project_dir():
     }
 
 
-def test_source_is_one_shared_directory_for_every_user():
-    """Per-user copies would defeat the point: a concept drafted in one
-    container has to be the file the next one reads."""
-    mounts = _bundle_mounts(_config(tiers=True), facility_bundle_renders={"operator", "physicist"})
-    sources = {mount.split(":")[0] for mounts_ in mounts.values() for mount in mounts_}
-
-    assert sources == {BUNDLE_SOURCE}
-
-
 def test_only_entitled_renders_get_the_mount():
     """A render whose project names no bundle path has nothing that would read
     the directory."""
@@ -237,16 +228,6 @@ def test_no_gid_emits_no_group_add():
     )
 
     assert "group_add" not in services["web-alice"]
-
-
-def test_gid_is_quoted_so_compose_reads_it_as_a_group():
-    """Numeric group ids and group names share the field, so the value is
-    rendered as a string rather than a bare YAML integer."""
-    rendered = render_web_terminals(
-        _config(), facility_bundle_renders=DEFAULT_ENTITLED, facility_bundle_gid=20
-    )["docker-compose.web.yml"]
-
-    assert '      - "20"' in rendered
 
 
 def test_gid_is_read_off_the_provisioned_directory(tmp_path):

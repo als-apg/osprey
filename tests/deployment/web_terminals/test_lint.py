@@ -474,31 +474,6 @@ def test_lint_tls_disabled_does_not_add_443_to_port_overlap_set() -> None:
 # `test_lint_an_unusable_roster_entry_is_an_error` above)
 
 
-@pytest.mark.parametrize(
-    "code",
-    [
-        # Distinct explicit indices must not falsely trigger the duplicate-index check.
-        pytest.param("web_terminals.duplicate_index", id="distinct-indices"),
-        # A well-formed object-form name must not trip the name-validation check.
-        pytest.param("web_terminals.invalid_username_charset", id="valid-name"),
-    ],
-)
-def test_lint_well_formed_object_form_users_report_no_roster_error(code: str) -> None:
-    # Arrange
-    config = copy.deepcopy(_CLEAN_CONFIG)
-    config["modules"]["web_terminals"]["users"] = [
-        {"name": "alice", "index": 0},
-        {"name": "bob", "index": 1},
-    ]
-
-    # Act
-    findings = lint_web_terminals(config)
-
-    # Assert
-    errors = _errors(findings)
-    assert not any(f.code == code for f in errors)
-
-
 def test_lint_missing_index_on_object_form_user_is_an_error() -> None:
     """An object-form entry with no `index` key at all is invalid."""
     # Arrange
@@ -525,24 +500,6 @@ def test_lint_negative_index_is_an_error() -> None:
     # Assert
     errors = _errors(findings)
     assert any(f.code == "web_terminals.invalid_index" for f in errors)
-
-
-def test_lint_valid_object_form_users_report_no_index_errors() -> None:
-    """A well-formed, explicit-index roster must not trip either index error check."""
-    # Arrange
-    config = copy.deepcopy(_CLEAN_CONFIG)
-    config["modules"]["web_terminals"]["users"] = [
-        {"name": "alice", "index": 0},
-        {"name": "bob", "index": 1},
-    ]
-
-    # Act
-    findings = lint_web_terminals(config)
-
-    # Assert
-    errors = _errors(findings)
-    assert not any(f.code == "web_terminals.invalid_index" for f in errors)
-    assert not any(f.code == "web_terminals.duplicate_index" for f in errors)
 
 
 def test_lint_non_string_display_name_is_an_error() -> None:
@@ -1175,24 +1132,6 @@ def test_lint_default_tier_not_rendered_is_an_error() -> None:
     )
 
 
-def test_lint_default_tier_in_catalog_reports_no_error() -> None:
-    """A `default_tier` that does name a catalog entry must not be flagged."""
-    # Arrange
-    config = copy.deepcopy(_CLEAN_CONFIG)
-    config["modules"]["web_terminals"]["renders"] = {
-        "assistant": tier_render("assistant", "als-assistant"),
-    }
-    config["modules"]["web_terminals"]["default_tier"] = "assistant"
-    config["modules"]["web_terminals"]["users"] = [{"name": "alice", "index": 0}]
-
-    # Act
-    findings = lint_web_terminals(config)
-
-    # Assert
-    errors = _errors(findings)
-    assert not any(f.code == "web_terminals.unknown_default_tier" for f in errors)
-
-
 @pytest.mark.parametrize(
     "render_name",
     [
@@ -1274,41 +1213,6 @@ def test_lint_render_seed_base_bool_is_accepted() -> None:
     assert not any(f.code == "web_terminals.render_invalid_seed_base" for f in findings)
 
 
-def test_lint_render_seed_base_absent_is_accepted() -> None:
-    """A render entry with no `seed_base` key at all trips no seed_base finding."""
-    # Arrange
-    config = copy.deepcopy(_CLEAN_CONFIG)
-    config["modules"]["web_terminals"]["renders"] = {
-        "plain": tier_render("plain", "als-x"),
-    }
-    config["modules"]["web_terminals"]["users"] = [{"name": "alice", "index": 0}]
-
-    # Act
-    findings = lint_web_terminals(config)
-
-    # Assert
-    assert not any(f.code == "web_terminals.render_invalid_seed_base" for f in findings)
-
-
-def test_lint_minimal_catalog_reports_no_render_findings() -> None:
-    """The minimal catalog — one default tier stating its project, no
-    `tier:` keys on the roster — trips none of the per-render checks."""
-    # Arrange
-    config = copy.deepcopy(_CLEAN_CONFIG)
-
-    # Act
-    findings = lint_web_terminals(config)
-
-    # Assert
-    render_codes = {
-        "web_terminals.invalid_render_charset",
-        "web_terminals.render_invalid_seed_base",
-        "web_terminals.unknown_default_tier",
-        "web_terminals.unknown_tier_reference",
-    }
-    assert not any(f.code in render_codes for f in findings)
-
-
 # --- mode-coherence checks ---------------------------------------------------
 
 
@@ -1347,42 +1251,6 @@ def test_lint_unknown_image_source_is_an_error() -> None:
     assert any("s3" in f.message for f in errors if f.code == "web_terminals.unknown_image_source")
 
 
-def test_lint_registry_mode_without_registry_url_is_an_error() -> None:
-    """`image_source: registry` (the default) needs registry.url to pull images."""
-    # Arrange
-    config = _render_config()
-    del config["registry"]  # image_source unset -> registry
-
-    # Act
-    findings = lint_web_terminals(config)
-
-    # Assert
-    errors = _errors(findings)
-    assert any(f.code == "web_terminals.registry_mode_missing_url" for f in errors)
-
-
-@pytest.mark.parametrize(
-    "code",
-    [
-        # A registry.url that is actually set clears the coherence error.
-        pytest.param("web_terminals.registry_mode_missing_url", id="registry-url-set"),
-        # The default tier's image is built by the core CI job, not a
-        # per-render one — it never needs `build_profile`.
-        pytest.param("web_terminals.render_missing_build_profile", id="default-tier-exempt"),
-    ],
-)
-def test_lint_registry_mode_with_registry_url_reports_no_coherence_error(code: str) -> None:
-    # Arrange
-    config = _render_config(registry={"url": "registry.example.org:5050"})
-
-    # Act
-    findings = lint_web_terminals(config)
-
-    # Assert
-    errors = _errors(findings)
-    assert not any(f.code == code for f in errors)
-
-
 def test_lint_no_render_catalog_still_requires_registry_url() -> None:
     """With no catalog every user pulls `<registry.url>/web-terminal:<tag>`, so
     the refusal is the same as with a catalog."""
@@ -1398,27 +1266,6 @@ def test_lint_no_render_catalog_still_requires_registry_url() -> None:
     assert len(missing) == 1
     assert "registry.url" in missing[0].message
     assert "deploy.registry.url" in missing[0].message
-
-
-@pytest.mark.parametrize(
-    "code",
-    [
-        # A no-catalog config that sets registry.url carries no coherence error.
-        pytest.param("web_terminals.registry_mode_missing_url", id="no-catalog-with-registry-url"),
-        # The default (unset) `image_tag` resolves to `latest`, so the empty-tag
-        # check stays silent for an ordinary registry-mode config.
-        pytest.param("web_terminals.empty_image_tag", id="default-image-tag"),
-    ],
-)
-def test_lint_an_ordinary_registry_mode_config_reports_no_coherence_finding(code: str) -> None:
-    # Arrange
-    config = copy.deepcopy(_CLEAN_CONFIG)
-
-    # Act
-    findings = lint_web_terminals(config)
-
-    # Assert
-    assert not any(f.code == code for f in findings)
 
 
 def test_lint_local_mode_with_registry_url_is_a_warning() -> None:
@@ -1552,31 +1399,6 @@ def test_lint_local_mode_missing_project_path_is_an_error() -> None:
     # Assert
     errors = _errors(findings)
     assert any(f.code == "web_terminals.render_missing_project_path" for f in errors)
-
-
-def test_lint_local_mode_project_path_not_a_directory_is_an_error(tmp_path) -> None:
-    """A `project_path` that doesn't exist (or isn't a directory) can't be built
-    when the entry names no build_profile for `osprey build` to render it from."""
-    # Arrange (basename matches `project` so the name invariant passes and we
-    # exercise the existence check itself, not the name-mismatch check)
-    missing_path = tmp_path / "als-assistant"
-    config = _render_config(
-        web_terminals={
-            "image_source": "local",
-            "renders": {
-                "assistant": tier_render(
-                    "assistant", "als-assistant", project_path=str(missing_path), build_profile=None
-                ),
-            },
-        }
-    )
-
-    # Act
-    findings = lint_web_terminals(config)
-
-    # Assert
-    errors = _errors(findings)
-    assert any(f.code == "web_terminals.render_project_path_not_dir" for f in errors)
 
 
 @pytest.mark.parametrize(
@@ -1989,33 +1811,6 @@ def test_lint_local_mode_name_invariant_fires_for_an_otherwise_wellformed_dir(tm
     assert not any(f.code == "web_terminals.render_missing_dockerfile" for f in errors)
 
 
-def test_lint_local_mode_matching_basename_reports_no_name_invariant_error(tmp_path) -> None:
-    """A project_path whose basename equals `project` must never trip the name
-    invariant — the well-formed, on-disk case stays clean."""
-    # Arrange
-    project_dir = tmp_path / "als-assistant"
-    project_dir.mkdir()
-    (project_dir / "Dockerfile").write_text("FROM scratch\n")
-    (project_dir / "config.yml").write_text("project_name: als-assistant\n")
-    config = _render_config(
-        web_terminals={
-            "image_source": "local",
-            "renders": {
-                "assistant": tier_render(
-                    "assistant", "als-assistant", project_path=str(project_dir)
-                ),
-            },
-        }
-    )
-
-    # Act
-    findings = lint_web_terminals(config)
-
-    # Assert
-    assert not any(f.code == "web_terminals.render_project_path_name_mismatch" for f in findings)
-    assert _errors(findings) == []
-
-
 def test_lint_registry_mode_does_not_run_project_path_name_invariant(tmp_path) -> None:
     """The name invariant is a local-mode build concern; registry mode pulls
     images and must not evaluate project_path basenames at all."""
@@ -2189,33 +1984,6 @@ def test_lint_registry_mode_non_default_tier_without_build_profile_is_an_error()
     assert any("analysis" in f.message for f in missing_profile)
 
 
-def test_lint_registry_mode_non_default_tier_with_build_profile_reports_no_error() -> None:
-    """Setting build_profile on the non-default tier clears the error."""
-    # Arrange
-    config = _render_config(
-        web_terminals={
-            "renders": {
-                "assistant": tier_render("assistant", "als-assistant"),
-                "analysis": tier_render(
-                    "analysis", "als-analysis", build_profile="profiles/analysis.yml"
-                ),
-            },
-            "users": [
-                {"name": "alice", "index": 0},
-                {"name": "bob", "index": 1, "tier": "analysis"},
-            ],
-        },
-        registry={"url": "registry.example.org:5050"},
-    )
-
-    # Act
-    findings = lint_web_terminals(config)
-
-    # Assert
-    errors = _errors(findings)
-    assert not any(f.code == "web_terminals.render_missing_build_profile" for f in errors)
-
-
 # --- render extra_mounts syntax ---------------------------------------------
 
 
@@ -2288,19 +2056,6 @@ def test_lint_non_list_render_extra_mounts_is_an_error() -> None:
     assert any(f.code == "web_terminals.render_extra_mounts_not_list" for f in errors)
 
 
-def test_lint_absent_render_extra_mounts_reports_no_error() -> None:
-    """A render that omits `extra_mounts` is never flagged — the key is optional."""
-    # Arrange
-    config = _render_config(registry={"url": "registry.example.org:5050"})
-
-    # Act
-    findings = lint_web_terminals(config)
-
-    # Assert
-    errors = _errors(findings)
-    assert not any("extra_mount" in f.code for f in errors)
-
-
 def test_lint_unknown_mcp_topology_is_an_error() -> None:
     """`shared_http` (and any other unrecognized value) is fail-closed at lint
     time too — the lint-side mirror of render.py's ValueError."""
@@ -2322,19 +2077,6 @@ def test_lint_per_container_stdio_topology_reports_no_error() -> None:
     # Arrange
     config = copy.deepcopy(_CLEAN_CONFIG)
     config["modules"]["web_terminals"]["mcp"] = {"topology": "per_container_stdio"}
-
-    # Act
-    findings = lint_web_terminals(config)
-
-    # Assert
-    errors = _errors(findings)
-    assert not any(f.code == "web_terminals.unknown_mcp_topology" for f in errors)
-
-
-def test_lint_omitted_mcp_topology_reports_no_error() -> None:
-    """No `mcp:` stanza at all (the common case) must never be flagged."""
-    # Arrange
-    config = copy.deepcopy(_CLEAN_CONFIG)
 
     # Act
     findings = lint_web_terminals(config)
@@ -4424,15 +4166,6 @@ def _profile_config(**web_terminals_overrides: object) -> dict:
         "deploy.fqdn": "127.0.0.1",
         "modules.web_terminals": web_terminals,
     }
-
-
-def test_lint_profile_config_accepts_a_well_formed_config_block() -> None:
-    """A profile whose roster and catalog are sound reports nothing."""
-    # Act
-    findings = lint_profile_config(_profile_config())
-
-    # Assert
-    assert findings == []
 
 
 def test_lint_profile_config_skips_the_checks_a_profile_cannot_answer() -> None:

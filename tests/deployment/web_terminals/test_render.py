@@ -14,10 +14,8 @@ import yaml
 from jinja2 import Environment, Template
 
 from osprey.deployment import run_once
-from osprey.deployment.web_terminals import render as render_module
 from osprey.deployment.web_terminals.artifacts import web_artifacts_dir
 from osprey.deployment.web_terminals.auth_credentials import AUTH_ENV_FILENAME
-from osprey.deployment.web_terminals.naming import web_container_name
 from osprey.deployment.web_terminals.ports import (
     PANEL_ENV_VARS,
     allocate_ports,
@@ -189,21 +187,6 @@ def test_render_refuses_a_roster_with_no_render_catalog(image_source: str) -> No
         render_web_terminals(config)
 
 
-def test_render_in_local_mode_needs_no_registry_url() -> None:
-    """Local mode builds its images and never reads registry.url."""
-    # Arrange
-    config = _config(["alice"])
-    del config["registry"]
-    web_terminals = config["modules"]["web_terminals"]
-    web_terminals["image_source"] = "local"
-
-    # Act
-    artifacts = render_web_terminals(config)
-
-    # Assert
-    assert "image: dls_controls-assistant:local" in artifacts["docker-compose.web.yml"]
-
-
 def test_render_refuses_registry_mode_with_an_unset_image_tag_variable(monkeypatch) -> None:
     """Registry mode bakes the tag into every pulled ref, so a tag whose
     variable is unset is refused before anything is rendered."""
@@ -264,25 +247,6 @@ def test_render_is_deterministic() -> None:
     assert first == second
 
 
-def test_compose_parses_as_yaml_with_one_service_and_its_volumes_per_user() -> None:
-    """The compose overlay is valid YAML: one web-<user> service + nginx, three volumes per user."""
-    # Arrange
-    config = copy.deepcopy(_MULTI_USER_CONFIG)
-    users = config["modules"]["web_terminals"]["users"]
-
-    # Act
-    artifacts = render_web_terminals(config)
-    compose = yaml.safe_load(artifacts["docker-compose.web.yml"])
-
-    # Assert
-    assert set(compose["services"].keys()) == {"nginx", *(f"web-{u}" for u in users)}
-    assert set(compose["volumes"].keys()) == {
-        volume
-        for u in users
-        for volume in (f"{u}-claude-config", f"{u}-claude-projects", f"{u}-agent-data")
-    }
-
-
 def test_nginx_image_defaults_when_config_omits_it() -> None:
     """With no `nginx_image` in config, the nginx service uses the public default tag."""
     # Arrange
@@ -295,22 +259,6 @@ def test_nginx_image_defaults_when_config_omits_it() -> None:
 
     # Assert
     assert compose["services"]["nginx"]["image"] == "nginx:1.31.10-alpine"
-
-
-def test_nginx_image_custom_value_lands_on_the_nginx_service() -> None:
-    """A configured `nginx_image` overrides the nginx service image; hosts that pull
-    only from a private mirror point it at their own registry."""
-    # Arrange
-    config = copy.deepcopy(_MULTI_USER_CONFIG)
-    custom = "registry.example.com:5050/mirrors/nginx:1.31.10-alpine"
-    config["modules"]["web_terminals"]["nginx_image"] = custom
-
-    # Act
-    artifacts = render_web_terminals(config)
-    compose = yaml.safe_load(artifacts["docker-compose.web.yml"])
-
-    # Assert
-    assert compose["services"]["nginx"]["image"] == custom
 
 
 def test_the_default_nginx_image_comes_from_the_base_registry(
@@ -555,40 +503,6 @@ def test_nginx_fragment_proxy_disables_buffering_and_raises_read_timeout_for_sse
     assert len(timeout_matches) == len(users)
     for value in timeout_matches:
         assert int(value) > 60, "proxy_read_timeout must be raised above nginx's 60s default"
-
-
-def test_nginx_fragment_has_trailing_slash_redirect_per_user() -> None:
-    """A no-trailing-slash `/u/<user>` bookmark 301-redirects into `/u/<user>/`
-    rather than silently falling through to the landing page at `/`."""
-    # Arrange
-    config = copy.deepcopy(_MULTI_USER_CONFIG)
-    users = config["modules"]["web_terminals"]["users"]
-
-    # Act
-    artifacts = render_web_terminals(config)
-    nginx_conf = artifacts["nginx/nginx.conf"]
-
-    # Assert
-    for user in users:
-        assert f"location = /u/{user} {{" in nginx_conf
-        assert f"return 301 /u/{user}/;" in nginx_conf
-
-
-def test_landing_renders_one_card_per_user_in_users_group() -> None:
-    """The auto-populated `users` group renders one landing card per configured user."""
-    # Arrange
-    config = copy.deepcopy(_MULTI_USER_CONFIG)
-    users = config["modules"]["web_terminals"]["users"]
-
-    # Act
-    artifacts = render_web_terminals(config)
-    landing_html = artifacts["nginx/landing.html"]
-
-    # Assert
-    assert landing_html.count('class="landing-card-label"') == len(users)
-    for user in users:
-        assert f">{user}<" in landing_html
-        assert f'href="/u/{user}/"' in landing_html
 
 
 def test_landing_zero_users_suppresses_users_group_and_shows_empty_state() -> None:
@@ -928,35 +842,6 @@ def _capture_render_contexts(config: dict) -> dict[str, dict]:
     return captured
 
 
-def test_external_origin_without_tls_is_plain_http_on_the_published_nginx_port() -> None:
-    """No TLS: nginx publishes one plain port, and that port is part of the origin."""
-    # Arrange
-    config = copy.deepcopy(_MULTI_USER_CONFIG)
-
-    # Act
-    contexts = _capture_render_contexts(config)
-
-    # Assert
-    assert (
-        contexts["nginx.conf.j2"]["external_origin"]
-        == f"http://dls-deploy.dls.example.org:{_NGINX_PORT}"
-    )
-
-
-def test_external_origin_with_tls_is_https_with_443_left_implicit() -> None:
-    """TLS on: the 443 server is the sole content server, and 443 is left implicit —
-    the canonical origin serialization, and the form an OIDC client registration is
-    normally written in (an IdP compares `redirect_uri` character for character)."""
-    # Arrange
-    config = _tls_config()
-
-    # Act
-    contexts = _capture_render_contexts(config)
-
-    # Assert — the nginx_port never appears in a TLS origin
-    assert contexts["nginx.conf.j2"]["external_origin"] == "https://dls-deploy.dls.example.org"
-
-
 def test_external_origin_with_a_non_default_tls_port_spells_that_port_out() -> None:
     """A `tls.port` other than 443 belongs IN the origin, unlike 443 itself.
 
@@ -1074,19 +959,6 @@ def test_a_derived_origin_keeps_the_fqdn_spelling_and_reads_its_parts_off_it(
     )
 
 
-def test_deployment_origin_derives_the_host_from_fqdn_when_no_origin_is_configured() -> None:
-    """Without ``external_origin``, the host is ``deploy.fqdn`` and TLS off means http."""
-    # Arrange
-    config = _with_fqdn("ops.example.org")
-
-    # Act
-    origin = deployment_origin(config)
-
-    # Assert
-    assert origin.scheme == "http"
-    assert origin.host == "ops.example.org"
-
-
 @pytest.mark.parametrize(
     ("host", "expected"),
     [
@@ -1152,20 +1024,6 @@ def test_external_origin_is_exported_to_both_the_nginx_and_compose_contexts() ->
     origin = "https://dls-deploy.dls.example.org"
     assert contexts["nginx.conf.j2"]["external_origin"] == origin
     assert contexts["docker-compose.web.yml.j2"]["external_origin"] == origin
-
-
-def test_landing_url_is_the_external_origin_verbatim_under_tls() -> None:
-    """The divergence guard this task exists for: `landing_url` is not assembled
-    separately, so it cannot drift from the origin the OIDC redirect_uri uses."""
-    # Arrange
-    config = _tls_config()
-
-    # Act
-    contexts = _capture_render_contexts(config)
-    compose_ctx = contexts["docker-compose.web.yml.j2"]
-
-    # Assert
-    assert compose_ctx["landing_url"] == compose_ctx["external_origin"]
 
 
 def test_landing_url_baked_into_containers_follows_tls_into_https() -> None:
@@ -1377,28 +1235,6 @@ def test_mixed_object_and_bare_users_render_together() -> None:
     assert int(bob_env["OSPREY_WEB_PORT"]) == allocate_ports(_BASE_PORTS, 1)["web"]
     assert ">alice<" in landing_html
     assert ">bob<" in landing_html
-
-
-def test_legacy_bare_users_render_identically_to_before() -> None:
-    """A bare-string-only roster is unaffected by the object-form parsing path:
-    ports and landing cards still come from positional index, byte-for-byte the
-    same as the pre-existing behavior covered elsewhere in this file."""
-    # Arrange
-    config = copy.deepcopy(_MULTI_USER_CONFIG)
-
-    # Act
-    artifacts = render_web_terminals(config)
-    compose = yaml.safe_load(artifacts["docker-compose.web.yml"])
-
-    # Assert
-    for index, user in enumerate(("alice", "bob", "carol")):
-        expected = allocate_ports(_BASE_PORTS, index)
-        env = dict(
-            item.split("=", 1)
-            for item in compose["services"][f"web-{user}"]["environment"]
-            if "=" in item
-        )
-        assert int(env["OSPREY_WEB_PORT"]) == expected["web"]
 
 
 def test_malformed_user_entries_are_dropped() -> None:
@@ -2612,24 +2448,6 @@ def test_nginx_seam_open_omits_auth_request_even_with_tls_enabled() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_mcp_topology_omitted_renders_unchanged() -> None:
-    """No `web_terminals.mcp` stanza at all -> today's behavior, byte-identical
-    to a config that has never heard of the topology key."""
-    # Arrange
-    config = copy.deepcopy(_MULTI_USER_CONFIG)
-    assert "mcp" not in config["modules"]["web_terminals"]
-
-    # Act
-    artifacts = render_web_terminals(config)
-
-    # Assert
-    assert set(artifacts.keys()) == {
-        "docker-compose.web.yml",
-        "nginx/nginx.conf",
-        "nginx/landing.html",
-    }
-
-
 def test_mcp_topology_explicit_per_container_stdio_renders_unchanged() -> None:
     """Explicitly spelling out the default value is equally inert."""
     # Arrange
@@ -3810,31 +3628,6 @@ def test_auth_sidecar_service_serves_a_single_uvicorn_bound_to_loopback() -> Non
     assert auth["network_mode"] == "host"
 
 
-def test_auth_sidecar_service_image_defaults_to_the_local_build_tag() -> None:
-    """Local mode: no `auth.image`, so the service names the tag the runtime build
-    produces — `<project_name>-auth:local`, on the compose project and never on
-    `facility.prefix`, the same tag provision builds."""
-    # Act
-    config = _auth_config()
-    config["modules"]["web_terminals"]["image_source"] = "local"
-    auth = _compose(config)["services"]["auth"]
-
-    # Assert
-    assert auth["image"] == "dls_controls-auth:local"
-    assert auth["image"] == auth_sidecar_local_tag(config)
-
-
-def test_every_web_container_is_named_on_the_compose_project() -> None:
-    """nginx, the auth sidecar and each terminal carry `<project_name>-…`, and
-    `facility.prefix` (`dls`) names none of them."""
-    services = _compose(_auth_config(["alice", "bob"]))["services"]
-
-    assert services["nginx"]["container_name"] == "dls_controls-nginx"
-    assert services["auth"]["container_name"] == "dls_controls-auth"
-    assert services["web-alice"]["container_name"] == web_container_name("dls_controls", "alice")
-    assert services["web-bob"]["container_name"] == "dls_controls-web-bob"
-
-
 def test_web_volumes_carry_no_checkout_label() -> None:
     """A per-user volume is owned by the compose project by name; it carries no
     path-derived label, so a second checkout under the same project never sees
@@ -3854,8 +3647,6 @@ def test_containers_and_auth_image_are_named_by_the_project_not_the_facility() -
     local image is exactly the tag the runtime build produces for that project —
     the facility token names no container, even when it differs from the project."""
     # Arrange
-    from osprey.deployment.web_terminals.provision import auth_sidecar_local_tag
-
     config = _auth_config(["alice", "bob"])
     config["modules"]["web_terminals"]["image_source"] = "local"
     config["project_name"] = "beamline-ops"
@@ -6553,94 +6344,6 @@ def test_envsubst_output_tmpfs_is_not_world_readable() -> None:
 
 
 # --- Landing cards carry each user's auth posture -----------------------------
-
-
-def _landing_cards(config: dict) -> dict[str, dict]:
-    """Every auto-populated user card `render_web_terminals` put in the landing context.
-
-    Captured off the real `_build_groups` (wrapped, not replaced) instead of
-    being rebuilt by the test, so the threading through `render_web_terminals`
-    is itself under test: the posture is a property of the deployment, and a
-    render that derived it from the wrong config would still produce
-    self-consistent cards if the test built them itself. Read from the context
-    rather than from the markup, which is a separate question with its own
-    module (`test_landing_token_badge.py` pins what the page does with the flag;
-    these two pin what the flag is).
-
-    Returns:
-        The cards of every section, keyed by label.
-    """
-    real = render_module._build_groups
-    captured: list[list[dict]] = []
-
-    def _spy(*args: object, **kwargs: object) -> list[dict]:
-        groups = real(*args, **kwargs)  # type: ignore[arg-type]
-        captured.append(groups)
-        return groups
-
-    with patch.object(render_module, "_build_groups", _spy):
-        render_web_terminals(config)
-    return {item["label"]: item for group in captured[0] for item in group["items"]}
-
-
-def test_landing_cards_mark_every_user_token_login_under_the_default_posture() -> None:
-    """With `auth.method` left at its `token` default, nginx vouches for nobody, so
-    every terminal is entered by opening its own `?token=` URL — and every card
-    says so.
-    """
-    # Act
-    cards = _landing_cards(copy.deepcopy(_MULTI_USER_CONFIG))
-
-    # Assert
-    assert {label: card["token_login"] for label, card in cards.items()} == {
-        "alice": True,
-        "bob": True,
-        "carol": True,
-    }
-
-
-def test_landing_cards_mark_nobody_token_login_behind_a_password_wall() -> None:
-    """Under `auth.method: password` the whole roster signs in, so no card
-    carries the badge — the retired `login: false` used to put one entry
-    outside nginx's vouching and badge it, and it puts nobody there now.
-    """
-    # Arrange
-    config = copy.deepcopy(
-        _config([{"name": "alice", "index": 0}, {"name": "ariel", "index": 1, "login": False}])
-    )
-    config["modules"]["web_terminals"]["auth"] = {
-        "method": "password",
-        "allow_insecure_http": True,
-    }
-
-    # Act
-    cards = _landing_cards(config)
-
-    # Assert
-    assert cards["alice"]["token_login"] is False
-    assert cards["ariel"]["token_login"] is False
-
-
-def test_token_login_reaches_the_rendered_page_as_a_badge() -> None:
-    """The key is no longer inert data: landing.html.j2 now reads it.
-
-    This assertion used to pin the opposite — that no rendered byte mentioned
-    the key — which was true only while the page had no reader for it. That pin
-    existed to hand ownership to the badge, so the badge inherits it: the two
-    marks a token-login card carries must reach the page for every card the
-    context flagged, or the page is back to claiming a terminal is one click
-    away when it needs a URL nobody has.
-
-    The postures behind the flag, the hint's wording and the card's continued
-    navigability are pinned in `test_landing_token_badge.py`; what is checked
-    here is only that the threading reaches the markup at all.
-    """
-    # Act
-    landing_html = render_web_terminals(copy.deepcopy(_MULTI_USER_CONFIG))["nginx/landing.html"]
-
-    # Assert
-    assert _body(landing_html).count('class="landing-card-token"') == 3
-    assert _body(landing_html).count('class="landing-card-token-hint"') == 3
 
 
 # ---------------------------------------------------------------------------

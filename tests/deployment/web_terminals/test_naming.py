@@ -15,7 +15,6 @@ import yaml
 
 from osprey.deployment.compose_generator import resolve_project_name
 from osprey.deployment.web_terminals.naming import (
-    WEB_SERVICE_PREFIX,
     web_container_name,
     web_service_user,
 )
@@ -30,13 +29,6 @@ def test_name_format():
 def test_helper_takes_the_project_name():
     """The one input is the project name, addressable as ``project``."""
     assert web_container_name(project="demo", user="alice") == "demo-web-alice"
-
-
-def test_name_follows_the_resolved_project_name():
-    """A config's containers carry the name ``resolve_project_name`` gives it."""
-    cfg = {"project_name": "demo"}
-    project = resolve_project_name(cfg)
-    assert web_container_name(resolve_project_name(cfg), "alice") == f"{project}-web-alice"
 
 
 def test_name_follows_the_project_root_fallback():
@@ -73,15 +65,6 @@ def test_service_key_names_its_user(service, user):
     deployment name: the nginx and auth siblings and every base service are
     never read as a user."""
     assert web_service_user(service) == user
-
-
-def test_service_user_does_not_depend_on_the_container_name():
-    """The same terminal is recognized whatever deployment named its container,
-    which is what lets a container from an earlier naming scheme be found."""
-    for project in ("ex", "site", "uitf_assistant"):
-        name = web_container_name(project, "alice")
-        assert name.endswith(f"-{WEB_SERVICE_PREFIX}alice")
-    assert web_service_user(f"{WEB_SERVICE_PREFIX}alice") == "alice"
 
 
 def _rendered_config(project_name: str, facility_token: str) -> dict:

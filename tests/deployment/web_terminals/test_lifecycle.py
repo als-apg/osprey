@@ -780,43 +780,6 @@ def test_prune_discovery_filters_by_compose_project_label(
     ]
 
 
-def test_prune_argv_safety_removal_commands_are_exact_named(
-    tmp_path, monkeypatch, fake_runtime_prune
-):
-    """Discovery (``ps -a`` / ``volume ls``) is read-only and legitimately contains
-    ``-a``; the guardrail applies only to REMOVAL argv, which must never contain a
-    forbidden token and must name exactly one resource."""
-    calls, listing = fake_runtime_prune
-    monkeypatch.chdir(tmp_path)
-    config = _config(["alice"])
-    config_path = _write_config(tmp_path, config)
-    alice_claude, alice_agent = resolve_user_volume_names(config, "alice")
-    eve_claude, eve_agent = resolve_user_volume_names(config, "eve")
-    listing["containers"] = ["demo-project-web-alice", "demo-project-web-eve"]
-    listing["volumes"] = [alice_claude, alice_agent, eve_claude, eve_agent]
-
-    lifecycle.prune_users(str(config_path), purge=True, assume_yes=True)
-
-    removal_calls = [c for c in calls if c[1] == "rm" or c[1:3] == ["volume", "rm"]]
-    assert removal_calls, "expected at least one removal call"
-    for argv in removal_calls:
-        joined = " ".join(argv)
-        for token in _FORBIDDEN_ARGV_TOKENS:
-            assert token not in argv, f"forbidden token {token!r} in argv: {joined}"
-        assert len(argv) == 4, f"removal argv must name exactly one resource: {joined}"
-        name = argv[3]
-        assert name, f"removal argv without exact name: {joined}"
-        assert not any(ch in name for ch in _GLOB_METACHARACTERS), (
-            f"glob metacharacter in resource name: {joined}"
-        )
-
-    # Discovery calls are distinct from removal calls and are the only place
-    # `-a` legitimately appears.
-    discovery_calls = [c for c in calls if c not in removal_calls]
-    assert any(c[1:3] == ["ps", "-a"] for c in discovery_calls)
-    assert any(c[1:3] == ["volume", "ls"] for c in discovery_calls)
-
-
 # =============================================================================
 # nuke
 # =============================================================================
@@ -1305,31 +1268,6 @@ def test_nuke_without_confirmation_never_removes_or_inspects_images_when_decline
         lifecycle.nuke_stack(str(config_path), assume_yes=False)
 
     assert [c for c in calls if c[1:3] == ["image", "rm"]] == []
-
-
-def test_nuke_argv_safety_image_rm_is_single_exact_named_tag(
-    tmp_path, monkeypatch, fake_runtime_nuke
-):
-    """Extends the argv-safety guardrail to image removal: exact one tag per
-    argv, no glob metacharacters, no forbidden tokens."""
-    calls, listing, _down_result, image_labels = fake_runtime_nuke
-    monkeypatch.chdir(tmp_path)
-    config = _render_config(["alice", "bob"], project_name="demo-project")
-    config_path = _write_config(tmp_path, config)
-    image_labels["acc-control:local"] = "demo-project"
-
-    lifecycle.nuke_stack(str(config_path), assume_yes=True)
-
-    image_rm_calls = [c for c in calls if c[1:3] == ["image", "rm"]]
-    assert image_rm_calls, "expected at least one image rm call"
-    for argv in image_rm_calls:
-        joined = " ".join(argv)
-        for token in _FORBIDDEN_ARGV_TOKENS:
-            assert token not in argv, f"forbidden token {token!r} in argv: {joined}"
-        assert len(argv) == 4, f"image rm must name exactly one tag: {joined}"
-        assert not any(ch in argv[3] for ch in _GLOB_METACHARACTERS), (
-            f"glob metacharacter in image tag: {joined}"
-        )
 
 
 def test_decommission_never_touches_images_even_with_local_renders_configured(

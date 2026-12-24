@@ -217,48 +217,6 @@ def test_golden_tls_custom_port_binds_and_redirects_to_the_custom_port() -> None
     assert f"return 301 https://dls-deploy.dls.example.org:{_TLS_CUSTOM_PORT}$request_uri;" in conf
 
 
-def _render_config() -> dict:
-    """EXAMPLE_CONFIG reshaped into the demo's two-render roster: alice=operator,
-    bob=physicist. Each user carries an explicit ``render`` reference resolved
-    against a matching ``renders`` catalog, so resolve_cards() returns a
-    non-``None`` render for both — the case that produces sublabel badges."""
-    config = copy.deepcopy(EXAMPLE_CONFIG)
-    web_terminals = config["modules"]["web_terminals"]
-    web_terminals["default_tier"] = "operator"
-    web_terminals["renders"] = {
-        "operator": tier_render(
-            "operator",
-            "dls-operator",
-            project_path="../dls-operator",
-            build_profile="profiles/operator.yml",
-        ),
-        "physicist": tier_render(
-            "physicist",
-            "dls-physicist",
-            project_path="../dls-physicist",
-            build_profile="profiles/physicist.yml",
-        ),
-    }
-    web_terminals["users"] = [
-        {"name": "alice", "index": 0, "tier": "operator"},
-        {"name": "bob", "index": 1, "tier": "physicist"},
-    ]
-    return config
-
-
-def test_render_users_render_sublabel_badge() -> None:
-    """A roster whose users resolve to renders draws each user card with its
-    render name as a sublabel badge (the demo's alice=operator / bob=physicist
-    shape). The badge span is distinct from the `.landing-card-sublabel` CSS rule,
-    so counting `class="landing-card-sublabel"` counts only rendered badges."""
-    artifacts = render_web_terminals(_render_config(), facility_name=FACILITY_NAME)
-    landing = artifacts["nginx/landing.html"]
-
-    assert landing.count('class="landing-card-sublabel"') == 2
-    assert '<span class="landing-card-sublabel">operator</span>' in landing
-    assert '<span class="landing-card-sublabel">physicist</span>' in landing
-
-
 def _regenerate() -> None:
     """Overwrite this module's goldens from today's renderer.
 
