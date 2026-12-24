@@ -56,6 +56,10 @@ SKIPPED: dict[tuple[str, str], str] = {
         "describe-your-facility.rst",
         "osprey facility import relations cables.csv --layer cables --places racks.csv --names names.csv",
     ): "a command; its tables are checked",
+    ("describe-your-facility.rst", "- name: SR"): (
+        "a record two layers state, and the preset has one layer; "
+        "tests/facility/test_wiring_layers.py builds this tree"
+    ),
     ("import-mml-export.rst", "osprey facility import mml --print-exporter > mml_export.m"): (
         "a command; needs MATLAB"
     ),
