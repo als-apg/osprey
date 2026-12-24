@@ -73,27 +73,6 @@ def test_guard_is_green_on_this_tree():
     assert guard_module.main([]) == 0, "config-key guard failed; its failures are printed above"
 
 
-def test_manifest_carries_every_required_section():
-    for section in guard_module.REQUIRED_SECTIONS:
-        assert section in MANIFEST
-
-
-def test_render_matrix_still_covers_every_conditional_branch():
-    """The matrix must exercise each Jinja branch the audited keys live in.
-
-    If it stops, the union shrinks and every check built on it weakens without
-    anything going red — so the discriminating keys are asserted directly.
-
-    The guard enforces both arms: the key is in the union, and the framework
-    template is its ONLY author. Mere presence is not enough, because a key a
-    preset also spells stays in the union after the matrix stops rendering its
-    branch, and the check would then pass on the preset's copy.
-    """
-    guard = make_guard()
-    guard.check_branch_self_test()
-    assert guard.result.ok, details(guard)
-
-
 def test_approval_matcher_parser_extracts_tool_names():
     """An empty governed set means a broken parser, not a permissive config.
 
@@ -694,22 +673,6 @@ def test_a_rendered_key_marked_unrendered_goes_red():
     assert "demo" in details(guard), "the failure must name what renders it"
 
 
-def test_manifest_defaults_column_is_complete():
-    """The whole default column, checked against the live manifest.
-
-    Deliberately not folded into ``test_guard_is_green_on_this_tree``: that one
-    runs the full guard, which renders the framework template and resolves
-    every preset, and the column is a property of the MANIFEST alone. Keeping
-    it separate is
-    what lets the column stay pinned while the render side is being repointed —
-    a rendering failure must not be able to take this assertion down with it,
-    because a column nobody checks is a column that rots.
-    """
-    guard = make_guard()
-    guard.check_defaults()
-    assert guard.result.ok, details(guard)
-
-
 def test_manifest_self_consistency_holds_without_rendering():
     """Every manifest-only check, run together against the live manifest.
 
@@ -1186,13 +1149,6 @@ def test_a_missing_manifest_file_goes_red(tmp_path):
     assert "layout" in modes(guard)
 
 
-def test_every_default_line_sits_inside_its_entry():
-    """The live ledger carries no stranded default line."""
-    guard = make_guard()
-    guard.check_manifest_layout()
-    assert guard.result.ok, details(guard)
-
-
 def test_a_stale_union_size_goes_red():
     """The recorded union size is an assertion, so a wrong one has to fail.
 
@@ -1510,14 +1466,6 @@ def test_an_app_host_outside_the_root_presets_is_refused():
 
 
 # ── failure mode 12: path decisions ──────────────────────────────────────
-
-
-def test_every_path_valued_key_carries_a_path_decision():
-    """The live manifest decides every key that may name a path, and its
-    ``path: protect`` set is the build's protected-path table, both ways."""
-    guard = make_guard()
-    guard.check_path_decisions()
-    assert guard.result.ok, details(guard)
 
 
 @pytest.mark.parametrize(
