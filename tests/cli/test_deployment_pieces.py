@@ -191,21 +191,13 @@ def test_a_copy_keeps_no_frontmatter_but_based_on(tmp_path):
     assert "only based_on" in message
 
 
-def test_a_copy_from_before_based_on_is_sent_to_revalidate(tmp_path):
-    """A copy with no ``based_on`` is the form older releases wrote: the refusal names the command that rewrites it."""
+def test_a_copy_without_based_on_may_set_no_other_key_either(tmp_path):
     _write(tmp_path, "safety", "---\nsummary: S\ndescription: D\n---\n\nX.\n")
 
     message = _problems(tmp_path)
 
-    assert "it sets description, summary" in message
-    assert "osprey init --revalidate" in message
-
-
-def test_a_copy_with_based_on_and_more_is_not_sent_to_revalidate(tmp_path):
-    """Revalidate leaves a copy that states ``based_on`` alone, so the refusal does not name it."""
-    _write(tmp_path, "safety", "---\nbased_on: abc\naudience: main\n---\n\nX.\n")
-
-    assert "--revalidate" not in _problems(tmp_path)
+    assert "it sets description, summary.\n  Remove those keys: the copy keeps" in message
+    assert "revalidate" not in message
 
 
 def test_a_computed_piece_cannot_be_replaced(tmp_path):

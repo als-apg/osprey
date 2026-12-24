@@ -28,7 +28,6 @@ from osprey.deployment.web_terminals.render_naming import (
     render_projection,
 )
 from osprey.deployment.web_terminals.roster import resolve_cards, served_renders
-from osprey.utils.workspace import RETIRED_LAYER_DIRS
 from osprey_connectors.errors import BuildProfileError
 from tests.cli._lifecycle_build import invoke_build, rendered_config
 from tests.fixtures.lifecycle_repo import build_exemplar_repo, preserved_environ
@@ -336,14 +335,12 @@ def test_image_build_units_read_project_path_and_source_file_from_the_projection
     ]
 
 
-@pytest.mark.parametrize("other_dir", [*RETIRED_LAYER_DIRS])
-def test_two_layer_files_with_one_name_are_refused_not_hidden(tmp_path: Path, other_dir: str):
+def test_two_layer_files_with_one_name_are_refused_not_hidden(tmp_path: Path):
     repo = tmp_path / "repo"
     (repo / "tiers").mkdir(parents=True)
-    (repo / other_dir).mkdir()
     (repo / "profile.yml").write_text("name: x\n")
     (repo / "tiers" / "ops.yml").write_text("name: ops\n")
-    (repo / other_dir / "ops.yml").write_text("name: ops\n")
+    (repo / "tiers" / "ops.yaml").write_text("name: ops\n")
 
     with pytest.raises(BuildProfileError, match="build/<project>-ops"):
         render_projection(repo, "site", _base_groups(repo))

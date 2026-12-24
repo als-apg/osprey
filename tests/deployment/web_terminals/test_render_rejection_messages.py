@@ -21,7 +21,7 @@ from osprey.deployment.web_terminals import render_images
 from osprey.deployment.web_terminals.lint import lint_web_terminals
 from osprey.deployment.web_terminals.render_images import PREDATES_DELTA_REMEDY
 from osprey.docs_links import SETUP_DOCS_URL
-from osprey.utils.workspace import RETIRED_LAYER_DIRS, TIERS_DIRNAME
+from osprey.utils.workspace import TIERS_DIRNAME
 from tests._renders import tier_render
 
 #: A pre-delta value: the bundled preset name a facility used to write here.
@@ -80,13 +80,12 @@ def test_rejection_links_the_install_page(tmp_path: Path, reject):
     assert "/osprey:setup" not in message
 
 
-@pytest.mark.parametrize("layer_dir", [TIERS_DIRNAME, *RETIRED_LAYER_DIRS])
-def test_missing_delta_file_also_links_the_install_page(tmp_path: Path, layer_dir: str):
+def test_missing_delta_file_also_links_the_install_page(tmp_path: Path):
     """A well-shaped value pointing at nothing is the *likeliest* pre-delta
     symptom: the operator took the advice, wrote the path, and has no file to
     put there. That message shares the same remedy sentence, so it inherits
     the pointer rather than dead-ending."""
-    message = _deploy_rejection(tmp_path, f"{layer_dir}/ops.yml")
+    message = _deploy_rejection(tmp_path, f"{TIERS_DIRNAME}/ops.yml")
 
     assert "no file exists at" in message
     assert message.endswith(PREDATES_DELTA_REMEDY)

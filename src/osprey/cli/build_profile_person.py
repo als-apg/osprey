@@ -433,9 +433,8 @@ def person_context_errors(
     render that person's card runs and read by their sessions only; no person
     file is needed. Text for a name off the roster would reach nobody. A
     shared login is opened by several people, so its text belongs in the
-    shared base, ``agent/context/base.md``. The retired flat
-    ``agent/context/<user>.md`` and a ``<user>/skills/`` directory are refused
-    with the place their content goes now.
+    shared base, ``agent/context/base.md``. A ``<user>/skills/`` directory is
+    refused with the place its content goes.
 
     Judged by :func:`judge_person_files`, which ``osprey build`` and ``osprey
     validate`` both run over every person file of the deployment, so both
@@ -474,15 +473,8 @@ def person_context_errors(
         if entry.name.startswith("."):
             continue
         if entry.is_file():
-            # The retired flat layout, for a person with a person file. Any
-            # other loose file is the convention validator's to refuse: it
-            # cannot tell a user's text from baseline text under another name.
-            if entry.suffix == ".md" and entry.stem in files:
-                errors.append(
-                    f"{shown(entry.name)} is {entry.stem!r}'s text in a layout OSPREY no "
-                    f"longer reads.\n  Move it to {shown(entry.stem, PERSON_TEXT_FILENAME)}"
-                    f" (`osprey init --revalidate` moves it)."
-                )
+            # A loose file is the convention validator's to refuse: it cannot
+            # tell a user's text from baseline text under another name.
             continue
         if not entry.is_dir():
             continue

@@ -28,6 +28,7 @@ from osprey.cli.profile_conventions import (
     KNOWN_ROOT_ENTRIES,
     NOT_PROJECT_RELATIVE_CHANNEL,
     PER_USER_CONTEXT_DIRNAME,
+    PERSON_TEXT_FILENAME,
     PROJECT_MIRROR_DIR,
     PROTECTED_CONFIG_KEYS,
     PROTECTED_KEY_EXEMPTIONS,
@@ -605,7 +606,7 @@ def test_loose_file_in_the_per_user_convention_states_the_roster_rule(profile_di
     assert f"{convention_source(PER_USER_CONTEXT_DIRNAME)}/shift-notes.md is a file" in message
     assert "named for a user on the resolved roster" in message
     assert "skipped as a user who has left" in message
-    assert f"{convention_source(PER_USER_CONTEXT_DIRNAME)}/<user>/shift-notes.md" in message
+    assert f"{convention_source(PER_USER_CONTEXT_DIRNAME)}/<user>/{PERSON_TEXT_FILENAME}" in message
     # The advice that would quietly stop the file being read.
     assert f"Move it into {convention_source(PER_USER_CONTEXT_DIRNAME)}/shift-notes/" not in message
 
@@ -629,7 +630,7 @@ def test_loose_file_advice_offers_the_baseline_slot_too(profile_dir: Path):
         f"rename it to {convention_source(PER_USER_CONTEXT_DIRNAME)}/{CONTEXT_BASELINE_FILENAME}"
         in message
     )
-    assert f"{convention_source(PER_USER_CONTEXT_DIRNAME)}/<user>/shift-notes.md" in message
+    assert f"{convention_source(PER_USER_CONTEXT_DIRNAME)}/<user>/{PERSON_TEXT_FILENAME}" in message
 
 
 def test_base_md_at_the_convention_root_is_accepted_and_never_copied(profile_dir: Path):
