@@ -19,7 +19,7 @@ import pytest
 
 from osprey.cli.build_profile_document import _read_profile_document
 from osprey.cli.build_profile_merge import render_document, resolve_profile_document
-from osprey.cli.build_profile_start import login_start_errors
+from osprey.cli.build_profile_start import login_start_errors, login_start_where
 from osprey.utils.workspace import TIERS_DIRNAME
 from osprey_connectors.errors import BuildProfileError
 from osprey_connectors.types import default_target
@@ -190,3 +190,126 @@ def test_a_nested_start_beside_nothing_else_is_still_a_login_s(tmp_path):
     from osprey.cli.build_sources import config_leaves
 
     assert config_leaves(rendered["config"])["control_system.target_switch.start"] == "va"
+
+
+# -- the login's own targets ---------------------------------------------------
+
+_TARGETS_KEY = "control_system.target_switch.targets"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "config:\n  control_system.target_switch.targets: [live]\n",
+        "config:\n  control_system:\n    target_switch:\n      targets:\n        - live\n",
+    ],
+    ids=["dotted", "nested"],
+)
+def test_a_login_may_name_its_own_targets(tmp_path, text):
+    layer, path = _login(tmp_path, text)
+
+    rendered = render_document(_HOST, layer, _LOGIN, layer_path=path)
+
+    from osprey.cli.build_sources import config_leaves
+
+    assert config_leaves(rendered["config"])[_TARGETS_KEY] == ["live"]
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["live", "[]", "[Live]", "[epics]", "[live, live]", "[1]", "{0: live}", "{0: live, 1: va}"],
+)
+def test_targets_that_are_not_a_list_of_targets_are_refused_naming_file_and_line(tmp_path, value):
+    layer, path = _login(tmp_path, f"name: x\nconfig:\n  {_TARGETS_KEY}: {value}\n")
+
+    with pytest.raises(BuildProfileError) as excinfo:
+        render_document(_HOST, layer, _LOGIN, layer_path=path)
+
+    message = str(excinfo.value)
+    assert message.startswith(f"{_LOGIN}:3 ")
+    assert _TARGETS_KEY in message
+    assert "`live`" in message
+
+
+def test_the_deployment_profile_is_refused_the_targets_naming_file_and_line(tmp_path):
+    path = _write(
+        tmp_path,
+        "profile.yml",
+        f"""\
+        name: host
+        config:
+          control_system.type: virtual_accelerator
+          {_TARGETS_KEY}: [live]
+        """,
+    )
+    raw = _read_profile_document(path, source="profile.yml")
+
+    with pytest.raises(BuildProfileError) as excinfo:
+        resolve_profile_document(raw, path, warn=False)
+
+    message = str(excinfo.value)
+    assert f"{path}:4" in message
+    assert "tiers/<name>.yml" in message
+
+
+def _rendered_targets(targets: list[str], start: str | None = None) -> dict:
+    rendered = _rendered(start or "va")
+    block = rendered["control_system"]["target_switch"]
+    block["targets"] = targets
+    if start is None:
+        del block["start"]
+    return rendered
+
+
+@pytest.mark.parametrize(
+    ("targets", "start"),
+    [(["live"], None), (["va", "live"], None), (["live"], "live"), (["va", "live"], "live")],
+)
+def test_configured_targets_pass(targets, start):
+    assert login_start_errors(_rendered_targets(targets, start), f"{_LOGIN}:3") == []
+
+
+def test_a_target_the_deployment_does_not_configure_is_refused_naming_file_and_line():
+    [error] = login_start_errors(_rendered_targets(["live", "standin"]), f"{_LOGIN}:3")
+
+    assert error.startswith(f"{_LOGIN}:3 ")
+    assert "`standin`" in error and _TARGETS_KEY in error
+    assert "`live`" in error and "`va`" in error
+
+
+def test_a_start_outside_the_login_s_targets_is_refused():
+    [error] = login_start_errors(_rendered_targets(["live"], start="va"), f"{_LOGIN}:3")
+
+    assert error.startswith(f"{_LOGIN}:3 ")
+    assert "`va`" in error and "leaves out" in error
+
+
+def test_several_targets_without_the_default_need_a_start():
+    connectors = {**_CONNECTORS, "standin": {"gateways": {}}}
+    rendered = _rendered_targets(["live", "standin"])
+    rendered["control_system"]["connector"] = connectors
+
+    [error] = login_start_errors(rendered, f"{_LOGIN}:3")
+
+    assert "names no start" in error
+    assert "control_system.target_switch.start" in error
+
+
+@pytest.mark.parametrize(
+    ("text", "line"),
+    [
+        # The word in a comment or in another key does not make the file set the targets.
+        ("name: x\n# targets: once had a list\nconfig:\n  {start}: va\n", 4),
+        ("name: x\nconfig:\n  {start}: va\n  other_targets: [live]\n", 3),
+        ("name: x\nconfig:\n  {start}: va\n  {targets}: [va]\n", 4),
+    ],
+    ids=["a-comment", "another-key", "the-list"],
+)
+def test_the_refusal_names_the_line_the_file_parses_to(tmp_path, text, line):
+    path = _write(
+        tmp_path,
+        _LOGIN,
+        text.format(start=_TARGETS_KEY.rsplit(".", 1)[0] + ".start", targets=_TARGETS_KEY),
+    )
+
+    assert login_start_where(path, _LOGIN) == f"{_LOGIN}:{line}"

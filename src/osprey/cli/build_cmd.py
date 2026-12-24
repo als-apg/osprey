@@ -2914,7 +2914,7 @@ def _render_project(
         )
         copy_enabled_watchdogs(build_profile.watchdogs, repo_root, render_dir)
 
-        # One fact, two homes: a profile that also spells a key the live stand-in
+        # One fact, two homes: a profile that also spells a key the stand-in
         # derives is refused rather than silently overwritten below — the same rule
         # the va_archiver block applies to the archive's coordinates, and here the
         # duplicate is a real gateway address sitting in the profile while the
@@ -3983,7 +3983,7 @@ def _render_projects(
             render=group,
             person=person,
         )
-        # A login's start must be a target its render configures; the connector
+        # A login's start and own targets must be targets its render configures; the connector
         # table is the deployment's, so the render is what can answer.
         try:
             layer_rel = layer.relative_to(shared.repo_root).as_posix()
@@ -5468,7 +5468,7 @@ def _build_repo(
             # Advisory: the build is sound, half the reports go upstream.
             for advisory in feedback_owner_advisories(rendered):
                 output.note(f"⚠ {advisory}")
-            # A served model on a declared engine needs the virtual
+            # A simulated model on a declared engine needs the virtual
             # accelerator's image; a target that runs the simulator in process
             # cannot serve it. Judged on the rendered config and the facility
             # records, before any other render.

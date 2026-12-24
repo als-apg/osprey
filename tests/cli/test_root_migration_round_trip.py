@@ -10,12 +10,13 @@ certificates under ``data/.runtime`` and canopy staging left at the root. It is
 committed to its own git repository.
 
 Three trees each reach the layout a fresh ``osprey init`` of their preset
-writes, with ``data/`` dissolved, in one ``osprey init --revalidate``; each then
-builds, and a second ``--revalidate`` changes nothing. They are the previous
-release; the previous release with the printed block pasted only in part
-(stopped midway, or without its closing command); and the previous release
-with its rendered sources under a non-default in-repo ``data:`` root and its
-certificates under both ``data/.runtime`` and ``data/<lane>_curve``.
+writes, with ``data/`` dissolved, in one ``osprey init --revalidate``, and a
+second ``--revalidate`` changes nothing: the previous release; the previous
+release with the printed block pasted only in part (stopped midway, or without
+its closing command); and the previous release with its rendered sources under a
+non-default in-repo ``data:`` root and its certificates under both
+``data/.runtime`` and ``data/<lane>_curve``. The three end as one tree, which
+builds.
 Certificates arrive byte-identical under ``var/runtime/<lane>_curve``. Every
 rewritten path-valued profile key resolves after the migration exactly when it
 resolved before; a ``./data/facility/...`` value becomes ``./facility/...``,
@@ -35,6 +36,7 @@ previous layout, its facility at ``data/facility``, builds.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 from collections.abc import Iterator
@@ -43,7 +45,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from click.testing import CliRunner
+from click.testing import CliRunner, Result
 
 from osprey import repo_layout
 from osprey.bluesky_bridge_connection import LANE_KEYS
@@ -305,14 +307,30 @@ def _copy(repo: Path, parent: Path) -> Path:
 
 
 def _sources(repo: Path) -> dict[str, bytes]:
-    """Every file of the deployment a migration may touch, with its bytes."""
-    files: dict[str, bytes] = {}
+    """Every path of the deployment a migration may touch: a file's bytes, a link's target.
+
+    A directory is there under its name and a ``/``, so an empty one is seen too.
+    """
+    found: dict[str, bytes] = {}
     for path in sorted(repo.rglob("*")):
         relative = path.relative_to(repo)
-        if relative.parts[0] in NOT_SOURCES or not path.is_file():
+        if relative.parts[0] in NOT_SOURCES:
             continue
-        files[relative.as_posix()] = path.read_bytes()
-    return files
+        if path.is_symlink():
+            found[relative.as_posix()] = b"-> " + os.fsencode(os.readlink(path))
+        elif path.is_dir():
+            found[f"{relative.as_posix()}/"] = b""
+        else:
+            found[relative.as_posix()] = path.read_bytes()
+    return found
+
+
+def _anywhere(sources: dict[str, bytes], made_at: Path) -> dict[str, bytes]:
+    """*sources* with the path their deployment was made at replaced by a placeholder."""
+    return {
+        rel: data.replace(str(made_at.resolve()).encode(), b"<repo>")
+        for rel, data in sources.items()
+    }
 
 
 def _snapshot(repo: Path) -> dict[str, bytes | None]:
@@ -451,7 +469,7 @@ def retired(tmp_path_factory: pytest.TempPathFactory, _git_env: None) -> Path:
 
 @dataclass(frozen=True)
 class Migrated:
-    """A retired-layout deployment taken through refusal, ``--revalidate`` and a build.
+    """A retired-layout deployment taken through refusal and ``--revalidate``.
 
     Attributes:
         repo: The deployment.
@@ -459,8 +477,6 @@ class Migrated:
         revalidate: What ``--revalidate`` printed.
         sources: The deployment's files just after the migration.
         tracked: ``git status`` just after the migration.
-        built: What the build after the migration printed.
-        built_code: That build's exit code.
     """
 
     repo: Path
@@ -468,15 +484,13 @@ class Migrated:
     revalidate: str
     sources: dict[str, bytes]
     tracked: str
-    built: str
-    built_code: int
 
 
 @pytest.fixture(scope="module")
 def revalidated(
     retired: Path, tmp_path_factory: pytest.TempPathFactory, _git_env: None
 ) -> Migrated:
-    """A copy migrated by ``osprey init --revalidate``, then built."""
+    """A copy migrated by ``osprey init --revalidate``; never built itself."""
     repo = _copy(retired, tmp_path_factory.mktemp("revalidated"))
     refused = run_build(repo)
     _assert_refused(repo, refused.output, refused.exit_code)
@@ -484,19 +498,23 @@ def revalidated(
 
 
 def _migrated(repo: Path, refusal: str, revalidate: str) -> Migrated:
-    """*repo* just after its migration, then built."""
-    sources = _sources(repo)
-    tracked = _git(repo, "status", "--porcelain=v1", "-uall")
-    built = run_build(repo)
+    """*repo* just after its migration."""
     return Migrated(
         repo=repo,
         refusal=refusal,
         revalidate=revalidate,
-        sources=sources,
-        tracked=tracked,
-        built=built.output,
-        built_code=built.exit_code,
+        sources=_sources(repo),
+        tracked=_git(repo, "status", "--porcelain=v1", "-uall"),
     )
+
+
+@pytest.fixture(scope="module")
+def built(
+    revalidated: Migrated, tmp_path_factory: pytest.TempPathFactory, _git_env: None
+) -> tuple[Path, Result]:
+    """A copy of the revalidated tree after one build, and what the build returned."""
+    repo = _copy(revalidated.repo, tmp_path_factory.mktemp("built"))
+    return repo, run_build(repo)
 
 
 # ── (a) every command refuses before any write ──────────────────────────────
@@ -509,14 +527,25 @@ _CASES = [
 ]
 
 
+@pytest.fixture(scope="module")
+def refused(
+    retired: Path, tmp_path_factory: pytest.TempPathFactory
+) -> tuple[Path, str, dict[str, bytes | None]]:
+    """One copy every command refuses, the refusal each prints, and the tree before any ran.
+
+    No command may write to it: each test compares it with that first tree, so
+    one command's write never passes for the state another found.
+    """
+    repo = _copy(retired, tmp_path_factory.mktemp("refused"))
+    return repo, _refusal_message(repo), _snapshot(repo)
+
+
 @pytest.mark.parametrize("args", _CASES)
 def test_every_command_refuses_before_any_write(
-    retired: Path, tmp_path: Path, args: list[str]
+    refused: tuple[Path, str, dict[str, bytes | None]], tmp_path: Path, args: list[str]
 ) -> None:
-    repo = _copy(retired, tmp_path)
+    repo, expected, before = refused
     invocation = _invocation(repo, tmp_path, args)
-    expected = _refusal_message(repo)
-    before = _snapshot(repo)
 
     result = CliRunner().invoke(cli, invocation)
 
@@ -571,17 +600,18 @@ def test_the_revalidated_tree_has_the_fresh_init_layout(revalidated: Migrated) -
     assert RETIRED_INCLUDE not in pipeline, pipeline
 
 
-def test_the_migrated_tree_builds(revalidated: Migrated) -> None:
-    assert revalidated.built_code == 0, revalidated.built
-    assert "Traceback" not in revalidated.built
-    assert find_retired_root(revalidated.repo).empty
+def test_the_migrated_tree_builds(built: tuple[Path, Result]) -> None:
+    repo, result = built
+    assert result.exit_code == 0, result.output
+    assert "Traceback" not in result.output
+    assert find_retired_root(repo).empty
 
 
 def test_the_moves_keep_their_history(revalidated: Migrated, tmp_path: Path) -> None:
     staged = _git(revalidated.repo, "diff", "--cached", "--name-status", "-M")
     for old, new in RENAMES:
         assert f"\t{old}\t{new}\n" in staged, (old, staged)
-    rule = next(rel for rel in sorted(revalidated.sources) if rel.startswith("agent/rules/"))
+    rule = next(rel for rel in sorted(revalidated.sources) if re.match(r"agent/rules/.", rel))
 
     repo = _copy(revalidated.repo, tmp_path)
     _git(repo, "commit", "-q", "-m", "current root layout")
@@ -599,8 +629,10 @@ def test_the_rewritten_keys_resolve_as_before(revalidated: Migrated, retired: Pa
     _assert_keys_resolve_as_before(retired, revalidated.repo)
 
 
-def test_a_second_run_is_a_no_op(revalidated: Migrated, tmp_path: Path, _git_env: None) -> None:
-    _assert_second_run_changes_nothing(revalidated.repo, tmp_path)
+def test_a_second_run_on_the_built_tree_is_a_no_op(
+    built: tuple[Path, Result], tmp_path: Path, _git_env: None
+) -> None:
+    _assert_second_run_changes_nothing(built[0], tmp_path)
 
 
 # ── (b2) the printed block pasted only in part, then one --revalidate ───────
@@ -663,14 +695,10 @@ def pasted(
 def test_a_partial_paste_then_revalidate_leaves_the_revalidated_tree(
     pasted: Migrated, revalidated: Migrated
 ) -> None:
+    """The same tree, so it builds as ``test_the_migrated_tree_builds`` shows."""
     assert pasted.sources == revalidated.sources
     assert pasted.tracked == revalidated.tracked
     _assert_fresh_init_layout(pasted)
-
-
-def test_a_partial_paste_then_revalidate_builds(pasted: Migrated) -> None:
-    assert pasted.built_code == 0, pasted.built
-    assert "Traceback" not in pasted.built
 
 
 def test_a_partial_paste_then_revalidate_runs_twice_as_once(
@@ -720,7 +748,7 @@ def in_repo_data(tmp_path_factory: pytest.TempPathFactory, _git_env: None) -> Pa
 def in_repo_data_migrated(
     in_repo_data: Path, tmp_path_factory: pytest.TempPathFactory, _git_env: None
 ) -> Migrated:
-    """A copy of the in-repo ``data:`` tree migrated by ``--revalidate``, then built."""
+    """A copy of the in-repo ``data:`` tree migrated by ``--revalidate``."""
     repo = _copy(in_repo_data, tmp_path_factory.mktemp("in-repo-data-migrated"))
     refused = run_build(repo)
     _assert_refused(repo, refused.output, refused.exit_code)
@@ -729,9 +757,17 @@ def in_repo_data_migrated(
 
 def test_an_in_repo_data_root_reaches_the_fresh_init_layout(
     in_repo_data_migrated: Migrated,
+    in_repo_data: Path,
+    revalidated: Migrated,
+    retired: Path,
 ) -> None:
+    """The tree a default ``data:`` root reaches, so it builds as that one does."""
     repo = in_repo_data_migrated.repo
 
+    # The generated unit and boot hook name the path each tree was made at.
+    assert _anywhere(in_repo_data_migrated.sources, in_repo_data) == _anywhere(
+        revalidated.sources, retired
+    )
     _assert_fresh_init_layout(in_repo_data_migrated)
     assert not (repo / DATA_ROOT).exists()
     assert (repo / FACILITY).is_dir()
@@ -749,11 +785,6 @@ def test_an_in_repo_data_root_keeps_every_certificate_byte_identical(
         assert (repo / RUNTIME / new).read_bytes() == (in_repo_data / old).read_bytes(), old
     lanes = {new.split("/")[0] for new in moved.values()}
     assert lanes == {f"{lane}_curve" for lane in LANE_KEYS[:2]}, lanes
-
-
-def test_an_in_repo_data_root_builds(in_repo_data_migrated: Migrated) -> None:
-    assert in_repo_data_migrated.built_code == 0, in_repo_data_migrated.built
-    assert "Traceback" not in in_repo_data_migrated.built
 
 
 def test_an_in_repo_data_root_runs_twice_as_once(
@@ -972,15 +1003,15 @@ def test_a_merge_into_a_successor_keeps_every_file(
 
 
 def test_the_migrated_dockerignore_keeps_the_moved_entry_out_of_the_image(
-    revalidated: Migrated,
+    built: tuple[Path, Result],
 ) -> None:
-    repo = revalidated.repo
-    assert revalidated.built_code == 0, revalidated.built
+    repo, result = built
+    assert result.exit_code == 0, result.output
     assert (repo / ".dockerignore").read_text(encoding="utf-8") == MIGRATED_DOCKERIGNORE
     assert (repo / "ops" / "scripts" / "private" / "token.txt").is_file()
 
     contexts = sorted(path for path in (repo / "build" / IMAGE_DIR_NAME).iterdir() if path.is_dir())
-    assert contexts, revalidated.built
+    assert contexts, result.output
     for context in contexts:
         assert (context / "ops" / "scripts" / "verify.sh").is_file(), context
         assert not (context / "ops" / "scripts" / "private").exists(), context

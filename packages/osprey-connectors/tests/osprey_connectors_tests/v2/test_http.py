@@ -11,7 +11,7 @@ import pytest
 from pydantic import ValidationError
 
 from osprey_connectors.v2 import http
-from osprey_connectors.v2.http import HttpReader, HttpService
+from osprey_connectors.v2.http import HttpReader, HttpService, NotFound
 from osprey_connectors.v2.record import ForeignRecord
 from osprey_connectors.v2.service import Unavailable
 from osprey_connectors_tests._loopback_https import Reply, loopback_pair
@@ -178,7 +178,25 @@ async def test_an_answer_that_is_not_the_reply_is_unavailable(web, status, heade
     got = await _get(web.url)
     assert isinstance(got, Unavailable)
     assert got.reason.startswith(reason)
+    assert isinstance(got, NotFound) == (status == 404)
     assert len(web.asked) == 1
+
+
+async def test_a_list_is_a_tuple_of_the_record_and_nothing_else_is(web):
+    async def ask(answer):
+        web.answer(answer)
+        return await _reader(web.url).get(reply=tuple[Count, ...], deadline=5.0)
+
+    assert await ask([{"count": 1, "more": 2}, {}]) == (Count(count=1), Count())
+    assert await ask([]) == ()
+    for answer, where in [
+        ({"count": 1}, "the reply"),
+        ([{}, {"count": "1"}], "1.count"),
+        ([None], "0"),
+    ]:
+        refused = await ask(answer)
+        assert isinstance(refused, Unavailable)
+        assert refused.reason.startswith(f"malformed response: {where}: ")
 
 
 async def test_a_reply_cut_short_is_no_answer(web):

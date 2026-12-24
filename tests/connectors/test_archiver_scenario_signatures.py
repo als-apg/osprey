@@ -173,7 +173,7 @@ class TestRfThermal:
 
     @pytest.fixture(scope="class")
     def read(self, built_demo, tmp_path_factory) -> Iterator[Reader]:
-        state = f"anchor={RF_ANCHOR.isoformat()}\nrf-thermal\n"
+        state = f"applied_at={RF_ANCHOR.isoformat()}\nrf-thermal\n"
         with _reader(
             _pinned_view(built_demo, tmp_path_factory.mktemp("rf-thermal"), state)
         ) as read:

@@ -21,8 +21,8 @@ deployment is *run* rather than where one of its targets lives, so they are not
 derived and not refused. A profile that spells one of the stand-in's own leaves
 is refused, because that block is the one thing the build does own.
 
-The off-state matters as much: with no ``standin`` key the same build must
-render no stand-in block at all.
+The off-state matters as much: with no ``standin`` key nothing is derived at
+all. What a whole build renders, both ways, is ``test_standin_render.py``'s.
 """
 
 from __future__ import annotations
@@ -32,7 +32,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml
 from ruamel.yaml import YAML
 
 from osprey.cli.build_profile_schema import VAConfig
@@ -43,7 +42,7 @@ from osprey.cli.build_profile_standin import (
     standin_config_overrides,
     standin_duplicate_key_errors,
 )
-from tests.cli._lifecycle_build import invoke_build_in, rendered_config
+from tests.cli._lifecycle_build import invoke_build_in
 
 #: The port the stand-in is reserved on throughout the codebase — both config
 #: templates' gateway examples read 5094 rather than this, on purpose, so an
@@ -56,14 +55,6 @@ VA_PROBE_CHANNEL = "SR:VAC:GAUGE:SR01:PRESSURE:RB"
 
 #: The rendered subtree the ``standin`` target is configured from.
 STANDIN_PREFIX = "control_system.connector.standin"
-
-#: The ``epics`` block the template ships. This is the ``live`` target's, and
-#: the whole point of the third target is that it reads the same whether or
-#: not a stand-in was asked for — pinned the same way
-#: tests/cli/test_rendered_va_block.py pins it. The gateways ship commented
-#: out (authoring them is the go-live edit), so the shipped block is the
-#: timeout and nothing else.
-SHIPPED_EPICS_BLOCK = {"timeout_s": 5.0}
 
 
 def _va(standin: int | None) -> VAConfig:
@@ -329,111 +320,9 @@ def _add_config_entry(repo: Path, key: str, value: Any) -> None:
     _ruamel.dump(profile, profile_path)
 
 
-def _remove_config_entries(repo: Path, *keys: str) -> None:
-    """Drop dotted entries from the repo profile's own ``config:`` block."""
-    profile_path = repo / "profile.yml"
-    profile = _ruamel.load(profile_path)
-    for key in keys:
-        profile["config"].pop(key, None)
-    _ruamel.dump(profile, profile_path)
-
-
 @pytest.mark.slow
-class TestTheRenderedDeploymentDialsTheStandIn:
-    """What ``osprey build`` writes into ``build/config.yml``, both ways."""
-
-    def test_standin_overrides_reach_the_rendered_config(self, lifecycle_repo) -> None:
-        """The stand-in's own block, as the connector will read it."""
-        _set_standin(lifecycle_repo, STANDIN_PORT)
-
-        result = invoke_build_in(lifecycle_repo)
-        assert result.exit_code == 0, result.output
-
-        config = rendered_config(lifecycle_repo)
-        standin = config["control_system"]["connector"]["standin"]
-        assert standin["gateways"] == {
-            "read_only": {
-                "address": "localhost",
-                "port": STANDIN_PORT,
-                "use_name_server": True,
-            },
-            "write_access": {
-                "address": "localhost",
-                "port": STANDIN_PORT,
-                "use_name_server": True,
-            },
-        }
-        assert standin["probe_channel"] == VA_PROBE_CHANNEL
-
-    def test_standin_overrides_leave_the_live_target_alone(self, lifecycle_repo) -> None:
-        """The facility's authored ``epics`` block reads exactly as it was shipped.
-
-        ``live`` means the machine the facility named, on a deployment running a
-        stand-in exactly as on one that is not. Asserted on a build that DID ask
-        for a stand-in, because that is the build that used to overwrite it.
-        """
-        _set_standin(lifecycle_repo, STANDIN_PORT)
-
-        result = invoke_build_in(lifecycle_repo)
-        assert result.exit_code == 0, result.output
-
-        control_system = rendered_config(lifecycle_repo)["control_system"]
-        assert control_system["connector"]["epics"] == SHIPPED_EPICS_BLOCK
-        assert "probe_channel" not in control_system["connector"]["epics"]
-
-    def test_standin_overrides_take_the_limits_posture_from_the_profile(
-        self, lifecycle_repo
-    ) -> None:
-        """The limits pair is rendered because the profile authored it."""
-        _set_standin(lifecycle_repo, STANDIN_PORT)
-
-        result = invoke_build_in(lifecycle_repo)
-        assert result.exit_code == 0, result.output
-
-        rendered = (lifecycle_repo / "build" / "config.yml").read_text(encoding="utf-8")
-        limits = yaml.safe_load(rendered)["control_system"]["limits_checking"]
-        assert limits["enabled"] is True
-        assert limits["mode"] == "optional"
-
-    def test_standin_overrides_build_with_an_unstated_limits_posture(self, lifecycle_repo) -> None:
-        """Take the pair out of the profile and nothing puts it back — nor is it required.
-
-        The other half of the claim above, and the one that actually separates
-        "authored" from "derived".
-
-        Limits checking is opt-in per target, and the connector's per-write
-        check is the enforcement point: a target whose posture is unstated
-        builds no validator and opens no channel-limits database. So the stand-
-        in's armed target builds fine with the pair absent — how strictly a
-        deployment runs is a fact about the deployment, and a build neither
-        invents it nor demands it.
-        """
-        _set_standin(lifecycle_repo, STANDIN_PORT)
-        _remove_config_entries(
-            lifecycle_repo,
-            "control_system.limits_checking.enabled",
-            "control_system.limits_checking.mode",
-        )
-
-        result = invoke_build_in(lifecycle_repo)
-        assert result.exit_code == 0, result.output
-
-        control_system = rendered_config(lifecycle_repo)["control_system"]
-        assert "limits_checking" not in control_system, (
-            "an unstated posture must not be filled in by the build"
-        )
-
-    def test_standin_overrides_leave_the_sandbox_gateways_portless(self, lifecycle_repo) -> None:
-        """The VA's own rows are default-filled from its service port, so no port."""
-        _set_standin(lifecycle_repo, STANDIN_PORT)
-
-        result = invoke_build_in(lifecycle_repo)
-        assert result.exit_code == 0, result.output
-
-        config = rendered_config(lifecycle_repo)
-        va_gateways = config["control_system"]["connector"]["virtual_accelerator"]["gateways"]
-        for row in va_gateways.values():
-            assert "port" not in row, va_gateways
+class TestTheBuildRefusesAContradictoryStandIn:
+    """The refusals are reached by a real build, not only by their units."""
 
     def test_standin_overrides_refuse_a_baseline_with_no_stand_in(
         self, lifecycle_repo, caplog
@@ -458,30 +347,6 @@ class TestTheRenderedDeploymentDialsTheStandIn:
         assert "control_system.type: standin with no" in caplog.text
         assert "virtual_accelerator.standin" in caplog.text
         assert not (lifecycle_repo / "build" / "config.yml").exists()
-
-    def test_standin_overrides_change_nothing_when_the_key_is_absent(self, lifecycle_repo) -> None:
-        """No stand-in: no third target, and the shipped production block stands.
-
-        The exemplar opens on the sandbox simulator, so dropping the port is the
-        whole edit: the baseline never named the stand-in and stays where it
-        was. This is the deployment an operator who never asked for a stand-in
-        actually has.
-        """
-        _set_standin(lifecycle_repo, None)
-
-        result = invoke_build_in(lifecycle_repo)
-        assert result.exit_code == 0, result.output
-
-        rendered = (lifecycle_repo / "build" / "config.yml").read_text(encoding="utf-8")
-        config = yaml.safe_load(rendered)
-        control_system = config["control_system"]
-        assert control_system["type"] == "virtual_accelerator"
-        assert "standin" not in control_system["connector"]
-        assert control_system["connector"]["epics"] == SHIPPED_EPICS_BLOCK
-        assert "probe_channel" not in control_system["connector"]["epics"]
-        # Still the profile's own pair, unchanged by the stand-in going away:
-        # nothing about the limits posture was ever the stand-in's to decide.
-        assert control_system["limits_checking"]["mode"] == "optional"
 
     def test_standin_overrides_refuse_a_duplicate_at_build_time(
         self, lifecycle_repo, caplog

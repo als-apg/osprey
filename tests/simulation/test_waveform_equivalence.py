@@ -105,7 +105,7 @@ def live_trace(texture: TextureModel) -> np.ndarray:
 @pytest.fixture(scope="module")
 def seeded(demo_view: Path):
     """The archive composite of the example facility, nominal active, anchored at T."""
-    return build(demo_view, [], anchor_s=T.timestamp())
+    return build(demo_view, [], applied_at_s=T.timestamp())
 
 
 # ---------------------------------------------------------------------------

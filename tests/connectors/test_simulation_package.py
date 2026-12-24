@@ -8,13 +8,13 @@ import pytest
 from osprey_connectors.simulation import state, status
 
 
-def test_two_scenarios_writing_one_address_give_one_overlap_naming_it():
+def test_two_scenarios_writing_one_address_give_one_conflict_naming_it():
     view = {"a": {"SR:BPM1:X", "SR:Q1:I"}, "b": {"SR:BPM1:X", "SR:Q2:I"}}
 
-    overlaps = state.validate_composition(view, ["nominal", "a", "b"])
+    conflicts = state.validate_composition(view, ["nominal", "a", "b"])
 
-    assert overlaps == [state.Overlap(target="SR:BPM1:X", first="a", second="b")]
-    assert "SR:BPM1:X" in str(overlaps[0])
+    assert conflicts == [state.Conflict(target="SR:BPM1:X", first="a", second="b")]
+    assert "SR:BPM1:X" in str(conflicts[0])
 
 
 def test_disjoint_scenarios_compose():
@@ -28,8 +28,8 @@ def test_an_unknown_scenario_is_refused_by_name():
         state.validate_composition({"a": {"X"}}, ["a", "c"])
 
 
-def test_the_state_file_parser_reads_names_and_the_anchor():
-    text = "# a comment\n\nanchor=2026-01-01T00:00:00+00:00\nburst\nmode=x\n  late-burst  \n"
+def test_the_state_file_parser_reads_names_and_the_apply_time():
+    text = "# a comment\n\napplied_at=2026-01-01T00:00:00+00:00\nburst\nmode=x\n  late-burst  \n"
 
     names, anchor = state.parse_active_state(text)
 
@@ -42,20 +42,32 @@ def test_the_state_file_parser_reads_a_naive_anchor_in_the_facility_zone(monkeyp
 
     monkeypatch.setattr(state, "get_facility_timezone", lambda: ZoneInfo("America/Los_Angeles"))
 
-    _names, anchor = state.parse_active_state("anchor=2026-01-01T00:00:00\n")
+    _names, anchor = state.parse_active_state("applied_at=2026-01-01T00:00:00\n")
 
     assert anchor == 1767225600.0 + 8 * 3600
 
 
 def test_the_state_file_parser_ignores_a_malformed_anchor():
-    assert state.parse_active_state("anchor=not-a-time\nburst\n") == (["burst"], None)
+    assert state.parse_active_state("applied_at=not-a-time\nburst\n") == (["burst"], None)
+
+
+def test_a_state_file_with_the_retired_apply_time_key_is_refused(tmp_path):
+    path = tmp_path / state.ACTIVE_SCENARIOS_FILENAME
+    path.write_text("anchor=2026-01-01T00:00:00+00:00\nwarm\n", encoding="utf-8")
+
+    with pytest.raises(ValueError) as refused:
+        state.read_active_state(tmp_path)
+
+    message = str(refused.value)
+    assert str(path) in message
+    assert "write `applied_at=2026-01-01T00:00:00+00:00` in its place" in message
 
 
 def test_a_reset_signal_moves_the_mtime_a_second_on_and_leaves_the_file(tmp_path):
     import os
 
     path = tmp_path / state.ACTIVE_SCENARIOS_FILENAME
-    path.write_text("anchor=2026-01-01T00:00:00+00:00\nwarm\n", encoding="utf-8")
+    path.write_text("applied_at=2026-01-01T00:00:00+00:00\nwarm\n", encoding="utf-8")
     whole = 1_760_000_000 * 1_000_000_000
     os.utime(path, ns=(whole, whole))
     inode, text = path.stat().st_ino, path.read_text(encoding="utf-8")
@@ -81,16 +93,16 @@ def test_the_composite_reads_the_state_file_through_the_state_parser():
     assert not hasattr(composite, "_active_state_names")
 
 
-def test_overlap_record_prints_its_log_origin():
-    overlap = state.Overlap(target="SR:BPM1:X", first="a", second="b")
+def test_conflict_record_prints_its_log_origin():
+    conflict = state.Conflict(target="SR:BPM1:X", first="a", second="b")
 
-    record = state.overlap_record(overlap, instance="standin", pid=4242)
-    line = state.format_overlap_record("SR", record)
+    record = state.conflict_record(conflict, instance="standin", pid=4242)
+    line = state.format_conflict_record("SR", record)
 
     assert record == {
         "instance": "standin",
         "pid": 4242,
-        "event": state.OVERLAP_EVENT,
+        "event": state.CONFLICT_EVENT,
         "target": "SR:BPM1:X",
     }
     assert line.startswith("SR (log, instance standin, pid 4242): ")

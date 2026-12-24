@@ -21,10 +21,9 @@ import os
 import shutil
 import subprocess
 import sys
-from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import pytest
 import yaml
@@ -77,25 +76,33 @@ POSTURE_FLOOR = {
 # ---------------------------------------------------------------------------
 
 
-@pytest.fixture(autouse=True)
-def _neutral_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def _neutralise(patch: pytest.MonkeyPatch, cache: Path) -> None:
     for name in (*_AMBIENT, engine_image.FORCE_ENGINE_BUILD_ENV):
-        monkeypatch.delenv(name, raising=False)
+        patch.delenv(name, raising=False)
     # A declaration outside git takes its cutoff from a stamp kept here.
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg-cache"))
-    monkeypatch.setenv("CBORG_API_KEY", "test-key")
+    patch.setenv("XDG_CACHE_HOME", str(cache))
+    patch.setenv("CBORG_API_KEY", "test-key")
     engine_image._warned_skews.clear()
     engine_image._declared_memo.clear()
+
+
+def _fake_runtime(patch: pytest.MonkeyPatch) -> _FakeRuntime:
+    runtime = _FakeRuntime()
+    patch.setattr(engine_image, "_runtime", lambda _config, _declaration: runtime.binary)
+    patch.setattr(engine_image, "_run", runtime.run)
+    patch.setattr(subprocess_capture, "run_captured", runtime.captured)
+    return runtime
+
+
+@pytest.fixture(autouse=True)
+def _neutral_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _neutralise(monkeypatch, tmp_path / "xdg-cache")
 
 
 @pytest.fixture
 def fake(monkeypatch: pytest.MonkeyPatch) -> _FakeRuntime:
     """The container runtime, faked for the engine image alone."""
-    runtime = _FakeRuntime()
-    monkeypatch.setattr(engine_image, "_runtime", lambda _config, _declaration: runtime.binary)
-    monkeypatch.setattr(engine_image, "_run", runtime.run)
-    monkeypatch.setattr(subprocess_capture, "run_captured", runtime.captured)
-    return runtime
+    return _fake_runtime(monkeypatch)
 
 
 def _write_repo(root: Path, *, declare: bool = True, extra: dict[str, Any] | None = None) -> Path:
@@ -171,18 +178,53 @@ def _render_roots(build: Path) -> list[Path]:
 # ---------------------------------------------------------------------------
 
 
-@pytest.fixture
-def declared_build(tmp_path: Path, fake: _FakeRuntime) -> tuple[Path, _FakeRuntime, Result]:
-    root = _write_repo(tmp_path / "repo")
-    result = _invoke(root)
+class _DeclaredBuild(NamedTuple):
+    """The declaring build, and what it left in the process that ran it."""
+
+    root: Path
+    digest: str
+    fake: _FakeRuntime
+    result: Result
+    route_left_bound: Any
+
+
+@pytest.fixture(scope="module")
+def declared_build(tmp_path_factory: pytest.TempPathFactory) -> _DeclaredBuild:
+    """The declaring repo, built once; its tests read it and never write to it."""
+    base = tmp_path_factory.mktemp("declared")
+    with pytest.MonkeyPatch.context() as patch:
+        _neutralise(patch, base / "xdg-cache")
+        fake = _fake_runtime(patch)
+        root = _write_repo(base / "repo")
+        result = _invoke(root)
+        left = bound_route()
+        digest = _digest(_machine(root))
     _ok(result)
-    return root, fake, result
+    return _DeclaredBuild(root, digest, fake, result, left)
+
+
+@pytest.fixture(scope="module")
+def plain_build(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The same repo with nothing declared, built once where any runtime call fails; read only."""
+
+    def no_runtime(*_args: Any, **_kwargs: Any) -> Any:
+        raise AssertionError("a build declaring nothing touched the container runtime")
+
+    base = tmp_path_factory.mktemp("plain")
+    with pytest.MonkeyPatch.context() as patch:
+        _neutralise(patch, base / "xdg-cache")
+        patch.setattr(engine_image, "_runtime", no_runtime)
+        patch.setattr(engine_image, "_run", no_runtime)
+        patch.setattr(subprocess_capture, "run_captured", no_runtime)
+        root = _write_repo(base / "repo", declare=False)
+        _ok(_invoke(root))
+    return root
 
 
 def test_the_rendered_va_context_stages_what_the_engine_image_was_built_from(
     declared_build,
 ) -> None:
-    root, fake, _ = declared_build
+    root, fake = declared_build.root, declared_build.fake
     assert len(fake.builds) == 1
     built = root / ENGINE_IMAGE_CONTEXT / "engine-packages"
     rendered = root / "build" / "services" / "virtual_accelerator" / "engine-packages"
@@ -191,7 +233,7 @@ def test_the_rendered_va_context_stages_what_the_engine_image_was_built_from(
 
 
 def test_every_render_with_a_facility_file_carries_the_engine_record(declared_build) -> None:
-    root, fake, _ = declared_build
+    root, fake = declared_build.root, declared_build.fake
     renders = _render_roots(root / "build")
     assert len(renders) >= 2, f"expected the host render and an image render: {renders}"
     records = {render: (render / ENGINE_RECORD_FILE).read_bytes() for render in renders}
@@ -199,7 +241,7 @@ def test_every_render_with_a_facility_file_carries_the_engine_record(declared_bu
 
     record = json.loads(next(iter(records.values())))
     built = fake.builds[0][fake.builds[0].index("-t") + 1]
-    digest = _digest(_machine(root))
+    digest = declared_build.digest
     assert record == {
         "source": DECLARATION_FILE,
         "digest": digest,
@@ -218,7 +260,7 @@ def test_image_and_login_renders_carry_the_host_renders_facility_outputs(
 ) -> None:
     from osprey.facility.views import VIEWS, VIEWS_DIR
 
-    root, _, _ = declared_build
+    root = declared_build.root
     host = root / "build"
     others = [render for render in _render_roots(host) if render != host]
     assert others
@@ -231,7 +273,7 @@ def test_image_and_login_renders_carry_the_host_renders_facility_outputs(
 
 
 def test_the_built_image_is_promoted_to_the_served_tag_after_the_swap(declared_build) -> None:
-    root, fake, _ = declared_build
+    root, fake = declared_build.root, declared_build.fake
     built = fake.builds[0][fake.builds[0].index("-t") + 1]
     record = json.loads((root / "build" / ENGINE_RECORD_FILE).read_text())
     assert [call for call in fake.calls if call[1] == "tag"] == [
@@ -240,21 +282,17 @@ def test_the_built_image_is_promoted_to_the_served_tag_after_the_swap(declared_b
 
 
 def test_skip_deps_says_the_installed_engine_check_did_not_run(declared_build) -> None:
-    _, _, result = declared_build
+    result = declared_build.result
     assert "--skip-deps" in _said(result)
     assert "checked for a simulation engine" in _said(result)
 
 
 def test_bundled_engine_models_build_alike_with_or_without_a_declaration(
-    declared_build, tmp_path: Path
+    declared_build, plain_build: Path
 ) -> None:
     from osprey.facility.views import VIEWS, VIEWS_DIR
 
-    declaring, _, _ = declared_build
-    plain = _write_repo(tmp_path / "plain", declare=False)
-    _ok(_invoke(plain))
-
-    ours, theirs = declaring / "build", plain / "build"
+    ours, theirs = declared_build.root / "build", plain_build / "build"
     assert (ours / FACILITY_FILE).read_bytes() == (theirs / FACILITY_FILE).read_bytes()
     for view in VIEWS:
         mine, other = ours / VIEWS_DIR / view.path, theirs / VIEWS_DIR / view.path
@@ -267,9 +305,8 @@ def test_bundled_engine_models_build_alike_with_or_without_a_declaration(
             assert mirrored == _tree(other), f"{view.name} differs"
 
 
-@pytest.mark.usefixtures("declared_build")
-def test_no_engine_route_outlives_the_build() -> None:
-    assert bound_route() is None
+def test_no_engine_route_outlives_the_build(declared_build) -> None:
+    assert declared_build.route_left_bound is None
 
 
 def test_a_refused_build_leaves_the_served_tag_unchanged(
@@ -299,19 +336,8 @@ def test_a_refused_build_leaves_the_served_tag_unchanged(
 # ---------------------------------------------------------------------------
 
 
-def test_nothing_declared_builds_with_no_container_runtime(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def no_runtime(*_args: Any, **_kwargs: Any) -> Any:
-        raise AssertionError("a build declaring nothing touched the container runtime")
-
-    monkeypatch.setattr(engine_image, "_runtime", no_runtime)
-    monkeypatch.setattr(engine_image, "_run", no_runtime)
-    monkeypatch.setattr(subprocess_capture, "run_captured", no_runtime)
-    root = _write_repo(tmp_path / "repo", declare=False)
-
-    _ok(_invoke(root))
-
+def test_nothing_declared_builds_with_no_container_runtime(plain_build: Path) -> None:
+    root = plain_build
     assert not list((root / "build").rglob(ENGINE_RECORD_FILE))
     assert not list((root / "build").rglob("engine-packages"))
     assert not (root / ENGINE_IMAGE_CONTEXT).exists()
@@ -333,19 +359,20 @@ def test_force_engine_build_reaches_the_engine_image(
     env: dict[str, str],
     forced: bool,
 ) -> None:
+    """The switch is read where the build binds the engines, so the build stops there."""
     seen: list[bool] = []
 
-    @contextmanager
-    def bind(*_args: Any, force_build: bool = False, **_kwargs: Any) -> Iterator[None]:
+    def bind(*_args: Any, force_build: bool = False, **_kwargs: Any) -> Any:
         seen.append(force_build)
-        yield None
+        raise RuntimeError("engines bound")
 
     monkeypatch.setattr(engine_image, "bind_declared_engines", bind)
     root = _write_repo(tmp_path / "repo", declare=False)
 
-    _ok(_invoke(root, *args, env=env))
+    result = _invoke(root, *args, env=env)
 
-    assert seen == [forced]
+    assert seen == [forced], result.output
+    assert result.exit_code == 1, "the build went on without its engines"
 
 
 def test_a_local_dependency_registering_an_engine_is_refused_before_any_runtime_call(

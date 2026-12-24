@@ -822,8 +822,23 @@ def _refuse_no_active_lane(action: str, situation: LaneSituation) -> NoReturn:
     both targets by construction — this is the misrender (two lanes for one
     target, or a lane whose declared target is neither). It fails closed, under
     the control-target vocabulary every consumer already branches on, because
-    the alternative is choosing a machine on the agent's behalf.
+    the alternative is choosing a machine on the agent's behalf. A login with
+    no control target (its own targets leave out where its record sits) lands
+    here too, and is told so in the start's words.
     """
+    no_target = situation.target_situation.no_target
+    if no_target is not None:
+        message = f"{action} is refused. {no_target.sentence}"
+        make_error(
+            REASON_CONTROL_TARGET_MISMATCH,
+            message,
+            [
+                "Do not queue the plan on another lane: this login may not use the "
+                "target that lane serves.",
+                "Ask control_target for the start's state.",
+            ],
+            details=_lane_details(REASON_CONTROL_TARGET_MISMATCH, message, situation),
+        )
     rendered = ", ".join(f"{lane.key!r} ({lane.target})" for lane in situation.lanes)
     message = (
         f"{action} is refused: this login is on the '{situation.control_target}' "

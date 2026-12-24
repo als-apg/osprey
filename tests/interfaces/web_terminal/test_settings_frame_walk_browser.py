@@ -69,7 +69,6 @@ from tests.fixtures.settings_walk import (
 )
 from tests.fixtures.settings_walk.serve import serving
 from tests.interfaces._browser import wait_for_page_ready
-from tests.interfaces.conftest import _launched_browser
 from tests.interfaces.web_terminal.settings_page.conftest import walk  # noqa: F401
 from tests.interfaces.web_terminal.test_settings_page import _leaks
 
@@ -84,10 +83,9 @@ pytestmark = [pytest.mark.browser, pytest.mark.slow]
 
 
 @pytest.fixture(scope="module")
-def chromium_browser() -> Iterator[Browser]:
+def chromium_browser(_module_chromium: Browser) -> Browser:
     """One Chromium for the module; every test opens its own signed-in context."""
-    with _launched_browser("chromium") as browser:
-        yield browser
+    return _module_chromium
 
 
 # ---------------------------------------------------------------------------

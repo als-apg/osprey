@@ -333,25 +333,25 @@ def test_read_only_blocks_custom_server_destructive_allow_tool(tmp_path: Path) -
         # server-level disallow, not nothing — a stale .mcp.json from a previous
         # build can still launch the server.
         pytest.param(
-            "claude_code:\n  servers:\n    phoebus2:\n      extends: no_such_template\n",
-            "mcp__phoebus2",
+            "claude_code:\n  servers:\n    bluesky2:\n      extends: no_such_template\n",
+            "mcp__bluesky2",
             id="extends-unknown-target",
         ),
-        # A non-string extends value (e.g. ``extends: [phoebus]``) must not crash
+        # A non-string extends value (e.g. ``extends: [bluesky]``) must not crash
         # the classifier with a TypeError — it fails closed with the same
         # server-level disallow as any other unresolvable extends spec.
         pytest.param(
-            "claude_code:\n  servers:\n    phoebus2:\n      extends: [phoebus]\n",
-            "mcp__phoebus2",
+            "claude_code:\n  servers:\n    bluesky2:\n      extends: [bluesky]\n",
+            "mcp__bluesky2",
             id="extends-non-string-target",
         ),
-        # A spec with NONE of extends/command/url (legacy form
-        # ``phoebus2: {enabled: true}``) must fail closed with the server-level
+        # A spec with NONE of extends/command/url (e.g.
+        # ``bluesky2: {enabled: true}``) must fail closed with the server-level
         # disallow, exactly like an unresolvable extends — resolve_servers skips it,
         # but a stale .mcp.json from a previous build can still launch the server.
         pytest.param(
-            "claude_code:\n  servers:\n    phoebus2:\n      enabled: true\n",
-            "mcp__phoebus2",
+            "claude_code:\n  servers:\n    bluesky2:\n      enabled: true\n",
+            "mcp__bluesky2",
             id="legacy-enabled-only-spec",
         ),
     ],
@@ -366,33 +366,26 @@ def test_read_only_blocks_these_servers_at_server_level(
     assert blocked in result
 
 
-def test_read_only_blocks_extends_clone_drive(tmp_path: Path) -> None:
+def test_read_only_blocks_extends_clone_queue_start(tmp_path: Path) -> None:
     """An extends clone (no permissions key of its own) inherits the template's
-    side-effect classification with the rewritten prefix: phoebus_drive
+    side-effect classification with the rewritten prefix: queue_start
     (ask-gated on the template) is blocked in the headless read-only path,
-    the perceive/snapshot/list/open_panel reads stay callable.
+    the plan and run reads stay callable.
     This is the sole guard under bypassPermissions."""
     (tmp_path / "config.yml").write_text(
         "claude_code:\n"
         "  servers:\n"
-        "    phoebus2:\n"
-        "      extends: phoebus\n"
+        "    bluesky2:\n"
+        "      extends: bluesky\n"
         "      env:\n"
-        '        PHOEBUS_BRIDGE_URL: "${PHOEBUS2_BRIDGE_URL:-http://127.0.0.1:7980}"\n'
+        '        BLUESKY_BRIDGE_URL: "${BLUESKY2_BRIDGE_URL:-}"\n'
     )
 
     result = read_only_disallowed_tools(tmp_path)
 
-    assert "mcp__phoebus2__phoebus_drive" in result
-    assert "mcp__phoebus2__phoebus_open_panel" not in result
-    for read_tool in (
-        "phoebus_perceive",
-        "phoebus_perceive_region",
-        "phoebus_snapshot",
-        "phoebus_list_displays",
-        "phoebus_panel_lookup",
-    ):
-        assert f"mcp__phoebus2__{read_tool}" not in result, (
+    assert "mcp__bluesky2__queue_start" in result
+    for read_tool in ("list_plans", "list_devices", "get_run", "get_plan_source"):
+        assert f"mcp__bluesky2__{read_tool}" not in result, (
             f"read tool {read_tool} must stay callable on the clone"
         )
 
@@ -414,36 +407,36 @@ def test_read_only_blocks_extends_clone_exec_tools(tmp_path: Path) -> None:
 
 
 def test_read_only_extends_override_cannot_narrow(tmp_path: Path) -> None:
-    """An extends spec that promotes phoebus_drive out of ask into allow must
-    STILL yield the drive tool in the disallow set (template-ask union
-    invariant — overrides can add gated tools, never remove them)."""
+    """An extends spec that promotes queue_start out of ask into allow must
+    STILL yield it in the disallow set (template-ask union invariant —
+    overrides can add gated tools, never remove them)."""
     (tmp_path / "config.yml").write_text(
         "claude_code:\n"
         "  servers:\n"
-        "    phoebus2:\n"
-        "      extends: phoebus\n"
+        "    bluesky2:\n"
+        "      extends: bluesky\n"
         "      permissions:\n"
-        "        allow: [phoebus_drive, phoebus_perceive]\n"
+        "        allow: [queue_start, list_plans]\n"
         "        ask: []\n"
     )
 
     result = read_only_disallowed_tools(tmp_path)
 
-    assert "mcp__phoebus2__phoebus_drive" in result
-    assert "mcp__phoebus2__phoebus_perceive" not in result
+    assert "mcp__bluesky2__queue_start" in result
+    assert "mcp__bluesky2__list_plans" not in result
 
 
 def test_read_only_extends_disabled_not_enumerated(tmp_path: Path) -> None:
     """An extends clone with enabled: false contributes nothing (matches the
     custom-server enabled gate)."""
     (tmp_path / "config.yml").write_text(
-        "claude_code:\n  servers:\n    phoebus2:\n      extends: phoebus\n      enabled: false\n"
+        "claude_code:\n  servers:\n    bluesky2:\n      extends: bluesky\n      enabled: false\n"
     )
 
     result = read_only_disallowed_tools(tmp_path)
 
-    assert "mcp__phoebus2__phoebus_drive" not in result
-    assert "mcp__phoebus2" not in result
+    assert "mcp__bluesky2__queue_start" not in result
+    assert "mcp__bluesky2" not in result
 
 
 def test_read_only_extends_rewrites_writes_check_matcher(tmp_path: Path, monkeypatch) -> None:
@@ -478,21 +471,21 @@ def test_read_only_extends_rewrites_writes_check_matcher(tmp_path: Path, monkeyp
 
 
 def test_read_only_extends_third_instance(tmp_path: Path) -> None:
-    """Two extends clones both land their drive tool in the disallow set —
+    """Two extends clones both land their gated tool in the disallow set —
     N-instance scaling of the headless floor."""
     (tmp_path / "config.yml").write_text(
         "claude_code:\n"
         "  servers:\n"
-        "    phoebus2:\n"
-        "      extends: phoebus\n"
-        "    phoebus3:\n"
-        "      extends: phoebus\n"
+        "    bluesky2:\n"
+        "      extends: bluesky\n"
+        "    bluesky3:\n"
+        "      extends: bluesky\n"
     )
 
     result = read_only_disallowed_tools(tmp_path)
 
-    assert "mcp__phoebus2__phoebus_drive" in result
-    assert "mcp__phoebus3__phoebus_drive" in result
+    assert "mcp__bluesky2__queue_start" in result
+    assert "mcp__bluesky3__queue_start" in result
 
 
 def test_registry_walk_matches_shared_classifier() -> None:

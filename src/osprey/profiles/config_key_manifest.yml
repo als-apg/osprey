@@ -1016,7 +1016,7 @@ keys:
       OSPREY-built image. Naming any image other than `osprey_images.va`
       renders the instance with no `build:` block, so compose runs that image
       as named instead of building the VA recipe under its name. The compose template reaches it through `svc = services[instance_key]`
-      because the baseline VA and the live stand-in render from the one
+      because the baseline VA and the stand-in render from the one
       fragment, so the evidence anchors on that alias rather than on the dotted
       path — the alias is what a rename would have to touch. Same shape as
       `services.bluesky.image`.
@@ -1035,7 +1035,7 @@ keys:
       preflight's remedy; the compose template reads it through the
       per-instance `svc` alias.
     default: 5075
-  # The live stand-in is a SECOND INSTANCE of the virtual accelerator, not a
+  # The stand-in is a SECOND INSTANCE of the virtual accelerator, not a
   # service of its own. `_inject_va` writes `services.standin` beside
   # `services.virtual_accelerator` — same `path`, same template directory, same
   # image, its own Channel Access port — whenever a build profile sets
@@ -2048,7 +2048,7 @@ keys:
     rendered: false
     covered-by: control_system.connector
     note: >-
-      The live stand-in's own connector block. Never authored and never
+      The stand-in's own connector block. Never authored and never
       rendered by a template: the build derives it from
       `virtual_accelerator.standin` (see `services.standin.*` above,
       which carries the same `rendered: false` standing), and the factory reads
@@ -2312,7 +2312,7 @@ keys:
     rendered: false
     evidence: 'limits = block\[LIMITS_CHECKING_LEAF\]'
     note: >-
-      The live stand-in's own limits block. Never authored in a preset and
+      The stand-in's own limits block. Never authored in a preset and
       never rendered: the build derives the stand-in's connector block from
       `virtual_accelerator.standin` (see the parent entry above), and the
       resolver reads a `limits_checking` block inside it exactly as it reads
@@ -2414,12 +2414,31 @@ keys:
       A login file's own start: the target its sessions are switched to when
       the login's record opens and nobody has switched it yet. Reached by one
       ordinary switch request, so the switch's gates apply; a refused start
-      leaves the login on the default target. Refused in profile.yml, where
-      control_system.type is the deployment's start. The only target_switch
-      key a login file may set; the rest of the block is the deployment's.
+      leaves the login on the default target, unless the login's own targets
+      leave the default out, in which case it has no control target. Refused
+      in profile.yml, where control_system.type is the deployment's start. One
+      of the two target_switch keys a login file may set, with
+      control_system.target_switch.targets; the rest of the block is the
+      deployment's.
     default: derived
     default_note: >-
       unset means the login starts on the deployment default, control_system.type
+  control_system.target_switch.targets:
+    type: list
+    label: May be on
+    rendered: false
+    evidence: 'TARGETS_KEY = "control_system\.target_switch\.targets"'
+    note: >-
+      The control targets a login may be on at all, each a configured target.
+      The switch refuses any other, the chip offers only these, and while the
+      login's record sits outside them (its start refused or not yet answered)
+      the login has no control target: channel reads and writes are refused
+      with the start's reason and nothing falls back. A one-entry list that
+      leaves the default out is the login's start as well. Unset, the login
+      may be on every configured target. Refused in profile.yml.
+    default: derived
+    default_note: >-
+      unset means the login may be on every target the deployment configures
 
   # ── Archiver ────────────────────────────────────────────────────────
   archiver: {evidence: 'get_config_value\("archiver", \{\}\)', default: {}}
@@ -5891,7 +5910,7 @@ notes:
       A service key rendered off another bundled service's template is
       described by that service's rows: a second plan lane — `bluesky_va`,
       `bluesky_live`, `bluesky_standin` (bluesky_bridge_connection.SECOND_LANE_KEYS)
-      — by `services.bluesky.*`. The live stand-in, the virtual accelerator's
+      — by `services.bluesky.*`. The stand-in, the virtual accelerator's
       second instance, is the one exception: it keeps rows of its own,
       `services.standin.*`, because its port is what tells the instance
       apart. build_profile_load.service_family is the rule in code; the profile
@@ -6459,11 +6478,11 @@ page_sections:
           only_with: only when some hierarchy levels may be left out
           absent: no hierarchy level may be left out
         pyat-every-model-loadable:
-          only_with: only when the accelerator model helper can load every served model
-          absent: a served model's engine is one the accelerator model helper cannot load
+          only_with: only when the accelerator model helper can load every simulated model
+          absent: a simulated model's engine is one the accelerator model helper cannot load
         pyat-unloadable-models:
-          only_with: only when a served model's engine is one the accelerator model helper cannot load
-          absent: the accelerator model helper can load every served model
+          only_with: only when a simulated model's engine is one the accelerator model helper cannot load
+          absent: the accelerator model helper can load every simulated model
         pyat-one-ring-deck-beside-lines:
           only_with: only when one ring deck is served beside single-pass decks
           absent: not exactly one ring deck is served beside single-pass decks
@@ -6567,7 +6586,7 @@ page_sections:
           only_with: only when a single-pass model is served
           absent: this deployment serves no single-pass model
         pyat-no-line-decks:
-          only_with: only when every served model is a ring
+          only_with: only when every simulated model is a ring
           absent: this deployment serves a single-pass model
         pyaml-measure:
           only_with: only with the accelerator middle-layer view and Python execution
@@ -6725,7 +6744,7 @@ page_sections:
           helper-channel-finder-in-context-terminology-table: The word table's head
           helper-channel-finder-in-context-terminology-rows: The device classes, places and signal roles
           helper-channel-finder-guidelines: Guidelines and the answer
-          helper-pyat-specialist-models-decks: The served models
+          helper-pyat-specialist-models-decks: The simulated models
           helper-pyat-specialist-models-load: Loading a model
           helper-pyat-specialist-models-load-unloadable: Loading a model it can compute on
           helper-pyat-specialist-models-unloadable: Models it cannot load
@@ -7036,6 +7055,7 @@ setting_families:
       - control_system.limits_checking.*
       - control_system.write_tools
       - control_system.target_switch.start
+      - control_system.target_switch.targets
   approval:
     label: Approval
     meaning: >-

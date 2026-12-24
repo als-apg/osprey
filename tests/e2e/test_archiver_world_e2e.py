@@ -150,24 +150,24 @@ UNCOVERED_FRACTION = 0.05
 # A line-oriented regex silently finds nothing and reads as "the seed never ran".
 # Normalizing also folds the whole deploy onto one line, so the gap is non-greedy:
 # a greedy one runs on to the last ` in <N>s` of the deploy, not the seed's own.
-_SEED_REPORT_RE = re.compile(r"seeded ([\d,]+) documents x ([\d,]+) channels .*? in ([\d.]+)s")
-_SEED_PROGRESS_RE = re.compile(r"seeding archive: [\d,]+ documents written")
+_SEED_REPORT_RE = re.compile(r"wrote ([\d,]+) documents x ([\d,]+) channels .*? in ([\d.]+)s")
+_SEED_PROGRESS_RE = re.compile(r"generating history: [\d,]+ documents written")
 
 # Every step line the seed reports, announcement to report, with the lap the phase
 # reporter stamps on the end of each: the time since the step before it. Bounded
 # on both sides because normalized output is one long line, so nothing here may
 # run on into whatever the deploy said next.
 _SEED_STEP_RE = re.compile(
-    r"(?:seeding the archive base: [\d,]+ channels over \d+ days \([^()]*\)"
-    r"|seeding archive: [\d,]+ documents written across [\d,]+ channels"
-    r"|archive base: seeded [\d,]+ documents x [\d,]+ channels \([^()]*\) in [\d.]+s)"
+    r"(?:generating the archive history: [\d,]+ channels over \d+ days \([^()]*\)"
+    r"|generating history: [\d,]+ documents written across [\d,]+ channels"
+    r"|archive history: wrote [\d,]+ documents x [\d,]+ channels \([^()]*\) in [\d.]+s)"
     r"(?: \([^()]*\))?"
 )
 
 # One progress line with its lap, which the phase reporter prints as `21.1s`
 # under a minute and `1m05s` from there on.
 _SEED_LAP_RE = re.compile(
-    r"seeding archive: ([\d,]+) documents written across [\d,]+ channels"
+    r"generating history: ([\d,]+) documents written across [\d,]+ channels"
     r" \((?:(\d+)m)?([\d.]+)s\)"
 )
 

@@ -554,7 +554,7 @@ def test_the_machine_group_reads_connector_archiver_and_channels(
     # stand-in, which `standin: true` places at the layout's stand-in slot.
     assert control.split()[1:3] == ["virtual", "accelerator"]
     assert "EPICS :5064" in control
-    assert f"live stand-in :{default_port('va_standin')}" in control
+    assert f"stand-in :{default_port('va_standin')}" in control
     archiver = line_with(exemplar_lines, "archiver")
     assert "mongodb · 30 d retention" in archiver
     channels = line_with(exemplar_lines, "channels")

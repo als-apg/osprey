@@ -165,7 +165,13 @@ TEST_MIRRORS: tuple[tuple[str, str], ...] = (
 )
 
 #: The test directories of the ``rest-a`` shard.
-_REST_A = ("tests/facility", "tests/deployment")
+_REST_A = (
+    "tests/facility",
+    "tests/deployment",
+    "tests/scripts",
+    "tests/apps",
+    "tests/build_pipeline",
+)
 
 #: The test directories of the ``rest-c`` shard. None of them uses a session
 #: container another shard uses (agent_record's ClickHouse is its own; the
@@ -174,7 +180,6 @@ _REST_A = ("tests/facility", "tests/deployment")
 _REST_C = (
     "tests/interfaces",
     "tests/mcp_server",
-    "tests/scripts",
     "tests/hooks",
     "tests/agent_record",
     "tests/infrastructure",
@@ -622,19 +627,22 @@ _MACOS_RUNS = (
     "tests/test_e2e_chart_value_reading_build.py",
 )
 
-#: The sweep's roots. An explicit path replaces testpaths, so each package's own
-#: suite runs only where it is named; the ``rest-b`` shard takes what the other
-#: shards leave of them. The engine packages' tests that need their engine skip
+#: The packages' own suites. They use no container, so the ``cli-b`` shard, the
+#: lightest, runs them. The engine packages' tests that need their engine skip
 #: here, naming why: PyORBIT3's run in the package's test image (the
 #: ``osprey-pyorbit`` job), dt4acc-lib's in the ``osprey-dt4acc`` job.
-_SWEEP_ROOTS = (
-    "tests/",
+_PACKAGE_ROOTS = (
     "packages/osprey-connectors/tests",
     "packages/osprey-facility/tests",
     "packages/osprey-panels/tests",
     "packages/osprey-pyorbit/tests",
     "packages/osprey-dt4acc/tests",
 )
+
+#: The sweep's roots. An explicit path replaces testpaths, so each package's own
+#: suite runs only where it is named; the ``rest-b`` shard takes what the other
+#: shards leave of ``tests/``.
+_SWEEP_ROOTS = ("tests/", *_PACKAGE_ROOTS)
 
 UNIT_SELECTION = UnitSelection(
     roots=_SWEEP_ROOTS,
@@ -661,9 +669,12 @@ UNIT_SELECTION = UnitSelection(
     quick_marker="not pty and not wallclock and not wheel_build and not canopy and not slow",
     shards={
         "cli-a": (("tests/cli",), (f"tests/cli/test_[!{_CLI_A_LETTERS}]*",)),
-        "cli-b": (("tests/cli",), ("tests/cli/templates", f"tests/cli/test_[{_CLI_A_LETTERS}]*")),
+        "cli-b": (
+            ("tests/cli", *_PACKAGE_ROOTS),
+            ("tests/cli/templates", f"tests/cli/test_[{_CLI_A_LETTERS}]*"),
+        ),
         "rest-a": (_REST_A, ()),
-        "rest-b": (_SWEEP_ROOTS, ("tests/cli", *_REST_A, *_REST_C)),
+        "rest-b": (("tests/",), ("tests/cli", *_REST_A, *_REST_C)),
         "rest-c": (_REST_C, ()),
     },
     subsets={"macos": _MACOS_RUNS},

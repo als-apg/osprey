@@ -8,7 +8,7 @@ is a channel of the view, or a status or server health address the simulator ser
 beside the channels. The server of a row is ``sim-<model>``, the served physics
 model that owns the address, else ``sim-texture``, as the composite routes it.
 
-Its servers are those: every served physics model's and the texture's, each
+Its servers are those: every simulated model's and the texture's, each
 listed even when it serves no channel. The listing reads the view alone, so a server a
 scenario stops is still listed: the directory says what exists, not what answers.
 

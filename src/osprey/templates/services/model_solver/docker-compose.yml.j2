@@ -5,7 +5,7 @@
 
       PYTHONPATH=src ./.venv/bin/python tests/templates/test_render_defaults_golden.py
 -#}
-{#- The model solver: a served model's response, solved on the engine image
+{#- The model solver: a simulated model's response, solved on the engine image
     (`python -m osprey.services.model_solver`, `POST /v1/response-matrix`).
     Rendered only when the build injected it, which it does exactly when the
     deployment declares engine packages (`simulation/engines.yaml`) and deploys

@@ -267,7 +267,8 @@ def _session_machine(
     else:
         record, status = control_context.read_record_status(path=record_path)
     if record is not None:
-        return record.target
+        # A record on no target names no machine: the write is refused as unresolved.
+        return UNRESOLVED if record.target is None else record.target
     if stamped is None:
         stamped = posture_store.stamped_agent_data_root() is not None
     if status != "missing" or not stamped:

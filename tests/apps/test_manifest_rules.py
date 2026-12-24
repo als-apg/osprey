@@ -292,12 +292,12 @@ def test_fixed_names_cover_servers_panels_and_services() -> None:
 
 def test_an_app_named_like_a_framework_server_is_refused_without_enabling_it() -> None:
     reserved = Reserved(frozenset(), frozenset(), frozenset(), fixed_names())
-    phoebus = _manifest(
-        with_contract({"name": "phoebus", "containers": {"phoebus": {"runtime": "osprey"}}})
+    bluesky = _manifest(
+        with_contract({"name": "bluesky", "containers": {"bluesky": {"runtime": "osprey"}}})
     )
-    err = _refused([phoebus], reserved=reserved)
+    err = _refused([bluesky], reserved=reserved)
     assert _rules(err) == ["reserved_name"]
-    assert err.app == "phoebus" and err.field == "name"
+    assert err.app == "bluesky" and err.field == "name"
 
 
 def test_a_tool_server_name_is_unique_against_mcp_servers() -> None:

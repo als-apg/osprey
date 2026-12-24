@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from osprey.simulation.engines.pyat_faults import MONITOR_SCOPE, error_variables
+from osprey.simulation.engines.pyat_errors import MONITOR_SCOPE, error_variables
 
 SUPPLY = {
     "inputs": [{"address": "Q:SP"}],

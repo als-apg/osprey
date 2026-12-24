@@ -1,5 +1,5 @@
 # The archive job does the work that takes the deployment's model: the plots
-# of a scenario's session history, the base seed of the archiver store that
+# of a scenario's session history, the generated history of the archiver store that
 # `osprey up` stages, and the event windows `osprey sim apply` rewrites (see
 # the osprey.simulation.archive_job module). Every value it writes is read
 # from the model the virtual accelerator serves, and a model's engine is
@@ -8,7 +8,7 @@
 #
 # It depends on that image and on the render, and on nothing else of the
 # deployment: this file is rendered wherever there is work for the job — a
-# store to seed, or a session history that declares a plot — whether or not
+# store to fill, or a session history that declares a plot — whether or not
 # the deployment runs a virtual accelerator container.
 #
 # This file is NOT one of the compose files a start is given, and that is how

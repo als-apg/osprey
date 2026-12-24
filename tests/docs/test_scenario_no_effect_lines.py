@@ -24,7 +24,7 @@ _PAGE = (
     / "scenario-files.rst"
 )
 
-#: The scenario the page's examples describe: one error and two faults on LTB.
+#: The scenario the page's examples describe: one error on LTB.
 _LINE_GONE = {
     "errors": {
         "LTB": {
@@ -32,10 +32,6 @@ _LINE_GONE = {
             "stated": ["devices.LTB/Q1"],
             "inactive": INACTIVE_NOT_SIMULATED,
         }
-    },
-    "inactive_channel_faults": {
-        address: {"fault": "unreachable", "inactive": INACTIVE_NOT_SIMULATED, "model": "LTB"}
-        for address in ("LTB:Q1:SP", "LTB:Q2:SP")
     },
 }
 

@@ -1684,9 +1684,9 @@ FRAMEWORK_AGENTS: dict[str, AgentDefinition] = {
     ),
     "pyat-specialist": AgentDefinition(
         name="pyat-specialist",
-        # Loads each served model's deck; a render serving none has no agent.
+        # Loads each simulated model's deck; a render serving none has no agent.
         condition="served_decks",
-        condition_need="a served model with a deck",
+        condition_need="a simulated model with a deck",
         server_dependency="python",
         description=(
             "Delegate to this agent when the user needs lattice/optics quantities "

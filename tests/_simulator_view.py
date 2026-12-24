@@ -163,7 +163,7 @@ def write_texture_view(
             ``noise``, ``drift`` and ``clamp``.
         scenarios: Scenario name -> its blocks, as :func:`write_scenarios_view`
             takes them.
-        models: Served physics models, each a ``variables.json`` model record
+        models: Simulated models, each a ``variables.json`` model record
             (``name``, ``engine``, ``settings``, ``deck`` and ``wiring``, every
             wiring record carrying its ``engine_role``, ``plane`` and ``refresh``);
             each is listed as served with its status and IOC health addresses.

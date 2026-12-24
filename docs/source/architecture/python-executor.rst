@@ -46,7 +46,7 @@ without one registers none of them (see :doc:`/how-to/pyaml/index`):
   run and stores it as a correction record.
 - ``pyaml_apply`` writes a stored correction as one batch under the control
   target's run lock.
-- ``model_response_matrix`` solves a served model's orbit response on its deck
+- ``model_response_matrix`` solves a simulated model's orbit response on its deck
   in a sandbox child.
 
 The ``execute``, ``execute_file``, ``pyaml_measure``, ``pyaml_correct``,

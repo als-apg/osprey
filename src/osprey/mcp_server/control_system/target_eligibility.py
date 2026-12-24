@@ -292,7 +292,7 @@ def _resolved_writes(config: Any, target: str, writes_enabled: bool | None) -> b
 
 
 def endpoint_is_standin(config: Any, endpoint: Endpoint | None) -> bool:
-    """Whether a derived *endpoint* is this deployment's own live stand-in.
+    """Whether a derived *endpoint* is this deployment's own stand-in.
 
     The step between :func:`derive_endpoints` — which says where a session would
     land — and :func:`~osprey_connectors.standin.standin_active`, which says
@@ -431,6 +431,9 @@ def evaluate_eligibility(
     Checks run in order and the first failure is the reported reason, so the
     answer names the nearest thing to fix rather than the whole list:
 
+    0. the target is one the login's own ``control_system.target_switch.targets``
+       lists, when its login file names any
+       (``not_login_target``); no direction is exempt;
     1. the target resolves to a connector type at all;
     2. ``control_system.connector.<type>`` exists, and carries no env-var
        placeholder its resolution left unsubstituted
@@ -505,6 +508,24 @@ def evaluate_eligibility(
     Returns:
         The verdict, its machine-readable reason, and a sentence naming the fix.
     """
+    # (0) The login's own targets come before everything the config says about
+    # the machine, and before the return exemption: a login that may be on
+    # ``live`` only has no home on the stand-in to come back to.
+    from osprey.mcp_server.control_system.login_start import (
+        REASON_NOT_LOGIN_TARGET,
+        TARGETS_KEY,
+        login_targets,
+    )
+
+    own = login_targets(config)
+    if own is not None and target not in own:
+        words = ", ".join(f"`{name}`" for name in own) or "no target"
+        return Eligibility(
+            False,
+            REASON_NOT_LOGIN_TARGET,
+            f"This login may be on {words} only ({TARGETS_KEY}); `{target}` is not one of them.",
+        )
+
     try:
         derivation = derive_endpoints(
             config,
@@ -669,7 +690,7 @@ def evaluate_eligibility(
     )
 
 
-def switch_direction(target: str, control_target: str, default_target: str) -> str:
+def switch_direction(target: str, control_target: str | None, default_target: str) -> str:
     """Which way a switch to *target* runs, from where the deployment is standing.
 
     A switch is a *return* only when the target is this deployment's own baseline
@@ -685,7 +706,7 @@ def switch_direction(target: str, control_target: str, default_target: str) -> s
 def target_availability(
     config: Any,
     target: str,
-    control_target: str,
+    control_target: str | None,
     default_target: str,
     *,
     writes_enabled: bool | None = None,
@@ -737,7 +758,11 @@ def target_availability(
         config_path=config_path,
     )
 
-    if target == control_target:
+    # A target the login may not be on is refused as such even when it is the
+    # active one: "already active" would read as the login being on it.
+    from osprey.mcp_server.control_system.login_start import REASON_NOT_LOGIN_TARGET
+
+    if target == control_target and verdict.reason != REASON_NOT_LOGIN_TARGET:
         return TargetAvailability(
             target=target,
             eligible=verdict.eligible,
@@ -1171,7 +1196,7 @@ def evaluate_switch(
     config: Any,
     wanted: str,
     *,
-    current_target: str,
+    current_target: str | None,
     baseline: str,
     in_flight: Sequence[Any] = (),
     reports: Sequence[Any] = (),
@@ -1215,7 +1240,7 @@ def evaluate_switch(
     Args:
         config: The full rendered config mapping.
         wanted: The target the deployment is being asked to move to.
-        current_target: The target it is on right now.
+        current_target: The target it is on right now, or ``None`` on none.
         baseline: The target this deployment's own config selects.
         in_flight: The live in-flight markers, oldest first. Entries that are
             not mappings are residue and are ignored.

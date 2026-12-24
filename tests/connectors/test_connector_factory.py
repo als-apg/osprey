@@ -255,7 +255,7 @@ class TestBuiltinArchiverRegistration:
 
 
 class TestStandinRegistration:
-    """The live stand-in is a control target of its own, not a mode of ``epics``.
+    """The stand-in is a control target of its own, not a mode of ``epics``.
 
     It is served by ``EPICSConnector`` — a stand-in is a soft IOC, so Channel
     Access is what reaches it — but it registers under its own key. That key is

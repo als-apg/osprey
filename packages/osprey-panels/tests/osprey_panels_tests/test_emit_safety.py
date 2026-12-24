@@ -11,7 +11,14 @@ import pytest
 
 from osprey_panels import emit, targets
 from osprey_panels.emit import Draw, EmitError, check, screen_ids, write
-from osprey_panels_tests.test_emit import _drop, _files, _graph, _kinds, _walk
+from osprey_panels_tests.test_emit import (  # noqa: F401
+    _drop,
+    _files,
+    _graph,
+    _kinds,
+    _walk,
+    equal_screens_validate_once,
+)
 
 
 def _smaller(tmp_path: Path, panel_tables: Path):

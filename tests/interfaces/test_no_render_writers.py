@@ -50,7 +50,7 @@ from fastapi.testclient import TestClient
 from osprey import repo_layout
 from osprey.interfaces.common_middleware import FORM_UPLOAD_HEADER
 from osprey.settings_changes.store import CHANGES_DIR, DECISIONS_DIR
-from tests._builds import build_demo
+from tests._builds import BuiltProject, copy_build
 
 pytestmark = [
     pytest.mark.slow,
@@ -220,10 +220,10 @@ class AdminRender:
 
 
 @pytest.fixture(scope="module")
-def admin_render(tmp_path_factory: pytest.TempPathFactory) -> AdminRender:
-    """A demo build of its own, so a route that does write cannot touch the
+def admin_render(built_demo: BuiltProject, tmp_path_factory: pytest.TempPathFactory) -> AdminRender:
+    """A copy of the demo build, so a route that does write cannot touch the
     session's shared build every other module reads."""
-    built = build_demo(tmp_path_factory.mktemp("no-render-writers"))
+    built = BuiltProject(copy_build(built_demo.repo, tmp_path_factory.mktemp("no-render-writers")))
     render = built.build_dir / f"{built.repo.name}-{ADMIN_TIER}"
     assert (render / "config.yml").is_file(), sorted(p.name for p in built.build_dir.iterdir())
     return AdminRender(repo=built.repo, render=render)

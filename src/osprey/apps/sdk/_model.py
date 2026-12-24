@@ -1,4 +1,4 @@
-"""A served model's response to its correctors, solved on the model alone.
+"""A simulated model's response to its correctors, solved on the model alone.
 
 Every view, engine and lattice import happens inside a function body, so
 importing the SDK loads none of them.
@@ -68,7 +68,7 @@ def model_response_matrix(
     *,
     kind: str = "orbit",
 ) -> ResponseMatrix:
-    """Solve a served model's response to its correctors, on the model alone.
+    """Solve a simulated model's response to its correctors, on the model alone.
 
     Stable: part of the application SDK's public surface.
 

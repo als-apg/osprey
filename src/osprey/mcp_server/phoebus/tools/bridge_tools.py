@@ -108,6 +108,7 @@ from osprey.mcp_server.control_system.target_banner import (
     baseline_pinned_line,
     baseline_refusal,
     prepend_line,
+    refuse_off_the_default,
 )
 from osprey.mcp_server.errors import make_error
 from osprey.mcp_server.http import (
@@ -732,6 +733,9 @@ async def phoebus_open_panel(
         plus ``"macros": {...}``, the macros the bridge reports it applied,
         when any were sent.
     """
+    # A login with no control target, or one that may not use the default
+    # target, is shown no screens of the default target.
+    refuse_off_the_default(subject=PHOEBUS_SUBJECT)
     resource = _resolve_panel_resource(name)  # raises ToolError on unknown name
     sent_macros = _validated_macros(macros)  # raises ToolError on a malformed mapping
     _check_macros_declared(name, sent_macros)  # raises ToolError on an undeclared macro
@@ -928,6 +932,9 @@ async def phoebus_perceive(display: str = "active") -> str:
         informational line naming both targets precedes that JSON (see the
         module docstring).
     """
+    # A login with no control target, or one that may not use the default
+    # target, is shown no screens of the default target.
+    refuse_off_the_default(subject=PHOEBUS_SUBJECT)
     _check_explicit_display(display)  # raises phoebus_handle_required if enforced
     path = f"/perceive?display={urllib.parse.quote(display)}"
     try:
@@ -972,6 +979,9 @@ async def phoebus_perceive_region(
         informational line naming both targets precedes that JSON (see the
         module docstring).
     """
+    # A login with no control target, or one that may not use the default
+    # target, is shown no screens of the default target.
+    refuse_off_the_default(subject=PHOEBUS_SUBJECT)
     if w <= 0 or h <= 0:
         return make_error("validation_error", f"w and h must be > 0 (got w={w}, h={h}).")
     _check_explicit_display(display)  # raises phoebus_handle_required if enforced
@@ -1018,6 +1028,9 @@ async def phoebus_snapshot(
         deployment baseline, one informational line naming both targets precedes
         that JSON (see the module docstring).
     """
+    # A login with no control target, or one that may not use the default
+    # target, is shown no screens of the default target.
+    refuse_off_the_default(subject=PHOEBUS_SUBJECT)
     if not (0 < dpi <= 8):
         return make_error("validation_error", f"dpi must be in (0, 8] (got {dpi}).")
     _check_explicit_display(display)  # raises phoebus_handle_required if enforced
@@ -1152,6 +1165,7 @@ async def phoebus_drive(
     # operator learns them rather than first being sent to fix a typo'd verb,
     # and a deployment that offers no drive says so before anything else.
     _check_drive_offered()
+    refuse_off_the_default(subject=PHOEBUS_SUBJECT)
     refusal = baseline_refusal(PHOEBUS_SUBJECT, "Driving a Phoebus widget")
     if refusal is not None:
         return make_error(BASELINE_REFUSAL_ERROR_TYPE, refusal[0], refusal[1])

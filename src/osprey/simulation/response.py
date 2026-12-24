@@ -1,4 +1,4 @@
-"""A served model's response, solved in the process that imports this module.
+"""A simulated model's response, solved in the process that imports this module.
 
 The ``model_response_matrix`` tool runs :func:`solve_and_print` in a sandbox
 child, so the engine's solve can be stopped at the executor's timeout without

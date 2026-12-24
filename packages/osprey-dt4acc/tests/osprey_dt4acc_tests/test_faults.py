@@ -18,7 +18,7 @@ import numpy as np
 import pytest
 
 from osprey_connectors.simulation.engines import record_addresses
-from osprey_dt4acc import engine, faults
+from osprey_dt4acc import engine, errors
 from osprey_dt4acc.deck import load_deck
 from osprey_dt4acc.model import Dt4accModel, RequestRefused
 from osprey_dt4acc_tests._harness.ring import (
@@ -123,7 +123,7 @@ def test_error_variables_declares_dx_and_dy_only_for_a_main_strength_setpoint() 
         assert slot.field == name.split("/")[1]
         assert slot.scope == "element"
         assert slot.options is None
-        assert slot.value_range == (-faults.MAX_OFFSET_M, faults.MAX_OFFSET_M)
+        assert slot.value_range == (-errors.MAX_OFFSET_M, errors.MAX_OFFSET_M)
 
 
 def test_error_variables_returns_frozen_records() -> None:
@@ -156,9 +156,9 @@ def test_error_variables_leaves_a_record_the_vocabulary_refuses_to_describe() ->
 
 
 def test_the_engine_exports_the_package_s_error_variables() -> None:
-    assert engine.error_variables is faults.error_variables
+    assert engine.error_variables is errors.error_variables
     assert "error_variables" in engine.__all__
-    assert engine.ErrorSlot is faults.ErrorSlot
+    assert engine.ErrorSlot is errors.ErrorSlot
     assert "ErrorSlot" in engine.__all__
 
 
@@ -177,7 +177,7 @@ OUT_OF_RANGE = "write a value inside"
         pytest.param("QF_01/roll", SHIFT, NO_SLOT, id="no-such-field"),
         pytest.param("QD_01/dx", SHIFT, NO_SLOT, id="a-readback-only-quadrupole"),
         pytest.param("nowhere", SHIFT, NO_SLOT, id="no-element"),
-        pytest.param("QF_01/dx", 2 * faults.MAX_OFFSET_M, OUT_OF_RANGE, id="over-its-range"),
+        pytest.param("QF_01/dx", 2 * errors.MAX_OFFSET_M, OUT_OF_RANGE, id="over-its-range"),
         pytest.param("QF_01/dx", -math.inf, OUT_OF_RANGE, id="minus-infinity"),
         pytest.param("QF_01/dx", math.nan, OUT_OF_RANGE, id="nan"),
     ],
@@ -200,7 +200,7 @@ def test_build_refuses_an_active_value_that_is_not_a_number(
     assert key in str(refusal.value) and repr(value) in str(refusal.value)
 
 
-def test_build_refuses_a_fault_on_an_element_whose_deck_shifts_are_not_opposite(
+def test_build_refuses_an_error_on_an_element_whose_deck_shifts_are_not_opposite(
     tmp_path: Path,
 ) -> None:
     deck = saved(
@@ -218,7 +218,7 @@ def test_build_refuses_a_fault_on_an_element_whose_deck_shifts_are_not_opposite(
 
 
 @needs_lib
-def test_a_build_without_a_seed_serves_the_unfaulted_orbit(deck: Path) -> None:
+def test_a_build_without_a_seed_serves_the_error_free_orbit(deck: Path) -> None:
     model = engine.build(MODEL, wiring(), deck, None, active={})
 
     assert_same_orbit(served_orbit(model), plain_orbit(deck))
@@ -285,7 +285,7 @@ def test_a_seeded_build_never_touches_the_cached_deck(deck: Path) -> None:
 
 
 @needs_lib
-def test_an_element_with_shifts_that_are_not_opposite_builds_when_no_fault_names_it(
+def test_an_element_with_shifts_that_are_not_opposite_builds_when_no_error_names_it(
     tmp_path: Path,
 ) -> None:
     deck = saved(

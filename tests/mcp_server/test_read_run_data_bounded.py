@@ -6,7 +6,7 @@ by focusing specifically on the bounded-read shape the bridge's
 `max_rows` caps, `row_count` as the true total, `truncated` flipping
 correctly, `offset`/`tail` pagination, the minimal empty-stream shape, and
 `partial: true` mid-run. The HTTP boundary (`_http_get_json`) is patched here
-(phoebus pattern) — this file exercises the tool's own param-passing and
+— this file exercises the tool's own param-passing and
 response-surfacing, not the network; the real end-to-end route is covered by
 the non-patched integration test in `test_read_bounded.py`.
 """

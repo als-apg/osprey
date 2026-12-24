@@ -28,6 +28,7 @@ from osprey.deployment.dispatch_worker_env import (
     ensure_dispatch_worker_env,
 )
 from osprey_connectors.dotenv import parse_dotenv_file
+from tests._builds import copy_build
 
 _WORKER_TEMPLATE = "services/dispatch_worker/docker-compose.yml.j2"
 
@@ -382,57 +383,58 @@ _CHAIN = (
 
 
 @pytest.fixture(scope="module")
-def built_demo(tmp_path_factory: pytest.TempPathFactory):
-    from tests._builds import init_project, run_build
+def registry_build(tmp_path_factory: pytest.TempPathFactory):
+    """The exemplar deployment, pulling its images from a registry, built over ``_CHAIN``."""
+    from tests.cli._lifecycle_build import invoke_build
+    from tests.fixtures.lifecycle_repo import build_exemplar_repo, preserved_environ
 
-    repo = init_project(tmp_path_factory.mktemp("dispatch-env"), "demo", "demo")
-    with (repo / ".env").open("a", encoding="utf-8") as fh:
-        fh.write(_CHAIN)
-    result = run_build(repo)
+    with preserved_environ():
+        repo = build_exemplar_repo(tmp_path_factory.mktemp("dispatch-env") / "deployment")
+        profile = repo / "profile.yml"
+        text = profile.read_text(encoding="utf-8")
+        assert text.count("    image_source: local\n") == 1
+        assert text.count("  modules.web_terminals:\n") == 1
+        profile.write_text(
+            text.replace("    image_source: local\n", "    image_source: registry\n").replace(
+                "  modules.web_terminals:\n",
+                "  registry.url: registry.example/osprey\n  modules.web_terminals:\n",
+            ),
+            encoding="utf-8",
+        )
+        (repo / ".env").write_text(_CHAIN, encoding="utf-8")
+        result = invoke_build(repo)
     assert result.exit_code == 0, result.output
     yield repo
     shutil.rmtree(repo, ignore_errors=True)
 
 
 class TestOverARealBuild:
-    def test_the_build_writes_the_file_at_mode_0600(self, built_demo: Path):
-        path = built_demo / DISPATCH_WORKER_ENV_FILENAME
+    def test_a_build_with_local_images_writes_the_file(self, built_demo: Any):
+        config = yaml.safe_load((built_demo.build_dir / "config.yml").read_text(encoding="utf-8"))
+        assert config["modules"]["web_terminals"]["image_source"] == "local"
+        path = built_demo.repo / DISPATCH_WORKER_ENV_FILENAME
         assert stat.S_IMODE(path.stat().st_mode) == 0o600
-        held = _file(built_demo)
+
+    def test_the_build_writes_the_allow_list_at_mode_0600(self, registry_build: Path):
+        path = registry_build / DISPATCH_WORKER_ENV_FILENAME
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
+        held = _file(registry_build)
         assert held["ANTHROPIC_API_KEY"] == "sk-demo-1"
         assert held["EPICS_CA_ADDR_LIST"] == "10.0.0.255"
         text = path.read_text(encoding="utf-8")
         assert "CHANGE_PROPOSALS_" not in text and "PANEL_BUILDER_" not in text
         assert "HTTP_PROXY" not in text
 
+    def test_a_registry_mode_deploy_host_sequence_passes_ups_check(
+        self, registry_build: Path, tmp_path: Path
+    ):
+        """build, ``osprey users env``, then the start path's check, on a registry deployment."""
+        from click.testing import CliRunner
 
-def test_a_registry_mode_deploy_host_sequence_passes_ups_check(
-    tmp_path_factory: pytest.TempPathFactory,
-):
-    """build, ``osprey users env``, then the start path's check, on a registry deployment."""
-    from click.testing import CliRunner
+        from osprey.cli.main import cli
+        from osprey.deployment.container_lifecycle import _ensure_dispatch_worker_env
 
-    from osprey.cli.main import cli
-    from osprey.deployment.container_lifecycle import _ensure_dispatch_worker_env
-    from tests._builds import init_project, run_build
-
-    repo = init_project(tmp_path_factory.mktemp("dispatch-env-registry"), "demo", "demo")
-    try:
-        profile = repo / "profile.yml"
-        text = profile.read_text(encoding="utf-8")
-        assert "    image_source: local\n" in text
-        profile.write_text(
-            text.replace("    image_source: local\n", "    image_source: registry\n").replace(
-                "  modules.web_terminals:\n",
-                "  registry.url: registry.example/osprey\n  modules.web_terminals:\n",
-                1,
-            ),
-            encoding="utf-8",
-        )
-        with (repo / ".env").open("a", encoding="utf-8") as fh:
-            fh.write("ANTHROPIC_API_KEY=sk-registry\n")
-        result = run_build(repo)
-        assert result.exit_code == 0, result.output
+        repo = copy_build(registry_build, tmp_path)
         users = CliRunner().invoke(
             cli, ["users", "env", "--repo", str(repo), "--output", str(repo / ".env.users")]
         )
@@ -440,6 +442,4 @@ def test_a_registry_mode_deploy_host_sequence_passes_ups_check(
         config = yaml.safe_load((repo / "build" / "config.yml").read_text(encoding="utf-8"))
         assert config["modules"]["web_terminals"]["image_source"] == "registry"
         _ensure_dispatch_worker_env(config, repo)
-        assert _file(repo)["ANTHROPIC_API_KEY"] == "sk-registry"
-    finally:
-        shutil.rmtree(repo, ignore_errors=True)
+        assert _file(repo)["ANTHROPIC_API_KEY"] == "sk-demo-1"

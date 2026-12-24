@@ -1,4 +1,4 @@
-"""What a whole ``osprey build`` renders for the live stand-in, and without it.
+"""What a whole ``osprey build`` renders for the stand-in, and without it.
 
 Every unit behind the stand-in has its own module — the derived overrides
 (``test_standin_overrides.py``), the service injection
@@ -41,6 +41,7 @@ from __future__ import annotations
 import asyncio
 import difflib
 import logging
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -94,7 +95,7 @@ SHIPPED_EPICS_BLOCK = {"timeout_s": 5.0}
 #: acknowledgment it derived for the operator. Nothing derives one now — the
 #: stand-in is not ``live``, so ``live`` has nothing to acknowledge that the
 #: operator did not say themselves.
-ACK_NOTE_OPENING = "# Written by `osprey build` for the live stand-in: the `epics` gateways"
+ACK_NOTE_OPENING = "# Written by `osprey build` for the stand-in: the `epics` gateways"
 
 #: The commented example the profile ships for the acknowledgment, and the two
 #: commented gateway-port examples beside it. They are the instructions for
@@ -158,6 +159,15 @@ def _drop_profile_blocks(repo: Path, names: tuple[str, ...]) -> None:
     _ruamel.dump(profile, profile_path)
 
 
+def _drop_config_entries(repo: Path, keys: tuple[str, ...]) -> None:
+    """Remove dotted entries the repo profile's own ``config:`` block spells."""
+    profile_path = repo / "profile.yml"
+    profile = _ruamel.load(profile_path)
+    for key in keys:
+        del profile["config"][key]
+    _ruamel.dump(profile, profile_path)
+
+
 def _build(repo: Path) -> Path:
     result = invoke_build_in(repo)
     assert result.exit_code == 0, (
@@ -172,6 +182,7 @@ def _exemplar(
     standin: int | None,
     config: dict[str, Any] | None = None,
     drop_blocks: tuple[str, ...] = (),
+    drop_config: tuple[str, ...] = (),
 ) -> Path:
     """A seeded exemplar repo with the stand-in key set (or removed) as asked.
 
@@ -185,6 +196,8 @@ def _exemplar(
     _set_standin(repo, standin)
     if drop_blocks:
         _drop_profile_blocks(repo, drop_blocks)
+    if drop_config:
+        _drop_config_entries(repo, drop_config)
     entries = dict(config or {})
     if standin is None:
         entries.setdefault(BASELINE_TYPE_KEY, VIRTUAL_ACCELERATOR)
@@ -195,7 +208,7 @@ def _exemplar(
 
 @pytest.fixture(scope="module")
 def standin_build(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """``build/`` of an exemplar deployment that stands a live stand-in up."""
+    """``build/`` of an exemplar deployment that stands a stand-in up."""
     repo = _exemplar(tmp_path_factory.mktemp("standin"), standin=STANDIN_PORT)
     return _build(repo)
 
@@ -314,6 +327,15 @@ class TestTheRenderedConfigDescribesTheStandIn:
             == connectors["virtual_accelerator"]["probe_channel"]
         )
 
+    def test_standin_render_leaves_the_sandbox_gateways_portless(self, standin_build) -> None:
+        """The VA's own rows are default-filled from its service port, so no port."""
+        connectors = _config(standin_build)["control_system"]["connector"]
+        va_gateways = connectors["virtual_accelerator"]["gateways"]
+
+        assert va_gateways
+        for row in va_gateways.values():
+            assert "port" not in row, va_gateways
+
     def test_standin_render_leaves_the_live_targets_own_block_alone(self, standin_build) -> None:
         """``live`` is the facility's machine on a stand-in deployment too.
 
@@ -331,9 +353,10 @@ class TestTheRenderedConfigDescribesTheStandIn:
         """The limits mode is stated by the profile, not derived.
 
         The exemplar preset authors the limits pair itself, and that is where
-        the rendered values come from — ``test_standin_overrides.py`` makes
-        the other half of the claim, that a profile which drops the pair gets
-        the template's value back rather than a derived one.
+        the rendered values come from —
+        ``test_standin_render_builds_with_an_unstated_limits_posture`` makes
+        the other half of the claim, that nothing puts back a pair the profile
+        drops.
 
         What is pinned here is the rendered *line*: nothing rewrites the
         comment beside the key, so the shipped comment has to explain the key
@@ -397,8 +420,56 @@ class TestTheRenderedConfigDescribesTheStandIn:
 # ── SC-2: what a stand-in costs an epics deployment ──────────────────────────
 
 
+@pytest.fixture(scope="module")
+def epics_builds(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
+    """``build/`` of one ``type: epics`` deployment, with a stand-in and without.
+
+    ``va_archiver:`` comes off both profiles because the exemplar ships one and
+    the archiver pairing refuses a simulated store on an ``epics`` baseline.
+    So is ``apps:``: an application on the bridge is refused where no name
+    server can be derived for the machine, and a facility names its own address
+    for it. Neither profile states a limits posture. All three are alike on
+    BOTH sides, which keeps the two profiles identical apart from the one key.
+    """
+    builds = []
+    for side, standin in (("with", STANDIN_PORT), ("without", None)):
+        repo = _exemplar(
+            tmp_path_factory.mktemp(f"epics-{side}"),
+            standin=standin,
+            config={BASELINE_TYPE_KEY: "epics"},
+            drop_blocks=("va_archiver", "apps"),
+            drop_config=(
+                "control_system.limits_checking.enabled",
+                "control_system.limits_checking.mode",
+            ),
+        )
+        builds.append(_build(repo))
+    return builds[0], builds[1]
+
+
+def test_standin_render_builds_with_an_unstated_limits_posture(
+    epics_builds: tuple[Path, Path],
+) -> None:
+    """Take the pair out of the profile and nothing puts it back — nor is it required.
+
+    Limits checking is opt-in per target, and the connector's per-write
+    check is the enforcement point: a target whose posture is unstated
+    builds no validator and opens no channel-limits database. So the stand-
+    in's armed target builds fine with the pair absent — how strictly a
+    deployment runs is a fact about the deployment, and a build neither
+    invents it nor demands it.
+    """
+    with_standin, _without = epics_builds
+
+    control_system = _config(with_standin)["control_system"]
+    assert "standin" in control_system["connector"]
+    assert "limits_checking" not in control_system, (
+        "an unstated posture must not be filled in by the build"
+    )
+
+
 def test_standin_render_adds_only_the_standin_block_to_an_epics_deployment(
-    tmp_path: Path,
+    epics_builds: tuple[Path, Path],
 ) -> None:
     """A facility pointed at its own machine can stand a rehearsal up beside it.
 
@@ -411,30 +482,9 @@ def test_standin_render_adds_only_the_standin_block_to_an_epics_deployment(
     Stated in both directions on purpose. The parsed comparison says no VALUE
     moved; the text diff says no LINE was taken away, which is the half that
     catches a build consuming a comment the facility was meant to keep reading.
-
-    ``va_archiver:`` comes off both profiles because the exemplar ships one and
-    the archiver pairing refuses a simulated store on an ``epics`` baseline.
-    What this test is about is the ``epics`` block, so the archive is taken
-    out of the picture on BOTH sides — keeping the two profiles identical apart
-    from the one key under test. So is ``apps:``: an application on the bridge
-    is refused where no name server can be derived for the machine, and a
-    facility names its own address for it.
     """
-    epics_baseline = {"control_system.type": "epics"}
-    standin_repo = _exemplar(
-        tmp_path / "with",
-        standin=STANDIN_PORT,
-        config=epics_baseline,
-        drop_blocks=("va_archiver", "apps"),
-    )
-    plain_repo = _exemplar(
-        tmp_path / "without",
-        standin=None,
-        config=epics_baseline,
-        drop_blocks=("va_archiver", "apps"),
-    )
-    with_standin = _build(standin_repo)
-    without = _build(plain_repo)
+    with_standin, without = epics_builds
+    standin_repo, plain_repo = with_standin.parent, without.parent
 
     rendered = _config(with_standin)
     baseline = _config(without)
@@ -612,6 +662,7 @@ class TestABuildWithoutTheKeyIsUntouched:
         """The shipped block, untouched — no gateways invented, no probe channel copied in."""
         control_system = _config(plain_build)["control_system"]
 
+        assert control_system["type"] == VIRTUAL_ACCELERATOR
         assert control_system["connector"]["epics"] == SHIPPED_EPICS_BLOCK
         assert "probe_channel" not in control_system["connector"]["epics"]
         # The profile's own limits pair, unchanged by the stand-in going away:
@@ -635,7 +686,9 @@ class TestABuildWithoutTheKeyIsUntouched:
         assert GATEWAY_PORT_PROSE in profile
         assert LIMITS_COMMENT in profile
 
-    def test_standin_render_off_is_stable_across_a_rebuild(self, tmp_path: Path) -> None:
+    def test_standin_render_off_is_stable_across_a_rebuild(
+        self, plain_build: Path, tmp_path: Path
+    ) -> None:
         """Rebuilding the same repo rewrites the same bytes.
 
         Scoped to the artifacts the stand-in would have changed — the rendered
@@ -646,10 +699,12 @@ class TestABuildWithoutTheKeyIsUntouched:
         bluesky-web sidecar's roster secrets are resolved from the renders'
         rendered configs, which a FIRST build has not written yet.
         """
-        repo = _exemplar(tmp_path, standin=None)
-        build = _build(repo)
+        # A copy, because the fixture's own tree is never written to. The one
+        # thing it may change is the path the repo is at.
+        repo = tmp_path / plain_build.parent.name
+        shutil.copytree(plain_build.parent, repo, symlinks=True)
 
-        def snapshot() -> dict[str, str]:
+        def snapshot(build: Path) -> dict[str, str]:
             files = {
                 f"config:{name}": path
                 for name, path in {"<deployment>": build / "config.yml"}.items()
@@ -658,11 +713,12 @@ class TestABuildWithoutTheKeyIsUntouched:
                 files[f"config:{path.parent.name}"] = path
             for service in ("virtual_accelerator", "archiver_recorder"):
                 files[f"compose:{service}"] = build / "services" / service / "docker-compose.yml"
-            return {key: path.read_text(encoding="utf-8") for key, path in files.items()}
+            return {
+                key: path.read_text(encoding="utf-8").replace(str(build.parent), "<repo>")
+                for key, path in files.items()
+            }
 
-        first = snapshot()
-        _build(repo)
-        assert snapshot() == first
+        assert snapshot(_build(repo)) == snapshot(plain_build)
 
 
 # ── The refusals, reached through a real build ───────────────────────────────

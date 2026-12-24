@@ -49,7 +49,7 @@ TIER_NEVER = {
     }
 }
 
-#: A deployment that runs the live stand-in beside its ring and its simulator.
+#: A deployment that runs the stand-in beside its ring and its simulator.
 WITH_STANDIN = {
     "control_system": {
         "type": "epics",
@@ -602,3 +602,105 @@ def test_a_refused_start_under_the_session_is_marked(tmp_path, run):
         "target: va  gen: 0",
         "start: live  refused:operator_ack_missing",
     ]
+
+
+# -- a login with its own targets -----------------------------------------------
+
+#: The same deployment, whose login may be on the live machine only.
+ONLY_LIVE = {
+    "control_system": {
+        **ARMED_BOTH["control_system"],
+        "type": "virtual_accelerator",
+        "target_switch": {"targets": ["live"]},
+    }
+}
+
+
+def test_a_login_outside_its_own_targets_has_none_and_names_the_refusal(tmp_path, run):
+    _refused_start(tmp_path, generation=3)
+
+    lines = run("SessionStart", config=ONLY_LIVE).splitlines()
+
+    assert lines[1:4] == [
+        "target: none  gen: 3",
+        "start: live  refused:operator_ack_missing",
+        "targets: live",
+    ]
+    assert lines[4] == "writes: live=off"
+    assert "va=" not in lines[-1]
+
+
+def test_an_unanswered_start_of_a_login_without_a_target_reads_asked(tmp_path, run):
+    _record(tmp_path, "va", 0)
+
+    lines = run("SessionStart", config=ONLY_LIVE).splitlines()
+
+    assert lines[1:3] == ["target: none  gen: 0", "start: live  asked"]
+
+
+def test_a_login_on_its_own_target_names_it(tmp_path, run):
+    _record(tmp_path, "live", 1)
+
+    lines = run("SessionStart", config=ONLY_LIVE).splitlines()
+
+    assert lines[1:3] == ["target: live  gen: 1", "targets: live"]
+
+
+def _record_on_no_target(repo_root, *, refused=True, generation=1):
+    """The record its owner writes for a login on no target (schema 2)."""
+    from osprey_connectors import control_context
+
+    record = control_context.ControlContext(
+        target=None,
+        generation=generation,
+        no_target=control_context.NoTarget(targets=("live",), start="live"),
+        last_switch=(
+            {
+                "request_id": "r-start",
+                "target": "live",
+                "status": "refused",
+                "reason": "target_unreachable",
+                "generation": None,
+            }
+            if refused
+            else None
+        ),
+    )
+    path = control_context.record_path_under(_agent_data(repo_root))
+    control_context.write_json_atomic(path, record.to_payload())
+    assert json.loads(path.read_text())["schema"] == 2
+
+
+@pytest.mark.parametrize("config", [ONLY_LIVE, ARMED_BOTH], ids=["login-lists", "render-silent"])
+def test_a_record_on_no_target_is_read_from_the_record(tmp_path, run, config):
+    """The record says the login is on none: no config is needed to say so."""
+    _record_on_no_target(tmp_path)
+
+    lines = run("SessionStart", config=config).splitlines()
+
+    assert lines[1:4] == [
+        "target: none  gen: 1",
+        "start: live  refused:target_unreachable",
+        "targets: live",
+    ]
+    assert lines[4] == "writes: live=refused:no_control_target"
+
+
+def test_an_unanswered_start_on_a_record_on_no_target_reads_asked(tmp_path, run):
+    _record_on_no_target(tmp_path, refused=False, generation=0)
+
+    lines = run("SessionStart", config=ONLY_LIVE).splitlines()
+
+    assert lines[1:3] == ["target: none  gen: 0", "start: live  asked"]
+
+
+def test_a_record_of_a_schema_not_yet_written_is_unknown(tmp_path, run):
+    """A newer record this hook cannot read names no target and allows no write."""
+    path = state_dir_under(_agent_data(tmp_path)) / "control_context.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"schema": 3, "target": "live", "generation": 1}))
+
+    lines = run("SessionStart", config=ARMED_BOTH).splitlines()
+
+    assert lines[1] == "target: unknown  gen: unknown"
+    assert "allowed" not in lines[2] and "asked" not in lines[2]

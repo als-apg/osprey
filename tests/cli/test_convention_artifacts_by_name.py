@@ -27,13 +27,14 @@ from click.testing import CliRunner, Result
 from osprey.cli.build_cmd import build
 from osprey.cli.build_persistence import read_pieces_record
 from osprey.cli.build_profile_load import load_profile_document
+from osprey.cli.init_revalidate import _carry_host_hooks_text
 from osprey.cli.profile_conventions import (
     convention_selection_errors,
     convention_selections,
     split_convention_selection,
 )
 from osprey_connectors.errors import BuildProfileError
-from tests._builds import BuiltProject, Restorable
+from tests._builds import BuiltProject, Restorable, init_project
 from tests.fixtures.lifecycle_repo import build_exemplar_repo, preserved_environ
 
 PROJECT = "als-exemplar"
@@ -101,6 +102,8 @@ def _named_repo(dest: Path) -> Path:
     - ``rules/house-rule``: a rule, which no list selects, so every render.
     - ``hooks/house_guard.py``: wired by the admin tier alone, by declaration.
     - ``skills/house-unlisted``: named by nothing.
+    - ``hooks/osprey_writes_check.py``: OSPREY's kill switch, marked, which
+      profile.yml names by path in place of the library's.
     """
     repo = build_exemplar_repo(dest)
     write_house_artifacts(repo)
@@ -121,6 +124,8 @@ def _named_repo(dest: Path) -> Path:
     _insert_after(logbook, "agents:", "  - agents/house-search")
     # The deployment's own safety rule replaces OSPREY's in every render.
     _write(repo / "agent" / "rules" / "safety.md", HOUSE_SAFETY)
+    _ship_writes_check(repo)
+    _swap_entry(repo / "profile.yml", "writes-check", f"hooks/{_WRITES_CHECK_FILE}")
     return repo
 
 
@@ -435,18 +440,25 @@ def _revalidate(repo: Path) -> Result:
 def migrated(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, dict[str, str]]:
     """A deployment that ships one artifact of every kind and names none, revalidated once.
 
-    The hook is wired in profile.yml's ``config:``, the way a deployment wired
-    one before: every render inherits the declaration, and before the by-name
-    rule every render carried the file, so every render ran it.
+    Two hooks are wired in profile.yml's ``config:``, the way a deployment wired
+    one before, a guard and a session hook: every render inherits the
+    declarations, and before the by-name rule every render carried the files, so
+    every render ran them.
     """
     outside = tmp_path_factory.mktemp("migrated")
     repo = spell_before_by_name(build_exemplar_repo(outside / PROJECT))
     write_house_artifacts(repo)
-    # A shadow of the library `safety` rule, which profile.yml and every app
-    # select by its bare name: before, it replaced the library rule everywhere.
+    _write(repo / "agent" / "hooks" / _NOTE_HOOK, _HOOK).chmod(0o755)
+    # Shadows of the library `safety` rule and kill switch, which profile.yml and
+    # every app select by their bare names: before, they replaced the library's
+    # everywhere.
     _write(repo / "agent" / "rules" / "safety.md", HOUSE_SAFETY)
+    _ship_writes_check(repo)
     _insert_before_config(
-        repo / "profile.yml", "", "  claude_code.hooks.PreToolUse:\n    - hooks/house_guard.py\n"
+        repo / "profile.yml",
+        "",
+        "  claude_code.hooks.PreToolUse:\n    - hooks/house_guard.py\n"
+        f"  claude_code.hooks.SessionStart:\n    - hooks/{_NOTE_HOOK}\n",
     )
     first = _revalidate(repo)
     assert first.exit_code == 0, first.output
@@ -464,7 +476,7 @@ def test_revalidate_keeps_every_render_carrying_what_it_carried(
     migrated: tuple[Path, dict[str, str]], render: str | None
 ) -> None:
     root = render_dir(migrated[0], render)
-    assert house_artifacts(root) == _EVERYTHING
+    assert house_artifacts(root) == _EVERYTHING | {f"hooks/{_NOTE_HOOK}"}
     assert wired_house_hooks(root)
     assert "HOUSE SAFETY" in (composed_piece(root, "safety") or "")
 
@@ -593,6 +605,7 @@ def test_validate_does_not_count_the_deployments_own_entries_as_drift(
 
 
 _NOTE_HOOK = "house_note.py"
+_MAPPED_HOOK = "house_mapped.py"
 
 
 def _wired(render: Path, filename: str) -> bool:
@@ -601,15 +614,22 @@ def _wired(render: Path, filename: str) -> bool:
 
 @pytest.fixture(scope="module")
 def host_hook(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Result]:
-    """A host that wires a facility guard and a facility session hook; no list names either."""
+    """A host that wires two facility guards and a facility session hook; no list names any.
+
+    The second guard is in the mapping spelling, with a matcher.
+    """
     outside = tmp_path_factory.mktemp("host-hook")
     repo = build_exemplar_repo(outside / PROJECT)
     _write(repo / "agent" / "hooks" / "house_guard.py", _HOOK).chmod(0o755)
+    _write(repo / "agent" / "hooks" / _MAPPED_HOOK, _HOOK).chmod(0o755)
     _write(repo / "agent" / "hooks" / _NOTE_HOOK, _HOOK).chmod(0o755)
     _insert_before_config(
         repo / "profile.yml",
         "",
         "  claude_code.hooks.PreToolUse:\n    - hooks/house_guard.py\n"
+        f"    - hook: {_MAPPED_HOOK}\n"
+        '      matcher: "Bash|Edit"\n'
+        "      timeout: 5\n"
         f"  claude_code.hooks.SessionStart:\n    - hooks/{_NOTE_HOOK}\n",
     )
     result = run_build(repo, outside)
@@ -618,7 +638,8 @@ def host_hook(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Result]:
 
 def test_a_host_wiring_hooks_no_list_names_builds(host_hook: tuple[Path, Result]) -> None:
     assert host_hook[1].exit_code == 0, host_hook[1].output
-    assert "house_guard.py reaches no render" not in host_hook[1].output
+    for hook in ("house_guard.py", _MAPPED_HOOK, _NOTE_HOOK):
+        assert f"{hook} reaches no render" not in host_hook[1].output
 
 
 @pytest.mark.parametrize("render", RENDERS)
@@ -653,64 +674,49 @@ def test_a_host_library_guard_reaches_an_app_whose_list_omits_it(
     assert (root / ".claude" / "hooks" / "osprey_limits.py").is_file()
 
 
-@pytest.fixture(scope="module")
-def host_mapped_guard(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Result]:
-    """A host that wires its facility guard in the mapping spelling, with a matcher."""
-    outside = tmp_path_factory.mktemp("host-mapped-guard")
-    repo = build_exemplar_repo(outside / PROJECT)
-    _write(repo / "agent" / "hooks" / "house_guard.py", _HOOK).chmod(0o755)
-    _insert_before_config(
-        repo / "profile.yml",
-        "",
-        "  claude_code.hooks.PreToolUse:\n"
-        "    - hook: house_guard.py\n"
-        '      matcher: "Bash|Edit"\n'
-        "      timeout: 5\n",
-    )
-    result = run_build(repo, outside)
-    assert result.exit_code == 0, result.output
-    return repo, result
-
-
 @pytest.mark.parametrize("render", RENDERS)
 def test_a_mapped_host_guard_is_one_hook_group_in_every_render(
-    host_mapped_guard: tuple[Path, Result], render: str | None
+    host_hook: tuple[Path, Result], render: str | None
 ) -> None:
     # The composer hands the host's guards to an app and the seal floors them
     # again: a mapping is a group, so a second copy bound the guard twice.
-    settings_file = render_dir(host_mapped_guard[0], render) / ".claude" / "settings.json"
+    settings_file = render_dir(host_hook[0], render) / ".claude" / "settings.json"
     groups = json.loads(settings_file.read_text("utf-8"))["hooks"]["PreToolUse"]
     spelled = [json.dumps(group, sort_keys=True) for group in groups]
     assert len(spelled) == len(set(spelled)), groups
-    guards = [group for group in groups if "house_guard.py" in json.dumps(group)]
+    guards = [group for group in groups if _MAPPED_HOOK in json.dumps(group)]
     assert len(guards) == 1, guards
     assert guards[0]["matcher"] == "Bash|Edit"
 
 
 def test_revalidate_keeps_a_host_session_hook_in_each_app_by_its_own_declaration(
-    tmp_path: Path,
+    migrated: tuple[Path, dict[str, str]],
 ) -> None:
     """Before by-name selection an app inherited every host declaration; revalidate keeps it."""
-    repo = spell_before_by_name(build_exemplar_repo(tmp_path / PROJECT))
-    _write(repo / "agent" / "hooks" / _NOTE_HOOK, _HOOK).chmod(0o755)
-    _insert_before_config(
-        repo / "profile.yml", "", f"  claude_code.hooks.SessionStart:\n    - hooks/{_NOTE_HOOK}\n"
-    )
-    assert _revalidate(repo).exit_code == 0
+    repo, _ = migrated
     for app in _own_logins(repo):
         config = yaml.safe_load(app.read_text(encoding="utf-8"))["config"]
         assert config["claude_code.hooks.SessionStart"] == [f"hooks/{_NOTE_HOOK}"], app.name
-        assert "hooks/" not in "".join(yaml.safe_load(app.read_text("utf-8"))["hooks"])
-    once = {p.name: p.read_text(encoding="utf-8") for p in _own_logins(repo)}
-    assert _revalidate(repo).exit_code == 0
-    assert {p.name: p.read_text(encoding="utf-8") for p in _own_logins(repo)} == once
-
-    built = run_build(repo, tmp_path)
-    assert built.exit_code == 0, built.output
     for render in RENDERS:
         root = render_dir(repo, render)
         assert _wired(root, _NOTE_HOOK), render
         assert (root / ".claude" / "hooks" / _NOTE_HOOK).is_file(), render
+
+
+@pytest.mark.parametrize(
+    "declared",
+    [
+        "  claude_code.hooks.SessionStart:\n    - hooks/note.py\n",
+        "  claude_code.hooks.SessionStart: [hooks/note.py]\n",
+        "  claude_code:\n    hooks:\n      SessionStart:\n        - hooks/note.py\n",
+    ],
+    ids=["block-list", "flow-list", "nested"],
+)
+def test_an_app_declaring_the_host_hook_already_is_left_as_it_is(declared: str) -> None:
+    """In any spelling, those a line edit could not extend included: there is nothing to add."""
+    text = f"lists: own\nconfig:\n{declared}"
+    host = {"SessionStart": ["hooks/note.py"]}
+    assert _carry_host_hooks_text(text, "tiers/logbook.yml", host) == text
 
 
 def test_revalidate_appends_to_an_app_file_and_changes_no_other_byte(tmp_path: Path) -> None:
@@ -781,70 +787,68 @@ def _hook_wiring(render: Path) -> str:
     return json.dumps(settings.get("hooks", {}), sort_keys=True)
 
 
+def _osprey_wiring(render: Path) -> dict[str, list]:
+    """The render's hook groups that run none of the facility's own hooks, by event."""
+    events = json.loads(_hook_wiring(render))
+    kept = {
+        event: [group for group in groups if "house_" not in json.dumps(group)]
+        for event, groups in events.items()
+    }
+    return {event: groups for event, groups in kept.items() if groups}
+
+
 @pytest.fixture(scope="module")
-def library_wiring(_stock_built_exemplar: Restorable) -> dict[str | None, str]:
+def library_wiring(_stock_built_exemplar: Restorable) -> dict[str | None, dict[str, list]]:
     """Each render's hook wiring with OSPREY's own kill switch, no shadow.
 
-    Read off the worker's shared build of the stock exemplar. Only the strings
-    are kept: that tree is restored per test for its other users, so no path
+    Read off the worker's shared build of the stock exemplar. Only the hook
+    groups are kept: that tree is restored per test for its other users, so no path
     into it outlives this fixture.
     """
     repo = _stock_built_exemplar.restore()
-    return {render: _hook_wiring(render_dir(repo, render)) for render in RENDERS}
+    return {render: _osprey_wiring(render_dir(repo, render)) for render in RENDERS}
 
 
-def _assert_shadow_wired(repo: Path, wiring: dict[str | None, str], renders) -> None:
-    for render in renders:
+def _assert_shadow_wired(repo: Path, wiring: dict[str | None, dict[str, list]]) -> None:
+    for render in RENDERS:
         root = render_dir(repo, render)
         shipped = root / ".claude" / "hooks" / _WRITES_CHECK_FILE
         assert shipped.read_text(encoding="utf-8").endswith(_HOUSE_MARK), render
-        assert _hook_wiring(root) == wiring[render], render
+        assert _osprey_wiring(root) == wiring[render], render
 
 
 def test_a_migrated_shadow_of_the_kill_switch_is_wired_where_the_library_one_was(
-    tmp_path: Path, library_wiring: dict[str | None, str]
+    migrated: tuple[Path, dict[str, str]], library_wiring: dict[str | None, dict[str, list]]
 ) -> None:
-    repo = spell_before_by_name(build_exemplar_repo(tmp_path / PROJECT))
-    _ship_writes_check(repo)
-
-    assert _revalidate(repo).exit_code == 0
+    repo, _ = migrated
     hooks = yaml.safe_load((repo / "profile.yml").read_text(encoding="utf-8"))["hooks"]
     assert f"hooks/{_WRITES_CHECK_FILE}" in hooks and "writes-check" not in hooks
-    built = run_build(repo, tmp_path)
-    assert built.exit_code == 0, built.output
 
-    _assert_shadow_wired(repo, library_wiring, RENDERS)
+    _assert_shadow_wired(repo, library_wiring)
 
 
-@pytest.mark.parametrize("armed", [True, False])
 def test_a_fresh_profile_naming_the_kill_switch_by_path_wires_it(
-    tmp_path: Path, library_wiring: dict[str | None, str], armed: bool
+    built: tuple[Path, Result], library_wiring: dict[str | None, dict[str, list]]
 ) -> None:
-    repo = build_exemplar_repo(tmp_path / PROJECT)
+    _assert_shadow_wired(built[0], library_wiring)
+
+
+def test_a_deployment_that_never_writes_wires_the_kill_switch_it_names_by_path(
+    tmp_path: Path,
+) -> None:
+    repo = init_project(tmp_path, "hello-world", "small")
+    profile = yaml.safe_load((repo / "profile.yml").read_text(encoding="utf-8"))
+    assert profile["config"]["control_system.writes"] == "never"
     _ship_writes_check(repo)
     _swap_entry(repo / "profile.yml", "writes-check", f"hooks/{_WRITES_CHECK_FILE}")
-    if not armed:
-        profile = repo / "profile.yml"
-        text = profile.read_text(encoding="utf-8")
-        assert text.count("  control_system.writes: asked\n") == 1
-        profile.write_text(
-            text.replace(
-                "  control_system.writes: asked\n",
-                "  control_system.writes: never\n",
-            ),
-            encoding="utf-8",
-        )
 
     built = run_build(repo, tmp_path)
     assert built.exit_code == 0, built.output
 
     root = render_dir(repo, None)
-    assert (
-        (root / ".claude" / "hooks" / _WRITES_CHECK_FILE).read_text("utf-8").endswith(_HOUSE_MARK)
-    )
+    shipped = root / ".claude" / "hooks" / _WRITES_CHECK_FILE
+    assert shipped.read_text("utf-8").endswith(_HOUSE_MARK)
     assert _WRITES_CHECK_FILE in _hook_wiring(root)
-    if armed:
-        _assert_shadow_wired(repo, library_wiring, [None, "readonly"])
 
 
 def test_the_guard_floor_carries_the_hosts_spelling_and_never_adds_the_kill_switch() -> None:

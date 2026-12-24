@@ -480,9 +480,9 @@ def test_profile_classification_takes_in_the_control_system_extras(
     ("config", "servers", "tool"),
     [
         pytest.param(
-            {"claude_code.servers.phoebus2": {"extends": "phoebus"}},
+            {"claude_code.servers.bluesky2": {"extends": "bluesky"}},
             {},
-            "mcp__phoebus2__phoebus_drive",
+            "mcp__bluesky2__queue_start",
             id="extends-clone",
         ),
         pytest.param(
@@ -595,7 +595,7 @@ def test_a_clean_agent_watchdog_validates_against_the_full_classification(tmp_pa
     profile = _parse_profile(
         {
             "name": "w",
-            "config": {"claude_code.servers.phoebus2": {"extends": "phoebus"}},
+            "config": {"claude_code.servers.bluesky2": {"extends": "bluesky"}},
             "watchdogs": {"a": _agent(tools=["Read", "mcp__controls__channel_read"])},
         }
     )

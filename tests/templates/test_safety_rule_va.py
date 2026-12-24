@@ -1,7 +1,7 @@
 """Render tests for the EPICS prohibitions of the agent's safety text.
 
 Every deployment whose connector speaks Channel Access -- an EPICS machine, the
-served virtual accelerator, the live stand-in -- gets the EPICS prohibitions of
+served virtual accelerator, the stand-in -- gets the EPICS prohibitions of
 the ``control-system-connections`` skill and the on-demand ``test-ioc-safety``
 skill, because the same
 ``caget``/``caput`` bypass reaches each of them. The simulator in process speaks

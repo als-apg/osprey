@@ -814,16 +814,28 @@ _PANEL_BUILDER_ENTRY = """\
 
 @pytest.fixture(scope="module")
 def forge_deployment(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """The demo with the settings service on and the panel builder given its forge."""
-    from tests._builds import init_project, run_build
+    """The exemplar with the settings service on and the panel builder given its forge.
 
-    repo = init_project(tmp_path_factory.mktemp("forge-holders"), "demo", "demo")
-    profile = repo / "profile.yml"
-    text = profile.read_text(encoding="utf-8")
-    assert "  panel-builder: {}\n" in text
-    text = text.replace("  panel-builder: {}\n", _PANEL_BUILDER_ENTRY)
-    profile.write_text(text + "\nchange_proposals: {}\n", encoding="utf-8")
-    result = run_build(repo)
+    Its ``.env`` holds a token of each, as a deployment that runs both does.
+    """
+    from tests.cli._lifecycle_build import invoke_build
+    from tests.fixtures.lifecycle_repo import (
+        EXEMPLAR_PRESET,
+        build_exemplar_repo,
+        lay_preset_applications,
+        preserved_environ,
+    )
+
+    with preserved_environ():
+        repo = build_exemplar_repo(
+            tmp_path_factory.mktemp("forge-holders") / "deployment", seed_env=True
+        )
+        with (repo / ".env").open("a", encoding="utf-8") as chain:
+            chain.write("CHANGE_PROPOSALS_TOKEN=cp-token\nPANEL_BUILDER_TOKEN=pb-token\n")
+        lay_preset_applications(EXEMPLAR_PRESET, repo)
+        with (repo / "profile.yml").open("a", encoding="utf-8") as profile:
+            profile.write(f"\napps:\n{_PANEL_BUILDER_ENTRY}\nchange_proposals: {{}}\n")
+        result = invoke_build(repo)
     assert result.exit_code == 0, result.output
     yield repo
     shutil.rmtree(repo, ignore_errors=True)
