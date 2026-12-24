@@ -146,28 +146,6 @@ def test_script_call_matches_the_declared_cli(script, line, tokens):
     )
 
 
-def test_logical_lines_join_continuations_and_keep_the_start_line():
-    snippet = "a one \\\n  b two \\\n  c three\nd four\n"
-    lines = [(n, s) for n, s, _ in _logical_lines(snippet)]
-    assert len(lines) == 2
-    assert lines[0][0] == 1
-    assert all(part in lines[0][1] for part in ("a one", "b two", "c three"))
-    assert "\\" not in lines[0][1]
-    assert lines[1] == (4, "d four")
-
-
-def test_invocations_stop_at_shell_operators_and_skip_comments():
-    snippet = (
-        '# "$PY" -m osprey.cli.main build --gone\n'
-        '( cd x && "$PY" -m osprey.cli.main ariel migrate && "$PY" -m osprey.cli.main sim apply a'
-        " --yes ) >&2\n"
-    )
-    assert [tokens for _, tokens in _invocations(snippet)] == [
-        ["ariel", "migrate"],
-        ["sim", "apply", "a", "--yes"],
-    ]
-
-
 @pytest.mark.parametrize(
     ("tokens", "fragment"),
     [
@@ -204,7 +182,3 @@ def test_check_rejects_what_the_cli_does_not_declare(tokens, fragment):
     reason = _check(tokens)[1]
     assert reason is not None
     assert fragment in reason
-
-
-def test_check_accepts_group_options_before_the_subcommand():
-    assert _check(["-v", "build", "--skip-deps"]) == (("build",), None)

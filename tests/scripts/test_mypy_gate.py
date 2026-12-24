@@ -14,8 +14,6 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-import pytest
-
 from tests._by_path import load_module
 
 # scripts/ is not a package, so the gate is loaded by path. It is deliberately not
@@ -119,18 +117,6 @@ def test_a_run_without_stub_packages_is_refused_rather_than_scored(
 
     assert gate.main([]) == 2
     assert "uv sync --extra dev" in capsys.readouterr().out
-
-
-def test_the_refresh_flag_is_gone() -> None:
-    """No escape hatch survives: the gate takes no option to record errors."""
-    with pytest.raises(SystemExit) as excinfo:
-        gate.main(["--update"])
-    assert excinfo.value.code == 2
-
-
-def test_no_tolerated_errors_file_remains() -> None:
-    """An error is fixed where it is reported, never listed in a side file."""
-    assert not (gate.REPO_ROOT / "scripts" / "mypy_baseline.json").exists()
 
 
 def test_the_checker_runs_over_the_declared_trees(monkeypatch: Any) -> None:

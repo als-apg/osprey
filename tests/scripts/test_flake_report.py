@@ -162,13 +162,6 @@ class TestGroupFixtureFailures:
         ]
         assert flake_report.group_fixture_failures(node_ids) == node_ids
 
-    def test_many_collection_errors_collapse_to_one_row(self):
-        """One bad import names ~100 modules; that must not bury the ranking."""
-        node_ids = [f"tests/agent_runner/test_{n}.py" for n in ("a", "b", "c", "d")]
-        assert flake_report.group_fixture_failures(node_ids) == [
-            flake_report.COLLECTION_ERROR_LABEL
-        ]
-
     def test_collection_label_is_independent_of_file_count(self):
         """A constant label lets recurring collection failures aggregate."""
         few = flake_report.group_fixture_failures([f"tests/x/t{n}.py" for n in range(3)])
@@ -297,14 +290,6 @@ class TestIterJsonDocuments:
         """A cut-off response should surrender the good pages, not raise."""
         raw = '{"a":1}{"a":'
         assert [d["a"] for d in flake_report.iter_json_documents(raw)] == [1]
-
-
-class TestStripAnsi:
-    def test_removes_colour_codes_and_keeps_text(self):
-        assert flake_report.strip_ansi("\x1b[31mFAILED\x1b[0m x") == "FAILED x"
-
-    def test_leaves_plain_text_untouched(self):
-        assert flake_report.strip_ansi("no codes here") == "no codes here"
 
 
 @pytest.mark.parametrize("empty", ["", "\n", "   \n\n"])

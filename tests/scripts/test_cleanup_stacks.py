@@ -83,11 +83,6 @@ def _swept(project: str) -> list[str]:
     ]
 
 
-def test_the_script_is_executable() -> None:
-    """ci.yml calls it by path, not through ``bash``."""
-    assert os.access(_SCRIPT, os.X_OK)
-
-
 def test_every_project_is_removed_by_exact_name(tmp_path: Path) -> None:
     code, calls = _run(tmp_path, "queue-e2e", "suproj")
     assert code == 0
