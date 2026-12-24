@@ -39,6 +39,12 @@ ALLOWED: dict[tuple[str, str], str] = {
         "seals a fresh spool segment under a new name, as the record's writer does; "
         "never over an existing file"
     ),
+    ("packages/osprey-facility/src/osprey_facility/ledger.py", "PlanUndo.move"): (
+        "moves an existing entry where an upgrade step sends it, never over an existing file"
+    ),
+    ("packages/osprey-facility/src/osprey_facility/ledger.py", "PlanUndo.restore"): (
+        "moves an entry back where it lay when an upgrade step is undone"
+    ),
     ("src/osprey/agent_record/ingest/spool.py", "_quarantine"): (
         "moves a hostile spool entry aside as evidence"
     ),
@@ -76,12 +82,6 @@ ALLOWED: dict[tuple[str, str], str] = {
     ),
     ("src/osprey/cli/init_cmd.py", "_replacing_source_zone"): (
         "moves existing entries to a stash and back"
-    ),
-    ("src/osprey/cli/init_revalidate.py", "_git_move"): (
-        "moves an existing file where git does not track it"
-    ),
-    ("src/osprey/cli/init_revalidate.py", "_move_retired_layer_dir"): (
-        "moves an existing layer directory or its files where git does not track them"
     ),
     ("src/osprey/cli/scaffold_cmd.py", "claim_into_profile"): "moves an existing tree",
     ("src/osprey/deployment/container_lifecycle.py", "_generate_bluesky_curve_certs"): (

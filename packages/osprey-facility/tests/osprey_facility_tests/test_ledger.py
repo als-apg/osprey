@@ -16,7 +16,7 @@ import pytest
 
 import osprey_facility.ledger as ledger
 from osprey_facility.format_stamp import FACILITY_ENTRIES
-from osprey_facility.ledger import LedgerEntry, _verify_examples, entries_between, load_ledger
+from osprey_facility.ledger import LedgerEntry, entries_between, load_ledger, verify_examples
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "ledger"
 GOOD = FIXTURES / "good"
@@ -504,7 +504,7 @@ def test_loading_never_executes_entry_code(tmp_path: Path) -> None:
     assert not marker.exists()
 
 
-# --- _verify_examples: entry code run on its examples ------------------------
+# --- verify_examples: entry code run on its examples ------------------------
 
 
 def _entry(directory: Path, folder: str) -> LedgerEntry:
@@ -515,12 +515,11 @@ def _entry(directory: Path, folder: str) -> LedgerEntry:
 
 def test_the_good_entries_meet_their_examples() -> None:
     entries, _ = load_ledger(GOOD, "facility")
-    assert [_verify_examples(entry) for entry in entries] == [[], [], []]
+    assert [verify_examples(entry) for entry in entries] == [[], [], []]
 
 
-def test_verify_examples_stays_out_of_the_public_names() -> None:
-    assert not hasattr(ledger, "verify_examples")
-    assert "_verify_examples" not in ledger.__all__
+def test_the_entry_code_runners_are_public_names() -> None:
+    assert {"verify_examples", "load_entry_function", "EntryCodeUnloadable"} <= set(ledger.__all__)
 
 
 @pytest.mark.parametrize(
@@ -563,9 +562,14 @@ def test_verify_examples_stays_out_of_the_public_names() -> None:
             id="dot-dot",
         ),
         pytest.param(
-            "def plan(root):\n    return {'profile.yml': 'machine: SR'}\n",
+            "def plan(root):\n    return {'profile.yml': 'machine: SR\\n'}\n",
             "give bytes, or None",
-            id="str-value",
+            id="text-for-bytes",
+        ),
+        pytest.param(
+            "def plan(root):\n    return {'profile.yml': 'absent.yml'}\n",
+            "moves `profile.yml` from `absent.yml`, which does not exist",
+            id="move-from-absent",
         ),
         pytest.param(
             "def plan(root):\n    return {'absent.yml': None}\n",
@@ -581,7 +585,7 @@ def test_a_step_that_misses_its_examples_is_reported(
     directory = _copy(tmp_path)
     entry = _entry(directory, AUTOMATIC)
     (entry.path / "step.py").write_text(source, encoding="utf-8")
-    errors = _verify_examples(entry)
+    errors = verify_examples(entry)
     assert errors, "the step was expected to miss its examples"
     assert all(error.startswith(f"{entry.path}: ") for error in errors)
     assert any(says in error for error in errors), errors
@@ -594,9 +598,40 @@ def test_a_plan_key_through_a_symlink_out_of_the_root_is_refused(tmp_path: Path)
     (entry.path / "step.py").write_text(
         "def plan(root):\n    return {'out/escape.yml': b''}\n", encoding="utf-8"
     )
-    errors = _verify_examples(entry)
+    errors = verify_examples(entry)
     assert any("resolves outside the root" in error for error in errors), errors
     assert not (tmp_path / "escape.yml").exists()
+
+
+def test_a_plan_writing_through_a_leaf_symlink_inside_the_root_is_refused(
+    tmp_path: Path,
+) -> None:
+    directory = _copy(tmp_path)
+    entry = _entry(directory, AUTOMATIC)
+    for side, text in (("before", "old\n"), ("after", "new\n")):
+        example = entry.path / "example" / side
+        shutil.rmtree(example)
+        example.mkdir()
+        (example / "profile.yml").write_text(text, encoding="utf-8")
+        (example / "link.yml").symlink_to("profile.yml")
+    (entry.path / "step.py").write_text(
+        "def plan(root):\n"
+        "    done = (root / 'link.yml').read_bytes() == b'new\\n'\n"
+        "    return {} if done else {'link.yml': b'new\\n'}\n",
+        encoding="utf-8",
+    )
+    errors = verify_examples(entry)
+    assert any("`link.yml`" in error for error in errors), errors
+
+
+def test_a_plan_the_example_tree_cannot_take_is_reported_not_raised(tmp_path: Path) -> None:
+    directory = _copy(tmp_path)
+    entry = _entry(directory, AUTOMATIC)
+    (entry.path / "step.py").write_text(
+        "def plan(root):\n    return {'profile.yml/inner.yml': b''}\n", encoding="utf-8"
+    )
+    errors = verify_examples(entry)
+    assert any("`profile.yml/inner.yml`" in error for error in errors), errors
 
 
 @pytest.mark.parametrize(
@@ -624,7 +659,7 @@ def test_a_check_that_misses_its_examples_is_reported(
     directory = _copy(tmp_path)
     entry = _entry(directory, GUIDED)
     (entry.path / "check.py").write_text(source, encoding="utf-8")
-    errors = _verify_examples(entry)
+    errors = verify_examples(entry)
     assert all(error.startswith(f"{entry.path}: ") for error in errors)
     assert any(says in error for error in errors), errors
 
@@ -639,7 +674,7 @@ def test_verify_examples_never_touches_the_examples(tmp_path: Path) -> None:
         "    return {}\n",
         encoding="utf-8",
     )
-    _verify_examples(entry)
+    verify_examples(entry)
     before = entry.path / "example" / "before"
     assert (before / "profile.yml").read_text(encoding="utf-8") == "ring: SR\n"
     assert sorted(path.name for path in before.iterdir()) == ["profile.yml"]
@@ -649,7 +684,7 @@ def test_verify_examples_leaves_no_module_and_no_bytecode_behind(tmp_path: Path)
     directory = _copy(tmp_path)
     modules_before = set(sys.modules)
     for folder in (AUTOMATIC, GUIDED):
-        assert _verify_examples(_entry(directory, folder)) == []
+        assert verify_examples(_entry(directory, folder)) == []
     assert set(sys.modules) - modules_before == set()
     assert not list(directory.rglob("__pycache__"))
 
@@ -661,7 +696,7 @@ def test_two_entries_with_one_function_name_never_collide(tmp_path: Path) -> Non
     _edit(directory, "005-rename-machine-key-again", "format: 2", "format: 5")
     entries, errors = load_ledger(directory, "facility")
     assert errors == []
-    assert [_verify_examples(entry) for entry in entries] == [[], [], [], []]
+    assert [verify_examples(entry) for entry in entries] == [[], [], [], []]
 
 
 # --- the directory and the sequence ----------------------------------------
@@ -769,4 +804,350 @@ def test_the_facility_entries_this_package_ships_meet_the_format() -> None:
     entries, errors = load_ledger(FACILITY_ENTRIES, "facility")
     assert errors == []
     assert entries, f"{FACILITY_ENTRIES} holds no entry folder"
-    assert [error for entry in entries for error in _verify_examples(entry)] == []
+    assert [error for entry in entries for error in verify_examples(entry)] == []
+
+
+# --- example cases: one folder per case ------------------------------------
+
+
+def _as_cases(directory: Path, folder: str, cases: dict[str, dict[str, dict[str, str]]]) -> None:
+    """Replace ``folder``'s example with one folder per case, each side's files as given."""
+    example = directory / folder / "example"
+    shutil.rmtree(example)
+    for case, sides in cases.items():
+        for side, files in sides.items():
+            if side == "remaining.yml":
+                (example / case).mkdir(parents=True, exist_ok=True)
+                (example / case / side).write_text(str(files), encoding="utf-8")
+                continue
+            for name, text in files.items():
+                path = example / case / side / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text, encoding="utf-8")
+
+
+_RENAMED = {"before": {"profile.yml": "ring: SR\n"}, "after": {"profile.yml": "machine: SR\n"}}
+_UNTOUCHED = {"before": {"other.yml": "x: 1\n"}, "after": {"other.yml": "x: 1\n"}}
+
+
+def test_an_automatic_entry_meets_every_example_case(tmp_path: Path) -> None:
+    directory = _copy(tmp_path)
+    _as_cases(directory, AUTOMATIC, {"renamed": _RENAMED, "no-profile": _UNTOUCHED})
+    assert verify_examples(_entry(directory, AUTOMATIC)) == []
+
+
+def test_a_case_the_step_misses_is_named(tmp_path: Path) -> None:
+    directory = _copy(tmp_path)
+    wrong = {"before": {"profile.yml": "ring: SR\n"}, "after": {"profile.yml": "ring: SR\n"}}
+    _as_cases(directory, AUTOMATIC, {"renamed": _RENAMED, "kept": wrong})
+    errors = verify_examples(_entry(directory, AUTOMATIC))
+    assert any(
+        "`plan(example/kept/before)` applied to `example/kept/before/` does not give "
+        "`example/kept/after/`: `profile.yml` differs" in error
+        for error in errors
+    ), errors
+    assert not any("example/renamed" in error for error in errors), errors
+
+
+def test_a_guided_case_gives_the_sentences_its_remaining_file_lists(tmp_path: Path) -> None:
+    directory = _copy(tmp_path)
+    _as_cases(
+        directory,
+        GUIDED,
+        {
+            "unmoved": {
+                "before": {"prompts/system.md": "Be brief.\n"},
+                "remaining.yml": (
+                    '- "Move `prompts/system.md` to `agent/system.md`."\n'
+                    '- "Write the system prompt at `agent/system.md`."\n'
+                ),
+            },
+            "done": {"before": {"agent/system.md": "Be brief.\n"}, "remaining.yml": "[]\n"},
+        },
+    )
+    assert verify_examples(_entry(directory, GUIDED)) == []
+
+
+def test_a_guided_case_giving_other_sentences_is_reported(tmp_path: Path) -> None:
+    directory = _copy(tmp_path)
+    _as_cases(
+        directory,
+        GUIDED,
+        {"done": {"before": {"prompts/system.md": "Be brief.\n"}, "remaining.yml": "[]\n"}},
+    )
+    errors = verify_examples(_entry(directory, GUIDED))
+    assert any(
+        "`remaining(example/done/before)` lists" in error
+        and "but `example/done/remaining.yml` holds []" in error
+        for error in errors
+    ), errors
+
+
+@pytest.mark.parametrize(
+    ("folder", "cases", "says"),
+    [
+        pytest.param(
+            GUIDED,
+            {"case": {"before": {"prompts/system.md": "x\n"}}},
+            "`example/case/remaining.yml` is the YAML list of sentences",
+            id="guided-without-remaining",
+        ),
+        pytest.param(
+            GUIDED,
+            {"case": {"before": {"prompts/system.md": "x\n"}, "remaining.yml": "a: b\n"}},
+            "`example/case/remaining.yml` is the YAML list of sentences",
+            id="remaining-not-a-list",
+        ),
+        pytest.param(
+            AUTOMATIC,
+            {"case": {"before": {"profile.yml": "ring: SR\n"}}},
+            "`example/case/after/` holds at least one file",
+            id="automatic-case-without-after",
+        ),
+        pytest.param(
+            AUTOMATIC,
+            {"case": {**_RENAMED, "notes": {"n.md": "x\n"}}},
+            "`example/case/notes` is not part of a automatic case",
+            id="stray-in-a-case",
+        ),
+    ],
+)
+def test_a_case_missing_its_slots_is_refused(
+    tmp_path: Path, folder: str, cases: dict, says: str
+) -> None:
+    directory = _copy(tmp_path)
+    _as_cases(directory, folder, cases)
+    error = _only_error(directory)
+    assert error.startswith(f"{directory / folder}: ")
+    assert says in error
+
+
+def test_a_pair_beside_case_folders_is_refused(tmp_path: Path) -> None:
+    directory = _copy(tmp_path)
+    shutil.copytree(
+        directory / AUTOMATIC / "example" / "before",
+        directory / AUTOMATIC / "example" / "case" / "before",
+    )
+    error = _only_error(directory)
+    assert "either `before/` and `after/`, or one folder per case" in error
+
+
+# --- trees compare hidden files and directories -----------------------------
+
+
+def test_a_hidden_file_the_step_leaves_behind_is_a_difference(tmp_path: Path) -> None:
+    directory = _copy(tmp_path)
+    entry = _entry(directory, AUTOMATIC)
+    step = entry.path / "step.py"
+    source = step.read_text(encoding="utf-8")
+    rewrite = 'return {"profile.yml": '
+    assert rewrite in source
+    step.write_text(source.replace(rewrite, 'return {".left": b"x", "profile.yml": '), "utf-8")
+    errors = verify_examples(entry)
+    assert any("`.left` should not be there" in error for error in errors), errors
+
+
+def test_the_format_stamps_and_git_are_not_part_of_a_tree(tmp_path: Path) -> None:
+    directory = _copy(tmp_path)
+    entry = _entry(directory, AUTOMATIC)
+    before = entry.path / "example" / "before"
+    (before / ".osprey-format").write_text("facility: 1\n", encoding="utf-8")
+    (before / ".osprey").mkdir()
+    (before / ".osprey" / "format").write_text("deployment: 1\n", encoding="utf-8")
+    (entry.path / "example" / "after" / ".osprey").mkdir()
+    assert verify_examples(entry) == []
+
+
+def test_an_empty_directory_counts_in_a_tree(tmp_path: Path) -> None:
+    directory = _copy(tmp_path)
+    entry = _entry(directory, AUTOMATIC)
+    (entry.path / "example" / "after" / "empty").mkdir()
+    errors = verify_examples(entry)
+    assert any("`empty/` is missing" in error for error in errors), errors
+
+
+def test_a_moving_step_meets_its_example_with_the_emptied_directory_gone(tmp_path: Path) -> None:
+    directory = _copy(tmp_path)
+    _as_cases(
+        directory,
+        AUTOMATIC,
+        {
+            "moved": {
+                "before": {"old/deep/profile.yml": "ring: SR\n"},
+                "after": {"new/profile.yml": "ring: SR\n"},
+            }
+        },
+    )
+    entry = _entry(directory, AUTOMATIC)
+    (entry.path / "step.py").write_text(
+        "def plan(root):\n"
+        "    if not (root / 'old/deep/profile.yml').exists():\n"
+        "        return {}\n"
+        "    return {'new/profile.yml': 'old/deep/profile.yml'}\n",
+        encoding="utf-8",
+    )
+    assert verify_examples(entry) == []
+
+
+# --- check_plan and apply_plan ----------------------------------------------
+
+
+def _state(root: Path) -> dict[str, tuple[bytes | None, int]]:
+    """Every directory, file and link under ``root``, with bytes (or link target) and mode."""
+    found: dict[str, tuple[bytes | None, int]] = {}
+    for path in sorted(root.rglob("*")):
+        key = path.relative_to(root).as_posix()
+        if path.is_symlink():
+            found[key] = (str(path.readlink()).encode(), path.lstat().st_mode)
+        elif path.is_dir():
+            found[key + "/"] = (None, path.lstat().st_mode)
+        else:
+            found[key] = (path.read_bytes(), path.lstat().st_mode)
+    return found
+
+
+@pytest.fixture
+def tree(tmp_path: Path) -> Path:
+    root = tmp_path / "tree"
+    (root / "data" / "deep").mkdir(parents=True)
+    (root / "data" / "deep" / "seeds.yaml").write_text("seeds\n", encoding="utf-8")
+    (root / "data" / "deep").chmod(0o750)
+    (root / "profile.yml").write_text("name: demo\n", encoding="utf-8")
+    (root / "profile.yml").chmod(0o600)
+    return root
+
+
+def test_a_move_and_a_write_inside_its_destination_apply_in_order(tree: Path) -> None:
+    checked = ledger.check_plan(
+        {"simulation": "data", "simulation/deep/extra.yml": b"extra\n"}, tree
+    )
+    assert checked.shown() == ["data → simulation", "simulation/deep/extra.yml"]
+    ledger.apply_plan(checked)
+    assert (tree / "simulation" / "deep" / "seeds.yaml").read_text() == "seeds\n"
+    assert (tree / "simulation" / "deep" / "extra.yml").read_text() == "extra\n"
+    assert not (tree / "data").exists()
+
+
+def test_directories_a_move_or_delete_leaves_empty_are_removed_up_to_the_root(
+    tree: Path,
+) -> None:
+    ledger.apply_plan(
+        ledger.check_plan({"seeds.yaml": "data/deep/seeds.yaml", "profile.yml": None}, tree)
+    )
+    assert sorted(path.name for path in tree.iterdir()) == ["seeds.yaml"]
+
+
+def test_restore_puts_back_every_file_mode_and_removed_directory(tree: Path) -> None:
+    (tree / "link.yml").symlink_to("profile.yml")
+    before = _state(tree)
+    undo = ledger.apply_plan(
+        ledger.check_plan(
+            {
+                "moved/seeds.yaml": "data/deep/seeds.yaml",
+                "profile.yml": b"rewritten\n",
+                "link.yml": None,
+                "new/made.yml": b"made\n",
+            },
+            tree,
+        )
+    )
+    assert not (tree / "data").exists()
+    undo.restore()
+    assert _state(tree) == before
+
+
+def test_a_plan_failing_part_way_is_restored_and_names_where(tree: Path) -> None:
+    (tree / "blocker").write_text("a file\n", encoding="utf-8")
+    before = _state(tree)
+    checked = ledger.check_plan(
+        {
+            "moved/seeds.yaml": "data/deep/seeds.yaml",
+            "profile.yml": b"rewritten\n",
+            "blocker/child.yml": b"cannot\n",
+        },
+        tree,
+    )
+    with pytest.raises(ledger.PlanApplyFailed, match="writing `blocker/child.yml` fails"):
+        ledger.apply_plan(checked)
+    assert _state(tree) == before
+
+
+def test_a_leaf_symlink_moves_as_the_link_itself(tree: Path) -> None:
+    (tree / "link.yml").symlink_to("profile.yml")
+    ledger.apply_plan(ledger.check_plan({"moved.yml": "link.yml"}, tree))
+    assert (tree / "moved.yml").is_symlink()
+    assert str((tree / "moved.yml").readlink()) == "profile.yml"
+
+
+def test_deleting_a_link_leaves_its_target(tree: Path) -> None:
+    (tree / "link.yml").symlink_to("profile.yml")
+    held = (tree / "profile.yml").read_bytes()
+    ledger.apply_plan(ledger.check_plan({"link.yml": None}, tree))
+    assert not (tree / "link.yml").is_symlink()
+    assert (tree / "profile.yml").read_bytes() == held
+
+
+def _refusal(tree: Path, plan: dict) -> str:
+    before = _state(tree)
+    with pytest.raises(ledger.PlanRefused) as refused:
+        ledger.check_plan(plan, tree)
+    assert _state(tree) == before
+    return str(refused.value)
+
+
+@pytest.mark.parametrize(
+    ("plan", "says"),
+    [
+        pytest.param({"profile.yml": "absent.yml"}, "which does not exist", id="no-source"),
+        pytest.param({"profile.yml": "data"}, "but `profile.yml` already exists", id="taken"),
+        pytest.param({"data/inner": "data"}, "whose paths overlap", id="into-itself"),
+        pytest.param(
+            {"one": "data", "two": "one"}, "whose paths overlap", id="source-is-a-destination"
+        ),
+        pytest.param(
+            {"simulation": "data", "data/deep/x.yml": b"x"},
+            "lies in or holds the move source `data`",
+            id="write-in-a-source",
+        ),
+        pytest.param(
+            {"simulation/deep": "data/deep", "simulation": None},
+            "holds the move destination `simulation/deep`",
+            id="delete-holding-a-destination",
+        ),
+        pytest.param(
+            {"x.yml": "/etc/passwd"}, "give bytes, or None to delete", id="absolute-source"
+        ),
+        pytest.param({"x.yml": "../out.yml"}, "give bytes, or None to delete", id="dotdot-source"),
+        pytest.param({"x.yml": 3}, "maps `x.yml` to int", id="not-a-value"),
+        pytest.param({"data": b"x"}, "which is a directory, not a file", id="write-a-directory"),
+        pytest.param({"data": None}, "which is a directory, not a file", id="delete-a-directory"),
+    ],
+)
+def test_a_plan_breaking_a_move_rule_is_refused_before_any_write(
+    tree: Path, plan: dict, says: str
+) -> None:
+    assert says in _refusal(tree, plan)
+
+
+def test_a_move_out_of_a_symlinked_directory_is_refused(tree: Path) -> None:
+    (tree / "linked").symlink_to("data", target_is_directory=True)
+    says = _refusal(tree, {"seeds.yaml": "linked/deep/seeds.yaml"})
+    assert "passes through the symlinked directory `linked`" in says
+
+
+def test_a_directory_move_carrying_a_git_repository_is_refused(tree: Path) -> None:
+    (tree / "data" / "deep" / ".git").mkdir()
+    says = _refusal(tree, {"simulation": "data"})
+    assert "a directory holding `data/deep/.git`" in says
+
+
+def test_a_key_inside_a_nested_repository_is_refused(tree: Path) -> None:
+    (tree / "data" / ".git").write_text("gitdir: elsewhere\n", encoding="utf-8")
+    says = _refusal(tree, {"data/deep/seeds.yaml": b"x"})
+    assert "lies in a different git repository than the root" in says
+
+
+def test_a_write_inside_a_destination_is_judged_where_the_move_takes_it(tree: Path) -> None:
+    (tree / "data" / "deep" / "link.yml").symlink_to("seeds.yaml")
+    says = _refusal(tree, {"simulation": "data", "simulation/deep/link.yml": b"x"})
+    assert "writes `simulation/deep/link.yml`, which is a symlink" in says

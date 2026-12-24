@@ -15,12 +15,22 @@ The folder is named ``<format:03d>-<slug>`` and holds ``entry.yml``::
 Dates are quoted strings ``<year>.<month>`` naming framework releases, compared
 as ``(year, month)``. Beside ``entry.yml`` sit the slots its kind needs:
 ``step.py`` (automatic only), ``guide.md`` and ``check.py`` (guided only),
-and ``example/before/`` and ``example/after/`` (automatic and guided), each holding at least one file. In one directory the
-formats are unique and run without a gap from 2.
+and ``example/`` (automatic and guided). In one directory the formats are
+unique and run without a gap from 2.
 
-``step.py`` defines ``plan(root: Path) -> dict[str, bytes | None]``: keys are
-POSIX paths relative to the row's root, values the new bytes, ``None`` deletes
-the file, and an empty dict means no work. ``check.py`` defines
+``example/`` holds one case as ``example/before/`` and ``example/after/``, or
+one folder per case, ``example/<case>/``. An automatic case holds ``before/``
+and ``after/``; a guided case holds ``before/`` and ``remaining.yml``, the
+list of sentences ``remaining`` gives on it (``[]`` when nothing is left).
+Each ``before/`` and ``after/`` holds at least one file that is not hidden.
+
+``step.py`` defines ``plan(root: Path) -> dict[str, bytes | str | None]``:
+keys are POSIX paths relative to the row's root; a value is the new bytes of
+the file, ``None`` to delete it, or a ``str`` naming the relative path the key
+moves from (a file, a link or a whole directory); an empty dict means no work.
+:func:`check_plan` holds a plan to its rules and :func:`apply_plan` applies a
+checked one and restores the tree exactly on request; both the upgrade and
+:func:`verify_examples` run plans through them. ``check.py`` defines
 ``remaining(root: Path) -> list[str]``, one sentence per thing left to do by
 hand, empty when done. Neither ever writes. Each file is self-contained: it
 never imports ``osprey`` or an ``osprey_*`` package, and imports only the
@@ -31,26 +41,48 @@ standard library and ``yaml`` (a deployment entry may also import
 returns the entries that hold and every way the others break, each sentence
 naming the entry folder and the rule. It reads entry code only as a syntax tree
 (the import rule and the required function) and never executes it.
-:func:`_verify_examples` is the one place entry code runs: it checks an entry's
-code against its examples, for the ledger check and the ledger tests.
+:func:`load_entry_function` is the one loader of entry code: it runs one
+entry file and hands back the function it defines, for whatever runs entry
+code. :func:`verify_examples` runs an entry's code against its examples, for
+the ledger check and the ledger tests.
 """
 
 from __future__ import annotations
 
 import ast
+import contextlib
+import os
 import re
 import shutil
+import stat
 import sys
 import tempfile
 import types
 import uuid
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+from typing import cast
 
 import yaml
 
-__all__ = ["LedgerEntry", "entries_between", "format_reached", "load_ledger"]
+from osprey_connectors.safety_file import atomic_replace
+
+__all__ = [
+    "CheckedPlan",
+    "EntryCodeUnloadable",
+    "LedgerEntry",
+    "PlanApplyFailed",
+    "PlanRefused",
+    "PlanUndo",
+    "apply_plan",
+    "check_plan",
+    "entries_between",
+    "format_reached",
+    "load_entry_function",
+    "load_ledger",
+    "verify_examples",
+]
 
 _ROWS = ("deployment", "facility")
 _KINDS = ("automatic", "guided", "notice")
@@ -64,6 +96,9 @@ _FIRST_FORMAT = 2
 _STEP = "step.py"
 _CHECK = "check.py"
 _GUIDE = "guide.md"
+_REMAINING_FILE = "remaining.yml"
+# The format stamps a tree comparison leaves out: the facility and the deployment one.
+_STAMP_FILES = (".osprey-format", ".osprey/format")
 _REQUIRED_FUNCTION = {_STEP: "plan", _CHECK: "remaining"}
 # Beyond the standard library, what an entry of each row may import: the
 # dependency set of the package that runs it.
@@ -322,13 +357,79 @@ def _check_slots(folder: Path, kind: str) -> list[str]:
         if (folder / "example").exists():
             problems.append("a notice holds no `example/`; remove it")
         return problems
-    problems.extend(
-        f"the entry is {kind}, so `example/{side}/` holds at least one file "
-        f"showing the tree {side} the entry; add it"
-        for side in ("before", "after")
-        if not _holds_a_file(folder / "example" / side)
-    )
+    problems.extend(_check_examples(folder / "example", kind))
     return problems
+
+
+def _check_examples(example: Path, kind: str) -> list[str]:
+    """The example layout of an automatic or guided entry: one pair, or one folder per case."""
+    cases = _cases(example)
+    if cases is None:
+        return [
+            "`example/` holds either `before/` and `after/`, or one folder per case; "
+            "move the pair into a case folder"
+        ]
+    if not cases:
+        cases = [("example", example)]
+    single = cases[0][1] == example
+    problems: list[str] = []
+    for label, case in cases:
+        wanted = ("before", "after") if single or kind == "automatic" else ("before",)
+        problems.extend(
+            f"the entry is {kind}, so `{label}/{side}/` holds at least one file "
+            f"showing the tree {side} the entry; add it"
+            for side in wanted
+            if not _holds_a_file(case / side)
+        )
+        if single:
+            continue
+        expected = {*wanted} if kind == "automatic" else {"before", _REMAINING_FILE}
+        problems.extend(
+            f"`{label}/{child.name}` is not part of a {kind} case, which holds "
+            f"{' and '.join(f'`{name}`' for name in sorted(expected))}; remove it"
+            for child in sorted(case.iterdir())
+            if not child.name.startswith(".") and child.name not in expected
+        )
+        if kind == "guided":
+            _expected, problem = _expected_remaining(case, label)
+            if problem is not None:
+                problems.append(problem)
+    return problems
+
+
+def _cases(example: Path) -> list[tuple[str, Path]] | None:
+    """Each example case as ``(label, folder)``; ``[]`` for the one-pair layout, None when mixed.
+
+    The one-pair layout holds ``before/`` or ``after/`` directly; otherwise
+    every folder that is not hidden is a case.
+    """
+    if not example.is_dir():
+        return []
+    children = [child for child in sorted(example.iterdir()) if not child.name.startswith(".")]
+    pair = {"before", "after"}
+    if any(child.name in pair for child in children):
+        if any(child.name not in pair for child in children):
+            return None
+        return []
+    return [(f"example/{child.name}", child) for child in children if child.is_dir()]
+
+
+def _expected_remaining(case: Path, label: str) -> tuple[list[str], str | None]:
+    """The sentences a guided case's ``remaining.yml`` lists, or the problem with the file."""
+    path = case / _REMAINING_FILE
+    shape = (
+        f"`{label}/{_REMAINING_FILE}` is the YAML list of sentences `remaining` gives "
+        f"on `{label}/before/`, `[]` when nothing is left"
+    )
+    try:
+        document = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return [], f"{shape}; add it"
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        return [], f"{shape}; fix it"
+    if not (isinstance(document, list) and all(isinstance(item, str) for item in document)):
+        return [], f"{shape}; fix it"
+    return document, None
 
 
 def _check_code(folder: Path, kind: str, row: str) -> list[str]:
@@ -414,16 +515,21 @@ def _holds_a_file(directory: Path) -> bool:
     )
 
 
-def _verify_examples(entry: LedgerEntry) -> list[str]:
-    """Run ``entry``'s code on its examples; every way it misses them, as errors.
+def verify_examples(entry: LedgerEntry) -> list[str]:
+    """Run ``entry``'s code on each example case; every way it misses them, as errors.
 
-    Automatic: ``plan(example/before)`` applied to a copy of ``example/before``
-    gives ``example/after`` byte for byte, and ``plan(example/after)`` is
-    ``{}``. Guided: ``remaining(example/before)`` lists something and
-    ``remaining(example/after)`` is empty. A notice has nothing to run. The
-    code always runs on temporary copies, so the examples are never touched;
-    hidden files are not part of a tree. Each error starts with the entry folder. Call it on an entry
-    :func:`load_ledger` returned: unlike loading, this executes entry code.
+    Automatic: ``plan(before)``, checked and applied by :func:`check_plan` and
+    :func:`apply_plan` to a copy of ``before``, gives ``after``, and
+    ``plan(after)`` is ``{}``. Guided: in the one-pair layout
+    ``remaining(before)`` lists something and ``remaining(after)`` is empty;
+    in a case folder ``remaining(before)`` is the list ``remaining.yml``
+    holds. Trees compare file bytes, link targets and the set of directories,
+    empty ones included; hidden files count, except ``.git`` and the format
+    stamps. A notice has nothing to run. The code always runs on temporary
+    copies, so the examples are never touched, and a plan the copy cannot
+    take is reported, never raised. Each error starts with the entry folder.
+    Call it on an entry :func:`load_ledger` returned: unlike loading, this
+    executes entry code.
     """
     if entry.kind == "automatic":
         problems = _verify_step(entry.path)
@@ -434,69 +540,95 @@ def _verify_examples(entry: LedgerEntry) -> list[str]:
     return [f"{entry.path}: {problem}" for problem in problems]
 
 
+def _example_cases(folder: Path) -> tuple[bool, list[tuple[str, Path]]]:
+    """Whether the entry uses the one-pair layout, and its cases as ``(label, folder)``."""
+    example = folder / "example"
+    cases = _cases(example) or []
+    return (not cases, cases or [("example", example)])
+
+
 def _verify_step(folder: Path) -> list[str]:
-    plan, failure = _load_function(folder / _STEP, "plan")
-    if plan is None:
-        return [failure]
+    try:
+        plan = load_entry_function(folder / _STEP, "plan")
+    except EntryCodeUnloadable as exc:
+        return [f"{exc}; {exc.remedy}"]
     problems: list[str] = []
+    _single, cases = _example_cases(folder)
     with tempfile.TemporaryDirectory() as scratch:
-        before = _copy_example(folder, "before", Path(scratch))
-        problem = _run_plan(plan, before)
-        if problem is None:
-            differences = _differences(_tree(before), _tree(folder / "example" / "after"))
-            if differences:
-                problem = (
-                    "`plan(example/before)` applied to `example/before/` does not give "
-                    f"`example/after/`: {'; '.join(differences)}; make the step and the "
-                    "example agree"
-                )
-        if problem is not None:
-            problems.append(problem)
-        after = _copy_example(folder, "after", Path(scratch))
-        changes, problem = _call(plan, after, "plan", "example/after")
-        if problem is None and changes != {}:
-            listed = (
-                ", ".join(f"`{key}`" for key in sorted(map(str, changes)))
-                if isinstance(changes, dict)
-                else repr(changes)
-            )
-            problem = (
-                f"`plan(example/after)` returns {listed}, not `{{}}`; a step finds no "
-                "work on a tree it already rewrote"
-            )
-        if problem is not None:
-            problems.append(problem)
-    return problems
-
-
-def _run_plan(plan: Callable[[Path], object], root: Path) -> str | None:
-    """Apply ``plan(root)`` to ``root``; the problem when it cannot be applied."""
-    changes, problem = _call(plan, root, "plan", "example/before")
-    if problem is not None:
-        return problem
-    if not isinstance(changes, dict):
-        return f"`plan` returns {type(changes).__name__}, not a dict of paths to bytes or None"
-    return _check_plan(changes, root) or _apply_plan(changes, root)
-
-
-def _verify_check(folder: Path) -> list[str]:
-    remaining, failure = _load_function(folder / _CHECK, "remaining")
-    if remaining is None:
-        return [failure]
-    problems: list[str] = []
-    with tempfile.TemporaryDirectory() as scratch:
-        for side in ("before", "after"):
-            root = _copy_example(folder, side, Path(scratch))
-            left, problem = _call(remaining, root, "remaining", f"example/{side}")
+        for index, (label, case) in enumerate(cases):
+            here = Path(scratch) / str(index)
+            before = _copy_example(case / "before", here / "before")
+            problem = _run_plan(plan, before, f"{label}/before")
             if problem is None:
-                problem = _judge_remaining(left, side)
+                differences = _differences(_tree(before), _tree(case / "after"))
+                if differences:
+                    problem = (
+                        f"`plan({label}/before)` applied to `{label}/before/` does not give "
+                        f"`{label}/after/`: {'; '.join(differences)}; make the step and the "
+                        "example agree"
+                    )
+            if problem is not None:
+                problems.append(problem)
+            after = _copy_example(case / "after", here / "after")
+            changes, problem = _call(plan, after, "plan", f"{label}/after")
+            if problem is None and changes != {}:
+                listed = (
+                    ", ".join(f"`{key}`" for key in sorted(map(str, changes)))
+                    if isinstance(changes, dict)
+                    else repr(changes)
+                )
+                problem = (
+                    f"`plan({label}/after)` returns {listed}, not `{{}}`; a step finds no "
+                    "work on a tree it already rewrote"
+                )
             if problem is not None:
                 problems.append(problem)
     return problems
 
 
+def _run_plan(plan: Callable[[Path], object], root: Path, side: str) -> str | None:
+    """Apply ``plan(root)`` to ``root``; the problem when it cannot be applied."""
+    changes, problem = _call(plan, root, "plan", side)
+    if problem is not None:
+        return problem
+    if not isinstance(changes, dict):
+        return (
+            f"`plan` returns {type(changes).__name__}, not a dict of paths to bytes, "
+            "None or the path a file moves from"
+        )
+    try:
+        apply_plan(check_plan(changes, root))
+    except PlanRefused as refused:
+        return f"`plan` {refused}; fix the step"
+    except PlanApplyFailed as failed:
+        return f"`plan({side})` cannot be applied to `{side}/`: {failed}; fix the step"
+    return None
+
+
+def _verify_check(folder: Path) -> list[str]:
+    try:
+        remaining = load_entry_function(folder / _CHECK, "remaining")
+    except EntryCodeUnloadable as exc:
+        return [f"{exc}; {exc.remedy}"]
+    problems: list[str] = []
+    single, cases = _example_cases(folder)
+    with tempfile.TemporaryDirectory() as scratch:
+        for index, (label, case) in enumerate(cases):
+            sides = ("before", "after") if single else ("before",)
+            for side in sides:
+                root = _copy_example(case / side, Path(scratch) / str(index) / side)
+                left, problem = _call(remaining, root, "remaining", f"{label}/{side}")
+                if problem is None:
+                    problem = (
+                        _judge_remaining(left, side) if single else _judge_case(left, case, label)
+                    )
+                if problem is not None:
+                    problems.append(problem)
+    return problems
+
+
 def _judge_remaining(left: object, side: str) -> str | None:
-    if not (isinstance(left, list) and all(isinstance(item, str) for item in left)):
+    if not _sentences(left):
         return f"`remaining(example/{side})` returns {left!r}, not a list of sentences"
     if side == "before" and not left:
         return (
@@ -511,8 +643,44 @@ def _judge_remaining(left: object, side: str) -> str | None:
     return None
 
 
-def _load_function(path: Path, name: str) -> tuple[Callable[[Path], object] | None, str]:
-    """``name`` from the file at ``path``, run as a module no import can see afterwards."""
+def _judge_case(left: object, case: Path, label: str) -> str | None:
+    if not _sentences(left):
+        return f"`remaining({label}/before)` returns {left!r}, not a list of sentences"
+    expected, problem = _expected_remaining(case, label)
+    if problem is not None:
+        return problem
+    if left != expected:
+        return (
+            f"`remaining({label}/before)` lists {left!r}, but `{label}/{_REMAINING_FILE}` "
+            f"holds {expected!r}; make the check and the example agree"
+        )
+    return None
+
+
+def _sentences(left: object) -> bool:
+    return isinstance(left, list) and all(isinstance(item, str) for item in left)
+
+
+class EntryCodeUnloadable(Exception):
+    """An entry file could not be run, or defines no such function.
+
+    The message is one sentence naming the file; ``remedy`` is the short
+    instruction that fixes it (``fix it`` or ``add it``), for a caller that
+    tells the entry's author what to do.
+    """
+
+    def __init__(self, sentence: str, remedy: str) -> None:
+        super().__init__(sentence)
+        self.remedy = remedy
+
+
+def load_entry_function(path: Path, name: str) -> Callable[[Path], object]:
+    """The function ``name`` defined by the entry file at ``path``.
+
+    The file runs as a module under a name no import can see afterwards.
+    Raises :class:`EntryCodeUnloadable` when the file cannot be read or run,
+    or defines no callable ``name``.
+    """
     module_name = f"_osprey_ledger_entry_{uuid.uuid4().hex}"
     module = types.ModuleType(module_name)
     module.__file__ = str(path)
@@ -520,13 +688,15 @@ def _load_function(path: Path, name: str) -> tuple[Callable[[Path], object] | No
     try:
         exec(compile(path.read_bytes(), str(path), "exec"), module.__dict__)
     except Exception as exc:  # entry code may fail any way; report it
-        return None, f"`{path.name}` fails to load ({type(exc).__name__}: {exc}); fix it"
+        raise EntryCodeUnloadable(
+            f"`{path.name}` fails to load ({type(exc).__name__}: {exc})", "fix it"
+        ) from exc
     finally:
         sys.modules.pop(module_name, None)
     function = getattr(module, name, None)
     if not callable(function):
-        return None, f"`{path.name}` defines no `{name}(root)`; add it"
-    return function, ""
+        raise EntryCodeUnloadable(f"`{path.name}` defines no `{name}(root)`", "add it")
+    return cast(Callable[[Path], object], function)
 
 
 def _call(
@@ -538,51 +708,40 @@ def _call(
         return None, f"`{name}({side})` raises {type(exc).__name__}: {exc}; fix it"
 
 
-def _copy_example(folder: Path, side: str, scratch: Path) -> Path:
-    target = scratch / side
-    shutil.copytree(folder / "example" / side, target, symlinks=True)
+def _copy_example(source: Path, target: Path) -> Path:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(source, target, symlinks=True)
     return target
 
 
-def _check_plan(changes: dict, root: Path) -> str | None:
-    resolved_root = root.resolve()
-    for key, value in changes.items():
-        if not isinstance(key, str) or not key:
-            return f"`plan` returns the key {key!r}; every key is a relative POSIX path"
-        relative = Path(key)
-        if relative.is_absolute() or ".." in relative.parts:
-            return f"`plan` returns `{key}`; every key is a relative path inside the root"
-        if not (root / relative).resolve().is_relative_to(resolved_root):
-            return f"`plan` returns `{key}`, which resolves outside the root"
-        if value is not None and not isinstance(value, bytes):
-            return f"`plan` maps `{key}` to {type(value).__name__}; give bytes, or None to delete"
-    return None
+_Node = tuple[str, bytes | str | None]
 
 
-def _apply_plan(changes: dict, root: Path) -> str | None:
-    for key, value in changes.items():
-        path = root / key
-        if value is None:
-            if not path.is_file():
-                return f"`plan` deletes `{key}`, which `example/before/` does not hold"
-            path.unlink()
-        else:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(value)
-    return None
+def _tree(directory: Path) -> dict[str, _Node]:
+    """Every directory, file and link under ``directory``, by POSIX path.
+
+    A directory is keyed with a trailing ``/``; a file carries its bytes and
+    a link its target. ``.git`` and the format stamps are not part of a tree.
+    """
+    found: dict[str, _Node] = {}
+    for dirpath, dirnames, filenames in os.walk(directory, followlinks=False):
+        here = Path(dirpath)
+        dirnames[:] = sorted(name for name in dirnames if name != ".git")
+        for name in [*dirnames, *filenames]:
+            path = here / name
+            key = path.relative_to(directory).as_posix()
+            if name == ".git" or key in _STAMP_FILES:
+                continue
+            if path.is_symlink():
+                found[key] = ("link", os.readlink(path))
+            elif name in dirnames:
+                found[f"{key}/"] = ("directory", None)
+            else:
+                found[key] = ("file", path.read_bytes())
+    return found
 
 
-def _tree(directory: Path) -> dict[str, bytes]:
-    """Every file under ``directory`` that is not hidden, by POSIX path, with its bytes."""
-    return {
-        path.relative_to(directory).as_posix(): path.read_bytes()
-        for path in sorted(directory.rglob("*"))
-        if path.is_file()
-        and not any(part.startswith(".") for part in path.relative_to(directory).parts)
-    }
-
-
-def _differences(got: dict[str, bytes], want: dict[str, bytes]) -> list[str]:
+def _differences(got: dict[str, _Node], want: dict[str, _Node]) -> list[str]:
     missing = sorted(want.keys() - got.keys())
     extra = sorted(got.keys() - want.keys())
     differ = sorted(key for key in want.keys() & got.keys() if want[key] != got[key])
@@ -591,3 +750,320 @@ def _differences(got: dict[str, bytes], want: dict[str, bytes]) -> list[str]:
         *(f"`{key}` should not be there" for key in extra),
         *(f"`{key}` differs" for key in differ),
     ]
+
+
+# --- plans: the one checker and the one applier ------------------------------------------
+
+
+class PlanRefused(Exception):
+    """A plan :func:`check_plan` refuses before anything is written.
+
+    The message is the bare problem, starting with what the plan does
+    (``returns `a.yml`, which resolves outside the root``), for the caller to
+    wrap with the entry it belongs to.
+    """
+
+
+class PlanApplyFailed(Exception):
+    """:func:`apply_plan` failed part-way and restored the tree; the message says where.
+
+    The message names the action and the path it failed on, with the error
+    (``writing `a/b.yml` fails (NotADirectoryError: ...)``); the error itself
+    is the ``__cause__``.
+    """
+
+
+@dataclass(frozen=True)
+class CheckedPlan:
+    """A plan :func:`check_plan` holds to its rules, ready for :func:`apply_plan`.
+
+    ``moves`` holds ``(source, destination)`` pairs and ``changes`` the
+    ``(key, bytes or None)`` writes and deletes, each path relative to
+    ``root`` as the plan spells it.
+    """
+
+    root: Path
+    moves: tuple[tuple[str, str], ...]
+    changes: tuple[tuple[str, bytes | None], ...]
+
+    def shown(self) -> list[str]:
+        """What the plan changes, one line each: ``old → new`` for a move, else the key."""
+        return [
+            *sorted(f"{source} → {destination}" for source, destination in self.moves),
+            *sorted(key for key, _ in self.changes),
+        ]
+
+
+_GIVE = "give bytes, or None to delete, or a str naming the relative path it moves from"
+
+
+def check_plan(plan: dict[object, object], root: Path) -> CheckedPlan:
+    """Hold ``plan``, the dict ``plan(root)`` returned, to the plan rules on ``root``.
+
+    Every key and move source is a relative POSIX path without ``..``, and the
+    chain of directories to it stays inside ``root``: no symlinked directory,
+    no directory holding a ``.git`` entry. A value is bytes (write), ``None``
+    (delete) or a single-line relative path the key moves from. A write never
+    lands on a link or a directory, and a delete names a file or a link that
+    exists. A move source exists and its destination does not; no move path
+    equals or lies in another, a directory moved holds no ``.git`` at any
+    depth, and a write or delete lies inside no move source and holds no move
+    path, though it may lie inside a move destination, where it is judged on
+    the tree the moves leave. Raises :class:`PlanRefused` naming the first
+    problem; reads the tree and never writes.
+    """
+    moves: list[tuple[str, str, PurePosixPath, PurePosixPath]] = []
+    changes: list[tuple[str, bytes | None, PurePosixPath]] = []
+    for key, value in plan.items():
+        if not isinstance(key, str) or not key:
+            raise PlanRefused(f"returns the key {key!r}; every key is a relative POSIX path")
+        path = _plan_path(key)
+        if path is None:
+            raise PlanRefused(f"returns `{key}`; every key is a relative path inside the root")
+        if isinstance(value, str):
+            source = _plan_path(value)
+            if source is None:
+                raise PlanRefused(f"maps `{key}` to the str {value!r}; {_GIVE}")
+            moves.append((value, key, source, path))
+        elif value is None or isinstance(value, bytes):
+            changes.append((key, value, path))
+        else:
+            raise PlanRefused(f"maps `{key}` to {type(value).__name__}; {_GIVE}")
+
+    endpoints = [
+        (path, f"moves `{key}` from `{text}`")
+        for text, key, source, destination in moves
+        for path in (source, destination)
+    ]
+    for index, (path, says) in enumerate(endpoints):
+        for other, other_says in endpoints[index + 1 :]:
+            if _overlap(path, other):
+                pair = says if says == other_says else f"{says} and {other_says.split(' ', 1)[1]}"
+                raise PlanRefused(
+                    f"{pair}, whose paths overlap; every move path lies apart from every other"
+                )
+    for text, key, source, destination in moves:
+        says = f"moves `{key}` from `{text}`"
+        _check_chain(root, source, says)
+        _check_chain(root, destination, says)
+        held = _lstat(root.joinpath(*source.parts))
+        if held is None:
+            raise PlanRefused(f"{says}, which does not exist")
+        if _lstat(root.joinpath(*destination.parts)) is not None:
+            raise PlanRefused(f"{says}, but `{key}` already exists")
+        if stat.S_ISDIR(held.st_mode):
+            nested = _git_inside(root.joinpath(*source.parts))
+            if nested is not None:
+                raise PlanRefused(
+                    f"{says}, a directory holding `{nested}`; a move never carries "
+                    "another git repository"
+                )
+
+    for key, value, path in changes:
+        says = f"returns `{key}`"
+        for _text, _key, source, destination in moves:
+            if _overlap(path, source):
+                raise PlanRefused(
+                    f"{says}, which lies in or holds the move source `{source}`; "
+                    "write where the move leaves it"
+                )
+            if path != destination and destination.is_relative_to(path):
+                raise PlanRefused(f"{says}, which holds the move destination `{destination}`")
+        physical = _after_moves(path, moves)
+        _check_chain(root, physical, says)
+        held = _lstat(root.joinpath(*physical.parts))
+        if held is not None and stat.S_ISDIR(held.st_mode):
+            raise PlanRefused(f"{says}, which is a directory, not a file")
+        if value is None and held is None:
+            raise PlanRefused(f"deletes `{key}`, which does not exist")
+        if value is not None and held is not None and stat.S_ISLNK(held.st_mode):
+            raise PlanRefused(
+                f"writes `{key}`, which is a symlink; a step writes files, never through a link"
+            )
+    return CheckedPlan(
+        root=root,
+        moves=tuple((text, key) for text, key, _source, _destination in moves),
+        changes=tuple((key, value) for key, value, _path in changes),
+    )
+
+
+def _plan_path(text: str) -> PurePosixPath | None:
+    """``text`` as a relative path inside the root, or None when it is not one."""
+    if not text or any(mark in text for mark in "\n\r\0"):
+        return None
+    path = PurePosixPath(text)
+    if path.is_absolute() or Path(text).is_absolute() or ".." in path.parts or not path.parts:
+        return None
+    return path
+
+
+def _overlap(one: PurePosixPath, other: PurePosixPath) -> bool:
+    return one.is_relative_to(other) or other.is_relative_to(one)
+
+
+def _after_moves(
+    path: PurePosixPath, moves: list[tuple[str, str, PurePosixPath, PurePosixPath]]
+) -> PurePosixPath:
+    """Where ``path`` lies before the moves: inside a destination, it is in the source."""
+    for _text, _key, source, destination in moves:
+        if path != destination and path.is_relative_to(destination):
+            return source / path.relative_to(destination)
+    return path
+
+
+def _check_chain(root: Path, path: PurePosixPath, says: str) -> None:
+    """Refuse a path whose directories pass a symlink or hold a ``.git`` entry."""
+    if ".git" in path.parts:
+        raise PlanRefused(f"{says}, which lies in a different git repository than the root")
+    for depth in range(1, len(path.parts)):
+        directory = root.joinpath(*path.parts[:depth])
+        held = _lstat(directory)
+        if held is None:
+            return
+        if stat.S_ISLNK(held.st_mode):
+            if not directory.resolve().is_relative_to(root.resolve()):
+                raise PlanRefused(f"{says}, which resolves outside the root")
+            raise PlanRefused(
+                f"{says}, which passes through the symlinked directory "
+                f"`{PurePosixPath(*path.parts[:depth])}`"
+            )
+        if not stat.S_ISDIR(held.st_mode):
+            return
+        if _lstat(directory / ".git") is not None:
+            raise PlanRefused(f"{says}, which lies in a different git repository than the root")
+
+
+def _lstat(path: Path) -> os.stat_result | None:
+    try:
+        return path.lstat()
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+
+
+def _git_inside(directory: Path) -> str | None:
+    """The first ``.git`` entry at any depth under ``directory``, relative to its parent."""
+    for dirpath, dirnames, filenames in os.walk(directory, followlinks=False):
+        if ".git" in dirnames or ".git" in filenames:
+            found = Path(dirpath) / ".git"
+            return found.relative_to(directory.parent).as_posix()
+        dirnames.sort()
+    return None
+
+
+def apply_plan(checked: CheckedPlan, *, replace: Callable[..., None] = atomic_replace) -> PlanUndo:
+    """Apply ``checked``: every move, then every write and delete, then prune.
+
+    Missing parent directories are created; a rewritten file keeps its mode
+    and a new one gets ``0o644``; a directory a move or delete leaves empty is
+    removed, up to the root. Returns the :class:`PlanUndo` that puts the tree
+    back exactly, for a caller whose own next step fails. When applying fails
+    part-way, the tree is restored first and :class:`PlanApplyFailed` raised.
+    Every file is written whole by ``replace``, called as
+    ``replace(path, data, mode=mode)``: by default
+    :func:`~osprey_connectors.safety_file.atomic_replace`.
+    """
+    undo = PlanUndo(checked.root, replace)
+    doing = ""
+    try:
+        for source, destination in checked.moves:
+            doing = f"moving `{source}` to `{destination}`"
+            undo.move(source, destination)
+        for key, value in checked.changes:
+            doing = f"{'deleting' if value is None else 'writing'} `{key}`"
+            undo.change(key, value)
+        doing = "removing the directories the plan leaves empty"
+        undo.prune(
+            [source for source, _ in checked.moves]
+            + [key for key, value in checked.changes if value is None]
+        )
+    except Exception as exc:
+        undo.restore()
+        raise PlanApplyFailed(f"{doing} fails ({type(exc).__name__}: {exc})") from exc
+    return undo
+
+
+#: The mode of a file a plan creates; a rewritten file keeps its own.
+_NEW_FILE_MODE = 0o644
+
+
+class PlanUndo:
+    """What :func:`apply_plan` changed, in the order it changed it, to put back exactly."""
+
+    def __init__(self, root: Path, replace: Callable[..., None] = atomic_replace) -> None:
+        self._root = root
+        self._replace = replace
+        self._moved: list[tuple[Path, Path]] = []
+        self._move_dirs: list[Path] = []
+        self._held: list[tuple[Path, tuple[str, bytes | str, int] | None]] = []
+        self._write_dirs: list[Path] = []
+        self._removed: list[tuple[Path, int]] = []
+
+    def move(self, source: str, destination: str) -> None:
+        old, new = self._root / source, self._root / destination
+        self._make_parents(new, self._move_dirs)
+        os.rename(old, new)
+        self._moved.append((old, new))
+
+    def change(self, key: str, value: bytes | None) -> None:
+        target = self._root / key
+        held = _lstat(target)
+        if held is None:
+            self._held.append((target, None))
+        elif stat.S_ISLNK(held.st_mode):
+            self._held.append((target, ("link", os.readlink(target), 0)))
+        else:
+            self._held.append((target, ("file", target.read_bytes(), held.st_mode & 0o7777)))
+        if value is None:
+            target.unlink()
+            return
+        self._make_parents(target, self._write_dirs)
+        mode = _NEW_FILE_MODE if held is None else held.st_mode & 0o7777
+        self._replace(target, value, mode=mode)
+
+    def prune(self, paths: list[str]) -> None:
+        for path in paths:
+            directory = (self._root / path).parent
+            while directory != self._root and self._root in directory.parents:
+                held = _lstat(directory)
+                if held is None or not stat.S_ISDIR(held.st_mode) or any(directory.iterdir()):
+                    break
+                directory.rmdir()
+                self._removed.append((directory, held.st_mode & 0o7777))
+                directory = directory.parent
+
+    def restore(self) -> None:
+        """Put the tree back as it was before :func:`apply_plan`, every step it took undone."""
+        for directory, mode in reversed(self._removed):
+            with contextlib.suppress(OSError):
+                directory.mkdir()
+                directory.chmod(mode)
+        for target, held in reversed(self._held):
+            with contextlib.suppress(OSError):
+                if held is None:
+                    if _lstat(target) is not None:
+                        target.unlink()
+                elif held[0] == "link":
+                    if _lstat(target) is not None:
+                        target.unlink()
+                    os.symlink(held[1], target)
+                else:
+                    self._replace(target, cast(bytes, held[1]), mode=held[2])
+        _remove_created(self._write_dirs)
+        for old, new in reversed(self._moved):
+            with contextlib.suppress(OSError):
+                os.rename(new, old)
+        _remove_created(self._move_dirs)
+        self._removed, self._held, self._moved = [], [], []
+        self._write_dirs, self._move_dirs = [], []
+
+    def _make_parents(self, target: Path, created: list[Path]) -> None:
+        missing = [d for d in (target.parent, *target.parent.parents) if _lstat(d) is None]
+        for directory in reversed(missing):
+            directory.mkdir()
+            created.append(directory)
+
+
+def _remove_created(created: list[Path]) -> None:
+    for directory in reversed(created):
+        with contextlib.suppress(OSError):
+            directory.rmdir()

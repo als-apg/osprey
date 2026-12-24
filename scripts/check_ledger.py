@@ -6,7 +6,7 @@ Two ledgers ship: the facility row's, located by
 located by ``osprey.upgrade.stamp.DEPLOYMENT_ENTRIES``. Each is checked with
 ``osprey_facility.ledger.load_ledger`` as the ledger of its own row, and every
 entry that loads is run on its examples with
-``osprey_facility.ledger._verify_examples``, the one place entry code runs. Every
+``osprey_facility.ledger.verify_examples``, the one place entry code runs. Every
 error in both is reported, one per line, each naming the entry folder and the
 rule it breaks; the exit code is 1 when there is any. A ledger directory that is
 absent holds no entry and passes.
@@ -20,7 +20,7 @@ from pathlib import Path
 
 from osprey.upgrade.stamp import DEPLOYMENT_ENTRIES
 from osprey_facility.format_stamp import FACILITY_ENTRIES
-from osprey_facility.ledger import _verify_examples, load_ledger
+from osprey_facility.ledger import load_ledger, verify_examples
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -32,7 +32,7 @@ def check() -> list[str]:
         entries, found = load_ledger(directory, row)
         errors.extend(found)
         for entry in entries:
-            errors.extend(_verify_examples(entry))
+            errors.extend(verify_examples(entry))
     prefix = f"{REPO_ROOT}/"
     return [error.removeprefix(prefix) for error in errors]
 
