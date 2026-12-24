@@ -1696,7 +1696,7 @@ class TestRenderContextDoesNotFork:
     """Both render paths supply every config-derived key the templates read.
 
     The bug this guards: ``create_project`` assembled its own context and never
-    set ``control_system_write_tools``, while the build's
+    set the config-derived keys, while the build's
     ``build_claude_code_context`` did. The Jinja environment is not strict, so
     the omission rendered as nothing rather than raising — ``hook_config.json``,
     the writes kill switch's own file, came out of that path with every
@@ -1738,16 +1738,6 @@ class TestRenderContextDoesNotFork:
         expected = claude_code.config_derived_context({}, tmp_path)
         assert expected, "the helper must declare at least one key for this guard to mean anything"
         assert not set(expected) - set(captured)
-
-    def test_declared_write_tools_reach_the_context(self, tmp_path):
-        from osprey.cli.templates import claude_code
-
-        derived = claude_code.config_derived_context(
-            {"control_system": {"type": "epics", "write_tools": ["mcp__facility__set_current"]}},
-            tmp_path,
-        )
-        assert derived["control_system_write_tools"] == ["mcp__facility__set_current"]
-        assert derived["control_system_transport"] == "ca"
 
 
 class TestConfigDerivedKeysPrecedeServerResolution:

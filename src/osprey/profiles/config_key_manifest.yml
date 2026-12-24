@@ -1702,12 +1702,10 @@ keys:
     evidence: 'RETIRED_WRITES_LEAF = "writes_enabled"'
     note: >-
       Retired spelling of the write posture, replaced by `control_system.writes`.
-      No preset or login ships it. A profile that still states it is refused
-      at the single parse point in `build_profile_document`, naming
-      `osprey init --revalidate`, which rewrites a literal `true` to `allowed`
-      and anything else to `never`. The anchor is that module's constant for
-      the retired leaf, the one name the parse point and the rewrite both read
-      it by.
+      No preset or login ships it. A profile that states it is refused at the
+      single parse point in `build_profile_document`, naming the
+      `control_system.writes` line to write. The anchor is that module's
+      constant for the retired leaf.
     default: false
   control_system.writes:
     type: enum
@@ -1715,9 +1713,9 @@ keys:
     label: Machine writes
     evidence: 'WRITES_KEY_LEAF = "writes"'
     note: >-
-      The tier's write ceiling: `never`, `asked` or `allowed`. The build writes
-      it where a retired posture key stood, at the single parse point in
-      `build_profile_document`, and the verdict reads it as the tier half of
+      The tier's write ceiling: `never`, `asked` or `allowed`. A profile or a
+      login states it, the single parse point in `build_profile_document`
+      checks its value, and the verdict reads it as the tier half of
       `write_verdict`.
     default: never
   control_system.login_tiers:
@@ -1801,24 +1799,15 @@ keys:
     type: list
     label: Extra tools that write to the machine
     rendered: false
-    evidence: 'control_system\.get\("write_tools", \[\]\)'
+    evidence: 'control_system\.get\("write_tools"\)'
     note: >-
-      Extra tool names a project folds into the writes kill switch, commented
-      in the presets that carry the stanza, so no preset's resolved
-      config carries it. The reader is the claude_code renderer, which folds the
-      list into `hook_config.json`'s `write_tools` — the key the writes-check
-      hook, the headless disallow list and the audit middleware all read. The
-      entries the renderer actually appended (an extra that merely re-states a
-      server-derived matcher is not one) are ALSO emitted under
-      `control_system_write_tools`, read by the config-drift hook alone, which
-      subtracts them from the kill-switch set it compares against a
-      deployment's `permissions.deny`. That subtraction is needed because tools
-      named here are refused per call and never enter `permissions.deny`, which
-      is also why a mixed-posture render can gate them at all.
       Retired: a server declares which of its tools write with
       `mcp_servers.<server>.writes`, so the build refuses a non-empty list
-      here, naming that key. A render built before the refusal keeps its
-      gating.
+      here, naming that key, and the claude_code renderer refuses to write
+      artifacts from a `config.yml` that carries one. A render an older release
+      made keeps its gating: `osprey query` disallows the tools its `config.yml`
+      and `hook_config.json` list, and the write hooks read
+      `control_system_write_tools` from that `hook_config.json`.
     default: []
   control_system.target_display_names:
     rendered: false
@@ -2112,10 +2101,10 @@ keys:
       Retired per-connector-type spelling of the write posture, replaced by
       the target-blind `control_system.writes`. No preset or login ships
       it: the logins state `control_system.writes`, and a shared login's render
-      is pinned `never` by the composer. A profile that still states it is refused at
-      the single parse point in `build_profile_document`; `osprey init
-      --revalidate` folds every retired leaf into one `control_system.writes`
-      answer (`allowed` only when one of them is a literal `true`). The evidence is the
+      is pinned `never` by the composer. A profile that states it is refused at
+      the single parse point in `build_profile_document`, naming one
+      `control_system.writes` answer for every retired leaf (`allowed` only when
+      one of them is a literal `true`). The evidence is the
       line in that scan which recognises the per-type leaf. The epics entry
       below cites the same site on purpose: one scan serves every connector
       type, a custom connector's dotted module path included.
@@ -4942,14 +4931,11 @@ keys:
 # in any preset `config:` dotted key, or in the loader's synthesized defaults.
 # ---------------------------------------------------------------------------
 deleted:
-  # One Agent pane for everyone. The parser refuses `web.expert_view`, naming
-  # `web.terminal`, and warns about `web.ui_mode` and drops it.
+  # One Agent pane for everyone; `web.terminal` offers the terminal beside it.
 - artifact_server.example_artifact
 - web.ui_mode
 - web.expert_view
-  # The LATTICE panel and the dashboard server behind it. The profile parser
-  # warns about `lattice` in `web_panels:`, `web.panels.lattice` and a
-  # `lattice_dashboard` section, and drops each.
+  # The LATTICE panel and the dashboard server behind it.
 - web.panels.lattice
 - web.panels.lattice.enabled
 - lattice_dashboard
@@ -4957,8 +4943,7 @@ deleted:
 - lattice_dashboard.port
 - lattice_dashboard.auto_launch
   # The ClickHouse store and the Collector gateway that fed it. The agent
-  # record is the one store, stated in the top-level `agent_record:` block; the
-  # profile parser refuses each of these keys with that replacement.
+  # record is the one store, stated in the top-level `agent_record:` block.
 - services.telemetry_store
 - services.telemetry_store.path
 - services.telemetry_store.port
@@ -5000,8 +4985,7 @@ deleted:
 - claude_code.transcripts.retention_days
   # Claude Code's OTLP logs always go to the agent record, and every tool call
   # is an agent-record entry: no key selects a destination, a collector, a
-  # signal or a capture level. The profile parser refuses each with its
-  # replacement (osprey.agent_record.config.RETIRED_CONFIG_KEYS).
+  # signal or a capture level.
 - claude_code.telemetry
 - claude_code.telemetry.headers
 - claude_code.telemetry.enabled
@@ -5023,8 +5007,7 @@ deleted:
 - audit.tool_call.enabled
 - audit.tool_call.max_inline_bytes
   # The history page's origin is `modules.web_terminals.history_port` /
-  # `history_origin`; the profile parser refuses the reader-named keys with
-  # the history-named ones.
+  # `history_origin`.
 - modules.web_terminals.reader_port
 - modules.web_terminals.reader_origin
   # Ledger 1 / 5 / — : the whole write_verification block. The three inert
@@ -5182,9 +5165,7 @@ deleted:
 - file_paths.api_calls_dir
 - web.feedback.max_store_bytes
   # The header and status bar arrangement. The sidebar shell replaced both
-  # bars, and the sidebar's groups are arranged in the browser, per user. The
-  # parse point drops the key with one warning naming the sidebar
-  # (`normalize_retired_bar_items`); a profile that still spells it builds.
+  # bars, and the sidebar's groups are arranged in the browser, per user.
 - web.bar_items
 - web.bar_items.header
 - web.bar_items.status
@@ -5192,22 +5173,18 @@ deleted:
 - web.bar_items.locked
   # The roster's retired spellings. A person's access level is a tier and a
   # shared card is an app: `default_tier` and `shared` are authored, and the
-  # render catalog is the build's `renders`. A profile that still spells either
-  # key is refused before validation, naming `osprey init --revalidate`, so no
-  # render carries one.
+  # render catalog is the build's `renders`.
 - modules.web_terminals.personas  # retired-spelling
 - modules.web_terminals.default_persona  # retired-spelling
   # The Scaffold Gallery's write switch. The gallery shows the agent's artifacts
-  # and writes none of them; the parse point refuses the key, naming it and
-  # `osprey init --revalidate`, which deletes it (`refuse_retired_gallery_write_key`).
+  # and writes none of them.
 - web.scaffold_gallery
 - web.scaffold_gallery.write_enabled  # retired-spelling
   # OSPREY no longer deletes channel readings, so no window bounds them.
 - control_system.channel_read_artifact_retention
   # The channel directory's EPICS-worded spellings. Core names are control-system
   # neutral, so the section, its server's switch and its health-suffix block
-  # took channel and server words; the profile parser refuses each old spelling
-  # naming the new one (osprey.agent_record.config.RETIRED_CONFIG_KEYS).
+  # took channel and server words.
 - pv_directory
 - claude_code.servers.pv-directory
 - channel_directory.display.ioc_health_suffixes

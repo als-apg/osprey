@@ -1460,20 +1460,17 @@ def _server_plan_mode_denied(sdef: ServerDefinition) -> list[str]:
     return out
 
 
-def plan_mode_denied_tools(servers: list[dict], extra_write_tools: list[str]) -> list[str]:
+def plan_mode_denied_tools(servers: list[dict]) -> list[str]:
     """Every tool of one render that plan mode refuses, fully qualified.
 
     Computed at render time from resolved servers because only there are
     ``extends`` clones renamed and custom servers resolved. The result is the
-    ``plan_mode_denied`` list of each enabled server, in resolved order, then
-    each of *extra_write_tools* (the project's ``control_system.write_tools``)
-    not already present. A custom server's tool is in it when the server lists
+    ``plan_mode_denied`` list of each enabled server, in resolved order. A custom server's tool is in it when the server lists
     it under ``permissions.ask`` or declares it in ``writes``; a tool in
     neither is not.
 
     Args:
         servers: Output of :func:`resolve_servers`.
-        extra_write_tools: The project's declared write tools.
 
     Returns:
         Deduplicated, in a stable order, so a rebuilt project's hook config
@@ -1486,9 +1483,6 @@ def plan_mode_denied_tools(servers: list[dict], extra_write_tools: list[str]) ->
         for name in server.get("plan_mode_denied") or []:
             if name not in tools:
                 tools.append(name)
-    for name in extra_write_tools:
-        if name not in tools:
-            tools.append(name)
     return tools
 
 

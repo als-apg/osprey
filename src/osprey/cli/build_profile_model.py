@@ -1785,10 +1785,10 @@ class BuildProfile:
         Resolved through the registry, so a server counts here exactly as it counts
         in a render, whichever key spelled it. Gathers the framework's write-gated
         tools, each ``extends`` clone's, the facility write set, every custom
-        server's ``permissions.ask`` tools, the built-ins a read-only run denies,
-        and the ``control_system.write_tools`` extras. A declared server the
-        registry would not render is taken whole, as the read-only run's floor
-        takes it, because a stale ``.mcp.json`` can still launch it.
+        server's ``permissions.ask`` tools and the built-ins a read-only run
+        denies. A declared server the registry would not render is taken whole,
+        as the read-only run's floor takes it, because a stale ``.mcp.json`` can
+        still launch it.
 
         Raises:
             ValueError, TypeError, AttributeError: A server spec no render could
@@ -1842,10 +1842,6 @@ class BuildProfile:
             for name, spec in specs.items()
             if spec.get("enabled") is not False and name not in rendered
         )
-        control_system = config.get("control_system")
-        extras = control_system.get("write_tools") if isinstance(control_system, dict) else None
-        if isinstance(extras, list):
-            tools.extend(tool for tool in extras if isinstance(tool, str))
         return tools
 
     def _watchdog_errors(self, profile_dir: Path) -> list[str]:
