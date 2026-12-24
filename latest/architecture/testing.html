@@ -857,20 +857,19 @@ in days ago and not on a calendar. <code class="docutils literal notranslate"><s
 simulator view under <code class="docutils literal notranslate"><span class="pre">build/data/simulator/</span></code>. Every key is in
 <a class="reference internal" href="../reference/configuration/scenario-files.html#reference-scenario-files"><span class="std std-ref">Scenario files</span></a>.</p>
 <p><strong>Composition and one clock.</strong> <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">apply</span> <span class="pre">&lt;names&gt;</span></code> makes the names the
-active set; <code class="docutils literal notranslate"><span class="pre">nominal</span></code> is always in it. Two scenarios compose only when no two
-of them write the same target, a channel or one field of a channel’s or an
-element’s error, and a set that breaks the rule is refused before anything is
-written. Two fields of one error target compose, and so do an override and an
-error on one channel. An error target is a target of its model: two models
-that each hold an element of one name are two
-machines, and a scenario of each composes with the other. Archive events are not a
-target, so <code class="docutils literal notranslate"><span class="pre">vacuum-burst</span></code> and <code class="docutils literal notranslate"><span class="pre">rf-thermal</span></code>, which both script the beam
-current, compose. Apply fixes one anchor time and resolves everything against
+active set; <code class="docutils literal notranslate"><span class="pre">nominal</span></code> is always in it. Two scenarios conflict when both change
+one channel, one field of a channel’s or an element’s error, or one driver, and a
+set that holds a conflict is refused before anything is
+written. Two fields of one error compose, and so do an override and an
+error on one channel. An element belongs to its model: two models may each hold
+an element of one name, and a scenario of each composes with the other. Archive
+events never conflict, so <code class="docutils literal notranslate"><span class="pre">vacuum-burst</span></code> and <code class="docutils literal notranslate"><span class="pre">rf-thermal</span></code>, which both script the beam
+current, compose. Apply fixes one apply time and resolves everything against
 it: an archive event placed with <code class="docutils literal notranslate"><span class="pre">at_when</span></code> and the logbook entry that narrates
-it land on the same instant. <code class="docutils literal notranslate"><span class="pre">--now</span></code> freezes the anchor, so a seeded run is
+it land on the same instant. <code class="docutils literal notranslate"><span class="pre">--now</span></code> sets the apply time, so a run is
 reproducible.</p>
 <p><strong>What apply writes.</strong> The active set goes into
-<code class="docutils literal notranslate"><span class="pre">var/agent_data/simulation/active_scenarios</span></code> for the <code class="docutils literal notranslate"><span class="pre">va</span></code> instance, or
+<code class="docutils literal notranslate"><span class="pre">var/agent_data/simulation/active_scenarios</span></code> for <code class="docutils literal notranslate"><span class="pre">va</span></code>, or
 <code class="docutils literal notranslate"><span class="pre">var/agent_data/simulation/standin/active_scenarios</span></code> for <code class="docutils literal notranslate"><span class="pre">--target</span>
 <span class="pre">standin</span></code>. For the <code class="docutils literal notranslate"><span class="pre">va</span></code> set, the ARIEL logbook is purged and reseeded from
 the active scenarios’ own entries, the stored archive is rebuilt for the set
@@ -878,7 +877,7 @@ up to the apply time, and the past sessions are replaced with the set’s, so
 live values, history and narrative tell one story. A set applied to the
 stand-in changes nothing stored. <code class="docutils literal notranslate"><span class="pre">tests/e2e/sdk_helpers.activate_scenarios</span></code>
 rewrites only the set’s event windows of the archive and leaves the sessions
-alone, so a lane does not pay for a full archive seed per activation.</p>
+alone, so a lane does not pay for generating the whole history per activation.</p>
 <p><strong>Two venues, one simulator.</strong> The simulator serves the same view in process and
 from its container over Channel Access (<a class="reference internal" href="../how-to/control-systems/use-virtual-accelerator.html#va-two-venues"><span class="std std-ref">Two venues</span></a>). Either re-reads
 the state file when it changes and starts again at the new set’s start state;

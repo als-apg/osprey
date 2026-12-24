@@ -428,7 +428,7 @@
                 <article class="bd-article">
                   
   <h1>Source code for osprey_connectors.relative_time</h1><div class="highlight"><pre>
-<span></span><span class="sd">&quot;&quot;&quot;Declarative relative timestamps, resolved against an anchor at load time.</span>
+<span></span><span class="sd">&quot;&quot;&quot;Declarative relative timestamps, resolved against an apply time at load time.</span>
 
 <span class="sd">Demo and seed data (simulation scenario bundles and their narratives, seed</span>
 <span class="sd">files the generic ARIEL adapter reads) express timestamps *relative* to &quot;now&quot; —</span>
@@ -458,9 +458,9 @@
 <a class="viewcode-back" href="../../reference/connectors-api/utilities.html#osprey_connectors.relative_time.RelativeTimestamp">[docs]</a>
 <span class="nd">@dataclass</span><span class="p">(</span><span class="n">frozen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">RelativeTimestamp</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;A timestamp expressed relative to an apply-/ingest-time anchor.</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;A timestamp expressed relative to an apply-/ingest-time applied_at.</span>
 
-<span class="sd">    ``days_ago`` is a whole-day shift back from the anchor date; ``time`` pins</span>
+<span class="sd">    ``days_ago`` is a whole-day shift back from the apply time date; ``time`` pins</span>
 <span class="sd">    the resolved time-of-day (tz-naive local), so hardcoded prose clock times in</span>
 <span class="sd">    an entry body stay consistent with the resolved timestamp.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
@@ -473,7 +473,7 @@
 <div class="viewcode-block" id="resolve_relative_timestamp">
 <a class="viewcode-back" href="../../reference/connectors-api/utilities.html#osprey_connectors.relative_time.resolve_relative_timestamp">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">resolve_relative_timestamp</span><span class="p">(</span><span class="n">spec</span><span class="p">:</span> <span class="n">RelativeTimestamp</span><span class="p">,</span> <span class="n">now</span><span class="p">:</span> <span class="n">datetime</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">datetime</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Resolve a relative timestamp against an anchor ``now``.</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Resolve a relative timestamp against an apply time ``now``.</span>
 
 <span class="sd">    Shifts ``now`` back ``spec.days_ago`` whole calendar days and pins the</span>
 <span class="sd">    resolved time-of-day to ``spec.time``. The shift is computed on the date</span>
@@ -484,7 +484,7 @@
 
 <span class="sd">    Args:</span>
 <span class="sd">        spec: The relative timestamp (whole-day offset plus time-of-day).</span>
-<span class="sd">        now: The anchor instant. For scenario bundles this is the shared</span>
+<span class="sd">        now: The apply time instant. For scenario bundles this is the shared</span>
 <span class="sd">            apply-time T0 (so narrative and telemetry resolve against one clock);</span>
 <span class="sd">            for generic ingestion it is the ingest-time &quot;now&quot;.</span>
 

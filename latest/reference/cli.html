@@ -980,7 +980,7 @@ osprey checkout instead of the published release. Needs a dev build
 has moved on or the build lacks the protected-path list.</p>
 <p><code class="docutils literal notranslate"><span class="pre">--keep-archiver-base</span></code> — Keep the existing archiver history even when the
 profile’s retention/cadence knobs no longer match it. Without it, changed knobs
-rebuild the base series and discard recorded samples.</p>
+generate the history again and discard recorded samples.</p>
 <p><code class="docutils literal notranslate"><span class="pre">--reuse-stores</span></code> — Adopt the data volumes an earlier deployment of this name
 left behind, keeping their contents: each store’s original credential is
 restored to <code class="docutils literal notranslate"><span class="pre">.env</span></code> in place of the one just generated. Only possible while the
@@ -1889,74 +1889,75 @@ the current directory is used.</p>
 scenario in the active set and a space otherwise, and <code class="docutils literal notranslate"><span class="pre">logbook</span></code> says
 whether the scenario narrates logbook entries. The scenario’s description
 follows on its own indented line when it has one. <code class="docutils literal notranslate"><span class="pre">nominal</span></code> is always in
-the active set. Each simulator instance has an active set of its own:
-<code class="docutils literal notranslate"><span class="pre">--target</span></code> names whose is marked, <code class="docutils literal notranslate"><span class="pre">va</span></code> or <code class="docutils literal notranslate"><span class="pre">standin</span></code> (the live
-stand-in), and defaults to the default target when that is one of the two,
+the active set. Each simulator target has an active set of its own:
+<code class="docutils literal notranslate"><span class="pre">--target</span></code> names whose is marked, <code class="docutils literal notranslate"><span class="pre">va</span></code> or <code class="docutils literal notranslate"><span class="pre">standin</span></code>,
+and defaults to the default target when that is one of the two,
 else <code class="docutils literal notranslate"><span class="pre">va</span></code>. When <code class="docutils literal notranslate"><span class="pre">--target</span></code> is given, or the deployment runs both
-instances, a first line <code class="docutils literal notranslate"><span class="pre">active</span> <span class="pre">set</span> <span class="pre">of</span> <span class="pre">&lt;target&gt;:</span></code> names it. The stand-in
+targets, a first line <code class="docutils literal notranslate"><span class="pre">active</span> <span class="pre">set</span> <span class="pre">of</span> <span class="pre">&lt;target&gt;:</span></code> names it. The stand-in
 on a deployment that runs none exits 1, whether named with <code class="docutils literal notranslate"><span class="pre">--target</span></code> or
-reached as the default target. On a render made before instances had sets
+reached as the default target. On a render made before the targets had sets
 of their own, both follow the <code class="docutils literal notranslate"><span class="pre">va</span></code> set until <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> are run: the first line
-is <code class="docutils literal notranslate"><span class="pre">active</span> <span class="pre">set</span> <span class="pre">of</span> <span class="pre">both</span> <span class="pre">simulator</span> <span class="pre">instances:</span></code>, and <code class="docutils literal notranslate"><span class="pre">--target</span> <span class="pre">standin</span></code>
+is <code class="docutils literal notranslate"><span class="pre">active</span> <span class="pre">set</span> <span class="pre">of</span> <span class="pre">both</span> <span class="pre">simulator</span> <span class="pre">targets:</span></code>, and <code class="docutils literal notranslate"><span class="pre">--target</span> <span class="pre">standin</span></code>
 exits 1 naming the two commands.</p>
 </dd>
-<dt><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">status</span> <span class="pre">[--target</span> <span class="pre">&lt;live|va|standin&gt;]</span> <span class="pre">[--repo</span> <span class="pre">DIRECTORY]</span></code></dt><dd><p>Print one <code class="docutils literal notranslate"><span class="pre">&lt;model&gt;:</span> <span class="pre">&lt;status&gt;</span></code> line per served physics model, sorted by
+<dt><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">status</span> <span class="pre">[--target</span> <span class="pre">&lt;live|va|standin&gt;]</span> <span class="pre">[--repo</span> <span class="pre">DIRECTORY]</span></code></dt><dd><p>Print one <code class="docutils literal notranslate"><span class="pre">&lt;model&gt;:</span> <span class="pre">&lt;status&gt;</span></code> line per simulated model, sorted by
 name, where the status is <code class="docutils literal notranslate"><span class="pre">ok</span></code>, <code class="docutils literal notranslate"><span class="pre">no_deck</span></code> for a model that names no deck
 and wires no channel (it is not built, by design, and its channels are the
 behaviour model’s), or <code class="docutils literal notranslate"><span class="pre">FAILED:</span></code> followed by the model’s error text. The command
 exits 1 when any model failed, after printing every line. A line
-<code class="docutils literal notranslate"><span class="pre">not</span> <span class="pre">run</span> <span class="pre">here:</span> <span class="pre">&lt;models&gt;</span> <span class="pre">(their</span> <span class="pre">channels</span> <span class="pre">stay</span> <span class="pre">at</span> <span class="pre">their</span> <span class="pre">start</span> <span class="pre">values)</span></code>
+<code class="docutils literal notranslate"><span class="pre">not</span> <span class="pre">run</span> <span class="pre">here:</span> <span class="pre">&lt;models&gt;</span> <span class="pre">(the</span> <span class="pre">behaviour</span> <span class="pre">model</span> <span class="pre">answers</span> <span class="pre">their</span> <span class="pre">channels)</span></code>
 follows when the facility declares simulated models this deployment does
 not run. One <code class="docutils literal notranslate"><span class="pre">log:</span> <span class="pre">&lt;absolute</span> <span class="pre">path&gt;</span></code> line per model comes last, naming
 the log the simulator appends to under <code class="docutils literal notranslate"><span class="pre">var/simulator/</span></code>, each followed by
-any scenario-overlap records from that log. <code class="docutils literal notranslate"><span class="pre">--target</span></code> selects the control
+any scenario-conflict records from that log. <code class="docutils literal notranslate"><span class="pre">--target</span></code> selects the control
 target to report on and defaults to the deployment’s own; a target the
 deployment does not configure exits 1. With the simulator served in process
 the status comes from the composite this process holds; on any other target it
 is read from the model’s status channel, <code class="docutils literal notranslate"><span class="pre">&lt;code&gt;:SIM:&lt;model&gt;:STATUS</span></code>,
 through that target’s connector. On a deployment that runs both simulator
-instances, a line <code class="docutils literal notranslate"><span class="pre">active</span> <span class="pre">scenarios</span> <span class="pre">on</span> <span class="pre">&lt;target&gt;:</span> <span class="pre">&lt;names&gt;</span></code> comes first
-when the target is one of them (<code class="docutils literal notranslate"><span class="pre">on</span> <span class="pre">both</span> <span class="pre">simulator</span> <span class="pre">instances</span></code> while the
+targets, a line <code class="docutils literal notranslate"><span class="pre">active</span> <span class="pre">scenarios</span> <span class="pre">on</span> <span class="pre">&lt;target&gt;:</span> <span class="pre">&lt;names&gt;</span></code> comes first
+when the target is one of them (<code class="docutils literal notranslate"><span class="pre">on</span> <span class="pre">both</span> <span class="pre">simulator</span> <span class="pre">targets</span></code> while the
 render still shares one set between them).</p>
 </dd>
 <dt><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">apply</span> <span class="pre">NAMES...</span> <span class="pre">[--target</span> <span class="pre">&lt;va|standin&gt;]</span> <span class="pre">[--no-seed]</span> <span class="pre">[--no-seed-logbook]</span> <span class="pre">[--no-seed-archiver]</span> <span class="pre">[--yes]</span> <span class="pre">[--now</span> <span class="pre">ISO8601]</span> <span class="pre">[--repo</span> <span class="pre">DIRECTORY]</span></code></dt><dd><p>Make <code class="docutils literal notranslate"><span class="pre">NAMES</span></code> the active scenario set, with <code class="docutils literal notranslate"><span class="pre">nominal</span></code> always included,
-put the instance into its start state as <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">reset</span></code> does, also
+put the simulator into its start state as <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">reset</span></code> does, also
 when the set is already active, and seed their stored data: the ARIEL logbook is purged and reseeded from
 the set’s logbook entries, and the stored archive is rebuilt: its generated
 history is recomputed under the set up to the apply time, and its recorded
-history is deleted. A store no deploy has seeded is left alone without a
+history is deleted. A store no deploy has filled is left alone without a
 prompt, and the command says so. The past sessions earlier scenarios laid down in the Web
 Terminal are replaced with the set’s, none when it states none; sessions
 the operators started are kept. The set is judged on the simulator view
-before anything is written: two scenarios that write one
-target are refused, naming that target, and the command exits 1. A step
+before anything is written: two scenarios that conflict
+are refused, naming what both change, and the command exits 1. A step
 that fails after the set is active exits 1 naming what changed and the
 command that finishes the apply.
 <code class="docutils literal notranslate"><span class="pre">--no-seed-logbook</span></code> leaves the logbook untouched, <code class="docutils literal notranslate"><span class="pre">--no-seed-archiver</span></code>
 the stored archive, and <code class="docutils literal notranslate"><span class="pre">--no-seed</span></code> both and the past sessions.
 <code class="docutils literal notranslate"><span class="pre">--yes</span></code> (<code class="docutils literal notranslate"><span class="pre">-y</span></code>) skips the confirmation prompts before the purge and the
-archive rebuild. <code class="docutils literal notranslate"><span class="pre">--now</span></code> freezes the apply-time anchor to an ISO-8601 instant so seeded logbook
+archive rebuild. <code class="docutils literal notranslate"><span class="pre">--now</span></code> sets the apply time to an ISO-8601 instant, so the logbook
 dates are reproducible; a naive value takes the facility timezone, and the
 <code class="docutils literal notranslate"><span class="pre">OSPREY_SIM_NOW</span></code> environment variable is read when the option is absent.
 The archive rebuild runs as a one-shot job in the virtual accelerator’s
 image and writes to the running store, so the deployment has to be up
 (<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code>).
-<code class="docutils literal notranslate"><span class="pre">--target</span></code> names the simulator instance whose set is replaced, with the
-default <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">list</span></code> has; the other instance keeps its set. The
+<code class="docutils literal notranslate"><span class="pre">--target</span></code> names the simulator target whose set is replaced, with the
+default <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">list</span></code> has; the other target keeps its set. The
 stored data follows the <code class="docutils literal notranslate"><span class="pre">va</span></code> set: on <code class="docutils literal notranslate"><span class="pre">standin</span></code> the command changes
 telemetry only, seeds nothing and replaces no session whatever the flags,
 and says so. That is also what the command does without <code class="docutils literal notranslate"><span class="pre">--target</span></code> on a
 deployment whose own target is the stand-in; <code class="docutils literal notranslate"><span class="pre">--target</span> <span class="pre">va</span></code> changes the
 set the stored data follows. While the render still shares one set between
-both instances, the command changes that set, says both follow it, and refuses
+both targets, the command changes that set, says both follow it, and refuses
 <code class="docutils literal notranslate"><span class="pre">--target</span> <span class="pre">standin</span></code>.</p>
 </dd>
-<dt><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">reset</span> <span class="pre">[--target</span> <span class="pre">&lt;va|standin&gt;]</span> <span class="pre">[--repo</span> <span class="pre">DIRECTORY]</span></code></dt><dd><p>Put a simulator instance into its start state: every model is rebuilt at
+<dt><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">reset</span> <span class="pre">[--target</span> <span class="pre">&lt;va|standin&gt;]</span> <span class="pre">[--repo</span> <span class="pre">DIRECTORY]</span></code></dt><dd><p>Put a simulator target into its start state: every model is rebuilt at
 the active scenarios and every client write is dropped, in the container
 and in process alike. The active set and its apply time stay, and nothing
 stored is touched. The command prints <code class="docutils literal notranslate"><span class="pre">✓</span> <span class="pre">Reset:</span> <span class="pre">&lt;names&gt;</span></code>, or
 <code class="docutils literal notranslate"><span class="pre">✓</span> <span class="pre">Reset</span> <span class="pre">on</span> <span class="pre">&lt;target&gt;:</span> <span class="pre">&lt;names&gt;</span></code> when <code class="docutils literal notranslate"><span class="pre">--target</span></code> is given or the
-deployment runs both instances, and a note saying so. <code class="docutils literal notranslate"><span class="pre">--target</span></code> resolves as for <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">apply</span></code>. An instance
+deployment runs both targets, and a note saying so. <code class="docutils literal notranslate"><span class="pre">--target</span></code> resolves
+as for <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">apply</span></code>. A target
 no set was ever applied to exits 1 naming the <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">apply</span></code> command
 that gives it one.</p>
 </dd>

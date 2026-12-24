@@ -617,7 +617,7 @@ protects.</p>
 </dl>
 </dd></dl>
 
-<p id="module-osprey_connectors.relative_time">Declarative relative timestamps, resolved against an anchor at load time.</p>
+<p id="module-osprey_connectors.relative_time">Declarative relative timestamps, resolved against an apply time at load time.</p>
 <p>Demo and seed data (simulation scenario bundles and their narratives, seed
 files the generic ARIEL adapter reads) express timestamps <em>relative</em> to “now” —
 <code class="docutils literal notranslate"><span class="pre">{days_ago,</span> <span class="pre">time}</span></code> — rather than as absolute dates. They resolve to concrete
@@ -633,8 +633,8 @@ other.</p>
 <dt class="sig sig-object py" id="osprey_connectors.relative_time.RelativeTimestamp">
 <span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">osprey_connectors.relative_time.</span></span><span class="sig-name descname"><span class="pre">RelativeTimestamp</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">days_ago</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">time</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/relative_time.html#RelativeTimestamp"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.relative_time.RelativeTimestamp" title="Link to this definition">#</a></dt>
 <dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">object</span></code></p>
-<p>A timestamp expressed relative to an apply-/ingest-time anchor.</p>
-<p><code class="docutils literal notranslate"><span class="pre">days_ago</span></code> is a whole-day shift back from the anchor date; <code class="docutils literal notranslate"><span class="pre">time</span></code> pins
+<p>A timestamp expressed relative to an apply-/ingest-time applied_at.</p>
+<p><code class="docutils literal notranslate"><span class="pre">days_ago</span></code> is a whole-day shift back from the apply time date; <code class="docutils literal notranslate"><span class="pre">time</span></code> pins
 the resolved time-of-day (tz-naive local), so hardcoded prose clock times in
 an entry body stay consistent with the resolved timestamp.</p>
 <dl class="field-list simple">
@@ -661,7 +661,7 @@ an entry body stay consistent with the resolved timestamp.</p>
 <dl class="py function">
 <dt class="sig sig-object py" id="osprey_connectors.relative_time.resolve_relative_timestamp">
 <span class="sig-prename descclassname"><span class="pre">osprey_connectors.relative_time.</span></span><span class="sig-name descname"><span class="pre">resolve_relative_timestamp</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">spec</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">now</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/relative_time.html#resolve_relative_timestamp"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.relative_time.resolve_relative_timestamp" title="Link to this definition">#</a></dt>
-<dd><p>Resolve a relative timestamp against an anchor <code class="docutils literal notranslate"><span class="pre">now</span></code>.</p>
+<dd><p>Resolve a relative timestamp against an apply time <code class="docutils literal notranslate"><span class="pre">now</span></code>.</p>
 <p>Shifts <code class="docutils literal notranslate"><span class="pre">now</span></code> back <code class="docutils literal notranslate"><span class="pre">spec.days_ago</span></code> whole calendar days and pins the
 resolved time-of-day to <code class="docutils literal notranslate"><span class="pre">spec.time</span></code>. The shift is computed on the date
 component, so it is DST-safe (it counts calendar days, not 24-hour spans)
@@ -672,7 +672,7 @@ DST transition between the two dates. The result carries <code class="docutils l
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>spec</strong> (<a class="reference internal" href="#osprey_connectors.relative_time.RelativeTimestamp" title="osprey_connectors.relative_time.RelativeTimestamp"><em>RelativeTimestamp</em></a>) – The relative timestamp (whole-day offset plus time-of-day).</p></li>
-<li><p><strong>now</strong> (<em>datetime</em>) – The anchor instant. For scenario bundles this is the shared
+<li><p><strong>now</strong> (<em>datetime</em>) – The apply time instant. For scenario bundles this is the shared
 apply-time T0 (so narrative and telemetry resolve against one clock);
 for generic ingestion it is the ingest-time “now”.</p></li>
 </ul>

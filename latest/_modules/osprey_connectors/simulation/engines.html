@@ -577,7 +577,7 @@
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;The functions an engine plug-in module states.</span>
 
 <span class="sd">    A facility build calls the first four without building a model; the</span>
-<span class="sd">    virtual accelerator calls ``build`` once per served model.</span>
+<span class="sd">    virtual accelerator calls ``build`` once per simulated model.</span>
 <span class="sd">    ``isinstance(module, EnginePlugin)`` checks each is present, not its</span>
 <span class="sd">    signature.</span>
 
@@ -740,7 +740,7 @@
         <span class="n">value_types</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">shapes</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">_EngineAny</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">_EngineAny</span><span class="p">]:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Each wired channel&#39;s operating point, derived from the deck.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Each wired channel&#39;s start value, derived from the deck.&quot;&quot;&quot;</span>
         <span class="o">...</span></div>
 
 

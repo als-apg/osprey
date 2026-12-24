@@ -433,9 +433,9 @@
   <h1>Source code for osprey_connectors.simulation.servers</h1><div class="highlight"><pre>
 <span></span><span class="sd">&quot;&quot;&quot;The simulated servers: which server serves each channel of a simulator view.</span>
 
-<span class="sd">A served physics model is one server, ``sim-&lt;model&gt;``; it serves the channels</span>
+<span class="sd">A simulated model is one server, ``sim-&lt;model&gt;``; it serves the channels</span>
 <span class="sd">the model owns, the model&#39;s status address and its server health addresses.</span>
-<span class="sd">Every channel no served physics model owns is served by one more server,</span>
+<span class="sd">Every channel no simulated model owns is served by one more server,</span>
 <span class="sd">:data:`TEXTURE_SERVER`.</span>
 
 <span class="sd">The directory lists each channel under the server this rule names. A</span>
@@ -455,14 +455,14 @@
 <span class="c1">#: The prefix of every simulated server name.</span>
 <span class="n">_SERVER_PREFIX</span> <span class="o">=</span> <span class="s2">&quot;sim-&quot;</span>
 
-<span class="c1">#: The server of every channel no served physics model owns.</span>
+<span class="c1">#: The server of every channel no simulated model owns.</span>
 <span class="n">TEXTURE_SERVER</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">_SERVER_PREFIX</span><span class="si">}</span><span class="s2">texture&quot;</span>
 
 
 <div class="viewcode-block" id="model_server">
 <a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.servers.model_server">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">model_server</span><span class="p">(</span><span class="n">model</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;The server of the served physics model ``model``: ``sim-&lt;model&gt;``.&quot;&quot;&quot;</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;The server of the simulated model ``model``: ``sim-&lt;model&gt;``.&quot;&quot;&quot;</span>
     <span class="k">return</span> <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">_SERVER_PREFIX</span><span class="si">}{</span><span class="n">model</span><span class="si">}</span><span class="s2">&quot;</span></div>
 
 
@@ -470,7 +470,7 @@
 <div class="viewcode-block" id="channel_server">
 <a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.servers.channel_server">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">channel_server</span><span class="p">(</span><span class="n">owner</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n">physics</span><span class="p">:</span> <span class="n">Collection</span><span class="p">[</span><span class="nb">str</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;The server serving a channel owned by ``owner``, given the served physics models.&quot;&quot;&quot;</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;The server serving a channel owned by ``owner``, given the simulated models.&quot;&quot;&quot;</span>
     <span class="k">return</span> <span class="n">model_server</span><span class="p">(</span><span class="n">owner</span><span class="p">)</span> <span class="k">if</span> <span class="n">owner</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">owner</span> <span class="ow">in</span> <span class="n">physics</span> <span class="k">else</span> <span class="n">TEXTURE_SERVER</span></div>
 
 

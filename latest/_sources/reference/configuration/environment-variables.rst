@@ -205,11 +205,11 @@ points it reads.
        ``<VA_DATA_DIR>/simulator/``. Default ``/data``, where the compose file
        mounts the render's ``build/data`` read-only.
    * - ``VA_TICK_S``
-     - The pause between the served model's periodic passes, in seconds,
+     - The pause between the simulator's periodic passes, in seconds,
        greater than zero. Set by ``simulation.tick_s``; a project ``.env``
        value is not read.
    * - ``VA_FAST_TICK_S``
-     - The fast period, at which the served model publishes its ``fast``
+     - The fast period, at which the simulator publishes its ``fast``
        channels, in seconds, greater than zero. Set by
        ``simulation.fast_tick_s``; a project ``.env`` value is not read.
    * - ``VA_STATE_DIR``

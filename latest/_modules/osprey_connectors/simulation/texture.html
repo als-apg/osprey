@@ -431,13 +431,13 @@
                 <article class="bd-article">
                   
   <h1>Source code for osprey_connectors.simulation.texture</h1><div class="highlight"><pre>
-<span></span><span class="sd">&quot;&quot;&quot;The texture model: the simulator&#39;s value for every channel no served model wires.</span>
+<span></span><span class="sd">&quot;&quot;&quot;The texture model: the simulator&#39;s value for every channel no simulated model wires.</span>
 
 <span class="sd">:class:`TextureModel` is a ``LUMEModel`` built from two documents of the</span>
 <span class="sd">simulator view, ``variables.json`` and ``behaviours.json``. It owns the VALUE of a</span>
 <span class="sd">channel whose ``owner`` is ``texture`` or names a model the view marks</span>
 <span class="sd">unserved, and the MOTION (keyed noise and drift) and clamp of every channel</span>
-<span class="sd">the view declares, so a served model&#39;s readbacks can carry the same motion.</span>
+<span class="sd">the view declares, so a simulated model&#39;s readbacks can carry the same motion.</span>
 
 <span class="sd">A texture channel reads ``clamp(held + drift(t) + couplings(t) + noise(t))``.</span>
 <span class="sd">``held`` starts at the channel&#39;s nominal: the behaviour&#39;s ``start``, else the</span>
@@ -462,7 +462,7 @@
 <span class="sd">stream. A reading the active scenarios still serves its held value: no drift,</span>
 <span class="sd">couplings or noise.</span>
 
-<span class="sd">A waveform channel whose seed states ``pulse: {driver, enable}`` reads</span>
+<span class="sd">A waveform channel whose behaviour states ``pulse: {driver, enable}`` reads</span>
 <span class="sd">:func:`~osprey_connectors.simulation.pulse.trace` at the read time, scaled by</span>
 <span class="sd">the driver&#39;s held value and switched by the enable channel&#39;s held label, so</span>
 <span class="sd">it moves on every read. Every other waveform channel reads its held array.</span>
@@ -474,7 +474,7 @@
 <span class="sd">value. A channel whose behaviour states ``topoff_lifetime: {of}`` holds the</span>
 <span class="sd">named ``topoff`` behaviour&#39;s ``lifetime_h``.</span>
 
-<span class="sd">A channel whose seed states ``gate: {inputs, gated}`` holds its gated value</span>
+<span class="sd">A channel whose behaviour states ``gate: {inputs, gated}`` holds its gated value</span>
 <span class="sd">while any input holds its blocking label, and its value by the rules above</span>
 <span class="sd">otherwise. ``gated`` is typed by the channel: a float holds its value times</span>
 <span class="sd">the factor ``gated``, so a gated reading keeps a small residual and its</span>
@@ -484,7 +484,7 @@
 <span class="sd">value, so a read, :meth:`TextureModel.held` and every reader built on it --</span>
 <span class="sd">the archive seed, a subscription comparing held values -- see it alike.</span>
 
-<span class="sd">A channel whose seed states ``responds: {to, for_s, value}`` holds ``value``</span>
+<span class="sd">A channel whose behaviour states ``responds: {to, for_s, value}`` holds ``value``</span>
 <span class="sd">for ``for_s`` seconds after each live write to the command ``to``, whichever</span>
 <span class="sd">model serves it, and its value by the rules above otherwise; a second write while the response runs</span>
 <span class="sd">starts its time again. A gate still wins: a gated channel holds its gated</span>
@@ -492,7 +492,7 @@
 <span class="sd">the active scenarios&#39; writes and a reset fire none, and a reset ends a running</span>
 <span class="sd">one. The response is part of the held value, as the gate is.</span>
 
-<span class="sd">A command whose seed states ``momentary: {for_s}`` holds a written value for</span>
+<span class="sd">A command whose behaviour states ``momentary: {for_s}`` holds a written value for</span>
 <span class="sd">``for_s`` seconds after each live write, and its nominal otherwise; a second</span>
 <span class="sd">write while the time runs starts it again. Only a write starts the time: the</span>
 <span class="sd">start state, the active scenarios&#39; writes and a value put back are held as any</span>
@@ -954,7 +954,7 @@
         <span class="n">channel</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_channels</span><span class="p">[</span><span class="n">address</span><span class="p">]</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_view_dir</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-                <span class="sa">f</span><span class="s2">&quot;the seed of </span><span class="si">{</span><span class="n">address</span><span class="si">}</span><span class="s2"> names the array </span><span class="si">{</span><span class="n">named</span><span class="si">}</span><span class="s2">, and the model was given &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;the behaviour of </span><span class="si">{</span><span class="n">address</span><span class="si">}</span><span class="s2"> names the array </span><span class="si">{</span><span class="n">named</span><span class="si">}</span><span class="s2">, and the model was given &quot;</span>
                 <span class="s2">&quot;no view directory to read it from&quot;</span>
             <span class="p">)</span>
         <span class="n">array</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_seed_arrays</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">named</span><span class="p">)</span>
@@ -963,24 +963,24 @@
                 <span class="n">array</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_view_dir</span> <span class="o">/</span> <span class="n">named</span><span class="p">,</span> <span class="n">allow_pickle</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
             <span class="k">except</span> <span class="p">(</span><span class="ne">OSError</span><span class="p">,</span> <span class="ne">ValueError</span><span class="p">)</span> <span class="k">as</span> <span class="n">refusal</span><span class="p">:</span>
                 <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-                    <span class="sa">f</span><span class="s2">&quot;the seed of </span><span class="si">{</span><span class="n">address</span><span class="si">}</span><span class="s2"> names </span><span class="si">{</span><span class="n">named</span><span class="si">}</span><span class="s2">, which is no NumPy array file of &quot;</span>
+                    <span class="sa">f</span><span class="s2">&quot;the behaviour of </span><span class="si">{</span><span class="n">address</span><span class="si">}</span><span class="s2"> names </span><span class="si">{</span><span class="n">named</span><span class="si">}</span><span class="s2">, which is no NumPy array file of &quot;</span>
                     <span class="sa">f</span><span class="s2">&quot;numbers: </span><span class="si">{</span><span class="n">refusal</span><span class="si">}</span><span class="s2">&quot;</span>
                 <span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="kc">None</span>
         <span class="n">shape</span> <span class="o">=</span> <span class="p">[</span><span class="nb">int</span><span class="p">(</span><span class="n">size</span><span class="p">)</span> <span class="k">for</span> <span class="n">size</span> <span class="ow">in</span> <span class="n">channel</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;shape&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">()]</span>
         <span class="n">dtype</span> <span class="o">=</span> <span class="n">_channel_dtype</span><span class="p">(</span><span class="n">channel</span><span class="p">)</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">array</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">)</span> <span class="ow">or</span> <span class="n">array</span><span class="o">.</span><span class="n">dtype</span> <span class="o">!=</span> <span class="n">dtype</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-                <span class="sa">f</span><span class="s2">&quot;the seed of </span><span class="si">{</span><span class="n">address</span><span class="si">}</span><span class="s2"> names </span><span class="si">{</span><span class="n">named</span><span class="si">}</span><span class="s2">, which holds &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;the behaviour of </span><span class="si">{</span><span class="n">address</span><span class="si">}</span><span class="s2"> names </span><span class="si">{</span><span class="n">named</span><span class="si">}</span><span class="s2">, which holds &quot;</span>
                 <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="nb">getattr</span><span class="p">(</span><span class="n">array</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;dtype&#39;</span><span class="p">,</span><span class="w"> </span><span class="nb">type</span><span class="p">(</span><span class="n">array</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span><span class="si">}</span><span class="s2">, and the channel is </span><span class="si">{</span><span class="n">dtype</span><span class="si">}</span><span class="s2">&quot;</span>
             <span class="p">)</span>
         <span class="k">if</span> <span class="nb">list</span><span class="p">(</span><span class="n">array</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="n">shape</span><span class="p">,</span> <span class="p">[</span><span class="n">math</span><span class="o">.</span><span class="n">prod</span><span class="p">(</span><span class="n">shape</span><span class="p">)]):</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-                <span class="sa">f</span><span class="s2">&quot;the seed of </span><span class="si">{</span><span class="n">address</span><span class="si">}</span><span class="s2"> names </span><span class="si">{</span><span class="n">named</span><span class="si">}</span><span class="s2">, which holds an array of shape &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;the behaviour of </span><span class="si">{</span><span class="n">address</span><span class="si">}</span><span class="s2"> names </span><span class="si">{</span><span class="n">named</span><span class="si">}</span><span class="s2">, which holds an array of shape &quot;</span>
                 <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">array</span><span class="o">.</span><span class="n">shape</span><span class="si">}</span><span class="s2">, and the channel&#39;s shape is </span><span class="si">{</span><span class="n">shape</span><span class="si">}</span><span class="s2">&quot;</span>
             <span class="p">)</span>
         <span class="k">if</span> <span class="n">array</span><span class="o">.</span><span class="n">dtype</span><span class="o">.</span><span class="n">kind</span> <span class="o">==</span> <span class="s2">&quot;f&quot;</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">array</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">():</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-                <span class="sa">f</span><span class="s2">&quot;the seed of </span><span class="si">{</span><span class="n">address</span><span class="si">}</span><span class="s2"> names </span><span class="si">{</span><span class="n">named</span><span class="si">}</span><span class="s2">, which holds a number that is not finite&quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;the behaviour of </span><span class="si">{</span><span class="n">address</span><span class="si">}</span><span class="s2"> names </span><span class="si">{</span><span class="n">named</span><span class="si">}</span><span class="s2">, which holds a number that is not finite&quot;</span>
             <span class="p">)</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">_typed_arrays</span><span class="o">.</span><span class="n">is_typed</span><span class="p">(</span><span class="n">channel</span><span class="p">):</span>
             <span class="n">stored</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="n">array</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">,</span> <span class="n">copy</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="o">-</span><span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span>
@@ -1435,7 +1435,7 @@
 
     <span class="c1"># -- frames computed at each post -------------------------------------------</span>
     <span class="c1">#</span>
-    <span class="c1"># A stream whose seed states ``frame`` shows a picture computed for a grid</span>
+    <span class="c1"># A stream whose behaviour states ``frame`` shows a picture computed for a grid</span>
     <span class="c1"># point of its rate: the point of its last post, and before any post the</span>
     <span class="c1"># point at or before the read. The picture of one point is computed once</span>
     <span class="c1"># and shown until the next, so a post and a later read of it are equal.</span>
@@ -1466,7 +1466,9 @@
         <span class="k">def</span><span class="w"> </span><span class="nf">loaded</span><span class="p">(</span><span class="n">named</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">_typed_arrays</span><span class="o">.</span><span class="n">StoredArray</span><span class="p">:</span>
             <span class="n">array</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_seed_array</span><span class="p">(</span><span class="n">address</span><span class="p">,</span> <span class="n">named</span><span class="p">)</span>
             <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">array</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">):</span>
-                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;the seed of </span><span class="si">{</span><span class="n">address</span><span class="si">}</span><span class="s2"> names </span><span class="si">{</span><span class="n">named</span><span class="si">}</span><span class="s2">, which is no typed array&quot;</span><span class="p">)</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                    <span class="sa">f</span><span class="s2">&quot;the behaviour of </span><span class="si">{</span><span class="n">address</span><span class="si">}</span><span class="s2"> names </span><span class="si">{</span><span class="n">named</span><span class="si">}</span><span class="s2">, which is no typed array&quot;</span>
+                <span class="p">)</span>
             <span class="k">if</span> <span class="n">array</span><span class="o">.</span><span class="n">size</span> <span class="ow">and</span> <span class="p">(</span><span class="n">array</span><span class="o">.</span><span class="n">min</span><span class="p">()</span> <span class="o">&lt;</span> <span class="mi">0</span> <span class="ow">or</span> <span class="n">array</span><span class="o">.</span><span class="n">max</span><span class="p">()</span> <span class="o">&gt;</span> <span class="n">ceiling</span><span class="p">):</span>
                 <span class="k">return</span> <span class="n">_typed_arrays</span><span class="o">.</span><span class="n">frozen</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">clip</span><span class="p">(</span><span class="n">array</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="n">ceiling</span><span class="p">))</span>
             <span class="k">return</span> <span class="n">array</span>

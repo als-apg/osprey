@@ -444,7 +444,7 @@
 <span class="sd">state of the active scenario set, evaluated at each document&#39;s own absolute</span>
 <span class="sd">timestamp. Every sample is a pure function of ``(channel, epoch seconds)``</span>
 <span class="sd">under that set, so a document written here at time T holds exactly what the</span>
-<span class="sd">composite serves at T: seeded history and the served machine are one world</span>
+<span class="sd">composite serves at T: generated history and the served machine are one world</span>
 <span class="sd">rather than two plausible ones.</span>
 
 <span class="sd">Three pieces of the design are worth stating outright:</span>
@@ -618,7 +618,7 @@
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;What a store&#39;s manifest says about the seed it holds.&quot;&quot;&quot;</span>
 
     <span class="n">ABSENT</span> <span class="o">=</span> <span class="s2">&quot;absent&quot;</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;No manifest document: the store has never been seeded (or was wiped).&quot;&quot;&quot;</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;No manifest document: the store holds no generated history (or was wiped).&quot;&quot;&quot;</span>
 
     <span class="n">MATCH</span> <span class="o">=</span> <span class="s2">&quot;match&quot;</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;The store was built with the knobs now in force. Nothing to do.&quot;&quot;&quot;</span>
@@ -1249,7 +1249,7 @@
             <span class="k">else</span> <span class="s2">&quot;empty window&quot;</span>
         <span class="p">)</span>
         <span class="k">return</span> <span class="p">(</span>
-            <span class="sa">f</span><span class="s2">&quot;seeded </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">documents</span><span class="si">:</span><span class="s2">,</span><span class="si">}</span><span class="s2"> documents x </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">channels</span><span class="si">:</span><span class="s2">,</span><span class="si">}</span><span class="s2"> channels &quot;</span>
+            <span class="sa">f</span><span class="s2">&quot;wrote </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">documents</span><span class="si">:</span><span class="s2">,</span><span class="si">}</span><span class="s2"> documents x </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">channels</span><span class="si">:</span><span class="s2">,</span><span class="si">}</span><span class="s2"> channels &quot;</span>
             <span class="sa">f</span><span class="s2">&quot;(</span><span class="si">{</span><span class="n">span</span><span class="si">}</span><span class="s2">) in </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">elapsed_s</span><span class="si">:</span><span class="s2">.1f</span><span class="si">}</span><span class="s2">s&quot;</span>
         <span class="p">)</span></div>
 </div>
@@ -1283,7 +1283,7 @@
 <span class="sd">        events: The active scenarios&#39; archiver events, by address.</span>
 <span class="sd">        composite: The composite at the start state, whose readings every</span>
 <span class="sd">            float channel carries.</span>
-<span class="sd">        anchor_s: The epoch seconds an ``at_offset`` event is placed from.</span>
+<span class="sd">        applied_at_s: The epoch seconds an ``at_offset`` event is placed from.</span>
 <span class="sd">        tz: The zone a daily ``at_time`` event is placed in.</span>
 <span class="sd">        state: The directory holding ``composite``&#39;s active set, removed by</span>
 <span class="sd">            ``close``.</span>
@@ -1306,7 +1306,7 @@
         <span class="n">events</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">ArchiverEvent</span><span class="p">]],</span>
         <span class="n">composite</span><span class="p">:</span> <span class="n">Composite</span><span class="p">,</span>
         <span class="o">*</span><span class="p">,</span>
-        <span class="n">anchor_s</span><span class="p">:</span> <span class="nb">float</span><span class="p">,</span>
+        <span class="n">applied_at_s</span><span class="p">:</span> <span class="nb">float</span><span class="p">,</span>
         <span class="n">tz</span><span class="p">:</span> <span class="n">ZoneInfo</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">state</span><span class="p">:</span> <span class="n">tempfile</span><span class="o">.</span><span class="n">TemporaryDirectory</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">pulses</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">PulseRecord</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
@@ -1322,14 +1322,14 @@
             <span class="k">for</span> <span class="n">role</span><span class="p">,</span> <span class="n">source</span> <span class="ow">in</span> <span class="n">seed</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
                 <span class="k">if</span> <span class="n">source</span> <span class="ow">not</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_channels</span><span class="p">:</span>
                     <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-                        <span class="sa">f</span><span class="s2">&quot;the pulse seed of </span><span class="si">{</span><span class="n">address</span><span class="si">}</span><span class="s2"> names </span><span class="si">{</span><span class="n">role</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">source</span><span class="si">}</span><span class="s2">, &quot;</span>
+                        <span class="sa">f</span><span class="s2">&quot;the pulse behaviour of </span><span class="si">{</span><span class="n">address</span><span class="si">}</span><span class="s2"> names </span><span class="si">{</span><span class="n">role</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">source</span><span class="si">}</span><span class="s2">, &quot;</span>
                         <span class="s2">&quot;which is not a channel of the simulator view&quot;</span>
                     <span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_held</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">]</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="n">held</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_events</span> <span class="o">=</span> <span class="p">{</span><span class="n">address</span><span class="p">:</span> <span class="nb">list</span><span class="p">(</span><span class="n">scripts</span><span class="p">)</span> <span class="k">for</span> <span class="n">address</span><span class="p">,</span> <span class="n">scripts</span> <span class="ow">in</span> <span class="n">events</span><span class="o">.</span><span class="n">items</span><span class="p">()}</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_composite</span> <span class="o">=</span> <span class="n">composite</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_state</span> <span class="o">=</span> <span class="n">state</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_anchor_s</span> <span class="o">=</span> <span class="n">anchor_s</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_applied_at_s</span> <span class="o">=</span> <span class="n">applied_at_s</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_tz</span> <span class="o">=</span> <span class="n">tz</span></div>
 
 
@@ -1564,7 +1564,7 @@
         <span class="n">start</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">full</span><span class="p">(</span><span class="n">count</span><span class="p">,</span> <span class="n">channel_values</span><span class="o">.</span><span class="n">_real</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_held</span><span class="p">[</span><span class="n">address</span><span class="p">]),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)</span>
         <span class="n">events</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_events</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">address</span><span class="p">,</span> <span class="p">[])</span>
         <span class="k">return</span> <span class="n">apply_events</span><span class="p">(</span>
-            <span class="n">start</span><span class="p">,</span> <span class="n">events</span><span class="p">,</span> <span class="n">count</span><span class="p">,</span> <span class="n">times</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_anchor_s</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_tz</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_topoffs</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">address</span><span class="p">)</span>
+            <span class="n">start</span><span class="p">,</span> <span class="n">events</span><span class="p">,</span> <span class="n">count</span><span class="p">,</span> <span class="n">times</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_applied_at_s</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_tz</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_topoffs</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">address</span><span class="p">)</span>
         <span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_stepped</span><span class="p">(</span>
@@ -1583,7 +1583,7 @@
             <span class="n">target</span> <span class="o">=</span> <span class="n">channel_values</span><span class="o">.</span><span class="n">coerce</span><span class="p">(</span>
                 <span class="n">event</span><span class="p">[</span><span class="s2">&quot;to&quot;</span><span class="p">],</span> <span class="n">channel</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;value_type&quot;</span><span class="p">),</span> <span class="n">channel</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;options&quot;</span><span class="p">),</span> <span class="n">channel</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;shape&quot;</span><span class="p">)</span>
             <span class="p">)</span>
-            <span class="k">for</span> <span class="n">axis</span><span class="p">,</span> <span class="n">at</span> <span class="ow">in</span> <span class="n">event_positions</span><span class="p">(</span><span class="n">event</span><span class="p">,</span> <span class="n">fractions</span><span class="p">,</span> <span class="n">times</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_anchor_s</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_tz</span><span class="p">):</span>
+            <span class="k">for</span> <span class="n">axis</span><span class="p">,</span> <span class="n">at</span> <span class="ow">in</span> <span class="n">event_positions</span><span class="p">(</span><span class="n">event</span><span class="p">,</span> <span class="n">fractions</span><span class="p">,</span> <span class="n">times</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_applied_at_s</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_tz</span><span class="p">):</span>
                 <span class="k">for</span> <span class="n">index</span> <span class="ow">in</span> <span class="n">np</span><span class="o">.</span><span class="n">flatnonzero</span><span class="p">(</span><span class="n">axis</span> <span class="o">&gt;=</span> <span class="n">at</span><span class="p">):</span>
                     <span class="n">stored</span><span class="p">[</span><span class="nb">int</span><span class="p">(</span><span class="n">index</span><span class="p">)]</span> <span class="o">=</span> <span class="n">target</span>
         <span class="k">return</span> <span class="n">stored</span>
@@ -1627,9 +1627,9 @@
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_archived_addresses</span><span class="p">(</span><span class="n">view</span><span class="p">:</span> <span class="n">SimulatorView</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;The channels of ``view`` the seeded history holds, sorted.</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;The channels of ``view`` the generated history holds, sorted.</span>
 
-<span class="sd">    Every channel but one whose seed states ``counts``: the posts it counts</span>
+<span class="sd">    Every channel but one whose behaviour states ``counts``: the posts it counts</span>
 <span class="sd">    are of the running simulation, which the history is not a record of.</span>
 
 <span class="sd">    Args:</span>
@@ -1650,7 +1650,7 @@
     <span class="n">view</span><span class="p">:</span> <span class="n">SimulatorView</span> <span class="o">|</span> <span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">active_set</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span>
     <span class="o">*</span><span class="p">,</span>
-    <span class="n">anchor_s</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">applied_at_s</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ArchiveComposite</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;Build the archive composite of a simulator view at one active set&#39;s start state.</span>
 
@@ -1663,7 +1663,7 @@
 <span class="sd">        view: The simulator view, ``&lt;render&gt;/data/simulator``, opened or as</span>
 <span class="sd">            its directory, which is opened with :meth:`SimulatorView.open`.</span>
 <span class="sd">        active_set: The active scenario names; ``nominal`` is always active.</span>
-<span class="sd">        anchor_s: The epoch seconds the set was applied at, from which an</span>
+<span class="sd">        applied_at_s: The epoch seconds the set was applied at, from which an</span>
 <span class="sd">            ``at_offset`` event is placed; ``None`` is the time of the build.</span>
 
 <span class="sd">    Returns:</span>
@@ -1726,7 +1726,7 @@
             <span class="n">held</span><span class="p">,</span>
             <span class="p">{</span><span class="n">address</span><span class="p">:</span> <span class="n">scripts</span> <span class="k">for</span> <span class="n">address</span><span class="p">,</span> <span class="n">scripts</span> <span class="ow">in</span> <span class="n">events</span><span class="o">.</span><span class="n">items</span><span class="p">()</span> <span class="k">if</span> <span class="n">address</span> <span class="ow">in</span> <span class="n">records</span><span class="p">},</span>
             <span class="n">composite</span><span class="p">,</span>
-            <span class="n">anchor_s</span><span class="o">=</span><span class="n">time</span><span class="o">.</span><span class="n">time</span><span class="p">()</span> <span class="k">if</span> <span class="n">anchor_s</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="nb">float</span><span class="p">(</span><span class="n">anchor_s</span><span class="p">),</span>
+            <span class="n">applied_at_s</span><span class="o">=</span><span class="n">time</span><span class="o">.</span><span class="n">time</span><span class="p">()</span> <span class="k">if</span> <span class="n">applied_at_s</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="nb">float</span><span class="p">(</span><span class="n">applied_at_s</span><span class="p">),</span>
             <span class="n">tz</span><span class="o">=</span><span class="n">get_facility_timezone</span><span class="p">(),</span>
             <span class="n">state</span><span class="o">=</span><span class="n">state</span><span class="p">,</span>
             <span class="n">pulses</span><span class="o">=</span><span class="n">pulses</span><span class="p">,</span>
@@ -1768,7 +1768,7 @@
 
 <span class="sd">    Args:</span>
 <span class="sd">        knobs: The archive&#39;s shape.</span>
-<span class="sd">        t0: The instant the window ends — the seed anchor. Naive values are read</span>
+<span class="sd">        t0: The instant the window ends — the generated-until instant. Naive values are read</span>
 <span class="sd">            as UTC, matching the store&#39;s own convention.</span>
 
 <span class="sd">    Returns:</span>
@@ -2194,7 +2194,7 @@
 <span class="sd">        archive: The archive composite of the active set; every one of its</span>
 <span class="sd">            channels is seeded, but a waveform the size rule leaves out.</span>
 <span class="sd">        knobs: The archive&#39;s shape.</span>
-<span class="sd">        t0: The seed anchor; the window ends here.</span>
+<span class="sd">        t0: The generated-until instant; the window ends here.</span>
 <span class="sd">        compression: The collection&#39;s block compressor, recorded in the</span>
 <span class="sd">            manifest because changing it changes the store&#39;s size on disk.</span>
 <span class="sd">        workers: Concurrent insert workers.</span>

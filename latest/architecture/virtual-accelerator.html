@@ -518,7 +518,7 @@ container and no network.</p>
   <text class="ts" x="800" y="56" text-anchor="end">the view osprey build writes: addresses.json · variables.json · simulated_models.json · decks/</text>
   <text class="te" x="160" y="112">02</text>
   <text class="tn" x="200" y="112">decks/&lt;model&gt;.json</text>
-  <text class="ts" x="800" y="112" text-anchor="end">the deck a served physics model names, a byte copy from the facility tree</text>
+  <text class="ts" x="800" y="112" text-anchor="end">the deck a simulated model names, a byte copy from the facility tree</text>
   <!-- focal band: the engine plug-in seam -->
   <rect class="nb-foc" x="136" y="136" width="688" height="56"/>
   <text class="te" x="160" y="168">03</text>
@@ -551,10 +551,10 @@ composite, each physics model is an engine plug-in reached only through its
 <h2>What gets served<a class="headerlink" href="#what-gets-served" title="Link to this heading">#</a></h2>
 <p>The served list is the simulator view’s <code class="docutils literal notranslate"><span class="pre">addresses.json</span></code>: its <code class="docutils literal notranslate"><span class="pre">channels</span></code>,
 every channel address the facility declares, then one
-<code class="docutils literal notranslate"><span class="pre">&lt;code&gt;:SIM:&lt;model&gt;:STATUS</span></code> address for each served physics model, then the
+<code class="docutils literal notranslate"><span class="pre">&lt;code&gt;:SIM:&lt;model&gt;:STATUS</span></code> address for each simulated model, then the
 view’s <code class="docutils literal notranslate"><span class="pre">server_health</span></code> list: read-only <code class="docutils literal notranslate"><span class="pre">&lt;code&gt;:SIM:&lt;model&gt;:HEARTBEAT</span></code>,
-<code class="docutils literal notranslate"><span class="pre">UPTIME</span></code> and <code class="docutils literal notranslate"><span class="pre">ENGINEER</span></code> addresses for every served model, the behaviour
-model included. Which models are served is the view’s <code class="docutils literal notranslate"><span class="pre">simulated_models.json</span></code>, with
+<code class="docutils literal notranslate"><span class="pre">UPTIME</span></code> and <code class="docutils literal notranslate"><span class="pre">ENGINEER</span></code> addresses for every simulated model, the behaviour
+model included. Which models are simulated is the view’s <code class="docutils literal notranslate"><span class="pre">simulated_models.json</span></code>, with
 the behaviour model (<code class="docutils literal notranslate"><span class="pre">texture</span></code>) always last. A physics model is one child of the composite,
 built from the view’s <code class="docutils literal notranslate"><span class="pre">variables.json</span></code> and its deck,
 <code class="docutils literal notranslate"><span class="pre">decks/&lt;model&gt;.&lt;its</span> <span class="pre">suffix&gt;</span></code>, through the engine plug-in its record names;
@@ -588,7 +588,7 @@ entry shows one value at one instant; no engine sees a further address.</p>
 <p>The simulator publishes channel values in <em>passes</em>: one after each write, one at
 start-up, the periodic passes, and the timed passes of a view holding a
 <code class="docutils literal notranslate"><span class="pre">fast</span></code> or <code class="docutils literal notranslate"><span class="pre">event</span></code> channel or a waveform posted at a rate. Both venues
-follow the same rules (<code class="docutils literal notranslate"><span class="pre">osprey_connectors.simulation.passes</span></code>), read the same
+follow the same rules, read the same
 <code class="docutils literal notranslate"><span class="pre">simulation.tick_s</span></code> and <code class="docutils literal notranslate"><span class="pre">simulation.fast_tick_s</span></code>, and differ only in where
 the passes go: in a container they post to Channel Access and PVAccess, in
 process they tell the connector’s subscriptions. A read differs too: in a
@@ -870,7 +870,7 @@ failed build reads on the model’s <code class="docutils literal notranslate"><
 <section id="bringing-your-own-model">
 <h2>Bringing your own model<a class="headerlink" href="#bringing-your-own-model" title="Link to this heading">#</a></h2>
 <p>The runner serves one composite, and the composite builds one child per
-served physics model from the view’s <code class="docutils literal notranslate"><span class="pre">variables.json</span></code> and the model’s deck,
+simulated model from the view’s <code class="docutils literal notranslate"><span class="pre">variables.json</span></code> and the model’s deck,
 <code class="docutils literal notranslate"><span class="pre">decks/&lt;model&gt;.&lt;its</span> <span class="pre">suffix&gt;</span></code>, through the engine plug-in the model’s record names:
 its <code class="docutils literal notranslate"><span class="pre">engine</span></code>, looked up in the <code class="docutils literal notranslate"><span class="pre">osprey_connectors.simulation.engines</span></code>
 entry-point group. Nothing in the entrypoint, a profile or <code class="docutils literal notranslate"><span class="pre">.env</span></code> names an engine.</p>
@@ -1020,8 +1020,8 @@ element under <code class="docutils literal notranslate"><span class="pre">error
 </pre></div>
 </div>
 <p>A declared element carries <code class="docutils literal notranslate"><span class="pre">dx</span></code>, <code class="docutils literal notranslate"><span class="pre">dy</span></code> and <code class="docutils literal notranslate"><span class="pre">roll</span></code>, and with <code class="docutils literal notranslate"><span class="pre">multipoles:</span>
-<span class="pre">true</span></code> also <code class="docutils literal notranslate"><span class="pre">dB&lt;n&gt;</span></code> and <code class="docutils literal notranslate"><span class="pre">dA&lt;n&gt;</span></code>, with the bounds and the seeding of a bound
-element. <code class="docutils literal notranslate"><span class="pre">multipoles</span></code> is false when left out, and may be true only on an
+<span class="pre">true</span></code> also <code class="docutils literal notranslate"><span class="pre">dB&lt;n&gt;</span></code> and <code class="docutils literal notranslate"><span class="pre">dA&lt;n&gt;</span></code>, with the bounds of an element the
+wiring names. <code class="docutils literal notranslate"><span class="pre">multipoles</span></code> is false when left out, and may be true only on an
 element that has both <code class="docutils literal notranslate"><span class="pre">PolynomB</span></code> and <code class="docutils literal notranslate"><span class="pre">PolynomA</span></code>. Declaring an element the
 wiring already names is allowed and can only add slots: it carries the union of
 the two. The build stops, naming the element, when a declared element is not in
@@ -1029,18 +1029,18 @@ the deck or is in it more than once, and when the list names an element twice.
 A monitor’s element takes readout errors instead, so declaring one is refused,
 with the same words by the scenario check of <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> and when the
 model is built.</p>
-<p>The errors are seeded once, when the model is built. A misalignment becomes
+<p>The errors are applied once, when the model is built. A misalignment becomes
 the element’s entrance and exit transforms. A multipole delta is added to its
 coefficient and held there: a setpoint write on the same coefficient moves the
 nominal strength and keeps the delta, and the setpoint reads back what was
 written. Systematic multipoles are facts of the deck, written into the lattice
 file, not scenario errors. A scenario whose errors leave no closed orbit does
 not boot quietly wrong: its model fails with the solve error, which names the
-elements seeded, and the model’s status names the scenario.</p>
+elements that carry an error, and the model’s status names the scenario.</p>
 <p>One error is the lattice’s own: <code class="docutils literal notranslate"><span class="pre">lattice/circumference_error</span></code>, the length
 by which the ring as built differs from its design, in metres and bounded to
 10 cm. A scenario states it on the place that holds the ring, as
-<code class="docutils literal notranslate"><span class="pre">errors.places</span></code> <code class="docutils literal notranslate"><span class="pre">{SR:</span> <span class="pre">{circumference_error:</span> <span class="pre">2.0e-4}}</span></code>. It is seeded once, when the
+<code class="docutils literal notranslate"><span class="pre">errors.places</span></code> <code class="docutils literal notranslate"><span class="pre">{SR:</span> <span class="pre">{circumference_error:</span> <span class="pre">2.0e-4}}</span></code>. It is applied once, when the
 model is built, by scaling every drift of the model’s copy of the deck by one
 factor; the magnets keep their lengths. The beam still makes its harmonic
 number of RF periods per turn, so a ring longer by <code class="docutils literal notranslate"><span class="pre">dC</span></code> is the design ring
@@ -1050,7 +1050,7 @@ the beam is lower than the design one by that much. A <code class="docutils lite
 declares no such error.</p>
 <p>Radiation is not an error but a statement about the deck: <code class="docutils literal notranslate"><span class="pre">pyat.radiation:</span>
 <span class="pre">true</span></code> in a model’s settings gives the magnets of the model’s copy their
-radiating pass methods before any error is seeded, for the build and for the
+radiating pass methods before any error is applied, for the build and for the
 response matrix alike (<a class="reference internal" href="../how-to/control-systems/use-virtual-accelerator.html#va-radiation"><span class="std std-ref">A radiating ring</span></a>).</p>
 <p>A readout error never moves the orbit; it changes what a monitor reports.
 <code class="docutils literal notranslate"><span class="pre">diff</span></code> is where it becomes visible, as a served reading that has parted from

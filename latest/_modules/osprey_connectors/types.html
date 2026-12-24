@@ -451,7 +451,7 @@
 <span class="sd">an executor sandbox — and a holder that translates ``live`` into a connector type</span>
 <span class="sd">privately can route a tool call somewhere the roster never claimed. A target</span>
 <span class="sd">names a *machine*, and there are three of them: the facility&#39;s own control</span>
-<span class="sd">system (``live``), the virtual accelerator (``va``), and the live stand-in</span>
+<span class="sd">system (``live``), the virtual accelerator (``va``), and the stand-in</span>
 <span class="sd">(``standin``) — a soft IOC a deployment runs for itself, which is a third</span>
 <span class="sd">machine with a connector block of its own rather than a mode of the first. That</span>
 <span class="sd">is what keeps ``live`` meaning the machine the facility authored on a deployment</span>
@@ -589,7 +589,7 @@
 <span class="n">TANGO</span> <span class="o">=</span> <span class="s2">&quot;tango&quot;</span>
 <span class="n">OPCUA</span> <span class="o">=</span> <span class="s2">&quot;opcua&quot;</span>
 
-<span class="c1">#: The live stand-in: a facility-shaped soft IOC a deployment runs for itself.</span>
+<span class="c1">#: The stand-in: a facility-shaped soft IOC a deployment runs for itself.</span>
 <span class="c1">#: A connector type of its own — served by the EPICS connector, but keyed apart</span>
 <span class="c1">#: from ``epics`` so that the facility&#39;s authored ``epics`` block stays the one</span>
 <span class="c1">#: thing ``live`` can mean, and the stand-in gets its own</span>
@@ -750,7 +750,7 @@
 
 
 
-<span class="c1">#: Types that serve the live stand-in. Reachable only through the ``standin``</span>
+<span class="c1">#: Types that serve the stand-in. Reachable only through the ``standin``</span>
 <span class="c1">#: target: a stand-in is a machine in its own right, so it is never a candidate</span>
 <span class="c1">#: for a deployment&#39;s ``live`` one — not as the baseline the derivation starts</span>
 <span class="c1">#: from, and not as a block it falls back to. A deployment running the stand-in</span>
@@ -900,7 +900,7 @@
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;Whether a connector built from *section* speaks real Channel Access.</span>
 
 <span class="sd">    The facility&#39;s own EPICS machine, the simulator served from its container,</span>
-<span class="sd">    or the live stand-in soft IOC. The queue worker builds its devices over</span>
+<span class="sd">    or the stand-in soft IOC. The queue worker builds its devices over</span>
 <span class="sd">    Channel Access, so these are the connectors plans can execute against today</span>
 <span class="sd">    and every other one browses. That is a property of the worker&#39;s device</span>
 <span class="sd">    layer, not of the plan stack: a facility whose machine speaks another</span>
@@ -1155,7 +1155,7 @@
 
 <span class="sd">    ``va`` for the simulator, in whichever venue its leaf names (a section</span>
 <span class="sd">    that states no type is the simulator in process, so it is on ``va``),</span>
-<span class="sd">    ``standin`` for the live stand-in, and ``live`` for every real control</span>
+<span class="sd">    ``standin`` for the stand-in, and ``live`` for every real control</span>
 <span class="sd">    system.</span>
 
 <span class="sd">    Beside :func:`resolve_control_system_type` rather than restated by each</span>

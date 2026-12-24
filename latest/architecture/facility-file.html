@@ -668,7 +668,7 @@ computes:</p>
 among its class in its place and in its model, and the groups that name it;</p></li>
 <li><p>for each wiring record, its id, the node it is on, its direction and value
 range and what its model’s engine says it is (engine_role, plane and
-refresh); for each channel of the record, its unit and operating point.</p></li>
+refresh); for each channel of the record, its unit and start value.</p></li>
 </ul>
 <p>The second is <code class="docutils literal notranslate"><span class="pre">provenance</span></code>: per record, which layer and file stated each field
 (and, where the layer’s record says so, the rule the field rests on), which fixes
@@ -770,47 +770,52 @@ place or a group, never a model.</p>
 <td></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">None</span></code> for an address no model wires.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">record_address(address)</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">engine_start(address)</span></code></p></td>
+<td><p>The start value the model wiring an address gives it.</p></td>
+<td></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">None</span></code> for an address no model wires.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">record_address(address)</span></code></p></td>
 <td><p>The <code class="docutils literal notranslate"><span class="pre">address</span></code> of the wiring entry naming an address under <code class="docutils literal notranslate"><span class="pre">also</span></code>.</p></td>
 <td></td>
 <td><p>The address itself for an address no entry names under <code class="docutils literal notranslate"><span class="pre">also</span></code>.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">channel(address)</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">channel(address)</span></code></p></td>
 <td><p>The channel at an address, read as its record: a further address keeps its own id, place, names, label and description and reads every other slot from the channel of its entry’s <code class="docutils literal notranslate"><span class="pre">address</span></code>.</p></td>
 <td></td>
 <td><p>The channel’s own row for an address no entry names under <code class="docutils literal notranslate"><span class="pre">also</span></code>; <code class="docutils literal notranslate"><span class="pre">None</span></code> for no channel.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">wiring_model(address)</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">wiring_model(address)</span></code></p></td>
 <td><p>The model whose wiring names an address, as an entry’s <code class="docutils literal notranslate"><span class="pre">address</span></code> or under its <code class="docutils literal notranslate"><span class="pre">also</span></code>.</p></td>
 <td></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">None</span></code> for an address no model wires.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">resolve(target)</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">resolve(target)</span></code></p></td>
 <td><p>The channel and device records a reference target names, by exact id.</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">LINK_KINDS</span></code>: channel, then device.</p></td>
 <td><p>Empty when dangling.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">targets()</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">targets()</span></code></p></td>
 <td><p>Every string <code class="docutils literal notranslate"><span class="pre">resolve</span></code> resolves.</p></td>
 <td></td>
 <td><p>Empty.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">describe(target)</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">describe(target)</span></code></p></td>
 <td><p>A fresh <code class="docutils literal notranslate"><span class="pre">{kind,</span> <span class="pre">id,</span> <span class="pre">unit?,</span> <span class="pre">description?}</span></code> per record <code class="docutils literal notranslate"><span class="pre">resolve</span></code> returns.</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">resolve</span></code> order.</p></td>
 <td><p>Empty when dangling.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">resolve_link(target)</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">resolve_link(target)</span></code></p></td>
 <td><p>The records a knowledge-page link names: <code class="docutils literal notranslate"><span class="pre">resolve(target)</span></code>, else the place a <code class="docutils literal notranslate"><span class="pre">place/&lt;id&gt;</span></code> target names.</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">resolve</span></code> order.</p></td>
 <td><p>Empty when dangling.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">lookup(text)</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">lookup(text)</span></code></p></td>
 <td><p>A <code class="docutils literal notranslate"><span class="pre">(match,</span> <span class="pre">record)</span></code> pair per place or device named by id, then by name, then by a place’s last id segment.</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">RECORD_KINDS</span></code>, then id; each record once.</p></td>
 <td><p>Empty.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">select_channels(selection)</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">select_channels(selection)</span></code></p></td>
 <td><p>The channels a <code class="docutils literal notranslate"><span class="pre">ChannelSelection</span></code> matches. Its <code class="docutils literal notranslate"><span class="pre">model</span></code>, <code class="docutils literal notranslate"><span class="pre">place</span></code>, <code class="docutils literal notranslate"><span class="pre">group</span></code>, <code class="docutils literal notranslate"><span class="pre">signal</span></code>, <code class="docutils literal notranslate"><span class="pre">engine_role</span></code> and <code class="docutils literal notranslate"><span class="pre">plane</span></code> facets AND; a place takes every place under it; <code class="docutils literal notranslate"><span class="pre">engine_role</span></code> and <code class="docutils literal notranslate"><span class="pre">plane</span></code> match the wiring record naming the address.</p></td>
 <td><p>Document order.</p></td>
 <td><p>Empty when nothing matches; <code class="docutils literal notranslate"><span class="pre">ValueError</span></code> naming a model, place or group the file does not hold, or an engine_role or plane outside the schema’s vocabulary.</p></td>
@@ -888,7 +893,7 @@ Warns and never stops.</p></td>
 </div>
 <p>The second half writes. A build renders more than one tree (the deployment’s
 own, one per login, one per container image) and each render receives the
-same facility file and the views its configuration and served models call
+same facility file and the views its configuration and simulated models call
 for. A view a render does not carry is named once on stderr, with the
 configuration key or the model fact that left it out; a channel-finder index
 the profile did not select is neither written nor named.</p>
@@ -921,7 +926,7 @@ stated value is not refused.</p>
 <tbody>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">control_system.connector.virtual_accelerator.probe_channel</span></code></p></td>
 <td><p>the key</p></td>
-<td><p>the first readback, by address, of the served models; only for a
+<td><p>the first readback, by address, of the simulated models; only for a
 render that carries the simulator’s block</p></td>
 <td><p>be a channel of the facility file, as must a stated stand-in probe</p></td>
 </tr>
@@ -1020,7 +1025,7 @@ ships query sources under <code class="docutils literal notranslate"><span class
 <tr class="row-odd"><td><p>pyaml</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">data/pyaml/&lt;model&gt;/configuration.yaml</span></code> and the files it names
 (<code class="docutils literal notranslate"><span class="pre">lattice.json</span></code>, <code class="docutils literal notranslate"><span class="pre">trm.json</span></code>, <code class="docutils literal notranslate"><span class="pre">crm.json</span></code>)</p></td>
-<td><p>a served model names a deck and has a measurement file</p></td>
+<td><p>a simulated model names a deck and has a measurement file</p></td>
 <td><p>The measurement tools, and the approval prompt, which shows the view’s
 digest the facts record carries.</p></td>
 </tr>
@@ -1045,14 +1050,14 @@ measurement file allows <code class="docutils literal notranslate"><span class="
 design response of its <code class="docutils literal notranslate"><span class="pre">quad</span></code> or <code class="docutils literal notranslate"><span class="pre">sext</span></code> group, whenever every member has a
 finite modelled column; the tune or chromaticity correction tool that loads it
 is added only when the matrix has rank two. The build names on stderr each
-served model it gives no view (it names no deck, or has no measurement file)
+simulated model it gives no view (it names no deck, or has no measurement file)
 and each setpoint it leaves out, with the reason: pyAML has no magnet model
 for its calibration, no channel reference for
 its address (one holding a comma, a bracket or a space), or its slices mix
 zero-length and thick elements.</p>
 <p><strong>Simulator.</strong> The view lists every channel address of the facility and each
-served model’s status address (<code class="docutils literal notranslate"><span class="pre">addresses.json</span></code>), every model with its wiring (<code class="docutils literal notranslate"><span class="pre">variables.json</span></code>), the
-models this render serves (<code class="docutils literal notranslate"><span class="pre">simulated_models.json</span></code>), the behaviours, the scenarios
+simulated model’s status address (<code class="docutils literal notranslate"><span class="pre">addresses.json</span></code>), every model with its wiring (<code class="docutils literal notranslate"><span class="pre">variables.json</span></code>), the
+models this render simulates (<code class="docutils literal notranslate"><span class="pre">simulated_models.json</span></code>), the behaviours, the scenarios
 and a byte copy of each deck and of each file a model’s settings name
 beside it, such as a pickup’s table. A simulator serves exactly the channels of
 <code class="docutils literal notranslate"><span class="pre">addresses.json</span></code>; an address outside it does not exist.</p>
@@ -1190,27 +1195,27 @@ the deck (where each element sits, each wired channel’s start value, what
 each wiring record is) without building a model, and stops with
 <code class="docutils literal notranslate"><span class="pre">engine-missing</span></code> when no installed package registers the name. The contract
 is under <a class="reference internal" href="../contributing/extending-osprey.html#extending-lume-model"><span class="std std-ref">LUME model</span></a>.</p>
-<p><strong>The behaviour model serves the rest.</strong> Every channel no served model wires is
+<p><strong>The behaviour model serves the rest.</strong> Every channel no simulated model wires is
 served by the behaviour model (stored name <code class="docutils literal notranslate"><span class="pre">texture</span></code>), from the channel’s
 behaviour: a setpoint holds the value written to it and echoes it into its
 paired readback. Motion, the noise and drift a behaviour states, is a stage of
 the simulator, applied to the steady value of every reading, wired or not.
 The behaviour model is always served, so a facility with a channel list and no
 physics model still answers every channel.</p>
-<p><strong>A render chooses what it serves.</strong> <code class="docutils literal notranslate"><span class="pre">simulation.models</span></code> names the physics
-models a render serves; absent, it serves every model the facility file holds,
-and <code class="docutils literal notranslate"><span class="pre">[]</span></code> serves <code class="docutils literal notranslate"><span class="pre">texture</span></code> alone. The choice is written into the simulator
+<p><strong>A render chooses what it simulates.</strong> <code class="docutils literal notranslate"><span class="pre">simulation.models</span></code> names the physics
+models a render simulates; absent, it simulates every model the facility file holds,
+and <code class="docutils literal notranslate"><span class="pre">[]</span></code> runs the behaviour model alone. The choice is written into the simulator
 view’s <code class="docutils literal notranslate"><span class="pre">simulated_models.json</span></code>. Every model’s record and deck are in the view
-whether or not it is served, so the set can change without a different view
+whether or not it is simulated, so the set can change without a different view
 shape.</p>
-<p><strong>A failed model does not take the simulator down.</strong> Each served physics model
+<p><strong>A failed model does not take the simulator down.</strong> Each simulated model
 has a status channel, <code class="docutils literal notranslate"><span class="pre">&lt;code&gt;:SIM:&lt;model&gt;:STATUS</span></code>, which exists in no other
 view. A model whose engine raises while building or reading it (over a deck
 that does not load, say) is left failed: its status channel carries the
 engine’s error text, and every other model and every channel of the behaviour model is still
-served. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">status</span></code> prints one <code class="docutils literal notranslate"><span class="pre">&lt;model&gt;:</span> <span class="pre">&lt;status&gt;</span></code> line per served
-model, <code class="docutils literal notranslate"><span class="pre">ok</span></code> or <code class="docutils literal notranslate"><span class="pre">FAILED:</span></code> and that text, then the simulated models the
-facility declares that the deployment does not run, exits 1 when a model
+served. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">status</span></code> prints one <code class="docutils literal notranslate"><span class="pre">&lt;model&gt;:</span> <span class="pre">&lt;status&gt;</span></code> line per simulated
+model, <code class="docutils literal notranslate"><span class="pre">ok</span></code> or <code class="docutils literal notranslate"><span class="pre">FAILED:</span></code> and that text, then the models the
+facility declares that the deployment does not simulate, exits 1 when a model
 failed, and names each model’s log. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">health</span></code> reads the same channels on every
 simulator the deployment serves from a container (the <code class="docutils literal notranslate"><span class="pre">va</span></code> and <code class="docutils literal notranslate"><span class="pre">standin</span></code>
 targets) and reports a failed model as an <code class="docutils literal notranslate"><span class="pre">error</span></code> row of its <code class="docutils literal notranslate"><span class="pre">simulator</span></code>
@@ -1218,7 +1223,7 @@ category, since the container itself keeps serving and stays healthy.</p>
 <p>A model that names no deck and wires no channel is not a failure: nothing is
 built for it, its status is <code class="docutils literal notranslate"><span class="pre">no_deck</span></code>, and every channel of that model is
 the behaviour model’s.</p>
-<p>Every served model, <code class="docutils literal notranslate"><span class="pre">texture</span></code> included, also has read-only health channels
+<p>Every simulated model, the behaviour model included, also has read-only health channels
 for its simulated server, <code class="docutils literal notranslate"><span class="pre">&lt;code&gt;:SIM:&lt;model&gt;:HEARTBEAT</span></code>, <code class="docutils literal notranslate"><span class="pre">UPTIME</span></code> and
 <code class="docutils literal notranslate"><span class="pre">ENGINEER</span></code>, which the server pages of the channel directory and the server
 fleet read (<a class="reference internal" href="../how-to/use-channel-finder.html#channel-finder-directory"><span class="std std-ref">The Channel Directory</span></a>).</p>

@@ -625,7 +625,7 @@ here moves nothing real.</p></td>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">standin</span></code></p></td>
 <td><p><em>Rehearsal</em></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">rehearsal</span></code></p></td>
-<td><p>The <strong>live stand-in</strong>: a second soft IOC the deployment runs for itself,
+<td><p>The <strong>stand-in</strong>: a second soft IOC the deployment runs for itself,
 configured from its own <code class="docutils literal notranslate"><span class="pre">control_system.connector.standin</span></code> block.
 It is a target of its own, not a relabelled <code class="docutils literal notranslate"><span class="pre">live</span></code>. It is operated
 like the real one, which is what makes it worth rehearsing on.</p></td>
@@ -639,7 +639,7 @@ like the real one, which is what makes it worth rehearsing on.</p></td>
 is <code class="docutils literal notranslate"><span class="pre">real</span></code> and <code class="docutils literal notranslate"><span class="pre">va</span></code> is <code class="docutils literal notranslate"><span class="pre">virtual</span></code>. <code class="docutils literal notranslate"><span class="pre">standin</span></code> is <code class="docutils literal notranslate"><span class="pre">rehearsal</span></code> when the
 config shows its endpoint to be the stand-in this deployment runs, and
 <code class="docutils literal notranslate"><span class="pre">real</span></code> otherwise. Every surface shows the same kind.</p></li>
-<li><p><strong>Stand-in.</strong> <em>Live stand-in</em>, <em>stand-in</em> and <em>Rehearsal</em> all name the
+<li><p><strong>Stand-in.</strong> <em>Stand-in</em> and <em>Rehearsal</em> both name the
 <code class="docutils literal notranslate"><span class="pre">standin</span></code> target. The build-profile key
 <code class="docutils literal notranslate"><span class="pre">virtual_accelerator.standin:</span> <span class="pre">true</span></code> deploys it, and
 <code class="docutils literal notranslate"><span class="pre">control_system.type:</span> <span class="pre">standin</span></code> makes it the default target.</p></li>
@@ -696,7 +696,7 @@ check before you move, ask <code class="docutils literal notranslate"><span clas
 <ul class="simple">
 <li><p>keep the deployment’s one configured archiver;</p></li>
 <li><p>answer only for the targets whose past it holds (see
-<a class="reference internal" href="#rehearse-on-the-live-stand-in">Rehearse on the live stand-in</a>);</p></li>
+<a class="reference internal" href="#rehearse-on-the-stand-in">Rehearse on the stand-in</a>);</p></li>
 <li><p>are stamped with the control target and the archiver that served them, so
 which target a set of history is about is never ambiguous.</p></li>
 </ul>
@@ -790,7 +790,7 @@ gateway table, which every login shares, so it is set in <code class="docutils l
 accelerator’s: the recorder samples the simulator and nothing else. The live
 machine and its stand-in share the facility’s archiver appliance. So no target switch
 can put one target’s readings into another target’s past. See
-<a class="reference internal" href="#rehearse-on-the-live-stand-in">Rehearse on the live stand-in</a> for whose history each target is shown.</p>
+<a class="reference internal" href="#rehearse-on-the-stand-in">Rehearse on the stand-in</a> for whose history each target is shown.</p>
 <p>There is one exemption. A login can always come <strong>home</strong> to the deployment’s
 default target, whichever of the three that is, with none of the gates above
 applied. That covers the acknowledgment and the gateway and probe-channel
@@ -998,7 +998,7 @@ deploys.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">standin</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">control_system.connector.standin</span></code>: derived, and only when the
-build profile asks for a stand-in. See <a class="reference internal" href="#rehearse-on-the-live-stand-in">Rehearse on the live
+build profile asks for a stand-in. See <a class="reference internal" href="#rehearse-on-the-stand-in">Rehearse on the
 stand-in</a>.</p></td>
 </tr>
 </tbody>
@@ -1021,7 +1021,7 @@ channel the target switch reads to prove that target is reachable.</p>
 </thead>
 <tbody>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">va</span></code></p></td>
-<td><p>Derived by the build from the first readback the served models
+<td><p>Derived by the build from the first readback the simulated models
 hold. A stated value is an override, and the build stops while it
 names a channel the facility file does not hold.</p></td>
 </tr>
@@ -1349,13 +1349,13 @@ like any other.</p></li>
 <p>A Bluesky <strong>plan lane</strong> is a whole plan stack (bridge, queue manager, worker)
 wired at build time to one target. Every deployment renders one.</p>
 <p>By default every deployment has a single lane, and the build writes its target
-from the machine its wiring reaches:</p>
+from the control target its wiring reaches:</p>
 <ul class="simple">
 <li><p>on a <code class="docutils literal notranslate"><span class="pre">standin</span></code> default target, <code class="docutils literal notranslate"><span class="pre">standin</span></code>;</p></li>
 <li><p>otherwise, beside a deployed virtual accelerator, <code class="docutils literal notranslate"><span class="pre">va</span></code>, whatever the
 default target is. On a <code class="docutils literal notranslate"><span class="pre">live</span></code> default target, plans are then refused
 until you switch to <code class="docutils literal notranslate"><span class="pre">va</span></code> or add a second lane;</p></li>
-<li><p>where the build cannot see the machine (a Channel Access address passed in
+<li><p>where the build cannot see the control system (a Channel Access address passed in
 from the host, or an externally-run RE Manager), the target you declare as
 <code class="docutils literal notranslate"><span class="pre">services.bluesky.target</span></code> (<a class="reference internal" href="../../reference/configuration/profile.html#profile-bluesky"><span class="std std-ref">bluesky</span></a>).</p></li>
 </ul>
@@ -1396,11 +1396,11 @@ onto the other lane’s bridge. Its plans, shared draft, queue and results all
 move together, and starting the queue uses that lane’s own launch token. A
 single-lane deployment shows no picker, and nothing about its panel changes.</p>
 </section>
-<section id="rehearse-on-the-live-stand-in">
-<h2>Rehearse on the live stand-in<a class="headerlink" href="#rehearse-on-the-live-stand-in" title="Link to this heading">#</a></h2>
+<section id="rehearse-on-the-stand-in">
+<h2>Rehearse on the stand-in<a class="headerlink" href="#rehearse-on-the-stand-in" title="Link to this heading">#</a></h2>
 <p>A generated project describes a simulator and a facility gateway. But the
 gateway may not exist yet, or not be reachable from this laptop, so you cannot
-try the <code class="docutils literal notranslate"><span class="pre">live</span></code> half of this page at all. A <strong>live stand-in</strong> gives you
+try the <code class="docutils literal notranslate"><span class="pre">live</span></code> half of this page at all. A <strong>stand-in</strong> gives you
 something to rehearse the procedure on. It is a second soft IOC the deployment
 runs for itself, deployed as a third control target of its own.</p>
 <p>Setting <code class="docutils literal notranslate"><span class="pre">virtual_accelerator.standin:</span> <span class="pre">true</span></code> in the build profile deploys
@@ -1440,7 +1440,7 @@ writes <code class="docutils literal notranslate"><span class="pre">control_syst
 a deployment that is not yet wired to its facility, or whose machine is down.</p>
 <p>Flipping it back takes three settings, not one, because the archive goes with
 the machine. The <code class="docutils literal notranslate"><span class="pre">va_archiver:</span></code> block is the virtual accelerator’s store: the
-simulator’s seeded and recorded history. The build refuses to serve a
+simulator’s generated and recorded history. The build refuses to serve a
 simulated store as the facility’s past. So in the same step, you drop the
 store and point the archiver at the one that records the facility’s machine:</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>osprey<span class="w"> </span><span class="nb">set</span><span class="w"> </span><span class="nv">connector</span><span class="o">=</span>epics<span class="w">                      </span><span class="c1"># your control system</span>
@@ -1474,13 +1474,13 @@ the same way);</p></li>
 <li><p>no archive otherwise.</p></li>
 </ul>
 <p>It is never shown the simulator’s store. That store stays the virtual
-accelerator’s: the recorder samples the simulator, and the history seeded on
+accelerator’s: the recorder samples the simulator, and the history generated on
 the first deploy is the simulator’s own. So a trend read on the stand-in and
 one read on the live machine come from one archive, the way a rehearsal
 should.</p>
 <p><strong>Each simulator target has its own scenarios.</strong> The simulator and the stand-in each
 hold an active scenario set, so the stand-in can run a set of errors while the
-simulator runs the clean model. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">apply</span> <span class="pre">--target</span> <span class="pre">standin</span> <span class="pre">&lt;names&gt;</span></code>
+simulator runs the base scenario. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">apply</span> <span class="pre">--target</span> <span class="pre">standin</span> <span class="pre">&lt;names&gt;</span></code>
 replaces the stand-in’s set and <code class="docutils literal notranslate"><span class="pre">--target</span> <span class="pre">va</span></code> the simulator’s; without
 <code class="docutils literal notranslate"><span class="pre">--target</span></code> it acts on the deployment’s default target when that is <code class="docutils literal notranslate"><span class="pre">va</span></code>
 or <code class="docutils literal notranslate"><span class="pre">standin</span></code>, else on <code class="docutils literal notranslate"><span class="pre">va</span></code>. The logbook and
@@ -1566,7 +1566,7 @@ the target stamp pins them to.</p></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#failures-name-the-target-they-happened-on">Failures name the target they happened on</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#knowing-which-target-you-are-on">Knowing which target you are on</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#bluesky-plans-while-switched">Bluesky plans while switched</a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#rehearse-on-the-live-stand-in">Rehearse on the live stand-in</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#rehearse-on-the-stand-in">Rehearse on the stand-in</a></li>
 </ul>
   </nav></div>
 

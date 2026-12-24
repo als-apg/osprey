@@ -618,7 +618,7 @@ and <code class="docutils literal notranslate"><span class="pre">logins</span></
 <p><code class="docutils literal notranslate"><span class="pre">test-ioc-safety</span></code> is a packaged skill; no profile selects it. The agent
 opens it before it starts, stops or configures a test IOC, wherever the
 deployment’s connector speaks Channel Access: an EPICS machine, the served
-virtual accelerator, the live stand-in. Under any other connector the agent is
+virtual accelerator, the stand-in. Under any other connector the agent is
 not given it.</p>
 <p>The skill exists because EPICS Channel Access broadcasts on UDP by default. A
 <code class="docutils literal notranslate"><span class="pre">softIoc</span></code> started with no port configuration binds to UDP 5064 (server) and

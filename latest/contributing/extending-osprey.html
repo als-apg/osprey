@@ -733,7 +733,7 @@ module, none of which builds a model:</p>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">locate</span></code> gives an element’s place along the deck.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">prepare</span></code> checks the deck against the model’s settings.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">start_values</span></code> derives each wired channel’s operating point from the
+<li><p><code class="docutils literal notranslate"><span class="pre">start_values</span></code> derives each wired channel’s start value from the
 deck. A plug-in setting <code class="docutils literal notranslate"><span class="pre">deckless_start_values</span> <span class="pre">=</span> <span class="pre">True</span></code> is called with
 <code class="docutils literal notranslate"><span class="pre">deck</span></code> <code class="docutils literal notranslate"><span class="pre">None</span></code> for a model that names no deck.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">describe(record)</span></code> says what one wiring record is.</p></li>
@@ -765,7 +765,7 @@ state stops the build. The build writes the description onto each wiring
 record, so no reader re-derives it from engine attributes.</p>
 </li>
 <li><p><strong>Build.</strong> The composite calls the module’s
-<code class="docutils literal notranslate"><span class="pre">build(model,</span> <span class="pre">wiring,</span> <span class="pre">deck,</span> <span class="pre">settings,</span> <span class="pre">active=...)</span></code> once per served model.
+<code class="docutils literal notranslate"><span class="pre">build(model,</span> <span class="pre">wiring,</span> <span class="pre">deck,</span> <span class="pre">settings,</span> <span class="pre">active=...)</span></code> once per simulated model.
 It returns the <code class="docutils literal notranslate"><span class="pre">LUMEModel</span></code>. The arguments:</p>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">wiring</span></code> is the model’s wiring records from the simulator view’s
@@ -822,8 +822,10 @@ and the same calls with the same clock readings always yield the same
 values. Its <code class="docutils literal notranslate"><span class="pre">set</span></code> only stores values, because restores and scenario
 writes reach it too; what a client write triggers lives behind
 <code class="docutils literal notranslate"><span class="pre">client_write</span></code> alone. <code class="docutils literal notranslate"><span class="pre">build</span></code> receives no clock, so the composite calls
-<code class="docutils literal notranslate"><span class="pre">advance</span></code> right after a build, a rebuild or a reset. Only the served
-venue drives the contract; in process the model serves its start values.</p></li>
+<code class="docutils literal notranslate"><span class="pre">advance</span></code> right after a build, a rebuild or a reset. The simulator
+in a container drives the contract. In process a connector drives it only
+with <code class="docutils literal notranslate"><span class="pre">evolve:</span> <span class="pre">true</span></code>; without it the model keeps its start values and a
+write starts nothing.</p></li>
 <li><p><strong>Model inputs.</strong> An engine whose models read channels they do not wire,
 other models’ records or channels no model wires, states two optional
 functions. <code class="docutils literal notranslate"><span class="pre">describe_input(input_record)</span></code> is called at
@@ -874,7 +876,7 @@ it.</p></li>
 the container’s first process. It receives <code class="docutils literal notranslate"><span class="pre">docker</span> <span class="pre">stop</span></code>’s SIGTERM
 itself. It handles SIGTERM as it handles SIGINT and leaves through the
 runner’s own exit.</p></li>
-<li><p><strong>One image for every instance.</strong> With a live stand-in, both containers run
+<li><p><strong>One image for every instance.</strong> With a stand-in, both containers run
 the same image and the same entrypoint; <code class="docutils literal notranslate"><span class="pre">VA_INSTANCE</span></code> tells them apart.</p></li>
 </ul>
 <p><code class="docutils literal notranslate"><span class="pre">tests/va/test_entrypoint.py</span></code> pins what the shipped entrypoint reads and

@@ -436,7 +436,7 @@
 <span class="sd">:class:`Composite` reads the simulator view a render writes under</span>
 <span class="sd">``data/simulator/`` and serves its channels through two kinds of child:</span>
 
-<span class="sd">* one **physics child** per served model whose engine is not ``texture``,</span>
+<span class="sd">* one **physics child** per simulated model whose engine is not ``texture``,</span>
 <span class="sd">  built by the engine plug-in the</span>
 <span class="sd">  :data:`~osprey_connectors.simulation.engines.ENGINE_GROUP` entry-point group</span>
 <span class="sd">  names, through ``build(model, wiring, deck, settings, active=...)``;</span>
@@ -493,7 +493,7 @@
 <span class="sd">reads, writes and severity only; :meth:`Composite.readings` serves history</span>
 <span class="sd">without it.</span>
 
-<span class="sd">**Alarm limits.** A channel whose seed states ``alarm_limits`` has an alarm</span>
+<span class="sd">**Alarm limits.** A channel whose behaviour states ``alarm_limits`` has an alarm</span>
 <span class="sd">that follows from each value served for it. :meth:`Composite.limit_alarm`</span>
 <span class="sd">gives the alarm of one value, so whoever serves a value reports the alarm of</span>
 <span class="sd">that value; a condition :meth:`Composite.output_severity` names stands above it.</span>
@@ -599,7 +599,7 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.simulation.state</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">ACTIVE_SCENARIOS_FILENAME</span><span class="p">,</span>
     <span class="n">composed_set</span><span class="p">,</span>
-    <span class="n">overlap_record</span><span class="p">,</span>
+    <span class="n">conflict_record</span><span class="p">,</span>
     <span class="n">parse_active_state</span><span class="p">,</span>
     <span class="n">resolve_active_scenarios</span><span class="p">,</span>
     <span class="n">scenario_targets</span><span class="p">,</span>
@@ -924,7 +924,7 @@
 <span class="sd">            :func:`log_dir` when ``model_log`` is set.</span>
 <span class="sd">        evolve: Drive the children&#39;s time contract with ``clock``; ``False``</span>
 <span class="sd">            never calls it, so every channel holds its start state until written.</span>
-<span class="sd">        streams: Post each waveform whose seed states ``stream`` at its rate,</span>
+<span class="sd">        streams: Post each waveform whose behaviour states ``stream`` at its rate,</span>
 <span class="sd">            as part of the time contract: such a post is a deadline, is</span>
 <span class="sd">            emitted, and is counted. It takes ``evolve``; ``False`` posts none,</span>
 <span class="sd">            and the channels that count a stream stay at zero.</span>
@@ -1380,7 +1380,7 @@
 <span class="sd">        The number is the one a channel that counts the waveform reads.</span>
 
 <span class="sd">        Args:</span>
-<span class="sd">            names: Addresses; one that is no waveform whose seed states</span>
+<span class="sd">            names: Addresses; one that is no waveform whose behaviour states</span>
 <span class="sd">                ``stream`` is left out.</span>
 
 <span class="sd">        Returns:</span>
@@ -1442,28 +1442,33 @@
         <span class="n">signature</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_state_signature</span><span class="p">()</span>
         <span class="k">if</span> <span class="n">signature</span> <span class="o">==</span> <span class="bp">self</span><span class="o">.</span><span class="n">_signature</span><span class="p">:</span>
             <span class="k">return</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_signature</span> <span class="o">=</span> <span class="n">signature</span>
         <span class="n">names</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
         <span class="k">if</span> <span class="n">signature</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">_state_path</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">try</span><span class="p">:</span>
                 <span class="n">text</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_state_path</span><span class="o">.</span><span class="n">read_text</span><span class="p">(</span><span class="n">encoding</span><span class="o">=</span><span class="s2">&quot;utf-8&quot;</span><span class="p">)</span>
             <span class="k">except</span> <span class="ne">FileNotFoundError</span><span class="p">:</span>
                 <span class="n">text</span> <span class="o">=</span> <span class="s2">&quot;&quot;</span>
-            <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">parse_active_state</span><span class="p">(</span><span class="n">text</span><span class="p">)[</span><span class="mi">0</span><span class="p">]:</span>
+            <span class="k">try</span><span class="p">:</span>
+                <span class="n">stated</span> <span class="o">=</span> <span class="n">parse_active_state</span><span class="p">(</span><span class="n">text</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
+            <span class="k">except</span> <span class="ne">ValueError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">_state_path</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">exc</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="kc">None</span>
+            <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">stated</span><span class="p">:</span>
                 <span class="k">if</span> <span class="n">name</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_scenarios</span><span class="p">:</span>
                     <span class="n">names</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
                 <span class="k">else</span><span class="p">:</span>
                     <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Unknown scenario </span><span class="si">{</span><span class="n">name</span><span class="si">!r}</span><span class="s2"> in </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">_state_path</span><span class="si">}</span><span class="s2">; ignoring&quot;</span><span class="p">)</span>
+        <span class="c1"># Taken only once the file was read, so a refused file is refused again.</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_signature</span> <span class="o">=</span> <span class="n">signature</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_rebuild</span><span class="p">(</span><span class="n">resolve_active_scenarios</span><span class="p">(</span><span class="n">names</span><span class="p">))</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_rebuild</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">active</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Start every child at the composed state of the ``active`` scenarios.&quot;&quot;&quot;</span>
         <span class="n">view</span> <span class="o">=</span> <span class="p">{</span><span class="n">name</span><span class="p">:</span> <span class="n">scenario_targets</span><span class="p">(</span><span class="n">scenario</span><span class="p">)</span> <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">scenario</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_scenarios</span><span class="o">.</span><span class="n">items</span><span class="p">()}</span>
-        <span class="n">active</span><span class="p">,</span> <span class="n">overlaps</span> <span class="o">=</span> <span class="n">composed_set</span><span class="p">(</span><span class="n">view</span><span class="p">,</span> <span class="nb">list</span><span class="p">(</span><span class="n">active</span><span class="p">))</span>
-        <span class="k">for</span> <span class="n">overlap</span> <span class="ow">in</span> <span class="n">overlaps</span><span class="p">:</span>
-            <span class="n">logger</span><span class="o">.</span><span class="n">error</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">overlap</span><span class="p">))</span>
+        <span class="n">active</span><span class="p">,</span> <span class="n">conflicts</span> <span class="o">=</span> <span class="n">composed_set</span><span class="p">(</span><span class="n">view</span><span class="p">,</span> <span class="nb">list</span><span class="p">(</span><span class="n">active</span><span class="p">))</span>
+        <span class="k">for</span> <span class="n">conflict</span> <span class="ow">in</span> <span class="n">conflicts</span><span class="p">:</span>
+            <span class="n">logger</span><span class="o">.</span><span class="n">error</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">conflict</span><span class="p">))</span>
             <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_children</span><span class="p">:</span>
-                <span class="bp">self</span><span class="o">.</span><span class="n">_log</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">overlap_record</span><span class="p">(</span><span class="n">overlap</span><span class="p">,</span> <span class="n">instance</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_instance</span><span class="p">,</span> <span class="n">pid</span><span class="o">=</span><span class="n">os</span><span class="o">.</span><span class="n">getpid</span><span class="p">()))</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_log</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">conflict_record</span><span class="p">(</span><span class="n">conflict</span><span class="p">,</span> <span class="n">instance</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_instance</span><span class="p">,</span> <span class="n">pid</span><span class="o">=</span><span class="n">os</span><span class="o">.</span><span class="n">getpid</span><span class="p">()))</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_active</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">active</span><span class="p">)</span>
 
         <span class="n">overrides</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
@@ -1606,7 +1611,7 @@
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">models</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;The served physics models, sorted by name.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;The simulated models, sorted by name.&quot;&quot;&quot;</span>
         <span class="k">return</span> <span class="nb">sorted</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_children</span><span class="p">)</span>
 
     <span class="nd">@property</span>
@@ -1620,7 +1625,7 @@
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">active</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;The scenarios served: the active set, or ``nominal`` alone when its scenarios overlap.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;The scenarios served: the active set, or ``nominal`` alone when its scenarios conflict.&quot;&quot;&quot;</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_refresh</span><span class="p">()</span>
         <span class="k">return</span> <span class="nb">list</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_active</span><span class="p">)</span>
 
@@ -2054,7 +2059,7 @@
 <span class="sd">            value: The value a read of ``name`` returned.</span>
 
 <span class="sd">        Returns:</span>
-<span class="sd">            The alarm, or ``None`` for a channel whose seed states no limits.</span>
+<span class="sd">            The alarm, or ``None`` for a channel whose behaviour states no limits.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="n">limits</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">alarm_limits</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
         <span class="k">return</span> <span class="kc">None</span> <span class="k">if</span> <span class="n">limits</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">limit_alarm</span><span class="p">(</span><span class="n">limits</span><span class="p">,</span> <span class="n">value</span><span class="p">)</span></div>
@@ -2063,13 +2068,13 @@
 <div class="viewcode-block" id="Composite.status">
 <a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.composite.Composite.status">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">status</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">model</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;A served physics model&#39;s status: ``ok`` or its engine&#39;s capped text.</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;A simulated model&#39;s status: ``ok`` or its engine&#39;s capped text.</span>
 
 <span class="sd">        The text is a failed model&#39;s error, or a built model&#39;s reason while</span>
 <span class="sd">        it holds a state with no solve.</span>
 
 <span class="sd">        Raises:</span>
-<span class="sd">            ValueError: ``model`` is not a served physics model; the message</span>
+<span class="sd">            ValueError: ``model`` is not a simulated model; the message</span>
 <span class="sd">                names the served ones.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">if</span> <span class="n">model</span> <span class="ow">not</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_children</span><span class="p">:</span>
@@ -2436,7 +2441,7 @@
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Read the children&#39;s own variables, each named ``&lt;model&gt;/&lt;name&gt;``.</span>
 
 <span class="sd">        Raises:</span>
-<span class="sd">            ValueError: A name names no served model, a channel, an unknown</span>
+<span class="sd">            ValueError: A name names no simulated model, a channel, an unknown</span>
 <span class="sd">                variable, or a variable of a failed model.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_refresh</span><span class="p">()</span>
@@ -2454,7 +2459,7 @@
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Write the children&#39;s own variables, each named ``&lt;model&gt;/&lt;name&gt;``.</span>
 
 <span class="sd">        Raises:</span>
-<span class="sd">            ValueError: A name names no served model, a channel, an unknown</span>
+<span class="sd">            ValueError: A name names no simulated model, a channel, an unknown</span>
 <span class="sd">                variable, or a variable of a failed model; or the child</span>
 <span class="sd">                refuses the write.</span>
 <span class="sd">        &quot;&quot;&quot;</span>

@@ -520,16 +520,16 @@ MongoDB store and a recorder service that holds what those channels did.</p>
 <p>The simulator serves four physics models: <code class="docutils literal notranslate"><span class="pre">SR</span></code> and the booster <code class="docutils literal notranslate"><span class="pre">BR</span></code>, solved
 as periodic machines, and the transfer lines <code class="docutils literal notranslate"><span class="pre">LTB</span></code> and <code class="docutils literal notranslate"><span class="pre">BTS</span></code>, solved
 single-pass.</p>
-<p><strong>The first deploy seeds the archive</strong>, and it is the step that takes the
+<p><strong>The first deploy generates the archive history</strong>, and it is the step that takes the
 longest. It writes about a month of history for every channel the machine
 serves, reporting a step under the start phase every 15 seconds or so while it
 works. The duration at the end of each step is how long that slice took:</p>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span>→ Starting osprey-demo
-  · seeding the archive base: 2,908 channels over 30 days (minutes on a first deploy)
-  · seeding archive: 8,960 documents written across 2,908 channels (17.4s)
-  · seeding archive: 17,920 documents written across 2,908 channels (15.0s)
+  · generating the archive history: 2,908 channels over 30 days (minutes on a first deploy)
+  · generating history: 8,960 documents written across 2,908 channels (17.4s)
+  · generating history: 17,920 documents written across 2,908 channels (15.0s)
   ...
-  · archive base: seeded 57,600 documents x 2,908 channels (2026-07-12 09:14 to 2026-08-11 09:14 UTC) in 96.3s (14.2s)
+  · archive history: wrote 57,600 documents x 2,908 channels (2026-07-12 09:14 to 2026-08-11 09:14 UTC) in 96.3s (14.2s)
 </pre></div>
 </div>
 <p>The counts and durations above are an example from an earlier run. Yours
@@ -538,7 +538,7 @@ settings.</p>
 <p>Each of those documents holds one instant across every channel, which is why
 the count is in the tens of thousands rather than the millions. Expect a minute
 or two on a first deploy — it is writing, not hanging. Later deploys check what
-is already stored against the settings now in force and skip the seed when it
+is already stored against the settings now in force and write nothing when it
 already matches.</p>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
@@ -571,8 +571,8 @@ facility knowledge graph — no need to know PV names.</p></td>
 logbook for past events.</p></td>
 </tr>
 <tr class="row-even"><td><p><strong>Archive + visualization</strong></p></td>
-<td><p>A store this project deploys serves historical data — seeded on the first
-deploy, then recorded from the running machine; the <code class="docutils literal notranslate"><span class="pre">data-visualizer</span></code>
+<td><p>A store this project deploys serves historical data — generated on the first
+deploy, then recorded from the running simulator; the <code class="docutils literal notranslate"><span class="pre">data-visualizer</span></code>
 sub-agent turns it into interactive and publication-quality plots.</p></td>
 </tr>
 <tr class="row-odd"><td><p><strong>Operator skills</strong></p></td>
@@ -703,7 +703,7 @@ search and stitches the entries into a single narrative.</p>
 </section>
 <section id="step-5-pull-historical-data-and-plot-it">
 <h2>Step 5: Pull Historical Data and Plot It<a class="headerlink" href="#step-5-pull-historical-data-and-plot-it" title="Link to this heading">#</a></h2>
-<p>The archive Step 1 seeded is what answers history questions here — the agent
+<p>The archive history Step 1 generated is what answers history questions here — the agent
 reads stored samples, not numbers made up when you ask. Ask for a trend:</p>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span>You: Plot the storage-ring beam current over the last 24 hours
 </pre></div>
@@ -789,19 +789,19 @@ size and reach: <code class="docutils literal notranslate"><span class="pre">ret
 described:</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="c1"># profile.yml</span>
 <span class="nt">va_archiver</span><span class="p">:</span>
-<span class="w">  </span><span class="nt">retention_days</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">7</span><span class="w">        </span><span class="c1"># a week is plenty for a demo, and seeds faster</span>
+<span class="w">  </span><span class="nt">retention_days</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">7</span><span class="w">        </span><span class="c1"># a week is plenty for a demo, and is written faster</span>
 <span class="w">  </span><span class="nt">hot_span_hours</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">24</span>
 </pre></div>
 </div>
 <p>Rebuild and deploy after editing. The deploy notices the stored history no
-longer matches what the profile asks for, says what changed, and reseeds it
-(pass <code class="docutils literal notranslate"><span class="pre">--keep-archiver-base</span></code> to leave the old data alone instead). Do <strong>not</strong>
+longer matches what the profile asks for, says what changed, and generates it
+again (pass <code class="docutils literal notranslate"><span class="pre">--keep-archiver-base</span></code> to leave the old data alone instead). Do <strong>not</strong>
 copy these keys into the project’s <code class="docutils literal notranslate"><span class="pre">config.yml</span></code> — the build writes that file
 from the block, and a second copy is free to disagree with the first.</p>
-<p>Size the host for the seed. At the defaults (about 4,700 channels over 30
-days) MongoDB reached 7.4 GB of memory while seeding, and a Docker VM with
-less OOM-kills it and the seed fails. Give the container engine that much
-memory, or lower <code class="docutils literal notranslate"><span class="pre">retention_days</span></code>.</p>
+<p>Size the host for generating the history. At the defaults (about 4,700
+channels over 30 days) MongoDB reached 7.4 GB of memory while it was written,
+and a Docker VM with less OOM-kills it and the generation fails. Give the
+container engine that much memory, or lower <code class="docutils literal notranslate"><span class="pre">retention_days</span></code>.</p>
 <p><strong>Switch to real hardware.</strong> As in Hello World, moving to production is a
 configuration change, not a code change. Point the connectors at your facility
 in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> — EPICS here, as the example:</p>

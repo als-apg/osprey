@@ -613,7 +613,7 @@
 </li>
         <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.logbook.ScenarioLogEntry.__init__">(osprey_connectors.simulation.logbook.ScenarioLogEntry method)</a>
 </li>
-        <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.state.Overlap.__init__">(osprey_connectors.simulation.state.Overlap method)</a>
+        <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.state.Conflict.__init__">(osprey_connectors.simulation.state.Conflict method)</a>
 </li>
         <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.texture.TextureModel.__init__">(osprey_connectors.simulation.texture.TextureModel method)</a>
 </li>
@@ -770,8 +770,6 @@
         <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.records.DriveRecord.amplitude">(osprey_connectors.simulation.records.DriveRecord attribute)</a>
 </li>
       </ul></li>
-      <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.series.anchored_instant">anchored_instant() (in module osprey_connectors.simulation.series)</a>
-</li>
       <li><a href="reference/connectors-api/configuration.html#osprey_connectors.workspace.anchored_path">anchored_path() (in module osprey_connectors.workspace)</a>
 </li>
       <li><a href="reference/connectors-api/write-safety.html#osprey_connectors.session_hold.answer_flags">answer_flags() (in module osprey_connectors.session_hold)</a>
@@ -1122,12 +1120,12 @@
         <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.view.SimulatorView.code">(osprey_connectors.simulation.view.SimulatorView property)</a>
 </li>
       </ul></li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.records.LinearTerm.coefficient">coefficient (osprey_connectors.simulation.records.LinearTerm attribute)</a>
 </li>
       <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.values.coerce">coerce() (in module osprey_connectors.simulation.values)</a>
 </li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="reference/connectors-api/write-safety.html#osprey_connectors.command.CommandAct.command">command (osprey_connectors.command.CommandAct attribute)</a>
 </li>
       <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.view.COMMAND_MARK">COMMAND_MARK (in module osprey_connectors.simulation.view)</a>
@@ -1177,6 +1175,12 @@
       <li><a href="reference/connectors-api/building.html#osprey_connectors.types.configured_targets">configured_targets() (in module osprey_connectors.types)</a>
 </li>
       <li><a href="reference/connectors-api/contracts.html#osprey_connectors.control_system.WriteOutcome.CONFIRMED">CONFIRMED (osprey_connectors.control_system.WriteOutcome attribute)</a>
+</li>
+      <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.state.Conflict">Conflict (class in osprey_connectors.simulation.state)</a>
+</li>
+      <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.state.CONFLICT_EVENT">CONFLICT_EVENT (in module osprey_connectors.simulation.state)</a>
+</li>
+      <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.state.conflict_record">conflict_record() (in module osprey_connectors.simulation.state)</a>
 </li>
       <li><a href="reference/connectors-api/contracts.html#osprey_connectors.archiver.ArchiverConnector.connect">connect() (osprey_connectors.archiver.ArchiverConnector method)</a>
 
@@ -1602,7 +1606,7 @@
   <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="reference/connectors-api/write-safety.html#osprey_connectors.command.fire">fire() (in module osprey_connectors.command)</a>
 </li>
-      <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.state.Overlap.first">first (osprey_connectors.simulation.state.Overlap attribute)</a>
+      <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.state.Conflict.first">first (osprey_connectors.simulation.state.Conflict attribute)</a>
 </li>
       <li><a href="reference/connectors-api/write-safety.html#osprey_connectors.session_hold.HoldFlag.flag_id">flag_id (osprey_connectors.session_hold.HoldFlag attribute)</a>
 </li>
@@ -1612,7 +1616,7 @@
         <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.records.RespondsRecord.for_s">(osprey_connectors.simulation.records.RespondsRecord attribute)</a>
 </li>
       </ul></li>
-      <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.state.format_overlap_record">format_overlap_record() (in module osprey_connectors.simulation.state)</a>
+      <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.state.format_conflict_record">format_conflict_record() (in module osprey_connectors.simulation.state)</a>
 </li>
       <li><a href="reference/connectors-api/services.html#osprey_connectors.service_answers.Outcome.FOUND">FOUND (osprey_connectors.service_answers.Outcome attribute)</a>
 </li>
@@ -1830,8 +1834,6 @@
 </li>
       <li><a href="reference/connectors-api/services.html#osprey_connectors.service_answers.Outcome.INACTIVE">INACTIVE (osprey_connectors.service_answers.Outcome attribute)</a>
 </li>
-      <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.records.ScenarioRecord.inactive_channel_faults">inactive_channel_faults (osprey_connectors.simulation.records.ScenarioRecord attribute)</a>
-</li>
       <li><a href="reference/connectors-api/services.html#osprey_connectors.directory.ServerRow.inactive_count">inactive_count (osprey_connectors.directory.ServerRow attribute)</a>
 </li>
       <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.view.INACTIVE_NOT_SIMULATED">INACTIVE_NOT_SIMULATED (in module osprey_connectors.simulation.view)</a>
@@ -1844,8 +1846,6 @@
 </li>
       <li><a href="reference/connectors-api/errors-logging.html#osprey_connectors.logger.ComponentLogger.info">info() (osprey_connectors.logger.ComponentLogger method)</a>
 </li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.records.GateRecord.inputs">inputs (osprey_connectors.simulation.records.GateRecord attribute)</a>
 
       <ul>
@@ -1854,6 +1854,8 @@
         <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.view.Model.inputs">(osprey_connectors.simulation.view.Model attribute)</a>
 </li>
       </ul></li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="reference/connectors-api/write-safety.html#osprey_connectors.control_context.invalidate_cache">invalidate_cache() (in module osprey_connectors.control_context)</a>
 </li>
       <li><a href="reference/connectors-api/building.html#osprey_connectors.types.INVENTED_HISTORY_TYPES">INVENTED_HISTORY_TYPES (in module osprey_connectors.types)</a>
@@ -2323,7 +2325,7 @@
 </li>
       <li><a href="reference/connectors-api/building.html#osprey_connectors.types.most_restrictive_limits_posture">most_restrictive_limits_posture() (in module osprey_connectors.types)</a>
 </li>
-      <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.state.Overlap.motion">motion (osprey_connectors.simulation.state.Overlap attribute)</a>
+      <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.state.Conflict.motion">motion (osprey_connectors.simulation.state.Conflict attribute)</a>
 </li>
       <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.texture.TextureModel.motion">motion() (osprey_connectors.simulation.texture.TextureModel method)</a>
 </li>
@@ -2654,6 +2656,8 @@
         <li><a href="reference/connectors-api/utilities.html#module-osprey_connectors.safety_file">module</a>
 </li>
       </ul></li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li>
     osprey_connectors.service_answers
 
@@ -2661,8 +2665,6 @@
         <li><a href="reference/connectors-api/services.html#module-osprey_connectors.service_answers">module</a>
 </li>
       </ul></li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li>
     osprey_connectors.service_targets
 
@@ -2875,12 +2877,6 @@
       </ul></li>
       <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.composite.Composite.output_severity">output_severity() (osprey_connectors.simulation.composite.Composite method)</a>
 </li>
-      <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.state.Overlap">Overlap (class in osprey_connectors.simulation.state)</a>
-</li>
-      <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.state.OVERLAP_EVENT">OVERLAP_EVENT (in module osprey_connectors.simulation.state)</a>
-</li>
-      <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.state.overlap_record">overlap_record() (in module osprey_connectors.simulation.state)</a>
-</li>
       <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.records.ScenarioRecord.overrides">overrides (osprey_connectors.simulation.records.ScenarioRecord attribute)</a>
 </li>
       <li><a href="reference/connectors-api/write-safety.html#osprey_connectors.control_context.owned_here">owned_here() (in module osprey_connectors.control_context)</a>
@@ -2978,6 +2974,8 @@
       <li><a href="reference/connectors-api/supervision.html#osprey_connectors.ipc.ConnectorHostPool.pids">pids() (osprey_connectors.ipc.ConnectorHostPool method)</a>
 </li>
       <li><a href="reference/connectors-api/supervision.html#osprey_connectors.recovery.Supervised.ping">ping() (osprey_connectors.recovery.Supervised method)</a>
+</li>
+      <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.series.placed_instant">placed_instant() (in module osprey_connectors.simulation.series)</a>
 </li>
       <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.records.WiringRecord.plane">plane (osprey_connectors.simulation.records.WiringRecord attribute)</a>
 
@@ -3465,7 +3463,7 @@
 </li>
       <li><a href="reference/connectors-api/services.html#osprey_connectors.directory.DirectoryPage.searched">searched (osprey_connectors.directory.DirectoryPage attribute)</a>
 </li>
-      <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.state.Overlap.second">second (osprey_connectors.simulation.state.Overlap attribute)</a>
+      <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.state.Conflict.second">second (osprey_connectors.simulation.state.Conflict attribute)</a>
 </li>
       <li><a href="reference/connectors-api/building.html#osprey_connectors.connection.Credential.secret">secret (osprey_connectors.connection.Credential attribute)</a>
 </li>
@@ -3856,7 +3854,7 @@
 </li>
         <li><a href="reference/connectors-api/services.html#osprey_connectors.service_answers.Source.target">(osprey_connectors.service_answers.Source attribute)</a>
 </li>
-        <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.state.Overlap.target">(osprey_connectors.simulation.state.Overlap attribute)</a>
+        <li><a href="reference/connectors-api/simulation.html#osprey_connectors.simulation.state.Conflict.target">(osprey_connectors.simulation.state.Conflict attribute)</a>
 </li>
         <li><a href="reference/connectors-api/write-safety.html#osprey_connectors.write_authorization.Grant.target">(osprey_connectors.write_authorization.Grant attribute)</a>
 </li>

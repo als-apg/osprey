@@ -554,13 +554,13 @@ and decoded as UTF-8, an invalid byte becoming U+FFFD.</p>
 <dl class="py function">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.model_status">
 <span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.</span></span><span class="sig-name descname"><span class="pre">model_status</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">connector</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">model</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/status.html#model_status"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.model_status" title="Link to this definition">#</a></dt>
-<dd><p>A served physics model’s status: <code class="docutils literal notranslate"><span class="pre">ok</span></code> or its engine’s error text.</p>
+<dd><p>A simulated model’s status: <code class="docutils literal notranslate"><span class="pre">ok</span></code> or its engine’s error text.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>connector</strong> (<em>object</em>) – A connected control system connector serving a composite
 in process.</p></li>
-<li><p><strong>model</strong> (<em>str</em>) – The name of a served physics model.</p></li>
+<li><p><strong>model</strong> (<em>str</em>) – The name of a simulated model.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
@@ -569,7 +569,7 @@ built on purpose from nothing; otherwise the engine’s error text,
 capped by the composite.</p>
 </dd>
 <dt class="field-odd">Raises<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>ValueError</strong> – <code class="docutils literal notranslate"><span class="pre">model</span></code> is not a served physics model, the message naming
+<dd class="field-odd"><p><strong>ValueError</strong> – <code class="docutils literal notranslate"><span class="pre">model</span></code> is not a simulated model, the message naming
     the served ones; or the connector serves no composite in process.</p>
 </dd>
 <dt class="field-even">Return type<span class="colon">:</span></dt>
@@ -581,7 +581,7 @@ capped by the composite.</p>
 <dl class="py function">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.read_model_status">
 <span class="property"><span class="k"><span class="pre">async</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.</span></span><span class="sig-name descname"><span class="pre">read_model_status</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">connector</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">address</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/status.html#read_model_status"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.read_model_status" title="Link to this definition">#</a></dt>
-<dd><p>A served physics model’s status, read from its status channel.</p>
+<dd><p>A simulated model’s status, read from its status channel.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
@@ -647,24 +647,25 @@ when the <code class="docutils literal notranslate"><span class="pre">simulation
 and the stand-in — resolves it and checks it here, so they cannot
 disagree on which scenarios run or on which sets compose; <code class="docutils literal notranslate"><span class="pre">sim</span> <span class="pre">apply</span></code> writes
 it here too, with <a class="reference internal" href="#osprey_connectors.simulation.state.write_active_state" title="osprey_connectors.simulation.state.write_active_state"><code class="xref py py-func docutils literal notranslate"><span class="pre">write_active_state()</span></code></a>.</p>
-<p>Scenarios compose only when they write disjoint targets: two scenarios writing
-one target would apply in an order-dependent way, so such a set is refused as
-an <a class="reference internal" href="#osprey_connectors.simulation.state.Overlap" title="osprey_connectors.simulation.state.Overlap"><code class="xref py py-class docutils literal notranslate"><span class="pre">Overlap</span></code></a> naming the target. An error is one field of one target of
+<p>Two scenarios conflict when both write one target: they would apply in an
+order-dependent way, so such a set is refused with a <a class="reference internal" href="#osprey_connectors.simulation.state.Conflict" title="osprey_connectors.simulation.state.Conflict"><code class="xref py py-class docutils literal notranslate"><span class="pre">Conflict</span></code></a> naming
+the target. An error is one field of one target of
 its model, and that quantity is what two scenarios may not both write: a
 polarity and an offset on one reading compose, and the engine applies both. The
 engine applies an error to its model alone, so two models that each hold an
-element of one name are written apart and never overlap on it. An override
+element of one name are written apart and never conflict on it. An override
 writes the value of an address and an error what the supply or the readout
 does with it, so the two compose on one channel. A <code class="docutils literal notranslate"><span class="pre">noise</span></code> or a <code class="docutils literal notranslate"><span class="pre">couple</span></code>
 sets the motion of a reading, which the readout error then acts on, so these
 compose with an error on it too. A channel fault holds its channel whole, and
 meets every error on it. A scenario’s <code class="docutils literal notranslate"><span class="pre">still</span></code> meets only the
-motion other scenarios set: it overlaps the <code class="docutils literal notranslate"><span class="pre">noise</span></code> or <code class="docutils literal notranslate"><span class="pre">couple</span></code> of the
-readings it stills, never another target and never another <code class="docutils literal notranslate"><span class="pre">still</span></code>. An
-<code class="docutils literal notranslate"><span class="pre">archiver</span></code> entry writes no target: events several scenarios script on one
+motion other scenarios set: it conflicts with the <code class="docutils literal notranslate"><span class="pre">noise</span></code> or <code class="docutils literal notranslate"><span class="pre">couple</span></code> of the
+readings it stills, never another target and never another <code class="docutils literal notranslate"><span class="pre">still</span></code>. A
+driver is read by name across the set, so two scenarios that each define one
+name conflict. An <code class="docutils literal notranslate"><span class="pre">archiver</span></code> entry writes no target: events several scenarios script on one
 channel compose in set order in the archive, so they never refuse a set. A
-process that serves without a scenario because of an overlap logs one
-<a class="reference internal" href="#osprey_connectors.simulation.state.overlap_record" title="osprey_connectors.simulation.state.overlap_record"><code class="xref py py-func docutils literal notranslate"><span class="pre">overlap_record()</span></code></a>, and readers print it with <a class="reference internal" href="#osprey_connectors.simulation.state.format_overlap_record" title="osprey_connectors.simulation.state.format_overlap_record"><code class="xref py py-func docutils literal notranslate"><span class="pre">format_overlap_record()</span></code></a>.</p>
+process that serves without a scenario because of a conflict logs one
+<a class="reference internal" href="#osprey_connectors.simulation.state.conflict_record" title="osprey_connectors.simulation.state.conflict_record"><code class="xref py py-func docutils literal notranslate"><span class="pre">conflict_record()</span></code></a>, and readers print it with <a class="reference internal" href="#osprey_connectors.simulation.state.format_conflict_record" title="osprey_connectors.simulation.state.format_conflict_record"><code class="xref py py-func docutils literal notranslate"><span class="pre">format_conflict_record()</span></code></a>.</p>
 <p>The module imports neither numpy nor lume.</p>
 <dl class="py data">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.state.ACTIVE_SCENARIOS_FILENAME">
@@ -675,13 +676,13 @@ process that serves without a scenario because of an overlap logs one
 <dl class="py data">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.state.DEFAULT_SCENARIO">
 <span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.state.</span></span><span class="sig-name descname"><span class="pre">DEFAULT_SCENARIO</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'nominal'</span></span><a class="headerlink" href="#osprey_connectors.simulation.state.DEFAULT_SCENARIO" title="Link to this definition">#</a></dt>
-<dd><p>The baseline scenario, active in every set.</p>
+<dd><p>The base scenario, active in every set.</p>
 </dd></dl>
 
 <dl class="py data">
-<dt class="sig sig-object py" id="osprey_connectors.simulation.state.OVERLAP_EVENT">
-<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.state.</span></span><span class="sig-name descname"><span class="pre">OVERLAP_EVENT</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'scenario-overlap'</span></span><a class="headerlink" href="#osprey_connectors.simulation.state.OVERLAP_EVENT" title="Link to this definition">#</a></dt>
-<dd><p>The <code class="docutils literal notranslate"><span class="pre">event</span></code> an overlap record carries in a simulator log.</p>
+<dt class="sig sig-object py" id="osprey_connectors.simulation.state.CONFLICT_EVENT">
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.state.</span></span><span class="sig-name descname"><span class="pre">CONFLICT_EVENT</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'scenario-conflict'</span></span><a class="headerlink" href="#osprey_connectors.simulation.state.CONFLICT_EVENT" title="Link to this definition">#</a></dt>
+<dd><p>The <code class="docutils literal notranslate"><span class="pre">event</span></code> a conflict record carries in a simulator log.</p>
 </dd></dl>
 
 <dl class="py data">
@@ -691,8 +692,8 @@ process that serves without a scenario because of an overlap logs one
 </dd></dl>
 
 <dl class="py class">
-<dt class="sig sig-object py" id="osprey_connectors.simulation.state.Overlap">
-<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.state.</span></span><span class="sig-name descname"><span class="pre">Overlap</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">target</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">first</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">second</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">motion</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/state.html#Overlap"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.state.Overlap" title="Link to this definition">#</a></dt>
+<dt class="sig sig-object py" id="osprey_connectors.simulation.state.Conflict">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.state.</span></span><span class="sig-name descname"><span class="pre">Conflict</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">target</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">first</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">second</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">motion</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/state.html#Conflict"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.state.Conflict" title="Link to this definition">#</a></dt>
 <dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">object</span></code></p>
 <p>One target written by two scenarios of one set.</p>
 <dl class="field-list simple">
@@ -707,28 +708,28 @@ the other sets its motion.</p></li>
 </dd>
 </dl>
 <dl class="py attribute">
-<dt class="sig sig-object py" id="osprey_connectors.simulation.state.Overlap.target">
-<span class="sig-name descname"><span class="pre">target</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span></span><a class="headerlink" href="#osprey_connectors.simulation.state.Overlap.target" title="Link to this definition">#</a></dt>
+<dt class="sig sig-object py" id="osprey_connectors.simulation.state.Conflict.target">
+<span class="sig-name descname"><span class="pre">target</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span></span><a class="headerlink" href="#osprey_connectors.simulation.state.Conflict.target" title="Link to this definition">#</a></dt>
 <dd></dd></dl>
 
 <dl class="py attribute">
-<dt class="sig sig-object py" id="osprey_connectors.simulation.state.Overlap.first">
-<span class="sig-name descname"><span class="pre">first</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span></span><a class="headerlink" href="#osprey_connectors.simulation.state.Overlap.first" title="Link to this definition">#</a></dt>
+<dt class="sig sig-object py" id="osprey_connectors.simulation.state.Conflict.first">
+<span class="sig-name descname"><span class="pre">first</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span></span><a class="headerlink" href="#osprey_connectors.simulation.state.Conflict.first" title="Link to this definition">#</a></dt>
 <dd></dd></dl>
 
 <dl class="py attribute">
-<dt class="sig sig-object py" id="osprey_connectors.simulation.state.Overlap.second">
-<span class="sig-name descname"><span class="pre">second</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span></span><a class="headerlink" href="#osprey_connectors.simulation.state.Overlap.second" title="Link to this definition">#</a></dt>
+<dt class="sig sig-object py" id="osprey_connectors.simulation.state.Conflict.second">
+<span class="sig-name descname"><span class="pre">second</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span></span><a class="headerlink" href="#osprey_connectors.simulation.state.Conflict.second" title="Link to this definition">#</a></dt>
 <dd></dd></dl>
 
 <dl class="py attribute">
-<dt class="sig sig-object py" id="osprey_connectors.simulation.state.Overlap.motion">
-<span class="sig-name descname"><span class="pre">motion</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">bool</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">False</span></span><a class="headerlink" href="#osprey_connectors.simulation.state.Overlap.motion" title="Link to this definition">#</a></dt>
+<dt class="sig sig-object py" id="osprey_connectors.simulation.state.Conflict.motion">
+<span class="sig-name descname"><span class="pre">motion</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">bool</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">False</span></span><a class="headerlink" href="#osprey_connectors.simulation.state.Conflict.motion" title="Link to this definition">#</a></dt>
 <dd></dd></dl>
 
 <dl class="py method">
-<dt class="sig sig-object py" id="osprey_connectors.simulation.state.Overlap.__init__">
-<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">target</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">first</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">second</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">motion</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#osprey_connectors.simulation.state.Overlap.__init__" title="Link to this definition">#</a></dt>
+<dt class="sig sig-object py" id="osprey_connectors.simulation.state.Conflict.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">target</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">first</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">second</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">motion</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#osprey_connectors.simulation.state.Conflict.__init__" title="Link to this definition">#</a></dt>
 <dd><dl class="field-list simple">
 </dl>
 </dd></dl>
@@ -750,28 +751,28 @@ order-dependent state.</p>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p>The set to serve, and the overlaps that kept its scenarios out.</p>
+<dd class="field-even"><p>The set to serve, and the conflicts that kept its scenarios out.</p>
 </dd>
 <dt class="field-odd">Raises<span class="colon">:</span></dt>
 <dd class="field-odd"><p><strong>ValueError</strong> – If a name is not in <code class="docutils literal notranslate"><span class="pre">scenarios_view</span></code>.</p>
 </dd>
 <dt class="field-even">Return type<span class="colon">:</span></dt>
-<dd class="field-even"><p>tuple[list[str], list[<a class="reference internal" href="#osprey_connectors.simulation.state.Overlap" title="osprey_connectors.simulation.state.Overlap"><em>Overlap</em></a>]]</p>
+<dd class="field-even"><p>tuple[list[str], list[<a class="reference internal" href="#osprey_connectors.simulation.state.Conflict" title="osprey_connectors.simulation.state.Conflict"><em>Conflict</em></a>]]</p>
 </dd>
 </dl>
 </dd></dl>
 
 <dl class="py function">
-<dt class="sig sig-object py" id="osprey_connectors.simulation.state.format_overlap_record">
-<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.state.</span></span><span class="sig-name descname"><span class="pre">format_overlap_record</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">model</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">record</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/state.html#format_overlap_record"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.state.format_overlap_record" title="Link to this definition">#</a></dt>
-<dd><p>One printable line for an overlap record read back from a model’s log.</p>
+<dt class="sig sig-object py" id="osprey_connectors.simulation.state.format_conflict_record">
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.state.</span></span><span class="sig-name descname"><span class="pre">format_conflict_record</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">model</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">record</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/state.html#format_conflict_record"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.state.format_conflict_record" title="Link to this definition">#</a></dt>
+<dd><p>One printable line for a conflict record read back from a model’s log.</p>
 <p>The line names where it came from, so a reader never takes it for the
 model’s status.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>model</strong> (<em>str</em>) – The model whose log holds the record.</p></li>
-<li><p><strong>record</strong> (<em>Mapping</em><em>[</em><em>str</em><em>, </em><em>object</em><em>]</em>) – The record as <a class="reference internal" href="#osprey_connectors.simulation.state.overlap_record" title="osprey_connectors.simulation.state.overlap_record"><code class="xref py py-func docutils literal notranslate"><span class="pre">overlap_record()</span></code></a> wrote it.</p></li>
+<li><p><strong>record</strong> (<em>Mapping</em><em>[</em><em>str</em><em>, </em><em>object</em><em>]</em>) – The record as <a class="reference internal" href="#osprey_connectors.simulation.state.conflict_record" title="osprey_connectors.simulation.state.conflict_record"><code class="xref py py-func docutils literal notranslate"><span class="pre">conflict_record()</span></code></a> wrote it.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
@@ -784,13 +785,13 @@ model’s status.</p>
 </dd></dl>
 
 <dl class="py function">
-<dt class="sig sig-object py" id="osprey_connectors.simulation.state.overlap_record">
-<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.state.</span></span><span class="sig-name descname"><span class="pre">overlap_record</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">overlap</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">instance</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">pid</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/state.html#overlap_record"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.state.overlap_record" title="Link to this definition">#</a></dt>
+<dt class="sig sig-object py" id="osprey_connectors.simulation.state.conflict_record">
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.state.</span></span><span class="sig-name descname"><span class="pre">conflict_record</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">conflict</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">instance</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">pid</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/state.html#conflict_record"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.state.conflict_record" title="Link to this definition">#</a></dt>
 <dd><p>The log record a process writes when it serves without a scenario.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>overlap</strong> (<a class="reference internal" href="#osprey_connectors.simulation.state.Overlap" title="osprey_connectors.simulation.state.Overlap"><em>Overlap</em></a>) – The overlap that kept the scenario out.</p></li>
+<li><p><strong>conflict</strong> (<a class="reference internal" href="#osprey_connectors.simulation.state.Conflict" title="osprey_connectors.simulation.state.Conflict"><em>Conflict</em></a>) – The conflict that kept the scenario out.</p></li>
 <li><p><strong>instance</strong> (<em>str</em>) – The serving instance that logs it.</p></li>
 <li><p><strong>pid</strong> (<em>int</em>) – The process id of that instance.</p></li>
 </ul>
@@ -807,21 +808,25 @@ model’s status.</p>
 <dl class="py function">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.state.parse_active_state">
 <span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.state.</span></span><span class="sig-name descname"><span class="pre">parse_active_state</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">text</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/state.html#parse_active_state"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.state.parse_active_state" title="Link to this definition">#</a></dt>
-<dd><p>The scenario names and the anchor an <code class="docutils literal notranslate"><span class="pre">active_scenarios</span></code> file records.</p>
+<dd><p>The scenario names and the apply time an <code class="docutils literal notranslate"><span class="pre">active_scenarios</span></code> file records.</p>
 <p>Blank lines and <code class="docutils literal notranslate"><span class="pre">#</span></code> comments are skipped. A <code class="docutils literal notranslate"><span class="pre">key=value</span></code> line is
-metadata, of which only <code class="docutils literal notranslate"><span class="pre">anchor=&lt;ISO</span> <span class="pre">8601&gt;</span></code> is read; every other line is
-a scenario name, kept in file order. A naive anchor is read in the
+metadata, of which only <code class="docutils literal notranslate"><span class="pre">applied_at=&lt;ISO</span> <span class="pre">8601&gt;</span></code> is read; every other line
+is a scenario name, kept in file order. A naive apply time is read in the
 facility timezone; a malformed one is logged and ignored.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><p><strong>text</strong> (<em>str</em>) – The file’s contents.</p>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p>The names, and the anchor as epoch seconds or <code class="docutils literal notranslate"><span class="pre">None</span></code> when the file
-records none.</p>
+<dd class="field-even"><p>The names, and the apply time as epoch seconds or <code class="docutils literal notranslate"><span class="pre">None</span></code> when the
+file records none.</p>
 </dd>
-<dt class="field-odd">Return type<span class="colon">:</span></dt>
-<dd class="field-odd"><p>tuple[list[str], float | None]</p>
+<dt class="field-odd">Raises<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>ValueError</strong> – The file states the apply time under its retired key,
+    <code class="docutils literal notranslate"><span class="pre">anchor</span></code>; the message names the new line.</p>
+</dd>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p>tuple[list[str], float | None]</p>
 </dd>
 </dl>
 </dd></dl>
@@ -829,7 +834,7 @@ records none.</p>
 <dl class="py function">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.state.read_active_state">
 <span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.state.</span></span><span class="sig-name descname"><span class="pre">read_active_state</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">state_dir</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/state.html#read_active_state"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.state.read_active_state" title="Link to this definition">#</a></dt>
-<dd><p>The scenario names and the anchor the <code class="docutils literal notranslate"><span class="pre">active_scenarios</span></code> file in <em>state_dir</em> records.</p>
+<dd><p>The scenario names and the apply time the <code class="docutils literal notranslate"><span class="pre">active_scenarios</span></code> file in <em>state_dir</em> records.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><p><strong>state_dir</strong> (<em>Path</em>) – The directory holding the file.</p>
@@ -838,8 +843,11 @@ records none.</p>
 <dd class="field-even"><p>What <a class="reference internal" href="#osprey_connectors.simulation.state.parse_active_state" title="osprey_connectors.simulation.state.parse_active_state"><code class="xref py py-func docutils literal notranslate"><span class="pre">parse_active_state()</span></code></a> reads from the file, or <code class="docutils literal notranslate"><span class="pre">([],</span> <span class="pre">None)</span></code>
 when the file is absent.</p>
 </dd>
-<dt class="field-odd">Return type<span class="colon">:</span></dt>
-<dd class="field-odd"><p>tuple[list[str], float | None]</p>
+<dt class="field-odd">Raises<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>ValueError</strong> – The file states a retired key; the message names the file.</p>
+</dd>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p>tuple[list[str], float | None]</p>
 </dd>
 </dl>
 </dd></dl>
@@ -848,14 +856,13 @@ when the file is absent.</p>
 <dt class="sig sig-object py" id="osprey_connectors.simulation.state.resolve_active_scenarios">
 <span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.state.</span></span><span class="sig-name descname"><span class="pre">resolve_active_scenarios</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">names</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/state.html#resolve_active_scenarios"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.state.resolve_active_scenarios" title="Link to this definition">#</a></dt>
 <dd><p>The active scenario set a request for <code class="docutils literal notranslate"><span class="pre">names</span></code> really means.</p>
-<p><code class="docutils literal notranslate"><span class="pre">nominal</span></code> is the machine’s baseline, not a fault: it is always active, so
+<p><code class="docutils literal notranslate"><span class="pre">nominal</span></code> is the base scenario: it is always active, so
 it is prepended whether or not the caller named it. The rest keep the
 caller’s order and are deduplicated, because activating a scenario twice
 would compose its physics twice.</p>
 <p>One function for a rule two callers depend on — activation writes the state
-file from it, and physics-fault rendering derives <code class="docutils literal notranslate"><span class="pre">VA_*</span></code> variables from
-it — so the environment a project is built with and the scenarios its
-engine runs cannot describe different machines.</p>
+file from it, and the composite runs the set it returns — so the two cannot
+describe different simulated facilities.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p>list[str]</p>
@@ -874,15 +881,15 @@ engine runs cannot describe different machines.</p>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
 <dd class="field-even"><p>The keys of its <code class="docutils literal notranslate"><span class="pre">overrides</span></code>, every field of every error target of
 its <code class="docutils literal notranslate"><span class="pre">errors</span></code> each bound to its model, the keys of its
-<code class="docutils literal notranslate"><span class="pre">channel_faults</span></code> and <code class="docutils literal notranslate"><span class="pre">inactive_channel_faults</span></code> (an inactive fault
-still meets another scenario’s target), each also as an address held
-whole, and the keys of <code class="docutils literal notranslate"><span class="pre">couple</span></code> and <code class="docutils literal notranslate"><span class="pre">noise</span></code>; a block the scenario
-does not state contributes nothing.
+<code class="docutils literal notranslate"><span class="pre">channel_faults</span></code>, each also as an address held whole, and the keys
+of <code class="docutils literal notranslate"><span class="pre">couple</span></code> and <code class="docutils literal notranslate"><span class="pre">noise</span></code>; a block the scenario does not state
+contributes nothing.
 <code class="docutils literal notranslate"><span class="pre">archiver</span></code> entries are not targets: the archive merges the events
 of every active scenario on a channel in set order.
 The <code class="docutils literal notranslate"><span class="pre">couple</span></code> and <code class="docutils literal notranslate"><span class="pre">noise</span></code> keys and the <code class="docutils literal notranslate"><span class="pre">still</span></code> readings are also
 targets of the motion namespace, which <a class="reference internal" href="#osprey_connectors.simulation.state.validate_composition" title="osprey_connectors.simulation.state.validate_composition"><code class="xref py py-func docutils literal notranslate"><span class="pre">validate_composition()</span></code></a>
-reads apart.</p>
+reads apart. Each name in <code class="docutils literal notranslate"><span class="pre">drivers</span></code> is a target of its own namespace,
+since the drivers of a set are read by name.</p>
 </dd>
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p>set[str]</p>
@@ -913,7 +920,7 @@ An apply that replaces the file meanwhile is never undone.</p>
 <dl class="py function">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.state.validate_composition">
 <span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.state.</span></span><span class="sig-name descname"><span class="pre">validate_composition</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">scenarios_view</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">names</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/state.html#validate_composition"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.state.validate_composition" title="Link to this definition">#</a></dt>
-<dd><p>Return the overlaps of a scenario set; an empty list means it composes.</p>
+<dd><p>Return the conflicts of a scenario set; an empty list means it composes.</p>
 <p><code class="docutils literal notranslate"><span class="pre">nominal</span></code> writes nothing, so it is skipped when the view does not list
 it.</p>
 <dl class="field-list simple">
@@ -924,7 +931,7 @@ it.</p>
 </ul>
 </dd>
 <dt class="field-even">Return type<span class="colon">:</span></dt>
-<dd class="field-even"><p>list[<a class="reference internal" href="#osprey_connectors.simulation.state.Overlap" title="osprey_connectors.simulation.state.Overlap"><em>Overlap</em></a>]</p>
+<dd class="field-even"><p>list[<a class="reference internal" href="#osprey_connectors.simulation.state.Conflict" title="osprey_connectors.simulation.state.Conflict"><em>Conflict</em></a>]</p>
 </dd>
 </dl>
 <p>The unit is the quantity written. An error meets the same field of the
@@ -936,28 +943,29 @@ the override writes the value and the error what the supply or the readout
 does with it. A <code class="docutils literal notranslate"><span class="pre">noise</span></code> or a <code class="docutils literal notranslate"><span class="pre">couple</span></code> and an error on one reading
 compose as well: the motion is added to the reading, and the readout error
 acts on the moved reading. A channel fault holds its channel whole, so it
-meets every error on a channel of that name.</p>
+meets every error on a channel of that name. A driver meets a driver of
+its name in another scenario.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Returns<span class="colon">:</span></dt>
-<dd class="field-odd"><p>One <a class="reference internal" href="#osprey_connectors.simulation.state.Overlap" title="osprey_connectors.simulation.state.Overlap"><code class="xref py py-class docutils literal notranslate"><span class="pre">Overlap</span></code></a> per target a later scenario writes again, sorted
+<dd class="field-odd"><p>One <a class="reference internal" href="#osprey_connectors.simulation.state.Conflict" title="osprey_connectors.simulation.state.Conflict"><code class="xref py py-class docutils literal notranslate"><span class="pre">Conflict</span></code></a> per target a later scenario writes again, sorted
 by target within each scenario, then one per reading and scenario pair
 where one scenario stills the reading and the other sets its motion.
-Two scenarios stating one error field overlap on <code class="docutils literal notranslate"><span class="pre">&lt;target&gt;/&lt;field&gt;</span></code>.</p>
+Two scenarios stating one error field conflict on <code class="docutils literal notranslate"><span class="pre">&lt;target&gt;/&lt;field&gt;</span></code>.</p>
 </dd>
 <dt class="field-even">Raises<span class="colon">:</span></dt>
 <dd class="field-even"><p><strong>ValueError</strong> – If a name is not in <code class="docutils literal notranslate"><span class="pre">scenarios_view</span></code>.</p>
 </dd>
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
-<dd class="field-odd"><p>list[<a class="reference internal" href="#osprey_connectors.simulation.state.Overlap" title="osprey_connectors.simulation.state.Overlap"><em>Overlap</em></a>]</p>
+<dd class="field-odd"><p>list[<a class="reference internal" href="#osprey_connectors.simulation.state.Conflict" title="osprey_connectors.simulation.state.Conflict"><em>Conflict</em></a>]</p>
 </dd>
 </dl>
 </dd></dl>
 
 <dl class="py function">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.state.write_active_state">
-<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.state.</span></span><span class="sig-name descname"><span class="pre">write_active_state</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">scenarios_view</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">names</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">anchor</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/state.html#write_active_state"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.state.write_active_state" title="Link to this definition">#</a></dt>
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.state.</span></span><span class="sig-name descname"><span class="pre">write_active_state</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">scenarios_view</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">names</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">applied_at</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/state.html#write_active_state"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.state.write_active_state" title="Link to this definition">#</a></dt>
 <dd><p>Activate a scenario set by writing the <code class="docutils literal notranslate"><span class="pre">active_scenarios</span></code> file.</p>
-<p>The file holds an <code class="docutils literal notranslate"><span class="pre">anchor=&lt;ISO</span> <span class="pre">8601&gt;</span></code> line when <code class="docutils literal notranslate"><span class="pre">anchor</span></code> is given, then
+<p>The file holds an <code class="docutils literal notranslate"><span class="pre">applied_at=&lt;ISO</span> <span class="pre">8601&gt;</span></code> line when <code class="docutils literal notranslate"><span class="pre">applied_at</span></code> is given, then
 the set’s scenarios other than <code class="docutils literal notranslate"><span class="pre">nominal</span></code>, or <code class="docutils literal notranslate"><span class="pre">nominal</span></code> alone. It is
 replaced whole through <code class="docutils literal notranslate"><span class="pre">safety_file.atomic_replace</span></code>, so a reader polling
 it never reads a half-written set.</p>
@@ -967,7 +975,7 @@ it never reads a half-written set.</p>
 <li><p><strong>path</strong> (<em>Path</em>) – The state file.</p></li>
 <li><p><strong>scenarios_view</strong> (<em>Mapping</em><em>[</em><em>str</em><em>, </em><em>Collection</em><em>[</em><em>str</em><em>]</em><em>]</em>) – Each scenario’s name mapped to the targets it writes.</p></li>
 <li><p><strong>names</strong> (<em>Sequence</em><em>[</em><em>str</em><em>]</em>) – The requested scenario names; <code class="docutils literal notranslate"><span class="pre">nominal</span></code> is always active.</p></li>
-<li><p><strong>anchor</strong> (<em>datetime</em><em> | </em><em>None</em>) – The instant the set is applied at.</p></li>
+<li><p><strong>applied_at</strong> (<em>datetime</em><em> | </em><em>None</em>) – The instant the set is applied at.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
@@ -1709,7 +1717,7 @@ nothing. <a class="reference internal" href="#osprey_connectors.simulation.view.
 <dl class="py method">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.view.SimulatorView.physics_models">
 <span class="sig-name descname"><span class="pre">physics_models</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/view.html#SimulatorView.physics_models"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.view.SimulatorView.physics_models" title="Link to this definition">#</a></dt>
-<dd><p>The served models whose engine is not <code class="docutils literal notranslate"><span class="pre">texture</span></code>, sorted by name.</p>
+<dd><p>The simulated models whose engine is not <code class="docutils literal notranslate"><span class="pre">texture</span></code>, sorted by name.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p>tuple[<a class="reference internal" href="#osprey_connectors.simulation.view.Model" title="osprey_connectors.simulation.view.Model"><em>Model</em></a>, …]</p>
@@ -1731,7 +1739,7 @@ nothing. <a class="reference internal" href="#osprey_connectors.simulation.view.
 <dl class="py method">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.view.SimulatorView.status_addresses">
 <span class="sig-name descname"><span class="pre">status_addresses</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/view.html#SimulatorView.status_addresses"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.view.SimulatorView.status_addresses" title="Link to this definition">#</a></dt>
-<dd><p>Each served physics model’s status address, <code class="docutils literal notranslate"><span class="pre">&lt;code&gt;:SIM:&lt;model&gt;:STATUS</span></code>.</p>
+<dd><p>Each simulated model’s status address, <code class="docutils literal notranslate"><span class="pre">&lt;code&gt;:SIM:&lt;model&gt;:STATUS</span></code>.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p><em>Mapping</em>[str, str]</p>
@@ -1785,7 +1793,7 @@ status addresses, it lists the <code class="docutils literal notranslate"><span 
 <li><p><strong>plane</strong> (<em>str</em><em> | </em><em>None</em>) – Only records of this plane.</p></li>
 <li><p><strong>node</strong> (<em>str</em><em> | </em><em>None</em>) – Only records whose channel is on this node (a value of the
 channel’s <code class="docutils literal notranslate"><span class="pre">on</span></code>).</p></li>
-<li><p><strong>served_only</strong> (<em>bool</em>) – Only the served models’ records.</p></li>
+<li><p><strong>served_only</strong> (<em>bool</em>) – Only the simulated models’ records.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Return type<span class="colon">:</span></dt>
@@ -1797,7 +1805,7 @@ channel’s <code class="docutils literal notranslate"><span class="pre">on</spa
 <dl class="py method">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.view.SimulatorView.binding">
 <span class="sig-name descname"><span class="pre">binding</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">address</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/view.html#SimulatorView.binding"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.view.SimulatorView.binding" title="Link to this definition">#</a></dt>
-<dd><p>The served physics model’s wiring record of <code class="docutils literal notranslate"><span class="pre">address</span></code>, or <code class="docutils literal notranslate"><span class="pre">None</span></code>.</p>
+<dd><p>The simulated model’s wiring record of <code class="docutils literal notranslate"><span class="pre">address</span></code>, or <code class="docutils literal notranslate"><span class="pre">None</span></code>.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p><a class="reference internal" href="#osprey_connectors.simulation.view.Binding" title="osprey_connectors.simulation.view.Binding"><em>Binding</em></a> | None</p>
@@ -1814,7 +1822,7 @@ channel’s <code class="docutils literal notranslate"><span class="pre">on</spa
 <dd class="field-odd"><p><strong>address</strong> (<em>str</em>) – A channel address.</p>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p>The <code class="docutils literal notranslate"><span class="pre">address</span></code> of the served physics model’s wiring record that
+<dd class="field-even"><p>The <code class="docutils literal notranslate"><span class="pre">address</span></code> of the simulated model’s wiring record that
 names <code class="docutils literal notranslate"><span class="pre">address</span></code> under <code class="docutils literal notranslate"><span class="pre">also</span></code>; <code class="docutils literal notranslate"><span class="pre">address</span></code> itself for any other
 channel.</p>
 </dd>
@@ -2012,7 +2020,7 @@ light in metres per second.</p>
 <dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">Protocol</span></code></p>
 <p>The functions an engine plug-in module states.</p>
 <p>A facility build calls the first four without building a model; the
-virtual accelerator calls <code class="docutils literal notranslate"><span class="pre">build</span></code> once per served model.
+virtual accelerator calls <code class="docutils literal notranslate"><span class="pre">build</span></code> once per simulated model.
 <code class="docutils literal notranslate"><span class="pre">isinstance(module,</span> <span class="pre">EnginePlugin)</span></code> checks each is present, not its
 signature.</p>
 <p>A plug-in may state these names too, each looked up on the module by name:</p>
@@ -2244,7 +2252,7 @@ field.</p>
 <dl class="py method">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.engines.EnginePlugin.start_values">
 <span class="sig-name descname"><span class="pre">start_values</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">deck</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">wiring</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">settings</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">readbacks</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">value_types</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">shapes</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/engines.html#EnginePlugin.start_values"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.engines.EnginePlugin.start_values" title="Link to this definition">#</a></dt>
-<dd><p>Each wired channel’s operating point, derived from the deck.</p>
+<dd><p>Each wired channel’s start value, derived from the deck.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p><em>Mapping</em>[str, <em>Any</em>]</p>
@@ -2730,8 +2738,8 @@ runtime.</p>
 <span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.records.</span></span><span class="sig-name descname"><span class="pre">AddressesDocument</span></span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/records.html#AddressesDocument"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.records.AddressesDocument" title="Link to this definition">#</a></dt>
 <dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">TypedDict</span></code></p>
 <p><code class="docutils literal notranslate"><span class="pre">addresses.json</span></code>: every channel address, sorted, and the simulator’s own addresses.</p>
-<p><code class="docutils literal notranslate"><span class="pre">status</span></code> lists each served physics model’s status address and
-<code class="docutils literal notranslate"><span class="pre">server_health</span></code> each served model’s server health addresses; a build
+<p><code class="docutils literal notranslate"><span class="pre">status</span></code> lists each simulated model’s status address and
+<code class="docutils literal notranslate"><span class="pre">server_health</span></code> each simulated model’s server health addresses; a build
 that wrote none lists none.</p>
 <dl class="py attribute">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.records.AddressesDocument.schema">
@@ -2784,7 +2792,7 @@ that wrote none lists none.</p>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">shape</span></code> is one of the five shapes, and the event states exactly one
 position key: <code class="docutils literal notranslate"><span class="pre">at</span></code> (a window fraction from 0 to 1), <code class="docutils literal notranslate"><span class="pre">at_offset</span></code>
-(seconds from the activation anchor), <code class="docutils literal notranslate"><span class="pre">at_time</span></code> (an <code class="docutils literal notranslate"><span class="pre">HH:MM[:SS]</span></code>
+(seconds from the activation applied_at), <code class="docutils literal notranslate"><span class="pre">at_time</span></code> (an <code class="docutils literal notranslate"><span class="pre">HH:MM[:SS]</span></code>
 time of day) or <code class="docutils literal notranslate"><span class="pre">at_when</span></code>.</p></li>
 <li><p>A <code class="docutils literal notranslate"><span class="pre">step</span></code> or <code class="docutils literal notranslate"><span class="pre">ramp</span></code> states <code class="docutils literal notranslate"><span class="pre">to</span></code>; a <code class="docutils literal notranslate"><span class="pre">spike</span></code> <code class="docutils literal notranslate"><span class="pre">amplitude</span></code> and
 <code class="docutils literal notranslate"><span class="pre">width</span></code>; a <code class="docutils literal notranslate"><span class="pre">burst</span></code> <code class="docutils literal notranslate"><span class="pre">amplitude</span></code> and <code class="docutils literal notranslate"><span class="pre">decay_s</span></code>, and <code class="docutils literal notranslate"><span class="pre">tail_share</span></code>
@@ -3181,8 +3189,6 @@ elements, stated unless it is <code class="docutils literal notranslate"><span c
 <span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.records.</span></span><span class="sig-name descname"><span class="pre">ScenarioRecord</span></span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/records.html#ScenarioRecord"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.records.ScenarioRecord" title="Link to this definition">#</a></dt>
 <dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">TypedDict</span></code></p>
 <p>One scenario of <code class="docutils literal notranslate"><span class="pre">scenarios.json</span></code>.</p>
-<p><code class="docutils literal notranslate"><span class="pre">channel_faults</span></code> holds the faults the simulator applies;
-<code class="docutils literal notranslate"><span class="pre">inactive_channel_faults</span></code> those it does not, by address.</p>
 <dl class="py attribute">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.records.ScenarioRecord.name">
 <span class="sig-name descname"><span class="pre">name</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Required</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span><a class="headerlink" href="#osprey_connectors.simulation.records.ScenarioRecord.name" title="Link to this definition">#</a></dt>
@@ -3231,11 +3237,6 @@ elements, stated unless it is <code class="docutils literal notranslate"><span c
 <dl class="py attribute">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.records.ScenarioRecord.channel_faults">
 <span class="sig-name descname"><span class="pre">channel_faults</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Mapping</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span><a class="headerlink" href="#osprey_connectors.simulation.records.ScenarioRecord.channel_faults" title="Link to this definition">#</a></dt>
-<dd></dd></dl>
-
-<dl class="py attribute">
-<dt class="sig sig-object py" id="osprey_connectors.simulation.records.ScenarioRecord.inactive_channel_faults">
-<span class="sig-name descname"><span class="pre">inactive_channel_faults</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Mapping</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">_InactiveChannelFault</span><span class="p"><span class="pre">]</span></span></span><a class="headerlink" href="#osprey_connectors.simulation.records.ScenarioRecord.inactive_channel_faults" title="Link to this definition">#</a></dt>
 <dd></dd></dl>
 
 <dl class="py attribute">
@@ -3511,9 +3512,9 @@ int channel that counts the posts of the waveform it names.</p>
 </dd></dl>
 
 <p id="module-osprey_connectors.simulation.servers">The simulated servers: which server serves each channel of a simulator view.</p>
-<p>A served physics model is one server, <code class="docutils literal notranslate"><span class="pre">sim-&lt;model&gt;</span></code>; it serves the channels
+<p>A simulated model is one server, <code class="docutils literal notranslate"><span class="pre">sim-&lt;model&gt;</span></code>; it serves the channels
 the model owns, the model’s status address and its server health addresses.
-Every channel no served physics model owns is served by one more server,
+Every channel no simulated model owns is served by one more server,
 <a class="reference internal" href="#osprey_connectors.simulation.servers.TEXTURE_SERVER" title="osprey_connectors.simulation.servers.TEXTURE_SERVER"><code class="xref py py-data docutils literal notranslate"><span class="pre">TEXTURE_SERVER</span></code></a>.</p>
 <p>The directory lists each channel under the server this rule names. A
 scenario makes channels give no answer by address, with the <code class="docutils literal notranslate"><span class="pre">unreachable</span></code>
@@ -3523,13 +3524,13 @@ by server.</p>
 <dl class="py data">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.servers.TEXTURE_SERVER">
 <span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.servers.</span></span><span class="sig-name descname"><span class="pre">TEXTURE_SERVER</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'sim-texture'</span></span><a class="headerlink" href="#osprey_connectors.simulation.servers.TEXTURE_SERVER" title="Link to this definition">#</a></dt>
-<dd><p>The server of every channel no served physics model owns.</p>
+<dd><p>The server of every channel no simulated model owns.</p>
 </dd></dl>
 
 <dl class="py function">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.servers.channel_server">
 <span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.servers.</span></span><span class="sig-name descname"><span class="pre">channel_server</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">owner</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">physics</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/servers.html#channel_server"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.servers.channel_server" title="Link to this definition">#</a></dt>
-<dd><p>The server serving a channel owned by <code class="docutils literal notranslate"><span class="pre">owner</span></code>, given the served physics models.</p>
+<dd><p>The server serving a channel owned by <code class="docutils literal notranslate"><span class="pre">owner</span></code>, given the simulated models.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p>str</p>
@@ -3540,7 +3541,7 @@ by server.</p>
 <dl class="py function">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.servers.model_server">
 <span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.servers.</span></span><span class="sig-name descname"><span class="pre">model_server</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">model</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/servers.html#model_server"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.servers.model_server" title="Link to this definition">#</a></dt>
-<dd><p>The server of the served physics model <code class="docutils literal notranslate"><span class="pre">model</span></code>: <code class="docutils literal notranslate"><span class="pre">sim-&lt;model&gt;</span></code>.</p>
+<dd><p>The server of the simulated model <code class="docutils literal notranslate"><span class="pre">model</span></code>: <code class="docutils literal notranslate"><span class="pre">sim-&lt;model&gt;</span></code>.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p>str</p>
@@ -3692,7 +3693,7 @@ waveform only.</p></li>
 </dl>
 </dd></dl>
 
-<p id="module-osprey_connectors.simulation.status">A served physics model’s status, read from a connector.</p>
+<p id="module-osprey_connectors.simulation.status">A simulated model’s status, read from a connector.</p>
 <p><a class="reference internal" href="#osprey_connectors.simulation.status.model_status" title="osprey_connectors.simulation.status.model_status"><code class="xref py py-func docutils literal notranslate"><span class="pre">model_status()</span></code></a> answers from the composite a connector serves in process.
 <a class="reference internal" href="#osprey_connectors.simulation.status.read_model_status" title="osprey_connectors.simulation.status.read_model_status"><code class="xref py py-func docutils literal notranslate"><span class="pre">read_model_status()</span></code></a> reads a model’s status channel through any
 connector, the way a target served by a separate process reports it.
@@ -3737,13 +3738,13 @@ the model failed with.</p>
 <dl class="py function">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.status.model_status">
 <span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.status.</span></span><span class="sig-name descname"><span class="pre">model_status</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">connector</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">model</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/status.html#model_status"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.status.model_status" title="Link to this definition">#</a></dt>
-<dd><p>A served physics model’s status: <code class="docutils literal notranslate"><span class="pre">ok</span></code> or its engine’s error text.</p>
+<dd><p>A simulated model’s status: <code class="docutils literal notranslate"><span class="pre">ok</span></code> or its engine’s error text.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>connector</strong> (<em>object</em>) – A connected control system connector serving a composite
 in process.</p></li>
-<li><p><strong>model</strong> (<em>str</em>) – The name of a served physics model.</p></li>
+<li><p><strong>model</strong> (<em>str</em>) – The name of a simulated model.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
@@ -3752,7 +3753,7 @@ built on purpose from nothing; otherwise the engine’s error text,
 capped by the composite.</p>
 </dd>
 <dt class="field-odd">Raises<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>ValueError</strong> – <code class="docutils literal notranslate"><span class="pre">model</span></code> is not a served physics model, the message naming
+<dd class="field-odd"><p><strong>ValueError</strong> – <code class="docutils literal notranslate"><span class="pre">model</span></code> is not a simulated model, the message naming
     the served ones; or the connector serves no composite in process.</p>
 </dd>
 <dt class="field-even">Return type<span class="colon">:</span></dt>
@@ -3764,7 +3765,7 @@ capped by the composite.</p>
 <dl class="py function">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.status.read_model_status">
 <span class="property"><span class="k"><span class="pre">async</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.status.</span></span><span class="sig-name descname"><span class="pre">read_model_status</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">connector</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">address</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/status.html#read_model_status"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.status.read_model_status" title="Link to this definition">#</a></dt>
-<dd><p>A served physics model’s status, read from its status channel.</p>
+<dd><p>A simulated model’s status, read from its status channel.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
@@ -3792,7 +3793,7 @@ archive composite (<a class="reference internal" href="#osprey_connectors.simula
 state of the active scenario set, evaluated at each document’s own absolute
 timestamp. Every sample is a pure function of <code class="docutils literal notranslate"><span class="pre">(channel,</span> <span class="pre">epoch</span> <span class="pre">seconds)</span></code>
 under that set, so a document written here at time T holds exactly what the
-composite serves at T: seeded history and the served machine are one world
+composite serves at T: generated history and the served machine are one world
 rather than two plausible ones.</p>
 <p>Three pieces of the design are worth stating outright:</p>
 <ul class="simple">
@@ -3858,7 +3859,7 @@ the channel’s <code class="docutils literal notranslate"><span class="pre">sha
 
 <dl class="py class">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.archive.ArchiveComposite">
-<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.archive.</span></span><span class="sig-name descname"><span class="pre">ArchiveComposite</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">channels</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">held</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">events</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">composite</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">anchor_s</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tz</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">state</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">pulses</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">topoffs</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/archive.html#ArchiveComposite"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.archive.ArchiveComposite" title="Link to this definition">#</a></dt>
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.archive.</span></span><span class="sig-name descname"><span class="pre">ArchiveComposite</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">channels</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">held</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">events</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">composite</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">applied_at_s</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tz</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">state</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">pulses</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">topoffs</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/archive.html#ArchiveComposite"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.archive.ArchiveComposite" title="Link to this definition">#</a></dt>
 <dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">object</span></code></p>
 <p>A simulator view’s history for one active scenario set.</p>
 <p>Every sample is a pure function of the channel, its held value at the
@@ -3874,7 +3875,7 @@ input blocks, as the live read serves it.</p></li>
 <li><p><strong>events</strong> (<em>Mapping</em><em>[</em><em>str</em><em>, </em><em>Sequence</em><em>[</em><a class="reference internal" href="#osprey_connectors.simulation.records.ArchiverEvent" title="osprey_connectors.simulation.records.ArchiverEvent"><em>ArchiverEvent</em></a><em>]</em><em>]</em>) – The active scenarios’ archiver events, by address.</p></li>
 <li><p><strong>composite</strong> (<a class="reference internal" href="#osprey_connectors.simulation.composite.Composite" title="osprey_connectors.simulation.composite.Composite"><em>Composite</em></a>) – The composite at the start state, whose readings every
 float channel carries.</p></li>
-<li><p><strong>anchor_s</strong> (<em>float</em>) – The epoch seconds an <code class="docutils literal notranslate"><span class="pre">at_offset</span></code> event is placed from.</p></li>
+<li><p><strong>applied_at_s</strong> (<em>float</em>) – The epoch seconds an <code class="docutils literal notranslate"><span class="pre">at_offset</span></code> event is placed from.</p></li>
 <li><p><strong>tz</strong> (<em>ZoneInfo</em><em> | </em><em>None</em>) – The zone a daily <code class="docutils literal notranslate"><span class="pre">at_time</span></code> event is placed in.</p></li>
 <li><p><strong>state</strong> (<em>tempfile.TemporaryDirectory</em><em>[</em><em>str</em><em>] </em><em>| </em><em>None</em>) – The directory holding <code class="docutils literal notranslate"><span class="pre">composite</span></code>’s active set, removed by
 <code class="docutils literal notranslate"><span class="pre">close</span></code>.</p></li>
@@ -3891,7 +3892,7 @@ channels whose <code class="docutils literal notranslate"><span class="pre">loss
 </dl>
 <dl class="py method">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.archive.ArchiveComposite.__init__">
-<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">channels</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">held</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">events</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">composite</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">anchor_s</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tz</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">state</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">pulses</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">topoffs</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/archive.html#ArchiveComposite.__init__"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.archive.ArchiveComposite.__init__" title="Link to this definition">#</a></dt>
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">channels</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">held</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">events</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">composite</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">applied_at_s</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tz</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">state</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">pulses</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">topoffs</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/archive.html#ArchiveComposite.__init__"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.archive.ArchiveComposite.__init__" title="Link to this definition">#</a></dt>
 <dd><dl class="field-list simple">
 </dl>
 </dd></dl>
@@ -4403,7 +4404,7 @@ a warning when the total is above 100 GB.</p>
 <dl class="py attribute">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.archive.SeedState.ABSENT">
 <span class="sig-name descname"><span class="pre">ABSENT</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'absent'</span></span><a class="headerlink" href="#osprey_connectors.simulation.archive.SeedState.ABSENT" title="Link to this definition">#</a></dt>
-<dd><p>the store has never been seeded (or was wiped).</p>
+<dd><p>the store holds no generated history (or was wiped).</p>
 <dl class="field-list simple">
 <dt class="field-odd">Type<span class="colon">:</span></dt>
 <dd class="field-odd"><p>No manifest document</p>
@@ -4513,7 +4514,7 @@ A block holding a NaN has a NaN mean. The sums are taken straight from
 
 <dl class="py function">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.archive.build">
-<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.archive.</span></span><span class="sig-name descname"><span class="pre">build</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">view</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">active_set</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">anchor_s</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/archive.html#build"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.archive.build" title="Link to this definition">#</a></dt>
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.archive.</span></span><span class="sig-name descname"><span class="pre">build</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">view</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">active_set</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">applied_at_s</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/archive.html#build"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.archive.build" title="Link to this definition">#</a></dt>
 <dd><p>Build the archive composite of a simulator view at one active set’s start state.</p>
 <p>The view’s composite is built once at the set’s start state and read once,
 one solve per physics model; no session write and no writes journal is
@@ -4525,7 +4526,7 @@ scenarios, as the composite serves it.</p>
 <li><p><strong>view</strong> (<a class="reference internal" href="#osprey_connectors.simulation.view.SimulatorView" title="osprey_connectors.simulation.view.SimulatorView"><em>SimulatorView</em></a><em> | </em><em>Path</em><em> | </em><em>str</em>) – The simulator view, <code class="docutils literal notranslate"><span class="pre">&lt;render&gt;/data/simulator</span></code>, opened or as
 its directory, which is opened with <code class="xref py py-meth docutils literal notranslate"><span class="pre">SimulatorView.open()</span></code>.</p></li>
 <li><p><strong>active_set</strong> (<em>Sequence</em><em>[</em><em>str</em><em>]</em>) – The active scenario names; <code class="docutils literal notranslate"><span class="pre">nominal</span></code> is always active.</p></li>
-<li><p><strong>anchor_s</strong> (<em>float</em><em> | </em><em>None</em>) – The epoch seconds the set was applied at, from which an
+<li><p><strong>applied_at_s</strong> (<em>float</em><em> | </em><em>None</em>) – The epoch seconds the set was applied at, from which an
 <code class="docutils literal notranslate"><span class="pre">at_offset</span></code> event is placed; <code class="docutils literal notranslate"><span class="pre">None</span></code> is the time of the build.</p></li>
 </ul>
 </dd>
@@ -4641,7 +4642,7 @@ extending a store deliberately is not second-guessed here.</p></li>
 <li><p><strong>archive</strong> (<a class="reference internal" href="#osprey_connectors.simulation.archive.ArchiveComposite" title="osprey_connectors.simulation.archive.ArchiveComposite"><em>ArchiveComposite</em></a>) – The archive composite of the active set; every one of its
 channels is seeded, but a waveform the size rule leaves out.</p></li>
 <li><p><strong>knobs</strong> (<a class="reference internal" href="#osprey_connectors.simulation.archive.SeedKnobs" title="osprey_connectors.simulation.archive.SeedKnobs"><em>SeedKnobs</em></a>) – The archive’s shape.</p></li>
-<li><p><strong>t0</strong> (<em>datetime</em>) – The seed anchor; the window ends here.</p></li>
+<li><p><strong>t0</strong> (<em>datetime</em>) – The generated-until instant; the window ends here.</p></li>
 <li><p><strong>compression</strong> (<em>str</em>) – The collection’s block compressor, recorded in the
 manifest because changing it changes the store’s size on disk.</p></li>
 <li><p><strong>workers</strong> (<em>int</em>) – Concurrent insert workers.</p></li>
@@ -4768,11 +4769,11 @@ band-limited texture the texture engine layers on a served value. They hold no
 state: the caller supplies the channel values and events and these functions
 do the math (see <code class="docutils literal notranslate"><span class="pre">tests/simulation/test_series_primitives.py</span></code>).</p>
 <dl class="py function">
-<dt class="sig sig-object py" id="osprey_connectors.simulation.series.anchored_instant">
-<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.series.</span></span><span class="sig-name descname"><span class="pre">anchored_instant</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">event</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">anchor</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tz</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/series.html#anchored_instant"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.series.anchored_instant" title="Link to this definition">#</a></dt>
-<dd><p>Epoch seconds of an event placed relative to the activation anchor.</p>
-<p><code class="docutils literal notranslate"><span class="pre">at_offset</span></code> is seconds from the anchor. <code class="docutils literal notranslate"><span class="pre">at_when</span></code> is the logbook’s own
-<code class="docutils literal notranslate"><span class="pre">{days_ago,</span> <span class="pre">time}</span></code>: the calendar day <code class="docutils literal notranslate"><span class="pre">days_ago</span></code> days before the anchor’s
+<dt class="sig sig-object py" id="osprey_connectors.simulation.series.placed_instant">
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.series.</span></span><span class="sig-name descname"><span class="pre">placed_instant</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">event</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">applied_at</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tz</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/series.html#placed_instant"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.series.placed_instant" title="Link to this definition">#</a></dt>
+<dd><p>Epoch seconds of an event placed relative to the apply time.</p>
+<p><code class="docutils literal notranslate"><span class="pre">at_offset</span></code> is seconds from the apply time. <code class="docutils literal notranslate"><span class="pre">at_when</span></code> is the logbook’s own
+<code class="docutils literal notranslate"><span class="pre">{days_ago,</span> <span class="pre">time}</span></code>: the calendar day <code class="docutils literal notranslate"><span class="pre">days_ago</span></code> days before the apply time’s
 date, at <code class="docutils literal notranslate"><span class="pre">time</span></code>, both read in <code class="docutils literal notranslate"><span class="pre">tz</span></code> (UTC when omitted) – the same rule a
 scenario’s logbook entries resolve by, so an event and the entry narrating
 it name one instant.</p>
@@ -4780,7 +4781,7 @@ it name one instant.</p>
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>event</strong> (<em>Mapping</em><em>[</em><em>str</em><em>, </em><em>object</em><em>]</em>) – An event carrying <code class="docutils literal notranslate"><span class="pre">at_offset</span></code> or <code class="docutils literal notranslate"><span class="pre">at_when</span></code>.</p></li>
-<li><p><strong>anchor</strong> (<em>float</em>) – The activation anchor T0, in epoch seconds.</p></li>
+<li><p><strong>applied_at</strong> (<em>float</em>) – The apply time T0, in epoch seconds.</p></li>
 <li><p><strong>tz</strong> (<em>ZoneInfo</em><em> | </em><em>None</em>) – The facility timezone calendar days are counted in.</p></li>
 </ul>
 </dd>
@@ -4805,7 +4806,7 @@ it name one instant.</p>
 
 <dl class="py function">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.series.apply_events">
-<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.series.</span></span><span class="sig-name descname"><span class="pre">apply_events</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">series</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">events</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">n</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">t_abs</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">anchor</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tz</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">topoff</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/series.html#apply_events"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.series.apply_events" title="Link to this definition">#</a></dt>
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.series.</span></span><span class="sig-name descname"><span class="pre">apply_events</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">series</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">events</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">n</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">t_abs</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">applied_at</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tz</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">topoff</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/series.html#apply_events"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.series.apply_events" title="Link to this definition">#</a></dt>
 <dd><p>Apply step/ramp/spike/burst/loss events in order (window-fraction or wall-clock).</p>
 <p>A step with an end (see <a class="reference internal" href="#osprey_connectors.simulation.series.step_end" title="osprey_connectors.simulation.series.step_end"><code class="xref py py-func docutils literal notranslate"><span class="pre">step_end()</span></code></a>) holds <code class="docutils literal notranslate"><span class="pre">to</span></code> over <code class="docutils literal notranslate"><span class="pre">[start,</span> <span class="pre">end)</span></code>
 and leaves later samples on the baseline; without one it holds to the end.
@@ -4922,14 +4923,14 @@ share a channel’s name from replaying that channel’s own texture stream.</p>
 
 <dl class="py function">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.series.event_positions">
-<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.series.</span></span><span class="sig-name descname"><span class="pre">event_positions</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">event</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">t_frac</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">t_abs</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">anchor</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tz</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/series.html#event_positions"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.series.event_positions" title="Link to this definition">#</a></dt>
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.series.</span></span><span class="sig-name descname"><span class="pre">event_positions</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">event</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">t_frac</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">t_abs</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">applied_at</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tz</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/series.html#event_positions"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.series.event_positions" title="Link to this definition">#</a></dt>
 <dd><p>Coordinate axis and event position(s) for one event.</p>
-<p>Fraction-positioned (<code class="docutils literal notranslate"><span class="pre">at</span></code>) and anchored (<code class="docutils literal notranslate"><span class="pre">at_offset</span></code>, <code class="docutils literal notranslate"><span class="pre">at_when</span></code>)
+<p>Fraction-positioned (<code class="docutils literal notranslate"><span class="pre">at</span></code>) and placed (<code class="docutils literal notranslate"><span class="pre">at_offset</span></code>, <code class="docutils literal notranslate"><span class="pre">at_when</span></code>)
 events yield one position, on the normalized window axis and the
 epoch-seconds axis respectively. Daily <code class="docutils literal notranslate"><span class="pre">at_time</span></code> events yield one epoch-seconds
 position per calendar date whose time-of-day occurrence falls inside the
 window, placed in the facility timezone (<code class="docutils literal notranslate"><span class="pre">tz</span></code>). Returns an empty list
-when an anchored or time-of-day event cannot be placed because the
+when a placed or time-of-day event cannot be placed because the
 timestamps were not convertible to epoch seconds.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
@@ -4980,16 +4981,16 @@ Floats are rounded to the nearest integer; any shape is accepted.</p></li>
 
 <dl class="py function">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.series.step_end">
-<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.series.</span></span><span class="sig-name descname"><span class="pre">step_end</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">event</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">anchor</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tz</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/series.html#step_end"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.series.step_end" title="Link to this definition">#</a></dt>
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.series.</span></span><span class="sig-name descname"><span class="pre">step_end</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">event</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">applied_at</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tz</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/series.html#step_end"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.series.step_end" title="Link to this definition">#</a></dt>
 <dd><p>Where a bounded <code class="docutils literal notranslate"><span class="pre">step</span></code> ends, on the same axis as its start; <code class="docutils literal notranslate"><span class="pre">None</span></code> when unbounded.</p>
 <p><code class="docutils literal notranslate"><span class="pre">until</span></code> is a window fraction (paired with <code class="docutils literal notranslate"><span class="pre">at</span></code>), <code class="docutils literal notranslate"><span class="pre">until_offset</span></code> is
-seconds from the anchor (paired with <code class="docutils literal notranslate"><span class="pre">at_offset</span></code>) and <code class="docutils literal notranslate"><span class="pre">until_when</span></code> is a
+seconds from the apply time (paired with <code class="docutils literal notranslate"><span class="pre">at_offset</span></code>) and <code class="docutils literal notranslate"><span class="pre">until_when</span></code> is a
 <code class="docutils literal notranslate"><span class="pre">{days_ago,</span> <span class="pre">time}</span></code> placed exactly as <code class="docutils literal notranslate"><span class="pre">at_when</span></code> is (paired with it).</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>event</strong> (<em>Mapping</em><em>[</em><em>str</em><em>, </em><em>object</em><em>]</em>) – A <code class="docutils literal notranslate"><span class="pre">step</span></code> event.</p></li>
-<li><p><strong>anchor</strong> (<em>float</em>) – The activation anchor T0, in epoch seconds.</p></li>
+<li><p><strong>applied_at</strong> (<em>float</em>) – The apply time T0, in epoch seconds.</p></li>
 <li><p><strong>tz</strong> (<em>ZoneInfo</em><em> | </em><em>None</em>) – The facility timezone <code class="docutils literal notranslate"><span class="pre">until_when</span></code> calendar days are counted in.</p></li>
 </ul>
 </dd>
@@ -5054,8 +5055,9 @@ couple the channel to shared drivers, each adding <code class="docutils literal 
   <span class="o">+</span> <span class="n">tooth</span> <span class="n">depth</span>
 </pre></div>
 </div>
-<p>where a relative noise sigma is taken at the behaviour’s own <code class="docutils literal notranslate"><span class="pre">start</span></code>, or at
-the level a <code class="docutils literal notranslate"><span class="pre">topoff</span></code> seed holds, and the tooth depth is how far a
+<p>where a relative noise sigma is taken at the behaviour’s own <code class="docutils literal notranslate"><span class="pre">start</span></code>, at
+the level a <code class="docutils literal notranslate"><span class="pre">topoff</span></code> behaviour holds, or, on a channel a model wires, at the
+start value its engine gives, and the tooth depth is how far a
 <code class="docutils literal notranslate"><span class="pre">topoff</span></code> seed’s sawtooth carries the reading from that level. A
 channel that declares no motion, or that an active scenario stills, has an
 envelope of 0.0.</p>
@@ -5065,7 +5067,7 @@ envelope of 0.0.</p>
 view’s reader and the texture model share one rule.</p>
 <dl class="py function">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.envelope.active_envelopes">
-<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.envelope.</span></span><span class="sig-name descname"><span class="pre">active_envelopes</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">seeds</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">scenarios</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">active</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/envelope.html#active_envelopes"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.envelope.active_envelopes" title="Link to this definition">#</a></dt>
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.envelope.</span></span><span class="sig-name descname"><span class="pre">active_envelopes</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">seeds</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">scenarios</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">active</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">starts</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/envelope.html#active_envelopes"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.envelope.active_envelopes" title="Link to this definition">#</a></dt>
 <dd><p>Every seeded, coupled or noise-replaced channel’s envelope under <code class="docutils literal notranslate"><span class="pre">active</span></code>.</p>
 <p>The active scenarios’ <code class="docutils literal notranslate"><span class="pre">noise</span></code> and <code class="docutils literal notranslate"><span class="pre">couple</span></code> blocks merge in order, a
 later scenario’s noise record replacing an earlier one’s, and each
@@ -5081,6 +5083,9 @@ facility file’s; only <code class="docutils literal notranslate"><span class="
 <code class="docutils literal notranslate"><span class="pre">noise</span></code> are read.</p></li>
 <li><p><strong>active</strong> (<em>Sequence</em><em>[</em><em>str</em><em>]</em>) – The active scenario names, in order; a name <code class="docutils literal notranslate"><span class="pre">scenarios</span></code>
 lacks adds nothing.</p></li>
+<li><p><strong>starts</strong> (<em>Mapping</em><em>[</em><em>str</em><em>, </em><em>object</em><em>] </em><em>| </em><em>None</em>) – The start values the engines give the wired channels, by
+address, which a relative noise is taken of when the channel’s
+behaviour states none.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
@@ -5105,7 +5110,7 @@ lacks adds nothing.</p></li>
 
 <dl class="py function">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.envelope.motion_envelope">
-<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.envelope.</span></span><span class="sig-name descname"><span class="pre">motion_envelope</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">seed</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">noise</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">couplings</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">()</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">still</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/envelope.html#motion_envelope"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.envelope.motion_envelope" title="Link to this definition">#</a></dt>
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.envelope.</span></span><span class="sig-name descname"><span class="pre">motion_envelope</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">seed</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">noise</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">couplings</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">()</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">still</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">start</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/envelope.html#motion_envelope"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.envelope.motion_envelope" title="Link to this definition">#</a></dt>
 <dd><p>The band a channel’s motion keeps its value within around the held value.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
@@ -5117,6 +5122,8 @@ for the seed’s own.</p></li>
 <span class="pre">drive}</span></code> with <code class="docutils literal notranslate"><span class="pre">drive</span></code> the driver’s <code class="docutils literal notranslate"><span class="pre">{kind,</span> <span class="pre">amplitude,</span>
 <span class="pre">period_s}</span></code>.</p></li>
 <li><p><strong>still</strong> (<em>bool</em>) – The active scenarios still the channel.</p></li>
+<li><p><strong>start</strong> (<em>object</em>) – The start value a wired channel has from its engine, which a
+relative noise is taken of when the behaviour states none.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
@@ -5162,7 +5169,7 @@ so a client’s read times out and its write is never sent.</p></li>
 the composite share one table.</p>
 <dl class="py data">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.channel_faults.CHANNEL_FAULTS">
-<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.channel_faults.</span></span><span class="sig-name descname"><span class="pre">CHANNEL_FAULTS</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Mapping</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><a class="reference internal" href="#osprey_connectors.simulation.channel_faults.ChannelFault" title="osprey_connectors.simulation.channel_faults.ChannelFault"><span class="pre">ChannelFault</span></a><span class="p"><span class="pre">]</span></span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">mappingproxy({'stuck':</span> <span class="pre">ChannelFault(roles=frozenset({'setpoint'}),</span> <span class="pre">write=True,</span> <span class="pre">read=None,</span> <span class="pre">severity=None,</span> <span class="pre">answers=True),</span> <span class="pre">'frozen':</span> <span class="pre">ChannelFault(roles=frozenset({'none',</span> <span class="pre">'readback'}),</span> <span class="pre">write=False,</span> <span class="pre">read=&lt;function</span> <span class="pre">_snapshot&gt;,</span> <span class="pre">severity=None,</span> <span class="pre">answers=True),</span> <span class="pre">'disconnected':</span> <span class="pre">ChannelFault(roles=frozenset({'setpoint',</span> <span class="pre">'none',</span> <span class="pre">'readback'}),</span> <span class="pre">write=True,</span> <span class="pre">read=&lt;function</span> <span class="pre">_not_a_number&gt;,</span> <span class="pre">severity='udf',</span> <span class="pre">answers=True),</span> <span class="pre">'unreachable':</span> <span class="pre">ChannelFault(roles=frozenset({'setpoint',</span> <span class="pre">'none',</span> <span class="pre">'readback'}),</span> <span class="pre">write=False,</span> <span class="pre">read=None,</span> <span class="pre">severity=None,</span> <span class="pre">answers=False)})</span></span><a class="headerlink" href="#osprey_connectors.simulation.channel_faults.CHANNEL_FAULTS" title="Link to this definition">#</a></dt>
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.channel_faults.</span></span><span class="sig-name descname"><span class="pre">CHANNEL_FAULTS</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Mapping</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><a class="reference internal" href="#osprey_connectors.simulation.channel_faults.ChannelFault" title="osprey_connectors.simulation.channel_faults.ChannelFault"><span class="pre">ChannelFault</span></a><span class="p"><span class="pre">]</span></span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">mappingproxy({'stuck':</span> <span class="pre">ChannelFault(roles=frozenset({'setpoint'}),</span> <span class="pre">write=True,</span> <span class="pre">read=None,</span> <span class="pre">severity=None,</span> <span class="pre">answers=True),</span> <span class="pre">'frozen':</span> <span class="pre">ChannelFault(roles=frozenset({'none',</span> <span class="pre">'readback'}),</span> <span class="pre">write=False,</span> <span class="pre">read=&lt;function</span> <span class="pre">_snapshot&gt;,</span> <span class="pre">severity=None,</span> <span class="pre">answers=True),</span> <span class="pre">'disconnected':</span> <span class="pre">ChannelFault(roles=frozenset({'none',</span> <span class="pre">'readback',</span> <span class="pre">'setpoint'}),</span> <span class="pre">write=True,</span> <span class="pre">read=&lt;function</span> <span class="pre">_not_a_number&gt;,</span> <span class="pre">severity='udf',</span> <span class="pre">answers=True),</span> <span class="pre">'unreachable':</span> <span class="pre">ChannelFault(roles=frozenset({'none',</span> <span class="pre">'readback',</span> <span class="pre">'setpoint'}),</span> <span class="pre">write=False,</span> <span class="pre">read=None,</span> <span class="pre">severity=None,</span> <span class="pre">answers=False)})</span></span><a class="headerlink" href="#osprey_connectors.simulation.channel_faults.CHANNEL_FAULTS" title="Link to this definition">#</a></dt>
 <dd><p>Every channel fault, by its word.</p>
 </dd></dl>
 
@@ -5315,7 +5322,7 @@ facility build asks for a held value before it writes the view.</p>
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>seed</strong> (<em>Mapping</em><em>[</em><em>str</em><em>, </em><em>object</em><em>] </em><em>| </em><em>None</em>) – A channel’s seed, or None.</p></li>
-<li><p><strong>lookup</strong> (<em>Callable</em><em>[</em><em>[</em><em>str</em><em>]</em><em>, </em><em>Mapping</em><em>[</em><em>str</em><em>, </em><em>object</em><em>] </em><em>| </em><em>None</em><em>] </em><em>| </em><em>None</em>) – Returns the seed of an address, or None; resolves the channel
+<li><p><strong>lookup</strong> (<em>Callable</em><em>[</em><em>[</em><em>str</em><em>]</em><em>, </em><em>Mapping</em><em>[</em><em>str</em><em>, </em><em>object</em><em>] </em><em>| </em><em>None</em><em>] </em><em>| </em><em>None</em>) – Returns the behaviour of an address, or None; resolves the channel
 a <code class="docutils literal notranslate"><span class="pre">topoff_lifetime</span></code> names. Without one a <code class="docutils literal notranslate"><span class="pre">topoff_lifetime</span></code>
 holds nothing.</p></li>
 </ul>
@@ -5441,12 +5448,12 @@ side raises no alarm.</p>
 </dl>
 </dd></dl>
 
-<p id="module-osprey_connectors.simulation.texture">The texture model: the simulator’s value for every channel no served model wires.</p>
+<p id="module-osprey_connectors.simulation.texture">The texture model: the simulator’s value for every channel no simulated model wires.</p>
 <p><a class="reference internal" href="#osprey_connectors.simulation.texture.TextureModel" title="osprey_connectors.simulation.texture.TextureModel"><code class="xref py py-class docutils literal notranslate"><span class="pre">TextureModel</span></code></a> is a <code class="docutils literal notranslate"><span class="pre">LUMEModel</span></code> built from two documents of the
 simulator view, <code class="docutils literal notranslate"><span class="pre">variables.json</span></code> and <code class="docutils literal notranslate"><span class="pre">behaviours.json</span></code>. It owns the VALUE of a
 channel whose <code class="docutils literal notranslate"><span class="pre">owner</span></code> is <code class="docutils literal notranslate"><span class="pre">texture</span></code> or names a model the view marks
 unserved, and the MOTION (keyed noise and drift) and clamp of every channel
-the view declares, so a served model’s readbacks can carry the same motion.</p>
+the view declares, so a simulated model’s readbacks can carry the same motion.</p>
 <p>A texture channel reads <code class="docutils literal notranslate"><span class="pre">clamp(held</span> <span class="pre">+</span> <span class="pre">drift(t)</span> <span class="pre">+</span> <span class="pre">couplings(t)</span> <span class="pre">+</span> <span class="pre">noise(t))</span></code>.
 <code class="docutils literal notranslate"><span class="pre">held</span></code> starts at the channel’s nominal: the behaviour’s <code class="docutils literal notranslate"><span class="pre">start</span></code>, else the
 unserved model’s wiring <code class="docutils literal notranslate"><span class="pre">default</span></code>, else the zero of the channel’s
@@ -5468,7 +5475,7 @@ coupled to one driver sees the same <code class="docutils literal notranslate"><
 record stands in for the seed’s while it is held, drawing from its own
 stream. A reading the active scenarios still serves its held value: no drift,
 couplings or noise.</p>
-<p>A waveform channel whose seed states <code class="docutils literal notranslate"><span class="pre">pulse:</span> <span class="pre">{driver,</span> <span class="pre">enable}</span></code> reads
+<p>A waveform channel whose behaviour states <code class="docutils literal notranslate"><span class="pre">pulse:</span> <span class="pre">{driver,</span> <span class="pre">enable}</span></code> reads
 <a class="reference internal" href="#osprey_connectors.simulation.pulse.trace" title="osprey_connectors.simulation.pulse.trace"><code class="xref py py-func docutils literal notranslate"><span class="pre">trace()</span></code></a> at the read time, scaled by
 the driver’s held value and switched by the enable channel’s held label, so
 it moves on every read. Every other waveform channel reads its held array.</p>
@@ -5478,7 +5485,7 @@ and carries the tooth <code class="docutils literal notranslate"><span class="pr
 value, so it reads <code class="docutils literal notranslate"><span class="pre">ceiling</span> <span class="pre">*</span> <span class="pre">s(t)</span></code> and a stilled one serves the steady
 value. A channel whose behaviour states <code class="docutils literal notranslate"><span class="pre">topoff_lifetime:</span> <span class="pre">{of}</span></code> holds the
 named <code class="docutils literal notranslate"><span class="pre">topoff</span></code> behaviour’s <code class="docutils literal notranslate"><span class="pre">lifetime_h</span></code>.</p>
-<p>A channel whose seed states <code class="docutils literal notranslate"><span class="pre">gate:</span> <span class="pre">{inputs,</span> <span class="pre">gated}</span></code> holds its gated value
+<p>A channel whose behaviour states <code class="docutils literal notranslate"><span class="pre">gate:</span> <span class="pre">{inputs,</span> <span class="pre">gated}</span></code> holds its gated value
 while any input holds its blocking label, and its value by the rules above
 otherwise. <code class="docutils literal notranslate"><span class="pre">gated</span></code> is typed by the channel: a float holds its value times
 the factor <code class="docutils literal notranslate"><span class="pre">gated</span></code>, so a gated reading keeps a small residual and its
@@ -5487,14 +5494,14 @@ motion; a bool or enum holds the label <code class="docutils literal notranslate
 input the model does not hold never blocks. The gate is part of the held
 value, so a read, <a class="reference internal" href="#osprey_connectors.simulation.texture.TextureModel.held" title="osprey_connectors.simulation.texture.TextureModel.held"><code class="xref py py-meth docutils literal notranslate"><span class="pre">TextureModel.held()</span></code></a> and every reader built on it –
 the archive seed, a subscription comparing held values – see it alike.</p>
-<p>A channel whose seed states <code class="docutils literal notranslate"><span class="pre">responds:</span> <span class="pre">{to,</span> <span class="pre">for_s,</span> <span class="pre">value}</span></code> holds <code class="docutils literal notranslate"><span class="pre">value</span></code>
+<p>A channel whose behaviour states <code class="docutils literal notranslate"><span class="pre">responds:</span> <span class="pre">{to,</span> <span class="pre">for_s,</span> <span class="pre">value}</span></code> holds <code class="docutils literal notranslate"><span class="pre">value</span></code>
 for <code class="docutils literal notranslate"><span class="pre">for_s</span></code> seconds after each live write to the command <code class="docutils literal notranslate"><span class="pre">to</span></code>, whichever
 model serves it, and its value by the rules above otherwise; a second write while the response runs
 starts its time again. A gate still wins: a gated channel holds its gated
 value while a response runs. Only a write fires a response: the start state,
 the active scenarios’ writes and a reset fire none, and a reset ends a running
 one. The response is part of the held value, as the gate is.</p>
-<p>A command whose seed states <code class="docutils literal notranslate"><span class="pre">momentary:</span> <span class="pre">{for_s}</span></code> holds a written value for
+<p>A command whose behaviour states <code class="docutils literal notranslate"><span class="pre">momentary:</span> <span class="pre">{for_s}</span></code> holds a written value for
 <code class="docutils literal notranslate"><span class="pre">for_s</span></code> seconds after each live write, and its nominal otherwise; a second
 write while the time runs starts it again. Only a write starts the time: the
 start state, the active scenarios’ writes and a value put back are held as any
@@ -5797,7 +5804,7 @@ otherwise, each bounded by the view’s <code class="docutils literal notranslat
 <p><a class="reference internal" href="#osprey_connectors.simulation.composite.Composite" title="osprey_connectors.simulation.composite.Composite"><code class="xref py py-class docutils literal notranslate"><span class="pre">Composite</span></code></a> reads the simulator view a render writes under
 <code class="docutils literal notranslate"><span class="pre">data/simulator/</span></code> and serves its channels through two kinds of child:</p>
 <ul class="simple">
-<li><p>one <strong>physics child</strong> per served model whose engine is not <code class="docutils literal notranslate"><span class="pre">texture</span></code>,
+<li><p>one <strong>physics child</strong> per simulated model whose engine is not <code class="docutils literal notranslate"><span class="pre">texture</span></code>,
 built by the engine plug-in the
 <a class="reference internal" href="#osprey_connectors.simulation.engines.ENGINE_GROUP" title="osprey_connectors.simulation.engines.ENGINE_GROUP"><code class="xref py py-data docutils literal notranslate"><span class="pre">ENGINE_GROUP</span></code></a> entry-point group
 names, through <code class="docutils literal notranslate"><span class="pre">build(model,</span> <span class="pre">wiring,</span> <span class="pre">deck,</span> <span class="pre">settings,</span> <span class="pre">active=...)</span></code>;</p></li>
@@ -5848,7 +5855,7 @@ and every further address of its record, is listed by <a class="reference intern
 a reader gets no answer from it. A channel fault acts on live
 reads, writes and severity only; <a class="reference internal" href="#osprey_connectors.simulation.composite.Composite.readings" title="osprey_connectors.simulation.composite.Composite.readings"><code class="xref py py-meth docutils literal notranslate"><span class="pre">Composite.readings()</span></code></a> serves history
 without it.</p>
-<p><strong>Alarm limits.</strong> A channel whose seed states <code class="docutils literal notranslate"><span class="pre">alarm_limits</span></code> has an alarm
+<p><strong>Alarm limits.</strong> A channel whose behaviour states <code class="docutils literal notranslate"><span class="pre">alarm_limits</span></code> has an alarm
 that follows from each value served for it. <a class="reference internal" href="#osprey_connectors.simulation.composite.Composite.limit_alarm" title="osprey_connectors.simulation.composite.Composite.limit_alarm"><code class="xref py py-meth docutils literal notranslate"><span class="pre">Composite.limit_alarm()</span></code></a>
 gives the alarm of one value, so whoever serves a value reports the alarm of
 that value; a condition <a class="reference internal" href="#osprey_connectors.simulation.composite.Composite.output_severity" title="osprey_connectors.simulation.composite.Composite.output_severity"><code class="xref py py-meth docutils literal notranslate"><span class="pre">Composite.output_severity()</span></code></a> names stands above it.</p>
@@ -5937,7 +5944,7 @@ only, for a composite no instance serves.</p></li>
 <a class="reference internal" href="#osprey_connectors.simulation.composite.log_dir" title="osprey_connectors.simulation.composite.log_dir"><code class="xref py py-func docutils literal notranslate"><span class="pre">log_dir()</span></code></a> when <code class="docutils literal notranslate"><span class="pre">model_log</span></code> is set.</p></li>
 <li><p><strong>evolve</strong> (<em>bool</em>) – Drive the children’s time contract with <code class="docutils literal notranslate"><span class="pre">clock</span></code>; <code class="docutils literal notranslate"><span class="pre">False</span></code>
 never calls it, so every channel holds its start state until written.</p></li>
-<li><p><strong>streams</strong> (<em>bool</em>) – Post each waveform whose seed states <code class="docutils literal notranslate"><span class="pre">stream</span></code> at its rate,
+<li><p><strong>streams</strong> (<em>bool</em>) – Post each waveform whose behaviour states <code class="docutils literal notranslate"><span class="pre">stream</span></code> at its rate,
 as part of the time contract: such a post is a deadline, is
 emitted, and is counted. It takes <code class="docutils literal notranslate"><span class="pre">evolve</span></code>; <code class="docutils literal notranslate"><span class="pre">False</span></code> posts none,
 and the channels that count a stream stay at zero.</p></li>
@@ -6017,7 +6024,7 @@ stream posted since the last call and the channels that count it.</p>
 <p>The number is the one a channel that counts the waveform reads.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>names</strong> (<em>Sequence</em><em>[</em><em>str</em><em>]</em>) – Addresses; one that is no waveform whose seed states
+<dd class="field-odd"><p><strong>names</strong> (<em>Sequence</em><em>[</em><em>str</em><em>]</em>) – Addresses; one that is no waveform whose behaviour states
 <code class="docutils literal notranslate"><span class="pre">stream</span></code> is left out.</p>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
@@ -6038,7 +6045,7 @@ stream posted since the last call and the channels that count it.</p>
 <dl class="py property">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.composite.Composite.models">
 <span class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">models</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">list</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span><a class="headerlink" href="#osprey_connectors.simulation.composite.Composite.models" title="Link to this definition">#</a></dt>
-<dd><p>The served physics models, sorted by name.</p>
+<dd><p>The simulated models, sorted by name.</p>
 </dd></dl>
 
 <dl class="py property">
@@ -6052,7 +6059,7 @@ them. A fault with a <code class="docutils literal notranslate"><span class="pre
 <dl class="py property">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.composite.Composite.active">
 <span class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">active</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">list</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span><a class="headerlink" href="#osprey_connectors.simulation.composite.Composite.active" title="Link to this definition">#</a></dt>
-<dd><p>the active set, or <code class="docutils literal notranslate"><span class="pre">nominal</span></code> alone when its scenarios overlap.</p>
+<dd><p>the active set, or <code class="docutils literal notranslate"><span class="pre">nominal</span></code> alone when its scenarios conflict.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Type<span class="colon">:</span></dt>
 <dd class="field-odd"><p>The scenarios served</p>
@@ -6251,7 +6258,7 @@ passes the value it read and reports the two together. A condition
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p>The alarm, or <code class="docutils literal notranslate"><span class="pre">None</span></code> for a channel whose seed states no limits.</p>
+<dd class="field-even"><p>The alarm, or <code class="docutils literal notranslate"><span class="pre">None</span></code> for a channel whose behaviour states no limits.</p>
 </dd>
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p><a class="reference internal" href="#osprey_connectors.simulation.alarms.LimitAlarm" title="osprey_connectors.simulation.alarms.LimitAlarm"><em>LimitAlarm</em></a> | None</p>
@@ -6262,12 +6269,12 @@ passes the value it read and reports the two together. A condition
 <dl class="py method">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.composite.Composite.status">
 <span class="sig-name descname"><span class="pre">status</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">model</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/composite.html#Composite.status"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.composite.Composite.status" title="Link to this definition">#</a></dt>
-<dd><p>A served physics model’s status: <code class="docutils literal notranslate"><span class="pre">ok</span></code> or its engine’s capped text.</p>
+<dd><p>A simulated model’s status: <code class="docutils literal notranslate"><span class="pre">ok</span></code> or its engine’s capped text.</p>
 <p>The text is a failed model’s error, or a built model’s reason while
 it holds a state with no solve.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Raises<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>ValueError</strong> – <code class="docutils literal notranslate"><span class="pre">model</span></code> is not a served physics model; the message
+<dd class="field-odd"><p><strong>ValueError</strong> – <code class="docutils literal notranslate"><span class="pre">model</span></code> is not a simulated model; the message
     names the served ones.</p>
 </dd>
 <dt class="field-even">Return type<span class="colon">:</span></dt>
@@ -6399,7 +6406,7 @@ active scenarios; a read-only variable’s is <code class="docutils literal notr
 <dd><p>Read the children’s own variables, each named <code class="docutils literal notranslate"><span class="pre">&lt;model&gt;/&lt;name&gt;</span></code>.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Raises<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>ValueError</strong> – A name names no served model, a channel, an unknown
+<dd class="field-odd"><p><strong>ValueError</strong> – A name names no simulated model, a channel, an unknown
     variable, or a variable of a failed model.</p>
 </dd>
 <dt class="field-even">Return type<span class="colon">:</span></dt>
@@ -6414,7 +6421,7 @@ active scenarios; a read-only variable’s is <code class="docutils literal notr
 <dd><p>Write the children’s own variables, each named <code class="docutils literal notranslate"><span class="pre">&lt;model&gt;/&lt;name&gt;</span></code>.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Raises<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>ValueError</strong> – A name names no served model, a channel, an unknown
+<dd class="field-odd"><p><strong>ValueError</strong> – A name names no simulated model, a channel, an unknown
     variable, or a variable of a failed model; or the child
     refuses the write.</p>
 </dd>
@@ -6508,7 +6515,7 @@ resolves and checks an entry’s <code class="docutils literal notranslate"><spa
 <p>A time-series picture drawn when its entry is seeded, not shipped as a file.</p>
 <p>The time axis is relative: <code class="docutils literal notranslate"><span class="pre">hours_before</span></code> counts back from the instant the
 entry is written (<code class="docutils literal notranslate"><span class="pre">0.0</span></code>), so the drawn picture carries that entry’s real
-dates whatever anchor the narrative resolves against. Every series has one
+dates whatever apply time the narrative resolves against. Every series has one
 value per point of that shared axis.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Variables<span class="colon">:</span></dt>
@@ -6752,19 +6759,19 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.resolve_tick_s"><code class="docutils literal notranslate"><span class="pre">resolve_tick_s()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.state.ACTIVE_SCENARIOS_FILENAME"><code class="docutils literal notranslate"><span class="pre">ACTIVE_SCENARIOS_FILENAME</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.state.DEFAULT_SCENARIO"><code class="docutils literal notranslate"><span class="pre">DEFAULT_SCENARIO</span></code></a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.state.OVERLAP_EVENT"><code class="docutils literal notranslate"><span class="pre">OVERLAP_EVENT</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.state.CONFLICT_EVENT"><code class="docutils literal notranslate"><span class="pre">CONFLICT_EVENT</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.state.STILL_SCENARIO"><code class="docutils literal notranslate"><span class="pre">STILL_SCENARIO</span></code></a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.state.Overlap"><code class="docutils literal notranslate"><span class="pre">Overlap</span></code></a><ul class="visible nav section-nav flex-column">
-<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.state.Overlap.target"><code class="docutils literal notranslate"><span class="pre">Overlap.target</span></code></a></li>
-<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.state.Overlap.first"><code class="docutils literal notranslate"><span class="pre">Overlap.first</span></code></a></li>
-<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.state.Overlap.second"><code class="docutils literal notranslate"><span class="pre">Overlap.second</span></code></a></li>
-<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.state.Overlap.motion"><code class="docutils literal notranslate"><span class="pre">Overlap.motion</span></code></a></li>
-<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.state.Overlap.__init__"><code class="docutils literal notranslate"><span class="pre">Overlap.__init__()</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.state.Conflict"><code class="docutils literal notranslate"><span class="pre">Conflict</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.state.Conflict.target"><code class="docutils literal notranslate"><span class="pre">Conflict.target</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.state.Conflict.first"><code class="docutils literal notranslate"><span class="pre">Conflict.first</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.state.Conflict.second"><code class="docutils literal notranslate"><span class="pre">Conflict.second</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.state.Conflict.motion"><code class="docutils literal notranslate"><span class="pre">Conflict.motion</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.state.Conflict.__init__"><code class="docutils literal notranslate"><span class="pre">Conflict.__init__()</span></code></a></li>
 </ul>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.state.composed_set"><code class="docutils literal notranslate"><span class="pre">composed_set()</span></code></a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.state.format_overlap_record"><code class="docutils literal notranslate"><span class="pre">format_overlap_record()</span></code></a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.state.overlap_record"><code class="docutils literal notranslate"><span class="pre">overlap_record()</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.state.format_conflict_record"><code class="docutils literal notranslate"><span class="pre">format_conflict_record()</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.state.conflict_record"><code class="docutils literal notranslate"><span class="pre">conflict_record()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.state.parse_active_state"><code class="docutils literal notranslate"><span class="pre">parse_active_state()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.state.read_active_state"><code class="docutils literal notranslate"><span class="pre">read_active_state()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.state.resolve_active_scenarios"><code class="docutils literal notranslate"><span class="pre">resolve_active_scenarios()</span></code></a></li>
@@ -7042,7 +7049,6 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ScenarioRecord.couple"><code class="docutils literal notranslate"><span class="pre">ScenarioRecord.couple</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ScenarioRecord.noise"><code class="docutils literal notranslate"><span class="pre">ScenarioRecord.noise</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ScenarioRecord.channel_faults"><code class="docutils literal notranslate"><span class="pre">ScenarioRecord.channel_faults</span></code></a></li>
-<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ScenarioRecord.inactive_channel_faults"><code class="docutils literal notranslate"><span class="pre">ScenarioRecord.inactive_channel_faults</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ScenarioRecord.still"><code class="docutils literal notranslate"><span class="pre">ScenarioRecord.still</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ScenarioRecord.errors"><code class="docutils literal notranslate"><span class="pre">ScenarioRecord.errors</span></code></a></li>
 </ul>
@@ -7210,7 +7216,7 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.tier_expiry"><code class="docutils literal notranslate"><span class="pre">tier_expiry()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.waveform_collection"><code class="docutils literal notranslate"><span class="pre">waveform_collection()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.waveform_document"><code class="docutils literal notranslate"><span class="pre">waveform_document()</span></code></a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.series.anchored_instant"><code class="docutils literal notranslate"><span class="pre">anchored_instant()</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.series.placed_instant"><code class="docutils literal notranslate"><span class="pre">placed_instant()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.series.BURST_WINDOW_TAUS"><code class="docutils literal notranslate"><span class="pre">BURST_WINDOW_TAUS</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.series.apply_events"><code class="docutils literal notranslate"><span class="pre">apply_events()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.series.loss_refill_bound"><code class="docutils literal notranslate"><span class="pre">loss_refill_bound()</span></code></a></li>

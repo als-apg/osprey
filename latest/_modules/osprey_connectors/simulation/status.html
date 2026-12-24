@@ -431,7 +431,7 @@
                 <article class="bd-article">
                   
   <h1>Source code for osprey_connectors.simulation.status</h1><div class="highlight"><pre>
-<span></span><span class="sd">&quot;&quot;&quot;A served physics model&#39;s status, read from a connector.</span>
+<span></span><span class="sd">&quot;&quot;&quot;A simulated model&#39;s status, read from a connector.</span>
 
 <span class="sd">:func:`model_status` answers from the composite a connector serves in process.</span>
 <span class="sd">:func:`read_model_status` reads a model&#39;s status channel through any</span>
@@ -508,12 +508,12 @@
 <div class="viewcode-block" id="model_status">
 <a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.model_status">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">model_status</span><span class="p">(</span><span class="n">connector</span><span class="p">:</span> <span class="nb">object</span><span class="p">,</span> <span class="n">model</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;A served physics model&#39;s status: ``ok`` or its engine&#39;s error text.</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;A simulated model&#39;s status: ``ok`` or its engine&#39;s error text.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        connector: A connected control system connector serving a composite</span>
 <span class="sd">            in process.</span>
-<span class="sd">        model: The name of a served physics model.</span>
+<span class="sd">        model: The name of a simulated model.</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">        ``ok`` while the model&#39;s engine serves it, ``no_deck`` for a model</span>
@@ -521,7 +521,7 @@
 <span class="sd">        capped by the composite.</span>
 
 <span class="sd">    Raises:</span>
-<span class="sd">        ValueError: ``model`` is not a served physics model, the message naming</span>
+<span class="sd">        ValueError: ``model`` is not a simulated model, the message naming</span>
 <span class="sd">            the served ones; or the connector serves no composite in process.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="n">composite</span><span class="p">:</span> <span class="nb">object</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">connector</span><span class="p">,</span> <span class="n">_COMPOSITE_ATTRIBUTE</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
@@ -534,7 +534,7 @@
 <div class="viewcode-block" id="read_model_status">
 <a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.read_model_status">[docs]</a>
 <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">read_model_status</span><span class="p">(</span><span class="n">connector</span><span class="p">:</span> <span class="nb">object</span><span class="p">,</span> <span class="n">address</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;A served physics model&#39;s status, read from its status channel.</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;A simulated model&#39;s status, read from its status channel.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        connector: A connected control system connector.</span>

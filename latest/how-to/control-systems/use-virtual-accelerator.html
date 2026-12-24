@@ -609,7 +609,7 @@ process, with no container; see <a class="reference internal" href="#two-venues"
 guide.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">standin</span></code></p></td>
-<td><p>The <strong>live stand-in</strong> — a second soft IOC the deployment runs for
+<td><p>The <strong>stand-in</strong> — a second soft IOC the deployment runs for
 itself, served by the EPICS connector from its own connector block.
 Available only where the build profile stood one up; see <a class="reference internal" href="#rehearsing-against-a-live-target">Rehearsing
 against a live target</a>.</p></td>
@@ -675,7 +675,7 @@ osprey<span class="w"> </span>web<span class="w">         </span><span class="c1
 <p><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> brings up more than the Virtual Accelerator. The preset also
 declares a <code class="docutils literal notranslate"><span class="pre">va_archiver:</span></code> block, so the deploy stands up the machine’s
 <strong>archive</strong> next to it: a MongoDB store and a recorder service. The deploy
-seeds the archive before the rest of the stack starts. See <a class="reference internal" href="#the-archive">The archive</a> below.</p>
+generates its history before the rest of the stack starts. See <a class="reference internal" href="#the-archive">The archive</a> below.</p>
 <p>The very first <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> that includes the Virtual Accelerator builds its
 container image, installing the physics and EPICS serving stack. Expect it to
 take several minutes: it is building, not hanging. Later deploys reuse the
@@ -752,22 +752,22 @@ the stand-in. The label stays honest:
 the banner reads <code class="docutils literal notranslate"><span class="pre">Rehearsal</span> <span class="pre">—</span> <span class="pre">nothing</span> <span class="pre">moves</span></code> and the Web Terminal’s header
 chip reads <em>Rehearsal</em>.
 <a class="reference internal" href="switch-control-target.html"><span class="doc">Switch the Control Target at Run Time</span></a> has the ritual itself.</p>
-<p><strong>Each simulator target has its own scenarios.</strong> The simulator is the <code class="docutils literal notranslate"><span class="pre">va</span></code> instance
-and the stand-in the <code class="docutils literal notranslate"><span class="pre">standin</span></code> instance, and each polls a scenario file of
+<p><strong>Each simulator target has its own scenarios.</strong> The simulator is <code class="docutils literal notranslate"><span class="pre">va</span></code>
+and the stand-in <code class="docutils literal notranslate"><span class="pre">standin</span></code>, and each polls a scenario file of
 its own. So the stand-in can run a set of errors while the simulator runs the
-clean model, which is what a commissioning rehearsal needs: the model you
+base scenario, which is what a commissioning rehearsal needs: the model you
 correct with on one side, the target that disagrees with it on the other.</p>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">apply</span> <span class="pre">--target</span> <span class="pre">standin</span> <span class="pre">&lt;names&gt;</span></code> replaces the stand-in’s set,
 <code class="docutils literal notranslate"><span class="pre">--target</span> <span class="pre">va</span></code> the simulator’s. Without <code class="docutils literal notranslate"><span class="pre">--target</span></code> the command acts on
 the default target when that is one of the two, else on <code class="docutils literal notranslate"><span class="pre">va</span></code>, and its
-output names the instance. A default target of <code class="docutils literal notranslate"><span class="pre">standin</span></code> on a deployment
+output names the target. A default target of <code class="docutils literal notranslate"><span class="pre">standin</span></code> on a deployment
 that runs no stand-in is refused, with <code class="docutils literal notranslate"><span class="pre">--target</span> <span class="pre">va</span></code> as the fix.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">list</span> <span class="pre">--target</span> <span class="pre">standin</span></code> marks the stand-in’s active set, and
 <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">status</span></code> prints the active set of the target it reports on.</p></li>
 <li><p>A profile states the start sets with <code class="docutils literal notranslate"><span class="pre">simulation.default_scenarios</span></code>: a
-list is every instance’s start set, and <code class="docutils literal notranslate"><span class="pre">{va:</span> <span class="pre">[...],</span> <span class="pre">standin:</span> <span class="pre">[...]}</span></code>
-gives each instance its own, so <code class="docutils literal notranslate"><span class="pre">{standin:</span> <span class="pre">[&lt;scenario&gt;]}</span></code> starts a
+list is the start set of both targets, and <code class="docutils literal notranslate"><span class="pre">{va:</span> <span class="pre">[...],</span> <span class="pre">standin:</span> <span class="pre">[...]}</span></code>
+gives each its own, so <code class="docutils literal notranslate"><span class="pre">{standin:</span> <span class="pre">[&lt;scenario&gt;]}</span></code> starts a
 scenario on the stand-in alone (<a class="reference internal" href="../../reference/configuration/config.html"><span class="doc">Runtime Configuration — config.yml</span></a>).</p></li>
 <li><p>The logbook, the stored archive and the example sessions follow the <code class="docutils literal notranslate"><span class="pre">va</span></code>
 set. A set applied to the stand-in changes its telemetry and nothing stored.
@@ -778,19 +778,19 @@ follows.</p></li>
 <p>Switching targets changes neither set.</p>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
-<p>Until instances had sets of their own, both containers read the one
+<p>Until the targets had sets of their own, both containers read the one
 scenario file, and a deployment rendered then still mounts it into both.
 The split takes effect when the deployment is built again: run
 <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code>, then <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code>. That <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> gives a stand-in
 that was already running its own start set, copies nothing, and prints one
 line that names the set it followed and the command that puts it back.
-Until the build, both instances follow the <code class="docutils literal notranslate"><span class="pre">va</span></code> set: <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> and
+Until the build, both targets follow the <code class="docutils literal notranslate"><span class="pre">va</span></code> set: <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> and
 <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">apply</span></code> say so, and <code class="docutils literal notranslate"><span class="pre">--target</span> <span class="pre">standin</span></code> is refused with the
 two commands to run.</p>
 </div>
-<p><strong>The archive belongs to the simulator.</strong> The store this deployment seeds and
-records is the simulator’s, with or without a stand-in. The recorder samples
-the virtual accelerator, and the seeded past is the simulator’s own history.
+<p><strong>The archive belongs to the simulator.</strong> The store this deployment
+fills is the simulator’s, with or without a stand-in. The recorder samples
+the virtual accelerator, and the generated history is the simulator’s own.
 The stand-in rehearses the facility’s real machine and is shown that machine’s
 past instead — the <code class="docutils literal notranslate"><span class="pre">epics_archiver</span></code> appliance when the deployment names one,
 and no archive otherwise. Nothing the stand-in reads is ever written into the
@@ -1016,7 +1016,7 @@ logbook from the active scenarios. A logbook that holds entries ingested
 from a facility logbook is left as it is, and the command says so. It also
 rebuilds the stored archive, deleting every sample recorded from the
 running simulator, and replaces the past sessions of earlier scenarios. The
-command asks before the purge and before rebuilding a seeded archive,
+command asks before the purge and before rebuilding an archive that holds data,
 unless you pass <code class="docutils literal notranslate"><span class="pre">--yes</span></code>.
 To leave the stores and the past sessions untouched, pass <code class="docutils literal notranslate"><span class="pre">--no-seed</span></code>.</p>
 </div>
@@ -1034,20 +1034,20 @@ with <code class="docutils literal notranslate"><span class="pre">*</span></code
 replaces the active set with the names you give it, plus <code class="docutils literal notranslate"><span class="pre">nominal</span></code>. It
 then purges and reseeds the logbook, rebuilds the archive and replaces the
 past sessions. A stored archive has to be up for that rebuild (<code class="docutils literal notranslate"><span class="pre">osprey</span>
-<span class="pre">up</span></code>). Live values, history and narrative now tell one story. Errors and
-channel faults the set states on a model this deployment does not simulate
-have no effect; the command names them.</p></li>
-<li><p>Check the simulator with <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">status</span></code>. It shows each served
+<span class="pre">up</span></code>). Live values, history and narrative now tell one story. Errors the
+set states on a model this deployment does not simulate have no effect; the
+command names them.</p></li>
+<li><p>Check the simulator with <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">status</span></code>. It shows each
 simulated model’s status and the log it writes, and names the models the
 facility declares that this deployment does not run. It names again what
 the active set states that has no effect.</p></li>
 </ol>
-<p>Several scenarios apply together only when no two of them write the same
-channel or the same field of an error on a channel or an element. Two
+<p>Two scenarios conflict when both change the same channel, the same field of an
+error on a channel or an element, or the same driver. Two
 scenarios that state different fields of one error compose, such as a
 <code class="docutils literal notranslate"><span class="pre">polarity</span></code> and an <code class="docutils literal notranslate"><span class="pre">offset</span></code> on one reading, and so do an override, a
-<code class="docutils literal notranslate"><span class="pre">noise</span></code> or a <code class="docutils literal notranslate"><span class="pre">couple</span></code> beside an error on one channel. A set that breaks this rule is refused
-before anything is written, and the refusal names the channel or element. Archive
+<code class="docutils literal notranslate"><span class="pre">noise</span></code> or a <code class="docutils literal notranslate"><span class="pre">couple</span></code> beside an error on one channel. A set that holds a conflict is refused
+before anything is written, and the refusal names what both change. Archive
 events never conflict: events of several scenarios on one channel combine, so
 <code class="docutils literal notranslate"><span class="pre">[vacuum-burst,</span> <span class="pre">rf-thermal]</span></code> composes.</p>
 </section>
@@ -2421,7 +2421,7 @@ deployment recorded.</p>
 <div class="osprey-diagram">
 <svg viewBox="0 0 960 320" role="img" aria-labelledby="va-archive-title va-archive-desc">
   <title id="va-archive-title">The virtual accelerator's archive</title>
-  <desc id="va-archive-desc">The recorder samples the running virtual accelerator every ten seconds and writes what answered into a MongoDB collection; the project's archiver connector reads history back out of that same collection, so what the agent plots is what the deployment recorded. The first deploy seeds a base series thirty days back, and the seeded past joins the recorded present on the same timestamps.</desc>
+  <desc id="va-archive-desc">The recorder samples the running virtual accelerator every ten seconds and writes what answered into a MongoDB collection; the project's archiver connector reads history back out of that same collection, so what the agent plots is what the deployment recorded. The first deploy writes generated history thirty days back, and the recorded history joins it on the same timestamps.</desc>
   <defs>
     <marker id="va-archive-arr" viewBox="0 0 8 6" refX="7" refY="3" markerWidth="8" markerHeight="6" orient="auto-start-reverse">
       <polygon points="0,0 8,3 0,6" fill="context-stroke"/>
@@ -2436,10 +2436,10 @@ deployment recorded.</p>
   <line class="e" x1="480" y1="82" x2="480" y2="110" marker-end="url(#va-archive-arr)"/>
   <line class="e e-dash" x1="480" y1="166" x2="480" y2="210"/>
 
-  <!-- seed -->
+  <!-- generated history -->
   <rect class="nb-in" x="400" y="30" width="160" height="52" rx="6"/>
   <text class="tn" x="480" y="52" text-anchor="middle">first deploy</text>
-  <text class="ts" x="480" y="68" text-anchor="middle">seeds 30 days back</text>
+  <text class="ts" x="480" y="68" text-anchor="middle">generated history, 30 days</text>
 
   <!-- the loop -->
   <rect class="nb" x="20" y="110" width="160" height="56" rx="6"/>
@@ -2468,12 +2468,12 @@ deployment recorded.</p>
   <!-- the timeline -->
   <rect class="zone" x="180" y="210" width="600" height="44" rx="4"/>
   <line class="divider e-dash" x1="560" y1="210" x2="560" y2="254"/>
-  <text class="te" x="196" y="228">SEEDED PAST</text>
+  <text class="te" x="196" y="228">GENERATED HISTORY</text>
   <text class="ts" x="196" y="245">30 days — the last 48 h every 10 s, the rest every 60</text>
-  <text class="te" x="576" y="228">RECORDED PRESENT</text>
+  <text class="te" x="576" y="228">RECORDED HISTORY</text>
   <text class="ts" x="576" y="245">every 10 s from deploy on</text>
 
-  <text class="ta" x="480" y="276" text-anchor="middle">the join is meant to be invisible — same timestamps, same baselines, noise rather than a step</text>
+  <text class="ta" x="480" y="276" text-anchor="middle">the join is meant to be invisible — same timestamps, same start values, noise rather than a step</text>
   <text class="ta ta-warn" x="480" y="300" text-anchor="middle">with the simulator served in process the recorder idles by design — history stays readable and the archive reports stale, which is a warning, not an error</text>
 </svg>
 </div>
@@ -2481,43 +2481,42 @@ deployment recorded.</p>
 <h3>What history is there<a class="headerlink" href="#what-history-is-there" title="Link to this heading">#</a></h3>
 <p>Two halves of one timeline, and the deploy makes both true before you ask
 anything of them.</p>
-<p><strong>The seeded past.</strong> The first deploy writes a base series for every channel the
-machine serves, covering the whole retention window. At the shipped defaults
+<p><strong>Generated history.</strong> The first deploy writes a series for every channel the
+simulator serves, covering the whole retention window. At the shipped defaults
 that window is <strong>30 days back</strong>. The most recent <strong>48 hours</strong> are sampled every
 10 seconds and the rest every 60.</p>
-<p>The values are generated, but they are generated the way the live machine
-generates its own. Each channel’s history is built around the same baseline the
-Virtual Accelerator boots it at, with excursions scaled to that channel’s own
-noise. Nothing invents an event nobody would find in the
-live machine.</p>
+<p>The values come from the same models the running simulator reads. Each
+channel’s history is built around its start value, with excursions scaled to
+that channel’s own noise. The only events in it are those the active scenarios
+state.</p>
 <p>Writing it takes a minute or two on a first deploy. The deploy says so as it
-goes, every 15 seconds or so (“seeding archive: N documents written across N
+goes, every 15 seconds or so (“generating history: N documents written across N
 channels”). When it finishes, it reports the span and the document count. Later
-deploys check the archive against the knobs now in force and skip the seed when
+deploys check the archive against the knobs now in force and write nothing when
 it already covers them.</p>
-<p>Every seeded value is read from the simulator’s models, and their engines
+<p>Every generated value is read from the simulator’s models, and their engines
 are installed in the Virtual Accelerator’s image. So <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> writes the
-seed in a one-shot job in that image. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">apply</span></code> rebuilds the archive
+history in a one-shot job in that image. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">apply</span></code> rebuilds the archive
 through the same job, and needs the store up to do it. The rebuild generates
 the history again under the applied set, up to the apply time, and deletes the
 recorded history: after an apply, everything in the archive is the set’s.</p>
-<p><strong>The recorded present.</strong> From then on the recorder samples the machine every
+<p><strong>Recorded history.</strong> From then on the recorder samples the simulator every
 10 seconds and stores what answered. A setpoint you write is readable out of the
 archive within about half a minute. A channel that did not answer contributes
 nothing — a gap in the archive is the honest record of a channel that was not
 answering, never a value carried forward.</p>
-<p>The join between the two is meant to be invisible. Seeded samples and recorded
-samples land on the same timestamps and around the same baselines. Where the
-seed ends and recording begins there is noise, not a step an operator would
+<p>The join between the two is meant to be invisible. Generated samples and recorded
+samples land on the same timestamps and around the same start values. Where the
+generated history ends and recording begins there is noise, not a step an operator would
 rightly chase.</p>
-<p><strong>With a stand-in deployed, this is still the simulator’s archive.</strong> The seeded
-past is the composite’s history over the shared active set, and the recorder
+<p><strong>With a stand-in deployed, this is still the simulator’s archive.</strong> The generated
+history is the simulator’s over its active set, and the recorder
 samples the virtual accelerator. The stand-in is shown the facility’s own
 archive instead, and never this store. See <a class="reference internal" href="#rehearsing-against-a-live-target">Rehearsing against a live target</a>.</p>
 <p>Retention is enforced by the store itself. Dense samples expire after the hot
 span and the coarse ones after the retention window, so a long-running
 deployment stays bounded rather than growing forever. The collection is
-zstd-compressed; the project’s end-to-end test budgets the seeded store at under
+zstd-compressed; the project’s end-to-end test budgets the store at under
 2 GiB on disk at these defaults.</p>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
@@ -2525,7 +2524,7 @@ zstd-compressed; the project’s end-to-end test budgets the seeded store at und
 <code class="docutils literal notranslate"><span class="pre">retention_days</span></code>, <code class="docutils literal notranslate"><span class="pre">hot_span_hours</span></code>, the cadences — not a constant in the
 code. Changing one is a profile edit and a rebuild; the next
 <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> notices the archive no longer describes what the profile
-asks for and reseeds it. See <a class="reference internal" href="../build-profiles.html"><span class="doc">Build Profiles</span></a>.</p>
+asks for and generates its history again. See <a class="reference internal" href="../build-profiles.html"><span class="doc">Build Profiles</span></a>.</p>
 </div>
 </section>
 <section id="waveform-channels">
@@ -2537,12 +2536,12 @@ current pulse — is archived beside the scalars, not among them:</p>
 scalar one with <code class="docutils literal notranslate"><span class="pre">_waveforms</span></code> appended (<code class="docutils literal notranslate"><span class="pre">&lt;collection&gt;_waveforms</span></code>). It
 holds one document per channel per instant, the trace stored whole as a list
 of floats.</p></li>
-<li><p><strong>one trace a minute.</strong> The seed and the recorder both write a waveform at the
-tail cadence: <strong>every 60 seconds</strong> at the shipped defaults
+<li><p><strong>one trace a minute.</strong> The generated history and the recorder both keep a waveform at
+the tail cadence: <strong>every 60 seconds</strong> at the shipped defaults
 (<code class="docutils literal notranslate"><span class="pre">tail_cadence_sec</span></code>). Neither writes one at the 10-second scalar cadence, so
 the hot span holds no denser waveform history than the rest of the window. The
 build requires the recorder’s tail cadence (<code class="docutils literal notranslate"><span class="pre">recorder_tail_cadence_sec</span></code>)
-to equal the seed’s, so both write one history on one grid.
+to equal the generated history’s, so both are on one grid.
 <code class="docutils literal notranslate"><span class="pre">waveform_reduced_cadence_sec</span></code> archives a waveform stored as block means
 less often than that; see <a class="reference internal" href="#va-archive-waveform-cadence"><span class="std std-ref">How often a reduced waveform is archived</span></a>.</p></li>
 <li><p><strong>raw reads only.</strong> The archiver connector returns a waveform channel’s value
@@ -2580,9 +2579,9 @@ happens to a larger waveform:</p>
 still serves it; it has no history.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">downsample</span></code> stores the channel as block means.</p></li>
 </ul>
-<p>The seed and the recorder apply the same rule, so the history is the same on
+<p>The generated history and the recorder follow the same rule, so the history is the same on
 both sides of the first deploy. Neither mode is silent: <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code>, the
-seed job’s log and the recorder’s log each name every such channel with its
+archive job’s log and the recorder’s log each name every such channel with its
 size, the limit and, for a reduced one, the factors:</p>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span>waveform CAM:image (1,442,820 elements, shape [1038, 1390]) is above va_archiver.waveform_max_elements (500,000) and is archived as block means: factors [2, 2], stored shape [519, 695], 360,705 elements (va_archiver.waveform_oversize: downsample)
 </pre></div>
@@ -2627,7 +2626,7 @@ file, and names the reduced channels in <code class="docutils literal notranslat
 <code class="docutils literal notranslate"><span class="pre">archiver_downsample</span></code> and the gallery’s chart data carry the same
 <code class="docutils literal notranslate"><span class="pre">reduction</span></code>. A waveform archived whole states no reduction.</p>
 <p>Changing any of the three keys changes what the archive holds, so the next
-<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> reseeds it.</p>
+<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> generates its history again.</p>
 </section>
 <section id="how-often-a-reduced-waveform-is-archived">
 <span id="va-archive-waveform-cadence"></span><h4>How often a reduced waveform is archived<a class="headerlink" href="#how-often-a-reduced-waveform-is-archived" title="Link to this heading">#</a></h4>
@@ -2651,9 +2650,10 @@ a whole multiple of <code class="docutils literal notranslate"><span class="pre"
 that also holds a sample of each scalar, so a read of a waveform beside a
 scalar finds both at the trace’s instant. The scalars keep their own two
 cadences. Under <code class="docutils literal notranslate"><span class="pre">omit</span></code> no waveform is reduced and the key changes nothing.</p>
-<p>The seed and the recorder follow the key alike. Every trace is kept for
+<p>The generated history and the recorder follow the key alike. Every trace is kept for
 <code class="docutils literal notranslate"><span class="pre">retention_days</span></code>; the hot span holds no denser traces, as before. Changing
-the key changes what the archive holds, so the next <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> reseeds it.</p>
+the key changes what the archive holds, so the next <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> generates its
+history again.</p>
 <p>Where a waveform is stored as block means, <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> states what the
 archived waveforms cost: the documents of each over the retention window and
 their size as the store receives them, before it compresses them. Where the
@@ -2669,7 +2669,7 @@ waveform CAM:image: 720 documents of [104, 139] block means, about 148.2 MB
 <p>The build warns, and goes on, where the archived waveforms together are above
 100 GB before compression. The store compresses an image to between a sixth and
 a third, so such an archive is tens of gigabytes on disk or more, which a
-volume should be given on purpose. The seed job logs the same lines.</p>
+volume should be given on purpose. The archive job logs the same lines.</p>
 <div class="admonition warning">
 <p class="admonition-title">Warning</p>
 <p>A reduced image is still a large document. At the default cadence (one a
@@ -2728,8 +2728,8 @@ waveform CAM:spot: 720 documents of [100, 100] block means, about 100.1 MB
 3 archived waveforms: about 824.0 MB before the store compresses it
 </pre></div>
 </div>
-<p>The seed and the recorder follow the key alike, and changing it reseeds the
-archive on the next <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code>.</p>
+<p>The generated history and the recorder follow the key alike, and changing it
+generates the history again on the next <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code>.</p>
 </section>
 </section>
 <section id="what-the-archive-will-not-claim">
@@ -2810,8 +2810,8 @@ store. It says so in its profile, and drops the <code class="docutils literal no
 </pre></div>
 </div>
 <p>Nothing is invented and nothing is stored, so the build accepts the type beside
-a served simulator and beside a live stand-in. The build renders no archive
-store, no recorder and no seed job. What reads the archive answers that there
+a served simulator and beside a stand-in. The build renders no archive
+store, no recorder and no archive job. What reads the archive answers that there
 is none:</p>
 <div class="pst-scrollable-table-container"><table class="table">
 <colgroup>
@@ -2850,7 +2850,7 @@ also refuses <code class="docutils literal notranslate"><span class="pre">no_arc
 would deploy a store that nothing reads.</p>
 <p>A <code class="docutils literal notranslate"><span class="pre">mongodb</span></code> service the profile declares for another database
 (<code class="docutils literal notranslate"><span class="pre">services:</span> <span class="pre">{mongodb:</span> <span class="pre">{template:</span> <span class="pre">osprey.mongodb}}</span></code>) is kept: it starts with
-the stack, and the deploy neither seeds it nor renders an archive job for it.</p>
+the stack, and the deploy neither writes history to it nor renders an archive job for it.</p>
 <div class="admonition warning">
 <p class="admonition-title">Warning</p>
 <p><code class="docutils literal notranslate"><span class="pre">config.yml</span></code> is read as <strong>nested sections</strong>. A top-level dotted line like

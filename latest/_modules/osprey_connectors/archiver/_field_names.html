@@ -464,7 +464,7 @@
 <span class="c1"># The fields the archive&#39;s own documents carry beside channels: every</span>
 <span class="c1"># document&#39;s ``_id``; a sample document&#39;s ``date``, ``expireAt`` and the densify</span>
 <span class="c1"># marker ``osprey_densified``; and the seed manifest&#39;s ``fingerprint``,</span>
-<span class="c1"># ``generated_until``, ``touched_windows``, ``touched_anchor`` and ``coverage``,</span>
+<span class="c1"># ``generated_until``, ``touched_windows``, ``touched_applied_at`` and ``coverage``,</span>
 <span class="c1"># which live in the same collection. A test pins this set against the code that</span>
 <span class="c1"># writes those fields.</span>
 <span class="n">_RESERVED_FIELDS</span> <span class="o">=</span> <span class="nb">frozenset</span><span class="p">(</span>
@@ -476,7 +476,7 @@
         <span class="s2">&quot;fingerprint&quot;</span><span class="p">,</span>
         <span class="s2">&quot;generated_until&quot;</span><span class="p">,</span>
         <span class="s2">&quot;osprey_densified&quot;</span><span class="p">,</span>
-        <span class="s2">&quot;touched_anchor&quot;</span><span class="p">,</span>
+        <span class="s2">&quot;touched_applied_at&quot;</span><span class="p">,</span>
         <span class="s2">&quot;touched_windows&quot;</span><span class="p">,</span>
     <span class="p">}</span>
 <span class="p">)</span>

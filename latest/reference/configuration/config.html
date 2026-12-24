@@ -565,8 +565,8 @@ logbook, and only while no set has been chosen. This key is the one
 place a start set is stated, also for a deployment that mounts a
 machine root. Absent, <code class="docutils literal notranslate"><span class="pre">null</span></code> or <code class="docutils literal notranslate"><span class="pre">[]</span></code> starts in
 <code class="docutils literal notranslate"><span class="pre">nominal</span></code> alone, which is the default. A list is the start set of
-every simulator instance. A mapping, <code class="docutils literal notranslate"><span class="pre">{va:</span> <span class="pre">[...],</span> <span class="pre">standin:</span> <span class="pre">[...]}</span></code>,
-gives the simulator and the live stand-in each its own; an instance
+every simulator target. A mapping, <code class="docutils literal notranslate"><span class="pre">{va:</span> <span class="pre">[...],</span> <span class="pre">standin:</span> <span class="pre">[...]}</span></code>,
+gives each its own; a target
 it leaves out starts in <code class="docutils literal notranslate"><span class="pre">nominal</span></code> alone. The demo preset sets
 <code class="docutils literal notranslate"><span class="pre">[rf-thermal,</span> <span class="pre">demo-history]</span></code> (an existing deployment gets
 <code class="docutils literal notranslate"><span class="pre">demo-history</span></code>’s sessions only from a fresh <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span></code>); the other

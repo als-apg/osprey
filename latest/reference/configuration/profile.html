@@ -2078,8 +2078,8 @@ request there takes a shot; see
 </table>
 </div>
 </section>
-<section id="the-live-stand-in">
-<h3>The live stand-in<a class="headerlink" href="#the-live-stand-in" title="Link to this heading">#</a></h3>
+<section id="the-stand-in">
+<h3>The stand-in<a class="headerlink" href="#the-stand-in" title="Link to this heading">#</a></h3>
 <p><code class="docutils literal notranslate"><span class="pre">standin</span></code> deploys a second simulator container on its own Channel Access
 port and gives the deployment a third control target, <code class="docutils literal notranslate"><span class="pre">standin</span></code>, dialled
 through its own <code class="docutils literal notranslate"><span class="pre">control_system.connector.standin</span></code> block. Both containers
@@ -2149,7 +2149,7 @@ when that is worth it.</p>
 <p>A deployment that serves simulated channels still needs somewhere to keep what
 those channels did. Declaring <code class="docutils literal notranslate"><span class="pre">va_archiver:</span></code> is what gives it one: the build
 adds a MongoDB store and a recorder to the service stack, <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code>
-seeds the store with history and then records the running simulator into it, and
+generates history into the store and then records the running simulator into it, and
 the <code class="docutils literal notranslate"><span class="pre">mongodb_archiver</span></code> connector reads it back.</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">va_archiver</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">host</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">localhost</span>
@@ -2237,8 +2237,8 @@ the limit is archived whole (see <a class="reference internal" href="../../how-t
 <td><p><code class="docutils literal notranslate"><span class="pre">tail_cadence_sec</span></code></p></td>
 <td><p>Seconds between the archived traces of a waveform stored as block means.
 A whole multiple of <code class="docutils literal notranslate"><span class="pre">tail_cadence_sec</span></code>. A waveform archived whole keeps
-one trace every <code class="docutils literal notranslate"><span class="pre">tail_cadence_sec</span></code>. The seed and the recorder both
-follow it, every trace is kept for <code class="docutils literal notranslate"><span class="pre">retention_days</span></code>, and the build
+one trace every <code class="docutils literal notranslate"><span class="pre">tail_cadence_sec</span></code>. The generated history and the recorder
+both follow it, every trace is kept for <code class="docutils literal notranslate"><span class="pre">retention_days</span></code>, and the build
 states what the archived waveforms cost (see
 <a class="reference internal" href="../../how-to/control-systems/use-virtual-accelerator.html#va-archive-waveform-cadence"><span class="std std-ref">How often a reduced waveform is archived</span></a>).</p></td>
 </tr>
@@ -2286,7 +2286,7 @@ the other host published.</p></td>
 <td><p>Memory limit of the store’s container, as compose’s <code class="docutils literal notranslate"><span class="pre">mem_limit</span></code> takes
 it (<code class="docutils literal notranslate"><span class="pre">2g</span></code>, <code class="docutils literal notranslate"><span class="pre">512m</span></code> or a byte count). The store sizes its cache from
 this limit; without one it would grow toward half the host’s memory
-during a base seed.</p></td>
+while the base history is written.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">username</span></code> / <code class="docutils literal notranslate"><span class="pre">auth_database</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">osprey</span></code> / <code class="docutils literal notranslate"><span class="pre">admin</span></code></p></td>
@@ -2316,7 +2316,7 @@ by name, rather than silently having one copy win:</p>
 <code class="docutils literal notranslate"><span class="pre">.auth.source</span></code>, <code class="docutils literal notranslate"><span class="pre">.auth.username</span></code>, <code class="docutils literal notranslate"><span class="pre">.auth.password_env</span></code>, <code class="docutils literal notranslate"><span class="pre">.timeout_s</span></code> —
 all derived from the keys above;</p></li>
 <li><p>the shape knobs, written to <code class="docutils literal notranslate"><span class="pre">va_archiver.*</span></code> in the rendered <code class="docutils literal notranslate"><span class="pre">config.yml</span></code>
-for the seeder and the recorder to read;</p></li>
+for the archive job and the recorder to read;</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">health.categories.archiver</span></code>, from the channel the build derives from the
 facility file or a stated <code class="docutils literal notranslate"><span class="pre">freshness_channel</span></code>, an override checked against it.</p></li>
 </ul>
@@ -2339,7 +2339,7 @@ happened, and nothing can catch it. The error names the fix — declare this
 block and select <code class="docutils literal notranslate"><span class="pre">mongodb_archiver</span></code>, or point the archiver at a store you
 run yourself. A project meant to keep no history states it,
 <code class="docutils literal notranslate"><span class="pre">config:</span> <span class="pre">{archiver.type:</span> <span class="pre">no_archiver}</span></code>: the build then renders no store,
-recorder or seed job, every archive reader answers that there is none, and
+recorder or archive job, every archive reader answers that there is none, and
 the build refuses this block beside that type. A project may also serve the
 simulator in process
 (<code class="docutils literal notranslate"><span class="pre">control_system.connector.virtual_accelerator.serving:</span> <span class="pre">in_process</span></code>), which
@@ -2552,7 +2552,7 @@ device on every lane, never a ceiling. A setpoint’s own <code class="docutils 
 in the facility file applies on every lane whenever it is wider. A
 setpoint without one settles, on a lane that serves the simulator,
 within its readback’s motion band, <code class="docutils literal notranslate"><span class="pre">|drift.amplitude|</span></code> + 6 × the
-noise sigma (a <code class="docutils literal notranslate"><span class="pre">relative</span></code> sigma taken at the behaviour’s <code class="docutils literal notranslate"><span class="pre">start</span></code>), and
+noise sigma (a <code class="docutils literal notranslate"><span class="pre">relative</span></code> sigma taken at the start value), and
 on a live or stand-in lane within this floor; the build warns once per
 such lane with the count. The default is a float-noise bound, right for
 a readback that a controller echoes back exactly.</p></td>
@@ -2584,7 +2584,7 @@ rendered for the lane; exclusive with <code class="docutils literal notranslate"
 <p>Whether a deployment can execute plans at all is not set here: it follows from
 the control system the deployment runs. See <a class="reference internal" href="../../how-to/bluesky/queue.html"><span class="doc">Plans and the Queue</span></a> for
 what the stack looks like when it is up.</p>
-<p><strong>The machine a plan lane runs on.</strong> The build writes it as
+<p><strong>The control target a plan lane runs on.</strong> The build writes it as
 <code class="docutils literal notranslate"><span class="pre">services.bluesky.target</span></code> from the lane’s wiring: <code class="docutils literal notranslate"><span class="pre">va</span></code> beside a deployed
 virtual accelerator, <code class="docutils literal notranslate"><span class="pre">standin</span></code> on a stand-in deployment. Two shapes are
 wired outside the build:</p>
@@ -2934,7 +2934,7 @@ and under <code class="docutils literal notranslate"><span class="pre">auth.meth
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#graph-mode-channel-finding">Graph-mode channel finding</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-virtual-accelerator-block">The <code class="docutils literal notranslate"><span class="pre">virtual_accelerator</span></code> block</a><ul class="visible nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#where-the-simulator-runs">Where the simulator runs</a></li>
-<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#the-live-stand-in">The live stand-in</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#the-stand-in">The stand-in</a></li>
 </ul>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-va-archiver-block">The <code class="docutils literal notranslate"><span class="pre">va_archiver</span></code> block</a><ul class="visible nav section-nav flex-column">

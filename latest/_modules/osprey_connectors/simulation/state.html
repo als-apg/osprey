@@ -438,24 +438,25 @@
 <span class="sd">disagree on which scenarios run or on which sets compose; ``sim apply`` writes</span>
 <span class="sd">it here too, with :func:`write_active_state`.</span>
 
-<span class="sd">Scenarios compose only when they write disjoint targets: two scenarios writing</span>
-<span class="sd">one target would apply in an order-dependent way, so such a set is refused as</span>
-<span class="sd">an :class:`Overlap` naming the target. An error is one field of one target of</span>
+<span class="sd">Two scenarios conflict when both write one target: they would apply in an</span>
+<span class="sd">order-dependent way, so such a set is refused with a :class:`Conflict` naming</span>
+<span class="sd">the target. An error is one field of one target of</span>
 <span class="sd">its model, and that quantity is what two scenarios may not both write: a</span>
 <span class="sd">polarity and an offset on one reading compose, and the engine applies both. The</span>
 <span class="sd">engine applies an error to its model alone, so two models that each hold an</span>
-<span class="sd">element of one name are written apart and never overlap on it. An override</span>
+<span class="sd">element of one name are written apart and never conflict on it. An override</span>
 <span class="sd">writes the value of an address and an error what the supply or the readout</span>
 <span class="sd">does with it, so the two compose on one channel. A ``noise`` or a ``couple``</span>
 <span class="sd">sets the motion of a reading, which the readout error then acts on, so these</span>
 <span class="sd">compose with an error on it too. A channel fault holds its channel whole, and</span>
 <span class="sd">meets every error on it. A scenario&#39;s ``still`` meets only the</span>
-<span class="sd">motion other scenarios set: it overlaps the ``noise`` or ``couple`` of the</span>
-<span class="sd">readings it stills, never another target and never another ``still``. An</span>
-<span class="sd">``archiver`` entry writes no target: events several scenarios script on one</span>
+<span class="sd">motion other scenarios set: it conflicts with the ``noise`` or ``couple`` of the</span>
+<span class="sd">readings it stills, never another target and never another ``still``. A</span>
+<span class="sd">driver is read by name across the set, so two scenarios that each define one</span>
+<span class="sd">name conflict. An ``archiver`` entry writes no target: events several scenarios script on one</span>
 <span class="sd">channel compose in set order in the archive, so they never refuse a set. A</span>
-<span class="sd">process that serves without a scenario because of an overlap logs one</span>
-<span class="sd">:func:`overlap_record`, and readers print it with :func:`format_overlap_record`.</span>
+<span class="sd">process that serves without a scenario because of a conflict logs one</span>
+<span class="sd">:func:`conflict_record`, and readers print it with :func:`format_conflict_record`.</span>
 
 <span class="sd">The module imports neither numpy nor lume.</span>
 <span class="sd">&quot;&quot;&quot;</span>
@@ -482,12 +483,12 @@
 <span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span>
     <span class="s2">&quot;ACTIVE_SCENARIOS_FILENAME&quot;</span><span class="p">,</span>
     <span class="s2">&quot;DEFAULT_SCENARIO&quot;</span><span class="p">,</span>
-    <span class="s2">&quot;OVERLAP_EVENT&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;CONFLICT_EVENT&quot;</span><span class="p">,</span>
     <span class="s2">&quot;STILL_SCENARIO&quot;</span><span class="p">,</span>
-    <span class="s2">&quot;Overlap&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;Conflict&quot;</span><span class="p">,</span>
     <span class="s2">&quot;composed_set&quot;</span><span class="p">,</span>
-    <span class="s2">&quot;format_overlap_record&quot;</span><span class="p">,</span>
-    <span class="s2">&quot;overlap_record&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;format_conflict_record&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;conflict_record&quot;</span><span class="p">,</span>
     <span class="s2">&quot;parse_active_state&quot;</span><span class="p">,</span>
     <span class="s2">&quot;read_active_state&quot;</span><span class="p">,</span>
     <span class="s2">&quot;resolve_active_scenarios&quot;</span><span class="p">,</span>
@@ -500,14 +501,19 @@
 <span class="c1">#: Name of the plain-text file holding the active scenario set.</span>
 <span class="n">ACTIVE_SCENARIOS_FILENAME</span> <span class="o">=</span> <span class="s2">&quot;active_scenarios&quot;</span>
 
-<span class="c1">#: The baseline scenario, active in every set.</span>
+<span class="c1">#: The base scenario, active in every set.</span>
 <span class="n">DEFAULT_SCENARIO</span> <span class="o">=</span> <span class="s2">&quot;nominal&quot;</span>
 
 <span class="c1">#: The scenario every view lists, which stills every reading.</span>
 <span class="n">STILL_SCENARIO</span> <span class="o">=</span> <span class="s2">&quot;still&quot;</span>
 
-<span class="c1">#: The ``event`` an overlap record carries in a simulator log.</span>
-<span class="n">OVERLAP_EVENT</span> <span class="o">=</span> <span class="s2">&quot;scenario-overlap&quot;</span>
+<span class="c1">#: The ``event`` a conflict record carries in a simulator log.</span>
+<span class="n">CONFLICT_EVENT</span> <span class="o">=</span> <span class="s2">&quot;scenario-conflict&quot;</span>
+
+<span class="c1">#: The key of the state file&#39;s line that records when the set was applied, and</span>
+<span class="c1">#: the key an older OSPREY wrote it under, which is refused.</span>
+<span class="n">_APPLY_TIME_KEY</span> <span class="o">=</span> <span class="s2">&quot;applied_at&quot;</span>
+<span class="n">_RETIRED_APPLY_TIME_KEY</span> <span class="o">=</span> <span class="s2">&quot;anchor&quot;</span>
 
 <span class="n">logger</span> <span class="o">=</span> <span class="n">get_logger</span><span class="p">(</span><span class="s2">&quot;simulation_state&quot;</span><span class="p">)</span>
 
@@ -526,7 +532,11 @@
 <span class="c1">#: channel of that name meets it. No address holds the character.</span>
 <span class="n">_WHOLE_MARK</span> <span class="o">=</span> <span class="s2">&quot;</span><span class="se">\x02</span><span class="s2">&quot;</span>
 
-<span class="c1">#: Joins an error&#39;s target and its field in the name an :class:`Overlap` gives.</span>
+<span class="c1">#: Marks a driver, a name of its scenario set and of no channel. No address</span>
+<span class="c1">#: holds the character.</span>
+<span class="n">_DRIVER_MARK</span> <span class="o">=</span> <span class="s2">&quot;</span><span class="se">\x03</span><span class="s2">&quot;</span>
+
+<span class="c1">#: Joins an error&#39;s target and its field in the name an :class:`Conflict` gives.</span>
 <span class="n">_FIELD_SEPARATOR</span> <span class="o">=</span> <span class="s2">&quot;/&quot;</span>
 
 
@@ -539,59 +549,73 @@
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;The mark, model, name and field of a target.</span>
 
 <span class="sd">    An address has no mark, model or field; an address held whole has</span>
-<span class="sd">    :data:`_WHOLE_MARK` alone; an error has :data:`_MODEL_MARK` and all three.</span>
+<span class="sd">    :data:`_WHOLE_MARK` alone and a driver :data:`_DRIVER_MARK`; an error has :data:`_MODEL_MARK` and all three.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
-    <span class="k">if</span> <span class="n">target</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="n">_WHOLE_MARK</span><span class="p">):</span>
-        <span class="k">return</span> <span class="n">_WHOLE_MARK</span><span class="p">,</span> <span class="s2">&quot;&quot;</span><span class="p">,</span> <span class="n">target</span><span class="p">[</span><span class="mi">1</span><span class="p">:],</span> <span class="s2">&quot;&quot;</span>
+    <span class="k">if</span> <span class="n">target</span><span class="o">.</span><span class="n">startswith</span><span class="p">((</span><span class="n">_WHOLE_MARK</span><span class="p">,</span> <span class="n">_DRIVER_MARK</span><span class="p">)):</span>
+        <span class="k">return</span> <span class="n">target</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="s2">&quot;&quot;</span><span class="p">,</span> <span class="n">target</span><span class="p">[</span><span class="mi">1</span><span class="p">:],</span> <span class="s2">&quot;&quot;</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="n">target</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="n">_MODEL_MARK</span><span class="p">):</span>
         <span class="k">return</span> <span class="s2">&quot;&quot;</span><span class="p">,</span> <span class="s2">&quot;&quot;</span><span class="p">,</span> <span class="n">target</span><span class="p">,</span> <span class="s2">&quot;&quot;</span>
     <span class="n">model</span><span class="p">,</span> <span class="n">variable</span><span class="p">,</span> <span class="n">field</span> <span class="o">=</span> <span class="p">(</span><span class="n">target</span><span class="p">[</span><span class="mi">1</span><span class="p">:]</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="n">_MODEL_MARK</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span> <span class="o">+</span> <span class="p">[</span><span class="s2">&quot;&quot;</span><span class="p">,</span> <span class="s2">&quot;&quot;</span><span class="p">])[:</span><span class="mi">3</span><span class="p">]</span>
     <span class="k">return</span> <span class="n">_MODEL_MARK</span><span class="p">,</span> <span class="n">model</span><span class="p">,</span> <span class="n">variable</span><span class="p">,</span> <span class="n">field</span>
 
 
+<span class="k">def</span><span class="w"> </span><span class="nf">_retired_apply_time</span><span class="p">(</span><span class="n">value</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;The refusal of a state file that states its apply time as ``anchor=``.&quot;&quot;&quot;</span>
+    <span class="k">return</span> <span class="p">(</span>
+        <span class="sa">f</span><span class="s2">&quot;the active-scenario file states `</span><span class="si">{</span><span class="n">_RETIRED_APPLY_TIME_KEY</span><span class="si">}</span><span class="s2">=</span><span class="si">{</span><span class="n">value</span><span class="si">}</span><span class="s2">`, which is now &quot;</span>
+        <span class="sa">f</span><span class="s2">&quot;`</span><span class="si">{</span><span class="n">_APPLY_TIME_KEY</span><span class="si">}</span><span class="s2">=`; write `</span><span class="si">{</span><span class="n">_APPLY_TIME_KEY</span><span class="si">}</span><span class="s2">=</span><span class="si">{</span><span class="n">value</span><span class="si">}</span><span class="s2">` in its place&quot;</span>
+    <span class="p">)</span>
+
+
 <div class="viewcode-block" id="parse_active_state">
 <a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.state.parse_active_state">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">parse_active_state</span><span class="p">(</span><span class="n">text</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;The scenario names and the anchor an ``active_scenarios`` file records.</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;The scenario names and the apply time an ``active_scenarios`` file records.</span>
 
 <span class="sd">    Blank lines and ``#`` comments are skipped. A ``key=value`` line is</span>
-<span class="sd">    metadata, of which only ``anchor=&lt;ISO 8601&gt;`` is read; every other line is</span>
-<span class="sd">    a scenario name, kept in file order. A naive anchor is read in the</span>
+<span class="sd">    metadata, of which only ``applied_at=&lt;ISO 8601&gt;`` is read; every other line</span>
+<span class="sd">    is a scenario name, kept in file order. A naive apply time is read in the</span>
 <span class="sd">    facility timezone; a malformed one is logged and ignored.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        text: The file&#39;s contents.</span>
 
 <span class="sd">    Returns:</span>
-<span class="sd">        The names, and the anchor as epoch seconds or ``None`` when the file</span>
-<span class="sd">        records none.</span>
+<span class="sd">        The names, and the apply time as epoch seconds or ``None`` when the</span>
+<span class="sd">        file records none.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        ValueError: The file states the apply time under its retired key,</span>
+<span class="sd">            ``anchor``; the message names the new line.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="n">names</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
-    <span class="n">anchor_epoch</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">applied_epoch</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
     <span class="k">for</span> <span class="n">line</span> <span class="ow">in</span> <span class="n">text</span><span class="o">.</span><span class="n">splitlines</span><span class="p">():</span>
         <span class="n">stripped</span> <span class="o">=</span> <span class="n">line</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">stripped</span> <span class="ow">or</span> <span class="n">stripped</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">&quot;#&quot;</span><span class="p">):</span>
             <span class="k">continue</span>
         <span class="k">if</span> <span class="s2">&quot;=&quot;</span> <span class="ow">in</span> <span class="n">stripped</span><span class="p">:</span>
-            <span class="n">key</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">value</span> <span class="o">=</span> <span class="n">stripped</span><span class="o">.</span><span class="n">partition</span><span class="p">(</span><span class="s2">&quot;=&quot;</span><span class="p">)</span>
-            <span class="k">if</span> <span class="n">key</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span> <span class="o">==</span> <span class="s2">&quot;anchor&quot;</span><span class="p">:</span>
+            <span class="n">key</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">value</span> <span class="o">=</span> <span class="p">(</span><span class="n">part</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span> <span class="k">for</span> <span class="n">part</span> <span class="ow">in</span> <span class="n">stripped</span><span class="o">.</span><span class="n">partition</span><span class="p">(</span><span class="s2">&quot;=&quot;</span><span class="p">))</span>
+            <span class="k">if</span> <span class="n">key</span> <span class="o">==</span> <span class="n">_RETIRED_APPLY_TIME_KEY</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="n">_retired_apply_time</span><span class="p">(</span><span class="n">value</span><span class="p">))</span>
+            <span class="k">if</span> <span class="n">key</span> <span class="o">==</span> <span class="n">_APPLY_TIME_KEY</span><span class="p">:</span>
                 <span class="k">try</span><span class="p">:</span>
-                    <span class="n">parsed</span> <span class="o">=</span> <span class="n">datetime</span><span class="o">.</span><span class="n">fromisoformat</span><span class="p">(</span><span class="n">value</span><span class="o">.</span><span class="n">strip</span><span class="p">())</span>
+                    <span class="n">parsed</span> <span class="o">=</span> <span class="n">datetime</span><span class="o">.</span><span class="n">fromisoformat</span><span class="p">(</span><span class="n">value</span><span class="p">)</span>
                     <span class="k">if</span> <span class="n">parsed</span><span class="o">.</span><span class="n">tzinfo</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
                         <span class="n">parsed</span> <span class="o">=</span> <span class="n">parsed</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="n">tzinfo</span><span class="o">=</span><span class="n">get_facility_timezone</span><span class="p">())</span>
-                    <span class="n">anchor_epoch</span> <span class="o">=</span> <span class="n">parsed</span><span class="o">.</span><span class="n">timestamp</span><span class="p">()</span>
+                    <span class="n">applied_epoch</span> <span class="o">=</span> <span class="n">parsed</span><span class="o">.</span><span class="n">timestamp</span><span class="p">()</span>
                 <span class="k">except</span> <span class="ne">ValueError</span><span class="p">:</span>
-                    <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Ignoring malformed anchor in state file: </span><span class="si">{</span><span class="n">stripped</span><span class="si">!r}</span><span class="s2">&quot;</span><span class="p">)</span>
+                    <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Ignoring malformed apply time in state file: </span><span class="si">{</span><span class="n">stripped</span><span class="si">!r}</span><span class="s2">&quot;</span><span class="p">)</span>
             <span class="k">continue</span>
         <span class="n">names</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">stripped</span><span class="p">)</span>
-    <span class="k">return</span> <span class="n">names</span><span class="p">,</span> <span class="n">anchor_epoch</span></div>
+    <span class="k">return</span> <span class="n">names</span><span class="p">,</span> <span class="n">applied_epoch</span></div>
 
 
 
 <div class="viewcode-block" id="read_active_state">
 <a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.state.read_active_state">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">read_active_state</span><span class="p">(</span><span class="n">state_dir</span><span class="p">:</span> <span class="n">Path</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;The scenario names and the anchor the ``active_scenarios`` file in *state_dir* records.</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;The scenario names and the apply time the ``active_scenarios`` file in *state_dir* records.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        state_dir: The directory holding the file.</span>
@@ -599,11 +623,17 @@
 <span class="sd">    Returns:</span>
 <span class="sd">        What :func:`parse_active_state` reads from the file, or ``([], None)``</span>
 <span class="sd">        when the file is absent.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        ValueError: The file states a retired key; the message names the file.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="n">path</span> <span class="o">=</span> <span class="n">state_dir</span> <span class="o">/</span> <span class="n">ACTIVE_SCENARIOS_FILENAME</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="n">path</span><span class="o">.</span><span class="n">is_file</span><span class="p">():</span>
         <span class="k">return</span> <span class="p">[],</span> <span class="kc">None</span>
-    <span class="k">return</span> <span class="n">parse_active_state</span><span class="p">(</span><span class="n">path</span><span class="o">.</span><span class="n">read_text</span><span class="p">(</span><span class="n">encoding</span><span class="o">=</span><span class="s2">&quot;utf-8&quot;</span><span class="p">))</span></div>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">parse_active_state</span><span class="p">(</span><span class="n">path</span><span class="o">.</span><span class="n">read_text</span><span class="p">(</span><span class="n">encoding</span><span class="o">=</span><span class="s2">&quot;utf-8&quot;</span><span class="p">))</span>
+    <span class="k">except</span> <span class="ne">ValueError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">path</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">exc</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="kc">None</span></div>
 
 
 
@@ -614,11 +644,11 @@
     <span class="n">scenarios_view</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Collection</span><span class="p">[</span><span class="nb">str</span><span class="p">]],</span>
     <span class="n">names</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span>
     <span class="o">*</span><span class="p">,</span>
-    <span class="n">anchor</span><span class="p">:</span> <span class="n">datetime</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">applied_at</span><span class="p">:</span> <span class="n">datetime</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;Activate a scenario set by writing the ``active_scenarios`` file.</span>
 
-<span class="sd">    The file holds an ``anchor=&lt;ISO 8601&gt;`` line when ``anchor`` is given, then</span>
+<span class="sd">    The file holds an ``applied_at=&lt;ISO 8601&gt;`` line when ``applied_at`` is given, then</span>
 <span class="sd">    the set&#39;s scenarios other than ``nominal``, or ``nominal`` alone. It is</span>
 <span class="sd">    replaced whole through ``safety_file.atomic_replace``, so a reader polling</span>
 <span class="sd">    it never reads a half-written set.</span>
@@ -627,7 +657,7 @@
 <span class="sd">        path: The state file.</span>
 <span class="sd">        scenarios_view: Each scenario&#39;s name mapped to the targets it writes.</span>
 <span class="sd">        names: The requested scenario names; ``nominal`` is always active.</span>
-<span class="sd">        anchor: The instant the set is applied at.</span>
+<span class="sd">        applied_at: The instant the set is applied at.</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">        The resolved set, ``nominal`` first.</span>
@@ -638,13 +668,13 @@
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="n">resolved</span> <span class="o">=</span> <span class="n">resolve_active_scenarios</span><span class="p">(</span><span class="n">names</span><span class="p">)</span>
     <span class="k">try</span><span class="p">:</span>
-        <span class="n">overlaps</span> <span class="o">=</span> <span class="n">validate_composition</span><span class="p">(</span><span class="n">scenarios_view</span><span class="p">,</span> <span class="n">resolved</span><span class="p">)</span>
+        <span class="n">conflicts</span> <span class="o">=</span> <span class="n">validate_composition</span><span class="p">(</span><span class="n">scenarios_view</span><span class="p">,</span> <span class="n">resolved</span><span class="p">)</span>
     <span class="k">except</span> <span class="ne">ValueError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Cannot activate scenarios: </span><span class="si">{</span><span class="n">exc</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="kc">None</span>
-    <span class="k">if</span> <span class="n">overlaps</span><span class="p">:</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;Cannot activate scenarios: &quot;</span> <span class="o">+</span> <span class="s2">&quot;; &quot;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="nb">map</span><span class="p">(</span><span class="nb">str</span><span class="p">,</span> <span class="n">overlaps</span><span class="p">)))</span>
+    <span class="k">if</span> <span class="n">conflicts</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;Cannot activate scenarios: &quot;</span> <span class="o">+</span> <span class="s2">&quot;; &quot;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="nb">map</span><span class="p">(</span><span class="nb">str</span><span class="p">,</span> <span class="n">conflicts</span><span class="p">)))</span>
 
-    <span class="n">body</span> <span class="o">=</span> <span class="p">[]</span> <span class="k">if</span> <span class="n">anchor</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="p">[</span><span class="sa">f</span><span class="s2">&quot;anchor=</span><span class="si">{</span><span class="n">anchor</span><span class="o">.</span><span class="n">isoformat</span><span class="p">()</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">]</span>
+    <span class="n">body</span> <span class="o">=</span> <span class="p">[]</span> <span class="k">if</span> <span class="n">applied_at</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="p">[</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">_APPLY_TIME_KEY</span><span class="si">}</span><span class="s2">=</span><span class="si">{</span><span class="n">applied_at</span><span class="o">.</span><span class="n">isoformat</span><span class="p">()</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">]</span>
     <span class="n">body</span><span class="o">.</span><span class="n">extend</span><span class="p">([</span><span class="n">name</span> <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">resolved</span> <span class="k">if</span> <span class="n">name</span> <span class="o">!=</span> <span class="n">DEFAULT_SCENARIO</span><span class="p">]</span> <span class="ow">or</span> <span class="p">[</span><span class="n">DEFAULT_SCENARIO</span><span class="p">])</span>
     <span class="n">path</span><span class="o">.</span><span class="n">parent</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">parents</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
     <span class="n">atomic_replace</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="p">(</span><span class="s2">&quot;</span><span class="se">\n</span><span class="s2">&quot;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">body</span><span class="p">)</span> <span class="o">+</span> <span class="s2">&quot;</span><span class="se">\n</span><span class="s2">&quot;</span><span class="p">)</span><span class="o">.</span><span class="n">encode</span><span class="p">(</span><span class="s2">&quot;utf-8&quot;</span><span class="p">),</span> <span class="n">mode</span><span class="o">=</span><span class="mo">0o644</span><span class="p">,</span> <span class="n">sync</span><span class="o">=</span><span class="s2">&quot;best_effort&quot;</span><span class="p">)</span>
@@ -681,15 +711,14 @@
 <span class="k">def</span><span class="w"> </span><span class="nf">resolve_active_scenarios</span><span class="p">(</span><span class="n">names</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;The active scenario set a request for ``names`` really means.</span>
 
-<span class="sd">    ``nominal`` is the machine&#39;s baseline, not a fault: it is always active, so</span>
+<span class="sd">    ``nominal`` is the base scenario: it is always active, so</span>
 <span class="sd">    it is prepended whether or not the caller named it. The rest keep the</span>
 <span class="sd">    caller&#39;s order and are deduplicated, because activating a scenario twice</span>
 <span class="sd">    would compose its physics twice.</span>
 
 <span class="sd">    One function for a rule two callers depend on — activation writes the state</span>
-<span class="sd">    file from it, and physics-fault rendering derives ``VA_*`` variables from</span>
-<span class="sd">    it — so the environment a project is built with and the scenarios its</span>
-<span class="sd">    engine runs cannot describe different machines.</span>
+<span class="sd">    file from it, and the composite runs the set it returns — so the two cannot</span>
+<span class="sd">    describe different simulated facilities.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="n">resolved</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">[</span><span class="n">DEFAULT_SCENARIO</span><span class="p">]</span>
     <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">names</span><span class="p">:</span>
@@ -699,10 +728,10 @@
 
 
 
-<div class="viewcode-block" id="Overlap">
-<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.state.Overlap">[docs]</a>
+<div class="viewcode-block" id="Conflict">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.state.Conflict">[docs]</a>
 <span class="nd">@dataclass</span><span class="p">(</span><span class="n">frozen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-<span class="k">class</span><span class="w"> </span><span class="nc">Overlap</span><span class="p">:</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Conflict</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;One target written by two scenarios of one set.</span>
 
 <span class="sd">    Attributes:</span>
@@ -722,13 +751,10 @@
     <span class="k">def</span><span class="w"> </span><span class="fm">__str__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">motion</span><span class="p">:</span>
             <span class="k">return</span> <span class="p">(</span>
-                <span class="sa">f</span><span class="s2">&quot;Scenarios </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">first</span><span class="si">!r}</span><span class="s2"> and </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">second</span><span class="si">!r}</span><span class="s2"> both set the motion of &quot;</span>
-                <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">target</span><span class="si">!r}</span><span class="s2">; active scenarios must not&quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;Scenarios </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">first</span><span class="si">!r}</span><span class="s2"> and </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">second</span><span class="si">!r}</span><span class="s2"> conflict: both set the motion of &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">target</span><span class="si">!r}</span><span class="s2">&quot;</span>
             <span class="p">)</span>
-        <span class="k">return</span> <span class="p">(</span>
-            <span class="sa">f</span><span class="s2">&quot;Channel </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">target</span><span class="si">!r}</span><span class="s2"> is touched by both </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">first</span><span class="si">!r}</span><span class="s2"> and </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">second</span><span class="si">!r}</span><span class="s2">; &quot;</span>
-            <span class="sa">f</span><span class="s2">&quot;active scenarios must touch disjoint channel sets&quot;</span>
-        <span class="p">)</span></div>
+        <span class="k">return</span> <span class="sa">f</span><span class="s2">&quot;Scenarios </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">first</span><span class="si">!r}</span><span class="s2"> and </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">second</span><span class="si">!r}</span><span class="s2"> conflict: both change </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">target</span><span class="si">!r}</span><span class="s2">&quot;</span></div>
 
 
 
@@ -743,15 +769,15 @@
 <span class="sd">    Returns:</span>
 <span class="sd">        The keys of its ``overrides``, every field of every error target of</span>
 <span class="sd">        its ``errors`` each bound to its model, the keys of its</span>
-<span class="sd">        ``channel_faults`` and ``inactive_channel_faults`` (an inactive fault</span>
-<span class="sd">        still meets another scenario&#39;s target), each also as an address held</span>
-<span class="sd">        whole, and the keys of ``couple`` and ``noise``; a block the scenario</span>
-<span class="sd">        does not state contributes nothing.</span>
+<span class="sd">        ``channel_faults``, each also as an address held whole, and the keys</span>
+<span class="sd">        of ``couple`` and ``noise``; a block the scenario does not state</span>
+<span class="sd">        contributes nothing.</span>
 <span class="sd">        ``archiver`` entries are not targets: the archive merges the events</span>
 <span class="sd">        of every active scenario on a channel in set order.</span>
 <span class="sd">        The ``couple`` and ``noise`` keys and the ``still`` readings are also</span>
 <span class="sd">        targets of the motion namespace, which :func:`validate_composition`</span>
-<span class="sd">        reads apart.</span>
+<span class="sd">        reads apart. Each name in ``drivers`` is a target of its own namespace,</span>
+<span class="sd">        since the drivers of a set are read by name.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="n">targets</span><span class="p">:</span> <span class="nb">set</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="nb">set</span><span class="p">(</span><span class="n">scenario</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;overrides&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{})</span>
     <span class="k">for</span> <span class="n">model</span><span class="p">,</span> <span class="n">errors</span> <span class="ow">in</span> <span class="p">(</span><span class="n">scenario</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;errors&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{})</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
@@ -760,10 +786,10 @@
     <span class="n">moved</span> <span class="o">=</span> <span class="p">{</span><span class="nb">str</span><span class="p">(</span><span class="n">address</span><span class="p">)</span> <span class="k">for</span> <span class="n">address</span> <span class="ow">in</span> <span class="n">scenario</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;couple&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{}}</span>
     <span class="n">moved</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">address</span><span class="p">)</span> <span class="k">for</span> <span class="n">address</span> <span class="ow">in</span> <span class="n">scenario</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;noise&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{})</span>
     <span class="n">held</span> <span class="o">=</span> <span class="p">{</span><span class="nb">str</span><span class="p">(</span><span class="n">address</span><span class="p">)</span> <span class="k">for</span> <span class="n">address</span> <span class="ow">in</span> <span class="n">scenario</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;channel_faults&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{}}</span>
-    <span class="n">held</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">address</span><span class="p">)</span> <span class="k">for</span> <span class="n">address</span> <span class="ow">in</span> <span class="n">scenario</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;inactive_channel_faults&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{})</span>
     <span class="n">targets</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">moved</span> <span class="o">|</span> <span class="n">held</span><span class="p">)</span>
     <span class="n">targets</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">_WHOLE_MARK</span> <span class="o">+</span> <span class="n">address</span> <span class="k">for</span> <span class="n">address</span> <span class="ow">in</span> <span class="n">held</span><span class="p">)</span>
     <span class="n">targets</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">_SETS_MOTION</span> <span class="o">+</span> <span class="n">address</span> <span class="k">for</span> <span class="n">address</span> <span class="ow">in</span> <span class="n">moved</span><span class="p">)</span>
+    <span class="n">targets</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">_DRIVER_MARK</span> <span class="o">+</span> <span class="nb">str</span><span class="p">(</span><span class="n">driver</span><span class="p">)</span> <span class="k">for</span> <span class="n">driver</span> <span class="ow">in</span> <span class="n">scenario</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;drivers&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{})</span>
     <span class="n">targets</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">_STILLS</span> <span class="o">+</span> <span class="nb">str</span><span class="p">(</span><span class="n">address</span><span class="p">)</span> <span class="k">for</span> <span class="n">address</span> <span class="ow">in</span> <span class="n">scenario</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;still&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">())</span>
     <span class="k">return</span> <span class="n">targets</span></div>
 
@@ -773,8 +799,8 @@
 <a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.state.validate_composition">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">validate_composition</span><span class="p">(</span>
     <span class="n">scenarios_view</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Collection</span><span class="p">[</span><span class="nb">str</span><span class="p">]],</span> <span class="n">names</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">Overlap</span><span class="p">]:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Return the overlaps of a scenario set; an empty list means it composes.</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">Conflict</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Return the conflicts of a scenario set; an empty list means it composes.</span>
 
 <span class="sd">    ``nominal`` writes nothing, so it is skipped when the view does not list</span>
 <span class="sd">    it.</span>
@@ -792,13 +818,14 @@
 <span class="sd">    does with it. A ``noise`` or a ``couple`` and an error on one reading</span>
 <span class="sd">    compose as well: the motion is added to the reading, and the readout error</span>
 <span class="sd">    acts on the moved reading. A channel fault holds its channel whole, so it</span>
-<span class="sd">    meets every error on a channel of that name.</span>
+<span class="sd">    meets every error on a channel of that name. A driver meets a driver of</span>
+<span class="sd">    its name in another scenario.</span>
 
 <span class="sd">    Returns:</span>
-<span class="sd">        One :class:`Overlap` per target a later scenario writes again, sorted</span>
+<span class="sd">        One :class:`Conflict` per target a later scenario writes again, sorted</span>
 <span class="sd">        by target within each scenario, then one per reading and scenario pair</span>
 <span class="sd">        where one scenario stills the reading and the other sets its motion.</span>
-<span class="sd">        Two scenarios stating one error field overlap on ``&lt;target&gt;/&lt;field&gt;``.</span>
+<span class="sd">        Two scenarios stating one error field conflict on ``&lt;target&gt;/&lt;field&gt;``.</span>
 
 <span class="sd">    Raises:</span>
 <span class="sd">        ValueError: If a name is not in ``scenarios_view``.</span>
@@ -806,13 +833,13 @@
     <span class="n">unknown</span> <span class="o">=</span> <span class="p">[</span><span class="n">n</span> <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="n">names</span> <span class="k">if</span> <span class="n">n</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">scenarios_view</span> <span class="ow">and</span> <span class="n">n</span> <span class="o">!=</span> <span class="n">DEFAULT_SCENARIO</span><span class="p">]</span>
     <span class="k">if</span> <span class="n">unknown</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Unknown scenarios </span><span class="si">{</span><span class="n">unknown</span><span class="si">!r}</span><span class="s2">. Available: </span><span class="si">{</span><span class="nb">sorted</span><span class="p">(</span><span class="n">scenarios_view</span><span class="p">)</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
-    <span class="n">overlaps</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">Overlap</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="n">conflicts</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">Conflict</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
     <span class="c1"># The first scenario to claim each target, and for each variable name the</span>
     <span class="c1"># first to state an error on it in any model: what an address held whole meets.</span>
     <span class="n">owner</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
     <span class="n">error_writer</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
     <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">names</span><span class="p">:</span>
-        <span class="n">found</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Overlap</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="n">found</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Conflict</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
         <span class="n">claimed</span> <span class="o">=</span> <span class="p">[</span><span class="n">t</span> <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">scenarios_view</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="p">())</span> <span class="k">if</span> <span class="ow">not</span> <span class="n">t</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="n">_MOTION_MARK</span><span class="p">)]</span>
         <span class="k">for</span> <span class="n">target</span> <span class="ow">in</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">claimed</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">_split_target</span><span class="p">):</span>
             <span class="n">mark</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">plain</span><span class="p">,</span> <span class="n">field</span> <span class="o">=</span> <span class="n">_split_target</span><span class="p">(</span><span class="n">target</span><span class="p">)</span>
@@ -826,22 +853,24 @@
             <span class="k">if</span> <span class="n">same</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">same</span> <span class="o">!=</span> <span class="n">name</span><span class="p">:</span>
                 <span class="k">if</span> <span class="n">mark</span> <span class="o">!=</span> <span class="n">_WHOLE_MARK</span><span class="p">:</span>  <span class="c1"># the address itself already names this pair</span>
                     <span class="n">shown</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">plain</span><span class="si">}{</span><span class="n">_FIELD_SEPARATOR</span><span class="si">}{</span><span class="n">field</span><span class="si">}</span><span class="s2">&quot;</span> <span class="k">if</span> <span class="n">field</span> <span class="k">else</span> <span class="n">plain</span>
-                    <span class="n">found</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="n">shown</span><span class="p">,</span> <span class="n">Overlap</span><span class="p">(</span><span class="n">shown</span><span class="p">,</span> <span class="n">same</span><span class="p">,</span> <span class="n">name</span><span class="p">))</span>
+                    <span class="k">if</span> <span class="n">mark</span> <span class="o">==</span> <span class="n">_DRIVER_MARK</span><span class="p">:</span>
+                        <span class="n">shown</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">&quot;driver </span><span class="si">{</span><span class="n">plain</span><span class="si">}</span><span class="s2">&quot;</span>
+                    <span class="n">found</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="n">shown</span><span class="p">,</span> <span class="n">Conflict</span><span class="p">(</span><span class="n">shown</span><span class="p">,</span> <span class="n">same</span><span class="p">,</span> <span class="n">name</span><span class="p">))</span>
             <span class="k">elif</span> <span class="n">across</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">across</span> <span class="o">!=</span> <span class="n">name</span><span class="p">:</span>
-                <span class="n">found</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="n">plain</span><span class="p">,</span> <span class="n">Overlap</span><span class="p">(</span><span class="n">plain</span><span class="p">,</span> <span class="n">across</span><span class="p">,</span> <span class="n">name</span><span class="p">))</span>
+                <span class="n">found</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="n">plain</span><span class="p">,</span> <span class="n">Conflict</span><span class="p">(</span><span class="n">plain</span><span class="p">,</span> <span class="n">across</span><span class="p">,</span> <span class="n">name</span><span class="p">))</span>
             <span class="k">else</span><span class="p">:</span>
                 <span class="n">owner</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">name</span><span class="p">)</span>
                 <span class="k">if</span> <span class="n">mark</span> <span class="o">==</span> <span class="n">_MODEL_MARK</span><span class="p">:</span>
                     <span class="n">error_writer</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="n">plain</span><span class="p">,</span> <span class="n">name</span><span class="p">)</span>
-        <span class="n">overlaps</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="n">found</span><span class="p">[</span><span class="n">shown</span><span class="p">]</span> <span class="k">for</span> <span class="n">shown</span> <span class="ow">in</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">found</span><span class="p">))</span>
-    <span class="k">return</span> <span class="n">overlaps</span> <span class="o">+</span> <span class="n">_motion_overlaps</span><span class="p">(</span><span class="n">scenarios_view</span><span class="p">,</span> <span class="n">names</span><span class="p">)</span></div>
+        <span class="n">conflicts</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="n">found</span><span class="p">[</span><span class="n">shown</span><span class="p">]</span> <span class="k">for</span> <span class="n">shown</span> <span class="ow">in</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">found</span><span class="p">))</span>
+    <span class="k">return</span> <span class="n">conflicts</span> <span class="o">+</span> <span class="n">_motion_conflicts</span><span class="p">(</span><span class="n">scenarios_view</span><span class="p">,</span> <span class="n">names</span><span class="p">)</span></div>
 
 
 
-<span class="k">def</span><span class="w"> </span><span class="nf">_motion_overlaps</span><span class="p">(</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_motion_conflicts</span><span class="p">(</span>
     <span class="n">scenarios_view</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Collection</span><span class="p">[</span><span class="nb">str</span><span class="p">]],</span> <span class="n">names</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">Overlap</span><span class="p">]:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;One motion :class:`Overlap` per reading one scenario stills and another moves.&quot;&quot;&quot;</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">Conflict</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;One motion :class:`Conflict` per reading one scenario stills and another moves.&quot;&quot;&quot;</span>
     <span class="n">movers</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">set</span><span class="p">[</span><span class="nb">str</span><span class="p">]]]</span> <span class="o">=</span> <span class="p">[]</span>
     <span class="n">stillers</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">set</span><span class="p">[</span><span class="nb">str</span><span class="p">]]]</span> <span class="o">=</span> <span class="p">[]</span>
     <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">names</span><span class="p">:</span>
@@ -852,7 +881,7 @@
         <span class="k">if</span> <span class="n">stilled</span> <span class="o">:=</span> <span class="p">{</span><span class="n">t</span><span class="o">.</span><span class="n">removeprefix</span><span class="p">(</span><span class="n">_STILLS</span><span class="p">)</span> <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">targets</span> <span class="k">if</span> <span class="n">t</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="n">_STILLS</span><span class="p">)}:</span>
             <span class="n">stillers</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">name</span><span class="p">,</span> <span class="n">stilled</span><span class="p">))</span>
     <span class="n">order</span> <span class="o">=</span> <span class="p">{</span><span class="n">name</span><span class="p">:</span> <span class="n">index</span> <span class="k">for</span> <span class="n">index</span><span class="p">,</span> <span class="n">name</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">names</span><span class="p">)}</span>
-    <span class="n">found</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span> <span class="n">Overlap</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
+    <span class="n">found</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span> <span class="n">Conflict</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
     <span class="k">for</span> <span class="n">mover</span><span class="p">,</span> <span class="n">addresses</span> <span class="ow">in</span> <span class="n">movers</span><span class="p">:</span>
         <span class="k">for</span> <span class="n">stiller</span><span class="p">,</span> <span class="n">readings</span> <span class="ow">in</span> <span class="n">stillers</span><span class="p">:</span>
             <span class="k">if</span> <span class="n">stiller</span> <span class="o">==</span> <span class="n">mover</span><span class="p">:</span>
@@ -861,7 +890,7 @@
             <span class="k">for</span> <span class="n">address</span> <span class="ow">in</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">addresses</span> <span class="o">&amp;</span> <span class="n">readings</span><span class="p">):</span>
                 <span class="n">found</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span>
                     <span class="p">(</span><span class="n">first</span><span class="p">,</span> <span class="n">second</span><span class="p">,</span> <span class="n">address</span><span class="p">),</span>
-                    <span class="n">Overlap</span><span class="p">(</span><span class="n">target</span><span class="o">=</span><span class="n">address</span><span class="p">,</span> <span class="n">first</span><span class="o">=</span><span class="n">first</span><span class="p">,</span> <span class="n">second</span><span class="o">=</span><span class="n">second</span><span class="p">,</span> <span class="n">motion</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span>
+                    <span class="n">Conflict</span><span class="p">(</span><span class="n">target</span><span class="o">=</span><span class="n">address</span><span class="p">,</span> <span class="n">first</span><span class="o">=</span><span class="n">first</span><span class="p">,</span> <span class="n">second</span><span class="o">=</span><span class="n">second</span><span class="p">,</span> <span class="n">motion</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span>
                 <span class="p">)</span>
     <span class="k">return</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">found</span><span class="o">.</span><span class="n">values</span><span class="p">(),</span> <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">o</span><span class="p">:</span> <span class="p">(</span><span class="n">order</span><span class="p">[</span><span class="n">o</span><span class="o">.</span><span class="n">second</span><span class="p">],</span> <span class="n">order</span><span class="p">[</span><span class="n">o</span><span class="o">.</span><span class="n">first</span><span class="p">],</span> <span class="n">o</span><span class="o">.</span><span class="n">target</span><span class="p">))</span>
 
@@ -870,7 +899,7 @@
 <a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.state.composed_set">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">composed_set</span><span class="p">(</span>
     <span class="n">scenarios_view</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Collection</span><span class="p">[</span><span class="nb">str</span><span class="p">]],</span> <span class="n">names</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="nb">list</span><span class="p">[</span><span class="n">Overlap</span><span class="p">]]:</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="nb">list</span><span class="p">[</span><span class="n">Conflict</span><span class="p">]]:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;The set a reader serves for ``names``: the set itself, or ``nominal`` alone.</span>
 
 <span class="sd">    A set whose scenarios write one target twice does not compose, and a</span>
@@ -882,46 +911,46 @@
 <span class="sd">        names: The resolved set, ``nominal`` first.</span>
 
 <span class="sd">    Returns:</span>
-<span class="sd">        The set to serve, and the overlaps that kept its scenarios out.</span>
+<span class="sd">        The set to serve, and the conflicts that kept its scenarios out.</span>
 
 <span class="sd">    Raises:</span>
 <span class="sd">        ValueError: If a name is not in ``scenarios_view``.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
-    <span class="n">overlaps</span> <span class="o">=</span> <span class="n">validate_composition</span><span class="p">(</span><span class="n">scenarios_view</span><span class="p">,</span> <span class="n">names</span><span class="p">)</span>
-    <span class="k">if</span> <span class="n">overlaps</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">resolve_active_scenarios</span><span class="p">([]),</span> <span class="n">overlaps</span>
+    <span class="n">conflicts</span> <span class="o">=</span> <span class="n">validate_composition</span><span class="p">(</span><span class="n">scenarios_view</span><span class="p">,</span> <span class="n">names</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">conflicts</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">resolve_active_scenarios</span><span class="p">([]),</span> <span class="n">conflicts</span>
     <span class="k">return</span> <span class="nb">list</span><span class="p">(</span><span class="n">names</span><span class="p">),</span> <span class="p">[]</span></div>
 
 
 
-<div class="viewcode-block" id="overlap_record">
-<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.state.overlap_record">[docs]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">overlap_record</span><span class="p">(</span><span class="n">overlap</span><span class="p">:</span> <span class="n">Overlap</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">instance</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">pid</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">int</span><span class="p">]:</span>
+<div class="viewcode-block" id="conflict_record">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.state.conflict_record">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">conflict_record</span><span class="p">(</span><span class="n">conflict</span><span class="p">:</span> <span class="n">Conflict</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">instance</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">pid</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">int</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;The log record a process writes when it serves without a scenario.</span>
 
 <span class="sd">    Args:</span>
-<span class="sd">        overlap: The overlap that kept the scenario out.</span>
+<span class="sd">        conflict: The conflict that kept the scenario out.</span>
 <span class="sd">        instance: The serving instance that logs it.</span>
 <span class="sd">        pid: The process id of that instance.</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">        The record, one JSON line in the simulator log.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
-    <span class="k">return</span> <span class="p">{</span><span class="s2">&quot;instance&quot;</span><span class="p">:</span> <span class="n">instance</span><span class="p">,</span> <span class="s2">&quot;pid&quot;</span><span class="p">:</span> <span class="n">pid</span><span class="p">,</span> <span class="s2">&quot;event&quot;</span><span class="p">:</span> <span class="n">OVERLAP_EVENT</span><span class="p">,</span> <span class="s2">&quot;target&quot;</span><span class="p">:</span> <span class="n">overlap</span><span class="o">.</span><span class="n">target</span><span class="p">}</span></div>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">&quot;instance&quot;</span><span class="p">:</span> <span class="n">instance</span><span class="p">,</span> <span class="s2">&quot;pid&quot;</span><span class="p">:</span> <span class="n">pid</span><span class="p">,</span> <span class="s2">&quot;event&quot;</span><span class="p">:</span> <span class="n">CONFLICT_EVENT</span><span class="p">,</span> <span class="s2">&quot;target&quot;</span><span class="p">:</span> <span class="n">conflict</span><span class="o">.</span><span class="n">target</span><span class="p">}</span></div>
 
 
 
-<div class="viewcode-block" id="format_overlap_record">
-<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.state.format_overlap_record">[docs]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">format_overlap_record</span><span class="p">(</span><span class="n">model</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">record</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;One printable line for an overlap record read back from a model&#39;s log.</span>
+<div class="viewcode-block" id="format_conflict_record">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.state.format_conflict_record">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">format_conflict_record</span><span class="p">(</span><span class="n">model</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">record</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;One printable line for a conflict record read back from a model&#39;s log.</span>
 
 <span class="sd">    The line names where it came from, so a reader never takes it for the</span>
 <span class="sd">    model&#39;s status.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        model: The model whose log holds the record.</span>
-<span class="sd">        record: The record as :func:`overlap_record` wrote it.</span>
+<span class="sd">        record: The record as :func:`conflict_record` wrote it.</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">        ``&lt;model&gt; (log, instance &lt;i&gt;, pid &lt;p&gt;): &lt;event&gt; on &lt;target&gt;``.</span>
