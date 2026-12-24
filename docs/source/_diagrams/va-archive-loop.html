@@ -1,7 +1,7 @@
 <div class="osprey-diagram">
 <svg viewBox="0 0 960 320" role="img" aria-labelledby="va-archive-title va-archive-desc">
   <title id="va-archive-title">The virtual accelerator's archive</title>
-  <desc id="va-archive-desc">The recorder samples the running virtual accelerator every ten seconds and writes what answered into a MongoDB collection; the project's archiver connector reads history back out of that same collection, so what the agent plots is what the deployment recorded. The first deploy seeds a base series thirty days back, and the seeded past joins the recorded present on the same timestamps.</desc>
+  <desc id="va-archive-desc">The recorder samples the running virtual accelerator every ten seconds and writes what answered into a MongoDB collection; the project's archiver connector reads history back out of that same collection, so what the agent plots is what the deployment recorded. The first deploy writes generated history thirty days back, and the recorded history joins it on the same timestamps.</desc>
   <defs>
     <marker id="va-archive-arr" viewBox="0 0 8 6" refX="7" refY="3" markerWidth="8" markerHeight="6" orient="auto-start-reverse">
       <polygon points="0,0 8,3 0,6" fill="context-stroke"/>
@@ -16,15 +16,15 @@
   <line class="e" x1="480" y1="82" x2="480" y2="110" marker-end="url(#va-archive-arr)"/>
   <line class="e e-dash" x1="480" y1="166" x2="480" y2="210"/>
 
-  <!-- seed -->
+  <!-- generated history -->
   <rect class="nb-in" x="400" y="30" width="160" height="52" rx="6"/>
   <text class="tn" x="480" y="52" text-anchor="middle">first deploy</text>
-  <text class="ts" x="480" y="68" text-anchor="middle">seeds 30 days back</text>
+  <text class="ts" x="480" y="68" text-anchor="middle">generated history, 30 days</text>
 
   <!-- the loop -->
   <rect class="nb" x="20" y="110" width="160" height="56" rx="6"/>
   <text class="tn" x="100" y="134" text-anchor="middle">virtual accelerator</text>
-  <text class="ts" x="100" y="151" text-anchor="middle">the simulated machine</text>
+  <text class="ts" x="100" y="151" text-anchor="middle">the simulated facility</text>
 
   <rect class="nb" x="210" y="110" width="160" height="56" rx="6"/>
   <text class="tn" x="290" y="134" text-anchor="middle">recorder</text>
@@ -48,12 +48,12 @@
   <!-- the timeline -->
   <rect class="zone" x="180" y="210" width="600" height="44" rx="4"/>
   <line class="divider e-dash" x1="560" y1="210" x2="560" y2="254"/>
-  <text class="te" x="196" y="228">SEEDED PAST</text>
+  <text class="te" x="196" y="228">GENERATED HISTORY</text>
   <text class="ts" x="196" y="245">30 days — the last 48 h every 10 s, the rest every 60</text>
-  <text class="te" x="576" y="228">RECORDED PRESENT</text>
+  <text class="te" x="576" y="228">RECORDED HISTORY</text>
   <text class="ts" x="576" y="245">every 10 s from deploy on</text>
 
-  <text class="ta" x="480" y="276" text-anchor="middle">the join is meant to be invisible — same timestamps, same baselines, noise rather than a step</text>
+  <text class="ta" x="480" y="276" text-anchor="middle">the join is meant to be invisible — same timestamps, same start values, noise rather than a step</text>
   <text class="ta ta-warn" x="480" y="300" text-anchor="middle">with the simulator served in process the recorder idles by design — history stays readable and the archive reports stale, which is a warning, not an error</text>
 </svg>
 </div>

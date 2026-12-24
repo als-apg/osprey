@@ -2,7 +2,7 @@
 
 The deployment is ``fixtures/six_logins`` (alice ``readwrite``, bob
 ``readonly``, carol ``admin``, three shared logins, password sign-in) with the
-packaged example facility and one more application, ``knob``: a panel, a tool
+packaged hello-world facility and one more application, ``knob``: a panel, a tool
 server and a skill. Its manifest is written here, so it always declares the
 current contract; its skill is ``fixtures/apps_per_person/knob``.
 
@@ -49,7 +49,7 @@ FIXTURES = Path(__file__).parent / "fixtures"
 DEPLOYMENT = FIXTURES / "six_logins"
 SIX_LOGINS_APP = FIXTURES / "controls_admin_like"
 KNOB_FIXTURE = FIXTURES / "apps_per_person" / "knob"
-FACILITY = Path(osprey.__file__).parent / "templates" / FACILITIES_DIRNAME / "example"
+FACILITY = Path(osprey.__file__).parent / "templates" / FACILITIES_DIRNAME / "hello_world"
 
 PROJECT = "six-logins"
 SIX_LOGINS_APP_NAME = "controls-admin-like"
@@ -116,9 +116,7 @@ def _assemble(parent: Path, line: dict[str, Any], *, extra_users: tuple[dict, ..
     (root / "apps" / APP / "app.yml").write_text(
         yaml.safe_dump(copy.deepcopy(KNOB), sort_keys=False), encoding="utf-8"
     )
-    # This deployment runs no logbook database, so the facility's logbook
-    # vocabulary, which would switch its consumers on, is left out.
-    shutil.copytree(FACILITY, root / FACILITY_DATA_DIRNAME, ignore=shutil.ignore_patterns("ariel"))
+    shutil.copytree(FACILITY, root / FACILITY_DATA_DIRNAME)
     profile_path = root / "profile.yml"
     document = yaml.safe_load(profile_path.read_text(encoding="utf-8"))
     document["apps"][APP] = copy.deepcopy(line)

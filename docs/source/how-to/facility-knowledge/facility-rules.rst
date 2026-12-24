@@ -59,7 +59,7 @@ Test IOC port isolation
 ``test-ioc-safety`` is a packaged skill; no profile selects it. The agent
 opens it before it starts, stops or configures a test IOC, wherever the
 deployment's connector speaks Channel Access: an EPICS machine, the served
-virtual accelerator, the live stand-in. Under any other connector the agent is
+virtual accelerator, the stand-in. Under any other connector the agent is
 not given it.
 
 The skill exists because EPICS Channel Access broadcasts on UDP by default. A
@@ -104,11 +104,9 @@ the copy in your repo:
   login unless its frontmatter says otherwise
   (:ref:`profile-instruction-text`).
 
-From a web terminal, the settings page shows each instruction text as the
-assistant reads it, and a login can request a change to a part of one in
-place; the assistant can also draft a change with its ``draft_setting_change``
-tool. The admin answers either under **Incoming change requests**, and an
-accepted change reaches the repository through a pull request
+From a web terminal, the settings page shows each rule as the assistant reads
+it and takes a request to change it, which reaches the repository through a
+pull request once the admin accepts it
 (:ref:`web-terminal-text-change-requests`).
 
 Answer provenance (verify-first)

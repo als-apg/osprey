@@ -110,9 +110,9 @@ def test_an_unlisted_directory_is_reported_and_left_unchecked(
 def test_a_violation_reads_as_the_build_prints_it(
     runner: CliRunner, lifecycle_repo: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    _write(lifecycle_repo / "apps" / "phoebus", "app.yml", _manifest("phoebus"))
+    _write(lifecycle_repo / "apps" / "bluesky", "app.yml", _manifest("bluesky"))
     _write(lifecycle_repo / "apps" / "ariel", "app.yml", _manifest("ariel"))
-    _list(lifecycle_repo, "phoebus", "ariel")
+    _list(lifecycle_repo, "bluesky", "ariel")
 
     result = _check(runner, lifecycle_repo)
     built = invoke_build(lifecycle_repo)
@@ -121,7 +121,7 @@ def test_a_violation_reads_as_the_build_prints_it(
     assert built.exit_code != 0
     lines = [line for line in result.output.splitlines() if line.endswith("]")]
     assert len(lines) == 2
-    for line, app_name in zip(lines, ("ariel", "phoebus"), strict=True):
+    for line, app_name in zip(lines, ("ariel", "bluesky"), strict=True):
         text, _, rule = line.rpartition(" [")
         assert f"apps/{app_name}/app.yml: name:" in text
         assert rule == "reserved_name]"

@@ -11,7 +11,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from osprey.simulation.no_effect import INACTIVE_NOT_SIMULATED, without_effect
+from osprey.simulation.no_effect import without_effect
+from osprey_connectors.simulation.view import INACTIVE_NOT_SIMULATED
 from tests.docs._rst_blocks import code_blocks
 
 _PAGE = (
@@ -23,7 +24,7 @@ _PAGE = (
     / "scenario-files.rst"
 )
 
-#: The scenario the page's examples describe: one error and two faults on LTB.
+#: The scenario the page's examples describe: one error on LTB.
 _LINE_GONE = {
     "errors": {
         "LTB": {
@@ -31,10 +32,6 @@ _LINE_GONE = {
             "stated": ["devices.LTB/Q1"],
             "inactive": INACTIVE_NOT_SIMULATED,
         }
-    },
-    "inactive_channel_faults": {
-        address: {"fault": "unreachable", "inactive": INACTIVE_NOT_SIMULATED, "model": "LTB"}
-        for address in ("LTB:Q1:SP", "LTB:Q2:SP")
     },
 }
 

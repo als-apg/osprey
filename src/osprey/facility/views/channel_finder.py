@@ -225,7 +225,7 @@ def _pipeline_mode(inputs: ViewInputs) -> str | None:
 def _mode_unsupported(detail: str, remedy: str) -> Exception:
     """The ``view-unsupported`` stop on the rendered ``channel_finder.pipeline_mode``."""
     from osprey_facility.errors import FacilityBuildError
-    from osprey_facility.served import CONFIG_SOURCE
+    from osprey_facility.simulated_models import CONFIG_SOURCE
 
     return FacilityBuildError(
         "view-unsupported",

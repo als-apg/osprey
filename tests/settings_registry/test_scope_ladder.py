@@ -14,7 +14,6 @@ path, manifest key or not.
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -39,15 +38,6 @@ ACCESS_LEVEL_KEYS = (
     "claude_code.hooks.Notification",
     "claude_code.hooks.PreCompact",
 )
-
-
-@pytest.fixture(scope="module")
-def packaged() -> Iterator[SettingsRegistry]:
-    settings_registry.registry.cache_clear()
-    try:
-        yield settings_registry.registry()
-    finally:
-        settings_registry.registry.cache_clear()
 
 
 def test_the_login_keys_are_the_tool_policies_but_setup_patch(packaged: SettingsRegistry) -> None:

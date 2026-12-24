@@ -11,29 +11,33 @@ package (``lume_pva_apg``) it builds on. It is reached lazily
 (``serving.runner``, never an eager re-export) precisely so that importing
 the serving package stays cheap; see the package docstring.
 
-**Limit alarms.** A channel whose seed states ``alarm_limits`` is posted in
+**Limit alarms.** A channel whose behaviour states ``alarm_limits`` is posted in
 the alarm its value is in, on both transports, from the composite's one rule
 (``Composite.limit_alarm``) applied to the value posted: on PVAccess as each
 value is packed, on Channel Access as the driver is given it. An undefined
 condition and a refused put's alarm are stated after and stand above it.
 
-**Timed passes.** A view holding a ``fast`` or ``event`` channel, or a
-waveform posted at a rate, gets one
-scheduler thread beside the base class's ticker. It queues a timed pass at
+**The pass thread.** One thread, :data:`SCHEDULER_THREAD`, queues every
+periodic and timed pass, when the
+:class:`~osprey_connectors.simulation.passes.PassScheduler` the in-process
+simulator drives too says it is due; the base class's ticker is not started.
+
+**Timed passes.** In a view holding a ``fast`` or ``event`` channel, or a
+waveform posted at a rate, the pass thread queues a timed pass at
 the earlier of the next fast period and the composite's next deadline, never
 more than one at a time, as a jobs-only queue item: the run loop runs the job
 and no pass of its own. The job advances the composite, reads the names the
 composite emitted and, when the fast period fell due, the ``fast`` names, and
 posts them with a forced Channel
-Access event (:mod:`~osprey.services.virtual_accelerator.serving.publication`).
+Access event (:mod:`~osprey_connectors.simulation.passes`).
 Every other pass posts the two classes changed-only, except the names it
 drained as emitted, so a step is published once, by whichever pass advanced
 over it.
 
-**Streams.** A waveform whose seed states ``stream`` is posted at its rate
+**Streams.** A waveform whose behaviour states ``stream`` is posted at its rate
 at an unchanged value: the composite emits it when a post is due, the pass
 that drains it posts it with a forced Channel Access event, and its next post
-is the composite's deadline. Such a view gets the scheduler thread too. The
+is the composite's deadline, so such a view gets timed passes too. The
 array PVAccess carries is numbered: its ``uniqueId`` is the stream's posts
 since the last reset, the number a channel counting the stream reads, and its
 ``dataTimeStamp`` the post's time.
@@ -48,8 +52,8 @@ for one slice, never for the pass, and a put is completed by its own write
 pass. Each channel is read once per pass and posted from that read; a write
 served between two slices is seen by the slices after it. The pass is
 recorded once, when its last slice has posted, and a slice that fails ends
-it as a failed pass. The ticker starts the next periodic pass one tick after
-the last one ended, so however long a pass takes the loop rests a tick
+it as a failed pass. The pass thread starts the next periodic pass one tick
+after the last one ended, so however long a pass takes the loop rests a tick
 between two.
 
 **Sliced posts.** Any other pass that posts a large view -- start-up, a
@@ -153,13 +157,6 @@ from osprey.services.virtual_accelerator.serving.model_rpc_handler import (
     pva_endpoint,
 )
 from osprey.services.virtual_accelerator.serving.model_surface import ModelSurface
-from osprey.services.virtual_accelerator.serving.publication import (
-    changed_outputs,
-    forced_names,
-    next_wake,
-    timed_pass_names,
-    untimed_outputs,
-)
 from osprey.services.virtual_accelerator.serving.put_record import (
     INDEX_OUT_OF_RANGE,
     READ_ONLY,
@@ -175,15 +172,19 @@ from osprey.services.virtual_accelerator.serving.record_names import (
 from osprey.services.virtual_accelerator.serving.runner_config import (
     HEALTH_KEYS,
     apply_safety,
-    event_addresses,
-    fast_addresses,
-    pass_readback,
-    periodic_addresses,
     server_health_addresses,
-    stream_addresses,
-    write_records,
 )
 from osprey.services.virtual_accelerator.serving.step_clock import StepClock
+from osprey_connectors.simulation.passes import (
+    Due,
+    PassRoster,
+    PassScheduler,
+    changed_outputs,
+    forced_names,
+    readback,
+    timed_pass_names,
+    untimed_outputs,
+)
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from lume.model import LUMEModel
@@ -194,8 +195,8 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 
 LOG = logging.getLogger(__name__)
 
-#: The name of the thread that queues timed passes.
-SCHEDULER_THREAD = "osprey-va-timed-passes"
+#: The name of the thread that queues every periodic and timed pass.
+SCHEDULER_THREAD = "osprey-va-passes"
 
 #: How many channels one slice of a periodic pass reads and posts, and how
 #: many values one slice of any other pass's post carries in a view with a
@@ -203,8 +204,13 @@ SCHEDULER_THREAD = "osprey-va-timed-passes"
 #: period, so that is the longest a queued write or timed pass waits for one.
 POST_SLICE = 2000
 
-#: How often a ticker waiting for a periodic pass to end looks for a stop.
-_STOP_POLL_S = 0.5
+#: The longest the pass thread sleeps before it looks again, so a stop or a
+#: moved deadline that set no wake is seen within it.
+_PASS_POLL_S = 1.0
+
+#: How often a pass thread failure that keeps recurring is logged again, with
+#: the count of rounds it failed since.
+_REPEAT_LOG_S = 60.0
 
 #: How long the CA server's thread processes before it looks again for what the
 #: run loop handed it. A put the run loop completed is told to its client by
@@ -230,7 +236,7 @@ class ModelRunner(Runner):
     pass of physics settings alone reads back only the settings, their
     readbacks and what their models compute from their settings, the one
     part of the composite a setting changes
-    (:func:`~osprey.services.virtual_accelerator.serving.runner_config.pass_readback`).
+    (:meth:`~osprey_connectors.simulation.passes.PassRoster.readback`).
     Of what it reads, a write pass publishes the written channels and those
     whose value or undefined condition changed since they were last
     published. A periodic pass reads them all, a slice at a time, and
@@ -255,9 +261,9 @@ class ModelRunner(Runner):
 
     _cycle_requested_names: tuple[str, ...]
 
-    #: When the ``fast`` names were last posted by a timed pass.
+    #: When the ``fast`` names were last posted by a timed pass, on the monotonic clock.
     _fast_posted_at: float = 0.0
-    #: When a timed pass run between the slices of a post last posted them.
+    #: When a timed pass run between the slices of a post last posted them, likewise.
     _fast_sliced_at: float = 0.0
     #: Whether a sliced post is under way, so a timed pass run between its
     #: slices posts whole.
@@ -268,8 +274,11 @@ class ModelRunner(Runner):
     _streams: frozenset[str] = frozenset()
     #: What ties the put record to the driver's writes; ``None`` records nothing.
     _put_recorder: PutRecorder | None = None
-    #: Whether a periodic pass is queued or under way; held under ``_tick_lock``.
-    _periodic_under_way: bool = False
+    #: When each pass is due, and the one record of whether a periodic pass is
+    #: queued or under way; held under ``_tick_lock``.
+    _passes: PassScheduler
+    #: The composite's next deadline as it gave it, on the wall clock.
+    _deadline_at: float | None = None
 
     # The stock driver comes with the CA extra; a stand-in runner without it serves no CA.
     if getattr(Runner, "CaDriver", None) is not None:
@@ -387,12 +396,11 @@ class ModelRunner(Runner):
         self._put_recorder = PutRecorder(put_record) if put_record is not None else None
         self._view = view
         self._health_file = health_file
-        self._periodic = periodic_addresses(view)
-        self._server_health = server_health_addresses(view)
         texture_reach = getattr(composite, "texture_reach", None)
-        self._setting_records = write_records(
-            view, texture_reach() if callable(texture_reach) else {}
-        )
+        roster = PassRoster.of(view, texture_reach() if callable(texture_reach) else None)
+        self._periodic = roster.periodic
+        self._server_health = server_health_addresses(view)
+        self._setting_records = roster.writes
         self._written: frozenset[str] = frozenset()
         self._write_pass = False
         self._served: dict[str, Any] = {}
@@ -400,19 +408,20 @@ class ModelRunner(Runner):
         self._pass_started = False
         self._passes_run = 0
         self._first_pass_error: str | None = None
-        self._fast = fast_addresses(view)
-        self._streams, counters = stream_addresses(view)
-        self._timed_names = self._fast | event_addresses(view) | self._streams | counters
+        self._fast = roster.fast
+        self._streams = roster.streams
+        self._timed_names = roster.timed
         self._needs_timed = bool(self._timed_names)
         self._forced: frozenset[str] = frozenset()
         self._last_ok: bool | None = None
+        #: The composite's next deadline on the monotonic clock the passes run on.
         self._deadline: float | None = None
+        self._deadline_at = None
         self._timed_lock = threading.Lock()
         self._timed_pending = False
         self._scheduler: threading.Thread | None = None
         self._scheduler_stop: threading.Event | None = None
         self._rearm = threading.Event()
-        self._periodic_under_way = False
         #: Set while no periodic pass is queued or under way.
         self._periodic_idle = threading.Event()
         self._periodic_idle.set()
@@ -446,6 +455,12 @@ class ModelRunner(Runner):
         )
         serve_value_field_names()
         super().__init__(model=composite, config=config)
+        self._passes = PassScheduler(
+            self._tick_interval_s,
+            self._fast_interval_s,
+            timed=self._needs_timed,
+            now=time.monotonic(),
+        )
 
     def first_pass(self) -> str | None:
         """Run the start-up publishing pass; the error it failed on, or ``None``.
@@ -615,7 +630,7 @@ class ModelRunner(Runner):
         roster: list[str] = super()._cycle_output_names()
         if not self._write_pass:
             return roster
-        changed = pass_readback(self._setting_records, self._written)
+        changed = readback(self._setting_records, self._written)
         return [
             name
             for name in roster
@@ -779,7 +794,7 @@ class ModelRunner(Runner):
 
     def _timed_between_slices(self) -> frozenset[str]:
         """Run a timed pass if one is due; the names it posted, else none."""
-        now = time.time()
+        now = time.monotonic()
         fast_due = now - self._fast_posted_at >= self._fast_interval_s
         if not fast_due and (self._deadline is None or self._deadline > now):
             return frozenset()
@@ -939,37 +954,48 @@ class ModelRunner(Runner):
         )
 
     def _note_deadline(self) -> None:
-        """Take the composite's next deadline on the run loop; wake the scheduler if it moved."""
+        """Take the composite's next deadline on the run loop; wake the scheduler if it moved.
+
+        The composite gives it on its own clock, the wall clock; it is kept on
+        the monotonic clock the passes are scheduled on, as far ahead of now
+        as the composite has it.
+        """
         if not self._needs_timed:
             return
         next_deadline = getattr(self.model, "next_deadline", None)
         deadline = next_deadline() if callable(next_deadline) else None
-        if deadline != self._deadline:
-            self._deadline = deadline
-            self._rearm.set()
-
-    def _tick(self) -> None:
-        """Start a periodic pass and hold the ticker until it has ended.
-
-        The ticker waits one tick between two calls, so the tick is counted
-        from the end of a pass: a pass longer than the tick is followed by a
-        tick's rest, never by the next pass. A stopping ticker is let go.
-        """
-        if not self._start_periodic():
+        if deadline == self._deadline_at:
             return
-        stop = self._ticker_stop
-        while not self._periodic_idle.wait(_STOP_POLL_S):
-            if stop is not None and stop.is_set():
-                return
+        self._deadline_at = deadline
+        if deadline is None:
+            self._deadline = None
+        else:
+            model_now = getattr(self.model, "now", None)
+            wall = model_now() if callable(model_now) else time.time()
+            self._deadline = time.monotonic() + (deadline - wall)
+        self._rearm.set()
 
     def _start_periodic(self) -> bool:
-        """Queue the first slice of a periodic pass; false while one is queued or under way."""
+        """Queue the first slice of a periodic pass; false while one is queued or under way.
+
+        The scheduler is told the pass started before the slice is queued, so
+        the pass's end, which the run loop may reach before this returns,
+        always comes after its start.
+        """
         with self._tick_lock:
-            if self._periodic_under_way:
+            passes = self._passes
+            if passes.periodic_running:
                 return False
-            self._periodic_under_way = True
+            passes.periodic_started()
             self._periodic_idle.clear()
-        self._enqueue({}, jobs=[self._periodic_slice])
+        try:
+            self._enqueue({}, jobs=[self._periodic_slice])
+        except BaseException:
+            # The slice never reached the queue, so no slice will end the pass.
+            with self._tick_lock:
+                passes.periodic_ended(time.monotonic())
+                self._periodic_idle.set()
+            raise
         return True
 
     def _periodic_slice(self, roster: list[str] | None = None, start: int = 0) -> None:
@@ -1003,8 +1029,10 @@ class ModelRunner(Runner):
             self._write_health(error)
         finally:
             with self._tick_lock:
-                self._periodic_under_way = False
+                self._passes.periodic_ended(time.monotonic())
                 self._periodic_idle.set()
+            # The pass thread counts the next tick from now.
+            self._rearm.set()
 
     def _timed_pass(self, fast_due: bool = True) -> None:
         """One timed pass, run on the run loop as a job; frees the scheduler to queue the next.
@@ -1013,7 +1041,7 @@ class ModelRunner(Runner):
         finds the ``fast`` names posted between slices less than half a period
         ago, and leaves them to the next period.
         """
-        if fast_due and time.time() - self._fast_sliced_at < self._fast_interval_s / 2:
+        if fast_due and time.monotonic() - self._fast_sliced_at < self._fast_interval_s / 2:
             fast_due = False
         try:
             self._run_timed(fast_due)
@@ -1058,7 +1086,7 @@ class ModelRunner(Runner):
             self._post_forced(values, ts, forced_names(fast, emitted, faulted), emitted)
             posted = frozenset(values)
             if fast_due:
-                self._fast_posted_at = time.time()
+                self._fast_posted_at = time.monotonic()
             self._note_deadline()
         except Exception as exc:
             error = str(exc) or type(exc).__name__
@@ -1067,63 +1095,142 @@ class ModelRunner(Runner):
             self._write_health(error)
         return posted
 
-    def _queue_timed_pass(self, fast_due: bool) -> None:
-        """Queue one timed pass, unless one is already waiting."""
+    def _queue_timed_pass(self, fast_due: bool) -> bool:
+        """Queue one timed pass, unless one is already waiting; whether it queued one."""
         with self._timed_lock:
             if self._timed_pending:
-                return
+                return False
             self._timed_pending = True
-        self._enqueue({}, jobs=[partial(self._timed_pass, fast_due)])
+        try:
+            self._enqueue({}, jobs=[partial(self._timed_pass, fast_due)])
+        except BaseException:
+            with self._timed_lock:
+                self._timed_pending = False
+            raise
+        return True
+
+    def _queue_due_passes(self, now: float, passes: PassScheduler | None = None) -> float | None:
+        """Queue the passes due at ``now``, a monotonic instant; the instant the next falls due.
+
+        One round of the pass thread: a periodic pass unless one is queued or
+        under way, and a timed pass unless one is waiting. The passes run on
+        the run loop, in the order they were queued.
+
+        Args:
+            now: The instant, on the monotonic clock.
+            passes: The scheduler the calling pass thread was started with, or
+                ``None`` for the runner's own.
+
+        Returns:
+            The instant the next pass falls due, or ``None`` when ``passes`` is
+            no longer the runner's scheduler: a restart replaced it, and the
+            thread that holds it ends.
+        """
+        deadline = self._deadline
+        with self._tick_lock:
+            current = self._passes
+            if passes is not None and passes is not current:
+                return None
+            due: Due = current.due(now, deadline)
+        if due.periodic:
+            self._start_periodic()
+        if due.timed and self._queue_timed_pass(due.fast):
+            with self._tick_lock:
+                if self._passes is current:
+                    current.timed_ran(now, fast=due.fast)
+        with self._timed_lock:
+            pending = self._timed_pending
+        with self._tick_lock:
+            return self._passes.wake(now, deadline, timed=not pending)
+
+    def _queued_jobs(self, job: Callable[..., None]) -> bool:
+        """Whether an item in the queue holds ``job``, bare or partly applied."""
+        with self.queue.mutex:
+            items = list(self.queue.queue)
+        return any(
+            getattr(queued, "func", queued) == job
+            for item in items
+            for queued in item.get("jobs", ())
+        )
 
     def _start_ticker(self) -> None:
-        """Start the base class's ticker, and the timed-pass scheduler when the view needs one.
+        """Start the pass thread, the one thread that queues every periodic and timed pass.
 
-        The ticker calls :meth:`_tick` a tick after its last call returned.
-
-        A view with no ``fast`` channel, no ``event`` channel and no waveform
-        posted at a rate starts no
-        scheduler. The stop event is held in the thread's closure, as the
-        ticker's is, so a restart cannot leave an old thread waiting on an
-        event nobody will set.
+        The base class's ticker is not started: the
+        :class:`~osprey_connectors.simulation.passes.PassScheduler` the
+        in-process simulator drives says when each pass is due here too. A
+        periodic pass is queued a tick after the last one ended, as a chain of
+        slices; a timed pass, never more than one at a time, at the fast
+        period and at the composite's deadline. A runner with no tick and no
+        timed channel starts no thread. The stop event is held in the
+        thread's closure, so a restart cannot leave an old thread waiting on
+        an event nobody will set.
         """
-        super()._start_ticker()
-        if not self._needs_timed:
+        if self._tick_interval_s is None and not self._needs_timed:
             return
         scheduler, stop = self._scheduler, self._scheduler_stop
         if scheduler is not None and scheduler.is_alive():
             if stop is not None and not stop.is_set():
                 return
             scheduler.join(timeout=self._ticker_join_timeout())
+        # Started on the run loop's thread before it serves, so no job runs
+        # now: a pass is pending only while its job is still queued. A run loop
+        # left by an interrupt may have lost the item it had taken off.
         with self._timed_lock:
-            self._timed_pending = False
+            self._timed_pending = self._queued_jobs(self._timed_pass)
+        passes = PassScheduler(
+            self._tick_interval_s,
+            self._fast_interval_s,
+            timed=self._needs_timed,
+            now=time.monotonic(),
+        )
+        with self._tick_lock:
+            if self._queued_jobs(self._periodic_slice):
+                passes.periodic_started()
+            else:
+                self._periodic_idle.set()
+            self._passes = passes
         stop = threading.Event()
         rearm = self._rearm
-        period = self._fast_interval_s
 
         def schedule() -> None:
-            # Fast passes fall on a grid one period apart, so the rate holds
-            # however long each pass takes; a grid fallen a period behind
-            # starts again from now.
-            grid = time.time()
+            failing: str | None = None
+            failed = repeats = 0
+            logged_at = 0.0
             while True:
                 rearm.clear()
                 if stop.is_set():
                     return
-                with self._timed_lock:
-                    pending = self._timed_pending
-                if pending:
-                    rearm.wait(max(period, 1.0))
-                    continue
-                now = time.time()
-                fast_due = grid + period
-                due = next_wake(grid, period, self._deadline)
-                if due > now:
-                    rearm.wait(due - now)
-                    continue
-                is_fast = fast_due <= now
-                if is_fast:
-                    grid = fast_due if fast_due > now - period else now
-                self._queue_timed_pass(is_fast)
+                now = time.monotonic()
+                try:
+                    wake = self._queue_due_passes(now, passes)
+                except Exception as exc:
+                    # The one thread that queues every periodic and timed pass:
+                    # a failed round is logged and the next one tried after the
+                    # usual wait. A failure that recurs is logged once with its
+                    # traceback, then counted.
+                    error = f"{type(exc).__name__}: {exc}"
+                    failed += 1
+                    if error != failing:
+                        failing, repeats, logged_at = error, 0, now
+                        LOG.exception("Pass thread round failed: (%s); trying again", error)
+                    else:
+                        repeats += 1
+                        if now - logged_at >= _REPEAT_LOG_S:
+                            LOG.error(
+                                "Pass thread round failed: (%s); %d more since last logged",
+                                error,
+                                repeats,
+                            )
+                            repeats, logged_at = 0, now
+                    wake = now + _PASS_POLL_S
+                else:
+                    if wake is None:
+                        return
+                    if failed:
+                        LOG.info("Pass thread rounds succeed again after %d failed", failed)
+                        failing, failed, repeats = None, 0, 0
+                rearm.wait(min(wake - now, _PASS_POLL_S))
 
         scheduler = threading.Thread(target=schedule, name=SCHEDULER_THREAD, daemon=True)
         self._scheduler_stop = stop
@@ -1131,25 +1238,24 @@ class ModelRunner(Runner):
         scheduler.start()
 
     def _stop_ticker(self) -> None:
-        """Stop the timed-pass scheduler, if there is one, then the base class's ticker.
+        """Stop the pass thread, if there is one, and wait for it to end.
 
-        The ticker is told to stop first, so one waiting for a periodic pass
-        to end is let go rather than joined until it times out.
+        The references are dropped only once the thread is dead; a thread
+        still alive after the bounded join is logged and kept, so the next
+        :meth:`_start_ticker` sees it stopping and joins it again.
         """
-        if self._ticker_stop is not None:
-            self._ticker_stop.set()
         scheduler, stop = self._scheduler, self._scheduler_stop
-        if scheduler is not None:
-            if stop is not None:
-                stop.set()
-            self._rearm.set()
-            scheduler.join(timeout=self._ticker_join_timeout())
-            if scheduler.is_alive():
-                LOG.warning("timed-pass scheduler did not stop within its join timeout")
-            else:
-                self._scheduler = None
-                self._scheduler_stop = None
-        super()._stop_ticker()
+        if scheduler is None:
+            return
+        if stop is not None:
+            stop.set()
+        self._rearm.set()
+        scheduler.join(timeout=self._ticker_join_timeout())
+        if scheduler.is_alive():
+            LOG.warning("pass thread did not stop within its join timeout")
+            return
+        self._scheduler = None
+        self._scheduler_stop = None
 
     def _reset_to_cached_state(self) -> None:
         """Restore the cached state only when the pass failed after ``model.set`` succeeded.

@@ -15,11 +15,7 @@ import yaml
 from osprey.agent_runner.build_artifacts.catalog import instruction_pieces
 from osprey.cli.build_persistence import read_pieces_record
 from osprey.cli.build_profile_load import _KNOWN_PROFILE_KEYS, TIER_KIND_KEYS, load_profile
-from osprey.cli.templates.claude_code import (
-    _FRONTMATTER,
-    always_on_pieces,
-    held_back_rule_outputs,
-)
+from osprey.cli.templates.claude_code import _FRONTMATTER, always_on_pieces
 from osprey_connectors.errors import BuildProfileError
 from tests._builds import BuiltProject
 from tests.cli._lifecycle_build import rendered_config
@@ -138,14 +134,46 @@ def test_the_claude_md_role_follows_what_the_login_enables(ctx: dict, role: str)
     assert roles == [role]
 
 
-def test_rules_whose_condition_fails_are_held_back() -> None:
-    held = held_back_rule_outputs({"enabled_servers": {"ariel"}, "enabled_agents": set()})
-    assert ".claude/rules/control-system-safety.md" in held
-    assert ".claude/rules/context-management.md" not in held
-    assert ".claude/rules/artifacts.md" not in held
-    assert ".claude/rules/safety.md" not in held
-    assert ".claude/rules/workflows.md" not in held
-    assert ".claude/rules/control-system-safety.md" not in held_back_rule_outputs(_CONTROL)
+# ── The rule pieces a control login places ───────────────────────────────
+
+_BASE = {
+    "identity",
+    "safety",
+    "error-handling",
+    "error-diagnosis",
+    "timezone",
+    "artifacts",
+    "facility",
+    "facility-tools",
+    "facility-tools-as-built",
+}
+#: The part of the facility-knowledge pointer a login with the graph helper also reads.
+_STRUCTURE = {"facility-tools-structure"}
+_ROSTER = {"helper-roster", "helper-roster-list"}
+_MAIN_HABITS = {"workflows", "context-management"} | _ROSTER
+#: The channel-directory rule: its head and the parts the demo's servers select.
+_DIRECTORY = {
+    "control-system-directory",
+    "control-system-directory-curated-finder",
+    "control-system-directory-names",
+    "control-system-directory-fleet",
+    "control-system-directory-open",
+}
+_CONTROL_RULES = (
+    _BASE
+    | _MAIN_HABITS
+    | _STRUCTURE
+    | {
+        "control-system-safety",
+        "control-system-safety-connections",
+        "control-system-safety-write-switch",
+        "target-roster",
+        "target-roster-machines",
+        "measurements",
+        "single-pass-models-pyat",
+    }
+    | _DIRECTORY
+)
 
 
 # ── The deployment's facility description is the one placed ─────────────
@@ -186,3 +214,19 @@ def test_the_facility_description_is_the_deployments_copy(built_demo: BuiltProje
         assert row["target"] == "agent/rules/facility.md", login
         assert row["source"].strip() == _FRONTMATTER.sub("", own, count=1).strip(), login
         assert row["body"].strip() in (render / "CLAUDE.md").read_text(encoding="utf-8"), login
+
+
+def _rules(render: Path) -> set[str]:
+    """The rule pieces placed in *render*; each one's text is in its ``CLAUDE.md``."""
+    placed = _placed_rules(render)
+    claude_md = (render / "CLAUDE.md").read_text(encoding="utf-8")
+    for name, row in placed.items():
+        assert row["body"].strip() and row["body"].strip() in claude_md, (render, name)
+    assert not (render / ".claude" / "rules").exists(), render
+    return set(placed)
+
+
+def test_a_login_with_no_retired_key_still_gets_every_control_rule(
+    built_demo: BuiltProject,
+) -> None:
+    assert _rules(built_demo.build_dir) == _CONTROL_RULES | {"control-assistant"}

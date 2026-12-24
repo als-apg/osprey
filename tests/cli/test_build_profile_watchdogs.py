@@ -403,12 +403,11 @@ def test_profile_with_two_of_each_engine_builds(tmp_path: Path) -> None:
     assert [d.enabled for d in definitions] == [True, False, True, False]
 
 
-def test_a_profile_with_no_block_has_no_watchdogs() -> None:
-    assert _parse_profile({"name": "w"}).watchdogs == {}
-
-
-def test_a_present_but_empty_block_reads_as_none() -> None:
-    assert _parse_profile({"name": "w", "watchdogs": None}).watchdogs == {}
+@pytest.mark.parametrize(
+    "keys", [{}, {"watchdogs": None}], ids=["no-block", "present-but-empty-block"]
+)
+def test_a_profile_declaring_none_has_no_watchdogs(keys: dict[str, Any]) -> None:
+    assert _parse_profile({"name": "w", **keys}).watchdogs == {}
 
 
 @pytest.mark.parametrize(
@@ -463,9 +462,9 @@ def test_profile_classification_takes_in_the_facility_servers(
     ("config", "servers", "tool"),
     [
         pytest.param(
-            {"claude_code.servers.phoebus2": {"extends": "phoebus"}},
+            {"claude_code.servers.bluesky2": {"extends": "bluesky"}},
             {},
-            "mcp__phoebus2__phoebus_drive",
+            "mcp__bluesky2__queue_start",
             id="extends-clone",
         ),
         pytest.param(
@@ -578,7 +577,7 @@ def test_a_clean_agent_watchdog_validates_against_the_full_classification(tmp_pa
     profile = _parse_profile(
         {
             "name": "w",
-            "config": {"claude_code.servers.phoebus2": {"extends": "phoebus"}},
+            "config": {"claude_code.servers.bluesky2": {"extends": "bluesky"}},
             "watchdogs": {"a": _agent(tools=["Read", "mcp__controls__channel_read"])},
         }
     )

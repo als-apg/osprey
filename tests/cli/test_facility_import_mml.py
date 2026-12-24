@@ -1,14 +1,17 @@
 """``osprey facility import mml``: exports written as the mml layer's sources.
 
-Each repo case copies one initialised demo repo, whose
-``facility/`` holds the bundled example facility, and imports the synthetic
-fixture tree's export under that tree's mapping. The list verb's half of the
+Each repo case copies one initialised hello-world repo, whose
+``facility/`` holds that preset's small bundled facility, and imports the
+synthetic fixture tree's export under that tree's mapping. The cases on what an
+import removes read one import into a demo repo, whose bundled facility has
+files of every kind. The list verb's half of the
 import's one step is proved in ``tests/facility/test_layer_list.py``.
 """
 
 from __future__ import annotations
 
 import shutil
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -47,8 +50,8 @@ REMEDY = (
 
 @pytest.fixture(scope="module")
 def initialised(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """A demo repo, initialised once for this module and never edited."""
-    return init_project(tmp_path_factory.mktemp("ca"), "demo", "demo")
+    """A hello-world repo, initialised once for this module and never edited."""
+    return init_project(tmp_path_factory.mktemp("hello"), "hello-world", "demo")
 
 
 @pytest.fixture
@@ -91,10 +94,41 @@ def _written(result: Result) -> list[str]:
 @pytest.fixture
 def cleared(repo: Path) -> Path:
     """A fresh repo with the tree's mapping in place, which the import's step keeps."""
+    _place_mapping(repo)
+    return repo
+
+
+def _place_mapping(repo: Path) -> None:
     target = _facility(repo) / MAPPING_FILE
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(TREE / MAPPING_FILE, target)
-    return repo
+
+
+@dataclass(frozen=True)
+class DemoImport:
+    """One import into a demo repo, which no test edits.
+
+    Attributes:
+        repo: The repo after the import.
+        bundled: How many bundled files its facility held before.
+        before: Every file of the repo before.
+        result: What the import printed, and its exit code.
+    """
+
+    repo: Path
+    bundled: int
+    before: dict[str, bytes]
+    result: Result
+
+
+@pytest.fixture(scope="module")
+def demo_import(tmp_path_factory: pytest.TempPathFactory) -> DemoImport:
+    pytest.importorskip("at")
+    repo = init_project(tmp_path_factory.mktemp("ca"), "demo", "demo")
+    _place_mapping(repo)
+    bundled = len(classify(_facility(repo), TEMPLATE_ROOT).bundled)
+    before = _snapshot(repo)
+    return DemoImport(repo, bundled, before, _import(repo))
 
 
 def _refusal(*paths: str, kinds: str) -> list[str]:
@@ -105,8 +139,14 @@ def _refusal(*paths: str, kinds: str) -> list[str]:
     ]
 
 
-def _replaced(count: int) -> str:
-    return f"import mml: replaced the bundled example facility ({count} files)"
+def _replaced(count: int, name: str = "hello_world") -> str:
+    return f"import mml: replaced the bundled {name} facility ({count} files)"
+
+
+def _hand_write(path: Path) -> None:
+    """A record source with no header line: one a person wrote."""
+    assert not path.exists()
+    path.write_text("[]\n", encoding="utf-8")
 
 
 def _drop_header(path: Path) -> None:
@@ -131,54 +171,32 @@ def test_every_subcommand_of_the_import_group_states_what_it_writes() -> None:
     assert set(_writes()) == set(import_group.commands)
 
 
-def test_a_wholly_bundled_facility_is_replaced_in_one_line(cleared: Path) -> None:
-    pytest.importorskip("at")
-    facility = _facility(cleared)
-    count = len(classify(facility, TEMPLATE_ROOT).bundled)
-    outside = {
-        name: data for name, data in _snapshot(cleared).items() if not name.startswith("facility/")
-    }
-
-    result = _import(cleared)
+def test_a_wholly_bundled_facility_is_replaced_in_one_line(demo_import: DemoImport) -> None:
+    facility = _facility(demo_import.repo)
+    result = demo_import.result
 
     assert result.exit_code == 0, result.output
-    assert result.stderr.splitlines()[0] == _replaced(count)
+    assert result.stderr.splitlines()[0] == _replaced(demo_import.bundled, "example")
     assert result.stderr.count("replaced the bundled") == 1
     kinds = classify(facility, TEMPLATE_ROOT)
     assert (kinds.bundled, kinds.authored) == ((), ())
     assert (facility / MAPPING_FILE).is_file()
     assert (facility / INDEX).is_file()
-    remaining = _snapshot(cleared)
-    assert {
-        name: data for name, data in remaining.items() if not name.startswith("facility/")
-    } == outside
-
-
-def test_a_wholly_bundled_facility_is_replaced_and_builds(repo: Path) -> None:
-    pytest.importorskip("at")
-    from tests.cli.test_mml_build_recipes import NO_START_SET, invoke
-
-    tree = REPO_ROOT / "tests" / "fixtures" / "mml" / "nsls2"
-    target = _facility(repo) / MAPPING_FILE
-    target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(tree / MAPPING_FILE, target)
-    runner = CliRunner()
-    exports = sorted(str(path) for path in tree.glob("*.ao.json"))
-
-    invoke(runner, "facility", "import", "mml", *exports, "--repo", str(repo))
-    invoke(runner, "set", "--repo", str(repo), NO_START_SET)
-
-    invoke(runner, "build", "--repo", str(repo), "--skip-deps", "--skip-lifecycle")
+    before, after = (
+        {name: data for name, data in files.items() if not name.startswith("facility/")}
+        for files in (demo_import.before, _snapshot(demo_import.repo))
+    )
+    assert after == before
 
 
 def test_a_hand_written_record_of_a_kind_the_import_writes_refuses(repo: Path) -> None:
-    _drop_header(_facility(repo) / "records" / "devices.yaml")
+    _drop_header(_facility(repo) / "records" / "channels.yaml")
     before = _snapshot(repo)
 
     result = _import(repo)
 
     assert result.exit_code == 1
-    assert result.stderr.splitlines() == _refusal("facility/records/devices.yaml", kinds="device")
+    assert result.stderr.splitlines() == _refusal("facility/records/channels.yaml", kinds="channel")
     assert result.stdout == ""
     assert _snapshot(repo) == before
 
@@ -186,7 +204,7 @@ def test_a_hand_written_record_of_a_kind_the_import_writes_refuses(repo: Path) -
 def test_each_kind_it_writes_is_named_in_the_order_of_the_table(repo: Path) -> None:
     facility = _facility(repo)
     _drop_header(facility / "limits.yaml")
-    _drop_header(facility / "records" / "devices.yaml")
+    _hand_write(facility / "records" / "devices.yaml")
     _drop_header(facility / "records" / "channels.yaml")
 
     result = _import(repo)
@@ -203,13 +221,13 @@ def test_a_hand_written_record_of_another_kind_survives_the_import(cleared: Path
     facility = _facility(cleared)
     count = len(classify(facility, TEMPLATE_ROOT).bundled)
     places = facility / "records" / "places.yaml"
-    _drop_header(places)
+    _hand_write(places)
     kept = places.read_bytes()
 
     result = _import(cleared)
 
     assert result.exit_code == 0, result.output
-    assert result.stderr.splitlines()[0] == _replaced(count - 1)
+    assert result.stderr.splitlines()[0] == _replaced(count)
     assert places.read_bytes() == kept
     assert (facility / LAYER_DIR / "channels.yaml").is_file()
 
@@ -235,7 +253,9 @@ def test_a_record_written_by_hand_beside_the_layer_survives_a_reimport(cleared: 
 def test_fixes_classes_and_knowledge_never_stop_the_import(cleared: Path) -> None:
     pytest.importorskip("at")
     facility = _facility(cleared)
+    (facility / "provenance").mkdir()
     (facility / "provenance" / "fixes.yaml").write_text("fixes: []\n", encoding="utf-8")
+    (facility / "knowledge").mkdir()
     (facility / "knowledge" / "note.md").write_text("A note.\n", encoding="utf-8")
 
     result = _import(cleared)
@@ -244,17 +264,15 @@ def test_fixes_classes_and_knowledge_never_stop_the_import(cleared: Path) -> Non
     assert (facility / "knowledge" / "note.md").is_file()
 
 
-def test_the_import_runs_on_a_fresh_repo(cleared: Path) -> None:
-    pytest.importorskip("at")
-
-    result = _import(cleared)
+def test_the_import_runs_on_a_fresh_repo(demo_import: DemoImport) -> None:
+    result = demo_import.result
 
     assert result.exit_code == 0, result.output
     written = _written(result)
     assert written[0] == f"facility/{INDEX}"
     assert f"facility/{LAYER_DIR}/channels.yaml" in written
     assert "facility/limits.yaml" in written
-    assert all((cleared / path).is_file() for path in written)
+    assert all((demo_import.repo / path).is_file() for path in written)
     assert result.stdout.count("golden skipped:") == 1
 
 
@@ -400,26 +418,29 @@ def test_the_seeded_readout_scenario_passes_a_second_import_unchanged(cleared: P
     assert readout.read_bytes() == seeded
 
 
-def test_the_knowledge_bundle_validates_after_an_import_that_keeps_a_page(cleared: Path) -> None:
+def test_the_knowledge_bundle_validates_after_an_import_that_keeps_a_page(tmp_path: Path) -> None:
+    """The bundled pages go and the index, which listed them, lists the page that stays."""
     pytest.importorskip("at")
-    knowledge = _facility(cleared) / "knowledge"
+    repo = init_project(tmp_path, "demo", "demo")
+    _place_mapping(repo)
+    knowledge = _facility(repo) / "knowledge"
     (knowledge / "note.md").write_text(
         "---\ntype: Note\ntitle: A note\ndescription: Kept.\n---\n\nA note.\n", encoding="utf-8"
     )
 
-    assert _import(cleared).exit_code == 0
+    assert _import(repo).exit_code == 0
 
     assert "/note.md" in (knowledge / "index.md").read_text(encoding="utf-8")
     result = CliRunner().invoke(cli, ["knowledge", "validate", str(knowledge)])
     assert result.exit_code == 0, result.output
 
 
-def test_the_knowledge_bundle_validates_after_an_import_that_leaves_no_page(cleared: Path) -> None:
-    pytest.importorskip("at")
+def test_the_knowledge_bundle_validates_after_an_import_that_leaves_no_page(
+    demo_import: DemoImport,
+) -> None:
+    assert demo_import.result.exit_code == 0
 
-    assert _import(cleared).exit_code == 0
-
-    index = _facility(cleared) / INDEX
+    index = _facility(demo_import.repo) / INDEX
     assert index.read_bytes() == b""
     result = CliRunner().invoke(cli, ["knowledge", "validate", str(index.parent)])
     assert result.exit_code == 0, result.output

@@ -24,7 +24,7 @@ from collections.abc import Callable, Iterable, Mapping
 from importlib import metadata
 from typing import Any
 
-from osprey_connectors.simulation.engines import ENGINE_GROUP
+from osprey_connectors.simulation.engines import ENGINE_GROUP, record_addresses
 from osprey_facility.errors import FacilityBuildError
 
 #: The engine's name, the key of its settings block.
@@ -71,6 +71,9 @@ REFUSAL_ERRORS: tuple[type[BaseException], ...] = tuple(_pyat().REFUSAL_ERRORS)
 
 #: The exceptions meaning the request has no solve: pyat's.
 SOLVE_ERRORS: tuple[type[BaseException], ...] = tuple(_pyat().SOLVE_ERRORS)
+
+#: The deck is pyat's: a lattice file ``at.load_lattice`` reads.
+deck_format: str = _pyat().deck_format
 
 #: A model with no deck still gets start values: zero for every setpoint.
 deckless_start_values = True
@@ -127,7 +130,7 @@ def start_values(
     for record in records:
         _repeated(str(_value(record, "element")), str(_value(record, "id")))
     if deck is None:
-        return {str(_value(record, "address")): 0.0 for record in records}
+        return {address: 0.0 for record in records for address in record_addresses(record)}
     values: dict[str, Any] = dict(
         _pyat().start_values(
             deck,
@@ -241,9 +244,10 @@ def error_variables(wiring: Iterable[Any], settings: Any) -> Any:
 def scenario_stops(wiring: Iterable[Any], errors: Mapping[str, Any]) -> list[tuple[str, str, str]]:
     """Refuse a scenario error on a pinned record."""
     pinned = {
-        str(_value(record, "address"))
+        address
         for record in wiring
         if isinstance(_value(record, "engine"), Mapping) and PINNED in _value(record, "engine")
+        for address in record_addresses(record)
     }
     return [
         (

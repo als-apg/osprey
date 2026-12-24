@@ -38,10 +38,9 @@ from osprey.interfaces.change_proposals.prepare import (
     prepare,
     preview,
 )
-from osprey.interfaces.common_middleware import OWNER_STATE_KEY
-from osprey.settings_changes.store import ADMINS_ENV, RequestStore, admins_from, store_root
+from osprey.interfaces.common_middleware import admin_owner
+from osprey.settings_changes.store import RequestStore, store_root
 from osprey.settings_registry import registry
-from osprey.utils.owner_header import owner_from_header
 
 __all__ = ["create_app"]
 
@@ -100,15 +99,9 @@ def create_app(
         return True
 
     def the_owner(request: Request) -> str:
-        owner = owner_from_header(getattr(request.state, OWNER_STATE_KEY, None))
-        if owner is None:
-            raise HTTPException(
-                status_code=403, detail="the terminal named no admin; nothing was read"
-            )
-        admins = admins_from(environment)
-        if environment.get(ADMINS_ENV, "").strip() and owner not in admins:
-            raise HTTPException(status_code=403, detail="only an admin prepares pull requests")
-        return owner
+        return admin_owner(
+            request, environment, untouched="read", refused="only an admin prepares pull requests"
+        )
 
     def the_store(owner: str) -> RequestStore:
         root = store_root(environment)

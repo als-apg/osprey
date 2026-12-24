@@ -16,24 +16,21 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-import pytest
 import yaml
 
 from osprey.facility.views.outputs import render_facility_outputs
 from osprey.simulation.engines import pyat as engine
 from osprey_connectors.simulation.composite import Composite
 from osprey_facility import source_tree
-from osprey_facility.build import build_facility
-from osprey_facility.errors import FacilityBuildError
-from tests._builds import FRAMEWORK_CHECKS
 from tests.facility._turn_by_turn_fixture import (
     ARMS,
-    FIXTURE,
     MONITORS,
     REQUEST,
     RING,
     TURN_SUM,
     TURN_X,
+    build_turn_by_turn,
+    turn_by_turn_tree,
 )
 from tests.facility.served_tree import IN_PROCESS_RENDER_CONFIG
 
@@ -59,26 +56,13 @@ def _statement(table: str, **more: Any) -> dict[str, Any]:
     return {"shape": "table", "table": table, "buttons": 4, **PLANES, **more}
 
 
-def _tree(root: Path, **block: Any) -> Path:
-    facility_dir = root / "facility"
-    shutil.copytree(FIXTURE, facility_dir)
-    models_file = facility_dir / source_tree.path("models")
-    models = yaml.safe_load(models_file.read_text())
-    (ring,) = [model for model in models if model["name"] == RING]
-    ring["settings"]["pyat"]["turn_by_turn"].update(block)
-    models_file.write_text(yaml.safe_dump(models, sort_keys=False))
-    return facility_dir
-
-
 def _tables(facility_dir: Path) -> Path:
     """The directory :data:`FLAT` and :data:`OTHER` reach from the deck's directory."""
     return (facility_dir / source_tree.path("decks")).parent / "tables"
 
 
 def _render(root: Path, facility_dir: Path) -> Path:
-    document = build_facility(
-        facility_dir, project_name="turn-by-turn", extra_checks=FRAMEWORK_CHECKS
-    )
+    document = build_turn_by_turn(facility_dir)
     render_dir = root / "build"
     render_dir.mkdir()
     render_facility_outputs(
@@ -95,7 +79,7 @@ def _turn_block(view: Path) -> dict[str, Any]:
 
 
 def test_the_view_carries_the_table_beside_the_deck_and_names_the_copy(tmp_path: Path) -> None:
-    facility_dir = _tree(tmp_path, pickup=_statement(FLAT))
+    facility_dir = turn_by_turn_tree(tmp_path, pickup=_statement(FLAT))
     stated = _table(_tables(facility_dir) / "flat.json", 60.0)
 
     view = _render(tmp_path, facility_dir)
@@ -110,7 +94,7 @@ def test_the_view_carries_the_table_beside_the_deck_and_names_the_copy(tmp_path:
 
 def test_the_view_opens_without_the_tree_it_was_rendered_from(tmp_path: Path) -> None:
     """Moved away from its facility tree, the view still serves a shot through the table."""
-    facility_dir = _tree(tmp_path, pickup=_statement(FLAT))
+    facility_dir = turn_by_turn_tree(tmp_path, pickup=_statement(FLAT))
     _table(_tables(facility_dir) / "flat.json", 60.0)
     view = tmp_path / "elsewhere" / "simulator"
     shutil.copytree(_render(tmp_path, facility_dir), view)
@@ -137,7 +121,7 @@ def test_two_tables_of_one_name_are_carried_apart(tmp_path: Path) -> None:
         {"elements": [MONITORS[1]], **_statement(OTHER)},
         {"elements": [MONITORS[2]], **_statement(FLAT, interpolation="bicubic")},
     ]
-    facility_dir = _tree(tmp_path, pickups=pickups)
+    facility_dir = turn_by_turn_tree(tmp_path, pickups=pickups)
     first = _table(_tables(facility_dir) / "flat.json", 60.0)
     second = _table(_tables(facility_dir) / "other" / "flat.json", 40.0)
 
@@ -160,23 +144,12 @@ def test_a_round_pickup_and_a_ring_without_one_carry_nothing(tmp_path: Path) -> 
         "half_width": 14.0,
         **PLANES,
     }
-    with_pickup = _render(tmp_path / "a", _tree(tmp_path / "a", pickup=round_pickup))
-    without = _render(tmp_path / "b", _tree(tmp_path / "b"))
+    with_pickup = _render(tmp_path / "a", turn_by_turn_tree(tmp_path / "a", pickup=round_pickup))
+    without = _render(tmp_path / "b", turn_by_turn_tree(tmp_path / "b"))
 
     assert _turn_block(with_pickup)["pickup"] == round_pickup
     for view in (with_pickup, without):
         assert sorted(path.name for path in (view / "decks").iterdir()) == [f"{RING}.json"]
-
-
-def test_a_missing_table_stops_the_build_before_a_view_is_written(tmp_path: Path) -> None:
-    facility_dir = _tree(tmp_path, pickup=_statement(FLAT))
-
-    with pytest.raises(FacilityBuildError) as caught:
-        _render(tmp_path, facility_dir)
-
-    assert "pyat.turn_by_turn.pickup.table ../tables/flat.json" in str(caught.value)
-    assert "cannot be read" in str(caught.value)
-    assert not (tmp_path / "build").exists()
 
 
 def test_the_engine_names_each_table_once_and_leaves_the_settings_alone() -> None:

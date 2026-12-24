@@ -164,7 +164,7 @@ def _named(frames: list[dict], transcript_id: str) -> list[dict]:
 def test_a_stubbed_name_arrives_as_session_named(hub, client):
     target = SEEDED_SESSIONS[2]
     hub.naming.titles[target.prompt] = "Injection beam profile"
-    hub.naming.delay_s = 0.2
+    hub.naming.delay_s = 2.0
     frames: list[dict] = []
     opened = threading.Event()
     stop = threading.Event()
@@ -186,11 +186,11 @@ def test_a_stubbed_name_arrives_as_session_named(hub, client):
     assert opened.wait(_TIMEOUT)
     time.sleep(0.2)  # the stream subscribes once its response starts
 
-    started = time.monotonic()
     rows = _sessions(client)
-    # The listing never waits on the model: the stub is still sleeping.
-    assert time.monotonic() - started < hub.naming.delay_s + 5
-    assert rows[target.transcript_id]["naming"] in ("pending", "done")
+    assert rows[target.transcript_id]["naming"] == "pending"
+    # The listing never waits on the model: the target, named first, still has no name.
+    assert _sessions(client)[target.transcript_id]["naming"] == "pending"
+    hub.naming.delay_s = 0
 
     listener.join(_TIMEOUT)
     stop.set()

@@ -44,6 +44,7 @@ from osprey.deployment.web_terminals.render import (
     render_web_terminals,
 )
 from osprey.deployment.web_terminals.roster import (
+    CONFIG_PANEL_KEY,
     as_dict,
     config_code_panels,
     launch_token_writes_key,
@@ -62,7 +63,6 @@ from osprey.deployment.web_terminals.roster import (
     renders_needing_facility_bundle,
     renders_needing_graphdb_password,
     renders_needing_launch_token_by_lane,
-    renders_needing_phoebus_handles,
     renders_with_open_shell,
     roster_entries,
     settings_json_deny_entries,
@@ -1154,12 +1154,8 @@ def _terminal_secrets(config: Any, root: Path) -> dict[str, str] | None:
     return secrets or None
 
 
-#: The rendered-config flag that marks the admin login's access level.
-SETTINGS_ADMIN_FLAG = "web.config_panel.enabled"
-
-
 def config_is_settings_admin(render_config: Any) -> bool:
-    """Whether a rendered config turns on :data:`SETTINGS_ADMIN_FLAG`.
+    """Whether a rendered config turns on :data:`~.roster.CONFIG_PANEL_KEY`, the admin login's flag.
 
     Read the way the terminal reads its own flag
     (:func:`osprey.interfaces.web_terminal.config_view.coerce_config_flag`,
@@ -1168,9 +1164,9 @@ def config_is_settings_admin(render_config: Any) -> bool:
     from osprey.interfaces.web_terminal.config_view import coerce_config_flag
 
     value: Any = render_config
-    for part in SETTINGS_ADMIN_FLAG.split("."):
+    for part in CONFIG_PANEL_KEY.split("."):
         value = value.get(part) if isinstance(value, Mapping) else None
-    return coerce_config_flag(SETTINGS_ADMIN_FLAG, value, False)
+    return coerce_config_flag(CONFIG_PANEL_KEY, value, False)
 
 
 def settings_admin_renders(config: Any, root: Path) -> set[str]:
@@ -1289,7 +1285,6 @@ def resolve_render_inputs(config: Any, repo_root: Path | str) -> dict[str, Any]:
         "ariel_mirror_renders": renders_needing_ariel_mirror(config, root),
         "ariel_mirror_gid": shared_corpus_group_add(resolve_ariel_mirror_dir(config, root), config),
         # A pure read of each render's rendered config, like the grants above.
-        "phoebus_handle_renders": renders_needing_phoebus_handles(config, root),
         "stop_grace_renders": render_stop_grace(config, root),
         # The roster's operator secrets, read back off the deploy .env (see
         # _terminal_secrets for the None case and why it is not an open door).

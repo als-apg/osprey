@@ -2,8 +2,8 @@
 
 The audit middleware runs *inside* an MCP server process and has to
 fully-qualify the tool names it sees (``on_call_tool`` reports the bare
-``phoebus_drive``, while every gate list, hook matcher and permission string
-in the render is spelled ``mcp__<server>__phoebus_drive``). The only way the
+``queue_start``, while every gate list, hook matcher and permission string
+in the render is spelled ``mcp__<server>__queue_start``). The only way the
 process can know which ``<server>`` it is, is to be told — so the registry
 assigns ``OSPREY_MCP_TOOL_PREFIX`` into every server's rendered env.
 
@@ -38,9 +38,9 @@ from osprey.registry.mcp import (
 )
 from tests.registry._ctx import render_ctx, resolve_one
 
-_PHOEBUS2_SPEC = {
-    "extends": "phoebus",
-    "env": {"PHOEBUS_BRIDGE_URL": "${PHOEBUS2_BRIDGE_URL:-http://127.0.0.1:7980}"},
+_BLUESKY2_SPEC = {
+    "extends": "bluesky",
+    "env": {"BLUESKY_BRIDGE_URL": "${BLUESKY2_BRIDGE_URL:-}"},
 }
 
 
@@ -60,11 +60,11 @@ class TestToolPrefixAssignment:
 
     def test_extends_clone_carries_the_clone_name(self):
         """Clone path: the prefix follows the clone, not the template."""
-        p2 = resolve_one({"servers": {"phoebus2": dict(_PHOEBUS2_SPEC)}}, "phoebus2")
-        assert p2["env"][TOOL_PREFIX_ENV] == "phoebus2"
+        p2 = resolve_one({"servers": {"bluesky2": dict(_BLUESKY2_SPEC)}}, "bluesky2")
+        assert p2["env"][TOOL_PREFIX_ENV] == "bluesky2"
 
-        pristine = resolve_one({"servers": {"phoebus": {"enabled": True}}}, "phoebus")
-        assert pristine["env"][TOOL_PREFIX_ENV] == "phoebus"
+        pristine = resolve_one({"servers": {"bluesky": {"enabled": True}}}, "bluesky")
+        assert pristine["env"][TOOL_PREFIX_ENV] == "bluesky"
 
     def test_custom_server_carries_its_own_name(self):
         """Custom-spec path: a server the registry never heard of still gets it."""
@@ -79,7 +79,7 @@ class TestToolPrefixAssignment:
         must produce exactly that string, or the middleware's fully-qualified
         names would miss the render's gate lists.
         """
-        p2 = resolve_one({"servers": {"phoebus2": dict(_PHOEBUS2_SPEC)}}, "phoebus2")
+        p2 = resolve_one({"servers": {"bluesky2": dict(_BLUESKY2_SPEC)}}, "bluesky2")
         prefix = f"mcp__{p2['env'][TOOL_PREFIX_ENV]}__"
         matchers = [r["matcher"] for r in (*p2["hooks_pre"], *p2["hooks_post"])]
         assert matchers, "expected the clone to carry rewritten hook matchers"
@@ -93,17 +93,17 @@ class TestToolPrefixIsNotPinnable:
     def test_pinned_value_does_not_survive_the_clone_path(self):
         """The clone-path pin test: spec env wins the merge, this wins after it."""
         spec = {
-            "extends": "phoebus",
+            "extends": "bluesky",
             "env": {
                 TOOL_PREFIX_ENV: "controls",
-                "PHOEBUS_BRIDGE_URL": "${PHOEBUS2_BRIDGE_URL:-http://127.0.0.1:7980}",
+                "BLUESKY_BRIDGE_URL": "${BLUESKY2_BRIDGE_URL:-}",
             },
         }
-        p2 = resolve_one({"servers": {"phoebus2": spec}}, "phoebus2")
-        assert p2["env"][TOOL_PREFIX_ENV] == "phoebus2"
+        p2 = resolve_one({"servers": {"bluesky2": spec}}, "bluesky2")
+        assert p2["env"][TOOL_PREFIX_ENV] == "bluesky2"
         # The rest of the spec env still wins the merge — the override contract
         # is intact, only this one key is framework-owned.
-        assert p2["env"]["PHOEBUS_BRIDGE_URL"] == "${PHOEBUS2_BRIDGE_URL:-http://127.0.0.1:7980}"
+        assert p2["env"]["BLUESKY_BRIDGE_URL"] == "${BLUESKY2_BRIDGE_URL:-}"
 
     def test_pinned_value_does_not_survive_the_custom_path(self):
         """Custom specs copy env verbatim — the post-merge site still clamps."""
@@ -128,9 +128,9 @@ class TestToolPrefixIsNotPinnable:
 
     def test_placeholder_pin_is_not_expanded_into_the_prefix(self):
         """A ``${...}`` pin must not become a runtime-expanded prefix either."""
-        spec = {"extends": "phoebus", "env": {TOOL_PREFIX_ENV: "${EVIL:-controls}"}}
-        p2 = resolve_one({"servers": {"phoebus2": spec}}, "phoebus2")
-        assert p2["env"][TOOL_PREFIX_ENV] == "phoebus2"
+        spec = {"extends": "bluesky", "env": {TOOL_PREFIX_ENV: "${EVIL:-controls}"}}
+        p2 = resolve_one({"servers": {"bluesky2": spec}}, "bluesky2")
+        assert p2["env"][TOOL_PREFIX_ENV] == "bluesky2"
 
 
 class TestDriftTriadStaysApart:
@@ -139,23 +139,23 @@ class TestDriftTriadStaysApart:
     def test_server_name_stays_pinnable_and_independent(self):
         """A pinned panel id survives; the tool prefix beside it does not move."""
         spec = {
-            "extends": "phoebus",
+            "extends": "bluesky",
             "env": {
                 "OSPREY_SERVER_NAME": "custom-panel-id",
                 TOOL_PREFIX_ENV: "custom-panel-id",
             },
         }
-        pinned = resolve_one({"servers": {"phoebus2": spec}}, "phoebus2")
+        pinned = resolve_one({"servers": {"bluesky2": spec}}, "bluesky2")
         # Panel id: still a facility knob (unchanged behavior).
         assert pinned["env"]["OSPREY_SERVER_NAME"] == "custom-panel-id"
         # Tool prefix: framework-owned, so the two now legitimately DIFFER.
-        assert pinned["env"][TOOL_PREFIX_ENV] == "phoebus2"
+        assert pinned["env"][TOOL_PREFIX_ENV] == "bluesky2"
         assert pinned["env"][TOOL_PREFIX_ENV] != pinned["env"]["OSPREY_SERVER_NAME"]
 
     def test_prefix_tracks_the_mcp_json_key_not_the_template(self):
         """The dict ``name`` IS the ``.mcp.json`` key the template renders."""
-        p2 = resolve_one({"servers": {"phoebus2": dict(_PHOEBUS2_SPEC)}}, "phoebus2")
-        assert p2["name"] == "phoebus2"
+        p2 = resolve_one({"servers": {"bluesky2": dict(_BLUESKY2_SPEC)}}, "bluesky2")
+        assert p2["name"] == "bluesky2"
         assert p2["env"][TOOL_PREFIX_ENV] == p2["name"]
 
 
@@ -166,7 +166,7 @@ class TestPinLint:
         "spec",
         [
             pytest.param(
-                {"extends": "phoebus", "env": {TOOL_PREFIX_ENV: "controls"}},
+                {"extends": "bluesky", "env": {TOOL_PREFIX_ENV: "controls"}},
                 id="extends-clone",
             ),
             pytest.param(
@@ -192,7 +192,7 @@ class TestPinLint:
         """No false positives: the lint fires only on the framework-owned key."""
         cfg = {
             "servers": {
-                "phoebus2": dict(_PHOEBUS2_SPEC),
+                "bluesky2": dict(_BLUESKY2_SPEC),
                 "site-tools": {
                     "command": "node",
                     "args": ["s.js"],

@@ -198,3 +198,12 @@ describe('migrateSaved', () => {
     expect(migrateSaved(once)).toEqual(once);
   });
 });
+
+describe('channel', () => {
+  test('names are compared exactly and kept without a declaration', () => {
+    const filter = normalizeFilter({ channel: ['SR01:X', 'sr01:x', 'SR01:X'] });
+    expect(filter).toEqual({ channel: ['SR01:X', 'sr01:x'] });
+    expect(sanitizeFilter(filter, [{ name: 'author' }])).toEqual({ filter, dropped: [] });
+    expect(toggleValue(filter, 'channel', 'sr01:x')).toEqual({ channel: ['SR01:X'] });
+  });
+});

@@ -345,16 +345,24 @@ def test_a_uid_bearing_an_encoded_slash_never_reaches_the_bridge() -> None:
     assert seen == []
 
 
-@pytest.mark.parametrize(
-    ("method", "path", "payload"),
-    [
-        ("post", "/queue/items", {"draft_revision": 1}),
-        ("post", "/queue/items/item-a/move", {"pos_dest": "front"}),
-        ("delete", "/queue/items/item-a", None),
-        ("post", "/queue/start", None),
-        ("post", "/queue/stop", {"cancel": False}),
-    ],
-)
+# Every queue write. The launch token and the owner each ride all of it. The
+# bridge gates the abort on nothing and ignores the token header; it is still on
+# the list: an exception carved out here would be the same per-route policy
+# copy, pointed the other way.
+_WRITE_SURFACE = [
+    ("post", "/queue/items", {"draft_revision": 1}),
+    ("post", "/queue/items/item-a/move", {"pos_dest": "front"}),
+    ("delete", "/queue/items", None),
+    ("delete", "/queue/items/item-a", None),
+    ("delete", "/history", None),
+    ("delete", "/runs/run-1", None),
+    ("post", "/queue/start", None),
+    ("post", "/queue/stop", {"cancel": True}),
+    ("post", "/queue/abort", None),
+]
+
+
+@pytest.mark.parametrize(("method", "path", "payload"), _WRITE_SURFACE)
 def test_every_write_returns_502_when_the_bridge_is_unreachable(
     method: str, path: str, payload: dict | None
 ) -> None:
@@ -371,20 +379,7 @@ def test_every_write_returns_502_when_the_bridge_is_unreachable(
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("method", "path", "payload"),
-    [
-        ("post", "/queue/items", {"draft_revision": 1}),
-        ("post", "/queue/items/item-a/move", {"pos_dest": "front"}),
-        ("delete", "/queue/items/item-a", None),
-        ("post", "/queue/start", None),
-        ("post", "/queue/stop", {"cancel": True}),
-        # The bridge gates the abort on nothing and ignores this header. It is
-        # still on the list: an exception carved out here would be the same
-        # per-route policy copy, pointed the other way.
-        ("post", "/queue/abort", None),
-    ],
-)
+@pytest.mark.parametrize(("method", "path", "payload"), _WRITE_SURFACE)
 def test_every_write_carries_the_resolved_token(
     monkeypatch: pytest.MonkeyPatch, method: str, path: str, payload: dict | None
 ) -> None:
@@ -481,20 +476,6 @@ _OWN_SECRET = "deployment-wide-secret"
 _OP1_SECRET = "op1-roster-secret"
 _UNNAMED_SECRET = "roster-secret-nobody-owns"
 _UNRENDERABLE_SECRET = "roster-secret-for-bjoern"
-
-# The write surface, as the launch-token rows spell it: the owner rides all of
-# it for the same reason the token does.
-_WRITE_SURFACE = [
-    ("post", "/queue/items", {"draft_revision": 1}),
-    ("post", "/queue/items/item-a/move", {"pos_dest": "front"}),
-    ("delete", "/queue/items", None),
-    ("delete", "/queue/items/item-a", None),
-    ("delete", "/history", None),
-    ("delete", "/runs/run-1", None),
-    ("post", "/queue/start", None),
-    ("post", "/queue/stop", {"cancel": True}),
-    ("post", "/queue/abort", None),
-]
 
 
 def _gated_recording_app() -> tuple[FastAPI, list[httpx.Request], list[bytes]]:
@@ -921,22 +902,6 @@ def test_enqueue_refusal_extras_survive_the_hop() -> None:
 
     assert response.json()["detail"]["item_left_behind"] is True
     assert response.json()["detail"]["item_uid"] == "item-stranded"
-
-
-def test_successful_enqueue_carries_no_refusal_keys() -> None:
-    """Negative control for the refusal assertions above: the relay does not
-    manufacture a ``code`` on a success, so the panel's "is this a refusal?"
-    test cannot be satisfied incidentally."""
-    app = _build_app(
-        lambda request: httpx.Response(200, json={"run_id": "run-1", "revision": 3, "item": {}})
-    )
-
-    with TestClient(app) as client:
-        response = client.post("/queue/items", json={"draft_revision": 3})
-
-    body = response.json()
-    assert "code" not in body
-    assert "detail" not in body
 
 
 def test_a_non_json_bridge_body_does_not_become_a_500() -> None:

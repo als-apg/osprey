@@ -15,10 +15,10 @@ How it is put together is :doc:`/architecture/virtual-accelerator`.
    :icon: book
 
    - What the Virtual Accelerator is (and is not)
-   - What ``control_system.type`` selects, and which machine each value names
+   - What ``control_system.type`` selects, and which control target each value names
    - Which channels the simulator serves, and what the build will not invent
    - Pointing a project at the Virtual Accelerator the stack already deploys
-   - Moving a running deployment between the machines it describes
+   - Moving between the control targets a running deployment describes
    - The simulator's two venues, and why plans go browse-only in process
    - Applying, stilling and writing simulator scenarios
    - Write limits
@@ -51,7 +51,7 @@ the deployment **starts** on:
      - Production EPICS, pointed at the facility gateway. Untouched by this
        guide.
    * - ``standin``
-     - The **live stand-in** — a second soft IOC the deployment runs for
+     - The **stand-in** — a second soft IOC the deployment runs for
        itself, served by the EPICS connector from its own connector block.
        Available only where the build profile stood one up; see `Rehearsing
        against a live target`_.
@@ -61,12 +61,12 @@ it is not synced to any real machine. The OSPREY agent reads and writes it
 exactly as it does a real machine; only the backend changes.
 
 The physics behind the channels comes from the profile's ``simulation.models``.
-The container builds each served physics model through the engine its record
-names. It serves those models together with the texture model as one composite.
+The container builds each simulated model through the engine its record
+names. It runs those models together with the behaviour model as one composite.
 The shipped lattice engine is pyAT, built on the facility-agnostic ``lume-pyat``
-package, over the deck your facility tree stages. A render that serves
-``texture`` alone serves the same channels with no physics behind them: a
-setpoint holds the value written to it and a readback follows its seed. The
+package, over the deck your facility tree stages. A render that simulates
+no model answers the same channels from the behaviour model (``texture``) alone, with no physics behind them: a
+setpoint holds the value written to it and a readback follows its behaviour. The
 two other shipped engines model an injection chain and a device's state
 ladder, and any other engine is a plug-in; all are covered in
 :ref:`va-serving-your-own-model`.
@@ -80,10 +80,10 @@ which the compose file mounts at ``/data/simulator/``.
 
 The container serves the ``channels`` of the view's ``addresses.json``, which
 holds every channel address the facility declares. It also serves one
-``<code>:SIM:<model>:STATUS`` channel for each served physics model, and the
+``<code>:SIM:<model>:STATUS`` channel for each simulated model, and the
 read-only ``<code>:SIM:<model>:HEARTBEAT``, ``UPTIME`` and ``ENGINEER`` IOC
-health channels for every served model. Its ready line in ``docker logs``
-prints the count.
+health channels for every model the simulator view lists. Its ready line in
+``docker logs`` prints the count.
 
 Nothing is invented, and no other channel list feeds the set:
 
@@ -96,13 +96,13 @@ A channel's role, not its address, says what it is. A channel record with
 setpoint that names none is paired by the build with the one readback on the
 same device whose signal names the same quantity, else it is its own readback. A
 setpoint's ``tolerance``, next to its ``pair``, says how close that readback
-must come before a move counts as done. The build stops when the readback's
-seeded motion is wider than the tolerance. A channel with no role is a readback.
+must come before a move counts as done. The build stops when the motion the
+readback's behaviour states is wider than the tolerance. A channel with no role is a readback.
 The address text is the facility's own and is served as it is written: no token
 inside it means anything to OSPREY.
 
-A facility whose models wire no channel is served by the texture alone. A
-setpoint holds the value written to it, a readback follows its seed, and no
+A facility whose models wire no channel is served by the behaviour model alone. A
+setpoint holds the value written to it, a readback follows its behaviour, and no
 physics runs behind either.
 
 Quickstart
@@ -122,7 +122,7 @@ nothing to enable.
 ``osprey up`` brings up more than the Virtual Accelerator. The preset also
 declares a ``va_archiver:`` block, so the deploy stands up the machine's
 **archive** next to it: a MongoDB store and a recorder service. The deploy
-seeds the archive before the rest of the stack starts. See `The archive`_ below.
+generates its history before the rest of the stack starts. See `The archive`_ below.
 
 The very first ``osprey up`` that includes the Virtual Accelerator builds its
 container image, installing the physics and EPICS serving stack. Expect it to
@@ -151,7 +151,7 @@ connector, point it at the Virtual Accelerator explicitly:
    restart it. No image rebuild is involved.
 
 **The archive has to come first.** On a deployment created from the
-``demo`` preset the switch just works. The preset declares where
+``demo`` preset the target switch just works. The preset declares where
 the archive lives, so the deployment already reads a real store.
 
 A deployment with no archive of its own still reads the mock archiver, which
@@ -167,23 +167,22 @@ makes its history up as it is asked for it. On such a deployment the build
 Switching a running deployment
 ==============================
 
-Those three commands set which control system the deployment **starts** on. A
-deployment that describes more than one machine can also be moved between them
-while it runs. You can rehearse a script against the simulator, then run it on
+Those three commands set which control target the deployment **starts** on.
+On a deployment that describes more than one control target, a login can also
+move between them while it runs. You can rehearse a script against the simulator, then run it on
 the machine. The move takes one approval-gated tool call, with no rebuild, no
 redeploy and no restart.
 
-There is one control target per deployment, so a switch applies everywhere at
-once. The switch is recorded: it outlives the conversation that made it, and a
+There is one control target per login, so a target switch applies to every
+session of that login at once. The target switch is recorded: it outlives the conversation that made it, and a
 restart adopts it rather than resetting it. See :doc:`switch-control-target`
 for the whole workflow:
 
 - the two tools;
-- the reachability proof that keeps a failed switch from stranding the
-  deployment;
+- the reachability proof that keeps a failed target switch from stranding a login;
 - the posture a move toward the live machine requires;
-- what the switch refuses;
-- how Bluesky plans behave while the deployment is switched.
+- what the target switch refuses;
+- how Bluesky plans behave while a login is on another target.
 
 Rehearsing against a live target
 ================================
@@ -191,42 +190,41 @@ Rehearsing against a live target
 A deployment usually has nothing to rehearse the real-machine procedure on: the
 ``epics`` connector points at a facility gateway that may not exist yet, or not
 from this laptop. Setting ``virtual_accelerator.standin: true`` in the build
-profile gives it a machine to rehearse on — a **second** simulator container,
+profile gives it a target to rehearse on — a **second** simulator container,
 deployed as a control target of its own, ``standin``. The ``demo``
-preset ships it on; delete the line to run one machine again.
+preset ships it on; delete the line to run without it again.
 
-The stand-in is a third machine, not a rewrite of ``live``. It has its own
+The stand-in is a third control target, not a rewrite of ``live``. It has its own
 connector block, and ``control_system.connector.epics`` stays whatever your
 facility wrote there — so ``live`` still names your machine while the rehearsal
-runs beside it. ``control_target_set standin`` moves the deployment onto the stand-in;
+runs beside it. ``control_target_set standin`` moves your login onto the stand-in;
 ``control_target_set live`` from there walks the real go-live path, gates and
 all.
 
-The two simulated machines run one image over one simulator view, so both
-serve the same channels and the same models. Each holds an active scenario set
-of its own. The two machines are told apart by a write to
-the sandbox not showing on the stand-in and by the model RPC status naming its
-instance (``virtual_accelerator`` or ``standin``). The label stays honest:
+The two simulator targets run one image over one simulator view, so both
+serve the same channels and the same models. Each has its own simulator and
+holds an active scenario set of its own, so a write on ``va`` does not show on
+the stand-in. The label stays honest:
 the banner reads ``Rehearsal — nothing moves`` and the Web Terminal's header
 chip reads *Rehearsal*.
 :doc:`switch-control-target` has the ritual itself.
 
-**Each machine has its own scenarios.** The simulator is the ``va`` instance
-and the stand-in the ``standin`` instance, and each polls a scenario file of
+**Each simulator target has its own scenarios.** The simulator is ``va``
+and the stand-in ``standin``, and each polls a scenario file of
 its own. So the stand-in can run a set of errors while the simulator runs the
-clean model, which is what a commissioning rehearsal needs: the model you
-correct with on one side, the machine that disagrees with it on the other.
+base scenario, which is what a commissioning rehearsal needs: the model you
+correct with on one side, the target that disagrees with it on the other.
 
 - ``osprey sim apply --target standin <names>`` replaces the stand-in's set,
   ``--target va`` the simulator's. Without ``--target`` the command acts on
   the default target when that is one of the two, else on ``va``, and its
-  output names the instance. A default target of ``standin`` on a deployment
+  output names the target. A default target of ``standin`` on a deployment
   that runs no stand-in is refused, with ``--target va`` as the fix.
 - ``osprey sim list --target standin`` marks the stand-in's active set, and
   ``osprey sim status`` prints the active set of the target it reports on.
 - A profile states the start sets with ``simulation.default_scenarios``: a
-  list is every instance's start set, and ``{va: [...], standin: [...]}``
-  gives each instance its own, so ``{standin: [<scenario>]}`` starts a
+  list is the start set of both targets, and ``{va: [...], standin: [...]}``
+  gives each its own, so ``{standin: [<scenario>]}`` starts a
   scenario on the stand-in alone (:doc:`/reference/configuration/config`).
 - The logbook, the stored archive and the example sessions follow the ``va``
   set. A set applied to the stand-in changes its telemetry and nothing stored.
@@ -238,19 +236,19 @@ Switching targets changes neither set.
 
 .. note::
 
-   Until instances had sets of their own, both containers read the one
+   Until the targets had sets of their own, both containers read the one
    scenario file, and a deployment rendered then still mounts it into both.
    The split takes effect when the deployment is built again: run
    ``osprey build``, then ``osprey up``. That ``osprey up`` gives a stand-in
    that was already running its own start set, copies nothing, and prints one
    line that names the set it followed and the command that puts it back.
-   Until the build, both instances follow the ``va`` set: ``osprey up`` and
+   Until the build, both targets follow the ``va`` set: ``osprey up`` and
    ``osprey sim apply`` say so, and ``--target standin`` is refused with the
    two commands to run.
 
-**The archive belongs to the machine.** The store this deployment seeds and
-records is the simulator's, with or without a stand-in. The recorder samples
-the virtual accelerator, and the seeded past is the simulator's own history.
+**The archive belongs to the simulator.** The store this deployment
+fills is the simulator's, with or without a stand-in. The recorder samples
+the virtual accelerator, and the generated history is the simulator's own.
 The stand-in rehearses the facility's real machine and is shown that machine's
 past instead --- the ``epics_archiver`` appliance when the deployment names one,
 and no archive otherwise. Nothing the stand-in reads is ever written into the
@@ -374,16 +372,22 @@ Either interval is refused at boot if it is not a number, or not greater
 than zero, rather than being clamped. A typo therefore shows up in
 ``docker logs`` instead of quietly changing what the machine looks like.
 
+The simulator in process reads the same two intervals from the rendered config
+and tells its subscriptions by the same passes, so a test against it sees what
+a monitor on the IOC sees: a subscription to a ``periodic`` channel fires at
+the periodic pass, and one to a ``fast`` channel every
+``simulation.fast_tick_s``, at a repeated value too, with or without ``evolve``.
+
 .. _how-to-run-scenarios:
 
 Scenarios
 =========
 
-A scenario is one way the simulated machine departs from its baseline. It can
-set values in the machine's models, state its errors, shape
+A scenario is one way the simulated facility departs from the base scenario. It can
+set values in the facility's models, state its errors, shape
 the history the archive shows, and add logbook entries that narrate it.
 
-Scenarios give tests, demos and rehearsals a known machine state: an error for
+Scenarios give tests, demos and rehearsals a known facility state: an error for
 the agent to find, with the archive history and logbook entries that go with
 it.
 
@@ -446,7 +450,7 @@ a set without ``demo-history`` leaves none. Sessions the operators started are
 kept. The Web Terminal lays the new ones down when it next lists sessions; a
 session still open goes at a later listing, once nothing holds it.
 
-A session's plots are drawn from the machine's model, whose engines are
+A session's plots are drawn from the simulator's models, whose engines are
 installed in the Virtual Accelerator's image, so that deploy draws them in a
 one-shot job in that image. The job needs nothing running and no stored archive.
 A deployment that runs no Virtual Accelerator container (the simulator served in
@@ -456,7 +460,7 @@ Apply a scenario
 ----------------
 
 Applying a scenario makes it part of the *active set*: the scenarios the
-simulated machine shows now. ``nominal`` is always in the active set.
+simulated facility shows now. ``nominal`` is always in the active set.
 
 .. warning::
 
@@ -465,12 +469,12 @@ simulated machine shows now. ``nominal`` is always in the active set.
    logbook from the active scenarios. A logbook that holds entries ingested
    from a facility logbook is left as it is, and the command says so. It also
    rebuilds the stored archive, deleting every sample recorded from the
-   running machine, and replaces the past sessions of earlier scenarios. The
-   command asks before the purge and before rebuilding a seeded archive,
+   running simulator, and replaces the past sessions of earlier scenarios. The
+   command asks before the purge and before rebuilding an archive that holds data,
    unless you pass ``--yes``.
    To leave the stores and the past sessions untouched, pass ``--no-seed``.
 
-To switch the simulated machine to the ``vacuum-burst`` scenario, run these
+To put the simulator into the ``vacuum-burst`` scenario, run these
 commands in order:
 
 .. code-block:: bash
@@ -485,24 +489,24 @@ commands in order:
    replaces the active set with the names you give it, plus ``nominal``. It
    then purges and reseeds the logbook, rebuilds the archive and replaces the
    past sessions. A stored archive has to be up for that rebuild (``osprey
-   up``). Live values, history and narrative now tell one story. Errors and
-   channel faults the set states on a model this deployment does not simulate
-   have no effect; the command names them.
-#. Check the simulator with ``osprey sim status``. It shows each served
+   up``). Live values, history and narrative now tell one story. Errors the
+   set states on a model this deployment does not simulate have no effect; the
+   command names them.
+#. Check the simulator with ``osprey sim status``. It shows each
    simulated model's status and the log it writes, and names the models the
    facility declares that this deployment does not run. It names again what
    the active set states that has no effect.
 
-Several scenarios apply together only when no two of them write the same
-target: a channel, or one field of an error on a channel or an element. Two
+Two scenarios conflict when both change the same channel, the same field of an
+error on a channel or an element, or the same driver. Two
 scenarios that state different fields of one error compose, such as a
 ``polarity`` and an ``offset`` on one reading, and so do an override, a
-``noise`` or a ``couple`` beside an error on one channel. A set that breaks this rule is refused
-before anything is written, and the refusal names the target. Archive events
-are not a target: events of several scenarios on one channel combine, so
+``noise`` or a ``couple`` beside an error on one channel. A set that holds a conflict is refused
+before anything is written, and the refusal names what both change. Archive
+events never conflict: events of several scenarios on one channel combine, so
 ``[vacuum-burst, rf-thermal]`` composes.
 
-What a switch does to the running simulator
+What an apply does to the running simulator
 -------------------------------------------
 
 ``osprey sim apply <scenario>`` works the same in both venues (`Two venues`_).
@@ -517,7 +521,7 @@ To return to the start state without changing the set, run
 ``osprey sim reset`` (``--target standin`` for the stand-in). It keeps the set
 and its apply time and touches nothing stored; see :ref:`cli-osprey-sim`.
 
-The served simulator's container mounts two directories:
+In a container, the simulator's container mounts two directories:
 
 - the render's data root, ``build/data``: read-only, holding the simulator view
   the build writes, rebuilt on every ``osprey build``;
@@ -577,7 +581,8 @@ A pyAT lattice
 
 #. Stage the deck in the facility tree as ``facility/simulation/decks/<model>.json``.
 #. Name it in the model's record in ``facility/simulation/models.yaml``, with the
-   ``wiring`` that ties each channel to an element of the deck:
+   ``wiring`` that ties each wired quantity and its channels to an element
+   of the deck:
 
    .. code-block:: yaml
 
@@ -596,8 +601,8 @@ RF setpoints
 
 A wiring record on a cavity element sets one of three cavity attributes, in
 pyAT's words: ``Frequency`` (Hz), ``Voltage`` (V) and ``TimeLag`` (m). Each is
-a setpoint written through the record's calibration, and a record of
-direction ``read`` on the same element and attribute reads it back. With
+a setpoint written through the record's calibration, and a channel under
+the record's ``reads`` reads it back. With
 invented addresses, for a ring whose RF wavelength is 0.6 m:
 
 .. code-block:: yaml
@@ -606,19 +611,16 @@ invented addresses, for a ring whose RF wavelength is 0.6 m:
      engine: pyat
      deck: simulation/decks/RING.json
      wiring:
-       - address: RING:RF:FREQ:SP
+       - inputs: [{address: RING:RF:FREQ:SP}]
          element: CAV
          engine: {attribute: Frequency}
          calibration: {curve: {linear: {gain: 1.0e6, offset: 0.0}}}  # MHz
-       - address: RING:RF:VOLT:SP
+       - inputs: [{address: RING:RF:VOLT:SP}]
+         reads: [{address: RING:RF:VOLT:RB}]
          element: CAV
          engine: {attribute: Voltage}
          calibration: {curve: {linear: {gain: 1.0e6, offset: 0.0}}}  # MV
-       - address: RING:RF:VOLT:RB
-         element: CAV
-         engine: {attribute: Voltage}
-         calibration: {curve: {linear: {gain: 1.0e6, offset: 0.0}}}
-       - address: RING:RF:PHASE:SP
+       - inputs: [{address: RING:RF:PHASE:SP}]
          element: CAV
          engine: {attribute: TimeLag}
          calibration: {curve: {linear: {gain: 1.6667e-3, offset: 0.0}}}  # deg
@@ -728,27 +730,27 @@ each address is a channel the facility declares. With invented addresses:
          stages: [transport, storage]
          current_per_charge: 1.5
      wiring:
-       - address: INJ:REQ
+       - inputs: [{address: INJ:REQ}]
          engine: {signal: request}
-       - address: INJ:SRC:Q:SP
+       - inputs: [{address: INJ:SRC:Q:SP}]
          engine: {signal: parameter, quantity: charge, start: 1.0}
-       - address: INJ:TL:EFF:SP
+       - inputs: [{address: INJ:TL:EFF:SP}]
          engine: {signal: parameter, quantity: efficiency, stage: 0, start: 0.9}
-       - address: INJ:STORE:EFF:SP
+       - inputs: [{address: INJ:STORE:EFF:SP}]
          engine: {signal: parameter, quantity: efficiency, stage: 1, start: 0.7}
-       - address: INJ:STORE:I:SP
+       - inputs: [{address: INJ:STORE:I:SP}]
          engine: {signal: parameter, quantity: current, start: 10.0}
-       - address: INJ:SHOTS
+       - reads: [{address: INJ:SHOTS}]
          engine: {signal: counter, offset_s: 0.02}
-       - address: INJ:TL:Q
+       - reads: [{address: INJ:TL:Q}]
          engine: {signal: charge, offset_s: 0.05, stage: 0}
-       - address: INJ:STORE:EFF
+       - reads: [{address: INJ:STORE:EFF}]
          engine: {signal: efficiency, offset_s: 0.08, stage: 1}
-       - address: INJ:STORE:I
+       - reads: [{address: INJ:STORE:I}]
          engine: {signal: current, offset_s: 0.1}
-       - address: INJ:STORE:I:FAST
+       - reads: [{address: INJ:STORE:I:FAST}]
          engine: {signal: current_fast}
-       - address: INJ:CYCLE
+       - reads: [{address: INJ:CYCLE}]
          engine: {signal: busy}
 
 A client write of ``INJ:REQ`` starts one shot; a request while a shot is in
@@ -817,10 +819,10 @@ states ``evolve: true`` runs those models in process too:
          evolve: true
 
 A request write then takes a shot. Every read and write advances the models
-to the clock, and a subscription to a channel a shot steps fires when the
-step lands, between ticks too. Tracking a ring's shot runs inside the read,
-write or tick that reaches it, and holds the process's event loop for its
-length.
+to the clock, and a subscription to a channel a shot steps fires at the timed
+pass of the step, as a Channel Access monitor does on the container. Tracking
+a ring's shot runs inside the read, write or pass that reaches it, and holds
+the process's event loop for its length.
 
 The setting is for a test that drives one backend with no container
 (:doc:`/how-to/apps/build-your-own-app`), and it has a limit the container
@@ -835,13 +837,14 @@ outcome:
   written and starts no shot, so a shot is never taken twice.
 
 A deployment whose sessions span processes serves the simulator from its
-container.
+container, which always runs its time-driven models; the build refuses
+``evolve`` and ``response_delay_ms`` there, and under the stand-in's block.
 
-A waveform whose seed states ``stream`` is posted at its rate by the container
-alone. In process, with or without ``evolve``, it holds its value, a
-subscription to it fires when the value changes, and a channel that ``counts``
-it reads 0. One whose seed states ``frame`` reads, in process, the picture of
-the grid point of its rate before the read.
+A waveform whose behaviour states ``stream`` is posted at its rate in the container,
+and in process with ``evolve: true``. In process without it, it holds its
+value, a subscription to it fires when the value changes, and a channel that
+``counts`` it reads 0. One whose behaviour states ``frame`` reads there the
+picture of the grid point of its rate before the read.
 
 .. _va-state-ladder:
 
@@ -868,17 +871,17 @@ invented addresses:
        - {address: PS:MODE, engine: {refused_while: Local}}
        - {address: PS:PERMIT, engine: {refused_while: 0}}
      wiring:
-       - address: PS:OFF:CMD
+       - inputs: [{address: PS:OFF:CMD}]
          engine: {rung: "off", signal: command}
-       - address: PS:STANDBY:CMD
+       - inputs: [{address: PS:STANDBY:CMD}]
          engine: {rung: standby, signal: command}
-       - address: PS:STANDBY:ON
+       - reads: [{address: PS:STANDBY:ON}]
          engine: {rung: standby, signal: state}
-       - address: PS:READY:ON
+       - reads: [{address: PS:READY:ON}]
          engine: {rung: ready, signal: state}
-       - address: PS:RUN:CMD
+       - inputs: [{address: PS:RUN:CMD}]
          engine: {rung: run, signal: command}
-       - address: PS:RUN:ON
+       - reads: [{address: PS:RUN:ON}]
          engine: {rung: run, signal: state}
 
 The settings state the ladder:
@@ -937,9 +940,9 @@ chain of :ref:`va-injection-chain`, add:
 
 .. code-block:: yaml
 
-   - address: INJ:STORE:Q
+   - reads: [{address: INJ:STORE:Q}]
      engine: {signal: charge, offset_s: 0.05, stage: 1}
-   - address: INJ:STORE:SHOTS
+   - reads: [{address: INJ:STORE:SHOTS}]
      engine: {signal: counter, offset_s: 0.06}
 
 A counter whose ``offset_s`` is not larger than the charge's makes each shot
@@ -969,33 +972,33 @@ holds ``0``.
        - {address: INJ:STORE:Q, engine: {signal: charge}}
        - {address: INJ:STORE:I, engine: {signal: stored_current}}
      wiring:
-       - address: RING:RF:ON
+       - inputs: [{address: RING:RF:ON}]
          engine: {signal: rf_switch}
-       - address: RING:TBT:PILOT
+       - inputs: [{address: RING:TBT:PILOT}]
          engine: {signal: pilot_tone}
-       - address: RING:TBT:ATTEN
+       - inputs: [{address: RING:TBT:ATTEN}]
          engine: {signal: stored}
-       - address: RING:TBT:TURNS
+       - reads: [{address: RING:TBT:TURNS}]
          engine: {signal: turns_tracked}
-       - address: RING:TBT:SURVIVED
+       - reads: [{address: RING:TBT:SURVIVED}]
          engine: {signal: turns_survived}
-       - address: RING:TBT:REACHED
+       - reads: [{address: RING:TBT:REACHED}]
          engine: {signal: monitors_reached}
-       - address: RING:TBT:STATUS
+       - reads: [{address: RING:TBT:STATUS}]
          engine: {signal: shot_status}
-       - address: RING:BPM1:ARM
+       - inputs: [{address: RING:BPM1:ARM}]
          element: BPM1
          engine: {signal: arm}
-       - address: RING:BPM1:ARMED
+       - reads: [{address: RING:BPM1:ARMED}]
          element: BPM1
          engine: {signal: armed}
-       - address: RING:BPM1:TBT:X
+       - reads: [{address: RING:BPM1:TBT:X}]
          element: BPM1
          engine: {signal: turn_x}
-       - address: RING:BPM1:TBT:Y
+       - reads: [{address: RING:BPM1:TBT:Y}]
          element: BPM1
          engine: {signal: turn_y}
-       - address: RING:BPM1:TBT:SUM
+       - reads: [{address: RING:BPM1:TBT:SUM}]
          element: BPM1
          engine: {signal: turn_sum}
 
@@ -1238,11 +1241,11 @@ client moves it while the ring is served:
            jitter: {x: 5.0e-5, px: 5.0e-6, y: 3.0e-5, py: 2.0e-6, delta: 1.0e-4, ct: 2.0e-4}
            mismatch: {x: 1.0, y: 1.0}
      wiring:
-       - address: SIM:RING:INJ:OFFSET:X
+       - inputs: [{address: SIM:RING:INJ:OFFSET:X}]
          engine: {signal: offset_x}
-       - address: SIM:RING:INJ:OFFSET:PX
+       - inputs: [{address: SIM:RING:INJ:OFFSET:PX}]
          engine: {signal: offset_px}
-       - address: SIM:RING:INJ:MISMATCH:X
+       - inputs: [{address: SIM:RING:INJ:MISMATCH:X}]
          engine: {signal: mismatch_x}
 
 .. code-block:: yaml
@@ -1253,7 +1256,7 @@ client moves it while the ring is served:
      SIM:RING:INJ:OFFSET:PX: -8.0e-5
      SIM:RING:INJ:MISMATCH:X: 1.5
 
-The engine draws no static error: a seed's draw is the scenario author's to
+The engine draws no static error: a random draw is the scenario author's to
 make and write down, as for magnet errors. A ``mismatch`` record written
 ``0`` or below fails the next shots as any failed tracking does, until it is
 written above ``0`` again. The trajectory response matrix is computed from
@@ -1283,7 +1286,7 @@ engine block states, beside the signal:
 
    - name: RING
      wiring:
-       - address: SIM:RING:INJ:KICKER:VOLTAGE
+       - inputs: [{address: SIM:RING:INJ:KICKER:VOLTAGE}]
          element: INJ_KICKER
          engine: {signal: pulsed_kick, plane: x, scale: -2.0e-7, pulse: [1.0], start: 4500.0}
 
@@ -1761,7 +1764,7 @@ itself too, one made with limits checking off or from a Channel Access client.
 Write to the simulator without arming the machine
 -------------------------------------------------
 
-Writes are decided per login and per machine, and this is the page where that
+Writes are decided per login and per control target, and this is the page where that
 matters most. The tier key says how far a login may write:
 
 .. code-block:: yaml
@@ -1769,11 +1772,11 @@ matters most. The tier key says how far a login may write:
    control_system:
      writes: asked         # never | asked | allowed; silence is never
 
-The tier is target-blind. Which machine a write reaches is the person's own
-switch, set per machine from the
-:ref:`control-target chip <web-terminal-session-posture>`, and every machine
+The tier is target-blind. Which target a write reaches is the person's own
+write switch, set per target from the
+:ref:`control-target chip <web-terminal-session-posture>`, and every target
 starts off. Arm the simulator and leave the real machine off. The same write
-tool that moves the simulator is then refused on the machine after a switch
+tool that moves the simulator is then refused on the machine after a target switch
 (:doc:`switch-control-target`). That takes no config edit and no rebuild. The
 rule is on :ref:`write-safety-config`.
 
@@ -1809,14 +1812,14 @@ rule is on :ref:`write-safety-config`.
    ranges the records in ``facility/limits.yaml`` give. What changes is
    that a channel with *no* record is allowed through on the simulator, and
    refused on the live machine and the stand-in. That strict
-   posture is what a switch to either real-machine target requires, and
+   posture is what a target switch to ``live`` or the stand-in requires, and
    rehearsing it is what the stand-in is for. See `Rehearsing against a live
    target`_.
 
 The archive
 ===========
 
-A simulated machine still needs somewhere to keep what its channels did, and the
+A simulated facility still needs somewhere to keep what its channels did, and the
 stack deploys one. ``osprey up`` brings up two more containers beside the
 Virtual Accelerator:
 
@@ -1827,7 +1830,7 @@ Virtual Accelerator:
   declares is recorded under its own address, an EPICS field name (``.RBV``)
   included, and waveform channels are kept in a sibling collection (see
   `Waveform channels`_);
-- **the recorder** — a small service that reads the running machine on a fixed
+- **the recorder** — a small service that reads the running simulator on a fixed
   cadence and writes what answered into that collection.
 
 The project's archiver connector (``archiver.type: mongodb_archiver``) reads
@@ -1843,50 +1846,49 @@ What history is there
 Two halves of one timeline, and the deploy makes both true before you ask
 anything of them.
 
-**The seeded past.** The first deploy writes a base series for every channel the
-machine serves, covering the whole retention window. At the shipped defaults
+**Generated history.** The first deploy writes a series for every channel the
+simulator serves, covering the whole retention window. At the shipped defaults
 that window is **30 days back**. The most recent **48 hours** are sampled every
 10 seconds and the rest every 60.
 
-The values are generated, but they are generated the way the live machine
-generates its own. Each channel's history is built around the same baseline the
-Virtual Accelerator boots it at, with excursions scaled to that channel's own
-noise. Nothing invents an event nobody would find in the
-live machine.
+The values come from the same models the running simulator reads. Each
+channel's history is built around its start value, with excursions scaled to
+that channel's own noise. The only events in it are those the active scenarios
+state.
 
 Writing it takes a minute or two on a first deploy. The deploy says so as it
-goes, every 15 seconds or so ("seeding archive: N documents written across N
+goes, every 15 seconds or so ("generating history: N documents written across N
 channels"). When it finishes, it reports the span and the document count. Later
-deploys check the archive against the knobs now in force and skip the seed when
+deploys check the archive against the knobs now in force and write nothing when
 it already covers them.
 
-Every seeded value is read from the machine's model, and the model's engines
+Every generated value is read from the simulator's models, and their engines
 are installed in the Virtual Accelerator's image. So ``osprey up`` writes the
-seed in a one-shot job in that image. ``osprey sim apply`` rebuilds the archive
+history in a one-shot job in that image. ``osprey sim apply`` rebuilds the archive
 through the same job, and needs the store up to do it. The rebuild generates
 the history again under the applied set, up to the apply time, and deletes the
 recorded history: after an apply, everything in the archive is the set's.
 
-**The recorded present.** From then on the recorder samples the machine every
+**Recorded history.** From then on the recorder samples the simulator every
 10 seconds and stores what answered. A setpoint you write is readable out of the
 archive within about half a minute. A channel that did not answer contributes
 nothing — a gap in the archive is the honest record of a channel that was not
 answering, never a value carried forward.
 
-The join between the two is meant to be invisible. Seeded samples and recorded
-samples land on the same timestamps and around the same baselines. Where the
-seed ends and recording begins there is noise, not a step an operator would
+The join between the two is meant to be invisible. Generated samples and recorded
+samples land on the same timestamps and around the same start values. Where the
+generated history ends and recording begins there is noise, not a step an operator would
 rightly chase.
 
-**With a stand-in deployed, this is still the simulator's archive.** The seeded
-past is the composite's history over the shared active set, and the recorder
+**With a stand-in deployed, this is still the simulator's archive.** The generated
+history is the simulator's over its active set, and the recorder
 samples the virtual accelerator. The stand-in is shown the facility's own
 archive instead, and never this store. See `Rehearsing against a live target`_.
 
 Retention is enforced by the store itself. Dense samples expire after the hot
 span and the coarse ones after the retention window, so a long-running
 deployment stays bounded rather than growing forever. The collection is
-zstd-compressed; the project's end-to-end test budgets the seeded store at under
+zstd-compressed; the project's end-to-end test budgets the store at under
 2 GiB on disk at these defaults.
 
 .. note::
@@ -1895,7 +1897,7 @@ zstd-compressed; the project's end-to-end test budgets the seeded store at under
    ``retention_days``, ``hot_span_hours``, the cadences — not a constant in the
    code. Changing one is a profile edit and a rebuild; the next
    ``osprey up`` notices the archive no longer describes what the profile
-   asks for and reseeds it. See :doc:`../build-profiles`.
+   asks for and generates its history again. See :doc:`../build-profiles`.
 
 Waveform channels
 -----------------
@@ -1907,12 +1909,12 @@ current pulse — is archived beside the scalars, not among them:
   scalar one with ``_waveforms`` appended (``<collection>_waveforms``). It
   holds one document per channel per instant, the trace stored whole as a list
   of floats.
-- **one trace a minute.** The seed and the recorder both write a waveform at the
-  tail cadence: **every 60 seconds** at the shipped defaults
+- **one trace a minute.** The generated history and the recorder both keep a waveform at
+  the tail cadence: **every 60 seconds** at the shipped defaults
   (``tail_cadence_sec``). Neither writes one at the 10-second scalar cadence, so
   the hot span holds no denser waveform history than the rest of the window. The
   build requires the recorder's tail cadence (``recorder_tail_cadence_sec``)
-  to equal the seed's, so both write one history on one grid.
+  to equal the generated history's, so both are on one grid.
   ``waveform_reduced_cadence_sec`` archives a waveform stored as block means
   less often than that; see :ref:`va-archive-waveform-cadence`.
 - **raw reads only.** The archiver connector returns a waveform channel's value
@@ -1956,9 +1958,9 @@ happens to a larger waveform:
   still serves it; it has no history.
 - ``downsample`` stores the channel as block means.
 
-The seed and the recorder apply the same rule, so the history is the same on
+The generated history and the recorder follow the same rule, so the history is the same on
 both sides of the first deploy. Neither mode is silent: ``osprey build``, the
-seed job's log and the recorder's log each name every such channel with its
+archive job's log and the recorder's log each name every such channel with its
 size, the limit and, for a reduced one, the factors:
 
 .. code-block:: text
@@ -2012,7 +2014,7 @@ file, and names the reduced channels in ``summary.waveforms.reduced``.
 ``reduction``. A waveform archived whole states no reduction.
 
 Changing any of the three keys changes what the archive holds, so the next
-``osprey up`` reseeds it.
+``osprey up`` generates its history again.
 
 .. _va-archive-waveform-cadence:
 
@@ -2042,9 +2044,10 @@ that also holds a sample of each scalar, so a read of a waveform beside a
 scalar finds both at the trace's instant. The scalars keep their own two
 cadences. Under ``omit`` no waveform is reduced and the key changes nothing.
 
-The seed and the recorder follow the key alike. Every trace is kept for
+The generated history and the recorder follow the key alike. Every trace is kept for
 ``retention_days``; the hot span holds no denser traces, as before. Changing
-the key changes what the archive holds, so the next ``osprey up`` reseeds it.
+the key changes what the archive holds, so the next ``osprey up`` generates its
+history again.
 
 Where a waveform is stored as block means, ``osprey build`` states what the
 archived waveforms cost: the documents of each over the retention window and
@@ -2063,7 +2066,7 @@ the waveforms archived whole; here, an image and a trace of 1,024 elements:
 The build warns, and goes on, where the archived waveforms together are above
 100 GB before compression. The store compresses an image to between a sixth and
 a third, so such an archive is tens of gigabytes on disk or more, which a
-volume should be given on purpose. The seed job logs the same lines.
+volume should be given on purpose. The archive job logs the same lines.
 
 .. warning::
 
@@ -2131,8 +2134,8 @@ limit; here, two cameras and a trace of 1,024 elements:
    1 other waveform is archived whole every 60 s (va_archiver.tail_cadence_sec): 43,200 documents a channel, about 575.7 MB
    3 archived waveforms: about 824.0 MB before the store compresses it
 
-The seed and the recorder follow the key alike, and changing it reseeds the
-archive on the next ``osprey up``.
+The generated history and the recorder follow the key alike, and changing it
+generates the history again on the next ``osprey up``.
 
 What the archive will not claim
 -------------------------------
@@ -2146,10 +2149,10 @@ it has.
 The honesty rule
 ================
 
-There is one configuration this stack refuses: a machine the deployment stands
-up for itself and serves over the network, paired with the **mock archiver**.
-Such a machine is the ``virtual_accelerator`` control system served from its
-container, or the ``standin`` one. No archiver set at all resolves to the
+There is one configuration this stack refuses: a control target the deployment
+stands up for itself and serves over the network, paired with the **mock
+archiver**. Such a target is the virtual accelerator served from its
+container, or the stand-in. No archiver set at all resolves to the
 same thing as the mock archiver, so it is refused the same way.
 
 The reason is what the two do differently. The Virtual Accelerator serves
@@ -2208,8 +2211,8 @@ store. It says so in its profile, and drops the ``va_archiver:`` block:
      archiver.type: no_archiver
 
 Nothing is invented and nothing is stored, so the build accepts the type beside
-a served simulator and beside a live stand-in. The build renders no archive
-store, no recorder and no seed job. What reads the archive answers that there
+a served simulator and beside a stand-in. The build renders no archive
+store, no recorder and no archive job. What reads the archive answers that there
 is none:
 
 .. list-table::
@@ -2238,7 +2241,7 @@ would deploy a store that nothing reads.
 
 A ``mongodb`` service the profile declares for another database
 (``services: {mongodb: {template: osprey.mongodb}}``) is kept: it starts with
-the stack, and the deploy neither seeds it nor renders an archive job for it.
+the stack, and the deploy neither writes history to it nor renders an archive job for it.
 
 .. warning::
 

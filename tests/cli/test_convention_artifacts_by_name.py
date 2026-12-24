@@ -34,7 +34,7 @@ from osprey.cli.profile_conventions import (
 )
 from osprey.upgrade.stamp import current_deployment_format, write_deployment_stamp
 from osprey_connectors.errors import BuildProfileError
-from tests._builds import BuiltProject, Restorable
+from tests._builds import BuiltProject, Restorable, init_project
 from tests.fixtures.lifecycle_repo import build_exemplar_repo, preserved_environ
 
 PROJECT = "als-exemplar"
@@ -102,6 +102,8 @@ def _named_repo(dest: Path) -> Path:
     - ``rules/house-rule``: a rule, which no list selects, so every render.
     - ``hooks/house_guard.py``: wired by the admin tier alone, by declaration.
     - ``skills/house-unlisted``: named by nothing.
+    - ``hooks/osprey_writes_check.py``: OSPREY's kill switch, marked, which
+      profile.yml names by path in place of the library's.
     """
     repo = build_exemplar_repo(dest)
     write_house_artifacts(repo)
@@ -123,6 +125,8 @@ def _named_repo(dest: Path) -> Path:
     # The deployment's own safety rule replaces OSPREY's in every render.
     _write(repo / "agent" / "rules" / "safety.md", HOUSE_SAFETY)
     write_deployment_stamp(repo, current_deployment_format(), release=None)
+    _ship_writes_check(repo)
+    _swap_entry(repo / "profile.yml", "writes-check", f"hooks/{_WRITES_CHECK_FILE}")
     return repo
 
 
@@ -327,14 +331,16 @@ def _rule_required_skills() -> dict[str, str]:
         if row.canonical_name.startswith("rules/"):
             for name in row.requires:
                 if name.startswith("skills/"):
-                    required.setdefault(name.removeprefix("skills/"), row.canonical_name)
+                    required.setdefault(
+                        name.removeprefix("skills/"), row.canonical_name.removeprefix("rules/")
+                    )
     return required
 
 
 def test_the_rule_required_skills_are_found() -> None:
     required = _rule_required_skills()
-    assert required["diagnose"] == "rules/error-diagnosis"
-    assert required["control-system-connections"] == "rules/control-system-safety"
+    assert required["diagnose"] == "error-diagnosis"
+    assert required["control-system-connections"] == "control-system-safety"
 
 
 @pytest.mark.parametrize("skill", sorted(_rule_required_skills()))
@@ -346,7 +352,7 @@ def test_a_deployment_skill_replacing_one_a_rule_requires_is_refused(
     rule = _rule_required_skills()[skill]
     assert errors == [
         f"skills: 'skills/{skill}' (agent/skills/{skill}/) replaces OSPREY's {skill!r} "
-        f"skill, which {rule} sends the agent to. Rename the directory and its entry, "
+        f"skill, which ships with its {rule!r} instructions. Rename the directory and its entry, "
         f"e.g. agent/skills/<facility>-{skill}/ listed as 'skills/<facility>-{skill}'."
     ]
 
@@ -371,7 +377,7 @@ def test_build_and_validate_refuse_replacing_the_diagnose_skill(tmp_path: Path) 
     for result in (validated, built):
         assert result.exit_code != 0, result.output
     assert "replaces OSPREY's 'diagnose' skill" in validated.output
-    assert "rules/error-diagnosis" in validated.output
+    assert "ships with its 'error-diagnosis' instructions" in validated.output
 
 
 def test_loading_a_profile_refuses_a_prefixed_entry_naming_nothing(tmp_path: Path) -> None:
@@ -498,6 +504,7 @@ def test_validate_does_not_count_the_deployments_own_entries_as_drift(
 
 
 _NOTE_HOOK = "house_note.py"
+_MAPPED_HOOK = "house_mapped.py"
 
 
 def _wired(render: Path, filename: str) -> bool:
@@ -506,15 +513,22 @@ def _wired(render: Path, filename: str) -> bool:
 
 @pytest.fixture(scope="module")
 def host_hook(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Result]:
-    """A host that wires a facility guard and a facility session hook; no list names either."""
+    """A host that wires two facility guards and a facility session hook; no list names any.
+
+    The second guard is in the mapping spelling, with a matcher.
+    """
     outside = tmp_path_factory.mktemp("host-hook")
     repo = build_exemplar_repo(outside / PROJECT)
     _write(repo / "agent" / "hooks" / "house_guard.py", _HOOK).chmod(0o755)
+    _write(repo / "agent" / "hooks" / _MAPPED_HOOK, _HOOK).chmod(0o755)
     _write(repo / "agent" / "hooks" / _NOTE_HOOK, _HOOK).chmod(0o755)
     _insert_before_config(
         repo / "profile.yml",
         "",
         "  claude_code.hooks.PreToolUse:\n    - hooks/house_guard.py\n"
+        f"    - hook: {_MAPPED_HOOK}\n"
+        '      matcher: "Bash|Edit"\n'
+        "      timeout: 5\n"
         f"  claude_code.hooks.SessionStart:\n    - hooks/{_NOTE_HOOK}\n",
     )
     result = run_build(repo, outside)
@@ -523,7 +537,8 @@ def host_hook(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Result]:
 
 def test_a_host_wiring_hooks_no_list_names_builds(host_hook: tuple[Path, Result]) -> None:
     assert host_hook[1].exit_code == 0, host_hook[1].output
-    assert "house_guard.py reaches no render" not in host_hook[1].output
+    for hook in ("house_guard.py", _MAPPED_HOOK, _NOTE_HOOK):
+        assert f"{hook} reaches no render" not in host_hook[1].output
 
 
 @pytest.mark.parametrize("render", RENDERS)
@@ -558,36 +573,17 @@ def test_a_host_library_guard_reaches_an_app_whose_list_omits_it(
     assert (root / ".claude" / "hooks" / "osprey_limits.py").is_file()
 
 
-@pytest.fixture(scope="module")
-def host_mapped_guard(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Result]:
-    """A host that wires its facility guard in the mapping spelling, with a matcher."""
-    outside = tmp_path_factory.mktemp("host-mapped-guard")
-    repo = build_exemplar_repo(outside / PROJECT)
-    _write(repo / "agent" / "hooks" / "house_guard.py", _HOOK).chmod(0o755)
-    _insert_before_config(
-        repo / "profile.yml",
-        "",
-        "  claude_code.hooks.PreToolUse:\n"
-        "    - hook: house_guard.py\n"
-        '      matcher: "Bash|Edit"\n'
-        "      timeout: 5\n",
-    )
-    result = run_build(repo, outside)
-    assert result.exit_code == 0, result.output
-    return repo, result
-
-
 @pytest.mark.parametrize("render", RENDERS)
 def test_a_mapped_host_guard_is_one_hook_group_in_every_render(
-    host_mapped_guard: tuple[Path, Result], render: str | None
+    host_hook: tuple[Path, Result], render: str | None
 ) -> None:
     # The composer hands the host's guards to an app and the seal floors them
     # again: a mapping is a group, so a second copy bound the guard twice.
-    settings_file = render_dir(host_mapped_guard[0], render) / ".claude" / "settings.json"
+    settings_file = render_dir(host_hook[0], render) / ".claude" / "settings.json"
     groups = json.loads(settings_file.read_text("utf-8"))["hooks"]["PreToolUse"]
     spelled = [json.dumps(group, sort_keys=True) for group in groups]
     assert len(spelled) == len(set(spelled)), groups
-    guards = [group for group in groups if "house_guard.py" in json.dumps(group)]
+    guards = [group for group in groups if _MAPPED_HOOK in json.dumps(group)]
     assert len(guards) == 1, guards
     assert guards[0]["matcher"] == "Bash|Edit"
 
@@ -614,55 +610,58 @@ def _hook_wiring(render: Path) -> str:
     return json.dumps(settings.get("hooks", {}), sort_keys=True)
 
 
+def _osprey_wiring(render: Path) -> dict[str, list]:
+    """The render's hook groups that run none of the facility's own hooks, by event."""
+    events = json.loads(_hook_wiring(render))
+    kept = {
+        event: [group for group in groups if "house_" not in json.dumps(group)]
+        for event, groups in events.items()
+    }
+    return {event: groups for event, groups in kept.items() if groups}
+
+
 @pytest.fixture(scope="module")
-def library_wiring(_stock_built_exemplar: Restorable) -> dict[str | None, str]:
+def library_wiring(_stock_built_exemplar: Restorable) -> dict[str | None, dict[str, list]]:
     """Each render's hook wiring with OSPREY's own kill switch, no shadow.
 
-    Read off the worker's shared build of the stock exemplar. Only the strings
-    are kept: that tree is restored per test for its other users, so no path
+    Read off the worker's shared build of the stock exemplar. Only the hook
+    groups are kept: that tree is restored per test for its other users, so no path
     into it outlives this fixture.
     """
     repo = _stock_built_exemplar.restore()
-    return {render: _hook_wiring(render_dir(repo, render)) for render in RENDERS}
+    return {render: _osprey_wiring(render_dir(repo, render)) for render in RENDERS}
 
 
-def _assert_shadow_wired(repo: Path, wiring: dict[str | None, str], renders) -> None:
-    for render in renders:
+def _assert_shadow_wired(repo: Path, wiring: dict[str | None, dict[str, list]]) -> None:
+    for render in RENDERS:
         root = render_dir(repo, render)
         shipped = root / ".claude" / "hooks" / _WRITES_CHECK_FILE
         assert shipped.read_text(encoding="utf-8").endswith(_HOUSE_MARK), render
-        assert _hook_wiring(root) == wiring[render], render
+        assert _osprey_wiring(root) == wiring[render], render
 
 
-@pytest.mark.parametrize("armed", [True, False])
 def test_a_fresh_profile_naming_the_kill_switch_by_path_wires_it(
-    tmp_path: Path, library_wiring: dict[str | None, str], armed: bool
+    built: tuple[Path, Result], library_wiring: dict[str | None, dict[str, list]]
 ) -> None:
-    repo = build_exemplar_repo(tmp_path / PROJECT)
+    _assert_shadow_wired(built[0], library_wiring)
+
+
+def test_a_deployment_that_never_writes_wires_the_kill_switch_it_names_by_path(
+    tmp_path: Path,
+) -> None:
+    repo = init_project(tmp_path, "hello-world", "small")
+    profile = yaml.safe_load((repo / "profile.yml").read_text(encoding="utf-8"))
+    assert profile["config"]["control_system.writes"] == "never"
     _ship_writes_check(repo)
     _swap_entry(repo / "profile.yml", "writes-check", f"hooks/{_WRITES_CHECK_FILE}")
-    if not armed:
-        profile = repo / "profile.yml"
-        text = profile.read_text(encoding="utf-8")
-        assert text.count("  control_system.writes: asked\n") == 1
-        profile.write_text(
-            text.replace(
-                "  control_system.writes: asked\n",
-                "  control_system.writes: never\n",
-            ),
-            encoding="utf-8",
-        )
 
     built = run_build(repo, tmp_path)
     assert built.exit_code == 0, built.output
 
     root = render_dir(repo, None)
-    assert (
-        (root / ".claude" / "hooks" / _WRITES_CHECK_FILE).read_text("utf-8").endswith(_HOUSE_MARK)
-    )
+    shipped = root / ".claude" / "hooks" / _WRITES_CHECK_FILE
+    assert shipped.read_text("utf-8").endswith(_HOUSE_MARK)
     assert _WRITES_CHECK_FILE in _hook_wiring(root)
-    if armed:
-        _assert_shadow_wired(repo, library_wiring, [None, "readonly"])
 
 
 def test_the_guard_floor_carries_the_hosts_spelling_and_never_adds_the_kill_switch() -> None:

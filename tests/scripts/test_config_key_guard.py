@@ -1564,11 +1564,11 @@ def set_path_decision(key: str, decision: Any) -> Mutation:
 
 
 def test_a_key_named_like_a_path_without_a_decision_goes_red():
-    guard = make_guard(drop_path_decision("phoebus.snapshot_dir"))
+    guard = make_guard(drop_path_decision("screen_capture.output_dir"))
     guard.check_path_decisions()
     assert "path-decision" in modes(guard)
     text = details(guard)
-    assert "phoebus.snapshot_dir" in text
+    assert "screen_capture.output_dir" in text
     assert "'dir'" in text
     assert "path: protect" in text and "exempt" in text, "the failure must say what to decide"
 
@@ -1623,11 +1623,12 @@ def test_a_key_the_build_protects_marked_exempt_goes_red():
 
 
 def test_a_protect_mark_the_build_does_not_act_on_goes_red():
-    guard = make_guard(set_path_decision("phoebus.snapshot_dir", "protect"))
+    guard = make_guard(set_path_decision("screen_capture.output_dir", "protect"))
     guard.check_path_decisions()
     assert "path-decision" in modes(guard)
-    assert "phoebus.snapshot_dir is marked `path: protect` but the build protects no such key" in (
-        details(guard)
+    assert (
+        "screen_capture.output_dir is marked `path: protect` but the build protects no such key"
+        in (details(guard))
     )
 
 
@@ -1657,7 +1658,7 @@ def test_a_build_row_with_no_manifest_entry_goes_red():
     ids=["misspelled", "bare-exempt", "empty-reason", "blank-reason", "extra-field", "null"],
 )
 def test_a_malformed_path_decision_goes_red(decision: Any):
-    guard = make_guard(set_path_decision("phoebus.snapshot_dir", decision))
+    guard = make_guard(set_path_decision("screen_capture.output_dir", decision))
     guard.check_path_decisions()
     assert "path-decision" in modes(guard)
-    assert "phoebus.snapshot_dir" in details(guard)
+    assert "screen_capture.output_dir" in details(guard)

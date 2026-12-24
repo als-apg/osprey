@@ -5,7 +5,7 @@ name: Writes Kill Switch
 description: Blocks write operations the write verdict refuses, and every write in a read-only run
 summary: Blocks write operations in a read-only run or when the write switch is off for their machine
 event: PreToolUse
-tools: channel_write, phoebus_drive, execute, execute_file, pyaml_measure, pyaml_apply, queue_add, queue_start
+tools: channel_write, execute, execute_file, pyaml_measure, pyaml_apply, queue_add, queue_start
 safety_layer: 1
 ---
 
@@ -175,10 +175,10 @@ _POSTURE_UNKNOWN = "posture unknown"
 def _is_lane_addressed(tool_name):
     """Whether stage 2 leaves a tool alone because a lane addresses it.
 
-    A queue operation binds to one plan lane, not to the deployment's target:
+    A queue operation binds to one plan lane, not to this login's target:
     the lane-bound tools name their lane and refuse in-tool, and the one that
     only stages work composes tokenless by contract, so nothing it stages reaches
-    a machine on its own. Gating them on the deployment's target would refuse a
+    a machine on its own. Gating them on this login's target would refuse a
     plan queued for the simulator because the deployment points at the real machine.
 
     The set is data, read from this render's hook_config, never a name spelled

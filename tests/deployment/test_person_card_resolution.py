@@ -311,11 +311,10 @@ def _membership(result: Any, name: str) -> Any:
 
 GRANT_PREDICATES = [
     lambda c, r: roster.renders_needing_dispatcher_token(c, r),
-    lambda c, r: roster.renders_declaring_bluesky_panel(c, r),
+    lambda c, r: roster.renders_declaring_panel(c, r, roster.BLUESKY_PANEL_ID),
     lambda c, r: roster.renders_needing_ariel_password(c, r),
     lambda c, r: roster.renders_needing_facility_bundle(c, r),
     lambda c, r: roster.renders_needing_ariel_mirror(c, r),
-    lambda c, r: roster.renders_needing_phoebus_handles(c, r),
     lambda c, r: roster.renders_needing_launch_token_by_lane(c, r),
     lambda c, r: roster.renders_needing_graphdb_password(c, r),
     lambda c, r: roster.renders_needing_archiver_credentials(c, r),

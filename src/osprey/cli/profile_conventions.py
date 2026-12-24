@@ -755,7 +755,7 @@ def _framework_rendered_outputs() -> frozenset[str]:
     return frozenset(
         artifact.output_path
         for artifact in catalog.all_artifacts()
-        if artifact.output_path == "CLAUDE.md" or artifact.output_path.startswith(".claude/")
+        if artifact.output_path.startswith(".claude/")
     )
 
 
@@ -2545,16 +2545,17 @@ def shadowed_library_entries(field_name: str, names: Iterable[Any]) -> dict[str,
 
 
 def _rule_requiring(entry: str) -> str | None:
-    """The always-read rule that requires the library skill path *entry* replaces.
+    """The always-read instructions whose row ships the library skill path *entry* replaces.
 
-    A rule's text sends the agent to the skills its catalog row requires; a
-    deployment skill of the same name would answer in their place.
+    A row ships the skills it requires with it; a deployment skill of the same
+    name would ship in their place.
     """
     from osprey.agent_runner.build_artifacts import BuildArtifactCatalog
 
     for row in BuildArtifactCatalog.default().all_artifacts():
-        if row.canonical_name.startswith("rules/") and entry in row.requires:
-            return row.canonical_name
+        category, _, name = row.canonical_name.partition("/")
+        if category == "rules" and entry in row.requires:
+            return name
     return None
 
 
@@ -2606,8 +2607,8 @@ def convention_selection_errors(profile_dir: Path, lists: Mapping[str, Iterable[
                 name = PurePosixPath(tail).name
                 errors.append(
                     f"{field_name}: {entry!r} (agent/skills/{tail}/) replaces OSPREY's "
-                    f"{name!r} skill, which {rule} sends the agent to. Rename the directory "
-                    f"and its entry, e.g. agent/skills/<facility>-{name}/ listed as "
+                    f"{name!r} skill, which ships with its {rule!r} instructions. Rename the "
+                    f"directory and its entry, e.g. agent/skills/<facility>-{name}/ listed as "
                     f"'skills/<facility>-{name}'."
                 )
             if field_name == "hooks" and not replaces_library_artifact(entry):

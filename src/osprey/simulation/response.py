@@ -1,4 +1,4 @@
-"""A served model's response, solved in the process that imports this module.
+"""A simulated model's response, solved in the process that imports this module.
 
 The ``model_response_matrix`` tool runs :func:`solve_and_print` in a sandbox
 child, so the engine's solve can be stopped at the executor's timeout without
@@ -208,7 +208,7 @@ def solve_and_print(payload: Mapping[str, Any]) -> None:
         return
     arguments = (
         model.deck,
-        [_thaw(binding.record) for binding in model.bindings],
+        [_thaw(record) for record in model.wiring],
         _thaw(model.settings),
         list(payload["correctors"]),
         dict(payload["steps"]),

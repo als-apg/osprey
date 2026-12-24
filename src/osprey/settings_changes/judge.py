@@ -2,10 +2,10 @@
 
 A refusal is a fault identity, never a sentence: :class:`Refusal` carries a
 :class:`Fault` and its parameters. The settings page shows the manifest's copy
-for the fault (``change_copy.faults.<fault_id>``, :attr:`Refusal.copy_key`),
-which names no config key and no file; the build and ``osprey validate`` render
-their own sentence for the same fault, because both judge a person file
-through the same per-login rules (:func:`person_choice_registry_fault`,
+for the fault (``change_copy.faults.<fault_id>``), which names no config key
+and no file; the build and ``osprey validate`` render their own sentence for
+the same fault, because both judge a person file through the same per-login
+rules (:func:`person_choice_registry_fault`,
 :func:`person_choice_render_fault`, :func:`person_skill_fault`). The same
 input therefore fires the same fault wherever it is judged.
 
@@ -59,6 +59,7 @@ from types import MappingProxyType
 from typing import Any, Final
 
 from osprey.settings_changes.handles import (
+    LIMIT_FIELDS,
     LIMITS,
     PERSON_SKILL,
     PERSON_TEXT,
@@ -68,10 +69,15 @@ from osprey.settings_changes.handles import (
     FileKind,
     handle_of,
 )
-from osprey.settings_registry import CHANGE_MARKS, Scope, SettingsRegistry, ValueType
+from osprey.settings_registry import (
+    CHANGE_MARKS,
+    Scope,
+    SettingsRegistry,
+    ValueType,
+    path_segments,
+)
 
 __all__ = [
-    "COPY_BLOCK",
     "LIMITS_MODE",
     "PERSON_CHOICES",
     "SOURCES_FIELD",
@@ -98,9 +104,6 @@ __all__ = [
 
 #: The mark of a change that loosens a setting.
 _LOOSENS: Final = CHANGE_MARKS[0]
-
-#: The manifest block holding the page's words for each fault, under ``faults``.
-COPY_BLOCK: Final = "change_copy"
 
 #: The approval choices a person may make, strictest first: never run, ask
 #: first, or run without asking.
@@ -132,17 +135,6 @@ _REMOVAL_MARKS: Final = ("-", "!", "~")
 
 #: Characters that make one limits target name several channels.
 _BULK_CHARACTERS: Final = frozenset("*?[],") | frozenset(" \t\n")
-
-#: The fields a limits entry may carry, and the JSON types each takes.
-_LIMIT_FIELDS: Final[Mapping[str, str]] = MappingProxyType(
-    {
-        "min_value": "number",
-        "max_value": "number",
-        "max_step": "number",
-        "writable": "bool",
-        "confirm": "bool",
-    }
-)
 
 #: The skill that edits the deployment's settings through the setup tool.
 _SETTINGS_EDITING_SKILL: Final = "setup-mode"
@@ -236,11 +228,6 @@ class Refusal:
     def __post_init__(self) -> None:
         object.__setattr__(self, "fault_id", Fault(self.fault_id))
         object.__setattr__(self, "params", MappingProxyType(_jsonable(dict(self.params))))
-
-    @property
-    def copy_key(self) -> str:
-        """The manifest path of the page's sentence for this fault."""
-        return f"{COPY_BLOCK}.faults.{self.fault_id}"
 
 
 def _refuse(fault: Fault, **params: Any) -> Refusal:
@@ -375,10 +362,6 @@ def conflict_key(line: Any, sender: str) -> tuple[str, str]:
 # The per-login rules the build shares
 
 
-def _segments(dotted: str) -> tuple[str, ...]:
-    return tuple(dotted.split("."))
-
-
 def person_choice_registry_fault(reg: SettingsRegistry, dotted: str, value: Any) -> Refusal | None:
     """The registry's refusal of a person's own setting ``dotted: value``, if any.
 
@@ -386,9 +369,9 @@ def person_choice_registry_fault(reg: SettingsRegistry, dotted: str, value: Any)
     scope is not one login is refused as not per login; a per-login setting is
     only ``approval.tools.<tool>`` set to one of :data:`PERSON_CHOICES`.
     """
-    segments = _segments(dotted)
+    segments = path_segments(dotted)
     for key, fault in SAFETY_FAULTS.items():
-        if segments[: len(_segments(key))] == _segments(key):
+        if segments[: len(path_segments(key))] == path_segments(key):
             return _refuse(fault, dotted=dotted, key=key, safety=True)
     scope = reg.scope_of_path(segments)
     if scope is not Scope.LOGIN:
@@ -420,7 +403,7 @@ def person_choice_render_fault(
     approval off; nor an action no server of the access level serves.
     ``served`` is asked only when the other two pass.
     """
-    tool = _segments(dotted)[len(_APPROVAL_TOOLS)]
+    tool = path_segments(dotted)[len(_APPROVAL_TOOLS)]
     if tool in governed:
         return _refuse(Fault.FOLLOWS_WRITE_SWITCH, dotted=dotted, tool=tool)
     if not approval_on:
@@ -473,7 +456,7 @@ def _retired(dotted: str, value: Any) -> bool:
     from osprey_connectors.errors import BuildProfileError
 
     nested: Any = _jsonable(value)
-    for segment in reversed(_segments(dotted)):
+    for segment in reversed(path_segments(dotted)):
         nested = {segment: nested}
     try:
         refuse_unsafe_spellings({"config": nested}, "a change line")
@@ -488,29 +471,13 @@ def _retired(dotted: str, value: Any) -> bool:
 def key_type(reg: SettingsRegistry, dotted: str) -> tuple[str | None, tuple]:
     """The value type and allowed values of config key ``dotted``.
 
-    The key's own row, else the closest ``<placeholder>`` row, else the ``item``
-    spec of the map key above it.
+    The row :meth:`SettingsRegistry.key_row` resolves, else the ``item`` spec
+    of the map key above it.
     """
-    segments = _segments(dotted)
-    exact = reg.keys.get(".".join(segments))
-    if exact is not None:
-        return (None if exact.type is None else exact.type.value), exact.values
-    best: tuple[int, Any] | None = None
-    for dotted, row in reg.keys.items():
-        parts = _segments(dotted)
-        if len(parts) != len(segments):
-            continue
-        if all(
-            p == s or (p.startswith("<") and p.endswith(">"))
-            for p, s in zip(parts, segments, strict=True)
-        ):
-            literal = sum(p == s for p, s in zip(parts, segments, strict=True))
-            if best is None or literal > best[0]:
-                best = (literal, row)
-    if best is not None:
-        row = best[1]
+    row = reg.key_row(dotted)
+    if row is not None:
         return (None if row.type is None else row.type.value), row.values
-    parent = reg.keys.get(".".join(segments[:-1]))
+    parent = reg.keys.get(".".join(path_segments(dotted)[:-1]))
     if parent is not None and isinstance(parent.item, Mapping):
         kind = parent.item.get("type")
         values = parent.item.get("values") or ()
@@ -553,9 +520,9 @@ def _limits_entry_in_domain(entry: Any) -> bool:
     if not isinstance(entry, Mapping):
         return False
     for name, value in entry.items():
-        kind = _LIMIT_FIELDS.get(name)
-        if kind is None:
+        if name not in LIMIT_FIELDS:
             return False
+        kind = LIMIT_FIELDS[name][0]
         if value is None:
             continue
         if kind == "number" and not _number(value):
@@ -574,12 +541,14 @@ def _forbidden(line: Any) -> Refusal | None:
         if kind is LIMITS and (set(name) & _BULK_CHARACTERS):
             return _refuse(Fault.BULK_LIMITS, target=handle)
         return None
-    segments = _segments(handle)
+    segments = path_segments(handle)
     if handle == _LIMITS_BLOCK:
         return _refuse(Fault.BULK_LIMITS, target=handle)
     if segments[-2:] == _LIMITS_ENABLED_LEAF and line.new is False:
         return _refuse(Fault.LIMITS_OFF, dotted=handle)
-    if segments[: len(_segments(_SETTINGS_EDITING_CHOICE))] == _segments(_SETTINGS_EDITING_CHOICE):
+    if segments[: len(path_segments(_SETTINGS_EDITING_CHOICE))] == path_segments(
+        _SETTINGS_EDITING_CHOICE
+    ):
         return _refuse(Fault.SETTINGS_EDITING_UNASKED, dotted=handle, key=_SETTINGS_EDITING_CHOICE)
     return None
 
@@ -773,10 +742,10 @@ def judge_at_accept(reg: SettingsRegistry, line: Any) -> Refusal | None:
 def needs_typed_name(reg: SettingsRegistry, line: Any) -> bool:
     """Whether accepting ``line`` needs the admin to type the setting's name.
 
-    A loosening change to a setting the registry marks ``strict``; for a
-    handle, an operation its handle table names strict (removing a limits
-    entry, or switching to a value the handle names); and any change to a
-    piece OSPREY's instruction catalog names a safety piece.
+    A loosening change to a setting the registry marks ``strict``; removing
+    an entry of a handle whose table names removal strict (a limits entry);
+    and any change to a piece OSPREY's instruction catalog names a safety
+    piece.
     """
     found = handle_of(line.handle)
     if found is not None:
@@ -784,9 +753,7 @@ def needs_typed_name(reg: SettingsRegistry, line: Any) -> bool:
         if kind is TEXT:
             bundled = _bundled_piece(name)
             return bundled is not None and bundled.safety
-        if kind is LIMITS:
-            return "remove" in kind.strict_on and line.new is None
-        return any(type(line.new) is type(value) and line.new == value for value in kind.strict_on)
+        return kind.remove_strict and line.new is None
     fields = reg.change_fields(line.handle)
     return fields is not None and fields.strict and _LOOSENS in line.marks
 

@@ -39,11 +39,6 @@ from osprey_connectors.errors import BuildProfileError
 from tests._builds import BuiltProject
 
 
-def test_no_bluesky_web_validates(tmp_path: Path) -> None:
-    """A profile with no bluesky_web block validates without raising."""
-    BuildProfile(name="x").validate(tmp_path)
-
-
 def test_bluesky_web_ids_validate_without_url_when_bluesky_web_present(
     tmp_path: Path,
 ) -> None:
@@ -100,7 +95,7 @@ def test_bluesky_web_default_port() -> None:
 
 def test_bluesky_web_not_a_mapping_raises() -> None:
     """A non-mapping 'bluesky_web' block raises during parsing."""
-    with pytest.raises(BuildProfileError, match="bluesky_web"):
+    with pytest.raises(BuildProfileError, match="'bluesky_web' must be a mapping"):
         _parse_profile({"name": "x", "bluesky_web": "not-a-mapping"})
 
 
@@ -128,11 +123,6 @@ def test_a_stated_image_platform_parses() -> None:
     _parse_profile(raw)
     assert config_image_platform(raw["config"]) == "linux/amd64"
     assert config_image_platform({}) is None and config_image_platform(None) is None
-
-
-def test_bluesky_web_is_known_key() -> None:
-    """'bluesky_web' is a recognized top-level profile key (no unknown-key warning)."""
-    assert "bluesky_web" in bp._KNOWN_PROFILE_KEYS
 
 
 def test_bluesky_web_parse_round_trip() -> None:
@@ -443,7 +433,7 @@ class TestDemoTurnkeyPlanControlSystem:
     """The preset's config overrides land: simulator baseline + subprocess execution.
 
     The VA soft-IOC ships and is deployed unconditionally as part of the
-    turn-key plan stack, together with the live stand-in derived from it, and
+    turn-key plan stack, together with the stand-in derived from it, and
     control_system.type is pinned to "virtual_accelerator" so a fresh session
     opens on the sandbox simulator, the one machine here where a write is
     harmless -- serving the simulator in process is the documented
@@ -504,10 +494,6 @@ class TestEnvironmentSchema:
         assert profile.environment.packages == []
         assert profile.environment.inherit_exclude == []
         profile.validate(tmp_path)  # must not raise
-
-    def test_environment_is_known_key(self) -> None:
-        """'environment' is a recognized top-level profile key."""
-        assert "environment" in bp._KNOWN_PROFILE_KEYS
 
     def test_environment_parse_round_trip(self, venv_interpreter: Path) -> None:
         """All three fields round-trip through the raw-profile loader."""
@@ -852,7 +838,11 @@ def test_the_nested_spellings_are_refused_equally(config: dict) -> None:
 
 
 def test_a_well_shaped_permission_list_parses() -> None:
-    """The refusal is about shape alone — a list of strings is untouched."""
+    """The refusal is about shape alone — a list of strings is untouched.
+
+    Nor are sibling keys a collision: only a PREFIX pair is ambiguous — leaves
+    side by side render together.
+    """
     profile = _parse_profile(
         _profile_with_config(
             {
@@ -932,19 +922,6 @@ def test_a_middle_split_key_beside_a_dotted_one_is_refused() -> None:
     assert "discarded silently" in message
 
 
-def test_sibling_claude_code_keys_are_not_a_collision() -> None:
-    """Only a PREFIX pair is ambiguous — two leaves side by side render both."""
-    profile = _parse_profile(
-        _profile_with_config(
-            {
-                "claude_code.permissions.deny": [SETUP_PATCH],
-                "claude_code.permissions.allow": ["Read"],
-            }
-        )
-    )
-    assert profile.config["claude_code.permissions.deny"] == [SETUP_PATCH]
-
-
 def test_either_claude_code_spelling_alone_is_fine() -> None:
     """Only the MIX is ambiguous. Both spellings remain individually valid —
     the presets write dotted keys, and nothing forbids a nested block."""
@@ -966,7 +943,11 @@ def test_the_shipped_preset_listings_are_not_empty() -> None:
 @pytest.mark.parametrize("preset", list_presets())
 def test_the_shipped_presets_pass_both_refusals(preset: str) -> None:
     """The refusals must not cost anything the project already ships. Resolved
-    through the real path, so an `extends` parent's spelling counts too."""
+    through the real path, so an `extends` parent's spelling counts too.
+
+    The same resolution holds the shipped presets to the unknown-key refusals,
+    at the top level and inside the ``bluesky:`` block.
+    """
     profile, _ = bp.resolve_build_profile(None, preset=preset)
     assert profile.name
 

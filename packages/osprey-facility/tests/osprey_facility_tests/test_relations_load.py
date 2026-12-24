@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
 
 from osprey_facility.combine import CombineResult, combine
@@ -115,19 +116,17 @@ class TestEmit:
         supplies = {r["id"]: r["object"]["device"] for r in result.document["relations"]}
         assert supplies == {"q1-power-csv": "Q1-PSB", "q1-power-mml": "Q1-PS"}
 
-    def test_empty_relations_file_emits_no_key(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize(
+        "relations",
+        [
+            pytest.param({"records/relations.yaml": []}, id="empty_relations_file"),
+            pytest.param({}, id="no_relations_file"),
+        ],
+    )
+    def test_no_claims_emit_no_key(self, tmp_path: Path, relations: dict[str, Any]) -> None:
         result = _build(
-            tmp_path,
-            {
-                "records/devices.yaml": [{"id": "Q1", "class": "Quad"}],
-                "records/relations.yaml": [],
-            },
+            tmp_path, {"records/devices.yaml": [{"id": "Q1", "class": "Quad"}], **relations}
         )
-        assert result.errors == []
-        assert "relations" not in result.document
-
-    def test_no_relations_file_emits_no_key(self, tmp_path: Path) -> None:
-        result = _build(tmp_path, {"records/devices.yaml": [{"id": "Q1", "class": "Quad"}]})
         assert result.errors == []
         assert "relations" not in result.document
 

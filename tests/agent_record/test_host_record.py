@@ -909,7 +909,45 @@ def test_shutdown_waits_for_the_first_pass_before_closing_the_backend(
             "ready": False,
             "jobs_ready": False,
         }
-    assert events == ["first pass done", "closed"]
+    # A later pass may start before the shutdown; the backend outlives it too.
+    assert events[0] == "first pass done"
+    assert events.index("closed") == len(events) - 1
+
+
+@pytest.mark.parametrize(
+    ("owner", "pass_name"),
+    [(service.SpoolConsumer, "consume"), (service.TranscriptTailer, "poll_once")],
+    ids=["spool", "transcripts"],
+)
+def test_shutdown_waits_for_a_running_pass_before_closing_the_backend(
+    project, tmp_path, monkeypatch, owner, pass_name
+):
+    from fastapi.testclient import TestClient
+
+    env = hr._child_env(
+        project.root, project.config, project.state_dir, project.root / "build/config.yml"
+    )
+    events: list[str] = []
+    running = threading.Event()
+
+    def slow_pass(_self):
+        running.set()
+        time.sleep(0.5)
+        events.append("pass done")
+
+    class Recorded(EmbeddedBackend):
+        def close(self):
+            events.append("closed")
+            super().close()
+
+    monkeypatch.setattr(owner, pass_name, slow_pass)
+    monkeypatch.setattr(
+        service, "open_backend", lambda record, record_dir, env: Recorded(tmp_path / "r.duckdb")
+    )
+    # No lease directory: the service ingests at once, with no first pass to wait on.
+    with TestClient(service.create_app(config=project.config, env=env)):
+        assert running.wait(10)
+    assert events == ["pass done", "closed"]
 
 
 def test_a_failed_first_pass_answers_503_so_no_one_waits_on_it(project, tmp_path, monkeypatch):

@@ -512,11 +512,10 @@ class TemplateManager:
             else None
         )
 
-        # Filter agents to manifest (only generate agents the template declares)
+        # Narrow the helpers to the ones this render writes, and the gate set
+        # the templates read with them.
         if allowed_outputs is not None:
-            ctx["agents"] = [
-                a for a in ctx["agents"] if f".claude/agents/{a['name']}.md" in allowed_outputs
-            ]
+            claude_code.select_agents(ctx, allowed_outputs)
 
         claude_code.create_claude_code_integration(
             self.template_root, self.jinja_env, project_dir, ctx, allowed_outputs

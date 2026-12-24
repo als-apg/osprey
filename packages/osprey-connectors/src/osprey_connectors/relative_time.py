@@ -1,4 +1,4 @@
-"""Declarative relative timestamps, resolved against an anchor at load time.
+"""Declarative relative timestamps, resolved against an apply time at load time.
 
 Demo and seed data (simulation scenario bundles and their narratives, seed
 files the generic ARIEL adapter reads) express timestamps *relative* to "now" —
@@ -26,9 +26,9 @@ __all__ = [
 
 @dataclass(frozen=True)
 class RelativeTimestamp:
-    """A timestamp expressed relative to an apply-/ingest-time anchor.
+    """A timestamp expressed relative to an apply-/ingest-time applied_at.
 
-    ``days_ago`` is a whole-day shift back from the anchor date; ``time`` pins
+    ``days_ago`` is a whole-day shift back from the apply time date; ``time`` pins
     the resolved time-of-day (tz-naive local), so hardcoded prose clock times in
     an entry body stay consistent with the resolved timestamp.
     """
@@ -38,7 +38,7 @@ class RelativeTimestamp:
 
 
 def resolve_relative_timestamp(spec: RelativeTimestamp, now: datetime) -> datetime:
-    """Resolve a relative timestamp against an anchor ``now``.
+    """Resolve a relative timestamp against an apply time ``now``.
 
     Shifts ``now`` back ``spec.days_ago`` whole calendar days and pins the
     resolved time-of-day to ``spec.time``. The shift is computed on the date
@@ -49,7 +49,7 @@ def resolve_relative_timestamp(spec: RelativeTimestamp, now: datetime) -> dateti
 
     Args:
         spec: The relative timestamp (whole-day offset plus time-of-day).
-        now: The anchor instant. For scenario bundles this is the shared
+        now: The apply time instant. For scenario bundles this is the shared
             apply-time T0 (so narrative and telemetry resolve against one clock);
             for generic ingestion it is the ingest-time "now".
 

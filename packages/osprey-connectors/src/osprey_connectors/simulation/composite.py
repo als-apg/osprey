@@ -3,7 +3,7 @@
 :class:`Composite` reads the simulator view a render writes under
 ``data/simulator/`` and serves its channels through two kinds of child:
 
-* one **physics child** per served model whose engine is not ``texture``,
+* one **physics child** per simulated model whose engine is not ``texture``,
   built by the engine plug-in the
   :data:`~osprey_connectors.simulation.engines.ENGINE_GROUP` entry-point group
   names, through ``build(model, wiring, deck, settings, active=...)``;
@@ -60,7 +60,7 @@ a reader gets no answer from it. A channel fault acts on live
 reads, writes and severity only; :meth:`Composite.readings` serves history
 without it.
 
-**Alarm limits.** A channel whose seed states ``alarm_limits`` has an alarm
+**Alarm limits.** A channel whose behaviour states ``alarm_limits`` has an alarm
 that follows from each value served for it. :meth:`Composite.limit_alarm`
 gives the alarm of one value, so whoever serves a value reports the alarm of
 that value; a condition :meth:`Composite.output_severity` names stands above it.
@@ -162,11 +162,11 @@ from osprey_connectors.simulation import _typed_arrays, values
 from osprey_connectors.simulation.alarms import LimitAlarm, limit_alarm
 from osprey_connectors.simulation.channel_faults import CHANNEL_FAULTS, ChannelFault
 from osprey_connectors.simulation.engine_runtime import lookup_engine
-from osprey_connectors.simulation.engines import ENGINE_GROUP
+from osprey_connectors.simulation.engines import ENGINE_GROUP, wired_channels
 from osprey_connectors.simulation.state import (
     ACTIVE_SCENARIOS_FILENAME,
     composed_set,
-    overlap_record,
+    conflict_record,
     parse_active_state,
     resolve_active_scenarios,
     scenario_targets,
@@ -480,7 +480,7 @@ class Composite(LUMEModel):
             :func:`log_dir` when ``model_log`` is set.
         evolve: Drive the children's time contract with ``clock``; ``False``
             never calls it, so every channel holds its start state until written.
-        streams: Post each waveform whose seed states ``stream`` at its rate,
+        streams: Post each waveform whose behaviour states ``stream`` at its rate,
             as part of the time contract: such a post is a deadline, is
             emitted, and is counted. It takes ``evolve``; ``False`` posts none,
             and the channels that count a stream stay at zero.
@@ -609,7 +609,9 @@ class Composite(LUMEModel):
     def _child(self, source: Model) -> _Child:
         name = source.name
         owned = sorted(address for address, owner in self._owner.items() if owner == name)
-        wiring = [binding.record for binding in source.bindings]
+        # Start values and written channels are per channel; a record of
+        # weighted inputs alone has no channel of its own.
+        wiring = [entry for entry in wired_channels(source.wiring) if not entry.get("mixed")]
         defaults = {
             str(entry["address"]): entry.get("default")
             for entry in wiring
@@ -685,7 +687,7 @@ class Composite(LUMEModel):
             child.engine = self._engine(str(source.engine))
             child.model = child.engine.build(
                 child.name,
-                [binding.record for binding in source.bindings],
+                list(source.wiring),
                 source.deck,
                 source.settings,
                 active=dict(child.active),
@@ -917,7 +919,7 @@ class Composite(LUMEModel):
         The number is the one a channel that counts the waveform reads.
 
         Args:
-            names: Addresses; one that is no waveform whose seed states
+            names: Addresses; one that is no waveform whose behaviour states
                 ``stream`` is left out.
 
         Returns:
@@ -978,28 +980,33 @@ class Composite(LUMEModel):
         signature = self._state_signature()
         if signature == self._signature:
             return
-        self._signature = signature
         names: list[str] = []
         if signature is not None and self._state_path is not None:
             try:
                 text = self._state_path.read_text(encoding="utf-8")
             except FileNotFoundError:
                 text = ""
-            for name in parse_active_state(text)[0]:
+            try:
+                stated = parse_active_state(text)[0]
+            except ValueError as exc:
+                raise ValueError(f"{self._state_path}: {exc}") from None
+            for name in stated:
                 if name in self._scenarios:
                     names.append(name)
                 else:
                     logger.warning(f"Unknown scenario {name!r} in {self._state_path}; ignoring")
+        # Taken only once the file was read, so a refused file is refused again.
+        self._signature = signature
         self._rebuild(resolve_active_scenarios(names))
 
     def _rebuild(self, active: Sequence[str]) -> None:
         """Start every child at the composed state of the ``active`` scenarios."""
         view = {name: scenario_targets(scenario) for name, scenario in self._scenarios.items()}
-        active, overlaps = composed_set(view, list(active))
-        for overlap in overlaps:
-            logger.error(str(overlap))
+        active, conflicts = composed_set(view, list(active))
+        for conflict in conflicts:
+            logger.error(str(conflict))
             for name in self._children:
-                self._log(name, overlap_record(overlap, instance=self._instance, pid=os.getpid()))
+                self._log(name, conflict_record(conflict, instance=self._instance, pid=os.getpid()))
         self._active = list(active)
 
         overrides: dict[str, object] = {}
@@ -1142,7 +1149,7 @@ class Composite(LUMEModel):
 
     @property
     def models(self) -> list[str]:
-        """The served physics models, sorted by name."""
+        """The simulated models, sorted by name."""
         return sorted(self._children)
 
     @property
@@ -1156,7 +1163,7 @@ class Composite(LUMEModel):
 
     @property
     def active(self) -> list[str]:
-        """The scenarios served: the active set, or ``nominal`` alone when its scenarios overlap."""
+        """The scenarios served: the active set, or ``nominal`` alone when its scenarios conflict."""
         self._refresh()
         return list(self._active)
 
@@ -1561,19 +1568,19 @@ class Composite(LUMEModel):
             value: The value a read of ``name`` returned.
 
         Returns:
-            The alarm, or ``None`` for a channel whose seed states no limits.
+            The alarm, or ``None`` for a channel whose behaviour states no limits.
         """
         limits = self.alarm_limits(name)
         return None if limits is None else limit_alarm(limits, value)
 
     def status(self, model: str) -> str:
-        """A served physics model's status: ``ok`` or its engine's capped text.
+        """A simulated model's status: ``ok`` or its engine's capped text.
 
         The text is a failed model's error, or a built model's reason while
         it holds a state with no solve.
 
         Raises:
-            ValueError: ``model`` is not a served physics model; the message
+            ValueError: ``model`` is not a simulated model; the message
                 names the served ones.
         """
         if model not in self._children:
@@ -1919,7 +1926,7 @@ class Composite(LUMEModel):
         """Read the children's own variables, each named ``<model>/<name>``.
 
         Raises:
-            ValueError: A name names no served model, a channel, an unknown
+            ValueError: A name names no simulated model, a channel, an unknown
                 variable, or a variable of a failed model.
         """
         self._refresh()
@@ -1934,7 +1941,7 @@ class Composite(LUMEModel):
         """Write the children's own variables, each named ``<model>/<name>``.
 
         Raises:
-            ValueError: A name names no served model, a channel, an unknown
+            ValueError: A name names no simulated model, a channel, an unknown
                 variable, or a variable of a failed model; or the child
                 refuses the write.
         """

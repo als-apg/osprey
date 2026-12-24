@@ -63,13 +63,16 @@ import httpx
 from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.routing import APIRoute
+from python_multipart.exceptions import FormParserError
 from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import UploadFile
+from starlette.exceptions import HTTPException
 from starlette.websockets import WebSocketState
 from websockets.asyncio.client import connect as _WebSocketConnect
 
 from osprey.apps.manifest import is_write_method
 from osprey.dispatch import DISPATCHER_MCP_PATH
-from osprey.integrations.canopy import plan_queue, value_sets
+from osprey.integrations.canopy import plan_queue, screen_log, value_sets
 from osprey.interfaces._assets import CACHE_REVALIDATE, AssetSet
 from osprey.interfaces._media_types import STATIC_TEXT_TYPES as _STATIC_TEXT_TYPES
 from osprey.interfaces._media_types import asset_media_type as _asset_media_type
@@ -79,6 +82,7 @@ from osprey.interfaces.common_middleware import (
     FACILITY_TIMEZONE_ATTRIBUTE,
     FIRST_PARTY_PANEL_STATIC,
     FIRST_PARTY_PANEL_VIEWERS,
+    FORM_UPLOAD_HEADER,
     MOUNT_SEGMENT_RE,
     OWNER_STATE_KEY,
     PANEL_ADMISSION_STATE_KEY,
@@ -2293,6 +2297,16 @@ PLAN_PRESS_MAX_BODY_BYTES = 256 * 1024
 #: bridge asks the queue server several times on the way.
 PLAN_PRESS_TIMEOUT_S = 30.0
 
+#: Where the viewer sends the picture and the record of a screen to log,
+#: relative to the viewer: the ``screenLog.path`` of the ``config.json`` the
+#: terminal relays to it.
+VIEWER_SCREEN_LOG_PATH = "screen-log"
+
+#: The largest body of a screen to log, in bytes; a longer one is refused
+#: before it is parsed. It bounds this process's memory only: the logbook holds
+#: each file to its own ``ariel.attachments.max_file_mb``.
+SCREEN_LOG_MAX_BODY_BYTES = 64 * 1024 * 1024
+
 #: The headers that would let the viewer's server answer its configuration
 #: with something other than the whole document.
 _PARTIAL_ANSWER_HEADERS = frozenset({b"if-none-match", b"if-modified-since", b"accept-encoding"})
@@ -2305,6 +2319,14 @@ def _viewer_unavailable(request: Request) -> Response | None:
     return None
 
 
+def _logbook_unavailable(request: Request) -> Response | None:
+    """The answer for a caller who cannot open the logbook panel, or ``None``."""
+    panel_id = screen_log.LOGBOOK_PANEL_ID
+    if not _resolve_panel_url(request, panel_id) or panel_withheld(request, panel_id):
+        return _panel_unavailable(panel_id)
+    return None
+
+
 def _detail(status_code: int, sentence: str) -> JSONResponse:
     """A refusal in the shape the viewer shows: one sentence under ``detail``."""
     return JSONResponse(
@@ -2312,6 +2334,13 @@ def _detail(status_code: int, sentence: str) -> JSONResponse:
         status_code=status_code,
         headers={"cache-control": "no-store"},
     )
+
+
+#: The refusal of a saved value set while the login has no control target.
+NO_TARGET_VALUE_SETS = (
+    "This login has no control target, so no saved values are read or kept: "
+    "they belong to a target, and the default one is not this login's."
+)
 
 
 def _viewer_host_routes() -> dict[str, dict[str, str]]:
@@ -2327,6 +2356,10 @@ def _viewer_host_routes() -> dict[str, dict[str, str]]:
         target = served_target()
     except Exception:
         logger.warning("The viewer is told no host route: no control target", exc_info=True)
+        return routes
+    if target is None:
+        # The login has no control target: no value sets and no plan queue
+        # are offered, least of all the default target's.
         return routes
     try:
         value_sets.value_sets_dir(target)
@@ -2372,6 +2405,8 @@ async def proxy_viewer_config(request: Request) -> Response:
     if not isinstance(document, dict):
         return relayed
     document.update(await run_in_threadpool(_viewer_host_routes))
+    if _logbook_unavailable(request) is None:
+        document["screenLog"] = {"path": VIEWER_SCREEN_LOG_PATH}
     return JSONResponse(document, headers={"cache-control": "no-store"})
 
 
@@ -2416,6 +2451,8 @@ async def viewer_value_set(set_id: str, request: Request) -> Response:
     try:
         if request.method == "GET":
             target = await run_in_threadpool(served_target)
+            if target is None:
+                return _detail(409, NO_TARGET_VALUE_SETS)
             found = await run_in_threadpool(value_sets.read_set, target, set_id)
             if found is None:
                 return _detail(404, f"Nothing is saved under {set_id}.")
@@ -2428,6 +2465,8 @@ async def viewer_value_set(set_id: str, request: Request) -> Response:
         except (ValueError, RecursionError):
             return _detail(422, "A saved set is sent as JSON: its name and its values.")
         target = await run_in_threadpool(served_target)
+        if target is None:
+            return _detail(409, NO_TARGET_VALUE_SETS)
         stored, created = await run_in_threadpool(value_sets.write_set, target, set_id, body)
     except value_sets.ValueSetRefused as exc:
         return _detail(422, exc.detail)
@@ -2599,6 +2638,139 @@ async def viewer_plan_queue(request: Request) -> Response:
         **facts,
     )
     return JSONResponse(body, status_code=answer.status_code, headers={"cache-control": "no-store"})
+
+
+def _replayed(request: Request, body: bytes, **scope: object) -> Request:
+    """*request* with *body* as its body and the given scope keys replaced."""
+
+    async def receive() -> dict[str, object]:
+        return {"type": "http.request", "body": body, "more_body": False}
+
+    return Request({**request.scope, **scope}, receive)
+
+
+async def _ask_logbook(
+    request: Request, method: str, path: str, *, content: bytes = b"", content_type: str = ""
+) -> dict:
+    """Send one request of this caller to the logbook and return its JSON answer.
+
+    It takes the same hop as a request of the logbook's own page
+    (:func:`_forward_to_panel`), so the logbook is told the same caller.
+
+    Raises:
+        ScreenLogRefused: The logbook refused, or gave no usable answer.
+    """
+    headers = [(b"accept", b"application/json")]
+    if content:
+        headers += [
+            (b"content-type", content_type.encode("latin-1")),
+            # The logbook's gate takes a multipart body only with this header.
+            (FORM_UPLOAD_HEADER.lower().encode("latin-1"), b"1"),
+        ]
+    # The rest stays: whether a caller may open a panel is read from the headers.
+    about_the_body = {b"content-type", b"content-length", b"transfer-encoding", b"accept"}
+    replaced = about_the_body | _PARTIAL_ANSWER_HEADERS | {FORM_UPLOAD_HEADER.lower().encode()}
+    headers += [(k, v) for k, v in request.scope["headers"] if k.lower() not in replaced]
+    relayed = await _forward_to_panel(
+        screen_log.LOGBOOK_PANEL_ID,
+        path,
+        _replayed(request, content, method=method, headers=headers, query_string=b""),
+    )
+    if not 200 <= relayed.status_code < 300:
+        raise screen_log.refusal_in(relayed.status_code, relayed.body)
+    return screen_log.object_in(relayed.body)
+
+
+async def _log_screen(request: Request) -> str:
+    """Put the posted picture and record into a logbook draft and return its id.
+
+    Raises:
+        ScreenLogRefused: Nothing was kept, or the logbook gave no usable answer.
+    """
+    raw = await _capped_body(request, SCREEN_LOG_MAX_BODY_BYTES)
+    if raw is None:
+        raise screen_log.ScreenLogRefused(
+            413, screen_log.REASON_BAD_REQUEST, "The screen is too large to log."
+        )
+    incomplete = screen_log.ScreenLogRefused(
+        422, screen_log.REASON_BAD_REQUEST, "A screen is logged with its picture and its record."
+    )
+    try:
+        async with _replayed(request, raw).form(max_files=2, max_fields=1) as form:
+            image, record, draft = form.get("image"), form.get("record"), form.get("draft")
+            if not isinstance(image, UploadFile) or not isinstance(record, UploadFile):
+                raise incomplete
+            image_data, record_data = await image.read(), await record.read()
+    # Starlette passes the parser's own errors on unwrapped.
+    except (HTTPException, FormParserError):
+        raise incomplete from None
+    if isinstance(draft, UploadFile):
+        raise incomplete
+    screen_log.check_image(image_data)
+    screen_log.check_record(record_data)
+    if draft is None:
+        path = "api/drafts/screen"
+        fields = screen_log.draft_fields(record_data, get_facility_timezone())
+    else:
+        path, fields = "api/drafts/files", {"draft_id": draft}
+    # Encoded here: the panel hop sends a body of bytes.
+    encoded = httpx.Request(
+        "POST",
+        "http://logbook/",
+        data=fields,
+        files=[
+            ("files", (image.filename or "screen.png", image_data, "image/png")),
+            ("records", ("screen-record.json", record_data, "application/json")),
+        ],
+    )
+    answer = await _ask_logbook(
+        request,
+        "POST",
+        path,
+        content=encoded.read(),
+        content_type=encoded.headers["content-type"],
+    )
+    draft_id = answer.get("draft_id")
+    if not isinstance(draft_id, str) or not draft_id:
+        raise screen_log.refusal_in(502, b"")
+    return draft_id
+
+
+@router.api_route(f"/panel/{CANOPY_PANEL_ID}/{VIEWER_SCREEN_LOG_PATH}", methods=["GET", "POST"])
+async def viewer_screen_log(request: Request) -> Response:
+    """Put the picture and record of a screen into a logbook draft, or name the open one.
+
+    MUST stay declared above :func:`proxy_panel`: the viewer's own server has
+    no such route.
+
+    ``POST`` takes the multipart parts ``record`` (JSON) and ``image`` (PNG).
+    Without ``draft`` a new draft is made, with its text taken from the record;
+    with ``draft`` both files are added to that unsent draft of the caller. The
+    answer is ``{post}``, the message with which the viewer asks the terminal's
+    page to open the draft. ``GET`` answers ``{draft}``: the caller's newest
+    unsent draft made here, or ``null``. Every refusal, the logbook's own
+    included, is ``{"detail": {"code", "detail"}}``.
+
+    Nothing is written to the logbook itself: a draft is an entry only once a
+    person sends it.
+    """
+    unavailable = _viewer_unavailable(request) or _logbook_unavailable(request)
+    if unavailable is not None:
+        return unavailable
+    try:
+        if request.method == "GET":
+            found = (await _ask_logbook(request, "GET", "api/drafts/screen")).get("draft")
+            answer: dict = {"draft": found if isinstance(found, str) and found else None}
+        else:
+            draft_id = await _log_screen(request)
+            answer = {"post": screen_log.navigate_message(compute_url_prefix(), draft_id)}
+    except screen_log.ScreenLogRefused as refusal:
+        return JSONResponse(
+            {"detail": {"code": refusal.reason, "detail": refusal.detail}},
+            status_code=refusal.status,
+            headers={"cache-control": "no-store"},
+        )
+    return JSONResponse(answer, headers={"cache-control": "no-store"})
 
 
 _PROXY_METHODS = ["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"]
@@ -3242,7 +3414,7 @@ async def proxy_panel_ws(panel_id: str, path: str, websocket: WebSocket):
 
             async def client_to_upstream():
                 # receive() (not receive_text()) — binary-protocol panels
-                # (e.g. the noVNC/RFB phoebus stream) send bytes frames,
+                # (e.g. a noVNC/RFB stream) send bytes frames,
                 # which receive_text() rejects, killing the relay.
                 nonlocal held
                 try:

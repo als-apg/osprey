@@ -18,13 +18,11 @@ import pytest
 import yaml
 from tests.settings_registry.test_vocabulary import _forbidden_names, _offences
 
-from osprey import settings_registry
-from osprey.settings_registry import CHANGE_MARKS, SettingsRegistry, packaged_manifest_path
+from osprey.settings_registry import CHANGE_MARKS, packaged_manifest_path
 
 #: The parts of the flow ``change_copy`` holds words for.
 CHANGE_COPY_PARTS = frozenset(
     {
-        "provisional",
         "faults",
         "who_can_change",
         "no_tray",
@@ -56,15 +54,6 @@ def manifest() -> Mapping[str, Any]:
     return yaml.load(packaged_manifest_path().read_text(encoding="utf-8"), Loader=loader)
 
 
-@pytest.fixture(scope="module")
-def packaged() -> Iterator[SettingsRegistry]:
-    settings_registry.registry.cache_clear()
-    try:
-        yield settings_registry.registry()
-    finally:
-        settings_registry.registry.cache_clear()
-
-
 def _leaves(where: str, value: Any) -> Iterator[tuple[str, Any]]:
     if isinstance(value, Mapping):
         for name, child in value.items():
@@ -76,21 +65,15 @@ def _leaves(where: str, value: Any) -> Iterator[tuple[str, Any]]:
         yield where, value
 
 
-def _words(manifest: Mapping[str, Any]) -> Mapping[str, Any]:
-    return {name: part for name, part in manifest["change_copy"].items() if name != "provisional"}
-
-
-def test_change_copy_is_provisional_and_holds_every_part(manifest) -> None:
-    block = manifest["change_copy"]
-    assert block["provisional"] is True
-    assert set(block) == CHANGE_COPY_PARTS
+def test_change_copy_holds_every_part(manifest) -> None:
+    assert set(manifest["change_copy"]) == CHANGE_COPY_PARTS
 
 
 def test_change_copy_speaks_osprey_words_only(manifest, packaged) -> None:
     names = _forbidden_names(packaged)
     offending = [
         (where, text, offences)
-        for where, text in _leaves("change_copy", _words(manifest))
+        for where, text in _leaves("change_copy", manifest["change_copy"])
         if (offences := _offences(text, names))
     ]
     assert not offending, offending
@@ -115,11 +98,8 @@ def test_the_pull_request_words_name_its_title_and_file_sections(manifest) -> No
         ("incoming", {"loosens", "accepted"}),
     ],
 )
-def test_the_request_rows_are_provisional_sections_with_row_words(
-    packaged, section_id, words
-) -> None:
+def test_the_request_rows_are_sections_with_row_words(packaged, section_id, words) -> None:
     section = next(s for s in packaged.sections if s.id == section_id)
-    assert section.provisional is True
     assert set(section.copy["first_screen"]) == words
     assert section.copy["empty"]
 

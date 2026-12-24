@@ -216,6 +216,7 @@ from osprey.agent_record.ingest.otlp import (
 from osprey.agent_record.ingest.spool import SegmentMark, SpoolConsumer, SpoolHealth
 from osprey.agent_record.ingest.tailer import POLL_INTERVAL_S, FileMark, TranscriptTailer
 from osprey.agent_record.reader import ReadAnswer, RecordReader
+from osprey.agent_record.threads import in_thread
 from osprey.utils.bearer import credential_bytes
 
 logger = logging.getLogger(__name__)
@@ -975,7 +976,7 @@ class _Runtime:
 async def _consume_forever(runtime: _Runtime) -> None:
     while True:
         try:
-            await asyncio.to_thread(runtime.consumer.consume)
+            await in_thread(runtime.consumer.consume)
         except Exception:  # one failed pass never ends the loop
             logger.exception("spool pass failed")
         with contextlib.suppress(TimeoutError):

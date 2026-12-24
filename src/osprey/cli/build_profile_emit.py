@@ -663,8 +663,8 @@ _COMMENTED_TEMPLATES: dict[str, tuple[str, str]] = {
         """\
 # --- Stored archive ----------------------------------------------------------
 # Where a simulated deployment keeps its history: a MongoDB store the build
-# seeds with a deterministic base series, a recorder samples the running
-# machine into, and the mongodb_archiver connector reads back. Declaring it
+# fills with generated history, a recorder samples the running simulator
+# into, and the mongodb_archiver connector reads back. Declaring it
 # makes history stored data rather than values synthesized at read time.
 #
 # Every knob below travels into the rendered config.yml, so retention and

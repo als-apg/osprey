@@ -37,7 +37,7 @@
     which machine the container talks to, and "lane 2" does not say.
 
     The target-named keys are the whole control vocabulary a lane can serve,
-    `bluesky_standin` included: the live stand-in is a control target in its own
+    `bluesky_standin` included: the stand-in is a control target in its own
     right — a soft IOC this deployment runs for itself — and not a mode of
     `live`. The build never DERIVES a stand-in second lane (it pairs a stand-in
     baseline with the VA, and a stand-in baseline keeps the historical `bluesky`
@@ -186,7 +186,7 @@ services:
     membership in `deployed_services` for the reason the VA branch is: compose
     errors outright on a `depends_on` naming a service no document defines. #}
 {%- if 'standin' in deployed_services and svc.target == 'standin' %}
-      # Only when the live stand-in is co-deployed AND this lane serves it:
+      # Only when the stand-in is co-deployed AND this lane serves it:
       # order the bridge's startup after the stand-in IOC's CA-readiness
       # healthcheck, so the substrate devices' ophyd-async connect doesn't race
       # its iocInit. The same guard as the VA's, on the other machine.
@@ -248,9 +248,8 @@ services:
       # the lane (the target it serves, above all) is then read from
       # `services.<lane>` in the mounted config rather than duplicated here.
       #
-      # Absent on a single-lane deploy: there is exactly one block, the reader
-      # defaults to `bluesky`, and omitting the variable is what keeps such a
-      # deployment's rendered file byte-for-byte what it was.
+      # Absent only on a lane that declares no target, which the build no
+      # longer writes: the reader then defaults to `bluesky`.
       OSPREY_BLUESKY_LANE: "{{ lane_key }}"
 {%- endif %}
 {%- if external %}

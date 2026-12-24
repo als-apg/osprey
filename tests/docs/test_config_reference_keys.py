@@ -236,26 +236,6 @@ def test_the_manifest_declares_keys() -> None:
     )
 
 
-def test_the_phoebus_rows_are_swept() -> None:
-    """The ``phoebus`` section entry is only worth something if its rows reach the check.
-
-    A sweep that silently stopped recognising the reference page's Phoebus rows
-    would look identical to one that passes, so the rows are pinned as found.
-    """
-    expected = {
-        "phoebus.host",
-        "phoebus.port",
-        "phoebus.panels",
-        "phoebus.require_handle",
-        "phoebus.agent_access",
-        "phoebus.archiver_url",
-        "phoebus.plot_dir",
-        "phoebus.snapshot_dir",
-    }
-    swept = {key for _, _, key in _documented_keys()}
-    assert expected <= swept, f"phoebus rows the sweep does not see: {sorted(expected - swept)}"
-
-
 def _write_page(root: Path, name: str, body: str) -> None:
     target = root / _REFERENCE_DIR
     target.mkdir(parents=True, exist_ok=True)

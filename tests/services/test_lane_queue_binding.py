@@ -228,11 +228,12 @@ def deployment(tmp_path, monkeypatch):
         revisions: tuple[int, int] = (1, 7),
         switch: tuple[str, ...] | None = None,
     ) -> _Bridges:
-        services: dict[str, Any] = {"bluesky": {"path": "./services/bluesky", "port": 10080}}
+        # Every rendered lane carries its `target:`; a single lane here is
+        # one whose wiring reaches the baseline.
+        services: dict[str, Any] = {
+            "bluesky": {"path": "./services/bluesky", "port": 10080, "target": baseline}
+        }
         if second is not None:
-            # Both lanes carry `target:` on a two-lane deploy, which is what the
-            # single-lane block has never had a reason to.
-            services["bluesky"]["target"] = baseline
             services[f"bluesky_{second}"] = (
                 second_block
                 if second_block is not None
@@ -412,12 +413,14 @@ async def test_a_single_lane_result_still_names_its_lane(deployment):
 
 
 async def test_a_single_lane_status_is_the_bridges_own_answer(deployment):
-    """No lane roster, no `active` — the shape single-lane consumers already read."""
+    """No lane roster: the bridge's answer, plus the lane's machine and whether the session is on it."""
     deployment("live")
 
     status = await _status()
 
-    assert status == _capability("bluesky", "live")
+    expected = _capability("bluesky", "live")
+    expected["capability"] = {**expected["capability"], "lane_target": "live", "active": True}
+    assert status == expected
     assert "lanes" not in status
 
 

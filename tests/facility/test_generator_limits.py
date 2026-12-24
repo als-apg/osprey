@@ -10,11 +10,13 @@ them and hold them to the committed records and the limits golden.
 
 from __future__ import annotations
 
+import json
 from functools import cache
 from pathlib import Path
 from typing import Any
 
 from osprey.facility.views.limits import limits_document
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_facility.build import build_facility
 from osprey_facility.records import FacilityRecords
 from osprey_facility.sources import group_families, read_yaml, slot_names
@@ -75,9 +77,6 @@ def corrector_band(address: str) -> dict[str, float]:
     return {"min_value": -bound, "max_value": bound}
 
 
-#: The deck's RF frequency, in MHz, that the wired cavity's band surrounds.
-CAVITY_OPERATING_MHZ = 500.417
-
 #: The measurement keys that are not pyAML step or settle keys.
 _MEASUREMENT_ROLES = {"kinds", "groups", "instruments", "kind_blocks"}
 
@@ -127,7 +126,7 @@ def wired_devices(view: Path, facility: dict[str, Any]) -> frozenset[str]:
             continue
         device_of[str(graph.value(binding, prop.fullPv))] = str(graph.value(device, prop.deviceId))
     [model] = [model for model in facility["models"] if model["name"] == "SR"]
-    wired = {record["address"] for record in model["wiring"]}
+    wired = {record["address"] for record in wired_channels(model["wiring"])}
     return frozenset(device_of[address] for address in wired if address in device_of)
 
 
@@ -207,8 +206,11 @@ def test_every_limited_address_is_a_setpoint() -> None:
 
 
 def test_cavity_band_holds_the_deck_operating_point() -> None:
-    cavity = RESOLVED_ROWS["SR:RF:CAVITY:01:FREQUENCY:SP"]
-    assert cavity["min_value"] < CAVITY_OPERATING_MHZ < cavity["max_value"]
+    deck = json.loads((FACILITY_TREE / "simulation/decks/SR.json").read_text(encoding="utf-8"))
+    (cavity,) = [element for element in deck["elements"] if element["FamName"] == "CAV"]
+    band = RESOLVED_ROWS["SR:RF:CAVITY:01:FREQUENCY:SP"]
+    # The deck states hertz, the setpoint megahertz.
+    assert band["min_value"] < cavity["Frequency"] / 1e6 < band["max_value"]
 
 
 def test_limits_golden_holds_the_resolved_rows() -> None:
@@ -302,7 +304,3 @@ def test_measurement_carries_every_pyaml_step_and_settle_key() -> None:
         "sextu_delta": 1.0e-2,
         "frequency_delta": 100.0,
     }
-
-
-def test_the_tree_commits_both_files() -> None:
-    assert {"limits.yaml", "simulation/measurement/SR.yaml"} <= set(committed_files())

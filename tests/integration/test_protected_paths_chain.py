@@ -496,15 +496,6 @@ STATED: tuple[Stated, ...] = (
         _config_relative("logbook/export.json"),
     ),
     Stated(
-        "phoebus.panels",
-        "phoebus.panels",
-        LOGIN,
-        {"main": {"file": "displays/main.bob"}},
-        "file",
-        "resolve_config_relative_path",
-        _config_relative("displays/main.bob"),
-    ),
-    Stated(
         "web.panels.canopy.theme_file",
         "web.panels.canopy.theme_file",
         LOGIN,
@@ -780,6 +771,8 @@ def make_deployment(ctx: Ctx) -> None:
     profile["config"].update(_config_block(ctx, BASE))
     # The machine root marks its own start set; the bundle's is cancelled.
     profile["config"]["simulation.default_scenarios"] = None
+    # An external worker's machine is not in the render; the deployer names it.
+    profile["config"]["services.bluesky.target"] = "live"
     _dump(repo / "profile.yml", profile)
 
     _dump(repo / EXTENDED_FILE, {"config": _config_block(ctx, EXTENDED)})

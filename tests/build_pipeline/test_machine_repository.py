@@ -16,9 +16,13 @@ The shapes the docs describe hold on every PR:
   ``.env``) reaches neither a render nor the staged image sources, and editing
   it moves neither the facility digest nor the profile hash, while a limit edit
   moves both;
-- ``osprey facility validate`` stops on a deployment file restating a machine
-  record and on a mount that holds no machine (an uninitialised submodule), and
-  on a machine scenario that still marks itself ``start: true``.
+- ``osprey facility validate`` passes a submodule's machine, and stops on a
+  deployment file restating one of its records and on a mount that holds no
+  machine (an uninitialised submodule).
+
+``tests/cli/test_facility_cmd_machine_root.py`` holds the first two for a machine
+that is no submodule, and ``tests/cli/test_build_machine_root.py`` that a machine
+scenario still marked ``start: true`` stops the build.
 
 Every repository here is ``git init``-ed, so its root holds ``.git`` the way a
 real one does.
@@ -348,16 +352,17 @@ def test_an_edit_at_the_repository_top_moves_neither(mounted: tuple[Path, str], 
 # --- stops ----------------------------------------------------------------------------
 
 
-def test_a_mounted_deployment_validates(mounted: tuple[Path, str]) -> None:
-    repo, _mount = mounted
+def test_a_submodule_mount_validates(machine_source: Path, tmp_path: Path) -> None:
+    repo = _deployment(tmp_path, "deployment", machine_source, SUBMODULE_MOUNT, submodule=True)
 
     result = _facility_validate(repo)
 
     assert result.exit_code == 0, result.output
 
 
-def test_a_restated_record_stops_validate(mounted: tuple[Path, str]) -> None:
-    repo, mount = mounted
+def test_a_restated_record_stops_validate(machine_source: Path, tmp_path: Path) -> None:
+    mount = SUBMODULE_MOUNT
+    repo = _deployment(tmp_path, "deployment", machine_source, mount, submodule=True)
     record = Path("records") / "channels.yaml"
     restated = repo / FACILITY_PATH / record
     restated.parent.mkdir(parents=True)

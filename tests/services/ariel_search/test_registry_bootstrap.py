@@ -70,6 +70,7 @@ async def test_a_named_mode_routes_in_a_process_that_never_initialized_the_regis
     repository = MagicMock()
     repository.health_check = AsyncMock(return_value=(True, "OK"))
     repository.validate_search_model_table = AsyncMock()
+    repository.count_entries = AsyncMock(return_value=0)
     service = ARIELSearchService(
         config=ARIELConfig.from_dict(_ARIEL_SECTION),
         pool=MagicMock(),

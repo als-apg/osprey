@@ -668,7 +668,7 @@ BUILTIN_CONNECTORS: tuple[BuiltinConnector, ...] = (
         "OPCUAConnector",
         "OPC UA control system connector (requires asyncua)",
     ),
-    # The live stand-in is a soft IOC, so the EPICS connector is what reaches
+    # The stand-in is a soft IOC, so the EPICS connector is what reaches
     # it — but it registers under its own name rather than sharing 'epics'.
     # The registry key is what build_control_system_connector() stamps onto
     # the instance as its connector type, and that stamp is what selects the
@@ -680,7 +680,7 @@ BUILTIN_CONNECTORS: tuple[BuiltinConnector, ...] = (
         "control_system",
         "osprey_connectors.control_system._epics_connector",
         "EPICSConnector",
-        "Live stand-in connector: the facility-shaped soft IOC a deployment runs "
+        "Stand-in connector: the facility-shaped soft IOC a deployment runs "
         "for itself, served over Channel Access",
     ),
     BuiltinConnector(

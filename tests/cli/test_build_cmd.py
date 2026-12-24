@@ -195,18 +195,26 @@ class TestProfileLoading:
         assert server.command == ""
         assert server.permissions == {"allow": ["search"], "ask": []}
 
-    def test_load_profile_mcp_server_both_command_and_url_rejected(self, tmp_path: Path):
-        """Server with both command and url should be rejected at parse time."""
+    @pytest.mark.parametrize(
+        ("server", "match"),
+        [
+            pytest.param(
+                {"command": "npx", "url": "http://host:8001/sse"},
+                "both 'command' and 'url'",
+                id="command-and-url",
+            ),
+            # A stdio server (`command:`) cannot also declare a port.
+            pytest.param(
+                {"command": "uvx", "port": 8001}, "both 'command' and 'port'", id="command-and-port"
+            ),
+        ],
+    )
+    def test_load_profile_mcp_server_of_two_kinds_rejected(
+        self, tmp_path: Path, server: dict, match: str
+    ):
         p = tmp_path / "profile.yml"
-        p.write_text(
-            yaml.dump(
-                {
-                    "name": "Test",
-                    "mcp_servers": {"bad": {"command": "npx", "url": "http://host:8001/sse"}},
-                }
-            )
-        )
-        with pytest.raises(BuildProfileError, match="both 'command' and 'url'"):
+        p.write_text(yaml.dump({"name": "Bad", "mcp_servers": {"bad": server}}))
+        with pytest.raises(BuildProfileError, match=match):
             load_profile(p)
 
     def test_load_profile_defaults(self, tmp_path: Path):
@@ -231,12 +239,6 @@ class TestProfileLoading:
         assert profile.web_panels == []
         # Self-contained/deployable is the default posture.
         assert profile.deploy_services is True
-
-    def test_deploy_services_defaults_true(self, tmp_path: Path):
-        """Omitting the knob leaves a project self-contained (deploys its own stack)."""
-        p = tmp_path / "d.yml"
-        p.write_text("name: Deployable\n")
-        assert load_profile(p).deploy_services is True
 
     def test_deploy_services_explicit_false_parses(self, tmp_path: Path):
         """An explicit false marks the project as attached."""
@@ -367,16 +369,16 @@ class TestBuildHelpers:
         (project_path / "config.yml").write_text("facility_name: test\n")
 
         servers = {
-            "phoebus": McpServerDef(
-                url="http://phoebus:8003/sse",
-                permissions={"allow": ["phoebus_launch"], "ask": ["dangerous_op"]},
+            "plc": McpServerDef(
+                url="http://plc:8003/sse",
+                permissions={"allow": ["plc_status"], "ask": ["dangerous_op"]},
             ),
         }
         _persist_mcp_servers(project_path, servers)
 
         config = yaml.safe_load((project_path / "config.yml").read_text())
-        entry = config["claude_code"]["servers"]["phoebus"]
-        assert entry["permissions"]["allow"] == ["phoebus_launch"]
+        entry = config["claude_code"]["servers"]["plc"]
+        assert entry["permissions"]["allow"] == ["plc_status"]
         assert entry["permissions"]["ask"] == ["dangerous_op"]
 
     def test_apply_conventions_mirrors_files(self, tmp_path: Path):
@@ -471,67 +473,29 @@ class TestBuildHelpers:
         # Server added
         assert config["claude_code"]["servers"]["my_server"]["url"] == "http://host:8001/sse"
 
-    def test_load_profile_mcp_server_port_derives_url(self, tmp_path: Path):
-        """A bare `port:` should yield url=http://localhost:<port>/mcp."""
+    @pytest.mark.parametrize(
+        ("server", "url"),
+        [
+            pytest.param(
+                {"port": 8008, "permissions": {"allow": ["mml_search"]}},
+                "http://localhost:8008/mcp",
+                id="bare-port-derives-the-url",
+            ),
+            # Explicit wins, no derivation.
+            pytest.param(
+                {"port": 8008, "url": "http://appsdev2:8008/mcp"},
+                "http://appsdev2:8008/mcp",
+                id="explicit-url-is-kept-verbatim",
+            ),
+        ],
+    )
+    def test_load_profile_mcp_server_with_a_port(self, tmp_path: Path, server: dict, url: str):
         p = tmp_path / "profile.yml"
-        p.write_text(
-            yaml.dump(
-                {
-                    "name": "PortTest",
-                    "mcp_servers": {
-                        "matlab": {
-                            "port": 8008,
-                            "permissions": {"allow": ["mml_search"]},
-                        }
-                    },
-                }
-            )
-        )
-        profile = load_profile(p)
-        server = profile.mcp_servers["matlab"]
-        assert server.port == 8008
-        assert server.url == "http://localhost:8008/mcp"
-        assert server.command == ""
-
-    def test_load_profile_mcp_server_port_with_explicit_url(self, tmp_path: Path):
-        """An explicit `url:` plus `port:` should keep the explicit url verbatim."""
-        p = tmp_path / "profile.yml"
-        p.write_text(
-            yaml.dump(
-                {
-                    "name": "ExternalClient",
-                    "mcp_servers": {
-                        "matlab": {
-                            "port": 8008,
-                            "url": "http://appsdev2:8008/mcp",
-                        }
-                    },
-                }
-            )
-        )
-        profile = load_profile(p)
-        server = profile.mcp_servers["matlab"]
-        assert server.port == 8008
-        assert server.url == "http://appsdev2:8008/mcp"  # explicit wins, no derivation
-
-    def test_load_profile_mcp_server_port_with_command_rejected(self, tmp_path: Path):
-        """A stdio server (`command:`) cannot also declare a port."""
-        p = tmp_path / "profile.yml"
-        p.write_text(
-            yaml.dump(
-                {
-                    "name": "Bad",
-                    "mcp_servers": {
-                        "confluence": {
-                            "command": "uvx",
-                            "port": 8001,
-                        }
-                    },
-                }
-            )
-        )
-        with pytest.raises(BuildProfileError, match="both 'command' and 'port'"):
-            load_profile(p)
+        p.write_text(yaml.dump({"name": "PortTest", "mcp_servers": {"matlab": server}}))
+        loaded = load_profile(p).mcp_servers["matlab"]
+        assert loaded.port == 8008
+        assert loaded.url == url
+        assert loaded.command == ""
 
     @pytest.mark.parametrize(
         ("name", "bad_port"),
@@ -2169,7 +2133,7 @@ def test_build_channel_finder_agent_requires_mode(tmp_path: Path, caplog) -> Non
 
 def test_build_context_warns_when_remove_ask_overrides_gated_tool(tmp_path: Path, caplog) -> None:
     """A facility permissions.remove_ask (or allow) entry naming an enabled
-    server's approval-gated tool — e.g. an extends clone's phoebus_drive —
+    server's approval-gated tool — e.g. an extends clone's queue_start —
     must emit a build-time warning: it auto-approves the tool at the
     permission layer, and approval policies apply to every instance of a
     template (no per-instance gating)."""
@@ -2190,10 +2154,8 @@ def test_build_context_warns_when_remove_ask_overrides_gated_tool(tmp_path: Path
 
     config = yaml.safe_load((project / "config.yml").read_text())
     cc = config.setdefault("claude_code", {})
-    cc.setdefault("servers", {})["phoebus2"] = {"extends": "phoebus"}
-    cc["permissions"] = {"remove_ask": ["mcp__phoebus2__phoebus_drive"]}
-    # The warning exists only while the drive is offered.
-    config["phoebus"] = {"agent_access": "read_write"}
+    cc.setdefault("servers", {})["bluesky2"] = {"extends": "bluesky"}
+    cc["permissions"] = {"remove_ask": ["mcp__bluesky2__queue_start"]}
 
     with caplog.at_level(logging.WARNING):
         claude_code.build_claude_code_context(
@@ -2201,7 +2163,7 @@ def test_build_context_warns_when_remove_ask_overrides_gated_tool(tmp_path: Path
         )
 
     assert any(
-        "mcp__phoebus2__phoebus_drive" in r.message and "approval-gated" in r.message
+        "mcp__bluesky2__queue_start" in r.message and "approval-gated" in r.message
         for r in caplog.records
     ), f"expected approval-overlap warning; got: {[r.message for r in caplog.records]}"
 

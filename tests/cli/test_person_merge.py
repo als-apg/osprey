@@ -71,45 +71,39 @@ def _deployment(tmp_path: Path, person: dict | None = None) -> Path:
 # ── the merge ────────────────────────────────────────────────────────────────
 
 
-def test_person_config_wins_over_the_access_level_and_the_deployment(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("tier_config", "person_config", "web"),
+    [
+        pytest.param(
+            {"web.theme": "retro"},
+            {"web.theme": "dark", "web.font": "serif"},
+            {"theme": "dark", "font": "serif"},
+            id="over-the-access-level-and-the-deployment",
+        ),
+        pytest.param(
+            {"web.theme": "retro"},
+            {"web": {"theme": "dark"}},
+            {"theme": "dark", "font": "mono"},
+            id="nested-spelling-over-a-dotted-tier-key",
+        ),
+        pytest.param(
+            {"web": {"theme": "retro", "size": 12}},
+            {"web.theme": "dark"},
+            {"theme": "dark", "font": "mono", "size": 12},
+            id="dotted-spelling-over-a-nested-tier-key",
+        ),
+    ],
+)
+def test_person_config_wins(
+    tmp_path: Path, tier_config: dict, person_config: dict, web: dict
+) -> None:
     tier_path, person_path = _repo(
-        tmp_path,
-        {"name": "Ops", "config": {"web.theme": "retro"}},
-        {"config": {"web.theme": "dark", "web.font": "serif"}},
+        tmp_path, {"name": "Ops", "config": tier_config}, {"config": person_config}
     )
 
     config = _resolve(tier_path, person_path).raw["config"]
 
-    assert effective_config_subtree(config, ("web",)) == {"theme": "dark", "font": "serif"}
-
-
-def test_person_nested_spelling_wins_over_a_dotted_tier_key(tmp_path: Path) -> None:
-    tier_path, person_path = _repo(
-        tmp_path,
-        {"name": "Ops", "config": {"web.theme": "retro"}},
-        {"config": {"web": {"theme": "dark"}}},
-    )
-
-    config = _resolve(tier_path, person_path).raw["config"]
-
-    assert effective_config_subtree(config, ("web",))["theme"] == "dark"
-    assert effective_config_subtree(config, ("web",))["font"] == "mono"
-
-
-def test_person_dotted_spelling_wins_over_a_nested_tier_key(tmp_path: Path) -> None:
-    tier_path, person_path = _repo(
-        tmp_path,
-        {"name": "Ops", "config": {"web": {"theme": "retro", "size": 12}}},
-        {"config": {"web.theme": "dark"}},
-    )
-
-    config = _resolve(tier_path, person_path).raw["config"]
-
-    assert effective_config_subtree(config, ("web",)) == {
-        "theme": "dark",
-        "font": "mono",
-        "size": 12,
-    }
+    assert effective_config_subtree(config, ("web",)) == web
 
 
 def test_person_skills_add_to_the_access_level_and_never_take_away(tmp_path: Path) -> None:

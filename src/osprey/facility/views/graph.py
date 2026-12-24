@@ -834,7 +834,7 @@ _ALLOWED: dict[str, tuple[str, ...]] = {
 
 def _refusal(key: str, detail: str, remedy: str) -> FacilityBuildError:
     from osprey_facility.errors import FacilityBuildError
-    from osprey_facility.served import CONFIG_SOURCE
+    from osprey_facility.simulated_models import CONFIG_SOURCE
 
     return FacilityBuildError(
         "profile-invalid", key, [CONFIG_SOURCE], remedy, record_kind="path", detail=detail

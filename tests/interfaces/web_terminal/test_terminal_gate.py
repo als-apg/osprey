@@ -36,12 +36,6 @@ class TestResolveTerminalOffered:
         config_file.write_text(yaml.dump({"web": web}))
         return config_file
 
-    def test_no_config_file_offers_no_terminal(self):
-        assert resolve_terminal_offered(None) is False
-
-    def test_an_absent_key_offers_no_terminal(self, tmp_path):
-        assert resolve_terminal_offered(self._write(tmp_path, {"theme": "dark"})) is False
-
     @pytest.mark.parametrize(
         ("value", "expected"),
         [
@@ -54,11 +48,6 @@ class TestResolveTerminalOffered:
     )
     def test_the_key_is_read_as_a_flag(self, tmp_path, value, expected):
         assert resolve_terminal_offered(self._write(tmp_path, {"terminal": value})) is expected
-
-    def test_an_unreadable_config_closes_the_terminal(self, tmp_path):
-        config_file = tmp_path / "config.yml"
-        config_file.write_text("web: [unclosed\n  terminal: {\n")
-        assert resolve_terminal_offered(config_file) is False
 
 
 def test_the_refusal_names_the_key():

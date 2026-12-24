@@ -3,7 +3,7 @@
 A virtual accelerator served from its container serves channels that move for
 modelled reasons — a corrector is stepped, the orbit responds, and the numbers a
 tool reads back are answers to what the deployment actually did — and its
-recorder writes that history as it happens. The live stand-in makes the same
+recorder writes that history as it happens. The stand-in makes the same
 kind of claim from a soft IOC the deployment runs for itself. Neither machine
 existed before this deployment stood it up: the simulator's only past is the
 store its recorder keeps, and the stand-in's is the facility's archive it
@@ -106,7 +106,7 @@ __all__ = [
 #: Why the pairing is refused, in one sentence pair every site shares so the
 #: explanation cannot drift between them. Each site supplies its own fix.
 VA_MOCK_ARCHIVER_WHY = (
-    "a virtual accelerator and the live stand-in are machines this deployment "
+    "a virtual accelerator and the stand-in are machines this deployment "
     "stands up for itself, with no past anybody recorded, while the mock archiver "
     "synthesizes history at read time. Paired, the agent reports a past that never "
     "happened and nothing can catch it — the one failure a simulated facility "
@@ -122,7 +122,7 @@ def invents_history(control_system_section: object) -> bool:
 
     A type in :data:`~osprey_connectors.types.INVENTED_HISTORY_TYPES` that is
     reached over a network: the simulator served from its container and the
-    live stand-in. The simulator served in process dials nothing and has no
+    stand-in. The simulator served in process dials nothing and has no
     recorder, so it is not one. A ``serving`` value no reader accepts is judged
     served, the refusing side; the build names that value on its own.
     """
@@ -158,7 +158,7 @@ class ArchiverPairing:
     """What a config says about its archive, judged the way its reader reads it."""
 
     is_invented_history: bool
-    """Whether this config gives a simulated machine an archiver that invents
+    """Whether this config gives a simulated facility an archiver that invents
     its past — the thing all three sites refuse."""
 
     archiver_phrase: str

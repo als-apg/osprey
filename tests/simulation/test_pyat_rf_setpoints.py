@@ -4,7 +4,7 @@ A record on a cavity's ``Voltage`` or ``TimeLag`` is an RF setpoint like one
 on ``Frequency``: written through its calibration onto every cavity it names,
 read back by a readback on the same element and attribute. The voltage and
 the RF switch share one cavity attribute, so the switch holds the commanded
-voltage while it is off. Each of the three carries the one supply fault that
+voltage while it is off. Each of the three carries the one supply error that
 names a real error of it: a voltage scale error, a phase offset, a frequency
 offset.
 """
@@ -19,7 +19,7 @@ import pytest
 
 from osprey.facility.views.simulator import simulator_wiring
 from osprey.simulation.engines import pyat as engine
-from osprey.simulation.engines.pyat_faults import error_variables
+from osprey.simulation.engines.pyat_errors import error_variables
 from osprey.simulation.engines.pyat_variables import RFVariable, RFVoltageVariable
 from osprey_facility.records import FacilityRecords
 
@@ -62,16 +62,24 @@ def _rf_records() -> list[dict[str, Any]]:
         "calibration": _linear(M_PER_DEG),
     }
     return [
-        {**voltage, "address": VOLTAGE, "direction": "write", "default": 1.0, "unit": "MV"},
-        {**voltage, "address": VOLTAGE_RB, "direction": "read", "default": 1.0, "unit": "MV"},
-        {**phase, "address": PHASE, "direction": "write", "default": 0.0, "unit": "deg"},
-        {**phase, "address": PHASE_RB, "direction": "read", "default": 0.0, "unit": "deg"},
+        {
+            **voltage,
+            "id": f"{MODEL}/{VOLTAGE}",
+            "inputs": [{"address": VOLTAGE, "default": 1.0, "unit": "MV"}],
+            "reads": [{"address": VOLTAGE_RB, "default": 1.0, "unit": "MV"}],
+        },
+        {
+            **phase,
+            "id": f"{MODEL}/{PHASE}",
+            "inputs": [{"address": PHASE, "default": 0.0, "unit": "deg"}],
+            "reads": [{"address": PHASE_RB, "default": 0.0, "unit": "deg"}],
+        },
     ]
 
 
 def _switch_record() -> dict[str, Any]:
     return {
-        "address": SWITCH,
+        "inputs": [{"address": SWITCH}],
         "engine": {"signal": "rf_switch"},
         "direction": "write",
         "default": 1.0,
@@ -122,7 +130,7 @@ class TestTheSetpoints:
     @pytest.mark.parametrize("attribute", ["Frequency", "Voltage", "TimeLag"])
     def test_each_is_described_as_an_rf_setting(self, attribute: str) -> None:
         record = {
-            "address": "RF:SP",
+            "inputs": [{"address": "RF:SP"}],
             "element": CAVITY,
             "engine": {"attribute": attribute},
             "direction": "write",
@@ -158,7 +166,7 @@ class TestTheSetpoints:
             for name in ("C1", "C2")
         ]
         record = {
-            "address": VOLTAGE,
+            "reads": [{"address": VOLTAGE}],
             "slices": [{"element": "C1", "weight": 0.5}, {"element": "C2", "weight": 0.5}],
             "engine": {"attribute": "Voltage"},
             "calibration": _linear(MV),
@@ -228,8 +236,8 @@ class TestTheVoltageAndTheSwitch:
         assert model.get([SWITCH])[SWITCH] == 1.0
 
 
-class TestTheFaults:
-    def test_each_rf_setpoint_declares_its_one_fault(self, demo: dict[str, Any]) -> None:
+class TestTheErrors:
+    def test_each_rf_setpoint_declares_its_one_error(self, demo: dict[str, Any]) -> None:
         slots = error_variables(_wiring(demo))
         for address in (VOLTAGE, PHASE, FREQUENCY):
             declared = sorted(slot.field for slot in slots.values() if slot.address == address)
@@ -254,6 +262,6 @@ class TestTheFaults:
     @pytest.mark.parametrize(
         "name", [f"{VOLTAGE}/cal_offset", f"{PHASE}/cal_factor", f"{FREQUENCY}/cal_factor"]
     )
-    def test_the_other_field_is_no_fault_of_it(self, demo: dict[str, Any], name: str) -> None:
+    def test_the_other_field_is_no_error_of_it(self, demo: dict[str, Any], name: str) -> None:
         with pytest.raises(ValueError, match="does not declare"):
             _build(demo, active={name: 1.0})

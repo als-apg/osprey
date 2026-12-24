@@ -331,10 +331,6 @@ def test_convention_slot_for_inverts_destination_for():
     assert convention_slot_for("config.yml") is None
 
 
-def test_mirror_validation_tolerates_a_missing_mirror(profile_dir: Path):
-    validate_convention_sources(profile_dir)
-
-
 # ── Facility mirror patterns ─────────────────────────────────────────
 
 
@@ -508,6 +504,7 @@ def test_hooks_accept_any_extension_unlike_the_markdown_shapes(profile_dir: Path
 
 
 def test_validate_convention_sources_accepts_an_empty_profile(profile_dir: Path):
+    """No convention directory is required, and neither is the ``project/`` mirror."""
     validate_convention_sources(profile_dir)
 
 
@@ -1065,8 +1062,7 @@ def test_zone_remedy_names_the_repo_it_is_judging(
 def test_reserved_exact_table_is_unchanged_by_the_pattern_table():
     """The mirror/ownership consumers read the exact table and must not shift.
 
-    ``ownership.generated_project_paths()`` returns ``RESERVED_EXACT_PATHS``
-    verbatim and ``scaffold``'s claim refusal reads the same set, so a pattern
+    ``scaffold``'s claim refusal reads ``RESERVED_EXACT_PATHS``, so a pattern
     added for the protected set must not leak into it.
     """
     assert RESERVED_EXACT_PATHS == frozenset(r.path for r in RESERVED_PROJECT_PATHS)

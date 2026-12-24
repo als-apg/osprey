@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import shutil
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -27,11 +28,9 @@ from lume.exceptions import ReadOnlyError
 from osprey.apps.sdk.testing import model
 from osprey.facility.views.outputs import render_facility_outputs
 from osprey.facility.views.simulator import write_simulator_view
-from osprey.services.virtual_accelerator.serving.runner_config import (
-    pass_readback,
-    setting_records,
-)
 from osprey_connectors.simulation.composite import Composite
+from osprey_connectors.simulation.passes import PassRoster
+from osprey_connectors.simulation.passes import readback as pass_readback
 from osprey_connectors.simulation.view import SCENARIOS_FILE, SimulatorView
 from osprey_facility.build import build_facility
 from tests._builds import FRAMEWORK_CHECKS
@@ -63,6 +62,22 @@ ARM_ALSO = "RACK3:UNIT1:ARM"
 TURN_X_ALSO = "RACK3:UNIT1:TBT:X"
 
 
+def _entry(wiring: list[dict[str, Any]], address: str) -> dict[str, Any]:
+    """The entry naming ``address`` under a record's ``inputs`` or ``reads``."""
+    (found,) = [
+        entry
+        for record in wiring
+        for key in ("inputs", "reads")
+        for entry in record.get(key) or []
+        if entry["address"] == address
+    ]
+    return found
+
+
+def setting_records(view: SimulatorView) -> Mapping[str, frozenset[str]]:
+    return PassRoster.of(view).writes
+
+
 def _tree(*, also: bool = True) -> dict[str, Any]:
     """The measured tree with the two second addresses, wired under ``also`` or not at all.
 
@@ -81,11 +96,9 @@ def _tree(*, also: bool = True) -> dict[str, Any]:
     }
     tree["simulation/behaviours.yaml"] = {READING: {"noise": {"absolute": NOISE}}}
     if also:
-        for record in model(tree, "SR")["wiring"]:
-            if record["address"] == READING:
-                record["also"] = [READING_ALSO]
-            if record["address"] == SETPOINT:
-                record["also"] = [SETPOINT_ALSO]
+        wiring = model(tree, "SR")["wiring"]
+        _entry(wiring, READING)["also"] = [READING_ALSO]
+        _entry(wiring, SETPOINT)["also"] = [SETPOINT_ALSO]
     return tree
 
 
@@ -252,11 +265,8 @@ def _turn_by_turn_view(root: Path) -> Path:
     models = facility_dir / "simulation" / "models.yaml"
     document = yaml.safe_load(models.read_text(encoding="utf-8"))
     ring = next(entry for entry in document if entry["name"] == RING)
-    for record in ring["wiring"]:
-        if record["address"] == ARMS[MONITOR]:
-            record["also"] = [ARM_ALSO]
-        if record["address"] == TURN_X[MONITOR]:
-            record["also"] = [TURN_X_ALSO]
+    _entry(ring["wiring"], ARMS[MONITOR])["also"] = [ARM_ALSO]
+    _entry(ring["wiring"], TURN_X[MONITOR])["also"] = [TURN_X_ALSO]
     models.write_text(yaml.safe_dump(document), encoding="utf-8")
     render_dir = root / "build"
     render_dir.mkdir(parents=True)

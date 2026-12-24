@@ -13,6 +13,7 @@ from __future__ import annotations
 import datetime
 import re
 from collections.abc import Callable
+from html import unescape
 from html.parser import HTMLParser
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -297,6 +298,7 @@ def test_the_session_list_shows_every_session_newest_first(
     assert "(no prompt) s-dispatch" in text
     assert "dispatch-worker-1" in text
     assert text.index("s-web") < text.index("s-dispatch")
+    assert "incomplete" not in text
     assert record.names() == ["list_sessions", "session_users"]
 
 
@@ -327,36 +329,6 @@ def test_the_person_filter_keeps_that_persons_sessions(client: TestClient, recor
     response = client.get("/", params={"person": "bob"}, headers=_headers(scope="all", view="all"))
     assert "s-dispatch" in response.text
     assert "why did BPM 3 drift overnight?" not in response.text
-
-
-def test_an_unavailable_record_renders_record_unavailable(
-    client: TestClient, record: Record
-) -> None:
-    record.unavailable = "agent-record is unreachable: ConnectError"
-    response = client.get("/", headers=_headers())
-    assert response.status_code == 503
-    assert "record unavailable" in response.text
-    assert "agent-record is unreachable" in response.text
-    assert "No sessions" not in response.text
-    _assert_every_link_keeps_as(response.text)
-
-
-def test_an_incomplete_list_says_so(client: TestClient, record: Record) -> None:
-    record.answers = {
-        "list_sessions": _ok(_session_rows(), complete=False),
-        "session_users": _ok(_users()),
-    }
-    response = client.get("/", headers=_headers())
-    assert response.status_code == 200
-    assert "incomplete" in response.text
-
-
-def test_an_empty_list_that_is_incomplete_is_never_shown_as_complete(
-    client: TestClient, record: Record
-) -> None:
-    record.answers = {"list_sessions": _ok([], complete=False), "session_users": _ok([])}
-    response = client.get("/", headers=_headers())
-    assert "incomplete" in response.text
 
 
 def test_every_link_on_the_session_list_keeps_as(client: TestClient, record: Record) -> None:
@@ -427,6 +399,7 @@ def test_a_session_renders_its_timeline(client: TestClient, record: Record) -> N
     assert "0.41 mm" in text
     assert re.search(r'<ol class="entries subagent">\s*<li class="entry tool_call">', text)
     assert "nested_read" in text
+    assert "incomplete" not in text
     assert record.calls == [("own:alice", "timeline", {"session_id": SESSION, "after": None})]
 
 
@@ -463,24 +436,11 @@ def test_newer_entries_offer_a_reread_from_the_start(client: TestClient, record:
     assert "Read from the start" in response.text
 
 
-def test_an_incomplete_session_says_so(client: TestClient, record: Record) -> None:
-    record.answers = {"timeline": _ok(_timeline(), complete=False)}
-    response = client.get(f"/session/{SESSION}", headers=_headers())
-    assert "incomplete" in response.text
-
-
 def test_a_session_the_viewer_sees_nothing_of_is_404(client: TestClient, record: Record) -> None:
     record.answers = {"timeline": _ok([])}
     response = client.get(f"/session/{SESSION}", headers=_headers())
     assert response.status_code == 404
     assert f"no session {SESSION} in what you may see" in response.text
-
-
-def test_an_unavailable_timeline_is_never_a_404(client: TestClient, record: Record) -> None:
-    record.unavailable = "agent-record did not answer within 25 s"
-    response = client.get(f"/session/{SESSION}", headers=_headers())
-    assert response.status_code == 503
-    assert "record unavailable" in response.text
 
 
 def test_a_session_id_that_is_not_one_is_404_without_a_read(
@@ -509,25 +469,67 @@ def test_the_full_entry_shows_the_whole_body(client: TestClient, record: Record)
     assert any(h.startswith(f"/history/session/{SESSION}?") for h in hrefs)
 
 
-def test_a_full_entry_the_viewer_cannot_see_is_404(client: TestClient, record: Record) -> None:
-    record.answers = {"full_entry": _ok(None)}
-    response = client.get("/full/entry", params={"key": "k-1"}, headers=_headers())
-    assert response.status_code == 404
+# ---------------------------------------------------------------------------
+# What every page shares: refusals, assets and the page shell
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("path", "reason"),
+    [
+        pytest.param("/", "agent-record is unreachable: ConnectError", id="session-list"),
+        pytest.param(
+            f"/session/{SESSION}", "agent-record did not answer within 25 s", id="timeline"
+        ),
+        pytest.param(
+            "/full/entry?key=k-1",
+            "entry 'k-1' is incomplete: a chunk is missing",
+            id="full-entry",
+        ),
+    ],
+)
+def test_an_unavailable_record_renders_record_unavailable(
+    client: TestClient, record: Record, path: str, reason: str
+) -> None:
+    """Never an empty list, and never a 404."""
+    record.unavailable = reason
+    response = client.get(path, headers=_headers())
+    assert response.status_code == 503
+    assert "record unavailable" in response.text
+    assert reason in unescape(response.text)
+    assert "No sessions" not in response.text
     _assert_every_link_keeps_as(response.text)
 
 
-def test_an_unavailable_full_entry_renders_record_unavailable(
-    client: TestClient, record: Record
+@pytest.mark.parametrize(
+    ("path", "answers"),
+    [
+        pytest.param(
+            "/",
+            {
+                "list_sessions": _ok(_session_rows(), complete=False),
+                "session_users": _ok(_users()),
+            },
+            id="session-list",
+        ),
+        # An empty list is never shown as complete.
+        pytest.param(
+            "/",
+            {"list_sessions": _ok([], complete=False), "session_users": _ok([])},
+            id="empty-session-list",
+        ),
+        pytest.param(
+            f"/session/{SESSION}", {"timeline": _ok(_timeline(), complete=False)}, id="timeline"
+        ),
+    ],
+)
+def test_an_incomplete_answer_says_so(
+    client: TestClient, record: Record, path: str, answers: dict[str, Any]
 ) -> None:
-    record.unavailable = "entry 'k-1' is incomplete: a chunk is missing"
-    response = client.get("/full/entry", params={"key": "k-1"}, headers=_headers())
-    assert response.status_code == 503
-    assert "record unavailable" in response.text
-
-
-# ---------------------------------------------------------------------------
-# Assets and the page shell
-# ---------------------------------------------------------------------------
+    record.answers = answers
+    response = client.get(path, headers=_headers())
+    assert response.status_code == 200
+    assert "incomplete" in response.text
 
 
 @pytest.mark.parametrize("path", [f"/session/{SESSION}", "/full/entry?key=k"])
@@ -535,7 +537,9 @@ def test_every_link_on_a_not_found_page_keeps_as(
     client: TestClient, record: Record, path: str
 ) -> None:
     record.answers = {"timeline": _ok([]), "full_entry": _ok(None)}
-    _assert_every_link_keeps_as(client.get(path, headers=_headers()).text)
+    response = client.get(path, headers=_headers())
+    assert response.status_code == 404
+    _assert_every_link_keeps_as(response.text)
 
 
 def test_assets_are_served_under_the_prefix_the_page_writes(client: TestClient) -> None:

@@ -78,7 +78,7 @@ def _settings(demo: dict[str, Any]) -> dict[str, Any]:
 def _record(signal: str, address: str, *, element: str | None = None, write: bool = False):
     record: dict[str, Any] = {
         "id": f"{MODEL}/{address}",
-        "address": address,
+        "inputs" if write else "reads": [{"address": address}],
         "engine": {"signal": signal},
         "direction": "write" if write else "read",
     }
@@ -325,8 +325,9 @@ def _beam_ring(demo: dict[str, Any], active: dict[str, Any] | None = None, **blo
     # The facility build states each record's default: a mismatch starts at the block's.
     stated = block.get("mismatch", {})
     for record in records:
-        if record["address"] in (MISMATCH_X, MISMATCH_Y):
-            record["default"] = stated.get("x" if record["address"] == MISMATCH_X else "y", 1.0)
+        for entry in record.get("inputs", ()):
+            if entry["address"] in (MISMATCH_X, MISMATCH_Y):
+                entry["default"] = stated.get("x" if entry["address"] == MISMATCH_X else "y", 1.0)
     model = engine.build(MODEL, records, demo["deck"], settings, active or {})
     engine.advance(model, 0.0)
     return model
@@ -806,11 +807,11 @@ class TestReadoutErrorsOnTurnArrays:
     """An error on a monitor's orbit reading or its roll acts on that monitor's turn arrays alike."""
 
     @staticmethod
-    def _shot(demo: dict[str, Any], faults: dict[str, float], *, shot: float = 11.0):
+    def _shot(demo: dict[str, Any], errors: dict[str, float], *, shot: float = 11.0):
         settings = _settings(demo)
         settings["pyat"]["turn_by_turn"]["launch"] = {"x": 1.0e-3, "y": -5.0e-4}
         model = engine.build(
-            MODEL, [*demo["wiring"], *_turn_records()], demo["deck"], settings, faults
+            MODEL, [*demo["wiring"], *_turn_records()], demo["deck"], settings, errors
         )
         engine.advance(model, 0.0)
         _baselined(model)
@@ -829,19 +830,19 @@ class TestReadoutErrorsOnTurnArrays:
         np.testing.assert_array_equal(total_off, total)
 
     def test_the_orbit_reading_and_the_turn_array_carry_the_one_offset(self, demo):
-        fault = {f"{POSITION_X_1}/offset": 0.5}
+        error = {f"{POSITION_X_1}/offset": 0.5}
         clean, x, _, _ = self._shot(demo, {})
-        faulted, x_off, _, _ = self._shot(demo, fault)
+        changed, x_off, _, _ = self._shot(demo, error)
         truth = {POSITION_X_1: 0.25, POSITION_Y_1: -0.15}
         orbit_shift = (
-            engine.readout(faulted, truth, 1_000)[POSITION_X_1]
+            engine.readout(changed, truth, 1_000)[POSITION_X_1]
             - engine.readout(clean, truth, 1_000)[POSITION_X_1]
         )
         assert orbit_shift == pytest.approx(-0.5)
         np.testing.assert_allclose(x_off[TRIGGER:] - x[TRIGGER:], orbit_shift * MM, atol=1e-15)
 
     def test_the_chain_is_roll_then_offset_then_polarity_then_gain(self, demo):
-        from osprey.simulation.engines.pyat_faults import rolled
+        from osprey.simulation.engines.pyat_errors import rolled
 
         _, x, y, _ = self._shot(demo, {})
         _, x_read, y_read, _ = self._shot(
@@ -859,12 +860,12 @@ class TestReadoutErrorsOnTurnArrays:
         np.testing.assert_allclose(x_read[TRIGGER:], 1.05 * (turned_x - 0.5 * MM), atol=1e-15)
         np.testing.assert_allclose(y_read[TRIGGER:], -0.9 * (turned_y + 0.2 * MM), atol=1e-15)
 
-    def test_a_noise_fault_adds_its_width_keyed_on_the_shot(self, demo):
-        fault = {f"{POSITION_X_1}/noise": 0.3}
+    def test_a_noise_error_adds_its_width_keyed_on_the_shot(self, demo):
+        error = {f"{POSITION_X_1}/noise": 0.3}
         _, x, y, _ = self._shot(demo, {})
-        _, x_noisy, y_noisy, _ = self._shot(demo, fault)
-        _, x_again, _, _ = self._shot(demo, fault)
-        _, x_next, _, _ = self._shot(demo, fault, shot=12.0)
+        _, x_noisy, y_noisy, _ = self._shot(demo, error)
+        _, x_again, _, _ = self._shot(demo, error)
+        _, x_next, _, _ = self._shot(demo, error, shot=12.0)
         _, x_clean_next, _, _ = self._shot(demo, {}, shot=12.0)
         added = (x_noisy - x)[TRIGGER:]
         assert 0.5 * 0.3 * MM < added.std() < 1.5 * 0.3 * MM
@@ -879,11 +880,11 @@ class TestReadoutErrorsOnTurnArrays:
         np.testing.assert_array_equal(x_off[:TRIGGER], x[:TRIGGER])
         np.testing.assert_array_equal(y_off[:TRIGGER], y[:TRIGGER])
 
-    def test_a_fault_on_one_monitor_leaves_the_next_monitors_arrays_alone(self, demo):
-        def second(faults):
+    def test_an_error_on_one_monitor_leaves_the_next_monitors_arrays_alone(self, demo):
+        def second(errors):
             settings = _settings(demo)
             model = engine.build(
-                MODEL, [*demo["wiring"], *_turn_records()], demo["deck"], settings, faults
+                MODEL, [*demo["wiring"], *_turn_records()], demo["deck"], settings, errors
             )
             engine.advance(model, 0.0)
             _baselined(model)
@@ -906,10 +907,10 @@ class TestAMonitorsSumGain:
         return [*demo["wiring"], *_turn_records(), _record("turn_sum", SUM_2, element="BPM02")]
 
     @classmethod
-    def _ring(cls, demo: dict[str, Any], faults: dict[str, float], **block: Any) -> Any:
+    def _ring(cls, demo: dict[str, Any], errors: dict[str, float], **block: Any) -> Any:
         settings = _settings(demo)
         settings["pyat"]["turn_by_turn"].update(block)
-        model = engine.build(MODEL, cls._wiring(demo), demo["deck"], settings, faults)
+        model = engine.build(MODEL, cls._wiring(demo), demo["deck"], settings, errors)
         engine.advance(model, 0.0)
         return model
 
@@ -933,21 +934,21 @@ class TestAMonitorsSumGain:
         assert not [name for name in roster if name.startswith((f"{X_1}/", f"{Y_1}/"))]
 
     def test_the_model_declares_the_errors_the_roster_names(self, demo):
-        from osprey.simulation.engines import pyat_faults
+        from osprey.simulation.engines import pyat_errors
 
         model = self._ring(demo, {})
         declared = {
-            name for name in model.supported_variables if pyat_faults.ERROR_SEPARATOR in name
+            name for name in model.supported_variables if pyat_errors.ERROR_SEPARATOR in name
         }
         roster = {
             name
             for name, slot in engine.error_variables(self._wiring(demo), _settings(demo)).items()
-            if slot.scope in (pyat_faults.ADDRESS_SCOPE, pyat_faults.MONITOR_SCOPE)
+            if slot.scope in (pyat_errors.ADDRESS_SCOPE, pyat_errors.MONITOR_SCOPE)
         }
         assert declared == roster
         assert _value(model, f"{SUM_1}/gain") == 1.0
 
-    def test_a_gain_of_one_reads_the_arrays_of_no_fault_bit_for_bit(self, demo):
+    def test_a_gain_of_one_reads_the_arrays_of_no_error_bit_for_bit(self, demo):
         block = {"sum_noise": 0.01, "sum_floor": 0.02}
         plain = self._shoot(self._ring(demo, {}, **block), stored=STORED_UNITS)
         unit = self._shoot(
@@ -1004,7 +1005,7 @@ class TestAMonitorsSumGain:
             self._ring(demo, {f"{SUM_1}/gain": 0.0})
 
     @pytest.mark.parametrize("name", [f"{SUM_1}/offset", f"{X_1}/gain"])
-    def test_a_sum_record_carries_no_other_fault_and_a_position_array_none(self, demo, name):
+    def test_a_sum_record_carries_no_other_error_and_a_position_array_none(self, demo, name):
         with pytest.raises(ValueError, match="does not declare"):
             self._ring(demo, {name: 1.0})
 
@@ -1027,8 +1028,8 @@ class TestAMonitorsPickup:
     _shoot = staticmethod(TestAMonitorsSumGain._shoot)
 
     @staticmethod
-    def _ring(demo: dict[str, Any], faults: dict[str, float], **block: Any) -> Any:
-        return TestAMonitorsSumGain._ring(demo, faults, **block)
+    def _ring(demo: dict[str, Any], errors: dict[str, float], **block: Any) -> Any:
+        return TestAMonitorsSumGain._ring(demo, errors, **block)
 
     @staticmethod
     def _pickup() -> Any:
@@ -1075,18 +1076,18 @@ class TestAMonitorsPickup:
         assert f"{SUM_1}/button_1" not in model.supported_variables
 
     def test_the_model_declares_the_errors_the_roster_names(self, demo):
-        from osprey.simulation.engines import pyat_faults
+        from osprey.simulation.engines import pyat_errors
 
         model = self._ring(demo, {}, pickup=PICKUP)
         declared = {
-            name for name in model.supported_variables if pyat_faults.ERROR_SEPARATOR in name
+            name for name in model.supported_variables if pyat_errors.ERROR_SEPARATOR in name
         }
         roster = {
             name
             for name, slot in engine.error_variables(
                 self._wiring(demo), self._with(demo, pickup=PICKUP)
             ).items()
-            if slot.scope in (pyat_faults.ADDRESS_SCOPE, pyat_faults.MONITOR_SCOPE)
+            if slot.scope in (pyat_errors.ADDRESS_SCOPE, pyat_errors.MONITOR_SCOPE)
         }
         assert declared == roster
         assert _value(model, f"{SUM_1}/button_4") == 1.0
@@ -1123,7 +1124,7 @@ class TestAMonitorsPickup:
         assert np.abs(read[X_1] - plain[X_1])[TRIGGER:].max() > 1e-5
         assert not np.allclose(read[SUM_1], plain[SUM_1], rtol=1e-4)
 
-    def test_unit_button_gains_read_the_arrays_of_no_fault_bit_for_bit(self, demo):
+    def test_unit_button_gains_read_the_arrays_of_no_error_bit_for_bit(self, demo):
         block = {**self.QUIET, "launch": {"x": 2e-3}, "sum_noise": 0.01}
         plain = self._shoot(self._ring(demo, {}, **block), stored=STORED_UNITS)
         unit = self._shoot(
@@ -1145,8 +1146,8 @@ class TestAMonitorsPickup:
             )
         np.testing.assert_array_equal(read[X_2], plain[X_2])
 
-    def test_the_position_faults_act_on_top_of_the_buttons(self, demo):
-        from osprey.simulation.engines import pyat_faults
+    def test_the_position_errors_act_on_top_of_the_buttons(self, demo):
+        from osprey.simulation.engines import pyat_errors
 
         roster = engine.error_variables(self._wiring(demo), self._with(demo, pickup=PICKUP))
         (offset,) = [
@@ -1154,7 +1155,7 @@ class TestAMonitorsPickup:
             for name, slot in roster.items()
             if slot.element == "BPM01" and slot.field == "offset" and name.endswith(":X/offset")
         ]
-        assert pyat_faults.ERROR_SEPARATOR in offset
+        assert pyat_errors.ERROR_SEPARATOR in offset
         weak = {f"{SUM_1}/button_1": 0.95}
         plain = self._shoot(self._ring(demo, weak, **self.QUIET))
         shifted = self._shoot(self._ring(demo, {**weak, offset: 0.2}, **self.QUIET))
@@ -1190,7 +1191,7 @@ class TestAMonitorsPickup:
         with pytest.raises(ValueError, match="button_1"):
             self._ring(demo, {f"{SUM_1}/button_1": value}, pickup=PICKUP)
 
-    def test_a_button_the_pickup_does_not_have_is_no_fault(self, demo):
+    def test_a_button_the_pickup_does_not_have_is_no_error(self, demo):
         with pytest.raises(ValueError, match="does not declare"):
             self._ring(demo, {f"{SUM_1}/button_5": 1.0}, pickup=PICKUP)
 
@@ -1200,7 +1201,7 @@ class TestAMonitorsPickup:
 
 
 class TestAMonitorsLevel:
-    """The model states a monitor's known level; the monitor reads with the level times its fault."""
+    """The model states a monitor's known level; the monitor reads with the level times its error."""
 
     QUIET = TestAMonitorsPickup.QUIET
     _wiring = staticmethod(TestAMonitorsSumGain._wiring)
@@ -1208,8 +1209,8 @@ class TestAMonitorsLevel:
     _with = staticmethod(TestAMonitorsPickup._with)
 
     @staticmethod
-    def _ring(demo: dict[str, Any], faults: dict[str, float], **block: Any) -> Any:
-        return TestAMonitorsSumGain._ring(demo, faults, **block)
+    def _ring(demo: dict[str, Any], errors: dict[str, float], **block: Any) -> Any:
+        return TestAMonitorsSumGain._ring(demo, errors, **block)
 
     def test_unit_levels_read_the_arrays_of_no_level_bit_for_bit(self, demo):
         block = {"sum_noise": 0.01, "sum_floor": 0.02, "pickup": PICKUP}
@@ -1222,21 +1223,21 @@ class TestAMonitorsLevel:
     def test_a_sum_level_reads_as_the_same_sum_gain_does(self, demo):
         levels = [{"elements": ["BPM01"], "sum": 0.8}, {"elements": ["BPM02"], "sum": 1.2}]
         based = self._shoot(self._ring(demo, {}, levels=levels), stored=STORED_UNITS)
-        faulted = self._shoot(
+        changed = self._shoot(
             self._ring(demo, {f"{SUM_1}/gain": 0.8, f"{SUM_2}/gain": 1.2}), stored=STORED_UNITS
         )
         assert np.all(based[SUM_1][TRIGGER:] > 0.0)
-        for name, array in faulted.items():
+        for name, array in changed.items():
             np.testing.assert_array_equal(based[name], array)
 
     def test_button_levels_read_as_the_same_button_gains_do(self, demo):
         stated = [0.9, 0.95, 1.0, 1.05]
         levels = [{"elements": ["BPM01"], "buttons": stated}]
         based = self._shoot(self._ring(demo, {}, **self.QUIET, levels=levels))
-        faults = {f"{SUM_1}/button_{k}": value for k, value in enumerate(stated, 1)}
-        faulted = self._shoot(self._ring(demo, faults, **self.QUIET))
+        errors = {f"{SUM_1}/button_{k}": value for k, value in enumerate(stated, 1)}
+        changed = self._shoot(self._ring(demo, errors, **self.QUIET))
         assert not np.array_equal(based[X_1], self._shoot(self._ring(demo, {}, **self.QUIET))[X_1])
-        for name, array in faulted.items():
+        for name, array in changed.items():
             np.testing.assert_array_equal(based[name], array)
 
     def test_one_button_level_is_every_buttons_and_moves_no_position(self, demo):
@@ -1247,10 +1248,10 @@ class TestAMonitorsLevel:
         np.testing.assert_allclose(based[X_1], plain[X_1], rtol=1e-12, atol=1e-18)
         np.testing.assert_array_equal(based[SUM_2], plain[SUM_2])
 
-    def test_a_fault_multiplies_the_level(self, demo):
+    def test_an_error_multiplies_the_level(self, demo):
         levels = [{"elements": ["BPM01"], "sum": 0.8, "buttons": [0.9, 0.9, 1.0, 1.0]}]
-        faults = {f"{SUM_1}/gain": 1.25, f"{SUM_1}/button_2": 0.5, f"{SUM_1}/button_4": 0.0}
-        both = self._shoot(self._ring(demo, faults, **self.QUIET, levels=levels))
+        errors = {f"{SUM_1}/gain": 1.25, f"{SUM_1}/button_2": 0.5, f"{SUM_1}/button_4": 0.0}
+        both = self._shoot(self._ring(demo, errors, **self.QUIET, levels=levels))
         product = {
             f"{SUM_1}/gain": 0.8 * 1.25,
             f"{SUM_1}/button_1": 0.9,
@@ -1268,7 +1269,7 @@ class TestAMonitorsLevel:
         assert np.all(read[SUM_1] == 0.0)
         assert np.all(read[X_1] == 0.0) and np.all(read[Y_1] == 0.0)
 
-    def test_a_level_is_no_fault_and_the_faults_keep_their_identity(self, demo):
+    def test_a_level_is_no_error_and_the_errors_keep_their_identity(self, demo):
         levels = [{"elements": ["BPM01"], "sum": 0.8, "buttons": 0.9}]
         settings = self._with(demo, pickup=PICKUP, levels=levels)
         plain = self._with(demo, pickup=PICKUP)
@@ -1279,12 +1280,12 @@ class TestAMonitorsLevel:
         assert _value(model, f"{SUM_1}/gain") == 1.0
         assert [_value(model, f"{SUM_1}/button_{k}") for k in (1, 2, 3, 4)] == [1.0] * 4
 
-    def test_the_level_stays_when_the_faults_are_written_and_taken_back(self, demo):
+    def test_the_level_stays_when_the_errors_are_written_and_taken_back(self, demo):
         levels = [{"elements": ["BPM01"], "sum": 0.8}]
         model = self._ring(demo, {f"{SUM_1}/gain": 2.0}, levels=levels)
         clean = self._ring(demo, {})
-        faulted = self._shoot(model)
-        np.testing.assert_allclose(faulted[SUM_1], 1.6 * self._shoot(clean)[SUM_1], rtol=1e-14)
+        changed = self._shoot(model)
+        np.testing.assert_allclose(changed[SUM_1], 1.6 * self._shoot(clean)[SUM_1], rtol=1e-14)
         model.set({f"{SUM_1}/gain": 1.0})
         based = self._shoot(model, shot=21.0)
         np.testing.assert_allclose(
@@ -1294,19 +1295,19 @@ class TestAMonitorsLevel:
         engine.advance(model, 30.0)
         assert model.turn_state.settings.level_of("BPM01").sum == 0.8
 
-    def test_another_set_of_faults_reads_on_the_same_level(self, demo):
+    def test_another_set_of_errors_reads_on_the_same_level(self, demo):
         levels = [{"elements": ["BPM01"], "sum": 0.8, "buttons": 0.9}]
         block = {**self.QUIET, "levels": levels}
         clean = self._shoot(self._ring(demo, {}, **self.QUIET))
-        for faults, factor in (
+        for errors, factor in (
             ({}, 1.0),
             ({f"{SUM_1}/gain": 1.5}, 1.5),
             ({f"{SUM_2}/gain": 3}, 1.0),
         ):
-            read = self._shoot(self._ring(demo, faults, **block))
+            read = self._shoot(self._ring(demo, errors, **block))
             np.testing.assert_allclose(read[SUM_1], 0.8 * 0.9 * factor * clean[SUM_1], rtol=1e-13)
 
-    def test_a_fault_bound_is_the_faults_not_the_products(self, demo):
+    def test_an_error_bound_is_the_errors_not_the_products(self, demo):
         levels = [{"elements": ["BPM01"], "sum": 0.05}]
         model = self._ring(demo, {f"{SUM_1}/gain": 0.1}, levels=levels)
         assert _value(model, f"{SUM_1}/gain") == 0.1

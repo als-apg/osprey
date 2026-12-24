@@ -201,7 +201,11 @@ def _with_crm(tree: dict[str, Any]) -> dict[str, Any]:
     tree["records/groups.yaml"].append({"id": "SR/S", "members": ["SR/SX"]})
     (sr,) = [model for model in tree["simulation/models.yaml"] if model["name"] == "SR"]
     sr["wiring"].append(
-        {"address": "SX:SP", "element": "SX", "engine": {"attribute": "PolynomB", "index": 2}}
+        {
+            "inputs": [{"address": "SX:SP"}],
+            "element": "SX",
+            "engine": {"attribute": "PolynomB", "index": 2},
+        }
     )
     tree["simulation/measurement/SR.yaml"]["groups"]["sext"] = "SR/S"
     tree["simulation/measurement/SR.yaml"]["kinds"] = ["trm", "crm"]

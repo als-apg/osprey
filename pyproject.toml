@@ -126,6 +126,8 @@ dependencies = [
     # transitive dependency, and a sidecar image built from a narrower set would
     # serve a login page whose form can never be submitted.
     "python-multipart>=0.0.18",
+    # ARIEL checks the screen records attached to logbook entries against their JSON Schema.
+    "jsonschema>=4.26,<5",
     # Imported directly, though each reaches us only through another dependency:
     # starlette (via fastapi and mcp) by the web interfaces, the auth sidecar and
     # the dispatch and agent-record servers; anyio (via httpx and mcp) by the MCP
@@ -199,8 +201,8 @@ dependencies = [
     # Queue-server client the bridge's `QueueBackend` speaks to the RE manager
     # with. Exact-pinned (not floor-pinned like the rest of the stack): the
     # 0.0.x API still moves between patch releases, and the adapter is the only
-    # thing standing between that surface and every queue route. Bumps go
-    # through dependabot so the adapter's contract tests gate them.
+    # thing standing between that surface and every queue route. Bumps are
+    # made by hand; the adapter's contract tests gate them.
     "bluesky-queueserver-api==0.0.13",
     "duckdb>=1.5.4",
     # agent-record decodes OTLP logs itself (http/protobuf and http/json). The
@@ -245,13 +247,13 @@ dependencies = [
     # release satisfies the floor, pip *and* uv under its default policy
     # (`if-necessary`) silently take a pre-release — which is why the floor
     # names only a stable connectors release already on PyPI.
-    "osprey-connectors>=2026.12.4",
+    "osprey-connectors>=2026.12.5",
     # The facility description (facility.json, its schema, the layers that build
     # it). Versions on its own osprey-facility-v* tags (see its pyproject.toml)
     # and stays backward-compatible, so a floor and no ceiling, as for
     # osprey-connectors: the floor names a stable release already on PyPI whose
     # tag is reachable from main.
-    "osprey-facility>=2026.12.5",
+    "osprey-facility>=2026.12.6",
     # pyAML control-system backend over the connector; versions with this repo's
     # own calendar stream (same v-tags, same describe), so the floor is the last
     # stable framework release tag, which any same-checkout build satisfies.
@@ -344,9 +346,6 @@ dev = [
     # client falls back to httpx, which starlette deprecates.
     "httpx2>=2.13.0",
     "pyaml-test-lattice==0.5.0",  # pyAML's test lattices, loaded by the pyAML view tests
-    # Validates a built facility.json against the published open JSON Schema in
-    # the schema-pin tests; only a transitive dependency otherwise.
-    "jsonschema>=4.26,<5",
 ]
 
 # ARIEL (Agentic Retrieval Interface for Electronic Logbooks)
@@ -645,6 +644,9 @@ exclude = ["src/osprey/integrations/canopy/repo_checks.py"]
 
 # Development tool configurations
 [tool.mypy]
+# Gives each pydantic model a typed `__init__`, so a call that names a field
+# wrongly or passes the wrong type is a type error, not a runtime one.
+plugins = ["pydantic.mypy"]
 python_version = "3.11"
 # The source roots, searched in this order. `osprey_connectors` also sits in the
 # environment as an installed wheel; naming its source here is what makes a run
@@ -741,6 +743,11 @@ enable_error_code = [
 module = ["osprey_connectors._contract_types"]
 disallow_any_explicit = false
 
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true
+warn_required_dynamic_aliases = true
+
 # Specific modules to ignore due to optional dependencies
 [[tool.mypy.overrides]]
 module = [
@@ -771,6 +778,7 @@ module = [
     "bluesky_queueserver.*",
     "bluesky_queueserver_api.*",
     "bluesky_tiled_plugins.*",
+    "epicscorelibs.*",
     "plotly.*",
     "pyaml.*",
     "pySC.*",
@@ -1047,6 +1055,9 @@ name = "The connector package's top-level modules, in layers"
 # through `types`, and nothing in the package imports it, so it sits beside
 # `logger`, just above the config loader.
 #
+# `v2`, the V2 API built beside V1 one module at a time, is the bottom layer:
+# a V1 module routes into it, and it imports nothing from V1.
+#
 # `command` fires a command through any control-system connector and compares
 # its status by the control-system contract's own rule, so it sits above them.
 #
@@ -1079,6 +1090,7 @@ layers = [
     "osprey_connectors.call_timeout | osprey_connectors.dotenv | osprey_connectors.honesty | osprey_connectors.session_hold",
     "osprey_connectors.connection | osprey_connectors.identity | osprey_connectors.log_filter | osprey_connectors.posture_env | osprey_connectors.process | osprey_connectors.refusals | osprey_connectors.relative_time | osprey_connectors.safety_file | osprey_connectors.standin | osprey_connectors.types | osprey_connectors.yaml_loader",
     "osprey_connectors._config_read | osprey_connectors._contract_types",
+    "osprey_connectors.v2",
 ]
 ignore_imports = [
     # Edges that point up, each named so that no other can join them. The
@@ -1418,6 +1430,7 @@ name = "The framework reaches the facility description only through its public m
 #   `osprey_facility.layers.mml.seed` | framework job: `osprey.cli.facility_cmd`
 #   `osprey_facility.layers.mml.state` | fork/tool
 #   `osprey_facility.layers.pyaml.importer` | framework job: `osprey.cli.facility_cmd`
+#   `osprey_facility.layers.pyaml.kicks` | framework job: `osprey.simulation.engines`
 #   `osprey_facility.layers.relations` | framework job: `osprey.cli.facility_cmd`
 #   `osprey_facility.ledger` | framework job: `osprey.cli`, `osprey.upgrade`
 #   `osprey_facility.measurement_groups` | framework job: `osprey.facility.views`
@@ -1431,15 +1444,19 @@ name = "The framework reaches the facility description only through its public m
 #   `osprey_facility.roots` | framework job: `osprey.apps.sdk`, `osprey.cli`, `osprey.facility.bundled`, `osprey.upgrade`
 #   `osprey_facility.scenario_channels` | framework job: `osprey.facility.settings`, `osprey.facility.views`
 #   `osprey_facility.scenario_errors` | framework job: `osprey.facility.views`
+#   `osprey_facility.scenario_rewrite` | framework job: `osprey.cli.init_revalidate`
 #   `osprey_facility.scenarios` | framework job: `osprey.facility.views`, `osprey.simulation.apply`
 #   `osprey_facility.schema` | fork/tool
 #   `osprey_facility.behaviour_files` | framework job: `osprey.facility.views`
-#   `osprey_facility.served` | framework job: `osprey.cli`, `osprey.facility.settings`, `osprey.facility.views`
+#   `osprey_facility.simulated_models` | framework job: `osprey.cli`, `osprey.facility.settings`, `osprey.facility.views`
 #   `osprey_facility.sessions` | framework job: `osprey.agent_runner`, `osprey.interfaces.web_terminal`, `osprey.registry`, `osprey.simulation`
 #   `osprey_facility.simulated` | framework job: `osprey.facility.views`
 #   `osprey_facility.source_tree` | framework job: `osprey.cli`, `osprey.facility`, `osprey.mcp_server.python_executor`, `osprey.registry`, `osprey.simulation`
 #   `osprey_facility.sources` | framework job: `osprey.facility.views`
 #   `osprey_facility.validate` | framework job: `osprey.cli`, `osprey.facility.views`, `osprey.mcp_server.channel_finder_graph`, `osprey.registry`
+#   `osprey_facility.wiring_join` | fork/tool
+#   `osprey_facility.wiring_records` | framework job: `osprey.simulation.engines`
+#   `osprey_facility.wiring_rewrite` | framework job: `osprey.cli.init_revalidate`
 # The modules listed below are the rest. `osprey_facility._version` is written
 # by the build and gitignored, so no list names it. The package's own modules
 # are its allowed importers; the panel engine reaches none of it (S3).

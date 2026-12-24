@@ -470,9 +470,7 @@ class TestOnlyWhatIsForThePersonIsListed:
         assert silent.deliver is False
         assert _listed("run-1") == [stated.id]
 
-    @pytest.mark.parametrize(
-        "tool", ["archiver_read", "channel_read", "screenshot_capture", "phoebus_snapshot"]
-    )
+    @pytest.mark.parametrize("tool", ["archiver_read", "channel_read", "screenshot_capture"])
     def test_a_tools_data_record_is_not_listed(self, tmp_path, monkeypatch, tool):
         store = _rooted_store(tmp_path, monkeypatch)
         _tool_data_record(store, "run-1", tool)

@@ -1,4 +1,4 @@
-"""The deploy path gives each simulator instance its own start set.
+"""The deploy path gives each simulator target its own start set.
 
 ``_activate_default_scenarios`` activates the start set of the instance the
 stored data follows, then of a second instance the deployment runs. A second
@@ -253,8 +253,8 @@ def test_nothing_is_handed_over_on_a_render_that_shares_the_state(
     assert not _has_state(config, project, "standin")
     assert steps == [
         "standin follows the va scenario set: this render mounts one scenario state into "
-        "both simulator instances. Run `osprey build`, then `osprey up`, to give each "
-        "instance a set of its own"
+        "both simulator targets. Run `osprey build`, then `osprey up`, to give each "
+        "a set of its own"
     ]
 
     # Built again: the hand-over happens at the next deploy, and says so once.

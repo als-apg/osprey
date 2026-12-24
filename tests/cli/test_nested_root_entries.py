@@ -240,59 +240,62 @@ def test_a_successful_replacement_leaves_no_stash(probe: dict[str, Any]) -> None
     assert not any(path.startswith(HELD_SOURCE_ZONE_DIRNAME) for path in after)
 
 
-def test_a_replacement_that_brings_back_no_nested_entry_prunes_the_group(
-    probe: dict[str, Any],
+@pytest.mark.parametrize(
+    ("moment", "tree"),
+    [
+        # profile.yml is part of the source zone too, so nothing at all is left.
+        pytest.param("after_empty_success", [], id="nothing-brought-back-prunes-the-group"),
+        pytest.param(
+            "after_failure",
+            [
+                "agent/",
+                "agent/context/",
+                "agent/context/alice/",
+                "agent/context/alice/CLAUDE.md",
+                "agent/notes.md",
+                "agent/watchdogs/",
+                "agent/watchdogs/sentinel/",
+                "agent/watchdogs/sentinel/instructions.md",
+                "profile.yml",
+            ],
+            id="a-failure-puts-nested-entries-back-and-leaves-no-stash",
+        ),
+        pytest.param(
+            "after_failure_no_group",
+            [
+                "agent/",
+                "agent/context/",
+                "agent/context/alice/",
+                "agent/context/alice/CLAUDE.md",
+                "agent/watchdogs/",
+                "agent/watchdogs/sentinel/",
+                "agent/watchdogs/sentinel/instructions.md",
+                "profile.yml",
+            ],
+            id="a-failure-recreates-a-group-the-materializer-removed",
+        ),
+        # No group is left behind in the stash to be reported as unrecognized, so the
+        # stash goes entirely.
+        pytest.param(
+            "after_reinstate",
+            [
+                "agent/",
+                "agent/context/",
+                "agent/context/alice/",
+                "agent/context/alice/CLAUDE.md",
+                "agent/watchdogs/",
+                "agent/watchdogs/sentinel/",
+                "agent/watchdogs/sentinel/instructions.md",
+                "profile.yml",
+            ],
+            id="reinstating-a-killed-run-creates-groups-and-prunes-the-stash",
+        ),
+    ],
+)
+def test_the_whole_tree_a_replacement_leaves(
+    probe: dict[str, Any], moment: str, tree: list[str]
 ) -> None:
-    # profile.yml is part of the source zone too, so nothing at all is left.
-    assert probe["after_empty_success"] == []
-
-
-def test_a_failed_replacement_puts_nested_entries_back_and_leaves_no_stash(
-    probe: dict[str, Any],
-) -> None:
-    assert probe["after_failure"] == [
-        "agent/",
-        "agent/context/",
-        "agent/context/alice/",
-        "agent/context/alice/CLAUDE.md",
-        "agent/notes.md",
-        "agent/watchdogs/",
-        "agent/watchdogs/sentinel/",
-        "agent/watchdogs/sentinel/instructions.md",
-        "profile.yml",
-    ]
-
-
-def test_a_failed_replacement_recreates_a_group_the_materializer_removed(
-    probe: dict[str, Any],
-) -> None:
-    assert probe["after_failure_no_group"] == [
-        "agent/",
-        "agent/context/",
-        "agent/context/alice/",
-        "agent/context/alice/CLAUDE.md",
-        "agent/watchdogs/",
-        "agent/watchdogs/sentinel/",
-        "agent/watchdogs/sentinel/instructions.md",
-        "profile.yml",
-    ]
-
-
-def test_reinstating_a_killed_run_creates_groups_and_prunes_the_stash(
-    probe: dict[str, Any],
-) -> None:
-    # No group is left behind in the stash to be reported as unrecognized,
-    # so the stash goes entirely.
-    assert probe["after_reinstate"] == [
-        "agent/",
-        "agent/context/",
-        "agent/context/alice/",
-        "agent/context/alice/CLAUDE.md",
-        "agent/watchdogs/",
-        "agent/watchdogs/sentinel/",
-        "agent/watchdogs/sentinel/instructions.md",
-        "profile.yml",
-    ]
+    assert probe[moment] == tree
 
 
 def test_write_once_files_are_written_inside_their_group(probe: dict[str, Any]) -> None:
@@ -314,13 +317,6 @@ def test_the_unit_is_written_at_its_path_and_named_by_its_file_name(
     assert "ops/osprey.service" in probe["systemd_tree"]
     assert "ops/scripts/osprey-boot-hook.sh" in probe["systemd_tree"]
     assert "osprey.service" not in probe["systemd_tree"]
-
-
-def test_the_unit_header_copies_the_path_and_enables_the_name(probe: dict[str, Any]) -> None:
-    text = probe["unit_text"]
-    assert "#   cp ops/osprey.service ~/.config/systemd/user/" in text
-    assert "#   systemctl --user enable --now osprey.service\n" in text
-    assert "ops/osprey.service" not in text.replace("cp ops/osprey.service", "")
 
 
 def test_the_boot_hook_starts_the_unit_by_name(probe: dict[str, Any]) -> None:
@@ -354,14 +350,6 @@ def test_the_health_row_finds_the_unit_at_its_path(probe: dict[str, Any]) -> Non
 # --- CI ---------------------------------------------------------------------------
 
 
-def test_the_pipeline_includes_ci_extra_where_the_row_puts_it(probe: dict[str, Any]) -> None:
-    text = probe["ci_text"]
-    assert "  - local: ops/ci-extra.yml\n" in text
-    assert "          - ops/ci-extra.yml\n" in text
-    assert "jobs go in ops/ci-extra.yml," in text
-    assert " ci-extra.yml" not in text.replace("ops/ci-extra.yml", "")
-
-
 def test_the_pipeline_builds_service_images_from_the_services_row(
     probe: dict[str, Any],
 ) -> None:
@@ -371,10 +359,43 @@ def test_the_pipeline_builds_service_images_from_the_services_row(
     assert '"services/$SERVICE"' not in text
 
 
-def test_the_health_check_names_the_directory_it_is_emitted_into(
-    probe: dict[str, Any],
+@pytest.mark.parametrize(
+    ("text_key", "present", "stray", "nested"),
+    [
+        pytest.param(
+            "unit_text",
+            (
+                "#   cp ops/osprey.service ~/.config/systemd/user/",
+                "#   systemctl --user enable --now osprey.service\n",
+            ),
+            "ops/osprey.service",
+            "cp ops/osprey.service",
+            id="unit-header-copies-the-path-and-enables-the-name",
+        ),
+        pytest.param(
+            "ci_text",
+            (
+                "  - local: ops/ci-extra.yml\n",
+                "          - ops/ci-extra.yml\n",
+                "jobs go in ops/ci-extra.yml,",
+            ),
+            " ci-extra.yml",
+            "ops/ci-extra.yml",
+            id="pipeline-includes-ci-extra-where-the-row-puts-it",
+        ),
+        pytest.param(
+            "verify_text",
+            ("into the repo's ops/scripts/ directory", "./ops/scripts/verify.sh"),
+            " scripts/",
+            "ops/scripts/",
+            id="health-check-names-the-directory-it-is-emitted-into",
+        ),
+    ],
+)
+def test_an_emitted_file_names_only_the_nested_path(
+    probe: dict[str, Any], text_key: str, present: tuple[str, ...], stray: str, nested: str
 ) -> None:
-    text = probe["verify_text"]
-    assert "into the repo's ops/scripts/ directory" in text
-    assert "./ops/scripts/verify.sh" in text
-    assert " scripts/" not in text.replace("ops/scripts/", "")
+    text = probe[text_key]
+    for line in present:
+        assert line in text
+    assert stray not in text.replace(nested, "")

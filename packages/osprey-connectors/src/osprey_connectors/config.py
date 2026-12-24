@@ -533,14 +533,17 @@ def _report_shell_only(path: Path, names: list[str]) -> None:
     )
 
 
-def load_project_dotenv() -> None:
-    """Load the cwd's env chain into ``os.environ``, overriding existing values.
+def load_project_dotenv(root: str | Path | None = None) -> None:
+    """Load ``root``'s env chain into ``os.environ``, overriding existing values.
+
+    ``root`` is the directory holding the chain, normally a deployment
+    repository; ``None`` reads the current working directory, which is what the
+    CLI's root group does before it knows which repository a verb is about.
 
     This is the env → environ passthrough the framework depends on: it
     feeds the ``${VAR}`` references Claude Code expands in ``.mcp.json`` at MCP
-    server launch time (``EPICS_CA_ADDR_LIST``, ``PHOEBUS_BRIDGE_URL``,
-    ``BLUESKY_*``), and it makes the chain the source of truth for API keys over
-    a stale shell export. Every key in the files is passed through, not a
+    server launch time (``EPICS_CA_ADDR_LIST``, ``BLUESKY_*``), and it makes the
+    chain the source of truth for API keys over a stale shell export. Every key in the files is passed through, not a
     declared subset — narrowing it would drop Channel Access addressing with no
     error. The one exception is the shell-only launch variables
     (:func:`_is_shell_only_env_var`): :func:`apply_env_chain` leaves them as the
@@ -564,9 +567,12 @@ def load_project_dotenv() -> None:
     files set is recorded once rather than twice.
 
     ``override=True`` and the breadth of the copy are exactly why this must be
-    called deliberately. Call it from process entry points only; never at
-    import time, and never from library code that a host application merely
-    imports. Missing files and an unreadable file are non-fatal.
+    called deliberately. Call it from process entry points only: the CLI's root
+    group, a verb that moves into the repository it operates on, a server at
+    start-up. Never call it at import time, and never from library code that a
+    host application merely imports; reading a config
+    (:func:`load_project_config`) does not call it. Missing files and an
+    unreadable file are non-fatal.
 
     A process stamped with
     :data:`~osprey_connectors.dotenv.ENV_CHAIN_APPLIED_ENV` was handed its
@@ -578,7 +584,7 @@ def load_project_dotenv() -> None:
     if os.environ.get(ENV_CHAIN_APPLIED_ENV):
         return
 
-    repo_root = Path.cwd()
+    repo_root = Path.cwd() if root is None else Path(root)
     try:
         from osprey_connectors.dotenv import chain_files
 
@@ -631,9 +637,13 @@ class ConfigBuilder:
                 environ passthrough is load-bearing: it feeds the ``${VAR}``
                 references Claude Code expands in ``.mcp.json`` at MCP server
                 launch time.
-                Pass False only when the caller has already populated the
-                environment (or must not mutate it) and wants a config load with
-                no side effects on ``os.environ``.
+                True belongs to the process's own config (the singleton behind
+                :func:`get_config_builder`). Library code that reads a named
+                project's config passes False, or calls
+                :func:`load_project_config`: it runs inside a process whose entry
+                point already loaded the chain, and a load here would read the
+                chain of the current directory, not of the project, and leave it
+                in the caller's environment.
 
         Raises:
             FileNotFoundError: If config.yml is not found and no path is provided.
@@ -915,11 +925,17 @@ def load_project_config(
     uses to read a project's effective config: :class:`ConfigBuilder`, with the
     loader's own INFO chatter quieted. Going through one function is what keeps
     those consumers agreeing on what the config *says* — a caller that
-    hand-rolled ``yaml.safe_load`` would resolve ``${VAR}`` without the ``.env``
-    passthrough ConfigBuilder performs (see :func:`load_project_dotenv`), and
-    would miss the module flags and derived fields ConfigBuilder computes. It
-    could then report on — or render from — a config the deploy would never
-    have produced.
+    hand-rolled ``yaml.safe_load`` would miss the module flags and derived
+    fields ConfigBuilder computes. It could then report on — or render from — a
+    config the deploy would never have produced.
+
+    **Reading never touches** ``os.environ``. ``${VAR}`` placeholders expand
+    against the environment as it stands, so the process entry point loads the
+    env chain first (:func:`load_project_dotenv`): the CLI's root group, and a
+    verb that moves into the repository it operates on. A reader that loaded
+    the chain itself would load the chain of whatever directory the process
+    happened to stand in, not of the project being read, and would leave it in
+    the environment of every library caller, a test process included.
 
     This lives here, next to ``ConfigBuilder``, rather than in a CLI helper
     module: the deployment layer is one of its consumers and imports nothing
@@ -948,7 +964,9 @@ def load_project_config(
 
     try:
         with quiet_logger(["registry", "CONFIG"]):
-            config: dict[str, ContractAny] = ConfigBuilder(str(config_path)).raw_config
+            config: dict[str, ContractAny] = ConfigBuilder(
+                str(config_path), load_env=False
+            ).raw_config
     except Exception as e:
         if not wrap_errors:
             raise

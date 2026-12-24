@@ -7,4 +7,6 @@ turns what it read into records and a report, and
 ``imported/pyaml/``. A pyAML configuration describes itself, so the layer has
 no mapping document of its own: what each pyAML type becomes is fixed in
 :mod:`~osprey_facility.layers.pyaml.mapping`.
+:mod:`~osprey_facility.layers.pyaml.kicks` copies a lattice so pyAML reads its
+kicks, for the engines.
 """

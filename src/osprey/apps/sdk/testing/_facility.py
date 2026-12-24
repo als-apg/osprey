@@ -168,12 +168,20 @@ def deck_tree() -> dict[str, Any]:
                 "deck": _SR_DECK,
                 "wiring": [
                     {
-                        "address": "QF:SP",
+                        "inputs": [{"address": "QF:SP"}],
                         "slices": [{"element": "QFA"}, {"element": "QFB"}],
                         "engine": dict(SETTING),
                     },
-                    {"address": "QD:SP", "element": "QD", "engine": dict(SETTING)},
-                    {"address": "BPM1:X", "element": "BPM1", "engine": dict(READING)},
+                    {
+                        "inputs": [{"address": "QD:SP"}],
+                        "element": "QD",
+                        "engine": dict(SETTING),
+                    },
+                    {
+                        "reads": [{"address": "BPM1:X"}],
+                        "element": "BPM1",
+                        "engine": dict(READING),
+                    },
                 ],
             },
             {
@@ -181,7 +189,9 @@ def deck_tree() -> dict[str, Any]:
                 "engine": "pyat",
                 "deck": _LINE_DECK,
                 "settings": {"pyat": {"solve": "single_pass", "twiss_in": dict(LINE_TWISS)}},
-                "wiring": [{"address": "LQ:SP", "element": "Q1", "engine": dict(SETTING)}],
+                "wiring": [
+                    {"inputs": [{"address": "LQ:SP"}], "element": "Q1", "engine": dict(SETTING)}
+                ],
             },
         ],
         _SR_DECK: sr_deck(),

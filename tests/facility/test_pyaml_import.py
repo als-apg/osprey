@@ -20,6 +20,7 @@ from typing import Any
 import numpy as np
 import pytest
 
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_facility.errors import ImportStop
 from osprey_facility.layers.pyaml import mapping
 from osprey_facility.layers.pyaml.importer import import_pyaml
@@ -57,7 +58,7 @@ def _view(facility: Path) -> Path:
     from osprey.facility.views.pyaml import write_pyaml_view
     from osprey_facility.build import build_facility
     from osprey_facility.records import FacilityRecords
-    from osprey_facility.served import resolve_served
+    from osprey_facility.simulated_models import resolve_simulated
 
     document = build_facility(facility, project_name="demo", extra_checks=FRAMEWORK_CHECKS)
     records = FacilityRecords(document)
@@ -65,7 +66,7 @@ def _view(facility: Path) -> Path:
         records=records,
         rendered_config={},
         facility_dir=facility,
-        served=resolve_served({}, records),
+        simulated=resolve_simulated({}, records),
     )
     out = facility.parent / "view"
     write_pyaml_view(out, inputs)
@@ -268,7 +269,7 @@ def test_a_shared_setpoint_is_one_wiring_record_over_its_magnets(tmp_path: Path)
 
     (models,) = facility.rglob("models.yaml")
     (model,) = yaml_loader.safe_load(models.read_text())
-    (record,) = [w for w in model["wiring"] if w["address"] == "PS:QD1:SP"]
+    (record,) = [w for w in wired_channels(model["wiring"]) if w["address"] == "PS:QD1:SP"]
     assert record["slices"] == [
         {"element": "QD1", "device": "QD1"},
         {"element": "QD2", "device": "QD2"},

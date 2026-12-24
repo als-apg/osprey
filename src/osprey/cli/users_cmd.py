@@ -554,6 +554,12 @@ def _users_session(repo: Path | None, *, announce: bool = True) -> Iterator[_Rep
     previous_cwd = Path.cwd()
     try:
         os.chdir(repo_root)
+        # The verb is the entry point for this repository: the root group loaded
+        # the chain of the directory the command started in, and reading the
+        # rendered config never loads one.
+        from osprey_connectors.config import load_project_dotenv
+
+        load_project_dotenv(repo_root)
         yield _Repo(root=repo_root, config=str(config_path))
     except (click.Abort, click.ClickException, FacilityError):
         raise

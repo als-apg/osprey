@@ -1,4 +1,4 @@
-"""``model_response_matrix``: a served model's orbit response, solved in a child process.
+"""``model_response_matrix``: a simulated model's orbit response, solved in a child process.
 
 The SR cases read the built demo's render; the line cases read a three-cell
 synthetic render. The tool's own cases run the real executor: the generated
@@ -37,6 +37,7 @@ from osprey.mcp_server.python_executor.tools import (
 from osprey.simulation import model_request
 from osprey.simulation.engines import pyat as engine
 from osprey.simulation.response import RESULT_TAG, solve_and_print
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_connectors.simulation.view import VARIABLES_SCHEMA
 from osprey_facility.records import FacilityRecords
 from tests._facility_file import write_facility_v4
@@ -59,8 +60,8 @@ LINE_TWISS = {
 TIMEOUT_S = 120
 
 #: The executor timeout the spinning plug-in is stopped at: wide enough for a
-#: cold child on the slowest runner to load the view and enter the plug-in,
-#: which then never returns, so the stop always lands on a spinning solve.
+#: cold child on the slowest runner to load the view and enter the plug-in. The
+#: test moves the event loop's clock past it once the plug-in spins.
 SPIN_TIMEOUT_S = 60
 
 
@@ -117,7 +118,7 @@ def _line_render(root: Path, corrector_delta: float | None) -> Path:
     wiring: list[dict[str, Any]] = [
         {
             "id": f"{LINE}/BPM_{cell}:{axis.upper()}",
-            "address": f"BPM_{cell}:{axis.upper()}",
+            "reads": [{"address": f"BPM_{cell}:{axis.upper()}"}],
             "direction": "read",
             "element": f"BPM_{cell}",
             "engine": {"axis": axis},
@@ -131,7 +132,7 @@ def _line_render(root: Path, corrector_delta: float | None) -> Path:
     wiring.append(
         {
             "id": f"{LINE}/{LINE_KICK}",
-            "address": LINE_KICK,
+            "inputs": [{"address": LINE_KICK}],
             "direction": "write",
             "element": "COR_1",
             "engine": {"attribute": "KickAngle", "index": 0},
@@ -149,7 +150,7 @@ def _line_render(root: Path, corrector_delta: float | None) -> Path:
             writable=record["direction"] == "write",
             on={"device": f"{LINE}/{record['element']}"},
         )
-        for record in wiring
+        for record in wired_channels(wiring)
     ]
     files = {
         "addresses.json": {
@@ -387,7 +388,7 @@ class TestSolve:
         facility = json.loads((sr_render / "facility.json").read_text(encoding="utf-8"))
         (record,) = [
             entry
-            for entry in simulator_wiring(FacilityRecords(facility), "SR")
+            for entry in wired_channels(simulator_wiring(FacilityRecords(facility), "SR"))
             if entry["address"] == CORRECTOR_X
         ]
         curve = curve_from_record(record["calibration"]["curve"])
@@ -790,10 +791,17 @@ class TestRefusals:
 # A solve that never returns
 # ---------------------------------------------------------------------------
 
+#: The file the spinning plug-in leaves beside itself once its solve is entered.
+SPINNING = "spinning"
+
 #: A plug-in whose solve holds the interpreter in pure Python until it is killed.
 SPIN_ENGINE = textwrap.dedent(
-    """
+    f"""
+    from pathlib import Path
+
+
     def response_matrix(deck, wiring, settings, correctors, step):
+        Path(__file__).with_name("{SPINNING}").touch()
         while True:
             pass
     """
@@ -838,8 +846,27 @@ def test_a_solve_that_never_returns_is_refused_at_the_timeout(
         finished["execute"] = time.monotonic()
         return result
 
+    async def expire() -> None:
+        """Once the solve spins and the other run is back, the timeout is now.
+
+        A run the solve held up never comes back before the real timeout does,
+        which leaves ``solve`` finished first.
+        """
+        while "execute" not in finished or not any(
+            (folder / SPINNING).exists() for folder in sandbox["folders"]
+        ):
+            if "solve" in finished:
+                return
+            await asyncio.sleep(0.05)
+        loop = asyncio.get_running_loop()
+        clock = loop.time
+        monkeypatch.setattr(loop, "time", lambda: clock() + SPIN_TIMEOUT_S)
+
     async def both() -> list[Any]:
-        return await asyncio.gather(solve(), execute(), return_exceptions=True)
+        refusal, alongside, _ = await asyncio.gather(
+            solve(), execute(), expire(), return_exceptions=True
+        )
+        return [refusal, alongside]
 
     refusal, alongside = asyncio.run(both())
 

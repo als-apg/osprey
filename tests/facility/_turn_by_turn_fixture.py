@@ -24,6 +24,9 @@ from __future__ import annotations
 
 import shutil
 from pathlib import Path
+from typing import Any
+
+import yaml
 
 from osprey import repo_layout
 from osprey_facility import source_tree
@@ -55,6 +58,9 @@ __all__ = [
     "TURN_SUM",
     "TURN_X",
     "TURN_Y",
+    "UNEVEN",
+    "build_turn_by_turn",
+    "turn_by_turn_tree",
     "turn_by_turn_view",
 ]
 
@@ -120,9 +126,50 @@ SHOT_STATUS = "SR:DIAG:TBT:STATUS"
 #: The two records that hold what is written.
 STORED = ("SR:DIAG:TBT:STORED:01", "SR:DIAG:TBT:STORED:02")
 
+#: The scenario :func:`turn_by_turn_tree` writes the errors it is given into.
+UNEVEN = "uneven"
+
 #: The views every render of this process has named as not written; each is
 #: named once.
 _REPORTED: set[str] = set()
+
+
+def turn_by_turn_tree(root: Path, channels: dict[str, Any] | None = None, **block: Any) -> Path:
+    """Copy the fixture's tree to ``root/facility``.
+
+    Args:
+        root: A directory holding no ``facility``.
+        channels: The ``errors.channels`` of a scenario :data:`UNEVEN`; none is
+            written without it.
+        **block: Slots to state in the ring's ``turn_by_turn`` settings.
+
+    Returns:
+        The copied tree.
+    """
+    facility_dir = root / repo_layout.entry("facility").path
+    shutil.copytree(FIXTURE, facility_dir)
+    if block:
+        models_file = facility_dir / source_tree.path("models")
+        models = yaml.safe_load(models_file.read_text())
+        (ring,) = [model for model in models if model["name"] == RING]
+        ring["settings"]["pyat"]["turn_by_turn"].update(block)
+        models_file.write_text(yaml.safe_dump(models, sort_keys=False))
+    if channels is not None:
+        scenario_file = facility_dir / source_tree.keyed_file("scenarios", UNEVEN)
+        scenario_file.parent.mkdir(parents=True)
+        scenario = {
+            "description": "Monitors that read unevenly.",
+            "errors": {"channels": channels},
+        }
+        scenario_file.write_text(yaml.safe_dump(scenario))
+    return facility_dir
+
+
+def build_turn_by_turn(facility_dir: Path) -> dict[str, Any]:
+    """The facility file of a copied tree, built as ``osprey facility validate`` builds it."""
+    from osprey_facility.build import build_facility
+
+    return build_facility(facility_dir, project_name="turn-by-turn", extra_checks=FRAMEWORK_CHECKS)
 
 
 def turn_by_turn_view(root: Path) -> Path:
@@ -139,16 +186,12 @@ def turn_by_turn_view(root: Path) -> Path:
         The render's simulator view, ``root/build/data/simulator``.
     """
     from osprey.facility.views.outputs import render_facility_outputs
-    from osprey_facility.build import build_facility
     from tests.facility.served_tree import IN_PROCESS_RENDER_CONFIG
 
-    facility_dir = root / repo_layout.entry("facility").path
-    shutil.copytree(FIXTURE, facility_dir)
+    facility_dir = turn_by_turn_tree(root)
     render_dir = root / "build"
     render_dir.mkdir(parents=True)
-    document = build_facility(
-        facility_dir, project_name="turn-by-turn", extra_checks=FRAMEWORK_CHECKS
-    )
+    document = build_turn_by_turn(facility_dir)
     render_facility_outputs(
         render_dir, document, IN_PROCESS_RENDER_CONFIG, facility_dir, omitted_reported=_REPORTED
     )

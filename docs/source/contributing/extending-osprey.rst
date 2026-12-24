@@ -328,10 +328,22 @@ What a plug-in is given and asked for:
 
   - ``locate`` gives an element's place along the deck.
   - ``prepare`` checks the deck against the model's settings.
-  - ``start_values`` derives each wired channel's operating point from the
+  - ``start_values`` derives each wired channel's start value from the
     deck. A plug-in setting ``deckless_start_values = True`` is called with
     ``deck`` ``None`` for a model that names no deck.
   - ``describe(record)`` says what one wiring record is.
+
+  A wiring record is one quantity of a device or place: its ``element`` or
+  ``slices`` and ``engine`` block, the channels that set it under ``inputs``
+  (each an ``address`` and a ``weight``) and the channels that read it under
+  ``reads``. For an engine that serves one variable per channel,
+  ``osprey_connectors.simulation.engines.wired_channels(wiring)`` lists the
+  records channel by channel, each entry with its ``address``, its
+  ``direction`` (``write`` or ``read``) and the record's fields. An engine
+  that sums no inputs calls
+  ``osprey_facility.wiring_records.one_input_channels(wiring, engine=<name>)``
+  instead: the same list, and ``engine-invalid`` on a record with more than
+  one input or a weighted one.
 
   ``describe`` returns ``{engine_role, plane, refresh}``:
 
@@ -348,11 +360,11 @@ What a plug-in is given and asked for:
   state stops the build. The build writes the description onto each wiring
   record, so no reader re-derives it from engine attributes.
 - **Build.** The composite calls the module's
-  ``build(model, wiring, deck, settings, active=...)`` once per served model.
+  ``build(model, wiring, deck, settings, active=...)`` once per simulated model.
   It returns the ``LUMEModel``. The arguments:
 
   - ``wiring`` is the model's wiring records from the simulator view's
-    ``variables.json``.
+    ``variables.json``, one per quantity as above.
   - ``deck`` is the path of the model's deck, ``decks/<model>.<its suffix>``,
     or ``None`` for a model that names none.
   - ``settings`` is the model record's settings. Where they name a file
@@ -361,11 +373,11 @@ What a plug-in is given and asked for:
     returns the path the view serves the file under, relative to its copy
     of the deck, and the function returns the settings naming those copies.
     A plug-in without it gets its settings as authored and the deck alone.
-  - ``active`` holds the active scenarios' setpoint values and error seeds.
+  - ``active`` holds the active scenarios' setpoint values and errors.
 
 - **Set and get.** The composite reaches the model only through its ``set()``
-  and ``get()``. Each variable is named for the channel address its wiring
-  record claims, so a plug-in parses no channel names.
+  and ``get()``. Each variable is named for a channel address its wiring
+  record lists, so a plug-in parses no channel names.
 - **Report a failed build.** A ``build`` that raises leaves the model failed.
   Its ``<code>:SIM:<model>:STATUS`` channel carries the text the module's
   optional ``error_text(exc)`` gives, else the exception's own text. The
@@ -386,6 +398,11 @@ What a plug-in is given and asked for:
   model whose engine lacks it gets.
   ``error_variables`` is called as ``error_variables(wiring, settings)``,
   with the model's ``settings`` second.
+- **A pyAT deck.** A plug-in whose deck is a lattice file ``at.load_lattice``
+  reads states ``deck_format = "pyat"``, so the pyat-specialist agent computes
+  on its served decks. Its optional ``polynomial_kicks``, which the pyAML view
+  calls, can pass the lattice to
+  ``osprey_facility.layers.pyaml.kicks.polynomial_kicks``.
 - **The time contract.** A model that changes between solves, as an
   injection chain does during a shot, is *time-driven*: its engine states the
   four optional functions
@@ -399,8 +416,10 @@ What a plug-in is given and asked for:
   values. Its ``set`` only stores values, because restores and scenario
   writes reach it too; what a client write triggers lives behind
   ``client_write`` alone. ``build`` receives no clock, so the composite calls
-  ``advance`` right after a build, a rebuild or a reset. Only the served
-  venue drives the contract; in process the model serves its start values.
+  ``advance`` right after a build, a rebuild or a reset. The simulator
+  in a container drives the contract. In process a connector drives it only
+  with ``evolve: true``; without it the model keeps its start values and a
+  write starts nothing.
 - **Model inputs.** An engine whose models read channels they do not wire,
   other models' records or channels no model wires, states two optional
   functions. ``describe_input(input_record)`` is called at
@@ -451,7 +470,7 @@ What the container keeps the same for every engine:
   the container's first process. It receives ``docker stop``'s SIGTERM
   itself. It handles SIGTERM as it handles SIGINT and leaves through the
   runner's own exit.
-- **One image for every instance.** With a live stand-in, both containers run
+- **One image for every instance.** With a stand-in, both containers run
   the same image and the same entrypoint; ``VA_INSTANCE`` tells them apart.
 
 ``tests/va/test_entrypoint.py`` pins what the shipped entrypoint reads and

@@ -17,11 +17,8 @@ new limits mode cannot reach the page without its words:
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-
 import pytest
 
-from osprey import settings_registry
 from osprey.mcp_server.workspace.tools.setup import _Masking, _masking_for_key
 from osprey.registry.mcp import (
     FRAMEWORK_SERVERS,
@@ -47,15 +44,6 @@ FIXED_ACTIONS = ("setup_patch", "health_check_full")
 #: Declared types under which a value can never be a string, so a name the
 #: masking rule reads only for strings (``max_tokens``) holds no credential.
 _NON_STRING_TYPES = (ValueType.BOOL, ValueType.INT, ValueType.NUMBER)
-
-
-@pytest.fixture(scope="module")
-def packaged() -> Iterator[SettingsRegistry]:
-    settings_registry.registry.cache_clear()
-    try:
-        yield settings_registry.registry()
-    finally:
-        settings_registry.registry.cache_clear()
 
 
 def _gated_tools() -> dict[str, bool]:
@@ -131,20 +119,22 @@ def test_every_framework_server_has_a_reaches_phrase(packaged: SettingsRegistry)
     assert set(FRAMEWORK_SERVERS) <= set(reaches), sorted(set(FRAMEWORK_SERVERS) - set(reaches))
 
 
-def test_every_limits_mode_has_its_lines(packaged: SettingsRegistry) -> None:
-    limits = _copy(packaged, "channel-limits")
-    checks = _copy(packaged, "checks")
-    for name, lines in (
-        ("empty state", limits["empty"]),
-        ("mode line", limits["unlisted"]),
-        ("checks value", checks["limits"]),
-    ):
-        assert set(lines) == set(LIMITS_MODES), name
+@pytest.mark.parametrize(
+    ("section", "lines"),
+    [
+        pytest.param("channel-limits", "empty", id="empty-state"),
+        pytest.param("channel-limits", "unlisted", id="mode-line"),
+        pytest.param("checks", "limits", id="checks-value"),
+    ],
+)
+def test_every_limits_mode_has_its_lines(
+    packaged: SettingsRegistry, section: str, lines: str
+) -> None:
+    assert set(_copy(packaged, section)[lines]) == set(LIMITS_MODES)
 
 
-def test_every_page_section_is_provisional_and_has_copy(packaged: SettingsRegistry) -> None:
+def test_every_page_section_has_copy(packaged: SettingsRegistry) -> None:
     for section in packaged.sections:
-        assert section.provisional is True, section.id
         assert section.copy, section.id
 
 

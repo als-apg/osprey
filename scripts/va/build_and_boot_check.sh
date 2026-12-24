@@ -24,7 +24,7 @@
 #
 # Before asserting anything, the gate proves it is measuring its OWN container:
 # every Channel Access step below runs from the host, and a host client is
-# pointed at a PORT, not at a container. A second virtual accelerator holding
+# pointed at a PORT, not at a container. A second simulator holding
 # that port serves the same channel names with the same quiescent zeros, so it
 # would satisfy or fail these steps while this gate reported on a machine it
 # never started. The identity handshake that runs before step 1 closes that.
@@ -293,7 +293,7 @@ if source:
 else:
     from osprey_facility.build import build_facility
     from osprey_facility.records import FacilityRecords
-    from osprey_facility.served import resolve_served
+    from osprey_facility.simulated_models import resolve_simulated
     from osprey.facility.views import ViewInputs
     from osprey.facility.views.simulator import write_simulator_view
     from osprey.registry.scenario_servers import check_scenario_servers
@@ -315,7 +315,7 @@ else:
             records=records,
             rendered_config=config,
             facility_dir=facility,
-            served=resolve_served(config, records),
+            simulated=resolve_simulated(config, records),
             reported=None,
         ),
     )

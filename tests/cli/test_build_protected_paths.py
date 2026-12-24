@@ -323,11 +323,6 @@ _CONFIG_CASES: list[tuple[str, Any, list[str]]] = [
     ("ariel.vocabulary.path", "vocab/terms.yaml", ["vocab/terms.yaml"]),
     ("channel_directory.alarm_state.replay_file", "replays/alarms.jsonl", ["replays/alarms.jsonl"]),
     ("ariel.ingestion.source_url", "logbook/export.json", ["logbook/export.json"]),
-    (
-        "phoebus.panels",
-        {"main": "displays/main.bob", "rf": {"file": "displays/rf.bob", "macros": ["S"]}},
-        ["displays/main.bob", "displays/rf.bob"],
-    ),
     ("web.panels.canopy.theme_file", "theme/site.json", ["theme/site.json"]),
     ("images.site_ca", "/etc/site-ca.pem", ["/etc/site-ca.pem"]),
     ("archiver.epics_archiver.tls.ca_bundle", "/etc/epics-ca.pem", ["/etc/epics-ca.pem"]),
@@ -504,12 +499,12 @@ def test_the_union_covers_a_login_file(tmp_path: Path) -> None:
     base = _deployment(tmp_path, config={"bluesky.plan_dirs": ["plans/base"]})
     login = _write_yaml(
         tmp_path / "tiers" / "ops.yml",
-        {"name": "Ops", "config": {"phoebus.panels": {"main": {"file": "/etc/login/main.bob"}}}},
+        {"name": "Ops", "config": {"web.panels.canopy.theme_file": "/etc/login/theme.json"}},
     )
 
     entries = _emit(tmp_path, _load(base), _load(login)).entries
 
-    assert {"plans/base", "/etc/login/main.bob", "tiers/ops.yml"} <= set(entries)
+    assert {"plans/base", "/etc/login/theme.json", "tiers/ops.yml"} <= set(entries)
 
 
 # ── decision 6: no protected path in the agent data zone ─────────────────────

@@ -184,7 +184,7 @@ def _archived_hour(view: Path, anchor: datetime, step_s: float) -> tuple[np.ndar
     state_dir = simulation_state_dir(view)
     state_dir.mkdir(parents=True, exist_ok=True)
     (state_dir / "active_scenarios").write_text(
-        f"anchor={anchor.isoformat()}\n{fixture.RECENT_SCENARIO}\n"
+        f"applied_at={anchor.isoformat()}\n{fixture.RECENT_SCENARIO}\n"
     )
 
     async def read():

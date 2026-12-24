@@ -55,7 +55,9 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Final, Literal, overload
+from typing import TYPE_CHECKING, Final, Literal, cast, overload
+
+from osprey_connectors.simulation.engines import wired_channels
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from osprey_connectors.simulation.records import (
@@ -82,6 +84,7 @@ __all__ = [
     "ENGINEER",
     "ENGINE_ROLES",
     "HEARTBEAT",
+    "INACTIVE_NOT_SIMULATED",
     "MARKS",
     "MONITOR",
     "OUTPUT",
@@ -123,7 +126,7 @@ SIMULATED_MODELS_SCHEMA = "osprey.facility.simulated_models/1"
 ADDRESSES_FILE: Final = "addresses.json"
 ADDRESSES_SCHEMA = "osprey.facility.addresses/1"
 VARIABLES_FILE: Final = "variables.json"
-VARIABLES_SCHEMA = "osprey.facility.simulator/4"
+VARIABLES_SCHEMA = "osprey.facility.simulator/5"
 BEHAVIOURS_FILE: Final = "behaviours.json"
 BEHAVIOURS_SCHEMA = "osprey.facility.behaviours/1"
 #: The name ``behaviours.json`` had before; a view holding only it is refused.
@@ -143,6 +146,9 @@ SCENARIOS_FILE: Final = "scenarios.json"
 #: answer as ``unreachable`` under ``channel_faults``; the ``stopped_servers``
 #: of schema 4 is not read.
 SCENARIOS_SCHEMA = "osprey.facility.scenarios/5"
+#: The ``inactive`` a scenario's errors and channel faults carry when they are
+#: on a model the render does not serve.
+INACTIVE_NOT_SIMULATED = "model not simulated"
 #: The view's directory holding a byte copy of each deck-bearing model's deck.
 #: An output name of the view, not the facility tree's decks source path.
 DECKS_DIR = "decks"
@@ -166,13 +172,9 @@ SCHEMAS: Mapping[str, str] = MappingProxyType(
 )
 
 #: The schemas this OSPREY reads besides the one :data:`SCHEMAS` names, per
-#: file: a released ``/3`` facility file reads as one whose models declare no
-#: inputs.
-_ALSO_READ: Mapping[str, frozenset[str]] = MappingProxyType(
-    {
-        VARIABLES_FILE: frozenset({"osprey.facility.simulator/3"}),
-    }
-)
+#: file. A view from before ``simulator/5`` states wiring one record per
+#: address and is rebuilt, not read.
+_ALSO_READ: Mapping[str, frozenset[str]] = MappingProxyType({})
 
 #: The engine of the model that serves every channel no physics model wires.
 _TEXTURE = "texture"
@@ -390,15 +392,21 @@ class Channel:
 
 @dataclass(frozen=True)
 class Binding:
-    """One wiring record of a physics model: the address it serves and what it is.
+    """One wired channel of a physics model: the address it serves and what it is.
+
+    A wiring record is one quantity of a node, set through the channels under
+    its ``inputs`` and read back through those under its ``reads``. A binding
+    is one of those channels
+    (:func:`~osprey_connectors.simulation.engines.wired_channels`); a model's
+    records as the view states them are :attr:`Model.wiring`.
 
     Attributes:
-        id: The wiring record's id.
+        id: The id of the wiring record that names the channel.
         model: The model the record belongs to.
-        address: The channel address the record serves.
+        address: The channel address.
         also: The further addresses that serve what ``address`` serves; empty
-            when the record states none.
-        direction: ``write`` or ``read``.
+            when the channel's entry states none.
+        direction: ``write`` for an input, ``read`` for a read.
         engine_role: One of :data:`ENGINE_ROLES`.
             A ``readback`` reads an element's setting, paired with a setpoint
             or not; the setpoint channel's ``pair`` names its readback.
@@ -407,8 +415,9 @@ class Binding:
         refresh: One of :data:`REFRESH`.
         element: The element the record names, or ``None`` (a record naming
             slices, or none).
-        record: The wiring record as the view states it, read-only; the
-            engine's ``build`` takes it verbatim.
+        record: The channel's entry, read-only: the fields of its wiring
+            record, then its own (``address``, ``also``, ``unit``,
+            ``default``, a read's ``calibration``).
         marks: The :data:`MARKS` the record carries; empty when it carries
             none.
     """
@@ -432,7 +441,7 @@ class Binding:
 
     @classmethod
     def from_record(cls, model: str, record: WiringRecord) -> Binding:
-        """Read one wiring record of ``variables.json``.
+        """Read one channel entry of a wiring record of ``variables.json``.
 
         Raises:
             ViewSchemaError: the record lacks ``engine_role``, ``plane`` or
@@ -469,8 +478,10 @@ class Model:
         simulated: Whether the render simulates the model.
         settings: The model's settings, read-only.
         deck: The path of the view's copy of the model's deck, or ``None``.
-        bindings: The model's wiring records, in wiring order; empty for a
-            ``texture`` model or one without wiring.
+        bindings: The channels the model's wiring records name, in wiring
+            order; empty for a ``texture`` model or one without wiring.
+        wiring: The model's wiring records as the view states them,
+            read-only; an engine's ``build`` takes them verbatim.
         inputs: The model's inputs, in declared order, each a read-only
             ``{address, engine}`` record: the producer channel's address and
             the engine block the consuming engine reads; empty when the model
@@ -484,6 +495,7 @@ class Model:
     deck: Path | None
     bindings: tuple[Binding, ...]
     inputs: tuple[Mapping[str, object], ...] = ()
+    wiring: tuple[Mapping[str, object], ...] = ()
 
 
 class SimulatorView:
@@ -677,7 +689,7 @@ class SimulatorView:
             if entry.get("role") != SETPOINT:
                 refusal: str | None = "it is not a setpoint"
             elif owner in physics:
-                refusal = f"model {owner!r} serves it, not the texture"
+                refusal = f"model {owner!r} serves it, not the behaviour model"
             else:
                 refusal = self._command_refusal(entry["started_by"])
             if refusal is not None:
@@ -726,7 +738,7 @@ class SimulatorView:
                     refusal = "a setpoint's write moves it"
             if refusal is not None:
                 raise ViewSchemaError(
-                    f"{self.path / BEHAVIOURS_FILE}: the seed of {address!r} states `responds`, "
+                    f"{self.path / BEHAVIOURS_FILE}: the behaviour of {address!r} states `responds`, "
                     f"but {refusal}: rebuild with osprey build"
                 )
 
@@ -752,7 +764,7 @@ class SimulatorView:
                 refusal = self._command_refusal(address)
             if refusal is not None:
                 raise ViewSchemaError(
-                    f"{self.path / BEHAVIOURS_FILE}: the seed of {address!r} states `momentary`, "
+                    f"{self.path / BEHAVIOURS_FILE}: the behaviour of {address!r} states `momentary`, "
                     f"but {refusal}: rebuild with osprey build"
                 )
 
@@ -768,7 +780,7 @@ class SimulatorView:
             refusal = "it states `start` too" if "start" in seed else self._array_refusal(named)
             if refusal is not None:
                 raise ViewSchemaError(
-                    f"{self.path / BEHAVIOURS_FILE}: the seed of {address!r} states `start_array`, "
+                    f"{self.path / BEHAVIOURS_FILE}: the behaviour of {address!r} states `start_array`, "
                     f"but {refusal}: rebuild with osprey build"
                 )
 
@@ -803,7 +815,7 @@ class SimulatorView:
                 )
                 if refusal is not None:
                     raise ViewSchemaError(
-                        f"{self.path / BEHAVIOURS_FILE}: the seed of {address!r} states `frame`, "
+                        f"{self.path / BEHAVIOURS_FILE}: the behaviour of {address!r} states `frame`, "
                         f"but {refusal}: rebuild with osprey build"
                     )
 
@@ -923,6 +935,10 @@ class SimulatorView:
         engine = entry.get("engine")
         deck = entry.get("deck")
         wiring = entry.get("wiring") or ()
+        try:
+            channels = wired_channels(wiring)
+        except ValueError as refused:
+            raise ViewSchemaError(f"{self.path}: model {name}: {refused}") from refused
         return Model(
             name=name,
             engine=engine,
@@ -931,8 +947,14 @@ class SimulatorView:
             deck=self.path / deck if deck else None,
             bindings=()
             if engine == _TEXTURE
-            else tuple(Binding.from_record(name, record) for record in wiring),
+            else tuple(
+                Binding.from_record(name, cast("WiringRecord", channel))
+                for channel in channels
+                if not channel.get("mixed")
+            ),
             inputs=tuple(_freeze(record) for record in entry.get("inputs") or ()),
+            # Read-only at the top; nested lists stay lists, as the engines read them.
+            wiring=tuple(MappingProxyType(_copied(record)) for record in wiring),
         )
 
     def model(self, name: str) -> Model:
@@ -951,7 +973,7 @@ class SimulatorView:
         return tuple(str(name) for name in self.document(SIMULATED_MODELS_FILE)["models"])
 
     def physics_models(self) -> tuple[Model, ...]:
-        """The served models whose engine is not ``texture``, sorted by name."""
+        """The simulated models whose engine is not ``texture``, sorted by name."""
         return tuple(
             model for model in self.models() if model.simulated and model.engine != _TEXTURE
         )
@@ -961,7 +983,7 @@ class SimulatorView:
         return tuple(str(address) for address in self.document(ADDRESSES_FILE)["channels"])
 
     def status_addresses(self) -> Mapping[str, str]:
-        """Each served physics model's status address, ``<code>:SIM:<model>:STATUS``."""
+        """Each simulated model's status address, ``<code>:SIM:<model>:STATUS``."""
         listed = set(self.document(ADDRESSES_FILE)["status"])
         return MappingProxyType(
             {
@@ -1050,7 +1072,7 @@ class SimulatorView:
             plane: Only records of this plane.
             node: Only records whose channel is on this node (a value of the
                 channel's ``on``).
-            served_only: Only the served models' records.
+            served_only: Only the simulated models' records.
         """
         channels = self._channels()
         return tuple(
@@ -1069,7 +1091,7 @@ class SimulatorView:
             yield from model.bindings
 
     def binding(self, address: str) -> Binding | None:
-        """The served physics model's wiring record of ``address``, or ``None``."""
+        """The simulated model's wiring record of ``address``, or ``None``."""
         for binding in self._all_bindings(served_only=True):
             if binding.address == address:
                 return binding
@@ -1082,7 +1104,7 @@ class SimulatorView:
             address: A channel address.
 
         Returns:
-            The ``address`` of the served physics model's wiring record that
+            The ``address`` of the simulated model's wiring record that
             names ``address`` under ``also``; ``address`` itself for any other
             channel.
         """
@@ -1155,6 +1177,13 @@ class SimulatorView:
                 self.document(BEHAVIOURS_FILE)["behaviours"],
                 {str(scenario["name"]): scenario for scenario in self.scenarios()},
                 key,
+                {
+                    str(address): channel["default"]
+                    for model in self.models()
+                    for channel in wired_channels(model.wiring)
+                    if channel.get("default") is not None
+                    for address in (channel["address"], *(channel.get("also") or ()))
+                },
             )
         return self._envelopes[key].get(address, 0.0)
 

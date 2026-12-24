@@ -28,7 +28,13 @@ import numpy as np
 import pytest
 
 from osprey.facility.views.simulator import simulator_wiring
-from osprey_connectors.simulation.engines import curve_from_record, to_hardware, to_physics
+from osprey_connectors.simulation.engines import (
+    curve_from_record,
+    record_addresses,
+    to_hardware,
+    to_physics,
+    wired_channels,
+)
 from osprey_facility import source_tree
 from osprey_facility.build import build_facility
 from osprey_facility.records import FacilityRecords
@@ -393,7 +399,7 @@ def test_every_corrector_setpoint_carries_mmls_range() -> None:
 
 def test_every_supply_corrector_and_monitor_is_wired_and_no_other_channel() -> None:
     channels = {record["id"]: record for record in _committed("records/channels.yaml")}
-    wired = {record["address"] for record in _model()["wiring"]}
+    wired = {record["address"] for record in wired_channels(_model()["wiring"])}
 
     assert wired == {*_golden(), *_corrector_currents(), *_positions()}
     assert len(wired) == 6 + 64 + 40
@@ -401,7 +407,7 @@ def test_every_supply_corrector_and_monitor_is_wired_and_no_other_channel() -> N
 
 
 def test_each_supply_drives_every_element_of_its_family_a_slice_each() -> None:
-    by_address = {record["address"]: record for record in _model()["wiring"]}
+    by_address = {record["address"]: record for record in wired_channels(_model()["wiring"])}
     elements = {element["FamName"]: element for element in _deck_elements()}
     for family, token in (("DIPOLE", "BU"), ("QF", "QF"), ("QD", "QD")):
         record = by_address[booster().supply_address(family, "SP")]
@@ -417,7 +423,6 @@ def test_each_supply_drives_every_element_of_its_family_a_slice_each() -> None:
             for p in record["slices"]
         }
         assert len(strengths) == 1, family
-        assert record == {**by_address[booster().supply_address(family, "RB")], **record}
     driven = {
         piece["element"]
         for record in _model()["wiring"]
@@ -430,18 +435,21 @@ def test_each_supply_drives_every_element_of_its_family_a_slice_each() -> None:
 
 
 def test_setpoint_and_readback_share_elements_engine_and_calibration() -> None:
-    by_address = {record["address"]: record for record in _model()["wiring"]}
+    by_address = {record["address"]: record for record in wired_channels(_model()["wiring"])}
     pairs = [a for a in by_address if a.endswith(":CURRENT:SP")]
     assert len(pairs) == 3 + 32
     for setpoint in pairs:
         readback = by_address[setpoint.removesuffix("SP") + "RB"]
-        assert {**by_address[setpoint], "address": None} == {**readback, "address": None}
+        shared = ("element", "slices", "engine", "calibration")
+        assert {key: by_address[setpoint].get(key) for key in shared} == {
+            key: readback.get(key) for key in shared
+        }
 
 
 def test_at_golden_currents_the_deck_holds_mmls_optics() -> None:
     elements = {element["FamName"]: element for element in _deck_elements()}
     golden = _golden()
-    by_address = {record["address"]: record for record in _model()["wiring"]}
+    by_address = {record["address"]: record for record in wired_channels(_model()["wiring"])}
     for address, current in golden.items():
         record = by_address[address]
         assert record["calibration"]["energy_scaling"] == "brho"
@@ -462,7 +470,7 @@ def test_the_golden_currents_sit_inside_mmls_supply_ranges() -> None:
 
 
 def test_a_corrector_kicks_by_its_gain_and_rests_at_zero() -> None:
-    by_address = {record["address"]: record for record in _model()["wiring"]}
+    by_address = {record["address"]: record for record in wired_channels(_model()["wiring"])}
     for address in _corrector_currents():
         record = by_address[address]
         assert record["engine"] == {
@@ -479,7 +487,7 @@ def test_the_held_setpoints_are_the_golden_currents(built: Any) -> None:
     golden = _golden()
     held = {
         entry["address"]: entry["default"]
-        for entry in simulator_wiring(FacilityRecords(built), "BR")
+        for entry in wired_channels(simulator_wiring(FacilityRecords(built), "BR"))
         if entry["address"] in golden
     }
     assert sorted(held) == sorted(golden)
@@ -492,7 +500,8 @@ def test_the_monitors_read_millimetres() -> None:
     monitors = [record for record in _model()["wiring"] if "axis" in record["engine"]]
     assert len(monitors) == 40
     for record in monitors:
-        assert channels[record["address"]]["unit"] == "mm", record["address"]
+        (address,) = record_addresses(record)
+        assert channels[address]["unit"] == "mm", address
         assert record["calibration"]["energy_scaling"] == "none"
         curve = curve_from_record(record["calibration"]["curve"])
         assert to_hardware(curve, None, 1.0e-3) == pytest.approx(1.0), record["address"]
@@ -503,7 +512,7 @@ def test_the_monitors_read_millimetres() -> None:
 
 def test_no_wired_channel_carries_a_seed_nominal_and_each_readback_moves() -> None:
     seeds = _committed(SEEDS)
-    wired = {record["address"] for record in _model()["wiring"]}
+    wired = {record["address"] for record in wired_channels(_model()["wiring"])}
     assert sorted(a for a in wired if "start" in seeds.get(a, {})) == []
     assert seeds["BR:DIAG:BPM:20:POSITION:X"] == {"noise": {"absolute": 0.005}}
     for family in SUPPLIES:

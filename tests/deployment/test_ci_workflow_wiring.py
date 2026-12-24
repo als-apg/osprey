@@ -4509,7 +4509,8 @@ def test_only_the_model_free_lane_files_carry_the_marker(workflow: dict[str, Any
     anywhere else under ``tests/e2e/`` is read from source instead of from a
     whole-directory collection."""
     root = CI_YML.parents[2]
-    lane = set(_model_free_lanes_paths(workflow))
+    # A module no CI job runs claims no lane, and runs with no provider named.
+    lane = {*_model_free_lanes_paths(workflow), *framework_checks.E2E_OFF_CI}
     stray = sorted(
         path.relative_to(root).as_posix()
         for path in (root / "tests" / "e2e").rglob("test_*.py")
@@ -5386,10 +5387,11 @@ def test_every_browser_suite_is_collected_by_exactly_one_browser_step(
     workflow: dict[str, Any],
 ) -> None:
     collectors = _browser_collectors(workflow)
+    # A module no CI job runs is collected by no step, and by exactly none.
     wrong = {
         suite: collectors.get(suite, [])
         for suite in _browser_suites_on_disk()
-        if len(collectors.get(suite, [])) != 1
+        if len(collectors.get(suite, [])) != (0 if suite in framework_checks.E2E_OFF_CI else 1)
     }
     assert wrong == {}, (
         f"browser suites not collected by exactly one browser-lane step (the unit lane "
@@ -6460,6 +6462,10 @@ def test_unit_lane_uploads_its_diagnostics(workflow: dict[str, Any]) -> None:
     assert upload["with"]["path"].rstrip("/") == "ci-diag"
     summary = _find_named_step(workflow, UNIT_TEST_JOB, "Summarise lane diagnostics")
     assert summary["if"] == "always()"
+    crashes = _find_named_step(workflow, UNIT_TEST_JOB, "Collect macOS crash reports")
+    assert crashes["if"] == "always() && runner.os == 'macOS'"
+    names = [step.get("name") for step in workflow["jobs"][UNIT_TEST_JOB]["steps"]]
+    assert names.index(crashes["name"]) < names.index(upload["name"])
 
 
 def test_unit_lane_uploads_its_diagnostics__mutation_narrows_to_failure() -> None:
@@ -16956,6 +16962,8 @@ CALLER_SETUP_STEPS: dict[str, tuple[str, ...]] = {
     UNIT_TEST_JOB: (
         "Start pulling the container suites' images",
         "Fetch the pinned neosemantics (n10s) jar for the graph suites",
+        # Copies files into the lane's artifact (test_unit_lane_uploads_its_diagnostics).
+        "Collect macOS crash reports",
     ),
     # The canopy-contract job decides whether the change needs the contract,
     # then reads the pins, fetches and installs CANOPY, and copies the verdict

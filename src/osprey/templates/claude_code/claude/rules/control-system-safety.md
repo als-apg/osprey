@@ -17,15 +17,4 @@ Never use a control-system client library directly: Channel Access (`aioca`,
 (`doocs4py`), OPC UA (`asyncua`, `opcua`) or any other. A raw read skips the
 audit record; the Python executor refuses a raw put with `RAW_CLIENT_WRITE`,
 even in readwrite runs and after approval. Shelled-out commands and `ctypes`
-are no route either. Each connection's detail, and the one exception a
-connection may have, is in the `control-system-connections` skill; no
-exception applies without it.
-
-## The Write Switch
-
-The login's write switch has three positions per machine: **off** refuses
-every write, **asked** puts each write before a person first, and **allowed**
-runs it without a prompt, limits still applied. The tier caps the switch:
-`never`, `asked` or `allowed`. A writing script runs with
-`execution_mode: "readwrite"`; readonly runs refuse writes. Report a refused
-write; never retry it by another route.
+are no route either.

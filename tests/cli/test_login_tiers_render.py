@@ -23,7 +23,7 @@ from typing import Any
 import pytest
 import yaml
 
-from tests._builds import Restorable
+from tests._builds import Restorable, copy_build
 from tests.fixtures.lifecycle_repo import (
     EXEMPLAR_DIRNAME,
     LISTED_APP,
@@ -169,13 +169,6 @@ def asked(tiered: Path) -> Path:
 
 
 @pytest.fixture(scope="module")
-def _pristine_tiered(tmp_path_factory) -> Restorable:
-    return Restorable(
-        tmp_path_factory.mktemp("login-tiers-edited"), lambda base: (_build(base), None)
-    )
-
-
-@pytest.fixture(scope="module")
 def _pristine_untiered(tmp_path_factory) -> Restorable:
     return Restorable(
         tmp_path_factory.mktemp("login-tiers-untiered"),
@@ -184,9 +177,9 @@ def _pristine_untiered(tmp_path_factory) -> Restorable:
 
 
 @pytest.fixture
-def edited(_pristine_tiered: Restorable) -> Path:
-    """A tiered build of this test's own, to redeploy or edit."""
-    return _pristine_tiered.restore()
+def edited(tiered: Path, tmp_path: Path) -> Path:
+    """A copy of the tiered build, to redeploy or edit."""
+    return copy_build(tiered, tmp_path)
 
 
 @pytest.fixture

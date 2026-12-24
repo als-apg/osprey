@@ -2815,7 +2815,7 @@
             }
           ],
           "default": null,
-          "description": "The clock a simulator instance reads its motion and stamps its posts at while the scenario is active; absent means `wall`. A set holding one scenario that states `passes` serves the counted ticks, and every change of the active set counts from zero again."
+          "description": "The clock a simulator target reads its motion and stamps its posts at while the scenario is active; absent means `wall`. A set holding one scenario that states `passes` serves the counted ticks, and every change of the active set counts from zero again."
         },
         "couple": {
           "anyOf": [
@@ -2952,7 +2952,7 @@
             }
           ],
           "default": null,
-          "description": "True puts the scenario in the start set of every simulator instance the deployment runs, the scenarios an instance activates when it first comes up; absent means false.",
+          "description": "True puts the scenario in the start set of every simulator target the deployment runs, the scenarios an instance activates when it first comes up; absent means false.",
           "title": "Start"
         },
         "start_on": {
@@ -3020,7 +3020,7 @@
       "type": "object"
     },
     "ScenarioClockEnum": {
-      "description": "The clock a simulator instance serves its reads at.",
+      "description": "The clock a simulator target serves its reads at.",
       "enum": [
         "wall",
         "passes"

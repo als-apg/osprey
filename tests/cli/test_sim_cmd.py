@@ -323,14 +323,12 @@ def test_apply_names_what_has_no_effect_one_line_each(deployment):
     from osprey.simulation.no_effect import NoEffect
 
     items = (
-        NoEffect("line-gone", "errors", "LINE", "model not simulated", ("devices.LINE/Q1",)),
+        NoEffect("line-gone", "LINE", "model not simulated", ("devices.LINE/Q1",)),
         NoEffect(
             "line-gone",
-            "channel_faults",
-            "LINE",
+            "BTS",
             "model not simulated",
-            ("LINE:Q1:SP", "LINE:Q2:SP"),
-            fault="unreachable",
+            ("devices.BTS/Q1", "devices.BTS/Q2"),
         ),
     )
     done = SimpleNamespace(**{**vars(_FAKE_RESULT), "no_effect": items})
@@ -347,6 +345,6 @@ def test_apply_names_what_has_no_effect_one_line_each(deployment):
     assert lines[lines.index("✓ Active scenarios: nominal") + 1 :][:2] == [
         "(line-gone: errors at 1 location have no effect (model LINE not simulated): "
         "devices.LINE/Q1)",
-        "(line-gone: 2 unreachable channel faults have no effect (model LINE not simulated): "
-        "LINE:Q1:SP, LINE:Q2:SP)",
+        "(line-gone: errors at 2 locations have no effect (model BTS not simulated): "
+        "devices.BTS/Q1, devices.BTS/Q2)",
     ]

@@ -17,7 +17,7 @@ What each lane asserts, and why it is not vacuous:
   from the host. A mount the container could not resolve a model over serves
   none of them with physics behind it. Reading the whole wired set is what
   separates those from a machine.
-* **A write comes back the way the served model says it does.** A driven
+* **A write comes back the way the simulated model says it does.** A driven
   channel either answers on the address it was written to or pairs with a
   readback of its own, which the model computes from the element field the
   write set, through that readback's own calibration. The expected value is
@@ -25,7 +25,7 @@ What each lane asserts, and why it is not vacuous:
   through the same writes, never by restating a number: a lane that pasted
   one would pass against a calibration nobody exported.
 * **The model is really behind the channels.** A corrector write moves the
-  monitors. Nothing else in this file could distinguish a served model from a
+  monitors. Nothing else in this file could distinguish a simulated model from a
   well-formed echo.
 * **The harvest passed the stops its tree plants.** The imported limits hold
   each band as the export states it, so the build stops ``behaviour-invalid`` while
@@ -154,6 +154,7 @@ from osprey_connectors.simulation.view import (  # noqa: E402
     SimulatorView,
 )
 from osprey_facility_tests._mml_trees import names  # noqa: E402
+from tests._simulator_view import channel_record  # noqa: E402
 from tests.va._collection import assert_module_collected  # noqa: E402
 from tests.va.e2e import conftest as e2e_conftest  # noqa: E402
 
@@ -335,7 +336,9 @@ class BuiltTree:
     def kind(self, binding: Binding) -> str | None:
         """The kind of device ``binding`` drives or reads, as its model's engine describes it."""
         engine = self.view.model(binding.model).engine
-        kind: str | None = _describer(engine)(binding.record)["kind"]
+        kind: str | None = _describer(engine)(
+            channel_record({**binding.record, "id": binding.id, "direction": binding.direction})
+        )["kind"]
         return kind
 
     def devices(self, kind: str) -> tuple[Device, ...]:
@@ -483,7 +486,12 @@ def _declared_kinds(mapping: Path, view: SimulatorView) -> frozenset[str]:
             if not engine:
                 continue
             direction = directions[f"{name}.{family['element_field']}"]["direction"]
-            record = {"address": name, "direction": direction, "element": name, "engine": engine}
+            record = {
+                "inputs" if direction == "write" else "reads": [{"address": name}],
+                "direction": direction,
+                "element": name,
+                "engine": engine,
+            }
             kind = describe(record)["kind"]
             if kind is not None:
                 kinds.add(kind)

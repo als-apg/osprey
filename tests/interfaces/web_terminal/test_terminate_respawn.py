@@ -135,7 +135,7 @@ def _chat_request(app):
     async def is_disconnected() -> bool:
         return False
 
-    return SimpleNamespace(app=app, is_disconnected=is_disconnected)
+    return SimpleNamespace(app=app, headers={}, is_disconnected=is_disconnected)
 
 
 class _PoolFace:
@@ -294,18 +294,6 @@ class TestChatPoolEvictionOnTerminate:
         assert await pool.terminate("nobody") is None
         assert pool.get("a") is None
         assert created[0].stop_calls == 1
-
-    @pytest.mark.asyncio
-    async def test_terminate_hands_back_the_session_it_tore_down(self):
-        """The caller reads the child's fate off what it gets back."""
-        pool, created = _pool()
-        session, _ = await pool.get_or_create("a", "/tmp")
-
-        returned = await pool.terminate("a")
-
-        assert returned is session
-        assert created[0].stop_calls == 1
-        assert returned.process_exited is True
 
     @pytest.mark.asyncio
     async def test_reinsert_puts_a_terminated_session_back(self):

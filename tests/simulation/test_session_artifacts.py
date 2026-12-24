@@ -25,7 +25,7 @@ from osprey.simulation.session_artifacts import (
     render_session_artifacts,
 )
 from osprey_connectors.config import get_facility_timezone
-from osprey_connectors.simulation.series import anchored_instant
+from osprey_connectors.simulation.series import placed_instant
 from osprey_facility.records import FacilityRecords
 from osprey_facility.sessions import (
     AnswerStep,
@@ -56,7 +56,7 @@ def project(tmp_path_factory: pytest.TempPathFactory) -> Path:
     from osprey.facility.views import ViewInputs
     from osprey.facility.views.simulator import write_simulator_view
     from osprey_facility.build import build_facility
-    from osprey_facility.served import resolve_served
+    from osprey_facility.simulated_models import resolve_simulated
 
     root = tmp_path_factory.mktemp("project")
     doc = build_facility(TEMPLATE_FACILITY, project_name="example", extra_checks=FRAMEWORK_CHECKS)
@@ -66,7 +66,7 @@ def project(tmp_path_factory: pytest.TempPathFactory) -> Path:
             records=FacilityRecords(doc),
             rendered_config=VIEW_CONFIG,
             facility_dir=TEMPLATE_FACILITY,
-            served=resolve_served(VIEW_CONFIG, FacilityRecords(doc)),
+            simulated=resolve_simulated(VIEW_CONFIG, FacilityRecords(doc)),
             reported=None,
         ),
     )
@@ -104,7 +104,7 @@ def _figure_layout(html: str) -> dict[str, Any]:
 
 def _event_instant() -> float:
     event = {"at_when": {"days_ago": 1, "time": "14:32:08"}}
-    return anchored_instant(event, ANCHOR.timestamp(), get_facility_timezone())
+    return placed_instant(event, ANCHOR.timestamp(), get_facility_timezone())
 
 
 def _axis_seconds(axis: list[str]) -> list[float]:
@@ -264,7 +264,9 @@ def test_the_plot_samples_are_the_archive_samples(project: Path, payloads) -> No
     }
     seconds = _axis_seconds(traces[DCCT]["x"])
     assert seconds[1] - seconds[0] == PLOT_STEP_S
-    with build(SimulatorView.of_project(project), NAMES, anchor_s=ANCHOR.timestamp()) as archive:
+    with build(
+        SimulatorView.of_project(project), NAMES, applied_at_s=ANCHOR.timestamp()
+    ) as archive:
         archived = archive.samples([DCCT, SR07], seconds)
 
     assert traces[DCCT]["y"] == [float(v) for v in archived[DCCT]]

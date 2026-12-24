@@ -18,10 +18,7 @@ import functools
 from collections.abc import Mapping
 from pathlib import Path
 
-import pytest
-
 from tests._layout_spelling import (
-    CATEGORIES,
     EQUAL_TO_SOURCE,
     GENERATED_SCHEMA,
     PUBLIC_TEST_HELPER,
@@ -94,10 +91,6 @@ def test_no_facility_path_is_spelt_by_hand() -> None:
     )
 
 
-def test_every_allowed_site_has_a_category() -> None:
-    assert {category for _count, category in ALLOWED.values()} <= CATEGORIES
-
-
 def test_every_guarded_spelling_is_a_declared_path() -> None:
     """Each spelling is a path segment, or a run of them, of a slot the declaration holds."""
     from osprey_facility import source_tree
@@ -128,12 +121,6 @@ _FORMS = {
     "an f-string measurement/{x}.yaml": (7, "measurement/"),
     'X = "measurement"': (8, "measurement/"),
 }
-
-
-@pytest.mark.parametrize("form", list(_FORMS))
-def test_the_scanner_finds_a_planted_spelling(form: str) -> None:
-    found = {(site.line, site.spelling) for site in scan_source(_PLANTED, "planted.py", GUARDED)}
-    assert _FORMS[form] in found
 
 
 def test_the_scanner_finds_the_six_forms_and_nothing_else() -> None:

@@ -735,6 +735,15 @@ describe('contextWritable', () => {
     expect(contextWritable(null)).toBe(false);
   });
 
+  test('a login without a control target is the banner, before anything else', () => {
+    const agent = { kind: 'controls_server', pid: 5150, port: null, self: false };
+    const detail = 'This login has no control target: it may be on `live` only.';
+    expect(bannerNote({ store_available: true, owner: agent, no_target: { detail } })).toEqual({
+      text: detail,
+      tone: 'error',
+    });
+  });
+
   test('a controls-server owner is not called a terminal', () => {
     // The route publishes `controls_server` owners too, with `port: null` —
     // an agent's own process, not a page anybody can open. Naming a terminal

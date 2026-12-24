@@ -159,7 +159,7 @@ def test_reserved_mirror_path_rejects_before_copying_anything(
     _write(profile_dir / "agent" / "agents" / "orbit-writer.md")
     _write(profile_dir / "ops" / "project" / ".mcp.json", "{}\n")
 
-    with pytest.raises(BuildProfileError):
+    with pytest.raises(BuildProfileError, match=r"\.mcp\.json"):
         _apply_conventions(profile_dir, project_path)
 
     assert not (project_path / ".claude/agents/orbit-writer.md").exists()

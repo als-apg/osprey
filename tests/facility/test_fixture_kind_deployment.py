@@ -35,6 +35,7 @@ import pytest
 import yaml
 from click.testing import Result
 
+from osprey_connectors.simulation.engines import record_addresses, wired_channels
 from osprey_connectors.simulation.view import VARIABLES_FILE
 from osprey_facility import kinds
 from osprey_facility.errors import FacilityBuildError
@@ -360,7 +361,11 @@ def test_the_facility_added_signal_role_is_carried(built) -> None:
 
 
 def test_the_engine_marks_the_record_it_fires_command(built) -> None:
-    (record,) = [w for w in _model(built.facility, "SR")["wiring"] if w["address"] == "INJ:REQ"]
+    (record,) = [
+        w
+        for w in wired_channels(_model(built.facility, "SR")["wiring"])
+        if w["address"] == "INJ:REQ"
+    ]
 
     assert (record["engine_role"], record["marks"]) == ("setpoint", ["command"])
     assert _channel(built.facility, "INJ:REQ")["command"] is True
@@ -488,7 +493,7 @@ def _unregistered_tree() -> dict[str, Any]:
     tree = fixture_tree()
     sr = _sr(tree)
     sr["engine"] = "pyat"
-    sr["wiring"] = [w for w in sr["wiring"] if w["address"] != "INJ:REQ"]
+    sr["wiring"] = [w for w in sr["wiring"] if "INJ:REQ" not in record_addresses(w)]
     return tree
 
 

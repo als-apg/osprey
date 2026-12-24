@@ -2,7 +2,7 @@
 
 Written to ``<render>/data/``::
 
-    facility_facts.json   {schema: osprey.facility.facility_facts/4, identity,
+    facility_facts.json   {schema: osprey.facility.facility_facts/5, identity,
                            place_levels, hierarchy_levels, places,
                            unplaced_devices, device_classes, vocabulary, models,
                            served_quantities, measurement_models,
@@ -31,7 +31,9 @@ states it, so a further address counts with its record's signal and pair.
 ``models`` lists every model with its ``engine``, whether the render serves it,
 its engine's ``solve`` setting as authored and ``periodic``, whether its path
 closes as the build's deck preparation gives it (``null`` for a model with no
-deck, ``texture`` among them). ``served_quantities`` maps each served model
+deck, ``texture`` among them), and ``deck_format``, the format its engine states
+for its deck (``pyat`` for a lattice file ``at.load_lattice`` reads; ``null``
+when the engine states none). ``served_quantities`` maps each simulated model
 whose ``periodic`` is false to the quantities its wiring serves, one entry per
 monitor or output record whose binding words name one, sorted by address:
 ``{quantity, address, s, s_source, accepted}``. ``quantity`` is one of ``s``,
@@ -82,6 +84,7 @@ from typing import Any
 
 from osprey.facility.views import ViewInputs, view_bytes
 from osprey.facility.views.channel_finder import hierarchy_levels
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_facility import DEFAULT_ROLE, TEXTURE
 from osprey_facility.records import FacilityRecords
 
@@ -110,7 +113,7 @@ FACTS_FILE = "facility_facts.json"
 PYAML_DIR = "pyaml"
 CONFIGURATION_FILE = "configuration.yaml"
 FACTS_PAGE = "facility_facts.md"
-FACTS_SCHEMA = "osprey.facility.facility_facts/4"
+FACTS_SCHEMA = "osprey.facility.facility_facts/5"
 
 #: The class a classless device is counted under.
 NO_CLASS = "-"
@@ -341,9 +344,18 @@ def _models(records: FacilityRecords, served: list[str]) -> list[dict[str, Any]]
                 "simulated": model["name"] in served,
                 "solve": settings.get("solve"),
                 "periodic": model.get("periodic"),
+                "deck_format": _deck_format(engine),
             }
         )
     return models
+
+
+def _deck_format(engine: str) -> str | None:
+    """The ``deck_format`` the engine plug-in states, or ``None`` when it states none."""
+    from osprey_connectors.simulation.engine_runtime import lookup_engine
+
+    stated = getattr(lookup_engine(engine), "deck_format", None)
+    return None if stated is None else str(stated)
 
 
 #: The served quantity a wiring record names, read off its binding: the
@@ -395,9 +407,9 @@ def _served_quantities(
         named = sorted(
             (
                 (str(entry["address"]), quantity)
-                for entry in (wiring if isinstance(wiring, list) else ())
-                if isinstance(entry, Mapping)
-                and entry.get("address") is not None
+                for entry in wired_channels(wiring if isinstance(wiring, list) else ())
+                if entry.get("address") is not None
+                and not entry.get("mixed")
                 and (quantity := _binding_quantity(entry)) is not None
             ),
         )
@@ -479,7 +491,14 @@ def zero_source_facts(identity: Mapping[str, Any]) -> dict[str, Any]:
             "signals": {},
         },
         "models": [
-            {"name": TEXTURE, "engine": TEXTURE, "simulated": True, "solve": None, "periodic": None}
+            {
+                "name": TEXTURE,
+                "engine": TEXTURE,
+                "simulated": True,
+                "solve": None,
+                "periodic": None,
+                "deck_format": None,
+            }
         ],
         "served_quantities": {},
         "measurement_models": {},
@@ -695,7 +714,7 @@ def write_facts_view(root: Path, inputs: ViewInputs) -> list[Path]:
     table = {name: kind_table_row(declaration) for name, declaration in declared.items()}
     facts = facts_document(
         inputs.records,
-        inputs.served,
+        inputs.simulated,
         str(project_name) if project_name else None,
         models,
         table,

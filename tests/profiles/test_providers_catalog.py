@@ -26,7 +26,7 @@ from osprey_connectors.errors import BuildProfileError
 # test failure, not a silently smaller catalog.
 EXPECTED_PROVIDERS = {
     "als-apg",
-    "amsc-i2",
+    "amsc-mag",
     "anthropic",
     "argo",
     "cborg",

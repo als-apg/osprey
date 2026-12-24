@@ -118,6 +118,7 @@ def test_the_orbit_response_tool_reads_the_bpm_and_corrector_arrays(tmp_path: Pa
 
 
 def test_the_tune_response_tool_steps_the_quadrupole_array(tmp_path: Path) -> None:
+    # No ``n_step``: that key belongs to the chromaticity monitor.
     tools = _tools(_configuration(tmp_path, measured_tree(), "SR"))
     assert tools["DEFAULT_TUNE_RESPONSE_MATRIX"] == {
         "type": "pyaml.tuning_tools.tune_response_matrix",
@@ -126,12 +127,6 @@ def test_the_tune_response_tool_steps_the_quadrupole_array(tmp_path: Path) -> No
         "betatron_tune_name": "BETATRON_TUNE",
         "quad_delta": 0.001,
     }
-
-
-def test_a_key_another_kind_takes_is_not_carried(tmp_path: Path) -> None:
-    """``n_step`` belongs to the chromaticity monitor; the tune response tool does not take it."""
-    tools = _tools(_configuration(tmp_path, measured_tree(), "SR"))
-    assert "n_step" not in tools["DEFAULT_TUNE_RESPONSE_MATRIX"]
 
 
 def test_dispersion_steps_the_rf_plant(tmp_path: Path) -> None:
@@ -187,7 +182,11 @@ def test_the_chromaticity_response_tool_reads_a_chromaticity_monitor(tmp_path: P
     tree["records/groups.yaml"].append({"id": "SR/S", "members": ["SR/SX"]})
     (sr,) = [model for model in tree["simulation/models.yaml"] if model["name"] == "SR"]
     sr["wiring"].append(
-        {"address": "SX:SP", "element": "SX", "engine": {"attribute": "PolynomB", "index": 2}}
+        {
+            "inputs": [{"address": "SX:SP"}],
+            "element": "SX",
+            "engine": {"attribute": "PolynomB", "index": 2},
+        }
     )
     tree["simulation/measurement/SR.yaml"] |= {"kinds": ["crm"], "sextu_delta": 0.01}
     tree["simulation/measurement/SR.yaml"]["groups"]["sext"] = "SR/S"

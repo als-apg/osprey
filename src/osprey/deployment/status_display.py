@@ -53,6 +53,7 @@ from osprey.deployment.errors import DeploymentError, DeploymentRecordError, NoC
 from osprey.deployment.runtime_helper import get_ps_command
 from osprey.deployment.staleness import BUILD_DIRNAME
 from osprey.deployment.web_terminals.naming import web_container_name
+from osprey.mcp_server.control_system.login_start import NO_TARGET_WORD
 from osprey.repo_layout import display_path
 from osprey_connectors.config import load_project_config
 from osprey_connectors.logger import get_logger
@@ -1385,7 +1386,7 @@ def writes_rows(config, repo_root):
             writes = f"{armed} {INERT_UNDER_NEVER}"
         else:
             writes = armed
-        rows.append((login, tier, record.target, writes))
+        rows.append((login, tier, record.target or NO_TARGET_WORD, writes))
     return rows
 
 

@@ -79,7 +79,7 @@ One queue, three ways to drive it
         BLUESKY's Plans view.
       - ``queue_add`` — queues the pinned draft; on an armed queue that runs
         it. ``queue_start`` — arms a stopped queue. Both ask for your
-        approval at the switch's *asked* position, and both are switched off
+        approval at the write switch's *asked* position, and both are switched off
         entirely while the project's control-system writes are disabled.
       - ``queue_stop`` / ``stop_run`` — the two halts. Never switched off.
       - ``queue_list`` / ``queue_status`` / ``list_runs`` / ``get_run_data``
@@ -188,7 +188,7 @@ quirks worth knowing:
 
    On an armed tier, each lane is bound at build time to one machine,
    and the write verdict for that machine is asked on every call
-   (:ref:`write-safety-config`). With your switch for the lane's machine off,
+   (:ref:`write-safety-config`). With your write switch for the lane's target off,
    ``queue_start`` is refused with ``writes_disabled`` and the verdict's
    reason. ``queue_add`` still adds to an idle queue — the item is added
    unarmed, with ``writes_refused`` and the reason in its result — and is
@@ -197,7 +197,7 @@ quirks worth knowing:
    In a deployed control room the agent holds the launch token only where the
    deployment grants it, and it is granted **per lane**: to a tier whose
    ``control_system.writes`` is not ``never`` and that also runs the bluesky MCP
-   server. The token is a ceiling; your switch still decides each write.
+   server. The token is a ceiling; your write switch still decides each write.
    Where it is granted, the agent's
    ``queue_start`` arms the queue itself, and your approval of that tool call
    (or your *allowed* switch) is the arming decision. Where it is not, ``queue_start`` is refused with
@@ -245,7 +245,7 @@ quirks worth knowing:
    nobody. The queue server, in turn, is the facility's rather than OSPREY's,
    so a plan can reach it without passing an OSPREY door at all. Either way the
    plan carries whatever name it claims, or none. A claimed name binds that
-   person's switch; a plan with no name writes nothing, refused
+   person's write switch; a plan with no name writes nothing, refused
    ``owner_unknown`` — a breaking change from earlier releases, where it ran
    at what the deployment armed for the lane. A lane whose plans run on the
    facility's own worker sits outside all of
@@ -393,7 +393,7 @@ quirks worth knowing:
    Whether a deployment can execute plans at all is decided by its control
    system. The queue worker builds its devices over Channel Access, so the
    connectors that speak it execute plans — ``epics``, ``virtual_accelerator``
-   and the live stand-in — and every other one browses. A deployment serving
+   and the stand-in — and every other one browses. A deployment serving
    the simulator in process browses because it speaks no Channel Access; a
    connector for another protocol browses because no device layer for it
    exists yet, which is a gap in the plan stack rather than a property of the

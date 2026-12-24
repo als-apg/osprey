@@ -318,6 +318,7 @@ def _select_sp_echo_pairs(repo: Path, count: int) -> list[tuple[str, str, float]
     from osprey.facility.views.bluesky import bluesky_document
     from osprey.facility.views.simulator import simulator_wiring
     from osprey.services.bluesky_bridge.devices._specs_from_file import SETTABLES_KEY
+    from osprey_connectors.simulation.engines import record_addresses
     from osprey_facility import TEXTURE
     from osprey_facility.build import build_facility
 
@@ -327,10 +328,11 @@ def _select_sp_echo_pairs(repo: Path, count: int) -> list[tuple[str, str, float]
         extra_checks=FRAMEWORK_CHECKS,
     )
     coupled = {
-        str(entry["address"])
+        address
         for model in facility.get("models") or []
         if model.get("engine") != TEXTURE
-        for entry in simulator_wiring(FacilityRecords(facility), str(model["name"]))
+        for record in simulator_wiring(FacilityRecords(facility), str(model["name"]))
+        for address in record_addresses(record)
     }
     nominals = {
         str(channel["id"]): float(nominal)
@@ -367,6 +369,7 @@ def _select_stuck_corrector(repo: Path, limits: dict[str, Any]) -> tuple[str, st
     from osprey.facility.views.bluesky import bluesky_document
     from osprey.facility.views.simulator import simulator_wiring
     from osprey.services.bluesky_bridge.devices._specs_from_file import SETTABLES_KEY
+    from osprey_connectors.simulation.engines import wired_channels
     from osprey_connectors.simulation.view import Binding
     from osprey_facility import TEXTURE
     from osprey_facility.build import build_facility
@@ -388,7 +391,8 @@ def _select_stuck_corrector(repo: Path, limits: dict[str, Any]) -> tuple[str, st
         name = str(model["name"])
         bindings = [
             Binding.from_record(name, entry)
-            for entry in simulator_wiring(FacilityRecords(facility), name)
+            for entry in wired_channels(simulator_wiring(FacilityRecords(facility), name))
+            if not entry.get("mixed")
         ]
         wired = {binding.address for binding in bindings}
         for binding in bindings:
@@ -1434,7 +1438,7 @@ def test_p6_model_rpc_refuses_untokened_write_then_takes_the_other(
                 for address, gap in gaps_after.items()
                 if abs(gap - gaps_before[address]) > quiet[address]
             )
-            # A BPM reading error sits between the served model and the client,
+            # A BPM reading error sits between the simulated model and the client,
             # never in the model: it must perturb the one BPM's served reading
             # and leave every other served value where the physics put it.
             assert len(moved) == 1, (

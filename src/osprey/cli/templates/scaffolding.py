@@ -29,7 +29,7 @@ logger = logging.getLogger("osprey.cli.templates")
 # The value is one exact build of @anthropic-ai/claude-code, the same one on
 # every host and in every image; it is never read from an npm dist-tag, which
 # moves under it.
-_DEFAULT_CLAUDE_CLI_VERSION = "2.1.322"
+_DEFAULT_CLAUDE_CLI_VERSION = "2.1.355"
 
 CONFIG_TEMPLATE = "config.yml.j2"
 """The project-file template that renders ``config.yml``."""
@@ -144,10 +144,10 @@ def provider_base_url_entries() -> list[dict[str, str]]:
     attributes the launch paths read (``requires_base_url``,
     ``default_base_url``, ``base_url_env_var``) — so the file cannot drift from
     what is actually required, and a render imports no built-in adapter.
-    Providers with a working default (als-apg, argo, openrouter, …) are
-    excluded: setting their variable redirects them, it does not enable them.
-    A provider that requires a URL but names no variable for it (cborg,
-    asksage, amsc-i2) has nothing to list and is absent too.
+    Providers with a working default (als-apg, amsc-mag, argo, openrouter,
+    ...) are excluded: setting their variable redirects them, it does not
+    enable them. A provider that requires a URL but names no variable for it
+    (cborg, asksage) has nothing to list and is absent too.
 
     Returns:
         List of ``{"provider": <name>, "var": <ENV_VAR>}`` dicts, in the
@@ -197,7 +197,7 @@ _SERVICE_TOKEN_VAR_NOTES: dict[str, str] = {
         "machine (only on a deployment with `bluesky.second_lane`)"
     ),
     "BLUESKY_STANDIN_LAUNCH_TOKEN": (
-        "arms the plan-launch endpoint of the Bluesky lane serving the live stand-in soft "
+        "arms the plan-launch endpoint of the Bluesky lane serving the stand-in soft "
         "IOC (only on a deployment with `bluesky.second_lane`)"
     ),
     "OSPREY_TERMINAL_SECRET": (

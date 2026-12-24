@@ -21,9 +21,10 @@ from osprey_connectors.simulation import composite as composite_module
 from osprey_connectors.simulation import series
 from osprey_connectors.simulation.archive import build
 from osprey_connectors.simulation.composite import Composite
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_connectors.simulation.view import SCHEMAS, SimulatorView, ViewSchemaError
 from tests._archive_composites import archives_closed, held_state_directories
-from tests._simulator_view import view_channel
+from tests._simulator_view import view_channel, view_record
 from tests.connectors._view_records import activate
 
 if TYPE_CHECKING:
@@ -49,7 +50,7 @@ class CountingModel(LUMEModel):
     def __init__(self, wiring: list[Mapping[str, Any]], active: Mapping[str, Any]) -> None:
         self._variables: dict[str, Variable] = {}
         self._defaults: dict[str, float] = {}
-        for entry in wiring:
+        for entry in wired_channels(wiring):
             address = str(entry["address"])
             writable = entry.get("direction") == "write"
             self._variables[address] = ScalarVariable(name=address, read_only=not writable)
@@ -127,13 +128,13 @@ def _view(
                     "settings": {},
                     "deck": None,
                     "wiring": [
-                        {"id": "1", "address": "M:SP", "direction": "write", "default": 2.0}
+                        view_record("1", "M:SP", "write", default=2.0)
                         | {
                             "engine_role": "setpoint",
                             "plane": None,
                             "refresh": "pass",
                         },
-                        {"id": "2", "address": "M:RB", "direction": "read", "default": 4.0}
+                        view_record("2", "M:RB", "read", default=4.0)
                         | {
                             "engine_role": "readback",
                             "plane": None,
@@ -193,10 +194,10 @@ def test_an_opened_view_archives_as_its_path_does(tmp_path: Path, engine: Simple
     del engine
     view = _view(tmp_path)
 
-    opened = build(SimulatorView.open(view), [], anchor_s=T0)
+    opened = build(SimulatorView.open(view), [], applied_at_s=T0)
 
-    assert opened.addresses == build(view, [], anchor_s=T0).addresses
-    assert opened.series("T:NOISY", HOUR[:5]) == build(view, [], anchor_s=T0).series(
+    assert opened.addresses == build(view, [], applied_at_s=T0).addresses
+    assert opened.series("T:NOISY", HOUR[:5]) == build(view, [], applied_at_s=T0).series(
         "T:NOISY", HOUR[:5]
     )
 
@@ -303,7 +304,7 @@ def test_an_archiver_event_moves_the_level_the_motion_rides_on(
         scenarios=[{"name": "burst", "archiver": [{"channel": "T:RB", "events": [spike]}]}],
     )
 
-    archive = build(view, ["burst"], anchor_s=T0 + 3600.0)
+    archive = build(view, ["burst"], applied_at_s=T0 + 3600.0)
     samples = np.asarray(archive.series("T:RB", HOUR))
 
     assert samples[1800] == pytest.approx(55.0)
@@ -321,7 +322,7 @@ def test_a_step_event_on_an_enum_channel_archives_option_indices(
         scenarios=[{"name": "trip", "archiver": [{"channel": "T:MODE", "events": [step]}]}],
     )
 
-    archive = build(view, ["trip"], anchor_s=T0 + 20.0)
+    archive = build(view, ["trip"], applied_at_s=T0 + 20.0)
 
     assert archive.series("T:MODE", HOUR[:12]) == [2] * 10 + [1] * 2
     assert archive.series("T:FLAG", HOUR[:2]) == [1, 1]
@@ -344,7 +345,7 @@ def test_scenarios_writing_one_target_twice_are_archived_without_them(
         ],
     )
 
-    archive = build(view, ["a", "b"], anchor_s=T0)
+    archive = build(view, ["a", "b"], applied_at_s=T0)
 
     assert archive.series("T:RB", [T0]) == [5.0]
 

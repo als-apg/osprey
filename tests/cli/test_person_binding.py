@@ -7,10 +7,7 @@ from typing import Any
 
 import pytest
 
-from osprey.cli.build_profile_person_binding import (
-    person_access_levels,
-    person_binding_errors,
-)
+from osprey.cli.build_profile_person_binding import bind_person_files, person_access_levels
 
 _TIERS = ("narrow", "operator", "physicist", "logbook")
 
@@ -28,17 +25,8 @@ def _terminals(users: list[Any], **extra: Any) -> dict[str, Any]:
 def _errors(
     names: tuple[str, ...],
     web_terminals: dict[str, Any],
-    *,
-    app_renders: tuple[str, ...] = (),
-    rendered_roster: tuple[str, ...] = (),
 ) -> list[str]:
-    return person_binding_errors(
-        _files(*names),
-        web_terminals,
-        tier_stems=_TIERS,
-        app_renders=app_renders,
-        rendered_roster=rendered_roster,
-    )
+    return bind_person_files(_files(*names), web_terminals, tier_stems=_TIERS)[1]
 
 
 _ROLES = {"roles": {"op": {"tier": "operator"}, "expert": {"tier": "physicist"}}}
@@ -67,34 +55,34 @@ def test_no_person_files_is_accepted() -> None:
 def test_a_pinned_role_binds_the_role_tier() -> None:
     wt = _terminals([{"name": "alice", "role": "expert"}], authorization=_ROLES)
     assert _errors(("alice",), wt) == []
-    levels = person_access_levels(_files("alice"), wt, tier_stems=_TIERS, app_renders=())
+    levels = person_access_levels(_files("alice"), wt, tier_stems=_TIERS)
     assert levels == {"alice": "physicist"}
 
 
 def test_a_pinned_role_binds_under_sign_in() -> None:
     wt = _terminals([{"name": "alice", "role": "op"}], auth=_OIDC, authorization=_CLAIMS)
     assert _errors(("alice",), wt) == []
-    levels = person_access_levels(_files("alice"), wt, tier_stems=_TIERS, app_renders=())
+    levels = person_access_levels(_files("alice"), wt, tier_stems=_TIERS)
     assert levels == {"alice": "operator"}
 
 
 def test_a_tier_pin_binds_outside_sign_in() -> None:
     wt = _terminals([{"name": "alice", "tier": "operator"}])
     assert _errors(("alice",), wt) == []
-    levels = person_access_levels(_files("alice"), wt, tier_stems=_TIERS, app_renders=())
+    levels = person_access_levels(_files("alice"), wt, tier_stems=_TIERS)
     assert levels == {"alice": "operator"}
 
 
 def test_default_tier_binds_outside_sign_in() -> None:
     wt = _terminals(["alice", {"name": "bob"}])
     assert _errors(("alice", "bob"), wt) == []
-    levels = person_access_levels(_files("alice", "bob"), wt, tier_stems=_TIERS, app_renders=())
+    levels = person_access_levels(_files("alice", "bob"), wt, tier_stems=_TIERS)
     assert levels == {"alice": "narrow", "bob": "narrow"}
 
 
 def test_access_levels_leave_out_refused_persons() -> None:
     wt = _terminals(["alice"])
-    levels = person_access_levels(_files("alice", "zed"), wt, tier_stems=_TIERS, app_renders=())
+    levels = person_access_levels(_files("alice", "zed"), wt, tier_stems=_TIERS)
     assert levels == {"alice": "narrow"}
 
 
@@ -112,7 +100,7 @@ def test_any_person_file_is_refused_without_web_terminals(enabled: Any) -> None:
 
 
 def test_a_missing_web_terminals_block_refuses_person_files() -> None:
-    errors = person_binding_errors(_files("alice"), None, tier_stems=_TIERS, app_renders=())
+    _, errors = bind_person_files(_files("alice"), None, tier_stems=_TIERS)
     assert errors == [_NO_WEB_TERMINALS]
 
 
@@ -121,12 +109,6 @@ def test_a_name_not_on_the_roster_names_the_nearest_and_the_fix() -> None:
     assert "users/alcie.yml" in message
     assert "not on the roster" in message
     assert "rename it to `users/alice.yml` or delete it" in message
-    assert "osprey users remove" not in message
-
-
-def test_a_name_still_on_the_rendered_roster_names_users_remove() -> None:
-    (message,) = _errors(("carol",), _terminals(["alice"]), rendered_roster=("carol",))
-    assert "osprey users remove carol" in message
 
 
 def test_a_name_with_no_near_roster_name_is_told_to_delete_it() -> None:
@@ -184,16 +166,11 @@ def test_a_name_that_is_not_a_render_name_is_refused(name: str) -> None:
     ]
 
 
-@pytest.mark.parametrize(
-    ("name", "app_renders", "word"),
-    [("operator", (), "tiers/operator.yml"), ("viewer", ("viewer",), "the app render 'viewer'")],
-)
-def test_a_render_name_collision_is_refused(
-    name: str, app_renders: tuple[str, ...], word: str
-) -> None:
-    assert _errors((name,), _terminals([name]), app_renders=app_renders) == [
-        f"users/{name}.yml: '{name}' would render to build/<project>-{name}, which {word} "
-        "already renders to (same render and image name). Rename one of the two."
+def test_a_tier_file_name_collision_is_refused() -> None:
+    assert _errors(("operator",), _terminals(["operator"])) == [
+        "users/operator.yml: 'operator' would render to build/<project>-operator, which "
+        "tiers/operator.yml already renders to (same render and image name). Rename one of "
+        "the two."
     ]
 
 
@@ -245,13 +222,10 @@ def test_every_refused_person_is_reported() -> None:
 
 def test_person_named_like_a_render_group_is_refused() -> None:
     """A person's render and a derived group's would share one directory."""
-    from osprey.cli.build_profile_person_binding import bind_person_files
-
     levels, errors = bind_person_files(
         _files("narrow-knob"),
         _terminals(["narrow-knob"]),
         tier_stems=_TIERS,
-        app_renders=(),
         group_renders={"narrow-knob"},
     )
 
@@ -261,3 +235,22 @@ def test_person_named_like_a_render_group_is_refused() -> None:
         "which the render group 'narrow-knob' already renders to (same render and image "
         "name). Rename one of the two."
     ]
+
+
+def test_a_mapping_shared_item_is_a_shared_login_on_both_paths(tmp_path: Path) -> None:
+    """A shared item spelled as a mapping is refused in the shared-login words twice."""
+    from osprey.cli.build_profile_person import person_context_errors
+    from osprey.cli.profile_conventions import PERSON_TEXT_FILENAME
+
+    wt = _terminals(["alice"], shared=[{"name": "logbook"}])
+    assert _errors(("logbook",), wt) == [
+        "users/logbook.yml: 'logbook' is a shared login in modules.web_terminals.shared, a "
+        "card everyone on the roster opens; a person file is laid over one person's own "
+        "card only. Delete users/logbook.yml."
+    ]
+
+    text = tmp_path / "agent" / "context" / "logbook" / PERSON_TEXT_FILENAME
+    text.parent.mkdir(parents=True)
+    text.write_text("Logbook notes.\n", encoding="utf-8")
+    (message,) = person_context_errors(tmp_path, {}, wt)
+    assert "'logbook', a shared login several people open" in message

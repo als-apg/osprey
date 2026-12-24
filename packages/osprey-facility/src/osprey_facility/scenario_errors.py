@@ -36,7 +36,7 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from osprey_facility import source_tree
+from osprey_facility import source_tree, wiring_addresses
 from osprey_facility.errors import FacilityBuildError
 from osprey_facility.records import FacilityRecords
 from osprey_facility.scenarios import ErrorRoster, _roster_refused, _value_errors, error_roster
@@ -96,15 +96,16 @@ class _Facility:
         for name, model in self.models.items():
             records = [r for r in model.get("wiring") or [] if isinstance(r, dict)]
             for record in records:
-                channel = self.channels.get(str(record.get("address")))
-                for element, device in _wired_elements(record, channel):
-                    self.wired.append((name, element, device, self._place(device, channel)))
+                on = record.get("on")
+                node = {"on": on} if isinstance(on, dict) else None
+                for element, device in _wired_elements(record, node):
+                    self.wired.append((name, element, device, self._place(device, node)))
             # A model that binds no element (an injection chain) has no lattice to
             # place, so the channels it wires lead no place to it.
             if not any("element" in r or r.get("slices") for r in records):
                 continue
             for record in records:
-                for address in (record.get("address"), *(record.get("also") or [])):
+                for address in wiring_addresses(record):
                     channel = self.channels.get(str(address))
                     at = self._place(_on(channel, "device"), channel)
                     if at is not None:

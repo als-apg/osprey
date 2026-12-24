@@ -50,7 +50,7 @@ but ``injection_element`` defaulted:
   base value of the monitor's sum gain, ``buttons``, the base value of its
   button gains (one number for every button, or one per button of the
   monitor's pickup), or both. A level is part of the model: it is there under
-  every scenario, and a fault on the same monitor multiplies it. 1 when
+  every scenario, and an error on the same monitor multiplies it. 1 when
   unstated;
 * ``sum_per_charge``, ``sum_per_stored``, ``sum_floor``, ``position_noise``,
   ``sum_noise``, ``floor_noise``, ``tone_period``, ``tone_amplitude`` -- the
@@ -301,7 +301,7 @@ class ElementAperture:
 
 @dataclass(frozen=True)
 class MonitorLevel:
-    """The known signal level of one monitor: the base its faults multiply.
+    """The known signal level of one monitor: the base its errors multiply.
 
     Attributes:
         sum: The base value of the monitor's sum gain; 1 when unstated.
@@ -379,7 +379,7 @@ class TurnSettings:
         Returns:
             The level the ``levels`` item that names it states, else
             ``None``: a monitor whose sum gain and button gains are its
-            faults alone.
+            errors alone.
         """
         for element, level in self.levels:
             if element == monitor:
@@ -769,7 +769,7 @@ def normalise(
             raise stop(
                 f"{where}.{name} is {value!r}",
                 f"give {name} as a finite number above 0; 1 is a monitor with no known "
-                "level, and a dead button is a fault, not a level",
+                "level, and a dead button is an error, not a level",
             )
         return float(value)
 
@@ -983,7 +983,7 @@ def describe_signal(record: Any) -> Mapping[str, Any]:
         )
     write = field(record, "direction") == "write"
     if signal in SETTING_SIGNALS and not write:
-        raise ValueError(f"{address}: signal {signal} is a setting; wire it with direction write")
+        raise ValueError(f"{address}: signal {signal} is a setting; wire it under `inputs`")
     if signal not in SETTING_SIGNALS and write:
         raise ValueError(f"{address}: signal {signal} is read only; wire it as a read")
     element = field(record, "element")

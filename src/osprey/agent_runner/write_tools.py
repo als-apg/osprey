@@ -182,7 +182,7 @@ def _custom_server_side_effect_tools(project_dir: Path) -> list[str]:
     ``.mcp.json`` from a previous build can still launch the server
     (``enableAllProjectMcpServers: true``), so an unresolvable spec must block
     the whole server rather than contribute nothing. A spec with NONE of
-    extends/command/url (e.g. ``phoebus2: {enabled: true}``) fails closed the
+    extends/command/url (e.g. ``bluesky2: {enabled: true}``) fails closed the
     same way.
 
     Returns an empty list when ``config.yml`` is absent or unreadable.
@@ -217,7 +217,7 @@ def _custom_server_side_effect_tools(project_dir: Path) -> list[str]:
                 out.extend(server_side_effect_tools(clone))
             continue
         if not spec.get("command") and not spec.get("url"):
-            # NONE of extends/command/url (e.g. 'phoebus2: {enabled: true}'):
+            # NONE of extends/command/url (e.g. 'bluesky2: {enabled: true}'):
             # resolve_servers skips such a spec, so it never renders
             # into .mcp.json — but a stale .mcp.json from a previous build can
             # still launch a server by this name. Fail closed exactly like the

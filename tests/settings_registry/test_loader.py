@@ -187,7 +187,6 @@ def test_page_fields_are_typed(tmp_path: Path) -> None:
     document["keys"]["approval.tools.<tool>"]["group"] = "Logbook"
     document["keys"]["hooks.timeout"]["secret"] = True
     document["page_sections"][0].update(
-        provisional=True,
         copy={
             "asks": "Asks me first",
             "intro": ["The write switch decides first.", "Approval is per action."],
@@ -200,14 +199,12 @@ def test_page_fields_are_typed(tmp_path: Path) -> None:
     assert reg.keys["control_system.writes"].secret is False
     assert reg.keys["control_system.writes"].group is None
     permissions, assistant = reg.sections
-    assert permissions.provisional is True
     assert permissions.copy["asks"] == "Asks me first"
     assert permissions.copy["intro"] == (
         "The write switch decides first.",
         "Approval is per action.",
     )
     assert permissions.copy["empty"]["exclusive"] == "every write refused"
-    assert assistant.provisional is False
     assert dict(assistant.copy) == {}
     with pytest.raises(TypeError):
         permissions.copy["asks"] = "x"  # type: ignore[index]
@@ -430,6 +427,11 @@ REFUSALS = [
         id="orphan-key",
     ),
     pytest.param(
+        _delete(["setting_families"]),
+        ["key 'hooks.debug': belongs to no family"],
+        id="missing-families",
+    ),
+    pytest.param(
         _set(["setting_families", "identity", "keys"], ["project_name", "build_dir"]),
         ["family 'identity'", "glob 'build_dir' matches no key"],
         id="unmatched-glob",
@@ -503,6 +505,14 @@ REFUSALS = [
         id="unlisted-without-reason",
     ),
     pytest.param(
+        _set(
+            ["setting_families", "guards", "protects_unlisted"],
+            [{"path": "artifacts.*", "reason": " "}],
+        ),
+        ["family 'guards' protects_unlisted", "needs a path and a reason"],
+        id="unlisted-with-blank-reason",
+    ),
+    pytest.param(
         _set(["keys", "hooks.timeout", "runtime_write"], True),
         ["key 'hooks.timeout'", "runtime_write key must be claimed by an exact glob"],
         id="runtime-write-via-subtree-glob",
@@ -543,11 +553,6 @@ REFUSALS = [
         id="group-without-label",
     ),
     pytest.param(
-        _set(["page_sections"], [{"id": "permissions", "label": "P", "provisional": "yes"}]),
-        ["page section 'permissions'", "provisional must be true or false"],
-        id="provisional-not-a-bool",
-    ),
-    pytest.param(
         _set(["page_sections"], [{"id": "permissions", "label": "P", "copy": "Asks"}]),
         ["page section 'permissions'", "copy must be a map"],
         id="copy-not-a-map",
@@ -585,11 +590,6 @@ def test_every_problem_is_reported_at_once(tmp_path: Path) -> None:
     assert "unknown field 'colour'" in message
 
 
-def test_missing_families_leave_every_key_orphaned(tmp_path: Path) -> None:
-    message = _broken(tmp_path, _delete(["setting_families"]))
-    assert "key 'hooks.debug': belongs to no family" in message
-
-
 def test_not_a_manifest(tmp_path: Path) -> None:
     path = tmp_path / "manifest.yml"
     path.write_text("- a\n- b\n", encoding="utf-8")
@@ -607,15 +607,6 @@ def test_error_is_a_value_error() -> None:
 
 
 # --- the packaged live facts -------------------------------------------------
-
-
-@pytest.fixture(scope="module")
-def packaged():
-    settings_registry.registry.cache_clear()
-    try:
-        yield settings_registry.registry()
-    finally:
-        settings_registry.registry.cache_clear()
 
 
 def _section_copy(reg, section_id: str):

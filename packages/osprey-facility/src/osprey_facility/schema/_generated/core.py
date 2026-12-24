@@ -834,7 +834,7 @@ class EngineRoleEnum(str, Enum):
 
 class ScenarioClockEnum(str, Enum):
     """
-    The clock a simulator instance serves its reads at.
+    The clock a simulator target serves its reads at.
     """
     wall = "wall"
     """
@@ -1857,10 +1857,10 @@ class Channel(ConfiguredBaseModel):
     pair: Optional[str] = Field(default=None, description="""The readback address of a setpoint. Absent, the build pairs the setpoint with the one readback on the same device, place or nothing whose signal names the same quantity, else with itself.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Channel']} })
     tolerance: Optional[Tolerance] = Field(default=None, description="""On a float setpoint: how close its readback (its pair, else itself) must come.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Channel']} })
     idle: Optional[Any] = Field(default=None, description="""On a readback a command pairs with, its status: what it reads while no act runs, typed by the channel: a label on a bool or enum channel, an integer on an int, a number on a float, text on a string; a waveform channel is never a status.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Channel']} })
-    on: Optional[OnTarget] = Field(default=None, description="""Absent means the channel belongs to nothing.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Channel']} })
+    on: Optional[OnTarget] = Field(default=None, description="""Absent means the channel belongs to nothing.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Channel', 'Wiring']} })
     endpoint_of: Optional[list[str]] = Field(default=None, description="""The devices sharing this channel as an endpoint.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Channel']} })
     signal: Optional[str] = Field(default=None, description="""A vocabulary signal role.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Channel']} })
-    unit: Optional[str] = Field(default=None, description="""Free text.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Channel', 'Wiring', 'RelationEnd']} })
+    unit: Optional[str] = Field(default=None, description="""Free text.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Channel', 'WiringInput', 'WiringRead', 'RelationEnd']} })
     description: Optional[str] = Field(default=None, description="""What this channel is. When a source states none and the channel names a `signal`, the build composes one from its owner, its signal and its unit, and records it in `provenance.defaults`.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Identity',
                        'FacilityClass',
                        'FacilitySignal',
@@ -1897,7 +1897,7 @@ class Channel(ConfiguredBaseModel):
 
 class Behaviour(ConfiguredBaseModel):
     """
-    How an unwired channel behaves when simulated.
+    What the facility states about how one channel is simulated apart from any model: motion (noise, drift), clamp, responses to other channels, and, on a channel no model wires, its start value.
     """
     linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'from_schema': 'https://narad.example.org/schema/osprey.facility.core'})
 
@@ -1922,7 +1922,7 @@ class Behaviour(ConfiguredBaseModel):
 
 class AlarmLimits(ConfiguredBaseModel):
     """
-    The warning and alarm limits of a channel. A reading at or beyond a `warning` side is in MINOR alarm (LOW or HIGH), one at or beyond an `alarm` side in MAJOR alarm (LOLO or HIHI); any other reading is in no alarm. A seed states at least one of the two.
+    The warning and alarm limits of a channel. A reading at or beyond a `warning` side is in MINOR alarm (LOW or HIGH), one at or beyond an `alarm` side in MAJOR alarm (LOLO or HIHI); any other reading is in no alarm. A behaviour states at least one of the two.
     """
     linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'from_schema': 'https://narad.example.org/schema/osprey.facility.core'})
 
@@ -1943,16 +1943,16 @@ class Topoff(ConfiguredBaseModel):
 
 class TopoffLifetime(ConfiguredBaseModel):
     """
-    A channel that reads the `lifetime_h` of another channel's `topoff` seed.
+    A channel that reads the `lifetime_h` of another channel's `topoff` behaviour.
     """
     linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'from_schema': 'https://narad.example.org/schema/osprey.facility.core'})
 
-    of: str = Field(default=..., description="""The address of the channel whose `topoff` seed's lifetime this channel reads.""", json_schema_extra = { "linkml_meta": {'domain_of': ['TopoffLifetime']} })
+    of: str = Field(default=..., description="""The address of the channel whose `topoff` behaviour's lifetime this channel reads.""", json_schema_extra = { "linkml_meta": {'domain_of': ['TopoffLifetime']} })
 
 
 class Pulse(ConfiguredBaseModel):
     """
-    The channels a waveform channel's trace follows; the trace's shape is fixed in code, not in the seed.
+    The channels a waveform channel's trace follows; the trace's shape is fixed in code, not in the behaviour.
     """
     linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'from_schema': 'https://narad.example.org/schema/osprey.facility.core'})
 
@@ -1962,7 +1962,7 @@ class Pulse(ConfiguredBaseModel):
 
 class Stream(ConfiguredBaseModel):
     """
-    The posts of a waveform channel that is posted at a rate. Each post is a monitor event of the channel at its held value, and a channel whose seed states `counts` counts them.
+    The posts of a waveform channel that is posted at a rate. Each post is a monitor event of the channel at its held value, and a channel whose behaviour states `counts` counts them.
     """
     linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'from_schema': 'https://narad.example.org/schema/osprey.facility.core'})
 
@@ -2009,8 +2009,8 @@ class FrameCondition(ConfiguredBaseModel):
                        'GateInput',
                        'LinearTerm',
                        'ModelInput',
-                       'Wiring',
-                       'SumInput',
+                       'WiringInput',
+                       'WiringRead',
                        'LimitRecord']} })
     label: str = Field(default=..., json_schema_extra = { "linkml_meta": {'domain_of': ['Device', 'Channel', 'FrameCondition', 'Group']} })
 
@@ -2070,11 +2070,11 @@ class FrameFlip(ConfiguredBaseModel):
 
 class Gate(ConfiguredBaseModel):
     """
-    Applies `gated` to a channel while any listed input reads its blocking label; otherwise the channel behaves as its other seed keys say.
+    Applies `gated` to a channel while any listed input reads its blocking label; otherwise the channel behaves as its other behaviour keys say.
     """
     linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'from_schema': 'https://narad.example.org/schema/osprey.facility.core'})
 
-    inputs: dict[str, Union[str, GateInput]] = Field(default=..., description="""`{<address>: <blocking_label>}`.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Gate', 'Model'], 'list_elements_ordered': True} })
+    inputs: dict[str, Union[str, GateInput]] = Field(default=..., description="""`{<address>: <blocking_label>}`.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Gate', 'Model', 'Wiring'], 'list_elements_ordered': True} })
     gated: Any = Field(default=..., description="""The value while gated, typed by the gated channel: a factor > 0 on a float channel, a label on a bool or enum channel, an integer on an int channel.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Gate']} })
 
 
@@ -2105,8 +2105,8 @@ class GateInput(ConfiguredBaseModel):
                        'GateInput',
                        'LinearTerm',
                        'ModelInput',
-                       'Wiring',
-                       'SumInput',
+                       'WiringInput',
+                       'WiringRead',
                        'LimitRecord']} })
     blocking_label: str = Field(default=..., json_schema_extra = { "linkml_meta": {'domain_of': ['GateInput']} })
 
@@ -2145,8 +2145,8 @@ class LinearTerm(ConfiguredBaseModel):
                        'GateInput',
                        'LinearTerm',
                        'ModelInput',
-                       'Wiring',
-                       'SumInput',
+                       'WiringInput',
+                       'WiringRead',
                        'LimitRecord']} })
     coefficient: float = Field(default=..., json_schema_extra = { "linkml_meta": {'domain_of': ['LinearTerm']} })
 
@@ -2204,7 +2204,7 @@ class Model(ConfiguredBaseModel):
     periodic: Optional[bool] = Field(default=None, description="""Whether the model's path closes on itself (true) or is passed once (false); computed from the deck, and a model without a deck may state it.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Model']} })
     settings: Optional[Any] = Field(default=None, description="""`{<engine>: {...}}`, the one key equal to `engine`.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Model']} })
     wiring: Optional[list[Wiring]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Model'], 'list_elements_ordered': True} })
-    inputs: Optional[list[ModelInput]] = Field(default=None, description="""Records of other models this model reads as inputs, in declared order; never wiring.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Gate', 'Model'], 'list_elements_ordered': True} })
+    inputs: Optional[list[ModelInput]] = Field(default=None, description="""Records of other models this model reads as inputs, in declared order; never wiring.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Gate', 'Model', 'Wiring'], 'list_elements_ordered': True} })
     measurement: Optional[Measurement] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Model']} })
     provenance: Optional[Provenance] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Place',
                        'Device',
@@ -2238,42 +2238,34 @@ class ModelInput(ConfiguredBaseModel):
                        'GateInput',
                        'LinearTerm',
                        'ModelInput',
-                       'Wiring',
-                       'SumInput',
+                       'WiringInput',
+                       'WiringRead',
                        'LimitRecord']} })
     engine: Optional[Any] = Field(default=None, description="""The consuming engine's own words for the input.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Model', 'ModelInput', 'Wiring']} })
 
 
 class Wiring(ConfiguredBaseModel):
     """
-    One model variable: a channel's address driven by or read from `element` or `slices`, never both.
+    One model quantity of a node: what `element` or `slices` (never both) take from the written channels under `inputs` and give to the channels under `reads`. A record states at least one of `inputs` and `reads`; a model wires one quantity of one node once.
     """
     linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'from_schema': 'https://narad.example.org/schema/osprey.facility.core'})
 
-    id: str = Field(default=..., description="""`<model>/<address>`, split at the first `/`.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Place',
+    id: str = Field(default=..., description="""Computed: `<model>/<node>/<quantity>`, the node's id and the quantity as `<element>.<attribute>[<index>]`, `.<axis>` or the engine's other words. Fixes and refusals name a record by it.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Place',
                        'Device',
                        'Channel',
                        'Group',
                        'Wiring',
                        'Relation',
                        'Document']} })
-    address: str = Field(default=..., json_schema_extra = { "linkml_meta": {'domain_of': ['FrameCondition',
-                       'GateInput',
-                       'LinearTerm',
-                       'ModelInput',
-                       'Wiring',
-                       'SumInput',
-                       'LimitRecord']} })
-    also: Optional[list[str]] = Field(default=None, description="""Further channel addresses of the same variable. Each serves what `address` serves, and a write to a settable one writes the variable.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Wiring'], 'list_elements_ordered': True} })
+    on: Optional[OnTarget] = Field(default=None, description="""The device or place whose quantity this is. Absent in a source means the node every channel of the record is on.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Channel', 'Wiring']} })
     element: Optional[str] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Wiring', 'Slice']} })
     slices: Optional[list[Slice]] = Field(default=None, description="""The first slice is the element read from.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Wiring'], 'list_elements_ordered': True} })
-    sum: Optional[list[SumInput]] = Field(default=None, description="""A sum input: the record's elements take its own written value plus each listed address's written value times its weight. The record serves what is written to it; the readback paired with it reads the sum. Each address is a written record of the same model, other than this one, that states no sum of its own.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Wiring'], 'list_elements_ordered': True} })
-    engine: Optional[Any] = Field(default=None, description="""The engine's own words for the variable.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Model', 'ModelInput', 'Wiring']} })
-    calibration: Optional[Calibration] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Wiring']} })
-    direction: Optional[str] = Field(default=None, description="""Computed from the channel's role.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Wiring']} })
-    unit: Optional[str] = Field(default=None, description="""Computed from the channel.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Channel', 'Wiring', 'RelationEnd']} })
-    default: Optional[Any] = Field(default=None, description="""Computed; the operating point from the deck.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Wiring']} })
-    value_range: Optional[list[float]] = Field(default=None, description="""Computed from the channel's limits record.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Wiring'], 'list_elements_ordered': True} })
+    engine: Optional[Any] = Field(default=None, description="""The engine's own words for the quantity.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Model', 'ModelInput', 'Wiring']} })
+    inputs: Optional[list[WiringInput]] = Field(default=None, description="""The written channels the quantity is set from: its value is the sum of each input's written value times its weight. Every input is a served, written channel of the model, in one unit. An input may feed several records of one model.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Gate', 'Model', 'Wiring'], 'list_elements_ordered': True} })
+    reads: Optional[list[WiringRead]] = Field(default=None, description="""The channels the quantity is read back on.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Wiring'], 'list_elements_ordered': True} })
+    calibration: Optional[Calibration] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Wiring', 'WiringRead']} })
+    direction: Optional[str] = Field(default=None, description="""Computed: `write` for a record with inputs, else `read`.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Wiring']} })
+    value_range: Optional[list[float]] = Field(default=None, description="""Computed from the limits record of the one input of weight 1; absent on a record with several inputs or a weighted one, where each input carries its own.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Wiring', 'WiringInput'], 'list_elements_ordered': True} })
     engine_role: Optional[EngineRoleEnum] = Field(default=None, description="""Computed; what the model's engine says the record is.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Wiring']} })
     plane: Optional[PlaneEnum] = Field(default=None, description="""Computed; the plane the engine says the record steers or reads, null for none.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Wiring']} })
     refresh: Optional[RefreshEnum] = Field(default=None, description="""Computed; when the engine recomputes the record's value.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Wiring']} })
@@ -2287,30 +2279,53 @@ class Wiring(ConfiguredBaseModel):
                        'Relation']} })
 
 
+class WiringInput(ConfiguredBaseModel):
+    """
+    One written channel of a wiring record and its weight.
+    """
+    linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'from_schema': 'https://narad.example.org/schema/osprey.facility.core'})
+
+    address: str = Field(default=..., description="""A channel of the facility, in the unit of the record's other inputs.""", json_schema_extra = { "linkml_meta": {'domain_of': ['FrameCondition',
+                       'GateInput',
+                       'LinearTerm',
+                       'ModelInput',
+                       'WiringInput',
+                       'WiringRead',
+                       'LimitRecord']} })
+    weight: Optional[Any] = Field(default=None, description="""A finite number other than 0, or the address of a written channel whose value is the weight; absent means 1.""", json_schema_extra = { "linkml_meta": {'domain_of': ['WiringInput', 'Slice']} })
+    also: Optional[list[str]] = Field(default=None, description="""Further addresses of this channel. Each serves what `address` serves, and a write to a settable one writes the input.""", json_schema_extra = { "linkml_meta": {'domain_of': ['WiringInput', 'WiringRead'], 'list_elements_ordered': True} })
+    value_range: Optional[list[float]] = Field(default=None, description="""Computed from the channel's limits record, on a record with several inputs or a weighted one: the range a write to this channel is held to.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Wiring', 'WiringInput'], 'list_elements_ordered': True} })
+    unit: Optional[str] = Field(default=None, description="""Computed from the channel.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Channel', 'WiringInput', 'WiringRead', 'RelationEnd']} })
+    default: Optional[Any] = Field(default=None, description="""Computed; the value the channel starts at.""", json_schema_extra = { "linkml_meta": {'domain_of': ['WiringInput', 'WiringRead']} })
+
+
+class WiringRead(ConfiguredBaseModel):
+    """
+    One channel a wiring record is read back on.
+    """
+    linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'from_schema': 'https://narad.example.org/schema/osprey.facility.core'})
+
+    address: str = Field(default=..., json_schema_extra = { "linkml_meta": {'domain_of': ['FrameCondition',
+                       'GateInput',
+                       'LinearTerm',
+                       'ModelInput',
+                       'WiringInput',
+                       'WiringRead',
+                       'LimitRecord']} })
+    calibration: Optional[Calibration] = Field(default=None, description="""This channel's own conversion; absent means the record's `calibration`.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Wiring', 'WiringRead']} })
+    also: Optional[list[str]] = Field(default=None, description="""Further addresses of this channel. Each serves what `address` serves.""", json_schema_extra = { "linkml_meta": {'domain_of': ['WiringInput', 'WiringRead'], 'list_elements_ordered': True} })
+    unit: Optional[str] = Field(default=None, description="""Computed from the channel.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Channel', 'WiringInput', 'WiringRead', 'RelationEnd']} })
+    default: Optional[Any] = Field(default=None, description="""Computed; the value the channel starts at.""", json_schema_extra = { "linkml_meta": {'domain_of': ['WiringInput', 'WiringRead']} })
+
+
 class Slice(ConfiguredBaseModel):
     linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'from_schema': 'https://narad.example.org/schema/osprey.facility.core'})
 
     element: str = Field(default=..., json_schema_extra = { "linkml_meta": {'domain_of': ['Wiring', 'Slice']} })
-    weight: Optional[float] = Field(default=None, description="""Absent means 1.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Slice', 'SumInput']} })
+    weight: Optional[float] = Field(default=None, description="""Absent means 1.""", json_schema_extra = { "linkml_meta": {'domain_of': ['WiringInput', 'Slice']} })
     factor: Optional[float] = Field(default=None, description="""What this element gives of its design at the same setpoint, a number above 0; absent means 1. It is no part of the start value.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Slice']} })
-    device: Optional[str] = Field(default=None, description="""Absent means the channel's device.""", json_schema_extra = { "linkml_meta": {'domain_of': ['OnTarget', 'Slice', 'RelationEnd']} })
+    device: Optional[str] = Field(default=None, description="""Absent means the record's node, when that is a device.""", json_schema_extra = { "linkml_meta": {'domain_of': ['OnTarget', 'Slice', 'RelationEnd']} })
     curve: Optional[Curve] = Field(default=None, description="""This slice's own hardware-to-physics conversion; absent means the record's `calibration.curve`. The first slice states none.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Slice', 'Calibration']} })
-
-
-class SumInput(ConfiguredBaseModel):
-    """
-    One further input of a sum input and its weight.
-    """
-    linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'from_schema': 'https://narad.example.org/schema/osprey.facility.core'})
-
-    address: str = Field(default=..., description="""A written record of the same model, in the record's unit.""", json_schema_extra = { "linkml_meta": {'domain_of': ['FrameCondition',
-                       'GateInput',
-                       'LinearTerm',
-                       'ModelInput',
-                       'Wiring',
-                       'SumInput',
-                       'LimitRecord']} })
-    weight: Optional[Any] = Field(default=None, description="""A finite number, or the address of a written record of the same model whose value is the weight; absent means 1.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Slice', 'SumInput']} })
 
 
 class Calibration(ConfiguredBaseModel):
@@ -2382,8 +2397,8 @@ class LimitRecord(ConfiguredBaseModel):
                        'GateInput',
                        'LinearTerm',
                        'ModelInput',
-                       'Wiring',
-                       'SumInput',
+                       'WiringInput',
+                       'WiringRead',
                        'LimitRecord']} })
     min_value: Optional[float] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['LimitRecord']} })
     max_value: Optional[float] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['LimitRecord']} })
@@ -2422,9 +2437,9 @@ class Scenario(ConfiguredBaseModel):
     requests: Optional[list[Any]] = Field(default=None, description="""`[{kind, title, text, sender, when, facts?, origin?, thread?, outcome?}]`, requests and notices people filed before the scenario starts. `kind` is one of `publish`, `access`, `machine_data`, `environment`, `problem`, `agent`, `notice`; `sender` is a login; `facts` maps a name to a scalar; `origin` names where the request was filed from. A `thread` item is `{author, when, text}`; `outcome` is `{state, by, when?, reason?}` with `state` one of `accepted`, `live`, `declined` (which states a `reason`) or `withdrawn`, and a `notice` only ever `withdrawn`. Every `when` is `{days_ago, time}`, as in `logbook`, and none lies before the request's own.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Scenario'], 'list_elements_ordered': True} })
     drivers: Optional[Any] = Field(default=None, description="""`{<driver>: {kind, amplitude, period_s}}`, slow signals shared by the channels `couple` names, so those channels move together.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Scenario']} })
     couple: Optional[Any] = Field(default=None, description="""`{<address>: [{driver, gain, gain_wander?}]}`: the channel adds `gain` times each named driver to its value; `gain_wander` `{amplitude, period_s}` lets that gain wax and wane.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Scenario']} })
-    noise: Optional[Any] = Field(default=None, description="""`{<address>: {absolute: <sigma>} | {relative: <fraction>}}`, the channel's noise while the scenario is active, in place of its seed's.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Behaviour', 'Frame', 'Scenario']} })
+    noise: Optional[Any] = Field(default=None, description="""`{<address>: {absolute: <sigma>} | {relative: <fraction>}}`, the channel's noise while the scenario is active, in place of its behaviour's.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Behaviour', 'Frame', 'Scenario']} })
     still: Optional[Any] = Field(default=None, description="""`all`, or a list of addresses and selections: while the scenario is active, those readings serve without drift, couplings or noise. A selection is `{place, group, signal, engine_role, plane}`, names a place or a group, and never a model.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Scenario']} })
-    clock: Optional[ScenarioClockEnum] = Field(default=None, description="""The clock a simulator instance reads its motion and stamps its posts at while the scenario is active; absent means `wall`. A set holding one scenario that states `passes` serves the counted ticks, and every change of the active set counts from zero again.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Scenario']} })
+    clock: Optional[ScenarioClockEnum] = Field(default=None, description="""The clock a simulator target reads its motion and stamps its posts at while the scenario is active; absent means `wall`. A set holding one scenario that states `passes` serves the counted ticks, and every change of the active set counts from zero again.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Scenario']} })
     writes_per_step: Optional[int] = Field(default=None, description="""Stated beside `clock: passes`: the step advances once per this many client puts that reached the machine, accepted or refused by it, and no longer once per periodic pass. No pass and no read moves the step then, so every reading between two puts is of one step and two runs of one client program read the same values at the same call. Absent, the step advances once per periodic pass. A set holding one scenario that states it counts writes, by the smallest number stated.""", ge=1, json_schema_extra = { "linkml_meta": {'domain_of': ['Scenario']} })
 
 
@@ -2469,7 +2484,7 @@ class RelationEnd(ConfiguredBaseModel):
     place: Optional[str] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Device', 'OnTarget', 'RelationEnd']} })
     group: Optional[str] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['RelationEnd']} })
     port: Optional[str] = Field(default=None, description="""Connector, channel, outlet or terminal, in the source's words.""", json_schema_extra = { "linkml_meta": {'domain_of': ['RelationEnd']} })
-    unit: Optional[int] = Field(default=None, description="""Rack unit; on a place end only.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Channel', 'Wiring', 'RelationEnd']} })
+    unit: Optional[int] = Field(default=None, description="""Rack unit; on a place end only.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Channel', 'WiringInput', 'WiringRead', 'RelationEnd']} })
 
 
 class Citation(ConfiguredBaseModel):
@@ -2634,8 +2649,9 @@ Group.model_rebuild()
 Model.model_rebuild()
 ModelInput.model_rebuild()
 Wiring.model_rebuild()
+WiringInput.model_rebuild()
+WiringRead.model_rebuild()
 Slice.model_rebuild()
-SumInput.model_rebuild()
 Calibration.model_rebuild()
 Curve.model_rebuild()
 LinearCurve.model_rebuild()

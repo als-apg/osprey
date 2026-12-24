@@ -10,7 +10,8 @@ event: SessionStart
 ## Flow
 
 ```
-SessionStart ──► read OSPREY_TERMINAL_PERSON / OSPREY_TERMINAL_USER (the container's)
+SessionStart ──► read OSPREY_TERMINAL_PERSON / _DESCRIPTION / _USER (the container's),
+                 OSPREY_SIGNED_IN (stamped on a shared login per session)
                  and OSPREY_WEB_UX (set by the web terminal per surface)
                      │
                      ▼
@@ -33,13 +34,20 @@ SessionStart ──► read OSPREY_TERMINAL_PERSON / OSPREY_TERMINAL_USER (the c
 
 Injects four independent pieces of session context as ``additionalContext``:
 
-1. **User** — ``User: Ada Lovelace (alovelace).``: the person this
-   terminal runs for. The deployment sets ``OSPREY_TERMINAL_PERSON`` (the
-   roster ``display_name``, else the login name) on a person's terminal only,
-   so a shared card or app, a dispatch worker and a plain CLI session get no
-   line. The login comes from ``OSPREY_TERMINAL_USER`` and is shown only when
-   it differs. Never an email or an identity-provider subject. Emitted even
-   when the panel inventory is unavailable.
+1. **User** — ``User: Ada Lovelace (alovelace), accelerator physicist.``: the
+   person this session runs for. On a person's own terminal the deployment
+   sets ``OSPREY_TERMINAL_PERSON`` (the roster ``display_name``, else the login
+   name) and, when the roster sets one, ``OSPREY_TERMINAL_DESCRIPTION`` (the
+   roster ``description``). The login comes from ``OSPREY_TERMINAL_USER`` and
+   is shown only when it differs. On a shared login the web terminal stamps
+   ``OSPREY_SIGNED_IN`` at spawn instead
+   (``osprey.interfaces.web_terminal.signed_in``): the roster person whose
+   sign-in started the session, named the same way and followed by
+   ``, who started this session on the shared login Operations (ops).``, or
+   ``User: not known from the roster; this session runs on the shared login
+   Operations (ops).`` A dispatch worker, an app and a plain CLI session get no
+   line. Never an email or an identity-provider subject. Emitted even when the
+   panel inventory is unavailable.
 2. **Web surface** — ``OSPREY_WEB_UX`` (``chat`` | ``terminal``) marks which web
    UI surface launched this session (see the web terminal's session launchers).
    The chat line instructs the agent to ``open_panel("artifacts")`` once, when it
@@ -391,23 +399,80 @@ def _build_ux_context(ux):
     return None
 
 
+#: The longest roster value said to the agent; a longer one is cut there.
+_MAX_FACT_CHARS = 200
+
+
+def _fact(value):
+    """A roster value on one line and bounded, or None when it is empty."""
+    if not isinstance(value, str):
+        return None
+    return " ".join(value.split())[:_MAX_FACT_CHARS] or None
+
+
+def _who(person, login, description):
+    """``Ada Lovelace (alovelace), accelerator physicist``, or None without a person."""
+    person = _fact(person) or _fact(login)
+    if person is None:
+        return None
+    login = _fact(login)
+    text = f"{person} ({login})" if login and login != person else person
+    description = _fact(description)
+    return f"{text}, {description}" if description else text
+
+
+def _build_shared_user_line(raw):
+    """Name who started a session on a shared login, from ``OSPREY_SIGNED_IN``.
+
+    The web terminal stamps the value at spawn on a shared login only: the
+    login, and the roster person whose sign-in started the session or null.
+    None when the value is absent or unusable.
+    """
+    try:
+        value = json.loads(raw) if raw else None
+    except ValueError:
+        return None
+    if not isinstance(value, dict) or not isinstance(value.get("login"), dict):
+        return None
+    login = value["login"]
+    shared = _who(login.get("display_name"), login.get("name"), None)
+    if shared is None:
+        return None
+    person = value.get("person")
+    who = (
+        _who(person.get("display_name"), person.get("name"), person.get("description"))
+        if isinstance(person, dict)
+        else None
+    )
+    if who is None:
+        return f"User: not known from the roster; this session runs on the shared login {shared}."
+    return f"User: {who}, who started this session on the shared login {shared}."
+
+
 def _build_user_line(environ):
     """Name the person this session runs for, or None when it runs for no one.
 
-    ``OSPREY_TERMINAL_PERSON`` is set by the deployment on a person's terminal
-    only: the roster ``display_name``, else the login name. A shared card or
-    app, a dispatch worker and a plain CLI session carry none, and get no line.
-    The login comes from ``OSPREY_TERMINAL_USER`` and is shown only when it
-    differs from the person. Whitespace runs fold to one space so a value can
-    never break the line.
+    On a shared login, ``OSPREY_SIGNED_IN`` names who started the session
+    (:func:`_build_shared_user_line`). Otherwise ``OSPREY_TERMINAL_PERSON`` is
+    set by the deployment on a person's terminal only: the roster
+    ``display_name``, else the login name, with the roster ``description`` in
+    ``OSPREY_TERMINAL_DESCRIPTION``. An app, a dispatch worker and a plain CLI
+    session carry neither, and get no line. The login comes from
+    ``OSPREY_TERMINAL_USER`` and is shown only when it differs from the
+    person. Whitespace runs fold to one space so a value can never break the
+    line.
     """
-    person = " ".join(str(environ.get("OSPREY_TERMINAL_PERSON") or "").split())
-    if not person:
+    shared = _build_shared_user_line(environ.get("OSPREY_SIGNED_IN"))
+    if shared is not None:
+        return shared
+    if not _fact(environ.get("OSPREY_TERMINAL_PERSON")):
         return None
-    login = " ".join(str(environ.get("OSPREY_TERMINAL_USER") or "").split())
-    if login and login != person:
-        return f"User: {person} ({login})."
-    return f"User: {person}."
+    who = _who(
+        environ.get("OSPREY_TERMINAL_PERSON"),
+        environ.get("OSPREY_TERMINAL_USER"),
+        environ.get("OSPREY_TERMINAL_DESCRIPTION"),
+    )
+    return f"User: {who}."
 
 
 def _build_inventory(data):

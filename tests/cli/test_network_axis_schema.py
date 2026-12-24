@@ -13,6 +13,10 @@ and the dotted ``config:`` overrides reach the same key in the rendered
 bypassable. Validation runs on the profile as authored, BEFORE injection, so
 these checks see what a person wrote rather than what the build is about to
 write.
+
+What the env and network axes share (an undeclared axis validates clean, a
+boolean key is reported once, failures accumulate) is tested once for both in
+``test_env_axis_schema.py``.
 """
 
 from __future__ import annotations
@@ -183,28 +187,9 @@ def test_dispatch_without_a_network_key_parses_as_bridge(tmp_path: Path) -> None
 
 
 def test_dispatch_network_invalid_value_survives_parsing_to_be_reported(tmp_path: Path) -> None:
-    """A typo reaches the validator rather than being dropped by the parser."""
+    """A typo reaches the validator rather than being dropped by the parser, and
+    the message names the key and the allowed set."""
     profile = _profile(dispatch={"triggers": _triggers(tmp_path), "network": "hostnet"})
-    assert _network_errors(profile, tmp_path) == [
-        "dispatch.network must be one of bridge, host (got 'hostnet')"
-    ]
-
-
-def test_dispatch_network_accepts_host(tmp_path: Path) -> None:
-    """The pair moves via its own knob."""
-    profile = BuildProfile(
-        name="netaxis",
-        dispatch=DispatchConfig(triggers=_triggers(tmp_path), network="host"),
-    )
-    profile.validate(tmp_path)
-
-
-def test_dispatch_network_rejects_an_invalid_value(tmp_path: Path) -> None:
-    """An invented mode on the pair knob names the key and the allowed set."""
-    profile = BuildProfile(
-        name="netaxis",
-        dispatch=DispatchConfig(triggers=_triggers(tmp_path), network="hostnet"),  # type: ignore[arg-type]
-    )
     assert _network_errors(profile, tmp_path) == [
         "dispatch.network must be one of bridge, host (got 'hostnet')"
     ]
@@ -212,7 +197,11 @@ def test_dispatch_network_rejects_an_invalid_value(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("half", ["event_dispatcher", "dispatch_worker"])
 def test_per_half_network_in_services_block_is_rejected(tmp_path: Path, half: str) -> None:
-    """Either half authoring its own `network:` fails, naming the pair's knob."""
+    """Either half authoring its own `network:` fails, naming the pair's knob.
+
+    The pair is dispatch-managed whether or not this profile declares it: there
+    is no `dispatch:` block here.
+    """
     profile = _profile(
         services={half: {"template": f"osprey.{half}", "config": {"network": "host"}}}
     )
@@ -246,16 +235,6 @@ def test_per_half_network_is_rejected_even_when_it_agrees(tmp_path: Path) -> Non
     )
     (message,) = _network_errors(profile, tmp_path)
     assert message.startswith("services.event_dispatcher.network is not a per-service knob")
-
-
-def test_per_half_network_is_rejected_with_no_dispatch_block(tmp_path: Path) -> None:
-    """The pair is dispatch-managed whether or not this profile declares it."""
-    profile = _profile(
-        services={
-            "dispatch_worker": {"template": "osprey.dispatch_worker", "config": {"network": "host"}}
-        }
-    )
-    assert len(_network_errors(profile, tmp_path)) == 1
 
 
 def test_per_half_invalid_value_reports_the_pair_rule_only(tmp_path: Path) -> None:
@@ -305,60 +284,3 @@ def test_both_halves_are_reported_separately(tmp_path: Path) -> None:
     assert len(messages) == 2
     assert any("services.event_dispatcher.network" in m for m in messages)
     assert any("services.dispatch_worker.network" in m for m in messages)
-
-
-# --- YAML 1.1 key guards --------------------------------------------------
-
-
-def test_boolean_service_name_is_reported_not_crashed(tmp_path: Path) -> None:
-    """A bare `on:` service name arrives as a bool key and must not crash the scan."""
-    raw = yaml.safe_load("name: netaxis\nservices:\n  on:\n    template: osprey.postgresql\n")
-    assert True in raw["services"]
-    messages = validation_errors(_parse_profile(raw), tmp_path)
-    assert any(
-        m.startswith("services keys must be strings (got True)") and "quote the service name" in m
-        for m in messages
-    )
-
-
-def test_boolean_config_key_is_reported_not_crashed(tmp_path: Path) -> None:
-    """A bare `off:` config key arrives as a bool key and must not crash the scan."""
-    raw = yaml.safe_load("name: netaxis\nconfig:\n  off: 1\n")
-    assert False in raw["config"]
-    messages = validation_errors(_parse_profile(raw), tmp_path)
-    assert any(
-        m.startswith("config keys must be strings (got False)") and "quote the key" in m
-        for m in messages
-    )
-
-
-# --- the accumulation contract --------------------------------------------
-
-
-def test_network_failures_accumulate_with_unrelated_ones(tmp_path: Path) -> None:
-    """The axis appends like every other check — no fail-fast, no short-circuit."""
-    profile = BuildProfile(
-        name="",
-        channel_finder_mode="in-context",
-        services={
-            "gchat_bridge": ServiceDef(
-                template="osprey.gchat_bridge", config={"network": "hostnet"}
-            )
-        },
-    )
-    messages = validation_errors(profile, tmp_path)
-    assert "Profile 'name' is required" in messages
-    assert any("(got 'in-context')" in message for message in messages)
-    assert "services.gchat_bridge.network must be one of bridge, host (got 'hostnet')" in messages
-
-
-def test_a_profile_declaring_no_network_anywhere_stays_clean(tmp_path: Path) -> None:
-    """The axis is inert when unset — an untouched profile validates as before."""
-    profile = BuildProfile(
-        name="netaxis",
-        dispatch=DispatchConfig(triggers=_triggers(tmp_path)),
-        services={
-            "gchat_bridge": ServiceDef(template="osprey.gchat_bridge", config={"port": 8080})
-        },
-    )
-    profile.validate(tmp_path)

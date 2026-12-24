@@ -104,7 +104,7 @@ per line:
    config:
      # Which control system to talk to. `virtual_accelerator` is the simulator of
      # the built facility; `serving: in_process` runs it inside this process — the
-     # facility's channels, its seeds and scenarios, no hardware and no containers
+     # facility's channels, its behaviours and scenarios, no hardware and no containers
      # — and refuses any address outside the facility. `served` reaches the same
      # simulator in its container over Channel Access. The demo
      # preset shows the EPICS connector configuration,
@@ -278,7 +278,7 @@ Then re-render and relaunch:
 Do **not** edit ``build/config.yml`` instead — that file is generated output,
 and your edit would vanish on the next build.
 
-The deployment now *may* write, but your switch is still off. Click the
+The deployment now *may* write, but your write switch is still off. Click the
 control-target chip in the sidebar (``● Virtual · writes off``) and move its
 switch to *asked* (:ref:`web-terminal-session-posture`). A write asked for
 with the switch off is refused with a line telling you to do exactly that.

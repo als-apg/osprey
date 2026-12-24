@@ -25,10 +25,12 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
+from osprey.cli.build_profile import resolve_build_profile
 from osprey.cli.set_cmd import set as set_command
 from osprey.deployment import staleness
+from tests._builds import init_project
 from tests.apps._contract import CONTRACT
-from tests.cli._lifecycle_build import invoke_build
+from tests.cli._lifecycle_build import invoke_build, rendered_config
 
 
 def _profile_text(repo: Path) -> str:
@@ -649,6 +651,8 @@ class TestASetPairingIsJudgedAtTheNextBuild:
 
         assert result.exit_code != 0
         assert "archiver.type" in caplog.text
+        # A clean report, not a crash.
+        assert "Traceback" not in result.output
 
     def test_the_refusal_names_the_profile_level_fix(self, runner, tmp_path, caplog):
         """The build is the one site that can talk in profile keys, so it must."""
@@ -661,46 +665,43 @@ class TestASetPairingIsJudgedAtTheNextBuild:
         assert "va_archiver" in caplog.text
         assert "mongodb_archiver" in caplog.text
 
-    def test_the_refusal_is_a_clean_report_not_a_crash(self, runner, tmp_path):
-        repo = _honesty_repo(tmp_path)
-        assert _invoke(runner, repo, "connector=virtual_accelerator").exit_code == 0
+    def test_va_onto_a_real_archive_is_accepted(self, runner, lifecycle_repo):
+        """The exemplar pairs the VA with its `va_archiver:` store — legal.
 
-        result = invoke_build(repo)
-
-        assert result.exit_code != 0
-        assert "Traceback" not in result.output
-
-    def test_va_onto_a_real_archive_builds(self, runner, lifecycle_repo):
-        """The exemplar pairs the VA with its `va_archiver:` store — legal."""
+        Resolved rather than built: resolution is where a build judges the
+        pairing, and the set leaves the exemplar the VA deployment it was.
+        """
         assert _invoke(runner, lifecycle_repo, "connector=virtual_accelerator").exit_code == 0
 
-        result = invoke_build(lifecycle_repo)
+        profile, _dir = resolve_build_profile(lifecycle_repo / "profile.yml", None)
 
-        assert result.exit_code == 0, result.output
+        assert profile.config["control_system.type"] == "virtual_accelerator"
+        assert profile.va_archiver is not None
 
-    def test_epics_onto_the_mock_archiver_builds(self, runner, tmp_path):
-        """A real machine with no archive attached yet is a real facility state."""
-        repo = _honesty_repo(tmp_path)
-        assert _invoke(runner, repo, "connector=epics").exit_code == 0
+    def test_an_honest_pairing_with_the_mock_archiver_builds(self, runner, tmp_path):
+        """Two machines whose history the mock does not invent.
 
-        result = invoke_build(repo)
+        A real machine with no archive attached yet is a real facility state.
+        The simulator in process has no recorder, so its synthesized archive
+        lies about nothing.
+        """
+        repo = init_project(tmp_path, "hello-world", "honest")
+        serving = "control_system.connector.virtual_accelerator.serving"
+        profile = repo / "profile.yml"
+        lines = _profile_text(repo).splitlines(keepends=True)
+        kept = [line for line in lines if not line.startswith(f"  {serving}:")]
+        assert len(kept) == len(lines) - 1
+        profile.write_text("".join(kept), encoding="utf-8")
 
-        assert result.exit_code == 0, result.output
-
-    def test_the_simulator_in_process_onto_the_mock_archiver_builds(self, runner, tmp_path):
-        """The simulator in process has no recorder, so its synthesized archive lies about nothing."""
-        repo = _honesty_repo(tmp_path)
-        wrote = _invoke(
-            runner,
-            repo,
-            "connector=virtual_accelerator",
-            "config.control_system.connector.virtual_accelerator.serving=in_process",
-        )
-        assert wrote.exit_code == 0, wrote.output
-
-        result = invoke_build(repo)
-
-        assert result.exit_code == 0, result.output
+        for pairs in (
+            ["connector=epics"],
+            ["connector=virtual_accelerator", f"config.{serving}=in_process"],
+        ):
+            wrote = _invoke(runner, repo, *pairs)
+            assert wrote.exit_code == 0, wrote.output
+            result = invoke_build(repo)
+            assert result.exit_code == 0, (pairs, result.output)
+            assert rendered_config(repo)["archiver"]["type"] == "mock_archiver", pairs
 
     def test_a_case_wrong_spelling_is_refused_at_set_and_writes_nothing(self, runner, tmp_path):
         """`Virtual_Accelerator` must not slip past the honesty rule as an

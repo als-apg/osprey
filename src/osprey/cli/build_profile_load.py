@@ -51,7 +51,7 @@ from osprey_connectors.types import (
     talks_to_network,
 )
 from osprey_facility.errors import FacilityBuildError
-from osprey_facility.served import SIMULATION_MODELS_KEY
+from osprey_facility.simulated_models import SIMULATION_MODELS_KEY
 
 from .build_profile_archiver import _expand_dotted, parse_va_archiver_block
 from .build_profile_deploy import _limits_block_leaf, _rendered_leaf_paths, parse_deploy_block
@@ -502,31 +502,11 @@ LOGIN_DEPLOYMENT_FACTS = frozenset(
     }
 )
 
-#: The known keys of a tier (a login), declared by name: what the card's agent
-#: is, the ``provenance:`` block ``osprey init`` writes, and the per-render
-#: keys. A login adds to the deployment's agent and never inherits from
-#: elsewhere, subtracts, or restates a deployment fact.
-TIER_KIND_KEYS = (
-    frozenset(
-        {
-            "name",
-            "model",
-            "channel_finder_mode",
-            "default_panel",
-            "panel_presets",
-            "hooks",
-            "skills",
-            "agents",
-            "output_styles",
-            "web_panels",
-            "mcp_servers",
-            "config",
-            "provenance",
-            "lists",
-        }
-    )
-    | RENDER_KEYS
-)
+#: The known keys of a tier (a login): every root key that is neither
+#: root-only nor a deployment fact, plus the per-render keys. A login adds to
+#: the deployment's agent and never inherits from elsewhere, subtracts, or
+#: restates a deployment fact.
+TIER_KIND_KEYS = (ROOT_KIND_KEYS - ROOT_ONLY_KEYS - LOGIN_DEPLOYMENT_FACTS) | RENDER_KEYS
 
 _KIND_KEYS: Mapping[ProfileKind, frozenset[str]] = {
     ProfileKind.ROOT: ROOT_KIND_KEYS,
@@ -1113,7 +1093,7 @@ def service_family(name: str) -> str:
     A plan lane beyond lane one (``bluesky_va``, ``bluesky_live``,
     ``bluesky_standin``) is an instance of the bluesky service, rendered off its
     template, so it is closed against ``services.bluesky.*``. Every other
-    service — the live stand-in included — is its own family.
+    service — the stand-in included — is its own family.
     """
     return LANE_ONE if name in SECOND_LANE_KEYS.values() else name
 

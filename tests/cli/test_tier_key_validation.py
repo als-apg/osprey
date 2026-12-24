@@ -225,6 +225,18 @@ def test_a_login_naming_the_image_platform_is_refused_naming_the_profile(tmp_pat
         # The deployment's neighbours of the two keys an access level sets.
         ("config:\n  hooks.debug: true\n", "hooks.debug", 2),
         ("config:\n  simulation.tick_s: 1\n", "simulation.tick_s", 2),
+        # A login states its own start; every other control_system key is the deployment's.
+        ("config:\n  control_system.type: epics\n", "control_system.type", 2),
+        (
+            "config:\n  control_system.connector.epics.probe_channel: SR:X\n",
+            "control_system.connector.epics.probe_channel",
+            2,
+        ),
+        (
+            "config:\n  control_system.target_display_names.live: Ring\n",
+            "control_system.target_display_names.live",
+            2,
+        ),
     ],
 )
 def test_a_login_setting_a_deployment_key_is_refused_naming_file_and_line(
@@ -257,7 +269,7 @@ def test_a_login_held_in_memory_is_refused_naming_the_file(tmp_path):
     [
         # Scoped to the login's tier by a family deeper than the deployment key above it.
         "config:\n  control_system.writes: asked\n",
-        "config:\n  phoebus.panels:\n    main:\n      file: a.bob\n",
+        "config:\n  web.panels.canopy.screen_sets:\n    control-room: /srv/screens\n",
         "config:\n  approval.tools.channel_read: always\n",
         # The facility hook wiring and the served-model list are the access level's.
         "config:\n  claude_code.hooks.PreToolUse:\n    - {script: a.py}\n",

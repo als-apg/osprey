@@ -39,9 +39,10 @@ A finished document holds these invariants, each enforced by a build stage:
   the first record) and the ``combine`` stage merges one id across layers. So
   :meth:`~FacilityRecords.record` and :meth:`~FacilityRecords.require` are
   single-valued, while one string may name records of several kinds.
-- I2, an address is wired at most once, as a wiring record's ``address`` or
-  one of its ``also``. The ``compute`` stage stops on a second naming
-  (``wiring-conflict``).
+- I2, an address is wired by one model, and read by one wiring record: named
+  once under ``reads`` or under an ``also``. Only an input may feed several
+  records, all of one model. The ``compute`` stage stops on any other second
+  naming (``wiring-conflict``).
 - I3, every record carries its id slot and every id a record names exists. The
   ``schema`` and ``references`` stages enforce it, so a lookup by a stated id
   never needs a spelling fallback.
@@ -57,7 +58,8 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Literal, get_args
 
-from osprey_facility import RECORD_FACTS, wiring_addresses
+from osprey_connectors.simulation.engines import wired_channels
+from osprey_facility import RECORD_FACTS
 from osprey_facility.places import resolve_place_name
 from osprey_facility.reading import load_facility
 
@@ -225,11 +227,13 @@ class FacilityRecords:
         self._wiring: dict[str, tuple[str, Mapping[str, Any]]] = {}
         for name, model in self._by_kind["model"].items():
             wiring = model.get("wiring")
-            for entry in wiring if isinstance(wiring, list) else ():
-                if isinstance(entry, Mapping) and entry.get("address") is not None:
-                    self._wiring.setdefault(str(entry["address"]), (name, entry))
-                    for address in wiring_addresses(entry)[1:]:
-                        self._wiring.setdefault(address, (name, entry))
+            records = [r for r in (wiring if isinstance(wiring, list) else ()) if r is not None]
+            for entry in wired_channels(records):
+                if entry.get("mixed") or entry.get("address") is None:
+                    continue
+                self._wiring.setdefault(str(entry["address"]), (name, entry))
+                for address in entry.get("also") or ():
+                    self._wiring.setdefault(str(address), (name, entry))
         self._by_name: dict[str, set[tuple[RecordKind, str]]] = {}
         for kind in _LOOKUP_KINDS:
             for id_, record in self._by_kind[kind].items():
@@ -360,29 +364,38 @@ class FacilityRecords:
         return self._channels_on.get(device_id, ())
 
     def wired(self, address: str) -> Mapping[str, Any] | None:
-        """The one wiring record naming an address, as its ``address`` or under ``also``.
+        """What a model's wiring says of an address, named as an ``address`` or under ``also``.
 
-        An address is wired at most once: the ``compute`` stage stops on a second
-        naming (``compute.py`` ``_addresses_wired_twice``, ``wiring-conflict``).
+        The entry is the channel's of
+        :func:`~osprey_connectors.simulation.engines.wired_channels`: the
+        fields of the wiring record that names the address under ``inputs`` or
+        ``reads``, then those of the channel's own entry, with ``direction``
+        ``write`` for an input and ``read`` for a read. An input that feeds
+        several records, or is a further input of one, is ``held`` and carries
+        no element.
 
         Args:
             address: A channel's address.
 
         Returns:
-            The wiring record as the facility file holds it; ``None`` for an
-            address no model wires.
+            The entry; ``None`` for an address no model wires.
         """
         held = self._wiring.get(address)
         return None if held is None else held[1]
 
+    def engine_start(self, address: str) -> Any:
+        """The start value the model wiring ``address`` gives it; ``None`` when no model does."""
+        wiring = self.wired(address)
+        return None if wiring is None else wiring.get("default")
+
     def record_address(self, address: str) -> str:
-        """The address of the wiring record naming ``address`` under ``also``; ``address`` itself for any other channel.
+        """The address of the wired channel naming ``address`` under ``also``; ``address`` itself for any other channel.
 
         Args:
             address: A channel's address.
 
         Returns:
-            The wiring record's ``address`` when a record names ``address``;
+            The ``address`` of the channel entry that names ``address``;
             ``address`` itself otherwise.
         """
         wiring = self.wired(address)
@@ -461,7 +474,9 @@ class FacilityRecords:
                 raise ValueError(f"the facility file holds no {kind} {named!r}")
         if selection.model is not None:
             wiring = self._by_kind["model"][selection.model].get("wiring") or ()
-            wired = frozenset(str(entry["address"]) for entry in wiring)
+            wired = frozenset(
+                str(entry["address"]) for entry in wired_channels(wiring) if not entry.get("mixed")
+            )
         if selection.group is not None:
             group = self._by_kind["group"][selection.group]
             members = frozenset(str(member) for member in group.get("members") or ())

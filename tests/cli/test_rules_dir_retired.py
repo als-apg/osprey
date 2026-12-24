@@ -22,7 +22,7 @@ from osprey.cli.templates.claude_code import (
     bundled_base_fact,
 )
 from osprey.cli.templates.manager import TemplateManager
-from tests._builds import Restorable, init_project, run_build
+from tests._builds import Restorable, init_machineless, run_build
 
 #: The facility description template an earlier release seeded into the render.
 EARLIER_SEEDED_FACILITY = Path(__file__).parent / "fixtures" / "earlier_seeded_facility.md.j2"
@@ -58,10 +58,13 @@ def _set_user_owned(render: Path, names: list[str]) -> None:
 
 @pytest.fixture(scope="module")
 def _built_rules_agent(tmp_path_factory: pytest.TempPathFactory) -> Restorable:
-    """One demo build for the module, put back pristine for each test."""
+    """One demo build for the module, put back pristine for each test.
+
+    It holds no machine: no rule text here comes from one.
+    """
 
     def make(parent: Path) -> tuple[Path, object]:
-        repo = init_project(parent, "demo", "rules-agent")
+        repo = init_machineless(parent, "rules-agent")
         built = run_build(repo)
         assert built.exit_code == 0, built.output
         return repo, built

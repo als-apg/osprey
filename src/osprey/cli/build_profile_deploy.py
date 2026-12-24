@@ -96,6 +96,9 @@ _ENV_CHANNEL_KEYS: tuple[str, ...] = ("env", "environment")
 _CONTROL_SYSTEM_KEY = "control_system"
 _CONNECTOR_SEGMENTS: tuple[str, ...] = (_CONTROL_SYSTEM_KEY, "connector")
 _CONNECTOR_PREFIX = ".".join(_CONNECTOR_SEGMENTS)
+#: The simulator settings only the simulator in process reads: one in a
+#: container would be read by nothing.
+IN_PROCESS_ONLY_LEAVES = ("evolve", "response_delay_ms")
 
 #: The rendered-config subtree the multi-user web stack reads at deploy time.
 #: ``deploy.image_source`` is propagated into it at build time, which is what
@@ -987,11 +990,14 @@ def limits_block_errors(config: Mapping[str, Any]) -> list[str]:
 def _control_system_value_errors(config: Mapping[str, Any]) -> list[str]:
     """Refuse a ``serving`` value no reader accepts, and a section no target resolves on.
 
-    Four refusals, each naming the line to change:
+    Five refusals, each naming the line to change:
 
     * a ``serving`` value outside the two venues;
     * a ``serving`` leaf under the stand-in's connector block. The stand-in
       always runs in its container, so the leaf would be read by nothing;
+    * ``evolve`` or ``response_delay_ms``, which the simulator in process
+      alone reads, on a deployment whose stated type runs ``va`` in its
+      container, or under the stand-in's block;
     * ``serving: in_process`` on a deployment whose stated type is another
       type. A host child for ``va`` on such a deployment states its own type,
       and the leaf would otherwise flip the container ``va`` names into the
@@ -1023,6 +1029,24 @@ def _control_system_value_errors(config: Mapping[str, Any]) -> list[str]:
             f"The profile's config: block writes `{spelling}`. The stand-in always runs "
             f"in its container ({CONTAINER}); remove `{standin_serving}`."
         )
+    in_process = any(value == IN_PROCESS for _spelling, value in servings)
+    for leaf in IN_PROCESS_ONLY_LEAVES:
+        if types_stated and not in_process:
+            path = f"{_CONNECTOR_PREFIX}.{VIRTUAL_ACCELERATOR}.{leaf}"
+            for spelling, _value in spelled_values(config, path):
+                errors.append(
+                    f"The profile's config: block writes `{spelling}`. `{path}` is read by "
+                    f"the simulator in process only, and this deployment runs `va` in its "
+                    f"container ({CONTAINER}); remove it, or write "
+                    f"`{SERVING_KEY}: {IN_PROCESS}`."
+                )
+        path = f"{_CONNECTOR_PREFIX}.{STANDIN}.{leaf}"
+        for spelling, _value in spelled_values(config, path):
+            errors.append(
+                f"The profile's config: block writes `{spelling}`. The stand-in always runs "
+                f"in its container ({CONTAINER}), and `{leaf}` is read by the simulator in "
+                f"process only; remove `{path}`."
+            )
     foreign = sorted(
         {str(value) for _spelling, value in types_stated if value and value != VIRTUAL_ACCELERATOR}
     )
@@ -1420,7 +1444,7 @@ def _parse_env_var_name(value: Any, label: str, problems: list[str]) -> str | No
 def declared_engine_serving_errors(
     config: Mapping[str, Any], records: Any, declared: Mapping[str, str]
 ) -> list[str]:
-    """Refuse a served model on a declared engine that the simulator runs in process.
+    """Refuse a simulated model on a declared engine that the simulator runs in process.
 
     A declared engine runs only in the virtual accelerator's image, so a model
     on one cannot be served by the simulator in the agent's own Python. Each
@@ -1438,7 +1462,7 @@ def declared_engine_serving_errors(
         declared: Each declared engine name, with the distribution declaring it.
 
     Returns:
-        One message per served model on a declared engine, when any target
+        One message per simulated model on a declared engine, when any target
         serves the simulator in process; empty otherwise.
     """
     from osprey_connectors.honesty import target_section
@@ -1450,7 +1474,7 @@ def declared_engine_serving_errors(
         resolve_target,
     )
     from osprey_facility.engine_packages import DECLARATION_FILE
-    from osprey_facility.served import resolve_served
+    from osprey_facility.simulated_models import resolve_simulated
 
     if not declared:
         return []
@@ -1480,7 +1504,7 @@ def declared_engine_serving_errors(
     if not in_process:
         return []
 
-    served = set(resolve_served(config, records))
+    served = set(resolve_simulated(config, records))
     errors: list[str] = []
     for model in records.of_kind("model"):
         name = str(model.get("id"))

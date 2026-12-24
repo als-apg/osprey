@@ -16,12 +16,14 @@ from click.testing import CliRunner
 
 from osprey.cli.build_cmd import _strip_published_passwords
 from osprey.cli.build_persistence import _apply_config_overrides
-from osprey.cli.init_cmd import init
+from osprey.cli.build_profile import resolve_build_profile
+from osprey.cli.build_profile_deploy import deployment_render_groups
 from osprey.cli.profile_cmd import profile as profile_group
-from osprey.cli.validate_cmd import validate
+from osprey.cli.validate_cmd import roster_lint_errors, validate
 from osprey.deployment.dotenv import parse_dotenv_text
 from osprey.deployment.web_terminals.auth_credentials import published_passwords
 from osprey_connectors.errors import BuildProfileError
+from tests._builds import init_project, strip_machine
 from tests.cli._lifecycle_build import invoke_build
 
 PROFILE = "profile.yml"
@@ -31,10 +33,9 @@ SECRET = "pw-of-alice-9f3c"
 
 @pytest.fixture(scope="module")
 def materialized(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """One real `demo` materialization to edit copies of."""
-    root = tmp_path_factory.mktemp("roster-password") / "demo"
-    result = CliRunner().invoke(init, [str(root), "--preset", "demo", "--no-git"])
-    assert result.exit_code == 0, result.output
+    """One real `demo` materialization to edit copies of, with no machine: no login is one."""
+    root = init_project(tmp_path_factory.mktemp("roster-password"), "demo", "demo")
+    strip_machine(root)
     return root
 
 
@@ -89,9 +90,22 @@ def test_init_gives_the_demo_an_env_file_that_sets_nothing(materialized: Path):
 # --------------------------------------------------------------------------- #
 
 
+def _lint_errors(repo: Path) -> list[str]:
+    """What ``validate`` and ``build`` refuse the repo's roster for."""
+    profile, root = resolve_build_profile(repo / PROFILE, None)
+    return roster_lint_errors(profile, root, groups=deployment_render_groups(root))
+
+
 @pytest.mark.parametrize("text", ["1234", "true", '""', "[a, b]"])
-def test_validate_refuses_an_unusable_roster_password(repo: Path, text: str):
+def test_an_unusable_roster_password_is_a_lint_error(repo: Path, text: str):
     _set_alice_password(repo, text)
+    (error,) = _lint_errors(repo)
+    assert "alice" in error
+    assert "password" in error
+
+
+def test_validate_refuses_an_unusable_roster_password(repo: Path):
+    _set_alice_password(repo, "1234")
     result = _validate(repo)
     assert result.exit_code == 2, result.output
     assert "alice" in result.output
@@ -106,10 +120,9 @@ def test_build_refuses_an_unusable_roster_password(repo: Path):
     assert not (repo / "build" / "config.yml").exists()
 
 
-def test_validate_accepts_a_quoted_number(repo: Path):
+def test_a_quoted_number_is_no_lint_error(repo: Path):
     _set_alice_password(repo, '"1234"')
-    result = _validate(repo)
-    assert result.exit_code == 0, result.output
+    assert _lint_errors(repo) == []
 
 
 # --------------------------------------------------------------------------- #
@@ -122,6 +135,7 @@ def test_validate_never_prints_the_published_password(repo: Path):
     result = _validate(repo)
     assert result.exit_code == 0, result.output
     assert SECRET not in result.output
+    assert "env.defaults declares" not in result.output
 
 
 @pytest.mark.parametrize("flags", [[], ["--json"]])
@@ -195,12 +209,6 @@ def test_build_refuses_a_password_under_env_defaults(repo: Path):
     assert "Delete each from env.defaults" in flat
     assert "from-the-profile" not in result.output
     assert not (repo / "build" / "config.yml").exists()
-
-
-def test_validate_on_the_shipped_demo_is_not_refused(repo: Path):
-    result = _validate(repo)
-    assert result.exit_code == 0, result.output
-    assert "env.defaults declares" not in result.output
 
 
 # --------------------------------------------------------------------------- #

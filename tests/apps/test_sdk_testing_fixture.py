@@ -31,6 +31,7 @@ from osprey.apps.sdk.testing import (
     synthetic_deployment,
 )
 from osprey.cli.templates.claude_code import skill_sources
+from osprey_connectors.simulation.engines import wired_channels
 from tests._facility_file import write_facility_document, write_facility_v4
 from tests.facility._fixture_kind import (
     FACTS,
@@ -167,7 +168,7 @@ def test_a_render_whose_facility_file_is_v3_is_refused_naming_the_rebuild(
 
     assert str(raised.value) == (
         f"{path} is osprey.facility.facility/3; this reader reads "
-        "osprey.facility.facility/5 -- rebuild with osprey build"
+        "osprey.facility.facility/6 -- rebuild with osprey build"
     )
 
 
@@ -411,7 +412,7 @@ def test_the_sdk_trees_lay_their_files_where_the_facility_tree_declares_them() -
     assert sr_measurement["instruments"]["rf"] == "RF:SP"
     assert sr_measurement["groups"]["hcor"] == "SR/HCM"
     assert source_tree.keyed_file("measurement", "LINE") in measured
-    sr_wiring = {row["address"] for row in model(measured, "SR")["wiring"]}
+    sr_wiring = {row["address"] for row in wired_channels(model(measured, "SR")["wiring"])}
     assert {"RF:SP", "SCOR:H:SP", "SCOR:V:SP"} <= sr_wiring
 
 

@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 import re
-from collections import Counter
 from collections.abc import Callable
 from functools import reduce
 from itertools import permutations
@@ -128,17 +127,17 @@ def test_families_naming_one_device_share_it(nsls2: Path) -> None:
 # -- shared endpoints ---------------------------------------------------------
 
 
-def test_each_address_is_written_once(imported: Path) -> None:
-    ids = Counter(row["id"] for row in _rows(imported, "channels.yaml"))
-    assert [address for address, count in ids.items() if count > 1] == []
-
-
 def test_a_shared_address_names_every_owner(imported: Path) -> None:
     devices = _by_id(_rows(imported, "devices.yaml"))
     shared = [row for row in _rows(imported, "channels.yaml") if "endpoint_of" in row]
     assert shared
     for row in shared:
-        assert "on" not in row
+        # A wired shared address is on the one device the import adds to hold it.
+        holder = (row.get("on") or {}).get("device")
+        if holder is not None:
+            assert holder not in row["endpoint_of"]
+            assert row["id"] in devices[holder]["description"]
+            assert "class" not in devices[holder]
         assert "slices" not in row
         assert len(row["endpoint_of"]) > 1
         assert row["endpoint_of"] == sorted(set(row["endpoint_of"]))

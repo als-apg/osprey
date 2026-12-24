@@ -64,7 +64,7 @@ def test_relative_noise_is_taken_of_the_seeds_nominal() -> None:
 
 
 def test_a_relative_noise_without_a_nominal_is_refused() -> None:
-    with pytest.raises(ValueError, match="numeric nominal"):
+    with pytest.raises(ValueError, match="numeric start value"):
         _noise_sigma({"relative": 0.01}, None)
 
 
@@ -170,3 +170,15 @@ def test_nominal_counts_in_the_readers_envelope(tmp_path: Path) -> None:
 )
 def test_declares_motion_ignores_a_zero_term(seed: dict | None, expected: bool) -> None:
     assert declares_motion(seed) is expected
+
+
+def test_a_relative_noise_on_a_wired_channel_is_taken_of_the_engines_start_value() -> None:
+    noise = {"noise": {"relative": 0.01}}
+
+    assert motion_envelope(noise, start=5.0) == pytest.approx(_MOTION_SIGMAS * 0.05)
+    assert motion_envelope({**noise, "start": 2.0}, start=5.0) == pytest.approx(
+        _MOTION_SIGMAS * 0.02
+    )
+    assert active_envelopes({"A": noise}, {}, [], {"A": 5.0}) == {
+        "A": pytest.approx(_MOTION_SIGMAS * 0.05)
+    }

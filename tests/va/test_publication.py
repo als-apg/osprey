@@ -1,9 +1,8 @@
 """What a write pass of the served composite posts, decided in process.
 
-:func:`~osprey.services.virtual_accelerator.serving.publication.same_value`
-says whether two values would reach a client as the same bytes, and
-:func:`~osprey.services.virtual_accelerator.serving.publication.changed_outputs`
-narrows a pass's values to those a client has not received yet. The identity
+:func:`~osprey_connectors.simulation.passes.changed_outputs`
+narrows a pass's values to those a client has not received yet: a value is
+left out only when it would reach a client as the same bytes as the last one. The identity
 case runs the built demo composite and proves that posting only
 the changes leaves every client holding what a full post would have given it.
 """
@@ -18,17 +17,21 @@ from typing import Any
 import numpy as np
 import pytest
 
-from osprey.services.virtual_accelerator.serving import publication
-from osprey.services.virtual_accelerator.serving.publication import (
+from osprey_connectors.simulation import passes as publication
+from osprey_connectors.simulation.passes import (
+    PassRoster,
     changed_outputs,
     forced_names,
-    next_wake,
-    same_value,
     timed_pass_names,
     untimed_outputs,
 )
-from osprey.services.virtual_accelerator.serving.runner_config import periodic_addresses
 from tests._builds import BuiltProject
+
+
+def same_value(a: Any, b: Any) -> bool:
+    """Whether a pass leaves out ``a`` because ``b`` was the last value posted."""
+    return changed_outputs({"X": a}, {"X": b}, (), (), ()) == {}
+
 
 # -- same_value ----------------------------------------------------------------
 
@@ -296,29 +299,6 @@ def test_an_emitted_name_the_pass_did_not_read_is_not_invented() -> None:
     assert posted == {"I:CURRENT": 5.0}
 
 
-def test_the_next_wake_is_a_fast_period_on_without_a_deadline() -> None:
-    assert next_wake(100.0, 0.1) == pytest.approx(100.1)
-    assert next_wake(100.0, 0.1, None) == pytest.approx(100.1)
-
-
-def test_the_next_wake_is_an_earlier_deadline() -> None:
-    assert next_wake(100.0, 0.1, 100.05) == 100.05
-
-
-def test_a_later_deadline_waits_for_the_fast_period() -> None:
-    assert next_wake(100.0, 0.1, 100.5) == pytest.approx(100.1)
-
-
-def test_a_past_deadline_is_due_at_once() -> None:
-    assert next_wake(100.0, 0.1, 99.0) == 99.0
-
-
-@pytest.mark.parametrize("period", [0.0, -0.1, math.nan], ids=["zero", "negative", "nan"])
-def test_a_fast_period_not_above_zero_is_refused(period: float) -> None:
-    with pytest.raises(ValueError, match="greater than zero"):
-        next_wake(100.0, period)
-
-
 def test_the_module_imports_no_server_library() -> None:
     tree = ast.parse(Path(publication.__file__).read_text(encoding="utf-8"))
     imported: set[str] = set()
@@ -363,7 +343,7 @@ def test_publishing_only_changes_serves_what_a_full_publish_serves(
     view = SimulatorView.of_render(built_demo.build_dir)
     clock = _Clock(1_760_000_000.0)
     composite = Composite(view, model_log=False, clock=clock)
-    periodic = periodic_addresses(view)
+    periodic = PassRoster.of(view).periodic
     roster = [name for name in composite.supported_variables if name not in periodic]
     correctors = sorted(
         binding.address
@@ -443,7 +423,7 @@ def test_a_put_that_loses_the_closed_orbit_is_posted_alarmed_and_cleared_by_the_
     view = SimulatorView.of_render(built_demo.build_dir)
     clock = _Clock(1_760_000_000.0)
     composite = Composite(view, model_log=False, clock=clock)
-    periodic = periodic_addresses(view)
+    periodic = PassRoster.of(view).periodic
     roster = [name for name in composite.supported_variables if name not in periodic]
     served: dict[str, Any] = dict(composite.get(roster))
     quadrupole, monitor, status = _ring_names(view, served)

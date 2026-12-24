@@ -2914,7 +2914,7 @@ def _render_project(
         )
         copy_enabled_watchdogs(build_profile.watchdogs, repo_root, render_dir)
 
-        # One fact, two homes: a profile that also spells a key the live stand-in
+        # One fact, two homes: a profile that also spells a key the stand-in
         # derives is refused rather than silently overwritten below — the same rule
         # the va_archiver block applies to the archive's coordinates, and here the
         # duplicate is a real gateway address sitting in the profile while the
@@ -3980,7 +3980,7 @@ def _render_projects(
             render=group,
             person=person,
         )
-        # A login's start must be a target its render configures; the connector
+        # A login's start and own targets must be targets its render configures; the connector
         # table is the deployment's, so the render is what can answer.
         try:
             layer_rel = layer.relative_to(shared.repo_root).as_posix()
@@ -5140,12 +5140,15 @@ def _build_repo(
         )
         # Only a chat provider can drive the agent; an embeddings-only one is
         # named by an embedding module instead, so it is left out of the list.
+        # A retired name is left out too; the check below refuses it.
         from osprey.agent_runner.provider_env import non_chat_provider_refusal
-        from osprey.models.provider_registry import get_provider_registry
+        from osprey.models.provider_registry import get_provider_registry, retired_provider_notice
 
         registry = get_provider_registry()
         catalog_names = ", ".join(
-            name for name in sorted(catalog.entries) if registry.is_chat(name)
+            name
+            for name in sorted(catalog.entries)
+            if registry.is_chat(name) and not retired_provider_notice(name)
         )
         if not build_profile.provider:
             raise click.UsageError(
@@ -5153,6 +5156,14 @@ def _build_repo(
                 f"one of {catalog_names}, or run `osprey set provider=<name>`. Those "
                 f"are the entries of {catalog_named}; add your own there for a gateway "
                 "it does not list."
+            )
+        # Check retired names first: the repo's providers.yml may still list the
+        # old entry, so the catalog check below could pass. The fix is to switch
+        # provider, not to edit the catalog.
+        retired_notice = retired_provider_notice(build_profile.provider)
+        if retired_notice:
+            raise click.UsageError(
+                f"{PROFILE_FILENAME} names provider `{build_profile.provider}`. {retired_notice}"
             )
         if build_profile.provider not in catalog.entries:
             raise click.UsageError(
@@ -5452,7 +5463,7 @@ def _build_repo(
             # Advisory: the build is sound, half the reports go upstream.
             for advisory in feedback_owner_advisories(rendered):
                 output.note(f"⚠ {advisory}")
-            # A served model on a declared engine needs the virtual
+            # A simulated model on a declared engine needs the virtual
             # accelerator's image; a target that runs the simulator in process
             # cannot serve it. Judged on the rendered config and the facility
             # records, before any other render.

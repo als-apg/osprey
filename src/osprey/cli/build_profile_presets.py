@@ -173,7 +173,7 @@ def bundled_services_dir() -> Path:
 STANDIN_SERVICE = STANDIN_PORT_KEY.split(".")[1]
 
 #: Every service key that is an instance, rendered off another service's
-#: shipped template: the plan lanes beyond lane one and the live stand-in.
+#: shipped template: the plan lanes beyond lane one and the stand-in.
 SERVICE_INSTANCE_KEYS: frozenset[str] = frozenset(SECOND_LANE_KEYS.values()) | {STANDIN_SERVICE}
 
 
@@ -225,7 +225,7 @@ def bundled_service_names() -> frozenset[str]:
 
     The template directories shipped under ``osprey/templates/services``, plus
     the instances rendered off one of them (:data:`SERVICE_INSTANCE_KEYS`): the
-    second plan lanes and the live stand-in. A custom service is not here — its
+    second plan lanes and the stand-in. A custom service is not here — its
     template is the facility's own, so its block stays open.
     """
     root = bundled_services_dir()

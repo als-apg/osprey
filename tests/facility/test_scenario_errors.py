@@ -20,6 +20,7 @@ from osprey_facility.errors import FacilityBuildError
 from osprey_facility.scenario_errors import scenario_errors
 from tests._builds import FRAMEWORK_CHECKS
 from tests.facility._synthetic_trees import deck_tree, model, sr_deck, write_tree
+from tests.facility._synthetic_trees import unwired as without
 from tests.facility._turn_by_turn_fixture import FIXTURE as TURN_FIXTURE
 from tests.facility._turn_by_turn_fixture import RING as TURN_RING
 from tests.facility._turn_by_turn_fixture import TURN_SUM
@@ -37,7 +38,9 @@ def _tree(errors: Any = None, *, monitor: bool = True, **scenario: Any) -> Tree:
         tree["records/channels.yaml"].append({"id": "BPM1:Y", "on": {"device": "SR/BPM1"}})
         wiring = model(tree, "SR")["wiring"]
         wiring[2]["engine"] = {"axis": "x"}
-        wiring.append({"address": "BPM1:Y", "element": "BPM1", "engine": {"axis": "y"}})
+        wiring.append(
+            {"reads": [{"address": "BPM1:Y"}], "element": "BPM1", "engine": {"axis": "y"}}
+        )
     body = dict(scenario)
     if errors is not None:
         body["errors"] = errors
@@ -121,7 +124,7 @@ def test_the_view_writer_refuses_an_error_it_cannot_resolve(tmp_path: Path) -> N
 def test_a_channel_under_also_is_keyed_by_its_record_address(tmp_path: Path) -> None:
     tree = _tree({"channels": {"QF:SP2": {"cal_factor": 0.9}}})
     tree["records/channels.yaml"].append({"id": "QF:SP2", "on": {"device": "SR/QF"}})
-    model(tree, "SR")["wiring"][0]["also"] = ["QF:SP2"]
+    model(tree, "SR")["wiring"][0]["inputs"][0]["also"] = ["QF:SP2"]
     document = _build(tmp_path, tree)
 
     assert scenario_errors(document, _warm(document))["SR"]["targets"] == {
@@ -175,15 +178,6 @@ def test_a_channel_no_model_wires_is_refused(tmp_path: Path) -> None:
     assert stop.kind == "value-invalid"
     assert "no model wires" in stop.detail
     assert "overrides" in stop.remedy
-
-
-def test_roll_on_a_reading_points_to_the_monitor(tmp_path: Path) -> None:
-    stop = _stop(tmp_path, _tree({"channels": {"BPM1:X": {"roll": 0.001}}}))
-
-    assert stop.kind == "value-invalid"
-    assert "`errors.channels.BPM1:X.roll`" in stop.detail
-    assert "devices.SR/BPM1" in stop.remedy
-    assert "errors.elements" not in stop.remedy
 
 
 def test_a_field_the_channel_lacks_lists_its_fields(tmp_path: Path) -> None:
@@ -254,7 +248,7 @@ def _turn_tree(
         models_file = facility_dir / source_tree.path("models")
         models = yaml.safe_load(models_file.read_text())
         (ring,) = [m for m in models if m["name"] == TURN_RING]
-        ring["wiring"] = [r for r in ring["wiring"] if not str(r["address"]).startswith(unwired)]
+        ring["wiring"] = without(ring["wiring"], f"{unwired}*")
         models_file.write_text(yaml.safe_dump(models, sort_keys=False))
     channels_file = facility_dir / source_tree.path("channels")
     channels = yaml.safe_load(channels_file.read_text())
@@ -265,7 +259,11 @@ def _turn_tree(
     channels_file.write_text(yaml.safe_dump(channels, sort_keys=False))
     for key, records in (("devices", devices), ("places", places)):
         if records is not None:
-            (facility_dir / source_tree.path(key)).write_text(yaml.safe_dump(records))
+            file = facility_dir / source_tree.path(key)
+            held = (yaml.safe_load(file.read_text()) or []) if file.exists() else []
+            added = {record["id"] for record in records}
+            kept = [record for record in held if record["id"] not in added]
+            file.write_text(yaml.safe_dump(kept + records))
     scenario_file = facility_dir / source_tree.keyed_file("scenarios", "warm")
     scenario_file.parent.mkdir(parents=True, exist_ok=True)
     scenario_file.write_text(yaml.safe_dump({"description": "warm", "errors": errors}))
@@ -326,7 +324,11 @@ def test_a_device_whose_element_lacks_the_field_is_refused(tmp_path: Path) -> No
         {"id": "QF:K", "role": "setpoint", "on": {"device": "SR/QF"}}
     )
     sr["wiring"].append(
-        {"address": "QF:K", "element": "HC1", "engine": {"attribute": "KickAngle", "index": 0}}
+        {
+            "inputs": [{"address": "QF:K"}],
+            "element": "HC1",
+            "engine": {"attribute": "KickAngle", "index": 0},
+        }
     )
     stop = _stop(tmp_path, tree)
 
@@ -342,13 +344,14 @@ def test_an_element_off_the_roster_is_refused(tmp_path: Path) -> None:
     stop = _stop(tmp_path, _tree({"elements": {"SR": {"NOPE": {"dx": 1e-5}}}}))
 
     assert stop.kind == "value-invalid"
-    assert "NOPE" in stop.detail
+    assert "NOPE carries no error of model SR" in stop.detail
 
 
 def test_an_unknown_place_is_refused(tmp_path: Path) -> None:
     stop = _stop(tmp_path, _tree({"places": {"NOPE": {"circumference_error": 1e-4}}}))
 
     assert stop.kind == "reference-missing"
+    assert "names place NOPE" in stop.detail
 
 
 def _two_models(errors: Any) -> Tree:
@@ -363,14 +366,14 @@ def test_an_elements_place_leading_to_two_models_is_refused(tmp_path: Path) -> N
     stop = _stop(tmp_path, _two_models({"elements": {"SR": {"QD": {"dx": 1e-5}}}}))
 
     assert stop.kind == "value-invalid"
-    assert "LINE" in stop.detail and "SR" in stop.detail
+    assert stop.detail == "`errors.elements.SR` names place SR, which leads to models LINE and SR"
 
 
 def test_a_place_with_parts_of_two_lattices_is_refused(tmp_path: Path) -> None:
     stop = _stop(tmp_path, _two_models({"places": {"SR": {"circumference_error": 1e-4}}}))
 
     assert stop.kind == "value-invalid"
-    assert "LINE" in stop.detail
+    assert stop.detail == "`errors.places.SR` names place SR, which leads to models LINE and SR"
 
 
 def test_a_place_holding_part_of_a_lattice_is_refused(tmp_path: Path) -> None:

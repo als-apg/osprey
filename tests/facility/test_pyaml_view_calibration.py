@@ -29,16 +29,15 @@ from tests.facility._pyaml_trees import (
     with_rf,
     write_view,
 )
-from tests.facility._synthetic_trees import Deck
+from tests.facility._synthetic_trees import Deck, wiring_record
 
 #: The rigidity pyAML derives from the synthetic decks' 3 GeV.
 BRHO = 3.0e9 / 299792458.0
 
 
 def _wiring(tree: dict[str, Any], model: str, address: str) -> dict[str, Any]:
-    (record,) = [m for m in tree["simulation/models.yaml"] if m["name"] == model]
-    (entry,) = [w for w in record["wiring"] if w["address"] == address]
-    return entry
+    """The wiring record of ``model`` naming ``address``, for a test to change in place."""
+    return wiring_record(tree, model, address)
 
 
 def _configuration(tmp_path: Path, tree: dict[str, Any], model: str) -> dict[str, Any]:
@@ -133,13 +132,18 @@ def test_a_table_is_an_inline_curve_reaching_past_its_ends_and_the_band(
     assert list(mat[:, 1] / scale) == pytest.approx([-2.5, 0.0, 1.0, 2.5, 7.0])
 
 
-def test_a_table_that_is_not_monotone_has_no_model(tmp_path: Path) -> None:
+def test_a_table_that_is_not_monotone_has_no_model(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     tree = measured_tree()
     _wiring(tree, "SR", "QD:SP")["calibration"] = {
         "curve": {"table": {"grid": [0.0, 10.0, 20.0], "values": [0.0, 1.0, 0.5]}},
         "inverse": {"table": {"grid": [0.0, 0.5, 1.0], "values": [0.0, 20.0, 10.0]}},
     }
     assert _model(tmp_path, tree, "SR", "SR_QD") is None
+    assert "view pyaml: SR leaves out 1 setpoint pyAML has no magnet model for: QD:SP" in (
+        capsys.readouterr().err
+    )
 
 
 def test_a_curve_per_slice_leaves_the_setpoint_out_with_a_note(

@@ -286,12 +286,12 @@ It is spelled in ``tiers/*.yml`` and, for the root or single-user render, in
 the deployment root; a shared login is always ``never``. A tier
 overrides the root. Only ``asked`` and ``allowed`` arm; any other value, and no
 key at all, reads ``never``. The tier is a ceiling, not a selection: an armed
-tier may write to every machine the deployment configures, and the switch picks
-which and how. Connector blocks carry transport facts only. On a ``never``
+tier may write to every control target the deployment configures, and the
+write switch picks which and how. Connector blocks carry transport facts only. On a ``never``
 render the build denies the write tools outright, so they are refused before
 any per-call check.
 
-**The switch** is one login's, per machine, set from :ref:`the control-target
+**The write switch** is one login's, per target, set from :ref:`the control-target
 chip <web-terminal-session-posture>` to *off* (writes refused, the default),
 *asked* (every governed write prompts a person) or *allowed* (governed writes
 run unprompted). It is read on every write, so a move reaches a session already
@@ -338,17 +338,17 @@ refuses names the reason:
        or mapped ``never``.
    * - 7
      - ``record_unavailable``
-     - the owner's switch record cannot be read. An absent record is not
+     - the owner's write switch record cannot be read. An absent record is not
        unavailable: it is every switch at ``off``.
    * - 8
      - ``switch_off``
-     - the owner's switch is at ``off`` for this machine.
+     - the owner's write switch is at ``off`` for this target.
    * - 9
      - ``launch_pinned``
      - the run was started with writes held off for this machine.
 
 Two reasons come from outside the verdict: the EPICS connector refuses
-``switching`` while its write gateway has not yet followed the switch, and the
+``switching`` while its write gateway has not yet followed the target switch, and the
 chip refuses a widening with ``stopped_since`` when a stop landed after it
 began. The package's verdict, the connector and the stdlib hook twin share the
 order above, so a write is refused for the same reason on every side.
@@ -474,7 +474,7 @@ the gateway it can reach.
 **How a grant ends.** Every step spent (``auth_exhausted``); its expiry
 (``auth_expired``); its lease lapsing — not renewed in time, or its holder
 gone (``auth_lease_lapsed``); a stop (``auth_revoked``); for a self-issued
-grant, its owner's switch leaving ``allowed``. None of these is undone:
+grant, its owner's write switch leaving ``allowed``. None of these is undone:
 nothing renews a budget or revives a lease, and the program asks again. The
 chip, ``osprey write-authorization list`` and ``osprey status`` read the
 holder's ledger and show a grant whose steps are spent or whose lease lapsed
@@ -485,7 +485,7 @@ marks every grant on the named machines (every grant for ``"all"``) revoked
 inside its record lock; ``"all"`` also moves the epoch, which ends every grant
 issued under the old one. A stop whose marks cannot be written moves the epoch
 as well, so it ends every grant of that owner rather than none. A self-issued
-grant ends once its owner's switch leaves ``allowed``.
+grant ends once its owner's write switch leaves ``allowed``.
 
 **Reasons.** Each ``auth_*`` reason is a member of
 ``osprey_connectors.refusals.REASONS`` with its phrase, and arrives as
@@ -504,7 +504,7 @@ grant ends once its owner's switch leaves ``allowed``.
      - the grant names another owner, or another holder than the writing
        process's acting identity.
    * - ``auth_channel``
-     - the grant covers another machine, the write names no channel, or a
+     - the grant covers another control target, the write names no channel, or a
        channel the grant does not list.
    * - ``auth_revoked``
      - the grant is marked revoked, the record's epoch has moved past it, or a
@@ -535,9 +535,9 @@ Earlier releases armed writes per connector type, with
 
 - **Run** ``osprey upgrade``. It rewrites every layer to the tier key in place:
   a layer with a literal ``true`` in its flat or any per-type key becomes
-  ``writes: allowed`` --- for every machine, not only the type it named; any
-  other value becomes ``never``. A shared login always becomes ``never``. A
-  layer it cannot decide is left to you, with a guide.
+  ``writes: allowed`` --- for every control target, not only the type it
+  named; any other value becomes ``never``. A shared login always becomes
+  ``never``. A layer it cannot decide is left to you, with a guide.
 - **Per-tool approval policies for governed tools are deleted.** The operator's
   switch now decides whether a governed write asks first, so
   ``approval.tools.<tool>`` no longer applies to those tools. A login that must
@@ -546,8 +546,8 @@ Earlier releases armed writes per connector type, with
   repository, naming the step and ``osprey upgrade``.
 - **A render built before this release** is not reread with the old rule: at
   run time it has no tier key and reads ``never`` until it is rebuilt.
-- **Every machine starts at off.** After the rebuild, nothing writes until a
-  login moves a machine's switch from the chip. A scheduled dispatch job or a
+- **Every target starts at off.** After the rebuild, nothing writes until a
+  login moves a target's write switch from the chip. A scheduled dispatch job or a
   queue item with no owner no longer writes at all.
 - **A shell on a write tier is refused at build.** On an armed render, a
   ``claude_code.permissions.remove_deny`` that lifts ``Bash`` or ``Monitor``
@@ -563,7 +563,7 @@ Earlier releases armed writes per connector type, with
   workers carry every login's job, so the build renders
   ``control_system.login_tiers`` (``{login: never | asked | allowed}``) into their
   config from the roster. A write there needs the container's tier, the
-  owner's mapped tier and the owner's switch; an owner the map does not name
+  owner's mapped tier and the owner's write switch; an owner the map does not name
   is refused ``owner_unknown``. Nothing at run time writes the map: rebuild
   after a roster change.
 - **A shared container's tier is its logins'.** A container that answers for

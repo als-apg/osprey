@@ -50,7 +50,7 @@ def test_bluesky_server_env():
 
 
 def test_bluesky_server_disabled_by_default():
-    """Opt-in like phoebus — running it requires a live facility Bluesky bridge."""
+    """Opt-in — running it requires a live facility Bluesky bridge."""
     bluesky = _resolve_bluesky()
     assert bluesky["enabled"] is False
 
@@ -247,7 +247,7 @@ def test_hook_config_template_derives_write_tools_and_approval_prefix():
 def test_bluesky_can_be_extended_like_other_framework_servers():
     """Drift guard: bluesky has no `condition`, so build_extended_server() (used
     for a second bridge instance, one per BLUESKY_BRIDGE_URL/BLUESKY_LAUNCH_TOKEN
-    per the plan) must accept it exactly like phoebus's extends path."""
+    per the plan) must accept it like any other extends target."""
     from osprey.registry.mcp import build_extended_server
 
     clone = build_extended_server("bluesky2", {"extends": "bluesky"})

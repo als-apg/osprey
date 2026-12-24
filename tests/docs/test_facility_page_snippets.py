@@ -5,16 +5,14 @@ demo`` writes, so each of its YAML blocks is checked against that
 preset's bundled facility, ``templates/facilities/example``:
 
 * a block that states whole records is pasted into one scratch copy of the
-  preset, at the file it belongs to, and the copy must pass the facility
-  validator (the checks of ``osprey facility validate``);
+  preset, at the file it belongs to; the relation tables are imported into that
+  copy first, the way ``osprey facility import relations`` does it; and the copy
+  must pass the facility validator (the checks of ``osprey facility validate``);
 * a block that shows part of a preset record (the top-off seed, the ``BTS``
   model) must be a subset of that record as the preset states it;
 * the channel list the page includes is imported the way ``osprey facility
   import list`` does it, into the preset with its bundled files replaced, and
   the page's fixes are applied on top; that facility must pass the validator;
-* the relation tables are imported the way ``osprey facility import
-  relations`` does it, into the preset as it ships, and that facility must
-  pass the validator;
 * the shipped files the page includes exist and are bundled files.
 
 ``import-mml-export.rst`` shows fragments of an MML import's ``mapping.yaml``;
@@ -38,7 +36,9 @@ import numpy as np
 import pytest
 import yaml
 
+from osprey_connectors.simulation.engines import record_addresses
 from osprey_facility.source_tree import path as source_path
+from osprey_facility.sources import read_yaml
 from tests._builds import FRAMEWORK_CHECKS
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -56,6 +56,10 @@ SKIPPED: dict[tuple[str, str], str] = {
         "describe-your-facility.rst",
         "osprey facility import relations cables.csv --layer cables --places racks.csv --names names.csv",
     ): "a command; its tables are checked",
+    ("describe-your-facility.rst", "- name: SR"): (
+        "a record two layers state, and the preset has one layer; "
+        "tests/facility/test_wiring_layers.py builds this tree"
+    ),
     ("import-mml-export.rst", "osprey facility import mml --print-exporter > mml_export.m"): (
         "a command; needs MATLAB"
     ),
@@ -85,12 +89,20 @@ class Block:
 
     @property
     def first(self) -> str:
-        """The block's first non-blank line, its key in the tables below."""
-        return next((line for line in self.text.splitlines() if line.strip()), "")
+        """The block's key in the tables below: its first non-blank line.
+
+        A block of wiring records opens with ``- inputs:`` or ``- reads:``,
+        which names no record; its key is ``wiring:`` and each ``address`` it
+        states, in order.
+        """
+        first = next((line for line in self.text.splitlines() if line.strip()), "")
+        if first in ("- inputs:", "- reads:"):
+            return "wiring: " + " ".join(re.findall(r"address: ([^\s,}]+)", self.text))
+        return first
 
     @property
     def data(self) -> Any:
-        return yaml.safe_load(self.text)
+        return read_yaml(self.text)
 
 
 def _blocks(page: Path) -> list[Block]:
@@ -131,7 +143,7 @@ def _block(page: Path, first: str) -> Block:
 
 
 def _load(path: Path) -> Any:
-    return yaml.safe_load(path.read_text(encoding="utf-8"))
+    return read_yaml(path.read_text(encoding="utf-8"))
 
 
 def _dump(path: Path, data: Any) -> None:
@@ -151,6 +163,13 @@ def _wired_in(model: str) -> Callable[[Path, Any], None]:
     return paste
 
 
+def _record_of(model: dict[str, Any], block: dict[str, Any]) -> dict[str, Any]:
+    """The wiring record of *model* that names the first address *block* names."""
+    first = record_addresses(block)[0]
+    (wired,) = [row for row in model["wiring"] if first in record_addresses(row)]
+    return wired
+
+
 def _slices_restated_in(model: str) -> Callable[[Path, Any], None]:
     """``models.yaml`` with each slice of *block*'s records replacing *model*'s slice of that element."""
 
@@ -158,7 +177,7 @@ def _slices_restated_in(model: str) -> Callable[[Path, Any], None]:
         models = _load(path)
         (named,) = [row for row in models if row.get("name") == model]
         for record in block:
-            (wired,) = [row for row in named["wiring"] if row["address"] == record["address"]]
+            wired = _record_of(named, record)
             for restated in record["slices"]:
                 (index,) = [
                     i
@@ -192,14 +211,13 @@ def _by(key: str) -> Callable[[Path, Any], None]:
 
 
 def _wiring_of(model: str) -> Callable[[Path, Any], None]:
-    """``models.yaml`` with each of *block*'s slots stated on *model*'s record of that address."""
+    """``models.yaml`` with each of *block*'s slots stated on *model*'s record of that quantity."""
 
     def paste(path: Path, block: Any) -> None:
         models = _load(path)
         (named,) = [row for row in models if row.get("name") == model]
         for record in block:
-            (wired,) = [row for row in named["wiring"] if row["address"] == record["address"]]
-            wired.update(record)
+            _record_of(named, record).update(record)
         _dump(path, models)
 
     return paste
@@ -212,7 +230,7 @@ PASTED: dict[str, tuple[str, Callable[[Path, Any], None]]] = {
     "- id: SR/SECT1": ("records/places.yaml", _by("id")),
     "- id: SR:MAG:QF:01:CURRENT:SP": ("records/channels.yaml", _by("id")),
     "- id: BTS:RACK:03:UNIT:01:X": ("records/channels.yaml", _by("id")),
-    "- address: BTS:DIAG:BPM:01:POSITION:X": (source_path("models"), _wiring_of("BTS")),
+    "wiring: BTS:DIAG:BPM:01:POSITION:X": (source_path("models"), _wiring_of("BTS")),
     "- class: Undulator": (source_path("classes"), _by("class")),
     "- name: taper_setpoint": (source_path("signals"), _by("name")),
     "# facility/imported/names/channels.yaml": (
@@ -226,19 +244,26 @@ PASTED: dict[str, tuple[str, Callable[[Path, Any], None]]] = {
     "ES1:DET:MCA:01:SPECTRUM:WAVEFORM:": (source_path("behaviours"), _update),
     "ES1:MOT:STAGE:01:STOP:SP:": (source_path("behaviours"), _update),
     "- id: ES1:DET:MCA:01:SPECTRUM:WAVEFORM": ("records/channels.yaml", _by("id")),
-    "# the same channel, seeded from an array file": (source_path("behaviours"), _update),
+    "# the same channel, its start value from an array file": (source_path("behaviours"), _update),
     "- id: ES1:DET:MCA:01:FRAMES:RB": ("records/channels.yaml", _by("id")),
     "ES1:DET:MCA:01:FRAMES:RB:": (source_path("behaviours"), _update),
     "- id: ES1:DET:CAM:01:IMAGE:RB": ("records/channels.yaml", _by("id")),
     "ES1:DET:CAM:01:IMAGE:RB:": (source_path("behaviours"), _update),
     "- id: SR:MAG:QF:01:VOLTAGE:RB": ("records/channels.yaml", _by("id")),
-    "- address: SR:MAG:QF:01:VOLTAGE:RB": (source_path("models"), _wired_in("SR")),
-    "- address: BR:MAG:DIPOLE-RAMP:01:CURRENT:SP": (
+    "wiring: SR:MAG:QF:01:CURRENT:SP SR:MAG:QF:01:CURRENT:RB SR:MAG:QF:01:VOLTAGE:RB": (
+        source_path("models"),
+        _wiring_of("SR"),
+    ),
+    "wiring: BR:MAG:DIPOLE-RAMP:01:CURRENT:SP": (
         source_path("models"),
         _slices_restated_in("BR"),
     ),
+    "- id: SR/BEND-PS": ("records/devices.yaml", _by("id")),
     "- id: SR:MAG:BEND:CURRENT:SP": ("records/channels.yaml", _by("id")),
-    "- address: SR:MAG:BEND:CURRENT:SP": (source_path("models"), _wired_in("SR")),
+    "wiring: SR:MAG:BEND:CURRENT:SP SR:MAG:BEND:VOLTAGE:RB": (
+        source_path("models"),
+        _wired_in("SR"),
+    ),
 }
 
 
@@ -264,6 +289,11 @@ SUBSETS: dict[str, str] = {
     "ES1:MOT:STAGE:01:STATUS:MOVE:": source_path("behaviours"),
     "- name: BTS": source_path("models"),
     "- id: ES1-MCA01": source_path("devices"),
+}
+
+#: Blocks that show a wiring record of the preset, by key: the model that holds it.
+WIRING_SUBSETS: dict[str, str] = {
+    "wiring: SR:MAG:QF:01:CURRENT:SP SR:MAG:QF:01:CURRENT:RB": "SR",
 }
 
 #: The fixes block, applied on top of the imported channel list.
@@ -313,7 +343,7 @@ def _facility_blocks() -> list[Block]:
 
 
 def test_every_block_on_the_facility_page_is_checked() -> None:
-    placed = {*PASTED, *SUBSETS, *RELATION_TABLES, FIXES}
+    placed = {*PASTED, *SUBSETS, *WIRING_SUBSETS, *RELATION_TABLES, FIXES}
     skipped = {first for page, first in SKIPPED if page == FACILITY_PAGE.name}
     unplaced = [
         f"{block.line}: {block.first}"
@@ -325,12 +355,62 @@ def test_every_block_on_the_facility_page_is_checked() -> None:
     assert sorted((placed | skipped) - present) == []
 
 
+def _import_relation_tables(facility: Path, tmp_path: Path) -> set[str]:
+    """Import the page's relation tables into *facility*; the ids of the records they make."""
+    from osprey_facility.layers.relations import import_relations
+
+    tables: dict[str, Path] = {}
+    for first, argument in RELATION_TABLES.items():
+        path = tmp_path / f"{argument}.csv"
+        path.write_text(_block(FACILITY_PAGE, first).text, encoding="utf-8")
+        tables[argument] = path
+
+    table = tables.pop("table")
+    written = import_relations(table, facility, "cables", **tables)
+
+    layer = facility / "imported/cables"
+    assert {path.name for path in written} >= {"relations.yaml", "devices.yaml", "places.yaml"}
+    assert [record["id"] for record in _load(layer / "places.yaml")] == ["BR/RK01"]
+    assert _load(layer / "devices.yaml")[0]["class"] == "PowerSupply"
+    assert len(_load(layer / "relations.yaml")) == 3
+    return {
+        record["id"] for name in ("places.yaml", "devices.yaml") for record in _load(layer / name)
+    }
+
+
+def _strings(node: Any) -> set[str]:
+    """Every string *node* holds, as a key or a value."""
+    if isinstance(node, dict):
+        return _strings([*node, *node.values()])
+    if isinstance(node, list):
+        return {text for item in node for text in _strings(item)}
+    return {node} if isinstance(node, str) else set()
+
+
+def test_no_pasted_block_states_a_record_the_relation_tables_name() -> None:
+    """Else a paste could stand in for a record the tables need of the preset."""
+    tables = "".join(_block(FACILITY_PAGE, first).text for first in RELATION_TABLES)
+    named = {cell for line in tables.splitlines() for cell in line.split(",") if cell}
+    pasted = {
+        record["id"]
+        for first in PASTED
+        if isinstance(data := _block(FACILITY_PAGE, first).data, list)
+        for record in data
+        if "id" in record
+    }
+    assert pasted and pasted.isdisjoint(named)
+
+
 @pytest.mark.slow  # validating the whole preset takes a few seconds
-def test_the_pasted_blocks_build_on_the_preset(tmp_path: Path) -> None:
+def test_the_relation_tables_and_the_pasted_blocks_build_on_the_preset(tmp_path: Path) -> None:
     facility = tmp_path / "facility"
     shutil.copytree(PRESET, facility)
+    made = _import_relation_tables(facility, tmp_path)
     for first, (relative, paste) in PASTED.items():
-        paste(facility / relative, _block(FACILITY_PAGE, first).data)
+        block = _block(FACILITY_PAGE, first).data
+        # A block must stand on the preset, not on a record only the tables bring.
+        assert made.isdisjoint(_strings(block)), first
+        paste(facility / relative, block)
     for relative, held in TREE_FILES.items():
         (facility / relative).parent.mkdir(parents=True, exist_ok=True)
         (facility / relative).write_bytes(held.encode() if isinstance(held, str) else held)
@@ -351,6 +431,16 @@ def test_a_partial_block_is_a_subset_of_the_preset_record(first: str) -> None:
             assert _subset(record, named[0]), f"{first} states what the preset's record does not"
 
 
+@pytest.mark.parametrize("first", sorted(WIRING_SUBSETS))
+def test_a_wiring_block_is_a_record_of_the_preset(first: str) -> None:
+    models = _load(PRESET / source_path("models"))
+    (model,) = [row for row in models if row.get("name") == WIRING_SUBSETS[first]]
+    for record in _block(FACILITY_PAGE, first).data:
+        assert _subset(record, _record_of(model, record)), (
+            f"{first} states what the preset's record does not"
+        )
+
+
 def test_the_channel_list_and_its_fixes_build_on_the_preset(tmp_path: Path) -> None:
     """``osprey facility import list`` replaces the bundled preset, then imports."""
     import click
@@ -367,30 +457,6 @@ def test_the_channel_list_and_its_fixes_build_on_the_preset(tmp_path: Path) -> N
     import_list(HOW_TO / CHANNEL_LIST, facility)
     _dump(facility / source_path("fixes"), _block(FACILITY_PAGE, FIXES).data)
 
-    assert _validates(facility) == ""
-
-
-@pytest.mark.slow  # validating the whole preset takes a few seconds
-def test_the_relation_tables_build_on_the_preset(tmp_path: Path) -> None:
-    """``osprey facility import relations`` leaves the bundled preset in place."""
-    from osprey_facility.layers.relations import import_relations
-
-    facility = tmp_path / "facility"
-    shutil.copytree(PRESET, facility)
-    tables: dict[str, Path] = {}
-    for first, argument in RELATION_TABLES.items():
-        path = tmp_path / f"{argument}.csv"
-        path.write_text(_block(FACILITY_PAGE, first).text, encoding="utf-8")
-        tables[argument] = path
-
-    table = tables.pop("table")
-    written = import_relations(table, facility, "cables", **tables)
-
-    layer = facility / "imported/cables"
-    assert {path.name for path in written} >= {"relations.yaml", "devices.yaml", "places.yaml"}
-    assert [record["id"] for record in _load(layer / "places.yaml")] == ["BR/RK01"]
-    assert _load(layer / "devices.yaml")[0]["class"] == "PowerSupply"
-    assert len(_load(layer / "relations.yaml")) == 3
     assert _validates(facility) == ""
 
 

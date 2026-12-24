@@ -3,7 +3,7 @@
 A virtual accelerator served from a container keeps serving when one of its
 physics models fails: the model's readbacks serve NaN, everything else serves
 on, and the container's healthcheck stays green. So the category reads every
-served physics model's status channel on each simulator the deployment serves
+simulated model's status channel on each simulator the deployment serves
 from a process of its own, and a failed model is an ``error`` row naming it and
 its error. A model that names no deck and wires nothing is ``ok``, said to be
 not built by design. No view, or a simulator served only in process, gives no

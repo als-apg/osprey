@@ -19,6 +19,7 @@ import numpy as np
 import pytest
 import yaml
 
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_connectors.simulation.view import VIEW_RELPATH, SimulatorView
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -56,7 +57,7 @@ def _scenario_reversed_horizontal_elements() -> set[str]:
     wiring = {
         record["address"]: record
         for model in _read_yaml(EXAMPLE / "simulation" / "models.yaml")
-        for record in model["wiring"]
+        for record in wired_channels(model["wiring"])
     }
     elements = set()
     for address, error in scenario["errors"]["channels"].items():

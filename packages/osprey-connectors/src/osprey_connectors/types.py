@@ -21,7 +21,7 @@ several holders follow a control target — the connector-host process, its chil
 an executor sandbox — and a holder that translates ``live`` into a connector type
 privately can route a tool call somewhere the roster never claimed. A target
 names a *machine*, and there are three of them: the facility's own control
-system (``live``), the virtual accelerator (``va``), and the live stand-in
+system (``live``), the virtual accelerator (``va``), and the stand-in
 (``standin``) — a soft IOC a deployment runs for itself, which is a third
 machine with a connector block of its own rather than a mode of the first. That
 is what keeps ``live`` meaning the machine the facility authored on a deployment
@@ -154,7 +154,7 @@ DOOCS = "doocs"
 TANGO = "tango"
 OPCUA = "opcua"
 
-#: The live stand-in: a facility-shaped soft IOC a deployment runs for itself.
+#: The stand-in: a facility-shaped soft IOC a deployment runs for itself.
 #: A connector type of its own — served by the EPICS connector, but keyed apart
 #: from ``epics`` so that the facility's authored ``epics`` block stays the one
 #: thing ``live`` can mean, and the stand-in gets its own
@@ -309,7 +309,7 @@ def is_simulated(connector_type: str) -> bool:
     return connector_type in SIMULATED_TYPES
 
 
-#: Types that serve the live stand-in. Reachable only through the ``standin``
+#: Types that serve the stand-in. Reachable only through the ``standin``
 #: target: a stand-in is a machine in its own right, so it is never a candidate
 #: for a deployment's ``live`` one — not as the baseline the derivation starts
 #: from, and not as a block it falls back to. A deployment running the stand-in
@@ -431,7 +431,7 @@ def speaks_channel_access(section: object, connector_type: str | None = None) ->
     """Whether a connector built from *section* speaks real Channel Access.
 
     The facility's own EPICS machine, the simulator served from its container,
-    or the live stand-in soft IOC. The queue worker builds its devices over
+    or the stand-in soft IOC. The queue worker builds its devices over
     Channel Access, so these are the connectors plans can execute against today
     and every other one browses. That is a property of the worker's device
     layer, not of the plan stack: a facility whose machine speaks another
@@ -648,7 +648,7 @@ def default_target(section: object) -> ControlTarget:
 
     ``va`` for the simulator, in whichever venue its leaf names (a section
     that states no type is the simulator in process, so it is on ``va``),
-    ``standin`` for the live stand-in, and ``live`` for every real control
+    ``standin`` for the stand-in, and ``live`` for every real control
     system.
 
     Beside :func:`resolve_control_system_type` rather than restated by each
@@ -818,11 +818,11 @@ def tier_allows(section: object) -> bool:
     return tier_writes(section) != _TIER_NEVER
 
 
-#: What kind of machine each control target names by its name alone, for the
+#: What kind each control target is by its name alone, for the
 #: words a refusal uses about it. ``standin`` is ``real`` here: a name cannot
 #: tell this deployment's stand-in container from a ``standin`` target pointed at
 #: anything else, so only the published report (:func:`published_target_kind`)
-#: may call it the rehearsal machine.
+#: may call it the rehearsal target.
 _KINDS_BY_NAME: dict[str, Literal["real", "rehearsal", "virtual"]] = {
     TARGET_LIVE: "real",
     TARGET_STANDIN: "real",

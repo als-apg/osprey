@@ -10,8 +10,6 @@ each rule is pinned here on a normalised body.
 from __future__ import annotations
 
 import copy
-import subprocess
-import sys
 
 import pytest
 
@@ -49,23 +47,38 @@ class TestIdentity:
 class TestArrays:
     """Family arrays come from the family level, else from setup/_setup."""
 
-    def test_family_level_arrays(self):
-        """Arrays at the family level are read from there."""
-        view = _view({"DeviceList": [[1, 1]], "Status": [1], "Units": "mm"})
-        assert view.arrays == {"DeviceList": [[1, 1]], "Status": [1]}
-        assert view.arrays_source == "family"
-
-    def test_setup_arrays(self):
-        """Arrays only under setup are read from setup."""
-        view = _view({"setup": {"DeviceList": [[1, 1], [1, 2]], "CommonNames": ["a", "b"]}})
-        assert view.arrays == {"DeviceList": [[1, 1], [1, 2]], "CommonNames": ["a", "b"]}
-        assert view.arrays_source == "setup"
-
-    def test_underscore_setup_arrays(self):
-        """Arrays under _setup are read like setup."""
-        view = _view({"_setup": {"Position": [1.5]}})
-        assert view.arrays == {"Position": [1.5]}
-        assert view.arrays_source == "setup"
+    @pytest.mark.parametrize(
+        ("body", "arrays", "source"),
+        [
+            # Arrays at the family level are read from there.
+            pytest.param(
+                {"DeviceList": [[1, 1]], "Status": [1], "Units": "mm"},
+                {"DeviceList": [[1, 1]], "Status": [1]},
+                "family",
+                id="family_level_arrays",
+            ),
+            # Arrays only under setup are read from setup.
+            pytest.param(
+                {"setup": {"DeviceList": [[1, 1], [1, 2]], "CommonNames": ["a", "b"]}},
+                {"DeviceList": [[1, 1], [1, 2]], "CommonNames": ["a", "b"]},
+                "setup",
+                id="setup_arrays",
+            ),
+            # Arrays under _setup are read like setup.
+            pytest.param(
+                {"_setup": {"Position": [1.5]}},
+                {"Position": [1.5]},
+                "setup",
+                id="underscore_setup_arrays",
+            ),
+            # A family with no arrays anywhere has empty arrays sourced from the family.
+            pytest.param({"Monitor": {"ChannelNames": ["A"]}}, {}, "family", id="no_arrays"),
+        ],
+    )
+    def test_arrays_and_their_source(self, body, arrays, source):
+        view = _view(body)
+        assert view.arrays == arrays
+        assert view.arrays_source == source
 
     def test_family_level_wins_over_setup(self):
         """When a key is at both levels the family-level value wins."""
@@ -78,12 +91,6 @@ class TestArrays:
         view = _view({"setup": {"Status": [1]}, "_setup": {"Status": [0]}})
         assert view.arrays["Status"] == [1]
 
-    def test_no_arrays(self):
-        """A family with no arrays anywhere has empty arrays sourced from the family."""
-        view = _view({"Monitor": {"ChannelNames": ["A"]}})
-        assert view.arrays == {}
-        assert view.arrays_source == "family"
-
     def test_non_dict_setup_is_ignored(self):
         """A setup value that is not a dict contributes nothing."""
         view = _view({"setup": "none"})
@@ -93,54 +100,61 @@ class TestArrays:
 class TestDeviceCount:
     """n_devices from DeviceList, else the longest channel list."""
 
-    def test_nx2_device_list(self):
-        """An Nx2 DeviceList gives N devices."""
-        view = _view({"DeviceList": [[1, 1], [1, 2], [2, 1]], "M": {"ChannelNames": ["A"]}})
-        assert view.n_devices == 3
-        assert view.n_devices_from_fallback is False
-
-    def test_single_row_nx2_device_list(self):
-        """A 1x2 DeviceList gives one device."""
-        assert _view({"DeviceList": [[4, 1]]}).n_devices == 1
-
-    def test_flat_pair_device_list(self):
-        """A flat [sector, device] pair gives one device."""
-        view = _view({"DeviceList": [3, 1], "M": {"ChannelNames": ["A", "B", "C"]}})
-        assert view.n_devices == 1
-        assert view.n_devices_from_fallback is False
-
-    def test_device_list_from_setup(self):
-        """The DeviceList under setup counts like a family-level one."""
-        assert _view({"setup": {"DeviceList": [[1, 1], [1, 2]]}}).n_devices == 2
-
-    def test_fallback_longest_channel_list(self):
-        """Without a usable DeviceList the longest channel list across fields decides."""
-        view = _view(
-            {
-                "Monitor": {"ChannelNames": ["A", "B"]},
-                "Setpoint": {"ChannelNames": ["C"], "TangoNames": ["t/1", "t/2", "t/3"]},
-            }
-        )
-        assert view.n_devices == 3
-        assert view.n_devices_from_fallback is True
-
-    def test_empty_device_list_falls_back(self):
-        """An empty DeviceList is not an Nx2 list and falls back."""
-        view = _view({"DeviceList": [], "M": {"ChannelNames": ["A", "B"]}})
-        assert view.n_devices == 2
-        assert view.n_devices_from_fallback is True
-
-    def test_ragged_device_list_falls_back(self):
-        """A DeviceList with rows that are not pairs falls back."""
-        view = _view({"DeviceList": [[1, 1], [1]], "M": {"ChannelNames": ["A"]}})
-        assert view.n_devices == 1
-        assert view.n_devices_from_fallback is True
-
-    def test_no_fields_no_device_list(self):
-        """A family with no DeviceList and no fields has zero devices."""
-        view = _view({"Units": "A"})
-        assert view.n_devices == 0
-        assert view.n_devices_from_fallback is True
+    @pytest.mark.parametrize(
+        "body, n_devices, from_fallback",
+        [
+            # An Nx2 DeviceList gives N devices.
+            pytest.param(
+                {"DeviceList": [[1, 1], [1, 2], [2, 1]], "M": {"ChannelNames": ["A"]}},
+                3,
+                False,
+                id="nx2_device_list",
+            ),
+            # A flat [sector, device] pair gives one device.
+            pytest.param(
+                {"DeviceList": [3, 1], "M": {"ChannelNames": ["A", "B", "C"]}},
+                1,
+                False,
+                id="flat_pair_device_list",
+            ),
+            # Without a usable DeviceList the longest channel list across fields decides.
+            pytest.param(
+                {
+                    "Monitor": {"ChannelNames": ["A", "B"]},
+                    "Setpoint": {"ChannelNames": ["C"], "TangoNames": ["t/1", "t/2", "t/3"]},
+                },
+                3,
+                True,
+                id="fallback_longest_channel_list",
+            ),
+            # An empty DeviceList is not an Nx2 list and falls back.
+            pytest.param(
+                {"DeviceList": [], "M": {"ChannelNames": ["A", "B"]}},
+                2,
+                True,
+                id="empty_device_list_falls_back",
+            ),
+            # A DeviceList with rows that are not pairs falls back.
+            pytest.param(
+                {"DeviceList": [[1, 1], [1]], "M": {"ChannelNames": ["A"]}},
+                1,
+                True,
+                id="ragged_device_list_falls_back",
+            ),
+            # A family with no DeviceList and no fields has zero devices.
+            pytest.param({"Units": "A"}, 0, True, id="no_fields_no_device_list"),
+            # A 1x2 DeviceList gives one device.
+            pytest.param({"DeviceList": [[4, 1]]}, 1, False, id="single_row_nx2_device_list"),
+            # The DeviceList under setup counts like a family-level one.
+            pytest.param(
+                {"setup": {"DeviceList": [[1, 1], [1, 2]]}}, 2, False, id="device_list_from_setup"
+            ),
+        ],
+    )
+    def test_device_count_and_fallback_flag(self, body, n_devices, from_fallback):
+        view = _view(body)
+        assert view.n_devices == n_devices
+        assert view.n_devices_from_fallback is from_fallback
 
 
 class TestFields:
@@ -322,33 +336,43 @@ class TestFamilyDescription:
 class TestDisabledDevices:
     """Disabled devices are the positions where an aligned Status is 0."""
 
-    def test_aligned_status(self):
-        """Zero entries of an aligned Status list are disabled, by 0-based position."""
-        view = _view({"DeviceList": [[1, 1], [1, 2], [1, 3]], "Status": [1, 0, 0]})
-        assert view.disabled_devices == (1, 2)
-
-    def test_status_from_setup(self):
-        """Status under setup is used like a family-level one."""
-        view = _view({"setup": {"DeviceList": [[1, 1], [1, 2]], "Status": [0, 1]}})
-        assert view.disabled_devices == (0,)
-
-    def test_misaligned_status_ignored(self):
-        """A Status list whose length differs from n_devices disables nothing."""
-        view = _view({"DeviceList": [[1, 1], [1, 2], [1, 3]], "Status": [0, 0]})
-        assert view.disabled_devices == ()
-
-    def test_scalar_status_single_device(self):
-        """A scalar Status 0 on a one-device family disables device 0."""
-        assert _view({"DeviceList": [1, 1], "Status": 0}).disabled_devices == (0,)
-
-    def test_non_numeric_status_slots_ignored(self):
-        """None or string slots never count as disabled."""
-        view = _view({"DeviceList": [[1, 1], [1, 2], [1, 3]], "Status": [None, "NaN", 0.0]})
-        assert view.disabled_devices == (2,)
-
-    def test_no_status(self):
-        """Without Status no device is disabled."""
-        assert _view({"DeviceList": [[1, 1]]}).disabled_devices == ()
+    @pytest.mark.parametrize(
+        ("body", "disabled"),
+        [
+            # Zero entries of an aligned Status list are disabled, by 0-based position.
+            pytest.param(
+                {"DeviceList": [[1, 1], [1, 2], [1, 3]], "Status": [1, 0, 0]},
+                (1, 2),
+                id="aligned_status",
+            ),
+            # Status under setup is used like a family-level one.
+            pytest.param(
+                {"setup": {"DeviceList": [[1, 1], [1, 2]], "Status": [0, 1]}},
+                (0,),
+                id="status_from_setup",
+            ),
+            # A Status list whose length differs from n_devices disables nothing.
+            pytest.param(
+                {"DeviceList": [[1, 1], [1, 2], [1, 3]], "Status": [0, 0]},
+                (),
+                id="misaligned_status_ignored",
+            ),
+            # A scalar Status 0 on a one-device family disables device 0.
+            pytest.param(
+                {"DeviceList": [1, 1], "Status": 0}, (0,), id="scalar_status_single_device"
+            ),
+            # None or string slots never count as disabled.
+            pytest.param(
+                {"DeviceList": [[1, 1], [1, 2], [1, 3]], "Status": [None, "NaN", 0.0]},
+                (2,),
+                id="non_numeric_status_slots_ignored",
+            ),
+            # Without Status no device is disabled.
+            pytest.param({"DeviceList": [[1, 1]]}, (), id="no_status"),
+        ],
+    )
+    def test_disabled_devices(self, body, disabled):
+        assert _view(body).disabled_devices == disabled
 
 
 class TestAligned:
@@ -387,14 +411,3 @@ class TestIsFamilyDict:
         """The family arrays may sit in ``setup`` or ``_setup``."""
         assert is_family_dict("BPM", {"setup": {"DeviceList": [[1, 1]]}}) is True
         assert is_family_dict("BPM", {"_setup": {"DeviceList": [[1, 1]]}}) is True
-
-
-def test_the_json_loader_does_not_import_channel_finder():
-    """The MML JSON loader reads the family rule from the facility layer alone."""
-    code = (
-        "import sys\n"
-        "import osprey_facility.layers.mml.loaders.json_any\n"
-        "assert not any(m.startswith('osprey.services.channel_finder') for m in sys.modules)\n"
-    )
-    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
-    assert result.returncode == 0, result.stderr

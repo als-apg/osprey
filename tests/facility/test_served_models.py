@@ -21,6 +21,7 @@ from osprey.facility.views.outputs import render_facility_outputs
 from osprey.services.graph_store.seeder import ttl_sha256
 from osprey_connectors.control_system._va_in_process_connector import VAInProcessConnector
 from osprey_connectors.simulation import composite as composite_module
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_facility import TEXTURE
 from osprey_facility.build import build_facility
 from osprey_facility.render import FACILITY_FILE
@@ -65,7 +66,7 @@ def _sr_magnet_defaults(render_dir: Path) -> dict[str, float]:
     (sr,) = [model for model in variables["models"] if model["name"] == "SR"]
     return {
         str(entry["address"]): float(entry["default"])
-        for entry in sr["wiring"]
+        for entry in wired_channels(sr["wiring"])
         if entry.get("direction") == "write" and str(entry["address"]).startswith("SR:MAG:")
     }
 

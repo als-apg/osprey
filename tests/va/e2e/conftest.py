@@ -63,11 +63,13 @@ import pytest
 import yaml
 
 from osprey.services.virtual_accelerator.entrypoint import READY_MARKER
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_connectors.simulation.view import VIEW_RELPATH, SimulatorView
 from osprey_connectors_tests._harness._ports import hold_ports, reserved_port
 from osprey_facility.records import FacilityRecords
 from tests._builds import FRAMEWORK_CHECKS
 from tests._facility_file import demo_facility_document
+from tests._simulator_view import channel_record
 from tests.e2e._deploy_support import find_osprey_console_script
 from tests.e2e._facility_select import LaneSelection, lane_selection, second_model
 
@@ -147,7 +149,7 @@ def _render_view(facility: Path, root: Path, doc: Any = None) -> tuple[Any, Simu
     from osprey.facility.views import ViewInputs
     from osprey.facility.views.simulator import write_simulator_view
     from osprey_facility.build import build_facility
-    from osprey_facility.served import resolve_served
+    from osprey_facility.simulated_models import resolve_simulated
 
     if doc is None:
         doc = build_facility(facility, project_name="demo", extra_checks=FRAMEWORK_CHECKS)
@@ -157,7 +159,7 @@ def _render_view(facility: Path, root: Path, doc: Any = None) -> tuple[Any, Simu
             records=FacilityRecords(doc),
             rendered_config=VIEW_CONFIG,
             facility_dir=facility,
-            served=resolve_served(VIEW_CONFIG, FacilityRecords(doc)),
+            simulated=resolve_simulated(VIEW_CONFIG, FacilityRecords(doc)),
             reported=None,
         ),
     )
@@ -356,8 +358,8 @@ def _monitor_addresses(facility: Path) -> list[str]:
         if model.get("engine") == TEXTURE or not model.get("wiring"):
             continue
         describe = metadata.entry_points(group=ENGINE_GROUP)[str(model["engine"])].load()
-        for record in model["wiring"]:
-            described = describe.describe({**record, "direction": "read"})
+        for record in wired_channels(model["wiring"]):
+            described = describe.describe(channel_record({**record, "direction": "read"}))
             if described["engine_role"] == "monitor" or (
                 described["engine_role"] == "output" and described["plane"] is not None
             ):
@@ -464,7 +466,7 @@ BURST_VALUE = 3.0e-6
 UNSTABLE_SCENARIO_NAME = "va-e2e-unstable"
 UNSTABLE_QUADRUPOLE = "SR:MAG:QF:01:CURRENT:SP"
 _unstable_binding = PRESET_VIEW.binding(UNSTABLE_QUADRUPOLE)
-assert _unstable_binding is not None, f"no served model wires {UNSTABLE_QUADRUPOLE}"
+assert _unstable_binding is not None, f"no simulated model wires {UNSTABLE_QUADRUPOLE}"
 UNSTABLE_CURRENT = 2 * float(_unstable_binding.record["default"])
 
 #: Synthetic scenario that excites one vertical corrector, so the vertical

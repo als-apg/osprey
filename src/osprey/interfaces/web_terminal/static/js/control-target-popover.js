@@ -486,7 +486,7 @@ function render() {
   const others = rows.filter((row) => row !== active);
   if (others.length > 0) {
     if (active) popover.append(separator());
-    popover.append(el('div', 'osprey-popover-title', active ? 'Other machines' : 'Machines'));
+    popover.append(el('div', 'osprey-popover-title', active ? 'Other targets' : 'Targets'));
     const list = el('div', 'ctc-rows');
     for (const row of others) list.append(renderRow(row, state, ctx));
     popover.append(list);
@@ -530,7 +530,7 @@ function render() {
  * @returns {HTMLElement}
  */
 function renderAskAgain() {
-  const line = el('div', 'ctc-ask-again', 'Not asking first on any machine.');
+  const line = el('div', 'ctc-ask-again', 'Not asking first on any target.');
   const link = /** @type {HTMLButtonElement} */ (el('button', 'ctc-ask-again-link', 'Ask again'));
   link.type = 'button';
   link.addEventListener('click', () => {

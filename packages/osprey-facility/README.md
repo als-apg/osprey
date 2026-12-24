@@ -91,6 +91,7 @@ that last wrote it, read back as `StampRead.release`.
 | `osprey_facility.layers.mml.seed` | framework job: `osprey.cli.facility_cmd` |
 | `osprey_facility.layers.mml.state` | fork/tool |
 | `osprey_facility.layers.pyaml.importer` | framework job: `osprey.cli.facility_cmd` |
+| `osprey_facility.layers.pyaml.kicks` | framework job: `osprey.simulation.engines` |
 | `osprey_facility.layers.relations` | framework job: `osprey.cli.facility_cmd` |
 | `osprey_facility.ledger` | framework job: `osprey.cli`, `osprey.upgrade` |
 | `osprey_facility.measurement_groups` | framework job: `osprey.facility.views` |
@@ -104,12 +105,16 @@ that last wrote it, read back as `StampRead.release`.
 | `osprey_facility.roots` | framework job: `osprey.apps.sdk`, `osprey.cli`, `osprey.facility.bundled`, `osprey.upgrade` |
 | `osprey_facility.scenario_channels` | framework job: `osprey.facility.settings`, `osprey.facility.views` |
 | `osprey_facility.scenario_errors` | framework job: `osprey.facility.views` |
+| `osprey_facility.scenario_rewrite` | framework job: `osprey.cli.init_revalidate` |
 | `osprey_facility.scenarios` | framework job: `osprey.facility.views`, `osprey.simulation.apply` |
 | `osprey_facility.schema` | fork/tool |
 | `osprey_facility.behaviour_files` | framework job: `osprey.facility.views` |
-| `osprey_facility.served` | framework job: `osprey.cli`, `osprey.facility.settings`, `osprey.facility.views` |
+| `osprey_facility.simulated_models` | framework job: `osprey.cli`, `osprey.facility.settings`, `osprey.facility.views` |
 | `osprey_facility.sessions` | framework job: `osprey.agent_runner`, `osprey.interfaces.web_terminal`, `osprey.registry`, `osprey.simulation` |
 | `osprey_facility.simulated` | framework job: `osprey.facility.views` |
 | `osprey_facility.source_tree` | framework job: `osprey.cli`, `osprey.facility`, `osprey.mcp_server.python_executor`, `osprey.registry`, `osprey.simulation` |
 | `osprey_facility.sources` | framework job: `osprey.facility.views` |
 | `osprey_facility.validate` | framework job: `osprey.cli`, `osprey.facility.views`, `osprey.mcp_server.channel_finder_graph`, `osprey.registry` |
+| `osprey_facility.wiring_join` | fork/tool |
+| `osprey_facility.wiring_records` | framework job: `osprey.simulation.engines` |
+| `osprey_facility.wiring_rewrite` | framework job: `osprey.cli.init_revalidate` |

@@ -40,8 +40,14 @@ from osprey.deployment.archive_job import (
 from osprey.deployment.compose_merge import MERGED_COMPOSE_FILENAME
 from osprey.deployment.runtime_helper import ComposeProvider
 
-REQUEST = {"op": "seed-base", "names": ["nominal"], "anchor_s": None}
-PLOTS = {"op": "session-plots", "names": ["nominal"], "scenarios": [], "anchor": "x", "zone": None}
+REQUEST = {"op": "seed-base", "names": ["nominal"], "applied_at_s": None}
+PLOTS = {
+    "op": "session-plots",
+    "names": ["nominal"],
+    "scenarios": [],
+    "applied_at": "x",
+    "zone": None,
+}
 
 STORE_FRAGMENT = "build/services/mongodb"
 JOB_FILE = "build/services/archive_job/docker-compose.yml"

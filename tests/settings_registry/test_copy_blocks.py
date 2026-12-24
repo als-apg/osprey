@@ -46,12 +46,8 @@ def _manifest() -> dict[str, Any]:
 # ── the packaged manifest ───────────────────────────────────────────────────
 
 
-def test_the_registry_carries_every_change_copy_word_but_the_provisional_flag() -> None:
-    written = dict(_manifest()["change_copy"])
-    provisional = written.pop("provisional")
-    reg = registry()
-    assert _thaw(reg.change_copy) == written
-    assert reg.change_copy_provisional is provisional
+def test_the_registry_carries_every_change_copy_word() -> None:
+    assert _thaw(registry().change_copy) == _manifest()["change_copy"]
 
 
 def test_the_change_copy_is_read_only() -> None:
@@ -74,7 +70,6 @@ def test_the_admin_shows_flag_is_typed() -> None:
 def test_absent_blocks_load_as_empty_words_and_incoming(tmp_path: Path) -> None:
     reg = _load(tmp_path)
     assert dict(reg.change_copy) == {}
-    assert reg.change_copy_provisional is False
     assert reg.admin_shows is AdminShows.INCOMING
 
 
@@ -87,14 +82,11 @@ def test_admin_shows_both_loads(tmp_path: Path) -> None:
 def test_change_copy_words_load_frozen(tmp_path: Path) -> None:
     document = copy.deepcopy(BASE)
     document["change_copy"] = {
-        "provisional": True,
         "no_tray": "No tray.",
         "states": {"sent": "Sent", "live": "Live"},
         "list": ["one", "two"],
     }
     reg = _load(tmp_path, document)
-    assert reg.change_copy_provisional is True
-    assert "provisional" not in reg.change_copy
     assert reg.change_copy["states"]["live"] == "Live"
     assert reg.change_copy["list"] == ("one", "two")
 
@@ -107,7 +99,6 @@ def test_change_copy_words_load_frozen(tmp_path: Path) -> None:
         ("change_copy", ["not", "a", "map"], "change_copy"),
         ("change_copy", {"no_tray": ""}, "change_copy.no_tray"),
         ("change_copy", {"states": {"sent": 3}}, "change_copy.states.sent"),
-        ("change_copy", {"provisional": "yes", "no_tray": "No tray."}, "provisional"),
     ],
 )
 def test_malformed_flow_words_are_refused(tmp_path: Path, name, value, needle) -> None:

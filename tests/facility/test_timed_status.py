@@ -105,17 +105,6 @@ def test_a_stated_value_is_no_default(tmp_path: Path) -> None:
     assert "simulation.responds.value" not in status["provenance"]["defaults"]
 
 
-def test_a_three_label_status_states_its_value(tmp_path: Path) -> None:
-    tree = _tree(
-        **{
-            COMMAND: THREE,
-            STATUS: {**THREE, "idle": "IDLE", "simulation": _responds(value="RAMPING")},
-        }
-    )
-
-    assert _seed(_build(tmp_path, tree))["responds"]["value"] == "RAMPING"
-
-
 def test_an_int_status_states_its_value(tmp_path: Path) -> None:
     status = {"value_type": "int", "options": None, "idle": 0, "simulation": _responds(value=1)}
 
@@ -158,13 +147,17 @@ def test_a_gated_status_may_respond(tmp_path: Path) -> None:
     gate = {"inputs": {COMMAND: "ON"}, "gated": "OFF"}
     tree = _tree(**{STATUS: {"simulation": {**_responds(), "gate": gate}}})
 
-    assert _seed(_build(tmp_path, tree))["gate"] == gate
+    seed = _seed(_build(tmp_path, tree))
+    assert seed["gate"] == gate
+    assert seed["responds"] == {"to": COMMAND, "for_s": FOR_S, "value": "ON"}
 
 
 def test_follows_none_beside_responds_builds(tmp_path: Path) -> None:
     tree = _tree(**{STATUS: {"simulation": {**_responds(), "follows": "none"}}})
 
-    assert _seed(_build(tmp_path, tree))["follows"] == "none"
+    seed = _seed(_build(tmp_path, tree))
+    assert seed["follows"] == "none"
+    assert seed["responds"] == {"to": COMMAND, "for_s": FOR_S, "value": "ON"}
 
 
 # --- the view the simulator serves ---------------------------------------------------

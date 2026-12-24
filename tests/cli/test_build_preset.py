@@ -30,14 +30,19 @@ import yaml
 from click.testing import CliRunner, Result
 
 from osprey import repo_layout
-from osprey.cli.build_profile import list_presets, resolve_build_profile
-from osprey.cli.build_profile_presets import _presets_dir, resolve_service_template
+from osprey.cli.build_profile import (
+    list_presets,
+    resolve_build_document,
+    resolve_build_profile,
+)
+from osprey.cli.build_profile_presets import resolve_service_template
 from osprey.cli.init_cmd import init
 from osprey.utils.workspace import TIERS_DIRNAME
 from osprey_connectors.errors import BuildProfileError
 from tests._builds import BuiltProject
 from tests._preset_data import bundle_source_root
 from tests.cli._lifecycle_build import invoke_build
+from tests.fixtures.lifecycle_repo import EXEMPLAR_DIRNAME, build_exemplar_repo
 
 
 def _facility_data(root: Path, bundle: str = "hello_world") -> Path:
@@ -415,13 +420,12 @@ def test_set_yaml_typed_values(runner: CliRunner, tmp_path: Path) -> None:
     )
     assert result.exit_code == 0, result.output
     cfg = _config_yaml(_project(tmp_path, "smoke"))
-    # config.* lands under the rendered config-overrides path.
-    sect = cfg.get("config") or cfg  # tolerant of preset's actual layout
-    assert sect.get("an_int") == 120 or cfg.get("an_int") == 120
-    assert sect.get("a_bool") is True or cfg.get("a_bool") is True
-    # null may be persisted as None or omitted; accept either.
-    assert (sect.get("a_null") is None) or ("a_null" not in sect)
-    assert sect.get("a_list") == ["a", "b"] or cfg.get("a_list") == ["a", "b"]
+    # config.<key> lands at the top level of the rendered config.yml.
+    assert cfg["an_int"] == 120
+    assert cfg["a_bool"] is True
+    # Indexed, so a dropped null fails rather than reading back as None.
+    assert cfg["a_null"] is None
+    assert cfg["a_list"] == ["a", "b"]
 
 
 # ---------------------------------------------------------------------------
@@ -494,37 +498,40 @@ def _profile_extending_demo(directory: Path) -> Path:
     return profile
 
 
-def test_a_profile_inherits_the_bases_deny_entries_by_union(tmp_path: Path) -> None:
-    """The inheritance half: a profile that extends demo.
-
-    Its delta adds one denied tool and inherits the base's, because a layer is
-    a difference and string lists union. Pinned beside the edit case below so
-    the two rules are read together — this is what an edit at the same key has
-    to override.
-    """
-    profile, _dir = resolve_build_profile(_profile_extending_demo(tmp_path), None)
-
-    assert profile.config["claude_code.permissions.deny"] == [
-        "mcp__osprey_workspace__setup_patch",
-        "mcp__osprey_facility_knowledge__draft_concept",
-    ]
-
-
-def test_an_edit_applies_after_extends_and_replaces_the_inherited_list(tmp_path: Path) -> None:
-    """The edit half of the same key: `--set` lands AFTER `extends` resolution.
-
-    Applied as one more layer under inheritance it would union with both the
-    profile's entry and the base's, and the base's
-    `mcp__osprey_workspace__setup_patch` would reappear in a list the operator
-    just stated in full. Applied to the resolved document, it is the list.
-    """
+@pytest.mark.parametrize(
+    ("set_pairs", "denied"),
+    [
+        # The inheritance half: the profile's delta adds one denied tool and inherits
+        # the base's, because a layer is a difference and string lists union.
+        pytest.param(
+            (),
+            [
+                "mcp__osprey_workspace__setup_patch",
+                "mcp__osprey_facility_knowledge__draft_concept",
+            ],
+            id="a-layer-unions-with-the-base",
+        ),
+        # The edit half of the same key: `--set` lands AFTER `extends` resolution.
+        # Applied as one more layer under inheritance it would union with both the
+        # profile's entry and the base's, and the base's
+        # `mcp__osprey_workspace__setup_patch` would reappear in a list the operator just
+        # stated in full. Applied to the resolved document, it is the list.
+        pytest.param(
+            ("config.claude_code.permissions.deny=[Bash(rm)]",),
+            ["Bash(rm)"],
+            id="an-edit-replaces-the-inherited-list",
+        ),
+    ],
+)
+def test_deny_entries_of_a_profile_that_extends_demo(
+    tmp_path: Path, set_pairs: tuple[str, ...], denied: list[str]
+) -> None:
+    """The two rules at one key, read together: the union is what an edit overrides."""
     profile, _dir = resolve_build_profile(
-        _profile_extending_demo(tmp_path),
-        None,
-        set_pairs=("config.claude_code.permissions.deny=[Bash(rm)]",),
+        _profile_extending_demo(tmp_path), None, set_pairs=set_pairs
     )
 
-    assert profile.config["claude_code.permissions.deny"] == ["Bash(rm)"]
+    assert profile.config["claude_code.permissions.deny"] == denied
 
 
 def test_set_path_through_scalar_aborts(runner: CliRunner, tmp_path: Path) -> None:
@@ -589,8 +596,36 @@ def test_profile_mcp_servers_persisted_to_config(tmp_path: Path) -> None:
     assert servers["echo"]["args"] == ["hello"]
 
 
+#: The port of the tool server :func:`deploying_repo` adds.
+_TOOLS_PORT = 19910
+
+
+def _edit_profile(repo: Path, *, config: dict | None = None, **top: object) -> None:
+    """Set top-level keys, and keys of the ``config:`` block, in *repo*'s profile."""
+    profile = _profile_yaml(repo)
+    profile.update(top)
+    profile["config"].update(config or {})
+    (repo / "profile.yml").write_text(yaml.safe_dump(profile, sort_keys=False), encoding="utf-8")
+
+
+@pytest.fixture(scope="module")
+def deploying_repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The exemplar with a tool server and a moved events route, built once; read only."""
+    repo = build_exemplar_repo(tmp_path_factory.mktemp("deploying") / EXEMPLAR_DIRNAME)
+    _edit_profile(
+        repo,
+        config={"web.panels.events.path": "/custom-route"},
+        mcp_servers={
+            "facility_tools": {"port": _TOOLS_PORT, "permissions": {"allow": ["read_thing"]}}
+        },
+    )
+    result = invoke_build(repo)
+    assert result.exit_code == 0, result.output
+    return repo
+
+
 def test_every_web_terminal_render_pins_the_mcp_health_address(
-    runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    deploying_repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A web-terminal render probes each MCP server at the address the agent dials.
 
@@ -604,23 +639,7 @@ def test_every_web_terminal_render_pins_the_mcp_health_address(
     from osprey.health.config import parse_health_config
     from osprey.health.derive import derive_mcp_servers
 
-    repo = tmp_path / "pinned"
-    created = runner.invoke(init, [str(repo), "--preset", "demo", "--no-git"])
-    assert created.exit_code == 0, created.output
-    profile_path = repo / "profile.yml"
-    with profile_path.open("a", encoding="utf-8") as handle:
-        handle.write(
-            "mcp_servers:\n"
-            "  facility_tools:\n"
-            "    port: 19910\n"
-            "    permissions:\n"
-            "      allow: [read_thing]\n"
-        )
-    assert list(_profile_yaml(repo)["mcp_servers"]) == ["facility_tools"]
-
-    result = invoke_build(repo)
-    assert result.exit_code == 0, result.output
-
+    repo = deploying_repo
     tiers = sorted(path.stem for path in (repo / "tiers").glob("*.yml"))
     assert tiers
     images = sorted((repo / "build" / ".image").iterdir())
@@ -642,7 +661,7 @@ def test_every_web_terminal_render_pins_the_mcp_health_address(
         category = derive_mcp_servers(parse_health_config(cfg.get("health")), cfg)
         assert category is not None and category.checks is not None
         checks = category.checks
-        assert [check.params["url"] for check in checks] == ["http://localhost:19910/mcp"]
+        assert [check.params["url"] for check in checks] == [f"http://localhost:{_TOOLS_PORT}/mcp"]
         assert checks[0].params["url"] == agent_url
 
 
@@ -815,7 +834,7 @@ def test_each_bundled_preset_builds_clean(
     )
 
 
-def test_deploying_profile_may_pin_only_the_events_path(runner: CliRunner, tmp_path: Path) -> None:
+def test_deploying_profile_may_pin_only_the_events_path(deploying_repo: Path) -> None:
     """The reach refusal reads the config the injectors have FINISHED writing.
 
     A deploying profile that pins ``web.panels.events.path`` and nothing else
@@ -825,16 +844,8 @@ def test_deploying_profile_may_pin_only_the_events_path(runner: CliRunner, tmp_p
     fills the label and the health endpoint, so the tab health-gates itself
     and every render told this entry gets the whole of it.
     """
-    repo = tmp_path / "pathpin"
-    created = runner.invoke(init, [str(repo), "--preset", "demo", "--no-git"])
-    assert created.exit_code == 0, created.output
-    profile = _profile_yaml(repo)
-    profile.setdefault("config", {})["web.panels.events.path"] = "/custom-route"
-    (repo / "profile.yml").write_text(yaml.safe_dump(profile, sort_keys=False), encoding="utf-8")
-
-    result = _render_from(repo / "profile.yml")
-    assert result.exit_code == 0, result.output
-    events = _config_yaml(_project(tmp_path, "pathpin"))["web"]["panels"]["events"]
+    build = deploying_repo / "build"
+    events = _config_yaml(build)["web"]["panels"]["events"]
     assert events["path"] == "/custom-route"
     assert events["url"].startswith("http://localhost:")
     assert events["label"] == "Events"
@@ -847,10 +858,9 @@ def test_deploying_profile_may_pin_only_the_events_path(runner: CliRunner, tmp_p
     # not keep the inherited fragment switched off instead of rendering an
     # empty-url tab.
     tiers = {
-        path.name.rsplit("-", 1)[1]: yaml.safe_load((path / "config.yml").read_text())
-        for path in _project(tmp_path, "pathpin").glob("pathpin-*")
+        tier: _config_yaml(_render_project(deploying_repo, tier))
+        for tier in ("readonly", "readwrite")
     }
-    assert set(tiers) >= {"readonly", "readwrite"}
     assert tiers["readwrite"]["web"]["panels"]["events"] == {**events, "enabled": True}
     readonly_events = tiers["readonly"]["web"]["panels"]["events"]
     assert readonly_events["path"] == "/custom-route"
@@ -913,23 +923,20 @@ def test_preset_yaml_must_be_mapping(tmp_path: Path, caplog: pytest.LogCaptureFi
 class TestBuildProfileChannelFinderModeValidation:
     """`BuildProfile.validate()` rejects unknown channel_finder_mode values."""
 
-    def test_validate_rejects_channel_finder_mode_all(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize(
+        ("mode", "named"), [("all", "in_context"), ("bogus", "'bogus'")], ids=["all", "unknown"]
+    )
+    def test_validate_rejects_channel_finder_mode(
+        self, tmp_path: Path, mode: str, named: str
+    ) -> None:
         from osprey.cli.build_profile import BuildProfile
         from osprey_connectors.errors import BuildProfileError
 
-        profile = BuildProfile(name="t", channel_finder_mode="all")
+        profile = BuildProfile(name="t", channel_finder_mode=mode)
         with pytest.raises(BuildProfileError) as exc:
             profile.validate(tmp_path)
         assert "channel_finder_mode" in str(exc.value)
-        assert "in_context" in str(exc.value)
-
-    def test_validate_rejects_unknown_channel_finder_mode(self, tmp_path: Path) -> None:
-        from osprey.cli.build_profile import BuildProfile
-        from osprey_connectors.errors import BuildProfileError
-
-        profile = BuildProfile(name="t", channel_finder_mode="bogus")
-        with pytest.raises(BuildProfileError):
-            profile.validate(tmp_path)
+        assert named in str(exc.value)
 
     def test_validate_accepts_valid_channel_finder_modes(self, tmp_path: Path) -> None:
         """Every registered paradigm validates — the check derives from the registry.
@@ -1013,56 +1020,47 @@ class TestDeployServicesKnob:
     defaults true, so every existing (self-contained) build is unchanged.
     """
 
-    # A profile whose preset would normally scaffold postgresql and the record's store
-    # and whose ``bluesky:`` block would normally inject a bridge service — so
-    # an attached build has real scaffolding to suppress. The inherited
-    # ``va_archiver:`` block is dropped: a deployment that records its own
-    # archive projects the recorder's path into an attached render on purpose
-    # (osprey.deployment.reach), and that one deliberate exception would blunt
-    # the "nothing here is a service this render would run" assertion below.
-    _PROFILE = (
-        "name: Attachment Test\n"
-        "project_name: smoke\n"
-        "extends: demo\n"
-        ""
-        "va_archiver: null\n"
-        "provider: anthropic\n"
-        "model: claude-haiku-4-5\n"
-        "channel_finder_mode: hierarchical\n"
-        "bluesky:\n"
-        "  port: 10080\n"
-    )
+    def _attempt(self, parent: Path, **config: object) -> Result:
+        """Build the exemplar attached, with *config* set.
 
-    def _build(self, tmp_path: Path, extra: str) -> Path:
-        result = self._attempt(tmp_path, extra)
-        assert result.exit_code == 0, result.output
-        return _project(tmp_path, "smoke")
-
-    def _attempt(self, tmp_path: Path, extra: str) -> Result:
-        profile = tmp_path / "smoke" / "profile.yml"
-        profile.parent.mkdir()
-        _facility_data(profile.parent, "demo")
-        profile.write_text(self._PROFILE + extra)
-        # The bundle's source zone, which `osprey init` lays down beside the
-        # profile and the deploy binds into every entitled container. A bare
-        # profile without it is refused by the Reach Contract (the bind source
-        # would be an empty directory), and this class is about the knob.
-        (profile.parent / repo_layout.entry("facility").path / "knowledge").mkdir(
-            parents=True, exist_ok=True
+        The exemplar deploys postgresql, the record's store and a bluesky
+        bridge, so an attached build of it has real scaffolding to suppress.
+        Its ``va_archiver:`` block is dropped: a deployment that records its own
+        archive projects the recorder's path into an attached render on purpose
+        (osprey.deployment.reach), and that one deliberate exception would blunt
+        the "nothing here is a service this render would run" assertion below.
+        """
+        repo = build_exemplar_repo(parent / EXEMPLAR_DIRNAME)
+        _edit_profile(
+            repo,
+            config=config,
+            va_archiver=None,
+            deploy_services=False,
+            channel_finder_mode="hierarchical",
         )
-        # The logins the inherited roster names, which `osprey init` copies
-        # beside the profile from the bundled layer presets.
-        shutil.copytree(_presets_dir() / "tiers", profile.parent / "tiers")
-        return _render_from(str(profile))
+        return invoke_build(repo)
 
     @pytest.fixture(scope="class")
     def attached(self, tmp_path_factory: pytest.TempPathFactory) -> Path:
         """The ``deploy_services: false`` build, made once for the tests that read it."""
-        return self._build(tmp_path_factory.mktemp("attached"), extra="deploy_services: false\n")
+        parent = tmp_path_factory.mktemp("attached")
+        result = self._attempt(parent)
+        assert result.exit_code == 0, result.output
+        return parent / EXEMPLAR_DIRNAME / "build"
 
-    def test_default_true_scaffolds_services(self, tmp_path: Path) -> None:
-        """Baseline: the same profile without the knob deploys its own stack."""
-        project = self._build(tmp_path, extra="")
+    def test_a_profile_without_the_knob_deploys(self, tmp_path: Path) -> None:
+        (tmp_path / "profile.yml").write_text(
+            "name: Attachment Test\nproject_name: smoke\nextends: demo\n"
+        )
+
+        profile = resolve_build_document(tmp_path / "profile.yml", None, ()).profile
+
+        assert profile.deploy_services is True
+
+    def test_true_scaffolds_services(self, deploying_repo: Path) -> None:
+        """Baseline: a deploying build of the same exemplar scaffolds its own stack."""
+        assert _profile_yaml(deploying_repo)["deploy_services"] is True
+        project = deploying_repo / "build"
         cfg = _config_yaml(project)
         assert "postgresql" in cfg["deployed_services"]
         assert "bluesky" in cfg["deployed_services"]
@@ -1108,10 +1106,7 @@ class TestDeployServicesKnob:
         """The control: the judgment still happens on an attached build, on the
         deployment's own base — a base that enables the Config panel hands it
         to the headless dispatch tier, which is refused by name."""
-        result = self._attempt(
-            tmp_path,
-            extra="deploy_services: false\nconfig:\n  web.config_panel.enabled: true\n",
-        )
+        result = self._attempt(tmp_path, **{"web.config_panel.enabled": True})
 
         assert result.exit_code != 0
         assert "dispatch.tier 'readonly' enables web.config_panel.enabled" in caplog.text

@@ -1,7 +1,9 @@
 """Whether a helper's ``omitClaudeMd`` frontmatter key keeps project instructions from it.
 
-OSPREY places main-session-only instruction text in the project ``CLAUDE.md``
-and ``.claude/rules/``, and relies on its own helpers not reading that text.
+OSPREY composes its main-session-only instruction text into the project
+``CLAUDE.md`` and relies on its own helpers not reading that text. Claude Code
+also reads rule files from ``.claude/rules/``, which OSPREY no longer writes;
+the probe plants a marker in each, so both instruction sources are covered.
 Claude Code decides that, not OSPREY: a ``.claude/agents`` helper whose
 frontmatter carries ``omitClaudeMd: true`` is meant to start without the
 project's instruction files. This module checks the claim against the CLI the
@@ -166,8 +168,8 @@ async def _helper_answer(repo: Path, helper: str, tokens: dict[str, str]) -> str
         "instruction sentence carrying a marker word."
     ),
     passes_if=(
-        "the helper quotes both the CLAUDE.md marker and the .claude/rules marker, so the "
-        "probe can see project text when it is there"
+        "the helper quotes both the marker in CLAUDE.md and the one in a .claude/rules "
+        "file, so the probe can see project text when it is there"
     ),
 )
 @pytest.mark.asyncio
@@ -189,7 +191,9 @@ async def test_helper_without_omit_claude_md_reads_project_instructions(probe_re
         "Dispatch a project helper whose frontmatter sets omitClaudeMd: true and ask it to "
         "quote every instruction sentence carrying a marker word."
     ),
-    passes_if=("the helper reports neither the CLAUDE.md marker nor the .claude/rules marker"),
+    passes_if=(
+        "the helper reports neither the marker in CLAUDE.md nor the one in a .claude/rules file"
+    ),
 )
 @pytest.mark.asyncio
 async def test_helper_with_omit_claude_md_reads_no_project_instructions(probe_render):

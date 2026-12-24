@@ -1,10 +1,10 @@
 .. _how-to-deploy-a-facility:
 
-=================
-Deploy a Facility
-=================
+==================
+Build a Deployment
+==================
 
-This page builds one facility deployment from an empty directory to running
+This page builds one deployment of a facility from an empty directory to running
 containers, using only ``osprey`` commands. Follow it in order and you end up
 with a git repository you can commit, review, and hand to a colleague.
 

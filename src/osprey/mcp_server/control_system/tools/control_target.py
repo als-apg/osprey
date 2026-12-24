@@ -105,6 +105,13 @@ from osprey.audit.call import note
 from osprey.audit.posture import posture_session
 from osprey.mcp_server.control_system import target_state
 from osprey.mcp_server.control_system.connector_host_manager import target_display_metadata
+from osprey.mcp_server.control_system.login_start import (
+    NO_TARGET_WORD,
+    from_record,
+    login_permits,
+    login_targets,
+    no_control_target_at,
+)
 from osprey.mcp_server.control_system.server import mcp
 from osprey.mcp_server.control_system.target_eligibility import (
     REASON_EXECUTION_IN_FLIGHT,
@@ -333,6 +340,10 @@ def target_rows(
     # malformed one with the baseline alone.
     section = config.get("control_system") if isinstance(config, dict) else None
     for target in configured_targets(section):
+        # A login with its own targets is offered only those: a row for a
+        # machine it may never be on would be an offer the switch refuses.
+        if not login_permits(config, target):
+            continue
         # The write verdict for the target, taken ONCE and then used for every
         # answer this row carries. The eligibility verdict, the gateway role
         # and the `writes_permitted` flag are three views of the same fact, and
@@ -485,23 +496,40 @@ async def control_target() -> str:
         probe_snapshot=snapshot,
         config_path=_config_file(context),
     )
+    own = login_targets(context.config.raw)
+    # The record's own statement first: a record on no target says so whatever
+    # the render, so a render without the key over such a record names no target
+    # here either, as every call it would refuse does.
+    record = control_context.read_record()
+    no_target = None if record is None else from_record(record)
+    if no_target is None:
+        no_target = no_control_target_at(context.config.raw, status["target"], record)
+    description = (
+        no_target.sentence
+        if no_target is not None
+        else (
+            f"This login is on the {status['target']!r} target "
+            f"(generation {status['generation']}); "
+            f"the deployment baseline is {status['default_target']!r}."
+        )
+    )
 
     return json.dumps(
         {
             "status": "success",
-            "description": (
-                f"This login is on the {status['target']!r} target "
-                f"(generation {status['generation']}); "
-                f"the deployment baseline is {status['default_target']!r}."
-            ),
+            "description": description,
             "summary": {
-                "target": status["target"],
+                # A login outside its own targets is on none of them, and says so
+                # rather than naming the machine it may not use.
+                "target": None if no_target is not None else status["target"],
                 "generation": status["generation"],
                 "default_target": status["default_target"],
                 "connector_host_alive": status["child_alive"],
                 "switchable_targets": sorted(
                     name for name, row in rows.items() if row["available_now"]
                 ),
+                **({"login_targets": list(own)} if own is not None else {}),
+                **({"no_control_target": no_target.as_dict()} if no_target else {}),
             },
             "access_details": {
                 "targets": rows,
@@ -595,7 +623,7 @@ async def _refuse_switch_in_progress(
     pids = control_context.blocking_pids(record, reports, None)
     named = ",".join(str(pid) for pid in pids) or "an unnamed server"
     await _refuse(
-        from_target=record.target,
+        from_target=(record.target or NO_TARGET_WORD),
         to_target=wanted,
         message=(
             f"switch_in_progress:{named}. A control-target switch is already in flight on "
@@ -693,7 +721,7 @@ async def _apply_here(
             request_id,
         )
         return await _refuse(
-            from_target=record.target,
+            from_target=(record.target or NO_TARGET_WORD),
             to_target=wanted,
             message=verdict.detail,
             suggestions=verdict.suggestions,
@@ -714,9 +742,11 @@ async def _apply_here(
         ),
         request_id,
     ):
-        return await _record_write_failed(record.target, wanted)
+        return await _record_write_failed((record.target or NO_TARGET_WORD), wanted)
 
-    return await _await_the_swap(context, wanted, generation, previous_target=record.target)
+    return await _await_the_swap(
+        context, wanted, generation, previous_target=(record.target or NO_TARGET_WORD)
+    )
 
 
 async def _file_request(record: control_context.ControlContext, wanted: str) -> str:
@@ -739,7 +769,7 @@ async def _file_request(record: control_context.ControlContext, wanted: str) -> 
         )
     except target_state.RequestSuperseded:
         return await _refuse(
-            from_target=record.target,
+            from_target=(record.target or NO_TARGET_WORD),
             to_target=wanted,
             message=(
                 "Another switch request from this server is already pending, so this one was "
@@ -751,7 +781,7 @@ async def _file_request(record: control_context.ControlContext, wanted: str) -> 
     except OSError as exc:
         logger.warning("Could not file a switch request for %r: %s", wanted, exc)
         return await _refuse(
-            from_target=record.target,
+            from_target=(record.target or NO_TARGET_WORD),
             to_target=wanted,
             message=(
                 "The control-target directory could not be written, so the switch could not be "
@@ -782,7 +812,7 @@ async def _request_and_wait(
         # answer to its own agent, not a terminus for a gesture the owner never
         # saw.
         return await _refuse(
-            from_target=record.target,
+            from_target=(record.target or NO_TARGET_WORD),
             to_target=wanted,
             message=verdict.detail,
             suggestions=verdict.suggestions,
@@ -810,7 +840,7 @@ async def _poll_for_the_terminus(
     :data:`OWNER_TICKS_BEFORE_UNCONSUMED` ticks, which names the process that
     should have consumed it.
     """
-    previous_target = filed_against.target
+    previous_target = filed_against.target or NO_TARGET_WORD
     for _ in range(OWNER_TICKS_BEFORE_UNCONSUMED):
         record = control_context.read_record() or filed_against
         answer = await _answered(context, record, wanted, request_id, previous_target)
@@ -833,7 +863,7 @@ async def _poll_for_the_terminus(
     owner_pid = record.owner.pid if record.owner is not None else None
     named = "no process" if owner_pid is None else f"pid {owner_pid}"
     return await _refuse(
-        from_target=record.target,
+        from_target=(record.target or NO_TARGET_WORD),
         to_target=wanted,
         message=(
             f"no owner consumed the request within {OWNER_TICKS_BEFORE_UNCONSUMED} ticks; the "
@@ -875,7 +905,7 @@ async def _answered(
         reason = str(last_switch.get("reason") or "")
         detail = str(last_switch.get("detail") or "")
         return await _refuse(
-            from_target=record.target,
+            from_target=(record.target or NO_TARGET_WORD),
             to_target=wanted,
             message=detail or f"the switch to {wanted!r} was refused.",
             suggestions=[
@@ -1052,9 +1082,9 @@ def _already_there(record: control_context.ControlContext, hosts: Any) -> str:
     """
     return _binding_payload(
         hosts,
-        record.target,
+        (record.target or NO_TARGET_WORD),
         record.generation,
-        record.target,
+        (record.target or NO_TARGET_WORD),
         description=(
             f"Control-system target is already {record.target!r} "
             f"(generation {record.generation}); nothing was switched."
@@ -1140,7 +1170,9 @@ async def _switch(wanted: str) -> str:
         )
     note(from_target=record.target)
 
-    if wanted == record.target:
+    # A target outside the login's own list is not "already there" even when
+    # the record sits on it: the gate refuses it as not_login_target.
+    if wanted == record.target and login_permits(context.config.raw, wanted):
         return _already_there(record, context.connector_hosts)
 
     reports = control_context.live_reports()

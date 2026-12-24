@@ -114,7 +114,7 @@ LANE_ONE = "bluesky"
 #: a project's own venv, which can import nothing from OSPREY at all.
 #:
 #: The keys are :data:`osprey_connectors.types.CONTROL_TARGETS` -- the whole
-#: vocabulary a lane can serve, ``standin`` included, because the live stand-in
+#: vocabulary a lane can serve, ``standin`` included, because the stand-in
 #: is a third machine with a connector block of its own rather than a mode of
 #: ``live``. Restated as literals rather than imported so this stays a leaf
 #: module; the equality is pinned by test rather than left to hope.
@@ -316,10 +316,10 @@ def discover_lane_keys(config: dict | None = None) -> tuple[str, ...]:
 def lane_declared_target(lane: str, config: dict | None = None) -> str | None:
     """The control target a lane's own config block declares, or ``None``.
 
-    ``None`` is the single-lane deployment: its block has never carried a
-    ``target:`` key, because it serves the only target the deployment has. The
-    caller supplies the deployment baseline in that case — the same fallback
-    ``queue_backend.resolve_lane_identity`` applies bridge-side.
+    The build writes every lane's target or refuses the render, so ``None`` is
+    an older render or an unreadable config, and every caller treats it as a
+    lane whose machine is not known, never as the deployment baseline (as
+    ``queue_backend.resolve_lane_identity`` does bridge-side).
 
     :param lane: A lane's ``services.<lane>`` key.
     :param config: A pre-loaded config mapping, or ``None`` to load the

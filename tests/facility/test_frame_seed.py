@@ -180,14 +180,20 @@ def test_a_channel_the_spot_reads_may_be_one_a_model_wires(tmp_path: Path) -> No
                 }
             },
             "wiring": [
-                {"address": "SRC:q", "engine": {"signal": "parameter", "quantity": "charge"}},
                 {
-                    "address": "SRC:eff",
+                    "inputs": [{"address": "SRC:q"}],
+                    "engine": {"signal": "parameter", "quantity": "charge"},
+                },
+                {
+                    "inputs": [{"address": "SRC:eff"}],
                     "engine": {"signal": "parameter", "quantity": "efficiency", "stage": 0},
                 },
-                {"address": "SRC:i", "engine": {"signal": "parameter", "quantity": "current"}},
                 {
-                    "address": "BEAM:charge",
+                    "inputs": [{"address": "SRC:i"}],
+                    "engine": {"signal": "parameter", "quantity": "current"},
+                },
+                {
+                    "reads": [{"address": "BEAM:charge"}],
                     "engine": {"signal": "charge", "offset_s": 0.0, "stage": 0},
                 },
             ],
@@ -235,7 +241,7 @@ def test_a_frame_beside_another_source_of_the_array(
 
 def test_a_frame_without_a_stream(tmp_path: Path) -> None:
     assert _stop(tmp_path, _image(simulation={"frame": FRAME})) == (
-        f"facility: behaviour-invalid: channel {IMAGE} — `frame` on a channel whose seed states no "
+        f"facility: behaviour-invalid: channel {IMAGE} — `frame` on a channel whose behaviour states no "
         "`stream`; fix: state `stream` beside `frame`; a frame is computed at each post"
     )
 

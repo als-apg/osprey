@@ -314,13 +314,16 @@ def test_no_ids_in_the_admins_preview(
 
 
 def test_the_leak_check_catches_each_kind() -> None:
-    """The patterns are not vacuous: each kind of leak is caught."""
-    dotted_keys = {key for key in registry().keys if "." in key}
-    assert _TOOL_ID.search("mcp__python__execute")
-    assert _FILE_EXTENSION.search("see config.yml")
-    assert _LEADING_SLASH.search("under /opt/osprey")
-    assert _CLAUDE_CODE.search("a PreToolUse rule")
-    assert "approval.default_policy" in dotted_keys
+    """The leak check is not vacuous: each kind of leak is reported, with its reason."""
+    for text, reason in (
+        ("mcp__python__execute", "tool id"),
+        ("see config.yml", "file path"),
+        ("under /opt/osprey", "file path"),
+        ("a PreToolUse rule", "Claude Code name"),
+        # A key that ends a sentence is caught with its full stop.
+        ("set approval.default_policy.", "config key"),
+    ):
+        assert _leaks_in("x", {"label": text}) == [f"x.label: {text!r} ({reason})"]
     handle = next(iter(registry().keys))
     ids = {"rows": [{"id": handle, "accepted": ["20261209T000000000000Z-0123abcd"]}]}
     assert _not_ids({"part": ids}, ROUTE_ID_FIELDS) == []

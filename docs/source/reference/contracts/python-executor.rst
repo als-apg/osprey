@@ -80,7 +80,7 @@ Measurement Tools
 =================
 
 A render that carries a pyAML view (``data/pyaml/<model>/configuration.yaml``,
-written by the build for each served model with a measurement file) adds four
+written by the build for each simulated model with a measurement file) adds four
 tools to the ``python`` server. A render without one registers none of them.
 
 ``pyaml_measure``
@@ -238,7 +238,7 @@ would write, not for who wrote it:
 
 Writes a stored correction record to the control target as one batch under the
 target's run lock, then waits for each readback to settle. It is governed like
-``pyaml_measure``: every call asks for approval at the switch's *asked*
+``pyaml_measure``: every call asks for approval at the write switch's *asked*
 position, and with writes off it is denied. The prompt shows the present,
 target and predicted values and every setpoint with its value before and after;
 a record writing more than 500 setpoints is refused without asking.
@@ -276,7 +276,7 @@ wrote as ``{address, before}``; a run that did not complete adds ``error``.
 ``model_response_matrix``
 -------------------------
 
-Solves a served model's response on the model's own deck, in a sandbox
+Solves a simulated model's response on the model's own deck, in a sandbox
 child stopped at the executor's timeout. It writes nothing and asks for no
 approval.
 

@@ -78,7 +78,7 @@ def _build(demo: dict[str, Any], *, radiation: Any = None, turns: bool = False) 
     if turns:
         wiring.append(
             {
-                "address": SWITCH,
+                "inputs": [{"address": SWITCH}],
                 "engine": {"signal": "rf_switch"},
                 "direction": "write",
                 "default": 1.0,
@@ -189,7 +189,7 @@ class TestTheRadiatingRing:
         wiring = [
             *demo["wiring"],
             {
-                "address": VOLTAGE,
+                "inputs": [{"address": VOLTAGE}],
                 "element": "CAV",
                 "engine": {"attribute": "Voltage"},
                 "direction": "write",

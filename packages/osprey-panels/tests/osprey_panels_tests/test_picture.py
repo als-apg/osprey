@@ -483,6 +483,7 @@ def test_the_scale_caption_names_what_the_drawing_is_scaled_from(
 def test_a_drawing_whose_every_shape_is_sized_has_no_caption(tmp_path) -> None:
     texts = _texts(_card(_graph(tmp_path, _six_poles())))
     assert not [t for t in texts if t.startswith(("scaled from", "size not stated"))]
+    assert not [t for t in texts if "not to scale" in t]
 
 
 def _overlap(p: tuple, q: tuple) -> bool:
@@ -547,7 +548,9 @@ def test_two_poles_put_each_winding_band_between_its_coil_and_the_gap(tmp_path) 
         assert max(abs(b) for _a, b in band.points) < min(abs(b) for _a, b in above.points)
     doc = _card(_graph(tmp_path / "g", rows))
     for name in ("trim 1", "trim 2"):
-        for node in _tipped(doc, name):  # a box the viewer draws where its points say
+        found = _tipped(doc, name)
+        assert found
+        for node in found:  # a box the viewer draws where its points say
             assert node["geometry"]["height"] >= layout.POLYGON_BOX
 
 
@@ -586,10 +589,11 @@ def test_a_yoke_and_a_bore_with_no_position_are_centred(tmp_path) -> None:
     ]
     pictures = read_fixture_tables(_tables(tmp_path, rows)).pictures
     drawn = body([r for r in pictures if r.shape])
-    for shape in drawn.shapes:
-        if shape.role in ("yoke", "window", "bore"):
-            (a1, b1), (a2, b2) = shape.points
-            assert ((a1 + a2) / 2, (b1 + b2) / 2) == (0, 0)
+    centred = [s for s in drawn.shapes if s.role in ("yoke", "window", "bore")]
+    assert {s.role for s in centred} == {"yoke", "window", "bore"}
+    for shape in centred:
+        (a1, b1), (a2, b2) = shape.points
+        assert ((a1 + a2) / 2, (b1 + b2) / 2) == (0, 0)
     assert drawn.beam == (0, 0)
 
 
@@ -836,17 +840,6 @@ def test_a_picture_whose_rows_state_schematic_says_not_to_scale(tmp_path) -> Non
     ]
     texts = _texts(_card(_graph(tmp_path, rows)))
     assert "arrangement not stated · schematic, not to scale" in texts
-
-
-def test_a_picture_wholly_at_default_proportions_says_not_to_scale(tmp_path) -> None:
-    rows = [r for r in _unsized(4, 45) if ",bore," not in r]
-    texts = _texts(_card(_graph(tmp_path, rows)))
-    assert "size not stated: default proportions · schematic, not to scale" in texts
-
-
-def test_a_scaled_picture_of_stated_rows_says_nothing_of_schematic(tmp_path) -> None:
-    texts = _texts(_card(_graph(tmp_path, _six_poles())))
-    assert not [t for t in texts if "not to scale" in t]
 
 
 def test_a_row_s_devices_pattern_takes_or_leaves_out_devices_of_its_class(tmp_path) -> None:

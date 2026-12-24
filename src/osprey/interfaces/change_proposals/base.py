@@ -41,6 +41,7 @@ import yaml
 from osprey.apps.sdk.forge import Forge
 from osprey.repo_layout import entry
 from osprey.settings_changes.handles import (
+    LIMIT_FIELDS,
     LIMITS,
     PERSON_SKILL,
     PERSON_TEXT,
@@ -79,15 +80,6 @@ _FOLDERS = ("tiers", "users", "apps", "agent")
 #: The folder fetched when the profile names artifact extension types.
 _PROJECT_FOLDER = "ops/project"
 _EXTENSION_TYPES = "extension_types"
-
-#: The fields of a limits entry and the value an entry that leaves one out holds.
-_LIMIT_DEFAULTS: Mapping[str, Any] = {
-    "min_value": None,
-    "max_value": None,
-    "max_step": None,
-    "writable": None,
-    "confirm": True,
-}
 
 
 @dataclass(frozen=True, slots=True)
@@ -300,7 +292,7 @@ def entry_of(row: Any) -> dict[str, Any] | None:
     found = _mapping(row)
     return {
         name: default if found.get(name) is None else found.get(name)
-        for name, default in _LIMIT_DEFAULTS.items()
+        for name, (_kind, default) in LIMIT_FIELDS.items()
     }
 
 

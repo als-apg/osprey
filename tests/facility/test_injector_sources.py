@@ -30,7 +30,8 @@ It adds the booster's panel rows as texture rows of place BR: the injection
 kicker (a ``Kicker``), the extraction septa SEN and SEK (unwired, no pulse), the
 five screens, and the energy ramps' gain/offset stand-in setpoints, with a group
 per new family. With them every element-table row is a channel. The booster's
-older records keep their text, and no booster channel has a limits record.
+older records keep their text. Which addresses have a limits record, and which
+storage ring seeds a gate, are ``test_generator_limits``'s and ``test_gate_chain``'s to pin.
 """
 
 from __future__ import annotations
@@ -49,6 +50,7 @@ from typing import Any
 import pytest
 
 from osprey.facility.bundled import header_line
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_facility import source_tree
 from osprey_facility.records import FacilityRecords
 from osprey_facility.sources import read_yaml
@@ -115,12 +117,6 @@ def _is_standin(record_id: str) -> bool:
     return record_id.split(":", 1)[0].split("/", 1)[0] in STANDIN_SECTIONS
 
 
-def _is_corrector_setpoint(address: str) -> bool:
-    """Every corrector setpoint carries a limits record, whatever its section."""
-    parts = address.split(":")
-    return parts[1:3] in (["MAG", "HCM"], ["MAG", "VCM"]) and address.endswith(":CURRENT:SP")
-
-
 def _is_transfer(record_id: str) -> bool:
     """An LTB or BTS record the generator emits: any but the frozen BTS ones."""
     section = record_id.split(":", 1)[0].split("/", 1)[0]
@@ -171,10 +167,6 @@ def _chunk_id(chunk: str) -> str:
     return str(record["id"])
 
 
-def _without_generated(text: str) -> list[str]:
-    return [chunk for chunk in _chunks(text) if not _is_generated(_chunk_id(chunk))]
-
-
 def _stripped(text: str) -> str:
     """``text`` without its generated records; one rewritten in place leaves a stub."""
     kept = []
@@ -222,12 +214,10 @@ class Merged:
 
     Attributes:
         tree: The tree, as the run left it.
-        records: Each of :data:`RECORDS` as the stripped tree held it before the run.
         limits: ``limits.yaml`` as the stripped tree held it before the run.
     """
 
     tree: Path
-    records: dict[str, str]
     limits: bytes
 
 
@@ -246,10 +236,9 @@ def merged(tmp_path_factory: pytest.TempPathFactory) -> Merged:
     seeds = (tree / SEEDS).read_text(encoding="utf-8")
     kept = [chunk for chunk in _top_level_keys(seeds) if not _is_generated(chunk.split(":\n")[0])]
     (tree / SEEDS).write_text("".join(kept), "utf-8")
-    records = {rel: (tree / rel).read_text(encoding="utf-8") for rel in RECORDS}
     limits = (tree / "limits.yaml").read_bytes()
     _run_injector(tree)
-    return Merged(tree, records, limits)
+    return Merged(tree, limits)
 
 
 def _top_level_keys(text: str) -> list[str]:
@@ -277,12 +266,6 @@ def test_the_injector_mode_writes_the_committed_seed_keys(merged: Merged) -> Non
         owned = {key: seed[key] for key in ("start", "pulse", "gate") if key in seed}
         if _is_generated(address) and owned:
             assert written[address] == owned, address
-
-
-def test_the_injector_mode_leaves_every_other_record_byte_equal(merged: Merged) -> None:
-    for rel in RECORDS:
-        after = (merged.tree / rel).read_text(encoding="utf-8")
-        assert _without_generated(after) == _without_generated(merged.records[rel]), rel
 
 
 def test_the_injector_mode_leaves_the_limits_untouched(merged: Merged) -> None:
@@ -358,7 +341,7 @@ def test_every_septum_channel_has_a_description() -> None:
 
 def test_no_model_wires_a_septum() -> None:
     for model in _committed(MODELS):
-        for record in model.get("wiring", []):
+        for record in wired_channels(model.get("wiring", [])):
             assert not str(record["address"]).startswith("SR:MAG:SEPTUM:"), model["name"]
 
 
@@ -378,15 +361,6 @@ def test_the_sek_waveform_pulses_from_its_setpoint_and_on_status() -> None:
     assert seeds[f"{SEK}:CURRENT:WAVEFORM"] == {
         "pulse": {"driver": f"{SEK}:CURRENT:SP", "enable": f"{SEK}:STATUS:ON"}
     }
-
-
-def test_no_storage_ring_channel_carries_a_gate_but_the_sector_valves_closed_switches() -> None:
-    gated = [
-        address
-        for address, seed in _committed(SEEDS).items()
-        if address.startswith("SR:") and "gate" in seed
-    ]
-    assert gated == [f"SR:VAC:VALVE:{n:02d}:POSITION:CLOSED" for n in range(1, 25)]
 
 
 def test_the_seeds_are_what_reseed_writes() -> None:
@@ -427,12 +401,7 @@ def test_each_septum_readback_moves_by_its_rule_noise() -> None:
         assert seeds[f"{prefix}:CURRENT:RB"]["noise"] == {"absolute": 0.1}
 
 
-# --- the limits and the group ------------------------------------------------------
-
-
-def test_no_septum_channel_has_a_limits_record() -> None:
-    addresses = [record["address"] for record in _committed("limits.yaml")["records"]]
-    assert [address for address in addresses if address.startswith((SEK, SEN))] == []
+# --- the group ----------------------------------------------------------------------
 
 
 def test_the_septum_group_lists_sek_and_sen() -> None:
@@ -575,12 +544,6 @@ def test_the_gun_on_offs_and_the_paddles_are_writable_bool_setpoints() -> None:
         assert address not in limited, address
 
 
-def test_no_gtl_or_ln_channel_but_a_corrector_has_a_limits_record() -> None:
-    addresses = [record["address"] for record in _committed("limits.yaml")["records"]]
-    standin = [address for address in addresses if _is_standin(address)]
-    assert standin and all(_is_corrector_setpoint(address) for address in standin)
-
-
 def test_every_gtl_and_ln_setpoint_carries_its_nominal() -> None:
     seeds = _committed(SEEDS)
     elements = _facility_demo("_elements")
@@ -612,7 +575,7 @@ def test_the_transmitted_charge_stands_in_with_a_nominal() -> None:
 
 def test_no_model_wires_a_gtl_or_ln_channel() -> None:
     for model in _committed(MODELS):
-        for record in model.get("wiring", []):
+        for record in wired_channels(model.get("wiring", [])):
             assert not _is_standin(str(record["address"])), model["name"]
 
 
@@ -640,14 +603,6 @@ def test_the_table_lists_correctors_and_monitors_in_parsed_beam_order(section: s
         if element.family in families
     ]
     assert table == parsed
-
-
-def test_the_injector_mode_writes_the_gtl_and_ln_seed_nominals(merged: Merged) -> None:
-    written = read_yaml((merged.tree / SEEDS).read_text(encoding="utf-8"))
-    for address in _standin_channels():
-        committed = _committed(SEEDS).get(address, {})
-        if "start" in committed:
-            assert written[address]["start"] == committed["start"], address
 
 
 def test_the_nominal_scenario_says_the_linac_energy_is_150_mev() -> None:
@@ -833,12 +788,6 @@ def test_each_new_ltb_and_bts_setpoint_pairs_and_carries_its_nominal_unless_wire
         assert "start" not in seeds.get(channel["pair"], {}), channel["pair"]
 
 
-def test_no_ltb_or_bts_channel_but_a_corrector_has_a_limits_record() -> None:
-    addresses = [record["address"] for record in _committed("limits.yaml")["records"]]
-    transfer = [a for a in addresses if a.split(":")[0] in TRANSFER_SECTIONS]
-    assert transfer and all(_is_corrector_setpoint(a) for a in transfer)
-
-
 def test_the_wired_frozen_bts_seeds_carry_no_nominal_and_keep_their_motion() -> None:
     seeds = _committed(SEEDS)
     wired = {row.demo_name for row in _transfer_rows() if row.wired}
@@ -927,7 +876,7 @@ def test_the_booster_septa_are_sen_and_sek_unwired_and_unpulsed() -> None:
         assert _channels()[address].get("value_type") != "waveform", address
         assert "pulse" not in seeds.get(address, {}), address
     for model in _committed(MODELS):
-        for record in model.get("wiring", []):
+        for record in wired_channels(model.get("wiring", [])):
             assert not str(record["address"]).startswith("BR:MAG:SEPTUM:"), model["name"]
 
 
@@ -962,11 +911,6 @@ def test_each_new_booster_family_has_a_one_line_group() -> None:
         members = sorted(key for key in devices if key.rstrip("0123456789") == f"BR/{family}")
         assert group["members"] == members, family
     assert len(groups["BR/TV"]["members"]) == 5
-
-
-def test_no_booster_table_channel_has_a_limits_record() -> None:
-    addresses = [record["address"] for record in _committed("limits.yaml")["records"]]
-    assert [address for address in addresses if _is_booster(address)] == []
 
 
 # --- the hand-authored descriptions ------------------------------------------------

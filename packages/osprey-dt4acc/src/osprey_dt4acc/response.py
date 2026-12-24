@@ -1,6 +1,6 @@
 """The orbit response matrix of a dt4acc model: its wired monitors per stepped corrector.
 
-:func:`response_matrix` builds a model of its own from the wiring, so no served
+:func:`response_matrix` builds a model of its own from the wiring, so no simulated
 model moves and the deck's shared lattice is never written to. Each corrector
 is stepped by central difference about the value the deck holds, in its
 hardware unit, and every wired orbit monitor read in its own hardware unit.
@@ -28,6 +28,7 @@ from osprey_dt4acc.model import (
     refuse_settings,
 )
 from osprey_dt4acc.vocabulary import AXES, WiredRecord, parse
+from osprey_facility.wiring_records import one_input_channels
 
 __all__ = ["ORBIT", "RESPONSE_KINDS", "ResponseMatrix", "response_matrix"]
 
@@ -133,7 +134,7 @@ def response_matrix(
         raise RequestRefused(
             f"response kind {kind!r} is not one this engine answers; ask for {ORBIT}"
         )
-    records = list(wiring)
+    records = one_input_channels(wiring, engine="dt4acc")
     by_address = {str(field(record, "address")): record for record in records}
     widths: dict[str, float] = {}
     for address in correctors:
@@ -150,7 +151,7 @@ def response_matrix(
 
     loaded = load_deck(deck)
     refuse_settings(loaded, settings, model_id(deck, None))
-    wired = channels(records, loaded)
+    wired = channels(wiring, loaded)
     monitors = sorted(
         (
             channel.record

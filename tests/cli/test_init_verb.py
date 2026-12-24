@@ -658,6 +658,12 @@ def test_refuses_an_existing_deployment_without_force(
 
     assert result.exit_code == 2
     assert "--force" in result.output
+    # The wall an operator hits is where they must learn the way through it.
+    # Without ``--reset`` named here, the only advertised way past a used name
+    # is ``--force``, which leaves the previous deployment's containers and
+    # volumes in place — and the stale-store refusal that follows sends them to
+    # ``osprey reset``, a verb that wants the repo they were told to re-create.
+    assert "--reset" in result.output
 
 
 #: Content written into each survivor before the re-materialization, and looked
@@ -1717,20 +1723,6 @@ class TestResetFlag:
             f"label=com.docker.compose.project={record.compose_project}"
         ) in printed
 
-    def test_the_refusal_on_a_used_name_offers_the_flag(self, exemplar_repo, runner):
-        """The wall an operator hits is where they must learn the way through it.
-
-        Without ``--reset`` named here, the only advertised way past a used name
-        is ``--force``, which leaves the previous deployment's containers and
-        volumes in place — and the stale-store refusal that follows sends them
-        to ``osprey reset``, a verb that wants the repo they were told to
-        re-create.
-        """
-        result = init_exemplar(runner, exemplar_repo)
-
-        assert result.exit_code == 2
-        assert "--reset" in result.output
-
     def test_without_the_flag_nothing_is_reset(self, runner, tmp_path, monkeypatch):
         """The default must never destroy a volume — that is what the flag is for."""
         calls: list = []
@@ -1805,19 +1797,12 @@ class TestContainerRuntimePreflight:
             cli, ["init", str(tmp_path / "demo"), "--preset", "hello-world", "--no-git", "--reset"]
         )
 
-        assert "--reset" in result.output
-        assert "Nothing was created" in result.output
-
-    def test_it_escapes_as_a_refusal_not_a_traceback(self, runner, tmp_path, monkeypatch):
-        self._runtime_down(monkeypatch)
-
-        result = runner.invoke(
-            cli, ["init", str(tmp_path / "demo"), "--preset", "hello-world", "--no-git", "--reset"]
-        )
-
-        assert result.exception is None or isinstance(result.exception, SystemExit), (
+        assert result.exit_code != 0
+        assert isinstance(result.exception, SystemExit), (
             f"the refusal escaped as an exception: {result.exception!r}"
         )
+        assert "--reset" in result.output
+        assert "Nothing was created" in result.output
 
     def test_a_plain_init_never_asks_about_the_runtime(self, runner, tmp_path, monkeypatch):
         """An init that neither resets nor starts anything writes files and

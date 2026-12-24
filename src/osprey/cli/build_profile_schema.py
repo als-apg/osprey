@@ -33,6 +33,8 @@ from osprey.repo_layout import entry as root_entry
 from osprey.utils.workspace import LAYER_DIRNAMES, TIERS_DIRNAME, layer_dir_kind
 from osprey_connectors.connection import ENV_NAME_RE
 
+from .build_sources import config_leaves
+
 WatchdogsBlock = dict[str, dict[str, Any]]
 """The ``watchdogs:`` block as an author spells it: watchdog name to its keys.
 
@@ -811,23 +813,6 @@ def headless_refused_flags() -> tuple[str, ...]:
 _REMOVE_DENY_KEY = "claude_code.permissions.remove_deny"
 
 
-def _dotted_leaves(mapping: Mapping[str, Any], prefix: str = "") -> dict[str, Any]:
-    """Every leaf of a ``config:`` mapping, keyed by its dotted path.
-
-    A profile's ``config:`` may spell a key dotted (``web.config_panel.enabled``)
-    or nested (``web: {config_panel: {enabled: ...}}``); both name the same key,
-    so both are folded onto one dotted spelling here. Lists are leaves.
-    """
-    leaves: dict[str, Any] = {}
-    for key, value in mapping.items():
-        dotted = f"{prefix}{key}"
-        if isinstance(value, Mapping) and value:
-            leaves.update(_dotted_leaves(value, f"{dotted}."))
-        else:
-            leaves[dotted] = value
-    return leaves
-
-
 #: The login→tier map the build stages into the shared containers' configs.
 LOGIN_TIERS_CONFIG_KEY = "control_system.login_tiers"
 
@@ -853,7 +838,7 @@ def login_tiers_key_errors(config: Any) -> list[str]:
     spelled = any(
         isinstance(path, str)
         and (path == LOGIN_TIERS_CONFIG_KEY or path.startswith(f"{LOGIN_TIERS_CONFIG_KEY}."))
-        for path in _dotted_leaves(config)
+        for path in config_leaves(config)
     )
     if not spelled:
         return []
@@ -917,8 +902,8 @@ def dispatch_tier_errors(
 
     document = _read_profile_document(path, f"{path.parent.name}/{path.name}")
     raw_config = document.get("config") if isinstance(document, Mapping) else None
-    tier_config = _dotted_leaves(raw_config) if isinstance(raw_config, Mapping) else {}
-    base = _dotted_leaves(base_config) if isinstance(base_config, Mapping) else {}
+    tier_config = config_leaves(raw_config)
+    base = config_leaves(base_config)
 
     held: list[str] = []
     lifted = tier_config.get(_REMOVE_DENY_KEY)

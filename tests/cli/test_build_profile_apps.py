@@ -135,19 +135,6 @@ def test_a_service_carries_only_axis_keys(key: str) -> None:
     assert "env, mounts, network" in message
 
 
-@pytest.mark.parametrize(
-    ("entry", "words"),
-    [
-        ({"config": ["a"]}, "apps.knob.config must be a mapping"),
-        ({"services": ["knob"]}, "apps.knob.services must be a mapping"),
-        ({"services": {"knob": "host"}}, "apps.knob.services.knob must be a mapping"),
-        ({"shown": "yes"}, "apps.knob.shown is 'yes', which is not a list of members"),
-    ],
-)
-def test_entry_shapes_are_checked(entry: dict[str, Any], words: str) -> None:
-    assert words in _parse_refusal({"knob": entry})
-
-
 def test_the_block_must_be_a_mapping() -> None:
     assert "apps must be a mapping" in _parse_refusal(["knob"])
 
@@ -405,8 +392,26 @@ def test_a_single_access_set_is_refused_naming_the_mapping(access: Any) -> None:
 
 
 @pytest.mark.parametrize(
-    ("line", "words"),
+    ("entry", "words"),
     [
+        pytest.param(
+            {"config": ["a"]}, "apps.knob.config must be a mapping", id="config-not-a-mapping"
+        ),
+        pytest.param(
+            {"services": ["knob"]},
+            "apps.knob.services must be a mapping",
+            id="services-not-a-mapping",
+        ),
+        pytest.param(
+            {"services": {"knob": "host"}},
+            "apps.knob.services.knob must be a mapping",
+            id="service-not-a-mapping",
+        ),
+        pytest.param(
+            {"shown": "yes"},
+            "apps.knob.shown is 'yes', which is not a list of members",
+            id="shown-a-word",
+        ),
         pytest.param({"shown": "host"}, "apps.knob.shown is 'host'", id="shown-not-a-list"),
         pytest.param({"shown": ["self"]}, "a member 'self'", id="shown-self"),
         pytest.param({"shown": ["domain:example.org"]}, "'domain:' admits", id="shown-domain"),
@@ -435,8 +440,8 @@ def test_a_single_access_set_is_refused_naming_the_mapping(access: Any) -> None:
         ),
     ],
 )
-def test_line_members_are_read_by_the_app_line_grammar(line: dict[str, Any], words: str) -> None:
-    assert words in _parse_refusal({"knob": line})
+def test_entry_shapes_and_line_members_are_checked(entry: dict[str, Any], words: str) -> None:
+    assert words in _parse_refusal({"knob": entry})
 
 
 @pytest.mark.parametrize(
@@ -595,20 +600,24 @@ def test_a_set_pair_spelling_a_boolean_shown_is_refused(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_an_overlays_empty_line_shows_the_application_to_nobody(tmp_path: Path) -> None:
-    repo = _repo(tmp_path, {"apps": {"knob": {"shown": ["host", "tier:admin"]}}})
-
-    profile = _resolve(repo, {"apps": {"knob": {"shown": []}}})
-
-    assert profile.apps["knob"].shown == ()
-
-
-def test_an_overlay_narrows_a_line(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("overlay", "shown"),
+    [
+        pytest.param({"shown": []}, (), id="an-empty-line-shows-it-to-nobody"),
+        pytest.param({"shown": ["tier:admin"]}, ("tier:admin",), id="a-line-narrows"),
+        pytest.param(
+            {"config": {"step": 1}}, ("host", "tier:admin", "alice"), id="no-line-keeps-the-roots"
+        ),
+    ],
+)
+def test_an_overlay_replaces_the_roots_line_only_when_it_states_one(
+    tmp_path: Path, overlay: dict[str, Any], shown: tuple[str, ...]
+) -> None:
     repo = _repo(tmp_path, {"apps": {"knob": {"shown": ["host", "tier:admin", "alice"]}}})
 
-    profile = _resolve(repo, {"apps": {"knob": {"shown": ["tier:admin"]}}})
+    profile = _resolve(repo, {"apps": {"knob": overlay}})
 
-    assert profile.apps["knob"].shown == ("tier:admin",)
+    assert profile.apps["knob"].shown == shown
 
 
 @pytest.mark.parametrize(
@@ -657,14 +666,6 @@ def test_an_overlay_replaces_one_members_access_and_keeps_the_rest(tmp_path: Pat
     assert knob.access == {"tier:admin": ["bob"], "roster": ["roster"]}
     assert knob.panel_hidden == {"host": True, "tier:admin": True}
     assert knob.config == {"step": 1, "limit": 2}
-
-
-def test_an_overlay_without_a_line_keeps_the_roots(tmp_path: Path) -> None:
-    repo = _repo(tmp_path, {"apps": {"knob": {"shown": ["host", "tier:admin"]}}})
-
-    profile = _resolve(repo, {"apps": {"knob": {"config": {"step": 1}}}})
-
-    assert profile.apps["knob"].shown == ("host", "tier:admin")
 
 
 def test_set_replaces_a_line(tmp_path: Path) -> None:

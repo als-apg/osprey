@@ -1,10 +1,10 @@
-"""The texture model: the simulator's value for every channel no served model wires.
+"""The texture model: the simulator's value for every channel no simulated model wires.
 
 :class:`TextureModel` is a ``LUMEModel`` built from two documents of the
 simulator view, ``variables.json`` and ``behaviours.json``. It owns the VALUE of a
 channel whose ``owner`` is ``texture`` or names a model the view marks
 unserved, and the MOTION (keyed noise and drift) and clamp of every channel
-the view declares, so a served model's readbacks can carry the same motion.
+the view declares, so a simulated model's readbacks can carry the same motion.
 
 A texture channel reads ``clamp(held + drift(t) + couplings(t) + noise(t))``.
 ``held`` starts at the channel's nominal: the behaviour's ``start``, else the
@@ -29,19 +29,19 @@ record stands in for the seed's while it is held, drawing from its own
 stream. A reading the active scenarios still serves its held value: no drift,
 couplings or noise.
 
-A waveform channel whose seed states ``pulse: {driver, enable}`` reads
+A waveform channel whose behaviour states ``pulse: {driver, enable}`` reads
 :func:`~osprey_connectors.simulation.pulse.trace` at the read time, scaled by
 the driver's held value and switched by the enable channel's held label, so
 it moves on every read. Every other waveform channel reads its held array.
 
-A float channel whose seed states ``topoff: {ceiling, lifetime_h, period_s}``
-holds the level ``ceiling * m`` of :mod:`~osprey_connectors.simulation.topoff`
-and carries the tooth ``level * (s(t) / m - 1)`` as motion on that level, so
-it reads ``ceiling * s(t)`` at the held level and a stilled one serves the
-level. A channel whose seed states ``topoff_lifetime: {of}`` holds the named
-``topoff`` seed's ``lifetime_h``.
+A float channel whose behaviour states ``topoff: {ceiling, lifetime_h, period_s}``
+has the steady value ``ceiling * m`` of :mod:`~osprey_connectors.simulation.topoff`
+and carries the tooth ``steady * (s(t) / m - 1)`` as motion on that steady
+value, so it reads ``ceiling * s(t)`` and a stilled one serves the steady
+value. A channel whose behaviour states ``topoff_lifetime: {of}`` holds the
+named ``topoff`` behaviour's ``lifetime_h``.
 
-A channel whose seed states ``gate: {inputs, gated}`` holds its gated value
+A channel whose behaviour states ``gate: {inputs, gated}`` holds its gated value
 while any input holds its blocking label, and its value by the rules above
 otherwise. ``gated`` is typed by the channel: a float holds its value times
 the factor ``gated``, so a gated reading keeps a small residual and its
@@ -51,7 +51,7 @@ input the model does not hold never blocks. The gate is part of the held
 value, so a read, :meth:`TextureModel.held` and every reader built on it --
 the archive seed, a subscription comparing held values -- see it alike.
 
-A channel whose seed states ``responds: {to, for_s, value}`` holds ``value``
+A channel whose behaviour states ``responds: {to, for_s, value}`` holds ``value``
 for ``for_s`` seconds after each live write to the command ``to``, whichever
 model serves it, and its value by the rules above otherwise; a second write while the response runs
 starts its time again. A gate still wins: a gated channel holds its gated
@@ -59,7 +59,7 @@ value while a response runs. Only a write fires a response: the start state,
 the active scenarios' writes and a reset fire none, and a reset ends a running
 one. The response is part of the held value, as the gate is.
 
-A command whose seed states ``momentary: {for_s}`` holds a written value for
+A command whose behaviour states ``momentary: {for_s}`` holds a written value for
 ``for_s`` seconds after each live write, and its nominal otherwise; a second
 write while the time runs starts it again. Only a write starts the time: the
 start state, the active scenarios' writes and a value put back are held as any
@@ -448,9 +448,12 @@ class TextureModel(LUMEModel):
             if model.get("simulated"):
                 continue
             for record in model.get("wiring") or []:
-                if "default" in record:
-                    for address in (record["address"], *(record.get("also") or ())):
-                        defaults.setdefault(str(address), record["default"])
+                for side in ("inputs", "reads"):
+                    for entry in cast("list[dict[str, object]]", record.get(side) or []):
+                        if "default" in entry:
+                            also = cast("list[str]", entry.get("also") or [])
+                            for address in (entry["address"], *also):
+                                defaults.setdefault(str(address), entry["default"])
         return defaults
 
     def _echoed(
@@ -504,7 +507,7 @@ class TextureModel(LUMEModel):
         channel = self._channels[address]
         if self._view_dir is None:
             raise ValueError(
-                f"the seed of {address} names the array {named}, and the model was given "
+                f"the behaviour of {address} names the array {named}, and the model was given "
                 "no view directory to read it from"
             )
         array = self._seed_arrays.get(named)
@@ -513,24 +516,24 @@ class TextureModel(LUMEModel):
                 array = np.load(self._view_dir / named, allow_pickle=False)
             except (OSError, ValueError) as refusal:
                 raise ValueError(
-                    f"the seed of {address} names {named}, which is no NumPy array file of "
+                    f"the behaviour of {address} names {named}, which is no NumPy array file of "
                     f"numbers: {refusal}"
                 ) from None
         shape = [int(size) for size in channel.get("shape") or ()]
         dtype = _channel_dtype(channel)
         if not isinstance(array, np.ndarray) or array.dtype != dtype:
             raise ValueError(
-                f"the seed of {address} names {named}, which holds "
+                f"the behaviour of {address} names {named}, which holds "
                 f"{getattr(array, 'dtype', type(array).__name__)}, and the channel is {dtype}"
             )
         if list(array.shape) not in (shape, [math.prod(shape)]):
             raise ValueError(
-                f"the seed of {address} names {named}, which holds an array of shape "
+                f"the behaviour of {address} names {named}, which holds an array of shape "
                 f"{array.shape}, and the channel's shape is {shape}"
             )
         if array.dtype.kind == "f" and not np.isfinite(array).all():
             raise ValueError(
-                f"the seed of {address} names {named}, which holds a number that is not finite"
+                f"the behaviour of {address} names {named}, which holds a number that is not finite"
             )
         if not _typed_arrays.is_typed(channel):
             stored: list[float] = array.astype(np.float64, copy=False).reshape(-1).tolist()
@@ -964,7 +967,7 @@ class TextureModel(LUMEModel):
 
     # -- frames computed at each post -------------------------------------------
     #
-    # A stream whose seed states ``frame`` shows a picture computed for a grid
+    # A stream whose behaviour states ``frame`` shows a picture computed for a grid
     # point of its rate: the point of its last post, and before any post the
     # point at or before the read. The picture of one point is computed once
     # and shown until the next, so a post and a later read of it are equal.
@@ -995,7 +998,9 @@ class TextureModel(LUMEModel):
         def loaded(named: str) -> _typed_arrays.StoredArray:
             array = self._seed_array(address, named)
             if not isinstance(array, np.ndarray):
-                raise ValueError(f"the seed of {address} names {named}, which is no typed array")
+                raise ValueError(
+                    f"the behaviour of {address} names {named}, which is no typed array"
+                )
             if array.size and (array.min() < 0 or array.max() > ceiling):
                 return _typed_arrays.frozen(np.clip(array, 0, ceiling))
             return array

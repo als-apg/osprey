@@ -166,6 +166,10 @@ FAILURE_KIND_TIMEOUT = "timeout"
 #: the switch lands — which is what makes it neither a setup failure (the
 #: service is healthy) nor a script error (the code is fine).
 FAILURE_KIND_SWITCH_IN_PROGRESS = "switch_in_progress"
+#: :attr:`ExecutionResult.failure_kind` for a run that was never admitted
+#: because the login has no control target: the record names none, so there is
+#: no machine to stamp the sandbox with, and nothing falls back to the default.
+FAILURE_KIND_NO_CONTROL_TARGET = "no_control_target"
 #: :attr:`ExecutionResult.failure_kind` for a guarded call that was never
 #: admitted: its tool needs an approval record (a governed tool always does),
 #: and the approval hook left no matching record for this call. Nothing ran.
@@ -202,6 +206,7 @@ NOT_STARTED_FAILURE_KINDS = frozenset(
     {
         FAILURE_KIND_SETUP,
         FAILURE_KIND_SWITCH_IN_PROGRESS,
+        FAILURE_KIND_NO_CONTROL_TARGET,
         FAILURE_KIND_APPROVAL_MISSING,
         FAILURE_KIND_APPROVAL_CONFIG_INVALID,
         FAILURE_KIND_GUARDED_RUN_BUSY,
@@ -672,6 +677,21 @@ class _SwitchInProgress(Exception):
         super().__init__(switch_in_progress_message(pids))
 
 
+class _NoControlTarget(_SwitchInProgress):
+    """A run that cannot be admitted because the login has no control target.
+
+    Handled where :class:`_SwitchInProgress` is, with its own
+    :attr:`failure_kind`, so the run is declined in the start's own words
+    rather than stamped with the deployment's default.
+    """
+
+    failure_kind = FAILURE_KIND_NO_CONTROL_TARGET
+
+    def __init__(self, sentence: str) -> None:
+        self.pids = ()
+        Exception.__init__(self, f"{FAILURE_KIND_NO_CONTROL_TARGET}. {sentence}")
+
+
 def switch_in_progress_message(pids: tuple[int, ...]) -> str:
     """The refusal text for a run declined while a switch is in flight.
 
@@ -860,10 +880,15 @@ def _apply_target_stamp(sandbox_env: dict[str, str]) -> str:
         sandbox_env.pop(name, None)
 
     record = _control_context_record()
+    if record is not None and record.target is None:
+        from osprey.mcp_server.control_system.login_start import from_record
+
+        no_target = from_record(record)
+        raise _NoControlTarget("" if no_target is None else no_target.sentence)
     if record is not None and (blocking := _blocking_pids(record)):
         raise _SwitchInProgress(blocking)
 
-    if record is None or not _target_is_resolvable(record.target):
+    if record is None or record.target is None or not _target_is_resolvable(record.target):
         sandbox_env[ENV_LAUNCH_POSTURE] = _launch_posture(None)
         return CONTROL_TARGET_BASELINE
 
@@ -1309,7 +1334,7 @@ async def _execute_via_local(
             execution_method_used=EXECUTION_METHOD_SUBPROCESS,
             execution_time_seconds=0.0,
             error_message=str(in_flight),
-            failure_kind=FAILURE_KIND_SWITCH_IN_PROGRESS,
+            failure_kind=getattr(in_flight, "failure_kind", FAILURE_KIND_SWITCH_IN_PROGRESS),
         )
     if refusal is not None:
         return ExecutionResult(

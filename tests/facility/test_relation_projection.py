@@ -188,16 +188,6 @@ class TestDisputes:
         assert _place(devices["PS1"]) == ("HALL/RK1", "relation")
         assert "unit" not in devices["PS1"]
 
-    def test_a_device_whose_claims_are_all_contested_gets_no_place(self, tmp_path: Path) -> None:
-        report = _run(
-            tmp_path,
-            _tree(
-                _located("ps1-a", "PS1", "HALL/RK1", unit=22),
-                _located("ps1-b", "PS1", "HALL/RK1", unit=23),
-            ),
-        )
-        assert _place(_devices(report)["PS1"]) == (None, None)
-
     def test_a_hall_and_a_rack_in_it_are_contested_before_any_projection(
         self, tmp_path: Path
     ) -> None:

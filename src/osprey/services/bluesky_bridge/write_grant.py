@@ -725,7 +725,7 @@ def run_under_grant(
     """
     from bluesky.preprocessors import plan_mutator, single_gen
 
-    from osprey.services.bluesky_bridge.queue_backend import resolve_lane_identity
+    from osprey.services.bluesky_bridge.queue_backend import require_lane_target
     from osprey_connectors.posture_store import NO_OWNER, current_owner
 
     def held(copy: Iterable[Any]) -> Generator[Any, Any, Any]:
@@ -737,7 +737,7 @@ def run_under_grant(
     survey = yield from survey_writes(lambda: held(build()))
     if survey.complete and survey.steps == 0 and survey.reserve == 0:
         return (yield from held(plan))
-    authorization = PlanAuthorization(plan_name, owner, resolve_lane_identity()[1])
+    authorization = PlanAuthorization(plan_name, owner, require_lane_target(f"run {plan_name}"))
     authorization.reserved = survey.reserve
     authorization.stoppers = set(survey.stoppers)
     try:

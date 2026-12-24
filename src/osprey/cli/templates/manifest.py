@@ -34,7 +34,7 @@ MANIFEST_SCHEMA_VERSION = "1.3.0"
 #: advisory: it says what it found and moves on rather than failing the
 #: operation it is annotating. Debug, not warning — nothing is wrong with such a
 #: project, and the next build restamps it.
-_RETIRED_CREATION_KEYS = ("data_bundle",)
+_RETIRED_CREATION_KEYS = ("data_bundle", "claude_md_template")
 
 #: ``creation`` key recording that a render offers the settings-draft tool: set
 #: by the build for a render destined for a container, absent otherwise.
@@ -553,7 +553,7 @@ def generate_manifest(
     # A render that runs in a container offers the settings-draft tool, and only
     # the build knows where its render will run. Recorded so a later regen —
     # which has the render and nothing about its destination — renders the same
-    # permission list. A host render records nothing, as with the template above.
+    # permission list. A host render records nothing.
     if context.get(SETTINGS_DRAFT_OFFERED_KEY):
         creation_block[SETTINGS_DRAFT_OFFERED_KEY] = True
 

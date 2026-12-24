@@ -1265,8 +1265,7 @@ REACH_CONTRACTS: dict[str, ReachContract] = {
         consumers=(
             Consumer(
                 name=(
-                    "live stand-in connector, the `standin` target "
-                    "(controls MCP server, osprey.runtime)"
+                    "stand-in connector, the `standin` target (controls MCP server, osprey.runtime)"
                 ),
                 switch_key="control_system.connector.standin.gateways",
                 is_on=_standin_on,

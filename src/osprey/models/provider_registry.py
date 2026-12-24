@@ -77,10 +77,10 @@ _BUILTIN_PROVIDERS: dict[str, _ProviderEntry] = {
         key_env_var="CBORG_API_KEY",
         api_protocol="anthropic",
     ),
-    "amsc-i2": _ProviderEntry(
-        "osprey.models.providers.amsc_i2",
-        "AMSCI2ProviderAdapter",
-        key_env_var="AMSC_I2_API_KEY",
+    "amsc-mag": _ProviderEntry(
+        "osprey.models.providers.amsc_mag",
+        "AMSCMAGProviderAdapter",
+        key_env_var="AMSC_MAG_API_KEY",
         api_protocol="openai",
     ),
     "argo": _ProviderEntry(
@@ -139,6 +139,33 @@ _BUILTIN_PROVIDERS: dict[str, _ProviderEntry] = {
         chat=False,  # text and image embeddings only
     ),
 }
+
+
+# ── Retired built-in providers ────────────────────────────────────────
+# Provider names OSPREY used to ship, each mapped to the steps for moving off
+# it. The registry does not resolve these names. They exist so a deployment
+# that still uses one gets told what replaced it, not just "unknown provider".
+RETIRED_PROVIDERS: Mapping[str, str] = MappingProxyType(
+    {
+        "amsc-i2": (
+            "The American Science Cloud i2 service (`amsc-i2`) is discontinued; its "
+            "replacement is the Model Access Gateway, provider `amsc-mag`. Name "
+            "`provider: amsc-mag` in profile.yml (or run `osprey set provider=amsc-mag`), "
+            "set AMSC_MAG_API_KEY in .env in place of AMSC_I2_API_KEY, and replace any "
+            "`amsc-i2` entry in your providers.yml with the packaged `amsc-mag` one. "
+            "Also replace the old model ids `claude-haiku`, `claude-sonnet` and "
+            "`claude-opus` wherever you set a model: MAG does not list them, and "
+            "Osprey sends an unlisted id as is. "
+            "Use `claude-haiku-5-5`, `claude-sonnet-5-5` or `claude-opus-5-5`, or "
+            "another id from the `amsc-mag` models list in providers.yml."
+        ),
+    }
+)
+
+
+def retired_provider_notice(name: str | None) -> str | None:
+    """Return the migration steps for retired provider *name*, or ``None`` if not retired."""
+    return RETIRED_PROVIDERS.get(name) if name else None
 
 
 # ── Provider → API key env var (read from the table above) ────────────

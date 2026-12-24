@@ -126,17 +126,31 @@ class TestClaimEnds:
             "imported/mml/relations.yaml `object.place` names place SR/S09, which does not exist"
         )
 
-    def test_end_names_no_group(self, tmp_path: Path) -> None:
-        claim = {
-            "id": "quads-power",
-            "type": "powered_by",
-            "subject": {"group": "SR/QUAD"},
-            "object": {"device": "Q1-PS"},
-        }
+    @pytest.mark.parametrize(
+        ("claim", "detail"),
+        [
+            pytest.param(
+                {
+                    "id": "quads-power",
+                    "type": "powered_by",
+                    "subject": {"group": "SR/QUAD"},
+                    "object": {"device": "Q1-PS"},
+                },
+                "`subject.group` names group SR/QUAD",
+                id="end_names_no_group",
+            ),
+            pytest.param(
+                _claim("q1-power", object={"device": "Q1-PS", "place": "SR/S09"}),
+                "`object.place` names place SR/S09",
+                id="end_stating_two_kinds_resolves_each",
+            ),
+        ],
+    )
+    def test_a_dangling_end_names_its_field(
+        self, tmp_path: Path, claim: dict[str, Any], detail: str
+    ) -> None:
         error = _one(_run(tmp_path, _tree(**{"records/relations.yaml": [claim]})))
-        assert error.detail == (
-            "records/relations.yaml `subject.group` names group SR/QUAD, which does not exist"
-        )
+        assert error.detail == f"records/relations.yaml {detail}, which does not exist"
 
     def test_end_naming_a_dropped_device_reads_dropped_by_fix(self, tmp_path: Path) -> None:
         # Combine refuses a drop a claim end still names (fix-referenced), so the
@@ -163,14 +177,6 @@ class TestClaimEnds:
             "dropped by fix drop device Q1-PS: decommissioned"
         )
         assert error.remedy == "remove the entry or drop the fix"
-
-    def test_end_stating_two_kinds_resolves_each(self, tmp_path: Path) -> None:
-        claim = _claim("q1-power")
-        claim["object"] = {"device": "Q1-PS", "place": "SR/S09"}
-        error = _one(_run(tmp_path, _tree(**{"records/relations.yaml": [claim]})))
-        assert error.detail == (
-            "records/relations.yaml `object.place` names place SR/S09, which does not exist"
-        )
 
     def test_dangling_end_with_bad_shape_prints_only_reference_missing(
         self, tmp_path: Path
@@ -211,62 +217,72 @@ class TestCitations:
         )
         assert error.remedy == "add document spec-9 or correct `source.document`"
 
-    def test_device_citation_names_no_document(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize(
+        ("kind", "record_id", "fields", "slot"),
+        [
+            pytest.param(
+                "device",
+                "Q1",
+                {
+                    "citations": [
+                        {"document": "spec-1"},
+                        {"document": "dwg-9", "locator": "sheet 3"},
+                    ]
+                },
+                "citations.document",
+                id="device_citation",
+            ),
+            pytest.param(
+                "place",
+                "SR",
+                {"citations": [{"document": "dwg-9"}]},
+                "citations.document",
+                id="place_citation",
+            ),
+            pytest.param(
+                "device",
+                "Q1",
+                {
+                    "scheme_names": [
+                        {"name": "QF1", "scheme": "lattice", "source": {"document": "spec-1"}},
+                        {
+                            "name": "SR01C:QF1",
+                            "scheme": "controls",
+                            "source": {"document": "dwg-9"},
+                        },
+                    ]
+                },
+                "scheme_names.source.document",
+                id="device_scheme_name_source",
+            ),
+            pytest.param(
+                "place",
+                "SR",
+                {
+                    "scheme_names": [
+                        {
+                            "name": "storage ring",
+                            "scheme": "lattice",
+                            "source": {"document": "dwg-9"},
+                        }
+                    ]
+                },
+                "scheme_names.source.document",
+                id="place_scheme_name_source",
+            ),
+        ],
+    )
+    def test_a_record_names_no_document(
+        self, tmp_path: Path, kind: str, record_id: str, fields: dict[str, Any], slot: str
+    ) -> None:
         files = _tree(**{"provenance/documents.yaml": _DOCS})
-        files["records/devices.yaml"][1]["citations"] = [
-            {"document": "spec-1"},
-            {"document": "dwg-9", "locator": "sheet 3"},
-        ]
+        file = f"records/{kind}s.yaml"
+        (record,) = [r for r in files[file] if r["id"] == record_id]
+        record.update(fields)
         error = _one(_run(tmp_path, files))
-        assert (error.record_kind, error.record_id) == ("device", "Q1")
-        assert error.sources == ("records/devices.yaml",)
-        assert error.detail == (
-            "records/devices.yaml `citations.document` names document dwg-9, which does not exist"
-        )
-
-    def test_place_citation_names_no_document(self, tmp_path: Path) -> None:
-        files = _tree(**{"provenance/documents.yaml": _DOCS})
-        files["records/places.yaml"] = [
-            {"id": "SR", "citations": [{"document": "dwg-9"}]},
-            {"id": "SR/S01"},
-        ]
-        error = _one(_run(tmp_path, files))
-        assert (error.record_kind, error.record_id) == ("place", "SR")
-        assert error.sources == ("records/places.yaml",)
-        assert error.detail == (
-            "records/places.yaml `citations.document` names document dwg-9, which does not exist"
-        )
-
-    def test_device_scheme_name_source_names_no_document(self, tmp_path: Path) -> None:
-        files = _tree(**{"provenance/documents.yaml": _DOCS})
-        files["records/devices.yaml"][1]["scheme_names"] = [
-            {"name": "QF1", "scheme": "lattice", "source": {"document": "spec-1"}},
-            {"name": "SR01C:QF1", "scheme": "controls", "source": {"document": "dwg-9"}},
-        ]
-        error = _one(_run(tmp_path, files))
-        assert (error.record_kind, error.record_id) == ("device", "Q1")
-        assert error.detail == (
-            "records/devices.yaml `scheme_names.source.document` names document dwg-9, "
-            "which does not exist"
-        )
-
-    def test_place_scheme_name_source_names_no_document(self, tmp_path: Path) -> None:
-        files = _tree(**{"provenance/documents.yaml": _DOCS})
-        files["records/places.yaml"] = [
-            {
-                "id": "SR",
-                "scheme_names": [
-                    {"name": "storage ring", "scheme": "lattice", "source": {"document": "dwg-9"}}
-                ],
-            },
-            {"id": "SR/S01"},
-        ]
-        error = _one(_run(tmp_path, files))
-        assert (error.record_kind, error.record_id) == ("place", "SR")
-        assert error.detail == (
-            "records/places.yaml `scheme_names.source.document` names document dwg-9, "
-            "which does not exist"
-        )
+        assert (error.record_kind, error.record_id) == (kind, record_id)
+        assert error.sources == (file,)
+        assert error.detail == f"{file} `{slot}` names document dwg-9, which does not exist"
 
 
 # --- S5: claim shape -------------------------------------------------------------------

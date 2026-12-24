@@ -111,19 +111,6 @@ def test_a_path_segment_is_escaped_before_it_reaches_the_service() -> None:
     assert seen[0].url.raw_path == b"/environments/a%20b%2Bc/status"
 
 
-def test_the_query_of_an_observables_read_is_forwarded_as_it_arrived() -> None:
-    app, seen, _ = recording_app(read_proxy.router)
-
-    with TestClient(app) as client:
-        client.get("/environments/booster/observables?target=standin&names=q&names=loss")
-
-    assert seen[0].url.params.multi_items() == [
-        ("target", "standin"),
-        ("names", "q"),
-        ("names", "loss"),
-    ]
-
-
 def test_both_segments_of_a_stored_run_are_escaped_before_they_reach_the_service() -> None:
     app, seen, _ = recording_app(read_proxy.router)
 

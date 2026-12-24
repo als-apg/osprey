@@ -42,7 +42,9 @@ from typing import Any
 
 import pytest
 
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_connectors_tests._harness._ports import hold_ports, reserved_ports
+from tests._simulator_view import view_record
 from tests.va._collection import assert_module_collected
 
 #: Whether this is the pytest process rather than the server it spawns. The
@@ -124,7 +126,7 @@ def _echo_model_class() -> type:
         def __init__(self, wiring: list[Mapping[str, Any]], active: Mapping[str, Any]) -> None:
             self._variables: dict[str, Any] = {}
             self._defaults: dict[str, float] = {}
-            for entry in wiring:
+            for entry in wired_channels(wiring):
                 address = str(entry["address"])
                 writes = entry.get("direction") == "write"
                 self._variables[address] = ScalarVariable(name=address, read_only=not writes)
@@ -209,12 +211,12 @@ def _write_view(data_dir: Path) -> Path:
         for address in sorted([*PAIRS, *PAIRS.values()])
     ]
     wiring = [
-        {"id": str(index), "address": address, "direction": "write", "default": BOOT}
-        | {"engine_role": "setpoint", "plane": None, "refresh": "pass"}
+        view_record(str(index), address, "write", default=BOOT)
+        | {"direction": "write", "engine_role": "setpoint", "plane": None, "refresh": "pass"}
         for index, address in enumerate(sorted(PAIRS.values()))
     ] + [
-        {"id": str(index + len(PAIRS)), "address": address, "direction": "read"}
-        | {"engine_role": "readback", "plane": None, "refresh": "pass"}
+        view_record(str(index + len(PAIRS)), address, "read")
+        | {"direction": "read", "engine_role": "readback", "plane": None, "refresh": "pass"}
         for index, address in enumerate(sorted(PAIRS))
     ]
     documents = {

@@ -180,7 +180,9 @@ def _line_with_a_span() -> dict[str, Any]:
                 "engine": "pyat",
                 "deck": "simulation/decks/line.json",
                 "settings": {"pyat": {"solve": "single_pass", "twiss_in": dict(LINE_TWISS)}},
-                "wiring": [{"address": "LQ:SP", "element": "Q1", "engine": dict(SETTING)}],
+                "wiring": [
+                    {"inputs": [{"address": "LQ:SP"}], "element": "Q1", "engine": dict(SETTING)}
+                ],
             }
         ],
         "simulation/decks/line.json": Deck(
@@ -196,12 +198,13 @@ def _line_with_a_span() -> dict[str, Any]:
     }
 
 
-#: The channel list the tree above is imported under: ``LQ:SP`` is the address its wiring names.
+#: The channel list the tree above is imported under: ``LQ:SP`` is the address its wiring
+#: names, so the list puts it on the line.
 _SPAN_LIST = (
-    "address,role,device,s,model\n"
-    "LQ:SP,setpoint,,,\n"
-    "L:G1:SP,setpoint,L/G1,3.5,LINE\n"
-    "L:G1:RB,,L/G1,3.5,LINE\n"
+    "address,role,device,place,s,model\n"
+    "LQ:SP,setpoint,,LINE,,\n"
+    "L:G1:SP,setpoint,L/G1,,3.5,LINE\n"
+    "L:G1:RB,,L/G1,,3.5,LINE\n"
 )
 
 
@@ -332,7 +335,7 @@ def test_zero_sources_under_in_context_stop_with_view_unsupported(build_project:
     assert result.exit_code == 1, result.output
     assert result.stderr == (
         f"{NO_READBACK_WARNING}\n"
-        "  view pyaml not written: no served model names a deck\n"
+        "  view pyaml not written: no simulated model names a deck\n"
         "facility: view-unsupported: path channel_finder.pipeline_mode — selects in_context "
         "and the facility has no channel; fix: add a channel, or select another "
         "channel_finder_mode\n"

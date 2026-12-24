@@ -1,6 +1,6 @@
-"""Served models: a simulated line's channels, read fresh as the single-pass tables.
+"""Simulated models: a simulated line's channels, read fresh as the single-pass tables.
 
-A served model has no deck to compute from. Its analyses are what the simulator serves
+A simulated model has no deck to compute from. Its analyses are what the simulator serves
 right now, read through a connector to the deployment's default target, which must be
 the virtual accelerator. Nothing is cached: every answer is a fresh read, stamped with
 its ``read_at`` time.
@@ -107,7 +107,7 @@ async def build_connector(target: str) -> Any:
 
 
 def view_wiring(model: str) -> dict[str, Wire]:
-    """The wiring of served model *model*, by address, from the render's simulator view.
+    """The wiring of simulated model *model*, by address, from the render's simulator view.
 
     Raises:
         LookupError: The simulator does not serve *model*.
@@ -126,7 +126,7 @@ def view_wiring(model: str) -> dict[str, Wire]:
 
 
 def unoffered(model: Model, analysis: str) -> str:
-    """Why served model *model* is not offered *analysis*."""
+    """Why simulated model *model* is not offered *analysis*."""
     needs = SERVED_NEEDS.get(analysis)
     if needs is None:
         return f"{analysis} is computed from a deck, and {model.name} is read from the simulator"
@@ -135,7 +135,7 @@ def unoffered(model: Model, analysis: str) -> str:
 
 
 def note(model: Model) -> str | None:
-    """What the panel says of a served model offered no analysis; ``None`` otherwise."""
+    """What the panel says of a simulated model offered no analysis; ``None`` otherwise."""
     if not model.served or model.offered():
         return None
     needs = "; ".join(f"{name} reads {', '.join(sorted(q))}" for name, q in SERVED_NEEDS.items())
@@ -165,7 +165,7 @@ def _waveform(value: Any, curve: Any) -> list[float]:
 
 
 class ServedReader:
-    """Reads served models' tables through one connector to the default target."""
+    """Reads simulated models' tables through one connector to the default target."""
 
     def __init__(
         self,
@@ -180,7 +180,7 @@ class ServedReader:
         Args:
             connector_for: Builds the connector of one control target.
             target: The deployment's baseline control target.
-            wiring: A served model's wiring by address; raises ``LookupError`` for a
+            wiring: A simulated model's wiring by address; raises ``LookupError`` for a
                 model the simulator does not serve.
             deadline_s: How long one answer may take, connect and reads together.
         """
@@ -215,7 +215,7 @@ class ServedReader:
         target = self._target()
         if target != TARGET_VA:
             raise Unavailable(
-                "a served model is read on the virtual accelerator, and this deployment's "
+                "a simulated model is read on the virtual accelerator, and this deployment's "
                 f"default target is {target}"
             )
         connector = await self._connected(target)

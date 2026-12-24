@@ -3,13 +3,13 @@
 ``sim list`` names the view's scenarios, marking the active set with ``*``.
 
 ``sim status`` connects the deployment's in-process simulator to the simulator view
-the build wrote, prints ``<model>: <status>`` per served physics model, then
+the build wrote, prints ``<model>: <status>`` per simulated model, then
 ``log: <absolute path>`` per model, the path being the file the composite
-appends to. Overlap records from a model's log follow its ``log:`` line,
+appends to. Conflict records from a model's log follow its ``log:`` line,
 prefixed ``(log, …)`` so they never read as the model's status; every other
 log record stays out. On a target served by any other connector, each model's
 status is read from its status channel through that target's connector.
-On the stand-in target the ``log:`` line and the overlap records are read from
+On the stand-in target the ``log:`` line and the conflict records are read from
 the stand-in's own subdirectory, ``var/simulator/standin/<model>.log``.
 """
 
@@ -30,7 +30,7 @@ from osprey_connectors.control_system._va_in_process_connector import (
     JOURNAL_REJECTED_EVENT,
     simulation_state_dir,
 )
-from osprey_connectors.simulation.state import OVERLAP_EVENT
+from osprey_connectors.simulation.state import CONFLICT_EVENT
 from osprey_facility.records import FacilityRecords
 from tests._facility_file import demo_facility_document
 from tests.cli._lifecycle_build import stub_build
@@ -45,7 +45,7 @@ from tests.cli._simulator_view import (
 )
 
 OVERLAP_LINE = (
-    "SR (log, instance in_process, pid 123): scenario-overlap on SR:MAG:HCM:01:CURRENT:SP"
+    "SR (log, instance in_process, pid 123): scenario-conflict on SR:MAG:HCM:01:CURRENT:SP"
 )
 
 
@@ -119,7 +119,7 @@ def test_a_model_with_no_deck_is_not_built_and_is_no_failure(deployment: Path) -
     lines = result.output.splitlines()
     assert result.exit_code == 0, result.output
     assert "RING2: ok" in lines
-    assert "BR: no_deck (not built by design; its channels are the texture's)" in lines
+    assert "BR: no_deck (not built by design; its channels are the behaviour model's)" in lines
     records = [
         json.loads(line)
         for line in (deployment / "var" / "simulator" / "BR.log")
@@ -160,7 +160,7 @@ def test_a_failed_model_on_a_va_target_is_named_with_its_error(
     lines = result.output.splitlines()
     assert result.exit_code == 1, result.output
     assert f"RING2: FAILED: {ring2_error}" in lines
-    assert "BR: no_deck (not built by design; its channels are the texture's)" in lines
+    assert "BR: no_deck (not built by design; its channels are the behaviour model's)" in lines
     assert "SR: ok" in lines
 
 
@@ -177,7 +177,7 @@ def test_the_printed_log_is_the_file_the_composite_appended_to(deployment: Path)
     assert (last["instance"], last["pid"], last["model"]) == ("in_process", os.getpid(), "SR")
 
 
-def test_an_overlap_record_prints_on_its_own_line_and_nothing_else_from_the_log(
+def test_an_conflict_record_prints_on_its_own_line_and_nothing_else_from_the_log(
     deployment: Path,
 ) -> None:
     log = deployment / "var" / "simulator" / "SR.log"
@@ -197,7 +197,7 @@ def test_an_overlap_record_prints_on_its_own_line_and_nothing_else_from_the_log(
             "instance": "in_process",
             "pid": 123,
             "model": "SR",
-            "event": OVERLAP_EVENT,
+            "event": CONFLICT_EVENT,
             "target": "SR:MAG:HCM:01:CURRENT:SP",
         },
     ]
@@ -310,7 +310,7 @@ def test_the_standin_target_names_and_reads_the_standins_own_log(
                 "instance": "standin",
                 "pid": 321,
                 "model": "SR",
-                "event": OVERLAP_EVENT,
+                "event": CONFLICT_EVENT,
                 "target": "SR:MAG:HCM:01:CURRENT:SP",
             }
         )
@@ -323,7 +323,7 @@ def test_the_standin_target_names_and_reads_the_standins_own_log(
                 "instance": "in_process",
                 "pid": 999,
                 "model": "SR",
-                "event": OVERLAP_EVENT,
+                "event": CONFLICT_EVENT,
                 "target": "SR:MAG:HCM:01:CURRENT:SP",
             }
         )
@@ -340,7 +340,7 @@ def test_the_standin_target_names_and_reads_the_standins_own_log(
     assert printed.is_absolute()
     assert printed.samefile(standin_log)
     assert (
-        "SR (log, instance standin, pid 321): scenario-overlap on SR:MAG:HCM:01:CURRENT:SP"
+        "SR (log, instance standin, pid 321): scenario-conflict on SR:MAG:HCM:01:CURRENT:SP"
         in result.output.splitlines()
     )
     assert "pid 999" not in result.output
@@ -394,7 +394,7 @@ def test_list_names_the_views_scenarios_and_marks_the_active_set(deployment: Pat
 def test_list_names_the_built_in_still(lifecycle_repo: Path) -> None:
     from osprey.facility.views import ViewInputs
     from osprey.facility.views.simulator import write_simulator_view as render_simulator_view
-    from osprey_facility.served import resolve_served
+    from osprey_facility.simulated_models import resolve_simulated
 
     stub_build(lifecycle_repo, config=IN_PROCESS_CONFIG)
     facility = Path(__file__).resolve().parents[2] / "src/osprey/templates/facilities/example"
@@ -406,7 +406,7 @@ def test_list_names_the_built_in_still(lifecycle_repo: Path) -> None:
             records=FacilityRecords(doc),
             rendered_config=config,
             facility_dir=facility,
-            served=resolve_served(config, FacilityRecords(doc)),
+            simulated=resolve_simulated(config, FacilityRecords(doc)),
             reported=None,
         ),
     )
@@ -502,7 +502,7 @@ def test_status_lists_the_models_this_deployment_does_not_run(deployment: Path) 
     assert result.exit_code == 0, result.output
     assert "SR: ok" in lines
     assert not [line for line in lines if line.startswith(("RING2: ", "BR: "))]
-    assert "not run here: BR, RING2 (their channels stay at their start values)" in lines
+    assert "not run here: BR, RING2 (the behaviour model answers their channels)" in lines
 
 
 def test_status_names_no_model_left_out_when_every_model_runs(deployment: Path) -> None:
@@ -516,28 +516,28 @@ def test_status_names_no_model_left_out_when_every_model_runs(deployment: Path) 
 
 _NOT_SIMULATED = "model not simulated"
 
-#: A scenario stating an error and two channel faults on ``LTB``, which no render here serves.
+#: A scenario stating an error on ``LTB`` and one on ``BTS``, which no render here serves.
 _LINE_GONE = {
     "name": "line-gone",
-    "description": "LTB loses two magnets.",
+    "description": "LTB and BTS magnets are misaligned.",
     "errors": {
         "LTB": {
             "targets": {"LTB:Q1": {"dx": 1.0e-4}},
             "stated": ["devices.LTB/Q1"],
             "inactive": _NOT_SIMULATED,
-        }
-    },
-    "channel_faults": {},
-    "inactive_channel_faults": {
-        address: {"fault": "unreachable", "inactive": _NOT_SIMULATED, "model": "LTB"}
-        for address in ("LTB:Q1:SP", "LTB:Q2:SP")
+        },
+        "BTS": {
+            "targets": {"BTS:Q1": {"dx": 1.0e-4}, "BTS:Q2": {"dx": 1.0e-4}},
+            "stated": ["devices.BTS/Q1", "devices.BTS/Q2"],
+            "inactive": _NOT_SIMULATED,
+        },
     },
 }
 
 _NO_EFFECT_LINES = [
+    "(line-gone: errors at 2 locations have no effect (model BTS not simulated): "
+    "devices.BTS/Q1, devices.BTS/Q2)",
     "(line-gone: errors at 1 location have no effect (model LTB not simulated): devices.LTB/Q1)",
-    "(line-gone: 2 unreachable channel faults have no effect (model LTB not simulated): "
-    "LTB:Q1:SP, LTB:Q2:SP)",
 ]
 
 _VA_CONTAINER = (
@@ -610,8 +610,36 @@ def test_list_names_under_an_active_scenario_what_it_states_without_effect(
     assert result.exit_code == 0, result.output
     assert result.output.splitlines()[:4] == [
         "* line-gone  (logbook: no)",
-        "    LTB loses two magnets.",
+        "    LTB and BTS magnets are misaligned.",
         f"    {_NO_EFFECT_LINES[0]}",
         f"    {_NO_EFFECT_LINES[1]}",
     ]
     assert len(_no_effect_lines(result.output)) == 2
+
+
+@pytest.mark.parametrize(
+    ("target", "marked", "no_effect"),
+    [("va", "line-gone", _NO_EFFECT_LINES), ("standin", "sr-broken", [])],
+)
+def test_list_marks_and_reports_the_set_of_the_instance_it_names(
+    lifecycle_repo: Path, target: str, marked: str, no_effect: list[str]
+) -> None:
+    """Two instances holding different sets: ``--target`` picks whose set is marked and read."""
+    from osprey.simulation.apply import apply_scenarios
+
+    config = _STANDIN_BASELINE + "deployed_services:\n  - virtual_accelerator\n  - standin\n"
+    write_simulator_view(
+        stub_build(lifecycle_repo, config=config), scenarios=(NOMINAL, SR_BROKEN, _LINE_GONE)
+    )
+    apply_scenarios(lifecycle_repo, ["line-gone"], target="va", seed_logbook=False)
+    apply_scenarios(lifecycle_repo, ["sr-broken"], target="standin", seed_logbook=False)
+
+    result = CliRunner().invoke(
+        sim_group, ["list", "--repo", str(lifecycle_repo), "--target", target]
+    )
+
+    assert result.exit_code == 0, result.output
+    lines = result.output.splitlines()
+    assert lines[0] == f"active set of {target}:"
+    assert {line.split()[1] for line in lines if line.startswith("* ")} == {"nominal", marked}
+    assert _no_effect_lines(result.output) == no_effect

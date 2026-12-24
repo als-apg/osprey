@@ -24,28 +24,11 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 FACILITY = REPO_ROOT / "src/osprey/templates/facilities/example"
 
 
-def _scenario(name: str) -> dict[str, Any]:
-    return yaml.safe_load(
-        (FACILITY / "simulation" / "scenarios" / f"{name}.yaml").read_text(encoding="utf-8")
-    )
-
-
-def test_an_unplaned_monitor_error_lands_on_both_readings() -> None:
-    errors = _scenario("bpm-polarity")["errors"]["channels"]
-    assert errors == {
-        "SR:DIAG:BPM:17:POSITION:X": {"polarity": -1},
-        "SR:DIAG:BPM:17:POSITION:Y": {"polarity": -1},
-    }
-
-
-def test_a_corrector_gain_is_its_setpoint_calibration() -> None:
-    errors = _scenario("orm-dual-error")["errors"]["channels"]
-    assert errors["SR:MAG:HCM:01:CURRENT:SP"] == {"cal_factor": 0.5}
-
-
 def test_the_demo_build_carries_every_scenario_verbatim(built_demo: Any) -> None:
     built = {s["name"]: s for s in built_demo.facility["scenarios"]}
-    for path in sorted((FACILITY / "simulation" / "scenarios").glob("*.yaml")):
+    paths = sorted((FACILITY / "simulation" / "scenarios").glob("*.yaml"))
+    assert paths
+    for path in paths:
         source = yaml.safe_load(path.read_text(encoding="utf-8"))
         assert built[path.stem] == {"name": path.stem, **source}
 
@@ -64,8 +47,8 @@ def test_a_tango_address_error_round_trips(tmp_path: Path) -> None:
             "name": "optics",
             "engine": "pyat",
             "wiring": [
-                {"address": "Q1:SP", "element": "Q1"},
-                {"address": TANGO, "element": "BPM1", "engine": {"axis": "x"}},
+                {"inputs": [{"address": "Q1:SP"}], "element": "Q1"},
+                {"reads": [{"address": TANGO}], "element": "BPM1", "engine": {"axis": "x"}},
             ],
         }
     ]

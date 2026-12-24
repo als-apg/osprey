@@ -26,12 +26,15 @@ const ON = {
 };
 const OFF = { ...ON, on: false, off_by: 'alice', off_at: 1_700_000_000 };
 
-/** @type {{switches: object[], can_change: boolean}} */
+/** The served banner words, as GET /api/safety-switches carries them. */
+const WORDS = { off: 'is off for your login', until: 'until', set_by: 'Set by' };
+
+/** @type {{switches: object[], can_change: boolean, copy?: object}} */
 let payload;
 
 beforeEach(() => {
   document.body.innerHTML = '';
-  payload = { switches: [ON], can_change: true };
+  payload = { switches: [ON], can_change: true, copy: WORDS };
   vi.stubGlobal(
     'fetch',
     vi.fn(async () => ({ ok: true, status: 200, statusText: 'OK', json: async () => payload }))
@@ -55,9 +58,9 @@ test('the frame type is recognised', () => {
 });
 
 test('a feature newly seen off is announced once, naming who turned it off', async () => {
-  payload = { switches: [OFF], can_change: false };
+  payload = { switches: [OFF], can_change: false, copy: WORDS };
   await refreshSafetySwitches();
-  expect(notice()).toContain('Safety watchdog is off in this terminal by alice');
+  expect(notice()).toContain('Safety watchdog is off for your login. Set by alice ');
 
   document.querySelector('.undo-notice')?.remove();
   await refreshSafetySwitches();
@@ -68,36 +71,37 @@ test('with the chat on screen the notice goes in the chat, not a toast', async (
   /** @type {string[]} */
   const chat = [];
   setChatNoticeSink((text) => (chat.push(text), true));
-  payload = { switches: [OFF], can_change: false };
+  payload = { switches: [OFF], can_change: false, copy: WORDS };
   await refreshSafetySwitches();
   expect(chat).toEqual([
-    expect.stringContaining('Safety watchdog is off in this terminal by alice'),
+    expect.stringContaining('Safety watchdog is off for your login. Set by alice '),
   ]);
   expect(notice()).toBe('');
 });
 
 test('with the chat off screen the notice is a toast', async () => {
   setChatNoticeSink(() => false);
-  payload = { switches: [OFF], can_change: false };
+  payload = { switches: [OFF], can_change: false, copy: WORDS };
   await refreshSafetySwitches();
-  expect(notice()).toContain('Safety watchdog is off in this terminal by alice');
+  expect(notice()).toContain('Safety watchdog is off for your login. Set by alice ');
   expect(notice()).not.toContain('restart');
 });
 
-test('the off sentence names the end time of a timed switch-off and never a restart', () => {
-  const timed = offSentence({ ...OFF, until: 1_700_007_200 });
+test('the off sentence is the served banner words: scope, end time, who and when', () => {
+  const timed = offSentence({ ...OFF, until: 1_700_007_200 }, WORDS);
   expect(timed).toMatch(
-    /^Safety watchdog is off in this terminal by alice at \d\d:\d\d[^.]*\. It comes back on at \d\d:\d\d[^.]*\.$/
+    /^Safety watchdog is off for your login until [^.]*\d\d:\d\d[^.]*\. Set by alice [^.]*\d\d:\d\d[^.]*\.$/
   );
-  expect(offSentence(OFF)).toMatch(
-    /^Safety watchdog is off in this terminal by alice at \d\d:\d\d[^.]*\.$/
+  expect(offSentence(OFF, WORDS)).toMatch(
+    /^Safety watchdog is off for your login\. Set by alice [^.]*\d\d:\d\d[^.]*\.$/
   );
+  expect(offSentence({ ...OFF, reason: 'beam study' }, WORDS)).toMatch(/: beam study\.$/);
 });
 
 test('a feature seen back on is announced', async () => {
-  payload = { switches: [OFF], can_change: true };
+  payload = { switches: [OFF], can_change: true, copy: WORDS };
   await refreshSafetySwitches();
-  payload = { switches: [ON], can_change: true };
+  payload = { switches: [ON], can_change: true, copy: WORDS };
   await refreshSafetySwitches();
   expect(notice()).toBe('Safety watchdog is back on.');
 });

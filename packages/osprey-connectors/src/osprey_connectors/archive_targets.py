@@ -1,8 +1,8 @@
 """Which control targets the deployment's archive serves, decided in one place.
 
-A deployment carries **one** ``archiver:`` block, and a session can be pointed
-at up to three machines — the facility's own (``live``), the virtual
-accelerator (``va``) and the stand-in soft IOC (``standin``). The block holds
+A deployment carries **one** ``archiver:`` block, and a login can be on one
+of up to three control targets — the facility's own (``live``), the virtual
+accelerator (``va``) and the stand-in (``standin``). The block holds
 the past of some of them and not others. :func:`archive_targets` says which,
 so that a reader offering history on a target can ask whether the store it
 would open is that target's own, and answer "no archive" when it is not —
@@ -34,7 +34,7 @@ configured ``myquery_server``, the facility's name service), so their block
 always names one.
 
 **The mongodb store belongs to the virtual accelerator.** The deployment seeds
-it with the simulator's synthesized history and the recorder samples the
+it with the simulator's generated history and the recorder samples the
 simulator into it (``osprey.services.archiver_recorder``); the stand-in is
 never recorded there and its offsets are never seeded there. So the store is
 the ``va`` target's exactly when the deployment built a simulator — read

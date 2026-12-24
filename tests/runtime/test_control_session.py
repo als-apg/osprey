@@ -1117,3 +1117,26 @@ class TestSessionMovedOverPinVerdict:
 
         assert session.moved() is True
         await session.close()
+
+
+@pytest.mark.usefixtures("state_dir")
+@pytest.mark.parametrize(
+    ("targets", "expected"),
+    [(["va"], None), (["live", "va"], "live")],
+    ids=["list-leaves-the-default-out", "list-holds-the-default"],
+)
+def test_before_any_record_a_login_s_own_targets_decide_what_is_served(
+    monkeypatch, targets, expected
+):
+    """No owner has written the record yet: the default is served only to a login that may use it."""
+    _serve(
+        monkeypatch,
+        {
+            "type": types.EPICS,
+            "target_switch": {"targets": targets},
+            "connector": {types.EPICS: {"response_delay_ms": 0}},
+        },
+    )
+
+    assert control_context.read_record() is None
+    assert served_target() == expected

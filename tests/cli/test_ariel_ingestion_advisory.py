@@ -34,40 +34,35 @@ def test_remote_source_with_no_ingesting_service_is_advised(scheme: str) -> None
     assert f"{scheme}://logbook.example.org/api/entries" in advisories[0]
 
 
-def test_deployed_ariel_sync_is_silent() -> None:
-    """The service that ingests it is in the stack, so there is nothing to say."""
-    config = _config(
-        source_url="https://logbook.example.org/api/entries",
-        deployed=["postgresql", "ariel", "ariel_sync"],
-    )
-
+@pytest.mark.parametrize(
+    "config",
+    [
+        # The service that ingests it is in the stack, so there is nothing to say.
+        pytest.param(
+            _config(
+                source_url="https://logbook.example.org/api/entries",
+                deployed=["postgresql", "ariel", "ariel_sync"],
+            ),
+            id="deployed-ariel-sync",
+        ),
+        # An attached render deploys nothing, so it ingests nothing by design.
+        pytest.param(
+            _config(source_url="https://logbook.example.org/api/entries", deployed=[]),
+            id="attached-render",
+        ),
+        # A render with no ``deployed_services`` at all is the same case.
+        pytest.param(
+            _config(source_url="https://logbook.example.org/api/entries"),
+            id="missing-deployed-services-key",
+        ),
+        # A seed file read from disk is not fetched over the network.
+        pytest.param(
+            _config(source_url="data/my_logbook.json", deployed=["postgresql", "ariel"]),
+            id="local-file-source",
+        ),
+        # A deployment that runs no ARIEL at all has no source to mirror.
+        pytest.param(_config(deployed=["postgresql"]), id="no-ariel-block"),
+    ],
+)
+def test_nothing_left_unmirrored_is_silent(config: dict[str, Any]) -> None:
     assert ariel_ingestion_advisories(config) == []
-
-
-def test_attached_render_is_silent() -> None:
-    """An attached render deploys nothing, so it ingests nothing by design."""
-    config = _config(source_url="https://logbook.example.org/api/entries", deployed=[])
-
-    assert ariel_ingestion_advisories(config) == []
-
-
-def test_missing_deployed_services_key_is_silent() -> None:
-    """A render with no ``deployed_services`` at all is the same case."""
-    config = _config(source_url="https://logbook.example.org/api/entries")
-
-    assert ariel_ingestion_advisories(config) == []
-
-
-def test_local_file_source_is_silent() -> None:
-    """A seed file read from disk is not fetched over the network."""
-    config = _config(
-        source_url="data/my_logbook.json",
-        deployed=["postgresql", "ariel"],
-    )
-
-    assert ariel_ingestion_advisories(config) == []
-
-
-def test_no_ariel_block_is_silent() -> None:
-    """A deployment that runs no ARIEL at all has no source to mirror."""
-    assert ariel_ingestion_advisories(_config(deployed=["postgresql"])) == []

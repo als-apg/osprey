@@ -78,6 +78,15 @@ def _with_channels(*channels: dict[str, Any], **extra: Any) -> dict[str, Any]:
     return _tree(**{"records/channels.yaml": [SP, RB, X, *channels]}, **extra)
 
 
+def _placed(files: dict[str, Any], address: str) -> dict[str, Any]:
+    """``files`` with channel ``address`` on the quadrupole: a wired channel is on a node."""
+    files["records/channels.yaml"] = [
+        {**channel, "on": {"device": "SR/Q1"}} if channel["id"] == address else channel
+        for channel in files["records/channels.yaml"]
+    ]
+    return files
+
+
 def _run(tmp_path: Path, files: dict[str, Any]) -> StageReport:
     return run_stages(
         _write(tmp_path / "facility", files), project_name="my proj", extra_checks=FRAMEWORK_CHECKS
@@ -112,8 +121,12 @@ def _one(tmp_path: Path, files: dict[str, Any], stage: str) -> FacilityBuildErro
     return result.errors[0]
 
 
-def _wired(address: str, model: str = "optics", **wiring: Any) -> dict[str, Any]:
-    entry = {"address": address, **(wiring or {"element": "Q1"})}
+def _wired(
+    address: str, model: str = "optics", side: str | None = None, **wiring: Any
+) -> dict[str, Any]:
+    """A model of one wiring record; a ``:SP`` address is an input and any other a read."""
+    side = side or ("inputs" if address.endswith(":SP") else "reads")
+    entry = {side: [{"address": address}], **(wiring or {"element": "Q1"})}
     return {"name": model, "engine": "pyat", "wiring": [entry]}
 
 
@@ -492,13 +505,15 @@ class TestReferences:
     def test_wiring_address(self, tmp_path: Path) -> None:
         files = _tree(**{"simulation/models.yaml": [_wired("GONE")]})
         error = _one(tmp_path, files, "references")
-        _missing(error, "wiring", "optics/GONE", "models.yaml `address` names channel GONE")
+        _missing(
+            error, "wiring", "optics/GONE/Q1", "models.yaml `reads.address` names channel GONE"
+        )
 
     def test_slice_device(self, tmp_path: Path) -> None:
         slices = [{"element": "Q1"}, {"element": "Q2", "device": "SR/GONE"}]
         files = _tree(**{"simulation/models.yaml": [_wired("Q1:SP", slices=slices)]})
         error = _one(tmp_path, files, "references")
-        _missing(error, "wiring", "optics/Q1:SP", "`slices.device` names device SR/GONE")
+        _missing(error, "wiring", "optics/SR/Q1/Q1+1", "`slices.device` names device SR/GONE")
 
     def test_a_filled_slice_device_is_reported_once_on_the_channel(self, tmp_path: Path) -> None:
         channel = {"id": "T", "on": {"device": "SR/GONE"}}
@@ -580,7 +595,8 @@ class TestReferences:
                 "simulation/models.yaml": [_wired("Q1:SP")],
             }
         )
-        assert _run(tmp_path, files).failed != "references"
+        result = _run(tmp_path, files)
+        assert result.ok, _lines(result)
 
     @pytest.mark.parametrize(
         ("measurement", "rid", "fragment"),
@@ -717,7 +733,13 @@ class TestClasses:
 
     def test_an_unknown_parent(self, tmp_path: Path) -> None:
         files = _tree(**{"vocabulary/classes.yaml": [{"class": "Kicker", "parent": "Widget"}]})
-        assert _one(tmp_path, files, "references").kind == "class-unknown"
+        error = _one(tmp_path, files, "references")
+        assert (error.kind, error.record_kind, error.record_id) == (
+            "class-unknown",
+            "class",
+            "Kicker",
+        )
+        assert "`parent` Widget is neither" in error.detail
 
     def test_a_channel_signal_must_be_a_vocabulary_role(self, tmp_path: Path) -> None:
         role = sorted(signal_roles())[0]
@@ -822,6 +844,7 @@ class TestPairRules:
         )
         error = _rule(tmp_path, files, "pair-invalid")
         assert error.record_id == "Q1:SP"
+        assert error.detail == "model optics wires the setpoint and model other its pair Q1:RB"
 
     def test_element_and_slices_both_present(self, tmp_path: Path) -> None:
         files = _tree(
@@ -832,7 +855,8 @@ class TestPairRules:
             }
         )
         error = _rule(tmp_path, files, "pair-invalid")
-        assert (error.record_kind, error.record_id) == ("wiring", "optics/Q1:SP")
+        assert (error.record_kind, error.record_id) == ("wiring", "optics/SR/Q1/Q1")
+        assert error.detail == "states both `element` and `slices`"
 
     @pytest.mark.parametrize("weight", [0, float("inf"), float("nan")], ids=["zero", "inf", "nan"])
     def test_slice_weight(self, tmp_path: Path, weight: float) -> None:
@@ -861,9 +885,10 @@ class TestPairRules:
         assert _run(tmp_path, files).ok
 
     def test_a_wired_endpoint_device_is_named_by_a_slice(self, tmp_path: Path) -> None:
-        channel = {"id": "PS", "endpoint_of": ["SR/Q1", "SR/BPM1"]}
+        channel = {"id": "PS", "endpoint_of": ["SR/Q1", "SR/BPM1"], "on": {"device": "SR/Q1"}}
         slices = [{"element": "Q1", "device": "SR/Q1"}]
-        files = _with_channels(channel, **{"simulation/models.yaml": [_wired("PS", slices=slices)]})
+        models = [_wired("PS", slices=slices)]
+        files = _with_channels(channel, **{"simulation/models.yaml": models})
         error = _rule(tmp_path, files, "pair-invalid")
         assert error.detail == "`endpoint_of` device SR/BPM1 is named by no slice"
 
@@ -872,13 +897,18 @@ class TestPairRules:
         assert _run(tmp_path, files).ok
 
     def test_a_split_magnet_covers_every_endpoint(self, tmp_path: Path) -> None:
-        channel = {"id": "PS", "endpoint_of": ["SR/Q1", "SR/BPM1"]}
+        channel = {"id": "PS", "endpoint_of": ["SR/Q1", "SR/BPM1"], "on": {"device": "SR/Q1"}}
         slices = [
             {"element": "Q1", "device": "SR/Q1", "weight": 2.0},
             {"element": "B1", "device": "SR/BPM1"},
         ]
-        files = _with_channels(channel, **{"simulation/models.yaml": [_wired("PS", slices=slices)]})
+        models = [_wired("PS", slices=slices)]
+        files = _with_channels(channel, **{"simulation/models.yaml": models})
         assert _run(tmp_path, files).ok
+
+
+#: The kind of a refused value's stop, by the stage that refuses it.
+_STOP_KIND = {"schema": "source-invalid", "records": "value-invalid"}
 
 
 class TestValueRules:
@@ -983,16 +1013,20 @@ class TestValueRules:
         assert "period_s" in _rule(tmp_path, files, "value-invalid").detail
 
     @pytest.mark.parametrize(
-        "clamp",
-        [[2.0, 1.0], [1.0], [None, float("inf")], ["low", 1.0]],
+        ("clamp", "stage", "said"),
+        [
+            ([2.0, 1.0], "records", "`clamp` low 2.0 is above high 1.0"),
+            ([1.0], "schema", "path channels.1.simulation.clamp "),
+            ([None, float("inf")], "records", "`clamp` side inf is not a finite number or null"),
+            (["low", 1.0], "records", "`clamp` side low is not a finite number or null"),
+        ],
         ids=["low-above-high", "one-side", "infinite", "string"],
     )
-    def test_clamp_shape(self, tmp_path: Path, clamp: list[Any]) -> None:
+    def test_clamp_shape(self, tmp_path: Path, clamp: list[Any], stage: str, said: str) -> None:
         files = _tree(**{"simulation/behaviours.yaml": {"Q1:RB": {"clamp": clamp}}})
-        result = _run(tmp_path, files)
-        assert result.failed in ("schema", "records"), _lines(result)
-        if result.failed == "records":
-            assert [e.kind for e in result.errors] == ["value-invalid"]
+        error = _one(tmp_path, files, stage)
+        assert error.kind == _STOP_KIND[stage]
+        assert said in error.format_message()
 
     def test_clamp_with_open_sides_builds(self, tmp_path: Path) -> None:
         files = _tree(**{"simulation/behaviours.yaml": {"Q1:RB": {"clamp": [None, 5.0]}}})
@@ -1021,19 +1055,43 @@ class TestValueRules:
         assert _run(tmp_path, files).ok
 
     @pytest.mark.parametrize(
-        "limits",
+        ("limits", "stage", "said"),
         [
-            {},
-            {"warning": [None, None]},
-            {"warning": [2.0, 1.0]},
-            {"warning": [1.0, 1.0]},
-            {"warning": [1.0]},
-            {"alarm": [None, float("inf")]},
-            {"alarm": ["low", 1.0]},
-            {"warning": [None, 2.0], "alarm": [None, 1.0]},
-            {"warning": [-2.0, None], "alarm": [-1.0, None]},
-            {"minor": [None, 1.0]},
-            [None, 1.0],
+            ({}, "records", "`alarm_limits` {} states neither"),
+            ({"warning": [None, None]}, "records", "`alarm_limits.warning` states neither side"),
+            (
+                {"warning": [2.0, 1.0]},
+                "records",
+                "`alarm_limits.warning` low 2.0 is not below high 1.0",
+            ),
+            (
+                {"warning": [1.0, 1.0]},
+                "records",
+                "`alarm_limits.warning` low 1.0 is not below high 1.0",
+            ),
+            ({"warning": [1.0]}, "schema", "path channels.1.simulation.alarm_limits.warning "),
+            (
+                {"alarm": [None, float("inf")]},
+                "records",
+                "`alarm_limits.alarm` side inf is not a finite number or null",
+            ),
+            (
+                {"alarm": ["low", 1.0]},
+                "records",
+                "`alarm_limits.alarm` side low is not a finite number or null",
+            ),
+            (
+                {"warning": [None, 2.0], "alarm": [None, 1.0]},
+                "records",
+                "`alarm_limits.alarm` high 1.0 is below `warning` high 2.0",
+            ),
+            (
+                {"warning": [-2.0, None], "alarm": [-1.0, None]},
+                "records",
+                "`alarm_limits.alarm` low -1.0 is above `warning` low -2.0",
+            ),
+            ({"minor": [None, 1.0]}, "schema", "path channels.1.simulation.alarm_limits.minor "),
+            ([None, 1.0], "schema", "path channels.1.simulation.alarm_limits "),
         ],
         ids=[
             "empty",
@@ -1049,13 +1107,11 @@ class TestValueRules:
             "bare-list",
         ],
     )
-    def test_alarm_limits_shape(self, tmp_path: Path, limits: Any) -> None:
+    def test_alarm_limits_shape(self, tmp_path: Path, limits: Any, stage: str, said: str) -> None:
         files = _tree(**{"simulation/behaviours.yaml": {"Q1:RB": {"alarm_limits": limits}}})
-        result = _run(tmp_path, files)
-        assert result.failed in ("schema", "records"), _lines(result)
-        if result.failed == "records":
-            assert [e.kind for e in result.errors] == ["value-invalid"]
-            assert "`alarm_limits" in result.errors[0].detail
+        error = _one(tmp_path, files, stage)
+        assert error.kind == _STOP_KIND[stage]
+        assert said in error.format_message()
 
     def test_alarm_limits_on_a_non_float(self, tmp_path: Path) -> None:
         files = _with_channels(
@@ -1171,6 +1227,7 @@ class TestValueRules:
         files = _with_channels({"id": "T", "value_type": "string"}, **{"limits.yaml": limits})
         error = _rule(tmp_path, files, "value-invalid")
         assert (error.record_kind, error.record_id) == ("limit", "T")
+        assert error.detail == "`min_value` on a string channel"
 
     def test_override_is_coerced(self, tmp_path: Path) -> None:
         files = _tree(**{"simulation/scenarios/s.yaml": {"overrides": {"Q1:SP": "high"}}})
@@ -1232,12 +1289,6 @@ class TestValueRules:
                 "`unreachable` any channel"
             )
 
-    def test_a_channel_fault_is_one_of_the_words(self, tmp_path: Path) -> None:
-        files = _tree(**{"simulation/scenarios/s.yaml": {"channel_faults": {"offline": ["Q1:RB"]}}})
-        error = _rule(tmp_path, files, "value-invalid")
-        assert error.detail == "`channel_faults.offline` is no channel fault"
-        assert error.remedy == "use one of `stuck`, `frozen`, `disconnected`, `unreachable`"
-
     @pytest.mark.parametrize("block", [["Q1:RB"], {"Q1:RB": 1}])
     def test_channel_faults_map_words_to_lists(self, tmp_path: Path, block: Any) -> None:
         files = _tree(**{"simulation/scenarios/s.yaml": {"channel_faults": block}})
@@ -1286,7 +1337,9 @@ class TestValueRules:
 
     def _monitor_map(self, errors: dict[str, Any]) -> dict[str, Any]:
         model = _wired("Q1:SP")
-        model["wiring"].append({"address": "BPM1:X", "element": "BPM1", "engine": {"axis": "x"}})
+        model["wiring"].append(
+            {"reads": [{"address": "BPM1:X"}], "element": "BPM1", "engine": {"axis": "x"}}
+        )
         return _tree(
             **{
                 "simulation/models.yaml": [model],
@@ -1354,6 +1407,7 @@ class TestStillRules:
                     "still": [
                         "BPM1:X",
                         {"place": "SR", "engine_role": "monitor", "plane": "x"},
+                        {"group": "bpms"},
                         {"group": "bpms", "signal": "current"},
                     ]
                 },
@@ -1603,6 +1657,35 @@ class TestSeedRules:
         error = _rule(tmp_path, files, "behaviour-invalid")
         assert error.detail == "a `start` on a channel model optics wires"
 
+    @pytest.mark.parametrize(
+        "behaviour",
+        [
+            {"linear": {"Q1:RB": 1.0}},
+            {"gate": {"inputs": {"Q1:RB": "OFF"}, "gated": 0.5}},
+            {"pulse": {"driver": "Q1:RB", "enable": "Q1:RB"}},
+            {"topoff": {"ceiling": 5.0, "lifetime_h": 1.0, "period_s": 1.0}},
+            {"topoff_lifetime": {"of": "Q1:RB"}},
+            {"counts": "Q1:RB"},
+        ],
+        ids=lambda behaviour: next(iter(behaviour)),
+    )
+    def test_a_key_that_gives_a_wired_channel_its_value_is_refused(
+        self, tmp_path: Path, behaviour: dict[str, Any]
+    ) -> None:
+        (key,) = behaviour
+        files = _tree(
+            **{
+                "simulation/models.yaml": [_wired("BPM1:X")],
+                "simulation/behaviours.yaml": {"BPM1:X": {**behaviour, "clamp": [-1, 1]}},
+            }
+        )
+        errors = [e for e in _run(tmp_path, files).errors if e.record_id == "BPM1:X"]
+        # The one rule alone: what the key itself holds is not judged as well.
+        (error,) = errors
+        assert error.kind == "behaviour-invalid"
+        assert error.detail == f"a `{key}` on a channel model optics wires"
+        assert f"remove `{key}`; the model gives the channel its value" in error.format_message()
+
     def test_non_integral_nominal_on_an_int_channel(self, tmp_path: Path) -> None:
         files = _with_channels(
             {"id": "T", "value_type": "int"},
@@ -1618,6 +1701,7 @@ class TestSeedRules:
         )
         error = _rule(tmp_path, files, "behaviour-invalid")
         assert (error.record_kind, error.record_id) == ("scenario", "s")
+        assert error.detail == "`overrides.T` of int channel T is 0.5, not integral"
 
     def test_a_paired_readback_starts_at_its_setpoint(self, tmp_path: Path) -> None:
         agree = _tree(
@@ -1851,8 +1935,8 @@ class TestPulseRules:
         assert error.sources == ("simulation/behaviours.yaml",)
 
     def test_a_wired_driver(self, tmp_path: Path) -> None:
-        files = _pulse_tree(**{"simulation/models.yaml": [_wired("SEK:SP")]})
-        error = _rule(tmp_path, files, "value-invalid")
+        files = _pulse_tree(**{"simulation/models.yaml": [_wired("SEK:SP", element="Q1")]})
+        error = _rule(tmp_path, _placed(files, "SEK:SP"), "value-invalid")
         assert error.record_id == "SEK:TRACE"
         assert error.detail == "`pulse.driver` SEK:SP is wired"
 
@@ -1878,8 +1962,8 @@ class TestPulseRules:
         assert error.detail == detail
 
     def test_a_wired_enable(self, tmp_path: Path) -> None:
-        files = _pulse_tree(**{"simulation/models.yaml": [_wired("SEK:STATUS:ON")]})
-        error = _rule(tmp_path, files, "value-invalid")
+        files = _pulse_tree(**{"simulation/models.yaml": [_wired("SEK:STATUS:ON", element="Q1")]})
+        error = _rule(tmp_path, _placed(files, "SEK:STATUS:ON"), "value-invalid")
         assert error.detail == "`pulse.enable` SEK:STATUS:ON is wired"
 
     @pytest.mark.parametrize("slot", ["driver", "enable"])
@@ -1908,8 +1992,9 @@ class TestGateRules:
 
     def test_a_wired_input(self, tmp_path: Path) -> None:
         seeds = {"BPM1:SUM": _gate({"TV1:PADDLE:RB": "ON"}, 0.02)}
-        files = _pulse_tree(seeds=seeds, **{"simulation/models.yaml": [_wired("TV1:PADDLE:RB")]})
-        error = _rule(tmp_path, files, "value-invalid")
+        models = [_wired("TV1:PADDLE:RB", element="Q1")]
+        files = _pulse_tree(seeds=seeds, **{"simulation/models.yaml": models})
+        error = _rule(tmp_path, _placed(files, "TV1:PADDLE:RB"), "value-invalid")
         assert error.detail == "`gate` input TV1:PADDLE:RB is wired"
 
     def test_a_blocking_label_the_input_lacks(self, tmp_path: Path) -> None:
@@ -2051,19 +2136,16 @@ class TestStreamRules:
     @pytest.mark.parametrize("rate", [0, -1, float("inf"), float("nan"), True])
     def test_a_rate_that_is_no_number_above_zero(self, tmp_path: Path, rate: Any) -> None:
         seeds = {FRAME["id"]: {"stream": {"rate_hz": rate}}}
-        result = _run(tmp_path, _stream_tree(seeds=seeds))
-        assert result.failed in ("schema", "records"), _lines(result)
-        if result.failed == "records":
-            assert [e.kind for e in result.errors] == ["value-invalid"]
-            assert result.errors[0].detail.startswith("`stream.rate_hz` is ")
-            assert result.errors[0].detail.endswith(", not a number above 0")
+        error = _rule(tmp_path, _stream_tree(seeds=seeds), "value-invalid")
+        assert error.record_id == FRAME["id"]
+        assert error.detail == f"`stream.rate_hz` is {rate}, not a number above 0"
 
     @pytest.mark.parametrize("stream", [{}, {"enable": "CAM1:cam1:Acquire"}, {"rate_hz": "fast"}])
     def test_a_stream_without_a_rate_fails_the_schema(
         self, tmp_path: Path, stream: dict[str, Any]
     ) -> None:
-        result = _run(tmp_path, _stream_tree(seeds={FRAME["id"]: {"stream": stream}}))
-        assert result.failed == "schema", _lines(result)
+        error = _one(tmp_path, _stream_tree(seeds={FRAME["id"]: {"stream": stream}}), "schema")
+        assert error.record_id == "channels.4.simulation.stream.rate_hz"
 
     def test_the_limits_are_the_documented_ones(self) -> None:
         assert (STREAM_LARGE_ELEMENTS, STREAM_LARGE_MAX_RATE_HZ) == (100_000, 2.0)
@@ -2113,8 +2195,9 @@ class TestStreamRules:
         assert (error.record_id, error.detail) == (FRAME["id"], detail)
 
     def test_a_wired_enable(self, tmp_path: Path) -> None:
-        files = _stream_tree(**{"simulation/models.yaml": [_wired(ACQUIRE["id"])]})
-        error = _rule(tmp_path, files, "value-invalid")
+        models = [_wired(ACQUIRE["id"], side="inputs", element="Q1")]
+        files = _stream_tree(**{"simulation/models.yaml": models})
+        error = _rule(tmp_path, _placed(files, ACQUIRE["id"]), "value-invalid")
         assert error.detail == f"`stream.enable` {ACQUIRE['id']} is wired"
 
     def test_a_missing_enable(self, tmp_path: Path) -> None:
@@ -2127,7 +2210,7 @@ class TestStreamRules:
             **{"simulation/scenarios/s.yaml": {"archiver": [_event(ACQUIRE["id"])]}}
         )
         result = _run(tmp_path, files)
-        assert not any("`archiver` steps" in e.detail for e in result.errors), _lines(result)
+        assert result.ok, _lines(result)
 
 
 class TestCounterRules:
@@ -2144,7 +2227,7 @@ class TestCounterRules:
         error = _rule(tmp_path, _stream_tree(seeds=seeds), "behaviour-invalid")
         assert (error.record_id, error.detail) == (
             COUNTER["id"],
-            "`counts` names BPM1:SUM, whose seed states no `stream`",
+            "`counts` names BPM1:SUM, whose behaviour states no `stream`",
         )
 
     def test_a_counter_of_a_missing_channel(self, tmp_path: Path) -> None:

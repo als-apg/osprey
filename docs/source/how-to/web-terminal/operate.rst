@@ -58,7 +58,7 @@ The window has a sidebar on the left and two panes:
 
 - **Sidebar** (left) — the list of everything you can open:
   the :ref:`control-target chip <web-terminal-session-posture>` (which
-  machine this deployment writes to, and whether it may), search, the
+  control target your login is on, and whether it may write), search, the
   **Sessions** row, the **Apps** and **System** sections, and a footer with **Docs**,
   **Feedback** (see :doc:`send-feedback`), **Sign out** (multi-user
   deployments only) and **☰ More**. See
@@ -99,18 +99,18 @@ may refuse.
 The settings page
 -----------------
 
-The settings page (**☰ More** › **Settings**, or ``⌘,``) answers, without
-opening a file, what the assistant in this terminal may do and what watches
-it, and it is where you ask for a change. It shows the values this login's
-build runs with. Nothing on the page changes a setting by itself: a change you
-propose goes to the admin, the admin turns the changes they accept into a pull
-request against the deployment's files, and the change takes effect once that
-pull request is merged and OSPREY is rebuilt and restarted (see
-:doc:`../build-profiles`).
+The settings page (**☰ More** › **Settings**, or ``⌘,``) shows what the
+assistant in this terminal may do and what watches it, with the values this
+login's build runs with, and it is where you ask for a change. Nothing on the
+page changes a setting by itself: you propose a change, the admin accepts it
+into a pull request against the deployment's files, and it takes effect once
+that pull request is merged and OSPREY is rebuilt and restarted (see
+:doc:`../build-profiles`). Notes, and the admin's switches under **Checks**,
+are the two exceptions that act at once.
 
-The page has two panes. On the left is the tree of everything in Settings;
-on the right is what you selected. With nothing selected the right pane shows
-the overview: one row per part of the page, each with a one-line summary.
+The tree on the left holds everything in Settings; the right pane shows what
+you selected, or, with nothing selected, an overview with one summary line per
+part.
 
 .. figure:: /_static/screenshots/settings_overview_light.png
    :class: only-light
@@ -132,64 +132,42 @@ the overview: one row per part of the page, each with a one-line summary.
    says something below it has a change. Captured with OSPREY
    |captured_settings_frame|.
 
-The tree's top level holds these parts:
+The parts:
 
-- **Assistant** — what the assistant works from. It opens to the
-  **Instructions** (the text the assistant reads at the start of every
-  session), its **Helpers** (the helpers it can hand work to and what each
-  reaches) and its **Skills**. Each text opens to its parts and their headings
-  (:ref:`web-terminal-text-change-requests`).
-- **Channel limits** — every channel with a limit: its range, largest step and
-  unit, and the channels whose writes are refused. A line above the table says
-  what happens to a channel that is not listed.
-- **Permissions** — every action that can stop for your approval, with one of
-  three values: *Asks me first*, *Runs without asking* or *Never runs*. An
-  action that never runs is refused every time the assistant tries it, in a
-  background job as well, and the assistant tells you so. Channel writes,
-  Python runs and plan queueing follow the write switch on the control-target
-  chip instead.
-- **Checks** — the channel limits check, code review and, under
-  **Watchdogs**, each watchdog. Code review and each watchdog show one state:
-  *on*, *off in this build*, or *off for your login* with until when and who
-  set it. A check held off for your login is shown in amber. On the admin
-  login, a check that runs in this build has its own switch under it
-  (:ref:`web-terminal-live-switches`).
-- **Notes** — the notes the assistant reads at the start of every session,
-  each with its date and who wrote it. Notes and the admin's switches under
-  **Checks** are the two parts of the page that act at once, with no request
+- **Assistant** — the **Instructions** the assistant reads at the start of
+  every session, its **Helpers** (and what each reaches) and its **Skills**.
+- **Channel limits** — every channel with a limit (range, largest step, unit),
+  the channels whose writes are refused, and what happens to a channel that is
+  not listed.
+- **Permissions** — every action that can stop for your approval, set to *Asks
+  me first*, *Runs without asking* or *Never runs*. An action that never runs
+  is refused every time, in a background job too. Channel writes, Python runs
+  and plan queueing are not listed: they follow the write switch on the
+  control-target chip.
+- **Checks** — the channel limits check, code review and each watchdog. Code
+  review and each watchdog read *on*, *off in this build*, or *off for your
+  login* (in amber, with until when and who set it).
+- **Notes** — what the assistant reads about you at the start of every session
   (:ref:`web-terminal-notes`).
 
-Below a rule come the change requests: **Your change requests**, the changes
-you have sent and where each one stands, once you have sent one; on the admin
-login, **Incoming change requests**, the requests waiting for an answer, how
-many of them loosen a protection, and how many accepted changes are not in a
-pull request yet. **Proposed changes** is the last row while you have any.
+After them come **Your change requests**, once you have sent one, and on the
+admin login **Incoming change requests**. A **?** beside a title says what the
+part is about and what changing it does. The tree's search field finds
+channels (including ones with no limit yet), permissions, helpers, skills and
+headings in the texts. A value that comes from a :ref:`person file
+<multi-user-person-file>` rather than the login's tier is marked *this login
+only*.
 
-The word **Settings** at the start of the path line above a detail takes you
-back to the overview. A **?** beside a title says in one sentence what that
-part is about and what changing it does. When the panel is too narrow for both
-panes, the tree folds behind **Browse**.
-
-The search field above the tree, *Find a channel, permission, helper, skill or
-heading*, replaces the tree with its answers while it holds text, grouped
-under Channels, Permissions, Helpers, Skills and Headings in the texts.
-Channels include the ones the limits table does not list, so you can find a
-channel to give a limit to. Choosing an answer opens it and selects its row;
-clearing the field brings the tree back as it was.
-
-A value that comes from a :ref:`person file <multi-user-person-file>` rather
-than the login's tier is marked *this login only*.
-
-The admin login is the one ``web.config_panel.enabled`` marks, which the
-``hello-world`` preset and the ``admin`` tier set.
+The **admin login** is the one whose tier sets ``web.config_panel.enabled``,
+as the ``admin`` tier and the ``hello-world`` preset do.
 
 .. _web-terminal-propose-change:
 
 Propose a change
 ~~~~~~~~~~~~~~~~
 
-A row you may ask to change has controls of its own: a choice, a switch or a
-value. What you can propose, and where an accepted change is written:
+A row you may ask to change has a control of its own: a choice, a switch or a
+value. A row you cannot change says who can.
 
 .. list-table::
    :header-rows: 1
@@ -209,83 +187,71 @@ value. What you can propose, and where an accepted change is written:
      - ``profile.yml``
    * - **Channel limits**: one channel's entry changed, added or removed
      - The deployment's channel limits file
+   * - A part of an instruction text
+     - See :ref:`web-terminal-text-change-requests`
 
-Where the deployment's channel limits live in its machine repository, a limits
-change is made there: a limits line can be proposed and accepted, but no pull
-request is prepared for it.
+A per-login change needs a login that keeps choices of its own: a shared login,
+or one whose tier is decided at sign-in, cannot. Where the channel limits live
+in a separate machine repository, a limits change is made there: it can be
+accepted, but no pull request is prepared for it. Turning the channel limits
+check off, changing many limits at once and letting the assistant change
+OSPREY's settings without asking are not offered.
 
-A row you cannot ask to change offers no control and says who can. A
-per-login change needs a login that can keep choices of its own: a shared
-login, or one whose access level is decided at sign-in, cannot. An instruction
-text is changed in the text itself (:ref:`web-terminal-text-change-requests`).
-Turning the channel limits check off, changing many limits at once and letting
-the assistant change OSPREY's settings without asking are not offered on the
-page.
-
-Each change you make goes into **proposed changes** at the foot of the page,
-one line per setting:
-
-- The line is marked **LOOSENS** or **TIGHTENS**, and *acts outside OSPREY*
-  when the action reaches beyond it (publishing, registering a panel,
-  stopping or removing something, starting a job by hand). The page works the
-  mark out from the change; you do not choose it. Turning a watchdog on
-  tightens; turning one off loosens. Setting an action to *Never runs*
-  tightens; moving it away from *Never runs* loosens, and acts outside OSPREY
-  where that action does.
-- The line says whom it reaches: every login, or your login only.
-- A **Reason** box, marked *(optional)*, takes a note for the admin. No change
-  needs a reason. One you give is quoted in the pull request.
-- **Undo** drops one line; **Discard all** drops them all.
-
-Setting a value back to what it already is removes its line, and changing one
-setting twice leaves one line. Your proposed changes are kept when you reload
-the page. A value the setting does not take is refused on the spot, with a
-sentence that says why.
+Each change becomes one line under **proposed changes** at the foot of the
+page. The page marks it **LOOSENS** or **TIGHTENS** (turning a watchdog off
+loosens; setting an action to *Never runs* tightens), and *acts outside
+OSPREY* when the action reaches beyond it, such as publishing or stopping
+something. The line says whether it reaches every login or yours only, and
+takes an optional **Reason**, which is quoted in the pull request. **Undo**
+drops a line. Proposed changes survive a reload.
 
 .. _web-terminal-send-change-request:
 
 Send a change request
 ~~~~~~~~~~~~~~~~~~~~~
 
-**Review and send** opens a review of your proposed changes. It names the
-admin they go to and whom each line reaches, and it says: *Nothing changes
-until the admin accepts, the pull request is merged and OSPREY is rebuilt and
-restarted.*
-**Send change request** sends them.
+**Review and send** shows the admin the request goes to and whom each line
+reaches; **Send change request** sends it. **Your change requests** then
+follows each line: sent, withdrawn, accepted, declined (with the admin's
+reason), being prepared, or in a pull request. **Withdraw** takes back an
+unanswered line; a sent line cannot be edited.
 
-**Your change requests** then lists each line as sent, withdrawn, accepted,
-declined (with the admin's reason, when they gave one), being prepared or in a
-pull request. While a line is unanswered, **Withdraw** takes it back. A sent
-request cannot be edited: withdraw it and send a new one.
+A request is recorded under the login you are signed in as, so on a shared
+login it is the shared login's. Requests are kept through a restart and a
+rebuild. Where the deployment has no admin login, the page offers no send. A
+terminal started with ``osprey web`` on a host, outside a container, has no
+proposed changes.
 
-A request is recorded under the login you are signed in as; on a shared login
-that is the shared login. Every login sees only its own requests. They are
-kept on disk, through a restart or a rebuild.
+.. _web-terminal-draft-change:
 
-Where the deployment has no admin login, you can still propose changes, but
-the page offers no send and says that a request has no one to go to. A
-terminal run with ``osprey web`` straight on a host, outside a container, has
-no proposed changes at all, and the page says they are not available on this
-login.
+Ask the assistant to draft a change
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+In a container you can ask your assistant for a change, say to have an action
+run without asking you first, or to reword a part of its instructions. With its
+``draft_setting_change`` tool it can draft any change you could propose
+yourself, and nothing else; a text made from settings it cannot draft, and it
+names the settings to propose instead. The line appears in your proposed
+changes tagged *drafted by the assistant*, and the tag stays with it. Sending
+it is your step.
 
 .. _web-terminal-accept-change-request:
 
 Accept a request and prepare the pull request
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-On the admin login, **Incoming change requests** lists every request waiting
-for an answer: who sent it and, for each line, its mark, the value running
-now, the value in the files, the value proposed, and the sender's reason when
-there is one. Every admin login sees the same list. For each line:
+On the admin login, **Incoming change requests** lists every waiting request:
+who sent it and, for each line, its mark, the value running now, the value in
+the files, the value proposed and the reason. For each line:
 
-- **Accept** moves it to the accepted list.
-- **Decline** closes it, with a reason for declining if you want to give one.
-- Some loosening changes are strict, among them removing a channel's limits
-  entry. Their button reads **Accept...** and asks you to type the setting's
-  name first.
-- **Accept all** accepts every waiting line except the ones to look at one by
-  one: lines that loosen or act outside OSPREY, strict lines, and lines whose
-  setting changed since the request. Those stay in the list.
+- **Accept** moves it to the accepted list; **Decline** closes it, with a
+  reason if you give one.
+- A strict change, such as removing a channel's limits entry or changing a
+  safety text, reads **Accept...** and asks you to type the setting's name
+  first.
+- **Accept all** takes every waiting line except those to look at one by one:
+  lines that loosen or act outside OSPREY, strict lines, text lines, and lines
+  whose setting changed since the request.
 
 .. figure:: /_static/screenshots/settings_incoming_light.png
    :class: only-light
@@ -294,7 +260,7 @@ there is one. Every admin login sees the same list. For each line:
    :alt: Incoming change requests on the admin login: one waiting request from alice, a line added to the safety text shown as its before and after, with Accept... and Decline.
 
    **Incoming change requests**, with alice's change to the safety text
-   waiting. A safety text's button reads **Accept...**. Captured with OSPREY |captured_settings_frame|.
+   waiting. Captured with OSPREY |captured_settings_frame|.
 
 .. figure:: /_static/screenshots/settings_incoming_dark.png
    :class: only-dark
@@ -303,29 +269,20 @@ there is one. Every admin login sees the same list. For each line:
    :alt: Incoming change requests on the admin login: one waiting request from alice, a line added to the safety text shown as its before and after, with Accept... and Decline.
 
    **Incoming change requests**, with alice's change to the safety text
-   waiting. A safety text's button reads **Accept...**. Captured with OSPREY |captured_settings_frame|.
+   waiting. Captured with OSPREY |captured_settings_frame|.
 
-Each line's mark is worked out again against the deployment's current files
-when you accept it and when the pull request is prepared. A line whose setting
-changed since it was sent shows *changed since the request* with its new mark,
-and needs **Confirm again**. Two lines that change one setting are shown as
-conflicting.
+Each line is judged again against the deployment's current files when you
+accept it and when the pull request is prepared. A line whose setting or text
+changed since it was sent reads *changed since the request* and needs
+**Confirm again**. Your own changes as admin skip the request: **Add to pull
+request** puts them straight on the accepted list.
 
-Your own changes as admin skip the request: **Add to pull request** puts them
-straight on the accepted list.
-
-**Prepare pull request** first shows each file the accepted lines land in,
-whether it is added or replaced, and flags a line the deployment would refuse.
-Confirm, and OSPREY runs the build's checks on those files; if they refuse
-them, nothing is opened and the lines are accepted again. Otherwise OSPREY
-opens one pull request on the deployment's repository, with one section per
-file and each reason quoted under its line. **Open pull request** takes you to
-it. Review and merge it on the forge, then rebuild and restart OSPREY for the
-changes to take effect.
-
-Accepting works on its own, but preparing a pull request needs the
-deployment's forge to be set up (:ref:`profile-change-proposals`). Until it
-is, **Prepare pull request** says that pull requests are not set up and the
+**Prepare pull request** shows each file the accepted lines land in, then runs
+the build's checks on those files. If the checks refuse them, nothing is
+opened and the lines go back to accepted; otherwise OSPREY opens one pull
+request on the deployment's repository, each reason quoted under its line.
+Review and merge it on the forge, then rebuild and restart OSPREY. Preparing
+needs the forge to be set up (:ref:`profile-change-proposals`); until it is,
 accepted lines wait.
 
 .. _web-terminal-text-change-requests:
@@ -333,12 +290,9 @@ accepted lines wait.
 Ask for a change to the assistant's instructions
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-**Read a text.** Under **Assistant**, the **Instructions** and each helper's
-and skill's text (**Read its text** on its row) open whole in the right pane,
-in reading order. Two lines above the text say what it does and who reads it
-when. **Formatted** shows it as the assistant's Markdown renders;
-**Markdown** shows it as written. The page remembers your choice for your
-login.
+Under **Assistant**, the **Instructions** and each helper's and skill's text
+(**Read its text** on its row) open whole in the right pane, in the order the
+assistant reads them, **Formatted** or as **Markdown**.
 
 .. figure:: /_static/screenshots/settings_text_formatted_light.png
    :class: only-light
@@ -358,22 +312,17 @@ login.
    A helper's text, Formatted. The greyed box stands for parts this login
    does not get. Captured with OSPREY |captured_settings_frame|.
 
-A text is built from parts, and each part has a caption when there is
-something to say: where it comes from (*from OSPREY*, *this deployment's own*,
-*changed by this deployment*, *yours*), the settings its filled-in values come
-from, the condition it is placed under, and the other texts that read it.
-Parts placed only for other logins or other kinds of deployment are greyed,
-with the reason. A part *made from settings* is shaded and has no editor: it
-changes when those settings do.
+A text is built from parts. Each part's caption says where it comes from
+(*from OSPREY*, *this deployment's own*, *changed by this deployment*,
+*yours*) and when it is placed. Parts placed only for other logins are greyed.
+A part *made from settings* is shaded and has no editor; it changes when those
+settings do.
 
-**Change a text in place.** On a part you may change, **Request a change**
-(or **Change the text** on the admin login) opens the part's Markdown in place,
-fill-ins as written. **Add to proposed changes** adds the edited part to your
-proposed changes, where you send it like any other line; on the admin login,
-**Add to pull request** puts it on the accepted list. The part then offers **Edit again**,
-**Before and after**, which marks the words that changed, and **Undo**, and its
-row in the tree reads *change waiting*. A safety part says that the admin types
-its name to accept the change.
+On a part you may change, **Request a change** (**Change the text** on the
+admin login) opens its Markdown in place. **Add to proposed changes** adds the
+edited part as a line you send like any other; the part then offers **Edit
+again**, **Before and after** and **Undo**, and its row in the tree reads
+*change waiting*.
 
 .. figure:: /_static/screenshots/settings_editor_light.png
    :class: only-light
@@ -411,91 +360,44 @@ its name to accept the change.
    A part with a change waiting, its before and after open. Captured with
    OSPREY |captured_settings_frame|.
 
-If you leave a text or close the panel with an edit you have not added, the
-page asks first: *You have an unsaved change to this text. Discard it?*
-
-Only the person a text belongs to can ask to change the text their login
-alone reads, and it needs a :ref:`person file <multi-user-person-file>` for
-that login. On the admin side a text line differs from a setting line:
-
-- It carries no **LOOSENS** or **TIGHTENS** mark.
-- **Accept all** never takes it; each text line is accepted one by one.
-- A change to a safety text needs its name typed before it is accepted.
-- If the text changed after the request was sent — an edit in the repository,
-  or an OSPREY upgrade that changed OSPREY's text — this is caught when the line
-  is accepted and again when the pull request is prepared, and the line must be
-  accepted again against the current text.
-
-An accepted text lands in the deployment's repository through the pull request:
-a rule in ``agent/rules/<name>.md``, the shared web-terminal text in
-``agent/context/base.md``, and a person's own text in
+A text line carries no **LOOSENS** or **TIGHTENS** mark and is accepted one
+by one. A person's own text can be changed only from their own login, and only
+on a login that keeps choices of its own, as for a per-login change.
+An accepted text lands in the deployment's repository: a rule in
+``agent/rules/<name>.md``, the shared web-terminal text in
+``agent/context/base.md``, a person's own text in
 ``agent/context/<login>/extra.md``. A text that was OSPREY's becomes the
 deployment's own copy, so a later OSPREY change to it is reported by the build
-instead of replacing it (:ref:`profile-instruction-text`).
-
-.. _web-terminal-draft-change:
-
-Ask the assistant to draft a change
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-In a container, you can ask your login's assistant for a change — say, to have
-an action run without asking you first, or to reword a rule. With its
-``draft_setting_change`` tool it can draft any change you could propose on the
-page yourself, and nothing else. For an instruction text it reads the text
-first and drafts the whole new text; a text made from settings it cannot
-draft, and it names the settings to propose instead.
-
-The line appears in your proposed changes tagged *drafted by the assistant*,
-and the tag stays with it on the admin's side. A drafted line changes nothing
-and is not sent: you review it like any other, and sending it is your step.
+rather than applied (:ref:`profile-instruction-text`).
 
 .. _web-terminal-live-switches:
 
 Turn a check off for your login
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-On the admin login, open **Settings** › **Checks**. Under code review, and
-under **Watchdogs**, a line *Off for my login*, marked *live*, carries the
-check's **Turn off** or **Turn back on** button. The switch goes by the
-check's own name: *Code review*, or the watchdog's own name (*Watchdogs* when
-several run, as one switch pauses them all). Only a check that runs in this
-build has a switch, so a switch can take a check out but not turn on one the
-build leaves off; such a check reads *off in this build*. The channel limits
-check has no switch, and other logins have none.
+The admin login can take code review or the watchdogs out for its own login
+without a rebuild. Open **Settings** › **Checks**: under code review and under
+**Watchdogs**, the line *Off for my login*, marked *live*, carries **Turn off**
+or **Turn back on**. One switch pauses all watchdogs when several run. Only a
+check that runs in this build has a switch; the channel limits check has none,
+and other logins have none.
 
-A live switch is not a proposed change. It acts at once, it adds no line to
-**proposed changes**, and it reaches your login only: every other login keeps
-its checks, and nobody else sees your switches.
+A live switch is not a proposed change. It acts at once and reaches your login
+only. **Turn off** says what goes unwatched meanwhile (with code review off,
+the assistant's Python and notebook code runs unreviewed; with the watchdog
+off, open holds stay open) and takes an optional **Why** and **Hours**. With
+no hours the check stays off until you turn it back on; with a number it comes
+back on by itself. While it is off, a banner on the overview says so, for
+example *Code review is off for your login until 16:00. Set by carol 14:02.*
+Every move is recorded in the audit trail.
 
-**Turn off** opens a dialog that says what goes unwatched meanwhile (with code
-review off, the assistant's Python and notebook code runs unreviewed; with the
-watchdog off, open holds stay open), and asks two things, both optional:
-
-- **Why**, marked *(optional)*. No switch move needs a reason. One you give is
-  shown in the banner and in the check's state.
-- **Hours**. Leave it empty and the check stays off until you turn it back on.
-  Give a number and the check comes back on by itself once that many hours
-  have passed.
-
-While a check is off, its state under **Checks** reads, for example, *off for
-your login until 16:00, set by carol*, followed by the reason when you gave
-one. A banner on the overview says it too, for example *Code review is
-off for your login until 16:00. Set by carol 14:02.* **Turn back on**, in the
-banner or under the check, turns the check on again. Every move is recorded in
-the audit trail.
-
-A move takes effect without a restart. When in doubt a check reads on: once
-its end time has passed, and whenever the switches cannot be read, in which
-case the banner says so. A move made with the assistant's own credentials is
-refused.
-
-In a multi-user deployment with an admin access level, the ``live-switches``
-service keeps the switches outside every terminal, so a switch-off with no end
-time lasts through a restart and a rebuild (:ref:`profile-live-switches` says
-how it is protected and what it does not cover). A single-user deployment,
-and a terminal started with ``osprey web`` straight on a host, keep them in
-the terminal process: there a switch-off ends when the terminal restarts, and
-the banner says so.
+A check reads on once its end time has passed, and whenever the switches
+cannot be read. In a multi-user deployment the switches are kept by the
+``live-switches`` service, so a switch-off lasts through a restart and a
+rebuild (:ref:`profile-live-switches`). A single-user deployment, and a
+terminal started with ``osprey web`` on a host, keep them in the terminal
+process: there a switch-off ends when the terminal restarts, and the banner
+says so.
 
 .. _web-terminal-notes:
 
@@ -504,31 +406,20 @@ Notes
 
 **Notes** is your login's notebook: what the assistant reads at the start of
 every session, such as how you like a report laid out. Notes change no check
-and no limit.
+and no limit. Each note shows its date and who wrote it (*written by carol*,
+or *written by the assistant, approved by carol*). A note marked *read when
+relevant* is opened only when it bears on the work. The assistant reads only
+the start of the notebook at session start; notes past that point are marked
+*not read at session start*.
 
-Each note shows its text, its date and who wrote it: *written by carol*, or
-*written by the assistant, approved by carol*. A note whose writer was not
-recorded shows only its date. A note marked *read when relevant* is kept on a
-page of its own, which the assistant opens only when it bears on the work.
-The assistant reads only the start of the notebook at session start; when
-your notes reach past that point, the detail says so and marks each note past
-it *not read at session start*.
+**Add a note**, **Edit** and **Delete** act at once. A login has one notebook,
+so on a shared login everyone signed in to it shares the notes.
 
-**Add a note**, **Edit** and **Delete** act at once, with no request. When a
-note changed after you opened it, in another window or by the assistant, the
-page reads the notebook again and says so, and nothing is overwritten. A login
-has one notebook: on a shared login, everyone signed in to it shares the same
-notes.
-
-**The assistant asks before it saves a note.** When it wants to remember
-something, the approval prompt shows only the notes it would add, change or
-remove, and says so when it would change or remove a note someone added on
-this page. Approve, and the note is saved as written by the assistant and
-approved by the person signed in, when the terminal knows who that is.
-Decline, and nothing is saved. Where nobody can answer, in a dispatched run or
-a session that runs without asking, the note is refused with *No one is here
-to approve a note.* No setting turns the question off;
-:ref:`profile-memory-guard` says what it does not cover.
+The assistant asks before it saves a note: the approval prompt shows only the
+notes it would add, change or remove. Decline, and nothing is saved. Where
+nobody can answer, in a dispatched run or a session that runs without asking,
+the note is refused with *No one is here to approve a note.*
+:ref:`profile-memory-guard` says what this does not cover.
 
 .. _web-terminal-tiles:
 
@@ -695,7 +586,7 @@ Clearing a conversation
 ~~~~~~~~~~~~~~~~~~~~~~~
 
 Run ``/clear`` in the terminal to start a new conversation under the same
-session. The write state and the machine you are standing on carry over, and
+session. The write state and the control target you are on carry over, and
 the chat shows the cleared conversation too.
 
 Beneath the composer, a context meter shows how full the context window is.
@@ -732,12 +623,12 @@ that you attach but never send is deleted after 24 hours.
 The control-target chip
 -----------------------
 
-The chip shows which machine the agent writes to and whether it may. It sits
-in the sidebar and answers, at a glance, the question every write depends on:
-*if the agent writes now, which machine does it land on, and may it?*
+The chip shows which control target the agent writes to and whether it may.
+It sits in the sidebar and answers, at a glance, the question every write
+depends on: *if the agent writes now, which target does it land on, and may it?*
 
-It is one row: an icon for the machine, the machine's name, the write state
-with the machine's dot before it, and an arrow. It reads like this::
+It is one row: an icon for the target, the target's name, the write state
+with the target's dot before it, and an arrow. It reads like this::
 
    ⌖ Rehearsal  • asked  ⇕
 
@@ -751,7 +642,7 @@ waiting · Review*, and an accent outline. The number stays on the icon when
 the sidebar shows icons only. With no request, the row has no number and no
 second line.
 
-The first part names the machine this deployment stands on, by what it **is**:
+The first part names the control target your login is on, by what it **is**:
 
 - **Live** --- the facility's own. Writes move hardware.
 - **Rehearsal** --- a copy of the real machine's controls, same channel names,
@@ -759,69 +650,68 @@ The first part names the machine this deployment stands on, by what it **is**:
 - **Virtual** --- the virtual accelerator: a physics model with beam in it,
   served from its container or in process. Nothing moves.
 
-A deployment can put its own names on its machines (*Example Research
-Facility storage ring* rather than *Live*). What the machine is stays behind
+A deployment can put its own names on its targets (*Example Research
+Facility storage ring* rather than *Live*). What the target is stays behind
 the small ⓘ beside its name either way. That tooltip also keeps the controls
 server's own technical label.
 
-The second part is **your login's** write switch for that machine, and what
+The second part is **your login's** write switch for that target, and what
 the next write would get:
 
-- **writes asked** --- every machine write asks you first, in the approval card.
+- **writes asked** --- every control-system write asks you first, in the approval card.
 - **writes allowed** --- the same writes run without a prompt.
 - **writes off** --- writes are refused. Reads are untouched: the agent keeps
   its full view of the control system and of the project, and can still run
   analysis, plots and read-only Python.
-- **writes locked** --- your switch is armed, but something the chip cannot lift
+- **writes locked** --- your write switch is armed, but something the chip cannot lift
   refuses the write. The popover shows the phrase for it and who lifts it.
 - **· program** after any of these --- for example **writes off · program**:
-  a program's write authorization you approved is in force on this machine
+  a program's write authorization you approved is in force on this target
   (see :ref:`web-terminal-approve-program`). The word before it is still your
   own switch. The program may write the channels you approved, inside their
-  ranges, until it ends, whatever your switch says. Its dot is a ring around a
-  centre rather than a solid dot. The machine's *off* control revokes it, and
+  ranges, until it ends, whatever your write switch says. Its dot is a ring around a
+  centre rather than a solid dot. The target's *off* control revokes it, and
   the program's next write is refused.
 
-A switch is one login's. Two logins on the same machine each have their own,
+A write switch is one login's. Two logins on the same target each have their own,
 and one login's position never changes the other's writes.
 
 Click the chip to open a popover next to the sidebar. It covers **every**
-control target the deployment configures, not only the one you are standing
-on. A click outside the popover, Escape, or a change of the window or sidebar
+control target the deployment configures, not only the one you are on. A click outside the popover, Escape, or a change of the window or sidebar
 width closes it. When a confirm dialog is open over the popover, the first
 Escape closes only the dialog.
 
-The machine you are on, and the others
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+The target you are on, and the others
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The machine the agent stands on is a card at the top: its name and its write
-switch. Every other machine is a row below the card with the same shape and
+The target your login is on is a card at the top: its name and its write
+switch. Every other target is a row below the card with the same shape and
 the actions.
 
-What writing to a machine means (*Writes move hardware*, or one of the
+What writing to a target means (*Writes move hardware*, or one of the
 *nothing moves* lines) sits behind the small ⓘ beside each name, on hover or
-keyboard focus. The machine's endpoint and the server's own label sit there
+keyboard focus. The target's endpoint and the server's own label sit there
 too. The controls are:
 
-- **The write switch** --- per machine, for every session of this login:
+- **The write switch** --- per target, for every session of this login:
   *off*, *asked* or *allowed*. *Off* is always available. A position your tier
   or a lock forbids is disabled, with the reason on hover.
-- **Switch to** --- moves the deployment onto that machine. Where a switch is
+- **Switch to** --- moves your login onto that target. Where a target switch is
   not available, the button's place is taken by a short phrase for the reason
   --- ``not set up``, ``needs gateway ack`` --- with the server's full
   sentence on the tooltip. On a fresh deployment the real machine reading
   ``not set up`` is the normal state, not a fault: authoring its gateways is
   the go-live edit.
 
-A machine that stops answering says so --- ``not answering``, in red, next to
-its name. A machine that answers says nothing about it. Endpoints, gateway
+A target that stops answering says so --- ``not answering``, in red, next to
+its name. A target that answers says nothing about it. Endpoints, gateway
 roles and the age of the last probe stay on the tooltips and in the
 confirmation dialogs, where the decision is actually made.
 
-The foot has **Turn all writes off**. In one click, every switch of your login
-goes off, a machine no longer configured included, and every program
+The foot has **Turn all writes off**. In one click, every write switch of your login
+goes off, a target no longer configured included, and every program
 authorization you approved is revoked. It stops your login's writes only;
-other logins keep theirs. It is enabled while any of your switches is armed or
+other logins keep theirs. It is enabled while any of your write switches is armed or
 a program authorization of yours is in force.
 
 .. _web-terminal-approve-program:
@@ -846,7 +736,7 @@ writes, until this time. To approve a request that names your login:
    its number of channels and writes, and the time until it expires.
 
    The right side shows the selected request. While the current values are
-   read, it says *Reading current values*. A machine that does not answer
+   read, it says *Reading current values*. A target that does not answer
    within a few seconds leaves them *not read*. The request then shows:
 
    - every channel with the range asked for, the limits-database bound it sits
@@ -864,7 +754,7 @@ writes, until this time. To approve a request that names your login:
 
    Approving is the confirmation for every write the run makes inside it,
    even when your tier is *asked*: the program's writes are not prompted one
-   by one. Once approved, the machine's word reads **· program** after it.
+   by one. Once approved, the target's word reads **· program** after it.
    The authorization is listed under **Programs** with its steps used of its
    total, when it ends (the time left; hover for the exact time) and
    **Revoke**.
@@ -893,16 +783,16 @@ What can go wrong:
   - a range is outside the limits database;
   - a channel has no numeric range there, or a current value that is not a
     number;
-  - another program already holds one of the channels on this machine.
+  - another program already holds one of the channels on this target.
 
-- A program that issued its own authorization while your switch stood at
+- A program that issued its own authorization while your write switch stood at
   *allowed* is listed under **Programs** too, marked self-issued, and an
-  approval refuses to overlap it. It has no **Revoke**: moving the machine's
-  switch off *allowed* ends it.
+  approval refuses to overlap it. It has no **Revoke**: moving the target's
+  write switch off *allowed* ends it.
 - **Revoke** on an authorization that had already ended says
   *Already stopped*.
 - **Decline** is refused only for a request that already has an answer, that
-  names another login, or that names a machine that this deployment does not
+  names another login, or that names a target that this deployment does not
   configure. Your tier and the locks do not refuse it: a decline allows no
   write.
 
@@ -911,7 +801,7 @@ program stops renewing its lease, or at a stop. One whose steps are used or
 whose lease lapsed leaves the chip at once. Nothing renews an ended
 authorization; the program asks again.
 
-To stop an authorization, use **Revoke**, the machine's *off* control, or
+To stop an authorization, use **Revoke**, the target's *off* control, or
 **Turn all writes off**. The program's next write is refused.
 
 The same approval is available without a web terminal through
@@ -920,8 +810,8 @@ The same approval is available without a web terminal through
 Turn writes off, or on
 ~~~~~~~~~~~~~~~~~~~~~~
 
-The switch is **per machine**. Turn the real machine off and work on the
-simulator carries on. That is the point: you put the machine you are worried
+The write switch is **per target**. Turn the real machine off and work on the
+simulator carries on. That is the point: you put the target you are worried
 about out of reach without giving up the one you are working on.
 
 **Narrowing** (to *asked*, or to *off*) applies as you click, and nothing
@@ -929,16 +819,16 @@ refuses it --- no lock, no read-only run, no second terminal. If a stop cannot
 be recorded, you are told plainly that it did not take effect. The chip never
 shows an off that was not recorded.
 
-**Widening** asks first. The confirmation names the machine and says whether
+**Widening** asks first. The confirmation names the target and says whether
 writes will still prompt.
 
-- Tick *Don't ask again on any machine* to skip the confirmation for every
+- Tick *Don't ask again on any target* to skip the confirmation for every
   move to *asked* or *allowed*, the live machine included.
 - Shift-click, or *Ask again* in the popover, brings it back.
 - If a stop lands while you are confirming, the move does not take effect.
   The chip re-reads and you click again.
 
-**Nothing is restarted.** Every gate reads the switch at the moment of the
+**Nothing is restarted.** Every gate reads the write switch at the moment of the
 write.
 
 - A narrowing reaches every next write, runs already going included: the
@@ -949,7 +839,7 @@ write.
   the next one follows (:doc:`notebooks`). The confirmation says so.
 
 **What the chip cannot lift.** A write is refused for one reason: the first
-that holds. Locks that no click lifts are checked before the switch. The chip
+that holds. Locks that no click lifts are checked before the write switch. The chip
 shows that reason's phrase on the row, and the agent is refused in the same
 words.
 Each phrase ends by naming the control target --- *(Concerns the
@@ -968,39 +858,39 @@ stand-in.)*:
      - The deployment admin.
    * - *this scheduled or triggered job runs for no login*
      - The deployment admin. No switch covers it.
-   * - *this machine's writes belong to another login*
+   * - *this target's writes belong to another login*
      - Only that login.
-   * - *the machine this connector writes to is not known*, *the write switch
-       cannot be read*, *the write gateway has not yet followed the switch*
+   * - *the control target this connector writes to is not known*, *the write
+       switch cannot be read*, *the write gateway has not yet followed the switch*
      - Retry, then the deployment admin.
    * - *this run was started with writes held off*
      - Run it again without the pin.
    * - *Writes are off*, *a stop came after the turn-on began*
-     - You: move the switch to asked or allowed.
+     - You: move the write switch to asked or allowed.
 
 A position past your login's tier (:doc:`multi-user/tiers`) acts as the tier
 until the tier is restored.
 
-Switch the deployment to another machine
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Switch to another control target
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-**Switch to** on a row moves the whole deployment onto that machine. To
+**Switch to** on a row moves your login onto that target. To
 switch:
 
-#. Click **Switch to** on the machine's row.
+#. Click **Switch to** on the target's row.
 
    A confirmation opens. It says where every control read and write goes
-   next, and your switch's position there: the switch is per machine, and it
-   does not travel with you. This dialog too can be skipped with its own
-   *Don't ask again on any machine*.
+   next, and your write switch's position there: the write switch is per
+   target, and it does not travel with you. This dialog too can be skipped
+   with its own *Don't ask again on any target*.
 
 #. Confirm the move.
 
    The page that holds the control context runs the same checks the agent's
    own switch runs. It checks that the move is allowed, and that nothing is
-   mid-flight on the machine you are leaving. It records the outcome. The
-   deployment's control-system servers then move themselves onto the machine
-   and report when they have arrived.
+   mid-flight on the target you are leaving. It records the outcome. Your
+   login's control-system servers then move themselves onto the target and
+   report when they have arrived.
 
 #. Watch the row. It reads ``switching…`` until every server has arrived, and
    then ``✓ switched``. A bar under it, and on the chip, counts the steps:
@@ -1016,17 +906,17 @@ What can go wrong:
 - A server that could not make the move says so by name, so you know which
   one to look at.
 - If nothing answers within 30 seconds, the row reads ``✗ no answer``:
-  nothing that could carry out the switch was alive to pick it up.
-- Ask for a second switch while one is still landing and it is refused
+  nothing that could carry out the target switch was alive to pick it up.
+- Ask for a second target switch while one is still landing and it is refused
   rather than queued, naming the servers still working. Wait for the chip to
   settle and ask again.
 
 **Switch to** is the one control a second web terminal of the same login does
-not hold. Only the process holding the control context moves the deployment,
+not hold. Only the process holding the control context moves the login,
 and elsewhere the button's place names the holder. The write switches work
 from either.
 
-What the switch itself is gated on --- the approval prompt, the limits
+What the target switch itself is gated on --- the approval prompt, the limits
 posture, the archive --- is :doc:`../control-systems/switch-control-target`.
 
 Where the control target and the write state live
@@ -1034,15 +924,15 @@ Where the control target and the write state live
 
 Both belong to **the login the terminal acts as**, not to any one session,
 and nothing is written to ``config.yml``. Every session, window and notebook
-kernel of that login sees the same machine and the same switches. Turning
-writes off on a machine takes them away from all of them, and a switch made in
-one window applies in the other. That is the point --- a switch you can
-only see from the page you happen to be on is not a safety control.
+kernel of that login sees the same target and the same write switches.
+Turning writes off on a target takes them away from all of them, and a target
+or write switch made in one window applies in the other. That is the point ---
+a write switch you can only see from the page you happen to be on is not a safety control.
 
 Both are recorded together on disk. They are written as soon as you click and
 read back when a server starts. Restarting the container therefore never
-quietly widens a switch or moves the deployment off the machine somebody put
-it on. Coming back to the deployment's default target is a switch like any other.
+quietly widens a write switch or moves a login off the target somebody put it
+on. Coming back to the deployment's default target is a target switch like any other.
 
 That record sits in a directory named for whoever the terminal is acting as:
 ``var/agent_data/control_target/<name>/control_context.json``. On a multi-user
@@ -1081,30 +971,30 @@ best-effort rather than enforced:
        refuse.
 
 Every layer speaks the phrase from the table above, so a refusal never sends
-you to the wrong control. A switch you turned off sounds like *"Writes are
+you to the wrong control. A write switch you turned off sounds like *"Writes are
 off; turn it on from the chip in the web terminal. (Concerns the live
 machine.)"* --- and the chip is where you move it. A read-only run says the
-chip cannot lift it, and a refusal nobody set --- a switch that cannot be read
+chip cannot lift it, and a refusal nobody set --- a write switch that cannot be read
 --- says to retry, then ask the deployment admin.
 
 .. note::
 
    **The other surfaces.** The operator chat and websocket run
    their agent through the Agent SDK rather than a terminal, and notebook
-   kernels run no agent at all. All of them read your login's switches at
-   write time, so a switch you set and a move you make reach every one of
+   kernels run no agent at all. All of them read your login's write switches at
+   write time, so a write switch you set and a move you make reach every one of
    them --- because what the chip changes is your login's record rather than
    anything belonging to the window you are looking at.
 
    A notebook kernel is the one surface where *when* is worth knowing. Off
    refuses the running cell's next write; a widening, or a move to another
-   machine, reaches the next cell you run. See :doc:`notebooks`.
+   target, reaches the next cell you run. See :doc:`notebooks`.
 
    .. _web-terminal-service-door:
 
    Where a deployment also serves a panel at an address of its own, that
    address is a **service door, not a terminal**. Log in there directly and the
-   deployment has no name to put on what you do, so no switch covers it: a
+   deployment has no name to put on what you do, so no write switch covers it: a
    plan queued from that page writes nothing (``owner_unknown``). Reaching the
    same panel from its place in the terminal is the named path, and the one the
    chip governs.
@@ -1117,8 +1007,8 @@ The sidebar
 The sidebar is on the left. From top to bottom, it shows:
 
 - The OSPREY mark and the label toggle.
-- The control-target chip. It is one row that shows the machine that this
-  deployment writes to, if the agent can write to it, and the health of the
+- The control-target chip. It is one row that shows the control target your
+  login is on, if the agent can write to it, and the health of the
   services. Click the chip to open the
   :ref:`control-target popover <web-terminal-session-posture>`.
 - **Search**. It opens the command palette. The shortcut is ⌘K on macOS and

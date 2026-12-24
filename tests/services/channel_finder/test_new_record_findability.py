@@ -33,7 +33,7 @@ def _inputs(doc: dict[str, Any]) -> Any:
     from osprey_facility.records import FacilityRecords
 
     return ViewInputs(
-        records=FacilityRecords(doc), rendered_config={}, facility_dir=Path("."), served=[]
+        records=FacilityRecords(doc), rendered_config={}, facility_dir=Path("."), simulated=[]
     )
 
 

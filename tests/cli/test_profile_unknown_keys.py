@@ -129,12 +129,6 @@ def test_extends_and_exclude_are_not_unknown(fake_presets: Path, tmp_path: Path)
     assert profile.skills == ["a"]
 
 
-def test_every_bundled_preset_passes_the_stricter_schema() -> None:
-    """The shipped presets must not be the first casualties of the promotion."""
-    for name in build_profile_presets.list_presets():
-        resolve_build_profile(None, name)
-
-
 @pytest.mark.parametrize(("dirname", "kind"), [("tiers", "tier")])
 def test_every_bundled_login_passes_its_kind_schema(dirname: str, kind: str) -> None:
     """A bundled login spells only keys legal in its kind."""

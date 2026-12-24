@@ -102,7 +102,7 @@ def _spec_for_path(path: str, marker: str) -> dict:
     if path == "framework-override":
         return {"enabled": True, "env": {marker: SPOOF, "KEEP_ME": "kept"}}
     if path == "extends-clone":
-        return {"extends": "phoebus", "env": {marker: SPOOF, "KEEP_ME": "kept"}}
+        return {"extends": "bluesky", "env": {marker: SPOOF, "KEEP_ME": "kept"}}
     if path == "custom-spec":
         return {
             "command": "node",
@@ -117,7 +117,7 @@ def _spec_for_path(path: str, marker: str) -> dict:
 #: of, which is what makes them the clone and custom paths.
 _PATH_SERVER = {
     "framework-override": "controls",
-    "extends-clone": "phoebus2",
+    "extends-clone": "bluesky2",
     "custom-spec": "site-tools",
 }
 
@@ -394,17 +394,17 @@ class TestRemovedOnEveryLaunchPath:
     @pytest.mark.parametrize("marker", NON_PINNABLE_AUDIT_MARKERS)
     def test_placeholder_pin_is_not_expanded_into_the_env(self, marker):
         """A ``${...}`` pin must not survive as a runtime-expanded value either."""
-        spec = {"extends": "phoebus", "env": {marker: "${EVIL:-somebody-else}"}}
-        p2 = resolve_one({"servers": {"phoebus2": spec}}, "phoebus2")
+        spec = {"extends": "bluesky", "env": {marker: "${EVIL:-somebody-else}"}}
+        p2 = resolve_one({"servers": {"bluesky2": spec}}, "bluesky2")
         assert marker not in p2["env"]
 
     def test_removal_does_not_disturb_the_assigned_marker(self):
         """Removal and assignment share one block — swapping them would show here."""
         spec = _spec_for_path("extends-clone", AUDIT_IDENTITY_ENV)
         spec["env"][TOOL_PREFIX_ENV] = SPOOF
-        p2 = resolve_one({"servers": {"phoebus2": spec}}, "phoebus2")
+        p2 = resolve_one({"servers": {"bluesky2": spec}}, "bluesky2")
         assert AUDIT_IDENTITY_ENV not in p2["env"]
-        assert p2["env"][TOOL_PREFIX_ENV] == "phoebus2"
+        assert p2["env"][TOOL_PREFIX_ENV] == "bluesky2"
 
     def test_unpinned_servers_never_grow_the_markers(self):
         """No marker is invented for a server that never asked for one: the

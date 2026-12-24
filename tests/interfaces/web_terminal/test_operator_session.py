@@ -614,10 +614,10 @@ class TestStandingRules:
     def test_every_entry_of_the_side_effect_surface_is_refused_a_session_allow(self, tmp_path):
         """The render's own write list is read, so each entry is tried by a tool it covers."""
         _write_hook_config(
-            tmp_path, ["mcp__phoebus__phoebus_drive", "mcp__facility__.*", "mcp__controls__x"]
+            tmp_path, ["mcp__plc__set_value", "mcp__facility__.*", "mcp__controls__x"]
         )
         surface = read_only_disallowed_tools(tmp_path)
-        assert "mcp__phoebus__phoebus_drive" in surface
+        assert "mcp__plc__set_value" in surface
         for entry in surface:
             if entry.endswith(".*"):
                 tool = entry[: -len(".*")] + "probe"
@@ -663,12 +663,6 @@ class TestStandingRules:
         surface = read_only_disallowed_tools(tmp_path)
         assert "mcp__controls__control_target_set" in surface
         tool = "mcp__controls__control_target_set"
-        assert _standing_rules(tool, _session_allow(tool), surface) == []
-
-    def test_phoebus_drive_is_never_offered_a_session_allow(self, tmp_path):
-        """Regression pin: the phoebus family was outside the hand-written prefixes."""
-        surface = read_only_disallowed_tools(tmp_path)
-        tool = "mcp__phoebus__phoebus_drive"
         assert _standing_rules(tool, _session_allow(tool), surface) == []
 
     def test_a_tool_off_the_surface_keeps_its_session_allow(self, tmp_path):
@@ -916,17 +910,6 @@ class TestBuildCleanEnv:
 
 class TestOperatorSession:
     @pytest.mark.asyncio
-    async def test_start_passes_setting_sources(self):
-        """Verify SDK receives setting_sources=['project'] for config auto-discovery."""
-        session = OperatorSession(cwd="/tmp")
-
-        with sdk_seam() as captured:
-            await session.start()
-
-        assert captured[0].setting_sources == ["project"]
-        await session.stop()
-
-    @pytest.mark.asyncio
     async def test_start_warns_loudly_when_the_cli_drops_the_allow_list(self, tmp_path, caplog):
         """Still untrusted after the startup seed: every read-only tool would reach the card."""
         session = OperatorSession(cwd=str(tmp_path))
@@ -1022,80 +1005,11 @@ class TestOperatorSession:
 
 
 class TestOperatorSessionResumeOptions:
-    """The shapes a chat child can be started in.
+    """A session given no key mints one of its own.
 
-    Either it continues a transcript that already exists (``resume``) or it
-    opens one under the session key (``session_id``). Never both: a resume
-    names the transcript, and a session id alongside it would ask the SDK to
-    write one conversation under two identities. A pool key outside the
-    session-key grammar names neither, because the CLI would refuse it.
+    What a keyed session starts its child with, resumed or not, is
+    ``TestOperatorChatLaunchParity``'s.
     """
-
-    KEY = "11111111-2222-3333-4444-555555555555"
-
-    @pytest.mark.asyncio
-    async def test_a_resume_names_the_transcript_and_nothing_else(self):
-        session = OperatorSession(cwd="/tmp", env={"PATH": "/usr/bin"}, session_key=self.KEY)
-
-        with sdk_seam() as captured:
-            await session.start(resume_id="transcript-9")
-
-        (options,) = captured
-        assert options.resume == "transcript-9"
-        assert options.session_id is None
-        # Everything else about the launch is unchanged by the resume.
-        assert options.setting_sources == ["project"]
-        assert options.env["OSPREY_WEB_UX"] == "chat"
-
-    @pytest.mark.asyncio
-    async def test_without_a_resume_the_child_opens_one_under_the_session_key(self):
-        session = OperatorSession(cwd="/tmp", env={"PATH": "/usr/bin"}, session_key=self.KEY)
-
-        with sdk_seam() as captured:
-            await session.start()
-
-        (options,) = captured
-        assert options.session_id == self.KEY
-        assert options.resume is None
-
-    @pytest.mark.asyncio
-    async def test_a_pool_key_the_cli_would_reject_names_no_session_id(self):
-        """An embedder's own chat key never reaches the CLI as an identity.
-
-        ``POST /api/chat`` accepts any string as ``chat_id`` and pools the chat
-        under it, so the key can be ``"e2e"`` or ``"user-42-chat-3"``.
-        ``--session-id`` takes a canonical UUID and the CLI exits non-zero on
-        anything else, so naming the key there would fail the child on its
-        first prompt. It mints its own id instead.
-        """
-        session = OperatorSession(cwd="/tmp", env={"PATH": "/usr/bin"}, session_key="e2e")
-
-        with sdk_seam() as captured:
-            await session.start()
-
-        (options,) = captured
-        # None, not the key: the SDK omits the flag entirely for a falsy id.
-        assert options.session_id is None
-        assert options.resume is None
-        # The key still names the session everywhere it is ours to spend.
-        assert options.env["OSPREY_TELEMETRY_SESSION_ID"] == "e2e"
-
-    @pytest.mark.asyncio
-    async def test_the_telemetry_id_is_the_session_key_in_both_shapes(self):
-        """Never a fresh uuid: an id re-drawn per start would split one
-        conversation's traces across as many ids as it had surfaces."""
-
-        with sdk_seam() as fresh:
-            await OperatorSession(
-                cwd="/tmp", env={"PATH": "/usr/bin"}, session_key=self.KEY
-            ).start()
-        with sdk_seam() as resumed:
-            await OperatorSession(cwd="/tmp", env={"PATH": "/usr/bin"}, session_key=self.KEY).start(
-                resume_id="transcript-9"
-            )
-
-        assert fresh[0].env["OSPREY_TELEMETRY_SESSION_ID"] == self.KEY
-        assert resumed[0].env["OSPREY_TELEMETRY_SESSION_ID"] == self.KEY
 
     @pytest.mark.asyncio
     async def test_a_session_given_no_key_holds_one_stable_across_starts(self):
@@ -1938,21 +1852,6 @@ class _FakeSDKClient:
 class TestProcessExited:
     """Three answers, and the difference between two of them matters."""
 
-    @pytest.mark.asyncio
-    async def test_a_child_still_running_after_the_close_reads_false(self):
-        """Closing the client is a request, not a death certificate.
-
-        The transport is gone but the process it held has no return code, so
-        the child is still there — the case a handover must keep waiting on.
-        """
-        client = _FakeSDKClient(_FakeTransport(_FakeProcess(returncode=None)))
-        session = await _started_on(client)
-
-        await session.stop()
-
-        assert client.exited is True
-        assert session.process_exited is False
-
     @pytest.mark.parametrize("returncode", [0, 137])
     @pytest.mark.asyncio
     async def test_a_child_that_exited_reads_true(self, returncode):
@@ -1962,6 +1861,7 @@ class TestProcessExited:
 
         await session.stop()
 
+        assert client.exited is True
         assert session.process_exited is True
 
     @pytest.mark.asyncio
@@ -1981,18 +1881,20 @@ class TestProcessExited:
         The real client drops ``_transport`` on ``__aexit__``; a fake that does
         the same would answer ``None`` if the capture happened after.
         """
+
+        class _DropsItsTransport(_FakeSDKClient):
+            async def __aexit__(self, *exc):
+                self._transport = None
+                return await super().__aexit__(*exc)
+
         process = _FakeProcess(returncode=None)
-        client = _FakeSDKClient(_FakeTransport(process))
-
-        async def _drop_transport(*exc):
-            client._transport = None
-            return False
-
-        client.__aexit__ = _drop_transport  # type: ignore[method-assign]
+        client = _DropsItsTransport(_FakeTransport(process))
         session = await _started_on(client)
 
         await session.stop()
 
+        assert client._transport is None
+        assert session.process_exited is False
         process.returncode = 0
         assert session.process_exited is True
 
@@ -2441,7 +2343,7 @@ class TestBuildCleanEnvProjectCwd:
 # Parity pins: launch options, stream frames, child handling
 # ---------------------------------------------------------------------------
 
-_KEY = TestOperatorSessionResumeOptions.KEY
+_KEY = "11111111-2222-3333-4444-555555555555"
 _PRIMITIVES = "osprey.agent_runner.primitives."
 
 
@@ -2483,6 +2385,18 @@ class TestOperatorChatLaunchParity:
     @pytest.mark.asyncio
     @pytest.mark.parametrize("shape", ["resume", "posture_key", "foreign_key"])
     async def test_the_launch_options_equal_the_hand_built_ones(self, shape):
+        """Whichever of the three shapes the child is started in.
+
+        Either it continues a transcript that already exists (``resume``) or it
+        opens one under the session key (``session_id``). Never both: a resume
+        names the transcript, and a session id alongside it would ask the SDK to
+        write one conversation under two identities.
+
+        ``POST /api/chat`` accepts any string as ``chat_id`` and pools the chat
+        under it, so the key can be ``"e2e"``. ``--session-id`` takes a canonical
+        UUID and the CLI exits non-zero on anything else, so a foreign key names
+        neither: the CLI mints its own id.
+        """
         key = "e2e" if shape == "foreign_key" else _KEY
         session = OperatorSession(cwd="/tmp", env={"PATH": "/usr/bin"}, session_key=key)
 
@@ -2516,6 +2430,8 @@ class TestOperatorChatLaunchParity:
             **identity,
         )
         assert options.env["PATH"] == "/usr/bin"
+        # The session key in every shape, never a fresh uuid: an id re-drawn per start
+        # would split one conversation's traces across as many ids as it had surfaces.
         assert options.env["OSPREY_TELEMETRY_SESSION_ID"] == key
         assert options.env["OSPREY_TELEMETRY_SESSION_START"]
         assert options.env["OSPREY_WEB_UX"] == "chat"
@@ -2577,6 +2493,7 @@ class TestOperatorChatLaunchParity:
 
         (options,) = captured
         assert options.env == {"CLAUDE_CODE_ENABLE_TODO_TOOLS": "1"}
+        assert options.setting_sources == ["project"]
         sdk_env.assert_not_called()
         await session.stop()
 

@@ -1066,11 +1066,13 @@ class TestWebTerminalsReadsTheBuiltConfig:
         """One loader: the verb resolves `${VAR}` through the `.env` passthrough.
 
         The discriminating case is a variable set in BOTH the shell environment
-        and the project's `.env`. `ConfigBuilder` — the loader the deploy path
-        uses — loads `.env` over the environment, so the `.env` value is the one
-        a deploy would bake in. A bare `yaml.safe_load` + `resolve_env_vars`
-        here would never read `.env` at all and would render the shell value,
-        producing an artifact the deploy would not have produced.
+        and the project's `.env`. The CLI's root group loads `.env` over the
+        environment before the verb reads the config, so the `.env` value is
+        the one a deploy would bake in. A verb that hand-rolled its own expansion
+        against a snapshot of the environment would render the shell value,
+        producing an artifact the deploy would not have produced. The command
+        runs through the root group because that load is the entry point's, not
+        the config reader's.
 
         `monkeypatch.setenv` first is deliberate: the product code mutates
         `os.environ` for real, and pre-registering the name is what gets it
@@ -1093,7 +1095,9 @@ class TestWebTerminalsReadsTheBuiltConfig:
         monkeypatch.chdir(project)
         out = tmp_path / "deploy"
 
-        result = CliRunner().invoke(scaffold, ["web-terminals", "render", "-o", str(out)])
+        from osprey.cli.main import cli
+
+        result = CliRunner().invoke(cli, ["scaffold", "web-terminals", "render", "-o", str(out)])
 
         assert result.exit_code == 0, result.output
         compose = (out / "docker-compose.web.yml").read_text(encoding="utf-8")

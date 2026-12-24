@@ -528,8 +528,18 @@ git checkout main && git pull --ff-only origin main
 git checkout -b release/vYYYY.M.P
 ```
 
-First fold the fragments in, so the rotation below has the full section to
-rotate:
+First write the release's dependency updates as a fragment. Nobody writes
+these by hand: the script compares the previous `v*` tag with the tree and
+lists each Python package OSPREY requires, and each package of the
+`osprey app check` toolchain, whose version moved. It writes
+`changelog.d/dependencies.changed.md`, or says that nothing moved:
+
+```bash
+uv run python scripts/dependency_changes.py
+```
+
+Then fold the fragments in, that one included, so the rotation below has the
+full section to rotate:
 
 ```bash
 uv run python scripts/changelog_fragments.py apply

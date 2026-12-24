@@ -311,6 +311,14 @@ class _RefusingForge(FakeForge):
         raise ForgeError(403, "pushing is not allowed")
 
 
+class _ScriptLinkForge(FakeForge):
+    """A forge that answers an opened request with a link that is not a web address."""
+
+    def open_request(self, **kwargs: Any) -> str:
+        super().open_request(**kwargs)
+        return "javascript:alert(1)"
+
+
 # ---------------------------------------------------------------------------
 # Who may reach preview and prepare
 
@@ -621,6 +629,17 @@ class TestPrepare:
         assert state is DecisionState.ACCEPTED
         assert decision.branch is None and decision.preparing_since is None
 
+    def test_a_link_that_is_not_a_web_address_is_never_relayed(self, render, store_root):
+        request_id = _accepted(store_root, CHECK, False, True)
+        client, _ = wired(render, store_root, _ScriptLinkForge(deployment()))
+        response = _prepare(client, (request_id, CHECK))
+        assert response.status_code == 409
+        assert "javascript:" not in response.text
+        assert response.json()["detail"] == routes._BAD_LINK
+        state, decision = _state(store_root, request_id, CHECK)
+        assert state is DecisionState.ACCEPTED
+        assert decision.url is None and decision.branch is None
+
     def test_a_line_the_base_refuses_relays_its_fault(self, render, store_root, monkeypatch):
         request_id = _accepted(store_root, CHECK, False, True)
         forge = FakeForge(deployment())
@@ -795,16 +814,28 @@ _PANEL_BUILDER_ENTRY = """\
 
 @pytest.fixture(scope="module")
 def forge_deployment(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """The demo with the settings service on and the panel builder given its forge."""
-    from tests._builds import init_project, run_build
+    """The exemplar with the settings service on and the panel builder given its forge.
 
-    repo = init_project(tmp_path_factory.mktemp("forge-holders"), "demo", "demo")
-    profile = repo / "profile.yml"
-    text = profile.read_text(encoding="utf-8")
-    assert "  panel-builder: {}\n" in text
-    text = text.replace("  panel-builder: {}\n", _PANEL_BUILDER_ENTRY)
-    profile.write_text(text + "\nchange_proposals: {}\n", encoding="utf-8")
-    result = run_build(repo)
+    Its ``.env`` holds a token of each, as a deployment that runs both does.
+    """
+    from tests.cli._lifecycle_build import invoke_build
+    from tests.fixtures.lifecycle_repo import (
+        EXEMPLAR_PRESET,
+        build_exemplar_repo,
+        lay_preset_applications,
+        preserved_environ,
+    )
+
+    with preserved_environ():
+        repo = build_exemplar_repo(
+            tmp_path_factory.mktemp("forge-holders") / "deployment", seed_env=True
+        )
+        with (repo / ".env").open("a", encoding="utf-8") as chain:
+            chain.write("CHANGE_PROPOSALS_TOKEN=cp-token\nPANEL_BUILDER_TOKEN=pb-token\n")
+        lay_preset_applications(EXEMPLAR_PRESET, repo)
+        with (repo / "profile.yml").open("a", encoding="utf-8") as profile:
+            profile.write(f"\napps:\n{_PANEL_BUILDER_ENTRY}\nchange_proposals: {{}}\n")
+        result = invoke_build(repo)
     assert result.exit_code == 0, result.output
     yield repo
     shutil.rmtree(repo, ignore_errors=True)
@@ -848,16 +879,13 @@ def _agent_containers(containers: dict[str, dict[str, Any]]) -> dict[str, dict[s
 class TestForgeVariables:
     def test_only_the_forge_holders_are_named_its_variables(self, forge_deployment):
         containers = _containers(forge_deployment)
+        agents = _agent_containers(containers)
+        assert any(name.startswith("web-terminals/web-") for name in agents)
+        assert any(name.startswith("dispatch-worker") for name in agents)
         named = {name: _named(c) for name, c in containers.items() if _named(c)}
         assert set(named) == set(_FORGE_HOLDERS)
         for name, prefix in _FORGE_HOLDERS.items():
             assert all(variable.startswith(prefix) for variable in named[name]), named[name]
-
-    def test_no_terminal_or_agent_container_carries_a_forge_variable(self, forge_deployment):
-        agents = _agent_containers(_containers(forge_deployment))
-        assert any(name.startswith("web-terminals/web-") for name in agents)
-        assert any(name.startswith("dispatch-worker") for name in agents)
-        assert {name: _named(c) for name, c in agents.items() if _named(c)} == {}
 
     def test_no_web_terminal_is_handed_the_deployment_env_file(self, forge_deployment):
         """The deployment's own ``.env`` holds both forges' tokens."""
@@ -866,7 +894,11 @@ class TestForgeVariables:
             for name, c in _agent_containers(_containers(forge_deployment)).items()
             if name.startswith("web-terminals/")
         }
-        handed = {name: _env_files(c) & {".env", "./.env"} for name, c in terminals.items()}
+        assert terminals
+        handed = {
+            name: {f for f in _env_files(c) if Path(f).name == ".env"}
+            for name, c in terminals.items()
+        }
         assert {name: files for name, files in handed.items() if files} == {}
 
     def test_no_dispatch_worker_is_handed_the_deployment_env_file(self, forge_deployment):

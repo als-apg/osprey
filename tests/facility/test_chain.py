@@ -42,6 +42,7 @@ import yaml
 from click.testing import CliRunner
 
 from osprey.upgrade.stamp import current_deployment_format, write_deployment_stamp
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_facility.format_stamp import (
     FORMAT_STAMP_NAME,
     current_facility_format,
@@ -408,7 +409,9 @@ class TestTheViews:
         variables = chain.view("simulator/variables.json")
         owner = {str(channel["address"]): channel["owner"] for channel in variables["channels"]}
         wired = {
-            str(model["name"]): {str(record["address"]) for record in model["wiring"]}
+            str(model["name"]): {
+                str(record["address"]) for record in wired_channels(model["wiring"])
+            }
             for model in variables["models"]
             if model["name"] in MODELS
         }

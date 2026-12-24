@@ -3,7 +3,7 @@
 The connector serves exactly the channel and status addresses of the simulator view
 ``osprey build`` writes at ``data/simulator/`` beside the rendered config,
 through the composite (:class:`~osprey_connectors.simulation.composite.Composite`):
-the texture and one physics child per served model whose engine is not
+the texture and one physics child per simulated model whose engine is not
 ``texture``. An address outside the view is refused with
 ``<address> is not a channel of this facility``.
 
@@ -16,17 +16,25 @@ the texture and one physics child per served model whose engine is not
 * A write to a channel that is not a writable setpoint is refused before
   anything is put; a write the composite refuses is refused with the
   composite's text.
-* One tick task runs at ``simulation.tick_s``; after every tick and every
-  write a subscription fires for its channel when the held value changed or
-  the channel moves under the active scenarios.
+* Subscriptions are told in passes, by the rules the simulator in its
+  container publishes by (:mod:`~osprey_connectors.simulation.passes`): a
+  write pass after each write, a periodic pass a ``simulation.tick_s`` after
+  the last one ended, and, for a view with ``fast``, ``event`` or streamed
+  channels, timed passes at ``simulation.fast_tick_s`` and at the composite's
+  next deadline. A pass tells a subscription the value it read when that
+  value differs from the one it last told, and always for a written channel,
+  a ``fast`` channel on a timed pass and a channel a model emitted. One task
+  runs the periodic and timed passes, on a
+  :class:`~osprey_connectors.simulation.passes.PassScheduler`.
 
 **Evolution.** The composite is built without evolution: a time-driven model
 serves its start values and a write starts nothing. The ``evolve`` setting,
 ``true``, builds it to evolve instead (see
 :class:`~osprey_connectors.simulation.composite.Composite`): a write is a
-client write, every read and write advances the models to the clock, and the
-tick also wakes at the composite's next deadline, advances it and fires the
-subscriptions of the channels a model emitted, a repeated value included. What
+client write, every read and write advances the models to the clock, and a
+timed pass at the composite's next deadline advances it and tells the
+subscriptions of the channels a model emitted, a repeated value included; a
+waveform whose behaviour states ``stream`` is posted at its rate. What
 the models reached this way lives in this connector's composite alone. No
 other connector sees it, and the journal does not carry it: a connector that
 replays the journal starts its models again from their start state and puts
@@ -69,6 +77,7 @@ import hashlib
 import inspect
 import json
 import math
+import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -98,6 +107,14 @@ from osprey_connectors.errors import (
 from osprey_connectors.logger import get_logger
 from osprey_connectors.safety_file import atomic_replace
 from osprey_connectors.simulation import LABELLED_TYPES
+from osprey_connectors.simulation.passes import (
+    Due,
+    PassRoster,
+    PassScheduler,
+    changed_outputs,
+    timed_pass_names,
+    untimed_outputs,
+)
 from osprey_connectors.simulation.view import (
     SETPOINT,
     VARIABLES_FILE,
@@ -424,9 +441,14 @@ class VAInProcessConnector(ControlSystemConnector):
         self._records: dict[str, ChannelRecord] = {}
         self._served: frozenset[str] = frozenset()
         self._subscriptions: dict[str, _Subscription] = {}
-        self._last_held: dict[str, object] = {}
+        # The value each subscribed channel was last told, and those told undefined.
+        self._posted: dict[str, object] = {}
+        self._udf_posted: frozenset[str] = frozenset()
+        self._roster: PassRoster | None = None
+        self._passes: PassScheduler | None = None
         self._tick_task: asyncio.Task[None] | None = None
         self._tick_s = 1.0
+        self._fast_tick_s = 0.1
         self._evolve = False
         self._channels: frozenset[str] = frozenset()
         self._journal: _Journal | None = None
@@ -458,10 +480,11 @@ class VAInProcessConnector(ControlSystemConnector):
         Raises:
             RuntimeError: There is no built simulator view, or it is from an
                 older build.
-            ValueError: ``simulation.tick_s`` in the rendered config is not a
-                number greater than zero, or ``evolve`` is not a boolean.
+            ValueError: ``simulation.tick_s`` or ``simulation.fast_tick_s`` in
+                the rendered config is not a number greater than zero, or
+                ``evolve`` is not a boolean.
         """
-        from osprey_connectors.simulation import resolve_tick_s
+        from osprey_connectors.simulation import resolve_fast_tick_s, resolve_tick_s
 
         delay_ms: float = config.get("response_delay_ms", 10)
         self._response_delay = delay_ms / 1000.0
@@ -479,6 +502,7 @@ class VAInProcessConnector(ControlSystemConnector):
         view = simulator_view_dir(config.get(SIMULATOR_VIEW_SETTING))
         _config_path, rendered = _rendered_config(view.path)
         self._tick_s = resolve_tick_s(rendered)
+        self._fast_tick_s = resolve_fast_tick_s(rendered)
         state_dir = simulation_state_dir(view.path)
         try:
             self._records = {
@@ -499,10 +523,15 @@ class VAInProcessConnector(ControlSystemConnector):
                 from osprey_connectors.simulation.composite import Composite
 
                 return Composite(
-                    view, state_dir=state_dir, instance="in_process", evolve=self._evolve
+                    view,
+                    state_dir=state_dir,
+                    instance="in_process",
+                    evolve=self._evolve,
+                    streams=self._evolve,
                 )
 
             self._composite = await asyncio.to_thread(build)
+            self._roster = PassRoster.of(view, self._composite.texture_reach())
         except ViewSchemaError as error:
             raise RuntimeError(str(error)) from None
         self._journal = _Journal(state_dir)
@@ -516,7 +545,22 @@ class VAInProcessConnector(ControlSystemConnector):
         self._journal_seen = None
         self._holds_writes = False
         self._sync()
+        # What the models emitted as they were built is the start-up state,
+        # which a subscription is told as its first value; the container's
+        # start-up pass drains it the same way, so no later pass repeats it.
+        self._composite.emitted()
         self._connected = True
+        self._posted = {}
+        self._udf_posted = frozenset()
+        # A timed pass tells the ``fast`` channels, and what the time-driven
+        # models emit only when the composite evolves: with neither, nothing
+        # wakes for one.
+        self._passes = PassScheduler(
+            self._tick_s,
+            self._fast_tick_s,
+            timed=bool(self._roster.fast) or (self._evolve and bool(self._roster.timed)),
+            now=time.monotonic(),
+        )
         self._tick_task = asyncio.create_task(self._tick())
         logger.debug(f"In-process simulator serving {view.path}")
 
@@ -529,7 +573,9 @@ class VAInProcessConnector(ControlSystemConnector):
                 await self._tick_task
             self._tick_task = None
         self._subscriptions.clear()
-        self._last_held.clear()
+        self._posted.clear()
+        self._udf_posted = frozenset()
+        self._passes = None
         self._composite = None
         self._records = {}
         self._served = frozenset()
@@ -849,9 +895,18 @@ class VAInProcessConnector(ControlSystemConnector):
             alarm_high=alarm_high,
         )
 
-    def _reading(self, address: str, *, held: bool) -> ChannelValue:
+    def _reading(
+        self, address: str, *, held: bool, read: Mapping[str, object] | None = None
+    ) -> ChannelValue:
+        """A reading of ``address``: held, or as served; ``read`` holds a value a pass took."""
         composite = self._answering(address)
-        stored: object = composite.held([address])[address] if held else composite.get(address)
+        stored: object
+        if read is not None and address in read:
+            stored = read[address]
+        elif held:
+            stored = composite.held([address])[address]
+        else:
+            stored = composite.get(address)
         metadata = self._metadata(address, composite)
         if metadata.enum_labels is not None and stored in metadata.enum_labels:
             metadata.enum_label = str(stored)
@@ -1066,13 +1121,13 @@ class VAInProcessConnector(ControlSystemConnector):
         except Exception as e:
             return self._failed(channel_address, value, e)
 
-        before = self._subscribed_held()
         try:
             t_s = self._put({channel_address: stored})
         except Exception as e:
+            self._posted.pop(channel_address, None)
             return self._put_verdict(channel_address, value, e)
         self._journal_writes([(channel_address, stored, t_s)])
-        await self._notify(before)
+        await self._write_pass([channel_address])
 
         if not confirm:
             return self._unrequested(channel_address, value)
@@ -1116,7 +1171,6 @@ class VAInProcessConnector(ControlSystemConnector):
                 results[address] = self._failed(address, value, e)
         sent = dict(batch)
 
-        before = self._subscribed_held()
         landed: dict[str, float] = {}
         try:
             if stored:
@@ -1126,12 +1180,13 @@ class VAInProcessConnector(ControlSystemConnector):
                 try:
                     landed[address] = self._put({address: value})
                 except Exception as e:
+                    self._posted.pop(address, None)
                     results[address] = self._put_verdict(address, sent[address], e)
         if landed:
             self._journal_writes(
                 [(address, stored[address], landed[address]) for address in landed]
             )
-            await self._notify(before)
+            await self._write_pass(list(landed))
 
         asked = [
             address
@@ -1268,90 +1323,239 @@ class VAInProcessConnector(ControlSystemConnector):
         self._subscriptions[sub_id] = _Subscription(
             channel_address, callback, on_connection, connected
         )
-        if connected:
-            self._last_held[channel_address] = self._held_value(channel_address)
         logger.debug(f"In-process subscription created: {sub_id}")
         _tell_connection(channel_address, on_connection, connected)
         if connected:
-            await _deliver(channel_address, callback, self._reading(channel_address, held=False))
+            value = composite.get(channel_address)
+            # The value the channel's other subscriptions were last told stays:
+            # the next pass tells them what changed since. A channel with no
+            # other subscription has no entry (unsubscribe drops it).
+            self._posted.setdefault(channel_address, value)
+            reading = self._reading(channel_address, held=False, read={channel_address: value})
+            await _deliver(channel_address, callback, reading)
         return sub_id
 
     @override
     async def unsubscribe(self, subscription_id: str) -> None:
         """Unsubscribe from channel changes."""
-        if subscription_id in self._subscriptions:
-            del self._subscriptions[subscription_id]
-            logger.debug(f"In-process subscription removed: {subscription_id}")
-
-    def _subscribed_held(self) -> dict[str, object]:
-        addresses = sorted({subscription.address for subscription in self._subscriptions.values()})
-        if not addresses or self._composite is None:
-            return {}
-        # An unreachable channel gives no answer, so its subscription is quiet.
-        stopped = self._composite.stopped()
-        return {
-            address: self._held_value(address) for address in addresses if address not in stopped
-        }
-
-    async def _notify(self, before: Mapping[str, object] | None = None) -> None:
-        """Fire each subscription whose held value changed, whose channel moves under the
-        active scenarios, or whose channel a time-driven model emitted since the last call."""
-        if self._composite is None:
+        subscription = self._subscriptions.pop(subscription_id, None)
+        if subscription is None:
             return
-        # Drained with or without a subscriber, so one that subscribes later is
-        # not told of what was emitted before it did.
-        emitted = self._composite.emitted() if self._evolve else frozenset()
-        if not self._subscriptions:
-            return
-        previous = self._last_held if before is None else before
-        now = self._subscribed_held()
+        logger.debug(f"In-process subscription removed: {subscription_id}")
+        address = subscription.address
+        if all(other.address != address for other in self._subscriptions.values()):
+            # What it was told is forgotten with the last subscription, so the
+            # next one is told its value once, as it subscribes.
+            self._posted.pop(address, None)
+            self._udf_posted = self._udf_posted - {address}
+
+    # -- passes ----------------------------------------------------------------
+
+    def _connections(self) -> tuple[list[str], frozenset[str]]:
+        """Tell each subscription whose channel became unreachable or reachable again.
+
+        Returns:
+            The subscribed channels that answer, in order, and those of them
+            that answer again since the last pass: a pass reads and tells
+            these whatever else it reads.
+        """
+        assert self._composite is not None
         stopped = self._composite.stopped()
-        for address in stopped:
-            # Forgotten while stopped, so the first answer after a restart fires.
-            self._last_held.pop(address, None)
+        back: set[str] = set()
         for subscription in list(self._subscriptions.values()):
             connected = subscription.address not in stopped
             if connected != subscription.connected:
                 subscription.connected = connected
                 _tell_connection(subscription.address, subscription.on_connection, connected)
-        moving = self._composite.moving()
-        due = {
-            address
-            for address, value in now.items()
-            if address in moving
-            or address in emitted
-            or not values_match(previous.get(address), value)
-        }
-        self._last_held.update(now)
-        for subscription in list(self._subscriptions.values()):
-            address, callback = subscription.address, subscription.callback
-            if address in due:
-                await _deliver(address, callback, self._reading(address, held=False))
+                if connected:
+                    back.add(subscription.address)
+        for address in stopped:
+            # Forgotten while unreachable, so the first answer after is told.
+            self._posted.pop(address, None)
+        answering = sorted(
+            {s.address for s in self._subscriptions.values() if s.address not in stopped}
+        )
+        return answering, frozenset(back)
 
-    def _wait_s(self) -> float:
-        """How long the tick sleeps: ``tick_s``, or less when a time-driven model's
-        deadline falls sooner, and never under :data:`_MIN_TICK_S`."""
-        if not self._evolve or self._composite is None:
-            return self._tick_s
+    def _read_faulted(self) -> frozenset[str]:
+        """The channels a ``frozen`` or ``disconnected`` read fault holds now."""
+        assert self._composite is not None
+        return frozenset(
+            address
+            for address, fault in self._composite.faulted.items()
+            if getattr(fault, "read", None)
+        )
+
+    def _undefined(self, names: Sequence[str]) -> frozenset[str]:
+        """The channels of ``names`` whose condition is undefined (a failed model)."""
+        assert self._composite is not None
+        return frozenset(
+            name
+            for name, entry in self._composite.output_severity(list(names)).items()
+            if entry.get("condition") == "udf"
+        )
+
+    async def _tell(self, values: Mapping[str, object], udf_now: frozenset[str]) -> None:
+        """Tell each subscription of a channel in ``values`` the value its pass read.
+
+        A callback may pause the delivery, and a write or another pass may run
+        meanwhile, from that callback too. Each subscription is therefore told
+        a channel's value only while it is still the one last told for the
+        channel: a later pass that told a newer value has told every
+        subscription already, and this one hands on nothing older.
+        """
+        if not values:
+            return
+        self._posted.update(values)
+        self._udf_posted = (self._udf_posted - values.keys()) | (udf_now & values.keys())
+        for sub_id, subscription in list(self._subscriptions.items()):
+            address = subscription.address
+            if address not in values or not subscription.connected:
+                continue
+            if self._subscriptions.get(sub_id) is not subscription:
+                continue
+            if address not in self._posted or self._posted[address] is not values[address]:
+                continue
+            reading = self._reading(address, held=False, read=values)
+            await _deliver(address, subscription.callback, reading)
+
+    async def _write_pass(self, written: Sequence[str]) -> None:
+        """The pass after a write: the write's readback, less the periodic channels.
+
+        Tells the written channels, those whose value changed since they were
+        last told, and the channels a model emitted.
+        """
+        if self._composite is None or self._roster is None or not self._subscriptions:
+            if self._composite is not None:
+                self._composite.emitted()
+            return
+        answering, back = self._connections()
+        emitted = self._composite.emitted()
+        changed = self._roster.readback(written)
+        names = [
+            address
+            for address in answering
+            if address in emitted
+            or address in back
+            or (address not in self._roster.periodic and (changed is None or address in changed))
+        ]
+        values = self._composite.get(names) if names else {}
+        udf_now = self._undefined(names)
+        posting = untimed_outputs(
+            values,
+            {a: v for a, v in self._posted.items() if a not in back},
+            self._roster.timed,
+            emitted - self._read_faulted(),
+            udf_now,
+            self._udf_posted,
+            written=frozenset(written),
+        )
+        await self._tell(posting, udf_now)
+
+    async def _periodic_pass(self) -> None:
+        """Every subscribed channel; tells those whose value changed and what was emitted."""
+        assert self._composite is not None and self._roster is not None
+        self._composite.advance()
+        emitted = self._composite.emitted()
+        if not self._subscriptions:
+            return
+        answering, back = self._connections()
+        values = self._composite.get(answering) if answering else {}
+        udf_now = self._undefined(answering)
+        posting = untimed_outputs(
+            values,
+            {a: v for a, v in self._posted.items() if a not in back},
+            self._roster.timed,
+            emitted - self._read_faulted(),
+            udf_now,
+            self._udf_posted,
+            tick=True,
+        )
+        await self._tell(posting, udf_now)
+
+    async def _timed_pass(self, fast_due: bool) -> None:
+        """Advance; tell the ``fast`` channels when their period fell due and what was emitted.
+
+        Both are told at a repeated value too, except a channel a ``frozen`` or
+        ``disconnected`` read fault holds, which is told only when it changed.
+        """
+        assert self._composite is not None and self._roster is not None
+        self._composite.advance()
+        emitted = self._composite.emitted()
+        if not self._subscriptions:
+            return
+        answering, back = self._connections()
+        fast = self._roster.fast if fast_due else frozenset()
+        names = sorted((timed_pass_names(fast, emitted) | back) & set(answering))
+        values = self._composite.get(names) if names else {}
+        udf_now = self._undefined(names)
+        faulted = self._read_faulted() & values.keys()
+        if faulted:
+            changed = changed_outputs(
+                {name: values[name] for name in faulted},
+                self._posted,
+                (),
+                udf_now,
+                self._udf_posted,
+            )
+            values = {
+                name: value
+                for name, value in values.items()
+                if name not in faulted or name in changed or name in back
+            }
+        await self._tell(values, udf_now)
+
+    async def _run_passes(self) -> None:
+        """Run every pass due at the composite's clock now."""
+        if self._composite is None or self._passes is None:
+            return
+        self._sync()
+        now, deadline = self._instants()
+        due: Due = self._passes.due(now, deadline)
+        if due.periodic:
+            self._passes.periodic_started()
+            try:
+                await self._periodic_pass()
+            finally:
+                self._passes.periodic_ended(time.monotonic())
+        if due.timed:
+            try:
+                await self._timed_pass(due.fast)
+            finally:
+                self._passes.timed_ran(now, fast=due.fast)
+
+    def _instants(self) -> tuple[float, float | None]:
+        """The passes' instant now, on the monotonic clock, and the composite's deadline on it.
+
+        The composite keeps its deadline on its own clock, the wall clock; it
+        is taken as far ahead of now as the composite has it.
+        """
+        assert self._composite is not None
+        now = time.monotonic()
         deadline = self._composite.next_deadline()
         if deadline is None:
+            return now, None
+        return now, now + (deadline - self._composite.now())
+
+    def _wait_s(self) -> float:
+        """How long the pass task sleeps: until the next pass is due, never under
+        :data:`_MIN_TICK_S` when one is due already."""
+        if self._composite is None or self._passes is None:
             return self._tick_s
-        return min(self._tick_s, max(deadline - self._composite.now(), _MIN_TICK_S))
+        now, deadline = self._instants()
+        wake = self._passes.wake(now, deadline)
+        return min(max(wake - now, _MIN_TICK_S), self._tick_s)
 
     async def _tick(self) -> None:
-        """Every ``tick_s``, and at each deadline of an evolving composite: advance
-        it and fire the subscriptions that are due."""
+        """Run the passes as they fall due, until the connector disconnects."""
         while True:
             try:
                 wait_s = self._wait_s()
             except Exception as exc:
-                logger.warning(f"In-process tick failed: {exc}")
+                logger.warning(f"In-process pass failed: {exc}")
                 wait_s = self._tick_s
             await asyncio.sleep(wait_s)
             try:
-                self._sync()
-                if self._evolve and self._composite is not None:
-                    self._composite.advance()
-                await self._notify()
+                await self._run_passes()
             except Exception as exc:
-                logger.warning(f"In-process tick failed: {exc}")
+                logger.warning(f"In-process pass failed: {exc}")

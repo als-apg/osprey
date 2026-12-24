@@ -8,6 +8,7 @@
   "counts.wiring",
   "identity",
   "models",
+  "models[].deck_format",
   "models[].engine",
   "models[].name",
   "models[].periodic",

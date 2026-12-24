@@ -21,7 +21,7 @@ import re
 import shutil
 from collections.abc import Callable
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
@@ -29,6 +29,7 @@ import yaml
 from click.testing import CliRunner
 
 import osprey.facility
+import osprey_facility
 from osprey.cli.main import cli
 from osprey.facility.settings import NO_READBACK_WARNING
 from osprey.facility.views import VIEWS, ViewInputs
@@ -39,13 +40,12 @@ from osprey_facility.errors import KINDS, FacilityBuildError
 from osprey_facility.format_stamp import FORMAT_STAMP_NAME
 from osprey_facility.records import FacilityRecords
 from tests._builds import FRAMEWORK_CHECKS, init_project, run_build
-from tests._facility_file import FACILITY_V5
+from tests._facility_file import FACILITY_V6
 from tests.facility._synthetic_trees import (
     BPM,
     LINE_TWISS,
     QUAD,
     READING,
-    SETTING,
     deck_tree,
     model,
     plain_tree,
@@ -71,6 +71,10 @@ def _plain(*edits: Edit) -> Callable[[], Tree]:
     return _from(plain_tree, edits)
 
 
+#: Another quantity of an element than ``SETTING``, for a second record that writes it.
+OTHER_QUANTITY = {"attribute": "PolynomA", "index": 1}
+
+
 def _deck(*edits: Edit) -> Callable[[], Tree]:
     return _from(deck_tree, edits)
 
@@ -82,7 +86,12 @@ INJECTION = Path(__file__).resolve().parent / "fixtures" / "injection"
 def _injection_tree() -> Tree:
     return {
         rel: yaml.safe_load((INJECTION / rel).read_text(encoding="utf-8"))
-        for rel in ("simulation/models.yaml", "limits.yaml", "records/channels.yaml")
+        for rel in (
+            "simulation/models.yaml",
+            "limits.yaml",
+            "records/channels.yaml",
+            "records/devices.yaml",
+        )
     }
 
 
@@ -163,6 +172,17 @@ def wiring(name: str, index: int, **slots: Any) -> Edit:
     return on_model(name, change)
 
 
+def also(name: str, index: int, *addresses: str) -> Edit:
+    """State further addresses on the first channel of one wiring record of a model."""
+
+    def change(record: dict[str, Any]) -> None:
+        stated = record["wiring"][index]
+        entry = (stated.get("inputs") or stated["reads"])[0]
+        entry["also"] = list(addresses)
+
+    return on_model(name, change)
+
+
 def wire(name: str, *records: dict[str, Any]) -> Edit:
     """Append wiring records to a model."""
 
@@ -225,7 +245,7 @@ def monitor_axes() -> tuple[Edit, ...]:
     return (
         append("records/channels.yaml", BPM1_Y),
         wiring("SR", 2, engine={"axis": "x"}),
-        wire("SR", {"address": "BPM1:Y", "element": "BPM1", "engine": {"axis": "y"}}),
+        wire("SR", {"reads": [{"address": "BPM1:Y"}], "element": "BPM1", "engine": {"axis": "y"}}),
     )
 
 
@@ -248,7 +268,11 @@ MML_MODELS = "imported/mml/models.yaml"
 #: An unwired setpoint beside the plain tree's pair.
 EXTRA_SP = {"id": "Q2:SP", "role": "setpoint", "on": {"device": "SR/Q1"}}
 #: A model without a deck, wiring the plain tree's setpoint.
-NO_DECK = {"name": "optics", "engine": "pyat", "wiring": [{"address": "Q1:SP", "element": "Q1"}]}
+NO_DECK = {
+    "name": "optics",
+    "engine": "pyat",
+    "wiring": [{"inputs": [{"address": "Q1:SP"}], "element": "Q1"}],
+}
 
 
 #: A command on the plain tree's quadrupole that states a bound, and the idle status it pairs with.
@@ -1345,12 +1369,12 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         _plain(
             put(
                 "simulation/models.yaml",
-                [{**NO_DECK, "wiring": [{"address": "Q9:SP", "element": "Q9"}]}],
+                [{**NO_DECK, "wiring": [{"inputs": [{"address": "Q9:SP"}], "element": "Q9"}]}],
             )
         ),
         (
-            "facility: reference-missing: wiring optics/Q9:SP — simulation/models.yaml `address` names "
-            "channel Q9:SP, which does not exist; fix: add channel Q9:SP or correct `address`"
+            "facility: reference-missing: wiring optics/Q9:SP/Q9 — simulation/models.yaml `inputs.address` names "
+            "channel Q9:SP, which does not exist; fix: add channel Q9:SP or correct `inputs.address`"
         ),
     ),
     "reference_missing__slice_device": (
@@ -1362,7 +1386,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
                         **NO_DECK,
                         "wiring": [
                             {
-                                "address": "Q1:SP",
+                                "inputs": [{"address": "Q1:SP"}],
                                 "slices": [{"element": "Q1A", "device": "SR/Q9"}],
                             }
                         ],
@@ -1371,7 +1395,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
             )
         ),
         (
-            "facility: reference-missing: wiring optics/Q1:SP — simulation/models.yaml `slices.device` names "
+            "facility: reference-missing: wiring optics/SR/Q1/Q1A — simulation/models.yaml `slices.device` names "
             "device SR/Q9, which does not exist; fix: add device SR/Q9 or correct `slices.device`"
         ),
     ),
@@ -1715,14 +1739,18 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
                     {
                         **NO_DECK,
                         "wiring": [
-                            {"address": "Q1:SP", "element": "Q1", "slices": [{"element": "Q1"}]}
+                            {
+                                "inputs": [{"address": "Q1:SP"}],
+                                "element": "Q1",
+                                "slices": [{"element": "Q1"}],
+                            }
                         ],
                     }
                 ],
             )
         ),
         (
-            "facility: pair-invalid: wiring optics/Q1:SP — states both `element` and `slices`; "
+            "facility: pair-invalid: wiring optics/SR/Q1/Q1 — states both `element` and `slices`; "
             "fix: keep one of `element` and `slices`"
         ),
     ),
@@ -1734,14 +1762,17 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
                     {
                         **NO_DECK,
                         "wiring": [
-                            {"address": "Q1:SP", "slices": [{"element": "Q1", "weight": 0}]}
+                            {
+                                "inputs": [{"address": "Q1:SP"}],
+                                "slices": [{"element": "Q1", "weight": 0}],
+                            }
                         ],
                     }
                 ],
             )
         ),
         (
-            "facility: pair-invalid: wiring optics/Q1:SP — slice weight 0 is zero or not finite; "
+            "facility: pair-invalid: wiring optics/SR/Q1/Q1 — slice weight 0 is zero or not finite; "
             "fix: give every slice a finite, non-zero weight"
         ),
     ),
@@ -1754,7 +1785,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
                         **NO_DECK,
                         "wiring": [
                             {
-                                "address": "Q1:SP",
+                                "inputs": [{"address": "Q1:SP"}],
                                 "slices": [{"element": "Q1", "weight": float("inf")}],
                             }
                         ],
@@ -1763,7 +1794,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
             )
         ),
         (
-            "facility: pair-invalid: wiring optics/Q1:SP — slice weight inf is zero or not "
+            "facility: pair-invalid: wiring optics/SR/Q1/Q1 — slice weight inf is zero or not "
             "finite; fix: give every slice a finite, non-zero weight"
         ),
     ),
@@ -1775,14 +1806,17 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
                     {
                         **NO_DECK,
                         "wiring": [
-                            {"address": "Q1:SP", "slices": [{"element": "Q1", "factor": -1.0}]}
+                            {
+                                "inputs": [{"address": "Q1:SP"}],
+                                "slices": [{"element": "Q1", "factor": -1.0}],
+                            }
                         ],
                     }
                 ],
             )
         ),
         (
-            "facility: pair-invalid: wiring optics/Q1:SP — slice factor -1.0 is not a finite "
+            "facility: pair-invalid: wiring optics/SR/Q1/Q1 — slice factor -1.0 is not a finite "
             "number above 0; fix: give the factor as what the magnet gives of its design, 1 as "
             "designed; a magnet wound the other way states a negative weight"
         ),
@@ -1793,7 +1827,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
             put("simulation/models.yaml", [NO_DECK]),
         ),
         (
-            "facility: pair-invalid: wiring optics/Q1:SP — `endpoint_of` device SR/BPM1 is named "
+            "facility: pair-invalid: wiring optics/SR/Q1/Q1 — `endpoint_of` device SR/BPM1 is named "
             "by no slice; fix: name each `endpoint_of` device in a slice, or remove it from "
             "`endpoint_of`"
         ),
@@ -1897,7 +1931,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
     ),
     "command_invalid__on_further_address": (
         _deck(
-            wiring("SR", 1, also=["RACK:QD:SP"]),
+            also("SR", 1, "RACK:QD:SP"),
             append(
                 "records/channels.yaml",
                 {
@@ -1909,7 +1943,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         ),
         (
             "facility: command-invalid: channel RACK:QD:SP — `timeout_s` on RACK:QD:SP, which "
-            "wiring record SR/QD:SP states under `also`; fix: state `timeout_s` on QD:SP only; it "
+            "wiring record SR/SR/QD/QD.PolynomB[1] states under `also`; fix: state `timeout_s` on QD:SP only; it "
             "holds under each of its addresses"
         ),
     ),
@@ -1918,7 +1952,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
             update("records/channels.yaml", 0, pair="INJ:SHOT:BUSY", timeout_s=2.0),
             update("records/channels.yaml", 13, idle=0.0),
             append("records/channels.yaml", {"id": "INJ:RACK:REQ"}),
-            wiring("CHAIN", 0, also=["INJ:RACK:REQ"]),
+            also("CHAIN", 0, "INJ:RACK:REQ"),
             limits(
                 {
                     "address": "INJ:RACK:REQ",
@@ -2307,13 +2341,13 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         ),
         (
             "facility: value-invalid: channel Q1:SP — a relative `tolerance` is taken of the "
-            "setpoint's seed `start`, which it does not state; fix: state `absolute`, or give "
-            "the setpoint a seed `start`"
+            "setpoint's `start`, which it does not state; fix: state `absolute`, or give "
+            "the setpoint's behaviour a `start`"
         ),
     ),
     "value_invalid__tolerance_on_further_address": (
         _deck(
-            wiring("SR", 1, also=["RACK:QD:SP"]),
+            also("SR", 1, "RACK:QD:SP"),
             append(
                 "records/channels.yaml",
                 {
@@ -2325,7 +2359,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         ),
         (
             "facility: value-invalid: channel RACK:QD:SP — `tolerance` on RACK:QD:SP, which "
-            "wiring record SR/QD:SP states under `also`; fix: state `tolerance` on QD:SP only; it "
+            "wiring record SR/SR/QD/QD.PolynomB[1] states under `also`; fix: state `tolerance` on QD:SP only; it "
             "holds under each of its addresses"
         ),
     ),
@@ -2506,15 +2540,15 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
             limits({"address": "Q2:SP", "min_value": 0.0, "max_value": 1.0}),
         ),
         (
-            "facility: behaviour-invalid: channel Q2:SP — nominal 5 lies above `max_value` 1; fix: "
-            "move the operating point inside [min_value, max_value], or widen the limits record"
+            "facility: behaviour-invalid: channel Q2:SP — start value 5 lies above `max_value` 1; fix: "
+            "move the start value inside [min_value, max_value], or widen the limits record"
         ),
     ),
     "seed_invalid__nominal_wired": (
         _plain(put("simulation/models.yaml", [NO_DECK]), seeds(**{"Q1:SP": {"start": 1.0}})),
         (
             "facility: behaviour-invalid: channel Q1:SP — a `start` on a channel model optics wires; "
-            "fix: remove `start`; the operating point comes from the deck"
+            "fix: remove `start`; the start value comes from the engine"
         ),
     ),
     "seed_invalid__motion_on_setpoint": (
@@ -2527,9 +2561,9 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
     "seed_invalid__relative_noise_without_nominal": (
         _plain(seeds(**{"BPM1:X": {"noise": {"relative": 0.01}}})),
         (
-            "facility: behaviour-invalid: channel BPM1:X — a relative `noise` is taken of the seed's "
-            "`start`, which this seed does not state; fix: state `absolute`, or give the seed a "
-            "`start`"
+            "facility: behaviour-invalid: channel BPM1:X — a relative `noise` is taken of the "
+            "behaviour's `start`, which this behaviour does not state; fix: state `absolute`, or "
+            "give the behaviour a `start`"
         ),
     ),
     "seed_invalid__seed_beyond_tolerance": (
@@ -2540,7 +2574,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         ),
         (
             "facility: behaviour-invalid: channel Q1:SP — the simulated readback Q1:RB moves up to "
-            "0.06 A, more than Q1:SP settles within (0.01 A); fix: lower the seed's "
+            "0.06 A, more than Q1:SP settles within (0.01 A); fix: lower the behaviour's "
             "`noise`/`drift`, or widen `tolerance`"
         ),
     ),
@@ -2621,7 +2655,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         ),
         (
             "facility: behaviour-invalid: channel INJ:SHOT:BUSY — `responds` on a channel model CHAIN "
-            "wires; fix: remove `responds`; model `CHAIN` serves INJ:SHOT:BUSY"
+            "wires; fix: remove `responds`; the model gives the channel its value"
         ),
     ),
     "seed_invalid__responds_without_idle": (
@@ -2655,11 +2689,11 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
                 },
                 {"id": "INJ:RACK:REQ"},
             ),
-            wiring("CHAIN", 0, also=["INJ:RACK:REQ"]),
+            also("CHAIN", 0, "INJ:RACK:REQ"),
         ),
         (
             "facility: behaviour-invalid: channel INJ:SHOT:STATE — `responds.to` names INJ:RACK:REQ, "
-            "which wiring record CHAIN/INJ:SHOT:REQ states under `also`; fix: name INJ:SHOT:REQ; "
+            "which wiring record CHAIN/INJ/SHOT/request states under `also`; fix: name INJ:SHOT:REQ; "
             "a command is named by its record's address"
         ),
     ),
@@ -2711,7 +2745,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         ),
         (
             "facility: behaviour-invalid: channel INJ:SHOT:REQ — `momentary` on a channel model CHAIN "
-            "wires; fix: remove `momentary`; model `CHAIN` serves INJ:SHOT:REQ"
+            "wires; fix: remove `momentary`; the model gives the channel its value"
         ),
     ),
     "seed_invalid__momentary_no_command": (
@@ -2762,7 +2796,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         ),
         (
             "facility: behaviour-missing: channel Q2:SP — limits band [1, 2] excludes 0 and the "
-            "channel has no seed; fix: add a `start` for it in facility/simulation/behaviours.yaml"
+            "channel has no start value; fix: add a `start` for it in facility/simulation/behaviours.yaml"
         ),
     ),
     "limit_invalid__writable": (
@@ -2873,7 +2907,10 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
                 "records/channels.yaml",
                 {"id": "QD2:SP", "role": "setpoint", "on": {"device": "SR/QD"}},
             ),
-            wire("LINE", {"address": "QD2:SP", "element": "Q1", "engine": SETTING}),
+            wire(
+                "LINE",
+                {"inputs": [{"address": "QD2:SP"}], "element": "Q1", "engine": OTHER_QUANTITY},
+            ),
         ),
         (
             "facility: wiring-conflict: device SR/QD — models LINE, SR each wire an element of "
@@ -2882,9 +2919,9 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
     ),
     "wiring_conflict__address_twice": (
         _deck(
-            append("records/channels.yaml", {"id": "TUNE:X"}),
-            wire("SR", {"address": "TUNE:X", "element": "QD", "engine": READING}),
-            wire("LINE", {"address": "TUNE:X", "element": "Q1", "engine": READING}),
+            append("records/channels.yaml", {"id": "TUNE:X", "on": {"device": "SR/BPM1"}}),
+            wire("SR", {"reads": [{"address": "TUNE:X"}], "element": "QD", "engine": READING}),
+            wire("LINE", {"reads": [{"address": "TUNE:X"}], "element": "Q1", "engine": READING}),
         ),
         (
             "facility: wiring-conflict: channel TUNE:X — models LINE, SR each wire the address; "
@@ -2897,8 +2934,18 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
                 "records/channels.yaml",
                 {"id": "QD2:SP", "role": "setpoint", "on": {"device": "SR/QD"}},
             ),
-            wire("SR", {"address": "QD2:SP", "element": "QD", "engine": SETTING}),
-            wire("LINE", {"address": "QD2:SP", "element": "Q1", "engine": SETTING}),
+            wire(
+                "SR",
+                {
+                    "inputs": [{"address": "QD2:SP"}],
+                    "element": "QD",
+                    "engine": {"attribute": "PolynomA", "index": 1},
+                },
+            ),
+            wire(
+                "LINE",
+                {"inputs": [{"address": "QD2:SP"}], "element": "Q1", "engine": OTHER_QUANTITY},
+            ),
         ),
         (
             "facility: wiring-conflict: channel QD2:SP — models LINE, SR each wire the address; "
@@ -2908,28 +2955,28 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
     "wiring_conflict__repeated_element": (
         _deck(_set_slice("element", "D")),
         (
-            "facility: wiring-conflict: wiring SR/QD:SP — element D appears 3 times in the deck "
+            "facility: wiring-conflict: wiring SR/SR/QD/D.PolynomB[1] — element D appears 3 times in the deck "
             "of model SR; fix: give the element a unique name in the deck"
         ),
     ),
     "wiring_conflict__repeated_first_slice": (
         _deck(_set_slice("first slice", "D")),
         (
-            "facility: wiring-conflict: wiring SR/QF:SP — element D appears 3 times in the deck "
+            "facility: wiring-conflict: wiring SR/SR/QF/D+1.PolynomB[1] — element D appears 3 times in the deck "
             "of model SR; fix: give the element a unique name in the deck"
         ),
     ),
     "wiring_conflict__repeated_later_slice": (
         _deck(_set_slice("later slice", "D")),
         (
-            "facility: wiring-conflict: wiring SR/QF:SP — element D appears 3 times in the deck "
+            "facility: wiring-conflict: wiring SR/SR/QF/QFA+2.PolynomB[1] — element D appears 3 times in the deck "
             "of model SR; fix: give the element a unique name in the deck"
         ),
     ),
     "wiring_conflict__repeated_readback": (
         _deck(_set_slice("readback", "D")),
         (
-            "facility: wiring-conflict: wiring SR/BPM1:X — element D appears 3 times in the deck "
+            "facility: wiring-conflict: wiring SR/SR/BPM1/D.PolynomB[0] — element D appears 3 times in the deck "
             "of model SR; fix: give the element a unique name in the deck"
         ),
     ),
@@ -2989,10 +3036,13 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
     "engine_invalid__single_pass_tunes": (
         _deck(
             append("records/channels.yaml", {"id": "LTUNE:X", "on": {"place": "LINE"}}),
-            wire("LINE", {"address": "LTUNE:X", "engine": {"attribute": "tune", "axis": "x"}}),
+            wire(
+                "LINE",
+                {"reads": [{"address": "LTUNE:X"}], "engine": {"attribute": "tune", "axis": "x"}},
+            ),
         ),
         (
-            "facility: engine-invalid: wiring LINE/LTUNE:X — LTUNE:X: a single_pass model serves "
+            "facility: engine-invalid: wiring LINE/LINE/tune.x — a single_pass model serves "
             "no tunes or chromaticity; fix: remove the record from the model's wiring"
         ),
     ),
@@ -3027,35 +3077,35 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
     "engine_invalid__missing_element": (
         _deck(_set_slice("element", "GHOST")),
         (
-            "facility: engine-invalid: wiring SR/QD:SP — element GHOST is not in the deck of "
+            "facility: engine-invalid: wiring SR/SR/QD/GHOST.PolynomB[1] — element GHOST is not in the deck of "
             "model SR; fix: name an element the deck holds"
         ),
     ),
     "engine_invalid__imported_missing_element": (
         _deck(imported_sr, imported_wiring(1, element="GHOST")),
         (
-            "facility: engine-invalid: wiring SR/QD:SP — element GHOST is not in the deck of "
+            "facility: engine-invalid: wiring SR/SR/QD/GHOST.PolynomB[1] — element GHOST is not in the deck of "
             "model SR; fix: name an element the deck holds"
         ),
     ),
     "engine_invalid__missing_first_slice": (
         _deck(_set_slice("first slice", "GHOST")),
         (
-            "facility: engine-invalid: wiring SR/QF:SP — element GHOST is not in the deck of "
+            "facility: engine-invalid: wiring SR/SR/QF/GHOST+1.PolynomB[1] — element GHOST is not in the deck of "
             "model SR; fix: name an element the deck holds"
         ),
     ),
     "engine_invalid__missing_later_slice": (
         _deck(_set_slice("later slice", "GHOST")),
         (
-            "facility: engine-invalid: wiring SR/QF:SP — element GHOST is not in the deck of "
+            "facility: engine-invalid: wiring SR/SR/QF/QFA+2.PolynomB[1] — element GHOST is not in the deck of "
             "model SR; fix: name an element the deck holds"
         ),
     ),
     "engine_invalid__missing_readback": (
         _deck(_set_slice("readback", "GHOST")),
         (
-            "facility: engine-invalid: wiring SR/BPM1:X — element GHOST is not in the deck of "
+            "facility: engine-invalid: wiring SR/SR/BPM1/GHOST.PolynomB[0] — element GHOST is not in the deck of "
             "model SR; fix: name an element the deck holds"
         ),
     ),
@@ -3068,21 +3118,21 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
             )
         ),
         (
-            "facility: engine-invalid: wiring SR/QD:SP — a table calibration has no inverse to "
+            "facility: engine-invalid: wiring SR/SR/QD/QD.PolynomB[1] — a table calibration has no inverse to "
             "derive the start value; fix: add calibration.inverse"
         ),
     ),
     "engine_invalid__linear_gain_zero": (
         _deck(wiring("SR", 1, calibration={"curve": {"linear": {"gain": 0.0, "offset": 0.0}}})),
         (
-            "facility: engine-invalid: wiring SR/QD:SP — the linear calibration's gain is 0, so "
+            "facility: engine-invalid: wiring SR/SR/QD/QD.PolynomB[1] — the linear calibration's gain is 0, so "
             "it has no inverse; fix: give the calibration a non-zero gain"
         ),
     ),
     "engine_invalid__non_float_wired": (
         _deck(update("records/channels.yaml", 0, value_type="waveform", shape=[3])),
         (
-            "facility: engine-invalid: wiring SR/QF:SP — QF:SP is waveform; pyat drives float "
+            "facility: engine-invalid: wiring SR/SR/QF/QFA+1.PolynomB[1] — QF:SP is waveform; pyat drives float "
             "channels only; fix: wire a float channel, or leave the channel unwired"
         ),
     ),
@@ -3096,7 +3146,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
             )
         ),
         (
-            "facility: engine-invalid: wiring SR/BPM1:X — a table calibration has no inverse to "
+            "facility: engine-invalid: wiring SR/SR/BPM1/BPM1.x — a table calibration has no inverse to "
             "serve the reading; fix: add calibration.inverse"
         ),
     ),
@@ -3110,7 +3160,7 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
             )
         ),
         (
-            "facility: engine-invalid: wiring SR/BPM1:X — the linear calibration's gain is 0, so "
+            "facility: engine-invalid: wiring SR/SR/BPM1/BPM1.x — the linear calibration's gain is 0, so "
             "it has no inverse; fix: give the calibration a non-zero gain"
         ),
     ),
@@ -3445,107 +3495,45 @@ MIRRORED: dict[str, tuple[str, ...]] = {
 }
 
 
-def _serve_unknown_model(repo: Path) -> None:
-    profile = repo / "profile.yml"
-    data = yaml.safe_load(profile.read_text(encoding="utf-8"))
-    data.setdefault("config", {})["simulation.models"] = ["NOPE"]
-    profile.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+def _edit_profile(change: Callable[[dict[str, Any]], None]) -> Callable[[Path], None]:
+    """An edit that applies ``change`` to the repo's parsed ``profile.yml``."""
+
+    def edit(repo: Path) -> None:
+        profile = repo / "profile.yml"
+        data = yaml.safe_load(profile.read_text(encoding="utf-8"))
+        change(data)
+        profile.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+
+    return edit
+
+
+def _set_config(key: str, value: Any) -> Callable[[Path], None]:
+    """An edit that states ``key`` in the profile's ``config`` block."""
+    return _edit_profile(lambda data: data.setdefault("config", {}).update({key: value}))
+
+
+def _select_index(mode: str) -> Callable[[Path], None]:
+    return _edit_profile(lambda data: data.update(channel_finder_mode=mode))
 
 
 def _select_in_context(repo: Path) -> None:
-    profile = repo / "profile.yml"
-    data = yaml.safe_load(profile.read_text(encoding="utf-8"))
-    data["channel_finder_mode"] = "in_context"
-    profile.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+    _select_index("in_context")(repo)
     # An in_context render binds the facility-knowledge bundle, which the
     # synthetic tree does not lay down.
     (repo / "facility" / "knowledge").mkdir(parents=True, exist_ok=True)
-
-
-def _select_hierarchical(repo: Path) -> None:
-    profile = repo / "profile.yml"
-    data = yaml.safe_load(profile.read_text(encoding="utf-8"))
-    data["channel_finder_mode"] = "hierarchical"
-    profile.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
-
-
-def _select_middle_layer(repo: Path) -> None:
-    profile = repo / "profile.yml"
-    data = yaml.safe_load(profile.read_text(encoding="utf-8"))
-    data["channel_finder_mode"] = "middle_layer"
-    profile.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
-
-
-def _spell_tier(repo: Path) -> None:
-    profile = repo / "profile.yml"
-    data = yaml.safe_load(profile.read_text(encoding="utf-8"))
-    data["tier"] = 1
-    profile.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
-
-
-def _set_tick_zero(repo: Path) -> None:
-    profile = repo / "profile.yml"
-    data = yaml.safe_load(profile.read_text(encoding="utf-8"))
-    data.setdefault("config", {})["simulation.tick_s"] = 0
-    profile.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
-
-
-def _set_fast_tick_zero(repo: Path) -> None:
-    profile = repo / "profile.yml"
-    data = yaml.safe_load(profile.read_text(encoding="utf-8"))
-    data.setdefault("config", {})["simulation.fast_tick_s"] = 0
-    profile.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
-
-
-def _state_limits_database(key: str) -> Callable[[Path], None]:
-    def edit(repo: Path) -> None:
-        profile = repo / "profile.yml"
-        data = yaml.safe_load(profile.read_text(encoding="utf-8"))
-        data.setdefault("config", {})[key] = "data/my_limits.json"
-        profile.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
-
-    return edit
-
-
-def _start_in(value: Any) -> Callable[[Path], None]:
-    def edit(repo: Path) -> None:
-        profile = repo / "profile.yml"
-        data = yaml.safe_load(profile.read_text(encoding="utf-8"))
-        data.setdefault("config", {})["simulation.default_scenarios"] = value
-        profile.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
-
-    return edit
 
 
 #: The simulator's probe key; the build derives it, so a case states it only to stop on it.
 VA_PROBE_KEY = "control_system.connector.virtual_accelerator.probe_channel"
 
 
-def _probe(address: str) -> Callable[[Path], None]:
-    def edit(repo: Path) -> None:
-        profile = repo / "profile.yml"
-        data = yaml.safe_load(profile.read_text(encoding="utf-8"))
-        data.setdefault("config", {})[VA_PROBE_KEY] = address
-        profile.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
-
-    return edit
-
-
 def _watch(address: str) -> Callable[[Path], None]:
-    def edit(repo: Path) -> None:
-        profile = repo / "profile.yml"
-        data = yaml.safe_load(profile.read_text(encoding="utf-8"))
-        data.setdefault("va_archiver", {})["freshness_channel"] = address
-        profile.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
-
-    return edit
+    return _edit_profile(
+        lambda data: data.setdefault("va_archiver", {}).update(freshness_channel=address)
+    )
 
 
-def _drop_approval_hook(repo: Path) -> None:
-    profile = repo / "profile.yml"
-    data = yaml.safe_load(profile.read_text(encoding="utf-8"))
-    data["hooks"] = [hook for hook in data["hooks"] if hook != "approval"]
-    profile.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+_drop_approval_hook = _edit_profile(lambda data: data["hooks"].remove("approval"))
 
 
 def _disable_approval(repo: Path) -> None:
@@ -3553,11 +3541,8 @@ def _disable_approval(repo: Path) -> None:
 
     The tier renders that allow writes on their own are pinned ``never`` too.
     """
-    profile = repo / "profile.yml"
-    data = yaml.safe_load(profile.read_text(encoding="utf-8"))
-    data.setdefault("config", {})["approval.enabled"] = False
-    data["config"]["control_system.writes"] = "never"
-    profile.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+    _set_config("approval.enabled", False)(repo)
+    _set_config("control_system.writes", "never")(repo)
     armed = "control_system.writes: allowed"
     renders = sorted((repo / TIERS_DIRNAME).glob("*.yml"))
     assert any(armed in render.read_text(encoding="utf-8") for render in renders), (
@@ -3581,11 +3566,7 @@ MACHINE_DIR = "machine"
 MACHINE_IDENTITY = "code: erf\nname: Mounted Machine\n"
 
 
-def _state_machine(repo: Path) -> None:
-    profile = repo / "profile.yml"
-    data = yaml.safe_load(profile.read_text(encoding="utf-8"))
-    data["machine"] = MACHINE_DIR
-    profile.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+_state_machine = _edit_profile(lambda data: data.update(machine=MACHINE_DIR))
 
 
 def _mount_uninitialised(repo: Path) -> None:
@@ -3612,30 +3593,38 @@ def _mount_and_restate(repo: Path) -> None:
 #: The profile edit a case makes beside a clean tree.
 PROFILE_EDITS: dict[str, Callable[[Path], None]] = {
     "view_unsupported__in_context_no_channel": _select_in_context,
-    "view_unsupported__hierarchical_meta_key": _select_hierarchical,
-    "view_unsupported__hierarchical_shared_leaf_key": _select_hierarchical,
-    "view_unsupported__hierarchical_two_level_words": _select_hierarchical,
-    "view_unsupported__middle_layer_no_groups": _select_middle_layer,
-    "view_unsupported__middle_layer_meta_key": _select_middle_layer,
-    "view_unsupported__middle_layer_schema_key": _select_middle_layer,
-    "view_unsupported__middle_layer_shared_field_key": _select_middle_layer,
-    "profile_invalid__unknown_served_model": _serve_unknown_model,
+    "view_unsupported__hierarchical_meta_key": _select_index("hierarchical"),
+    "view_unsupported__hierarchical_shared_leaf_key": _select_index("hierarchical"),
+    "view_unsupported__hierarchical_two_level_words": _select_index("hierarchical"),
+    "view_unsupported__middle_layer_no_groups": _select_index("middle_layer"),
+    "view_unsupported__middle_layer_meta_key": _select_index("middle_layer"),
+    "view_unsupported__middle_layer_schema_key": _select_index("middle_layer"),
+    "view_unsupported__middle_layer_shared_field_key": _select_index("middle_layer"),
+    "profile_invalid__unknown_served_model": _set_config("simulation.models", ["NOPE"]),
     "profile_invalid__render_served_models": _render_serves_models,
-    "profile_invalid__tier": _spell_tier,
-    "profile_invalid__simulation_tick_s": _set_tick_zero,
-    "profile_invalid__simulation_fast_tick_s": _set_fast_tick_zero,
-    "profile_invalid__default_scenarios_not_a_list": _start_in("rf-thermal"),
-    "profile_invalid__default_scenarios_entry_not_a_string": _start_in([1]),
-    "profile_invalid__default_scenarios_entry_empty": _start_in([""]),
-    "profile_invalid__limits_database_path": _state_limits_database(
-        "control_system.limits_checking.database_path"
+    "profile_invalid__tier": _edit_profile(lambda data: data.update(tier=1)),
+    "profile_invalid__simulation_tick_s": _set_config("simulation.tick_s", 0),
+    "profile_invalid__simulation_fast_tick_s": _set_config("simulation.fast_tick_s", 0),
+    "profile_invalid__default_scenarios_not_a_list": _set_config(
+        "simulation.default_scenarios", "rf-thermal"
     ),
-    "profile_invalid__per_type_limits_database_path": _state_limits_database(
-        "control_system.connector.epics.limits_checking.database_path"
+    "profile_invalid__default_scenarios_entry_not_a_string": _set_config(
+        "simulation.default_scenarios", [1]
     ),
-    "profile_invalid__served_probe_channel": _probe("NOPE:RB"),
+    "profile_invalid__default_scenarios_entry_empty": _set_config(
+        "simulation.default_scenarios", [""]
+    ),
+    "profile_invalid__limits_database_path": _set_config(
+        "control_system.limits_checking.database_path", "data/my_limits.json"
+    ),
+    "profile_invalid__per_type_limits_database_path": _set_config(
+        "control_system.connector.epics.limits_checking.database_path", "data/my_limits.json"
+    ),
+    "profile_invalid__served_probe_channel": _set_config(VA_PROBE_KEY, "NOPE:RB"),
     "profile_invalid__freshness_channel": _watch("NOPE:RB"),
-    "profile_invalid__default_scenarios": _start_in(["rf-thermal"]),
+    "profile_invalid__default_scenarios": _set_config(
+        "simulation.default_scenarios", ["rf-thermal"]
+    ),
     "profile_invalid__approval_hook_not_selected": _drop_approval_hook,
     "machine_missing__no_identity": _mount_uninitialised,
     "machine_restated__deployment_record": _mount_and_restate,
@@ -3660,7 +3649,7 @@ VIEW_STAGE: frozenset[str] = frozenset(
 
 #: The view inputs of a render whose config sets nothing.
 _NO_CONFIG = ViewInputs(
-    records=FacilityRecords({}), rendered_config={}, facility_dir=Path(), served=[]
+    records=FacilityRecords({}), rendered_config={}, facility_dir=Path(), simulated=[]
 )
 
 #: The lines a build may print before a stop in a render: the main render has
@@ -3723,7 +3712,7 @@ def _write(tmp_path: Path, case: str) -> Path:
 def initialised(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """A demo repo named for the project, stating no start set a tree must hold."""
     repo = init_project(tmp_path_factory.mktemp("ca"), "demo", PROJECT)
-    _start_in([])(repo)
+    _set_config("simulation.default_scenarios", [])(repo)
     return repo
 
 
@@ -3757,7 +3746,7 @@ def _repo(initialised: Path, tmp_path: Path, case: str) -> Path:
         mirrored = repo / "ops" / "project" / rel
         mirrored.parent.mkdir(parents=True, exist_ok=True)
         # The build refuses the mirror by its path, whatever it holds.
-        mirrored.write_text(json.dumps({"schema": FACILITY_V5}) + "\n", encoding="utf-8")
+        mirrored.write_text(json.dumps({"schema": FACILITY_V6}) + "\n", encoding="utf-8")
     edit = PROFILE_EDITS.get(case)
     if edit is not None:
         edit(repo)
@@ -3954,35 +3943,49 @@ def test_each_sentence_is_listed_once() -> None:
     assert len(sentences) == len(set(sentences))
 
 
-#: The calls whose last positional argument is a stop's remedy, wrapper helpers
-#: that forward their last positional argument as the remedy included.
-_REMEDY_CALLS = frozenset({"stop", "_error", "_path_error", "_invalid", "FacilityBuildError"})
+#: The calls that take a stop's or a warning's remedy, wrapper helpers included.
+_REMEDY_CALLS = frozenset(
+    {
+        "stop",
+        "refuse",
+        "_error",
+        "_path_error",
+        "_invalid",
+        "FacilityBuildError",
+        "FacilityBuildWarning",
+    }
+)
 
 _RECORDS_FILE = re.compile(r"records/[A-Za-z_]+\.yaml")
 
 
-def _remedy_literals() -> list[tuple[str, str]]:
-    """The literal text of every remedy argument, each with its ``file:line``."""
+def _remedy_literals(package: ModuleType) -> list[tuple[str, str]]:
+    """The literal text of every argument of a remedy call in ``package``, each with its ``file:line``.
+
+    Every argument, because the calls place the remedy differently.
+    """
     found: list[tuple[str, str]] = []
-    package = Path(osprey.facility.__file__).parent
-    for path in sorted(package.rglob("*.py")):
+    root = Path(str(package.__file__)).parent
+    for path in sorted(root.rglob("*.py")):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if not isinstance(node, ast.Call) or not node.args:
+            if not isinstance(node, ast.Call):
                 continue
             func = node.func
             name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
             if name not in _REMEDY_CALLS:
                 continue
-            where = f"{path.relative_to(package)}:{node.lineno}"
+            where = f"{path.relative_to(root)}:{node.lineno}"
             found.extend(
                 (where, part.value)
-                for part in ast.walk(node.args[-1])
+                for argument in (*node.args, *(keyword.value for keyword in node.keywords))
+                for part in ast.walk(argument)
                 if isinstance(part, ast.Constant) and isinstance(part.value, str)
             )
     return found
 
 
-def test_no_literal_remedy_names_a_records_file() -> None:
+@pytest.mark.parametrize("package", [osprey.facility, osprey_facility], ids=lambda p: p.__name__)
+def test_no_literal_remedy_names_a_records_file(package: ModuleType) -> None:
     """A literal remedy names only files authored in every tree.
 
     A literal cannot know which layer a record lives in, so it names
@@ -3990,7 +3993,7 @@ def test_no_literal_remedy_names_a_records_file() -> None:
     ``mapping.yaml`` or the profile. A remedy that must name the record's own
     file interpolates it.
     """
-    literals = _remedy_literals()
+    literals = _remedy_literals(package)
     assert literals
     assert [(where, text) for where, text in literals if _RECORDS_FILE.search(text)] == []
 
@@ -4064,14 +4067,24 @@ def test_two_layers_stating_and_defaulting_a_slot_build(tmp_path: Path) -> None:
         put(MML_CHANNELS, [{"id": "BPM1:X", "role": "readback", "value_type": "float"}]),
         put(
             "simulation/models.yaml",
-            [{**NO_DECK, "wiring": [{"address": "Q1:SP", "slices": [{"element": "Q1"}]}]}],
+            [
+                {
+                    **NO_DECK,
+                    "wiring": [{"inputs": [{"address": "Q1:SP"}], "slices": [{"element": "Q1"}]}],
+                }
+            ],
         ),
         put(
             MML_MODELS,
             [
                 {
                     "name": "optics",
-                    "wiring": [{"address": "Q1:SP", "slices": [{"element": "Q1", "weight": 1}]}],
+                    "wiring": [
+                        {
+                            "inputs": [{"address": "Q1:SP"}],
+                            "slices": [{"element": "Q1", "weight": 1}],
+                        }
+                    ],
                 }
             ],
         ),

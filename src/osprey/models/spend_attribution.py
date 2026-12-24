@@ -64,6 +64,7 @@ SURFACE_LOCAL = "local"
 #: is parity-pinned to their ``gateway`` attribute.
 _BUILTIN_GATEWAYS: Mapping[str, str] = {
     "als-apg": LITELLM_GATEWAY,
+    "amsc-mag": LITELLM_GATEWAY,
     "cborg": LITELLM_GATEWAY,
 }
 

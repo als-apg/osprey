@@ -1,6 +1,6 @@
 """What ``virtual_accelerator.standin:`` makes the rendered config say.
 
-A stand-in is a *second* virtual accelerator, stood up beside the sandbox one
+A stand-in is a *second* simulator, stood up beside the virtual accelerator's
 and dressed as the facility's machine, so an operator can rehearse the warnings,
 the acknowledgments and the write refusals against something that cannot move a
 magnet. It is a **third control target**, ``standin``, and not a mode of the
@@ -59,11 +59,11 @@ from .build_profile_schema import VAConfig
 #: :func:`osprey_connectors.types.resolve_target` answers ``standin`` with.
 _STANDIN_PREFIX = "control_system.connector.standin"
 
-#: Rendered subtree of the sandbox virtual accelerator — read, never written:
+#: Rendered subtree of the virtual accelerator — read, never written:
 #: it is where the probe channel below is copied *from*.
 _VA_PREFIX = "control_system.connector.virtual_accelerator"
 
-#: Where the sandbox VA states the channel that proves it reachable.
+#: Where the virtual accelerator states the channel that proves it reachable.
 VA_PROBE_CHANNEL_KEY = f"{_VA_PREFIX}.probe_channel"
 
 #: Where the stand-in restates it, so ``standin`` is switchable at all.
@@ -170,7 +170,7 @@ def standin_duplicate_key_errors(virtual_accelerator: VAConfig | None, config: A
         f"the profile's `config:` block reaches `{key}` while "
         f"`virtual_accelerator.standin: {port}` is set — one fact, two "
         f"homes, free to disagree. The stand-in owns that key: the build points "
-        f"`{_STANDIN_PREFIX}` at the second virtual accelerator on "
+        f"`{_STANDIN_PREFIX}` at the stand-in's simulator on "
         f"{LOOPBACK_HOSTNAME}:{port}, so the derived value wins and yours would "
         f"sit in the profile looking like it was in force. To address a machine "
         f"yourself, address the one your facility runs: "

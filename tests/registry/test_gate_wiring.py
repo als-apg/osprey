@@ -625,7 +625,6 @@ _APPROVAL_RULE_TABLE: frozenset[tuple[str, str, str, int]] = frozenset(
         ("controls", "pre", "mcp__controls__control_target_set", 5),
         ("controls", "pre", "mcp__controls__channel_read", 5),
         ("controls", "pre", "mcp__controls__archiver_read", 5),
-        ("phoebus", "pre", "mcp__phoebus__phoebus_drive", 5),
         ("python", "pre", "mcp__python__execute", 5),
         ("python", "pre", "mcp__python__execute_file", 5),
         ("python", "pre", "mcp__python__pyaml_measure", 5),
