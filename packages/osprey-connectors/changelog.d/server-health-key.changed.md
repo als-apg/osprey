@@ -1,1 +1,0 @@
-**Breaking change:** `IOC_HEALTH_SIGNALS`, `PERIODIC_IOC_HEALTH` and `SimulatorView.ioc_health_by_model` are removed; use `SERVER_HEALTH_SIGNALS`, `PERIODIC_SERVER_HEALTH` and `server_health_by_model`. A view whose `addresses.json` lists `ioc_health` is refused naming `server_health`, and `AddressesDocument` no longer has the `ioc_health` field.
