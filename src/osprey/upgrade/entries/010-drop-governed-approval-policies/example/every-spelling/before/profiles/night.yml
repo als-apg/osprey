@@ -1,0 +1,4 @@
+config:
+  approval.tools:
+    channel_write: always
+    manual_fire: always

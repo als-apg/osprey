@@ -1,0 +1,3 @@
+name: Demo
+config:
+    control_system.writes: asked   # hand-formatted, kept

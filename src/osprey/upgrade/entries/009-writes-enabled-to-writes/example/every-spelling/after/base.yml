@@ -1,0 +1,1 @@
+config: {control_system.writes: allowed, control_system.connector: {epics: {port: 5064}, mypkg.Mod: {port: 1}}}

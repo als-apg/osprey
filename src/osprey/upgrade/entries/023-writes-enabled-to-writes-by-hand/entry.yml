@@ -1,0 +1,9 @@
+row: deployment
+format: 23
+kind: guided
+refuse_from: "2026.12"
+files: ["profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
+note: >-
+  The write keys `writes-enabled-to-writes` could not rewrite, and your own
+  comments that still name `writes_enabled`, are finished by hand. The build
+  refuses a profile document that spells a retired write key.

@@ -1,0 +1,15 @@
+row: deployment
+format: 10
+kind: automatic
+refuse_from: "2026.12"
+files: ["profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
+note: >-
+  The write switch (off, asked, allowed) decides whether a governed write asks
+  first, so `approval.tools.<tool>` is retired for the tools it governs, such as
+  `channel_write` and `execute`, and for the tools a server in the same file
+  declares under `writes:`. The step deletes those policies with the comments
+  right above them; every other tool keeps its policy. A `skip` policy no longer runs
+  such a tool unprompted when the switch is at `asked`. An `always` policy no
+  longer prompts at `allowed`, so a login that must keep prompting needs
+  `control_system.writes` at `asked`. `approval.enabled: false` no longer
+  silences these tools.
