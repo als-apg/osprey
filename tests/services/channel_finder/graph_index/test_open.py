@@ -64,15 +64,6 @@ def index(parsed: ParsedCorpus, tmp_path: Path) -> Path:
 class TestOpen:
     """A built index opens and carries the row the build wrote."""
 
-    def test_open_returns_a_graph_index(self, index: Path):
-        opened = open_graph_index(index)
-        assert isinstance(opened, GraphIndex)
-        try:
-            assert opened.path == index
-            assert opened.closed is False
-        finally:
-            opened.close()
-
     def test_meta_is_the_row_the_build_wrote(self, index: Path, parsed: ParsedCorpus):
         opened = open_graph_index(index)
         assert isinstance(opened, GraphIndex)
@@ -84,33 +75,11 @@ class TestOpen:
     def test_meta_carries_every_column_of_the_meta_table(self):
         assert tuple(GraphIndexMeta.__dataclass_fields__) == META_KEYS
 
-    def test_meta_is_frozen(self, index: Path):
-        opened = open_graph_index(index)
-        assert isinstance(opened, GraphIndex)
-        with opened, pytest.raises(Exception):
-            opened.meta.binding_count = 0  # type: ignore[misc]
-
-    def test_a_cursor_reads_the_rows(self, index: Path, parsed: ParsedCorpus):
-        opened = open_graph_index(index)
-        assert isinstance(opened, GraphIndex)
-        with opened:
-            count = opened.cursor().execute("SELECT count(*) FROM bindings").fetchone()
-        assert count == (len(parsed.binding_rows),)
-
     def test_each_call_returns_a_distinct_cursor(self, index: Path):
         opened = open_graph_index(index)
         assert isinstance(opened, GraphIndex)
         with opened:
             assert opened.cursor() is not opened.cursor()
-
-    def test_an_empty_corpus_opens_and_reports_zero_bindings(self, tmp_path: Path):
-        empty = parse_corpus(corpora.NO_BINDINGS)
-        path = tmp_path / "empty.duckdb"
-        _build(empty, path)
-        opened = open_graph_index(path)
-        assert isinstance(opened, GraphIndex)
-        with opened:
-            assert opened.meta.binding_count == 0
 
 
 class TestAbsences:

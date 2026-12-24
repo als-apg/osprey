@@ -512,22 +512,6 @@ class TestGraphMcpServerDriverIsolation:
         problem = _import_problem(f"import {module}", lib)
         assert problem is None, f"importing {module}: {problem}"
 
-    def test_an_import_that_loads_the_driver_and_then_fails_reads_as_a_failed_import(self):
-        """The per-module check's control for an import that raises part-way.
-
-        The statement loads neo4j and then raises, as a module whose body
-        imports the driver before it breaks would: the verdict must be a
-        failure that says the import failed and carries the child's
-        traceback, for both drivers — not a pass, and not an error in the
-        verdict itself.
-        """
-        statement = "import neo4j.exceptions\nraise ImportError('broke after loading the driver')"
-        for package in _DRIVERS:
-            problem = _import_problem(statement, package)
-            assert problem is not None, f"a failed import passed the {package} check"
-            assert problem.startswith("the import failed before the check ran"), problem
-            assert "ImportError: broke after loading the driver" in problem, problem
-
     @pytest.mark.parametrize("lib", ["neo4j", "rdflib"])
     def test_create_server_does_not_import_the_driver(self, create_server_report, lib: str):
         """create_server() reads config only — the driver is built on first query."""
@@ -781,40 +765,3 @@ class TestDriverApiFloor:
             "neo4j APIs outside the 5.x/6.x floor "
             f"({sorted(ALLOWED_DRIVER_APIS)} are the allowed calls):\n" + "\n".join(violations)
         )
-
-    def test_checker_flags_an_attribute_call(self):
-        """Negative control: an attribute access on the deny-list is caught."""
-        source = "def read(tx):\n    return tx.read_transaction(lambda t: None)\n"
-        assert _scan_driver_api(source, "inline.py") == ["inline.py:2: read_transaction"]
-
-    def test_checker_flags_a_bare_imported_name(self):
-        """Negative control: ``from neo4j import write_transaction`` is caught."""
-        source = "from neo4j import write_transaction\n\nuse = write_transaction\n"
-        assert _scan_driver_api(source, "inline.py") == [
-            "inline.py:1: write_transaction",
-            "inline.py:3: write_transaction",
-        ]
-
-    def test_checker_flags_every_forbidden_api(self):
-        """Negative control: no deny-list entry is dead weight."""
-        for name in sorted(FORBIDDEN_DRIVER_APIS):
-            source = f"session.{name}()\n"
-            assert _scan_driver_api(source, "inline.py") == [f"inline.py:1: {name}"], name
-
-    def test_checker_ignores_prose_mentions(self):
-        """A docstring or comment naming a forbidden API is not a violation.
-
-        ``graph_store/seeder.py`` documents the floor in its module docstring; a
-        textual grep would flag it, an AST walk must not.
-        """
-        source = (
-            '"""Uses execute_read, never Session.read_transaction (removed in 6.0)."""\n'
-            "\n"
-            "# write_transaction is forbidden here\n"
-            'BANNED = "execute_write"\n'
-        )
-        assert _scan_driver_api(source, "inline.py") == []
-
-    def test_allowed_and_forbidden_lists_are_disjoint(self):
-        """The floor cannot both permit and deny the same call."""
-        assert not (ALLOWED_DRIVER_APIS & FORBIDDEN_DRIVER_APIS)

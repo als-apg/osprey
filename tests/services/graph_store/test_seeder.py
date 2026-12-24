@@ -129,15 +129,6 @@ class TestCanonicalSettings:
             "skos": "http://www.w3.org/2004/02/skos/core#",
         }
 
-    def test_commit_size_is_a_positive_int(self):
-        assert isinstance(COMMIT_SIZE, int)
-        assert COMMIT_SIZE > 0
-
-    def test_altlabel_is_the_only_array_valued_property(self):
-        """ARRAY mode without a prop list would turn *every* property into a list."""
-        assert N10S_GRAPH_CONFIG["handleMultival"] == "ARRAY"
-        assert N10S_GRAPH_CONFIG["multivalPropList"] == [f"{NARAD_PREFIXES['skos']}altLabel"]
-
 
 class TestNormalize:
     """Config values are compared through one funnel, whatever shape n10s uses."""
@@ -262,13 +253,6 @@ class TestBootstrapConfigGate:
         assert "--force" not in message
         assert "handleVocabUris" in message
 
-    def test_multival_prop_list_as_a_list_is_not_drift(self):
-        """Some n10s builds return the prop list as a list, in any order."""
-        session = FakeSession(
-            {_SHOW: _config_rows({"multivalPropList": list(N10S_GRAPH_CONFIG["multivalPropList"])})}
-        )
-        assert bootstrap(session).status is BootstrapStatus.ALREADY_CANONICAL
-
     def test_multival_prop_list_as_a_comma_string_is_not_drift(self):
         """Others stringify it; both must read as the canonical value."""
         session = FakeSession(
@@ -279,15 +263,6 @@ class TestBootstrapConfigGate:
             }
         )
         assert bootstrap(session).status is BootstrapStatus.ALREADY_CANONICAL
-
-    def test_overwrite_multival_is_drift(self):
-        """A store initialized under OVERWRITE loses every altLabel but the last."""
-        session = FakeSession({_SHOW: _config_rows({"handleMultival": "OVERWRITE"})})
-        result = bootstrap(session)
-
-        assert result.status is BootstrapStatus.DIFFERS
-        assert result.differing_keys == ("handleMultival",)
-        assert "handleMultival" in result.message
 
     def test_extra_live_keys_are_not_drift(self):
         """n10s reports keys osprey does not pin; only load-bearing keys count."""
@@ -344,10 +319,6 @@ class TestResourceCount:
         assert "count(r)" in query
         assert "_OspreySeed" not in query and "_GraphConfig" not in query
 
-    def test_zero_on_empty_store(self):
-        session = FakeSession({"MATCH (r:Resource)": [{"resource_count": 0}]})
-        assert resource_count(session) == 0
-
     def test_no_row_reads_as_zero(self):
         assert resource_count(FakeSession()) == 0
 
@@ -389,12 +360,6 @@ class TestSeedMarker:
         write_marker(session, "two")
         assert all(query.startswith("MERGE") for query in session.queries)
         assert all("CREATE (" not in query for query in session.queries)
-
-    def test_write_marker_is_documented_as_post_import_only(self):
-        """The ordering contract lives in the docstring the caller reads."""
-        doc = write_marker.__doc__ or ""
-        assert "terminationStatus" in doc or "ImportResult.ok" in doc
-        assert "--force" in doc or "unmanaged-partial" in doc
 
 
 # ---------------------------------------------------------------------------

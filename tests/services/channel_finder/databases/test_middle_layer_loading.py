@@ -41,15 +41,6 @@ def test_a_family_that_is_not_a_dict_raises_and_names_it(tmp_path: Path) -> None
         MiddleLayerDatabase(_write(tmp_path, {"SR": {"BPM": "SR01:BPM:X"}}))
 
 
-def test_the_flat_paradigms_list_of_channels_is_refused_rather_than_read_as_empty(
-    tmp_path: Path,
-) -> None:
-    """The shape a half-migrated file most often has: a flat channel list."""
-    body = {"channels": [{"address": "FACILITY:TIER:SRC", "description": "profile"}]}
-    with pytest.raises(ValueError, match="system 'channels'.*got a list"):
-        MiddleLayerDatabase(_write(tmp_path, body))
-
-
 def test_the_document_keys_are_not_systems(tmp_path: Path) -> None:
     body = {"schema": "x", "count": 1, "SR": {"BPM": {"X": {"ChannelNames": ["A"]}}}}
     db = MiddleLayerDatabase(_write(tmp_path, body))

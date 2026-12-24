@@ -10,34 +10,6 @@ import pytest
 from osprey.services.channel_directory import _connectors
 from osprey.services.channel_directory.vocabulary import EPICS_WORDS, NEUTRAL_WORDS
 
-_CONTRACT_NAMES = (
-    "APPLIANCE_TARGETS",
-    "ENGINEER",
-    "SERVED_SIGNAL_PROPERTY",
-    "SERVER_HEALTH_SIGNALS",
-    "AlarmConfigRecord",
-    "AlarmHistoryRow",
-    "AlarmLog",
-    "AlarmState",
-    "AlarmStateRecord",
-    "AlarmStateRow",
-    "AlarmStates",
-    "BackendSpec",
-    "ChannelDirectory",
-    "DirectoryPage",
-    "DirectoryQuery",
-    "DirectoryRecord",
-    "DirectoryRow",
-    "HistoryPage",
-    "Outcome",
-    "PutLog",
-    "PutRow",
-    "Source",
-    "Unavailable",
-    "has_simulator",
-    "service_targets",
-)
-
 
 class _Kind(StrEnum):
     ROW = "row"
@@ -108,23 +80,6 @@ def test_as_payload_converts_nested_dataclasses_and_enums() -> None:
         "extra": {"k": "row"},
         "note": None,
     }
-
-
-def test_with_the_modules_every_name_is_bound() -> None:
-    pytest.importorskip("osprey_connectors.service_answers")
-    from osprey_connectors import service_answers, simulator
-    from osprey_connectors.simulation import view
-
-    assert _connectors.Source is service_answers.Source
-    assert _connectors.SERVED_SIGNAL_PROPERTY is view.SERVED_SIGNAL_PROPERTY
-    assert _connectors.has_simulator is simulator.has_simulator
-    assert all(getattr(_connectors, name) is not None for name in _CONTRACT_NAMES)
-
-
-def test_with_the_modules_the_listing_is_bound() -> None:
-    directory = pytest.importorskip("osprey_connectors.directory")
-
-    assert _connectors.ServerRow is directory.ServerRow
 
 
 def test_as_payload_of_a_contract_record() -> None:

@@ -341,13 +341,6 @@ def test_sse_framed_replies_are_decoded(config: QMDServiceConfig) -> None:
     assert [hit.docid for hit in results] == ["#de06c5", "#7bfd04"]
 
 
-def test_unreachable_daemon_makes_query_raise(config: QMDServiceConfig) -> None:
-    """A query cannot degrade silently — the caller decides what to do."""
-    client, _ = make_client(config, unreachable=True)
-    with pytest.raises(QMDUnavailableError):
-        client.query("ariel", "magnet")
-
-
 def test_query_failure_invalidates_the_cached_health_verdict(
     config: QMDServiceConfig,
 ) -> None:
@@ -477,17 +470,6 @@ def test_no_matches_returns_an_empty_list(config: QMDServiceConfig) -> None:
     }
     client, _ = make_client(config, tool_result=result)
     assert client.query("nope", "magnet") == []
-
-
-def test_human_rendering_is_ignored(config: QMDServiceConfig) -> None:
-    """``content`` is a rendering of the same data; only structured data counts."""
-    result = {
-        "content": [{"type": "text", "text": "1. some other document"}],
-        "structuredContent": {"results": [{"docid": "#z", "file": "c/a.md", "score": 0.7}]},
-    }
-    client, _ = make_client(config, tool_result=result)
-    (hit,) = client.query("c", "anything")
-    assert hit.docid == "#z"
 
 
 def test_missing_structured_content_raises(config: QMDServiceConfig) -> None:

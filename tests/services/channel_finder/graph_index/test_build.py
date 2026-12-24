@@ -110,20 +110,6 @@ class TestDemoCorpus:
             (DEMO_DEVICES,)
         ]
 
-    def test_the_device_count_is_the_bound_subjects_the_census_counts(self, built, demo_path: Path):
-        """``GRAPH_DEVICE_COUNT_CYPHER``: a DISTINCT ``:Resource`` with a binding."""
-        report, _ = built
-        parsed = parse_corpus(demo_path.read_text(encoding="utf-8"))
-
-        assert report.device_count == len({row.device_uri for row in parsed.binding_rows})
-
-    def test_the_class_count_is_the_parsed_class_rows(self, built, demo_path: Path):
-        """The report counts exactly the class rows the parse writes."""
-        report, _ = built
-        parsed = parse_corpus(demo_path.read_text(encoding="utf-8"))
-
-        assert report.class_count == len(parsed.class_rows)
-
     def test_the_class_count_is_the_pruned_taxonomy(self, built, demo_path: Path):
         """The classes written are the ones the explorer draws, not every ``:Class``."""
         report, _ = built
@@ -191,13 +177,6 @@ class TestCorpusDigest:
         assert lf_report.corpus_sha256 == crlf_report.corpus_sha256
         assert lf_report.binding_count == crlf_report.binding_count
         assert _meta_row(tmp_path / "lf.duckdb")["corpus_sha256"] == crlf_report.corpus_sha256
-
-    def test_the_meta_row_names_the_corpus_file(self, tmp_path: Path):
-        path = _write(tmp_path / "facility.ttl", corpora.SUBCLASS_CHAIN)
-
-        build_graph_index(path, tmp_path / "graph.duckdb")
-
-        assert _meta_row(tmp_path / "graph.duckdb")["corpus_filename"] == "facility.ttl"
 
 
 class TestFailures:

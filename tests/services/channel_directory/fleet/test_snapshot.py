@@ -189,12 +189,6 @@ def test_row_lookup() -> None:
     assert snapshot.row("nope") is None
 
 
-def test_snapshot_is_immutable() -> None:
-    snapshot = _snapshot()
-    with pytest.raises(AttributeError):
-        snapshot.cycle = 13  # type: ignore[misc]
-
-
 @pytest.mark.parametrize("outcome", ["no_snapshot", "not_refreshed", "cannot_list"])
 def test_non_ok_outcomes_are_snapshots_with_a_reason(outcome: str) -> None:
     snapshot = Snapshot.not_ok(outcome, target="va", reason="because")

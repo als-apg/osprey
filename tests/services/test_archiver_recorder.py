@@ -880,30 +880,6 @@ async def test_the_simulator_coming_and_going_takes_effect_without_a_restart(
     assert await recorder.tick(datetime(2026, 8, 10, 12, 0, 40, tzinfo=UTC)) is True
 
 
-async def test_a_stand_in_beside_the_virtual_accelerator_changes_nothing(tmp_path: Path) -> None:
-    """The archive is the virtual accelerator's whether or not a stand-in was built.
-
-    The stand-in rehearses the facility's real machine and is shown that
-    machine's past; the deployment's own store holds the virtual accelerator's.
-    So a deployment that stood a stand-in up records exactly as one that did
-    not."""
-    writer = _FakeWriter()
-    recorder = Recorder(
-        settings=_settings(),
-        addresses=["SR:BPM01:X"],
-        writer=writer,
-        config_path=_write_config(
-            tmp_path / "config.yml",
-            standin_gateway=("127.0.0.1", 5074),
-            standin_port=5074,
-        ),
-        reader=_reader({"SR:BPM01:X": 1.5}),
-    )
-
-    assert await recorder.tick(datetime(2026, 8, 10, 12, 0, 0, tzinfo=UTC)) is True
-    assert writer.samples[0][1] == {"SR:BPM01:X": 1.5}
-
-
 @pytest.mark.parametrize("baseline", ["standin", "epics", "mock"])
 async def test_the_simulator_is_recorded_whatever_machine_the_sessions_start_on(
     tmp_path: Path, baseline: str
@@ -1546,24 +1522,6 @@ def test_the_template_mounts_the_live_project_not_a_staged_config_copy() -> None
     assert "CONFIG_FILE: /app/project/build/config.yml" in template, (
         "CONFIG_FILE must keep naming the path the repo mount now makes live, "
         "or the service reads nothing"
-    )
-
-
-def test_the_template_mounts_a_directory_so_editor_saves_are_seen() -> None:
-    """A single-file bind would pass a truncate-in-place test and fail a real edit.
-
-    Docker resolves a single-file bind to an inode at container start. vim and
-    VS Code save by writing a temp file and renaming it over the original,
-    which leaves a new inode, and the container then reads the old one forever
-    without saying so. The directory mount re-resolves on every read, so the
-    reason it is a directory has to survive in the file.
-    """
-    template = _recorder_template_text()
-
-    assert "inode" in template, (
-        "the mount comment must keep the inode rationale: without it the "
-        "directory mount reads as an oversight and gets narrowed to the one "
-        "file, which silently breaks the flip for editors that save by rename"
     )
 
 

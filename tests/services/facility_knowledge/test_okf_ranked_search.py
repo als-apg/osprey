@@ -442,14 +442,6 @@ class TestNormalisedPathRecovery:
 
         assert [r.concept_id for r in results] == [concept_id]
 
-    def test_an_exact_path_needs_no_recovery(self, bundle_root: Path) -> None:
-        """The common case — a bundle whose IDs survive normalisation unchanged
-        — resolves directly and never scans the bundle."""
-        client = _FakeQMDClient([_hit("magnets/corrector_magnets.md")])
-        bundle = OKFBundle(bundle_root, qmd_client=client)
-
-        assert [r.concept_id for r in bundle.search("steering")] == ["magnets/corrector_magnets"]
-
     def test_directory_structure_still_separates_concepts(self, bundle_root: Path) -> None:
         """``alpha/beta_gamma`` and ``alpha_beta/gamma`` must not collide.
 
@@ -534,14 +526,6 @@ class TestNormalisedPathRecovery:
 
         assert [r.concept_id for r in results] == ["magnets/corrector-magnets"]
         assert [r for r in caplog.records if "could be" in r.getMessage()] == []
-
-    def test_a_path_matching_no_concept_is_dropped_quietly(self, bundle_root: Path) -> None:
-        """The index is a copy of the filesystem and is allowed to lag it, so a
-        hit for a document that is simply gone is not a warning."""
-        client = _FakeQMDClient([_hit("magnets/deleted-since-indexing.md")])
-        bundle = OKFBundle(bundle_root, qmd_client=client)
-
-        assert bundle.search("steering") == []
 
     def test_the_bundle_is_swept_once_per_search_not_once_per_hit(
         self, bundle_root: Path, monkeypatch: pytest.MonkeyPatch

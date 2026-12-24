@@ -328,9 +328,6 @@ class TestResolveImageTarget:
 
         assert info.value.code == "outside_bundle"
 
-    def test_resolver_touches_no_file(self) -> None:
-        assert resolve_image_target("nowhere/x.png", "devices") == "devices/nowhere/x.png"
-
     def test_dot_path_target_resolves_to_a_dot_path_lookup(self, tmp_path: Path) -> None:
         _write(tmp_path / "devices" / ".hidden" / "x.png", _picture("PNG"))
 

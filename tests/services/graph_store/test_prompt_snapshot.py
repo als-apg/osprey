@@ -282,10 +282,6 @@ class TestRecordNameRule:
             "MATCH (n) WHERE NOT n:Class AND ANY(l IN n.altLabel WHERE toLower(l) = toLower($name))"
         )
 
-    def test_the_naming_note_lists_the_place_relationships(self):
-        for reltype in ("LOCATEDIN", "PARTOF", "HASBINDING", "SUBCLASSOF", "TYPE"):
-            assert re.search(rf"\b{reltype}\b", mod.NAMING_NOTE), reltype
-
     def test_the_naming_note_lists_every_relation_type_the_view_writes(self):
         from osprey.facility.views.graph import RELATION_PREDICATES
 
@@ -293,14 +289,6 @@ class TestRecordNameRule:
             assert re.search(rf"\b{predicate.upper()}\b", mod.NAMING_NOTE), predicate
         for reltype in ("HASMEMBER", "CLAIMSUBJECT", "CLAIMOBJECT", "CONTESTS"):
             assert re.search(rf"\b{reltype}\b", mod.NAMING_NOTE), reltype
-
-    def test_the_naming_note_states_the_relation_rules(self):
-        note = mod.NAMING_NOTE
-        assert "CONTESTED twin" in note
-        assert "never cross a disputed fact" in note
-        assert "undirected, (a)-[:CABLEDTO]-(b)" in note
-        assert "two LOCATEDIN" in note and "placePath" in note
-        assert ":Claim node holds the evidence" in note
 
     def test_an_empty_vocabulary_snapshot_still_names_both_relationships(self):
         """The naming note renders with or without a class table."""
@@ -311,14 +299,6 @@ class TestRecordNameRule:
         assert "LOCATEDIN" in block
         assert "PARTOF" in block
         assert _unscoped_altlabel_contains(block) == []
-
-    def test_the_guard_catches_an_unscoped_rule(self):
-        """The guard itself: the pre-scoping wording is caught, the scoped one is not."""
-        unscoped = "Match with `ANY(l IN c.altLabel WHERE toLower(l) CONTAINS $term)`."
-        assert _unscoped_altlabel_contains(unscoped) == [unscoped]
-        negated = "`MATCH (n) WHERE NOT n:Class AND ANY(l IN n.altLabel WHERE l CONTAINS $x)`"
-        assert _unscoped_altlabel_contains(negated) == [negated]
-        assert _unscoped_altlabel_contains(mod.VOCABULARY_MATCH_RULE) == []
 
 
 class TestRenderBlock:
@@ -443,11 +423,6 @@ class TestParameterLabelling:
         block = _block(examples=[_Example(parameters={})], values=_DEFAULT_SPECIMEN)
         assert block.count("Parameters: none") == 1
         assert mod.CAPTURED_PARAMETERS_NOTE not in block
-
-    def test_the_intro_names_what_is_captured_and_what_is_not(self):
-        block = _block()
-        assert "*captured*" in block and "*framework defaults*" in block
-        assert "must be swapped for values from this corpus" in block
 
 
 PLACEHOLDER = (

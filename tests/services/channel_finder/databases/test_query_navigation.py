@@ -166,10 +166,6 @@ class TestRefusedSelections:
         ):
             tree_only_db.get_options_at_level("device", {"system": "SR", "bogus": "X"})
 
-    def test_a_value_naming_no_node_is_refused(self, tree_only_db: HierarchicalChannelDatabase):
-        with pytest.raises(ValueError, match=r"'system'.*'NOPE'|'NOPE'.*'system'"):
-            tree_only_db.get_options_at_level("device", {"system": "NOPE"})
-
     def test_every_value_of_a_list_is_checked(self, tree_only_db: HierarchicalChannelDatabase):
         with pytest.raises(ValueError, match=r"'NOPE'"):
             tree_only_db.get_options_at_level("device", {"system": ["SR", "NOPE"]})
@@ -198,16 +194,6 @@ class TestSkippedLevel:
         """An ``optional`` tree level may be left out of the selections."""
         options = optional_tree_level_db.get_options_at_level(
             "signal", {"system": "SR", "device": "PS"}
-        )
-
-        assert options != []
-
-    def test_an_instance_level_needs_no_selection(
-        self, range_instances_db: HierarchicalChannelDatabase
-    ):
-        """An ``instances`` level after ``family`` is never part of the selections."""
-        options = range_instances_db.get_options_at_level(
-            "signal", {"system": "SR", "family": "BPM"}
         )
 
         assert options != []

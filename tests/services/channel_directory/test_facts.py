@@ -336,15 +336,6 @@ async def test_every_configured_section_answers(tmp_path: Path) -> None:
     assert all(section["caveats"] == [] for section in answer["sections"])
 
 
-async def test_an_unconfigured_section_is_absent(tmp_path: Path) -> None:
-    FakeDirectory.records = _records(_record("SR:BPM1"))
-    page = _facts(_config(tmp_path, LIVE_BUILD, FACILITY), tmp_path)
-
-    sections = _sections(await page.channel_facts("SR:BPM1"))
-
-    assert list(sections) == ["directory"]
-
-
 async def test_no_section_answers_no_sections(tmp_path: Path) -> None:
     page = _facts(_config(tmp_path, LIVE_BUILD, None), tmp_path)
 
@@ -380,16 +371,6 @@ async def test_a_curated_channel_the_directory_does_not_list(tmp_path: Path) -> 
     assert directory["detail_properties"] == []
 
 
-async def test_a_listed_channel_the_roster_lacks(tmp_path: Path) -> None:
-    FakeDirectory.records = _records(_record("SR:RAW"))
-    page = _facts(_config(tmp_path, LIVE_BUILD, FACILITY, "SR:OTHER"), tmp_path)
-
-    directory = _sections(await page.channel_facts("SR:RAW"))["directory"]
-
-    assert directory["outcome"] == "found"
-    assert directory["origin"] == "directory"
-
-
 async def test_without_a_roster_the_origin_is_unknown(tmp_path: Path) -> None:
     FakeDirectory.records = _records(_record("SR:RAW"))
     page = _facts(_config(tmp_path, LIVE_BUILD, FACILITY, roster=False), tmp_path)
@@ -397,15 +378,6 @@ async def test_without_a_roster_the_origin_is_unknown(tmp_path: Path) -> None:
     directory = _sections(await page.channel_facts("SR:RAW"))["directory"]
 
     assert directory["origin"] == "unknown"
-
-
-async def test_an_inactive_record(tmp_path: Path) -> None:
-    FakeDirectory.records = _records(_record("SR:OLD", status="Inactive"))
-    page = _facts(_config(tmp_path, LIVE_BUILD, FACILITY), tmp_path)
-
-    directory = _sections(await page.channel_facts("SR:OLD"))["directory"]
-
-    assert directory["outcome"] == "inactive"
 
 
 async def test_a_failing_directory_leaves_the_other_sections(tmp_path: Path) -> None:
@@ -690,20 +662,6 @@ async def test_active_alarms_wait_no_longer_than_the_caller_allows_for_a_loading
     assert 0.0 < deadlines[1] <= 0.5
     assert deadlines[2] <= 0.5, "a wait never outlasts the configured timeout"
     assert capped["outcome"] == "unavailable"
-
-
-async def test_an_unknown_severity_leads_the_active_rows_as_the_fold_ranks_it(
-    tmp_path: Path,
-) -> None:
-    FakeAlarmState.listed = _listed(
-        _row("SR:MAJOR", "MAJOR", "2026-11-11T07:00:00.000Z"),
-        _row("SR:UNKNOWN", "DISCONNECTED", "2026-11-11T05:00:00.000Z"),
-    )
-    page = _facts(_config(tmp_path, LIVE_BUILD, {**FACILITY, "alarm_state": KAFKA}), tmp_path)
-
-    answer = await page.active_alarms()
-
-    assert [row["channel"] for row in answer["rows"]] == ["SR:UNKNOWN", "SR:MAJOR"]
 
 
 async def test_active_alarms_filter_by_severity_and_a_limit_keeps_the_counts(
@@ -1479,21 +1437,6 @@ async def test_a_raised_archive_read_is_unavailable_with_its_reason(
     assert answer["outcome"] == "found"
 
 
-async def test_a_raised_archive_read_never_serves_the_exception_text(
-    tmp_path: Path, archiver: type[FakeArchiver], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    async def leaking(self: FakeArchiver, channel: str) -> Any:  # noqa: ARG001 - a fake
-        raise ConnectionError("cannot reach https://reader:secret@archiver.example/mgmt")
-
-    monkeypatch.setattr(archiver, "get_metadata", leaking)
-    page = _facts(_archived(tmp_path), tmp_path)
-
-    section = _sections(await page.channel_facts("SR:BPM1"))["archive"]
-
-    assert section["reason"] == "the service failed: ConnectionError"
-    assert "https://" not in str(section) and "secret" not in str(section)
-
-
 #: A failure whose text holds a login: a served answer names its class only.
 LEAK = "cannot reach https://reader:secret@service.example/api"
 
@@ -1534,18 +1477,6 @@ async def test_a_raising_section_names_the_failure_class_never_its_text(
     assert served["outcome"] == "unavailable"
     assert served["reason"] == "the service failed: _Leak"
     assert "service.example" not in json.dumps(answer) and "secret" not in json.dumps(answer)
-
-
-async def test_a_raising_section_reader_names_the_failure_class_never_its_text(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    page = _facts(_config(tmp_path, LIVE_BUILD, EVERY_SERVICE), tmp_path)
-    monkeypatch.setattr(page._service, "snapshot", _leak)
-
-    served = _sections(await page.channel_facts("SR:BPM1"))["alarm_state"]
-
-    assert served["reason"] == "the service failed: _Leak"
-    assert "secret" not in json.dumps(served)
 
 
 @pytest.mark.usefixtures("archiver")

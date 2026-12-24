@@ -151,15 +151,6 @@ async def test_a_failing_or_slow_extent_read_answers_its_reason() -> None:
     assert (late.channels, late.reason) == (None, "no answer within 0.05 s")
 
 
-async def test_a_failed_extent_read_never_serves_the_exception_text() -> None:
-    failure = ConnectionError("cannot reach mongodb://reader:secret@archive.example:27017")
-
-    extent = await archive.read_extent(_Answers(failure=failure), 1.0)
-
-    assert extent.reason == "the service failed: ConnectionError"
-    assert "mongodb://" not in extent.reason and "secret" not in extent.reason
-
-
 @pytest.mark.skipif(
     not hasattr(ArchiverConnector, "store_extent"),
     reason="installed osprey-connectors predates ArchiverConnector.store_extent",

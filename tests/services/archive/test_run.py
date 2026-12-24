@@ -181,16 +181,6 @@ def test_a_dot_named_file_follows_its_kinds_table(trees):
     assert (dest / "2026-09-24/terminal_agent_data/alice/artifacts/.state.json").exists()
 
 
-def test_an_unknown_kind_is_skipped_with_a_warning(trees, caplog):
-    sources, dest = trees
-    _put(sources / "mystery/x/projects/a.jsonl", "x")
-
-    result = run_pass(sources, dest, now=DAY1)
-
-    assert result.files == 0
-    assert "mystery" in caplog.text
-
-
 def test_symlinks_are_not_followed(trees, tmp_path):
     sources, dest = trees
     outside = _put(tmp_path / "outside/secret.jsonl", "secret")

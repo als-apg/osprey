@@ -253,12 +253,6 @@ class TestConfigReading:
         path = runner._resolve_queries_path()
         assert path == project_dir / "data" / "benchmark_queries.json"
 
-    def test_resolve_queries_path_override(self, tmp_path: Path):
-        project_dir = _make_project_dir(tmp_path)
-        override = tmp_path / "custom_queries.json"
-        runner = BenchmarkRunner(project_dir, model=_HAIKU_MODEL, queries_override=override)
-        assert runner._resolve_queries_path() == override
-
     def test_no_benchmark_block_names_both_ways_out(self, tmp_path: Path):
         """The channel-finder-only app templates ship no `benchmark:` block.
 

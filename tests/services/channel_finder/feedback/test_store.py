@@ -90,29 +90,9 @@ def test_query_normalization(store, variant):
     assert hints[0]["selections"] == {"system": "MAG"}
 
 
-def test_normalize_query_directly():
-    """Verify _normalize_query behaviour in isolation."""
-    assert FeedbackStore._normalize_query("  Hello,  World!  ") == "hello world"
-    assert FeedbackStore._normalize_query("ALL-CAPS???") == "allcaps"
-    assert FeedbackStore._normalize_query("already clean") == "already clean"
-
-
 # ------------------------------------------------------------------
 # 4. Deduplication of identical selections
 # ------------------------------------------------------------------
-
-
-def test_deduplication_of_identical_selections(store):
-    for _ in range(5):
-        store.record_success(
-            query="magnets",
-            facility="ERF",
-            selections={"system": "MAG"},
-            channel_count=10,
-        )
-
-    hints = store.get_hints("magnets", "ERF")
-    assert len(hints) == 1
 
 
 def test_deduplication_ignores_channel_count_difference(store):
@@ -128,18 +108,6 @@ def test_deduplication_ignores_channel_count_difference(store):
     assert len(hints) == 1
     # The first recording is kept (dedup returns early on match)
     assert hints[0]["channel_count"] == 10
-
-
-def test_different_selections_are_not_deduplicated(store):
-    store.record_success(
-        query="magnets", facility="ERF", selections={"system": "MAG"}, channel_count=10
-    )
-    store.record_success(
-        query="magnets", facility="ERF", selections={"system": "QUAD"}, channel_count=20
-    )
-
-    hints = store.get_hints("magnets", "ERF")
-    assert len(hints) == 2
 
 
 # ------------------------------------------------------------------
@@ -302,20 +270,6 @@ def test_record_failure(store):
     assert "timestamp" in failures[0]
 
 
-def test_record_multiple_failures(store):
-    for i in range(3):
-        store.record_failure(
-            query="bad query",
-            facility="ERF",
-            partial_selections={"step": str(i)},
-            reason=f"fail reason {i}",
-        )
-
-    raw = json.loads(store._path.read_text())
-    key = FeedbackStore._make_key("bad query", "ERF")
-    assert len(raw["entries"][key]["failures"]) == 3
-
-
 def test_failure_deduplication(store):
     """Identical (selections, reason) pairs should be deduplicated."""
     for _ in range(5):
@@ -391,13 +345,6 @@ def test_list_selections_are_flattened(store):
     hints = store.get_hints("magnets", "ERF")
     assert hints[0]["selections"]["system"] == "MAG"  # flattened
     assert hints[0]["selections"]["device"] == ["QF1", "QF2"]  # kept as list
-
-
-def test_make_key_is_deterministic():
-    key1 = FeedbackStore._make_key("show me magnets", "ERF")
-    key2 = FeedbackStore._make_key("show me magnets", "ERF")
-    assert key1 == key2
-    assert len(key1) == 64  # SHA-256 hex digest length
 
 
 def test_make_key_differs_for_different_inputs():

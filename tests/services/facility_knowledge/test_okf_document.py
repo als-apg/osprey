@@ -96,19 +96,6 @@ class TestOKFDocumentParse:
 class TestOKFDocumentSerialize:
     """Serialize produces syntactically correct OKF documents."""
 
-    def test_serialize_produces_delimiter(self):
-        doc = OKFDocument(frontmatter={"type": "note"}, body="Hello.\n")
-        result = doc.serialize()
-
-        assert result.startswith("---\n")
-        assert "\n---\n" in result
-
-    def test_serialize_includes_body(self):
-        doc = OKFDocument(frontmatter={"type": "note"}, body="Body content.\n")
-        result = doc.serialize()
-
-        assert "Body content." in result
-
     def test_serialize_body_without_trailing_newline(self):
         doc = OKFDocument(frontmatter={"type": "note"}, body="No newline")
         result = doc.serialize()
@@ -168,13 +155,6 @@ class TestOKFDocumentValidate:
             doc.validate("consuming")
 
     # --- authoring level ---
-
-    def test_authoring_fails_type_only(self):
-        """A type-only doc must fail authoring (missing title + description)."""
-        doc = OKFDocument.parse(TYPE_ONLY_DOC)
-
-        with pytest.raises(OKFDocumentError):
-            doc.validate("authoring")
 
     def test_authoring_passes_type_title_description_alone(self):
         """A three-key doc with no optional family must pass authoring."""

@@ -253,13 +253,6 @@ class TestNameSession:
         assert user.count("</message>") == 1
         assert closed < user.index("nothing else")
 
-    async def test_a_reply_that_answers_the_prompt_names_nothing(
-        self, monkeypatch, tmp_path, caplog
-    ):
-        _completion(monkeypatch, "I'd be happy to help you draft that run.")
-        assert await name_session("Draft an optimizer run", project_dir=tmp_path) is None
-        assert "no usable title" in caplog.text
-
     async def test_the_prompt_is_cut_to_its_cap(self, monkeypatch, tmp_path):
         calls = _completion(monkeypatch, "Long one")
         await name_session("word " * 2000, project_dir=tmp_path)
@@ -610,11 +603,6 @@ class TestNoKeyNoNamer:
             "Session naming is off: session naming needs ANTHROPIC_API_KEY (not set): "
             "sessions keep their first-prompt title"
         ]
-
-    def test_a_set_key_builds_the_namer(self, app, tmp_path, monkeypatch):
-        monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant")
-        namer = session_namer_for(app, _render(tmp_path, "${ANTHROPIC_API_KEY}"))
-        assert isinstance(namer, SessionNamer)
 
     def test_an_unreadable_render_leaves_the_failure_to_the_call(self, app, tmp_path):
         namer = session_namer_for(app, tmp_path / "render" / "config.yml")

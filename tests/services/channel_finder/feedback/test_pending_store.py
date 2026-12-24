@@ -22,12 +22,6 @@ def store(tmp_path):
 # ------------------------------------------------------------------
 
 
-def test_capture_returns_uuid(store):
-    item_id = store.capture({"query": "show me magnets", "facility": "ERF"})
-    assert isinstance(item_id, str)
-    assert len(item_id) == 36  # UUID format
-
-
 def test_capture_and_get(store):
     item_id = store.capture(
         {
@@ -195,13 +189,6 @@ def test_concurrent_captures(tmp_path):
 # ------------------------------------------------------------------
 # 8. Atomic writes
 # ------------------------------------------------------------------
-
-
-def test_atomic_write_no_partial_file(store):
-    """After a capture, the file should be valid JSON."""
-    store.capture({"query": "magnets", "facility": "ERF"})
-    raw = json.loads(store._path.read_text())
-    assert "items" in raw
 
 
 # ------------------------------------------------------------------

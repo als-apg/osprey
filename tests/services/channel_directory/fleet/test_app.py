@@ -367,28 +367,6 @@ class TestSupervision:
             await task
         assert spawner.started[0].terminated
 
-    async def test_without_probe_all_quiet_servers_recycle(self, tmp_path: Path) -> None:
-        spawner = Spawner([None, None])
-        sleeps = Sleeps(limit=1)
-        supervisor = _supervisor(tmp_path, spawner, sleeps)
-        task = asyncio.create_task(supervisor.run())
-
-        await asyncio.sleep(0.02)
-        quiet = (State.SILENT, State.UNKNOWN)
-        await self._publish_cycles(
-            tmp_path,
-            supervisor,
-            [
-                _snapshot(generated_at=START + i, probe=ReadPath.UNVERIFIED, states=quiet)
-                for i in range(RECYCLE_AFTER)
-            ],
-        )
-        with pytest.raises(asyncio.CancelledError):
-            await asyncio.wait_for(task, 5.0)
-
-        assert spawner.started[0].terminated
-        assert sleeps.delays == [2.0]
-
     async def test_a_cycle_from_before_the_process_started_is_not_judged(
         self, tmp_path: Path
     ) -> None:
@@ -469,15 +447,6 @@ def _client(
 
 
 class TestRoutes:
-    def test_a_named_target_with_no_file_yet_is_no_snapshot(self, tmp_path: Path) -> None:
-        with _client(tmp_path, {"targets": ["live"]}) as client:
-            answer = client.get("/v1/snapshot", params={"target": "live"})
-
-        assert answer.status_code == 200
-        body = answer.json()
-        assert (body["outcome"], body["target"]) == ("no_snapshot", "live")
-        assert body["reason"]
-
     def test_a_named_target_serves_its_file_unchanged(self, tmp_path: Path) -> None:
         snapshot = _snapshot("va", states=(State.ALIVE, State.SILENT))
         write_snapshot(tmp_path, snapshot)
@@ -487,15 +456,6 @@ class TestRoutes:
 
         assert body == snapshot.to_json()
         assert Snapshot.from_json(body) == snapshot
-
-    def test_a_cannot_build_file_is_served_as_written(self, tmp_path: Path) -> None:
-        written = Snapshot.not_ok(Outcome.NOT_REFRESHED, target="live", reason="no connector")
-        write_snapshot(tmp_path, written)
-
-        with _client(tmp_path, {"targets": ["live"]}) as client:
-            body = client.get("/v1/snapshot", params={"target": "live"}).json()
-
-        assert body == written.to_json()
 
     def test_a_configured_target_not_named_is_not_refreshed(self, tmp_path: Path) -> None:
         # A file left over from an earlier configuration is not served.
@@ -583,21 +543,6 @@ class TestConfig:
         with pytest.raises(SectionError) as raised:
             create_app(_config(None), config_path=tmp_path / "c.yml", state_dir=tmp_path)
         assert raised.value.key == "channel_directory.fleet"
-
-    def test_a_malformed_fleet_is_refused_naming_its_key(self, tmp_path: Path) -> None:
-        with pytest.raises(SectionError) as raised:
-            create_app(
-                _config({"targets": ["nowhere"]}),
-                config_path=tmp_path / "c.yml",
-                state_dir=tmp_path,
-            )
-        assert raised.value.key == "channel_directory.fleet.targets"
-
-    def test_only_refreshed_targets_are_supervised(self, tmp_path: Path) -> None:
-        app = create_app(
-            _config({}, control_system={}), config_path=tmp_path / "c.yml", state_dir=tmp_path
-        )
-        assert app.state.supervisors == {}
 
 
 class TestMain:

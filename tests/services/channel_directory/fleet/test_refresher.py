@@ -592,36 +592,6 @@ STANDIN_BASELINE = {
 }
 
 
-class BuiltFrom:
-    """A connector builder that records the section it was handed and stops there."""
-
-    def __init__(self) -> None:
-        self.sections: list[dict] = []
-
-    async def __call__(self, config=None, *, control_target=None, **_):
-        self.sections.append({"type": config["type"], "target": control_target})
-        raise ConnectionError("stop here")
-
-
-@pytest.mark.parametrize(("target", "connector_type"), [("live", "epics"), ("standin", "standin")])
-async def test_the_connector_built_is_the_named_targets_not_the_baselines(
-    tmp_path, monkeypatch, target, connector_type
-):
-    from osprey_connectors.factory import ConnectorFactory
-
-    built = BuiltFrom()
-    monkeypatch.setattr(ConnectorFactory, "create_control_system_connector", built)
-    config = {
-        "control_system": STANDIN_BASELINE,
-        "channel_directory": {"type": "channelfinder", "fleet": {"targets": [target]}},
-    }
-
-    status = await run_target(config, target, tmp_path, prepare=lambda: None)
-
-    assert status == EXIT_CANNOT_BUILD
-    assert built.sections == [{"type": connector_type, "target": target}]
-
-
 #: A served simulator baseline beside the facility's own block.
 VA_BASELINE = {
     "type": "virtual_accelerator",

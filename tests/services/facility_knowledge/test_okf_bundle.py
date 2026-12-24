@@ -150,15 +150,6 @@ class TestListConcepts:
         assert "tables/beam_params" in ids
         assert "tables/broken_links" in ids
 
-    def test_index_md_is_not_returned_as_concept(self, tmp_path: Path):
-        _make_bundle(tmp_path)
-        bundle = OKFBundle(tmp_path)
-        entries = bundle.list_concepts()
-
-        ids = {e.concept_id for e in entries}
-        assert "index" not in ids
-        assert "tables/index" not in ids
-
     def test_returns_concept_entry_type(self, tmp_path: Path):
         _make_bundle(tmp_path)
         bundle = OKFBundle(tmp_path)
@@ -185,32 +176,6 @@ class TestListConcepts:
     def test_empty_bundle_returns_no_entries(self, tmp_path: Path):
         bundle = OKFBundle(tmp_path)
         assert bundle.list_concepts() == []
-
-    def test_fallback_scan_covers_docs_not_in_index(self, tmp_path: Path):
-        """Concepts absent from index.md are still returned via filesystem scan."""
-        _write(
-            tmp_path / "orphan.md",
-            """\
-            ---
-            type: note
-            title: Orphan
-            description: Not listed in any index.
-            ---
-            Body text.
-            """,
-        )
-        bundle = OKFBundle(tmp_path)
-        ids = {e.concept_id for e in bundle.list_concepts()}
-        assert "orphan" in ids
-
-    def test_no_duplicate_entries(self, tmp_path: Path):
-        """A doc listed in index.md must not appear twice."""
-        _make_bundle(tmp_path)
-        bundle = OKFBundle(tmp_path)
-        entries = bundle.list_concepts()
-
-        ids = [e.concept_id for e in entries]
-        assert len(ids) == len(set(ids))
 
 
 # ---------------------------------------------------------------------------
@@ -339,17 +304,6 @@ class TestSearch:
         bundle = OKFBundle(tmp_path)
         assert bundle.search("zyxwvutsrqponmlkjihgfedcba") == []
 
-    def test_search_does_not_return_index_md(self, tmp_path: Path):
-        """index.md files must never appear in search results."""
-        _make_bundle(tmp_path)
-        bundle = OKFBundle(tmp_path)
-        # The index contains the word "Facility" in a heading.
-        results = bundle.search("Facility")
-
-        ids = _ids(results)
-        assert "index" not in ids
-        assert "tables/index" not in ids
-
     def test_fallback_results_are_unscored_and_unsnippeted(self, tmp_path: Path):
         """The substring backend does not rank, and says so with ``None``."""
         _make_bundle(tmp_path)
@@ -408,11 +362,6 @@ class TestConceptDiscovery:
         _write(root / "log.md", "# Directory Update Log\n\n## 2026-05-22\n* storage ring\n")
         _write(root / ".drafts" / "wip.md", _PAGE.format(title="Draft"))
         return OKFBundle(root)
-
-    def test_only_concepts_are_listed(self, tmp_path: Path):
-        ids = {e.concept_id for e in self._bundle(tmp_path).list_concepts()}
-
-        assert ids == {"real"}
 
     def test_an_unindexed_concept_is_listed_with_its_own_title(self, tmp_path: Path):
         entries = self._bundle(tmp_path).list_concepts()

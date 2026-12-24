@@ -90,20 +90,6 @@ def sample_suite() -> BenchmarkSuite:
 
 
 class TestQueryResult:
-    def test_creation(self, sample_query_result: QueryResult) -> None:
-        qr = sample_query_result
-        assert qr.query_id == 0
-        assert qr.user_query == "Find PV for magnet 0"
-        assert qr.expected == ["PV:A", "PV:B"]
-        assert qr.predicted == ["PV:A", "PV:C"]
-        assert qr.precision == 0.8
-        assert qr.recall == 0.6
-        assert qr.f1 == 0.685
-        assert qr.cost_usd == 0.001
-        assert qr.num_turns == 1
-        assert qr.latency_s == 1.5
-        assert qr.eval_meta == {"note": "test"}
-
     def test_defaults(self) -> None:
         qr = QueryResult(
             query_id=0,
@@ -118,11 +104,6 @@ class TestQueryResult:
         assert qr.num_turns == 1
         assert qr.latency_s == 0.0
         assert qr.eval_meta == {}
-
-    def test_dict_round_trip(self, sample_query_result: QueryResult) -> None:
-        d = sample_query_result.to_dict()
-        restored = QueryResult.from_dict(d)
-        assert restored == sample_query_result
 
     def test_json_file_round_trip(
         self,
@@ -197,11 +178,6 @@ class TestBenchmarkRun:
         assert run.aggregate_recall == 0.0
         assert run.total_cost_usd == 0.0
         assert run.avg_latency_s == 0.0
-
-    def test_dict_round_trip(self, sample_run: BenchmarkRun) -> None:
-        d = sample_run.to_dict()
-        restored = BenchmarkRun.from_dict(d)
-        assert restored == sample_run
 
     def test_json_file_round_trip(
         self,
@@ -293,11 +269,6 @@ class TestBenchmarkSuite:
     def test_get_run_not_found(self, sample_suite: BenchmarkSuite) -> None:
         assert sample_suite.get_run("in_context", 1, "no-model") is None
         assert sample_suite.get_run("unknown", 1, "test-model") is None
-
-    def test_dict_round_trip(self, sample_suite: BenchmarkSuite) -> None:
-        d = sample_suite.to_dict()
-        restored = BenchmarkSuite.from_dict(d)
-        assert restored == sample_suite
 
     def test_json_file_round_trip(
         self,

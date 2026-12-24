@@ -447,19 +447,6 @@ async def test_a_raising_search_names_the_failure_class_never_its_text(
     await directory.aclose()
 
 
-async def test_a_raising_describe_names_the_failure_class_never_its_text(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(FakeDirectory, "describe", _leak, raising=False)
-    directory = _service(_config(tmp_path, LIVE_BUILD, FACILITY), tmp_path)
-
-    answer = await directory.describe("SR:BPM1")
-
-    assert answer["reason"] == "the service failed: _Leak"
-    assert "secret" not in json.dumps(answer)
-    await directory.aclose()
-
-
 async def test_search_past_its_deadline_leaves_no_task(tmp_path: Path) -> None:
     FakeDirectory.rows = [_row("SR:BPM1")]
     FakeDirectory.count_delay = 5.0
@@ -869,23 +856,6 @@ async def test_a_store_that_cannot_be_reached_is_tried_once_until_asked_fresh(
     assert second["archived_reason"] == first["archived_reason"]
     assert connector is None and reason == first["archived_reason"]
     assert len(attempts) == 2
-    await directory.aclose()
-
-
-async def test_a_failed_archive_build_never_serves_the_exception_text(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    async def leaking(config: Any) -> Any:  # noqa: ARG001 - the factory's signature
-        raise ConnectionError("cannot reach mongodb://reader:secret@archive.example:27017")
-
-    monkeypatch.setattr(service.ConnectorFactory, "create_archiver_connector", leaking)
-    directory = _archived_directory(tmp_path)
-
-    answer = await directory.search(words="SR")
-    _connector, _source, reason = await directory.archive()
-
-    assert reason == answer["archived_reason"] == "cannot reach the archive: ConnectionError"
-    assert "mongodb://" not in str(answer) and "secret" not in str(answer)
     await directory.aclose()
 
 

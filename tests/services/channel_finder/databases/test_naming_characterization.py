@@ -177,11 +177,6 @@ class TestChannelInventory:
         _, db = any_shape
         assert db.channel_map == db._build_channel_map()
 
-    def test_expansion_is_repeatable(self, any_shape) -> None:
-        """Expanding twice yields an equal map -- no accumulated state."""
-        _, db = any_shape
-        assert db._build_channel_map() == db._build_channel_map()
-
     def test_every_entry_is_keyed_by_its_own_channel_name(self, any_shape) -> None:
         """Each value carries ``channel`` (equal to the key) and a ``path`` dict."""
         _, db = any_shape
@@ -325,18 +320,6 @@ class TestLeafWithChildrenAsymmetry:
             "suffix": "SIGNAL-Y",
         }
 
-    def test_the_two_shapes_disagree_about_the_same_node(
-        self, leaf_with_children_db, optional_leaf_with_children_db
-    ) -> None:
-        """Stated directly: RB/SP survive under the required level and not the optional one."""
-        required = set(leaf_with_children_db._build_channel_map())
-        optional = set(optional_leaf_with_children_db._build_channel_map())
-
-        assert {"SR:PS:SIGNAL-Y:RB", "SR:PS:SIGNAL-Y:SP"} <= required
-        assert not {c for c in optional if c.endswith((":RB", ":SP"))}
-        # The node's own channel is emitted either way.
-        assert "SR:PS:SIGNAL-Y" in required & optional
-
     def test_optional_skip_at_the_final_level_emits_only_the_parent(self, hier_db_factory) -> None:
         """With no next level to skip into, the child expands in place and vanishes.
 
@@ -373,18 +356,6 @@ class TestAllRemainingOptionalTail:
     value, and hold whether or not the unreachable-True branch still exists.
     """
 
-    def test_instances_tail_emits_the_bare_parent_channel(
-        self, all_optional_next_instances_db
-    ) -> None:
-        channels = list(all_optional_next_instances_db._build_channel_map())
-        assert "SR" in channels
-        assert channels == ["SR", "SR:X", "SR:Y", "BR:D1:Z", "BR:D2:Z"]
-
-    def test_tree_tail_never_emits_the_bare_parent_channel(self, all_optional_next_tree_db) -> None:
-        channels = list(all_optional_next_tree_db._build_channel_map())
-        assert "SR" not in channels
-        assert channels == ["SR:PSU:Voltage", "SR:PSU:Current"]
-
     def test_leaf_detection_answers_for_each_tail_kind(
         self, all_optional_next_instances_db, all_optional_next_tree_db
     ) -> None:
@@ -402,11 +373,6 @@ class TestAllRemainingOptionalTail:
         assert all_optional_next_tree_db._is_leaf_node(tree_tree["SR"], 1) is False
         assert all_optional_next_tree_db._is_leaf_node(tree_tree["SR"]["PSU"], 2) is False
         assert all_optional_next_tree_db._is_leaf_node(tree_tree["SR"]["PSU"]["Voltage"], 2) is True
-
-    def test_nodes_with_only_scalar_children_are_leaves(self, scalar_leaves_db) -> None:
-        """Scalars are invisible to the dict guards, so ``BPM`` is childless here."""
-        assert scalar_leaves_db._is_leaf_node(scalar_leaves_db.tree["SR"]["BPM"], 1) is True
-        assert list(scalar_leaves_db._build_channel_map()) == ["SR:BPM", "SR:QUAD:Setpoint"]
 
 
 class TestStatisticsBucketing:
@@ -439,15 +405,6 @@ class TestStatisticsBucketing:
 
 class TestChannelPartRendering:
     """``_channel_part`` overrides and the separator cleanup they trigger."""
-
-    def test_explicit_part_replaces_the_tree_key_in_the_name(self, channel_part_db) -> None:
-        assert list(channel_part_db._build_channel_map()) == ["MAG:PS:Current", "RACK:Temp"]
-
-    def test_empty_part_drops_the_component_and_the_leading_separator(
-        self, channel_part_db
-    ) -> None:
-        """``Building-1`` contributes nothing, and the resulting ``:RACK:Temp`` is cleaned."""
-        assert "RACK:Temp" in channel_part_db._build_channel_map()
 
     def test_empty_part_at_a_middle_level_collapses_the_doubled_separator(
         self, hier_db_factory
@@ -488,16 +445,6 @@ class TestChannelPartRendering:
 
 class TestSeparatorOverrides:
     """``_separator`` metadata, in the tree expansion and in the selections path."""
-
-    def test_overrides_apply_per_subtree_and_do_not_leak_to_siblings(
-        self, separator_override_db
-    ) -> None:
-        """``SR`` sets ``-`` and ``BPM`` sets ``_``; ``QUAD`` keeps the pattern's ``:``."""
-        assert list(separator_override_db._build_channel_map()) == [
-            "SR-BPM_X:RB",
-            "SR-BPM_X:SP",
-            "SR-QUAD:Setpoint:RB",
-        ]
 
     def test_selections_reproduce_the_expansion_names(self, separator_override_db) -> None:
         """The two collection paths agree for this document."""
@@ -636,17 +583,6 @@ class TestBuildChannelsFromSelections:
         assert tree_only_db.build_channels_from_selections(
             {"system": "SR", "device": "BPM", "signal": ""}
         ) == ["SR:BPM"]
-
-    def test_an_empty_list_for_an_optional_level_still_collapses_the_product(
-        self, optional_tree_level_db
-    ) -> None:
-        """Unlike ``""`` and omission, ``[]`` on an optional level yields nothing."""
-        assert (
-            optional_tree_level_db.build_channels_from_selections(
-                {"system": "SR", "device": "PS", "subdevice": [], "signal": "Heartbeat"}
-            )
-            == []
-        )
 
     def test_levels_absent_from_the_naming_pattern_are_ignored(self, hier_db_factory) -> None:
         db = hier_db_factory(

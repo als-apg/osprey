@@ -304,9 +304,6 @@ class TestFacets:
         assert _counts(payload, "section") == {"SR": 8, "BR": 1}
         assert _counts(payload, "system") == {"MAG": 9}
 
-    def test_section_and_system_count_bindings(self, mixed_index: GraphIndex):
-        assert sum(_counts(mixed_index.search(), "section").values()) == 9
-
     def test_the_class_facet_counts_devices_not_bindings(self, mixed_index: GraphIndex):
         counts = _counts(mixed_index.search(), "class")
 

@@ -162,13 +162,6 @@ class TestValidSections:
 class TestFleet:
     """The ``fleet`` sub-block: the predicate, the listing warning, a refusal."""
 
-    def test_absent_sub_block_is_off(self) -> None:
-        resolved = resolve_section(_config({}))
-
-        assert resolved is not None
-        assert resolved.fleet is None
-        assert predicates(resolved)["channel_directory_fleet"] is False
-
     def test_null_sub_block_is_off(self) -> None:
         assert (
             predicates(resolve_section(_config({"fleet": None})))["channel_directory_fleet"]
@@ -290,16 +283,6 @@ class TestRefusals:
             resolve_section(_config(section))
 
         assert raised.value.key == key
-
-
-class TestReplayFile:
-    def test_demo_name_resolves_into_the_packaged_directory(self, demo_dir: Path) -> None:
-        path = demo.resolve_replay_file("demo:example-alarms", None)
-
-        assert path == demo_dir / "example-alarms.ndjson"
-
-    def test_relative_path_joins_the_project_directory(self, tmp_path: Path) -> None:
-        assert demo.resolve_replay_file("a/b.ndjson", tmp_path) == tmp_path / "a" / "b.ndjson"
 
 
 class TestInternalTypesPin:

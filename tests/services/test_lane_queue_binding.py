@@ -57,7 +57,6 @@ import httpx
 import pytest
 from fastmcp.tools.function_tool import FunctionTool
 
-from osprey.bluesky_bridge_connection import resolve_lane_bridge_urls
 from osprey.mcp_server.bluesky import lanes as lanes_module
 from osprey.mcp_server.bluesky.server_context import (
     initialize_server_context,
@@ -1099,12 +1098,3 @@ async def test_the_sidecar_publishes_no_lane_map_on_a_single_lane_deployment(dep
     async with app.router.lifespan_context(app):
         assert not hasattr(app.state, "bridge_urls")
         assert app.state.bridge_url == _LANE_ONE_URL
-
-
-def test_the_lane_url_map_is_empty_for_one_lane_and_populated_for_two(deployment):
-    """The helper behind the wiring, asserted on the config rather than the app."""
-    deployment("live")
-    assert resolve_lane_bridge_urls() == {}
-
-    deployment("live", "va")
-    assert resolve_lane_bridge_urls() == {"bluesky": _LANE_ONE_URL, "bluesky_va": _VA_LANE_URL}

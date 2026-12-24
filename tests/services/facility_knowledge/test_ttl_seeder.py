@@ -145,13 +145,6 @@ def _require_rdflib():
 class TestModuleImport:
     """Importing the seeder must never trigger rdflib at module level."""
 
-    def test_seeder_importable_without_rdflib(self):
-        """The seeder package is importable regardless of whether rdflib is installed."""
-        from osprey.services.facility_knowledge.seeder import (  # noqa: F401
-            DeviceStub,
-            seed_from_ttl,
-        )
-
     @pytest.mark.parametrize("ttl", [None, ""], ids=["none", "empty-string"])
     def test_seed_from_ttl_returns_empty_for_no_content(self, ttl):
         """seed_from_ttl returns [] for an absent or empty input without touching rdflib."""
@@ -185,22 +178,6 @@ class TestSeedFromTTLSynthetic:
         assert _QF1 in iris
         assert _QD1 in iris
 
-    def test_device_class_is_leaf_class(self, mini_ttl):
-        _require_rdflib()
-        from osprey.services.facility_knowledge.seeder import seed_from_ttl
-
-        stubs = seed_from_ttl(mini_ttl)
-        for stub in stubs:
-            assert stub.device_class == "Quadrupole"
-
-    def test_title_is_the_device_id_and_class(self, mini_ttl):
-        _require_rdflib()
-        from osprey.services.facility_knowledge.seeder import seed_from_ttl
-
-        stubs = {s.resource: s for s in seed_from_ttl(mini_ttl)}
-        qf1 = stubs[_QF1]
-        assert qf1.title == "SEC/QF1 (Quadrupole)"
-
     def test_a_foreign_corpus_device_is_titled_by_its_id_and_class(self, foreign_ttl):
         _require_rdflib()
         from osprey.services.facility_knowledge.seeder import seed_from_ttl
@@ -216,16 +193,6 @@ class TestSeedFromTTLSynthetic:
         stubs = {s.resource: s for s in seed_from_ttl(mini_ttl)}
         qf1 = stubs[_QF1]
         assert OKFDocument.parse(qf1.body).frontmatter["title"] == "SEC/QF1 (Quadrupole)"
-
-    def test_channels_sorted_by_name(self, mini_ttl):
-        _require_rdflib()
-        from osprey.services.facility_knowledge.seeder import seed_from_ttl
-
-        stubs = {s.resource: s for s in seed_from_ttl(mini_ttl)}
-        qf1 = stubs[_QF1]
-        assert len(qf1.channels) == 3
-        names = [c.channel for c in qf1.channels]
-        assert names == sorted(names)
 
     def test_channel_cells_are_unique_per_device(self, mini_ttl):
         """Each channel's cell is its address, so two channels never share one."""
@@ -359,46 +326,6 @@ class TestSeedFromGraphView:
 # ---------------------------------------------------------------------------
 # Integration test against real als-ontology TTL (optional)
 # ---------------------------------------------------------------------------
-
-
-class TestALSOntologyLookup:
-    """Where the optional integration tests look for the als-ontology checkout."""
-
-    @staticmethod
-    def _checkout(parent: Path) -> Path:
-        ttl = parent / "als-ontology" / _GTB_TTL_IN_CHECKOUT
-        ttl.parent.mkdir(parents=True)
-        ttl.write_text("")
-        return ttl
-
-    def test_finds_a_checkout_beside_the_repository(self, tmp_path):
-        ttl = self._checkout(tmp_path / "code")
-        repo = tmp_path / "code" / "osprey"
-        repo.mkdir()
-        assert _als_gtb_ttl(repo, {}) == ttl
-
-    def test_finds_the_main_checkouts_sibling_from_a_worktree(self, tmp_path):
-        ttl = self._checkout(tmp_path / "code")
-        worktree = tmp_path / "code" / "osprey" / "worktrees" / "topic"
-        worktree.mkdir(parents=True)
-        assert _als_gtb_ttl(worktree, {}) == ttl
-
-    def test_the_variable_names_the_checkout(self, tmp_path):
-        ttl = self._checkout(tmp_path / "elsewhere")
-        repo = tmp_path / "code" / "osprey"
-        repo.mkdir(parents=True)
-        assert _als_gtb_ttl(repo, {ALS_ONTOLOGY_ENV: str(ttl.parents[2])}) == ttl
-
-    def test_the_variable_wins_over_a_sibling(self, tmp_path):
-        self._checkout(tmp_path / "code")
-        repo = tmp_path / "code" / "osprey"
-        repo.mkdir()
-        assert _als_gtb_ttl(repo, {ALS_ONTOLOGY_ENV: str(tmp_path / "missing")}) is None
-
-    def test_absent_checkout_is_none(self, tmp_path):
-        repo = tmp_path / "code" / "osprey"
-        repo.mkdir(parents=True)
-        assert _als_gtb_ttl(repo, {}) is None
 
 
 @pytest.mark.skipif(

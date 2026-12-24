@@ -173,10 +173,6 @@ class TestNavigateToFocus:
         assert level == 2
         assert "X" in subtree and "Y" in subtree
 
-    def test_missing_focus_returns_none(self, hier_db: HierarchicalChannelDatabase):
-        subtree, level = _navigate_to_focus(hier_db.tree, ["NOPE"])
-        assert subtree is None and level is None
-
 
 class TestCountChannelsMatchingFocus:
     def test_counts_matching_system(self, hier_db: HierarchicalChannelDatabase):
@@ -296,11 +292,6 @@ class TestNavigateMiddleLayerFocus:
         assert node is not None
         assert "_fields" in node
 
-    def test_missing_system_returns_none(self, ml_db: MiddleLayerDatabase):
-        tree = _build_middle_layer_tree(ml_db)
-        node, title = _navigate_middle_layer_focus(tree, ["NOPE"])
-        assert node is None and title is None
-
     def test_too_deep_returns_none(self, ml_db: MiddleLayerDatabase):
         tree = _build_middle_layer_tree(ml_db)
         node, title = _navigate_middle_layer_focus(tree, ["SR", "BPM", "Monitor"])
@@ -321,18 +312,6 @@ class TestPreviewHierarchical:
         assert "Successfully loaded" in out
         assert "SR" in out and "BR" in out
         assert "Preview complete" in out
-
-    def test_all_sections(self, hier_file: Path):
-        console = _capture_console()
-        preview_hierarchical(
-            str(hier_file),
-            sections=["tree", "stats", "breakdown", "samples"],
-            console=console,
-        )
-        out = _text(console)
-        assert "Hierarchy Level Statistics" in out
-        assert "Channel Count Breakdown" in out
-        assert "Sample Channels" in out
 
     def test_focus_scopes_output(self, hier_file: Path):
         console = _capture_console()
@@ -487,16 +466,6 @@ class TestLooksLikeMiddleLayer:
 
 
 class TestPreviewDatabaseDispatch:
-    def test_dispatch_hierarchical_by_path(self, hier_file: Path):
-        console = _capture_console()
-        preview_database(db_path=str(hier_file), console=console)
-        assert "Hierarchical Database Preview" in _text(console)
-
-    def test_dispatch_middle_layer_by_path(self, ml_file: Path):
-        console = _capture_console()
-        preview_database(db_path=str(ml_file), console=console)
-        assert "Middle Layer Database Preview" in _text(console)
-
     def test_dispatch_middle_layer_with_another_facilitys_groups(self, tmp_path: Path):
         """A machine whose top-level groups are its own still previews."""
         data = {

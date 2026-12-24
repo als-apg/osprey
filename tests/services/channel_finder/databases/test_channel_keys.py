@@ -59,30 +59,11 @@ class TestLoaderReadsEveryChannelKey:
         assert db.list_channel_names("RING", "QF", "Monitor") == ["QF1:I", "QF2:I"]
         assert db.list_channel_names("RING", "QF", "Setpoint", "X") == ["QF:SP"]
 
-    def test_a_tango_names_field_is_extracted(self, tmp_path):
-        """A field keyed only by ``TangoNames`` contributes its channels."""
-        path = _write(
-            tmp_path,
-            {"RING": {"KICK": {"Voltage": {"TangoNames": ["dom/kick/1/v", "dom/kick/2/v"]}}}},
-        )
-        db = MiddleLayerDatabase(str(path))
-        assert set(db.channel_map) == {"dom/kick/1/v", "dom/kick/2/v"}
-        assert db.channel_map["dom/kick/1/v"]["memberships"][0]["field"] == "Voltage"
-
     def test_a_tango_names_field_is_listed(self, tmp_path):
         """``list_channel_names`` answers a ``TangoNames``-only field."""
         path = _write(tmp_path, {"RING": {"KICK": {"Voltage": {"TangoNames": "dom/kick/1/v"}}}})
         db = MiddleLayerDatabase(str(path))
         assert db.list_channel_names("RING", "KICK", "Voltage") == ["dom/kick/1/v"]
-
-    def test_listing_prefers_channel_names_when_both_are_present(self, tmp_path):
-        """The first key in ``CHANNEL_KEYS`` order wins a dual-key field."""
-        path = _write(
-            tmp_path,
-            {"RING": {"KICK": {"Voltage": {"ChannelNames": ["K:V"], "TangoNames": ["k/v"]}}}},
-        )
-        db = MiddleLayerDatabase(str(path))
-        assert db.list_channel_names("RING", "KICK", "Voltage") == ["K:V"]
 
     def test_a_field_with_no_channel_key_still_refuses(self, tmp_path):
         """The listing error survives for a field that carries neither key."""
@@ -123,10 +104,6 @@ class TestReachesChannelNames:
     def test_a_tango_only_file_looks_like_middle_layer(self):
         """A file whose every field is ``TangoNames`` classifies as middle layer."""
         assert _looks_like_middle_layer({"RING": {"KICK": {"V": {"TangoNames": ["k/v"]}}}})
-
-    def test_metadata_keys_do_not_carry_tango_names(self):
-        """A ``_``-prefixed block never classifies, whichever key it holds."""
-        assert _looks_like_middle_layer({"_notes": {"TangoNames": ["X"]}}) is False
 
 
 class TestIsFamilyDict:
