@@ -38,6 +38,7 @@ __all__ = [
     "digest",
     "parse_record",
     "parse_record_list",
+    "records_in",
     "write_record_list",
 ]
 
@@ -115,6 +116,12 @@ def parse_record_list(data: bytes) -> list[ScreenRecord] | None:
         return records
     except (ValueError, RecursionError):
         return None
+
+
+def records_in(data: bytes) -> list[ScreenRecord]:
+    """The screen records an attachment brings: a single one, those of a list file, or none."""
+    record = parse_record(data)
+    return [record] if record is not None else parse_record_list(data) or []
 
 
 def write_record_list(records: Sequence[ScreenRecord]) -> bytes:
