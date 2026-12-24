@@ -85,7 +85,7 @@ jobs:
         python-version: ['3.11', '3.12', '3.14']
         os: [ubuntu-latest]
         # Shards are defined by the pytest check; a new test directory lands in rest-b.
-        shard: [cli-a, cli-b, cli-c, rest-a, rest-b, rest-c, rest-d, rest-e]
+        shard: [cli-a, cli-b, cli-c, rest-a, rest-b, rest-c, rest-d, rest-e, rest-f]
         # macOS is one job running only _MACOS_RUNS (repo_checks.py): the account's macOS ceiling is 5 jobs.
         include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"python-version":"3.12","os":"macos-latest","shard":"macos"}]' || '[{"python-version":"3.11","os":"macos-latest","shard":"macos"},{"python-version":"3.12","os":"macos-latest","shard":"macos"}]') }}
         # PRs run 3.12 only, except `full-ci` and Dependabot PRs; serial-suites carries the same exclude.

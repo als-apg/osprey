@@ -171,10 +171,9 @@ _REST_A = (
     "tests/build_pipeline",
 )
 
-#: The test directories of the ``rest-c``, ``rest-d`` and ``rest-e`` shards. None
-#: of them uses a session container another shard uses (agent_record's ClickHouse
-#: is its own; the shared Mongo, Neo4j and Postgres sessions stay in ``rest-b``),
-#: so no container is started in two jobs.
+#: The test directories of the ``rest-c`` to ``rest-f`` shards; ``rest-f`` also
+#: takes the package suites. Each group is about a sixth of the test time outside
+#: tests/cli, and ``rest-b`` takes every directory no group names.
 _REST_C = (
     "tests/interfaces",
     "tests/infrastructure",
@@ -189,6 +188,16 @@ _REST_E = (
     "tests/hooks",
     "tests/agent_record",
     "tests/docs",
+    "tests/services/bluesky_bridge",
+    "tests/services/python_executor",
+    "tests/integrations",
+    "tests/bridges",
+)
+_REST_F = (
+    "tests/connectors",
+    "tests/simulation",
+    "tests/va",
+    "tests/runtime",
 )
 
 #: The tests/cli modules of the three cli shards, by the first letter of the name
@@ -682,10 +691,14 @@ UNIT_SELECTION = UnitSelection(
             ("tests/cli/templates", f"tests/cli/test_[{_CLI_A_LETTERS}{_CLI_B_LETTERS}]*"),
         ),
         "rest-a": (_REST_A, ()),
-        "rest-b": (("tests/",), ("tests/cli", *_REST_A, *_REST_C, *_REST_D, *_REST_E)),
+        "rest-b": (
+            ("tests/",),
+            ("tests/cli", *_REST_A, *_REST_C, *_REST_D, *_REST_E, *_REST_F),
+        ),
         "rest-c": (_REST_C, ()),
-        "rest-d": ((*_REST_D, *_PACKAGE_ROOTS), ()),
+        "rest-d": (_REST_D, ()),
         "rest-e": (_REST_E, ()),
+        "rest-f": ((*_REST_F, *_PACKAGE_ROOTS), ()),
     },
     subsets={"macos": _MACOS_RUNS},
     # A dead worker ends the sweep with its report instead of being replaced.

@@ -39,7 +39,7 @@ What the suite is made of
 connectors package's own suite under ``packages/osprey-connectors/tests``. It is
 one check, ``pytest``, and runs under parallel workers, four in CI, with every
 file kept on one worker. It reaches no model, and resets any process-global state it
-touches. CI splits it into five shards. Three kinds of test leave the parallel
+touches. CI splits it into nine shards. Three kinds of test leave the parallel
 sweep and run alone, in the ``serial-suites`` job: the real-terminal ``pty``
 tests, which read the bytes an operator would see; the ``wallclock`` tests,
 which hold a time budget; and the live Channel Access suites, one process per

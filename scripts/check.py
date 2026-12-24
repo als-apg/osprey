@@ -7,7 +7,7 @@ from there::
 
     check.py quick [--changed BASE [--worktree] | --base BASE] [--fix] [--reports-dir DIR] [-- PATH...]
     check.py full  [--changed BASE [--worktree] | --base BASE]   [--reports-dir DIR] [-- PATH...]
-    check.py run ID... [--base BASE] [--shard cli-a|cli-b|cli-c|rest-a|rest-b|rest-c|rest-d|rest-e|macos] [--reports-dir DIR] [-- EXEC-FLAGS...]
+    check.py run ID... [--base BASE] [--shard cli-a|cli-b|cli-c|rest-a|rest-b|rest-c|rest-d|rest-e|rest-f|macos] [--reports-dir DIR] [-- EXEC-FLAGS...]
     check.py list [--tier quick|full] [--changed BASE] [--json]
     check.py failures DIR [--json]
 
