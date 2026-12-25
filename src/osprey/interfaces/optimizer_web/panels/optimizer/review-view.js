@@ -8,11 +8,13 @@
  * has been in the last 30 days (draft-history.js). The inspector
  * holds the notices (a draft changed since it was shown, with the control
  * that acknowledges it; a session with no account; windows the service moved
- * on save; a refused Start), the summary of the draft (draft-glance.js: one
- * row per fact, each with its flags) over the exact stored values by section
- * in one folder, and in its foot how long the service keeps the draft, what
- * Start starts (the revision, the account, the target), Edit draft and Start.
- * The toolbar's primary slot holds the same Start.
+ * on save; a refused Start; an environment that changed since), the summary of
+ * the draft (draft-glance.js: one row per fact, each with its flags), the
+ * limits of each knob a start writes on the draft's target (knob-limits.js),
+ * the exact stored values by section in one folder, and in its foot how long
+ * the service keeps the draft, what Start starts (the revision, the account,
+ * the target), Edit draft and Start. The toolbar's primary slot holds the same
+ * Start.
  *
  * Everything is drawn from the stored draft and the revision of the response
  * it came from, so what the operator reads is what Start runs. When Start is
@@ -39,13 +41,20 @@
  */
 
 import { renderState } from '/design-system/js/panel-state.js';
-import { REVIEWED_NOTICE, approvalEnvKey } from './approval-model.js';
+import {
+  REVIEWED_NOTICE,
+  approvalEnvKey,
+  environmentChanged,
+  runEnvironmentId,
+} from './approval-model.js';
 import { MOVED_WINDOW, targetLabel } from './config-sections.js';
 import { draftGlance, glanceFold } from './draft-glance.js';
 import { draftHistory } from './draft-history.js';
 import { DRAFT_GONE, KEEP_RULE, keepNow } from './draft-keep.js';
 import { draftStage } from './draft-stage.js';
 import { h, replaceChildren } from './hyperscript.js';
+import { createLimitsReview, refusalReasons } from './knob-limits.js';
+import { environmentLabelById } from './runs-list.js';
 import { readingKey } from './store.js';
 
 /**
@@ -53,6 +62,11 @@ import { readingKey } from './store.js';
  * @typedef {import('./store.js').Screen} Screen
  * @typedef {import('./approval-model.js').StartGate} StartGate
  */
+
+/** A draft made from other content than the environment has now. */
+const ENVIRONMENT_CHANGED =
+  'The environment changed since this draft was made. The draft cannot be started. ' +
+  'Open Edit draft, save it, and review it again.';
 
 const NO_GATE = Object.freeze({ enabled: false, reason: null, warnings: [] });
 /** @type {StartGate} */
@@ -84,6 +98,22 @@ function notice(tone, kind, ...parts) {
       role: tone === 'err' ? 'alert' : 'status',
     },
     h('span', { class: 'osprey-banner-text' }, ...parts)
+  );
+}
+
+/**
+ * A refused start: what the service said, one reason per line.
+ *
+ * @param {string} text
+ * @param {string[]} knobs  every knob of the environment
+ */
+function refusedNotice(text, knobs) {
+  const reasons = refusalReasons(text, knobs);
+  return notice(
+    'err',
+    'refused',
+    h('b', { text: 'Not started. ' }),
+    ...(reasons.length === 1 ? reasons : reasons.map((reason) => h('div', { text: reason })))
   );
 }
 
@@ -142,6 +172,20 @@ export function mountReviewView(ctx) {
   /** The folder of stored values, and the draft it was last drawn for. */
   const fold = glanceFold();
   let foldFor = /** @type {string|null} */ (null);
+  /** The limits of the knobs: one element, so a late answer never rebuilds Start. */
+  const limits = createLimitsReview(actions);
+
+  /**
+   * Start the draft shown. A start that did not happen may mean that the
+   * environment changed, so the environments are read again.
+   *
+   * @param {{ jobId: string|null, revision: string|null }} shown
+   */
+  async function start(shown) {
+    if (await actions.start(shown)) return;
+    await actions.loadCatalog();
+    void actions.refresh();
+  }
 
   /** @param {import('./approval-model.js').OptimizationConfig|null} config */
   function setUpAgain(config) {
@@ -219,9 +263,8 @@ export function mountReviewView(ctx) {
     const config = screen.config;
     const env = draftEnv(state);
     const note = state.saveNote?.jobId === approval.jobId ? state.saveNote : null;
-    const label =
-      (state.environments.list || []).find((e) => e.name === config?.environment_name)
-        ?.display_name || null;
+    const label = environmentLabelById(state, runEnvironmentId(null, config), null) || null;
+    const listError = state.environments.error;
     const key = JSON.stringify([
       gone,
       approval.jobId,
@@ -238,6 +281,7 @@ export function mountReviewView(ctx) {
       env?.models?.length,
       env?.error,
       label,
+      listError,
     ]);
     if (key === inspectorKey) return;
     inspectorKey = key;
@@ -246,12 +290,17 @@ export function mountReviewView(ctx) {
       fold.open = false;
     }
     const reviewed = approval.notice === REVIEWED_NOTICE;
-    const start = () => void actions.start(shown);
     // A draft that is gone has nothing to acknowledge and nothing to start:
     // the line on how long it is kept says so, above the held Start. Its
     // values go to the set-up (Set it up again), not here: the environment
     // they were read with is no longer read.
     const live = !gone;
+    const options = { environmentLabel: label, moved: note?.moved || [] };
+    const [glance, folder] =
+      config && live
+        ? draftGlance(config, env?.details || null, env?.models || null, options, fold)
+        : [];
+    const summary = config && [glance, limits.el, folder];
     const body = gone
       ? [h('p', { class: 'opt-note', 'data-gone': '', text: againNote(config) })]
       : [
@@ -259,21 +308,24 @@ export function mountReviewView(ctx) {
             ? notice(approval.needsReview ? 'warn' : 'ok', 'changed', approval.notice)
             : null,
           state.startError
-            ? notice('err', 'refused', h('b', { text: 'Not started. ' }), state.startError)
+            ? refusedNotice(state.startError, Object.keys(env?.details?.variables || {}))
+            : null,
+          environmentChanged(config, env?.details)
+            ? notice('warn', 'environment-changed', ENVIRONMENT_CHANGED)
             : null,
           note ? notice(note.tone === 'ok' ? 'ok' : 'warn', 'saved', note.text) : null,
           env?.error
             ? notice('warn', 'environment', `The environment could not be read: ${env.error}`)
             : null,
-          ...(config
-            ? draftGlance(
-                config,
-                env?.details || null,
-                env?.models || null,
-                { environmentLabel: label, moved: note?.moved || [] },
-                fold
+          listError
+            ? notice(
+                'warn',
+                'environments',
+                `The environments could not be read again: ${listError}. ` +
+                  'A change of the environment may not show here.'
               )
-            : [h('p', { class: 'opt-note', text: 'Reading the draft' })]),
+            : null,
+          ...(summary || [h('p', { class: 'opt-note', text: 'Reading the draft' })]),
         ];
     const editable = !gone && job?.status === 'created';
     shell.fillInspector({
@@ -342,7 +394,7 @@ export function mountReviewView(ctx) {
               'data-tip-detail': gate.enabled
                 ? 'Starts exactly the stored draft shown above.'
                 : null,
-              onclick: start,
+              onclick: () => void start(shown),
             },
             h('span', { class: 'osprey-btn-label', text: 'Start run' })
           )
@@ -370,6 +422,16 @@ export function mountReviewView(ctx) {
     const shown = screen.shown || { jobId: null, revision: null };
     drawStage(state, screen, gone);
     drawInspector(state, screen, gate, shown, gone);
+    if (screen.config && !gone) {
+      const env = draftEnv(state);
+      limits.update({
+        config: screen.config,
+        env: env?.details || null,
+        error: env?.error || null,
+        revision: shown.revision,
+        refusal: state.startError,
+      });
+    }
     keepLine.textContent = keep.text;
     keepLine.dataset.keep = keep.kind;
     keepLine.classList.toggle('is-warn', keep.warn);
@@ -380,7 +442,7 @@ export function mountReviewView(ctx) {
       why: gate.reason,
       detail: 'Starts exactly the stored draft shown in the inspector.',
       key: JSON.stringify(['start', shown, gate.enabled, gate.reason]),
-      onClick: () => void actions.start(shown),
+      onClick: () => void start(shown),
     });
     clearTimeout(keepTimer);
     keepTimer = keep.next === null ? undefined : setTimeout(onKeepTimer, keep.next);
@@ -409,6 +471,7 @@ export function mountReviewView(ctx) {
     },
     unmount() {
       clearTimeout(keepTimer);
+      limits.stop();
       last = null;
     },
   };

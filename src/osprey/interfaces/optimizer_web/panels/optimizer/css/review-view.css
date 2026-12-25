@@ -99,6 +99,45 @@
   flex-basis: 100%;
 }
 
+/* ---- The limits of the knobs (knob-limits.js) ---- */
+
+.opt-lim {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+/* Also the line over the knobs of the set-up. */
+.opt-lim-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.opt-lim-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+/* The inspector is narrow: the state over its words. */
+.opt-lim-row > .opt-limits,
+.opt-pick-limits > .opt-limits {
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.opt-lim-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
 /* ---- The folder of every stored value ---- */
 
 .opt-gl-fold {

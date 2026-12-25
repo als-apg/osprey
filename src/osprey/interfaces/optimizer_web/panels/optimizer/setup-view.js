@@ -33,16 +33,11 @@ import { initialSamples } from './approval-model.js';
 import { draftHistory, historySettled } from './draft-history.js';
 import { buildConfig, formFromConfig, formFromEnv } from './draft-model.js';
 import { draftStage } from './draft-stage.js';
+import { issueLine } from './form-parts.js';
 import { h, replaceChildren } from './hyperscript.js';
+import { createKnobLimits, refusalReasons } from './knob-limits.js';
 import { createKnobPicker } from './knob-picker.js';
-import {
-  endFields,
-  goalFields,
-  issueLine,
-  searchFields,
-  whereFields,
-  writeReadouts,
-} from './setup-form.js';
+import { endFields, goalFields, searchFields, whereFields, writeReadouts } from './setup-form.js';
 import {
   draftMoved,
   groupIssues,
@@ -54,12 +49,20 @@ import {
   withPreset,
 } from './setup-model.js';
 import {
+  contentOf,
   emptyStage,
+  environmentNotice,
+  heldWhy,
+  keptKnobs,
+  knobFlags,
+  limitsLine,
   missingKnobsNotice,
+  noEnvironment,
   rereadButton,
+  saveWords,
   setupFolder,
   setupNotices,
-  unreadList,
+  unreadLists,
 } from './setup-notices.js';
 import { readingKey } from './store.js';
 
@@ -68,11 +71,13 @@ import { readingKey } from './store.js';
  * @typedef {import('./draft-model.js').FormState} FormState
  * @typedef {import('./approval-model.js').EnvironmentDetails} EnvironmentDetails
  *
- * What the view holds of one set-up, kept across a remount.
+ * What the view holds of one set-up, kept across a remount. `content`: what
+ * the environment held when the form was seeded from it (`contentOf`).
  * @typedef {{
  *   form: FormState|null,
  *   seededFor: string,
  *   seededTarget: string,
+ *   content: string,
  *   touched: boolean,
  *   accepted: string|null,
  *   message: string|null,
@@ -95,6 +100,7 @@ function freshMemo() {
     form: null,
     seededFor: '',
     seededTarget: '',
+    content: '',
     touched: false,
     accepted: null,
     message: null,
@@ -131,6 +137,8 @@ export function mountSetupView(ctx) {
     onPreset: (name) => void pickPreset(name),
   });
 
+  const limits = createKnobLimits(actions, () => picker.limits());
+
   let m = freshMemo();
   /** False once another screen replaced the view: nothing more is drawn or sent. */
   let alive = true;
@@ -156,17 +164,12 @@ export function mountSetupView(ctx) {
   /** Read the environments and the model files again (after a read that failed). */
   const readCatalog = () => void actions.loadCatalog();
   const details = () => latest?.envs[where().environment]?.details || null;
-  const issues = () =>
-    groupIssues(latest?.setup?.issues || [], Object.keys(details()?.variables || {}));
-  /** Why Save is held besides a missing form or a save in flight, or null. */
-  function held() {
-    if (!latest?.setup) return null;
-    if (latest.setup.jobId && !seedSource(latest).config) {
-      return 'The stored draft could not be read.';
-    }
-    if (draftMoved(latest, m.accepted)) return 'The stored draft changed on the service.';
-    return null;
+  function issues() {
+    const knobs = Object.keys(details()?.variables || {});
+    const reasons = (latest?.setup?.issues || []).flatMap((text) => refusalReasons(text, knobs));
+    return groupIssues(reasons, knobs);
   }
+  const held = () => (latest ? heldWhy(latest, m.accepted) : null);
 
   /**
    * Seed a fresh form for the environment, with the service's initial
@@ -184,6 +187,7 @@ export function mountSetupView(ctx) {
     const varsAtStart = m.form ? JSON.stringify(m.form.vars) : '';
     // Taken now, so the poll's next update does not seed the same target again.
     m.seededTarget = target;
+    m.content = contentOf(env);
     m.message = null;
     let bounds = null;
     if (target) {
@@ -200,7 +204,7 @@ export function mountSetupView(ctx) {
     if (m.form && preset) m.form = withPreset(m.form, seeded, chosen, env);
     else if (m.form && editedMeanwhile) {
       const varsKept = JSON.stringify(m.form.vars) !== varsAtStart;
-      m.form = { ...m.form, vars: varsKept ? m.form.vars : seeded.vars };
+      m.form = { ...m.form, vars: varsKept ? keptKnobs(m.form, env) : seeded.vars };
     } else m.form = seeded;
     m.touched = !!preset || editedMeanwhile;
     rebuild();
@@ -229,8 +233,14 @@ export function mountSetupView(ctx) {
       if (source?.config?.environment_name === setup.environment)
         seedFrom(source.config, source.revision, env);
       // A fresh form the operator has not touched follows the target: its
-      // initial windows are where the knobs are on that target.
-      else if (!setup.jobId && !setup.from && !m.touched && setup.target !== m.seededTarget)
+      // initial windows are where the knobs are on that target. It follows
+      // the environment's content the same way.
+      else if (
+        !setup.jobId &&
+        !setup.from &&
+        !m.touched &&
+        (setup.target !== m.seededTarget || m.content !== contentOf(env))
+      )
         void seedFresh('');
       return;
     }
@@ -258,6 +268,7 @@ export function mountSetupView(ctx) {
   function seedFrom(config, revision, env) {
     m.form = formFromConfig(config, env);
     m.touched = false;
+    m.content = contentOf(env);
     m.seededTarget = latest?.setup?.target || '';
     m.accepted = revision;
     rebuild();
@@ -269,6 +280,15 @@ export function mountSetupView(ctx) {
     editedSinceSeed = true;
     if (structural) rebuild();
     else refresh();
+  }
+
+  /** Keep the edits over an environment that changed. */
+  function keepEdits() {
+    const env = details();
+    if (!m.form || !env) return;
+    m.content = contentOf(env);
+    m.form.vars = keptKnobs(m.form, env);
+    changed(true);
   }
 
   /** @param {'create'|'update'} [kind] */
@@ -303,20 +323,7 @@ export function mountSetupView(ctx) {
       target: setup.target,
       models: state.models.list || [],
       issues: byField,
-      unread: {
-        environments: unreadList(
-          'opt-su-env-reread',
-          'The environments',
-          state.environments.error,
-          readCatalog
-        ),
-        models: unreadList(
-          'opt-su-model-reread',
-          'The model files',
-          state.models.error,
-          readCatalog
-        ),
-      },
+      unread: unreadLists(state, readCatalog),
     };
     const hooks = { where: actions.setSetupWhere, changed };
     const preview = form ? previewConfig(form, where()) : null;
@@ -349,6 +356,9 @@ export function mountSetupView(ctx) {
         },
         onReadEnvironment: readEnvironment,
       }),
+      form && env && m.content !== contentOf(env)
+        ? environmentNotice({ onAgain: () => void seedFresh(''), onKeep: keepEdits })
+        : null,
       folder('goal', 'Goal', [
         h(
           'div',
@@ -360,6 +370,7 @@ export function mountSetupView(ctx) {
       form && env
         ? folder('knobs', 'Knobs', [
             missingKnobsNotice(missingKnobs(form.base, env)),
+            limitsLine(setup.target, limits.again),
             ...[...(byField.knobs || []), ...(byField.preset || [])].map(issueLine),
             picker.el,
           ])
@@ -386,6 +397,7 @@ export function mountSetupView(ctx) {
         presets: entry?.presets || {},
         values,
         issues: knobIssues(byField),
+        limits: limits.of,
       });
     }
     const back = focusId ? ctx.inspector.querySelector(`[id="${focusId}"]`) : null;
@@ -402,27 +414,16 @@ export function mountSetupView(ctx) {
     const env = details();
     const entry = state.envs[setup.environment];
     if (!m.form || !env) {
-      renderState(scroll, {
-        icon: 'sliders',
-        ...emptyStage(setup, entry, held(), readEnvironment),
-      });
+      const onNew = () => actions.openEnvironments('new');
+      const words =
+        noEnvironment(state, onNew) || emptyStage(setup, entry, held(), readEnvironment);
+      renderState(scroll, { icon: 'sliders', ...words });
     } else {
       drawStage(state, env);
       writeReadouts(body, m.form, env, previewConfig(m.form, where()));
     }
-    const n = setup.issues.length;
-    pending.textContent = setup.saving
-      ? 'Saving…'
-      : n
-        ? `${n} problem${n === 1 ? '' : 's'}`
-        : 'Not saved';
-    const why =
-      held() ||
-      (setup.saving
-        ? 'Saving…'
-        : setup.environment
-          ? 'The environment is loading.'
-          : 'Pick an environment first.');
+    const { status, why } = saveWords(setup, held());
+    pending.textContent = status;
     saveBtn.disabled = !m.form || setup.saving || !!held();
     saveBtn.title = saveBtn.disabled ? why : 'Save draft';
     shell.setPrimary({
@@ -444,12 +445,6 @@ export function mountSetupView(ctx) {
     const { environment, target } = where();
     const reading = state.readings[readingKey('variables', environment, target)];
     const observed = state.readings[readingKey('observables', environment, target)];
-    const flags = Object.fromEntries(
-      Object.entries(knobIssues(issues())).map(([name, list]) => [
-        name,
-        /** @type {import('./config-sections.js').Flag} */ ({ tone: 'err', text: list.join(' ') }),
-      ])
-    );
     const reread = target
       ? rereadButton(
           () => void actions.read('variables', environment, target, Object.keys(env.variables))
@@ -468,7 +463,7 @@ export function mountSetupView(ctx) {
         models: state.models.list,
         values: reading?.values || {},
         objectiveNow: observed?.values?.[m.form.objective],
-        flags,
+        flags: knobFlags(knobIssues(issues())),
         tools: reread,
         ...past,
       }),
@@ -483,6 +478,8 @@ export function mountSetupView(ctx) {
     const env = details();
     const { environment, target } = where();
     if (!env || !target) return;
+    // A refused save may mean the limits changed since they were read.
+    limits.ask({ target, env, since: JSON.stringify([contentOf(env), latest?.setup?.issues]) });
     const vKey = `${environment}|${target}`;
     if (vKey !== variablesRead) {
       variablesRead = vKey;
@@ -531,6 +528,8 @@ export function mountSetupView(ctx) {
         setup.saving,
         !!entry?.details,
         entry?.error,
+        entry?.details && contentOf(entry.details),
+        state.rights,
         state.environments.list,
         state.environments.error,
         state.models.list?.length,
@@ -554,6 +553,7 @@ export function mountSetupView(ctx) {
     },
     unmount() {
       alive = false;
+      limits.stop();
       const id = latest?.setup?.id;
       kept = id && m.form ? { id, memo: m } : null;
     },

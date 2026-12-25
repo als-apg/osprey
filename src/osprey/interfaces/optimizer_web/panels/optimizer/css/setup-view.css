@@ -183,6 +183,11 @@
   color: var(--text-secondary);
 }
 
+/* The limits of a knob, under its name: clear of the switch. */
+.opt-pick-limits:not(:empty) {
+  padding: 0 var(--space-1) var(--space-2) var(--space-6);
+}
+
 .opt-pick-opts {
   display: flex;
   flex-direction: column;

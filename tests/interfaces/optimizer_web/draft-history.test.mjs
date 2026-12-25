@@ -81,6 +81,7 @@ function live(mount, events, answer, over = {}) {
     markReviewed: vi.fn(),
     editDraft: vi.fn(),
     loadKnobHistory: real.loadKnobHistory,
+    channelStates: vi.fn(async () => ({ ok: true, data: {}, error: null })),
     ...over,
   };
   const view = mount({
