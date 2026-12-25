@@ -1,0 +1,1 @@
+- '`profiles/control-room.yml` line 4 sets `bluesky.live_max_rows_per_run`, a limit in rows, which the build refuses: delete the line, or set the limit in bytes with `bluesky.live_max_bytes_per_run`.'

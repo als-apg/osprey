@@ -1,0 +1,1 @@
+- '`tiers/operator.yml` line 3 sets `bluesky.live_max_rows_per_run`, a limit in rows, and a login states no `bluesky:` block: delete it here. A limit you need goes into `profile.yml`, as `bluesky.live_max_bytes_per_run`.'

@@ -1,0 +1,11 @@
+row: deployment
+format: 45
+kind: guided
+refuse_from: "2026.12"
+files: ["profile.yml", "profiles/*.yml", "tiers/*.yml", "**/*.yml", "**/*.yaml"]
+note: >-
+  Each `live_max_rows_per_run` that a build reads, in the `bluesky:` block or
+  under `services.bluesky` in `config:`. The build refuses it, because a run's
+  live buffer is now limited in bytes, by `bluesky.live_max_bytes_per_run`. A
+  person settles it: how many bytes a number of rows takes depends on what the
+  plans record. Deleting the line is right for most.

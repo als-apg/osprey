@@ -59,6 +59,9 @@ def test_no_shipped_source_spells_the_retired_key() -> None:
 
 ROW_CAP_KEY = "services.bluesky.live_max_rows_per_run"
 
+#: The upgrade entry that finds the row cap in an older profile has to name it.
+ROW_CAP_ENTRY = REPO_ROOT / "src" / "osprey" / "upgrade" / "entries" / "045-live-rows-to-bytes"
+
 
 def test_the_row_cap_is_on_the_resurrection_list() -> None:
     """The byte cap replaced the row cap: the row cap is deleted and has no live row."""
@@ -80,6 +83,7 @@ def test_no_shipped_source_spells_the_row_cap() -> None:
         for root in (REPO_ROOT / "src" / "osprey", REPO_ROOT / "docs" / "source")
         for path in sorted(root.rglob("*"))
         if path.is_file() and path != MANIFEST and path.suffix not in {".pyc"}
+        if not path.is_relative_to(ROW_CAP_ENTRY)
         for number, line in enumerate(
             path.read_text(encoding="utf-8", errors="ignore").splitlines(), start=1
         )
