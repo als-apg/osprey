@@ -1,0 +1,1 @@
+- '`provenance/fixes.yaml` line 8: `record.simulation` of the fix on `SR:DIAG:DCCT:02:CURRENT:RB` states both `nominal` and `start`; keep the value you mean as `start` and delete `nominal`'

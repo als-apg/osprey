@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from osprey_facility import source_tree
+from osprey_facility.combine import CombineResult, combine
 from osprey_facility.format_stamp import FACILITY_ENTRIES
 from osprey_facility.ledger import (
     apply_plan,
@@ -22,10 +23,13 @@ from osprey_facility.ledger import (
     verify_examples,
 )
 from osprey_facility.sources import load_sources
+from osprey_facility_tests._entry_trees import write_file
 
 SEEDS = "simulation/seeds.yaml"
 BEHAVIOURS = "simulation/behaviours.yaml"
 CHANNELS = "records/channels.yaml"
+LAYER = "imported/mml/channels.yaml"
+FIXES = "provenance/fixes.yaml"
 
 plan_file = load_entry_function(FACILITY_ENTRIES / "005-behaviours-file" / "step.py", "plan")
 file_left = load_entry_function(
@@ -37,21 +41,31 @@ keys_left = load_entry_function(
 )
 
 
-def _write(root: Path, rel: str, text: str) -> Path:
-    path = root / rel
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(text.encode("utf-8"))
-    return path
-
-
 def _run(plan, root: Path) -> None:
     """Apply *plan* to *root* under the engine's rules; it then finds no more work."""
     apply_plan(check_plan(plan(root), root))
     assert plan(root) == {}
 
 
+def _fix(address: str, op: str, *slots: str) -> str:
+    """One entry of the fixes file, with *slots* a line each."""
+    lines = [f"- op: {op}", "kind: channel", f"id: {address}", *slots, "why: Measured."]
+    return "\n  ".join(lines) + "\n"
+
+
+def _set(address: str, now: str, was: str) -> str:
+    """A fix setting *address*'s behaviour to *now*, where the layers state *was*."""
+    return _fix(address, "set", f"fields: {{simulation: {now}}}", f"was: {{simulation: {{{was}}}}}")
+
+
+def _combined(root: Path) -> CombineResult:
+    loaded = load_sources(root)
+    assert loaded.errors == []
+    return combine(loaded.sources)
+
+
 def _renamed(root: Path, text: str, rel: str = BEHAVIOURS) -> str:
-    path = _write(root, rel, text)
+    path = write_file(root, rel, text)
     _run(plan_keys, root)
     return path.read_bytes().decode("utf-8")
 
@@ -73,7 +87,7 @@ def test_the_entry_examples_hold(number: int, slug: str, kind: str) -> None:
 
 
 def test_the_upgraded_tree_reads_as_each_channels_behaviour(tmp_path: Path) -> None:
-    _write(tmp_path, SEEDS, "SR:X:\n  nominal: 1.5\n")
+    write_file(tmp_path, SEEDS, "SR:X:\n  nominal: 1.5\n")
 
     _run(plan_file, tmp_path)
     _run(plan_keys, tmp_path)
@@ -90,7 +104,7 @@ def test_the_upgraded_tree_reads_as_each_channels_behaviour(tmp_path: Path) -> N
 
 def test_the_file_moves_with_its_bytes(tmp_path: Path) -> None:
     text = "# mine\r\nSR:X: {nominal: 1.0}"
-    _write(tmp_path, SEEDS, text)
+    write_file(tmp_path, SEEDS, text)
 
     assert plan_file(tmp_path) == {BEHAVIOURS: SEEDS}
     _run(plan_file, tmp_path)
@@ -100,7 +114,7 @@ def test_the_file_moves_with_its_bytes(tmp_path: Path) -> None:
 
 
 def test_a_link_at_the_old_path_moves_as_the_link(tmp_path: Path) -> None:
-    shared = _write(tmp_path, "shared.yaml", "SR:X: {start: 1.0}\n")
+    shared = write_file(tmp_path, "shared.yaml", "SR:X: {start: 1.0}\n")
     (tmp_path / "simulation").mkdir()
     (tmp_path / SEEDS).symlink_to("../shared.yaml")
 
@@ -111,8 +125,8 @@ def test_a_link_at_the_old_path_moves_as_the_link(tmp_path: Path) -> None:
 
 
 def test_a_file_at_both_paths_is_left_and_named(tmp_path: Path) -> None:
-    _write(tmp_path, SEEDS, "SR:X: {nominal: 1.0}\n")
-    _write(tmp_path, BEHAVIOURS, "SR:X: {start: 1.0}\n")
+    write_file(tmp_path, SEEDS, "SR:X: {nominal: 1.0}\n")
+    write_file(tmp_path, BEHAVIOURS, "SR:X: {start: 1.0}\n")
 
     assert plan_file(tmp_path) == {}
     [left] = file_left(tmp_path)
@@ -124,13 +138,13 @@ def test_a_file_the_step_cannot_move_is_left_and_named(tmp_path: Path, held: str
     root = tmp_path / "facility"
     root.mkdir()
     if held == "link":
-        _write(tmp_path, "elsewhere/seeds.yaml", "SR:X: {nominal: 1.0}\n")
+        write_file(tmp_path, "elsewhere/seeds.yaml", "SR:X: {nominal: 1.0}\n")
         (root / "simulation").symlink_to(tmp_path / "elsewhere")
     elif held == "directory":
-        _write(root, f"{SEEDS}/a.yaml", "SR:X: {nominal: 1.0}\n")
+        write_file(root, f"{SEEDS}/a.yaml", "SR:X: {nominal: 1.0}\n")
     else:
-        _write(root, SEEDS, "SR:X: {nominal: 1.0}\n")
-        _write(root, "simulation/.git", "gitdir: elsewhere\n")
+        write_file(root, SEEDS, "SR:X: {nominal: 1.0}\n")
+        write_file(root, "simulation/.git", "gitdir: elsewhere\n")
 
     assert plan_file(root) == {}
     [left] = file_left(root)
@@ -207,24 +221,24 @@ def test_a_key_the_step_leaves_is_named(tmp_path: Path, text: str, says: list[st
         assert word in sentence
 
 
-@pytest.mark.parametrize("rel", [BEHAVIOURS, CHANNELS])
+@pytest.mark.parametrize("rel", [BEHAVIOURS, CHANNELS, LAYER, FIXES])
 @pytest.mark.parametrize("held", ["file-link", "directory-link", "another-repository"])
 def test_a_file_that_is_not_this_repositorys_is_named_not_rewritten(
     tmp_path: Path, rel: str, held: str
 ) -> None:
-    text = (
-        "SR:X: {nominal: 1.0}\n"
-        if rel == BEHAVIOURS
-        else "- {id: SR:X, simulation: {nominal: 1.0}}\n"
-    )
+    record = "- {id: SR:X, simulation: {nominal: 1.0}}\n"
+    text = {
+        BEHAVIOURS: "SR:X: {nominal: 1.0}\n",
+        FIXES: "fixes:\n" + _fix("SR:X", "add", "record: {simulation: {nominal: 1.0}}"),
+    }.get(rel, record)
     root = tmp_path / "facility"
-    folder, name = rel.split("/")
-    root.mkdir()
+    folder, name = rel.rsplit("/", 1)
+    (root / folder).parent.mkdir(parents=True)
     if held == "another-repository":
-        target = _write(root, rel, text)
+        target = write_file(root, rel, text)
         (root / folder / ".git").mkdir()
     else:
-        target = _write(tmp_path, f"elsewhere/{name}", text)
+        target = write_file(tmp_path, f"elsewhere/{name}", text)
         if held == "directory-link":
             (root / folder).symlink_to(target.parent)
         else:
@@ -234,7 +248,9 @@ def test_a_file_that_is_not_this_repositorys_is_named_not_rewritten(
     assert plan_keys(root) == {}
     assert target.read_text(encoding="utf-8") == text
     [left] = keys_left(root)
-    assert left.startswith(f"`{rel}` line 1: `SR:X` states `nominal`")
+    line = text[: text.index("nominal")].count("\n") + 1
+    assert left.startswith(f"`{rel}` line {line}: ")
+    assert "`SR:X` states `nominal`" in left
 
 
 @pytest.mark.parametrize(
@@ -248,6 +264,151 @@ def test_a_file_of_another_shape_is_left_alone(tmp_path: Path, text: str) -> Non
 def test_one_file_that_does_not_parse_does_not_keep_the_other(tmp_path: Path) -> None:
     (tmp_path / "simulation").mkdir()
     (tmp_path / BEHAVIOURS).write_bytes(b"A: {nominal: \xff}\n")
-    _write(tmp_path, CHANNELS, "- {id: A, simulation: {nominal: 1}}\n")
+    write_file(tmp_path, CHANNELS, "- {id: A, simulation: {nominal: 1}}\n")
 
     assert plan_keys(tmp_path) == {CHANNELS: b"- {id: A, simulation: {start: 1}}\n"}
+
+
+# -- imported layers and fixes ----------------------------------------------------
+
+
+def test_an_imported_layers_records_are_renamed_as_the_authored_ones_are(tmp_path: Path) -> None:
+    before = "- id: SR:V\n  simulation: {nominal: 4.0}  # from the export\n- id: SR:W\n"
+    other = write_file(
+        tmp_path, "imported/csv/channels.yaml", "- {id: A, simulation: {nominal: 1}}\n"
+    )
+
+    assert _renamed(tmp_path, before, LAYER) == before.replace("nominal", "start")
+    assert other.read_text(encoding="utf-8") == "- {id: A, simulation: {start: 1}}\n"
+    assert keys_left(tmp_path) == []
+
+
+def test_a_tree_with_a_fix_on_a_layer_still_combines(tmp_path: Path) -> None:
+    """Every layer a fix's ``was`` names changes with it, the authored files included."""
+    write_file(tmp_path, "records/devices.yaml", "- {id: Q1, class: Quad}\n")
+    stated = "- id: {}\n  role: readback\n  on: {{device: Q1}}\n  simulation: {{nominal: {}}}\n"
+    write_file(tmp_path, LAYER, stated.format("SR:A", 1.0) + stated.format("SR:B", 4.0))
+    write_file(tmp_path, "imported/csv/channels.yaml", "- {id: SR:A, simulation: {nominal: 2.0}}\n")
+    write_file(tmp_path, BEHAVIOURS, "SR:B: {nominal: 5.0}\n")
+    fixes = write_file(
+        tmp_path,
+        FIXES,
+        "# Why each differs.\nfixes:\n"
+        + _set("SR:A", "{nominal: 3.0}", "csv: {nominal: 2.0}, mml: {nominal: 1.0}")
+        + _set("SR:B", "{nominal: 6.0}", "authored: {nominal: 5.0}, mml: {nominal: 4.0}")
+        + _fix(
+            "SR:C", "add", "record: {role: readback, on: {device: Q1}, simulation: {nominal: 7}}"
+        ),
+    )
+    text = fixes.read_text(encoding="utf-8")
+
+    _run(plan_keys, tmp_path)
+
+    assert fixes.read_text(encoding="utf-8") == text.replace("nominal", "start")
+    assert keys_left(tmp_path) == []
+    result = _combined(tmp_path)
+    assert [error.format_message() for error in result.errors] == []
+    starts = {row["id"]: row["simulation"]["start"] for row in result.document["channels"]}
+    assert starts == {"SR:A": 3.0, "SR:B": 6.0, "SR:C": 7}
+
+
+_BOTH = "{nominal: 1.0, start: 2.0}"
+_ONE = "{nominal: 1.0}"
+
+
+@pytest.mark.parametrize(
+    ("layer", "now", "was"),
+    [
+        pytest.param(_BOTH, _ONE, _BOTH, id="the-layer"),
+        pytest.param(_ONE, _BOTH, _ONE, id="the-fixes-fields"),
+        pytest.param(_ONE, _ONE, "{&k nominal: 1.0}", id="what-the-fix-replaces"),
+    ],
+)
+def test_a_layer_and_the_fix_on_it_change_together_or_not_at_all(
+    tmp_path: Path, layer: str, now: str, was: str
+) -> None:
+    """One key only a person can settle keeps its channel; the channels beside it change."""
+    held = f"- {{id: SR:A, simulation: {layer}}}\n"
+    held_fix = _set("SR:A", now, f"mml: {was}")
+    free = "- {id: SR:B, simulation: {nominal: 9.0}}\n"
+    free_fix = _set("SR:B", "{nominal: 8.0}", "mml: {nominal: 9.0}")
+    layer_file = write_file(tmp_path, LAYER, held + free)
+    fixes = write_file(tmp_path, FIXES, "fixes:\n" + held_fix + free_fix)
+    behaviours = write_file(tmp_path, BEHAVIOURS, "SR:A: {nominal: 1.0}\nSR:C: {nominal: 1.0}\n")
+
+    _run(plan_keys, tmp_path)
+
+    assert layer_file.read_text() == held + free.replace("nominal", "start")
+    assert fixes.read_text() == "fixes:\n" + held_fix + free_fix.replace("nominal", "start")
+    assert behaviours.read_text() == "SR:A: {nominal: 1.0}\nSR:C: {start: 1.0}\n"
+    left = keys_left(tmp_path)
+    assert [sentence.partition(":")[0] for sentence in left] == [
+        f"`{BEHAVIOURS}` line 1",
+        f"`{LAYER}` line 1",
+        f"`{FIXES}` line 5",
+        f"`{FIXES}` line 6",
+    ]
+    assert "`fields.simulation` of the fix on `SR:A` states" in left[2]
+    assert "`was.simulation.mml` of the fix on `SR:A` states" in left[3]
+
+
+def test_a_fix_on_a_layer_in_another_repository_is_left_with_it(tmp_path: Path) -> None:
+    text = "- {id: SR:A, simulation: {nominal: 1.0}}\n"
+    write_file(tmp_path, LAYER, text)
+    write_file(tmp_path, "imported/mml/.git", "gitdir: elsewhere\n")
+    write_file(tmp_path, FIXES, "fixes:\n" + _set("SR:A", _ONE, f"mml: {_ONE}"))
+
+    assert plan_keys(tmp_path) == {}
+    assert len(keys_left(tmp_path)) == 3
+
+
+def test_a_layer_someone_already_renamed_lets_its_fix_follow(tmp_path: Path) -> None:
+    write_file(tmp_path, LAYER, "- {id: SR:A, simulation: {start: 1.0}}\n")
+    before = "fixes:\n" + _set("SR:A", _ONE, f"mml: {_ONE}")
+
+    assert _renamed(tmp_path, before, FIXES) == before.replace("nominal", "start")
+    assert keys_left(tmp_path) == []
+
+
+@pytest.mark.parametrize("shared", ["*a", "{<<: *a, clamp: [0, 2]}", "{<<: *a, nominal: 3}"])
+def test_a_behaviour_two_channels_share_is_held_with_either(tmp_path: Path, shared: str) -> None:
+    """A held channel's key stays, so another channel's fix that relies on it stays too."""
+    layer = (
+        "- {id: SR:A, simulation: &a {nominal: 1.0}}\n"
+        f"- {{id: SR:B, simulation: {shared}}}\n"
+        "- &c {id: SR:C, simulation: *a}\n- {<<: *c, id: SR:D}\n"
+    )
+    write_file(tmp_path, LAYER, layer)
+    write_file(
+        tmp_path,
+        FIXES,
+        "fixes:\n"
+        + _set("SR:D", _ONE, f"mml: {_ONE}")
+        + _set("SR:B", _BOTH, f"mml: {_ONE}")
+        + _set("SR:C", _ONE, f"mml: {_ONE}"),
+    )
+
+    assert plan_keys(tmp_path) == {}
+
+
+@pytest.mark.parametrize("broken", [LAYER, FIXES])
+def test_a_file_that_does_not_parse_holds_what_depends_on_it(tmp_path: Path, broken: str) -> None:
+    """Whether a fix still repeats its layer cannot be known, so neither changes."""
+    write_file(tmp_path, BEHAVIOURS, "SR:B: {nominal: 1.0}\n")
+    write_file(tmp_path, LAYER, "- {id: SR:A, simulation: {nominal: 1.0}}\n")
+    write_file(tmp_path, FIXES, "fixes:\n" + _set("SR:A", _ONE, f"mml: {_ONE}"))
+    path = tmp_path / broken
+    path.write_text(path.read_text() + "]\n")
+
+    assert set(plan_keys(tmp_path)) == {BEHAVIOURS}
+
+
+def test_a_fix_on_another_kind_or_field_is_left_alone(tmp_path: Path) -> None:
+    text = (
+        "fixes:\n"
+        "- {op: set, kind: device, id: Q1, fields: {simulation: {nominal: 1}}, why: x}\n"
+        "- {op: set, kind: channel, id: A, fields: {attributes: {nominal: 1}}, why: 'nominal: 1'}\n"
+        "- [nominal: 1]\n- nominal: 1\n"
+    )
+    assert _renamed(tmp_path, text, FIXES) == text
+    assert keys_left(tmp_path) == []

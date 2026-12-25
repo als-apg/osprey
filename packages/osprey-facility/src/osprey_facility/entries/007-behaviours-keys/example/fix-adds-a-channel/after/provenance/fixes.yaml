@@ -1,0 +1,9 @@
+fixes:
+- op: add
+  kind: channel
+  id: SR:DIAG:DCCT:02:CURRENT:RB
+  record:
+    role: readback
+    simulation:
+      start: 500.0  # mA
+  why: Missing from the export.

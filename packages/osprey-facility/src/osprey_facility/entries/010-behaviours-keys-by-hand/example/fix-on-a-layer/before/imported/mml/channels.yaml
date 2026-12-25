@@ -1,0 +1,4 @@
+- id: SR:VAC:CCG:01:PRESSURE:RB
+  simulation: {nominal: 1.0e-9, start: 2.0e-9}
+- id: SR:DIAG:DCCT:01:CURRENT:RB
+  simulation: {start: 500.0}

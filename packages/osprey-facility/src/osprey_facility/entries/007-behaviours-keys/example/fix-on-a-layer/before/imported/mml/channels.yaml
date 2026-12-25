@@ -1,0 +1,4 @@
+- id: SR:VAC:CCG:01:PRESSURE:RB
+  simulation:
+    nominal: 1.0e-9
+    clamp: [0.0, null]
