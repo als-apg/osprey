@@ -17,6 +17,8 @@ from osprey_optimizer.utils.job_keys import state_prefix
 from osprey_optimizer.utils.redis_client import get_redis_client
 from osprey_optimizer.utils.serialization import deserialize_obj
 
+from .conftest import make_snapshot
+
 
 @pytest.fixture()
 def _runner_mocks():
@@ -62,8 +64,12 @@ class TestRunOptimizationProcess:
         service.start_optimization.return_value = expected_run_dir
         _runner_mocks["exec_cls"].return_value = service
 
+        snapshot = make_snapshot()
         run_optimization_process(
-            "job-123", {"environment_name": "test_env"}, results_dir=results_dir
+            "job-123",
+            {"environment_name": "test_env"},
+            results_dir=results_dir,
+            environment=snapshot.model_dump(mode="json"),
         )
 
         # The caller's config dict is what gets validated — dropping it would
@@ -72,9 +78,11 @@ class TestRunOptimizationProcess:
             {"environment_name": "test_env"}
         )
         _runner_mocks["lifecycle"].assert_called_once_with("job-123")
-        _runner_mocks["exec_cls"].assert_called_once_with(
-            control_key="job-123", specific_run_dir=expected_run_dir
-        )
+        _runner_mocks["exec_cls"].assert_called_once()
+        kwargs = _runner_mocks["exec_cls"].call_args.kwargs
+        # The run's environments come from the snapshot it was handed.
+        assert kwargs.pop("environment_factory").__self__ == snapshot
+        assert kwargs == {"control_key": "job-123", "specific_run_dir": expected_run_dir}
         service.start_optimization.assert_called_once_with(_runner_mocks["config"])
 
     def test_worker_signal_handlers_installed_before_the_run(self, _runner_mocks) -> None:
@@ -86,7 +94,11 @@ class TestRunOptimizationProcess:
         with patch(
             "osprey_optimizer.api.runner.install_worker_signal_handlers", side_effect=_install
         ) as install:
-            run_optimization_process("job-123", {"environment_name": "test_env"})
+            run_optimization_process(
+                "job-123",
+                {"environment_name": "test_env"},
+                environment=make_snapshot().model_dump(mode="json"),
+            )
 
         install.assert_called_once_with()
         _runner_mocks["lifecycle"].assert_called_once_with("job-123")

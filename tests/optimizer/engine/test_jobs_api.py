@@ -13,7 +13,6 @@ import logging
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 from unittest.mock import ANY, MagicMock, patch
 
@@ -28,7 +27,7 @@ from osprey_optimizer.api.dependencies import get_environment_registry, get_job_
 from osprey_optimizer.api.job_tracker import ACTIVE_JOB_KEY, JobEnd, JobMeta, JobTracker
 from osprey_optimizer.api.main import app
 from osprey_optimizer.api.optimization_lifecycle import draft_revision
-from osprey_optimizer.models.api import JobResponse
+from osprey_optimizer.models.api import EnvironmentInfo, JobResponse
 from osprey_optimizer.models.config import OptimizationConfig, VariableOverride
 from osprey_optimizer.models.enums import AlgorithmType, JobStatus, JobType
 from osprey_optimizer.models.exceptions import MachineSettingsError
@@ -46,6 +45,9 @@ from osprey_optimizer.utils.redis_state_store import CREATED_STATE_TTL_SECONDS
 from osprey_optimizer.utils.serialization import deserialize_obj, serialize_obj
 
 from ._fakes import MockEnvironment
+from .conftest import make_snapshot
+
+_INJECTOR = EnvironmentInfo(id="als_injector_sim", name="als_injector_sim", display_name="Injector")
 
 _JOBS = "osprey_optimizer.api.routers.jobs"
 _JS = "osprey_optimizer.api.job_status"
@@ -148,6 +150,7 @@ def patched_job_state(status: JobStatus, logs: str = "") -> Generator[MagicMock]
 def make_gate_config(**overrides: Any) -> OptimizationConfig:
     """A resolved single-variable config that passes the start gates."""
     return OptimizationConfig(
+        environment_revision="r1",
         environment_name="als_injector_sim",
         control_target="va",
         objective_name="obs1",
@@ -469,7 +472,7 @@ class TestCancelJob:
         assert resp.status_code == 500
         assert "boom" in resp.json()["detail"]
 
-    @pytest.mark.usefixtures("redis_server")
+    @pytest.mark.usefixtures("redis_server", "no_channel_limits")
     def test_cancel_cas_loses_to_worker_terminal_write(self) -> None:
         """A5: status goes COMPLETED between the cancel op's initial read and its
         CAS. The CAS fails, the op 409s, and the final status stays COMPLETED."""
@@ -541,11 +544,19 @@ class TestStartJob:
         assert resp.status_code == 200
         assert resp.json()["status"] == "running"
         assert resp.json()["job_id"] == "test-job-id"
-        gates.assert_called_once_with(config, ANY, env_name="als_injector_sim")
+        gates.assert_called_once_with(
+            config,
+            ANY,
+            ANY,
+            env_name="als_injector_sim",
+            target="va",
+            override_unhealthy=False,
+        )
         # The start runs on the config it gated and the exact stored JSON it read.
         start.assert_called_once_with(
-            "test-job-id", mock_job_tracker, config, "stored-json", owner=None
+            "test-job-id", mock_job_tracker, config, "stored-json", environment=ANY, owner=None
         )
+        assert start.call_args.kwargs["environment"].name == "als_injector_sim"
 
     @pytest.mark.usefixtures("mock_job_tracker")
     def test_start_missing_job_404(self, client: TestClient) -> None:
@@ -594,8 +605,8 @@ class TestStartJob:
     def test_a_stale_start_runs_no_gate(
         self, client: TestClient, mock_job_tracker: MagicMock
     ) -> None:
-        """The revision is checked before the health guard and the start gates,
-        which read the machine: a stale start reaches neither."""
+        """The revision is checked before the environment is loaded and the start
+        gates read the machine: a stale start reaches neither."""
         mock_job_tracker.get_job.return_value = job_meta()
         config = make_gate_config()
         with (
@@ -603,25 +614,27 @@ class TestStartJob:
                 f"{_JOBS}.read_optimization_draft",
                 return_value=(config, config.model_dump_json()),
             ),
-            patch(f"{_JOBS}.guard_environment_start") as guard,
+            patch(f"{_JOBS}.load_run_environment") as load,
             patch(f"{_JOBS}.run_start_gates") as gates,
             patch(f"{_JOBS}.start_optimization_job") as start,
         ):
             resp = client.post("/jobs/test-job-id/start", params={"config_revision": "stale"})
         assert resp.status_code == 409, resp.text
         assert "changed since it was shown" in resp.json()["detail"]
-        guard.assert_not_called()
+        load.assert_not_called()
         gates.assert_not_called()
         start.assert_not_called()
 
-    @pytest.mark.usefixtures("redis_server")
+    @pytest.mark.usefixtures("redis_server", "no_channel_limits")
     def test_start_runs_only_the_revision_the_config_read_showed(self) -> None:
         """End to end on Redis: the revision GET /config sends is the one start
         takes; a draft edited since is refused with 409, and its new revision starts."""
         job_id = "revision-job"
         registry = MagicMock()
-        registry.list_environments.return_value = [SimpleNamespace(name="als_injector_sim")]
+        registry.list_environments.return_value = [_INJECTOR]
         registry.load_environment.return_value = MockEnvironment()
+        registry.get_revision.return_value = "r1"
+        registry.snapshot.return_value = make_snapshot("als_injector_sim")
         draft = make_gate_config()
         with (
             patch(f"{_JOBS}.run_start_gates"),
@@ -650,7 +663,7 @@ class TestStartJob:
                 config_key(job_id)
             )
 
-    @pytest.mark.usefixtures("redis_server")
+    @pytest.mark.usefixtures("redis_server", "no_channel_limits")
     @pytest.mark.parametrize("edit_wins", [True, False], ids=["edit_first", "start_first"])
     def test_an_edit_during_a_start_either_wins_or_is_refused(
         self, edit_wins: bool, tmp_path: Path
@@ -659,8 +672,9 @@ class TestStartJob:
         succeeds, and the stored config is the one that runs (or stays a draft)."""
         job_id = "edit-race-job"
         registry = MagicMock()
-        registry.list_environments.return_value = [SimpleNamespace(name="als_injector_sim")]
+        registry.list_environments.return_value = [_INJECTOR]
         registry.load_environment.return_value = MockEnvironment()
+        registry.get_revision.return_value = "r1"
         draft = make_gate_config()
         edit = draft.model_copy(update={"n_iterations": draft.n_iterations + 1})
         edits: list[int] = []
@@ -715,13 +729,14 @@ class TestStartJob:
                 assert stored == draft
                 assert status is JobStatus.RUNNING
 
-    @pytest.mark.usefixtures("redis_server")
+    @pytest.mark.usefixtures("redis_server", "no_channel_limits")
     def test_a_cancel_during_a_start_wins_and_nothing_runs(self, tmp_path: Path) -> None:
         """A cancel landing while the start is in its gates: the start answers
         409, the draft stays CANCELLED, and no worker is spawned."""
         job_id = "cancel-race-job"
         registry = MagicMock()
         registry.load_environment.return_value = MockEnvironment()
+        registry.get_revision.return_value = "r1"
         draft = make_gate_config()
         cancels: list[int] = []
 
@@ -750,7 +765,7 @@ class TestStartJob:
             assert JobTracker().get_job(job_id).status is JobStatus.COMPLETED
             assert JobTracker().get_active_job() is None
 
-    @pytest.mark.usefixtures("redis_server")
+    @pytest.mark.usefixtures("redis_server", "no_channel_limits")
     def test_contended_start_preserves_created_job_then_succeeds(self) -> None:
         """A1/A2: with the slot occupied, starting a CREATED job 409s and leaves
         it intact; once the slot frees, the same start succeeds."""
@@ -801,7 +816,7 @@ class TestStartJob:
             app.dependency_overrides.clear()
             redis.flushdb()
 
-    @pytest.mark.usefixtures("redis_server")
+    @pytest.mark.usefixtures("redis_server", "no_channel_limits")
     def test_start_412_on_machine_check_failure_leaves_job_created_and_no_spawn(self) -> None:
         """A machine-settings failure at start must 412, never mutate job state
         (status stays CREATED), and never reach the spawn seam (launch_job)."""
@@ -814,6 +829,7 @@ class TestStartJob:
         env.check_machine_settings = _refuse  # type: ignore[method-assign]
         registry = MagicMock()
         registry.load_environment.return_value = env
+        registry.get_revision.return_value = "r1"
 
         config = make_gate_config()
         with created_job_client(job_id, config, registry) as (test_client, launch):
@@ -826,7 +842,7 @@ class TestStartJob:
             launch.assert_not_called()
             assert get_optimization_reader(job_id).get_status() is JobStatus.CREATED
 
-    @pytest.mark.usefixtures("redis_server")
+    @pytest.mark.usefixtures("redis_server", "no_channel_limits")
     def test_start_builds_gate_env_with_job_environment_config(self) -> None:
         """The gate env is loaded with the job's stored ``environment_config``,
         not an empty dict -- matching what draft resolution and the worker
@@ -836,6 +852,7 @@ class TestStartJob:
         env_config = {"sim_seed": 7}
         registry = MagicMock()
         registry.load_environment.return_value = MockEnvironment()
+        registry.get_revision.return_value = "r1"
 
         config = make_gate_config(environment_config=env_config)
         with created_job_client(job_id, config, registry) as (test_client, _):
@@ -903,7 +920,7 @@ class TestPauseResumeOnJobs:
         assert resp.status_code == 500
         assert "backend boom" in resp.json()["detail"]
 
-    @pytest.mark.usefixtures("redis_server")
+    @pytest.mark.usefixtures("redis_server", "no_channel_limits")
     @pytest.mark.parametrize("action", ["pause", "resume"])
     def test_a_refused_pause_or_resume_leaves_a_draft_no_cancel_key(self, action: str) -> None:
         """The token is built only once the CAS commits: a draft owns no cancel
@@ -1475,59 +1492,68 @@ class TestCurrentJob:
 
 
 def _stub_optimization_start(
-    monkeypatch: pytest.MonkeyPatch, mock_job_tracker: MagicMock, *, target: str = "va"
+    monkeypatch: pytest.MonkeyPatch,
+    mock_job_tracker: MagicMock,
+    *,
+    target: str = "va",
+    env: Any = None,
 ) -> dict[str, str]:
-    """Make an optimization start on ``target`` succeed past the guards under test.
+    """Make an optimization start on ``target`` run its gates on ``env`` and launch nothing.
 
     Returns the start's query params: the stubbed draft's revision.
     """
     mock_job_tracker.get_job.return_value = job_meta("job-1")
     jobs = "osprey_optimizer.api.routers.jobs"
     config = make_gate_config().model_copy(update={"control_target": target})
+    registry = MagicMock()
+    registry.get_revision.return_value = "r1"
+    app.dependency_overrides[get_environment_registry] = lambda: registry
     monkeypatch.setattr(
         f"{jobs}.read_optimization_draft", lambda job_id: (config, config.model_dump_json())
     )
-    monkeypatch.setattr(f"{jobs}.load_environment", lambda *a, **k: MagicMock())
-    monkeypatch.setattr(f"{jobs}.run_start_gates", lambda *a, **k: None)
+    monkeypatch.setattr(f"{jobs}.load_run_environment", lambda *a, **k: env or MockEnvironment())
     monkeypatch.setattr(
         f"{jobs}.start_optimization_job",
-        lambda jid, _tracker, _config, _config_json, *, owner=None: JobResponse(
+        lambda jid, _tracker, _config, _config_json, *, environment, owner=None: JobResponse(
             job_id=jid, job_type=JobType.OPTIMIZATION, status=JobStatus.RUNNING
         ),
     )
     return {"config_revision": draft_revision(config)}
 
 
+@pytest.mark.usefixtures("no_channel_limits")
 def test_start_on_the_simulator_skips_the_health_probe(
     client: TestClient, mock_job_tracker: MagicMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def probe(*_args: Any) -> bool:
+    env = MockEnvironment()
+
+    def probe() -> bool:
         raise AssertionError("the simulator is never health-probed")
 
-    monkeypatch.setattr("osprey_optimizer.api.environment_ops._environment_connected", probe)
-    params = _stub_optimization_start(monkeypatch, mock_job_tracker, target="va")
+    env.check_connection = probe  # type: ignore[method-assign]
+    params = _stub_optimization_start(monkeypatch, mock_job_tracker, target="va", env=env)
     resp = client.post("/jobs/job-1/start", params=params)
-    assert resp.status_code == 200
+    assert resp.status_code == 200, resp.text
 
 
-def test_start_override_unhealthy_query_param_bypasses_503(
+@pytest.mark.usefixtures("no_channel_limits")
+def test_start_override_unhealthy_query_param_skips_the_connection_check(
     client: TestClient, mock_job_tracker: MagicMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """``?override_unhealthy=true`` must reach guard_environment_start: an unhealthy
-    real target 503s a plain start, but the query param lets the start proceed."""
-    monkeypatch.setattr(
-        "osprey_optimizer.api.environment_ops._environment_connected",
-        lambda n, r, t: False,
-    )
-    params = _stub_optimization_start(monkeypatch, mock_job_tracker, target="live")
+    """``?override_unhealthy=true`` must reach the start gates: an unhealthy real
+    target refuses a plain start, but the query param lets the start proceed."""
+    env = MockEnvironment()
+    env._check_connection_result = False
+    params = _stub_optimization_start(monkeypatch, mock_job_tracker, target="live", env=env)
 
     # Without the override the unhealthy non-sim env refuses the start.
     resp = client.post("/jobs/job-1/start", params=params)
-    assert resp.status_code == 503
+    assert resp.status_code == 412
+    assert "not reachable on 'live'" in resp.json()["detail"]
 
-    # With the override the guard is bypassed and the start dispatches.
+    # With the override the check is skipped and the start dispatches.
     resp = client.post("/jobs/job-1/start", params={**params, "override_unhealthy": "true"})
-    assert resp.status_code == 200
+    assert resp.status_code == 200, resp.text
 
 
 def test_create_optimization_returns_created_and_sets_current_job(
@@ -1557,7 +1583,7 @@ def test_create_optimization_returns_created_and_sets_current_job(
     mock_job_tracker.set_current_job.assert_called_once_with("new-id")
 
 
-@pytest.mark.usefixtures("redis_server")
+@pytest.mark.usefixtures("redis_server", "no_channel_limits")
 def test_a_draft_that_may_not_move_says_so_until_an_edit_fixes_it() -> None:
     """Create returns the start notice and GET /jobs/{id} keeps it, with the
     draft's lifetime; an edit that can move clears it. It stays out of the
@@ -1566,8 +1592,9 @@ def test_a_draft_that_may_not_move_says_so_until_an_edit_fixes_it() -> None:
     redis = tracker._get_redis()
     redis.flushdb()
     registry = MagicMock()
-    registry.list_environments.return_value = [SimpleNamespace(name="als_injector_sim")]
+    registry.list_environments.return_value = [_INJECTOR]
     registry.load_environment.return_value = MockEnvironment()
+    registry.get_revision.return_value = "r1"
     # var1's setpoint reads 5.0, and Nelder-Mead's first move is 5% of it: under
     # half of a 1.0 step, but not of a 0.1 step.
     movable = make_gate_config(algorithm=AlgorithmType.NELDER_MEAD)
@@ -1602,7 +1629,7 @@ def test_a_draft_that_may_not_move_says_so_until_an_edit_fixes_it() -> None:
         redis.flushdb()
 
 
-@pytest.mark.usefixtures("redis_server")
+@pytest.mark.usefixtures("redis_server", "no_channel_limits")
 def test_a_start_check_that_fails_never_fails_the_draft() -> None:
     """The notice is advice: when the check itself breaks, create and update
     still succeed, with no notice."""
@@ -1610,8 +1637,9 @@ def test_a_start_check_that_fails_never_fails_the_draft() -> None:
     redis = tracker._get_redis()
     redis.flushdb()
     registry = MagicMock()
-    registry.list_environments.return_value = [SimpleNamespace(name="als_injector_sim")]
+    registry.list_environments.return_value = [_INJECTOR]
     registry.load_environment.return_value = MockEnvironment()
+    registry.get_revision.return_value = "r1"
     config = make_gate_config(algorithm=AlgorithmType.NELDER_MEAD)
     app.dependency_overrides[get_job_tracker] = lambda: tracker
     app.dependency_overrides[get_environment_registry] = lambda: registry

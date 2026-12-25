@@ -1,11 +1,13 @@
 """Tests for api/start_gates.py — start-time verification gates (issue #2).
 
 Canonical home for ``run_start_gates``: the machine-settings check and drift
-guard that run between the environment-selection guard and the worker spawn
+guard that run between the environment load and the worker spawn
 in ``routers/jobs.py::start_job``.
 """
 
 from __future__ import annotations
+
+from unittest.mock import MagicMock
 
 import pytest
 from fastapi import HTTPException
@@ -18,6 +20,14 @@ from osprey_optimizer.services.draft_resolution import resolve_draft_config
 
 from ._fakes import FakeInjectorEnvironment
 from ._injector_data import VARIABLES
+
+pytestmark = pytest.mark.usefixtures("no_channel_limits")
+
+
+def _run(config: OptimizationConfig, env: FakeInjectorEnvironment) -> None:
+    registry = MagicMock()
+    registry.get_revision.return_value = config.environment_revision = "r1"
+    run_start_gates(config, env, registry, env_name="fake", target="va", override_unhealthy=False)
 
 
 def _resolved_config(fake_env: FakeInjectorEnvironment) -> OptimizationConfig:
@@ -38,12 +48,12 @@ def _resolved_config(fake_env: FakeInjectorEnvironment) -> OptimizationConfig:
 def test_unresolved_config_is_409(fake_env: FakeInjectorEnvironment) -> None:
     cfg = OptimizationConfig(environment_name="fake", control_target="va", objective_name="obj")
     with pytest.raises(HTTPException) as excinfo:
-        run_start_gates(cfg, fake_env, env_name="fake")
+        _run(cfg, fake_env)
     assert excinfo.value.status_code == 409
 
 
 def test_passing_gates_return_none(fake_env: FakeInjectorEnvironment) -> None:
-    run_start_gates(_resolved_config(fake_env), fake_env, env_name="fake")
+    _run(_resolved_config(fake_env), fake_env)
 
 
 def test_machine_check_failure_is_412_with_all_failures(fake_env: FakeInjectorEnvironment) -> None:
@@ -54,7 +64,7 @@ def test_machine_check_failure_is_412_with_all_failures(fake_env: FakeInjectorEn
 
     fake_env.check_machine_settings = _refuse  # type: ignore[method-assign]
     with pytest.raises(HTTPException) as excinfo:
-        run_start_gates(cfg, fake_env, env_name="fake")
+        _run(cfg, fake_env)
     assert excinfo.value.status_code == 412
     assert "GATE:A" in excinfo.value.detail
 
@@ -70,7 +80,7 @@ def test_drift_outside_resolved_bounds_is_412(fake_env: FakeInjectorEnvironment)
     # `max`, which the current value does not satisfy.)
     cfg.variable_overrides[first].min = cfg.variable_overrides[first].max
     with pytest.raises(HTTPException) as excinfo:
-        run_start_gates(cfg, fake_env, env_name="fake")
+        _run(cfg, fake_env)
     assert excinfo.value.status_code == 412
     assert first in excinfo.value.detail
 
@@ -86,7 +96,7 @@ def test_unreadable_setpoint_is_412(fake_env: FakeInjectorEnvironment) -> None:
         n: PVReading(value=None, connected=False) for n in variable_names
     }
     with pytest.raises(HTTPException) as excinfo:
-        run_start_gates(cfg, fake_env, env_name="fake")
+        _run(cfg, fake_env)
     assert excinfo.value.status_code == 412
     assert f"{first}: setpoint unavailable" in excinfo.value.detail
 
@@ -105,7 +115,7 @@ def test_both_gates_failing_are_aggregated_into_one_412(fake_env: FakeInjectorEn
     fake_env.check_machine_settings = _refuse  # type: ignore[method-assign]
     cfg.variable_overrides[first].min = cfg.variable_overrides[first].max
     with pytest.raises(HTTPException) as excinfo:
-        run_start_gates(cfg, fake_env, env_name="fake")
+        _run(cfg, fake_env)
     assert excinfo.value.status_code == 412
     assert "GATE:A" in excinfo.value.detail
     assert first in excinfo.value.detail

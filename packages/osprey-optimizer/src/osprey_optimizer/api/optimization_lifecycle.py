@@ -15,8 +15,9 @@ import uuid
 from fastapi import HTTPException, status
 
 from osprey_optimizer.api.environment_ops import (
+    environment_info,
     environment_presets,
-    lookup_environment,
+    load_run_environment,
     require_known_environment,
 )
 from osprey_optimizer.api.job_control import (
@@ -29,9 +30,11 @@ from osprey_optimizer.api.job_control import (
 from osprey_optimizer.api.job_status import read_job_status
 from osprey_optimizer.api.job_tracker import JobTracker
 from osprey_optimizer.api.runner import run_optimization_process
+from osprey_optimizer.environments.limits_state import limits_refusals
+from osprey_optimizer.environments.spec import reason_of
 from osprey_optimizer.models.api import JobResponse
-from osprey_optimizer.models.config import OptimizationConfig, machine_config
-from osprey_optimizer.models.exceptions import ConnectionError as OptimizerConnectionError
+from osprey_optimizer.models.config import OptimizationConfig
+from osprey_optimizer.models.protocols import EnvironmentProtocol
 from osprey_optimizer.optimization.state import (
     get_optimization_reader,
     get_optimization_writer,
@@ -39,14 +42,12 @@ from osprey_optimizer.optimization.state import (
 from osprey_optimizer.optimization.xopt_backend import start_cannot_move
 from osprey_optimizer.results import initialize_results_dir, model_file_under_results_root
 from osprey_optimizer.services.draft_resolution import resolve_draft_config
-from osprey_optimizer.services.plugin_registry import EnvironmentRegistry
+from osprey_optimizer.services.plugin_registry import EnvironmentRegistry, EnvironmentSnapshot
 
 logger = logging.getLogger(__name__)
 
 
-def _materialize_objective_direction(
-    config: OptimizationConfig, registry: EnvironmentRegistry
-) -> None:
+def _materialize_objective_direction(config: OptimizationConfig, env: EnvironmentProtocol) -> None:
     """Record the objective's effective direction in *config* when it is unset.
 
     Direction is a property of the observable, not user input, so clients (the
@@ -54,30 +55,12 @@ def _materialize_objective_direction(
     environment here so even a CREATED draft's stored config is self-describing,
     mirroring the fallback the optimization engine applies at run time.
 
-    Best-effort: if the objective is not a known observable, leave it unset and
-    let start-time validation report the error.
+    If the objective is not a known observable, leave it unset and let
+    start-time validation report the error.
     """
-    if (
-        config.objective_direction is not None
-        or not config.objective_name
-        or not config.environment_name
-    ):
+    if config.objective_direction is not None or not config.objective_name:
         return
-    try:
-        observable = lookup_environment(config.environment_name, registry).observables.get(
-            config.objective_name
-        )
-    except Exception:
-        # Leave direction unset on any lookup failure (unknown/invalid env, construction
-        # error). Start-time validation re-resolves direction and rejects a bad env/objective,
-        # so this stays a pure draft-creation step rather than a new failure mode.
-        logger.warning(
-            "Could not resolve objective direction for '%s' in '%s'; leaving unset",
-            config.objective_name,
-            config.environment_name,
-            exc_info=True,
-        )
-        return
+    observable = env.observables.get(config.objective_name)
     if observable is not None:
         config.objective_direction = observable.direction
 
@@ -88,6 +71,11 @@ def _resolve_draft_or_422(config: OptimizationConfig, registry: EnvironmentRegis
     The readbacks are the run's own target's: a window centred on the current
     value means the current value on the machine the run will drive, so a draft
     names its ``control_target`` from creation, not only at start.
+
+    The environment is loaded once. What the draft records of it, its id,
+    revision and the objective's direction, and what is checked, the windows and
+    the channel limits, all come from that one object. A readonly draft writes
+    nothing, so the channel limits do not refuse it.
 
     Runs before any persistence, so a failed create leaves no residue and a
     failed update keeps the previously stored config.
@@ -110,18 +98,30 @@ def _resolve_draft_or_422(config: OptimizationConfig, registry: EnvironmentRegis
                 "read from the machine the run will drive (va, standin or live)."
             ),
         )
-    env_config = {
-        **(config.environment_config or {}),
-        **machine_config(config.control_target, config.execution_mode),
-    }
-    env = registry.load_environment(name, env_config)
+    env = load_run_environment(
+        name,
+        config.control_target,
+        config,
+        registry,
+        refusal=status.HTTP_422_UNPROCESSABLE_CONTENT,
+    )
     try:
+        info = environment_info(name, registry)
+        config.environment_id = info.id if info is not None else None
+        config.environment_revision = registry.get_revision(name, env)
         with env:
+            _materialize_objective_direction(config, env)
             start = resolve_draft_config(config, env)
-    except (ValueError, OptimizerConnectionError) as e:
+            if config.execution_mode is None:
+                written = [*(config.variables or []), *(config.held_variables or {})]
+                knobs = {knob: env.variables[knob] for knob in written}
+                if refusals := limits_refusals(knobs, target=config.control_target):
+                    raise ValueError("; ".join(refusals))
+    except Exception as e:  # plugin and connector code may raise anything
+        logger.warning("Cannot resolve a draft of environment '%s'", name, exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail=f"Cannot resolve draft against current machine state: {e}",
+            detail=f"Cannot resolve draft against current machine state: {reason_of(e)}",
         ) from e
     return start_cannot_move(config, start)
 
@@ -191,7 +191,6 @@ def _prepare_draft(config: OptimizationConfig, registry: EnvironmentRegistry) ->
     Returns the draft's start notice (see :func:`_resolve_draft_or_422`).
     """
     require_model_file_under_results(config)
-    _materialize_objective_direction(config, registry)
     return _resolve_draft_or_422(config, registry)
 
 
@@ -282,6 +281,7 @@ def start_optimization_job(
     config: OptimizationConfig,
     config_json: str,
     *,
+    environment: EnvironmentSnapshot,
     owner: str | None = None,
 ) -> JobResponse:
     """Start the worker for a CREATED optimization job on *config*, for *owner*.
@@ -293,13 +293,15 @@ def start_optimization_job(
     stored as the running job's config. 409 unless the job is in CREATED state;
     runs the atomic ``launch_job`` claim+spawn (409 if another job is already
     running, or the draft changed or was cancelled meanwhile).
+    *environment* is the environment those gates checked: it is kept with the
+    run's results and is all the worker knows of the environment.
     *owner* is handed to the worker, which stamps it before it opens a
     connector (:func:`osprey_optimizer.api.owner.stamp_owner`).
     """
     require_created_or_409(job_id, "start", get_optimization_reader(job_id).get_status())
 
     try:
-        results_dir = initialize_results_dir(config, job_id)
+        results_dir = initialize_results_dir(config, job_id, environment=environment)
         results_dir_str = str(results_dir)
     except Exception as e:
         logger.exception("Failed to initialize results storage")
@@ -314,7 +316,13 @@ def start_optimization_job(
         config_json=config_json,
         make_writer=get_optimization_writer,
         spawn_target=run_optimization_process,
-        spawn_args=(job_id, config.model_dump(), results_dir_str, owner),
+        spawn_args=(
+            job_id,
+            config.model_dump(),
+            results_dir_str,
+            owner,
+            environment.model_dump(mode="json"),
+        ),
     )
 
     # Register the canonical run id ("<env>/<timestamp>") now that the launch

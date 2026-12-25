@@ -34,7 +34,9 @@ from osprey_optimizer.services.plugin_registry import EnvironmentRegistry
 from osprey_optimizer.utils.cancellation import CancellationToken
 from osprey_optimizer.utils.job_keys import cancellation_key
 
-from .conftest import wait_until
+from .conftest import from_registry, wait_until
+
+pytestmark = pytest.mark.usefixtures("no_channel_limits", "empty_redis")
 
 EXPECTED_ARTIFACTS = {"config.json", "results.parquet", "best_point.json", "metadata.json"}
 
@@ -67,6 +69,13 @@ def _make_redis_factory(redis_url: str) -> Callable[..., Redis[Any]]:
         return Redis.from_url(redis_url, decode_responses=True)
 
     return factory
+
+
+@pytest.fixture
+def empty_redis(redis_server: str) -> None:
+    """An active job another test left on the server would keep these from starting."""
+    with Redis.from_url(redis_server) as client:
+        client.flushdb()
 
 
 @pytest.fixture
@@ -246,6 +255,7 @@ def _run_service(
                 service = ExecutionService(
                     results_dir=tmp_path / "results",
                     control_key=control_key,
+                    environment_factory=from_registry,
                 )
                 service.start_optimization(
                     config.model_copy(update={"on_complete": "hold"}), on_event=on_event

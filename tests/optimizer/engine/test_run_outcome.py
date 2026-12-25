@@ -23,13 +23,19 @@ from osprey_optimizer.models.exceptions import (
 )
 from osprey_optimizer.services.execution import ExecutionService
 
+from .conftest import from_registry
+
 _EXECUTION = "osprey_optimizer.services.execution"
 
 
 @pytest.fixture
 def exec_service(mock_redis: MagicMock, tmp_path: Path) -> ExecutionService:
     del mock_redis  # wanted for the Redis it patches, not its value
-    return ExecutionService(results_dir=tmp_path / "results", control_key="outcome-job")
+    return ExecutionService(
+        results_dir=tmp_path / "results",
+        control_key="outcome-job",
+        environment_factory=from_registry,
+    )
 
 
 @pytest.fixture
