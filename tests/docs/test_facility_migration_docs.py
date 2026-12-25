@@ -6,8 +6,9 @@
   and nothing else. It names the deck-value rewrite.
 - The ``--revalidate`` entry of ``reference/cli.rst`` links to that map and
   names the heading the hand-done steps print under.
-- The refusal note of ``how-to/describe-your-facility.rst`` names the
-  alternative command the refusal prints.
+- The refusal note of ``how-to/describe-your-facility.rst`` names the command
+  the refusal prints, ``osprey upgrade``, and links to the ``--revalidate`` entry,
+  which is not that command.
 - ``how-to/control-systems/machine-repository.rst`` states the upgrade order of
   a shared machine repository, and both other pages link to it.
 """
@@ -137,10 +138,17 @@ def test_revalidate_entry_links_the_map_and_names_the_hand_steps() -> None:
     assert f"<{_UPGRADE_LABEL}>`" in entry
 
 
-def test_refusal_note_names_revalidate() -> None:
+def test_the_map_leaves_the_rewrite_to_the_upgrade() -> None:
+    assert "revalidate" not in _map_section()
+
+
+def test_refusal_note_names_the_upgrade() -> None:
     text = _FACILITY_PAGE.read_text(encoding="utf-8")
-    assert "osprey init --revalidate" in text
-    assert f"<{_REVALIDATE_LABEL}>`" in text
+    note = text[text.index("A tree in an older format is refused") :]
+    note = " ".join(note[: note.index("\nIdentity\n")].split())
+    assert "Run ``osprey upgrade``" in note
+    assert "``osprey init --revalidate`` refuses such a tree too" in note
+    assert f"<{_REVALIDATE_LABEL}>`" in note
 
 
 def test_machine_page_states_the_upgrade_order() -> None:
@@ -148,4 +156,4 @@ def test_machine_page_states_the_upgrade_order() -> None:
     start = text.index(f".. _{_UPGRADE_LABEL}:")
     section = text[start:]
     assert "every deployment that mounts" in section
-    assert "osprey init --revalidate" in section
+    assert "#. In the machine repository, run ``osprey upgrade``" in section

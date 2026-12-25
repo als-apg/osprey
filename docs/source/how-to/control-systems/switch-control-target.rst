@@ -388,10 +388,10 @@ on your list, and the key in ``profile.yml``. Each refusal names the file and
 line. A login with no list may be on every target the deployment configures,
 as before.
 
-``osprey init --revalidate`` still moves a login file's ``control_system.type:
-epics`` to ``start: live`` and does not add a list. The old type let the login
-switch to the other targets too, so whether a login should be kept to the live
-machine is your decision for each login file.
+When ``osprey upgrade`` rewrites a login file's ``control_system.type`` to a
+start, it does not add a list. The old type let the login switch to the other
+targets too, so whether a login should be kept to the live machine is your
+decision for each login file.
 
 From the Web Terminal
 ---------------------

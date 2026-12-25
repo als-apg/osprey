@@ -321,8 +321,8 @@ at a time, the deployment row first and then each facility row. Each step is
 one of three kinds:
 
 - **automatic** — the step rewrites the files itself. When anything in it
-  fails, the files it touched are put back exactly as they were and the row
-  stops there.
+  fails, the files it touched are put back as they were and the row stops
+  there. A file it could not put back is named, for you to restore by hand.
 - **guided** — a change you make by hand. When it is already done the run
   passes it; otherwise the run stops at it and prints its guide and what is
   left.
@@ -330,10 +330,13 @@ one of three kinds:
 
 The report lists the rows with their old and new format, then:
 
-- **Applied automatically** — each step that ran, with the files it changed. A
-  file or directory it moved shows as ``old → new``. The run never calls git:
-  after a move it prints the ``git add`` line that stages both paths. Review
-  the changes with ``git diff`` and commit.
+- **Applied automatically** — each step that ran, with a note and the files it
+  changed. Read the notes: they say what was rewritten and, for some steps, what
+  can behave differently now. A file or directory it moved shows as
+  ``old → new``. The run never calls git: after a move it prints one shell line
+  that stages the old and new places, to copy and run from the repository root.
+  A file git ignores at its new place is not staged: git names it and stages the
+  rest. Review the changes with ``git diff HEAD`` and commit.
 - **Left for you** — the guided step the run stopped at: its guide and, under
   "What is left", each item still to do. Do them and run ``osprey upgrade``
   again.
@@ -344,9 +347,10 @@ The report lists the rows with their old and new format, then:
 A facility tree in another repository, such as a machine repository mounted as
 a submodule, is never written: the report says it lies outside this
 repository, lists its steps and prints the command that upgrades it from its
-own directory. When the run raises a facility row, it reminds you that every
-deployment mounting that tree needs an OSPREY release that reads the new
-format.
+own directory. When that upgrade moves a tree an overlay names, the report also
+says which ``machine:`` line to change here, and to what. When the run raises a
+facility row, it reminds you that every deployment mounting that tree needs an
+OSPREY release that reads the new format.
 
 Once the deployment row is current, the run records the installed release in
 ``.osprey/format`` and prints the line ``CI installs osprey-framework==<release>``.
@@ -355,15 +359,22 @@ exactly that release, and moves to a new one only when ``osprey upgrade``
 records it. An OSPREY that is not a release (a development checkout) leaves
 the recorded release as it was and says so.
 
-Exits 0 when nothing is left to do, the same judgement ``--check`` makes, and 1
-otherwise.
+Exits 0 when nothing is left that stops this host, the same judgement
+``--check`` makes, and 1 otherwise.
 
 Every command that reads the repository's sources, ``osprey build``,
-``osprey up`` and ``osprey validate`` among them, refuses one that has a step
-still to take, before it reads anything, and prints each step left and
-``cd <repo> && osprey upgrade``. ``osprey down``, ``osprey status`` and
-``osprey logs`` keep working. A step this release does not enforce yet, and
-every notice, prints as a warning and the command goes on.
+``osprey up``, ``osprey validate`` and ``osprey web`` among them, refuses one
+that has a step still to take, before it reads anything, and prints each step
+left and ``cd <repo> && osprey upgrade``. ``osprey down``, ``osprey status``,
+``osprey logs`` and ``osprey web stop`` keep working. A step this release does
+not enforce yet, and every notice, prints as a warning and the command goes on.
+
+A facility tree that only overlays name, and that lies outside the deployment
+directory or in a git repository of its own, stops nothing until this host
+selects one of those overlays (:ref:`profile-host-variants`). Until then these
+commands print one warning, with what is left in that tree and the command to
+run there, and go on. The tree ``profile.yml`` names, and an overlay's tree
+inside this repository, are refused like the rest of the repository.
 
 Checking without writing
 ------------------------
@@ -389,9 +400,10 @@ and shows one of:
 It also shows the header ``facility.json`` is written with, beside the one
 the last build wrote; that line is for reading and never fails the check.
 
-Exits 0 when every row is current or has no tree, 1 otherwise. ``--check``
-writes nothing, needs no network, containers or build, and reads a repository
-this release would refuse to build. ``--json`` prints the same report as one
+Exits 0 when every row is current or has no tree, 1 otherwise. A row that stops
+nothing on this host says so and does not count. ``--check`` writes nothing,
+needs no network, containers or build, and reads a repository this release would
+refuse to build. ``--json`` prints the same report as one
 JSON document (``ok``, ``rows``, ``contracts``) for a script or an agent to
 read; it needs ``--check``.
 
@@ -1847,7 +1859,8 @@ Launch the Web Terminal interface. See :doc:`/how-to/web-terminal/operate`.
 
 ``osprey web [OPTIONS]``
    Start the web terminal server (default: ``127.0.0.1`` at the port layout's
-   web port, ``port_base`` + 100, so ``10100`` on the default block). On
+   web port, ``port_base`` + 100, so ``10100`` on the default block). It refuses
+   a repository that still needs ``osprey upgrade`` and changes nothing in it. On
    startup it prints a login URL (``…/?token=…``) that signs you in and then
    redirects to the clean address. The cookie it sets lasts
    ``modules.web_terminals.auth.session_lifetime`` seconds (default ``43200``,

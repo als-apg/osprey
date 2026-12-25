@@ -1210,8 +1210,8 @@ Upgrading OSPREY
 ``osprey upgrade`` applies the steps between the repository's format and this
 release's, and stops at a step you make by hand with its guide and what is
 left: do it and run ``osprey upgrade`` again. ``osprey build``,
-``osprey validate`` and ``osprey init --revalidate`` refuse the repository until
-nothing is left.
+``osprey validate``, ``osprey web`` and ``osprey init --revalidate`` refuse the
+repository until nothing is left.
 ``osprey upgrade --check`` shows the same steps and writes nothing. The full
 report is in the ``osprey upgrade`` section of :doc:`/reference/cli`.
 
@@ -1282,30 +1282,54 @@ entry is at its current one:
 ``data/`` itself is gone, and so is the profile's ``data:`` key: the render
 assembles ``build/data/`` from ``facility/`` and ``web/`` alone. A ``deck:``
 value that begins ``decks/`` is rewritten to begin ``simulation/decks/``, and a
-behaviour's ``nominal`` and ``nominal_file`` become ``start`` and ``start_file``,
-in the behaviours file and in the channel records of ``records/`` and of every
-imported layer. ``osprey init --revalidate`` also rewrites a scenario's
-``faults`` and ``stopped_servers``, a ``channel_faults`` keyed by address and a
-``still`` selection that names a model. A scenario marked ``start: true`` is
-listed under ``simulation.default_scenarios`` in ``profile.yml`` instead. A
-``start_on``, or an entry that the facility and the profile do not decide,
-leaves its scenario as it was and is listed as a step to do by hand.
+behaviour's ``nominal`` becomes ``start``, in the behaviours file and in the
+channel records of ``records/`` and of every imported layer.
 
-Every command that reads the sources, ``osprey build``, ``osprey up`` and
-``osprey validate`` among them, stops before it reads or writes anything and
-names the steps left. ``osprey down``, ``osprey status`` and ``osprey logs``
-keep working, so a running stack can still be stopped and watched:
+Scenarios and the wiring of the simulator's models are rewritten as far as the
+facility's own files decide what each entry means; the rest is left to you:
+
+- **Scenarios.** The entries of ``faults`` move to ``errors``, by where each
+  error sits, and a plain setpoint value moves to ``overrides``. A server under
+  ``stopped_servers`` becomes the channels it served, listed under
+  ``channel_faults.unreachable``. A ``channel_faults`` keyed by address is keyed
+  by the fault word instead, and a ``still`` selection that names a model lists
+  the addresses it selected. A scenario marked ``start: true`` is always left to
+  you: list it under ``simulation.default_scenarios`` in ``profile.yml``, then
+  delete the mark.
+- **Wiring.** ``simulation/models.yaml`` states one record per quantity of a
+  device or place, not one per channel address
+  (:ref:`facility-models-and-decks`). A wired channel on no device or place gets
+  a device named ``<model>/<address>`` in ``records/devices.yaml``. Rename it
+  where you have a better name.
+
+A rewritten scenario can act differently in the simulator, so apply yours once
+after the upgrade and look for these three effects:
+
+- A stopped server or a setpoint value of a model this deployment does not
+  simulate had no effect before, and can take effect for the first time.
+- A stopped server's own status and health addresses answer again.
+- Two scenarios that could be active together may now be refused together, such
+  as one that silences a channel and one that sets it.
+
+Every command that reads the sources, ``osprey build``, ``osprey up``,
+``osprey validate`` and ``osprey web`` among them, stops before it reads or
+writes anything and names the steps left. ``osprey down``, ``osprey status``
+and ``osprey logs`` keep working, so a running stack can still be stopped and
+watched:
 
 .. code-block:: text
 
    The repository at /srv/my-facility needs upgrading before this release reads it; nothing was read.
      deployment: 002-regroup-deployment-root (automatic)
      → run `cd /srv/my-facility && osprey upgrade`
+     facility: 002-regroup-facility-tree (automatic)
+     → run `cd /srv/my-facility && osprey upgrade`
 
 ``osprey upgrade`` moves the files and rewrites the lines of ``profile.yml``,
 the login files and ``.dockerignore`` that name a moved path. It does not run
-git; it prints the one ``git add`` line that stages the moves. What it cannot
-decide is left to you, and it stops there with a guide:
+git; it prints the one line that stages the moves, for you to run from the
+repository root. What it cannot decide is left to you, and it stops there with
+a guide:
 
 - **A file at both its retired and its current path.** Keep one and delete the
   other.
