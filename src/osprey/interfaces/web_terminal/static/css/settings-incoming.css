@@ -18,11 +18,6 @@
   margin-left: auto;
 }
 
-.settings-page .incoming-view .incoming-chip[aria-pressed='true'] {
-  background: var(--bg-elevated);
-  border-color: var(--border-accent);
-}
-
 .settings-page .incoming-view .incoming-note {
   padding: 0 var(--space-3);
 }

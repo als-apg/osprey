@@ -506,24 +506,24 @@ export function footerHtml(page, pages, selectedCount, embedded) {
   const off = count === 0 ? ' disabled' : '';
 
   const sendBtn = embedded
-    ? '<button type="button" class="btn btn-primary btn-sm" data-action="send"' +
+    ? '<button type="button" class="osprey-btn primary sm" data-action="send"' +
       `${off}>Send to assistant</button>`
     : '';
 
   return (
     '<div class="result-foot">' +
     '<span class="pager">' +
-    '<button type="button" class="btn btn-secondary btn-sm" data-page="prev"' +
+    '<button type="button" class="osprey-btn ghost sm" data-page="prev"' +
     `${current <= 1 ? ' disabled' : ''} aria-label="Previous page">‹</button>` +
     `<span class="pager-pos">${current} / ${last}</span>` +
-    '<button type="button" class="btn btn-secondary btn-sm" data-page="next"' +
+    '<button type="button" class="osprey-btn ghost sm" data-page="next"' +
     `${current >= (Number(pages) || 0) ? ' disabled' : ''} aria-label="Next page">›</button>` +
     '</span>' +
     '<span class="spacer"></span>' +
     `<span class="sel-count">${fmt(count)} selected</span>` +
-    `<button type="button" class="btn btn-secondary btn-sm" data-action="copy"${off}>` +
+    `<button type="button" class="osprey-btn sm" data-action="copy"${off}>` +
     'Copy addresses</button>' +
-    `<button type="button" class="btn btn-secondary btn-sm" data-action="clear"${off}>` +
+    `<button type="button" class="osprey-btn sm" data-action="clear"${off}>` +
     'Clear</button>' +
     sendBtn +
     '</div>'

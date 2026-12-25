@@ -202,7 +202,7 @@ function statusNotices(digest, status) {
 function openButton(action, label, url) {
   const button = document.createElement('button');
   button.type = 'button';
-  button.className = 'btn btn-secondary btn-sm';
+  button.className = 'osprey-btn sm';
   button.dataset.recordAction = action;
   button.textContent = label;
   button.addEventListener('click', () => {

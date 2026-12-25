@@ -976,6 +976,48 @@ def test_literal_font_stack_scanner() -> None:
     assert _literal_font_stacks("a { font-family: monospace; /* hygiene-allow-font: x */ }") == []
 
 
+# --- The one button family ---------------------------------------------------------
+
+#: A rule's selector list: what stands before a ``{``.
+_SELECTOR_RE = re.compile(r"([^{};]+)\{")
+_STYLE_BLOCK_RE = re.compile(r"<style[^>]*>(.*?)</style>", re.DOTALL)
+_PRIVATE_BUTTON_RE = re.compile(r"\.btn(?:-[a-zA-Z0-9-]+)?(?![\w-])")
+
+
+def _private_button_selectors(css: str) -> list[str]:
+    """The ``.btn`` and ``.btn-*`` classes that a stylesheet has a rule for."""
+    selectors = _SELECTOR_RE.findall(_CSS_COMMENT_RE.sub("", css))
+    return [hit for selector in selectors for hit in _PRIVATE_BUTTON_RE.findall(selector)]
+
+
+def test_private_button_scanner() -> None:
+    assert _private_button_selectors(".btn { color: red; }") == [".btn"]
+    assert _private_button_selectors("a.btn.primary:hover, .x .btn-sm { }") == [".btn", ".btn-sm"]
+    assert _private_button_selectors("@media print { .btn { } }") == [".btn"]
+    assert _private_button_selectors(".osprey-btn.sm { } .icon-btn { } /* .btn { } */") == []
+
+
+def test_no_page_defines_its_own_button() -> None:
+    """A text button is ``.osprey-btn`` (primitives.css) on every page.
+
+    Six panels each had a ``.btn`` with its own size, weight, font and meaning
+    of the bare class, so the same action looked different in every tile, and
+    one of them put dark text on a dark fill.
+    """
+    offenders: list[str] = []
+    for path in _in_scope_files():
+        text = path.read_text(encoding="utf-8")
+        if path.suffix == ".html":
+            text = "\n".join(_STYLE_BLOCK_RE.findall(text))
+        elif path.suffix != ".css":
+            continue
+        offenders += [f"{_relpath(path)}: {hit}" for hit in _private_button_selectors(text)]
+    assert not offenders, (
+        "Private button style(s) — use .osprey-btn with .primary, .ghost, .danger or .sm "
+        "(design_system/DESIGN.md §13):\n" + "\n".join(offenders)
+    )
+
+
 def test_no_literal_font_stacks_outside_the_font_sources() -> None:
     """A typeface is named in two files; everywhere else reads the token.
 

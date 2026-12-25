@@ -227,28 +227,6 @@ button {
 .demo-mark[hidden] {
   display: none;
 }
-.btn {
-  font-size: var(--text-base);
-  color: var(--text-secondary);
-  background: transparent;
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-md);
-  padding: 3px 9px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.btn:hover {
-  color: var(--text-primary);
-  border-color: var(--text-muted);
-}
-.btn[aria-pressed='true'] {
-  color: var(--color-accent-light);
-  border-color: var(--color-accent-light);
-}
-.btn:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
 
 /* ---- Bands ---- */
 .bands {

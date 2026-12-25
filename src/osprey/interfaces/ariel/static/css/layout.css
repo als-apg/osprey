@@ -85,10 +85,6 @@
   overflow-wrap: anywhere;
 }
 
-.entry-follow-up {
-  flex-shrink: 0;
-}
-
 /* C-THREAD: "Follows up" and "Follow-ups (n)" below the entry's content. Its
    heading is the same eyebrow as the Content and Metadata cards'. */
 .entry-thread {
@@ -230,24 +226,26 @@
   border-bottom: 1px solid var(--surface-hairline);
 }
 
-.entry-detail-tabs .btn[role='tab'] {
-  min-height: 0;
+.entry-detail-tabs [role='tab'] {
   margin-bottom: -1px;
   padding: var(--space-2) 0;
   border: 0;
   border-bottom: 2px solid transparent;
-  border-radius: 0;
   background: none;
+  font-family: inherit;
   font-size: var(--text-md);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-none);
   color: var(--text-muted);
+  white-space: nowrap;
+  cursor: pointer;
 }
 
-.entry-detail-tabs .btn[role='tab']:hover {
-  background: none;
+.entry-detail-tabs [role='tab']:hover {
   color: var(--text-primary);
 }
 
-.entry-detail-tabs .btn[role='tab'][aria-selected='true'] {
+.entry-detail-tabs [role='tab'][aria-selected='true'] {
   border-bottom-color: var(--color-accent);
   color: var(--text-primary);
 }

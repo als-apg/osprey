@@ -377,7 +377,7 @@ export function renderFilters(root, { capabilities, mode, filters, locked = {}, 
   }
   html += `
     <div class="advanced-actions">
-      <button type="button" class="btn btn-ghost btn-sm" data-action="reset-filters">Reset</button>
+      <button type="button" class="osprey-btn ghost sm" data-action="reset-filters">Reset</button>
     </div>
   `;
   root.innerHTML = html;
