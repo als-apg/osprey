@@ -32,10 +32,9 @@ sidebar.
        septum current for its channel's menu. They ask the agent for the septum's live
        waveform, which it opens in CANOPY's waveform viewer below the screen. Then they ask
        for the rolling mean to be taken out, and the viewer shows what is left as each new
-       pulse arrives. This is
-       one unedited session on the demo's simulated machine: the agent's working time is sped
-       up (marked ⏩&nbsp;with the factor), and the clock in the corner shows the real elapsed
-       time.
+       pulse arrives. This is one unedited session on the demo's simulated machine: the
+       agent's working time is sped up (marked ⏩&nbsp;with the factor), and the clock in the
+       corner shows the real elapsed time.
      </p>
      <div class="osprey-demo-speed" role="group" aria-label="Playback speed" hidden>
        <span>Speed</span>
