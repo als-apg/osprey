@@ -1994,6 +1994,16 @@ jobs:
           module: tests/e2e/test_optimizer_deploy.py
           timeout: 60
           step_timeout: 55
+        # Three deployments, one after the other; each builds the project image.
+        - lane: optimizer-environments-e2e
+          name: Optimizer Environments
+          module: tests/e2e/test_optimizer_environments.py
+          cleanup: >-
+            --image osprey-e2e-optimizer-roster*:local --image osprey-e2e-optimizer-single*:local
+            --image osprey-e2e-optimizer-published*:local
+            osprey-e2e-optimizer-roster osprey-e2e-optimizer-single osprey-e2e-optimizer-published
+          timeout: 75
+          step_timeout: 70
         # Above the test's BUILD_TIMEOUT (1200 s), so the test kills a slow build and prints its log.
         - lane: execution-environment-parity-e2e
           name: Execution Environment Parity

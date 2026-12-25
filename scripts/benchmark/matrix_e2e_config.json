@@ -100,6 +100,10 @@
       "reason": "Docker build/deploy smoke for the optimizer API and its Redis job store: loopback bind, an unpublished job store, launch-token mint, the optimizer's own image and identity, and the API reaching its store — all via docker + raw HTTP; no run is started and no LLM."
     },
     {
+      "path": "tests/e2e/test_optimizer_environments.py",
+      "reason": "Optimizer environments made, run, changed and recorded on a roster and a single-user deployment with the simulator in a container, driven through the web terminal's panel proxy over raw HTTP; a random search, no LLM."
+    },
+    {
       "path": "tests/e2e/test_bluesky_web_deploy.py",
       "reason": "VA + bridge + bluesky-web sidecar container stack exercised via raw HTTP; neither service calls an LLM."
     },
