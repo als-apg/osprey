@@ -4,3 +4,5 @@ limits, model, deck and measurement file are gone, and the simulator serves
 `[BTS, LTB, SR]`. The BTS deck's quadrupoles now state a 20 mm aperture, so a
 large corrector kick loses the beam there, and the `line-server-stopped`
 scenario is removed.
+
+Upgrade entry: none (example data)

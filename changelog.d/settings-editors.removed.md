@@ -7,3 +7,5 @@ The settings drawer's file gallery, with its Behavior, Safety and Config tabs,
 Preview and Diff views and the command palette's Settings files rows, is gone
 too; the settings page's Assistant detail shows the instruction pieces,
 helpers and skills the assistant is given.
+
+Upgrade entry: none (runtime behaviour)
