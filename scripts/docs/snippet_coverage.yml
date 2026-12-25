@@ -590,6 +590,12 @@ tested:
     kind: runs
     contains: "synthetic_deployment"
     what: runs both example tests against a scaffold copy named corrector-trim, through the plugin's fixture
+  - test: tests/docs/test_prompt_lists_example.py
+    pages: [how-to/apps/build-your-own-app.rst]
+    languages: [text]
+    kind: runs
+    contains: "input.values (2):"
+    what: renders the section's own prompt over its example call; the card must equal the block
 
 not_counted:
   - test: tests/docs/test_no_model_tier_words.py
