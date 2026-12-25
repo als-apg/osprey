@@ -61,7 +61,7 @@
     <link rel="icon" href="../_static/logo.svg"/>
     <link rel="index" title="Index" href="../genindex.html" />
     <link rel="search" title="Search" href="../search.html" />
-    <link rel="next" title="Build Profiles" href="build-profiles.html" />
+    <link rel="next" title="Build a Deployment" href="deploy-a-facility.html" />
     <link rel="prev" title="Guided Facility Setup" href="../getting-started/osprey-install.html" />
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="color-scheme" content="light dark"/>
@@ -411,8 +411,8 @@
   <p class="bd-links__title" role="heading" aria-level="1">Section Navigation</p>
   <div class="bd-toc-item navbar-nav"><p aria-level="2" class="caption" role="heading"><span class="caption-text">Build &amp; deploy</span></p>
 <ul class="nav bd-sidenav">
-<li class="toctree-l1"><a class="reference internal" href="build-profiles.html">Build Profiles</a></li>
 <li class="toctree-l1"><a class="reference internal" href="deploy-a-facility.html">Build a Deployment</a></li>
+<li class="toctree-l1"><a class="reference internal" href="build-profiles.html">Build Profiles</a></li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="deploy-project/index.html">Container Deployment</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
 <li class="toctree-l2"><a class="reference internal" href="deploy-project/sizing.html">Plan the Hardware</a></li>
 <li class="toctree-l2"><a class="reference internal" href="deploy-project/air-gapped.html">Air-Gapped Deployment</a></li>
@@ -430,21 +430,6 @@
 </ul>
 <p aria-level="2" class="caption" role="heading"><span class="caption-text">Operate</span></p>
 <ul class="nav bd-sidenav">
-<li class="toctree-l1 has-children"><a class="reference internal" href="web-terminal/index.html">Web Terminal</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
-<li class="toctree-l2"><a class="reference internal" href="web-terminal/operate.html">Run the Web Terminal</a></li>
-<li class="toctree-l2"><a class="reference internal" href="web-terminal/theming.html">Theming</a></li>
-<li class="toctree-l2"><a class="reference internal" href="web-terminal/panels.html">Panels</a></li>
-<li class="toctree-l2"><a class="reference internal" href="web-terminal/notebooks.html">Notebooks</a></li>
-<li class="toctree-l2"><a class="reference internal" href="web-terminal/canopy.html">CANOPY</a></li>
-<li class="toctree-l2"><a class="reference internal" href="web-terminal/canopy-library.html">Share CANOPY Screens</a></li>
-<li class="toctree-l2"><a class="reference internal" href="web-terminal/send-feedback.html">Send and Retrieve Feedback</a></li>
-<li class="toctree-l2 has-children"><a class="reference internal" href="web-terminal/multi-user/index.html">Multi-User Support</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
-<li class="toctree-l3"><a class="reference internal" href="web-terminal/multi-user/tiers.html">Privilege Tiers</a></li>
-<li class="toctree-l3"><a class="reference internal" href="web-terminal/multi-user/login.html">Require a Login</a></li>
-</ul>
-</details></li>
-</ul>
-</details></li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="agent-interfaces/index.html">Agent Interfaces</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
 <li class="toctree-l2"><a class="reference internal" href="agent-interfaces/cli-agent.html">Run the Agent from the Command Line</a></li>
 <li class="toctree-l2"><a class="reference internal" href="agent-interfaces/event-dispatch.html">Event Dispatch</a></li>
@@ -456,6 +441,16 @@
 <li class="toctree-l3"><a class="reference internal" href="agent-interfaces/chat-bridges/slack.html">Slack</a></li>
 </ul>
 </details></li>
+</ul>
+</details></li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="canopy/index.html">CANOPY Screens</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l2"><a class="reference internal" href="canopy/use-screens.html">Use Screens</a></li>
+<li class="toctree-l2"><a class="reference internal" href="canopy/logbook.html">Screens in the Logbook</a></li>
+<li class="toctree-l2"><a class="reference internal" href="canopy/agent.html">The Agent in the Panel</a></li>
+<li class="toctree-l2"><a class="reference internal" href="canopy/existing-displays.html">Bring in Existing Displays</a></li>
+<li class="toctree-l2"><a class="reference internal" href="canopy/author-screens.html">Author Screens</a></li>
+<li class="toctree-l2"><a class="reference internal" href="canopy/share-screens.html">Share CANOPY Screens</a></li>
+<li class="toctree-l2"><a class="reference internal" href="canopy/set-up.html">Set Up and Run CANOPY</a></li>
 </ul>
 </details></li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="control-systems/index.html">Control Systems</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
@@ -470,26 +465,28 @@
 <li class="toctree-l2"><a class="reference internal" href="control-systems/code-review.html">Review the Agent’s Code</a></li>
 </ul>
 </details></li>
-<li class="toctree-l1"><a class="reference internal" href="safety-watchdogs.html">Safety Watchdogs</a></li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="health-and-monitoring/index.html">Health and Monitoring</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
 <li class="toctree-l2"><a class="reference internal" href="health-and-monitoring/configure-health-checks.html">Configure Health Checks</a></li>
 <li class="toctree-l2"><a class="reference internal" href="health-and-monitoring/agent-record.html">The Agent Record</a></li>
 </ul>
 </details></li>
+<li class="toctree-l1"><a class="reference internal" href="safety-watchdogs.html">Safety Watchdogs</a></li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="web-terminal/index.html">Web Terminal</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l2"><a class="reference internal" href="web-terminal/operate.html">Run the Web Terminal</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-terminal/theming.html">Theming</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-terminal/panels.html">Panels</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-terminal/notebooks.html">Notebooks</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-terminal/send-feedback.html">Send and Retrieve Feedback</a></li>
+<li class="toctree-l2 has-children"><a class="reference internal" href="web-terminal/multi-user/index.html">Multi-User Support</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l3"><a class="reference internal" href="web-terminal/multi-user/tiers.html">Privilege Tiers</a></li>
+<li class="toctree-l3"><a class="reference internal" href="web-terminal/multi-user/login.html">Require a Login</a></li>
+</ul>
+</details></li>
+</ul>
+</details></li>
 </ul>
 <p aria-level="2" class="caption" role="heading"><span class="caption-text">Facility</span></p>
 <ul class="nav bd-sidenav">
-<li class="toctree-l1 has-children"><a class="reference internal" href="describe-your-facility.html">Describe Your Facility</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
-<li class="toctree-l2"><a class="reference internal" href="import-mml-export.html">Import a MATLAB Middle Layer export</a></li>
-</ul>
-</details></li>
-<li class="toctree-l1"><a class="reference internal" href="use-channel-finder.html">Channel Finder</a></li>
-<li class="toctree-l1 has-children"><a class="reference internal" href="facility-knowledge/index.html">Facility Knowledge</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
-<li class="toctree-l2"><a class="reference internal" href="facility-knowledge/facility-rules.html">Facility Rules</a></li>
-<li class="toctree-l2"><a class="reference internal" href="facility-knowledge/okf-bundle.html">The OKF Bundle</a></li>
-<li class="toctree-l2"><a class="reference internal" href="facility-knowledge/use-facility-graph.html">Search the Facility Graph</a></li>
-</ul>
-</details></li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="ariel/index.html">ARIEL Logbook Search</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
 <li class="toctree-l2"><a class="reference internal" href="ariel/data-ingestion.html">Data Ingestion</a></li>
 <li class="toctree-l2"><a class="reference internal" href="ariel/search-modes.html">Search Modes</a></li>
@@ -498,13 +495,20 @@
 <li class="toctree-l2"><a class="reference internal" href="ariel/picture-search.html">Picture Captions and Picture Search</a></li>
 </ul>
 </details></li>
+<li class="toctree-l1"><a class="reference internal" href="use-channel-finder.html">Channel Finder</a></li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="describe-your-facility.html">Describe Your Facility</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l2"><a class="reference internal" href="import-mml-export.html">Import a MATLAB Middle Layer export</a></li>
+</ul>
+</details></li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="facility-knowledge/index.html">Facility Knowledge</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l2"><a class="reference internal" href="facility-knowledge/facility-rules.html">Facility Rules</a></li>
+<li class="toctree-l2"><a class="reference internal" href="facility-knowledge/okf-bundle.html">The OKF Bundle</a></li>
+<li class="toctree-l2"><a class="reference internal" href="facility-knowledge/use-facility-graph.html">Search the Facility Graph</a></li>
+</ul>
+</details></li>
 </ul>
 <p aria-level="2" class="caption" role="heading"><span class="caption-text">Integrations</span></p>
 <ul class="nav bd-sidenav">
-<li class="toctree-l1 has-children"><a class="reference internal" href="pyaml/index.html">Python Accelerator Middle Layer (pyAML)</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
-<li class="toctree-l2"><a class="reference internal" href="pyaml/register-a-measurement-kind.html">Register a measurement kind</a></li>
-</ul>
-</details></li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="bluesky/index.html">Bluesky Integration</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
 <li class="toctree-l2"><a class="reference internal" href="bluesky/run-first-plan.html">Run Your First Plan</a></li>
 <li class="toctree-l2"><a class="reference internal" href="bluesky/queue.html">Plans and the Queue</a></li>
@@ -515,6 +519,10 @@
 <li class="toctree-l2"><a class="reference internal" href="apps/build-your-own-app.html">Build Your Own App</a></li>
 <li class="toctree-l2"><a class="reference internal" href="apps/lattice.html">Lattice</a></li>
 <li class="toctree-l2"><a class="reference internal" href="apps/build-a-screen-by-chat.html">Build a Screen by Chat</a></li>
+</ul>
+</details></li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="pyaml/index.html">Python Accelerator Middle Layer (pyAML)</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l2"><a class="reference internal" href="pyaml/register-a-measurement-kind.html">Register a measurement kind</a></li>
 </ul>
 </details></li>
 </ul>
@@ -589,21 +597,21 @@ the tools around it.</p>
 <div class="sd-card sd-sphinx-override sd-w-100 sd-shadow-sm sd-card-hover docutils">
 <div class="sd-card-body docutils">
 <div class="sd-card-title sd-font-weight-bold docutils">
-Build Profiles</div>
-<p class="sd-card-text">Build a facility-specific assistant from a profile you own — convention
-directories, taking ownership of framework artifacts, tiers, apps, and secrets.</p>
-</div>
-<a class="sd-stretched-link sd-hide-link-text reference internal" href="build-profiles.html"><span class="doc">Build Profiles</span></a></div>
-</div>
-<div class="sd-col sd-d-flex-row docutils">
-<div class="sd-card sd-sphinx-override sd-w-100 sd-shadow-sm sd-card-hover docutils">
-<div class="sd-card-body docutils">
-<div class="sd-card-title sd-font-weight-bold docutils">
 Build a Deployment</div>
 <p class="sd-card-text">The end-to-end walkthrough: one deployment repo from <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span></code>
 through the CI scaffolding to a running four-service stack.</p>
 </div>
 <a class="sd-stretched-link sd-hide-link-text reference internal" href="deploy-a-facility.html"><span class="doc">Build a Deployment</span></a></div>
+</div>
+<div class="sd-col sd-d-flex-row docutils">
+<div class="sd-card sd-sphinx-override sd-w-100 sd-shadow-sm sd-card-hover docutils">
+<div class="sd-card-body docutils">
+<div class="sd-card-title sd-font-weight-bold docutils">
+Build Profiles</div>
+<p class="sd-card-text">Build a facility-specific assistant from a profile you own — convention
+directories, taking ownership of framework artifacts, tiers, apps, and secrets.</p>
+</div>
+<a class="sd-stretched-link sd-hide-link-text reference internal" href="build-profiles.html"><span class="doc">Build Profiles</span></a></div>
 </div>
 <div class="sd-col sd-d-flex-row docutils">
 <div class="sd-card sd-sphinx-override sd-w-100 sd-shadow-sm sd-card-hover docutils">
@@ -637,22 +645,22 @@ translation proxy.</p>
 <div class="sd-card sd-sphinx-override sd-w-100 sd-shadow-sm sd-card-hover docutils">
 <div class="sd-card-body docutils">
 <div class="sd-card-title sd-font-weight-bold docutils">
-Web Terminal</div>
-<p class="sd-card-text">The browser cockpit for the OSPREY agent — launching and theming it,
-adding your own side panels, reporting problems from inside it, and
-serving a whole team from one host.</p>
-</div>
-<a class="sd-stretched-link sd-hide-link-text reference internal" href="web-terminal/index.html"><span class="doc">Web Terminal</span></a></div>
-</div>
-<div class="sd-col sd-d-flex-row docutils">
-<div class="sd-card sd-sphinx-override sd-w-100 sd-shadow-sm sd-card-hover docutils">
-<div class="sd-card-body docutils">
-<div class="sd-card-title sd-font-weight-bold docutils">
 Agent Interfaces</div>
 <p class="sd-card-text">The CLI agent, event-driven dispatch, external MCP servers, and chat
 bridges — the four ways to reach the agent.</p>
 </div>
 <a class="sd-stretched-link sd-hide-link-text reference internal" href="agent-interfaces/index.html"><span class="doc">Agent Interfaces</span></a></div>
+</div>
+<div class="sd-col sd-d-flex-row docutils">
+<div class="sd-card sd-sphinx-override sd-w-100 sd-shadow-sm sd-card-hover docutils">
+<div class="sd-card-body docutils">
+<div class="sd-card-title sd-font-weight-bold docutils">
+CANOPY Screens</div>
+<p class="sd-card-text">The control room’s displays in the web terminal: use them, log them,
+bring in the Phoebus and EDM displays you have, author and share
+screens, and set CANOPY up.</p>
+</div>
+<a class="sd-stretched-link sd-hide-link-text reference internal" href="canopy/index.html"><span class="doc">CANOPY Screens</span></a></div>
 </div>
 <div class="sd-col sd-d-flex-row docutils">
 <div class="sd-card sd-sphinx-override sd-w-100 sd-shadow-sm sd-card-hover docutils">
@@ -668,6 +676,16 @@ on, switching to the live machine, and what the agent may not touch.</p>
 <div class="sd-card sd-sphinx-override sd-w-100 sd-shadow-sm sd-card-hover docutils">
 <div class="sd-card-body docutils">
 <div class="sd-card-title sd-font-weight-bold docutils">
+Health and Monitoring</div>
+<p class="sd-card-text">Is it up, and what is it doing — facility health checks you can extend,
+plus the agent record of what the agent was asked and did.</p>
+</div>
+<a class="sd-stretched-link sd-hide-link-text reference internal" href="health-and-monitoring/index.html"><span class="doc">Health and Monitoring</span></a></div>
+</div>
+<div class="sd-col sd-d-flex-row docutils">
+<div class="sd-card sd-sphinx-override sd-w-100 sd-shadow-sm sd-card-hover docutils">
+<div class="sd-card-body docutils">
+<div class="sd-card-title sd-font-weight-bold docutils">
 Safety Watchdogs</div>
 <p class="sd-card-text">Have facility-written checks judge each operator prompt, hold the agent’s
 writes when one flags it, and ask the operator to stop or continue.</p>
@@ -678,11 +696,12 @@ writes when one flags it, and ask the operator to stop or continue.</p>
 <div class="sd-card sd-sphinx-override sd-w-100 sd-shadow-sm sd-card-hover docutils">
 <div class="sd-card-body docutils">
 <div class="sd-card-title sd-font-weight-bold docutils">
-Health and Monitoring</div>
-<p class="sd-card-text">Is it up, and what is it doing — facility health checks you can extend,
-plus the agent record of what the agent was asked and did.</p>
+Web Terminal</div>
+<p class="sd-card-text">The browser cockpit for the OSPREY agent — launching and theming it,
+adding your own side panels, reporting problems from inside it, and
+serving a whole team from one host.</p>
 </div>
-<a class="sd-stretched-link sd-hide-link-text reference internal" href="health-and-monitoring/index.html"><span class="doc">Health and Monitoring</span></a></div>
+<a class="sd-stretched-link sd-hide-link-text reference internal" href="web-terminal/index.html"><span class="doc">Web Terminal</span></a></div>
 </div>
 </div>
 </div>
@@ -695,12 +714,12 @@ plus the agent record of what the agent was asked and did.</p>
 <div class="sd-card sd-sphinx-override sd-w-100 sd-shadow-sm sd-card-hover docutils">
 <div class="sd-card-body docutils">
 <div class="sd-card-title sd-font-weight-bold docutils">
-Describe Your Facility</div>
-<p class="sd-card-text">The source tree under <code class="docutils literal notranslate"><span class="pre">facility/</span></code> — records, layers and
-importers, fixes, limits, behaviours, models and measurement — that every
-facility service is built from.</p>
+ARIEL Logbook Search</div>
+<p class="sd-card-text">Search over facility electronic logbooks with keyword and
+semantic retrieval modes, plus multi-step reasoning delegated to the
+OSPREY agent.</p>
 </div>
-<a class="sd-stretched-link sd-hide-link-text reference internal" href="describe-your-facility.html"><span class="doc">Describe your facility</span></a></div>
+<a class="sd-stretched-link sd-hide-link-text reference internal" href="ariel/index.html"><span class="doc">Logbook Search Service (ARIEL)</span></a></div>
 </div>
 <div class="sd-col sd-d-flex-row docutils">
 <div class="sd-card sd-sphinx-override sd-w-100 sd-shadow-sm sd-card-hover docutils">
@@ -717,22 +736,22 @@ directory of every channel and the fleet of servers behind them.</p>
 <div class="sd-card sd-sphinx-override sd-w-100 sd-shadow-sm sd-card-hover docutils">
 <div class="sd-card-body docutils">
 <div class="sd-card-title sd-font-weight-bold docutils">
-Facility Knowledge</div>
-<p class="sd-card-text">The Open Knowledge Format bundle, the facility graph, facility rules, and
-the search sidecar that serves all of it to the agent on demand.</p>
+Describe Your Facility</div>
+<p class="sd-card-text">The source tree under <code class="docutils literal notranslate"><span class="pre">facility/</span></code> — records, layers and
+importers, fixes, limits, behaviours, models and measurement — that every
+facility service is built from.</p>
 </div>
-<a class="sd-stretched-link sd-hide-link-text reference internal" href="facility-knowledge/index.html"><span class="doc">Facility Knowledge</span></a></div>
+<a class="sd-stretched-link sd-hide-link-text reference internal" href="describe-your-facility.html"><span class="doc">Describe your facility</span></a></div>
 </div>
 <div class="sd-col sd-d-flex-row docutils">
 <div class="sd-card sd-sphinx-override sd-w-100 sd-shadow-sm sd-card-hover docutils">
 <div class="sd-card-body docutils">
 <div class="sd-card-title sd-font-weight-bold docutils">
-ARIEL Logbook Search</div>
-<p class="sd-card-text">Search over facility electronic logbooks with keyword and
-semantic retrieval modes, plus multi-step reasoning delegated to the
-OSPREY agent.</p>
+Facility Knowledge</div>
+<p class="sd-card-text">The Open Knowledge Format bundle, the facility graph, facility rules, and
+the search sidecar that serves all of it to the agent on demand.</p>
 </div>
-<a class="sd-stretched-link sd-hide-link-text reference internal" href="ariel/index.html"><span class="doc">Logbook Search Service (ARIEL)</span></a></div>
+<a class="sd-stretched-link sd-hide-link-text reference internal" href="facility-knowledge/index.html"><span class="doc">Facility Knowledge</span></a></div>
 </div>
 </div>
 </div>
@@ -741,17 +760,6 @@ OSPREY agent.</p>
 <h2>Integrations<a class="headerlink" href="#integrations" title="Link to this heading">#</a></h2>
 <div class="sd-container-fluid sd-sphinx-override sd-mb-4 docutils">
 <div class="sd-row sd-row-cols-1 sd-row-cols-xs-1 sd-row-cols-sm-1 sd-row-cols-md-2 sd-row-cols-lg-3 sd-g-3 sd-g-xs-3 sd-g-sm-3 sd-g-md-3 sd-g-lg-3 docutils">
-<div class="sd-col sd-d-flex-row docutils">
-<div class="sd-card sd-sphinx-override sd-w-100 sd-shadow-sm sd-card-hover docutils">
-<div class="sd-card-body docutils">
-<div class="sd-card-title sd-font-weight-bold docutils">
-Python Accelerator Middle Layer</div>
-<p class="sd-card-text">pyAML on the OSPREY connector: measure orbit, dispersion, tune and
-chromaticity responses through the agent, and add measurement kinds
-of your own.</p>
-</div>
-<a class="sd-stretched-link sd-hide-link-text reference internal" href="pyaml/index.html"><span class="doc">Python Accelerator Middle Layer (pyAML)</span></a></div>
-</div>
 <div class="sd-col sd-d-flex-row docutils">
 <div class="sd-card sd-sphinx-override sd-w-100 sd-shadow-sm sd-card-hover docutils">
 <div class="sd-card-body docutils">
@@ -772,6 +780,17 @@ Build Your Own OSPREY Apps</div>
 what an app is and how to make one.</p>
 </div>
 <a class="sd-stretched-link sd-hide-link-text reference internal" href="apps/index.html"><span class="doc">Build Your Own OSPREY Apps</span></a></div>
+</div>
+<div class="sd-col sd-d-flex-row docutils">
+<div class="sd-card sd-sphinx-override sd-w-100 sd-shadow-sm sd-card-hover docutils">
+<div class="sd-card-body docutils">
+<div class="sd-card-title sd-font-weight-bold docutils">
+Python Accelerator Middle Layer</div>
+<p class="sd-card-text">pyAML on the OSPREY connector: measure orbit, dispersion, tune and
+chromaticity responses through the agent, and add measurement kinds
+of your own.</p>
+</div>
+<a class="sd-stretched-link sd-hide-link-text reference internal" href="pyaml/index.html"><span class="doc">Python Accelerator Middle Layer (pyAML)</span></a></div>
 </div>
 </div>
 </div>
@@ -806,11 +825,11 @@ what an app is and how to make one.</p>
       </div>
     </a>
     <a class="right-next"
-       href="build-profiles.html"
+       href="deploy-a-facility.html"
        title="next page">
       <div class="prev-next-info">
         <p class="prev-next-subtitle">next</p>
-        <p class="prev-next-title">Build Profiles</p>
+        <p class="prev-next-title">Build a Deployment</p>
       </div>
       <i class="fa-solid fa-angle-right"></i>
     </a>

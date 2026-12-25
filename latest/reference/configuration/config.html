@@ -1292,7 +1292,7 @@ watcher that can go blind without saying so.</p>
 <span id="config-web-panels-canopy"></span><h3><code class="docutils literal notranslate"><span class="pre">web.panels.canopy</span></code> — the CANOPY panel<a class="headerlink" href="#web-panels-canopy-the-canopy-panel" title="Link to this heading">#</a></h3>
 <p>The SCREENS tab is the built-in CANOPY panel that each web terminal serves from
 two processes of its own, one CANOPY per user
-(<a class="reference internal" href="../../how-to/web-terminal/canopy.html"><span class="doc">CANOPY</span></a>).
+(<a class="reference internal" href="../../how-to/canopy/set-up.html"><span class="doc">Set Up and Run CANOPY</span></a>).
 Besides the <code class="docutils literal notranslate"><span class="pre">enabled</span></code> switch every built-in panel has, its block carries the
 settings the terminal hands to those processes. The terminal reads them each
 time it starts the panel’s processes, so an edit takes effect at the next
@@ -1352,7 +1352,7 @@ An id inside a screen set’s folder is held to that set’s directory.</p></td>
 name to a directory, relative to the repository root or absolute. Each
 directory is served read-only as <code class="docutils literal notranslate"><span class="pre">screens/&lt;folder&gt;/</span></code> of the library
 in every web terminal that shows CANOPY
-(<a class="reference internal" href="../../how-to/web-terminal/canopy-library.html#canopy-library-screen-sets"><span class="std std-ref">Serve screens the host generates</span></a>).</p></td>
+(<a class="reference internal" href="../../how-to/canopy/share-screens.html#canopy-library-screen-sets"><span class="std std-ref">Serve screens the host generates</span></a>).</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">web.panels.canopy.vole_bytes_max</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">268435456</span></code></p></td>
@@ -1383,7 +1383,7 @@ tools on or off, because those follow the panel.</p>
 <p>The panel’s other properties are fixed in OSPREY’s panel registry
 (<code class="docutils literal notranslate"><span class="pre">osprey.profiles.sidecar_panels</span></code>), not set in configuration: which of its
 agent tools run without a prompt and which ask on every call (see
-<a class="reference internal" href="../../how-to/web-terminal/canopy.html"><span class="doc">CANOPY</span></a>), the two library checks an image build runs,
+<a class="reference internal" href="../../how-to/canopy/set-up.html"><span class="doc">Set Up and Run CANOPY</span></a>), the two library checks an image build runs,
 and the 34 s a stopping terminal gives a write already sent.</p>
 </section>
 <section id="dangerously-allow-bash-waiving-the-bash-launch-token-refusal">
