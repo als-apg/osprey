@@ -234,7 +234,7 @@ export function renderError(message) {
       { class: 'err-s' },
       h('div', { class: 'em', text: 'checks endpoint unreachable' }),
       h('div', { text: message }),
-      h('button', { class: 'btn', type: 'button', text: 'retry', on: { click: poll } })
+      h('button', { class: 'osprey-btn sm', type: 'button', text: 'retry', on: { click: poll } })
     )
   );
 }

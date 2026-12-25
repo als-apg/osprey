@@ -159,21 +159,21 @@ function renderFooterButtons(phase) {
   container.innerHTML = '';
 
   if (phase === 'steering') {
-    container.appendChild(makeBtn('Cancel', 'cancel', hideModal));
-    container.appendChild(makeBtn('Show Prompt', 'secondary', onShowPrompt));
+    container.appendChild(makeBtn('Cancel', '', hideModal));
+    container.appendChild(makeBtn('Show Prompt', '', onShowPrompt));
     container.appendChild(makeBtn('Create Logbook Draft', 'primary', onCreateDraft));
   } else if (phase === 'preview') {
     container.appendChild(
-      makeBtn('Go Back', 'cancel', function () {
+      makeBtn('Go Back', '', function () {
         clearError();
         showPhase('steering');
       })
     );
-    container.appendChild(makeBtn('Manually Edit', 'secondary', onManualEdit));
+    container.appendChild(makeBtn('Manually Edit', '', onManualEdit));
     container.appendChild(makeBtn('Create Logbook Draft', 'primary', onCreateDraft));
   } else if (phase === 'editor') {
     container.appendChild(
-      makeBtn('Go Back', 'cancel', function () {
+      makeBtn('Go Back', '', function () {
         clearError();
         showPhase('preview');
       })
@@ -182,19 +182,19 @@ function renderFooterButtons(phase) {
   } else if (phase === 'composing') {
     // No buttons during composing
   } else if (phase === 'review') {
-    container.appendChild(makeBtn('Cancel', 'cancel', hideModal));
+    container.appendChild(makeBtn('Cancel', '', hideModal));
     container.appendChild(makeBtn('Submit as Draft', 'primary', submitLogbook));
   }
 }
 
 /**
  * @param {string} label
- * @param {string} style
+ * @param {'primary'|''} variant
  * @param {(e: MouseEvent) => void} handler
  */
-function makeBtn(label, style, handler) {
+function makeBtn(label, variant, handler) {
   const btn = document.createElement('button');
-  btn.className = 'logbook-btn logbook-btn-' + style;
+  btn.className = variant ? `osprey-btn ${variant}` : 'osprey-btn';
   btn.textContent = label;
   btn.addEventListener('click', handler);
   return btn;
@@ -475,7 +475,7 @@ async function submitLogbook() {
   }
 
   const btns = /** @type {NodeListOf<HTMLButtonElement>} */ (
-    document.querySelectorAll('#logbook-actions .logbook-btn-primary')
+    document.querySelectorAll('#logbook-actions .osprey-btn.primary')
   );
   btns.forEach(function (b) {
     b.disabled = true;

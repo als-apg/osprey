@@ -210,7 +210,7 @@ describe('the entries section header', () => {
     mountFeedback(container);
     await vi.waitFor(() => expect(container.querySelector('.fb-table-row')).not.toBeNull());
     expect(container.querySelector('[style]')).toBeNull();
-    expect(container.querySelector('.btn, .item-action-btn')).toBeNull();
+    expect(container.querySelector('.item-action-btn')).toBeNull();
   });
 });
 
@@ -255,7 +255,7 @@ describe('the detail view', () => {
       expect(b.querySelector('svg')).not.toBeNull();
     }
     expect(container.querySelector('[style]')).toBeNull();
-    expect(container.querySelector('.btn, .item-action-btn')).toBeNull();
+    expect(container.querySelector('.item-action-btn')).toBeNull();
     expect(container.innerHTML).not.toContain('&#9998;');
     expect(container.textContent).not.toContain('✎');
   });

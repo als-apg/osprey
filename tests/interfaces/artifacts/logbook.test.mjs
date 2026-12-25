@@ -49,9 +49,9 @@ afterEach(() => {
 
 describe('makeBtn', () => {
   test('builds a button with the expected class and label text', () => {
-    const btn = makeBtn('Cancel', 'cancel', () => {});
+    const btn = makeBtn('Cancel', '', () => {});
     expect(btn.tagName).toBe('BUTTON');
-    expect(btn.className).toBe('logbook-btn logbook-btn-cancel');
+    expect(btn.className).toBe('osprey-btn');
     expect(btn.textContent).toBe('Cancel');
   });
 
@@ -68,9 +68,9 @@ describe('makeBtn', () => {
     expect(calls).toBe(2);
   });
 
-  test('a different style produces a different modifier class', () => {
-    const btn = makeBtn('Show Prompt', 'secondary', () => {});
-    expect(btn.className).toBe('logbook-btn logbook-btn-secondary');
+  test('a variant adds its modifier class', () => {
+    const btn = makeBtn('Submit as Draft', 'primary', () => {});
+    expect(btn.className).toBe('osprey-btn primary');
   });
 });
 

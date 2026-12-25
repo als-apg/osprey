@@ -580,7 +580,7 @@ function renderInfo(detail, suggestions) {
   }
 
   const retry = document.createElement('button');
-  retry.className = 'btn btn-secondary btn-sm';
+  retry.className = 'osprey-btn sm';
   retry.id = 'graph-retry';
   retry.type = 'button';
   retry.textContent = 'Retry';

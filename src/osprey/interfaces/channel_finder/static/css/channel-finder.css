@@ -752,61 +752,6 @@ textarea.form-input {
 }
 
 /* ================================================================
-   Buttons
-   ================================================================ */
-
-.btn {
-  padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius-sm);
-  font-family: var(--font-display);
-  font-weight: var(--weight-medium);
-  font-size: var(--text-base);
-  cursor: pointer;
-  border: 1px solid transparent;
-  transition: background var(--duration-instant) ease, border-color var(--duration-instant) ease,
-              color var(--duration-instant) ease;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.btn-primary {
-  background: var(--color-accent);
-  color: var(--color-on-accent);
-}
-.btn-primary:hover:not(:disabled) {
-  background: var(--color-accent-light);
-}
-
-.btn-secondary {
-  background: transparent;
-  border-color: var(--border-accent);
-  color: var(--color-accent-light);
-}
-.btn-secondary:hover:not(:disabled) {
-  background: var(--accent-tint-08);
-}
-
-.btn-danger {
-  background: var(--error-tint-10);
-  color: var(--color-error);
-  border-color: var(--error-tint-30);
-}
-.btn-danger:hover:not(:disabled) {
-  background: var(--error-tint-15);
-}
-
-.btn-sm {
-  padding: var(--space-1) var(--space-2);
-  font-size: var(--text-sm);
-}
-
-/* ================================================================
    Schema Diagram (Stats View)
    ================================================================ */
 

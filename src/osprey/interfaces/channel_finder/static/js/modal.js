@@ -65,8 +65,8 @@ export function formModal({ title, fields, submitLabel = 'Save' }) {
       .join('');
 
     const actions = `
-      <button class="btn btn-secondary modal-cancel">Cancel</button>
-      <button class="btn btn-primary modal-submit">${esc(submitLabel)}</button>
+      <button class="osprey-btn modal-cancel">Cancel</button>
+      <button class="osprey-btn primary modal-submit">${esc(submitLabel)}</button>
     `;
 
     const { close, el } = showModal({ title, body: fieldHTML, actions });
@@ -137,8 +137,8 @@ export function confirmModal({ title, message, impact, confirmLabel = 'Delete', 
       ${impact ? `<div class="modal-impact">${esc(impact)}</div>` : ''}
     `;
     const actions = `
-      <button class="btn btn-secondary modal-cancel">Cancel</button>
-      <button class="btn ${danger ? 'btn-danger' : 'btn-primary'} modal-confirm">${esc(confirmLabel)}</button>
+      <button class="osprey-btn modal-cancel">Cancel</button>
+      <button class="osprey-btn ${danger ? 'danger' : 'primary'} modal-confirm">${esc(confirmLabel)}</button>
     `;
 
     const { close, el } = showModal({ title, body, actions, size: 'sm' });
