@@ -988,7 +988,9 @@ set from the <a class="reference internal" href="../web-terminal/operate.html#we
 <dt><code class="docutils literal notranslate"><span class="pre">prompt</span></code></dt><dd><p>The card’s text. <code class="docutils literal notranslate"><span class="pre">{{</span> <span class="pre">input.&lt;arg&gt;</span> <span class="pre">}}</span></code> is a call argument;
 <code class="docutils literal notranslate"><span class="pre">{{</span> <span class="pre">state.&lt;key&gt;</span> <span class="pre">}}</span></code> a value of the backend’s state, fetched from
 <code class="docutils literal notranslate"><span class="pre">state_path</span></code> when the card is built. The card also always carries the
-app, the tool, the machine and the switch position.</p>
+app, the tool, the machine and the switch position. An argument that is
+a list or a mapping is listed under the text
+(<a class="reference internal" href="#how-to-apps-prompt-lists"><span class="std std-ref">Lists and mappings in the prompt</span></a>).</p>
 </dd>
 <dt><code class="docutils literal notranslate"><span class="pre">state_path</span></code></dt><dd><p>The backend route whose answer is <code class="docutils literal notranslate"><span class="pre">state</span></code>. The scaffold uses its
 state route. An app that prepares a write in steps is better served by a
@@ -997,7 +999,9 @@ ready to write.</p>
 </dd>
 <dt><code class="docutils literal notranslate"><span class="pre">display_lines_key</span></code></dt><dd><p>A key of that state holding lines to show under the prompt — one per
 channel for a write of several setpoints — so the operator sees every
-setpoint the write will make.</p>
+setpoint the write will make. The card shows the first 20 and counts the
+rest. This is the one way to show a list of the state: a
+<code class="docutils literal notranslate"><span class="pre">{{</span> <span class="pre">state.&lt;key&gt;</span> <span class="pre">}}</span></code> placeholder takes a single value.</p>
 </dd>
 <dt><code class="docutils literal notranslate"><span class="pre">bind.state_fields</span></code></dt><dd><p>Values of the state copied into the call as <code class="docutils literal notranslate"><span class="pre">approved_*</span></code> fields: the
 readback the person saw, the plan id, a digest of the setpoints. The
@@ -1031,6 +1035,48 @@ bound values against its state. Three checks, one declaration.</p>
 a card to. A write tool that binds the backend’s state never runs in such a
 job, a <code class="docutils literal notranslate"><span class="pre">confirm</span></code> tool never does, and <code class="docutils literal notranslate"><span class="pre">deny_in_jobs:</span> <span class="pre">true</span></code> under <code class="docutils literal notranslate"><span class="pre">tools</span></code>
 keeps a job from running any of the app’s tools. Set it where every use of the app is an operator’s decision.</p>
+<section id="lists-and-mappings-in-the-prompt">
+<span id="how-to-apps-prompt-lists"></span><h3>Lists and mappings in the prompt<a class="headerlink" href="#lists-and-mappings-in-the-prompt" title="Link to this heading">#</a></h3>
+<p>Name the argument in the prompt as any other. This is a tool that writes a set
+of recorded values back:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">prompt</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">&gt;-</span>
+<span class="w">  </span><span class="no">Put these values back on {{ state.target }}: {{ input.values }}.</span>
+<span class="w">  </span><span class="no">Leave out: {{ input.skip | default(&quot;nothing&quot;) }}.</span>
+<span class="nt">bind</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">input_digests</span><span class="p">:</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">field</span><span class="p">:</span><span class="w"> </span><span class="nv">approved_values</span><span class="p p-Indicator">,</span><span class="nt"> over</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">values</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">skip</span><span class="p p-Indicator">]}</span>
+<span class="nt">require</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">all_of</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">approved_target</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">approved_values</span><span class="p p-Indicator">]</span>
+</pre></div>
+</div>
+<p>The text says where the list is, and every entry follows under it, one per
+line:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>Put these values back on va: (input.values, listed below). Leave out: nothing.
+input.values (2):
+  - name: QF1, before: 1.25
+  - name: &quot;QF 2&quot;, before: null
+</pre></div>
+</div>
+<ul class="simple">
+<li><p><strong>What can be listed.</strong> A list of single values, a mapping of single values,
+or a list of such mappings. Text other than a plain name is quoted, so a
+value cannot pass for another field. An empty argument reads <em>(empty list)</em>
+or <em>(empty mapping)</em>.</p></li>
+<li><p><strong>All of it or nothing.</strong> An argument nested deeper, more than 200 entries on
+one card or more than 12,000 characters of them refuse the call before
+anyone is asked, and the refusal names the argument. This holds at <em>allowed</em>
+too. Have the tool take a larger write in parts.</p></li>
+<li><p><strong>null.</strong> An argument that may be <code class="docutils literal notranslate"><span class="pre">null</span></code> needs a <code class="docutils literal notranslate"><span class="pre">default(&quot;..&quot;)</span></code>; without
+one the call is refused. An argument under <code class="docutils literal notranslate"><span class="pre">over</span></code> must be in the call even
+when it is <code class="docutils literal notranslate"><span class="pre">null</span></code>.</p></li>
+</ul>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p>Showing an argument does not bind it. Name every argument the prompt shows
+under <code class="docutils literal notranslate"><span class="pre">bind.input_digests</span></code>, or the tool does not check that it runs with
+the values on the card.</p>
+</div>
+</section>
 </section>
 <section id="actions-outside-the-control-system">
 <span id="how-to-apps-confirm"></span><h2>Actions outside the control system<a class="headerlink" href="#actions-outside-the-control-system" title="Link to this heading">#</a></h2>
@@ -1071,7 +1117,8 @@ for it either.</p></li>
 approval does, with <code class="docutils literal notranslate"><span class="pre">approver:</span> <span class="pre">human</span></code>.</p></li>
 </ul>
 <dl class="simple">
-<dt><code class="docutils literal notranslate"><span class="pre">prompt</span></code></dt><dd><p>The card’s text, over the call’s arguments (<code class="docutils literal notranslate"><span class="pre">{{</span> <span class="pre">input.&lt;arg&gt;</span> <span class="pre">}}</span></code>). There
+<dt><code class="docutils literal notranslate"><span class="pre">prompt</span></code></dt><dd><p>The card’s text, over the call’s arguments (<code class="docutils literal notranslate"><span class="pre">{{</span> <span class="pre">input.&lt;arg&gt;</span> <span class="pre">}}</span></code>), a list
+or a mapping among them listed as for a write tool. There
 is no <code class="docutils literal notranslate"><span class="pre">state</span></code>: the card is built from what the agent sent. It always
 carries the app, the tool and the line <em>This call acts outside the control
 system</em>.</p>
@@ -1975,7 +2022,10 @@ are listed in <code class="docutils literal notranslate"><span class="pre">ospre
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-tool-server">The tool server</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-panel">The panel</a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#writes-and-approvals">Writes and approvals</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#writes-and-approvals">Writes and approvals</a><ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#lists-and-mappings-in-the-prompt">Lists and mappings in the prompt</a></li>
+</ul>
+</li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#actions-outside-the-control-system">Actions outside the control system</a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#read-a-canopy-draft">Read a CANOPY draft</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#a-section-in-the-screens-tab">A section in the Screens tab</a></li>
