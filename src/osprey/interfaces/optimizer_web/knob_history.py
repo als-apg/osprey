@@ -30,7 +30,8 @@ and a request that goes away does not cancel a read someone else waits for.
 
 At start-up the app runs :func:`warm` once, in a task of its own: it asks the
 optimizer service for the current job and the newest stored run, and reads the
-setpoint channel of each of their knobs into the cache (at most
+setpoint channel of each of their knobs, a stored run's as the run itself
+recorded them, into the cache (at most
 :data:`WARM_CHANNELS`, within :data:`WARM_TIMEOUT_S`), so the first run page
 opened finds its history there. A service or an archive that cannot be read
 ends the warm-up with one log line, and nothing is retried. Nothing is read
@@ -243,53 +244,77 @@ async def _json(client: httpx.AsyncClient, url: str) -> Any:
     return response.json() if response.is_success else None
 
 
-async def _run_configs(client: httpx.AsyncClient, service: str) -> list[Mapping[str, Any]]:
-    """The configs of the current job and of the newest stored run, those the service has."""
-    configs: list[Any] = []
+async def _runs(
+    client: httpx.AsyncClient, service: str
+) -> list[tuple[Mapping[str, Any], Mapping[str, Any]]]:
+    """The config and the knobs' channels of the current job and of the newest stored run.
+
+    Those the service has, and only while it says which channels they are.
+    """
+    runs: list[tuple[Any, Mapping[str, Any] | None]] = []
     current = await _json(client, f"{service}/jobs/current")
     job = current.get("job_id") if isinstance(current, Mapping) else None
     if isinstance(job, str) and job:
-        configs.append(await _json(client, f"{service}/jobs/{segment(job)}/config"))
+        config = await _json(client, f"{service}/jobs/{segment(job)}/config")
+        runs.append((config, await _channels_of_draft(client, service, config)))
     # The service lists its stored runs newest first.
-    runs = await _json(client, f"{service}/results")
-    newest = runs[0] if isinstance(runs, list) and runs else None
+    stored = await _json(client, f"{service}/results")
+    newest = stored[0] if isinstance(stored, list) and stored else None
     if isinstance(newest, Mapping):
         env, stamp = newest.get("environment"), newest.get("timestamp")
         if isinstance(env, str) and isinstance(stamp, str):
             run = await _json(client, f"{service}/results/{segment(env)}/{segment(stamp)}")
-            configs.append(run.get("config") if isinstance(run, Mapping) else None)
-    return [config for config in configs if isinstance(config, Mapping)]
+            if isinstance(run, Mapping):
+                # What the run wrote, whatever its environment's name means by now.
+                runs.append((run.get("config"), run.get("channels")))
+    return [
+        (config, channels)
+        for config, channels in runs
+        if isinstance(config, Mapping) and isinstance(channels, Mapping)
+    ]
+
+
+async def _channels_of_draft(
+    client: httpx.AsyncClient, service: str, config: Any
+) -> Mapping[str, Any] | None:
+    """The channel of each knob of the environment *config* was made from, while it is served.
+
+    ``None`` once its name is another environment's or its content changed. A
+    plugin states no revision, so for one only the id is compared.
+    """
+    name = config.get("environment_name") if isinstance(config, Mapping) else None
+    if not isinstance(name, str) or not name:
+        return None
+    details = await _json(client, f"{service}/environments/{segment(name)}")
+    variables = details.get("variables") if isinstance(details, Mapping) else None
+    if not isinstance(variables, Mapping) or details.get("id") != config.get("environment_id"):
+        return None
+    if details.get("revision") not in (None, config.get("environment_revision")):
+        return None
+    return {
+        knob: meta.get("setpoint_pv") for knob, meta in variables.items() if isinstance(meta, dict)
+    }
 
 
 async def _knob_channels(
     client: httpx.AsyncClient, service: str, targets: frozenset[str]
 ) -> dict[str, list[str]]:
-    """The channel of each knob of :func:`_run_configs`' runs on ``targets``, by target.
+    """The channel of each knob of :func:`_runs` on ``targets``, by target.
 
-    A knob's channel is the one the panel asks for: its variable's
-    ``setpoint_pv``. A config that names no variables tunes every variable of
-    its environment. At most :data:`WARM_CHANNELS` in all.
+    A config that names no variables tunes every variable of its environment.
+    At most :data:`WARM_CHANNELS` in all.
     """
     wanted: dict[str, dict[str, None]] = {}
     room = WARM_CHANNELS
-    environments: dict[str, Any] = {}
-    for config in await _run_configs(client, service):
-        target, name = config.get("control_target"), config.get("environment_name")
-        if target not in targets or not isinstance(name, str) or not name:
+    for config, of_knob in await _runs(client, service):
+        target = config.get("control_target")
+        if target not in targets:
             continue
-        if name not in environments:
-            environments[name] = await _json(client, f"{service}/environments/{segment(name)}")
-        details = environments[name]
-        variables = details.get("variables") if isinstance(details, Mapping) else None
-        if not isinstance(variables, Mapping):
-            continue
-        knobs = config.get("variables") or list(variables)
+        knobs = config.get("variables") or list(of_knob)
         channels = wanted.setdefault(target, {})
         for knob in knobs if isinstance(knobs, list) else []:
-            meta = variables.get(knob)
-            setpoint = meta.get("setpoint_pv") if isinstance(meta, Mapping) else None
-            channel = setpoint if isinstance(setpoint, str) and setpoint else knob
-            if room and isinstance(channel, str) and channel not in channels:
+            channel = of_knob.get(knob)
+            if room and isinstance(channel, str) and channel and channel not in channels:
                 channels[channel] = None
                 room -= 1
     return {target: list(channels) for target, channels in wanted.items() if channels}
