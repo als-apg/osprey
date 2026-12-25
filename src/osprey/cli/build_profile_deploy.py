@@ -718,6 +718,41 @@ def deploy_aware_config_warnings(
         *profile_config_warnings(view, profile_root=profile_root),
         *(reader_warnings(agent_record, nested) if agent_record is not None else []),
         *write_gateway_only_warnings(nested),
+        *unknown_control_system_type_warnings(nested),
+    ]
+
+
+def unknown_control_system_type_warnings(config: Mapping[str, Any]) -> list[str]:
+    """One warning when ``control_system.type`` names no registered connector.
+
+    A warning and not a refusal, because an application of the deployment may
+    register the name when it loads, which this process does not see. The known
+    names are the connector registry's, read once its built-ins are in it; the
+    built-ins import their optional drivers on connect, so none is needed here.
+
+    Nothing is said of a dotted path, which the factory imports as a class; of
+    an unset type, which the factory reports itself; or of a value that
+    references the environment, which is no name until the config is loaded.
+    Takes nested or dotted keys.
+    """
+    from osprey.deployment.web_terminals.lint import _nest_dotted
+    from osprey_connectors.factory import ConnectorFactory, register_builtin_connectors
+
+    section = _nest_dotted(config).get(_CONTROL_SYSTEM_KEY)
+    stated = section.get("type") if isinstance(section, dict) else None
+    if not stated:
+        return []
+    name = str(stated)
+    if "." in name or "$" in name:
+        return []
+    register_builtin_connectors()
+    known = ConnectorFactory.list_control_systems()
+    if name in known:
+        return []
+    return [
+        f"control_system.type is {name!r}, which is not a connector OSPREY knows. That is "
+        "fine if an application of this deployment registers it; otherwise set it to one "
+        f"of the known names: {', '.join(sorted(known))}."
     ]
 
 

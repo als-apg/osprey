@@ -374,6 +374,13 @@ Pick a control system
       test, and how registration works -- is documented in
       :doc:`/contributing/extending-osprey`.
 
+``control_system.type`` takes a name OSPREY knows, the dotted path of a
+connector class of your own, or a name an application of this deployment
+registers. ``osprey validate`` and ``osprey build`` warn about any other name,
+and list the ones OSPREY knows, but do not stop: they cannot see what an
+application registers. If none of yours registers that name, correct it: until
+then every connection to the control system fails.
+
 Every control-system connector block names its call bound ``timeout_s``, in
 seconds; a numeric string such as an interpolated ``${VAR}`` is read as one. A
 config whose connector block carries ``timeout`` instead is refused when the
