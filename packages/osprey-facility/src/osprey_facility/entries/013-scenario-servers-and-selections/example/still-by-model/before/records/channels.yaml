@@ -1,0 +1,8 @@
+- {id: BR:DCCT:CURRENT, on: {device: BR/DCCT}}
+- {id: ROOM:TEMPERATURE}
+- {id: SR:BPM1:X, signal: position_x, on: {device: SR/BPM1}}
+- {id: SR:BPM1:Y, signal: position_y, on: {device: SR/BPM1}}
+- {id: SR:HCM1:FAULT, value_type: bool, on: {device: SR/HCM1}}
+- {id: SR:HCM1:SP, role: setpoint, on: {device: SR/HCM1}}
+- {id: SR:HCM1:SP:SLOW, role: setpoint, on: {device: SR/HCM1}}
+- {id: SR:RACK:TEMPERATURE, on: {device: SR/RACK}}
