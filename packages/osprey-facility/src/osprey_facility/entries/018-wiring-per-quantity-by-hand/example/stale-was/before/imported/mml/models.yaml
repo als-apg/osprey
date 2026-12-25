@@ -1,0 +1,7 @@
+- name: SR
+  engine: pyat
+  wiring:
+  - address: QD:SP
+    element: QD
+    engine: {attribute: PolynomB, index: 1}
+    calibration: {curve: {linear: {gain: 0.02, offset: 0.0}}}

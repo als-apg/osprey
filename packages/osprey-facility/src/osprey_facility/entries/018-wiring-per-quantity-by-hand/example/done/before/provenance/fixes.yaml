@@ -1,0 +1,11 @@
+fixes:
+- op: set
+  kind: wiring
+  id: SR/SR/QD/QD.PolynomB[1]
+  fields: {calibration: {curve: {linear: {gain: 0.02, offset: 0.0}}}}
+  why: Measured on the bench.
+- op: add
+  kind: wiring
+  id: SR/SR/BPM1/BPM1.y
+  record: {reads: [{address: BPM1:Y}], element: BPM1, engine: {axis: y}}
+  why: The import misses it.

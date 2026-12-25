@@ -97,6 +97,18 @@ ALLOWED: dict[tuple[str, str], str] = {
         "the panel engine's own copy of the one way; the package may not import osprey_connectors"
     ),
     (
+        "packages/osprey-facility/tests/osprey_facility_tests/test_wiring_by_hand_entry.py",
+        "test_a_layer_that_is_not_this_repositorys_is_named",
+    ): "a test moves a written layer aside to plant a link in its place",
+    (
+        "packages/osprey-facility/tests/osprey_facility_tests/test_wiring_entry.py",
+        "test_a_linked_layer_is_never_rewritten_through_the_link",
+    ): "a test moves a written layer aside to plant a link in its place",
+    (
+        "packages/osprey-facility/tests/osprey_facility_tests/test_wiring_entry.py",
+        "test_a_quantity_whose_fixes_are_elsewhere_stays",
+    ): "a test moves a written fixes file aside to plant a link in its place",
+    (
         "packages/osprey-panels/tests/osprey_panels_tests/test_emit_safety.py",
         "test_a_symlinked_view_directory_is_refused_and_nothing_outside_is_touched",
     ): "a test moves a written view directory aside to plant a link in its place",

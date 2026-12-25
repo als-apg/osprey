@@ -183,6 +183,12 @@ ENGINE_ZONES: dict[str, str] = {
         "the engine plug-in contract's protocol table names the engine words a plug-in reads"
     ),
     "packages/osprey-facility/src/osprey_facility/layers/**": "the importers author a model's wiring in its engine's words",
+    "packages/osprey-facility/src/osprey_facility/entries/**": (
+        "an upgrade entry finds and moves the engine blocks an older facility authored"
+    ),
+    "packages/osprey-facility/tests/osprey_facility_tests/test_*_entry.py": (
+        "the upgrade entries' tests author the engine blocks an older facility held"
+    ),
     "src/osprey/templates/**/data/**": "a shipped facility definition states its engine blocks",
     "src/osprey/templates/facilities/**": "a shipped facility definition states its engine blocks",
     "src/osprey/apps/sdk/testing/**": "the SDK's synthetic facility trees state their engine blocks",
