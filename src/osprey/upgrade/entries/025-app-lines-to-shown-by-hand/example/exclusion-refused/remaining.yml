@@ -1,0 +1,2 @@
+- '`profile.yml` line 7 spells the retired `apps.trim.shown: false`; list the members that see the app, such as `[host, roster]`, or `[]` for nobody'
+- '`profile.yml` line 10 has an `exclude.config.modules.web_terminals.enabled` where `config.modules.web_terminals.enabled` is no list, which the build refuses; correct it first'

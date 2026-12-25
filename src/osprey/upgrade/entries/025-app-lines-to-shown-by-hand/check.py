@@ -4,6 +4,10 @@ Read are ``profile.yml``, the variant overlays in ``profiles/``, every
 ``extends:`` base of them inside the deployment, and the login files in
 ``tiers/``. In the first three a ``shown``, ``panel_hidden`` or ``access`` that
 gives one answer for every render counts; in a login file its whole ``apps:``.
+
+While an app is left, so is an ``exclude:`` that keeps a line from being written:
+one a build refuses, and one that makes a login shared in one build and a
+person's in another.
 """
 
 from __future__ import annotations
@@ -12,9 +16,13 @@ import os
 import re
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import yaml
+
+#: What loading a file its reader refuses raises: broken YAML, an impossible date,
+#: a ``!!bool``, ``!!int`` or ``!!timestamp`` that cannot be read.
+_UNREADABLE = (yaml.YAMLError, ValueError, LookupError, AttributeError)
 
 _PROFILE = "profile.yml"
 _VARIANTS = "profiles"
@@ -22,8 +30,44 @@ _TIERS = "tiers"
 _TIER_SUFFIXES = (".yml", ".yaml")
 _LINE_KEYS = ("shown", "panel_hidden", "access")
 
-#: The presets a profile may extend. A preset passes on no ``apps:``.
-_PRESETS = ("hello-world", "demo", "control-assistant")
+_WEB_TERMINALS = ("modules", "web_terminals")
+_SHARED_KEY = "modules.web_terminals.shared"
+
+#: The presets a profile may extend, each with what it says of the shared
+#: logins. A preset passes on no ``apps:``.
+_DEMO = {
+    "config": {
+        "modules.web_terminals": {
+            "enabled": True,
+            "shared": ["logbook", "knowledge", "channel-finder"],
+        }
+    }
+}
+_PRESETS: dict[str, dict[str, Any]] = {
+    "hello-world": {},
+    "demo": _DEMO,
+    "control-assistant": _DEMO,
+}
+
+
+class _Unread(Exception):
+    """A build this check cannot follow, because a file of it is not here or cannot be read."""
+
+
+class _Refused(Exception):
+    """An ``exclude:`` a build refuses: the files that share it, the key, and why."""
+
+    def __init__(self, layers: list[Path], key: tuple[str, ...], why: str) -> None:
+        super().__init__(why)
+        self.layers, self.key, self.why = layers, key, why
+
+
+class _Build(NamedTuple):
+    """What one build says, and the shared logins its last ``exclude:`` lists."""
+
+    merged: dict[str, Any]
+    excluded: set[str]
+
 
 #: A line of a file that cannot be read as YAML and holds an ``apps:`` key.
 _APPS_KEY = re.compile(r"""^\s*\{?\s*(["']?)apps\1\s*:(\s|$)""")
@@ -50,7 +94,7 @@ def remaining(root: Path) -> list[str]:
         try:
             document = yaml.safe_load(text)
             tree = yaml.compose(text, Loader=yaml.SafeLoader)
-        except yaml.YAMLError:
+        except _UNREADABLE:
             left.extend(_unread(text, name, "valid YAML"))
             continue
         if not isinstance(document, dict) or "apps" not in document:
@@ -59,7 +103,7 @@ def remaining(root: Path) -> list[str]:
             left.extend(_left_in_root(document["apps"], tree, name))
         else:
             left.extend(_left_in_tier(document["apps"], tree, name, listed))
-    return left
+    return [*left, *_exclusions(root)] if left else []
 
 
 def _unread(text: str, name: str, wanted: str) -> list[str]:
@@ -137,6 +181,168 @@ def _line(tree: yaml.Node | None, *path: str) -> int:
     return line
 
 
+# ── What an exclusion leaves undecided ───────────────────────────────────────
+
+
+def _exclusions(root: Path) -> list[str]:
+    """One sentence for each ``exclude:`` that keeps an app's line from being written."""
+    profile, found = root / _PROFILE, []
+    alone: _Build | None = None
+    for overlay in (None, *_children(root / _VARIANTS, (".yml",))):
+        layers = [profile] if overlay is None else [profile, overlay]
+        try:
+            build = _build(layers, root)
+        except (_Unread, RecursionError):
+            continue
+        except _Refused as refused:
+            place = _place(refused.layers, refused.key, root)
+            found.append(f"{place} has {refused.why}, which the build refuses; correct it first")
+            continue
+        if overlay is None:
+            alone = build
+        elif alone is not None:
+            gone = _shared(alone.merged) - _shared(build.merged)
+            persons = sorted(gone & build.excluded)
+            if persons:
+                place = _place(layers, ("exclude", "config", _SHARED_KEY), root)
+                found.append(_split(place, persons, overlay.relative_to(root).as_posix()))
+    return list(dict.fromkeys(found))
+
+
+def _split(place: str, persons: list[str], overlay: str) -> str:
+    logins = ", ".join(f"`{login}`" for login in persons)
+    tiers = ", ".join(f"`tier:{login}`" for login in persons)
+    return (
+        f"{place} takes {logins} out of `{_SHARED_KEY}` where `{overlay}` is built; an app's line "
+        f"says {tiers} there and {logins} in `{_PROFILE}`; to give a `panel_hidden` or `access` "
+        "value, exclude the login in every build or in none"
+    )
+
+
+def _place(layers: list[Path], key: tuple[str, ...], root: Path) -> str:
+    """The file, of those that share one ``exclude:``, whose spelling of *key* counts, and the line."""
+    path = next((path for path in reversed(layers) if _spells(_load(path), key)), layers[-1])
+    try:
+        tree = yaml.compose(_text(path) or "", Loader=yaml.SafeLoader)
+    except yaml.YAMLError:
+        tree = None
+    return f"`{path.relative_to(root).as_posix()}` line {_line(tree, *key)}"
+
+
+def _spells(node: Any, key: tuple[str, ...]) -> bool:
+    for part in key:
+        if not isinstance(node, dict) or part not in node:
+            return False
+        node = node[part]
+    return True
+
+
+def _build(layers: list[Path], root: Path, beneath: tuple[Path, ...] = ()) -> _Build:
+    """The documents *layers* as one, over the bases it extends, its ``exclude:`` applied last.
+
+    A base an overlay names is looked up from the folder of ``profile.yml``.
+    """
+    document: dict[str, Any] = {}
+    for path in layers:
+        document = _union(document, _read(path))
+    base, merged = document.get("extends"), document
+    if isinstance(base, str) and base.replace("_", "-") in _PRESETS:
+        merged = _union(_PRESETS[base.replace("_", "-")], document)
+    elif base is not None:
+        path = Path(os.path.normpath(layers[0].parent / base)) if isinstance(base, str) else root
+        if not path.is_relative_to(root) or not path.is_file() or path in beneath:
+            raise _Unread
+        merged = _union(_build([path], root, (*beneath, path)).merged, document)
+    return _without_excluded(merged, layers)
+
+
+def _read(path: Path) -> dict[str, Any]:
+    text = _text(path)
+    try:
+        document = yaml.safe_load(text) if text is not None else ""
+    except _UNREADABLE as unreadable:
+        raise _Unread from unreadable
+    if document is not None and not isinstance(document, dict):
+        raise _Unread
+    return document or {}
+
+
+def _union(base: dict[str, Any], child: dict[str, Any]) -> dict[str, Any]:
+    """The merge of two layers: the child wins, lists are joined."""
+    merged = dict(base)
+    for key, value in child.items():
+        below = merged.get(key)
+        if isinstance(below, dict) and isinstance(value, dict):
+            merged[key] = _union(below, value)
+        elif isinstance(below, list) and isinstance(value, list):
+            joined = [*below, *value]
+            plain = all(isinstance(item, str) for item in joined)
+            merged[key] = list(dict.fromkeys(joined)) if plain else joined
+        else:
+            merged[key] = value
+    return merged
+
+
+def _without_excluded(merged: dict[str, Any], layers: list[Path]) -> _Build:
+    """*merged* without its ``exclude:``, and without the list items of ``config:`` that names.
+
+    The key it names is compared letter by letter.
+    """
+    exclude, config = merged.get("exclude"), merged.get("config")
+    merged = {key: value for key, value in merged.items() if key != "exclude"}
+    if exclude is None:
+        return _Build(merged, set())
+    if not isinstance(exclude, dict):
+        raise _Refused(layers, ("exclude",), "an `exclude:` that is no mapping")
+    removals = exclude.get("config", {})
+    if not isinstance(removals, dict):
+        raise _Refused(
+            layers, ("exclude", "config"), "an `exclude.config` that is no mapping of keys to lists"
+        )
+    for key, removal in removals.items():
+        spelled = ("exclude", "config", key)
+        if not isinstance(removal, list):
+            raise _Refused(layers, spelled, f"an `exclude.config.{key}` that is no list")
+        if isinstance(config, dict) and key in config:
+            if not isinstance(config[key], list):
+                raise _Refused(
+                    layers, spelled, f"an `exclude.config.{key}` where `config.{key}` is no list"
+                )
+            config = {**config, key: [item for item in config[key] if item not in removal]}
+            merged["config"] = config
+    return _Build(merged, _names(removals.get(_SHARED_KEY)))
+
+
+def _shared(merged: dict[str, Any]) -> set[str]:
+    """The logins ``modules.web_terminals.shared`` names, none while the module is off."""
+    config = merged.get("config")
+    if not _setting(config, (*_WEB_TERMINALS, "enabled")):
+        return set()
+    return _names(_setting(config, (*_WEB_TERMINALS, "shared")))
+
+
+def _names(shared: Any) -> set[str]:
+    names = (
+        item.get("name") if isinstance(item, dict) else item
+        for item in (shared if isinstance(shared, list) else [])
+    )
+    return {name for name in names if isinstance(name, str) and name}
+
+
+def _setting(mapping: Any, target: tuple[str, ...]) -> Any:
+    """The value *mapping* gives the dotted path *target*; the longer of two keys wins."""
+    found = None
+    if isinstance(mapping, dict):
+        spelled = [tuple(key.split(".")) for key in mapping if isinstance(key, str)]
+        for path in sorted(spelled, key=len):
+            if path == target:
+                found = mapping[".".join(path)]
+            elif target[: len(path)] == path:
+                value = _setting(mapping[".".join(path)], target[len(path) :])
+                found = found if value is None else value
+    return found
+
+
 # ── Which files ──────────────────────────────────────────────────────────────
 
 
@@ -189,7 +395,7 @@ def _load(path: Path) -> dict[str, Any]:
     text = _text(path)
     try:
         document = yaml.safe_load(text) if text is not None else None
-    except yaml.YAMLError:
+    except _UNREADABLE:
         named = _EXTENDS.search(text or "")
         return {"extends": named.group(2).strip()} if named else {}
     return document if isinstance(document, dict) else {}
