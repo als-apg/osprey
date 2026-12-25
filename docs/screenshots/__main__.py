@@ -12,7 +12,8 @@ the registry, the docs videos included, without capturing anything.
 its own tutorial stack, and encodes it into ``docs/demo-video/``; the posters
 and ``manifest.json`` go into ``docs/source/_static/demo/``. It needs ffmpeg,
 ffprobe, Playwright chromium, a container runtime, a live Claude session on a
-provider that serves an Opus model, and the ``osprey`` CLI of this checkout; a
+provider that serves an Opus model or on the login ``OSPREY_DOCSHOTS_LOGIN_FILE``
+names, and the ``osprey`` CLI of this checkout; a
 missing prerequisite prints one ``skipped video:`` line on stderr and exits 0,
 and so does a video whose ``needs_env`` is not set, without stopping the
 others. ``upload-check`` checks the takes against the manifest.
@@ -403,6 +404,22 @@ def _report(result: dict[str, Any], video: DocVideo) -> None:
         print(f"WARNING: {warning}")
 
 
+def _report_login_models(config_dir: Path | None) -> None:
+    """On a personal login, say which models answered.
+
+    The deployment's model pin reaches a login's subagents but not its main
+    agent, which runs on the login's own default.
+    """
+    from docs.screenshots import capture
+
+    if config_dir is None or capture.personal_login_file() is None:
+        return
+    models = sorted(capture.answering_models(config_dir))
+    print(f"answered on the personal login: {', '.join(models) or 'no model'}")
+    if any("opus" not in model for model in models):
+        print("WARNING: the take did not run on Opus alone")
+
+
 def _video(videos: list[DocVideo], themes: list[str], out_dir: Path) -> int:
     """Preflight, then record and encode each video's themes into *out_dir* in turn.
 
@@ -441,6 +458,7 @@ def _video(videos: list[DocVideo], themes: list[str], out_dir: Path) -> int:
                                 write_switch=video.write_switch,
                                 before_record=video.before_record,
                             )
+                            _report_login_models(stack.claude_config_dir)
                     except video_take.ProbeFailed as exc:
                         last = exc
                         print(
