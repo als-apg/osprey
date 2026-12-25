@@ -4,8 +4,8 @@
  * A program with no person at a prompt (an optimizer run) asks for a bounded
  * write authorization. This module words one request: the line it has in a
  * list (its label, channel count, steps and the time left before it expires),
- * the card that shows it in full — every channel with the range asked for, the
- * limits bound it sits inside and its current value; the steps, expiry, lease,
+ * the card that shows it in full — every channel with the range asked for, its
+ * limits or that none are known, and its current value; the steps, expiry, lease,
  * holder and the completion the run performs; that a write the limits refuse
  * still costs its step; and any refusal the server gives — and the one sentence
  * of what approving allows.
@@ -18,7 +18,8 @@
 import { reasonPhrase } from './control-target-facts.js';
 
 /** @typedef {{address: string, min: number, max: number, limit_min?: number|null,
- *   limit_max?: number|null, current?: any, problem?: string|null}} CardChannel */
+ *   limit_max?: number|null, limits_state?: string, current?: any,
+ *   problem?: string|null}} CardChannel */
 
 /**
  * One request: as the listing sends it (channels with their ranges only), or
@@ -52,10 +53,14 @@ export const COMPLETION_WORDS = {
   restore: 'restores the values it started from',
 };
 
-/** The Limits cell of a channel the limits database itself rules out. */
-export const LIMITS_PROBLEM_WORDS = {
-  not_in_limits: 'not in the limits database',
-  not_writable: 'not writable',
+/**
+ * The Limits cell of a channel with no limits to show, by what is known of them.
+ * @type {Record<string, string>}
+ */
+export const NO_LIMITS_WORDS = {
+  none: 'no known limits',
+  refused: 'writes refused',
+  unreadable: 'cannot be read',
 };
 
 /**
@@ -114,15 +119,15 @@ export function relativeTime(seconds) {
 }
 
 /**
- * The limits bound a range sits inside, as the card shows it; for a channel
- * the database lists as not writable, or does not list, that instead.
+ * A channel's limits as the card shows them, a side without one open; for a
+ * channel with none to show, or marked not writable, that instead.
  * @param {CardChannel} channel
  * @returns {string}
  */
 export function limitsText(channel) {
-  const ruled =
-    LIMITS_PROBLEM_WORDS[/** @type {keyof typeof LIMITS_PROBLEM_WORDS} */ (channel.problem ?? '')];
-  if (ruled) return ruled;
+  const words = NO_LIMITS_WORDS[channel.limits_state ?? ''];
+  if (words) return words;
+  if (channel.problem === 'not_writable') return 'not writable';
   const low = channel.limit_min;
   const high = channel.limit_max;
   if (low == null && high == null) return 'no numeric limits';
