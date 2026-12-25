@@ -1,0 +1,1 @@
+Let another interface follow the V2 authorization server: `WriteWatcher` gives the requests that wait, how they were answered and what is in force, as soon as any of it changes, and can stop all writes. It cannot allow any. Each request has a page of its own, to which sign-in returns.
