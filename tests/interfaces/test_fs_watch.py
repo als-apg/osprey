@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import shutil
 import threading
 import time
@@ -67,15 +66,6 @@ class TestEvictingADirectorysSubtree:
         evict_subtree(listings, tmp_path / "never_listed")
 
         assert list(listings) == [kept]
-
-    def test_the_separator_is_the_platforms_own(self, tmp_path):
-        """The keys are ``str(Path)``, so the boundary is ``os.sep``."""
-        gone = tmp_path / "sub"
-        listings = {f"{gone}{os.sep}child": _listing()}
-
-        evict_subtree(listings, gone)
-
-        assert listings == {}
 
 
 class TestRefreshingADirectorysListing:

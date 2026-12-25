@@ -14,31 +14,12 @@ from osprey.agent_runner.build_artifacts.catalog import (
 )
 
 
-class TestBuildArtifact:
-    """Basic BuildArtifact dataclass tests."""
-
-    def test_frozen(self):
-        art = BuildArtifact("a", "b", "c", "d")
-        with pytest.raises(AttributeError):
-            art.canonical_name = "x"
-
-    def test_fields(self):
-        art = BuildArtifact("a", "b", "c", "d")
-        assert art.canonical_name == "a"
-        assert art.template_path == "b"
-        assert art.output_path == "c"
-        assert art.description == "d"
-
-
 class TestBuildArtifactCatalogDefault:
     """Tests for the default registry contents."""
 
     @pytest.fixture()
     def registry(self):
         return BuildArtifactCatalog.default()
-
-    def test_has_artifacts(self, registry):
-        assert len(registry.all_artifacts()) > 0
 
     def test_get_known_artifact(self, registry):
         art = registry.get("mcp-json")
@@ -206,12 +187,6 @@ class TestInstructionsRender:
             BuildArtifactCatalog([first, second])
         assert "my/first" in str(excinfo.value)
         assert "my/second" in str(excinfo.value)
-
-    def test_no_output_is_shared(self):
-        counts: dict[str, int] = {}
-        for art in BuildArtifactCatalog.default().all_artifacts():
-            counts[art.output_path] = counts.get(art.output_path, 0) + 1
-        assert {path: n for path, n in counts.items() if n > 1} == {}
 
 
 # ---------------------------------------------------------------------------

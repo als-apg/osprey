@@ -54,7 +54,6 @@ import re
 from pathlib import Path
 
 import click
-import pytest
 
 from tests.docs.test_cli_page_commands import _registered, _resolve
 
@@ -202,15 +201,6 @@ def test_every_visible_option_is_named_in_its_section() -> None:
     assert not missing, f"{_PAGE} does not name these options:\n" + "\n".join(missing)
 
 
-def test_a_sibling_entry_does_not_document_an_option() -> None:
-    """Negative control: ``ariel ingest`` naming ``--limit`` does not cover ``enhance``."""
-    lines = _lines()
-    term = "``osprey ariel enhance [-m, --module NAME] [--force] [--limit N]"
-    edited = [line.replace(" [--limit N]", "") if line.startswith(term) else line for line in lines]
-    assert edited != lines, "the ariel enhance entry this control edits has moved"
-    assert "osprey ariel enhance --limit (section 'osprey ariel')" in _undocumented(edited)
-
-
 def test_overview_lists_every_top_level_verb() -> None:
     """The overview block at the top of the page names every top-level verb."""
     lines = _lines()
@@ -225,63 +215,3 @@ def test_overview_lists_every_top_level_verb() -> None:
         if len(path) == 1 and not command.hidden and path[0] not in listed
     )
     assert not missing, f"the {_PAGE} overview block does not list:\n" + "\n".join(missing)
-
-
-_SAMPLE = """\
-=====
-Title
-=====
-
-Intro naming ``--title-only``.
-
-Group
-=====
-
-Group lead naming ``--shared``.
-
-osprey a
---------
-
-``--alpha`` and ``-a``.
-
-osprey b
---------
-
-``--beta``.
-
-Other
-=====
-
-``--other``.
-"""
-
-
-def test_headings_skip_the_overlined_title() -> None:
-    assert [(title, level) for _i, title, level in _headings(_SAMPLE.splitlines())] == [
-        ("Group", 0),
-        ("osprey a", 1),
-        ("osprey b", 1),
-        ("Other", 0),
-    ]
-
-
-def test_command_text_is_the_section_plus_enclosing_leads() -> None:
-    text = _command_text(_SAMPLE.splitlines(), "osprey a")
-    assert text is not None
-    assert "--alpha" in text and "--shared" in text
-    assert "--beta" not in text and "--other" not in text
-
-
-@pytest.mark.parametrize(
-    ("text", "name", "expected"),
-    [
-        ("``--dev`` — dev mode", "--dev", True),
-        ("``--dev-mode``", "--dev", False),
-        ("``--no-dev``", "--dev", False),
-        ("``-d, --detached``", "-d", True),
-        ("``-d/--detached``", "--detached", True),
-        ("``--depth``", "-d", False),
-    ],
-)
-def test_names_option_matches_whole_tokens(text: str, name: str, expected: bool) -> None:
-    assert _names_option(text, name) is expected

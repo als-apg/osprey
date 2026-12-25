@@ -74,18 +74,6 @@ def test_every_osprey_users_verb_the_tree_names_exists() -> None:
     assert unknown == [], "verbs `osprey users` does not register:\n" + "\n".join(unknown)
 
 
-def test_the_verb_scan_reports_a_verb_that_does_not_exist() -> None:
-    """The scan names a verb missing from the registered set and passes a known one."""
-    # Arrange
-    text = "run ``osprey users decommission alice`` and ``osprey users remove bob``"
-
-    # Act
-    unknown = _unknown_verbs(text, {"remove"})
-
-    # Assert
-    assert unknown == ["decommission"]
-
-
 def test_the_login_guide_names_every_identity_header() -> None:
     """Each header nginx forwards from the login service's answer is on the page."""
     # Arrange

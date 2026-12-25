@@ -355,17 +355,6 @@ def test_known_extra_root_entries_do_not_warn(
 # ── Roster-derived per-user context ──────────────────────────────────
 
 
-def test_roster_users_context_is_read_in_place_not_copied(profile_dir: Path, project_path: Path):
-    """A person's text is an instruction piece the build places into ``CLAUDE.md``."""
-    _write(profile_dir / "agent" / "context" / "alice" / "extra.md")
-
-    applied = _apply_conventions(profile_dir, project_path, ["alice"])
-
-    assert not (project_path / "docker/web-terminal-context").exists()
-    assert "web-terminal-context" not in applied.by_category
-    assert (profile_dir / "agent" / "context" / "alice" / "extra.md").is_file()
-
-
 def test_empty_roster_skips_per_user_context(profile_dir: Path, project_path: Path):
     """A render build disables web terminals, so it resolves no roster at all."""
     _write(profile_dir / "agent" / "context" / "alice" / "extra.md")

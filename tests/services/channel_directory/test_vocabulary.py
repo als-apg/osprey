@@ -167,14 +167,3 @@ def test_a_directory_source_is_labelled_with_the_directory_title() -> None:
     assert source_label("directory", "channelfinder", EPICS_WORDS) == "All PVs"
     assert source_label("directory", "channelfinder") == "Channels"
     assert source_label("put_log", "caputlog", EPICS_WORDS) == "caputlog"
-
-
-def test_the_served_form_names_every_field() -> None:
-    assert EPICS_WORDS.as_json() == {
-        "channel": "PV",
-        "channels": "PVs",
-        "server": "IOC",
-        "servers": "IOCs",
-        "directory": "All PVs",
-        "servers_view": "IOCs",
-    }

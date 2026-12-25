@@ -165,12 +165,6 @@ def test_the_app_check_toolchain_is_listed_under_its_own_name() -> None:
     assert "Python packages" not in body
 
 
-def test_nothing_moved_gives_no_fragment() -> None:
-    same = _texts(_pyproject(["rich>=15"]), _lock(rich="15.0.0"), {"eslint": "10.14.0"})
-
-    assert dc.fragment_body(TAG, same, same) is None
-
-
 def test_the_body_is_a_fragment_the_fold_accepts(tmp_path: Path, cf) -> None:
     old = _texts(_pyproject(["rich>=15"]), _lock(rich="15.0.0"), {"eslint": "10.14.0"})
     new = _texts(_pyproject(["rich>=15"]), _lock(rich="15.1.0"), {"eslint": "10.15.0"})

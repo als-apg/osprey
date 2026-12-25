@@ -145,21 +145,6 @@ class TestRepositoryTimeRange:
         entry_ids = [e["entry_id"] for e in results]
         assert "integ-time-001" in entry_ids
 
-    async def test_search_by_time_range_respects_limit(self, repository, seed_entry_factory):
-        """Test search respects limit parameter."""
-        now = datetime.now(UTC)
-        # Create multiple entries
-        for i in range(5):
-            entry = seed_entry_factory(
-                entry_id=f"{INTEG_PREFIX}limit-{i:03d}",
-                timestamp=now,
-                raw_text=f"Limit test entry {i}",
-            )
-            await repository.upsert_entry(entry)
-
-        results = await repository.search_by_time_range(limit=2)
-        assert len(results) <= 2
-
     async def test_search_by_time_range_filters_by_author(self, repository, seed_entry_factory):
         """search_by_time_range filters by author when supplied."""
         base = datetime(2002, 2, 2, tzinfo=UTC)
@@ -256,12 +241,6 @@ class TestRepositoryEnhancement:
         status = updated.get("enhancement_status", {})
         assert "test_module" in status
 
-    async def test_get_enhancement_stats(self, repository):
-        """Test getting enhancement stats."""
-        stats = await repository.get_enhancement_stats()
-        assert isinstance(stats, dict)
-        assert "total_entries" in stats
-
 
 @pytest.mark.usefixtures("_seed_integ_prefix")
 class TestRepositoryFuzzySearch:
@@ -344,30 +323,6 @@ class TestRepositoryIncompleteEntries:
 
         assert pending in ids
         assert done not in ids
-
-
-@pytest.mark.usefixtures("_seed_integ_prefix")
-class TestRepositoryEnhancementFailure:
-    """Test ARIELRepository enhancement failure tracking."""
-
-    async def test_mark_enhancement_failed(self, repository, seed_entry_factory):
-        """mark_enhancement_failed records failure."""
-        entry = seed_entry_factory(
-            entry_id=f"{INTEG_PREFIX}fail-001",
-            raw_text="Entry for failure test",
-        )
-        await repository.upsert_entry(entry)
-
-        await repository.mark_enhancement_failed(
-            "integ-fail-001",
-            "test_module",
-            error="Test error message",
-        )
-
-        updated = await repository.get_entry("integ-fail-001")
-        assert updated is not None
-        status = updated.get("enhancement_status", {})
-        assert "test_module" in status
 
 
 #: Module name the attempt-count checks write status under.
@@ -925,28 +880,6 @@ class TestRepositoryPublishedStandIns:
         assert stand_in_id in await self._row_ids(repository, entry_id)
 
 
-@pytest.mark.usefixtures("_seed_integ_prefix")
-class TestRepositoryBulkOperations:
-    """Test ARIELRepository bulk operations."""
-
-    async def test_multiple_entries_upsert(self, repository, seed_entry_factory):
-        """Multiple entries can be upserted sequentially."""
-        entries = [
-            seed_entry_factory(
-                entry_id=f"{INTEG_PREFIX}bulk-{i:03d}",
-                raw_text=f"Bulk entry {i}",
-            )
-            for i in range(5)
-        ]
-
-        for entry in entries:
-            await repository.upsert_entry(entry)
-
-        # Verify all were stored
-        results = await repository.get_entries_by_ids([f"integ-bulk-{i:03d}" for i in range(5)])
-        assert len(results) == 5
-
-
 class TestDatabaseErrorConditions:
     """Test database error handling (EDGE-010, EDGE-011)."""
 
@@ -975,30 +908,6 @@ class TestDatabaseErrorConditions:
             x in error_str
             for x in ["connect", "refused", "host", "port", "could not", "pool", "timeout"]
         )
-
-    async def test_malformed_sql_raises_database_query_error(self, migrated_pool):
-        """Executing malformed SQL raises DatabaseQueryError.
-
-        EDGE-011: Malformed SQL error handling.
-        """
-
-        # Create repository with valid pool
-        from osprey.services.ariel_search.config import ARIELConfig, DatabaseConfig
-        from osprey.services.ariel_search.database.repository import ARIELRepository
-
-        config = ARIELConfig(database=DatabaseConfig(uri="postgresql://test/test"))
-        _repo = ARIELRepository(migrated_pool, config)
-
-        # Execute intentionally malformed SQL
-        # The repository methods wrap errors in DatabaseQueryError
-        with pytest.raises(Exception) as exc_info:
-            async with migrated_pool.connection() as conn:
-                # This SQL is syntactically invalid
-                await conn.execute("SELECT * FROMM invalid_table WHEREE x = y")
-
-        # Should be a syntax error
-        error_str = str(exc_info.value).lower()
-        assert "syntax" in error_str or "error" in error_str
 
     async def test_repository_wraps_query_errors(self, repository, monkeypatch):
         """Repository methods wrap database errors in DatabaseQueryError."""

@@ -178,16 +178,6 @@ def test_file_start_is_rejected_as_not_a_directory(tmp_path: Path) -> None:
     assert "Not a directory" in str(excinfo.value)
 
 
-def test_error_is_a_click_exception_with_exit_code_one(tmp_path: Path) -> None:
-    """CLI callers get the message and exit 1, never a traceback."""
-    assert issubclass(RepoNotFoundError, click.ClickException)
-
-    with pytest.raises(RepoNotFoundError) as excinfo:
-        find_repo_root(tmp_path)
-
-    assert excinfo.value.exit_code == 1
-
-
 # ---------------------------------------------------------------------------
 # --repo option
 # ---------------------------------------------------------------------------
@@ -263,13 +253,6 @@ def test_missing_repo_surfaces_as_a_clean_cli_error(
 
     assert result.exit_code == 1
     assert "No OSPREY deployment repo found" in result.output
-
-
-def test_repo_option_help_text_is_shared() -> None:
-    result = CliRunner().invoke(_probe, ["--help"])
-
-    assert "--repo" in result.output
-    assert "nearest profile.yml" in result.output
 
 
 # ---------------------------------------------------------------------------

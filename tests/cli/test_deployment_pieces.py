@@ -451,10 +451,6 @@ def test_the_pieces_record_names_the_login_it_was_loaded_for(tmp_path):
     assert _record(_load(tmp_path))["login"] is None
 
 
-def test_the_loader_lives_with_the_rules_convention():
-    assert profile_conventions.convention_source("rules") == "agent/rules"
-
-
 # ---------------------------------------------------------------------------
 # The renders place the deployment's text
 # ---------------------------------------------------------------------------

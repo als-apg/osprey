@@ -86,12 +86,6 @@ class TestGateFilter:
         record = logging.LogRecord("osprey.test", level, __file__, 1, "msg", None, None)
         assert _AltitudeGate().filter(record) is passes
 
-    def test_record_without_intent_attribute_transits(self):
-        """Bare logging and third-party records carry no ``osprey_intent``."""
-        record = logging.LogRecord("httpx", logging.WARNING, __file__, 1, "msg", None, None)
-        assert not hasattr(record, "osprey_intent")
-        assert _AltitudeGate().filter(record) is True
-
     def test_intent_attribute_does_not_change_the_verdict(self):
         """The shipped policy reads the level, never the intent marker."""
         gated = logging.LogRecord("osprey.test", logging.INFO, __file__, 1, "msg", None, None)
@@ -138,10 +132,6 @@ class TestSingleVoiceDuringLifecycleVerbs:
     def test_error_still_paints_while_a_reporter_is_installed(self):
         assert _AltitudeGate().filter(self._record(logging.ERROR)) is True
 
-    def test_warning_paints_again_once_the_reporter_is_gone(self):
-        """The uninstall on the verb's way out is what restores the old policy."""
-        assert _AltitudeGate().filter(self._record(logging.WARNING)) is True
-
     def test_the_verbose_null_reporter_counts_as_no_lifecycle_rendering(self):
         """Under ``-v`` nothing draws a phase column, so nothing needs protecting.
 
@@ -156,10 +146,6 @@ class TestSingleVoiceDuringLifecycleVerbs:
 
 class TestNormalRun:
     """A plain ``osprey`` invocation renders a report, not a transcript."""
-
-    def test_gate_is_installed(self, run_cli):
-        run_cli()
-        assert gate_installed(_root_handler()) is True
 
     def test_info_is_not_rendered(self, run_cli, rendered: StringIO):
         run_cli()

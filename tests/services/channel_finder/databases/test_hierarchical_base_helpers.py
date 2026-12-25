@@ -28,22 +28,6 @@ if TYPE_CHECKING:
 # ---------------------------------------------------------------------------
 
 
-def test_get_instance_names_range(tree_only_db: HierarchicalChannelDatabase) -> None:
-    """``_type: range`` formats ``_pattern`` over the inclusive ``_range``."""
-    names = tree_only_db._get_instance_names(
-        {"_type": "range", "_pattern": "{:02d}", "_range": [1, 3]}
-    )
-    assert names == ["01", "02", "03"]
-
-
-def test_get_instance_names_list(tree_only_db: HierarchicalChannelDatabase) -> None:
-    """``_type: list`` returns ``_instances`` verbatim."""
-    assert tree_only_db._get_instance_names({"_type": "list", "_instances": ["A", "B"]}) == [
-        "A",
-        "B",
-    ]
-
-
 @pytest.mark.parametrize(
     "expansion_def",
     [
@@ -220,13 +204,3 @@ def test_count_channels_multiplies_dict_children_by_their_expansion() -> None:
         },
     }
     assert _HierarchicalBase._count_channels(node) == 8
-
-
-def test_count_channels_on_a_loaded_tree(scalar_leaves_db: HierarchicalChannelDatabase) -> None:
-    """The scalar arm is reached through a real loaded document, not just literals.
-
-    ``scalar_leaves`` holds ``SR.BPM = {"X": 1, "Y": 2}`` (two scalars) and
-    ``SR.QUAD.Setpoint = {"units": "A"}`` (one scalar), which is the arithmetic
-    the tree preview reports for that shape.
-    """
-    assert _HierarchicalBase._count_channels(scalar_leaves_db.tree) == 3

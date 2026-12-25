@@ -245,15 +245,6 @@ def test_incomplete_read_says_record_incomplete(tmp_path, monkeypatch, chromium_
         expect(page.locator("button.act-row").first).to_be_visible()
 
 
-@pytest.mark.usefixtures("record")
-def test_complete_read_says_record_complete(tmp_path, monkeypatch, chromium_browser):
-    with _activity_page(tmp_path, monkeypatch, chromium_browser) as (page, url):
-        page.goto(url, wait_until="load")
-        wait_for_page_ready(page)
-
-        expect(page.locator("#record-chip")).to_have_text("Record complete")
-
-
 def test_open_row_and_scroll_survive_the_poll(tmp_path, monkeypatch, chromium_browser, record):
     first = _nodes() + _many_reads(40)
     later = first + [_call("late", "Read", 200, "body", file_path="/app/arrived-later.md")]

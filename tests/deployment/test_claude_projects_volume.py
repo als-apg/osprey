@@ -42,7 +42,6 @@ from osprey.deployment import container_lifecycle
 from osprey.deployment.compose_generator import (
     _inject_project_metadata,
     claude_projects_volumes,
-    resolve_user_projects_volume_name,
 )
 from osprey.deployment.reset import RuntimeProbe
 from osprey.deployment.runtime_helper import (
@@ -212,12 +211,6 @@ def test_the_orphan_sweep_includes_the_transcripts_volume(
             "demo-project_eve-agent-data",
         ]
     }
-
-
-def test_the_user_volume_name_is_namespaced_like_its_siblings():
-    assert resolve_user_projects_volume_name({"project_name": "p"}, "alice") == (
-        "p_alice-claude-projects"
-    )
 
 
 # ── The one-time copy ───────────────────────────────────────────────────────

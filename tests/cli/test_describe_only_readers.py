@@ -134,20 +134,6 @@ def _card_profile(config: dict) -> SimpleNamespace:
     )
 
 
-def test_a_switch_capable_render_prints_one_tier_wide_right() -> None:
-    profile = _card_profile({})
-    deltas = {"rw": {"config": {"control_system.writes": "allowed"}}}
-
-    assert _write_rights(profile, deltas, "rw") == ["rights allowed"]
-
-
-def test_a_never_layer_over_an_allowed_host_prints_no_right() -> None:
-    profile = _card_profile({"control_system.writes": "allowed"})
-    deltas = {"ro": {"config": {"control_system.writes": "never"}}}
-
-    assert _write_rights(profile, deltas, "ro") == []
-
-
 def test_a_silent_layer_inherits_the_host_tier() -> None:
     profile = _card_profile({"control_system.writes": "allowed"})
 

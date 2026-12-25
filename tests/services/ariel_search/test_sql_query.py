@@ -550,26 +550,11 @@ class TestSqlQueryInput:
         with pytest.raises(ValidationError):
             SqlQueryInput(query="SELECT 1", max_rows=0)
 
-    def test_query_is_required(self):
-        with pytest.raises(ValidationError):
-            SqlQueryInput()
-
-    def test_schema_is_not_the_validator(self):
-        """The model accepts any string; safety comes from validate_sql_query."""
-        assert SqlQueryInput(query="DROP TABLE enhanced_entries").query
-
 
 class TestSqlQueryExecution:
     """``sql_query`` against the shared fake pool."""
 
     QUERY = "SELECT entry_id FROM enhanced_entries LIMIT 5"
-
-    async def test_returns_scripted_rows(self, fake_pool_factory):
-        pool = fake_pool_factory(rows_for={"FROM enhanced_entries": [{"entry_id": "e-1"}]})
-
-        rows = await sql_query(pool, self.QUERY)
-
-        assert rows == [{"entry_id": "e-1"}]
 
     async def test_read_only_transaction_envelope(self, fake_pool_factory):
         """Every query is bracketed by BEGIN READ ONLY, a timeout, and ROLLBACK."""

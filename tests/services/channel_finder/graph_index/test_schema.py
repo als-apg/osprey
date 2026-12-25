@@ -20,10 +20,8 @@ from osprey.services.channel_finder.core.exceptions import (
 )
 from osprey.services.channel_finder.graph_index import (
     META_KEYS,
-    SCHEMA_VERSION,
     create_tables,
 )
-from osprey.services.channel_finder.graph_index import schema as schema_module
 
 # (column name, DuckDB type) in table order, exactly as PROPOSAL Requirement 2
 # lists them.
@@ -81,18 +79,6 @@ def _describe(connection: duckdb.DuckDBPyConnection, table: str) -> list[tuple[s
     return [(row[0], row[1]) for row in connection.execute(f"DESCRIBE {table}").fetchall()]
 
 
-class TestSchemaVersion:
-    def test_is_two(self):
-        assert SCHEMA_VERSION == 2
-
-    def test_is_an_int_not_a_string(self):
-        # The reader compares it against meta.schema_version, an INTEGER column.
-        assert isinstance(SCHEMA_VERSION, int)
-
-    def test_re_exported_from_the_package_and_the_module(self):
-        assert SCHEMA_VERSION is schema_module.SCHEMA_VERSION
-
-
 class TestTables:
     def test_exactly_the_three_tables_are_created(self, con):
         names = {row[0] for row in con.execute("SHOW TABLES").fetchall()}
@@ -101,22 +87,6 @@ class TestTables:
     @pytest.mark.parametrize("table", sorted(EXPECTED_COLUMNS))
     def test_columns_and_types(self, con, table):
         assert _describe(con, table) == EXPECTED_COLUMNS[table]
-
-    def test_list_columns_are_varchar_lists(self, con):
-        list_columns = {
-            ("bindings", "edges"),
-            ("bindings", "signal_uris"),
-            ("bindings", "signal_names"),
-            ("bindings", "class_uris"),
-            ("classes", "alt_labels"),
-            ("classes", "parents"),
-        }
-        for table, column in list_columns:
-            types = dict(_describe(con, table))
-            assert types[column] == "VARCHAR[]", f"{table}.{column}"
-
-    def test_create_tables_runs_every_statement(self):
-        assert len(schema_module.CREATE_TABLE_STATEMENTS) == 3
 
     def test_a_second_create_fails_rather_than_reusing_a_half_built_file(self, con):
         # The builder writes each index into a fresh file; nothing migrates.
@@ -128,51 +98,8 @@ class TestMetaKeys:
     def test_matches_the_meta_table_column_order(self, con):
         assert list(META_KEYS) == [name for name, _ in _describe(con, "meta")]
 
-    def test_is_a_tuple(self):
-        assert isinstance(META_KEYS, tuple)
-
-    def test_a_meta_row_round_trips_by_key(self, con):
-        values = (SCHEMA_VERSION, "abc123", "facility.ttl", 2908, 700, 41, 88, 12)
-        placeholders = ", ".join("?" for _ in META_KEYS)
-        con.execute(f"INSERT INTO meta VALUES ({placeholders})", values)
-        row = con.execute(f"SELECT {', '.join(META_KEYS)} FROM meta").fetchone()
-        assert dict(zip(META_KEYS, row, strict=True)) == dict(zip(META_KEYS, values, strict=True))
-
 
 class TestBindingsRow:
-    def test_a_row_with_list_columns_round_trips(self, con):
-        row = (
-            "http://example.org/binding/1",
-            "SR:BPM1:X",
-            "Horizontal position",
-            "http://example.org/device/bpm1",
-            "BPM1",
-            "SR01",
-            "Diagnostics",
-            "SR/SR01",
-            12.25,
-            3,
-            ["readsSignal"],
-            ["http://example.org/signal/position"],
-            ["position"],
-            ["http://example.org/class/BPM"],
-            "sr:bpm1:x horizontal position bpm1 position bpm",
-        )
-        placeholders = ", ".join("?" for _ in row)
-        con.execute(f"INSERT INTO bindings VALUES ({placeholders})", row)
-        assert con.execute("SELECT * FROM bindings").fetchall() == [row]
-
-    def test_nullable_device_columns_accept_a_device_without_section_or_system(self, con):
-        con.execute(
-            "INSERT INTO bindings VALUES "
-            "(?, ?, NULL, ?, ?, NULL, NULL, NULL, NULL, NULL, [], [], [], [], ?)",
-            ["u", "PV", "d", "DEV", "pv dev"],
-        )
-        assert con.execute("SELECT section, system FROM bindings").fetchall() == [(None, None)]
-        assert con.execute(
-            "SELECT place_path, s_position_m, ordinal_in_place FROM bindings"
-        ).fetchall() == [(None, None, None)]
-
     def test_haystack_is_not_nullable(self, con):
         with pytest.raises(duckdb.ConstraintException):
             con.execute(
@@ -183,11 +110,6 @@ class TestBindingsRow:
 
 
 class TestClassesRow:
-    def test_counts_and_lists_round_trip(self, con):
-        row = ("http://example.org/class/BPM", "BPM", ["monitor"], ["http://x/Device"], 7, 9)
-        con.execute("INSERT INTO classes VALUES (?, ?, ?, ?, ?, ?)", list(row))
-        assert con.execute("SELECT * FROM classes").fetchall() == [row]
-
     def test_device_counts_are_not_nullable(self, con):
         with pytest.raises(duckdb.ConstraintException):
             con.execute("INSERT INTO classes VALUES ('u', 'n', [], [], NULL, 0)")

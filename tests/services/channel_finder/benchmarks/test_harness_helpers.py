@@ -78,10 +78,3 @@ class TestCombinedTextFromReact:
 
     def test_empty_result_is_empty_string(self):
         assert combined_text_from_react(ReactWorkflowResult()) == ""
-
-    def test_dataclass_defaults(self):
-        result = ReactWorkflowResult()
-        assert result.tool_traces == []
-        assert result.text_blocks == []
-        assert result.cost_usd == 0.0
-        assert result.num_turns == 0

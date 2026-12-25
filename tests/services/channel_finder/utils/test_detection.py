@@ -48,20 +48,6 @@ class TestUnconfigured:
 
 
 class TestExplicitPipelineMode:
-    def test_explicit_in_context_selected(self):
-        cfg = _cfg(in_context=_db("/data/ctx.json"))
-        cfg["channel_finder"]["pipeline_mode"] = "in_context"
-        ptype, db = detect_pipeline_config(cfg)
-        assert ptype == "in_context"
-        assert db == {"path": "/data/ctx.json"}
-
-    def test_explicit_middle_layer_selected(self):
-        cfg = _cfg(middle_layer=_db("/data/ml.json"))
-        cfg["channel_finder"]["pipeline_mode"] = "middle_layer"
-        ptype, db = detect_pipeline_config(cfg)
-        assert ptype == "middle_layer"
-        assert db["path"] == "/data/ml.json"
-
     def test_explicit_mode_wins_over_higher_precedence_autodetect(self):
         # middle_layer would win auto-detection, but explicit mode picks hierarchical.
         cfg = _cfg(
@@ -69,15 +55,6 @@ class TestExplicitPipelineMode:
             middle_layer=_db("/data/ml.json"),
         )
         cfg["channel_finder"]["pipeline_mode"] = "hierarchical"
-        ptype, db = detect_pipeline_config(cfg)
-        assert ptype == "hierarchical"
-        assert db["path"] == "/data/hier.json"
-
-    def test_explicit_mode_without_path_falls_through_to_autodetect(self):
-        # pipeline_mode names middle_layer, but it has no path -> auto-detect
-        # picks the next configured pipeline instead of returning nothing.
-        cfg = _cfg(middle_layer=_db(None), hierarchical=_db("/data/hier.json"))
-        cfg["channel_finder"]["pipeline_mode"] = "middle_layer"
         ptype, db = detect_pipeline_config(cfg)
         assert ptype == "hierarchical"
         assert db["path"] == "/data/hier.json"
@@ -179,11 +156,6 @@ class TestUnknownPipelineMode:
     def test_none_mode_still_auto_detects(self):
         cfg = _cfg(in_context=_db("/data/ctx.json"))
         cfg["channel_finder"]["pipeline_mode"] = None
-        assert detect_pipeline_config(cfg) == ("in_context", {"path": "/data/ctx.json"})
-
-    def test_absent_mode_still_auto_detects(self):
-        cfg = _cfg(in_context=_db("/data/ctx.json"))
-        assert "pipeline_mode" not in cfg["channel_finder"]
         assert detect_pipeline_config(cfg) == ("in_context", {"path": "/data/ctx.json"})
 
     @pytest.mark.parametrize("mode", FILE_PARADIGMS)

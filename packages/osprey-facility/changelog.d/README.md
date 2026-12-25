@@ -17,7 +17,7 @@ directory a fragment goes in:
 - a pull request that changes both brings one of each.
 
 `uv run python scripts/changelog_fragments.py check --base origin/main` checks
-every changelog directory; the `lint` CI job runs the same command. The release
+every changelog directory; the `checks` CI job runs the same command. The release
 fold for this package is
 
 ```bash

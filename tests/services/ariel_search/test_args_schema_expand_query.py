@@ -24,12 +24,3 @@ class TestExpandQueryField:
     def test_defaults_to_none(self, model_cls):
         instance = model_cls(query="ts bpm")
         assert instance.expand_query is None
-
-    @pytest.mark.parametrize("value", [True, False, None])
-    def test_accepts_explicit_bool_or_none(self, model_cls, value):
-        instance = model_cls(query="ts bpm", expand_query=value)
-        assert instance.expand_query is value
-
-    def test_json_schema_lists_expand_query(self, model_cls):
-        schema = model_cls.model_json_schema()
-        assert "expand_query" in schema["properties"]

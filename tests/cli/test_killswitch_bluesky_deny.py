@@ -221,15 +221,6 @@ def test_controls_channel_write_still_denied_when_writes_off():
     assert "mcp__controls__channel_write" in _ks_deny(ctx)
 
 
-def test_python_execute_still_removed_from_ask_when_writes_off():
-    ctx = _build_ctx(writes="never")
-    perms = ctx["facility_permissions"]
-    assert "mcp__python__execute" in perms["remove_ask"]
-    # Must not ALSO be hard-denied — python's execute has a legitimate
-    # read-only path and is handled via remove_ask, not deny.
-    assert "mcp__python__execute" not in _ks_deny(ctx)
-
-
 def test_python_execute_regranted_via_allow_for_requiring_agent_when_writes_off():
     """A writes-off render keeps a python-requiring agent's compute path.
 

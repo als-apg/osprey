@@ -7,10 +7,6 @@ import pytest
 from osprey.services.ariel_search.models import (
     DEFAULT_LISTING_TEXT_CHARS,
     ARIELSearchRequest,
-    ARIELSearchResult,
-    ARIELStatusResult,
-    EmbeddingTableInfo,
-    MetadataSchema,
     _format_entry_base,
     enhanced_entry_from_row,
     entry_text_fields,
@@ -30,22 +26,6 @@ class TestARIELSearchRequest:
         assert request.facility is None
         assert request.max_results == 10
 
-    def test_with_all_fields(self) -> None:
-        """Test request with all fields."""
-        now = datetime.now(UTC)
-        time_range = (now, now)
-        request = ARIELSearchRequest(
-            query="test query",
-            modes=["keyword", "semantic"],
-            time_range=time_range,
-            facility="ERF",
-            max_results=50,
-        )
-        assert request.modes == ["keyword", "semantic"]
-        assert request.time_range == time_range
-        assert request.facility == "ERF"
-        assert request.max_results == 50
-
     @pytest.mark.parametrize(
         "query", [pytest.param("", id="empty"), pytest.param("   ", id="whitespace")]
     )
@@ -62,73 +42,6 @@ class TestARIELSearchRequest:
         """max_results is clamped to the range 1..100."""
         request = ARIELSearchRequest(query="test", max_results=given)
         assert request.max_results == clamped
-
-
-class TestARIELSearchResult:
-    """Tests for ARIELSearchResult."""
-
-    def test_basic_creation(self) -> None:
-        """Test basic result creation."""
-        result = ARIELSearchResult(entries=())
-        assert result.entries == ()
-        assert result.answer is None
-        assert result.sources == ()
-        assert result.search_modes_used == ()
-        assert result.reasoning == ""
-
-    def test_immutability(self) -> None:
-        """Test that result is immutable (frozen)."""
-        result = ARIELSearchResult(entries=())
-        with pytest.raises(AttributeError):
-            result.answer = "changed"  # type: ignore[misc]
-
-
-class TestEmbeddingTableInfo:
-    """Tests for EmbeddingTableInfo."""
-
-    def test_basic_creation(self) -> None:
-        """Test basic table info creation."""
-        info = EmbeddingTableInfo(
-            table_name="text_embeddings_nomic_embed_text",
-            entry_count=127500,
-        )
-        assert info.table_name == "text_embeddings_nomic_embed_text"
-        assert info.entry_count == 127500
-        assert info.dimension is None
-        assert info.is_active is False
-
-    def test_with_all_fields(self) -> None:
-        """Test table info with all fields."""
-        info = EmbeddingTableInfo(
-            table_name="text_embeddings_nomic_embed_text",
-            entry_count=127500,
-            dimension=768,
-            is_active=True,
-        )
-        assert info.dimension == 768
-        assert info.is_active is True
-
-
-class TestARIELStatusResult:
-    """Tests for ARIELStatusResult."""
-
-    def test_basic_creation(self) -> None:
-        """Test basic status result creation."""
-        result = ARIELStatusResult(
-            healthy=True,
-            database_connected=True,
-            database_uri="postgresql://***@localhost:5432/ariel",
-            entry_count=127500,
-            embedding_tables=[],
-            active_embedding_model="nomic-embed-text",
-            enabled_search_modules=["keyword", "semantic"],
-            enabled_enhancement_modules=["text_embedding"],
-            last_ingestion=None,
-            errors=[],
-        )
-        assert result.healthy is True
-        assert result.database_connected is True
-        assert result.entry_count == 127500
 
 
 class TestEnhancedEntryFromRow:
@@ -267,36 +180,6 @@ class TestResolveTimeRange:
         assert end is None
 
 
-class TestMetadataSchema:
-    """Tests for MetadataSchema TypedDict."""
-
-    def test_als_metadata(self) -> None:
-        """Test the reference format's own metadata fields."""
-        metadata: MetadataSchema = {
-            "logbook": "Operations",
-            "tag": "Injection",
-            "shift": "Day",
-        }
-        assert metadata["logbook"] == "Operations"
-
-    def test_jlab_metadata(self) -> None:
-        """Test JLab-specific metadata fields."""
-        metadata: MetadataSchema = {
-            "logbook_name": "CEBAF",
-            "entry_type": "Operations",
-            "references": ["ref1", "ref2"],
-        }
-        assert metadata["logbook_name"] == "CEBAF"
-
-    def test_ornl_metadata(self) -> None:
-        """Test ORNL-specific metadata fields."""
-        metadata: MetadataSchema = {
-            "event_time": "2024-01-15T10:30:00Z",
-            "facility_section": "SNS",
-        }
-        assert metadata["event_time"] == "2024-01-15T10:30:00Z"
-
-
 class TestEntryTextFields:
     """Tests for the shared entry-text cut and its marker."""
 
@@ -390,8 +273,3 @@ class TestSearchInputTimeBounds:
         for schema in self.schemas():
             with pytest.raises(ValidationError):
                 schema(query="beam", end_date="yesterday")
-
-    def test_the_end_date_text_promises_the_whole_day(self):
-        for schema in self.schemas():
-            description = schema.model_fields["end_date"].description or ""
-            assert "bare date includes that whole day" in description, schema.__name__

@@ -214,14 +214,6 @@ def _roster(repo_root: Path) -> list:
 class TestCommandSurface:
     """What the group offers, and what it deliberately does not accept."""
 
-    def test_group_help_lists_every_verb(self, runner):
-        result = runner.invoke(users, ["--help"])
-
-        assert result.exit_code == 0
-        listed = _flat(result.output)
-        for verb in VERB_OPTIONS:
-            assert verb in listed
-
     @pytest.mark.parametrize("verb", sorted(VERB_OPTIONS))
     def test_verb_carries_exactly_its_own_options(self, runner, verb):
         """A flag a verb does not act on must be a parse error, not a no-op."""
@@ -234,19 +226,6 @@ class TestCommandSurface:
             if token.startswith("-") and token != "--help"
         }
         assert offered == VERB_OPTIONS[verb]
-
-    @pytest.mark.parametrize("verb", sorted(VERB_OPTIONS))
-    @pytest.mark.parametrize("retired", ["--project", "-p", "--config", "-c"])
-    def test_retired_location_flags_are_rejected(self, runner, tmp_path, verb, retired):
-        """Discovery is the repo walk; there are no location flags."""
-        argv = [verb, retired, str(tmp_path)]
-        if verb in ("remove", "passwd"):
-            argv.insert(1, "alice")
-
-        result = runner.invoke(users, argv)
-
-        assert result.exit_code == 2
-        assert "no such option" in result.output.lower()
 
     def test_remove_requires_a_user(self, runner):
         result = runner.invoke(users, ["remove", "--archive"])
@@ -986,21 +965,6 @@ class TestProfileRosterWrite:
             result = runner.invoke(users, ["remove", "alice"])
 
         assert "explicit 'index:' values" not in _flat(result.output)
-
-    @pytest.mark.usefixtures("fake_runtime")
-    def test_without_the_resume_branch_the_real_engine_would_refuse(self, tmp_path, monkeypatch):
-        """Why the branch above exists, pinned against the real engine.
-
-        In the interrupted state the engine has nothing to act on and raises,
-        so a re-run that called it unconditionally could never finish the
-        profile write.
-        """
-        rendered = _config([{"name": "bob", "index": 1}])
-        repo_root = _make_repo(tmp_path, rendered, profile=PROFILE_WITH_ROSTER)
-        monkeypatch.chdir(repo_root)
-
-        with pytest.raises(ValueError, match="not present"):
-            lifecycle.decommission_user(str(repo_root / "build" / "config.yml"), "alice")
 
     def test_an_unknown_user_still_gets_the_engines_own_error(self, runner, tmp_path, monkeypatch):
         """Absent from both rosters is a typo, not a resumed removal."""

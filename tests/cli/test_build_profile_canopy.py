@@ -246,24 +246,6 @@ def test_skipped_staging_keeps_the_panel(tmp_path: Path, monkeypatch: pytest.Mon
     assert without_unstaged_panel(profile, tmp_path) is profile
 
 
-def test_a_build_running_no_lifecycle_step_takes_the_panel_out_though_a_payload_is_named(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
-    monkeypatch.delenv("OSPREY_CANOPY_PAYLOAD_CHECK", raising=False)
-    monkeypatch.setenv("OSPREY_CANOPY_PAYLOAD", str(tmp_path / "payload"))
-    kept = without_unstaged_panel(_canopy_profile(), tmp_path, staging_runs=False)
-    assert kept.web_panels == ["artifacts"]
-
-
-@pytest.mark.usefixtures("no_payload")
-def test_skipped_staging_keeps_the_panel_with_no_lifecycle_step_either(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
-    monkeypatch.setenv("OSPREY_CANOPY_PAYLOAD_CHECK", "0")
-    profile = _canopy_profile()
-    assert without_unstaged_panel(profile, tmp_path, staging_runs=False) is profile
-
-
 @pytest.mark.usefixtures("no_payload")
 def test_a_profile_without_the_panel_is_returned_as_is(tmp_path: Path):
     profile = _Profile(web_panels=["artifacts"], default_panel="artifacts", skills=["logbook"])

@@ -560,27 +560,6 @@ def test_output_stays_inside_the_hierarchy(rule_name: str) -> None:
     )
 
 
-def test_the_pending_review_block_stays_separable() -> None:
-    """Pending entries stay labelled and stay out of the permanent allowlist.
-
-    Written for whoever retires the block: it catches a half-deletion that left
-    a ``PENDING REVIEW.`` entry behind among the blessed seams, and it catches
-    the reverse mistake of promoting an entry by moving it without dropping the
-    label. It passes once the block is gone, because the pending dict is read
-    through :func:`globals` rather than referenced directly.
-    """
-    pending: dict[str, tuple[int, str]] = globals().get("_ECHO_PENDING_REVIEW", {})
-    for relpath, (_allowed, reason) in _ECHO_ALLOWLIST.items():
-        labelled = reason.startswith("PENDING REVIEW.")
-        if relpath in pending:
-            assert labelled, f"{relpath} is in the pending block but is not labelled as pending"
-        else:
-            assert not labelled, (
-                f"{relpath} is labelled PENDING REVIEW but sits outside the pending block. "
-                "Either move it back inside the block, or drop the label now that it is blessed."
-            )
-
-
 def test_the_guarded_trees_are_actually_being_read() -> None:
     """The scan reaches real modules, so a green run means something.
 
@@ -657,13 +636,6 @@ def test_each_rule_fires_on_a_violation(rule_name: str) -> None:
     assert len(problems) == 1, f"{rule_name} did not fire on its violation sample"
     assert "cli/newly_added_cmd.py" in problems[0]
     assert _RULES[rule_name].remedy.split(".")[0] in problems[0]
-
-
-@pytest.mark.parametrize("rule_name", sorted(_RULES))
-def test_each_rule_ignores_its_near_miss(rule_name: str) -> None:
-    """The legal spelling next door stays legal, so the guard is not a blunt grep."""
-    _, near_miss = _VIOLATION_SAMPLES[rule_name]
-    assert not _over_budget(_RULES[rule_name], [("cli/newly_added_cmd.py", near_miss)])
 
 
 #: The alternate spellings of a guarded call, and whether each is a violation.

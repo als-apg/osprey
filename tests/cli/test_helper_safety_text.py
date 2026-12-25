@@ -9,23 +9,13 @@ the skill for the main session.
 
 from __future__ import annotations
 
-from pathlib import Path
-
-from click.testing import CliRunner
-
-from osprey.cli.init_cmd import init
-from tests.cli._lifecycle_build import invoke_build
+from tests._builds import BuiltProject
 
 
-def test_a_code_running_helper_reads_the_control_system_safety_text(tmp_path: Path) -> None:
-    repo = tmp_path / "demo"
-    made = CliRunner().invoke(init, [str(repo), "--preset", "demo", "--no-git"])
-    assert made.exit_code == 0, made.output
-
-    built = invoke_build(repo)
-
-    assert built.exit_code == 0, built.output
-    render = repo / "build"
+def test_a_code_running_helper_reads_the_control_system_safety_text(
+    built_demo: BuiltProject,
+) -> None:
+    render = built_demo.build_dir
     helper = (render / ".claude" / "agents" / "pyat-specialist.md").read_text("utf-8")
     assert "mcp__python__execute" in helper
     assert "Never use a control-system client library directly" in helper

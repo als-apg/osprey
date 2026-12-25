@@ -151,7 +151,7 @@ npm run lint
 npm run test:js
 ```
 
-All three run in CI (the `frontend-js` job); any failure blocks the merge.
+All three run in CI (the `checks` job); any failure blocks the merge.
 
 **Type-checking is on by default.** `tsconfig.json` sets `checkJs: true`, so every
 JS file under the interface and test globs is type-checked — no per-file opt-in,

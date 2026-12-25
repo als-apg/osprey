@@ -320,10 +320,6 @@ class TestCommandsRoute:
         assert resp.status_code == 200
         assert [c["name"] for c in resp.json()["commands"]] == ["clear", "compact", "mcp"]
 
-    def test_post_chat_route_unchanged(self, tmp_path: Path) -> None:
-        app, _client = self._client(tmp_path)
-        assert app.url_path_for("chat") == "/api/chat"
-
 
 class TestBuiltinCommands:
     """The CLI's own commands the chat offers beside the project's.

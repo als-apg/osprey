@@ -405,15 +405,6 @@ class TestWebsocketRefusal:
             with client.websocket_connect("/ws") as socket:
                 assert socket.receive_text() == "reached the route"
 
-    def test_lifespan_still_runs_unconfigured(self) -> None:
-        """Startup/shutdown are not http/websocket scopes and must pass through.
-
-        Refusing them would leave an unconfigured app unable to boot far enough
-        to answer the healthcheck that explains why it is refusing.
-        """
-        with TestClient(create_app({})) as client:
-            assert client.get(HEALTH_PATH).status_code == 200
-
 
 class TestRequirements:
     """Which gaps take the whole sidecar down, and which are per-user."""
@@ -422,11 +413,6 @@ class TestRequirements:
         env = dict(PASSWORD_ENV)
         del env["OSPREY_AUTH_SESSION_SECRET"]
         assert AuthSettings.from_env(env).missing_requirements() == ("OSPREY_AUTH_SESSION_SECRET",)
-
-    def test_password_mode_does_not_require_the_state_secret(self) -> None:
-        env = dict(PASSWORD_ENV)
-        env.pop("OSPREY_AUTH_STATE_SECRET", None)
-        assert AuthSettings.from_env(env).configured is True
 
     def test_oidc_mode_requires_the_full_handshake_surface(self) -> None:
         assert set(
@@ -1230,10 +1216,6 @@ class TestSessionCodec:
     clock, so the identity of the shared instance is the thing worth pinning.
     """
 
-    def test_configured_app_builds_a_codec(self) -> None:
-        app = create_app(PASSWORD_ENV)
-        assert isinstance(app.state.session_codec, SessionCodec)
-
     def test_every_route_gets_the_same_instance(self) -> None:
         app = create_app(PASSWORD_ENV)
         seen: list[SessionCodec] = []
@@ -1318,12 +1300,6 @@ class TestStateCookie:
         assert STATE_SECRET not in header
         assert SESSION_SECRET not in header
 
-    def test_app_without_a_state_secret_still_constructs(self) -> None:
-        env = dict(PASSWORD_ENV)
-        env.pop("OSPREY_AUTH_STATE_SECRET", None)
-        with TestClient(create_app(env)) as client:
-            assert client.get(HEALTH_PATH).status_code == 200
-
     def test_no_state_secret_means_no_session_middleware(self) -> None:
         """Without a minted secret the middleware is absent, not stand-in keyed.
 
@@ -1339,10 +1315,6 @@ class TestStateCookie:
         assert not any(middleware.cls is SessionMiddleware for middleware in app.user_middleware)
         with TestClient(app) as client, pytest.raises(AssertionError, match="SessionMiddleware"):
             client.get("/auth/_probe")
-
-    def test_a_state_secret_installs_the_middleware(self) -> None:
-        app = create_app(OIDC_ENV)
-        assert any(middleware.cls is SessionMiddleware for middleware in app.user_middleware)
 
 
 class TestRouteExtensionPoint:

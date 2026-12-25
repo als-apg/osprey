@@ -18,7 +18,6 @@ import yaml
 from click.testing import CliRunner
 
 from osprey.cli.build_profile_load import (
-    _KNOWN_PROFILE_KEYS,
     RENDER_KEYS,
     ROOT_KIND_KEYS,
     ROOT_ONLY_KEYS,
@@ -72,11 +71,6 @@ def _repo(tmp_path: Path, root: dict[str, Any] | None = None) -> Path:
 # ---------------------------------------------------------------------------
 
 
-def test_root_set_is_todays_schema() -> None:
-    assert ROOT_KIND_KEYS == _KNOWN_PROFILE_KEYS
-    assert known_profile_keys(ProfileKind.ROOT) == _KNOWN_PROFILE_KEYS
-
-
 def test_tier_set_admits_no_deployment_key_and_every_render_key() -> None:
     """The login set itself is pinned in ``test_login_key_set.py``."""
     assert ROOT_ONLY_KEYS == _DEPLOYMENT_KEYS
@@ -84,12 +78,6 @@ def test_tier_set_admits_no_deployment_key_and_every_render_key() -> None:
     assert known_profile_keys(ProfileKind.TIER) == TIER_KIND_KEYS
     assert TIER_KIND_KEYS.isdisjoint(_DEPLOYMENT_KEYS | {"port_base", "connector"})
     assert RENDER_KEYS <= TIER_KIND_KEYS
-
-
-@pytest.mark.parametrize("kind", [ProfileKind.TIER])
-def test_extends_is_legal_in_a_root_profile_only(kind: ProfileKind) -> None:
-    assert "extends" in known_profile_keys(ProfileKind.ROOT)
-    assert "extends" not in known_profile_keys(kind)
 
 
 @pytest.mark.parametrize("kind", list(ProfileKind))

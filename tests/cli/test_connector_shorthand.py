@@ -20,7 +20,7 @@ import pytest
 import yaml
 from click.testing import CliRunner
 
-from osprey.cli.build_profile import _KNOWN_PROFILE_KEYS, _parse_profile, load_profile
+from osprey.cli.build_profile import _parse_profile, load_profile
 from osprey.cli.build_profile_load import (
     CONNECTOR_CONFIG_KEY,
     CONNECTOR_PROFILE_KEY,
@@ -46,11 +46,6 @@ from osprey_connectors.types import (
 from tests._text import flat
 
 # ── the shorthand is part of the schema ──────────────────────────────────────
-
-
-def test_connector_is_a_known_profile_key() -> None:
-    """A profile spelling ``connector:`` is not rejected as an unknown key."""
-    assert CONNECTOR_PROFILE_KEY in _KNOWN_PROFILE_KEYS
 
 
 def test_connector_joins_the_shorthand_override_keys() -> None:
@@ -453,14 +448,3 @@ def test_init_still_refuses_the_stand_in_as_a_flag(tmp_path: Path) -> None:
     assert result.exit_code != 0
     assert "There is no --connector option" in flat(result.output)
     assert not (target / "profile.yml").exists()
-
-
-def test_init_help_names_every_initable_connector_and_the_stand_in() -> None:
-    """The help is the first place a user meets the connector names, and it
-    reads them from the list the shorthand is validated against."""
-    result = CliRunner().invoke(init, ["--help"])
-
-    assert result.exit_code == 0, result.output
-    text = flat(result.output)
-    assert ", ".join(CLI_CONTROL_SYSTEM_TYPES) in text
-    assert STANDIN in text

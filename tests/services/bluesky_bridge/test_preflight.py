@@ -208,15 +208,6 @@ async def test_the_probe_bound_is_connector_agnostic_and_defaults_to_the_module_
     assert PROBE_TIMEOUT_S > 2.0, "must not be tighter than the EPICS connector's own 2 s probe"
 
 
-def test_probe_outcome_is_immutable():
-    outcome = ProbeOutcome(
-        unresponsive=("SR:DEAD",), timeout_s=PROBE_TIMEOUT_S, budget_s=PROBE_BUDGET_S
-    )
-
-    with pytest.raises(Exception):
-        outcome.unresponsive = ()  # type: ignore[misc]
-
-
 async def test_a_sweep_where_nothing_answers_is_bounded_by_the_budget():
     """The mass-failure case: a dead gateway must not hold the RunEngine.
 

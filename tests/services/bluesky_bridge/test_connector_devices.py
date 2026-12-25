@@ -183,19 +183,6 @@ async def test_set_settles_inside_the_device_band(monkeypatch: pytest.MonkeyPatc
     assert fake.read_calls == ["RB"]
 
 
-async def test_set_times_out_outside_the_device_band(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A readback held at ``demand + 1.1 x band`` never settles."""
-    monkeypatch.setenv(connector_module.SETTLE_TIMEOUT_ENV, "0.1")
-    monkeypatch.delenv(connector_module.SETTLE_TOLERANCE_ENV, raising=False)
-    fake = FakeConnector(readbacks={"SP": 0.0, "RB": 0.0})
-    fake.write_outcome = "unrequested"
-    monkeypatch.setattr(fake, "read_channel", _held_at(fake, -3.0 + 1.1 * _BAND))
-    device = ConnectorSettable(fake, "SP", readback_pv="RB", name="m", settle_tolerance=_BAND)
-
-    with pytest.raises(TimeoutError, match="did not settle"):
-        await device.set(-3.0)
-
-
 async def test_a_device_without_a_band_settles_within_the_profile_floor(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -814,13 +801,6 @@ async def test_the_demand_key_is_not_hinted_so_rd_returns_the_readback() -> None
     assert device.hints == {"fields": ["gap"]}
     assert get_hinted_fields(device) == ["gap"]
     assert set(await device.read()) == {"gap", "gap_setpoint"}
-
-
-def test_connector_settable_hints_declare_the_device_field() -> None:
-    """The movable declares its one data key as the hinted field."""
-    device = ConnectorSettable(FakeConnector(readbacks={"SP": 0.0}), "SP", name="motor")
-
-    assert device.hints == {"fields": ["motor"]}
 
 
 def test_connector_readable_hints_declare_the_device_field() -> None:

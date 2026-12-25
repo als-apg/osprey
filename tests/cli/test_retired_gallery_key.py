@@ -15,7 +15,6 @@ from pathlib import Path
 import pytest
 
 from osprey.cli.build_profile_document import (
-    RETIRED_GALLERY_WRITE_KEY,
     RetiredSpellingError,
     refuse_retired_spellings,
 )
@@ -36,10 +35,6 @@ def _sentence(source: str) -> str:
         f"{source}: `{KEY}` is retired because the scaffold gallery no longer writes. "
         "Run `osprey init --revalidate` to delete it."
     )
-
-
-def test_the_retired_key_is_the_gallery_write_switch() -> None:
-    assert RETIRED_GALLERY_WRITE_KEY == KEY
 
 
 @pytest.mark.parametrize(

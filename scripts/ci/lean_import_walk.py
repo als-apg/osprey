@@ -10,7 +10,7 @@ nor ``PYTHONPATH`` can lend it a module the wheel does not ship::
 The key names a row of ``PACKAGES`` in ``release_streams.py``; the walk reads
 its ``import_name``, ``lean_forbidden``, ``lean_entry_modules`` and ``typed``.
 Callers: the ``package`` check (connectors and facility), ci.yml's
-``osprey-panels-standalone`` job (panels, which is walked but not released) and
+``osprey-panels-standalone`` lane (panels, which is walked but not released) and
 release-package.yml's verify-install job (the tagged stream's built wheel). A
 missed ``osprey.*`` rewrite in a leaf nothing imports transitively would
 otherwise ship, and so would a module that pulls in the agent stack.

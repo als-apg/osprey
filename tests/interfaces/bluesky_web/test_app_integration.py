@@ -277,11 +277,6 @@ def test_design_system_and_fonts_are_served() -> None:
     assert "text/css" in fonts_response.headers["content-type"]
 
 
-def test_panel_mounts_are_registered_on_composed_app() -> None:
-    mounted_paths = {route.path for route in app.routes if hasattr(route, "path")}
-    assert "/bluesky" in mounted_paths
-
-
 def test_no_response_is_reused_without_asking_the_server() -> None:
     """Panel assets ship unversioned filenames (panel.js), so a copy the browser
     reused on its own would silently survive a container rebuild. The panel

@@ -346,8 +346,7 @@ def launch_graph_channel_finder(
 
 
 #: The Playwright engines this tree launches, with one ``<engine>_browser``
-#: fixture each. The browser lane installs exactly these, and
-#: ``tests/deployment/test_ci_workflow_wiring.py`` holds it there.
+#: fixture each. The browser lane installs exactly these.
 BROWSER_ENGINES: tuple[str, ...] = ("chromium", "webkit")
 
 

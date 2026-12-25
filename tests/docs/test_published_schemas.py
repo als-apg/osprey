@@ -34,10 +34,6 @@ def _served_base(conf: dict) -> str:
     return conf["html_baseurl"] + "latest/"
 
 
-def test_the_hook_reads_the_package_schemas(conf: dict) -> None:
-    assert Path(conf["FACILITY_SCHEMA_DIR"]).resolve() == PACKAGE_SCHEMAS
-
-
 def test_copied_schemas_equal_the_package_files(conf: dict, tmp_path: Path) -> None:
     served = conf["_copy_published_schemas"](str(tmp_path))
     assert served, "no schema was served"

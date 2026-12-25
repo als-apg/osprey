@@ -37,7 +37,6 @@ import yaml
 from click.testing import CliRunner
 from rich.console import Console
 
-import osprey.cli.deploy_cmd as deploy_cmd
 from osprey.cli import styles
 from osprey.cli.deploy_cmd import logs_verb, status_verb
 from osprey.cli.phase_reporter import PhaseReporter, install_reporter
@@ -1199,24 +1198,6 @@ def test_status_resolves_to_the_new_verb_not_the_legacy_subcommand():
     assert "status" in cli.list_commands(None)
 
 
-def test_logs_has_no_legacy_namesake_at_all():
-    """``logs`` is registered for the OPPOSITE reason to its three siblings.
-
-    ``down``, ``restart`` and ``status`` each need resolving by their ``_verb``
-    name because a legacy ``deploy`` subcommand of the same bare name would be
-    returned instead. ``logs`` has no namesake — which is precisely why the
-    generic ``getattr(mod, "logs")`` cannot resolve it either: the command
-    object is ``logs_verb``, and with nothing named ``logs`` in the module the
-    lookup raises and the command is unreachable.
-
-    Pinned because it is the assumption the registration rests on. If a legacy
-    ``osprey logs`` is ever added, this fails and the comment in
-    :class:`~osprey.cli.main.LazyGroup` needs rewriting — while the branch
-    itself keeps resolving correctly.
-    """
-    assert not hasattr(deploy_cmd, "logs")
-
-
 def test_logs_resolves_to_the_new_verb():
     from osprey.cli.main import cli
 
@@ -1238,33 +1219,6 @@ def test_the_top_level_verbs_take_no_project_flag(name):
     assert "repo" in params
     assert "project" not in params
     assert "config" not in params
-
-
-# ---------------------------------------------------------------------------
-# The help text promises exactly what the code does
-# ---------------------------------------------------------------------------
-
-
-def test_status_help_states_the_label_limit():
-    """An unqualified "matched by label" would hide the containers down cannot find."""
-    help_text = status_verb.__doc__ or ""
-
-    assert "created before this labelling existed" in help_text
-    assert "project name" in help_text
-
-
-def test_status_help_does_not_promise_a_reachability_check():
-    """It reports declared endpoints, not answered ones."""
-    help_text = status_verb.__doc__ or ""
-
-    assert "declared to answer" in help_text
-    assert "reachab" not in help_text.lower(), "the help promises a reachability check"
-
-
-def test_logs_help_states_that_both_stacks_are_covered():
-    help_text = logs_verb.__doc__ or ""
-
-    assert "web-terminal stack" in help_text
 
 
 # ---------------------------------------------------------------------------

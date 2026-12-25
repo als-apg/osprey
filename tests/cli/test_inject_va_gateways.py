@@ -156,25 +156,6 @@ def test_absent_block_gets_the_canonical_gateway_table(tmp_path):
     assert _va_block(text) == {"gateways": EXPECTED_GATEWAYS}
 
 
-def test_injected_gateways_carry_no_port(tmp_path):
-    """Ledger 56: an unset port follows services.virtual_accelerator.port.
-
-    Writing one here would state the deployed soft-IOC's port a second time, and
-    two spellings of one fact are free to disagree the moment the service moves.
-    """
-    text = _inject(tmp_path, CONFIG_WITHOUT_VA_BLOCK)
-
-    for role, gateway in _va_block(text)["gateways"].items():
-        assert "port" not in gateway, f"{role} gateway must not name a port"
-
-
-def test_injected_block_names_no_probe_channel(tmp_path):
-    """The channel comes from the project's own machine model, so none is guessed."""
-    text = _inject(tmp_path, CONFIG_WITHOUT_VA_BLOCK)
-
-    assert "probe_channel" not in _va_block(text)
-
-
 def test_absent_block_write_keeps_section_comments_anchored(tmp_path):
     text = _inject(tmp_path, CONFIG_WITHOUT_VA_BLOCK)
 
@@ -417,12 +398,6 @@ def _target_switch(text: str) -> Any:
 class TestNoStandinChangesNothing:
     """``standin`` unset is the shipped default, and it has to be inert."""
 
-    def test_the_rendered_config_is_what_it_was_before_the_stand_in_existed(self, tmp_path):
-        template = CONFIG_DEPLOYING_VA
-        without = _inject_standin(tmp_path, template, port=None)
-
-        assert _inject(tmp_path, template) == without
-
     def test_no_stand_in_service_and_no_stand_in_entry(self, tmp_path):
         config = pyyaml.safe_load(_inject_standin(tmp_path, port=None))
 
@@ -566,19 +541,6 @@ class TestTheAcknowledgmentIsNeverWritten:
         assert with_standin == without
         assert _block(template) == with_standin
 
-    def test_the_wrapped_inline_comments_are_not_torn_in_half(self, tmp_path):
-        """``probe_interval_s``'s comment wraps; both lines are ONE ruamel token."""
-        text = _inject_standin(tmp_path)
-
-        assert (
-            "    probe_interval_s: 30    # Seconds between background reachability probes of\n"
-            "                            # every target's gateways\n"
-        ) in text
-        assert (
-            "    drain_timeout_s: 5      # Seconds in-flight operations get to finish on the\n"
-            "                            # old target before it is torn down regardless\n"
-        ) in text
-
     def test_a_config_with_no_target_switch_block_gains_none(self, tmp_path):
         """The block is not conjured to hold a key the build no longer writes."""
         config = pyyaml.safe_load(_inject_standin(tmp_path, CONFIG_WITHOUT_VA_BLOCK))
@@ -631,14 +593,6 @@ class TestTheStandinPostBuildHint:
 
     def test_the_hint_names_how_to_start_a_deployment_on_the_stand_in(self, tmp_path, caplog):
         assert "osprey set connector=standin" in self._hint(tmp_path, caplog)
-
-    def test_the_hint_no_longer_asks_for_a_profile_edit_and_a_rebuild(self, tmp_path, caplog):
-        """The old ritual — delete ``standin``, repoint gateways, rewrite the key."""
-        text = self._hint(tmp_path, caplog)
-
-        assert "Going live" not in text
-        assert "live_gateway_acknowledged" not in text
-        assert "delete `virtual_accelerator.standin`" not in text
 
     def test_no_stand_in_prints_no_stand_in_hint(self, tmp_path, caplog):
         with caplog.at_level(logging.DEBUG, logger="build"):

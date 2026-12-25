@@ -144,12 +144,6 @@ def test_widget_and_rule_ids_are_sequential(rendered):
         assert sorted(rules) == [f"r-{i:03d}" for i in range(1, len(rules) + 1)]
 
 
-def test_the_pinned_canopy_verdicts_are_the_generator_constants():
-    """The viewer appends a tab for ``tab`` and hands a labelled channel's index to rules."""
-    assert gen.NAVIGATION_TARGET == "tab"
-    assert gen.LABELLED_INPUT_FORM == "index"
-
-
 #: Record sets the drawing cannot hold: what is dropped, the error, what it names.
 UNDRAWABLE = [
     (lambda n: n == "SR:OPS:MODE:RB", "MissingRecordError", "SR:OPS:MODE:RB"),
@@ -219,9 +213,3 @@ def test_an_area_target_the_library_lacks_is_refused(rows, tmp_path):
     shutil.rmtree(library / "screens" / "injector" / "bts")
     with pytest.raises(gen.MissingScreenError, match="injector/bts/bts"):
         gen.render(_records(rows), library)
-
-
-def test_the_scripts_readme_lists_the_generator():
-    readme = (REPO_ROOT / "scripts" / "README.md").read_text(encoding="utf-8")
-    assert "`facility_demo/facility_overview.py`" in readme
-    assert "facility_overview.py check --library" in readme

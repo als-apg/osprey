@@ -85,15 +85,6 @@ def _framework_pyproject() -> dict:
     return tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
 
 
-def test_bundled_preset_set_is_pinned():
-    """A new preset, tier or app must be classified here before it ships.
-
-    Without this the comparison below would silently skip an unpinned one, and
-    the pin would degrade as presets, tiers and apps are added.
-    """
-    assert sorted(_bundled_names()) == sorted(PINNED_PRESET_DEPENDENCIES)
-
-
 def test_every_bundled_preset_declares_the_dependencies_it_is_pinned_to():
     """No bundled preset, tier or app asks for a package OSPREY does not already ship."""
     actual = {

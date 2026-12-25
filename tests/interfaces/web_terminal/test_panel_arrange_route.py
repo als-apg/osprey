@@ -360,9 +360,3 @@ class TestOpenArrangement:
         assert resp.status_code == 409
         assert resp.json()["reason"] == "popped_out"
         assert frame is None
-
-
-def test_the_arrange_and_close_routes_are_the_op_routes_only():
-    paths = {route.path for route in [*router.routes, *ops_router.routes]}
-    assert "/api/panel-arrange" not in paths
-    assert "/api/panel-close" not in paths

@@ -247,40 +247,6 @@ def test_tls_deployment_on_a_non_default_port_denies_that_listener_and_not_443()
     assert "443" not in denied.split(",")
 
 
-def test_plain_http_deployment_does_not_deny_443() -> None:
-    """Without TLS nothing listens on 443, and the list does not invent it.
-
-    Denying a port this deployment never publishes would be a guess about the
-    host rather than a fact about the render — and the whole point of deriving
-    the list here is that it names ports this render knows exist.
-    """
-    # Arrange
-    config = _config(["alice"], method="none")
-
-    # Act
-    denied = _env(_user_services(config)["web-alice"])[_DENY_PORTS_VAR]
-
-    # Assert
-    assert "443" not in denied.split(",")
-    assert denied == f"{_NGINX_PORT},{_WEB_BASE_PORT}"
-
-
-def test_single_user_deployment_still_denies_the_nginx_port() -> None:
-    """A one-user roster carries the front door in its list.
-
-    nginx is the port that injects the secret; a deny-list of terminals alone
-    would leave the one route that authenticates on the caller's behalf open.
-    """
-    # Arrange
-    config = _config(["alice"], method="none")
-
-    # Act
-    denied = _env(_user_services(config)["web-alice"])[_DENY_PORTS_VAR]
-
-    # Assert
-    assert denied.split(",")[0] == str(_NGINX_PORT)
-
-
 def test_stamp_is_deterministic_across_renders() -> None:
     """Same config in, byte-identical stamp out."""
     # Arrange

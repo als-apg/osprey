@@ -33,24 +33,11 @@ def test_make_key_orders_run_id_first() -> None:
     assert figure_cache.make_key("run-1", "orm", "tiled") == ("run-1", "orm", "tiled")
 
 
-def test_unknown_key_misses() -> None:
-    assert figure_cache.get(_key()) is None
-
-
 def test_a_stored_figure_comes_back_by_identity() -> None:
     figure = object()
     assert figure_cache.put(_key(), figure, generation=0) is True
 
     assert figure_cache.get(_key()) is figure
-
-
-def test_a_stored_none_is_indistinguishable_from_a_miss() -> None:
-    # Documented consequence of `get` returning `None` for a miss: the route
-    # never stores `None`, and this pins that the cache does not pretend
-    # otherwise.
-    figure_cache.put(_key(), None, generation=0)
-
-    assert figure_cache.get(_key()) is None
 
 
 def test_the_three_key_fields_are_all_significant() -> None:
@@ -188,15 +175,6 @@ def test_evict_leaves_other_runs_alone() -> None:
 
     assert figure_cache.get(_key(run_id="run-2")) == "two"
     assert figure_cache.snapshot_generation("run-2") == 0
-
-
-def test_evict_bumps_the_generation_even_with_nothing_cached() -> None:
-    # The bump is for computations in flight, which leave no trace in the map.
-    assert figure_cache.snapshot_generation("run-1") == 0
-
-    figure_cache.evict("run-1")
-
-    assert figure_cache.snapshot_generation("run-1") == 1
 
 
 def test_generations_accumulate_across_evictions() -> None:

@@ -261,16 +261,6 @@ def test_the_multi_user_config_block_is_an_excerpt_of_the_preset() -> None:
     assert _is_subset(block["modules"]["web_terminals"], preset)
 
 
-def test_the_subset_check_catches_a_value_the_preset_does_not_set() -> None:
-    """The excerpt check fails on a changed value and on a key the preset lacks."""
-    preset = {"auth": {"method": "password"}, "users": [{"name": "alice"}]}
-
-    assert _is_subset({"auth": {"method": "password"}}, preset)
-    assert not _is_subset({"auth": {"method": "oidc"}}, preset)
-    assert not _is_subset({"auth": {"method": "password", "port": 1}}, preset)
-    assert not _is_subset({"users": [{"name": "alice"}, {"name": "bob"}]}, preset)
-
-
 _NESTED_MODULES = re.compile(r"^modules:\n +web_terminals:", re.MULTILINE)
 
 

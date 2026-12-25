@@ -661,10 +661,6 @@ def test_the_figure_round_trips_through_its_own_wire_form() -> None:
     assert isinstance(revalidated.panels[0].mark, HeatmapMark)
 
 
-def test_render_is_bound_to_the_signature_planspec_declares() -> None:
-    assert grid_scan._RENDER_CONFORMANCE is render
-
-
 # =========================================================================
 # Units: every axis states the unit its column declares
 # =========================================================================

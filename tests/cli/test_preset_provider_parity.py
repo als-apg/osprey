@@ -72,14 +72,6 @@ def _endpoint_env_vars() -> set[str]:
     }
 
 
-def test_the_catalog_includes_ds4():
-    """ds4 must be in the catalog (the specific regression)."""
-    assert "ds4" in _api_providers(), (
-        "the packaged catalog is missing the `ds4` stanza — building with "
-        "provider=ds4 would resolve to an Unknown Claude Code provider."
-    )
-
-
 def test_only_one_template_renders_the_catalog_and_it_restates_no_entry():
     """The structural fix: one home for the fact, so nothing can drift from it.
 

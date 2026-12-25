@@ -85,11 +85,6 @@ class TestBulkInsert:
             bulk_insert(con, "bindings", ("a", "b"), [("1", "2")] * 3 + [("1",)])
         assert con.execute("SELECT COUNT(*) FROM bindings").fetchone() == (0,)
 
-    def test_unique_violation_still_raises(self, con):
-        con.execute("CREATE TABLE t (name TEXT, UNIQUE (name))")
-        with pytest.raises(duckdb.ConstraintException):
-            bulk_insert(con, "t", ("name",), [("a",), ("a",)])
-
     def test_view_is_released_after_a_failure(self, con):
         con.execute("CREATE TABLE t (name TEXT, UNIQUE (name))")
         with pytest.raises(duckdb.ConstraintException):

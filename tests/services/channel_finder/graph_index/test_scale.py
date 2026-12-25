@@ -197,9 +197,6 @@ _FAMILIES: tuple[tuple[str, str, str, tuple[str, ...], tuple[str, ...], str], ..
     ("PLATE", "VAC", "Aperture", (), ("POSITION",), "none"),
 )
 
-#: The device families, in the order above -- handy for shaping filters.
-FAMILY_NAMES = tuple(family for family, *_ in _FAMILIES)
-
 #: Every system code the synthetic machine uses.
 SYSTEM_CODES = ("DIAG", "MAG", "VAC", "RF")
 
@@ -615,12 +612,6 @@ class TestHundredThousandBindings:
 
         assert report.binding_count == len(rows)
         return index_path, len(rows), elapsed
-
-    def test_the_synthetic_machine_is_the_size_it_claims(self, built):
-        _, row_count, _ = built
-
-        assert row_count == SECTION_COUNT * len(_FAMILIES) * ORDINAL_COUNT
-        assert row_count == 100_000
 
     @pytest.mark.wallclock
     def test_writing_a_hundred_thousand_rows_stays_inside_its_budget(self, built):

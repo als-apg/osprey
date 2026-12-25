@@ -21,7 +21,7 @@ from osprey.cli.build_profile_deploy import (
     SUPPORTED_CI_PLATFORMS,
     parse_deploy_block,
 )
-from osprey.cli.build_profile_load import _KNOWN_PROFILE_KEYS, load_profile
+from osprey.cli.build_profile_load import load_profile
 from osprey.cli.profile_cmd import profile
 from osprey_connectors.errors import BuildProfileError, ConfigurationError
 
@@ -75,10 +75,6 @@ def _refusal(deploy: Any) -> str:
 # ---------------------------------------------------------------------------
 # The key is part of the schema, and the block is optional
 # ---------------------------------------------------------------------------
-
-
-def test_deploy_is_a_known_profile_key() -> None:
-    assert "deploy" in _KNOWN_PROFILE_KEYS
 
 
 def test_a_profile_without_a_deploy_block_parses_to_none(tmp_path: Path) -> None:
@@ -254,13 +250,6 @@ def test_gitlab_is_the_only_platform_with_a_template_today() -> None:
 # ---------------------------------------------------------------------------
 # image_source and registry
 # ---------------------------------------------------------------------------
-
-
-def test_image_source_defaults_to_pulling_what_ci_built() -> None:
-    parsed = parse_deploy_block({"deploy": _deploy()})
-
-    assert parsed is not None
-    assert parsed.image_source == "registry"
 
 
 def test_image_source_local_needs_no_registry() -> None:

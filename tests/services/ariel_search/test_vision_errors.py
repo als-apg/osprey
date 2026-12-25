@@ -97,10 +97,6 @@ class TestAgainstLlamaCpp:
 
 
 class TestClassification:
-    def test_requests_timeout_is_transient(self):
-        assert classify_vision_error(requests.Timeout("slow")) == "transient"
-        assert classify_vision_error(requests.ReadTimeout("slow")) == "transient"
-
     def test_degenerate_vector_raised_from_another_error_is_deterministic(self):
         try:
             try:

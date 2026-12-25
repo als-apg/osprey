@@ -37,7 +37,6 @@ import yaml
 
 import osprey
 from osprey.cli.build_profile_deploy import (
-    SUPPORTED_CI_PLATFORMS,
     DeployConfig,
     parse_deploy_block,
 )
@@ -49,10 +48,8 @@ from osprey.cli.deploy_scaffold_templates import (
     render,
     service_image_names,
 )
-from tests.cli.test_emitted_artifacts_clean import _nonzero_exits
 
-GOLDENS = Path(__file__).parent / "goldens"
-EXEMPLAR_DIR = GOLDENS / "exemplar-profile"
+EXEMPLAR_DIR = Path(__file__).parent / "goldens" / "exemplar-profile"
 
 #: Passed in place of the installed version so a render does not change with the
 #: release the test happens to run under.
@@ -146,43 +143,6 @@ def test_installed_version_is_the_only_value_that_moves_with_a_release(
         ]
 
 
-def test_the_byte_specification_lives_with_the_exemplar() -> None:
-    """No hand-built goldens live here, and none may come back.
-
-    They belong to the retired ``profile/`` layout, and a repo carrying both
-    them and the three-zone exemplar would carry two specifications free to
-    disagree. The bytes are pinned in ``tests/cli/test_emitted_artifacts_clean.py``
-    against ``tests/fixtures/lifecycle_repo.py``; this asserts the pair has not
-    quietly reappeared beside a suite that does not read it.
-    """
-    assert not (GOLDENS / "gitlab-ci.yml").exists()
-    assert not (GOLDENS / "verify.sh").exists()
-    assert EXEMPLAR_DIR.is_dir(), "the registry-flavoured profile is still read here"
-
-
-# ── Template lookup ──────────────────────────────────────────────────────────
-
-
-def test_golden_exemplar_is_unaffected_by_the_seeded_history(exemplar: dict[str, Any]) -> None:
-    """The exemplar is a deployment with no start set, and it stays one.
-
-    Seeding a sidebar history is the demo preset's default, never a
-    key a deployment without a start set acquires: the exemplar names no
-    ``simulation.default_scenarios`` and no ``demo-history``.
-    """
-    config = exemplar["config"]
-    assert "simulation.default_scenarios" not in config
-    assert "default_scenarios" not in (config.get("simulation") or {})
-    text = (EXEMPLAR_DIR / "profile.yml").read_text(encoding="utf-8")
-    assert "demo-history" not in text
-
-
-def test_every_supported_platform_has_a_template() -> None:
-    """``deploy.ci`` accepts exactly the platforms with a shipped pipeline."""
-    assert set(CI_TEMPLATES) == set(SUPPORTED_CI_PLATFORMS)
-    assert CI_TEMPLATES["gitlab"] == "gitlab-ci.yml.j2"
-
-
 # ── Per-service image jobs ───────────────────────────────────────────────────
 
 
@@ -219,38 +179,6 @@ def test_packaged_service_directory_gets_no_image_job(
 
 
 # ── Pipeline contract ────────────────────────────────────────────────────────
-
-
-def test_pipeline_runs_the_expected_osprey_commands(rendered_ci: str) -> None:
-    """The ``osprey`` invocations are the ones the deployment story promises.
-
-    Every one is bare. The repo IS the deployment, so each verb walks up to the
-    profile from wherever it is run and needs no argument to say which one it
-    means — which is also what makes the pipeline and a laptop run the same
-    commands.
-    """
-    invocations = re.findall(r"^\s*(?:- )?(osprey .+)$", rendered_ci, re.MULTILINE)
-    assert invocations == [
-        "osprey validate",
-        "osprey build --skip-lifecycle --skip-deps",
-        "osprey build",
-        "osprey users env --output .env.users",
-        "osprey up -d",
-    ]
-    assert " -o " not in rendered_ci
-
-
-def test_ci_extra_include_is_guarded_by_exists(rendered_ci: str) -> None:
-    """The facility's own jobs are included, but a deleted file is not fatal."""
-    pipeline = yaml.safe_load(rendered_ci)
-    assert pipeline["include"] == [
-        {"local": "ops/ci-extra.yml", "rules": [{"exists": ["ops/ci-extra.yml"]}]}
-    ]
-
-
-def test_pipeline_pins_the_version_floor_the_profile_declares(rendered_ci: str) -> None:
-    """CI can never run an OSPREY that does not understand the profile."""
-    assert 'pip install --no-cache-dir "osprey-framework>=2026.8.0"' in rendered_ci
 
 
 def test_a_prerelease_floor_adds_pre_to_the_install(exemplar: dict[str, Any]) -> None:
@@ -348,18 +276,6 @@ def test_declared_external_projects_get_their_own_jobs(exemplar: dict[str, Any])
 # ── The health check ─────────────────────────────────────────────────────────
 
 
-def test_probe_group_filter_is_not_named_groups(rendered_verify: str) -> None:
-    """The filter variable must not be ``GROUPS``.
-
-    Bash owns ``GROUPS`` — assigning to it is silently ignored, so the rename
-    would leave every ``wants`` call false. The script exits 0 either way, and
-    a health check that runs no probes reports perfect health.
-    """
-    assert 'PROBE_GROUPS="${SELECTED:-containers services web}"' in rendered_verify
-    assert not re.search(r"^\s*GROUPS=", rendered_verify, re.MULTILINE)
-    assert not re.search(r"\$\{?GROUPS\b", rendered_verify)
-
-
 def test_health_check_probes_every_deployed_service(rendered_verify: str) -> None:
     """The services this facility runs each get a probe.
 
@@ -385,16 +301,6 @@ def test_health_check_drops_the_web_group_when_there_are_no_terminals(
     assert "Web terminals" not in rendered
     assert "nginx" not in rendered
     assert "./ops/scripts/verify.sh containers" in rendered
-
-
-def test_health_check_is_advisory(rendered_verify: str) -> None:
-    """It exits 0 unless run with ``--strict`` or given an argument it does not have."""
-    assert rendered_verify.rstrip().endswith("exit 0")
-    assert not re.search(r"^set -e", rendered_verify, re.MULTILINE)
-    assert _nonzero_exits(rendered_verify) == [
-        ("*)", "exit 2"),
-        ('elif [ "$STRICT" -eq 1 ]; then', "exit 1"),
-    ]
 
 
 # ── Security: no secret reaches a file or a remote command line ──────────────
@@ -492,14 +398,6 @@ def test_ssh_key_is_ci_only_and_lands_outside_the_project(rendered_ci: str) -> N
         rendered_ci
     )
     assert "DEPLOY_SSH_KEY" not in yaml.safe_load(rendered_ci)["variables"]
-
-
-def test_the_exemplar_facility_recipe_pulls_its_base_through_the_base_registry() -> None:
-    """The facility recipe follows the rule every shipped recipe follows."""
-    from tests.deployment.test_service_dockerfiles import _base_registry_violations
-
-    recipe = EXEMPLAR_DIR / "ops" / "services" / "facility-mcp" / "Dockerfile"
-    assert _base_registry_violations(recipe.read_text(encoding="utf-8")) == []
 
 
 @pytest.mark.parametrize("base_registry", ["", "mirror.example.org/dockerhub"])

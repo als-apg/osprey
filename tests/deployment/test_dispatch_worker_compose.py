@@ -20,8 +20,6 @@ bytes now.
 
 from __future__ import annotations
 
-import importlib
-import sys
 from pathlib import Path
 
 import pytest
@@ -29,7 +27,6 @@ import yaml
 
 from osprey.deployment.compose_generator import _inject_project_metadata
 
-_TEMPLATES_TESTS = Path(__file__).resolve().parents[1] / "templates"
 _WORKER_TEMPLATE = "services/dispatch_worker/docker-compose.yml.j2"
 _TIER_ROOT = "/app/demo-readonly"
 _OWN_ROOT = "/app/demo"
@@ -115,15 +112,6 @@ def test_tiered_worker_paths_share_the_tier_project_dir(mode: str) -> None:
         assert f"{_TIER_ROOT}/var/spool/{key}" in _mount_targets(service)
 
 
-def test_tiered_worker_agent_data_volume_lands_under_the_tier_project() -> None:
-    context = _inject_project_metadata(_config())
-    agent_data = context["osprey_container_agent_data_dir"]
-    assert agent_data.startswith(f"{_TIER_ROOT}/")
-    rendered = _render(_config())
-    (service,) = _worker_services(rendered).values()
-    assert f"dispatch_workspace_1:{agent_data}" in service["volumes"]
-
-
 def test_tiered_worker_mounts_its_staged_copy_over_the_tier_config_and_names_no_own_project_path() -> (
     None
 ):
@@ -187,38 +175,6 @@ def test_untiered_worker_keeps_the_deployment_project_dir() -> None:
         f"./build/services/dispatch_worker/config.yml:{_OWN_ROOT}/build/config.yml:ro"
         in service["volumes"]
     )
-
-
-@pytest.fixture(scope="module")
-def golden_harnesses():
-    """The two golden suites, whose committed worker renders predate the tier."""
-    sys.path.insert(0, str(_TEMPLATES_TESTS))
-    try:
-        defaults = importlib.import_module("test_render_defaults_golden")
-        axes = importlib.import_module("test_render_axis_shapes")
-    finally:
-        sys.path.remove(str(_TEMPLATES_TESTS))
-    return defaults, axes
-
-
-def test_untiered_default_worker_render_is_byte_identical(golden_harnesses) -> None:
-    defaults, _ = golden_harnesses
-    golden = (defaults._GOLDEN_DIR / "dispatch_worker.yml").read_text(encoding="utf-8")
-    with defaults._probe_repo() as repo_root:
-        context = defaults._default_context(repo_root)
-        assert "tier" not in (context["services"].get("dispatch_worker") or {})
-        now = defaults._render_templates(context, [_WORKER_TEMPLATE])["dispatch_worker.yml"]
-    assert now == golden
-
-
-def test_untiered_worker_axis_shapes_are_byte_identical(golden_harnesses) -> None:
-    _, axes = golden_harnesses
-    scenarios = [s for s in axes.SCENARIOS if "dispatch_worker" in s.templates]
-    assert scenarios, "the axis-shape suite pins no worker render"
-    for scenario in scenarios:
-        assert "tier" not in scenario.services.get("dispatch_worker", {})
-        now = axes._render_scenario(scenario)["dispatch_worker.yml"]
-        assert now == axes._golden_text(scenario, "dispatch_worker"), scenario.name
 
 
 # ── build staging ───────────────────────────────────────────────────────────

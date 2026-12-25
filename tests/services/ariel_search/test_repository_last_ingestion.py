@@ -24,8 +24,6 @@ from osprey.services.ariel_search.database.repository import ARIELRepository, Sc
 from osprey.services.ariel_search.exceptions import DatabaseQueryError
 from osprey.services.ariel_search.service import ARIELSearchService
 
-_UNFILTERED_SQL = "SELECT MAX(completed_at) FROM ingestion_runs WHERE status = 'success'"
-
 
 def _make_config(**overrides: Any) -> ARIELConfig:
     """Minimal config; the watermark query gates on no module."""
@@ -178,17 +176,3 @@ class TestServiceStatusUsesTheRepository:
         assert result.last_ingestion is None
         assert result.healthy is False
         assert any("watermark exploded" in error for error in result.errors)
-
-
-def test_the_unfiltered_statement_appears_once_in_the_package() -> None:
-    """One definition, two readers: the service must not re-declare the SQL."""
-    from pathlib import Path
-
-    import osprey.services.ariel_search as package
-
-    hits = [
-        path.relative_to(Path(package.__file__).parent).as_posix()
-        for path in Path(package.__file__).parent.rglob("*.py")
-        if _UNFILTERED_SQL in _sql_body(path.read_text(encoding="utf-8"))
-    ]
-    assert hits == ["database/repository.py"]

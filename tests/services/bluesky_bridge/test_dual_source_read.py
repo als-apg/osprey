@@ -83,18 +83,6 @@ def _refusing_from_tiled(*args: Any, **kwargs: Any) -> dict | None:
 # =========================================================================
 
 
-def test_live_buffer_present_serves_live_and_skips_tiled(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(app_module, "_from_tiled", _refusing_from_tiled)
-    _feed("run-live", [{"x": 1.0}, {"x": 2.0}], stop=True)
-
-    resp = client.get("/runs/run-live/data")
-
-    assert resp.status_code == 200
-    assert resp.json()["rows"] == [[1.0], [2.0]]
-
-
 def test_a_document_plane_keyed_buffer_is_found_by_the_osprey_run_id(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

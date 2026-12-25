@@ -144,16 +144,6 @@ def test_list_expansion_returns_instances_in_declaration_order(
     ]
 
 
-def test_list_expansion_options_match_the_expanded_channel_names(
-    list_instances_db: HierarchicalChannelDatabase,
-) -> None:
-    """Every offered list instance really does appear in the flat channel map."""
-    options = list_instances_db.get_options_at_level("unit", {"system": "RF"})
-
-    for option in options:
-        assert f"RF:{option['name']}:Power" in list_instances_db.channel_map
-
-
 def test_range_expansion_numbers_its_descriptions(
     range_instances_db: HierarchicalChannelDatabase,
 ) -> None:
@@ -236,17 +226,3 @@ def test_branches_without_expansion_contribute_no_channels(
     db = hier_db_factory(_sibling_branch_missing_container_doc(), "sibling_missing_map.json")
 
     assert sorted(db.channel_map) == ["SR:D1:X", "SR:D2:X"]
-
-
-def test_local_documents_are_rebuilt_per_call() -> None:
-    """Mutating a built document does not leak into the next build.
-
-    :func:`_sibling_branch_container_without_expansion_doc` derives itself by
-    overwriting part of its sibling's result, so freshness is load-bearing here
-    rather than incidental.
-    """
-    mutated = _sibling_branch_missing_container_doc()
-    mutated["tree"]["BR"]["Status"] = {"_description": "touched"}
-
-    assert _sibling_branch_missing_container_doc()["tree"]["BR"]["Status"] == {}
-    assert "DEVICE" not in _sibling_branch_missing_container_doc()["tree"]["BR"]

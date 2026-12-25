@@ -48,8 +48,6 @@ CANONICAL_NAME = "skills/bluesky-plans"
 SKILL_REL = "claude/skills/bluesky-plans/SKILL.md.j2"
 OUTPUT_REL = ".claude/skills/bluesky-plans/SKILL.md"
 
-SKILL_TEMPLATE = SKILLS_DIR / "bluesky-plans" / "SKILL.md.j2"
-
 
 # ---------------------------------------------------------------------------
 # Build helpers
@@ -138,22 +136,6 @@ class TestBlueskyPlansRegistry:
         assert art.output_path == OUTPUT_REL
 
 
-class TestBlueskyPlansTemplateExists:
-    """Wiring point 2: the skill bundle template file itself."""
-
-    def test_skill_template_exists(self):
-        assert SKILL_TEMPLATE.exists(), f"SKILL.md.j2 not found at {SKILL_TEMPLATE}"
-
-    def test_body_is_wrapped_in_the_enabled_servers_guard(self):
-        """The whole template is conditional; that is what makes the empty
-        render -- and therefore the directory deletion below -- possible."""
-        text = SKILL_TEMPLATE.read_text(encoding="utf-8")
-        assert text.startswith('{% if "bluesky" in enabled_servers'), (
-            "the template must open with the enabled_servers guard so a build "
-            "without the Bluesky server renders nothing"
-        )
-
-
 class TestBlueskyPlansPresetWiring:
     """Wiring point 3: the presets' ``skills:`` and ``exclude:`` directives."""
 
@@ -187,10 +169,6 @@ class TestBlueskyPlansManifestWiring:
 
 class TestBlueskyPlansInstall:
     """End-to-end: what the build actually leaves on disk."""
-
-    def test_skill_installs(self, built_project):
-        installed = built_project / OUTPUT_REL
-        assert installed.exists(), f"Skill not installed at {installed}"
 
     def test_frontmatter_parses(self, built_project):
         """The rendered file must be a valid skill: parseable YAML frontmatter

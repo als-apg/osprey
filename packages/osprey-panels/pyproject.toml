@@ -78,5 +78,5 @@ addopts = "-ra -v --tb=short --strict-markers --color=yes"
 testpaths = ["tests"]
 tmp_path_retention_policy = "failed"
 markers = [
-    "wheel_build: Tests that read a built osprey-panels wheel named by OSPREY_PANELS_WHEEL. Deselected from the root unit shards; the package's standalone CI job builds the wheel once and selects them.",
+    "wheel_build: Tests that read a built osprey-panels wheel named by OSPREY_PANELS_WHEEL. Deselected from the root unit shards; the package's standalone CI lane builds the wheel once and selects them.",
 ]

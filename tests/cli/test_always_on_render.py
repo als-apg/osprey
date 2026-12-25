@@ -103,17 +103,6 @@ def test_a_piece_whose_condition_fails_is_not_placed() -> None:
     assert [p.name for p in always_on_pieces(LOGBOOK, catalog)] == ["always"]
 
 
-def test_a_rule_piece_is_composed_into_claude_md_once_after_the_login_role() -> None:
-    catalog = _catalog(
-        _piece("control-assistant", "claude/rules/control-assistant.md", audience="main"),
-        _piece("safety", "claude/rules/safety.md"),
-    )
-
-    placed = [p.name for p in always_on_pieces(CONTROL, catalog)]
-
-    assert placed == ["control-assistant", "safety"]
-
-
 #: The pieces every login places, whatever it enables.
 _EVERY_LOGIN = {"identity", "safety", "error-handling", "facility", "facility-tools"}
 

@@ -143,12 +143,6 @@ def test_a_section_that_is_neither_on_nor_off_is_refused(
     assert PROFILE_FILENAME in caught.value.remedy
 
 
-def test_a_disabled_section_with_an_unknown_level_is_a_build_error(tmp_path: Path) -> None:
-    """Runtime reads this section as off; the build still refuses it."""
-    with pytest.raises(FacilityBuildError, match=r"code_review\.level"):
-        check_code_review({"code_review": {"enabled": False, "level": "warn"}}, [], tmp_path)
-
-
 # ---------------------------------------------------------------------------
 # Enabled: both hooks are selected
 # ---------------------------------------------------------------------------

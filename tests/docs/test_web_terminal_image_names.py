@@ -24,7 +24,6 @@ from osprey.deployment.web_terminals.roster import (
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _PAGE = _REPO_ROOT / "docs" / "source" / "how-to" / "web-terminal" / "multi-user" / "index.rst"
-_FACILITY_PAGE = _REPO_ROOT / "docs" / "source" / "how-to" / "deploy-a-facility.rst"
 
 _LABEL = "multi-user-registry-images"
 _HEADING = re.compile(r"^[^\n]+\n[-=]{3,}\n", re.MULTILINE)
@@ -121,8 +120,3 @@ def test_the_tag_default_the_page_states_is_the_resolver_default():
     """The page's default tag is the resolver's default tag."""
     assert resolve_image_tag({}) == "latest"
     assert "``latest``" in _page_section()
-
-
-def test_the_facility_page_points_at_the_contract():
-    """The facility walk-through links the image-name contract."""
-    assert f":ref:`{_LABEL}`" in _FACILITY_PAGE.read_text(encoding="utf-8")

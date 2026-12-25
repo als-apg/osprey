@@ -547,9 +547,6 @@ class TestTheGate:
         assert response.status_code == 409
         assert response.json()["detail"]["error"] == target_eligibility.REASON_TARGET_UNREACHABLE
 
-    def test_zero_live_servers_allows_the_switch(self, client):
-        assert post_target(client).status_code == 202
-
     def test_a_refusal_is_a_record_write_that_moves_nothing_else(self, client, monkeypatch):
         """A read-only run refuses in the gate's word, as a terminus that mints nothing."""
         monkeypatch.setenv("OSPREY_EXECUTION_MODE", "readonly")

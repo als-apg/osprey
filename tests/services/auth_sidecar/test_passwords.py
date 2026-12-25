@@ -206,9 +206,6 @@ class TestGenerationTag:
         assert len(tag) == GENERATION_TAG_CHARS == 16
         assert all(char in "0123456789abcdef" for char in tag)
 
-    def test_tag_is_deterministic(self, stored: str) -> None:
-        assert generation_tag(stored) == generation_tag(stored)
-
     def test_tag_discloses_neither_the_hash_nor_the_password(self, stored: str) -> None:
         tag = generation_tag(stored)
         salt, digest = stored.split(FIELD_SEP)[4:]

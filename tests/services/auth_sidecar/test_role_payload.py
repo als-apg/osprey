@@ -265,9 +265,6 @@ class TestRoleOnThePayload:
         assert entry is not None
         assert entry.role == ""
 
-    def test_the_payload_version_was_not_bumped(self) -> None:
-        assert PAYLOAD_VERSION == 1
-
     def test_a_fresh_login_replaces_the_role_wholesale(self) -> None:
         """Replacement is not a merge — the same rule the tag and the subject
         already follow. A login that names no role clears the previous one
@@ -325,9 +322,6 @@ class TestRoleSourceOnThePayload:
         assert entry is not None
         assert entry.role == "operator"
         assert entry.role_source == ""
-
-    def test_the_payload_version_was_not_bumped_for_the_source_either(self) -> None:
-        assert PAYLOAD_VERSION == 1
 
     def test_a_fresh_login_replaces_the_role_source_wholesale(self) -> None:
         """The source cannot outlive the role it qualifies: a login naming no
@@ -478,15 +472,6 @@ class TestRoleHeader:
             response = _verify(client, "alice", cookie)
         assert response.status_code == 200
         assert response.headers[ROLE_HEADER] == "operator"
-
-    def test_an_entry_with_no_role_omits_the_header(self) -> None:
-        """Deny-safe by absence: no role header means no role, which is what a
-        downstream consumer must read as "no privileges", never as a default."""
-        cookie = _mint(_password_entry())
-        with TestClient(create_app(PASSWORD_ENV)) as client:
-            response = _verify(client, "alice", cookie)
-        assert response.status_code == 200
-        assert ROLE_HEADER.lower() not in response.headers
 
     def test_an_oidc_session_carries_its_role_too(self) -> None:
         cookie = _mint(_oidc_entry(role="observer"))

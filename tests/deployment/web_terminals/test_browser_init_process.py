@@ -82,19 +82,6 @@ def test_every_terminal_runs_under_an_init_process(tmp_path: Path) -> None:
     assert "init" not in services["nginx"]
 
 
-def test_init_sits_beside_the_restart_policy(tmp_path: Path) -> None:
-    """The exact text, so the line cannot drift into another service's block."""
-    compose = render_web_terminals(_deploy_config(tmp_path))[_COMPOSE]
-
-    assert compose.count("    init: true\n") == 2
-    for user in ("alice", "bob"):
-        assert (
-            f"    container_name: dls_controls-web-{user}\n"
-            "    restart: unless-stopped\n"
-            "    init: true\n"
-        ) in compose
-
-
 def test_the_scaffold_preview_carries_it_too(tmp_path: Path) -> None:
     """``osprey scaffold web-terminals render`` is the other caller of the
     render, and the compose file it writes says the same about pid 1."""

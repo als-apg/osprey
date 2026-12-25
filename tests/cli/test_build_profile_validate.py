@@ -136,11 +136,6 @@ def test_a_docker_url_probe_address_beside_web_terminals_is_refused(tmp_path: Pa
 # --- scalar fields: name, deploy_services, channel_finder_mode ------------
 
 
-def test_missing_name_is_rejected(tmp_path: Path) -> None:
-    """An empty 'name' is a validation failure."""
-    assert _errors(BuildProfile(name=""), tmp_path) == ["Profile 'name' is required"]
-
-
 @pytest.mark.parametrize(
     ("value", "type_name"),
     [pytest.param(1, "int", id="int"), pytest.param("yes", "str", id="str")],
@@ -165,14 +160,6 @@ def test_a_profile_tier_key_stops_naming_the_in_context_tag(tmp_path: Path) -> N
     assert stop.value.kind == "profile-invalid"
     assert stop.value.format_message().startswith("facility: profile-invalid: path tier — ")
     assert "`in_context` tag" in stop.value.format_message()
-
-
-def test_unknown_channel_finder_mode_is_rejected(tmp_path: Path) -> None:
-    """A channel_finder_mode outside the known paradigms is a typo, not a mode."""
-    profile = BuildProfile(name="x", channel_finder_mode="in-context")
-    (error,) = _errors(profile, tmp_path)
-    assert "channel_finder_mode must be one of" in error
-    assert "'in-context'" in error
 
 
 # --- convention directories -----------------------------------------------

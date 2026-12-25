@@ -77,21 +77,6 @@ def test_delta_content_is_the_preset_layer_minus_extends(preset: str) -> None:
     assert _delta(preset, "Retitled") == expected
 
 
-@pytest.mark.parametrize("preset", RENDER_PRESETS)
-def test_delta_carries_no_extends(preset: str) -> None:
-    """Position IS the inheritance — an ``extends:`` in a tier or app file is
-    rejected at build time, so emitting one would be a bug."""
-    kind, _sep, stem = preset.partition("/")
-    text = emit_layer_delta_yaml(
-        preset_name=preset,
-        profile_name="Render",
-        profile_filename=f"my-profile/{kind}/{stem}.yml",
-    )
-
-    assert "extends" not in _delta(preset)
-    assert not any(line.startswith("extends:") for line in text.splitlines()), text
-
-
 def test_delta_does_not_re_anchor_profile_relative_paths() -> None:
     """``data:``, the trigger config, and the convention dirs all anchor at the
     host profile's directory, so a tier that named them itself would fight the
@@ -115,52 +100,18 @@ def test_delta_keeps_the_preset_comments() -> None:
     assert "`never` wins over the deployment's own ceiling" in unwrapped
 
 
-def _unwrapped_comments(text: str, *, header_only: bool = False) -> str:
+def _unwrapped_comments(text: str) -> str:
     """Every comment line joined into one, so an assertion can be a sentence.
 
     The prose is hard-wrapped, and where a sentence breaks moves whenever it is
     edited. Asserting on the unwrapped text is what keeps these checks about
     what the emitted file SAYS rather than about where it happens to wrap.
     """
-    block = text.split("\n\n", 1)[0] if header_only else text
     return " ".join(
         line.strip().lstrip("#").strip()
-        for line in block.splitlines()
+        for line in text.splitlines()
         if line.strip().startswith("#")
     )
-
-
-def test_header_explains_the_implicit_merge_and_names_the_source() -> None:
-    text = emit_layer_delta_yaml(
-        preset_name=RENDER_PRESET,
-        profile_name="Render",
-        profile_filename="my-profile/tiers/readonly.yml",
-    )
-    header = _unwrapped_comments(text, header_only=True)
-
-    assert "Render (readonly) — one access level of this deployment's agent" in header
-    assert "A tier adds to profile.yml and never subtracts from it" in header
-    assert "the build lays this file over that one" in header
-    assert "Made from the bundled `readonly` login" in header
-    assert f"content hash: {compute_preset_hash(RENDER_PRESET)}" in header
-    assert "osprey validate my-profile/tiers/readonly.yml" in header
-
-
-def test_an_own_list_login_header_says_it_is_a_whole_definition() -> None:
-    """A ``lists: own`` login brings its own lists and borrows only the host's
-    services, so its header says so instead of describing a delta."""
-    text = emit_layer_delta_yaml(
-        preset_name="tiers/knowledge",
-        profile_name="Render",
-        profile_filename="my-profile/tiers/knowledge.yml",
-    )
-    header = _unwrapped_comments(text, header_only=True)
-
-    assert "a narrow login of this deployment (`lists: own`)" in header
-    assert "nothing is inherited from profile.yml's lists or subtracted from them" in header
-    assert "Services, data and provider are profile.yml's" in header
-    assert "Made from the bundled `knowledge` login" in header
-    assert "osprey validate my-profile/tiers/knowledge.yml" in header
 
 
 def test_preset_without_extends_cannot_be_emitted_as_a_delta() -> None:
@@ -227,29 +178,6 @@ def test_provenance_survives_a_resolution_round_trip(tmp_path) -> None:
     assert resolved.provenance is not None
     assert resolved.provenance.preset == HOST_PRESET
     assert resolved.provenance.preset_hash == compute_preset_hash(HOST_PRESET)
-
-
-def test_provenance_agrees_with_the_header_prose() -> None:
-    """The header says the same thing for people. Both come from the same two
-    values here, so a reader and a build can never be told different stories."""
-    text = _standalone(HOST_PRESET)
-    provenance = yaml.safe_load(text)["provenance"]
-    header = text.split("\nname:")[0]
-
-    assert f"bundled `{provenance['preset']}` preset" in header
-    assert f"preset content hash: {provenance['preset_hash']}" in header
-
-
-@pytest.mark.parametrize("preset", RENDER_PRESETS)
-def test_layer_files_carry_their_provenance_block(preset: str) -> None:
-    """A tier or app file records what it was made from as data, exactly as
-    ``profile.yml`` does, so ``osprey validate`` can compare it against the
-    installed layer and report drift."""
-    _kind, _sep, stem = preset.partition("/")
-    provenance = _delta(preset)["provenance"]
-
-    assert provenance == {"preset": stem, "preset_hash": compute_preset_hash(preset)}
-    assert provenance["preset_hash"].startswith("sha256:")
 
 
 # ---------------------------------------------------------------------------

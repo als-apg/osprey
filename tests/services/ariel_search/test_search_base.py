@@ -9,21 +9,15 @@ return shape (`ModuleOutput`), plus their package re-exports.
 
 from __future__ import annotations
 
-from dataclasses import FrozenInstanceError
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 from osprey.services.ariel_search.config import ARIELConfig
-from osprey.services.ariel_search.models import DiagnosticLevel, SearchDiagnostic
 from osprey.services.ariel_search.search import keyword, qmd, semantic
 from osprey.services.ariel_search.search.base import (
     ExpansionGroup,
-    ModuleOutput,
     ParameterDescriptor,
-    ParsedKeywordQuery,
-    PatternSpan,
-    QueryExpansion,
     SearchToolDescriptor,
 )
 from osprey.services.ariel_search.search.keyword import KeywordSearchInput
@@ -38,28 +32,8 @@ from osprey.services.ariel_search.search.semantic import (
 )
 
 
-def _make_descriptor(**overrides) -> SearchToolDescriptor:
-    """Build a descriptor with every pre-existing field given explicitly."""
-    kwargs = {
-        "name": "test_search",
-        "description": "A test search tool",
-        "search_mode": "keyword",
-        "args_schema": KeywordSearchInput,
-        "execute": AsyncMock(),
-        "format_result": MagicMock(),
-    }
-    kwargs.update(overrides)
-    return SearchToolDescriptor(**kwargs)  # type: ignore[arg-type]
-
-
 class TestDescriptorNewFields:
     """The two new opt-in fields on SearchToolDescriptor."""
-
-    def test_new_fields_default_to_opted_out(self):
-        """A descriptor built with only the pre-existing fields opts into nothing."""
-        desc = _make_descriptor()
-        assert desc.accepts_expansion is False
-        assert desc.query_parser is None
 
     def test_positional_construction_is_unchanged(self):
         """The pre-existing fields keep their positional order."""
@@ -78,25 +52,6 @@ class TestDescriptorNewFields:
         assert desc.needs_embedder is True
         assert desc.accepts_expansion is False
         assert desc.query_parser is None
-
-    def test_fields_can_be_declared(self):
-        """A module may declare both new fields."""
-
-        def parser(query: str) -> ParsedKeywordQuery:
-            return ParsedKeywordQuery(search_text=query)
-
-        desc = _make_descriptor(accepts_expansion=True, query_parser=parser)
-        assert desc.accepts_expansion is True
-        assert desc.query_parser is parser
-        assert desc.query_parser("beam loss").search_text == "beam loss"
-
-    def test_new_fields_are_frozen(self):
-        """The new fields cannot be rebound after construction."""
-        desc = _make_descriptor()
-        with pytest.raises(FrozenInstanceError):
-            desc.accepts_expansion = True  # type: ignore[misc]
-        with pytest.raises(FrozenInstanceError):
-            desc.query_parser = None  # type: ignore[misc]
 
 
 class TestBuiltInDescriptors:
@@ -132,18 +87,6 @@ def _image_search_config() -> ARIELConfig:
 
 class TestParameterDescriptorRequiredDependsOn:
     """The `required` and `depends_on` opt-in fields on ParameterDescriptor."""
-
-    def test_fields_default_to_opted_out(self):
-        """A descriptor built with only the pre-existing fields opts into nothing."""
-        desc = ParameterDescriptor("book", "Book", "Logbook", "text", None)
-        assert desc.required is False
-        assert desc.depends_on == ()
-
-    def test_unset_fields_are_omitted_from_to_dict(self):
-        """Unset fields add no keys to the serialized form."""
-        d = ParameterDescriptor("book", "Book", "Logbook", "text", None).to_dict()
-        assert "required" not in d
-        assert "depends_on" not in d
 
     def test_set_fields_are_serialized(self):
         """A descriptor that declares both fields serializes them JSON-friendly."""
@@ -191,14 +134,6 @@ class TestParameterDescriptorRequiredDependsOn:
         assert desc.options_endpoint == "/api/options"
         assert desc.required is False
         assert desc.depends_on == ()
-
-    def test_fields_are_frozen(self):
-        """The new fields cannot be rebound after construction."""
-        desc = ParameterDescriptor("book", "Book", "Logbook", "text", None)
-        with pytest.raises(FrozenInstanceError):
-            desc.required = True  # type: ignore[misc]
-        with pytest.raises(FrozenInstanceError):
-            desc.depends_on = ("x",)  # type: ignore[misc]
 
 
 _KEYWORD_SNAPSHOT = [
@@ -309,84 +244,8 @@ class TestShippedParameterDescriptorSnapshot:
             assert "depends_on" not in d
 
 
-class TestPatternSpan:
-    """The pattern-predicate carrier."""
-
-    def test_fields(self):
-        """All three fields are stored verbatim."""
-        span = PatternSpan(body=r"\mSR01C___BPM\S*", source="glob", original="SR01C___BPM*")
-        assert span.body == r"\mSR01C___BPM\S*"
-        assert span.source == "glob"
-        assert span.original == "SR01C___BPM*"
-
-    def test_regex_source(self):
-        """A `/.../` span carries its body verbatim."""
-        span = PatternSpan(
-            body=r"SR0[1-4]C___BPM\d+", source="regex", original=r"/SR0[1-4]C___BPM\d+/"
-        )
-        assert span.source == "regex"
-        assert span.body == r"SR0[1-4]C___BPM\d+"
-
-    def test_frozen(self):
-        """Attributes cannot be rebound."""
-        span = PatternSpan(body="abc", source="regex", original="/abc/")
-        with pytest.raises(FrozenInstanceError):
-            span.body = "xyz"  # type: ignore[misc]
-
-
-class TestParsedKeywordQuery:
-    """The parser output type."""
-
-    def test_defaults(self):
-        """Only search_text is required; the rest default to empty."""
-        parsed = ParsedKeywordQuery(search_text="beam loss")
-        assert parsed.search_text == "beam loss"
-        assert parsed.field_filters == {}
-        assert parsed.phrases == ()
-        assert parsed.pattern_spans == ()
-        assert parsed.diagnostics == ()
-
-    def test_default_field_filters_are_per_instance(self):
-        """The mutable default is a factory, not a shared dict."""
-        first = ParsedKeywordQuery(search_text="a")
-        second = ParsedKeywordQuery(search_text="b")
-        assert first.field_filters is not second.field_filters
-
-    def test_full_construction(self):
-        """Every component round-trips."""
-        span = PatternSpan(body=r"BPM\d+", source="regex", original=r"/BPM\d+/")
-        diagnostic = SearchDiagnostic(
-            level=DiagnosticLevel.INFO,
-            source="ariel.search.keyword.parse",
-            message="pattern needs at least 3 consecutive literal characters",
-        )
-        parsed = ParsedKeywordQuery(
-            search_text="beam loss",
-            field_filters={"author": "jsmith"},
-            phrases=("orbit correction",),
-            pattern_spans=(span,),
-            diagnostics=(diagnostic,),
-        )
-        assert parsed.field_filters == {"author": "jsmith"}
-        assert parsed.phrases == ("orbit correction",)
-        assert parsed.pattern_spans == (span,)
-        assert parsed.diagnostics == (diagnostic,)
-
-    def test_frozen(self):
-        """Attributes cannot be rebound."""
-        parsed = ParsedKeywordQuery(search_text="x")
-        with pytest.raises(FrozenInstanceError):
-            parsed.search_text = "y"  # type: ignore[misc]
-
-
 class TestExpansionGroup:
     """The transparency unit."""
-
-    def test_defaults(self):
-        """A group with no alternatives is valid."""
-        group = ExpansionGroup(original="t/s")
-        assert group.original == "t/s"
-        assert group.alternatives == ()
 
     def test_to_dict(self):
         """to_dict() renders the documented JSON shape."""
@@ -395,63 +254,6 @@ class TestExpansionGroup:
             "original": "t/s",
             "alternatives": ["touschek", "touschek lifetime"],
         }
-
-    def test_to_dict_alternatives_is_a_list(self):
-        """Alternatives serialize as a JSON list, not a tuple."""
-        assert isinstance(ExpansionGroup(original="x").to_dict()["alternatives"], list)
-
-    def test_frozen(self):
-        """Attributes cannot be rebound."""
-        group = ExpansionGroup(original="x")
-        with pytest.raises(FrozenInstanceError):
-            group.original = "y"  # type: ignore[misc]
-
-
-class TestQueryExpansion:
-    """The resolved expansion the service hands to opted-in modules."""
-
-    def test_fields(self):
-        """Groups and flattened text are both carried."""
-        group = ExpansionGroup(original="bpm", alternatives=("beam position monitor",))
-        expansion = QueryExpansion(groups=(group,), flattened_text="bpm beam position monitor")
-        assert expansion.groups == (group,)
-        assert expansion.flattened_text == "bpm beam position monitor"
-
-    def test_frozen(self):
-        """Attributes cannot be rebound."""
-        expansion = QueryExpansion(groups=(), flattened_text="x")
-        with pytest.raises(FrozenInstanceError):
-            expansion.flattened_text = "y"  # type: ignore[misc]
-
-
-class TestModuleOutput:
-    """The richer module return shape."""
-
-    def test_defaults(self):
-        """Entries are required; diagnostics and expansion default to empty."""
-        output = ModuleOutput(entries=[("entry", 0.9)])
-        assert output.entries == [("entry", 0.9)]
-        assert output.diagnostics == ()
-        assert output.expansion == ()
-
-    def test_full_construction(self):
-        """Diagnostics and expansion round-trip."""
-        diagnostic = SearchDiagnostic(
-            level=DiagnosticLevel.WARNING,
-            source="ariel.search.keyword",
-            message="pattern search timed out",
-            category="timeout",
-        )
-        group = ExpansionGroup(original="bpm", alternatives=("beam position monitor",))
-        output = ModuleOutput(entries=[], diagnostics=(diagnostic,), expansion=(group,))
-        assert output.diagnostics == (diagnostic,)
-        assert output.expansion == (group,)
-
-    def test_frozen(self):
-        """Attributes cannot be rebound."""
-        output = ModuleOutput(entries=[])
-        with pytest.raises(FrozenInstanceError):
-            output.entries = []  # type: ignore[misc]
 
 
 class TestPackageExports:

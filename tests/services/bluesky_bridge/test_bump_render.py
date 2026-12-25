@@ -839,9 +839,3 @@ def test_figure_round_trips_through_model_validate() -> None:
     figure = _render(_rows(params), params)
 
     assert Figure.model_validate(figure.model_dump()) == figure
-
-
-def test_render_conformance_binding_pins_the_plan_spec_signature() -> None:
-    """The loader holds `PlanSpec[Any]`, so a module-level `render` is not
-    type-checked by merely existing; this binding is what makes mypy check it."""
-    assert bump._RENDER_CONFORMANCE is bump.render

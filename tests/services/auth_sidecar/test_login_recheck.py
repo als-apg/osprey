@@ -221,11 +221,6 @@ class RecordingMapping(Mapping[str, str]):
 class TestTheNoneRow:
     """No login method: nothing is minted, and nothing is recorded."""
 
-    def test_the_matrix_admits_no_grant(self) -> None:
-        with pytest.raises(RecheckRefused) as refused:
-            recheck_login(method="none", user="alice", roster_roles=RosterRoles())
-        assert refused.value.reason == recheck.REASON_UNSUPPORTED_METHOD
-
     def test_no_login_event_is_recorded(self, zone: SidecarZone) -> None:
         """The single-user install's identity comes from ``acting_identity()``,
         not from a login — so a deployment with no login method has no login

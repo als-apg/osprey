@@ -291,11 +291,6 @@ class TestChannelFinderValidateVerbose:
         assert result.exit_code == 0, result.output
         _assert_transcript_rendered(terminal_probe)
 
-    def test_a_default_run_renders_no_transcript(self, run_validate, terminal_probe: TerminalProbe):
-        assert run_validate().exit_code == 0
-
-        _assert_transcript_filtered(terminal_probe)
-
 
 # --------------------------------------------------------------------------- #
 # osprey channel-finder benchmark

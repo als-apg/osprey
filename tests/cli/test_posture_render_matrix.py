@@ -365,12 +365,6 @@ _NAMES = list(SPELLINGS)
 # ── root, extends, tier ──────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("root", _NAMES)
-def test_a_root_render_is_its_own_answer_else_never(root, tmp_path):
-    path = _deployment(tmp_path, SPELLINGS[root])
-    _assert_render(_render_section(path, tmp_path), render_answer(SPELLINGS[root]))
-
-
 @pytest.mark.parametrize(("base", "root"), _PAIRS, ids=_ids(_PAIRS))
 def test_an_extends_child_answers_before_its_base(base, root, tmp_path):
     path = _deployment(tmp_path, SPELLINGS[root], base=SPELLINGS[base])

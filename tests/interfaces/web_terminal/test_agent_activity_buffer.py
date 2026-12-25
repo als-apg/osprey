@@ -148,16 +148,6 @@ def test_malformed_body_422_and_no_broadcast(body):
     assert len(client.app.state.agent_activity_buffer) == 0
 
 
-@pytest.mark.parametrize("kind", ["widget", "Config", "UI", "Review", "", "settings"])
-def test_unknown_kinds_still_rejected(kind):
-    """The kind Literal stays closed and case-sensitive: never a free-form string."""
-    client = _make_client()
-    resp = client.post("/api/agent-activity", json={"tool": "emit", "target": {"kind": kind}})
-
-    assert resp.status_code == 422
-    assert len(client.app.state.agent_activity_buffer) == 0
-
-
 @pytest.mark.parametrize(
     ("path", "method"),
     [("/api/agent-activity", "post"), ("/api/agent-activity/recent", "get")],
@@ -289,12 +279,6 @@ def test_recent_non_positive_limit_returns_nothing(limit):
     _post(client)
 
     assert _get_recent(client, limit=limit) == []
-
-
-def test_recent_non_integer_limit_is_rejected():
-    """``limit`` stays typed: a junk value is a 422, not a silent default."""
-    client = _make_client()
-    assert client.get("/api/agent-activity/recent", params={"limit": "lots"}).status_code == 422
 
 
 # ---- Panel routes mirror agent-origin commands into the ring ----

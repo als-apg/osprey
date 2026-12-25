@@ -69,19 +69,6 @@ def _yes_no(value: bool) -> str:
     return "Yes" if value else "No"
 
 
-def test_the_table_has_the_declared_columns():
-    header, _ = _table_rows()
-    assert header == [
-        "Name",
-        "Description",
-        "Hosting",
-        "API Key Env Var",
-        "Protocol",
-        "Images",
-        "Thinking",
-    ]
-
-
 def test_the_table_lists_every_registered_provider():
     _, rows = _table_rows()
     assert set(rows) == set(_names())

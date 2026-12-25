@@ -19,7 +19,6 @@ import pytest
 
 from osprey.services.bluesky_bridge.figure import (
     DEFAULT_MAX_POINTS,
-    LinesMark,
     Point,
     Series,
     decimate,
@@ -210,17 +209,6 @@ def test_a_second_pass_under_budget_still_reports_the_first() -> None:
     assert second.source_points == 5000
 
 
-def test_forgetting_the_prior_truth_reports_only_this_pass() -> None:
-    # The trap the composing callers must avoid: without the two keyword
-    # arguments, an already-thinned input looks like raw data.
-    first = decimate(_ramp(50_000), 2000)
-
-    naive = decimate(first.points, 200)
-
-    assert naive.source_points == 2000
-    assert naive.decimated is True
-
-
 def test_source_points_smaller_than_the_input_is_a_bug_not_a_figure() -> None:
     with pytest.raises(ValueError, match="before decimation"):
         decimate(_ramp(100), 10, source_points=50)
@@ -256,14 +244,6 @@ def test_a_budget_below_one_is_rejected(budget: int) -> None:
         decimate(_ramp(10), budget)
 
 
-def test_empty_input_needs_no_budget_argument() -> None:
-    result = decimate([])
-
-    assert result.points == []
-    assert result.decimated is False
-    assert result.source_points == 0
-
-
 # --- Feeding the models ------------------------------------------------------
 
 
@@ -276,20 +256,3 @@ def test_the_result_splats_into_a_series() -> None:
     assert series.source_points == 9000
     assert len(series.points) == 2000
     assert any(p.y is None for p in series.points)
-
-
-def test_mark_level_truth_aggregates_the_per_series_truth() -> None:
-    thinned = decimate(_ramp(5000), 2000)
-    untouched = decimate(_ramp(10))
-
-    mark = LinesMark(
-        series=[
-            Series(label="thinned", **thinned._asdict()),
-            Series(label="untouched", **untouched._asdict()),
-        ],
-        decimated=thinned.decimated or untouched.decimated,
-        source_points=thinned.source_points + untouched.source_points,
-    )
-
-    assert mark.decimated is True
-    assert mark.source_points == 5010

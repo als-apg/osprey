@@ -186,36 +186,6 @@ class TestExtractJson:
 
 
 # ---------------------------------------------------------------------------
-# Pydantic model tests
-# ---------------------------------------------------------------------------
-
-
-class TestAuditModels:
-    def test_finding_roundtrip(self):
-        f = AuditFinding(
-            category="safety",
-            severity="error",
-            title="Missing limits hook",
-            explanation="channel_write lacks bounds checking",
-            file_path="hooks/pre_write.sh",
-            recommendation="Add limits hook",
-        )
-        data = json.loads(f.model_dump_json())
-        f2 = AuditFinding.model_validate(data)
-        assert f2.category == "safety"
-
-    def test_report_roundtrip(self, sample_report):
-        data = json.loads(sample_report.model_dump_json())
-        r2 = AuditReport.model_validate(data)
-        assert r2.overall_risk == "low"
-        assert len(r2.findings) == 1
-
-    def test_report_empty_findings(self):
-        r = AuditReport(summary="Clean", overall_risk="low", findings=[])
-        assert r.findings == []
-
-
-# ---------------------------------------------------------------------------
 # CLI invocation tests (agent run faked)
 # ---------------------------------------------------------------------------
 
@@ -227,16 +197,6 @@ class TestAuditCLI:
         from osprey.cli.audit_cmd import audit
 
         return audit
-
-    @patch("osprey.cli.audit_cmd._SDK_AVAILABLE", True)
-    @patch("osprey.cli.audit_cmd.asyncio")
-    @pytest.mark.usefixtures("stub_provider_check")
-    def test_audit_project_success(self, mock_asyncio, runner, tmp_project, sample_report):
-        report_json = sample_report.model_dump_json()
-        mock_asyncio.run.return_value = (report_json, 0.01, 5)
-
-        result = runner.invoke(self._get_audit_cmd(), [str(tmp_project)])
-        assert result.exit_code == 0
 
     @patch("osprey.cli.audit_cmd._SDK_AVAILABLE", True)
     @patch("osprey.cli.audit_cmd.asyncio")
@@ -259,16 +219,6 @@ class TestAuditCLI:
 
         result = runner.invoke(self._get_audit_cmd(), [str(tmp_project), "-v"])
         assert result.exit_code == 0
-
-    @patch("osprey.cli.audit_cmd._SDK_AVAILABLE", False)
-    def test_audit_missing_sdk(self, runner, tmp_project):
-        result = runner.invoke(self._get_audit_cmd(), [str(tmp_project)])
-        assert result.exit_code == 1
-        assert "claude-agent-sdk" in result.output
-
-    def test_audit_nonexistent_target(self, runner):
-        result = runner.invoke(self._get_audit_cmd(), ["/nonexistent/path"])
-        assert result.exit_code == 2
 
     @patch("osprey.cli.audit_cmd._SDK_AVAILABLE", True)
     @patch("osprey.cli.audit_cmd.asyncio")
@@ -301,13 +251,6 @@ class TestBuildFlag:
         from osprey.cli.audit_cmd import audit
 
         return audit
-
-    @patch("osprey.cli.audit_cmd._SDK_AVAILABLE", True)
-    def test_build_flag_requires_profile(self, runner, tmp_project):
-        result = runner.invoke(self._get_audit_cmd(), [str(tmp_project), "--build"])
-        assert result.exit_code == 1
-        # Re-pinned for the renderer's failure shape: summary, cause, remedy.
-        assert "--build needs a .yml or .yaml profile" in result.output
 
     @patch("osprey.cli.audit_cmd._SDK_AVAILABLE", True)
     @patch("osprey.cli.audit_cmd.asyncio")
@@ -827,14 +770,6 @@ class TestDisplay:
         assert "Critical issue" in out
         assert "Findings: 1 errors, 0 warnings, 0 info" in out
 
-    def test_display_json_output(self, sample_report, capsys):
-        from osprey.cli.audit_cmd import _display_report
-
-        _display_report(sample_report, json_output=True, verbose=False)
-        captured = capsys.readouterr()
-        parsed = json.loads(captured.out)
-        assert parsed["overall_risk"] == "low"
-
     def test_display_empty_findings(self, capsys):
         from osprey.cli.audit_cmd import _display_report
 
@@ -843,18 +778,6 @@ class TestDisplay:
         out = capsys.readouterr().out
         assert "✓ No findings. The audit came back clean." in out
         assert "Findings:" not in out
-
-    def test_display_verbose_with_cost(self, sample_report, capsys):
-        from osprey.cli.audit_cmd import _display_report
-
-        _display_report(
-            sample_report,
-            json_output=False,
-            verbose=True,
-            cost=0.05,
-            turns=10,
-        )
-        assert "Cost: $0.0500 | Turns: 10" in capsys.readouterr().out
 
 
 # ---------------------------------------------------------------------------

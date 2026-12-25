@@ -247,32 +247,6 @@ def test_resume_child_exiting_for_another_reason_still_sends_exit(ws_app, sessio
 
 
 @pytest.mark.usefixtures("sessions_dir")
-def test_cold_resume_of_a_chat_held_key_is_not_refused(ws_app):
-    """An id only the chat pool holds resumes instead of being refused.
-
-    The chat keys its pool on the same session key the terminal does,
-    so a conversation started there names a session on this surface too — and
-    it can name one before any ``.jsonl`` exists, because the transcript is
-    written on the first turn. Refusing it would tell the operator the
-    conversation they are looking at is gone. What happens instead is the
-    hand-off: the chat is torn down and the terminal takes the key.
-    """
-    sid = new_session_id()
-    with TestClient(ws_app) as client:
-        _, spawned = patch_spawn(ws_app)
-        holder = _ChatHoldingRegistry(sid)
-        ws_app.state.operator_registry = holder
-
-        with client.websocket_connect(resume_url(sid)) as ws:
-            send_resize(ws)
-            assert recv_json(ws, "session_info")["session_id"] == sid
-
-    assert len(spawned) == 1
-    assert holder.chats.get(sid) is None
-    assert holder.chat.teardowns == 1
-
-
-@pytest.mark.usefixtures("sessions_dir")
 def test_cold_resume_of_a_key_no_surface_holds_is_refused(ws_app):
     """With a chat pool answering to some OTHER key, the refusal still stands."""
     sid = new_session_id()

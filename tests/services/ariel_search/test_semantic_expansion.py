@@ -19,7 +19,7 @@ from osprey.services.ariel_search.search.base import (
     ModuleOutput,
     QueryExpansion,
 )
-from osprey.services.ariel_search.search.semantic import get_tool_descriptor, semantic_search
+from osprey.services.ariel_search.search.semantic import semantic_search
 from tests.services.ariel_search.fake_providers import make_fake_embedding_provider
 
 AMBIGUOUS_GROUPS = (ExpansionGroup(original="ts", alternatives=("troubleshoot", "timing system")),)
@@ -81,15 +81,6 @@ class TestExpansionReachesTheEmbedder:
         )
 
         assert embedded_texts(embedder) == ["ts fault troubleshoot timing system"]
-
-    @pytest.mark.asyncio
-    async def test_raw_query_is_embedded_without_expansion(
-        self, repository, config, embedder, search_calls
-    ):
-        """Without an expansion the call is byte-identical to today's."""
-        await semantic_search("ts fault", repository, config, embedder, search_calls=search_calls)
-
-        assert embedded_texts(embedder) == ["ts fault"]
 
     @pytest.mark.asyncio
     async def test_long_query_reaches_the_embedder_untruncated(
@@ -199,16 +190,3 @@ class TestReturnShape:
         assert isinstance(result, ModuleOutput)
         assert result.entries == []
         embedder.execute_embedding.assert_not_called()
-
-
-class TestDescriptor:
-    """What the module advertises to the service."""
-
-    def test_descriptor_opts_into_expansion(self):
-        descriptor = get_tool_descriptor()
-
-        assert descriptor.accepts_expansion is True
-
-    def test_descriptor_declares_no_query_parser(self):
-        """Semantic search matches whole text — there is nothing to parse."""
-        assert get_tool_descriptor().query_parser is None

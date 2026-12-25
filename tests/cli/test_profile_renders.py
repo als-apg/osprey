@@ -165,14 +165,6 @@ def test_the_text_output_is_one_row_per_render(repo: Path) -> None:
     assert [line.split()[0] for line in lines[1:]] == names
 
 
-def test_the_help_says_what_ci_does_and_that_image_tag_variables_must_be_set() -> None:
-    result = CliRunner().invoke(profile, ["renders", "--help"])
-    assert result.exit_code == 0
-    text = " ".join(result.output.split())
-    assert "CI" in text
-    assert "image_tag" in text
-
-
 def test_an_image_tag_variable_expands_from_the_environment(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

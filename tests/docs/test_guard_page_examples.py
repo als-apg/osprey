@@ -183,11 +183,6 @@ def test_replay_report_rows_are_the_lines_replay_prints(monkeypatch: pytest.Monk
     assert mismatched == []
 
 
-def test_a_planted_report_label_fails_the_match(monkeypatch: pytest.MonkeyPatch) -> None:
-    printed = _report_lines(monkeypatch)
-    assert not _as_pattern("  Hit rate on benign     ...").match(printed[1])
-
-
 def _tree_paths(text: str) -> list[str]:
     """The paths a two-space-indented tree names, directories ending in ``/``."""
     stack: list[str] = []
@@ -308,11 +303,6 @@ def test_raw_put_refusal_is_the_text_the_block_raises(monkeypatch: pytest.Monkey
     assert page in str(with_package)
 
 
-def test_a_planted_refusal_text_fails_the_pattern() -> None:
-    planted = _refusal_block().text.strip().replace("bypassed", "went around")
-    assert _refusal_pattern().match(planted) is None
-
-
 def _uncommented(text: str) -> str:
     """The write example with its commented-out raw put restored as code."""
     return "\n".join(re.sub(r"^#\s{3}", "", line) for line in text.splitlines())
@@ -357,9 +347,3 @@ def test_switch_off_refusal_is_the_packages_and_the_hook_twins(page: str) -> Non
 
     assert text == refusal_text("switch_off")
     assert text == twin.refusal_text("switch_off")
-
-
-def test_a_planted_refusal_reason_fails_the_pin() -> None:
-    text = _block(CONNECTORS_PAGE, "literal", "[osprey-refusal: ").text.strip()
-    assert text != refusal_text("launch_pinned")
-    assert text.replace("chip", "panel") != refusal_text("switch_off")

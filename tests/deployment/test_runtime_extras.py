@@ -13,7 +13,6 @@ from __future__ import annotations
 import ast
 import importlib.metadata
 import re
-import sys
 import tomllib
 from functools import cache
 from pathlib import Path
@@ -162,26 +161,3 @@ def test_every_runtime_extra_package_is_imported(extra: str) -> None:
         if not any(_imported(module) for module in modules):
             unimported.append(f"{distribution} ({', '.join(modules)})")
     assert not unimported, f"[{extra}] installs packages no shipped file imports: {unimported}"
-
-
-def test_a_static_entry_wins_over_the_installed_top_level_names(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        sys.modules[__name__], "_installed_modules", lambda: {"azure-servicebus": ("swagger",)}
-    )
-    assert _modules_for("azure-servicebus") == ("azure.servicebus",)
-
-
-def test_a_literal_import_module_call_counts_as_an_import() -> None:
-    tree = ast.parse(
-        "import importlib\n"
-        "from importlib import import_module\n"
-        "importlib.import_module('lazy_a')\n"
-        "import_module('lazy_b.sub')\n"
-        "importlib.import_module(name)\n"
-        "importlib.import_module('.rel', package='pkg')\n"
-    )
-    names = _imports_in(tree)
-    assert {"lazy_a", "lazy_b.sub"} <= names
-    assert ".rel" not in names

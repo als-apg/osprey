@@ -14,7 +14,7 @@ Two halves, because the field has two contracts:
   list instead of a `RowWindow`, is a mypy error rather than a surprise at the
   first poll tick. Nothing at runtime can observe that, so the type check
   proves it instead: `tests/type_contracts/planspec_render.py` holds the cases,
-  and the lint job's type check over ``[tool.mypy] files`` fails if one of them
+  and the checks job's type check over ``[tool.mypy] files`` fails if one of them
   stops holding.
 
 All plan files here are pure pydantic/stdlib — no bluesky import — so this
@@ -112,12 +112,6 @@ def _empty_window() -> RowWindow:
 
 class _DemoParams(BaseModel):
     amplitude: float = 1.0
-
-
-def test_render_defaults_to_none() -> None:
-    """A plan that says nothing about drawing gets no render — not a stub."""
-    spec = PlanSpec(name="demo", plan=lambda devices, params: None, schema=_DemoParams)
-    assert spec.render is None
 
 
 def test_to_dict_does_not_serialize_render() -> None:

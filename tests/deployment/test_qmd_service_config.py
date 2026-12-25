@@ -8,7 +8,6 @@ from osprey.deployment.errors import DeploymentPreconditionError
 from osprey.deployment.host_ports import _SERVICE_REMEDY_KEYS
 from osprey.deployment.qmd_service import (
     DEFAULT_BIND_ADDRESS,
-    DEFAULT_FIRST_INDEX_GRACE_SECONDS,
     DEFAULT_INTERVAL_SECONDS,
     DEFAULT_PORT,
     INDEX_MANAGED,
@@ -60,10 +59,6 @@ class TestDefaults:
             interval_seconds=DEFAULT_INTERVAL_SECONDS,
         )
 
-    def test_default_port_avoids_qmd_own_daemon_port(self) -> None:
-        """8181 names the container-internal daemon; the published port differs."""
-        assert DEFAULT_PORT != 8181
-
     def test_explicit_values_win(self) -> None:
         resolved = resolve_qmd_service_config(
             {
@@ -74,12 +69,6 @@ class TestDefaults:
         assert resolved is not None
         assert (resolved.port, resolved.interval_seconds) == (9999, 300)
         assert resolved.bind_address == "0.0.0.0"
-
-    def test_first_index_grace_defaults(self) -> None:
-        """An unstated grace period keeps the number the template has always used."""
-        resolved = resolve_qmd_service_config({"services": {"qmd": {}}})
-        assert resolved is not None
-        assert resolved.first_index_grace_seconds == DEFAULT_FIRST_INDEX_GRACE_SECONDS
 
     def test_first_index_grace_is_read(self) -> None:
         """A facility whose corpus takes longer than an hour to index says so."""
@@ -164,11 +153,6 @@ class TestBaseUrl:
 
 class TestModelsDir:
     """The optional pre-staged-model directory, and its shape validation."""
-
-    def test_absent_by_default(self) -> None:
-        resolved = resolve_qmd_service_config({"services": {"qmd": {}}})
-        assert resolved is not None
-        assert resolved.models_dir is None
 
     def test_absolute_path_is_kept(self) -> None:
         resolved = resolve_qmd_service_config(

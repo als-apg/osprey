@@ -325,21 +325,6 @@ def _routes() -> dict[str, Any]:
     return json.loads(_FIXTURE.read_text(encoding="utf-8"))
 
 
-def test_the_fixture_names_every_json_panel_route() -> None:
-    assert set(_routes()) == {
-        "search",
-        "search no source",
-        "count",
-        "pv/{name}",
-        "ioc/{name}",
-        "logbook/availability",
-        "alarms",
-        "archive",
-        "values",
-        "fleet",
-    }
-
-
 def test_the_fixture_search_is_a_directory_page() -> None:
     page = _routes()["search"]
     contract = {served: field for field, served in _connectors.SERVED_FIELD.items()}

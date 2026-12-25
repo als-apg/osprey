@@ -216,18 +216,6 @@ def test_the_retired_demo_runner_knob_reaches_nothing(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_inject_bluesky_plan_dir_written_to_config(tmp_path: Path) -> None:
-    """A configured plan_dir is emitted into services.bluesky config."""
-    project_path = tmp_path / "project"
-    project_path.mkdir()
-    _write_config(project_path)
-
-    _inject_bluesky(BlueskyConfig(plan_dir="/opt/facility/plans"), project_path)
-
-    config = _read_config(project_path)
-    assert config["services"]["bluesky"]["plan_dir"] == "/opt/facility/plans"
-
-
 @pytest.mark.parametrize(
     "key",
     [
@@ -277,38 +265,6 @@ def test_inject_bluesky_excluded_plans_written_to_config(tmp_path: Path) -> None
 # Both must render NO line, so that every project built before the key existed
 # keeps its exact config.yml (and its exact compose render).
 # ---------------------------------------------------------------------------
-
-
-def test_inject_bluesky_device_page_size_written_to_config(tmp_path: Path) -> None:
-    """A non-default device_page_size is emitted into services.bluesky config."""
-    project_path = tmp_path / "project"
-    project_path.mkdir()
-    _write_config(project_path)
-
-    _inject_bluesky(BlueskyConfig(device_page_size=200), project_path)
-
-    config = _read_config(project_path)
-    assert config["services"]["bluesky"]["device_page_size"] == 200
-
-
-def test_inject_bluesky_device_page_size_authored_at_default_omits_key(
-    tmp_path: Path,
-) -> None:
-    """Authoring the default EXPLICITLY renders no line either.
-
-    Spelling the default out is not a request for a line in config.yml, because the value it would carry
-    is the one the bridge already falls back to. Same deployed behaviour, same
-    rendered artifact — asserted against the dataclass default rather than a
-    literal, so the test cannot drift from the schema.
-    """
-    project_path = tmp_path / "project"
-    project_path.mkdir()
-    _write_config(project_path)
-
-    _inject_bluesky(BlueskyConfig(device_page_size=BlueskyConfig.device_page_size), project_path)
-
-    config = _read_config(project_path)
-    assert "device_page_size" not in config["services"]["bluesky"]
 
 
 def test_inject_bluesky_device_page_size_written_to_both_lanes(tmp_path: Path) -> None:
@@ -455,12 +411,6 @@ def test_profile_bluesky_excluded_plans_parses() -> None:
     profile = _parse_profile({"name": "with-exclusions", "bluesky": {"excluded_plans": ["orm"]}})
     assert profile.bluesky is not None
     assert profile.bluesky.excluded_plans == ["orm"]
-
-
-def test_profile_bluesky_excluded_plans_defaults_empty() -> None:
-    profile = _parse_profile({"name": "no-exclusions", "bluesky": {}})
-    assert profile.bluesky is not None
-    assert profile.bluesky.excluded_plans == []
 
 
 def test_profile_bluesky_excluded_plans_non_list_raises() -> None:

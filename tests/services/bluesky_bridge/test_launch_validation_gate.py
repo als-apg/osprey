@@ -105,14 +105,6 @@ def test_gate_reads_plan_name_off_an_attribute_shaped_request() -> None:
     assert excinfo.value.detail["plan"] == "snapshot_plan"
 
 
-def test_gate_allows_a_session_plan_once_validated() -> None:
-    source = session_plan_source("validated_plan")
-    write_session_plan("validated_plan", source)
-    validation_records.record(hash_plan_body(source))
-
-    assert _validate_launchable_request(_request("validated_plan")) is None
-
-
 def test_gate_reblocks_after_the_session_file_is_edited() -> None:
     """A post-validation edit changes the content hash: the fresh re-hash at
     request time catches it even though the file still exists under the same

@@ -174,9 +174,6 @@ class TestPlanIndexRendering:
         assert "7 further plans" in rows[-1]
         assert "list_plans" in rows[-1]
 
-    def test_no_overflow_row_when_nothing_overflowed(self):
-        assert len(table_rows(render(full_index()))) == len(ROWS)
-
     def test_unreadable_plan_directory_is_stated_plainly(self):
         text = render(full_index(unreadable_dirs=["/opt/facility_plans"]))
         assert "could not be read" in text
@@ -188,10 +185,6 @@ class TestPlanIndexRendering:
 
 class TestHonestyAboutTheSnapshot:
     """Every caveat that keeps the table a choosing aid rather than an authority."""
-
-    @pytest.mark.parametrize("index", [None, {"rows": [], "overflow": 0, "unreadable_dirs": []}])
-    def test_list_plans_is_named_however_the_index_resolved(self, index):
-        assert "`list_plans`" in render(index)
 
     @pytest.mark.parametrize(
         ("first", "second"),

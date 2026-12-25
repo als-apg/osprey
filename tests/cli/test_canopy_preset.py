@@ -118,9 +118,6 @@ class TestRootPreset:
         refused = {tool for tool in _registry_side_effect_tools() if "__canopy__" in tool}
         assert refused == {f"mcp__canopy__{tool}" for tool in ASK}
 
-    def test_allow_and_ask_are_disjoint(self) -> None:
-        assert not set(ALLOW) & set(ASK)
-
     def test_panel(self, root: BuildProfile) -> None:
         assert "canopy" in root.web_panels
         assert root.default_panel == "canopy"

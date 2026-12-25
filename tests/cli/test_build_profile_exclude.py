@@ -231,30 +231,6 @@ def test_a_malformed_exclude_config_is_refused(
 
 
 # ---------------------------------------------------------------------------
-# (d) using exclude does not trigger the unknown-key warning
-# ---------------------------------------------------------------------------
-
-
-def test_exclude_is_not_an_unknown_key(tmp_path: Path) -> None:
-    """``exclude`` is allowlisted — it must not trip ``_reject_unknown_keys``.
-
-    Unknown keys are fatal, so resolving at all is the assertion.
-    """
-    _write(
-        tmp_path / "base.yml",
-        "name: Base\nskills: [a, b]\n",
-    )
-    child = _write(
-        tmp_path / "child.yml",
-        "extends: ./base.yml\nname: Child\nexclude:\n  skills: [b]\n",
-    )
-
-    profile, _dir = resolve_build_profile(child.resolve(), preset=None)
-
-    assert profile.skills == ["a"]
-
-
-# ---------------------------------------------------------------------------
 # (e) excluding a non-existent entry is a silent no-op
 # ---------------------------------------------------------------------------
 

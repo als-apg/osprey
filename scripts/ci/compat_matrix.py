@@ -622,6 +622,7 @@ def _github_output(
     return "\n".join(
         [
             f"matrix={json.dumps(matrix(package, frameworks), separators=(',', ':'))}",
+            f"frameworks={' '.join(frameworks)}",
             f"floor={floor or ''}",
             f"floor-applicable={'false' if reason else 'true'}",
             f"floor-reason={reason or ''}",

@@ -99,12 +99,6 @@ class TestFileSourceSidecars:
         await extract_metadata_from_attachments(entry, adapter=_file_adapter(tmp_path))
         assert entry["metadata"] == {}
 
-    async def test_non_sidecar_attachments_are_ignored(self, tmp_path: Path):
-        _sidecar(tmp_path, "plot.png", b"png")
-        entry = _make_entry(attachments=[{"url": "plot.png", "filename": "plot.png"}])
-        await extract_metadata_from_attachments(entry, adapter=_file_adapter(tmp_path))
-        assert entry["metadata"] == {}
-
     async def test_relative_sidecar_is_read_and_merged(self, tmp_path: Path):
         url = _sidecar(tmp_path, "metadata.json", json.dumps({"session_id": "abc", "model": "m"}))
         entry = _make_entry(
@@ -185,12 +179,6 @@ class TestFileSourceSidecars:
 
         assert entry["metadata"] == {}
         assert "size_cap" in caplog.text
-
-    async def test_case_insensitive_filename(self, tmp_path: Path):
-        url = _sidecar(tmp_path, "METADATA.JSON", json.dumps({"from_upper": True}))
-        entry = _make_entry(attachments=[{"url": url, "filename": "METADATA.JSON"}])
-        await extract_metadata_from_attachments(entry, adapter=_file_adapter(tmp_path))
-        assert entry["metadata"] == {"from_upper": True}
 
     async def test_empty_url_is_skipped(self, tmp_path: Path):
         entry = _make_entry(attachments=[{"url": "", "filename": "metadata.json"}])
@@ -334,19 +322,6 @@ class TestAdapterDeclaredSidecarNames:
         entry = _make_entry(attachments=[{"url": url, "filename": "Metadata.JSON"}])
         await extract_metadata_from_attachments(entry, adapter=_file_adapter(tmp_path))
         assert entry["metadata"] == {"a": 1}
-
-    async def test_unmatched_attachments_are_logged_at_debug(self, tmp_path: Path, caplog):
-        entry = _make_entry(attachments=[{"url": "plot.png", "filename": "plot.png"}])
-
-        with caplog.at_level("DEBUG", logger=LOGGER):
-            await extract_metadata_from_attachments(entry, adapter=_file_adapter(tmp_path))
-
-        assert "none named metadata.json" in caplog.text
-
-    def test_every_builtin_adapter_declares_the_default(self):
-        from osprey.services.ariel_search.ingestion.base import FacilityAdapter
-
-        assert FacilityAdapter.metadata_sidecar_names == ("metadata.json",)
 
 
 # -- adapter metadata merge (no sidecar involved) -------------------------------

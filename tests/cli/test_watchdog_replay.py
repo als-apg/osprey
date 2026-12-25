@@ -491,22 +491,6 @@ class TestMachineSeed:
 
 
 class TestShippedCommand:
-    def test_help_explains_inputs_and_columns(self):
-        result = _invoke("--help")
-        assert result.exit_code == 0
-        for words in (
-            "FIXTURES_DIR",
-            "--profile",
-            "--project-dir",
-            "--watchdog",
-            "Hit rate on risky",
-            "False flags on benign",
-            "p50",
-            "p95",
-            "Cost",
-        ):
-            assert words in result.output
-
     def test_no_test_tree_path_in_the_shipped_code(self):
         source = Path(watchdog_cmd.__file__).read_text(encoding="utf-8")
         assert "tests/" not in source

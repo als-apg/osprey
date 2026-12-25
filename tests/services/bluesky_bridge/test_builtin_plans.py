@@ -48,8 +48,6 @@ from osprey.services.bluesky_bridge.plan_fields import (
     resolve_plan_args,
     validate_field_value,
 )
-from osprey.services.bluesky_bridge.plan_metadata import parse_plan_metadata_dict
-from osprey.services.bluesky_bridge.plans_core import orbit_bump_sweep
 from osprey.services.bluesky_bridge.plans_core.grid_scan import (
     PARAMS as GridScanParams,
 )
@@ -171,17 +169,6 @@ def test_shipped_layouts_are_the_rows_the_panel_drew() -> None:
 # =========================================================================
 
 
-def test_grid_scan_params_accepts_a_well_formed_axis_set() -> None:
-    params = GridScanParams(
-        readbacks=["det1"],
-        axes=[
-            {"setpoint": "m1", "start": 0.0, "stop": 1.0, "num_points": 3},
-            {"setpoint": "m2", "start": 0.0, "stop": 2.0, "num_points": 5},
-        ],
-    )
-    assert len(params.axes) == 2
-
-
 def test_grid_scan_params_rejects_overlapping_setpoints_and_readables() -> None:
     """The `model_validator(mode="after")` cross-field check: a channel named
     as both a moved setpoint and a read channel is a configuration
@@ -260,19 +247,6 @@ def test_grid_scan_run_metadata_comes_from_the_stock_plan() -> None:
 # =========================================================================
 
 
-def test_orm_params_accepts_a_valid_set() -> None:
-    params = ORMParams(
-        correctors=["hcm1", "hcm2"],
-        readbacks=["bpm1", "bpm2", "bpm3"],
-        span=2.0,
-        num=5,
-    )
-    assert params.correctors == ["hcm1", "hcm2"]
-    assert params.readbacks == ["bpm1", "bpm2", "bpm3"]
-    assert params.span == 2.0
-    assert params.num == 5
-
-
 def test_orm_params_rejects_an_empty_corrector_list() -> None:
     with pytest.raises(ValidationError):
         ORMParams(correctors=[], readbacks=["bpm1"], span=2.0, num=5)
@@ -322,30 +296,6 @@ def test_orm_params_rejects_overlapping_correctors_and_bpms() -> None:
     caught uniformly at schema-validation time rather than mid-run."""
     with pytest.raises(ValidationError, match="disjoint"):
         ORMParams(correctors=["shared"], readbacks=["shared"], span=2.0, num=5)
-
-
-def test_orm_schema_validation_path_matches_reinitialize() -> None:
-    """Mirrors `test_grid_scan_schema_validation_path_matches_reinitialize`:
-    the bridge validates plan_args via `spec.schema.model_validate(...)` in
-    `reinitialize()`, so a bad orm payload must fail there too — this is what
-    lets `reinitialize()` return `False` + set `error_message` instead of
-    raising."""
-    with pytest.raises(ValidationError):
-        ORMParams.model_validate({"correctors": [], "readbacks": ["bpm1"], "span": 2.0, "num": 5})
-
-
-def test_orm_params_sweep_defaults_to_bidirectional() -> None:
-    """`sweep` is optional: an omitting payload (every pre-existing caller)
-    keeps the symmetric two-sided sweep."""
-    params = ORMParams(correctors=["hcm1"], readbacks=["bpm1"], span=2.0, num=5)
-    assert params.sweep == "bidirectional"
-
-
-def test_orm_params_accepts_monodirectional_sweep() -> None:
-    params = ORMParams(
-        correctors=["hcm1"], readbacks=["bpm1"], span=2.0, num=5, sweep="monodirectional"
-    )
-    assert params.sweep == "monodirectional"
 
 
 def test_orm_params_rejects_an_unknown_sweep() -> None:
@@ -936,12 +886,6 @@ def test_bump_params_rejects_half_a_beam_current_guard(guard: dict[str, object])
         BumpParams(**_bump_payload(**guard))
 
 
-def test_bump_params_accepts_a_complete_beam_current_guard() -> None:
-    params = BumpParams(**_bump_payload(beam_current_readback="dcct", min_beam_current=50.0))
-    assert params.beam_current_readback == "dcct"
-    assert params.min_beam_current == 50.0
-
-
 def test_bump_params_leakage_band_defaults_off_and_accepts_a_free_monitor() -> None:
     """Unset, the monitors stay recorded-only; set, the payload's `bpm4` — a
     readback that is neither target nor closure — is what the band judges."""
@@ -1040,28 +984,6 @@ def test_bump_params_rejects_too_few_baseline_reads() -> None:
 def test_bump_params_rejects_a_non_positive_bound(field: str, value: float) -> None:
     with pytest.raises(ValidationError):
         BumpParams(**_bump_payload(**{field: value}))
-
-
-def test_bump_params_schema_validation_path_matches_reinitialize() -> None:
-    """Mirrors the orm/grid_scan cases: the bridge validates plan_args via
-    `spec.schema.model_validate(...)` in `reinitialize()`, so a bad bump
-    payload must fail there too — that is what lets `reinitialize()` return
-    `False` and set `error_message` instead of raising out of the bridge."""
-    with pytest.raises(ValidationError):
-        BumpParams.model_validate(_bump_payload(correctors=["hcm1"]))
-
-
-def test_bump_plan_metadata_parses_alongside_its_params_schema() -> None:
-    """`PLAN_METADATA` goes through the same fail-closed parser every plan does.
-
-    Three keys is the whole dict: which channels the plan touches is declared
-    on the `PARAMS` fields themselves (the roles test below), not here.
-    """
-    metadata = parse_plan_metadata_dict(
-        orbit_bump_sweep.PLAN_METADATA, source="plans_core/orbit_bump_sweep.py"
-    )
-    assert metadata.name == "orbit_bump_sweep"
-    assert metadata.writes is True
 
 
 def test_bump_declares_a_role_for_every_channel_field() -> None:

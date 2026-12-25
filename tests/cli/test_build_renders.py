@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import copy
 import json
-import logging
 from pathlib import Path
 
 import pytest
@@ -29,8 +28,6 @@ from osprey.deployment.web_terminals.roster import resolve_cards
 from osprey.utils.workspace import IMAGE_DIR_NAME
 from osprey_connectors.errors import BuildProfileError
 from osprey_connectors.workspace import BUILD_DIR_NAME
-from tests.cli._lifecycle_build import invoke_build
-from tests.fixtures.lifecycle_repo import build_exemplar_repo, preserved_environ
 
 PROJECT = "als-exemplar"
 TIERS = ("readonly", "readwrite", "admin")
@@ -42,34 +39,10 @@ HOST_PRESET = "demo"
 LOGBOOK_ABSENT_SERVERS = ("bluesky", "health", "controls", "python")
 
 
-class _Records(logging.Handler):
-    def __init__(self) -> None:
-        super().__init__(level=logging.DEBUG)
-        self.messages: list[tuple[int, str]] = []
-
-    def emit(self, record: logging.LogRecord) -> None:
-        self.messages.append((record.levelno, record.getMessage()))
-
-
 @pytest.fixture(scope="module")
-def built(tmp_path_factory: pytest.TempPathFactory) -> dict:
-    """The exemplar, built once from a working directory outside it."""
-    outside = tmp_path_factory.mktemp("renders")
-    repo = build_exemplar_repo(outside / "deployments" / PROJECT)
-    records = _Records()
-    root = logging.getLogger()
-    previous_level = root.level
-    root.addHandler(records)
-    root.setLevel(logging.DEBUG)
-    try:
-        with pytest.MonkeyPatch.context() as patch, preserved_environ():
-            patch.chdir(outside)
-            result = invoke_build(repo)
-    finally:
-        root.removeHandler(records)
-        root.setLevel(previous_level)
-    assert result.exit_code == 0, result.output
-    return {"repo": repo, "output": result.output, "log": records.messages}
+def built(exemplar_built_from_outside: dict) -> dict:
+    """The exemplar, built once from a working directory outside it; read only."""
+    return exemplar_built_from_outside
 
 
 def _render(repo: Path, name: str) -> Path:

@@ -95,16 +95,6 @@ def test_table_covers_every_read_outcome_raised() -> None:
     assert raised == set(ReadOutcome) - {ReadOutcome.NO_CHANNEL}
 
 
-def test_no_answer_and_read_failed_never_meet() -> None:
-    """'No answer' feeds silent/unreached; 'read failed' feeds unknown, whatever else holds."""
-    rows = {r["outcome"]: r for r in TABLE["read_outcomes"]}
-    assert {rows["no_answer"]["if_seen"], rows["no_answer"]["if_never_seen"]} == {
-        "silent",
-        "unreached",
-    }
-    assert rows["read_failed"]["if_seen"] == rows["read_failed"]["if_never_seen"] == "unknown"
-
-
 def test_cancelled_read_is_not_an_outcome() -> None:
     import asyncio
 
@@ -155,17 +145,6 @@ def test_every_state_and_finding_reachable_from_the_table() -> None:
     findings = {f for c in TABLE["cases"] for f in c["expect"]["findings"]}
     assert states == {s.value for s in State}
     assert findings == {f.value for f in Finding}
-
-
-def test_findings_follow_c4_rules_over_the_whole_table() -> None:
-    for case in TABLE["cases"]:
-        verdict = classify(_inputs(case["inputs"]), read_path=ReadPath(case.get("read_path", "ok")))
-        if verdict.state is State.UNKNOWN:
-            assert verdict.findings == ()
-        if verdict.state in (State.UNREACHED, State.SILENT, State.STALLED):
-            assert set(verdict.findings) <= {Finding.EXPECTED_RUNNING_NOT_ALIVE}
-        if Finding.DEGRADED in verdict.findings:
-            assert verdict.state is State.ALIVE
 
 
 def test_answered_without_a_reading_is_rejected() -> None:

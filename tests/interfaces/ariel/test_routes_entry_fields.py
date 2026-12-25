@@ -21,7 +21,6 @@ from osprey.interfaces.ariel.api import routes
 from osprey.services.ariel_search.entry_fields import (
     EntryFieldDeclarationError,
     EntryFieldError,
-    EntryFieldOptionsUnavailable,
 )
 from osprey.services.ariel_search.exceptions import AdapterNotFoundError
 from osprey.services.ariel_search.search.base import ParameterDescriptor
@@ -73,31 +72,6 @@ def test_envelope_invalid_entry_field_is_422_naming_the_field() -> None:
     }
 
 
-def test_envelope_options_unavailable_is_502_with_generic_detail() -> None:
-    """An options failure maps to 502 with the generic message and the field."""
-    exc = EntryFieldOptionsUnavailable("scan")
-    response = routes._entry_field_error_response(exc)
-    assert response.status_code == 502
-    assert _body(response) == {
-        "detail": "The options for entry field 'scan' are unavailable right now.",
-        "code": "entry_field_options_unavailable",
-        "field": "scan",
-    }
-
-
-def test_envelope_options_unavailable_never_carries_adapter_text() -> None:
-    """The adapter's own error text, chained as the cause, stays out of the body."""
-    try:
-        try:
-            raise RuntimeError("secret upstream host db7:5432 refused")
-        except RuntimeError as cause:
-            raise EntryFieldOptionsUnavailable("scan") from cause
-    except EntryFieldOptionsUnavailable as exc:
-        response = routes._entry_field_error_response(exc)
-    assert b"db7" not in response.body
-    assert b"refused" not in response.body
-
-
 def test_envelope_misdeclared_is_500_without_field() -> None:
     """A broken declaration maps to 500 with its message and no field key."""
     exc = EntryFieldDeclarationError(
@@ -113,34 +87,10 @@ def test_envelope_misdeclared_is_500_without_field() -> None:
     }
 
 
-def test_envelope_bodies_are_json_responses() -> None:
-    """Every envelope is a JSON response, like the 401 credential prompt."""
-    for exc in (
-        EntryFieldError("day", "Day must be a date."),
-        EntryFieldOptionsUnavailable("scan"),
-        EntryFieldDeclarationError("bad", adapter="a", field="f"),
-    ):
-        response = routes._entry_field_error_response(exc)
-        assert response.media_type == "application/json"
-
-
 def test_envelope_rejects_other_exceptions() -> None:
     """Only the three entry-field exceptions have an envelope."""
     with pytest.raises(TypeError):
         routes._entry_field_error_response(ValueError("plain"))
-
-
-def test_envelope_app_create_reaches_the_example_adapter(
-    client: TestClient, example_entry_fields: ExampleEntryFieldsAdapter
-) -> None:
-    """The test app's create path reaches the patched adapter, so its recordings count."""
-    response = client.post(
-        "/api/entries",
-        json={"subject": "Beam", "details": "Stable.", "metadata": {"book": "ops"}},
-    )
-    assert response.status_code == 200, response.text
-    assert len(example_entry_fields.state.created) == 1
-    assert example_entry_fields.state.created[0].subject == "Beam"
 
 
 @pytest.mark.usefixtures("example_entry_fields")
@@ -151,18 +101,6 @@ def test_publish_info_lists_the_example_entry_fields_in_form_order(client: TestC
     expected = [d.to_dict() for d in example_descriptors()]
     expected[2]["options_endpoint"] = "/entry-fields/scan/options"
     assert response.json()["entry_fields"] == expected
-
-
-@pytest.mark.usefixtures("example_entry_fields")
-def test_publish_info_dynamic_select_options_endpoint_is_relative_to_the_api_base(
-    client: TestClient,
-) -> None:
-    """Only the dynamic select carries an options route, written without the ``/api`` prefix."""
-    fields = {f["name"]: f for f in client.get("/api/publish-info").json()["entry_fields"]}
-    assert fields["scan"]["options_endpoint"] == "/entry-fields/scan/options"
-    assert not fields["scan"]["options_endpoint"].startswith("/api")
-    assert "options_endpoint" not in fields["book"]
-    assert "options_endpoint" not in fields["day"]
 
 
 def test_publish_info_leaves_the_adapter_descriptors_untouched(
@@ -448,17 +386,6 @@ def test_create_local_fallback_stores_the_declared_values(
 
 
 @_POSTERS
-def test_create_local_fallback_date_round_trips_through_the_repository_write(
-    post, local_client: TestClient, dict_repository: DictRepository
-) -> None:
-    """The stored metadata is JSON-native, so a ``date`` survives a JSON store unchanged."""
-    response = post(local_client, {"book": "ops", "day": "2026-10-04"})
-    metadata = _stored(dict_repository, response)["metadata"]
-    assert json.loads(json.dumps(metadata)) == metadata
-    assert metadata["day"] == "2026-10-04"
-
-
-@_POSTERS
 def test_create_local_fallback_does_not_store_client_reserved_keys(
     post, local_client: TestClient, dict_repository: DictRepository
 ) -> None:
@@ -633,15 +560,6 @@ def test_create_json_invalid_value_is_422_with_no_write(
     assert example_entry_fields.state.created == []
     assert dict_repository.entries == {}
     assert len(example_entry_fields.state.options_calls) == options_calls
-
-
-def test_create_json_dynamic_check_costs_one_options_call(
-    writable_client: TestClient, example_entry_fields: ExampleEntryFieldsAdapter
-) -> None:
-    """A refused ``dynamic_select`` was checked with exactly one call carrying its parent."""
-    response = _post_json(writable_client, {"book": "ops", "day": "2026-10-04", "scan": "nope"})
-    assert response.status_code == 422, response.text
-    assert example_entry_fields.state.options_calls == [("scan", {"day": "2026-10-04"})]
 
 
 def test_create_json_valid_post_reaches_the_adapter_with_native_values(

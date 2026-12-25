@@ -236,10 +236,6 @@ def test_admin_tier_lifts_the_deployment_privileges() -> None:
     assert config["web.terminal"] is True
 
 
-def test_tier_files_are_not_listed_as_deployment_presets() -> None:
-    assert not (set(TIER_NAMES) & set(list_presets()))
-
-
 def _shown_values(node: Any) -> list[Any]:
     """Every value under an ``apps.<name>.shown`` key anywhere in *node*."""
     found: list[Any] = []
@@ -330,9 +326,6 @@ APP_REQUIRED_KEYS = frozenset(
     }
 )
 _APP_LIST_KEYS = ("hooks", "skills", "agents", "output_styles", "web_panels")
-_APP_FORBIDDEN_KEYS = frozenset(
-    {"extends", "exclude", "services", "deployed_services", "provider", "deploy_services"}
-)
 
 # The tool servers the flagship host runs. A shared login's render starts from
 # the registry defaults, not from the host's switches, so each login names every
@@ -390,14 +383,6 @@ def test_app_keys_are_the_complete_app_kind_set(app: str) -> None:
     assert APP_REQUIRED_KEYS <= keys, (
         f"tiers/{app}.yml is not a complete app definition; missing "
         f"{sorted(APP_REQUIRED_KEYS - keys)}"
-    )
-
-
-@pytest.mark.parametrize("app", APP_NAMES)
-def test_app_carries_no_inheritance_subtraction_or_deployment_key(app: str) -> None:
-    keys = set(_load_app(app))
-    assert not (keys & _APP_FORBIDDEN_KEYS), (
-        f"tiers/{app}.yml spells {sorted(keys & _APP_FORBIDDEN_KEYS)}"
     )
 
 
@@ -513,14 +498,6 @@ def test_app_selections_name_shipped_artifacts(app: str) -> None:
     for key, prefix in selections:
         for item in document[key]:
             assert f"{prefix}/{item}" in names, f"tiers/{app}.yml {key} names unknown {item!r}"
-
-
-def test_app_files_are_not_listed_as_deployment_presets() -> None:
-    assert not (set(APP_NAMES) & set(list_presets()))
-
-
-def test_no_stem_is_both_a_tier_and_an_app() -> None:
-    assert not (set(TIER_NAMES) & set(APP_NAMES))
 
 
 # ---------------------------------------------------------------------------

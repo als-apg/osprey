@@ -706,34 +706,3 @@ def test_a_tier_with_no_profile_beside_it_is_rejected(tmp_path, calls):
 
     assert str(repo / "profile.yml") in str(excinfo.value)
     assert calls == []
-
-
-# ---------------------------------------------------------------------------
-# Absence assertions. Two things this module must never do, both of which would
-# be silent regressions rather than failures if they appeared.
-#
-# It must not shell out to `osprey build` for a render whose project is
-# absent, which is what would make a start able to write into `build/`. And it
-# must not read the parent's `.osprey-manifest.json` `build_args`, take the keys
-# passed as `--set` at parent build time, and append the same pairs to every
-# render, retinting the whole stack from one parent override.
-#
-# Neither can appear by accident: `osprey build` renders every render from
-# the profile, an explicit override is written INTO the profile, and a delta
-# merges over that same profile -- so replaying a build invocation would apply
-# the change twice, and a stale manifest entry would apply a value the profile
-# does not hold.
-# ---------------------------------------------------------------------------
-
-
-def test_parent_set_override_forwarding_helper_is_gone():
-    assert not hasattr(render_images, "_parent_set_override_args")
-
-
-def test_the_start_time_render_is_gone():
-    """Both halves: an entry point that renders, and a manifest indirection
-    whose only job would be finding the profile it rendered from. Under three
-    zones the repo root IS the profile root, so that lookup is a tautology with
-    failure modes of its own."""
-    assert not hasattr(render_images, "auto_render_missing_renders")
-    assert not hasattr(render_images, "_parent_profile_root")

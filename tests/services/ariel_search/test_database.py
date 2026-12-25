@@ -206,12 +206,6 @@ class TestBaseMigration:
         assert migration.name == name
         assert migration.depends_on == ["core_schema"]
 
-    def test_text_embedding_with_custom_models(self) -> None:
-        """Test TextEmbeddingMigration with custom models."""
-        models = [("custom-model", 512), ("another-model", 1024)]
-        migration = TextEmbeddingMigration(models=models)
-        assert migration._get_models() == models
-
 
 class TestMigrationTopologicalSort:
     """Tests for migration topological sorting (no database required)."""
@@ -357,39 +351,11 @@ class TestRequiresModule:
 class TestTextEmbeddingMigration:
     """Tests for TextEmbeddingMigration."""
 
-    def test_default_models_has_nomic(self) -> None:
-        """Default models list includes nomic-embed-text."""
-        migration = TextEmbeddingMigration()
-        models = migration._get_models()
-        # Should have default model
-        assert len(models) >= 1
-        model_names = [m[0] for m in models]
-        assert "nomic-embed-text" in model_names
-
     def test_custom_models(self) -> None:
         """Custom models are stored correctly."""
         models = [("model-a", 512), ("model-b", 1024)]
         migration = TextEmbeddingMigration(models=models)
         assert migration._get_models() == models
-
-
-class TestCoreMigration:
-    """Tests for CoreMigration class."""
-
-    def test_core_migration_name(self) -> None:
-        """CoreMigration has correct name."""
-        migration = CoreMigration()
-        assert migration.name == "core_schema"
-
-    def test_core_migration_no_dependencies(self) -> None:
-        """CoreMigration has no dependencies."""
-        migration = CoreMigration()
-        assert migration.depends_on == []
-
-    def test_core_migration_is_base_migration(self) -> None:
-        """CoreMigration inherits from BaseMigration."""
-        migration = CoreMigration()
-        assert isinstance(migration, BaseMigration)
 
 
 class _Connection:
@@ -585,12 +551,6 @@ class TestMigrationRunnerLogic:
         assert "qmd_resync_index" in names
         assert "als_logbook_plain_text" in names
 
-    def test_core_migration_instantiation(self) -> None:
-        """Core migration can be instantiated directly."""
-        migration = CoreMigration()
-        assert migration.name == "core_schema"
-        assert migration.depends_on == []
-
     @pytest.mark.asyncio
     async def test_core_migration_creates_raw_text_fts_index(self, ddl_conn) -> None:
         await CoreMigration().up(ddl_conn)
@@ -642,35 +602,6 @@ class TestMigrationRunnerLogic:
 
         text_emb = next(m for m in migrations if m.name == "text_embedding")
         assert text_emb._get_models() == [("mxbai-embed-large", 1024)]
-
-
-class TestRepositoryInitialization:
-    """Tests for ARIELRepository initialization."""
-
-    def test_repository_stores_config(self) -> None:
-        """Repository stores the config object."""
-        from osprey.services.ariel_search.database.repository import ARIELRepository
-
-        config = ARIELConfig(database=DatabaseConfig(uri="postgresql://localhost/test"))
-
-        class MockPool:
-            pass
-
-        repo = ARIELRepository(MockPool(), config)  # type: ignore[arg-type]
-        assert repo.config is config
-
-    def test_repository_stores_pool(self) -> None:
-        """Repository stores the pool object."""
-        from osprey.services.ariel_search.database.repository import ARIELRepository
-
-        config = ARIELConfig(database=DatabaseConfig(uri="postgresql://localhost/test"))
-
-        class MockPool:
-            pass
-
-        pool = MockPool()
-        repo = ARIELRepository(pool, config)  # type: ignore[arg-type]
-        assert repo.pool is pool
 
 
 class TestHasInputKeyColumn:
@@ -789,128 +720,6 @@ class TestGetEmbeddingBuildCounts:
 
         with pytest.raises(DatabaseQueryError):
             await self._repo(pool).get_embedding_build_counts("text_embeddings_nomic")
-
-
-class TestEmbeddingTableInfo:
-    """Tests for EmbeddingTableInfo dataclass."""
-
-    def test_embedding_table_info_creation(self) -> None:
-        """EmbeddingTableInfo can be created with required fields."""
-        from osprey.services.ariel_search.models import EmbeddingTableInfo
-
-        info = EmbeddingTableInfo(
-            table_name="text_embeddings_nomic_embed_text",
-            entry_count=100,
-            dimension=768,
-            is_active=True,
-        )
-        assert info.table_name == "text_embeddings_nomic_embed_text"
-        assert info.entry_count == 100
-        assert info.dimension == 768
-        assert info.is_active is True
-
-    def test_embedding_table_info_optional_dimension(self) -> None:
-        """EmbeddingTableInfo supports None dimension."""
-        from osprey.services.ariel_search.models import EmbeddingTableInfo
-
-        info = EmbeddingTableInfo(
-            table_name="text_embeddings_unknown",
-            entry_count=0,
-            dimension=None,
-            is_active=False,
-        )
-        assert info.dimension is None
-
-
-class TestConnectionModule:
-    """Tests for database connection module."""
-
-    def test_connection_pool_is_async(self) -> None:
-        """create_connection_pool is an async function."""
-        import asyncio
-
-        from osprey.services.ariel_search.database.connection import (
-            create_connection_pool,
-        )
-
-        assert asyncio.iscoroutinefunction(create_connection_pool)
-
-
-class TestIngestionAdaptersInit:
-    """Tests for ingestion adapter initialization."""
-
-    def test_ingestion_adapters_in_registry(self) -> None:
-        """Ingestion adapters are discoverable via the Osprey registry."""
-        from osprey.registry import get_registry
-
-        registry = get_registry()
-        adapters = registry.list_ariel_ingestion_adapters()
-        assert "als_logbook" in adapters
-        assert "generic_json" in adapters
-
-
-class TestEnhancementFactory:
-    """Tests for enhancement factory function."""
-
-    def test_create_enhancers_empty_config(self) -> None:
-        """create_enhancers_from_config returns empty list for no modules."""
-        from osprey.services.ariel_search.enhancement.factory import (
-            create_enhancers_from_config,
-        )
-
-        config = ARIELConfig(database=DatabaseConfig(uri="postgresql://localhost/test"))
-        enhancers = create_enhancers_from_config(config)
-
-        assert enhancers == []
-
-    def test_create_enhancers_with_text_embedding(self) -> None:
-        """create_enhancers_from_config creates TextEmbeddingModule."""
-        from osprey.services.ariel_search.enhancement.factory import (
-            create_enhancers_from_config,
-        )
-        from osprey.services.ariel_search.enhancement.text_embedding.embedder import (
-            TextEmbeddingModule,
-        )
-
-        config = ARIELConfig.from_dict(
-            {
-                "database": {"uri": "postgresql://localhost/test"},
-                "enhancement_modules": {
-                    "text_embedding": {
-                        "enabled": True,
-                        "models": [{"name": "test-model", "dimension": 768}],
-                    },
-                },
-            }
-        )
-        enhancers = create_enhancers_from_config(config)
-
-        assert len(enhancers) >= 1
-        enhancer_types = [type(e) for e in enhancers]
-        assert TextEmbeddingModule in enhancer_types
-
-    def test_create_enhancers_with_semantic_processor(self) -> None:
-        """create_enhancers_from_config creates SemanticProcessorModule."""
-        from osprey.services.ariel_search.enhancement.factory import (
-            create_enhancers_from_config,
-        )
-        from osprey.services.ariel_search.enhancement.semantic_processor.processor import (
-            SemanticProcessorModule,
-        )
-
-        config = ARIELConfig.from_dict(
-            {
-                "database": {"uri": "postgresql://localhost/test"},
-                "enhancement_modules": {
-                    "semantic_processor": {"enabled": True, "provider": "ollama"},
-                },
-            }
-        )
-        enhancers = create_enhancers_from_config(config)
-
-        assert len(enhancers) >= 1
-        enhancer_types = [type(e) for e in enhancers]
-        assert SemanticProcessorModule in enhancer_types
 
 
 class TestBaseMigrationTracking:

@@ -258,7 +258,7 @@ use, so you can iterate without Docker or a live run:
 ## Per-PR LLM cost expectation
 
 The ``e2e-tests`` job is a hard-fail gate — as is every e2e lane: the
-``all-checks-passed`` gate has no advisory tier. Per PR, expect ~10
+``all-checks-passed`` gate has no advisory tier. Per run under the `full-ci` label, expect ~10
 SDK-driven safety scenario runs plus the SDK workflow/delegation
 pipelines (cheap at als-apg/haiku rates). The channel-finder MCP
 benchmarks (~90 queries from ``test_channel_finder_mcp_benchmarks.py``,
@@ -332,13 +332,12 @@ no provider. `-m model_free` selects exactly those:
 uv run pytest tests/e2e/ -m model_free -v
 ```
 
-The marked set equals the selection of the two model-free CI lanes —
-`e2e-no-model`, and `agent-record-e2e`, which runs the agent record's replay
+The marked set is the selection of the two model-free CI lanes —
+`e2e-no-model`, which runs on every pull request, and `agent-record-e2e`, which runs the agent record's replay
 (`test_agent_record_e2e.py`) on its own because each of its two cases
 deploys a whole stack and waits out a stopped source (hello-world on the
 embedded record, demo on ClickHouse; one matrix cell, and one
-runner, per case). A wiring test in
-`tests/deployment/test_ci_workflow_wiring.py` holds the two sets equal. Adding
+runner, per case; in the merge queue, under the `full-ci` label and nightly). Adding
 a model-free module therefore means marking it and adding it to the
 `e2e-no-model` lane's `modules` in `LANES` (`scripts/repo_checks.py`), which
 the job reads at run time, in one change.

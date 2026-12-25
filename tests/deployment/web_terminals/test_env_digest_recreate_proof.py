@@ -13,9 +13,7 @@ compose (unlike podman-compose) also hashes ``env_file`` content on its own,
 the end-to-end edit phase alone cannot attribute its recreate to the label —
 the dedicated label-only phase is what pins the label as a sufficient trigger.
 
-Kept OUT of ``tests/e2e/`` deliberately: files there carrying ``dockerbuild``
-need their own CI job plus an ``--ignore`` in the shared e2e lane (see
-``test_ci_workflow_wiring.py``). The precedent for real-docker tests in the
+Kept OUT of ``tests/e2e/`` deliberately. The precedent for real-docker tests in the
 unit lane is ``test_nginx_validate.py``/``test_auth_serving.py`` in this same
 directory — module-level skip when docker is unavailable, exact-named teardown.
 """

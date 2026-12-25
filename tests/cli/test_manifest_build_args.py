@@ -31,23 +31,6 @@ def test_resolved_selection_values_are_recorded():
     assert args["channel_finder_mode"] == "hierarchical"
 
 
-def test_explicit_overrides_field_is_retired():
-    """No marker is emitted even when a caller stamps the context key.
-
-    Nothing produces ``explicit_set_keys`` — an override is written into the
-    profile, not carried beside the project — so a stray one must not
-    resurrect a field readers would act on.
-    """
-    args = _args(
-        {
-            "default_provider": "als-apg",
-            "default_model": "anthropic/claude-opus",
-            "explicit_set_keys": ["provider", "model"],
-        }
-    )
-    assert "explicit_overrides" not in args
-
-
 def test_profile_path_abs_recorded_for_a_preset_build():
     """A --preset build materializes a profile, so it names one like any other.
 

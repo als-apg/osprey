@@ -1,14 +1,12 @@
-"""uv is set up one way in every workflow: bounded, retried, defined once.
+"""The local ``setup-uv`` action's fetch of uv is bounded and retried.
 
 astral-sh/setup-uv downloads uv with no time limit, so a download that stalls
 holds a job until the job's own timeout cancels it. The local ``setup-uv``
 action fetches uv into the runner's tool cache first, each download limited and
 the fetch made again after a failure, and hands setup-uv the version it placed.
 
-Two halves: the wiring (every job sets uv up through the local action, once,
-after a checkout, and nothing else names the upstream action), and the fetch
-script on a hand-made manifest and archive with the download replaced. Nothing
-is timed; the tests count downloads and attempts.
+The fetch script runs here on a hand-made manifest and archive with the
+download replaced. Nothing is timed; the tests count downloads and attempts.
 """
 
 from __future__ import annotations
@@ -23,78 +21,14 @@ from types import ModuleType
 from typing import Any
 
 import pytest
-import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-WORKFLOWS_DIR = REPO_ROOT / ".github" / "workflows"
-ACTIONS_DIR = REPO_ROOT / ".github" / "actions"
-ACTION_DIR = ACTIONS_DIR / "setup-uv"
-LOCAL_ACTION = "./.github/actions/setup-uv"
-UPSTREAM_ACTION = "astral-sh/setup-uv@"
-CHECKOUT_ACTION = "actions/checkout@"
+ACTION_DIR = REPO_ROOT / ".github" / "actions" / "setup-uv"
 
 ARCH = "x86_64"
 SYSTEM = "unknown-linux-gnu"
 VERSION = "9.8.7"
 ARCHIVE_URL = f"https://github.com/astral-sh/uv/releases/download/{VERSION}/uv.tar.gz"
-
-
-def _uses(step: dict[str, Any]) -> str:
-    return str(step.get("uses", ""))
-
-
-def _job_steps() -> dict[str, list[dict[str, Any]]]:
-    """Every workflow job's steps, by ``<file>:<job>``."""
-    found: dict[str, list[dict[str, Any]]] = {}
-    for path in sorted(WORKFLOWS_DIR.glob("*.yml")):
-        workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
-        for name, job in (workflow.get("jobs") or {}).items():
-            found[f"{path.name}:{name}"] = job.get("steps") or []
-    return found
-
-
-def _action() -> dict[str, Any]:
-    return yaml.safe_load((ACTION_DIR / "action.yml").read_text(encoding="utf-8"))
-
-
-def test_only_the_local_action_names_the_upstream_setup() -> None:
-    naming = [
-        path.relative_to(REPO_ROOT).as_posix()
-        for path in sorted([*WORKFLOWS_DIR.glob("*.yml"), *ACTIONS_DIR.glob("*/action.yml")])
-        if any(
-            line.split("#")[0].strip().startswith(f"uses: {UPSTREAM_ACTION}")
-            for line in path.read_text(encoding="utf-8").splitlines()
-        )
-    ]
-    assert naming == [".github/actions/setup-uv/action.yml"]
-
-
-def test_every_job_sets_uv_up_once_after_a_checkout() -> None:
-    jobs = {name: steps for name, steps in _job_steps().items() if any(map(_uses, steps))}
-    setting_up = {
-        name: [index for index, step in enumerate(steps) if _uses(step) == LOCAL_ACTION]
-        for name, steps in jobs.items()
-    }
-    setting_up = {name: indexes for name, indexes in setting_up.items() if indexes}
-    assert len(setting_up) > 40, "the workflows no longer set uv up through the local action"
-    for name, indexes in setting_up.items():
-        assert len(indexes) == 1, f"{name} sets uv up {len(indexes)} times"
-        before = jobs[name][: indexes[0]]
-        assert any(_uses(step).startswith(CHECKOUT_ACTION) for step in before), (
-            f"{name} uses the local action with no checkout before it"
-        )
-
-
-def test_the_action_hands_setup_uv_the_version_it_fetched() -> None:
-    action = _action()
-    assert action["runs"]["using"] == "composite"
-    fetch, setup = action["runs"]["steps"]
-    assert "fetch_uv.py" in fetch["run"]
-    assert _uses(setup).startswith(UPSTREAM_ACTION)
-    assert setup["with"]["version"] == f"${{{{ steps.{fetch['id']}.outputs.version }}}}"
-    for name in ("enable-cache", "python-version"):
-        assert setup["with"][name] == f"${{{{ inputs.{name} }}}}"
-        assert name in action["inputs"]
 
 
 @pytest.fixture

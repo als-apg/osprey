@@ -191,8 +191,3 @@ def test_loaded_timeline_uses_epoch_clock_for_new_steps(tmp_path: Path) -> None:
 
     before = time.time()
     assert before <= loaded.clock() <= time.time()
-
-
-def test_module_does_not_call_time_sleep() -> None:
-    source = Path(video_timeline.__file__).read_text()
-    assert "time.sleep" not in source

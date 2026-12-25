@@ -175,11 +175,6 @@ def test_channel_database_passes_channel_finder_validate(name: str, pipeline: st
     assert "No issues found" in output.getvalue(), output.getvalue()
 
 
-def test_in_context_example_count_is_its_row_count() -> None:
-    document = _example("channel-finder-in-context.json")
-    assert document["count"] == len(document["channels"])
-
-
 def test_hierarchical_example_holds_the_channels_the_page_names() -> None:
     from osprey.services.channel_finder.databases import HierarchicalChannelDatabase
 

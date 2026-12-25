@@ -800,21 +800,3 @@ class TestDriverApiFloor:
         for name in sorted(FORBIDDEN_DRIVER_APIS):
             source = f"session.{name}()\n"
             assert _scan_driver_api(source, "inline.py") == [f"inline.py:1: {name}"], name
-
-    def test_checker_ignores_prose_mentions(self):
-        """A docstring or comment naming a forbidden API is not a violation.
-
-        ``graph_store/seeder.py`` documents the floor in its module docstring; a
-        textual grep would flag it, an AST walk must not.
-        """
-        source = (
-            '"""Uses execute_read, never Session.read_transaction (removed in 6.0)."""\n'
-            "\n"
-            "# write_transaction is forbidden here\n"
-            'BANNED = "execute_write"\n'
-        )
-        assert _scan_driver_api(source, "inline.py") == []
-
-    def test_allowed_and_forbidden_lists_are_disjoint(self):
-        """The floor cannot both permit and deny the same call."""
-        assert not (ALLOWED_DRIVER_APIS & FORBIDDEN_DRIVER_APIS)

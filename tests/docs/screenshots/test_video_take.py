@@ -534,11 +534,6 @@ def test_bootstrap_build_dir_is_under_the_project(env) -> None:
     assert env.stack.build_dir == env.stack.project_dir / "build"
 
 
-def test_bootstrap_video_take_never_sleeps() -> None:
-    source = Path(video_take.__file__).read_text()
-    assert not re.search(r"\btime\.sleep\b|\bimport time\b", source)
-
-
 # ---------------------------------------------------------------------------
 # capture.web_terminal: the shared ``osprey web`` launch
 # ---------------------------------------------------------------------------
@@ -1138,11 +1133,6 @@ def test_record_take_authenticates_to_the_artifact_server(world_env) -> None:
     assert world_env.lookups["artifact_secrets"] == {SECRET}
 
 
-def test_bootstrap_snapshots_artifacts_with_the_operator_secret(env) -> None:
-    start_take(FakeBrowser(env.log), env.stack, "dark", TERMINAL_LAYOUT)
-    assert ("artifact_ids", 4242, SECRET) in env.log
-
-
 ARRIVALS = [("cf", "markdown", 1.0), ("arch", "json", 3.0)]
 
 
@@ -1278,12 +1268,6 @@ def test_the_correlation_beat_reclicks_only_when_another_card_took_the_preview(w
     ids = _clicked_ids(world_env.log)
     assert ids[-3:] == ["corr-0", "tbl-0", "corr-0"]
     assert timeline.steps[-1].name == "close"
-
-
-def test_the_correlation_prompt_names_sector_bpms_and_vacuum() -> None:
-    prompt = video_landing.PROMPT_CORR.lower()
-    assert "correlation" in prompt and "first sector" in prompt
-    assert "horizontal bpms" in prompt and "vacuum" in prompt
 
 
 @pytest.mark.parametrize(

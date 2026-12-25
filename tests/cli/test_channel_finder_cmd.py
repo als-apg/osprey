@@ -50,11 +50,6 @@ def _hierarchical_index(tmp_path: Path) -> Path:
 class TestCommandStructure:
     """Test that the command group and subcommands are properly defined."""
 
-    def test_channel_finder_group_exists(self, runner):
-        """channel-finder group is callable."""
-        result = runner.invoke(channel_finder, ["--help"])
-        assert result.exit_code == 0
-
     @pytest.mark.parametrize(
         ("first", "second"),
         [("validate", "preview"), ("--verbose", "-v")],

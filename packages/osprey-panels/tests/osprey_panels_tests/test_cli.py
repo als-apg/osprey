@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import re
 import shutil
@@ -60,6 +62,41 @@ def panels(run, facility_file: Path):
     return invoke
 
 
+@dataclass(frozen=True)
+class Written:
+    """The fixture facility's screens as one plain ``write`` left them, and what it printed."""
+
+    out: Path
+    printed: str
+
+
+@pytest.fixture(scope="module")
+def written(facility_file: Path, tmp_path_factory: pytest.TempPathFactory) -> Written:
+    """One ``write`` with no option beyond its inputs; tests read it and never write to it."""
+    out = tmp_path_factory.mktemp("panels-written") / "out"
+    printed = io.StringIO()
+    with contextlib.redirect_stdout(printed):
+        code = cli.main(
+            [
+                "write",
+                "--facility",
+                str(facility_file),
+                "--tables",
+                str(PANELS_DIR),
+                "--out",
+                str(out),
+            ]
+        )
+    assert code == 0, printed.getvalue()
+    return Written(out, printed.getvalue())
+
+
+@pytest.fixture
+def out(written: Written, tmp_path: Path) -> Path:
+    """A copy of the written screens, for a test that changes them or writes over them."""
+    return Path(shutil.copytree(written.out, tmp_path / "out"))
+
+
 def test_write_prints_the_counts_the_total_and_the_largest(panels, tmp_path):
     result = panels("write", "--out", tmp_path / "out", "--top", "3")
     assert result.code == 0, result.output
@@ -74,10 +111,8 @@ def test_write_prints_the_counts_the_total_and_the_largest(panels, tmp_path):
     assert f"  device cards: {devices} with the default recipe" in result.out  # no recipe rows
 
 
-def test_check_after_write_exits_0(panels, tmp_path):
-    out = tmp_path / "out"
-    assert panels("write", "--out", out).code == 0
-    result = panels("check", "--out", out)
+def test_check_after_write_exits_0(panels, written):
+    result = panels("check", "--out", written.out)
     assert result.code == 0, result.output
     assert "match the model" in result.out
     # the classes by how their pictures are stated, before the problems
@@ -106,9 +141,7 @@ def test_check_counts_the_default_and_the_devices_each_cards_row_decides(panels,
     assert "  cards.csv row 2, keep (class *, devices XR02:*, when no-channel): " in result.out
 
 
-def test_check_exits_1_and_counts_each_kind(panels, tmp_path):
-    out = tmp_path / "out"
-    panels("write", "--out", out)
+def test_check_exits_1_and_counts_each_kind(panels, out):
     victims = sorted(out.glob("card/*.screen.json"))[:3]
     for victim in victims:
         victim.write_text("{broken")
@@ -121,9 +154,7 @@ def test_check_exits_1_and_counts_each_kind(panels, tmp_path):
     assert "3 problems in the written screens." in result.err
 
 
-def test_check_reports_a_screen_the_schema_refuses_as_failing(panels, tmp_path):
-    out = tmp_path / "out"
-    assert panels("write", "--out", out).code == 0
+def test_check_reports_a_screen_the_schema_refuses_as_failing(panels, out):
     victim = sorted(out.glob("card/*.screen.json"))[0]
     document = json.loads(victim.read_text(encoding="utf-8"))
     document["schemaVersion"] = "0.0"  # still JSON, no longer Screen-IR
@@ -147,10 +178,8 @@ def test_kind_and_under_write_a_subset_and_check_notes_the_rest(panels, tmp_path
     assert strict.code == 1
 
 
-def test_max_bytes_check_lists_the_oversize(panels, tmp_path):
-    out = tmp_path / "out"
-    assert panels("write", "--out", out).code == 0
-    result = panels("check", "--out", out, "--max-bytes", "1")
+def test_max_bytes_check_lists_the_oversize(panels, written):
+    result = panels("check", "--out", written.out, "--max-bytes", "1")
     assert result.code == 1 and "oversize:" in result.out
 
 
@@ -279,9 +308,7 @@ def test_a_facility_4_document_without_relation_types_is_refused(run, tmp_path):
     assert "relation_types" in result.err
 
 
-def test_a_corrupt_index_stops_write_and_check(panels, tmp_path):
-    out = tmp_path / "out"
-    assert panels("write", "--out", out).code == 0
+def test_a_corrupt_index_stops_write_and_check(panels, out):
     (out / "index.json").write_text("{nope")
     written = panels("write", "--out", out)
     assert written.code == 1 and "index.json" in written.err
@@ -345,10 +372,9 @@ def test_a_draw_colour_near_a_theme_state_colour_is_refused_only_with_the_theme(
     assert plain.code == 0, plain.output
 
 
-def test_the_demo_theme_writes_and_checks_the_same_screens(panels, tmp_path):
-    themed, plain = tmp_path / "themed", tmp_path / "plain"
+def test_the_demo_theme_writes_and_checks_the_same_screens(panels, written, tmp_path):
+    themed, plain = tmp_path / "themed", written.out
     assert panels("write", "--out", themed, "--theme", DEMO_THEME).code == 0
-    assert panels("write", "--out", plain).code == 0
     checked = panels("check", "--out", themed, "--theme", DEMO_THEME)
     assert checked.code == 0, checked.output
 
@@ -361,9 +387,7 @@ def test_the_demo_theme_writes_and_checks_the_same_screens(panels, tmp_path):
 # -- reports --------------------------------------------------------------------------
 
 
-def test_a_tampered_index_entry_is_reported_on_stderr_and_left_alone(panels, tmp_path):
-    out = tmp_path / "out"
-    assert panels("write", "--out", out).code == 0
+def test_a_tampered_index_entry_is_reported_on_stderr_and_left_alone(panels, out):
     (out / "mine.txt").write_text("1")
     index = json.loads((out / "index.json").read_text())
     index["screens"].append({"file": "mine.txt"})
@@ -470,17 +494,15 @@ def test_check_notes_the_rows_that_restate_the_facility_file(panels, facility_fi
 # -- classes --------------------------------------------------------------------------
 
 
-def test_classes_prints_the_table_and_the_summary_a_gate_reads(run, panels, tmp_path):
+def test_classes_prints_the_table_and_the_summary_a_gate_reads(run, panels, written):
     from osprey_panels.classes import summary, summary_line
 
-    out = tmp_path / "out"
-    written = panels("write", "--out", out)
-    assert written.code == 0, written.output
+    out = written.out
     index = json.loads((out / "index.json").read_text())
     table = index["classes"]
     assert index["class_summary"] == summary(table)
     line = f"classes: {summary_line(summary(table))}"
-    assert line in written.out
+    assert line in written.printed
     checked = panels("check", "--out", out)
     assert line in checked.out
     result = run("classes", "--out", out, "--limit", "2", "--differs")
@@ -493,9 +515,7 @@ def test_classes_prints_the_table_and_the_summary_a_gate_reads(run, panels, tmp_
     assert re.search(r"^card +\d+ +\d+ +\d+ +\d+ +\d+$", result.out, re.MULTILINE)
 
 
-def test_classes_differs_lists_each_screen_off_its_standard(run, panels, tmp_path):
-    out = tmp_path / "out"
-    assert panels("write", "--out", out).code == 0
+def test_classes_differs_lists_each_screen_off_its_standard(run, out):
     # the fixture's members differ only in blocks, which split classes; the verb
     # prints what the index says, so one entry is made off standard here
     path = out / "index.json"

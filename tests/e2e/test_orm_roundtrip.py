@@ -95,9 +95,7 @@ from tests.e2e.sdk_helpers import approving_write_requests, arm_deployed_queue_o
 pytestmark = [
     pytest.mark.slow,
     # dockerbuild: full VA/bridge/Tiled image build + deploy -- runs in the
-    # dedicated orm-roundtrip-e2e CI job, never the shared e2e-tests lane
-    # (the marker->--ignore pairing is enforced by
-    # tests/deployment/test_ci_workflow_wiring.py).
+    # dedicated orm-roundtrip-e2e CI job, never the shared e2e-tests lane.
     pytest.mark.dockerbuild,
     pytest.mark.skipif(shutil.which("docker") is None, reason="docker not available"),
 ]

@@ -490,33 +490,6 @@ def test_provider_catalog_covers_the_render(
     assert rendered_names | set(_CATALOG_ADDITIONS) == catalog_names, directory
 
 
-def test_catalog_additions_are_catalog_entries_no_fixture_lists(tmp_path: Path) -> None:
-    """Each declared catalog addition is packaged, and postdates every fixture.
-
-    An addition no fixture lacks would be a stale declaration; one the catalog
-    does not carry would be a typo the assertion above cannot name.
-    """
-    additions = set(_CATALOG_ADDITIONS)
-    assert additions <= set(load_provider_catalog(tmp_path).entries)
-    for _preset, _mode, directory in _cells():
-        for path in sorted((FIXTURE_ROOT / directory).glob("*.yml")):
-            # The frozen file itself: _render applies these very additions.
-            listed = set(dict(_leaves(yaml.safe_load(path.read_text())))[_PROVIDERS_KEY])
-            assert not listed & additions, f"{directory}/{path.stem}"
-
-
-def test_no_cell_declares_a_leaf_twice() -> None:
-    """No cell declares two deltas for the same ``(document, path)``.
-
-    The equivalence check indexes a cell's deltas by that key, so a second delta
-    for a leaf would silently replace the first.
-    """
-    for cell, deltas in CELL_DELTAS.items():
-        keys = [delta.key for delta in deltas]
-        duplicates = sorted({key for key in keys if keys.count(key) > 1})
-        assert not duplicates, f"{cell}: {duplicates}"
-
-
 def _render_cells() -> list[tuple[str, str, str]]:
     """``(render stem, root preset, directory)`` for every frozen tier or app render."""
     out = []

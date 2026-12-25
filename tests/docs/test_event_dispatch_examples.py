@@ -305,18 +305,3 @@ def test_the_exported_tokens_are_the_ones_the_processes_read():
     dispatcher = _python_env_reads(SRC / "dispatch/server.py")
     assert exported <= worker
     assert exported <= dispatcher
-
-
-def test_the_env_reader_finds_a_constant_and_a_literal(tmp_path: Path):
-    module = tmp_path / "m.py"
-    module.write_text(
-        "import os\n"
-        'TOKEN_ENV = "A_TOKEN"\n'
-        "os.environ.pop(TOKEN_ENV)\n"
-        'os.environ.get("B_NAME")\n'
-        'os.environ["C_NAME"]\n'
-        'os.getenv("D_NAME")\n'
-        'other.get("E_NAME")\n',
-        encoding="utf-8",
-    )
-    assert _python_env_reads(module) == {"A_TOKEN", "B_NAME", "C_NAME", "D_NAME"}

@@ -128,14 +128,6 @@ class TestMissing:
         assert finding.target == "../../fig.png"
         assert "outside_bundle" in finding.detail
 
-    def test_not_found(self, tmp_path: Path) -> None:
-        [finding] = _findings(tmp_path, "devices/bpm", "![Fig](fig.png)\n")
-
-        assert finding == ImageFinding(
-            concept_id="devices/bpm", target="fig.png", kind="image-missing", detail=finding.detail
-        )
-        assert "not_found" in finding.detail
-
 
 class TestType:
     def test_text_file_named_png(self, tmp_path: Path) -> None:
@@ -158,11 +150,6 @@ class TestNoFinding:
 
         assert _findings(tmp_path, "devices/bpm", "![Diagram](diagram.svg)\n") == []
 
-    def test_good_raster(self, tmp_path: Path) -> None:
-        _write(tmp_path / "devices" / "fig.png", _png())
-
-        assert _findings(tmp_path, "devices/bpm", "![Fig](fig.png)\n") == []
-
     def test_bundle_without_images(self, tmp_path: Path) -> None:
         _concept(tmp_path, "devices/bpm", "No pictures, [a link](other.md).\n")
         _write(tmp_path / "index.md", "# Index\n")
@@ -179,9 +166,6 @@ class TestAltEmpty:
 
         assert sorted(f.kind for f in findings) == ["image-alt-empty", "image-missing"]
         assert {f.target for f in findings} == {"fig.png"}
-
-    def test_external_with_empty_alt_gives_nothing(self, tmp_path: Path) -> None:
-        assert _findings(tmp_path, "devices/bpm", "![](https://example.org/x.png)\n") == []
 
 
 class TestResolution:

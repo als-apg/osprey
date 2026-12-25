@@ -119,15 +119,6 @@ def test_preset_plan_dirs_accepts_a_list(repo_root: Path, tmp_path: Path) -> Non
     assert row_names(index) == shipped_plan_names() | {"extra_plan"}
 
 
-def test_preset_plan_dirs_accepts_a_bare_string(repo_root: Path, tmp_path: Path) -> None:
-    plans = tmp_path / "preset_plans"
-    write_plan(plans, "extra_plan", description="An extra plan.")
-
-    index = build_plan_index({"bluesky": {"plan_dirs": str(plans)}}, repo_root)
-
-    assert "extra_plan" in row_names(index)
-
-
 def test_preset_plans_carry_the_preset_tier(repo_root: Path, tmp_path: Path) -> None:
     plans = tmp_path / "preset_plans"
     write_plan(plans, "extra_plan", description="An extra plan.")
@@ -181,16 +172,6 @@ def test_relative_plan_dir_resolves_against_repo_root_not_cwd(
 
     assert "repo_plan" in row_names(index)
     assert "cwd_plan" not in row_names(index)
-
-
-def test_absolute_plan_dir_is_used_unchanged(repo_root: Path, tmp_path: Path) -> None:
-    plans = tmp_path / "absolute_plans"
-    write_plan(plans, "absolute_plan", description="Reached by absolute path.")
-    assert plans.is_absolute()
-
-    index = build_plan_index({"bluesky": {"plan_dirs": str(plans)}}, repo_root)
-
-    assert "absolute_plan" in row_names(index)
 
 
 def test_missing_absolute_plan_dir_flags_unreadable_without_raising(

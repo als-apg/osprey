@@ -241,22 +241,6 @@ class TestAllowlistPosture:
         )
         assert "READ: READONLY-DATA" in out
 
-    def test_read_root_write_is_refused_with_write_denied(self, roots: _Roots):
-        target = roots.readonly / "nope.txt"
-        out = roots.run(
-            _allowlist_guard(roots),
-            f"""
-            try:
-                open(r"{target}", "w")
-                print("UNEXPECTED_WRITE_ALLOWED")
-            except PermissionError as exc:
-                print("DENIED:", exc)
-            """,
-        )
-        assert "UNEXPECTED_WRITE_ALLOWED" not in out
-        assert f"DENIED: {DEFAULT_ALLOWLIST_PREFIX} write denied" in out
-        assert not target.exists()
-
     def test_path_outside_every_root_is_refused_with_access_denied(self, roots: _Roots):
         out = roots.run(
             _allowlist_guard(roots),

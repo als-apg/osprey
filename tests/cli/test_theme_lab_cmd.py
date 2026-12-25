@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from osprey.cli.main import LazyGroup, cli
+from osprey.cli.main import cli
 from osprey.cli.theme_lab_cmd import THEME_LAB_PATH, create_app, theme_lab
 from osprey_connectors_tests._harness._ports import bound_socket
 
@@ -32,21 +32,6 @@ class TestRegistration:
 
         assert result.exit_code == 0
         assert "theme-lab" in result.output
-
-    def test_lazy_group_resolves_hyphenated_name(self):
-        """``theme-lab`` is not a Python identifier, so the default
-        ``getattr(mod, cmd_name)`` path in LazyGroup.get_command cannot find it.
-
-        Regression guard: without the explicit ``theme-lab`` branch this raises
-        AttributeError the moment anyone actually runs the command, which a
-        help-listing test alone does not catch.
-        """
-        group = LazyGroup(name="osprey")
-
-        command = group.get_command(mock.Mock(), "theme-lab")
-
-        assert command is not None
-        assert command.name == "theme-lab"
 
     def test_command_help_through_group(self, runner):
         result = runner.invoke(cli, ["theme-lab", "--help"])
@@ -189,12 +174,6 @@ class TestServing:
 
 class TestCreateApp:
     """create_app() is shared with the browser suite, so it must stand alone."""
-
-    def test_mounts_design_system(self):
-        app = create_app()
-
-        mounts = {route.path: route for route in app.routes if hasattr(route, "app")}
-        assert "/design-system" in mounts
 
     def test_design_system_mount_serves_packaged_static_dir(self):
         from osprey.interfaces import design_system

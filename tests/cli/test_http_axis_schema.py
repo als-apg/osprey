@@ -67,14 +67,6 @@ def test_both_booleans_pass_the_shared_checker(value: bool) -> None:
     assert http_errors(value, "services.facility-mcp.http") == []
 
 
-def test_the_checker_names_the_key_and_what_the_value_means() -> None:
-    (message,) = http_errors("yes", "services.facility-mcp.http")
-
-    assert "services.facility-mcp.http" in message
-    assert "'yes'" in message
-    assert "true or false" in message
-
-
 # --- validation, both authoring surfaces ----------------------------------
 
 

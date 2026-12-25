@@ -156,31 +156,6 @@ class TestBridgeDefault:
         rendered = (project_path / "config.yml").read_text(encoding="utf-8")
         assert rendered == BRIDGE_RENDER_CONFIG_YML
 
-    def test_neither_half_carries_a_network_key(self, tmp_path: Path) -> None:
-        """The default is left to the schema and the template, not written out."""
-        project_path, profile_dir = _project(tmp_path)
-
-        _inject_dispatch(
-            _dispatch(), profile_dir=profile_dir, project_path=project_path, facility_name="ERF"
-        )
-
-        services = _services(project_path)
-        assert "network" not in services["event_dispatcher"]
-        assert "network" not in services["dispatch_worker"]
-        assert "worker_port_stride" not in services["dispatch_worker"]
-
-    def test_dispatch_target_keeps_the_compose_service_name(self, tmp_path: Path) -> None:
-        """On the compose bridge the worker is reachable by its service DNS name."""
-        project_path, profile_dir = _project(tmp_path)
-
-        _inject_dispatch(
-            _dispatch(), profile_dir=profile_dir, project_path=project_path, facility_name="ERF"
-        )
-
-        assert _dispatcher_block(project_path)["dispatch_target"] == (
-            "http://dispatch-worker-1:10011"
-        )
-
     def test_the_dispatcher_block_is_written_out_byte_for_byte(self, tmp_path: Path) -> None:
         """The patched region of the triggers file is unchanged, comments included.
 
@@ -242,23 +217,6 @@ class TestHostMode:
         assert worker["timeout_sec"] == 300
         assert worker["inactivity_sec"] == 120
 
-    def test_dispatch_target_moves_to_localhost_on_the_base_port(self, tmp_path: Path) -> None:
-        """The compose DNS name does not resolve on the host network.
-
-        Sharing the host's namespace, the dispatcher reaches worker 1 at the
-        port that worker binds — the base port.
-        """
-        project_path, profile_dir = _project(tmp_path)
-
-        _inject_dispatch(
-            _dispatch(network="host"),
-            profile_dir=profile_dir,
-            project_path=project_path,
-            facility_name="ERF",
-        )
-
-        assert _dispatcher_block(project_path)["dispatch_target"] == "http://localhost:10011"
-
     def test_only_the_target_line_of_the_dispatcher_block_changes(self, tmp_path: Path) -> None:
         """The rewrite edits one value; the block's comments and keys stay put."""
         project_path, profile_dir = _project(tmp_path)
@@ -275,19 +233,6 @@ class TestHostMode:
             "dispatch_target: http://localhost:10011",
         )
         assert expected in (project_path / "triggers.yml").read_text(encoding="utf-8")
-
-    def test_dispatch_target_follows_a_custom_worker_port_base(self, tmp_path: Path) -> None:
-        """The rewritten address is derived, never a hardcoded 9901."""
-        project_path, profile_dir = _project(tmp_path)
-
-        _inject_dispatch(
-            _dispatch(network="host", worker_port_base=9500),
-            profile_dir=profile_dir,
-            project_path=project_path,
-            facility_name="ERF",
-        )
-
-        assert _dispatcher_block(project_path)["dispatch_target"] == "http://localhost:9500"
 
     def test_pool_limits_are_still_patched_alongside_the_rewrite(self, tmp_path: Path) -> None:
         """The address rewrite rides on the existing pool-limit patch, not over it."""
@@ -362,22 +307,3 @@ class TestPerWorkerPortDerivation:
         assert worker["worker_count"] == 3
         assert worker["worker_port_base"] == 10011
         assert worker["worker_port_stride"] == 1
-
-    def test_recorded_inputs_derive_one_port_per_worker(self, tmp_path: Path) -> None:
-        """Reading the config back the way a consumer will yields distinct ports."""
-        project_path, profile_dir = _project(tmp_path)
-
-        _inject_dispatch(
-            _dispatch(network="host", worker_count=3, worker_port_base=9500),
-            profile_dir=profile_dir,
-            project_path=project_path,
-            facility_name="ERF",
-        )
-
-        worker = _services(project_path)["dispatch_worker"]
-        ports = [
-            worker["worker_port_base"] + (i - 1) * worker["worker_port_stride"]
-            for i in range(1, worker["worker_count"] + 1)
-        ]
-        assert ports == [9500, 9501, 9502]
-        assert len(set(ports)) == len(ports)

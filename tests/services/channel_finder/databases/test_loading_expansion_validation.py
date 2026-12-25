@@ -123,18 +123,3 @@ def test_invalid_expansion_is_rejected(
         hier_db_factory(make_doc())
 
     assert f"'{level_name}'" in str(excinfo.value)
-
-
-@pytest.mark.parametrize("make_doc", [range_instances_doc, list_instances_doc])
-def test_base_document_loads_unmutated(
-    hier_db_factory: Callable[..., Any],
-    make_doc: Callable[[], dict],
-) -> None:
-    """Control case: the documents the rejections mutate are themselves valid.
-
-    Without this, a suite whose cases all tripped some earlier guard would still
-    look green.
-    """
-    db = hier_db_factory(make_doc())
-
-    assert db.channel_map

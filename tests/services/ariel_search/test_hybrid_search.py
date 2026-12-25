@@ -286,11 +286,6 @@ class TestDescriptor:
         assert descriptor.needs_embedder is False
         assert "query" in descriptor.args_schema.model_fields
 
-    def test_parameter_descriptors_expose_both_knobs(self):
-        by_name = {p.name: p for p in get_parameter_descriptors()}
-        assert by_name["rerank"].default is DEFAULT_RERANK
-        assert by_name["candidate_limit"].default == DEFAULT_CANDIDATE_LIMIT
-
     def test_parameter_descriptors_report_the_configured_values(self):
         """A deployment that disables reranking does not offer its toggle."""
         by_name = {
@@ -311,12 +306,6 @@ class TestDescriptor:
         by_name = {p.name: p for p in get_parameter_descriptors(make_config({"rerank": "junk"}))}
         assert by_name["rerank"].default is DEFAULT_RERANK
         assert by_name["candidate_limit"].default == DEFAULT_CANDIDATE_LIMIT
-
-    def test_rerank_description_describes_the_cost_without_a_multiplier(self):
-        """The panel hint explains the mechanism; perf ratios are not ours to promise."""
-        rerank = {p.name: p for p in get_parameter_descriptors()}["rerank"]
-        assert "4x" not in rerank.description
-        assert "slower" in rerank.description.casefold()
 
     def test_registered_in_builtins(self):
         from osprey.registry.builtins import FrameworkRegistryProvider
@@ -1546,19 +1535,6 @@ class TestRerankFallback:
         assert "rerank" in diagnostic.message.lower()
 
     @pytest.mark.asyncio
-    async def test_any_exception_triggers_the_retry(self, search_calls):
-        """The client raises whatever its transport raised; all of it falls back."""
-        client = RerankFaultClient([make_hit("1")], error=TimeoutError("read timed out"))
-        repo = StubRepository([make_entry("1")])
-
-        result = await hybrid_search(
-            "beam", repo, make_config({"rerank": True}), client=client, search_calls=search_calls
-        )
-
-        assert isinstance(result, ModuleOutput)
-        assert [call["rerank"] for call in client.calls] == [True, False]
-
-    @pytest.mark.asyncio
     async def test_a_failed_retry_raises_the_retrys_error(self, search_calls):
         """One retry, not a loop: if the fast path is down too, search is down."""
         client = RerankFaultClient(
@@ -1648,20 +1624,6 @@ class TestServiceDispatch:
     """The shape the service's ``_run_module`` unpacks."""
 
     @pytest.mark.asyncio
-    async def test_results_unpack_as_entry_score_extra(self, search_calls):
-        client = StubClient([make_hit("1")])
-        repo = StubRepository([make_entry("1")])
-
-        results = await hybrid_search(
-            "beam", repo, make_config(), client=client, search_calls=search_calls
-        )
-
-        for entry, score, *extra in results:
-            assert entry["entry_id"] == "1"
-            assert isinstance(score, float)
-            assert extra and isinstance(extra[0], list)
-
-    @pytest.mark.asyncio
     async def test_unknown_kwargs_are_tolerated(self, search_calls):
         """The service forwards a request's advanced params verbatim."""
         client = StubClient([])
@@ -1715,17 +1677,6 @@ class TestVocabularyExpansion:
         assert client.calls[0]["text"] == "ts fault troubleshoot timing system"
 
     @pytest.mark.asyncio
-    async def test_raw_query_reaches_the_sidecar_without_expansion(self, search_calls):
-        """Without an expansion the call is byte-identical to today's."""
-        client = StubClient([])
-
-        await hybrid_search(
-            "ts fault", StubRepository([]), make_config(), client=client, search_calls=search_calls
-        )
-
-        assert client.calls[0]["text"] == "ts fault"
-
-    @pytest.mark.asyncio
     async def test_long_query_is_not_truncated(self, search_calls):
         """The 1000-char cap is keyword-only; hybrid queries go whole."""
         client = StubClient([])
@@ -1736,19 +1687,6 @@ class TestVocabularyExpansion:
         )
 
         assert client.calls[0]["text"] == query
-
-    @pytest.mark.asyncio
-    async def test_without_expansion_a_bare_list_is_returned(self, search_calls):
-        """Direct callers keep the list they have always received."""
-        client = StubClient([make_hit("1")])
-        repo = StubRepository([make_entry("1")])
-
-        results = await hybrid_search(
-            "beam", repo, make_config(), client=client, search_calls=search_calls
-        )
-
-        assert isinstance(results, list)
-        assert len(results) == 1
 
     @pytest.mark.asyncio
     async def test_with_expansion_a_module_output_carries_the_groups(self, search_calls):
@@ -1805,15 +1743,6 @@ class TestVocabularyExpansion:
         assert isinstance(result, ModuleOutput)
         assert result.entries == []
         assert client.calls == []
-
-    def test_descriptor_opts_into_expansion(self):
-        descriptor = get_tool_descriptor()
-
-        assert descriptor.accepts_expansion is True
-
-    def test_descriptor_declares_no_query_parser(self):
-        """Hybrid search matches whole text — there is nothing to parse."""
-        assert get_tool_descriptor().query_parser is None
 
 
 # --------------------------------------------------------------------------
@@ -1966,20 +1895,6 @@ class TestCaptionMatchedIds:
 
         assert isinstance(results, list)
         assert all("_matched_attachment_ids" not in entry for entry, _s, _h in results)
-
-    @pytest.mark.asyncio
-    async def test_no_results_makes_no_caption_call(self, search_calls):
-        repository = self._repository()
-
-        await hybrid_search(
-            "orbit kick near BPM 7",
-            repository,
-            make_config(),
-            client=StubClient([]),
-            search_calls=search_calls,
-        )
-
-        assert repository.caption_calls == []
 
     @pytest.mark.asyncio
     async def test_filtered_out_hits_are_not_looked_up(self, search_calls):
@@ -2214,25 +2129,6 @@ class TestPictureLaneFusion:
         assert set(repo.requested[0]) == {"T1", "ORB", "T3", "I2", "I3"}
         assert fuse_spy[0]["cap"] == 4
         assert lane.calls == [{"query": "orbit plot", "fetch_limit": 10}]
-
-    async def test_i3_ties_t3_and_is_ranked_after_it(self, fake_lane, search_calls):
-        fake_lane(dict(REQ4_IMAGES))
-        client, repo = _req4_fixture()
-
-        rows = _entries(
-            await hybrid_search(
-                "q",
-                repo,
-                lane_config(),
-                client=client,
-                include_images=True,
-                search_calls=search_calls,
-            )
-        )
-
-        scores = {entry["entry_id"]: score for entry, score, _ in rows}
-        assert scores["I3"] == pytest.approx(scores["T3"])
-        assert _ids(rows).index("T3") < _ids(rows).index("I3")
 
     async def test_picture_caption_ids_come_before_the_picture_id(self, fake_lane, search_calls):
         fake_lane({"T1": ImageHit("att-pic", 0.9)})

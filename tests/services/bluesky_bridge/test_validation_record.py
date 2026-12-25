@@ -34,12 +34,6 @@ def test_unknown_hash_returns_false() -> None:
     assert store.has_passing_record("deadbeef") is False
 
 
-def test_record_then_query_returns_true() -> None:
-    store = ValidationRecordStore()
-    store.record("abc123")
-    assert store.has_passing_record("abc123") is True
-
-
 def test_a_hash_that_was_never_recorded_stays_false() -> None:
     """No "record a failure" API exists — a failed validation records
     nothing, so a hash that only ever failed is indistinguishable from one

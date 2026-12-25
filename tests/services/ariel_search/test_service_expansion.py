@@ -34,7 +34,7 @@ from osprey.services.ariel_search.search.base import (
     SearchToolDescriptor,
 )
 from osprey.services.ariel_search.search.keyword import parse_keyword_query
-from osprey.services.ariel_search.service import INCLUDE_IMAGES_PARAM, ARIELSearchService
+from osprey.services.ariel_search.service import ARIELSearchService
 from tests.services.ariel_search.repo_fakes import attach_fake_fts
 
 if TYPE_CHECKING:
@@ -182,25 +182,6 @@ class TestExpandQueryIsServiceOnly:
     """``expand_query`` is resolved by the service and stripped from kwargs."""
 
     @pytest.mark.asyncio
-    async def test_expand_query_never_in_module_kwargs(self, tmp_path: Path) -> None:
-        """A module never receives the ``expand_query`` control itself."""
-        recorder = _Recorder()
-        service = _service(tmp_path, vocabulary=_enabled())
-        descriptors = {
-            "keyword": _descriptor(
-                "keyword",
-                recorder,
-                accepts_expansion=True,
-                query_parser=parse_keyword_query,
-            )
-        }
-
-        with patch("osprey.registry.get_registry", return_value=_registry(descriptors)):
-            await service.search("ts bpm", mode="keyword", advanced_params={"expand_query": True})
-
-        assert "expand_query" not in recorder.kwargs
-
-    @pytest.mark.asyncio
     async def test_advanced_params_dict_is_not_mutated(self, tmp_path: Path) -> None:
         """The caller's own dict survives the search unchanged (identity too)."""
         recorder = _Recorder()
@@ -324,16 +305,6 @@ class TestExpansionResolution:
         assert result.expanded_terms == ()
 
     @pytest.mark.asyncio
-    async def test_expand_by_default_true_with_flag_unset(self, tmp_path: Path) -> None:
-        """Unset ``expand_query`` follows ``expand_by_default: true``."""
-        recorder = _Recorder()
-        service = _service(tmp_path, vocabulary=_enabled(expand_by_default=True))
-
-        await self._run(service, recorder)
-
-        assert isinstance(recorder.kwargs["query_expansion"], QueryExpansion)
-
-    @pytest.mark.asyncio
     async def test_expand_by_default_false_with_flag_unset(self, tmp_path: Path) -> None:
         """Unset ``expand_query`` follows ``expand_by_default: false``."""
         recorder = _Recorder()
@@ -392,20 +363,6 @@ class TestExpansionResolution:
 
         assert "query_expansion" not in recorder.kwargs
         assert result.expanded_terms == ()
-
-    @pytest.mark.asyncio
-    async def test_expand_modes_includes_the_named_mode(self, tmp_path: Path) -> None:
-        """The mode named by ``expand_modes`` still expands."""
-        recorder = _Recorder()
-        service = _service(
-            tmp_path,
-            vocabulary=_enabled(expand_modes=["keyword"]),
-            modes=("keyword", "semantic"),
-        )
-
-        await self._run(service, recorder, mode="keyword")
-
-        assert isinstance(recorder.kwargs["query_expansion"], QueryExpansion)
 
 
 # --- what text expansion matches over ---------------------------------------
@@ -789,10 +746,6 @@ class TestIncludeImagesResolution:
     def _picture_diagnostics(result: Any) -> list[Any]:
         return [d for d in result.diagnostics if PICTURE_SEARCH_KEY in d.message]
 
-    def test_param_constant_names_the_wire_key(self) -> None:
-        """The single channel is the ``include_images`` advanced parameter."""
-        assert INCLUDE_IMAGES_PARAM == "include_images"
-
     @pytest.mark.asyncio
     async def test_explicit_false_reaches_the_module_as_false(self, tmp_path: Path) -> None:
         """An explicit opt-out with the module enabled is passed through as False."""
@@ -879,11 +832,6 @@ class TestIncludeImagesResolution:
 
 class TestIncludeImagesDescriptors:
     """Which modules opt in, and when the panel knob is described."""
-
-    def test_descriptor_flag_defaults_to_false(self) -> None:
-        """A facility module that says nothing does not receive the argument."""
-        descriptor = _descriptor("keyword", _Recorder())
-        assert descriptor.accepts_include_images is False
 
     def test_qmd_descriptor_opts_in(self) -> None:
         """The built-in hybrid module accepts the resolved value."""

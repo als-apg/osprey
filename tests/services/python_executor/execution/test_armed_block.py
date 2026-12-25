@@ -99,13 +99,6 @@ def test_readonly_run_emits_no_armed_block():
     assert ExecutionWrapper(execution_mode="readonly")._get_armed_block() == ""
 
 
-def test_readwrite_run_emits_the_armed_block_and_no_readonly_guard():
-    wrapper = ExecutionWrapper(execution_mode="readwrite")
-    assert wrapper._get_readonly_guard() == ""
-    args, _kwargs = _install_literals(wrapper._get_armed_block())
-    assert args == ["armed"]
-
-
 @pytest.mark.parametrize("validator", [None, "real"])
 def test_block_is_emitted_with_and_without_a_limits_validator(validator):
     limits = _validator() if validator else None

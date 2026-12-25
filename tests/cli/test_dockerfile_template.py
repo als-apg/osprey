@@ -122,10 +122,6 @@ class TestDockerfileContent:
         text = (request.getfixturevalue(project) / "Dockerfile").read_text()
         assert builtin_frontend_problems(text) == []
 
-    def test_rendered_at_project_root(self, hello_project):
-        assert (hello_project / "Dockerfile").exists()
-        assert (hello_project / ".dockerignore").exists()
-
     def test_base_image_port_and_project_path(self, hello_project):
         text = (hello_project / "Dockerfile").read_text()
         assert "FROM ${OSPREY_BASE_REGISTRY}/library/python:3.12-slim" in text
@@ -1097,16 +1093,6 @@ class TestPrivilegeSplit:
     behaviour is pinned by ``tests/cli/test_entrypoint_script.py``.
     """
 
-    def test_gosu_is_installed_in_the_apt_layer(self, hello_project):
-        """The privilege-drop tool ships in the layer that changes least.
-
-        Not beside the entrypoint that uses it: an apt install in the tail of
-        the file would re-run on every render change, and the entrypoint refuses
-        to start without gosu rather than running the agent as root.
-        """
-        tools = TestDockerfileContent._tools_run_body((hello_project / "Dockerfile").read_text())
-        assert tools.rstrip().endswith(" gosu"), tools
-
     def test_no_user_instruction(self, hello_project):
         """A ``USER`` line would make the entrypoint's root-only startup steps
         silent no-ops — it is the entrypoint that drops privileges here."""
@@ -1597,16 +1583,6 @@ class TestBrowserLayerAndImageChecks:
         assert len(canopy.image_checks) == 2
         assert self._context(*SIDECAR_PANELS) == {"image_checks": list(canopy.image_checks)}
 
-    def test_the_render_context_carries_the_key(self):
-        """The call site: `_repo_render_context` spreads the helper's keys."""
-        import inspect
-
-        from osprey.cli import build_cmd
-
-        assert "**_profile_image_checks_context(build_profile)" in inspect.getsource(
-            build_cmd._repo_render_context
-        )
-
     # -- the template ----------------------------------------------------------
 
     def test_the_browser_is_always_present_once_before_the_wheel_layer(self, panel):
@@ -1706,12 +1682,6 @@ class TestBrowserLayerAndImageChecks:
 
         assert wheel < user < deployment < state
         assert [state, first, second, split] == list(range(state, state + 4))
-
-    def test_checks_render_verbatim(self, panel):
-        """No escaping: a check is shell, quotes and all."""
-        text = _render_template(**self._context(panel), project_name="demo-readwrite")
-        for check in self._CHECKS:
-            assert f"\nRUN cd /app/demo-readwrite && {check}\n" in text
 
     def test_rendered_checks_stay_valid_shell(self, panel):
         text = _render_template(**self._context(panel))

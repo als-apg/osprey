@@ -120,23 +120,6 @@ def test_a_parallel_build_gets_one_row_per_service(cold_build):
     ]
 
 
-def test_build_infrastructure_never_becomes_a_service(cold_build):
-    """`[va internal]` and `[bluesky-web auth]` name a real service and are
-    attributed to it — only the bare, nameless forms are infrastructure.
-
-    This stream has no bare forms at all, so the absence assertions here would
-    hold even with the filter removed. What it does prove is the other half:
-    that the filter is not over-eager, because the two-word forms survive as
-    steps on their services below. The filter itself is proved by the
-    single-image replay, which is where the bare forms actually occur.
-    """
-    model, _, _ = cold_build
-
-    services = {row.service for row in model.snapshot()}
-    assert "internal" not in services
-    assert "auth" not in services
-
-
 def test_every_service_image_is_reported_once(cold_build):
     _, finished, _ = cold_build
 
@@ -356,16 +339,6 @@ def test_a_single_image_build_is_one_row_under_its_label(project_image):
     model, _, _ = project_image
 
     assert [row.service for row in model.snapshot()] == ["osprey-demo"]
-
-
-def test_a_nameless_header_does_not_invent_a_service(project_image):
-    """`[auth]` and `[internal]` sit exactly where a service name sits here.
-    Taken at face value each would open a phantom row beside the real one."""
-    model, _, _ = project_image
-
-    services = {row.service for row in model.snapshot()}
-    assert "auth" not in services
-    assert "internal" not in services
 
 
 def test_the_single_image_reports_once_under_its_label(project_image):

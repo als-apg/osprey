@@ -322,7 +322,7 @@ CHECKS: tuple[Check, ...] = (
     # The wheel-contents tests read a built wheel, which the sweep does not
     # build, so the sweep deselects their marker; the full tier runs them alone,
     # each building the wheel when OSPREY_PANELS_WHEEL names none, as the
-    # standalone CI job does with the wheel it builds once.
+    # standalone CI lane does with the wheel it builds once.
     Check(
         "panels-wheel-build",
         "tests",
@@ -339,8 +339,9 @@ CHECKS: tuple[Check, ...] = (
 
 LANES: tuple[Lane, ...] = (
     Lane(
-        "osprey-panels-standalone",
+        "package-suites",
         "installs the panels package alone",
         ("packages/osprey-panels/**", "pyproject.toml", "uv.lock"),
+        id="osprey-panels-standalone",
     ),
 )

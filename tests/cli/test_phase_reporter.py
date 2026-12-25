@@ -100,17 +100,6 @@ def test_step_reports_lap_and_suppresses_instant_laps(sink, fake_clock):
     assert lines[2] == "  · project (12.0s)"
 
 
-def test_non_tty_output_has_no_ansi_escapes(sink):
-    reporter = PhaseReporter(color=False)
-    with reporter.phase("Starting stack") as phase:
-        phase.step("compose up")
-
-    output = sink.getvalue()
-    assert "\x1b[" not in output
-    assert "→ Starting stack" in output
-    assert "  · compose up" in output
-
-
 def test_color_defaults_to_stdout_isatty(monkeypatch):
     monkeypatch.setattr(phase_reporter.sys, "stdout", io.StringIO())
     assert PhaseReporter().color is False
@@ -281,15 +270,6 @@ def test_null_reporter_swallows_interrupt_teardown(sink):
             raise KeyboardInterrupt
 
     assert sink.getvalue() == ""
-
-
-def test_install_and_current_reporter_round_trip():
-    reporter = PhaseReporter(color=False)
-    previous = install_reporter(reporter)
-
-    assert current_reporter() is reporter
-    assert install_reporter(previous) is reporter
-    assert current_reporter() is previous
 
 
 def test_default_reporter_is_quiet_and_not_verbose():

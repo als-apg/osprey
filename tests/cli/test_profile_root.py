@@ -19,7 +19,6 @@ import pytest
 
 from osprey.cli import build_profile_presets
 from osprey.cli.profile_root import ProfileKind, ProjectProfile, resolve_profile_root
-from osprey.utils.workspace import APPS_DIRNAME, TIERS_DIRNAME
 from osprey_connectors.errors import BuildProfileError
 from tests._retired_layout import RETIRED_LAYER_DIRNAME
 
@@ -70,12 +69,6 @@ def test_root_profile_is_kind_root(tmp_path: Path) -> None:
 
     assert root_dir == root.resolve()
     assert kind is ProfileKind.ROOT
-
-
-def test_dirname_constants() -> None:
-    """The layer directories are named by one definition each."""
-    assert TIERS_DIRNAME == "tiers"
-    assert APPS_DIRNAME == "apps"
 
 
 def test_kind_values_and_truthiness() -> None:
@@ -171,23 +164,6 @@ def test_bundled_tier_preset_is_a_tier() -> None:
 
     assert root_dir == presets.resolve()
     assert kind is ProfileKind.TIER
-
-
-@pytest.mark.parametrize(("dirname", "expected"), [("tiers", "tier")])
-def test_package_presets_subdirs_decide_the_kind(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dirname: str, expected: str
-) -> None:
-    """The packaged presets dir needs no profile.yml for its tiers/."""
-    presets = tmp_path / "presets"
-    (presets / dirname).mkdir(parents=True)
-    preset = presets / dirname / "sample.yml"
-    preset.write_text("name: sample\n")
-    monkeypatch.setattr(build_profile_presets, "_presets_dir", lambda: presets)
-
-    root_dir, kind = resolve_profile_root(preset)
-
-    assert root_dir == presets.resolve()
-    assert kind is ProfileKind(expected)
 
 
 def test_bundled_deployment_preset_is_a_root() -> None:

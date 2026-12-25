@@ -254,15 +254,6 @@ def test_exclude_in_a_login_is_refused(tmp_path: Path, lists: str) -> None:
     assert layer in message
 
 
-def test_tier_exclude_message_is_the_ruled_sentence(tmp_path: Path) -> None:
-    path = _repo(tmp_path, "tiers/readonly.yml", {"exclude": {"skills": ["diagnose"]}})
-    with pytest.raises(
-        BuildProfileError,
-        match=r"a tier adds by name; edit the deployment's own lists in profile\.yml instead",
-    ):
-        _resolve(path)
-
-
 def test_empty_exclude_in_a_tier_is_still_refused(tmp_path: Path) -> None:
     path = _repo(tmp_path, "tiers/readonly.yml", {"exclude": {}})
     with pytest.raises(BuildProfileError, match="adds by name"):

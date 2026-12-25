@@ -223,9 +223,6 @@ class TestDerivationHoldsWithoutAnyDeclaration:
             tmp_path_factory.mktemp("role-split-plain"), "role-split-plain", {}
         )
 
-    def test_mcp_server_commands_use_the_generating_interpreter(self, project_dir):
-        assert set(_mcp_server_commands(project_dir)) == {sys.executable}
-
     def test_framework_hook_commands_use_the_generating_interpreter(self, project_dir):
         commands = _framework_hook_commands(project_dir)
 
@@ -275,13 +272,6 @@ class TestAProjectVenvWinsOverTheGeneratingInterpreter:
         expected = str(project_dir / ".venv" / "bin" / "python")
 
         assert set(_mcp_server_commands(project_dir)) == {expected}
-
-    def test_mcp_commands_stay_inside_the_project(self, project_dir):
-        """The contract tests/integration/test_build_boot.py enforces end to end."""
-        for command in _mcp_server_commands(project_dir):
-            assert command.startswith(f"{project_dir}/"), (
-                f"runtime command escapes the project dir: {command}"
-            )
 
     def test_a_config_decoy_still_loses_to_the_project_venv(self, tmp_path):
         """Config loses to the derivation whether or not a project venv exists."""

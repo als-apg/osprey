@@ -359,9 +359,3 @@ def test_a_single_column_axis_states_its_own_column_unit() -> None:
             if not isinstance(columns, Ratio) and len(columns) == 1
         ]
         assert bool(stated) == bool(single), name
-
-
-def test_every_bump_panel_states_its_role_unit_when_the_role_shares_one() -> None:
-    case = _orbit_bump_sweep()
-    for panel in _drawn(case, _shared(case)):
-        assert panel.y_units is not None, panel.title

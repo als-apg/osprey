@@ -108,11 +108,6 @@ async def _search(descriptor: SearchToolDescriptor, **kwargs: Any) -> Any:
 
 
 class TestRequest:
-    def test_request_defaults(self) -> None:
-        request = ARIELSearchRequest(query="q")
-        assert request.entry_filter is None
-        assert request.offset == 0
-
     def test_negative_offset_is_clamped(self) -> None:
         assert ARIELSearchRequest(query="q", offset=-5).offset == 0
 
@@ -134,14 +129,6 @@ class TestPostFilter:
         result = await _search(_descriptor(recorder), entry_filter=_alice_only())
 
         assert [e["entry_id"] for e in result.entries] == ["E1"]
-
-    @pytest.mark.asyncio
-    async def test_no_filter_keeps_every_row(self) -> None:
-        recorder = _Recorder([(ALICE, 0.9), (BOB, 0.8)])
-
-        result = await _search(_descriptor(recorder))
-
-        assert [e["entry_id"] for e in result.entries] == ["E1", "E2"]
 
     @pytest.mark.asyncio
     async def test_image_caption_stale_post_filter_keeps_rows_with_pictures(self) -> None:

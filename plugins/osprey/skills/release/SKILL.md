@@ -793,8 +793,8 @@ the two streams is read from the stream table in
 
 | Stream | Tag | PyPI environment | Changelog and fragments | Required CI lanes | Floor in the framework |
 | --- | --- | --- | --- | --- | --- |
-| connectors | `osprey-connectors-vYYYY.M.P` | `pypi-connectors` | `packages/osprey-connectors/CHANGELOG.md`, `packages/osprey-connectors/changelog.d/` | `test`, `lint`, `package`, `connectors-standalone`, `connectors-compat`, `connectors-v1-contract`, `framework-at-connectors-floor` | `osprey-connectors>=` (and pyaml-cs-osprey's) |
-| facility | `osprey-facility-vYYYY.M.P` | `pypi-facility` | `packages/osprey-facility/CHANGELOG.md`, `packages/osprey-facility/changelog.d/` | `test`, `lint`, `package`, `osprey-facility-standalone`, `facility-compat`, `framework-at-facility-floor`, `framework-at-connectors-floor` | `osprey-facility>=`, once the root lists one |
+| connectors | `osprey-connectors-vYYYY.M.P` | `pypi-connectors` | `packages/osprey-connectors/CHANGELOG.md`, `packages/osprey-connectors/changelog.d/` | `test`, `checks`, `package-suites`, `compat` | `osprey-connectors>=` (and pyaml-cs-osprey's) |
+| facility | `osprey-facility-vYYYY.M.P` | `pypi-facility` | `packages/osprey-facility/CHANGELOG.md`, `packages/osprey-facility/changelog.d/` | `test`, `checks`, `package-suites`, `compat` | `osprey-facility>=`, once the root lists one |
 
 `python3 scripts/ci/release_streams.py lanes refs/tags/<tag>` prints the
 lanes the workflow will require for a tag; read them there rather than from

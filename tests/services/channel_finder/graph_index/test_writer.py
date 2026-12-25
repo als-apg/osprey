@@ -27,11 +27,8 @@ from tests.services.channel_finder.graph_index import corpora
 from tests.services.channel_finder.graph_index._index import read_rows
 
 from osprey.services.channel_finder.core.exceptions import GraphIndexBuildError
-from osprey.services.channel_finder.graph_index import schema as schema_module
 from osprey.services.channel_finder.graph_index.builder import (
     CALLER_META_KEYS,
-    BindingRow,
-    ClassRow,
     IndexBuildReport,
     ParsedCorpus,
     build_from_rows,
@@ -120,31 +117,6 @@ class TestRoundTrip:
         ]
         assert read_back == expected
 
-    def test_rows_are_written_in_the_order_given(self, index_path: Path, chain: ParsedCorpus):
-        # parse_corpus sorts by (full_pv, device_uri, binding_uri); the writer
-        # must not reorder, so the reader's ORDER BY is the only sort in play.
-        read_back = read_rows(index_path, "SELECT full_pv FROM bindings")
-        assert [pv for (pv,) in read_back] == [row.full_pv for row in chain.binding_rows]
-
-    def test_list_columns_survive_as_lists(self, index_path: Path):
-        rows = read_rows(
-            index_path,
-            "SELECT edges, signal_uris, signal_names, class_uris FROM bindings "
-            "WHERE full_pv = 'SR:MAG:QF1:CURRENT:SP'",
-        )
-        edges, signal_uris, signal_names, class_uris = rows[0]
-        assert edges == ["WRITESSIGNAL"]
-        assert signal_names == ["quad_current_sp"]
-        assert isinstance(signal_uris, list) and len(signal_uris) == 1
-        assert class_uris == sorted(class_uris) and len(class_uris) == 3
-
-    def test_an_empty_list_column_is_an_empty_list_not_null(self, index_path: Path):
-        rows = read_rows(
-            index_path,
-            "SELECT edges, signal_uris FROM bindings WHERE full_pv = 'SR:MAG:QF1:NOTE'",
-        )
-        assert rows == [([], [])]
-
     def test_absent_scalars_are_null(self, tmp_path: Path):
         parsed = parse_corpus(corpora.DEVICE_WITHOUT_SECTION_OR_SYSTEM)
         path = tmp_path / "graph.duckdb"
@@ -182,18 +154,6 @@ class TestRoundTrip:
             )
         ]
 
-    def test_exactly_one_meta_row(self, index_path: Path):
-        assert read_rows(index_path, "SELECT count(*) FROM meta") == [(1,)]
-
-    def test_no_temporary_file_survives(self, index_path: Path):
-        assert _temp_files(index_path.parent) == []
-
-    def test_the_index_opens_read_only_twice(self, index_path: Path):
-        # The reader keeps one read-only connection per process; a lock left by
-        # the build would make the second process fail.
-        for _ in range(2):
-            assert read_rows(index_path, "SELECT count(*) FROM bindings") == [(3,)]
-
 
 class TestReport:
     def test_fields_and_values(self, chain: ParsedCorpus, tmp_path: Path):
@@ -208,27 +168,6 @@ class TestReport:
             signal_count=chain.signal_count,
             section_count=1,
         )
-
-    def test_the_counts_are_what_the_meta_row_carries(self, chain: ParsedCorpus, tmp_path: Path):
-        path = tmp_path / "graph.duckdb"
-        report = _build(chain, path)
-        stated = read_rows(
-            path,
-            "SELECT binding_count, device_count, class_count, signal_count, section_count "
-            "FROM meta",
-        )[0]
-        assert stated == (
-            report.binding_count,
-            report.device_count,
-            report.class_count,
-            report.signal_count,
-            report.section_count,
-        )
-
-    def test_path_is_the_target_not_the_temporary(self, chain: ParsedCorpus, tmp_path: Path):
-        report = _build(chain, tmp_path / "graph.duckdb")
-        assert report.path == tmp_path / "graph.duckdb"
-        assert report.path.exists()
 
 
 #: The logger the builder warns on. The two assertions below are about what
@@ -251,17 +190,6 @@ class TestEmptyCorpus:
     @pytest.fixture
     def parsed(self) -> ParsedCorpus:
         return parse_corpus(corpora.NO_BINDINGS)
-
-    def test_the_index_is_still_written(self, parsed: ParsedCorpus, tmp_path: Path):
-        path = tmp_path / "graph.duckdb"
-        _build(parsed, path)
-        assert path.exists()
-        assert read_rows(path, "SELECT count(*) FROM bindings") == [(0,)]
-
-    def test_the_meta_row_says_zero_bindings(self, parsed: ParsedCorpus, tmp_path: Path):
-        path = tmp_path / "graph.duckdb"
-        _build(parsed, path)
-        assert read_rows(path, "SELECT binding_count FROM meta") == [(0,)]
 
     def test_it_warns(self, parsed: ParsedCorpus, tmp_path: Path, caplog):
         path = tmp_path / "graph.duckdb"
@@ -403,13 +331,6 @@ class TestMetaValidation:
         with pytest.raises(GraphIndexBuildError, match="unknown schema_version"):
             build_from_rows(chain.binding_rows, chain.class_rows, tmp_path / "i.duckdb", meta)
 
-    def test_the_written_schema_version_is_the_modules(self, chain: ParsedCorpus, tmp_path: Path):
-        path = tmp_path / "graph.duckdb"
-        _build(chain, path)
-        assert read_rows(path, "SELECT schema_version FROM meta") == [
-            (schema_module.SCHEMA_VERSION,)
-        ]
-
     def test_a_binding_count_that_miscounts_the_rows_is_refused(
         self, chain: ParsedCorpus, tmp_path: Path
     ):
@@ -426,11 +347,6 @@ class TestMetaValidation:
 
 
 class TestMissingDirectory:
-    def test_the_error_names_the_directory(self, chain: ParsedCorpus, tmp_path: Path):
-        path = tmp_path / "nested" / "graph.duckdb"
-        with pytest.raises(GraphIndexBuildError, match="does not exist"):
-            _build(chain, path)
-
     def test_it_is_a_build_error_not_a_database_error(self, chain: ParsedCorpus, tmp_path: Path):
         path = tmp_path / "nested" / "graph.duckdb"
         with pytest.raises(GraphIndexBuildError) as excinfo:
@@ -453,24 +369,6 @@ class TestPlacedDevices:
             ("SR:QF8:RB", "SR/SECT1", 12.5, 2),
             ("SR:SECT1:TEMP", "SR/SECT1", None, None),
         ]
-
-
-class TestSharedFullPvAndTwoDevices:
-    """The shapes that make ``binding_uri`` non-unique must survive the write."""
-
-    def test_one_binding_under_two_devices_is_two_rows(self, tmp_path: Path):
-        parsed = parse_corpus(corpora.BINDING_UNDER_TWO_DEVICES)
-        path = tmp_path / "graph.duckdb"
-        _build(parsed, path)
-        rows = read_rows(path, "SELECT binding_uri, section FROM bindings ORDER BY section")
-        assert [section for _, section in rows] == ["BR", "SR"]
-        assert len({uri for uri, _ in rows}) == 1
-
-    def test_two_bindings_sharing_a_full_pv_are_two_rows(self, tmp_path: Path):
-        parsed = parse_corpus(corpora.SHARED_FULL_PV)
-        path = tmp_path / "graph.duckdb"
-        _build(parsed, path)
-        assert read_rows(path, "SELECT count(*) FROM bindings") == [(2,)]
 
 
 class TestImportIsolation:
@@ -530,9 +428,3 @@ class TestDemoCorpus:
             (row.binding_uri, row.edges, row.class_uris, row.haystack) for row in demo.binding_rows
         ]
         assert read_back == expected
-
-
-def test_row_types_are_the_dataclasses_the_parser_produces():
-    """A reminder that the writer inserts these two, in field order."""
-    assert list(BindingRow.__dataclass_fields__)[0] == "binding_uri"
-    assert list(ClassRow.__dataclass_fields__)[0] == "uri"

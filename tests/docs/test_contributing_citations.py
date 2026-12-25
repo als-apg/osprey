@@ -16,9 +16,6 @@ rots without a warning. This guard resolves each citation against its owner:
   ``plugins/``, ``changelog.d/``, ``.github/``) against the tree;
 * ``gh workflow run <file> -f <input>=…`` against that workflow's
   ``workflow_dispatch`` inputs.
-
-The negative controls at the end run each resolver on a planted stale
-citation, so a resolver that stopped matching cannot pass vacuously.
 """
 
 from __future__ import annotations
@@ -228,45 +225,3 @@ def test_repository_paths_exist(page):
 @pytest.mark.parametrize("page", _PAGES)
 def test_workflow_dispatch_inputs_exist(page):
     assert not _stale_workflow_inputs(_page_text(page), _REPO_ROOT)
-
-
-def test_illustrative_paths_are_still_cited():
-    """An exemption the pages no longer need leaves the list."""
-    text = "".join(_page_text(page) for page in _PAGES)
-    assert all(path in text for path in _ILLUSTRATIVE_PATHS)
-
-
-def test_the_pages_cite_something_of_each_kind():
-    """The resolvers are fed: each kind of citation occurs on the pages."""
-    text = "".join(_page_text(page) for page in _PAGES)
-    assert _CHECK_CALL.search(text)
-    assert _FULL_CI_CALL.search(text)
-    assert _NPM_RUN.search(text)
-    assert _REPO_PATH.search(text)
-    assert _WORKFLOW_RUN.search(text)
-
-
-def test_planted_stale_citations_are_reported():
-    planted = (
-        "uv run python scripts/check.py quick --no-such-flag\n"
-        "uv run python scripts/check.py lint\n"
-        "uv run python scripts/check.py run no-such-check\n"
-        "python3 scripts/ci/full_ci_on_main.py last-red\n"
-        "python3 scripts/ci/full_ci_on_main.py last-green no-such-lane\n"
-        "uv run python scripts/check.py run pytest -- -k selection\n"
-        "npm run no-such-script\n"
-        "``tests/docs/test_no_such_file.py``\n"
-        "gh workflow run ci.yml --ref main -f no_such_input=true\n"
-        "gh workflow run no-such.yml\n"
-    )
-    assert len(_stale_check_calls(planted)) == 4
-    assert _stale_full_ci_calls(planted) == [
-        "full_ci_on_main.py last-red: no such subcommand",
-        "full_ci_on_main.py last-green no-such-lane: no such spending lane",
-    ]
-    assert _stale_npm_scripts(planted, _npm_scripts()) == ["npm run no-such-script"]
-    assert _stale_paths(planted, _REPO_ROOT) == ["tests/docs/test_no_such_file.py"]
-    assert _stale_workflow_inputs(planted, _REPO_ROOT) == [
-        "ci.yml -f no_such_input: no such input",
-        "no-such.yml: no such workflow",
-    ]

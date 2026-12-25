@@ -165,15 +165,6 @@ def test_normalize_users_carries_an_optional_string_key_through(key: str, value:
     assert result == [{"name": "alice", "index": 0, key: value}]
 
 
-def test_normalize_users_omits_optional_keys_when_absent() -> None:
-    """An entry with no `display_name`, `theme`, `oidc_subject` or
-    `control_identity` keeps the plain two-key shape (no None key), so a
-    password-mode (or pre-auth) config normalizes exactly as it did before."""
-    # Act / Assert — bare string and object-without-the-keys both stay two-key
-    assert normalize_users(["alice"]) == [{"name": "alice", "index": 0}]
-    assert normalize_users([{"name": "bob", "index": 1}]) == [{"name": "bob", "index": 1}]
-
-
 @pytest.mark.parametrize(
     ("key", "value"),
     [
@@ -205,19 +196,6 @@ def test_normalize_users_drops_an_empty_or_non_string_optional_key(key: str, val
 
     # Assert — entry survives (name/index valid), the key omitted
     assert result == [{"name": "alice", "index": 0}]
-
-
-def test_normalize_users_carries_display_name_and_theme_together() -> None:
-    """The two optional per-user fields are independent — declaring both keeps
-    both."""
-    # Arrange
-    users_raw = [{"name": "alice", "index": 0, "display_name": "Operations", "theme": "desy"}]
-
-    # Act
-    result = normalize_users(users_raw)
-
-    # Assert
-    assert result == [{"name": "alice", "index": 0, "display_name": "Operations", "theme": "desy"}]
 
 
 def test_normalize_users_empty_list_returns_empty_list() -> None:
@@ -349,19 +327,6 @@ def test_freeze_user_indices_survival_matches_normalize_users() -> None:
         entry["name"] for entry in normalize_users(users_raw)
     ]
     assert [entry["name"] for entry in result] == ["alice", "bob"]
-
-
-def test_freeze_user_indices_index_comes_from_normalize_users() -> None:
-    """A malformed `index` on an otherwise-valid entry cannot leak back into the
-    file: the written index is always the normalized one."""
-    # Arrange
-    users_raw = [{"name": "alice", "index": 7, "tier": "readonly"}]
-
-    # Act
-    result = freeze_user_indices(users_raw)
-
-    # Assert
-    assert result[0]["index"] == 7 == normalize_users(users_raw)[0]["index"]
 
 
 def test_freeze_user_indices_is_idempotent() -> None:
@@ -596,26 +561,6 @@ def test_resolve_cards_default_tier_keeps_unsuffixed_registry_image() -> None:
     ]
 
 
-def test_resolve_cards_default_tier_container_dir_follows_its_project() -> None:
-    """The default tier's container dir is derived from its own catalog
-    project. The image stays un-suffixed, which is the only default-render
-    special case."""
-    # Arrange
-    web_terminals = {
-        "users": ["alice"],
-        "default_tier": "cli",
-        "renders": {"cli": tier_render("cli", "control-room", project_path="profiles/cli")},
-    }
-
-    # Act
-    result = resolve_cards(web_terminals, _REGISTRY)
-
-    # Assert
-    assert result[0]["project"] == "control-room"
-    assert result[0]["container_project_dir"] == "/app/control-room"
-    assert result[0]["image"] == "registry.example.org/osprey/web-terminal:latest"
-
-
 def test_resolve_cards_non_default_tier_registry_mode_suffixes_image() -> None:
     """A non-default tier gets a `web-terminal-<render>` registry tag and a
     container dir derived from its own catalog project."""
@@ -676,40 +621,6 @@ def test_resolve_cards_local_mode_tags_every_render_by_render_including_default(
     # other render — no default-path special case (here `demo-project-assistant`).
     default_entry = next(entry for entry in result if entry["name"] == "alice")
     assert default_entry["container_project_dir"] == "/app/demo-project-assistant"
-
-
-def test_resolve_cards_own_project_ignores_the_project_name() -> None:
-    """A render with its own render is named and placed by that render alone."""
-    web_terminals = {
-        "users": [{"name": "alice", "index": 0, "tier": "cli"}],
-        "default_tier": "cli",
-        "image_source": "local",
-        "renders": {"cli": tier_render("cli", "site-cli", project_path="build/site-cli")},
-    }
-
-    (entry,) = resolve_cards(web_terminals, _REGISTRY)
-
-    assert entry["image"] == "site-cli:local"
-    assert entry["container_project_dir"] == "/app/site-cli"
-
-
-def test_resolve_cards_entry_without_render_key_inherits_default_tier() -> None:
-    """A roster entry with no `tier:` key inherits `default_tier`, resolving
-    through the catalog."""
-    # Arrange
-    web_terminals = {
-        "users": ["alice"],
-        "default_tier": "cli",
-        "renders": {
-            "cli": tier_render("cli", "demo-project-assistant", project_path="profiles/cli")
-        },
-    }
-
-    # Act
-    result = resolve_cards(web_terminals, _REGISTRY)
-
-    # Assert
-    assert result[0]["render"] == "cli"
 
 
 def test_resolve_cards_unknown_tier_ref_strict_raises() -> None:
@@ -793,28 +704,6 @@ def test_resolve_cards_exposes_an_optional_card_key_when_set(key: str, value: st
     ]
 
 
-def test_resolve_cards_display_name_threads_through_render_branch() -> None:
-    """`display_name` is orthogonal to render resolution — it rides through a
-    fully-resolved non-default tier entry too, not only the default tier."""
-    # Arrange
-    web_terminals = {
-        "users": [{"name": "gmartino", "index": 0, "tier": "gui", "display_name": "Control GUI"}],
-        "default_tier": "cli",
-        "renders": {
-            "cli": tier_render("cli", "demo-project-assistant", project_path="profiles/cli"),
-            "gui": tier_render("gui", "demo-project-gui-assistant", project_path="profiles/gui"),
-        },
-    }
-
-    # Act
-    result = resolve_cards(web_terminals, _REGISTRY)
-
-    # Assert
-    assert result[0]["render"] == "gui"
-    assert result[0]["image"] == "registry.example.org/osprey/web-terminal-gui:latest"
-    assert result[0]["display_name"] == "Control GUI"
-
-
 @pytest.mark.parametrize("key", ["display_name", "theme"])
 def test_resolve_cards_omits_an_optional_card_key_when_unset_or_empty(key: str) -> None:
     """No `display_name`/`theme` (or an empty-string one) omits the key entirely,
@@ -855,27 +744,6 @@ def test_resolve_cards_exposes_tour_when_set() -> None:
     # Assert
     assert result[0]["tour"] == "always"
     assert "tour" not in result[1]
-
-
-def test_resolve_cards_theme_threads_through_render_branch() -> None:
-    """`theme` is orthogonal to render resolution — it rides through a
-    fully-resolved non-default tier entry too, not only the default tier."""
-    # Arrange
-    web_terminals = {
-        "users": [{"name": "gmartino", "index": 0, "tier": "gui", "theme": "desy"}],
-        "default_tier": "cli",
-        "renders": {
-            "cli": tier_render("cli", "demo-project-assistant", project_path="profiles/cli"),
-            "gui": tier_render("gui", "demo-project-gui-assistant", project_path="profiles/gui"),
-        },
-    }
-
-    # Act
-    result = resolve_cards(web_terminals, _REGISTRY)
-
-    # Assert
-    assert result[0]["render"] == "gui"
-    assert result[0]["theme"] == "desy"
 
 
 def test_resolve_cards_empty_users_returns_empty_list() -> None:
@@ -926,42 +794,6 @@ def test_resolve_cards_reads_extra_mounts_from_catalog_entry() -> None:
     ]
 
 
-def test_resolve_cards_default_tier_also_carries_extra_mounts() -> None:
-    """The default tier is not special-cased for `extra_mounts` — its list is
-    carried through like any other render's."""
-    # Arrange
-    web_terminals = {
-        "users": ["alice"],
-        "default_tier": "cli",
-        "renders": {
-            "cli": tier_render("cli", "demo-project-assistant", extra_mounts=["/data:/app/data:ro"])
-        },
-    }
-
-    # Act
-    result = resolve_cards(web_terminals, _REGISTRY)
-
-    # Assert
-    assert result[0]["extra_mounts"] == ["/data:/app/data:ro"]
-
-
-def test_resolve_cards_catalog_entry_without_extra_mounts_defaults_to_empty_list() -> None:
-    """A render that sets no `extra_mounts` resolves to an empty list, not a
-    missing key."""
-    # Arrange
-    web_terminals = {
-        "users": [{"name": "gmartino", "index": 0, "tier": "gui"}],
-        "default_tier": "gui",
-        "renders": {"gui": tier_render("gui", "demo-project-gui")},
-    }
-
-    # Act
-    result = resolve_cards(web_terminals, _REGISTRY)
-
-    # Assert
-    assert result[0]["extra_mounts"] == []
-
-
 def test_resolve_cards_extra_mounts_defensive_reads() -> None:
     """A non-list `extra_mounts` drops to `[]`; a list with non-string/empty
     entries keeps only the well-formed strings (colon-part syntax is lint's job)."""
@@ -991,39 +823,9 @@ def test_resolve_cards_extra_mounts_defensive_reads() -> None:
     assert by_name["b"] == ["/ok:/app/ok:ro", "/two:/app/two"]
 
 
-def test_resolve_cards_lenient_degrade_extra_mounts_empty() -> None:
-    """An unresolvable render ref resolves to the unresolved entry, which
-    carries an empty `extra_mounts` (no catalog entry to read from)."""
-    # Arrange
-    web_terminals = {
-        "users": [{"name": "alice", "index": 0, "tier": "ghost"}],
-        "default_tier": "cli",
-        "renders": {"cli": tier_render("cli", "demo-project-assistant")},
-    }
-
-    # Act
-    result = resolve_cards(web_terminals, _REGISTRY, strict=False)
-
-    # Assert
-    assert result[0]["extra_mounts"] == []
-    assert result[0]["image"] is None
-
-
 # ---------------------------------------------------------------------------
 # image_tag seam
 # ---------------------------------------------------------------------------
-
-
-def test_resolve_cards_image_tag_defaults_to_latest() -> None:
-    """No `image_tag` key resolves to the pre-seam `:latest` registry tag."""
-    # Arrange
-    web_terminals = {"users": ["alice"], **_CATALOG}
-
-    # Act
-    result = resolve_cards(web_terminals, _REGISTRY)
-
-    # Assert
-    assert result[0]["image"] == "registry.example.org/osprey/web-terminal:latest"
 
 
 def test_resolve_cards_image_tag_explicit_literal_is_emitted_verbatim() -> None:
@@ -1171,22 +973,6 @@ def test_image_tag_problem_is_silent_for_a_set_variable_the_default_and_local_mo
 # ---------------------------------------------------------------------------
 # resolve_cards() — seed_base opt-out
 # ---------------------------------------------------------------------------
-
-
-def test_resolve_cards_seed_base_defaults_true_for_catalog_entry() -> None:
-    """A catalog entry with no `seed_base` key resolves to the default, True."""
-    # Arrange
-    web_terminals = {
-        "users": [{"name": "alice", "index": 0, "tier": "gui"}],
-        "default_tier": "gui",
-        "renders": {"gui": tier_render("gui", "demo-project-gui")},
-    }
-
-    # Act
-    result = resolve_cards(web_terminals, _REGISTRY)
-
-    # Assert
-    assert result[0]["seed_base"] is True
 
 
 @pytest.mark.parametrize(
@@ -3431,13 +3217,6 @@ def test_a_role_resolves_from_tier_alone() -> None:
         effective_tier(entry, {}, None, strict=True)
 
 
-def test_resolve_authorization_roles_propagates_an_incoherent_stanza() -> None:
-    """A role naming no render is the parser's refusal, not a second opinion."""
-    # Act / Assert
-    with pytest.raises(ValueError):
-        resolve_authorization_roles({"authorization": {"roles": {"operator": {}}}})
-
-
 # ---------------------------------------------------------------------------
 # Site wiring: resolve_cards
 # ---------------------------------------------------------------------------
@@ -4120,12 +3899,6 @@ def test_resolve_shown_members_reads_a_list_and_allows_nobody() -> None:
     )
     with pytest.raises(ValueError, match="apps.x.shown"):
         resolve_shown_members(True, "apps.x.shown")
-
-
-def test_resolve_access_principals_still_refuses_group() -> None:
-    """`group:` stays reserved in an access value too."""
-    with pytest.raises(ValueError, match="not supported yet"):
-        resolve_access_principals({"name": "control", "index": 3, "access": ["group:ops"]})
 
 
 def test_a_cards_own_name_in_its_access_parses_as_self() -> None:

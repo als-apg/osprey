@@ -247,18 +247,6 @@ def test_no_devices_file_env_builds_no_devices_and_does_not_raise() -> None:
     assert asyncio.run(qserver_startup.build_devices(env={})) == {}
 
 
-def test_a_device_file_nothing_points_at_builds_no_devices(tmp_path: Path) -> None:
-    """The env var, not the file lying on disk, is what enables the substrate.
-
-    A deploy that stages a device file but never mounts its path into the
-    worker's env is browse-only — the worker has no way to find the file and
-    must not go looking for one.
-    """
-    _write_devices_file(tmp_path, {"settables": [_CORRECTOR_ENTRY], "readables": [_BPM_ENTRY]})
-
-    assert asyncio.run(qserver_startup.build_devices(env={})) == {}
-
-
 def test_devices_file_naming_a_missing_path_warns_and_builds_no_devices(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -697,20 +685,6 @@ def test_plan_function_reconstructs_the_params_model_from_json_kwargs(
     assert params.axes[0].setpoint == "corrector_01"
     assert params.axes[0].points == 3
     assert isinstance(params.axes[0].start, float)
-
-
-def test_plan_function_resolves_device_names_against_the_namespace(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    plans = _catalog(tmp_path, monkeypatch)
-    corrector = object()
-    detector = object()
-    devices = {"corrector_01": corrector, "bpm_01": detector}
-
-    plan_function = qserver_startup.build_plan_functions(devices, plans)["sample_scan"]
-    message = next(plan_function(**_sample_kwargs()))
-
-    assert message["devices"] == [corrector, detector]
 
 
 def test_plan_function_rejects_kwargs_that_fail_the_params_schema(

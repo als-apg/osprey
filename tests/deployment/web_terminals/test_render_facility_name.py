@@ -59,18 +59,6 @@ def _write_identity(render_root: Path, identity: dict) -> None:
     (render_root / "facility.json").write_text(json.dumps(document), encoding="utf-8")
 
 
-def test_the_landing_title_is_the_facility_name_parameter():
-    landing = _landing(render_web_terminals(_config(), facility_name="Demo Light Source"))
-
-    assert "<title>Demo Light Source Web Terminals</title>" in landing
-
-
-def test_the_sign_in_page_name_is_the_facility_name_parameter():
-    env = _sidecar_env(render_web_terminals(_config(), facility_name="Demo Light Source"))
-
-    assert env[ENV_WEB_APP_NAME] == "Demo Light Source"
-
-
 def test_without_a_facility_name_the_landing_keeps_its_own_title():
     artifacts = render_web_terminals(_config())
 

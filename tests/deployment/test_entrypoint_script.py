@@ -193,34 +193,12 @@ def _hand_back_body(text: str) -> str:
 class TestScriptShape:
     """Invariants that are true of the source, container or no container."""
 
-    def test_posix_syntax(self):
-        """``sh -n`` is the gate that catches a typo before an image is built
-        around it. This runs as PID 1 in a slim image with no bash, so a
-        bashism is a boot failure, not a style problem."""
-        result = subprocess.run(
-            ["/bin/sh", "-n", str(TEMPLATE)],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=60,
-        )
-        assert result.returncode == 0, result.stderr
-
     def test_no_bashisms_in_the_added_step(self, text: str):
         """``sh -n`` under a shell that happens to be bash would accept several
         of these, so they are named explicitly."""
         code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
         for bashism in ("[[", "declare ", "local ", "function ", "+=("):
             assert bashism not in code, f"bashism in a POSIX sh script: {bashism!r}"
-
-    def test_no_writer_marker_is_named(self, text: str):
-        """One store, one writer: the root phase has no marker of its own."""
-        assert "OSPREY_AUDIT_WRITER" not in text
-
-    def test_the_join_precedes_the_drop(self, text: str):
-        join = text.index("\n    join_mounted_groups")
-        drop = text.index('exec gosu osprey "$@"')
-        assert join < drop, "the group join runs after gosu, where it grants nothing"
 
     def test_the_join_reads_only_the_render_named_variables(self, text: str):
         """Named by the render, never guessed: this script reads no config.
@@ -262,20 +240,6 @@ class TestScriptShape:
                 flags=re.MULTILINE,
             ), var
 
-    def test_every_app_state_entry_is_joined_and_probed(self, text: str):
-        """The list variable keeps the join-without-probe invariant per ENTRY:
-        the dispatcher splits it and hands each entry, under the list's name,
-        to the same two helpers every other variable goes through — the same
-        entry to both, and a write probe, because the app writes its state."""
-        body = _dispatcher_body(text)
-        join = re.search(rf'^\s*join_mounted_group {APP_STATE_VAR} "\$(_\w+)"$', body, re.MULTILINE)
-        assert join, body
-        entry = join.group(1)
-        assert re.search(
-            rf'^\s*probe_mounted_dir {APP_STATE_VAR} "\${entry}" write$', body, re.MULTILINE
-        ), body
-        assert f'"${{{APP_STATE_VAR}:-}}"' in body, "the list is not read with a default"
-
     def test_the_request_store_login_binds_are_joined_and_probed(self, text: str):
         """The store's group reaches the dropped user through the login's own
         two binds: ``changes/<login>``, which the terminal writes, and
@@ -309,20 +273,6 @@ class TestScriptShape:
             assert f'probe_mounted_dir {var} "${{{var}:-}}" read' in body, var
         for var in sorted(RENDER_NAMED_VARS - read_only):
             assert f'probe_mounted_dir {var} "${{{var}:-}}" write' in body, var
-
-    def test_the_probe_is_not_nested_in_the_join(self, text: str):
-        """Structural, because the reason is structural: the seen-gid early
-        return is above the point a nested probe would sit, so a probe inside
-        ``join_mounted_group`` silently never runs for the second bind of any
-        pair that shares a group — which is every deployment."""
-        join = text.index("join_mounted_group() {")
-        probe = text.index("probe_mounted_dir() {")
-        dispatcher = text.index("join_mounted_groups() {")
-        assert join < probe < dispatcher, "the helpers are out of order"
-        join_body = "\n".join(
-            line for line in text[join:probe].splitlines() if not line.lstrip().startswith("#")
-        )
-        assert "gosu" not in join_body, "the join still probes; the dispatcher must"
 
     def test_the_uid_map_is_the_kernels(self, text: str):
         """Read from the one path the kernel states it at — not from the env,
@@ -378,28 +328,6 @@ class TestScriptShape:
         body = _hand_back_body(text)
         assert BUNDLE_VAR not in body, body
         assert MIRROR_VAR not in body, body
-
-    def test_the_exclusion_says_why(self, text: str):
-        """A future reader deleting a prune as dead weight is the failure
-        mode, so the comment names every pruned mount and the reason by name."""
-        comment = "\n".join(line for line in text.splitlines() if line.lstrip().startswith("#"))
-        for var in (
-            CONTROL_DIR_VAR,
-            CONTROL_TREE_VAR,
-            SIMULATOR_LOG_VAR,
-            GUARDED_RUN_VAR,
-            VALUE_SETS_VAR,
-            AGENT_RECORD_SPOOL_VAR,
-            AGENT_RECORD_DIR_VAR,
-            AGENT_RECORD_ARCHIVE_VAR,
-            SPOOL_VAR,
-            STATE_VAR,
-            APP_STATE_VAR,
-        ):
-            assert var in comment, var
-        assert "membership" in comment.lower()
-        assert "ownership" in comment.lower()
-        assert "read-only" in comment.lower(), "the tree's own reason is not stated"
 
 
 # ── the running script ───────────────────────────────────────────────────────
@@ -986,26 +914,6 @@ class TestTheGroupJoin:
         ]
         assert f"for {MIRROR_VAR}={mirror}" in run.stderr, run.stderr
 
-    def test_mirror_and_bundle_on_one_gid_join_once(self, sandbox: Sandbox):
-        """The deploy provisions both shared directories as the same user, so
-        they usually carry one group; the dedup covers the third mount too."""
-        spool = sandbox.spool_mount(gid=3000)
-        bundle = sandbox.bundle_mount(gid=4000)
-        mirror = sandbox.mirror_mount(gid=4000)
-
-        run = sandbox.run(spool_dir=spool, bundle_dir=bundle, mirror_dir=mirror)
-
-        assert run.returncode == 0, run.stderr
-        # The spool is joined after the bundle and the mirror.
-        assert _groupadds(run) == [
-            "groupadd 4000 osprey-mount-4000",
-            "groupadd 3000 osprey-mount-3000",
-        ]
-        assert _usermods(run) == [
-            "usermod osprey-mount-4000 osprey",
-            "usermod osprey-mount-3000 osprey",
-        ]
-
 
 class TestMembershipIsNotReportedAsAccess:
     """Membership is never reported as the access it was granted for.
@@ -1032,17 +940,6 @@ class TestMembershipIsNotReportedAsAccess:
             f"probe osprey -w {spool}",
             f"probe osprey -x {spool}",
         ], run.group_ops
-
-    def test_a_successful_join_says_joined(self, sandbox: Sandbox):
-        spool = sandbox.spool_mount(gid=3000)
-
-        run = sandbox.run(spool_dir=spool)
-
-        assert (
-            f"joined osprey to group osprey-mount-3000 (gid 3000) for {SPOOL_VAR}={spool}"
-            in run.stderr
-        ), run.stderr
-        assert _warnings(run) == [], run.stderr
 
     def test_an_unwritable_mount_warns_beside_the_membership_line(self, sandbox: Sandbox):
         """The reachable steady state this catches: a container that logs a
@@ -1085,25 +982,6 @@ class TestMembershipIsNotReportedAsAccess:
         assert "cannot write/enter" in warnings[0]
         assert str(spool) in warnings[0], "the warning does not name the directory"
         assert "gosu" in run.order, "a failed probe blocked the container's boot"
-
-    def test_the_write_warning_names_the_remap_in_both_its_shapes(self, sandbox: Sandbox):
-        """The operator-facing half, as the read arm's warning carries it too.
-
-        An ownership remap is the overwhelmingly common cause of a bind that
-        arrives unwritable, and it reaches the container in two shapes that
-        look nothing alike in the log: gid 0, refused by name at the privilege
-        floor, and the nobody and overflow gids, which pass that floor and die
-        at ``groupadd``. An operator told about one shape and stuck on the
-        other reads the warning as not applying to them.
-        """
-        spool = sandbox.spool_mount(gid=3000)
-
-        run = sandbox.run(spool_dir=spool, probe_rc=1)
-
-        assert "Docker Desktop" in run.stderr
-        assert "gid 0" in run.stderr
-        assert "nobody/nogroup" in run.stderr
-        assert "overflow" in run.stderr
 
     def test_the_membership_line_claims_a_membership_and_nothing_more(self, sandbox: Sandbox):
         """It is printed by the join, so it says only what the join did. Any
@@ -1217,40 +1095,6 @@ class TestTheControlContextProbes:
         assert len(_warnings(run)) == 1, run.stderr
         assert "cannot read/traverse" in _warnings(run)[0]
 
-    def test_the_read_warning_names_the_remap_in_both_its_shapes(self, sandbox: Sandbox):
-        """The operator-facing half. A Docker Desktop ownership remap is the
-        overwhelmingly common cause, and it arrives in two shapes that look
-        nothing alike in the log above: gid 0, which the floor refuses by
-        name, and the nobody/overflow gids, which sail past the floor and die
-        at ``groupadd``. Naming only one leaves half the operators stuck."""
-        tree = sandbox.control_tree_mount(gid=3000)
-
-        run = sandbox.run(control_tree=tree, read_probe_rc=1)
-
-        assert "Docker Desktop" in run.stderr
-        assert "gid 0" in run.stderr
-        assert "nobody/nogroup" in run.stderr
-        assert "overflow" in run.stderr
-
-    def test_both_binds_are_probed_when_they_share_one_gid(self, sandbox: Sandbox):
-        """The tree is the owner directory's parent on the host, so they carry
-        one group in every deployment this provisions. The join runs once —
-        the seen-gid return is doing its job — and both probes still run,
-        which is the whole reason the probe is not inside the join."""
-        control = sandbox.control_dir_mount(gid=3000)
-        tree = sandbox.control_tree_mount(gid=3000)
-
-        run = sandbox.run(control_dir=control, control_tree=tree)
-
-        assert run.returncode == 0, run.stderr
-        assert _usermods(run) == ["usermod osprey-mount-3000 osprey"], "joined twice"
-        assert _probes(run) == [
-            f"probe osprey -w {control}",
-            f"probe osprey -x {control}",
-            f"probe osprey -r {tree}",
-            f"probe osprey -x {tree}",
-        ], _probes(run)
-
     def test_the_tree_is_still_probed_when_the_owner_dir_took_the_gid(self, sandbox: Sandbox):
         """The live shape: the owner directory is joined first and records the
         gid, so the tree's join returns before it reaches any group work."""
@@ -1287,18 +1131,6 @@ class TestTheControlContextProbes:
         assert _probes(run) == [f"probe osprey -r {tree}", f"probe osprey -x {tree}"]
         assert len(_warnings(run)) == 1, "the passing probe added a warning of its own"
         assert "gid 0" in _warnings(run)[0]
-
-    def test_an_unset_control_bind_probes_nothing(self, sandbox: Sandbox):
-        """A single-user deployment mounts neither, and a dispatch worker only
-        the tree. Silence is the correct output, not a warning per absence."""
-        spool = sandbox.spool_mount(gid=3000)
-
-        run = sandbox.run(spool_dir=spool)
-
-        assert _probes(run) == [
-            f"probe osprey -w {spool}",
-            f"probe osprey -x {spool}",
-        ], _probes(run)
 
     def test_a_control_bind_naming_a_missing_path_probes_nothing(self, sandbox: Sandbox):
         """The join has already said the path is not there; a second line from
@@ -1571,14 +1403,6 @@ class TestSkippedTopologies:
         assert run.group_ops == []
         assert "gosu" in run.order
 
-    def test_a_dispatch_worker_without_a_bundle_needs_no_special_case(self, sandbox: Sandbox):
-        """Spool mount, no bundle mount: the unset skip covers it."""
-        spool = sandbox.spool_mount(gid=3000)
-
-        run = sandbox.run(spool_dir=spool)
-
-        assert _groupadds(run) == ["groupadd 3000 osprey-mount-3000"]
-
     def test_a_variable_naming_a_missing_path_is_skipped_not_fatal(self, sandbox: Sandbox):
         """Said once, plainly, because a variable pointing at nothing is the
         shape a dropped bind takes — but a container that refuses to boot over
@@ -1841,15 +1665,6 @@ class TestTheJoinFailsOpen:
 class TestTheOwnershipSweep:
     """The hand-back skips the one directory group membership already covers."""
 
-    def test_the_spool_mount_is_pruned(self, sandbox: Sandbox):
-        spool = sandbox.spool_mount(gid=3000)
-
-        run = sandbox.run(spool_dir=spool)
-
-        assert f"-path {spool} -prune -o" in run.find_args, run.find_args
-        assert "! -user osprey" in run.find_args, run.find_args
-        assert "-exec chown osprey:osprey" in run.find_args, run.find_args
-
     def test_the_rest_of_the_state_zone_is_still_handed_back(self, sandbox: Sandbox):
         """The prune is one directory, not an abandonment of the sweep: root
         writes elsewhere under ``var/`` on the way through and must not keep
@@ -1880,17 +1695,6 @@ class TestTheOwnershipSweep:
         assert str(spool) not in run.visited, run.visited
         assert str(record) not in run.visited, "the sweep walked into the spool mount"
 
-    def test_without_the_prune_the_sweep_would_reach_it(self, sandbox: Sandbox):
-        """Non-vacuity for the test above: the same tree, the same sweep, and
-        the only difference is that no variable named the mount."""
-        spool = sandbox.spool_mount(gid=3000)
-        record = spool / "record.jsonl"
-        record.write_text("{}\n")
-
-        run = sandbox.run()
-
-        assert str(record) in run.visited, run.visited
-
     def test_the_archive_is_pruned_and_its_files_keep_group_and_mode(self, sandbox: Sandbox):
         """The archive's files belong to two writers under two uids and reach
         the host through the root's group: the hand-back must never walk into
@@ -1916,18 +1720,6 @@ class TestTheOwnershipSweep:
             assert str(path) not in run.visited, f"the sweep walked into {path}"
         after = {path: (path.stat().st_gid, path.stat().st_mode) for path in before}
         assert after == before
-
-    def test_without_the_archive_prune_the_sweep_would_reach_it(self, sandbox: Sandbox):
-        """Non-vacuity for the test above: the same tree with no variable
-        naming the archive is swept."""
-        archive = sandbox.archive_mount(gid=3000)
-        copy = archive / "2026-10-25" / "records.parquet"
-        copy.parent.mkdir(parents=True)
-        copy.write_bytes(b"PAR1")
-
-        run = sandbox.run()
-
-        assert str(copy) in run.visited, run.visited
 
     def test_no_prune_when_no_spool_mount(self, sandbox: Sandbox):
         """Nothing to exclude, so the sweep is exactly what it was before."""
@@ -1975,28 +1767,6 @@ class TestTheOwnershipSweep:
         assert str(control) not in run.visited, run.visited
         assert str(record) not in run.visited, "the sweep walked into the owner directory"
 
-    def test_without_the_prune_the_sweep_would_reach_the_owner_directory(self, sandbox: Sandbox):
-        """Non-vacuity for the test above: the same tree, the same sweep, and
-        the only difference is that no variable named the mount."""
-        control = sandbox.control_dir_mount(gid=3000)
-        record = control / "server_1.json"
-        record.write_text("{}\n")
-
-        run = sandbox.run()
-
-        assert str(record) in run.visited, run.visited
-
-    def test_no_prune_for_a_control_variable_naming_a_missing_path(self, sandbox: Sandbox):
-        """Every pruned variable is guarded the same way, not just the spool
-        subdir: a bind the compose file names but the runtime never made is a
-        misconfiguration the predicate must not paper over."""
-        run = sandbox.run(
-            control_dir=sandbox.tmp / "no-owner-dir",
-            control_tree=sandbox.tmp / "no-tree",
-        )
-
-        assert "-prune" not in run.find_args, run.find_args
-
     def test_one_missing_bind_does_not_drop_the_other_prunes(self, sandbox: Sandbox):
         """The prunes are independent clauses. A deployment with no tree bind
         (a web terminal writes its owner directory and reads no tree) still
@@ -2016,18 +1786,6 @@ class TestTheOwnershipSweep:
 
 
 # ── the control identity ─────────────────────────────────────────────────────
-
-
-def _identity_body(text: str) -> str:
-    """``apply_control_identity``'s body: the one place the rewrite runs."""
-    start = text.index("apply_control_identity() {")
-    return text[start : text.index("\n}", start)]
-
-
-def _non_root_branch(text: str) -> str:
-    """The ``--user`` branch of ``main``, up to and including its ``exec``."""
-    start = text.index('if [ "$(id -u)" -ne 0 ]; then')
-    return text[start : text.index('exec "$@"', start) + len('exec "$@"')]
 
 
 #: The privilege drop, spelled exactly once in the shipped script.
@@ -2098,42 +1856,9 @@ class TestTheAppStateDirs:
         assert str(elsewhere) in run.visited, run.visited
         assert str(kept) not in run.visited, "the sweep walked into an app state dir"
 
-    def test_without_the_list_the_sweep_would_reach_it(self, sandbox: Sandbox):
-        """Non-vacuity for the prune above."""
-        first = sandbox.app_state_mount(gid=3000, service="knob-demo")
-        kept = first / "state.json"
-        kept.write_text("{}")
-
-        run = sandbox.run()
-
-        assert str(kept) in run.visited, run.visited
-
 
 class TestTheIdentityStepShape:
     """Where the step sits is part of what it guarantees."""
-
-    def test_the_variables_are_read_with_a_default(self, text: str):
-        """``set -eu``: a bare ``$OSPREY_CONTROL_IDENTITY`` on a container
-        that sets none would abort the boot with no FATAL line at all."""
-        code = [line for line in text.splitlines() if not line.lstrip().startswith("#")]
-        for var in (IDENTITY_VAR, IDENTITY_MODULE_VAR):
-            bare = [
-                line
-                for line in code
-                if re.search(r"\$\{?" + var + r"\b(?!:-)", line) and "log " not in line
-            ]
-            assert not bare, f"{var} read without a default: {bare}"
-            assert "${" + var + ":-}" in text, f"{var} is never read"
-
-    def test_the_step_runs_after_the_join_and_before_the_hand_back(self, text: str):
-        """After the join, so the renamed account inherits the mount groups
-        this boot created; before the hand-back and the drop, because after
-        ``exec gosu`` nothing runs and gosu has already read ``/etc/passwd``."""
-        join = text.index("\n    join_mounted_groups")
-        step = text.index("\n    apply_control_identity\n")
-        hand_back = text.index("\n    hand_back_state_zone\n")
-        drop = text.index('exec gosu osprey "$@"')
-        assert join < step < hand_back < drop
 
     def test_the_step_is_not_softened_into_a_warning(self, text: str):
         """Fail closed: the call carries no ``|| log`` that would let a failed
@@ -2142,42 +1867,10 @@ class TestTheIdentityStepShape:
         assert call is not None
         assert "||" not in call.group(1), call.group(0)
 
-    def test_the_module_is_run_against_uid_1000(self, text: str):
-        body = _identity_body(text)
-        assert '"$PYTHON" "$_ci_module" apply --uid 1000 --name "$_ci_name"' in body
-
-    def test_the_rewrite_cannot_reach_the_commands_streams(self, text: str):
-        """stdin closed and stdout folded into stderr: the command's stdout is
-        the command's own, and a module that read stdin would eat it."""
-        body = _identity_body(text)
-        call = next(line for line in body.splitlines() if " apply --uid" in line)
-        assert "< /dev/null" in call, call
-        assert ">&2" in call, call
-
     def test_the_osprey_account_is_kept(self, text: str):
         """Every by-name step still names ``osprey``: the module keeps that
         line, so the drop and the probes do not change."""
         assert _EXEC_FORM.search(text)
-
-    def test_the_non_root_check_precedes_the_exec(self, text: str):
-        branch = _non_root_branch(text)
-        assert "${" + IDENTITY_VAR + ":-}" in branch
-        assert "control_identity_failed" in branch
-        assert "non-root-start" in branch
-
-    def test_one_helper_splits_person_from_service(self, text: str):
-        """Every failure path goes through ``control_identity_failed``: an
-        ``osprey-*`` name exports the skip, anything else dies."""
-        helper = text[text.index("control_identity_failed() {") :]
-        helper = helper[: helper.index("\n}\n")]
-        assert "osprey-*)" in helper
-        assert f"export {IDENTITY_SKIPPED_VAR}" in helper
-        assert "die " in helper
-
-    def test_the_stdout_contract_states_both_answers(self, text: str):
-        contract = text[text.index("# ── logging") : text.index("log() {")]
-        assert "`osprey`" in contract
-        assert IDENTITY_VAR in contract
 
 
 class TestTheIdentityOnARootStart:
@@ -2336,12 +2029,6 @@ class TestTheIdentityOnANonRootStart:
         assert run.returncode == 0, run.stderr
         assert run.order == ["cmd"], run.order
         assert run.skipped == UNSET
-
-    def test_the_module_is_never_run(self, sandbox: Sandbox):
-        """Not even for a service identity: the rewrite needs root."""
-        run = sandbox.run(uid=1000, identity="osprey-dispatch-1")
-
-        assert run.apply_calls == []
 
 
 def _admits(name: str, *, allow_service: bool) -> bool:

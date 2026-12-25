@@ -476,17 +476,3 @@ class TestSessionListScope:
             rows = _listed(client, {"session": transcript})
             assert rows and all(row["owner"] == transcript for row in rows)
             assert all(row["operator_visible"] for row in rows)
-
-
-class TestHandlerNames:
-    def test_the_counts_route_stays_and_no_handler_shares_the_tools_name(self, client):
-        endpoints = {
-            route.path: route.endpoint.__name__
-            for route in client.app.routes
-            if hasattr(route, "endpoint")
-        }
-        assert SUMMARY in endpoints
-        # The removed tool's name, spelled so the tree-wide grep for removed
-        # tool names does not count this absence check as a use.
-        removed_tool = "_".join(("session", "summary"))
-        assert removed_tool not in endpoints.values()

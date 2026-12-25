@@ -60,6 +60,17 @@ def initialised(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return init_project(tmp_path_factory.mktemp("retired-root"), "demo", PROJECT)
 
 
+@pytest.fixture(scope="module")
+def small(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A hello-world deployment as `osprey init` writes it.
+
+    For a case of its own tree whose refusal comes before the profile is
+    validated or anything is written: the demo's tree is met by every command in
+    ``unmigrated``.
+    """
+    return init_project(tmp_path_factory.mktemp("retired-root-small"), "hello-world", PROJECT)
+
+
 @pytest.fixture
 def planted() -> None:
     """The live layout declares the ``rules`` move these tests rely on."""
@@ -138,10 +149,10 @@ def data_plant(request: pytest.FixtureRequest) -> str:
 
 
 @pytest.fixture
-def data_repo(initialised: Path, tmp_path: Path, data_plant: str) -> Path:
-    """A fresh copy of the deployment holding *data_plant*, marked like :func:`repo`."""
+def data_repo(small: Path, tmp_path: Path, data_plant: str) -> Path:
+    """A fresh copy of the small deployment holding *data_plant*, marked like :func:`repo`."""
     copy = tmp_path / PROJECT
-    shutil.copytree(initialised, copy, symlinks=True)
+    shutil.copytree(small, copy, symlinks=True)
     assert not (copy / "data").exists()
     _mark(copy)
     plant, _named = DATA_PLANTS[data_plant]
@@ -480,13 +491,13 @@ _UNMIGRATED_CERTS = (
     ids=" ".join,
 )
 def test_a_start_on_unmigrated_certificates_mints_nothing(
-    initialised: Path, tmp_path: Path, args: list[str]
+    small: Path, tmp_path: Path, args: list[str]
 ) -> None:
     """Certificates still under ``data/.runtime`` stop a start before it mints a second set."""
     from osprey.utils.workspace import RUNTIME_DIR_RELPATH
 
     copy = tmp_path / PROJECT
-    shutil.copytree(initialised, copy, symlinks=True)
+    shutil.copytree(small, copy, symlinks=True)
     for rel in _UNMIGRATED_CERTS:
         (copy / rel).parent.mkdir(parents=True, exist_ok=True)
         (copy / rel).write_bytes(f"minted {rel}\n".encode())

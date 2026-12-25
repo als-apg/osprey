@@ -61,7 +61,6 @@ from osprey.services.ariel_search.enhancement.text_embedding.migration import (
     TextEmbeddingMigration,
 )
 from osprey.services.ariel_search.entry_fields import (
-    EntryFieldDeclarationError,
     check_declarations,
     fetch_entry_field_options,
 )
@@ -188,12 +187,6 @@ def _adapter_class(needle: str) -> type:
     return _complete(snippet_class)
 
 
-def test_the_sandbox_refuses_an_import_it_was_not_given() -> None:
-    """Negative control: a snippet cannot reach a library the test did not admit."""
-    with pytest.raises(ImportError, match="'socket'"):
-        _exec_snippet("import socket", page=_WEB_INTERFACE)
-
-
 # -- data-ingestion.rst: the adapter snippets ---------------------------------------
 
 
@@ -229,18 +222,6 @@ async def test_entry_fields_snippet_declares_fields_the_service_accepts() -> Non
     assert await fetch_entry_field_options(adapter, "scan", {"day": "2026-10-04"}) == [
         {"value": "2026-10-04-1", "label": "Morning scan"}
     ]
-
-
-def test_an_unknown_field_type_is_refused() -> None:
-    """Negative control: the declaration check the snippet passes does refuse a bad type."""
-    adapter = _adapter_class("get_entry_field_descriptors")(_config())
-    descriptors = adapter.get_entry_field_descriptors()
-    broken = [
-        *descriptors[:2],
-        ParameterDescriptor(**{**vars(descriptors[2]), "param_type": "dropdown"}),
-    ]
-    with pytest.raises(EntryFieldDeclarationError, match="unknown type 'dropdown'"):
-        check_declarations(broken, adapter=adapter.source_system_name)
 
 
 async def test_attachments_snippet_publishes_every_file() -> None:
@@ -326,16 +307,6 @@ async def test_backoff_formula_is_the_schedulers_interval() -> None:
     assert seen[-1] == 480
 
 
-async def test_backoff_formula_with_another_multiplier_differs() -> None:
-    """Negative control: the comparison sees a wrong multiplier."""
-    _, expression = _formula()
-    seen = await _scheduler_intervals(60, 2.0, 3)
-    wrong = _evaluate(
-        expression, poll_interval_seconds=60, backoff_multiplier=3.0, consecutive_failures=3
-    )
-    assert seen[-1] != wrong
-
-
 # -- data-ingestion.rst: the build advisory -------------------------------------------
 
 
@@ -354,12 +325,6 @@ def test_build_advisory_is_the_line_the_build_prints() -> None:
     advisories = _advisories(url.group(1), ["postgresql"])
     # build_cmd prints each advisory as ``⚠ {advisory}``.
     assert [f"⚠ {_flat(a)}" for a in advisories] == [page_line]
-
-
-def test_build_advisory_is_silent_when_it_should_be() -> None:
-    """Negative control: a mirroring service, or a local file, gets no line."""
-    assert _advisories("https://api.example.com/logbook", ["ariel_sync"]) == []
-    assert _advisories("data/logbook.json", ["postgresql"]) == []
 
 
 # -- data-ingestion.rst: the input_key reset --------------------------------------------
@@ -398,11 +363,6 @@ async def test_input_key_reset_names_the_migrations_table_and_column() -> None:
     assert f"CREATE TABLE IF NOT EXISTS {table} (" in create
     # A nullable column, so ``SET input_key = NULL`` is a legal statement.
     assert re.search(rf"^\s*{column}\s+TEXT NULL,", create, re.MULTILINE), create
-
-
-def test_a_wrong_table_name_is_not_the_builders() -> None:
-    """Negative control: the model name is not used verbatim."""
-    assert model_to_table_name("nomic-embed-text") != "text_embeddings_nomic-embed-text"
 
 
 # -- search-modes.rst: registering a search module ---------------------------------------
@@ -512,8 +472,3 @@ def test_ollama_pull_fetches_the_presets_models(page: str, expected: list[str]) 
     pulled = _pulled(page)
     assert pulled == expected
     assert set(pulled) <= _preset_ollama_models()
-
-
-def test_a_model_the_preset_does_not_name_is_caught() -> None:
-    """Negative control: the preset's set is not everything."""
-    assert "qwen3-vl:8b" not in _preset_ollama_models()

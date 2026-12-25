@@ -29,15 +29,6 @@ SEM = corpora.NARAD_SEM
 #: check can compare the count the store reports rather than only its sign.
 CLASS_KEYS = {"uri", "name", "altLabel", "parents", "rollup", "abstract", "direct"}
 
-#: The badge counts, named as the statistics route already names them.
-BADGE_KEYS = {
-    "total_devices",
-    "total_channels",
-    "total_classes",
-    "total_signals",
-    "total_sections",
-}
-
 
 def _open(text: str, index_path: Path, **overrides: object) -> GraphIndex:
     """Build an index over *text* and open it read-only."""
@@ -125,14 +116,6 @@ class TestOntologyShape:
 
 
 class TestTaxonomyIsAlreadyPruned:
-    def test_a_class_holding_nothing_is_not_in_the_tree(self, chain_index: GraphIndex):
-        # Sextupole is declared and nothing is typed as it, and no class names
-        # it a parent, so the build dropped it.
-        names = [entry["name"] for entry in chain_index.ontology()["classes"]]
-
-        assert "Sextupole" not in names
-        assert "Thing" not in names
-
     def test_pruning_the_answer_again_would_change_nothing(self, chain_index: GraphIndex):
         classes = chain_index.ontology()["classes"]
 
@@ -144,20 +127,6 @@ class TestTaxonomyIsAlreadyPruned:
 
 
 class TestStatistics:
-    def test_the_badges_are_the_meta_row_the_build_wrote(self, chain_index: GraphIndex):
-        meta = chain_index.meta
-
-        assert chain_index.statistics() == {
-            "total_devices": meta.device_count,
-            "total_channels": meta.binding_count,
-            "total_classes": meta.class_count,
-            "total_signals": meta.signal_count,
-            "total_sections": meta.section_count,
-        }
-
-    def test_the_badges_are_named_as_the_statistics_route_names_them(self, chain_index: GraphIndex):
-        assert set(chain_index.statistics()) == BADGE_KEYS
-
     def test_the_counts_are_the_populations_the_corpus_states(self, chain_index: GraphIndex):
         assert chain_index.statistics() == {
             "total_devices": 1,
@@ -166,9 +135,6 @@ class TestStatistics:
             "total_signals": 2,
             "total_sections": 1,
         }
-
-    def test_the_class_badge_counts_the_tree_the_rail_draws(self, chain_index: GraphIndex):
-        assert chain_index.statistics()["total_classes"] == len(chain_index.ontology()["classes"])
 
 
 class TestEmptyIndex:

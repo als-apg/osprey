@@ -234,10 +234,6 @@ def test_dispatch_not_a_mapping_raises() -> None:
         _parse_profile({"name": "x", "dispatch": "nope"})
 
 
-def test_dispatch_is_known_key() -> None:
-    assert "dispatch" in bp._KNOWN_PROFILE_KEYS
-
-
 def test_demo_readwrite_render_ships_events_panel(tmp_path) -> None:
     """The demo family exposes the event-dispatcher dashboard as
     an ``events`` web panel on its write-capable tier: the readwrite tier

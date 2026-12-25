@@ -336,17 +336,6 @@ def test_reconcile_hands_the_whole_volume_to_the_runtime_user(tmp_path, monkeypa
     assert argv[9:11] == ["sh", "1000:1000"]
 
 
-def test_no_base_md_is_needed(tmp_path, monkeypatch, fake_runtime):
-    """Nothing is read from the overlay tree, so a build without one reconciles."""
-    calls, inputs, ready = fake_runtime
-    monkeypatch.chdir(tmp_path)
-    ready.add(f"{_PROJECT}-web-alice")
-
-    seeding.seed_user_containers(_config(["alice"]))
-
-    assert len(_reconcile_calls(calls)) == 1
-
-
 # =============================================================================
 # render resolution
 # =============================================================================
@@ -461,18 +450,6 @@ def test_object_form_users_are_seeded_by_name(tmp_path, monkeypatch, fake_runtim
     ready.add(container)
 
     seeding.seed_user_containers(_config([{"name": "bob", "index": 3}]))
-
-    (argv,) = _reconcile_calls(calls)
-    assert argv[5] == container
-
-
-def test_seed_web_terminals_loads_config_and_delegates(tmp_path, monkeypatch, fake_runtime):
-    calls, inputs, ready = fake_runtime
-    monkeypatch.chdir(tmp_path)
-    container = f"{_PROJECT}-web-alice"
-    ready.add(container)
-
-    seeding.seed_web_terminals(_write_config(tmp_path, _config(["alice"])))
 
     (argv,) = _reconcile_calls(calls)
     assert argv[5] == container

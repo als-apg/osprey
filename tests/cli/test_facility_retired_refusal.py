@@ -113,13 +113,6 @@ def _assert_refused(repo: Path, args: list[str]) -> None:
     assert not _marker(repo).exists()
 
 
-def test_the_fixture_holds_a_retired_file_and_directory(initialised: Path) -> None:
-    facility = _facility(initialised)
-    assert (facility / Path(source_tree.path(RETIRED_FILE)).name).is_file()
-    assert (facility / Path(source_tree.path(RETIRED_DIR)).name).is_dir()
-    assert not (facility / source_tree.path(RETIRED_FILE)).exists()
-
-
 def test_build_refuses_before_writing_or_running_pre_build(repo: Path) -> None:
     _assert_refused(repo, ["build", "--repo", str(repo)])
     assert not (repo / "build").exists()

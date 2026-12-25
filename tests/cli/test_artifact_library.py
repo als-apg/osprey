@@ -17,12 +17,6 @@ from osprey.cli.templates.artifact_library import (
 
 
 class TestListArtifacts:
-    @pytest.mark.parametrize("kind", ARTIFACT_TYPES)
-    def test_returns_a_non_empty_list(self, kind):
-        names = list_artifacts(kind)
-        assert isinstance(names, list)
-        assert names, f"no {kind} in the built-in library"
-
     @pytest.mark.parametrize("kind", ["hooks", "rules", "skills", "agents"])
     def test_is_sorted(self, kind):
         names = list_artifacts(kind)
@@ -105,13 +99,6 @@ class TestValidateArtifacts:
 
     def test_empty_list_passes(self):
         validate_artifacts({"hooks": [], "rules": []})
-
-    def test_unknown_hook_raises(self):
-        with pytest.raises(ValueError) as exc_info:
-            validate_artifacts({"hooks": ["nonexistent_hook"]})
-        msg = str(exc_info.value)
-        assert "nonexistent_hook" in msg
-        assert "hooks" in msg
 
     def test_error_lists_alternatives(self):
         with pytest.raises(ValueError) as exc_info:

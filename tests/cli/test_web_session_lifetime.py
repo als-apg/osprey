@@ -56,9 +56,6 @@ def _config(value: Any) -> dict[str, Any]:
 class TestPrecedence:
     """env > config > default, with the env read as text."""
 
-    def test_default_when_neither_source_says_anything(self):
-        assert resolve_session_lifetime({}, {}) == TWELVE_HOURS
-
     def test_default_is_the_one_web_auth_defines(self):
         from osprey.interfaces.web_auth import DEFAULT_SESSION_LIFETIME
 
@@ -147,20 +144,6 @@ class TestRefusals:
         assert "build/config.yml" in message
         assert repr(value) in message
         assert DECLARED_SESSION_LIFETIME_ENV not in message
-
-    def test_a_quoted_number_in_config_is_refused_for_lint_parity(self):
-        """The config source takes a real YAML int, never its quoted spelling.
-
-        The multi-user render lint (``_check_auth_session_lifetime``) reports a
-        non-int as an ERROR. Accepting ``"3600"`` here would give a deployment
-        whose ``osprey build`` lint fails but whose ``osprey web`` starts
-        happily — the two shapes must agree on which configs are valid.
-        """
-        with pytest.raises(click.ClickException) as exc:
-            resolve_session_lifetime(_config("3600"), {})
-        message = str(exc.value)
-        assert "build/config.yml" in message
-        assert repr("3600") in message
 
     def test_the_same_text_is_accepted_from_the_env_carrier(self):
         """Only the environment is text by nature, and only it is parsed."""

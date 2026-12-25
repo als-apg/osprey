@@ -17,7 +17,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from tests._by_path import load_module
-from tests.docs._conf import CONF_PY, run_conf
+from tests.docs._conf import run_conf
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _DOCS_PUBLISH_PY = _REPO_ROOT / "scripts" / "ci" / "docs_publish.py"
@@ -76,10 +76,3 @@ def test_switcher_json_url_matches_the_ci_site_url(monkeypatch):
         ns["html_theme_options"]["switcher"]["json_url"]
         == docs_publish.SITE_URL + "_static/versions.json"
     )
-
-
-def test_conf_no_longer_shells_out_to_git():
-    source = CONF_PY.read_text(encoding="utf-8")
-
-    assert "subprocess" not in source
-    assert "git describe" not in source

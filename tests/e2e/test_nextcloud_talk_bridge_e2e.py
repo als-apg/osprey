@@ -160,9 +160,8 @@ NEXTCLOUD_FIXTURE_IMAGE = "ghcr.io/als-apg/nextcloud-talk-fixture:33.0.7-spreed2
 Both halves of the tag are load-bearing and move together: Talk 23.x declares
 ``min-version == max-version == 33``, so the pair is not independently selectable. The
 authoritative pins live as greppable tokens in
-``tests/e2e/fixtures/Dockerfile.nextcloud_talk`` (``NEXTCLOUD_PIN`` / ``SPREED_PIN``) and
-a wiring test asserts THIS constant against them — so it must stay a plain literal, not
-an assembled or env-derived string, and it must change in lockstep with the Dockerfile,
+``tests/e2e/fixtures/Dockerfile.nextcloud_talk`` (``NEXTCLOUD_PIN`` / ``SPREED_PIN``), and
+this constant must change in lockstep with the Dockerfile,
 the fixture build workflow, and the ghcr tag."""
 
 FIXTURE_IMAGE_ENV = "OSPREY_E2E_NEXTCLOUD_IMAGE"

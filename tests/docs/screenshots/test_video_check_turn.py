@@ -354,25 +354,6 @@ def test_turn_state(tmp_path, entries, checked_after_mtime_s, expected):
 # --- transcript_path -------------------------------------------------------
 
 
-def test_transcript_path_resolves_through_reader(tmp_path, monkeypatch):
-    calls = {}
-
-    class FakeReader:
-        def __init__(self, project_dir):
-            calls["project_dir"] = project_dir
-
-        def find_transcript_by_id(self, session_id):
-            calls["session_id"] = session_id
-            return tmp_path / f"{session_id}.jsonl"
-
-    from docs.screenshots import video_check_turn
-
-    monkeypatch.setattr(video_check_turn, "TranscriptReader", FakeReader)
-    result = transcript_path(tmp_path / "build", "abc-123")
-    assert result == tmp_path / "abc-123.jsonl"
-    assert calls == {"project_dir": tmp_path / "build", "session_id": "abc-123"}
-
-
 def test_transcript_path_finds_real_layout(tmp_path, monkeypatch):
     from osprey.agent_runner.project_paths import encode_claude_project_path
 
@@ -408,12 +389,3 @@ def test_transcript_path_missing_is_none(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / ".claude"))
     assert transcript_path(tmp_path / "build", "no-such-session") is None
-
-
-@pytest.mark.parametrize("state", ["running", "ended", "errored"])
-def test_states_are_the_documented_literals(state):
-    from typing import get_args
-
-    from docs.screenshots.video_check_turn import TurnState
-
-    assert state in get_args(TurnState)

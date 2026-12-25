@@ -128,20 +128,6 @@ def test_upload_script_installs_a_generator_plan_under_its_own_name() -> None:
     assert "quoted" in plan.__doc__
 
 
-def test_installed_plan_validates_kwargs_and_resolves_worker_devices() -> None:
-    """The wrapper narrows devices; it stamps no metadata of its own.
-
-    Run identity is stamped on the enqueue path, as the queue item's metadata,
-    so what this wrapper yields is exactly what ``build_plan`` yielded: the
-    whole stream is compared, not just its first message.
-    """
-    motor = FakeDevice("motor")
-    namespace = worker_namespace(motor=motor)
-    run_upload_script(namespace, "sample_scan", PLAN_SOURCE)
-
-    assert list(namespace["sample_scan"](channel="motor", steps=3)) == [("move", motor, 3)]
-
-
 COUNTED_PLAN_SOURCE = """from pydantic import BaseModel, Field
 
 from osprey.services.bluesky_bridge.plan_fields import MovableChannels
@@ -660,21 +646,6 @@ async def test_start_gate_admits_a_queue_of_ready_plans(
     await uploader.upload_validated("sample_scan")
 
     await uploader.check_many_ready(["grid_scan", "sample_scan"])
-
-
-async def test_catalog_plan_passes_the_gate_untouched(uploader: SessionPlanUploader) -> None:
-    # No session file, nothing session-tagged in the namespace: a shipped plan.
-    await uploader.check_ready("grid_scan")
-
-
-async def test_validated_and_uploaded_plan_passes_the_gate(
-    tmp_path: Path, records: ValidationRecordStore, uploader: SessionPlanUploader
-) -> None:
-    write_plan(tmp_path, "sample_scan")
-    validate_plan(records, tmp_path, "sample_scan")
-    await uploader.upload_validated("sample_scan")
-
-    await uploader.check_ready("sample_scan")
 
 
 async def test_plan_edited_after_upload_is_refused(

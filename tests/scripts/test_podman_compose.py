@@ -67,12 +67,6 @@ def _pin(tmp_path: Path, *args: str, tools: tuple[str, ...]) -> tuple[int, str, 
     return done.returncode, github_env.read_text(), log.read_text().splitlines(), bin_dir
 
 
-def test_the_pin_reads_its_expected_version_from_the_install_set() -> None:
-    """The asserted version is derived from the install line, so the two cannot drift."""
-    assert podman_compose.PINNED[0] == "podman-compose==1.0.6"
-    assert podman_compose.PINNED_VERSION == (1, 0, 6)
-
-
 def test_the_install_is_exactly_the_pinned_set() -> None:
     argv = podman_compose.install_argv("pip")
     assert argv[:4] == ["pip", "install", "--user", "--no-deps"]

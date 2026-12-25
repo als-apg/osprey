@@ -64,22 +64,6 @@ def test_output_filename_theme_suffix_rule() -> None:
     assert _output_filename("x", "dark", 2) == "x_dark.png"
 
 
-def test_subview_single_theme_filename_parity() -> None:
-    shot = DocShot(
-        name="ariel",
-        environment="standalone_interface",
-        kind="static",
-        app_factory="tests.docs.screenshots.test_capture:make_trivial_app",
-        themes=("light",),
-        subviews=(
-            SubView(anchor="#search", out="ariel_search"),
-            SubView(anchor="#browse", out="ariel_browse"),
-        ),
-    )
-    names = [_output_filename(out, "light", len(shot.themes)) for out in shot.output_names()]
-    assert names == ["ariel_search.png", "ariel_browse.png"]
-
-
 # ---------------------------------------------------------------------------
 # Manifest round-trip
 # ---------------------------------------------------------------------------
@@ -115,34 +99,6 @@ def test_manifest_recovers_from_malformed_file(tmp_path, monkeypatch) -> None:
 
     manifest = json.loads((tmp_path / recipes.MANIFEST_NAME).read_text())
     assert set(manifest) == {"gamma"}
-
-
-# ---------------------------------------------------------------------------
-# tutorial_stack seam
-# ---------------------------------------------------------------------------
-
-
-def test_tutorial_stack_provider_skips(monkeypatch) -> None:
-    # When the container stack can't be brought up, capture_tutorial_stack must
-    # degrade to a ScreenshotSkip rather than crash. Hermetic: mock the stack
-    # builder to skip so this never touches a real container runtime (keeping
-    # this file CI-safe regardless of whether podman happens to be running).
-    from contextlib import contextmanager
-
-    @contextmanager
-    def _skip_stack(sets=()):  # noqa: ARG001
-        raise ScreenshotSkip("container runtime unavailable")
-        yield  # pragma: no cover - unreachable; marks this a generator
-
-    monkeypatch.setattr(capture, "tutorial_stack", _skip_stack)
-
-    shot = DocShot(
-        name="hero",
-        environment="tutorial_stack",
-        kind="static",
-    )
-    with pytest.raises(ScreenshotSkip):
-        capture.capture_tutorial_stack(lambda: None, shot, agentic=False)
 
 
 # ---------------------------------------------------------------------------

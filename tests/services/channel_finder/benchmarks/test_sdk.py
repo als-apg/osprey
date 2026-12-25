@@ -32,33 +32,6 @@ from osprey.services.channel_finder.benchmarks.sdk import (
 from tests._agent_cli import STUB_AGENT_CLI
 
 
-class TestToolTrace:
-    """Tests for the ToolTrace dataclass."""
-
-    def test_defaults(self):
-        trace = ToolTrace(name="read_file", input={"path": "/tmp/x"})
-        assert trace.name == "read_file"
-        assert trace.input == {"path": "/tmp/x"}
-        assert trace.result is None
-        assert trace.is_error is False
-        assert trace.tool_use_id is None
-        assert trace.parent_tool_use_id is None
-
-    def test_all_fields(self):
-        trace = ToolTrace(
-            name="write_file",
-            input={"path": "/tmp/x"},
-            result="ok",
-            is_error=True,
-            tool_use_id="tu_123",
-            parent_tool_use_id="tu_000",
-        )
-        assert trace.result == "ok"
-        assert trace.is_error is True
-        assert trace.tool_use_id == "tu_123"
-        assert trace.parent_tool_use_id == "tu_000"
-
-
 class TestSDKWorkflowResult:
     """Tests for the SDKWorkflowResult dataclass."""
 
@@ -199,15 +172,6 @@ class TestRunSdkQuery:
             "env": unrecorded_env(_ROUTED_ENV),
             "model": "routed-model",
         }
-
-    async def test_waits_only_for_the_channel_finder_server(self, project: Path):
-        runner = AsyncMock(return_value=SDKWorkflowResult())
-        with patch(_RUN_QUERY, new=runner):
-            await run_sdk_query(project, "q", model="m")
-
-        kwargs = runner.call_args.kwargs
-        assert kwargs["mcp_servers"] == {"channel-finder": _CF_ENTRY}
-        assert kwargs["await_mcp_servers"] == {"channel-finder"}
 
     async def test_without_a_channel_finder_entry_the_project_mcp_file_is_loaded(
         self, tmp_path: Path

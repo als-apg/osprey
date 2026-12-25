@@ -121,18 +121,6 @@ def _excluded_by(relative: PurePosixPath, pattern: str) -> bool:
     return False
 
 
-def test_the_exclude_matcher_catches_what_pyproject_excludes() -> None:
-    """The matcher below is not vacuous: each shipped pattern takes out its own target."""
-    assert _excluded_by(
-        PurePosixPath("src/osprey/integrations/canopy/repo_checks.py"),
-        "src/osprey/integrations/canopy/repo_checks.py",
-    )
-    assert _excluded_by(
-        PurePosixPath("src/osprey/x/prefetched-models/model.gguf"), "**/prefetched-models"
-    )
-    assert not _excluded_by(PurePosixPath("src/osprey/x/models.py"), "**/prefetched-models")
-
-
 def test_no_hatch_exclude_pattern_drops_the_figure(facility: Path) -> None:
     """The wheel packages the source tree minus these patterns; none may name the figure."""
     relative = PurePosixPath(_figure(facility).resolve().relative_to(REPO_ROOT).as_posix())

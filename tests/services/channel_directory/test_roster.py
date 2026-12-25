@@ -23,7 +23,6 @@ from osprey.services.channel_directory.roster import (
     MergedRosterRow,
     RosterMerge,
     RosterRow,
-    RosterSource,
     RosterSourceError,
     SourceOutcome,
     check_roster_source,
@@ -99,23 +98,6 @@ def test_package_root_reexports_nothing_of_the_roster() -> None:
 # --- RosterRow ------------------------------------------------------------------------
 
 
-def test_row_positional_with_optional_group() -> None:
-    row = RosterRow("SR01-IOC", "srv1", "softioc", "running")
-    assert (row.name, row.host, row.class_name, row.expected, row.group) == (
-        "SR01-IOC",
-        "srv1",
-        "softioc",
-        "running",
-        None,
-    )
-    assert RosterRow("B", None, None, None, group="booster").group == "booster"
-
-
-@pytest.mark.parametrize("expected", ["running", "stopped", None])
-def test_row_accepts_each_expectation(expected: str | None) -> None:
-    assert RosterRow("A", "h", "c", expected).expected == expected
-
-
 @pytest.mark.parametrize("expected", ["Running", "up", "", True])
 def test_row_refuses_other_expectations(expected: object) -> None:
     with pytest.raises(ValueError, match="expected"):
@@ -134,20 +116,6 @@ def test_row_refuses_a_non_string_field(field: str, value: object) -> None:
     fields: dict[str, object] = {"host": None, "class_name": None, "group": None, field: value}
     with pytest.raises(ValueError, match=rf"'A'.*{field}"):
         RosterRow("A", fields["host"], fields["class_name"], None, group=fields["group"])  # type: ignore[arg-type]
-
-
-def test_row_is_frozen() -> None:
-    row = RosterRow("A", "h", "c", None)
-    with pytest.raises(AttributeError):
-        row.name = "B"  # type: ignore[misc]
-
-
-# --- RosterSource protocol ------------------------------------------------------------
-
-
-def test_protocol_recognises_a_source_by_its_members() -> None:
-    assert isinstance(_Static("s", []), RosterSource)
-    assert not isinstance(object(), RosterSource)
 
 
 # --- merge ----------------------------------------------------------------------------

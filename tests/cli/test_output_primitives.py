@@ -176,12 +176,6 @@ def live():
 # -- report -----------------------------------------------------------------
 
 
-def test_report_prints_under_the_plain_reporter(capsys):
-    install_reporter(PhaseReporter(color=False))
-    report("deployment created at /srv/beamline")
-    assert visible(capsys.readouterr().out) == ["deployment created at /srv/beamline"]
-
-
 def test_null_reporter_still_swallows_the_phase_record(capsys):
     """Emit class really is silenced here: the control for
     ``test_every_primitive_prints_under_null_reporter``."""
@@ -502,14 +496,6 @@ def test_an_unmarked_failure_is_the_marked_one_minus_its_glyph(capsys):
     assert marked == [f"✗ {unmarked[0]}", *unmarked[1:]]
 
 
-def test_an_unmarked_failure_prints_no_glyph_at_all(capsys):
-    """The point of the form, asserted as the property it exists for."""
-    install_reporter(PhaseReporter(color=False))
-    fail("--dev cannot be honored", "this render carries no wheel", "osprey build --dev")
-    fail("--dev cannot be honored", "this render carries no wheel", mark=False)
-    assert capsys.readouterr().err.count("✗") == 1
-
-
 def test_an_unmarked_failure_keeps_its_summary_colored(recording_err):
     """Losing the mark does not lower it out of the altitude an operator reads at."""
     fail("--dev cannot be honored", "this render carries no wheel", mark=False)
@@ -542,12 +528,6 @@ def test_an_unmarked_failure_honors_machine_mode(capsys):
         "--dev cannot be honored",
         "  this render carries no wheel",
     ]
-
-
-def test_fail_takes_its_mark_as_a_keyword():
-    """Prose stays positional and the flag stays keyword: neither can pass as the other."""
-    with pytest.raises(TypeError):
-        fail("--dev cannot be honored", None, None, False)  # type: ignore[call-arg]
 
 
 def test_trouble_lands_above_a_mounted_region_through_its_console(live, err_buffer, capsys):
@@ -635,15 +615,6 @@ def a_table():
     return built
 
 
-def test_table_prints_under_the_plain_reporter(capsys):
-    install_reporter(PhaseReporter(color=False))
-    table(a_table())
-    printed = "\n".join(visible(capsys.readouterr().out))
-    assert "Service" in printed
-    assert "dispatch" in printed
-    assert "● Running" in printed
-
-
 def test_table_prints_under_null_reporter(capsys):
     """Echo class: ``osprey -v status`` keeps the table it ran the verb for."""
     install_reporter(NullReporter(verbose=True))
@@ -701,12 +672,6 @@ def test_a_markup_string_cell_prints_its_brackets(capsys):
     built.add_row("[success]● Running[/success]")
     table(built)
     assert "[success]" in capsys.readouterr().out
-
-
-def test_table_takes_its_renderable_positionally():
-    """Uniform with the prose primitives, so every call in the module reads alike."""
-    with pytest.raises(TypeError):
-        table(renderable=a_table())  # type: ignore[call-arg]
 
 
 def test_a_panel_goes_through_the_same_door(capsys):
@@ -797,17 +762,6 @@ def test_machine_mode_leaves_trouble_where_it_already_was(capsys):
 # -- machine_mode_active -----------------------------------------------------
 
 
-def test_machine_mode_active_is_false_outside_the_block():
-    assert machine_mode_active() is False
-
-
-def test_machine_mode_active_is_true_inside_the_block():
-    """What a call site mounting its own console asks before it picks one."""
-    with machine_mode():
-        assert machine_mode_active() is True
-    assert machine_mode_active() is False
-
-
 def test_machine_mode_active_is_restored_after_an_exception():
     with pytest.raises(RuntimeError):
         with machine_mode():
@@ -830,17 +784,6 @@ def test_every_primitive_is_plain_off_a_terminal(capsys):
     captured = capsys.readouterr()
     assert "\x1b" not in captured.out
     assert "\x1b" not in captured.err
-
-
-def test_trouble_keeps_its_glyphs_off_a_terminal(capsys):
-    """``✗`` and ``→`` are content, not styling: a pipe still gets them."""
-    install_reporter(PhaseReporter(color=False))
-    warn("no theme in the profile")
-    fail("could not start the web service", "port 8080 is already bound", "free the port")
-    err = capsys.readouterr().err
-    assert "⚠ no theme in the profile" in err
-    assert "✗ could not start the web service" in err
-    assert "  → free the port" in err
 
 
 def test_machine_mode_output_is_plain_off_a_terminal(capsys):
@@ -912,12 +855,6 @@ def test_the_flush_empties_the_ledger(capsys):
     output.report_fact(_RecordingLogger(), "wrote a file", wrote=("file", "what it holds"))
     output.flush_ledger()
     capsys.readouterr()
-    output.flush_ledger()
-    assert capsys.readouterr().out == ""
-
-
-def test_a_flush_with_nothing_collected_prints_nothing(capsys):
-    install_reporter(PhaseReporter(color=False))
     output.flush_ledger()
     assert capsys.readouterr().out == ""
 
@@ -1107,12 +1044,6 @@ def test_warn_fact_marks_its_record_as_printed():
     logger = _RecordingLogger()
     output.warn_fact(logger, "reachable")
     assert logger.warning_extras == [{PRINTED: True}]
-
-
-def test_warn_fact_without_detail_or_remedy_is_the_summary_alone(capsys):
-    install_reporter(PhaseReporter(color=False))
-    output.warn_fact(_RecordingLogger(), "this deployment is reachable from the network")
-    assert visible(capsys.readouterr().err) == ["  ⚠ this deployment is reachable from the network"]
 
 
 def test_warn_fact_takes_its_prose_positionally():

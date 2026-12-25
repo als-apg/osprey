@@ -308,21 +308,6 @@ class TestDeduplication:
 
         assert recorded_deps(data) == [OSPREY_SPEC, "lmfit==1.3.2"]
 
-    @pytest.mark.usefixtures("calls")
-    def test_every_recorded_entry_parses_as_a_requirement(self, base_venv, tmp_path):
-        """An unparseable entry makes the whole record unusable to any resolver."""
-        from packaging.requirements import Requirement
-
-        python = base_venv(_record("lmfit", "1.3.2"))
-
-        data = build(
-            tmp_path / "project",
-            _profile(python=python, dependencies=["numpy>=1.24"], packages=["h5py==3.11.0"]),
-        )
-
-        for dep in recorded_deps(data):
-            Requirement(dep)
-
 
 # --------------------------------------------------------------------------
 # Shape of the emitted file

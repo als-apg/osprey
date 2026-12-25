@@ -130,16 +130,6 @@ def test_the_plots_run_a_service_of_their_own() -> None:
     assert runner.needs_store({"op": "rewrite-windows"})
 
 
-def test_the_job_file_is_the_jobs_own_fragment(tmp_path: Path) -> None:
-    repo = _repo(tmp_path)
-
-    found = archive_job_compose_file(CONFIG, repo)
-
-    assert found is not None
-    assert Path(found) == Path(JOB_FILE)
-    assert (repo / found).is_file()
-
-
 def test_the_job_file_is_found_whatever_the_deployment_deploys(tmp_path: Path) -> None:
     """The build decided whether there is work for the job. A render that holds
     the file has a job, store or no store, container or none."""

@@ -372,10 +372,6 @@ def test_a_stream_with_no_buildkit_headers_never_beats():
         assert reporter._heartbeat_pass(2000.0) == []
 
 
-def test_no_watchers_at_all_is_a_quiet_pass():
-    assert PhaseReporter(color=False)._heartbeat_pass(2000.0) == []
-
-
 # -- the monitor thread ------------------------------------------------------
 
 

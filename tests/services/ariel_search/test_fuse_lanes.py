@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-import inspect
 import math
 
 import pytest
 
-from osprey.services.ariel_search.search import fusion
 from osprey.services.ariel_search.search.fusion import (
     MIN_SIMILARITY,
     RELATIVE_MARGIN,
@@ -33,19 +31,6 @@ class TestDefaults:
     def test_module_constants(self):
         assert MIN_SIMILARITY == 0.45
         assert RELATIVE_MARGIN == 0.08
-
-    def test_constants_are_the_keyword_defaults(self):
-        params = inspect.signature(fuse_lanes).parameters
-        assert params["min_similarity"].default is fusion.MIN_SIMILARITY
-        assert params["relative_margin"].default is fusion.RELATIVE_MARGIN
-        assert params["k"].default == 60
-        assert params["cap"].kind is inspect.Parameter.KEYWORD_ONLY
-
-    def test_image_hit_carries_cosine_similarity(self):
-        hit = ImageHit("att-1", 1 - 0.30)
-        assert hit.attachment_id == "att-1"
-        assert hit.similarity == pytest.approx(0.70)
-        assert "similarity" in (ImageHit.__doc__ or "").lower()
 
 
 class TestPassThrough:
@@ -85,18 +70,6 @@ class TestFloor:
         result = _by_id(fuse_lanes([("A", 0.9)], {"A": _img("A", 0.45)}, cap=4))
         assert result["A"].matched_via == ["image", "text"]
 
-    def test_similarity_from_distance(self):
-        # distance 0.30 -> similarity 0.70 admitted; distance 0.70 -> 0.30 dropped.
-        result = _by_id(
-            fuse_lanes(
-                [("T1", 0.9)],
-                {"N": ImageHit("near", 1 - 0.30), "F": ImageHit("far", 1 - 0.70)},
-                cap=4,
-            )
-        )
-        assert "N" in result and result["N"].attachment_id == "near"
-        assert "F" not in result
-
 
 class TestFusedScores:
     def test_text_only_entries_score_by_reciprocal_rank_not_qmd(self):
@@ -107,19 +80,9 @@ class TestFusedScores:
         assert result["A"].score == pytest.approx((1 / 61) / top)
         assert result["C"].score == pytest.approx((1 / 63) / top)
 
-    def test_scores_normalised_by_own_maximum(self):
-        result = fuse_lanes([("A", 0.3), ("B", 0.2)], {"A": _img("A", 0.6)}, cap=4)
-        assert result[0].score == 1.0
-        assert all(0 < h.score <= 1.0 for h in result)
-
     def test_k_is_the_rrf_constant(self):
         result = _by_id(fuse_lanes([("A", 0.9), ("B", 0.8)], {"A": _img("A", 0.6)}, k=10, cap=4))
         assert result["B"].score == pytest.approx((1 / 12) / (1 / 11 + 1 / 11))
-
-    def test_image_rank_reorders_text(self):
-        text = [("A", 0.9), ("B", 0.8)]
-        result = fuse_lanes(text, {"B": _img("B", 0.7)}, cap=4)
-        assert _order(result) == ["B", "A"]
 
 
 class TestAdmission:

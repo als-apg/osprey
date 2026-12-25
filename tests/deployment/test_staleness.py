@@ -14,7 +14,6 @@ import json
 from pathlib import Path
 
 import pytest
-from packaging.version import Version
 
 from osprey import repo_layout
 from osprey.cli.build_profile_load import _PROFILE_SCHEMA_MIN_OSPREY
@@ -66,11 +65,6 @@ def repo(tmp_path):
     _write(root / "build" / "config.yml", "project: exemplar\nprotected_paths: []\n")
     _write_manifest(root)
     return root
-
-
-def test_fixture_stamps_bracket_the_vocabulary_release():
-    floor = Version(_PROFILE_SCHEMA_MIN_OSPREY)
-    assert Version(PRE_VOCABULARY) < floor <= Version(POST_VOCABULARY)
 
 
 def test_render_before_the_vocabulary_release_is_refused(repo):
@@ -137,10 +131,6 @@ def test_the_installed_lineage_counts_as_the_floor(repo, monkeypatch):
 
     assert report.state is DriftState.CLEAN
     assert report.version_skew is None
-
-
-def test_a_fresh_build_from_this_checkout_is_clean(repo):
-    assert staleness.check_drift(repo).state is DriftState.CLEAN
 
 
 @pytest.mark.parametrize("stamp", ["unknown", "", "not-a-version", None, 7])

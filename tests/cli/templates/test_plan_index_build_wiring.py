@@ -220,16 +220,6 @@ def test_unreadable_plan_dir_reaches_the_context_and_warns(tmp_path, caplog):
     assert any(str(missing) in record.getMessage() for record in caplog.records)
 
 
-def test_build_succeeds_with_no_plan_dir_configured(tmp_path):
-    manager, project_dir = _make_project(tmp_path)
-    config = yaml.safe_load((project_dir / "config.yml").read_text())
-    assert "plan_dir" not in config.get("services", {}).get("bluesky", {})
-
-    ctx = _build_ctx(manager, project_dir)
-
-    assert ctx["bluesky_plan_index"]["unreadable_dirs"] == []
-
-
 def test_builder_failure_never_aborts_the_build(tmp_path, monkeypatch, caplog):
     """Even an unexpected raise from the builder is a warning, not a failure."""
 

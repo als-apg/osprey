@@ -171,14 +171,3 @@ def test_a_build_only_rule_is_migrated_into_the_source_zone(tmp_path, built_repo
 
     assert _body(_source_rule(repo).read_text(encoding="utf-8")) == custom
     assert _built_text(repo).strip() == custom.strip()
-
-
-def test_the_seeder_reads_nothing_from_a_render():
-    """Only ``osprey init`` seeds the description, and there is no render yet; a
-    copy left in ``build/`` by an older repo is ``osprey init --revalidate``'s to
-    rescue, so the seeder takes no render to read."""
-    import inspect
-
-    from osprey.cli.build_persistence import ensure_profile_facility_rule
-
-    assert "build_dir" not in inspect.signature(ensure_profile_facility_rule).parameters

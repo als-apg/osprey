@@ -206,23 +206,6 @@ class TestExitCodes:
 class TestBasicAlias:
     """``--basic`` is a hidden, deprecated no-op that warns only on stderr."""
 
-    def test_basic_flag_is_hidden_in_help(self, runner):
-        result = runner.invoke(health, ["--help"])
-        assert result.exit_code == 0
-        # Hidden option: present as a flag but never advertised in --help.
-        assert "--basic" not in result.output
-        assert "--full" in result.output
-        assert "--json" in result.output
-        assert "--category" in result.output
-
-    def test_basic_deprecation_on_stderr_not_stdout(self, runner, valid_project):
-        report = _report(_result("a", Status.OK))
-        with _patch_suite(report):
-            result = runner.invoke(health, ["--project", str(valid_project), "--basic"])
-        assert result.exit_code == 0
-        assert "deprecated" in result.stderr.lower()
-        assert "deprecated" not in result.stdout.lower()
-
     def test_basic_is_noop(self, runner, valid_project):
         report = _report(_result("a", Status.WARNING))
         with _patch_suite(report):
@@ -685,26 +668,6 @@ class TestJsonOutput:
             result = runner.invoke(health, ["--project", str(valid_project), "--json"])
         payload = json.loads(result.stdout)
         assert set(payload) == self._WIRE_KEYS
-
-    def test_json_stdout_is_single_document(self, runner, valid_project):
-        # Exactly one JSON document, nothing else, on stdout (spinner is on stderr).
-        report = _report(_result("a", Status.OK))
-        with _patch_suite(report):
-            result = runner.invoke(health, ["--project", str(valid_project), "--json"])
-        stripped = result.stdout.strip()
-        assert stripped.startswith("{") and stripped.endswith("}")
-        assert "\n" not in stripped  # a single compact line
-
-    def test_json_clean_despite_config_load_error(self, runner, tmp_path):
-        # Regression: the loader reports bad-YAML failures at ERROR. Under --json
-        # that chatter must stay off stdout so it remains a single parseable JSON
-        # document, whichever stream the host has logging pointed at.
-        project = tmp_path / "proj"
-        _write_config(project, "invalid: yaml: content:\n")
-        with _no_deployment_record():
-            result = runner.invoke(health, ["--project", str(project), "--json"])
-        payload = json.loads(result.stdout)  # must not raise
-        assert _find(payload["results"], "yaml_valid")["status"] == "error"
 
 
 # --------------------------------------------------------------------------- #

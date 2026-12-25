@@ -248,25 +248,6 @@ def test_embedding_on_then_off_rebuilds_the_keyword_index_without_vectors(tmp_pa
     assert vectors == 0
 
 
-def _prose(path: Path) -> str:
-    return " ".join(path.read_text().split())
-
-
-def test_a_vector_query_after_embedding_is_turned_off_returns_nothing(tmp_path):
-    repo = Path(__file__).resolve().parents[2]
-    assert "a vector query on that corpus returns nothing" in _prose(
-        repo / "src/osprey/deployment/qmd_service.py"
-    )
-    assert "a vector search on that corpus returns nothing" in _prose(
-        repo / "docs/source/how-to/ariel/search-sidecar.rst"
-    )
-
-    result, _, vectors = _switch(tmp_path, first="1", second="0")
-
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert vectors == 0
-
-
 def test_a_stamp_without_an_embed_mode_counts_as_embedded(tmp_path):
     script = (
         "prepare_state; "

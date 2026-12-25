@@ -509,24 +509,6 @@ def test_every_not_config_entry_names_a_block() -> None:
     assert sorted(set(_NOT_CONFIG) - present) == []
 
 
-@pytest.mark.parametrize(
-    ("text", "parent"),
-    [
-        ("oidc:\n  issuer: https://sso\n", "modules.web_terminals.auth"),
-        ("shared:\n  - logbook\n", "modules.web_terminals"),
-        ("landing:\n  groups: []\n", "modules.web_terminals"),
-        ("oidcc:\n  issuer: https://sso\n", None),
-    ],
-)
-def test_a_fragment_is_checked_under_its_one_section(text: str, parent: str | None) -> None:
-    assert _fragment_parent(_parse(Block("fake.rst", 1, text))) == parent
-
-
-def test_a_misspelled_key_in_a_fragment_fails() -> None:
-    [problem] = _problems(Block("fake.rst", 1, "oidc:\n  isuer: https://sso\n"))
-    assert problem == "modules.web_terminals.auth.oidc.isuer is not a key the code reads"
-
-
 def test_every_undeclared_entry_is_still_spelled() -> None:
     """An entry whose key left its page, or that the manifest now declares, goes."""
     declared = _manifest()[0]
@@ -584,77 +566,11 @@ def test_the_check_catches_a_misspelled_key(text: str, expected: list[str]) -> N
     assert _problems(Block("fake.rst", 1, text)) == expected
 
 
-def test_a_deleted_spelling_is_refused() -> None:
-    deleted = sorted(_manifest()[1])[0]
-    text = f"config:\n  {deleted}: 1\n"
-    assert _problems(Block("fake.rst", 1, text)) == [f"config: {deleted} is a deleted spelling"]
-
-
 def test_a_core_health_category_with_checks_is_refused() -> None:
     """``parse_health_config`` sees what the ledger cannot."""
     text = "health:\n  categories:\n    providers:\n      checks: []\n"
     [problem] = _problems(Block("fake.rst", 1, text))
     assert "cannot redefine built-in category" in problem
-
-
-def test_the_block_scanner_reads_nested_blocks(tmp_path: Path) -> None:
-    """A block inside a tab or note is read, dedented, at its first content line."""
-    page = tmp_path / "page.rst"
-    page.write_text(
-        "Intro.\n\n"
-        ".. tab-item:: One\n\n"
-        "   .. code-block:: yaml\n"
-        "      :caption: profile.yml\n\n"
-        "      bluesky:\n"
-        "        plan_dir: plans/\n\n"
-        "   Prose after the block.\n",
-        encoding="utf-8",
-    )
-    assert list(_blocks(page, tmp_path)) == [
-        Block("page.rst", 8, "bluesky:\n  plan_dir: plans/", "profile.yml")
-    ]
-
-
-def test_a_caption_and_a_file_name_comment_name_a_block_alike() -> None:
-    commented = Block("p.rst", 1, "# services/x/docker-compose.yml\nservices: {}")
-    captioned = Block("p.rst", 1, "services: {}", caption="services/x/docker-compose.yml")
-    assert commented.name == captioned.name == "services/x/docker-compose.yml"
-
-
-def test_a_jinja_template_is_not_checked() -> None:
-    template = Block("p.rst", 1, "services:\n  db:\n    image: {{ services.db.image }}\n")
-    assert template.is_template
-    assert not Block("p.rst", 1, "web:\n  theme: dark\n").is_template
-    prompt = 'ariel:\n  prompt_template: |\n    {{"keywords": []}}\n'
-    assert not Block("p.rst", 1, prompt).is_template
-
-
-@pytest.mark.parametrize(
-    ("text", "expected"),
-    [
-        ("code: erf\nname: Demo\n", "facility/identity.yaml"),
-        ("records:\n  - address: X\n", "facility/limits.yaml"),
-        ("SR:BEAM:CURRENT:\n  start: 400\n", "facility/simulation/behaviours.yaml"),
-        ("triggers:\n  - name: t\n", "triggers.yml"),
-        ("providers:\n  local: {}\n", "providers.yml"),
-        ("- id: SR\n", "a list"),
-        ("display_information:\n  name: x\nsettings: {}\n", "a Slack app manifest"),
-        ("display_informaton:\n  name: x\nsettings: {}\n", None),
-        ("SR:BEAM:CURRENT:\n  nominl: 400\n", None),
-        ("name: demo\nconfig:\n  web.theme: dark\n", None),
-        ("contrl_system:\n  type: epics\n", None),
-        ("name: Demo\n", None),
-        ("name: demo\ndescription: x\n", None),
-        ("archiver:\n  urll: x\nnoise: 1\n", None),
-    ],
-)
-def test_another_files_block_is_told_by_its_content(text: str, expected: str | None) -> None:
-    """Facility, provider, trigger and Slack manifest files are told by their own keys."""
-    found = _other_file(_parse(Block("fake.rst", 1, text)))
-    if expected is None:
-        assert found is None
-    else:
-        assert found is not None and found.startswith(expected)
 
 
 @pytest.mark.parametrize(

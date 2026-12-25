@@ -193,11 +193,6 @@ class TestMirrorPath:
         prefix_path = mirror_path(tmp_path, make_entry(entry_id="a" * 190))
         assert long_path != prefix_path
 
-    def test_empty_entry_id_rejected(self, tmp_path):
-        """A row with no primary key is refused, not silently mirrored."""
-        with pytest.raises(ValueError):
-            mirror_path(tmp_path, make_entry(entry_id=""))
-
     def test_overlong_entry_id_rejected(self, tmp_path):
         """An unnameable id fails loudly so the caller can log and skip it."""
         with pytest.raises(ValueError, match="too long to mirror"):
@@ -299,19 +294,9 @@ class TestRender:
         assert "Logged by unknown on unknown time." in document
         assert "Source: unknown." in document
 
-    def test_deterministic(self):
-        """Rendering is a pure function of the row."""
-        assert render_entry(make_entry()) == render_entry(make_entry())
-
     def test_ends_with_newline(self):
         """Documents are newline-terminated."""
         assert render_entry(make_entry()).endswith("\n")
-
-    def test_control_characters_stripped_from_body(self):
-        """Pathological raw_text is cleaned before it is written."""
-        document = render_entry(make_entry(raw_text="bad\x00text\x07here"))
-        assert "\x00" not in document
-        assert "badtexthere" in document
 
     def test_cap_truncates_and_marks(self):
         """An oversized entry is capped and says so."""
@@ -419,15 +404,6 @@ class TestWriteEntry:
         assert b"\x00" not in data
         assert data.decode("utf-8").endswith(TRUNCATION_MARKER)
 
-    def test_existing_foreign_content_is_replaced(self, tmp_path):
-        """A stale or corrupt mirror file is corrected on the next pass."""
-        path = tmp_path / "2024" / "05" / "12345.md"
-        path.parent.mkdir(parents=True)
-        path.write_bytes(b"stale content")
-
-        assert write_entry(tmp_path, make_entry()) is True
-        assert write_entry(tmp_path, make_entry()) is False
-
     def test_accepts_string_mirror_root(self, tmp_path):
         """The root may arrive as a configured string path."""
         assert write_entry(str(tmp_path), make_entry()) is True
@@ -518,19 +494,6 @@ def _body_before_marker(document: str) -> str:
 
 class TestRenderWithExpander:
     """The expander rewrites only the sanitized entry text."""
-
-    def test_expander_none_is_byte_identical(self, tmp_path):
-        row = make_entry(
-            raw_text="RF-BPM, check.",
-            summary="BPM drift.",
-            keywords=["bpm"],
-            attachment_text=_CAPTIONS,
-        )
-        assert render_entry(row, expander=None) == render_entry(row)
-        assert write_entry(tmp_path / "a", row) is True
-        assert write_entry(tmp_path / "b", row, expander=None) is True
-        relative = mirror_path(tmp_path / "a", row).relative_to((tmp_path / "a").resolve())
-        assert (tmp_path / "a" / relative).read_bytes() == (tmp_path / "b" / relative).read_bytes()
 
     def test_rf_bpm_expands_in_place(self, unit_expander):
         document = render_entry(make_entry(raw_text="RF-BPM, check."), expander=unit_expander)

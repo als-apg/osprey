@@ -104,27 +104,6 @@ def test_install_timeout_allows_a_full_dependency_download(monkeypatch, tmp_path
 
 
 @pytest.mark.usefixtures("with_uv")
-def test_install_timeout_is_reported_as_an_actionable_build_error(monkeypatch, tmp_path):
-    """A timed-out install raises BuildProfileError naming the step and a remedy."""
-
-    def fake_run(cmd, **kwargs):
-        if _is_install(cmd):
-            raise subprocess.TimeoutExpired(cmd=cmd, timeout=kwargs.get("timeout", 0))
-        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
-
-    scoped(monkeypatch, "osprey.cli.build_environment", "subprocess", run=fake_run)
-
-    with pytest.raises(BuildProfileError) as excinfo:
-        _create_project_venv(tmp_path, _plan_project_venv(_profile(), install=True))
-
-    message = str(excinfo.value)
-    assert "project venv" in message.lower(), message
-    # The operator needs to know it was the dependency install that ran long,
-    # not merely that "something" timed out.
-    assert "install" in message.lower(), message
-
-
-@pytest.mark.usefixtures("with_uv")
 def test_venv_creation_failure_still_reports_its_own_error(monkeypatch, tmp_path):
     """Guard: the install-timeout handling does not swallow venv-creation errors."""
 

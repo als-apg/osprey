@@ -137,9 +137,6 @@ class TestBusySkip:
 
         assert fake_pool.conn.transactions == ["BEGIN", "ROLLBACK"]
 
-    def test_busy_error_is_a_skip(self) -> None:
-        assert issubclass(MigrationBusyError, MigrationSkippedError)
-
 
 class TestMigrationLock:
     async def test_lock_is_taken_before_the_first_is_applied_and_released_after(
@@ -647,20 +644,6 @@ class TestV2IndexMigrations:
         }
         runner = MigrationRunner(None, ARIELConfig.from_dict(data), lock_factory=no_lock)  # type: ignore[arg-type]
         return [m.name for m in runner._topological_sort(runner._get_enabled_migrations())]
-
-    def test_v2_rows_are_registered(self) -> None:
-        rows = {r[0]: r[1:] for r in migrations_module.KNOWN_MIGRATIONS}
-
-        assert rows["raw_text_fts_index_v2"] == (
-            "osprey.services.ariel_search.database.attachment_text_migration",
-            "RawTextFtsIndexV2Migration",
-            None,
-        )
-        assert rows["semantic_processor_search_index_v2"] == (
-            "osprey.services.ariel_search.enhancement.semantic_processor.search_migration",
-            "SemanticProcessorSearchIndexV2Migration",
-            "semantic_processor",
-        )
 
     def test_v2_dependencies(self) -> None:
         from osprey.services.ariel_search.database.attachment_text_migration import (

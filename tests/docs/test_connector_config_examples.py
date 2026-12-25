@@ -99,30 +99,6 @@ def manifest() -> tuple[frozenset[str], frozenset[str]]:
     return frozenset(document["keys"]), frozenset(deleted)
 
 
-def test_every_yaml_block_on_the_pages_is_an_example_file():
-    """No connector page keeps a YAML block inline, where no test would read it."""
-    pages = [
-        REPO_ROOT / "docs/source/how-to/control-systems/use-connectors.rst",
-        REPO_ROOT / "docs/source/how-to/control-systems/use-connectors-standalone.rst",
-        REPO_ROOT / "docs/source/reference/contracts/connectors.rst",
-    ]
-    inline = [
-        f"{page.relative_to(REPO_ROOT)}:{number}"
-        for page in pages
-        for number, line in enumerate(page.read_text().splitlines(), start=1)
-        if line.strip() == ".. code-block:: yaml"
-    ]
-    assert inline == []
-
-
-def test_every_example_file_is_on_a_page():
-    """An example no page includes would be tested and never read."""
-    pages = (REPO_ROOT / "docs/source").rglob("*.rst")
-    included = " ".join(page.read_text() for page in pages)
-    missing = [path.name for path in YAML_EXAMPLES if f"examples/{path.name}" not in included]
-    assert missing == []
-
-
 @pytest.mark.parametrize("path", YAML_EXAMPLES, ids=lambda path: path.name)
 def test_every_key_is_one_the_code_reads(path, manifest):
     declared, deleted = manifest

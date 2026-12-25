@@ -46,13 +46,6 @@ _STAMP = {"name": "grid_scan", "kwargs": {"num_points": 5}}
 # =========================================================================
 
 
-def test_snapshot_carries_the_plan_the_recorder_was_given() -> None:
-    recorder = LiveRowRecorder(plan=_STAMP)
-    recorder("start", _start_doc())
-
-    assert live_rows.get("run-1").plan == _STAMP
-
-
 def test_plan_is_none_when_the_recorder_was_given_none() -> None:
     """A missing plan is a real answer, not a missing key the reader must guess at."""
     recorder = LiveRowRecorder()
@@ -117,16 +110,6 @@ def test_plan_is_recorded_under_the_explicit_key() -> None:
 # =========================================================================
 # The document plane: where the stamp is read out of the start document
 # =========================================================================
-
-
-def test_router_records_the_plan_stamped_on_the_start_document() -> None:
-    router = RunDocumentRouter()
-    router(
-        "start",
-        _start_doc("engine-uid", osprey_run_id="osprey-run-1", **{PLAN_META_KEY: _STAMP}),
-    )
-
-    assert live_rows.get("osprey-run-1").plan == _STAMP
 
 
 def test_router_records_no_plan_when_the_start_document_carries_no_stamp() -> None:

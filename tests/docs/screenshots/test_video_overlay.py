@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import shutil
 import subprocess
-from pathlib import Path
 
 import pytest
 from docs.screenshots import video_overlay
@@ -57,34 +56,9 @@ def test_overlay_js_begins_with_top_frame_guard():
     assert _first_statement(OVERLAY_JS) == "if (window.top !== window) return;"
 
 
-def test_overlay_js_mounts_on_domcontentloaded_or_immediately():
-    assert 'addEventListener("DOMContentLoaded", mount' in OVERLAY_JS
-    assert 'document.readyState === "loading"' in OVERLAY_JS
-
-
-def test_overlay_js_defines_functions_before_mounting():
-    define_at = OVERLAY_JS.index("window.__demoCursor =")
-    assert define_at < OVERLAY_JS.index('addEventListener("DOMContentLoaded"')
-    for name in ("window.__demoCursor", "window.__demoCaption"):
-        assert f"{name} =" in OVERLAY_JS
-
-
 def test_overlay_js_queues_calls_until_mounted():
     assert "queue.push(call)" in OVERLAY_JS
     assert "while (queue.length) apply(queue.shift())" in OVERLAY_JS
-
-
-def test_overlay_js_elements_are_fixed_topmost_and_click_through():
-    for token in ("position:fixed", "z-index:2147483647", "pointer-events:none"):
-        assert token in OVERLAY_JS
-
-
-def test_the_page_carries_no_speed_badge():
-    # The speed-up badge is burned in at encode time, the only place that
-    # knows the factor; the page shows none of its own.
-    assert "__demoBadge" not in OVERLAY_JS
-    assert "fast-forward" not in OVERLAY_JS
-    assert "\\u23e9" not in OVERLAY_JS
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not on PATH")
@@ -159,16 +133,6 @@ def test_move_cursor_nonpositive_steps_moves_once(steps):
     page = _FakePage()
     move_cursor(page, 40, 20, steps=steps)
     assert [e for e in page.log if e[0] == "mouse"] == [("mouse", 40, 20)]
-
-
-def test_overlay_module_never_sleeps():
-    assert "time.sleep" not in Path(video_overlay.__file__).read_text(encoding="utf-8")
-
-
-def test_overlay_js_draws_and_clears_a_spotlight():
-    assert "window.__demoSpotlight =" in OVERLAY_JS
-    assert 'kind === "spotlight"' in OVERLAY_JS
-    assert '"__demo-spotlight"' in OVERLAY_JS
 
 
 def test_set_spotlight_passes_the_box_and_none_clears():

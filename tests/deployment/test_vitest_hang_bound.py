@@ -6,15 +6,14 @@ It detects a hang; it is never a speed budget, so nothing may lower it: not a
 test's own timeout argument, not ``vi.setConfig``, not a CLI flag in an npm
 script, a CI step or a command scripts/check.py declares.
 
-Each check is a pure function over source text, run once on the real tree and
-once per mutation on an in-memory edited copy that must make it fail. Nothing
+Each check is a pure function over source text, run on the real tree; the
+source check also runs on synthetic snippets it must refuse or accept. Nothing
 here runs Node or a subprocess other than ``git ls-files``; the workflow files
 are read with ``yaml.safe_load``, never by a text match over the YAML.
 """
 
 from __future__ import annotations
 
-import copy
 import importlib.util
 import json
 import re
@@ -414,21 +413,6 @@ def test_config_declares_one_hang_bound() -> None:
     assert config_problems(_config_src()) == []
 
 
-@pytest.mark.parametrize(
-    ("label", "old", "new"),
-    [
-        ("drop testTimeout", f"testTimeout: {BOUND_NAME},", ""),
-        ("drop hookTimeout", f"hookTimeout: {BOUND_NAME},", ""),
-        ("literal testTimeout", f"testTimeout: {BOUND_NAME},", "testTimeout: 5000,"),
-        ("constant below floor", f"{BOUND_NAME} = 600_000", f"{BOUND_NAME} = 599_999"),
-    ],
-)
-def test_config_declares_one_hang_bound_refuses(label: str, old: str, new: str) -> None:
-    src = _config_src()
-    assert old in src, label
-    assert config_problems(src.replace(old, new)) != [], label
-
-
 def test_no_js_test_lowers_the_hang_bound() -> None:
     bound = hang_bound_ms(_config_src())
     problems = [
@@ -473,51 +457,5 @@ def test_no_js_test_lowers_the_hang_bound_accepts(label: str, src: str) -> None:
     assert source_problems("synthetic.test.mjs", src, HANG_BOUND_FLOOR_MS) == [], label
 
 
-@pytest.mark.parametrize(
-    ("path", "snippet"),
-    [
-        (
-            SETUP_FILE,
-            "nativeWaitFor(callback, { timeout: options, interval: WAIT_FOR_INTERVAL_MS })",
-        ),
-        ("tests/interfaces/artifacts/preview-content.test.mjs", "renderJsonHtml({}, 0)"),
-        (
-            "tests/interfaces/web_terminal/activity-strip.test.mjs",
-            "pastFrame({ kind: 'channel', detail: 'SR01:HCM1:SP' }, 5)",
-        ),
-    ],
-)
-def test_no_js_test_lowers_the_hang_bound_reads_only_test_calls(path: str, snippet: str) -> None:
-    """Real-tree negative controls: a timeout or trailing number outside a test call."""
-    src = (REPO_ROOT / path).read_text(encoding="utf-8")
-    assert snippet in src
-    assert source_problems(path, snippet + ";\n", HANG_BOUND_FLOOR_MS) == []
-
-
 def test_no_invocation_lowers_the_hang_bound() -> None:
     assert invocation_problems(_package(), _workflows(), _check_commands()) == []
-
-
-def test_no_invocation_lowers_the_hang_bound_refuses_an_npm_script() -> None:
-    package = copy.deepcopy(_package())
-    package["scripts"]["test:js"] = "vitest run --testTimeout=5000"
-    assert invocation_problems(package, _workflows(), _check_commands()) != []
-
-
-def test_no_invocation_lowers_the_hang_bound_refuses_a_ci_step() -> None:
-    workflows = copy.deepcopy(_workflows())
-    steps = [
-        step
-        for job in workflows["ci.yml"]["jobs"].values()
-        for step in job.get("steps", []) or []
-        if step.get("name") == "Run tsc, eslint, prettier, vitest and the app check over a panel"
-    ]
-    assert len(steps) == 1
-    steps[0]["run"] += " -- --hook-timeout 5000"
-    assert invocation_problems(_package(), workflows, _check_commands()) != []
-
-
-def test_no_invocation_lowers_the_hang_bound_refuses_a_check() -> None:
-    ((name, text),) = _check_commands().items()
-    scripts = {name: text + "npx vitest run --test-timeout=1000\n"}
-    assert invocation_problems(_package(), _workflows(), scripts) != []

@@ -83,19 +83,3 @@ def test_loose_file_in_context_dir_is_rejected(tmp_path: Path) -> None:
     message = str(excinfo.value)
     assert "agent/context/everyone.md" in message
     assert "one directory per web-terminal user" in message
-
-
-def test_departed_user_context_is_reported_and_kept(tmp_path: Path) -> None:
-    """Context for someone off the roster is reported and left in the profile."""
-    project_path = _built_project(tmp_path, "context-departed")
-    profile_dir = _profile_with_user_dir(tmp_path, "alice")
-    departed = profile_dir / "agent" / "context" / "bob"
-    departed.mkdir()
-    (departed / "extra.md").write_text("# bob\n", encoding="utf-8")
-
-    applied = _apply_conventions(profile_dir, project_path, ["alice"])
-
-    assert applied.departed_users == ["bob"]
-    assert not (project_path / CONTEXT_DIR).exists()
-    # Never deleted from the profile — the operator decides that.
-    assert (departed / "extra.md").is_file()

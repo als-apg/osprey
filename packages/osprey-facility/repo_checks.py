@@ -457,7 +457,7 @@ CHECKS: tuple[Check, ...] = (
     # The wheel-contents tests read a built wheel, which the sweep does not
     # build, so the sweep deselects their marker; the full tier runs them alone,
     # each building the wheel when OSPREY_FACILITY_WHEEL names none, as the
-    # standalone CI job does with the wheel it builds once.
+    # standalone CI lane does with the wheel it builds once.
     Check(
         "facility-wheel-build",
         "tests",
@@ -474,21 +474,23 @@ CHECKS: tuple[Check, ...] = (
 
 LANES: tuple[Lane, ...] = (
     Lane(
-        "osprey-facility-standalone",
+        "package-suites",
         "installs the facility package alone",
         ("packages/osprey-facility/**", "pyproject.toml", "uv.lock"),
+        id="osprey-facility-standalone",
     ),
     Lane(
-        "facility-compat-plan",
+        "compat",
         "reads the release tags",
         (
             "scripts/ci/compat_matrix.py",
             "packages/osprey-facility/pyproject.toml",
             "pyproject.toml",
         ),
+        id="facility-compat-plan",
     ),
     Lane(
-        "facility-compat",
+        "compat",
         "installs released frameworks",
         (
             "packages/osprey-facility/**",
@@ -496,5 +498,6 @@ LANES: tuple[Lane, ...] = (
             "scripts/ci/compat_lane.py",
             "scripts/ci/compat_matrix.py",
         ),
+        id="facility-compat",
     ),
 )

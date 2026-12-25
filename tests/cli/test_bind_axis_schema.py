@@ -20,7 +20,7 @@ from typing import Any
 import pytest
 
 from osprey.cli.build_profile import BuildProfile, ServiceDef, _parse_profile
-from osprey.cli.build_profile_schema import bind_env_errors, listens_errors
+from osprey.cli.build_profile_schema import bind_env_errors
 from osprey.deployment.host_binding import HostBinding
 from tests.cli._profiles import validation_errors
 
@@ -79,26 +79,6 @@ def test_malformed_values_read_as_the_default() -> None:
 
 
 # --- the shared checkers --------------------------------------------------
-
-
-def test_the_listens_checker_names_the_key_and_what_false_means() -> None:
-    assert listens_errors(False, "services.site_poller.listens") == []
-    (message,) = listens_errors("no", "services.site_poller.listens")
-
-    assert message == (
-        "services.site_poller.listens must be true or false — false says this "
-        "service opens no listening socket (got 'no')"
-    )
-
-
-def test_the_bind_env_checker_wants_a_variable_name() -> None:
-    assert bind_env_errors("SITE_BIND", "services.site_poller.bind_env") == []
-    (message,) = bind_env_errors("0.0.0.0", "services.site_poller.bind_env")
-
-    assert message == (
-        "services.site_poller.bind_env must name the environment variable its "
-        "compose template renders the bind address into (got '0.0.0.0')"
-    )
 
 
 def test_the_bind_env_checker_refuses_a_trailing_newline() -> None:

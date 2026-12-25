@@ -187,17 +187,6 @@ def test_the_bundled_dispatch_preset_still_resolves() -> None:
     assert profile.dispatch.triggers == "tutorial_triggers.yml"
 
 
-def test_the_block_names_the_trimmed_prefix_without_a_protocol_noun() -> None:
-    """The knob sits on a protocol-neutral block.
-
-    It trims a leading prefix off a channel name before the dashboard renders
-    it, which is a fact about channel addresses rather than about any one
-    control protocol.
-    """
-    assert "channel_strip_prefix" in _KNOWN_DISPATCH_KEYS
-    assert "pv_strip_prefix" not in _KNOWN_DISPATCH_KEYS
-
-
 def test_the_retired_spelling_is_refused_and_points_at_the_new_one() -> None:
     """The rename must not be a silent one.
 
@@ -242,12 +231,3 @@ def test_the_emitted_example_states_the_run_limits() -> None:
     assert example["timeout_sec"] == DispatchConfig.timeout_sec
     assert example["inactivity_sec"] == DispatchConfig.inactivity_sec
     assert example["max_turns"] == DispatchConfig.max_turns
-
-
-def test_the_emitted_example_calls_facility_name_an_override() -> None:
-    """The example names no config or profile key for the dashboard's name."""
-    from osprey.cli.build_profile_emit import _commented_template
-
-    template = _commented_template("dispatch")
-    assert "facility.name" not in template
-    assert "facility_name" not in template

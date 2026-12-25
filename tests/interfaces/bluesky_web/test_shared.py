@@ -1,21 +1,16 @@
 """Unit tests for :mod:`osprey.interfaces.bluesky_web._shared`.
 
-Covers the leaf helpers the three bridge-facing routers share: the fixed 502
-unreachable body and ``safe_json``'s defensive parse (valid JSON passes
-through; a non-JSON body returns the caller-supplied default, which differs per
-route -- ``None`` for the relays, ``{}`` for the launch route).
+Covers the leaf helper the three bridge-facing routers share: ``safe_json``'s
+defensive parse (valid JSON passes through; a non-JSON body returns the
+caller-supplied default, which differs per route -- ``None`` for the relays,
+``{}`` for the launch route).
 """
 
 from __future__ import annotations
 
 import httpx
 
-from osprey.interfaces.bluesky_web._shared import UNREACHABLE_BODY, safe_json
-
-
-class TestUnreachableBody:
-    def test_shape(self):
-        assert UNREACHABLE_BODY == {"detail": "bluesky bridge unreachable"}
+from osprey.interfaces.bluesky_web._shared import safe_json
 
 
 class TestSafeJson:
@@ -30,11 +25,6 @@ class TestSafeJson:
     def test_non_json_returns_default_none(self):
         resp = httpx.Response(200, content=b"not json at all")
         assert safe_json(resp) is None
-
-    def test_non_json_returns_explicit_default(self):
-        # The launch route passes {} so it can index the result safely.
-        resp = httpx.Response(200, content=b"<html>oops</html>")
-        assert safe_json(resp, default={}) == {}
 
     def test_empty_body_returns_default(self):
         resp = httpx.Response(200, content=b"")

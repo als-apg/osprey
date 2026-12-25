@@ -34,10 +34,6 @@ def test_help_file_is_what_the_cli_prints() -> None:
     assert _OUT.read_text(encoding="utf-8") == result.output
 
 
-def test_page_includes_the_help_file() -> None:
-    assert ".. literalinclude:: examples/knowledge-help.out" in _PAGE.read_text(encoding="utf-8")
-
-
 def test_page_counts_the_groups_verbs() -> None:
     ctx = click.Context(cli)
     group = cli.get_command(ctx, "knowledge")

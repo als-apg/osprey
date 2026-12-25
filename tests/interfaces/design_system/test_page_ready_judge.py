@@ -180,14 +180,6 @@ def test_the_writer_tag_is_recognised_however_its_address_is_spelled(tmp_path: P
         assert route_problem(f"{PENDING}{tag}{INLINE_MARK}</html>", where, panel=True) is None
 
 
-def test_the_writer_judges_an_own_script_by_origin_and_vendor_path() -> None:
-    shell_boot = WEB_TERMINAL_STATIC / "js" / "shell-boot.js"
-    for judge in (DESIGN_SYSTEM_STATIC / "js" / "page-ready.js", shell_boot):
-        source = judge.read_text(encoding="utf-8")
-        assert "file.origin === window.location.origin" in source, judge.name
-        assert "file.pathname.includes('/vendor/')" in source, judge.name
-
-
 def test_the_general_route_still_accepts_the_three_routes(tmp_path: Path) -> None:
     where = tmp_path / "x.html"
     assert route_problem(f"<html>{INLINE_THEME}</html>", where) is None

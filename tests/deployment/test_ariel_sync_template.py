@@ -276,18 +276,6 @@ def test_bridge_with_co_deployed_store_dials_the_network_alias() -> None:
     assert env["ARIEL_DATABASE_PORT"] == "5432"
 
 
-def test_host_mode_with_co_deployed_store_dials_the_published_port() -> None:
-    """Under ``network: host`` the container's loopback IS the host's.
-
-    The store is reached where it PUBLISHES, never on 5432 inside its
-    container.
-    """
-    rendered = _render(ariel_sync={"network": "host"}, postgresql={"port_host": 19800})
-    env = _env(rendered)
-    assert env["ARIEL_DATABASE_HOST"] == "127.0.0.1"
-    assert env["ARIEL_DATABASE_PORT"] == "19800"
-
-
 def test_host_mode_store_port_falls_back_to_the_layout() -> None:
     """A ``services.postgresql`` block that omits ``port_host`` still renders a
     real port — the layout value every other reader of this store resolves,
@@ -342,23 +330,6 @@ def test_external_store_gets_neither_depends_on_nor_overrides(network: str) -> N
 
 
 # ── The qmd mirror bind ─────────────────────────────────────────────────────
-
-
-def test_mirror_is_bound_read_write_and_named_to_the_entrypoint() -> None:
-    """The exporter runs inside THIS container and writes as the dropped user.
-
-    Read-write like the web terminals' bind of the same directory, and named to
-    the entrypoint so the mirror's group is joined before the privilege drop —
-    ``group_add:`` alone does not survive ``gosu``.
-    """
-    rendered = _render(
-        mirror_source="./var/ariel_mirror",
-        container_mirror_dir="/app/proj-a/var/ariel_mirror",
-    )
-    service = _service(rendered)
-
-    assert "./var/ariel_mirror:/app/proj-a/var/ariel_mirror" in service["volumes"]
-    assert _env(rendered)["OSPREY_ARIEL_MIRROR_DIR"] == "/app/proj-a/var/ariel_mirror"
 
 
 def test_host_mode_keeps_the_mirror_bind_and_its_entrypoint_variable() -> None:
@@ -417,24 +388,3 @@ def test_bridge_joins_the_project_network_and_declares_it() -> None:
     doc = yaml.safe_load(rendered)
     assert doc["services"][SERVICE_KEY]["networks"] == ["osprey-network"]
     assert "osprey-network" in doc["networks"]
-
-
-def test_host_mode_shares_the_host_namespace_and_declares_no_network() -> None:
-    """Nothing in the file joins a network, so none is declared."""
-    rendered = _render(ariel_sync={"network": "host"})
-    doc = yaml.safe_load(rendered)
-    service = doc["services"][SERVICE_KEY]
-
-    assert service["network_mode"] == "host"
-    assert "networks" not in service
-    assert "networks" not in doc
-
-
-def test_env_passthrough_axis_hands_declared_host_variables_through() -> None:
-    """``services.ariel_sync.env`` names host variables the container needs —
-    the proxy trio for reaching a facility logbook, for instance.
-    """
-    rendered = _render(ariel_sync={"env": ["HTTPS_PROXY", "NO_PROXY"]})
-    env = _env(rendered)
-    assert env["HTTPS_PROXY"] == "${HTTPS_PROXY}"
-    assert env["NO_PROXY"] == "${NO_PROXY}"

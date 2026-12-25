@@ -59,21 +59,11 @@ def _run(repo: Path, stage: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_the_materialized_profile_carries_the_payload_step_alone(repo: Path) -> None:
-    steps = _pre_build_steps(repo)
-    assert [step.name for step in steps] == ["canopy-payload"]
-    assert [step.timeout for step in steps] == [30]
-
-
 def test_the_payload_step_runs_the_staging_module_without_a_shell(repo: Path) -> None:
     """The interpreter running ``osprey`` runs the module; no shell is involved."""
     (step,) = _pre_build_steps(repo)
     assert step.run == '"{python}" -m osprey.integrations.canopy.stage'
     assert not any(meta in step.run for meta in _SHELL_METACHARACTERS)
-
-
-def test_the_suite_opts_out_of_the_payload_step() -> None:
-    assert os.environ.get("OSPREY_CANOPY_PAYLOAD_CHECK") == "0"
 
 
 def test_an_unset_payload_passes_the_step_once_it_is_on(

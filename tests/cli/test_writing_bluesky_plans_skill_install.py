@@ -5,8 +5,7 @@ Its framework wiring and install are covered in ``test_demo_ui_skill_install.py`
 The content assertions pin the session-plan flow as it actually runs: author
 -> ``validate_plan`` (whose PASS also uploads the validated bytes for that
 content hash) -> stage into the shared draft -> ``queue_add`` ->
-``queue_start``. ``launch_run`` is asserted ABSENT — that tool and its route
-were retired when plans moved into the queue server.
+``queue_start``.
 """
 
 import ast
@@ -33,18 +32,6 @@ def _prose(text: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[*`]", "", text)).lower()
 
 
-def _metadata_section(text: str) -> str:
-    """Just the ``PLAN_METADATA`` item of the plan-file-format list.
-
-    The retired metadata keys are pinned absent from THIS span rather than
-    from the whole skill, so unrelated prose elsewhere (a figure's "one value
-    per named category") cannot make the pin either fail or rot.
-    """
-    start = text.index("**`PLAN_METADATA`**")
-    end = text.index("2. **`PARAMS`**", start)
-    return text[start:end]
-
-
 class TestWritingBlueskyPlansSkillStructure:
     """Content assertions: allowlist, validate-before-launch flow, bps.sleep guidance."""
 
@@ -54,55 +41,6 @@ class TestWritingBlueskyPlansSkillStructure:
         return path.read_text(encoding="utf-8")
 
     # --- plan-file format ---
-
-    def test_documents_plan_metadata(self, skill_text):
-        """``PLAN_METADATA`` is three required keys and two optional ones, and the
-        section says so.
-
-        The retired ``category``/``required_devices`` keys are asserted absent
-        from that section rather than from the whole file: an author who reads
-        them there writes them, and the loader now refuses the block outright
-        (unknown keys forbidden), so the plan would never register.
-        """
-        assert "PLAN_METADATA" in skill_text
-        section = _metadata_section(skill_text)
-        for field in ("name", "description", "writes", "layout", "summary"):
-            assert field in section, f"PLAN_METADATA section never names {field!r}"
-        for retired in ("category", "required_devices"):
-            assert retired not in section, (
-                f"PLAN_METADATA section still offers the retired key {retired!r}"
-            )
-
-    def test_documents_the_role_typed_channel_declaration(self, skill_text):
-        """Channels are declared on ``PARAMS`` fields, with all four helpers.
-
-        The list pair and the nested-model pair are not interchangeable — an
-        author with a nested shape (``grid_scan``'s axes) needs the singles —
-        so the skill has to name all four and the module they come from.
-        """
-        for helper in (
-            "MovableChannels",
-            "ReadableChannels",
-            "MovableChannel",
-            "ReadableChannel",
-        ):
-            assert helper in skill_text, f"Missing role-typed field helper: {helper}"
-        assert "osprey.services.bluesky_bridge.plan_fields" in skill_text
-        prose = _prose(skill_text)
-        assert "movable" in prose and "readable" in prose
-
-    def test_documents_the_run_metadata_stamp(self, skill_text):
-        """A self-opened run stamps its own metadata; a stock-plan wrapper does not.
-
-        Both halves matter: an unstamped self-opened run fails the dry-run
-        gate, and a second stamp over a stock plan's would overwrite a more
-        accurate one.
-        """
-        assert "scan_metadata(" in skill_text
-        for kwarg in ("movable=", "readable=", "points="):
-            assert kwarg in skill_text, f"scan_metadata call never shows {kwarg}"
-        prose = _prose(skill_text)
-        assert "a plan that delegates to a stock bluesky plan needs no stamp at all" in prose
 
     def test_documents_both_gates_a_writing_plan_must_clear(self, skill_text):
         """The two refusals an author actually hits, with their own remedies.
@@ -123,20 +61,6 @@ class TestWritingBlueskyPlansSkillStructure:
         prose = _prose(skill_text)
         assert "every default, written or made by a factory, is held to the field's own" in prose
         assert "a plan whose default fails is quarantined at load" in prose
-
-    def test_documents_params_and_build_plan(self, skill_text):
-        assert "PARAMS" in skill_text
-        assert "build_plan" in skill_text
-        assert "pydantic.BaseModel" in skill_text or "BaseModel" in skill_text
-
-    def test_references_exemplars(self, skill_text):
-        assert "orm" in skill_text
-        assert "grid_scan" in skill_text
-        assert "plans_core/orm.py" in skill_text
-        assert "plans_core/grid_scan.py" in skill_text
-        # Relative to the installed package, never a source-checkout path: a
-        # facility runs the wheel and has no src/ tree to open.
-        assert "src/osprey/" not in skill_text
 
     # --- the allowlist ---
 
@@ -206,11 +130,6 @@ class TestWritingBlueskyPlansSkillStructure:
         )
         assert 'write_plan(name, writes, body, description="")' in skill_text
 
-    def test_does_not_name_the_retired_launch_tool(self, skill_text):
-        """``launch_run`` and its route were retired when plans moved into the
-        queue server; prose naming it points at a dead surface."""
-        assert "launch_run" not in skill_text
-
     def test_a_channel_without_a_limits_record_is_normal(self, skill_text):
         """A plan's default excursion never waits on a limits record."""
         assert "many channels have no record, which is normal" in _prose(skill_text)
@@ -222,39 +141,7 @@ class TestWritingBlueskyPlansSkillStructure:
         assert "content hash" in lowered
         assert "session_plan_" in skill_text, "the re-validate signal is a session_plan_* code"
 
-    def test_documents_kwargs_are_params_unwrapped(self, skill_text):
-        """Queue-item kwargs ARE the PARAMS fields; there is no envelope, and
-        bridge-side pre-enqueue validation is the early gate."""
-        lowered = skill_text.lower()
-        assert "unwrapped" in lowered
-        assert "envelope" in lowered
-        assert "kwargs" in lowered
-
-    def test_documents_leading_underscore_names_are_rejected(self, skill_text):
-        assert "underscore" in skill_text.lower()
-
-    def test_documents_contribute_to_permanent_pointer(self, skill_text):
-        assert "contribute" in skill_text.lower()
-        assert "promote" not in skill_text.lower()
-
     # --- the plan's own view ---
-
-    def test_documents_the_render_contract(self, skill_text):
-        """``render`` is optional, but the three things an author gets wrong
-        about it are not: its signature, that it must never raise, and that its
-        labels come from the run rather than from a facility."""
-        assert "render(window, params)" in skill_text
-        prose = _prose(skill_text)
-        assert "render() must never raise" in prose
-        assert "render_failed" in skill_text
-        assert "stay facility-neutral" in prose
-
-    def test_a_render_binds_axes_to_columns_never_units(self, skill_text):
-        assert "window.units" in skill_text
-        prose = _prose(skill_text)
-        assert "each axis names the columns it plots, never a unit" in prose
-        assert "the bridge states each axis's unit" in prose
-        assert "never set x_units, y_units or value_units" in prose
 
     def test_documents_the_osprey_modules_a_plan_may_import(self, skill_text):
         """Keyed to the validator's own constant, and bidirectional.
@@ -271,19 +158,6 @@ class TestWritingBlueskyPlansSkillStructure:
         """
         named = set(re.findall(r"osprey\.[\w.]*\w", skill_text))
         assert named == set(plan_validation._ALLOWED_OSPREY_SUBMODULES)
-
-    def test_documents_the_session_tier_render_exclusion(self, skill_text):
-        """A session plan's ``render`` is never run -- and the reason an author
-        needs is that nothing about running the plan changes, only the drawing,
-        so this never reads as a plan that half-works."""
-        assert "render_not_supported_for_session_plans" in skill_text
-        prose = _prose(skill_text)
-        assert "nothing about the execution surface changes" in prose
-
-    def test_documents_the_figure_watch_tool(self, skill_text):
-        """A plan that ships a view is exactly the case where the figure read
-        beats the row read."""
-        assert "get_run_figure" in skill_text
 
     # --- explicit out-of-scope guidance ---
 

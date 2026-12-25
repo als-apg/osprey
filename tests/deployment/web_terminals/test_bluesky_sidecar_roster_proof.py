@@ -24,9 +24,7 @@ at the gate that pin the whole chain: alice's own roster secret admits her,
 bob's is refused because his render shows no BLUESKY tab, no credential is
 refused, the deployment-wide secret admits.
 
-Kept OUT of ``tests/e2e/`` deliberately: files there carrying ``dockerbuild``
-need their own CI job plus an ``--ignore`` in the shared e2e lane (see
-``test_ci_workflow_wiring.py``). The precedent for real-docker tests in the
+Kept OUT of ``tests/e2e/`` deliberately. The precedent for real-docker tests in the
 unit lane is ``test_auth_serving.py`` and ``test_env_digest_recreate_proof.py``
 in this same directory — module-level skip when docker is unavailable,
 exact-named teardown.

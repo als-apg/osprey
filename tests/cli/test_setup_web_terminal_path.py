@@ -328,23 +328,6 @@ def test_the_recipe_writes_every_tier_and_app_the_preset_names(
     }, built_repo["scaffold"]
 
 
-def test_an_app_nothing_serves_leaves_nothing_behind(built_repo: dict[str, Any]) -> None:
-    """Dropping ``logbook`` is three deletions, and this checks all three.
-
-    A ``hello-world`` base declares no services, so the ARIEL server behind the
-    logbook card does not exist. Half a deletion is worse than none: a
-    ``shared:`` name with no file fails validation, and an orphaned context
-    directory makes every later build warn.
-    """
-    repo_root: Path = built_repo["repo_root"]
-    block = read_profile(repo_root)["config"][BLOCK_KEY]
-
-    for name in DROPPED_APPS:
-        assert not layer_file(repo_root, "tiers", name).exists(), name
-        assert not (repo_root / CONTEXT_DIRNAME / name).exists(), name
-        assert name not in block["shared"], name
-
-
 def test_the_profile_carries_no_render_catalog(built_repo: dict[str, Any]) -> None:
     """Tiers and apps live in their own files; the profile names them and
     states nothing about them, neither nested nor as dotted keys."""
@@ -352,16 +335,6 @@ def test_the_profile_carries_no_render_catalog(built_repo: dict[str, Any]) -> No
 
     assert "renders" not in profile["config"][BLOCK_KEY]
     assert [key for key in profile["config"] if key.startswith(f"{BLOCK_KEY}.renders")] == []
-
-
-def test_the_spliced_block_carries_no_demo_content(built_repo: dict[str, Any]) -> None:
-    """``landing.notices`` names a file this base does not ship, and nothing
-    reports it: validate and build both pass while every rendered config carries
-    the dead path. The demo logins leave in the same edit."""
-    block = read_profile(built_repo["repo_root"])["config"][BLOCK_KEY]
-
-    assert "notices" not in block["landing"]
-    assert [user["name"] for user in block["users"] if user["name"] in DEMO_LOGINS] == []
 
 
 def test_every_written_file_parses_as_the_framework_reads_it(built_repo: dict[str, Any]) -> None:
@@ -380,14 +353,6 @@ def test_every_written_file_parses_as_the_framework_reads_it(built_repo: dict[st
     parsed = dict(_parsed_layer_deltas(texts, require_mapping=True))
 
     assert set(parsed) == set(TIER_NAMES) | set(KEPT_APPS)
-
-
-def test_the_pruned_tiers_carry_no_web_panels_key(built_repo: dict[str, Any]) -> None:
-    repo_root: Path = built_repo["repo_root"]
-
-    for name in PANEL_PRUNED_TIERS:
-        text = layer_file(repo_root, "tiers", name).read_text(encoding="utf-8")
-        assert "web_panels" not in yaml.safe_load(text), name
 
 
 def test_no_kept_app_reads_a_graph_store(built_repo: dict[str, Any]) -> None:

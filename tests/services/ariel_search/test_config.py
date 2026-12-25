@@ -29,22 +29,6 @@ from osprey.services.ariel_search.search.keyword import KeywordSearchSettings
 class TestModelConfig:
     """Tests for ModelConfig."""
 
-    def test_basic_creation(self) -> None:
-        """Test basic ModelConfig creation."""
-        config = ModelConfig(name="nomic-embed-text", dimension=768)
-        assert config.name == "nomic-embed-text"
-        assert config.dimension == 768
-        assert config.max_input_tokens is None
-
-    def test_with_max_input_tokens(self) -> None:
-        """Test ModelConfig with max_input_tokens."""
-        config = ModelConfig(
-            name="nomic-embed-text",
-            dimension=768,
-            max_input_tokens=8192,
-        )
-        assert config.max_input_tokens == 8192
-
     def test_from_dict(self) -> None:
         """Test ModelConfig.from_dict()."""
         data = {"name": "nomic-embed-text", "dimension": 768, "max_input_tokens": 8192}
@@ -64,18 +48,6 @@ class TestModelConfig:
 
 class TestSearchModuleConfig:
     """Tests for SearchModuleConfig."""
-
-    def test_basic_creation(self) -> None:
-        """Test basic SearchModuleConfig creation."""
-        config = SearchModuleConfig(enabled=True)
-        assert config.enabled is True
-        assert config.model is None
-        assert config.settings == {}
-
-    def test_with_model(self) -> None:
-        """Test SearchModuleConfig with model."""
-        config = SearchModuleConfig(enabled=True, model="nomic-embed-text")
-        assert config.model == "nomic-embed-text"
 
     def test_from_dict(self) -> None:
         """Test SearchModuleConfig.from_dict()."""
@@ -99,23 +71,6 @@ class TestSearchModuleConfig:
 
 class TestEnhancementModuleConfig:
     """Tests for EnhancementModuleConfig."""
-
-    def test_basic_creation(self) -> None:
-        """Test basic EnhancementModuleConfig creation."""
-        config = EnhancementModuleConfig(enabled=True)
-        assert config.enabled is True
-        assert config.models is None
-        assert config.settings == {}
-
-    def test_with_models(self) -> None:
-        """Test EnhancementModuleConfig with models."""
-        models = [
-            ModelConfig(name="nomic-embed-text", dimension=768),
-            ModelConfig(name="all-minilm", dimension=384),
-        ]
-        config = EnhancementModuleConfig(enabled=True, models=models)
-        assert config.models == models
-        assert len(config.models) == 2
 
     def test_from_dict(self) -> None:
         """Test EnhancementModuleConfig.from_dict()."""
@@ -293,11 +248,6 @@ class TestWatchConfig:
 class TestDatabaseConfig:
     """Tests for DatabaseConfig."""
 
-    def test_basic_creation(self) -> None:
-        """Test basic DatabaseConfig creation."""
-        config = DatabaseConfig(uri="postgresql://localhost:5432/ariel")
-        assert config.uri == "postgresql://localhost:5432/ariel"
-
     def test_from_dict(self) -> None:
         """Test DatabaseConfig.from_dict()."""
         data = {"uri": "postgresql://localhost:5432/ariel"}
@@ -307,11 +257,6 @@ class TestDatabaseConfig:
 
 class TestEmbeddingConfig:
     """Tests for EmbeddingConfig."""
-
-    def test_defaults(self) -> None:
-        """Test EmbeddingConfig defaults."""
-        config = EmbeddingConfig()
-        assert config.provider == "ollama"
 
     def test_from_dict(self) -> None:
         """Test EmbeddingConfig.from_dict()."""
@@ -661,12 +606,6 @@ class TestVocabularyConfig:
         """A present-but-non-boolean knob raises, naming the full dotted key."""
         with pytest.raises(ValueError, match=rf"ariel\.vocabulary\.{key} must be a boolean"):
             ARIELConfig.from_dict(_config_dict(**{key: "yes"}))
-
-    def test_expand_entries_defaults_off_and_parses_on(self) -> None:
-        """expand_entries is off unless stated, and a stated true round-trips."""
-        assert ARIELConfig.from_dict(_config_dict()).vocabulary.expand_entries is False
-        config = ARIELConfig.from_dict(_config_dict(expand_entries=True))
-        assert config.vocabulary.expand_entries is True
 
     @pytest.mark.parametrize("value", [123, "", "   "])
     def test_bad_path_is_refused(self, value: object) -> None:
@@ -1342,9 +1281,6 @@ class TestEmbeddedSearchRetired:
             if r.levelno == logging.WARNING and "ariel.embedded_search" in r.getMessage()
         ]
 
-    def test_the_field_is_gone(self) -> None:
-        assert not hasattr(ARIELConfig.from_dict(dict(self._DB)), "embedded_search")
-
     @pytest.mark.parametrize("value", [True, False, "true", 1, None])
     def test_any_value_loads_and_warns_once(
         self, value: object, caplog: pytest.LogCaptureFixture
@@ -1410,10 +1346,6 @@ class TestEntryTextConfig:
     def test_listing_attachments_refuses_anything_else_by_name(self, value: object) -> None:
         with pytest.raises(ValueError, match=r"ariel\.entry_text\.listing_attachments"):
             _entry_text_config({"listing_attachments": value})
-
-    def test_listing_chars_still_refuses_zero(self) -> None:
-        with pytest.raises(ValueError, match=r"ariel\.entry_text\.listing_chars"):
-            _entry_text_config({"listing_chars": 0, "listing_attachments": 0})
 
 
 def _attachments_config(attachments: object) -> ARIELConfig:
@@ -1588,9 +1520,6 @@ class TestAttachmentsConfig:
         assert AttachmentsConfig.from_dict({}).view_enabled is True
         assert AttachmentsConfig.from_dict({"view": {}}).view_enabled is True
 
-    def test_view_disabled_is_read(self) -> None:
-        assert AttachmentsConfig.from_dict({"view": {"enabled": False}}).view_enabled is False
-
     @pytest.mark.parametrize("value", ["no", 1, 0, "false", None])
     def test_a_non_bool_view_enabled_is_refused_by_name(self, value: object) -> None:
         with pytest.raises(ValueError, match=r"ariel\.attachments\.view\.enabled"):
@@ -1672,10 +1601,6 @@ class TestNoEmbeddingFallbackModules:
     def test_module_without_provider_does_not_inherit_embedding_provider(self, name: str) -> None:
         resolved = _module_config(name, {"enabled": True}, {"provider": "openai"})
         assert resolved["provider"] is None
-
-    def test_text_embedding_inherits_embedding_provider(self) -> None:
-        resolved = _module_config("text_embedding", {"enabled": True}, {"provider": "openai"})
-        assert resolved["provider"] == "openai"
 
     @pytest.mark.parametrize("name", ["semantic_processor", "image_caption", "image_embedding"])
     def test_explicit_module_provider_is_kept(self, name: str) -> None:

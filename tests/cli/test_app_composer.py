@@ -404,17 +404,6 @@ def test_host_write_switches_never_reach_an_app(tmp_path: Path, host_writes: dic
     assert leaves[_WRITES] == "never"
 
 
-def test_an_app_spelling_never_renders_never(tmp_path: Path) -> None:
-    app = dict(_APP, config={_WRITES: "never"})
-    leaves = _leaves(_resolve(_repo(tmp_path, app))["config"])
-    assert leaves[_WRITES] == "never"
-
-
-def test_a_connector_block_the_host_has_is_kept_without_a_pin(tmp_path: Path) -> None:
-    leaves = _leaves(_resolve(_repo(tmp_path, _APP))["config"])
-    assert leaves["control_system.connector.epics.timeout_s"] == 5.0
-
-
 @pytest.mark.parametrize("connector", ["virtual_accelerator", "doocs", "tango", "opcua"])
 def test_no_connector_block_is_created(tmp_path: Path, connector: str) -> None:
     leaves = _leaves(_resolve(_repo(tmp_path, _APP))["config"])

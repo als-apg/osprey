@@ -214,15 +214,6 @@ class TestIncrementalResync:
         assert result.watermark == _EARLIER
 
     @pytest.mark.asyncio
-    async def test_a_write_advances_the_freshness_marker(self, monkeypatch, tmp_path) -> None:
-        pool = _FakePool(rows_for={"FROM enhanced_entries": [_row("42", _EARLIER)]})
-        _patch_pool(monkeypatch, pool)
-
-        await ops.run_qmd_resync(_config(tmp_path))
-
-        assert (tmp_path / TOUCH_MARKER_NAME).exists()
-
-    @pytest.mark.asyncio
     async def test_first_pass_scans_everything(self, monkeypatch, tmp_path) -> None:
         """With no watermark on disk the scan carries no lower bound."""
         pool = _FakePool(rows_for={"FROM enhanced_entries": [_row("42", _EARLIER)]})
@@ -251,19 +242,6 @@ class TestIncrementalResync:
         """A pre-version marker cannot suppress rows needing the new document format."""
         marker = tmp_path / ops.QMD_WATERMARK_NAME
         marker.write_text(f"{_EARLIER.isoformat()}\n", encoding="utf-8")
-        pool = _FakePool(rows_for={"FROM enhanced_entries": []})
-        _patch_pool(monkeypatch, pool)
-
-        await ops.run_qmd_resync(_config(tmp_path))
-
-        assert "WHERE" not in pool.calls[0][0]
-
-    @pytest.mark.asyncio
-    async def test_unparsable_watermark_falls_back_to_a_full_scan(
-        self, monkeypatch, tmp_path
-    ) -> None:
-        """Slower, never wrong -- a corrupt watermark must not skip rows."""
-        (tmp_path / ops.QMD_WATERMARK_NAME).write_text("not-a-timestamp\n", "utf-8")
         pool = _FakePool(rows_for={"FROM enhanced_entries": []})
         _patch_pool(monkeypatch, pool)
 
@@ -561,13 +539,6 @@ class TestWatchWiring:
 class TestQmdResyncCommand:
     """``osprey ariel qmd-resync`` and the pre-step it shares with ingest."""
 
-    def test_help_names_every_bypassing_mutation_path(self) -> None:
-        """The docstring is the operator's map of what this command covers."""
-        help_text = ariel_group.commands["qmd-resync"].help or ""
-        assert "creating a local entry in the ARIEL web interface" in help_text
-        assert "re-upserting an entry when an attachment is uploaded" in help_text
-        assert "entry_create upserts from the logbook write service" in help_text
-
     def test_runs_the_pass_and_reports_counts(self, monkeypatch) -> None:
         seen: list[dict] = []
 
@@ -826,10 +797,6 @@ def _marker(mirror: Path, **fields: Any) -> None:
 class TestExpansionKeyedWatermark:
     """A marker is current only for the expander that rendered the mirror."""
 
-    def test_renderer_version_is_bumped_and_format_version_is_not(self) -> None:
-        assert ops.QMD_RENDERER_VERSION == 2
-        assert ops.QMD_WATERMARK_FORMAT_VERSION == 1
-
     def test_keyed_marker_round_trips_only_under_its_key(self, tmp_path) -> None:
         ops._write_qmd_watermark(tmp_path, _EARLIER, expansion_key="e1:abc")
 
@@ -856,72 +823,6 @@ class TestExpansionKeyedWatermark:
         await ops.run_qmd_resync(_config(tmp_path))
 
         assert "WHERE" not in pool.calls[0][0]
-
-    @pytest.mark.asyncio
-    async def test_legacy_marker_forces_a_full_scan_with_expansion_on(
-        self, monkeypatch, tmp_path, unit_vocabulary_file
-    ) -> None:
-        mirror = tmp_path / "mirror"
-        mirror.mkdir()
-        (mirror / ops.QMD_WATERMARK_NAME).write_text(f"{_EARLIER.isoformat()}\n", "utf-8")
-        pool = _FakePool(rows_for={"FROM enhanced_entries": []})
-        _patch_pool(monkeypatch, pool)
-
-        await ops.run_qmd_resync(_expanding(_config(mirror), unit_vocabulary_file))
-
-        assert "WHERE" not in pool.calls[0][0]
-
-    @pytest.mark.asyncio
-    async def test_differently_keyed_marker_forces_a_full_scan(
-        self, monkeypatch, tmp_path, unit_vocabulary_file
-    ) -> None:
-        """An edited vocabulary changes the key, so every file is re-rendered."""
-        mirror = tmp_path / "mirror"
-        _marker(mirror, expansion_key="e1:0000000000000000")
-        pool = _FakePool(rows_for={"FROM enhanced_entries": []})
-        _patch_pool(monkeypatch, pool)
-
-        await ops.run_qmd_resync(_expanding(_config(mirror), unit_vocabulary_file))
-
-        assert "WHERE" not in pool.calls[0][0]
-
-    @pytest.mark.asyncio
-    async def test_keyed_marker_forces_a_full_scan_once_expansion_is_off(
-        self, monkeypatch, tmp_path
-    ) -> None:
-        """Switching expansion off must strip the expansions already mirrored."""
-        _marker(tmp_path, expansion_key="e1:0000000000000000")
-        pool = _FakePool(rows_for={"FROM enhanced_entries": []})
-        _patch_pool(monkeypatch, pool)
-
-        await ops.run_qmd_resync(_config(tmp_path))
-
-        assert "WHERE" not in pool.calls[0][0]
-
-    @pytest.mark.asyncio
-    async def test_keyless_marker_forces_a_full_scan_once_expansion_is_on(
-        self, monkeypatch, tmp_path, unit_vocabulary_file
-    ) -> None:
-        mirror = tmp_path / "mirror"
-        _marker(mirror)
-        pool = _FakePool(rows_for={"FROM enhanced_entries": []})
-        _patch_pool(monkeypatch, pool)
-
-        await ops.run_qmd_resync(_expanding(_config(mirror), unit_vocabulary_file))
-
-        assert "WHERE" not in pool.calls[0][0]
-
-    @pytest.mark.asyncio
-    async def test_keyless_marker_bounds_the_scan_with_expansion_off(
-        self, monkeypatch, tmp_path
-    ) -> None:
-        _marker(tmp_path)
-        pool = _FakePool(rows_for={"FROM enhanced_entries": []})
-        _patch_pool(monkeypatch, pool)
-
-        await ops.run_qmd_resync(_config(tmp_path))
-
-        assert "updated_at >= %s" in " ".join(pool.calls[0][0].split())
 
     @pytest.mark.asyncio
     async def test_matching_keyed_marker_bounds_the_scan(

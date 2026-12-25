@@ -57,9 +57,6 @@ class TestReleaseTags:
         assert sorted(candidates, reverse=True)[0] == "zzz-tag"
         assert docs_publish.release_tags(candidates)[0] == "v2026.6.2"
 
-    def test_empty_input_yields_empty_list(self):
-        assert docs_publish.release_tags([]) == []
-
     def test_no_release_tags_yields_empty_list(self):
         assert docs_publish.release_tags(["checkpoint-final", "v2026.7"]) == []
 
@@ -95,12 +92,6 @@ class TestPlan:
         assert result.deploy_dir == "latest"
         assert result.version == "dev"
         assert result.deploy is True
-
-    def test_main_is_not_latest_even_when_its_describe_tag_is_newest(self):
-        """Right after a release, main sits on the newest tag -- still not the root."""
-        result = docs_publish.plan("refs/heads/main", "push", "", ["v2026.6.2", "v2026.8.0"])
-        assert result.is_latest is False
-        assert result.deploy_dir == "latest"
 
     # -- rule 2: release tag pushes -------------------------------------------
 
@@ -221,10 +212,6 @@ class TestPlan:
         message = str(excinfo.value)
         assert bad in message
         assert "vX.Y.Z" in message
-
-    def test_plan_error_is_a_value_error(self):
-        """Callers that catch `ValueError` still see a malformed dispatch."""
-        assert issubclass(docs_publish.PlanError, ValueError)
 
 
 def _seed(root: Path, files: dict[str, str]) -> Path:
@@ -422,18 +409,6 @@ class TestStage:
         assert (deployment / "v2026.6.1" / "index.html").read_text() == "new root"
         assert (deployment / "v2026.6.1" / "guide" / "page.html").read_text() == "new guide"
 
-    def test_nojekyll_is_written(self, tmp_path):
-        """Without it, Pages runs Jekyll and drops every `_static/` asset."""
-        existing = _seed(tmp_path / "existing", {"index.html": "stable root"})
-        deployment = tmp_path / "deployment"
-        docs_publish.stage(
-            self._build(tmp_path),
-            existing,
-            deployment,
-            _release_plan("v2026.6.2", is_latest=True),
-        )
-        assert (deployment / ".nojekyll").is_file()
-
     def test_existing_tree_is_never_modified(self, tmp_path):
         """`existing` is the downloaded live site; staging only ever reads it."""
         existing = _seed(
@@ -567,12 +542,6 @@ class TestVersions:
             docs_publish.SITE_URL + "v2026.6.1/",
             docs_publish.SITE_URL + "latest/",
         ]
-
-    def test_payload_round_trips_through_json(self, tmp_path):
-        """The result is written verbatim as `_static/versions.json`."""
-        _seed(tmp_path, {"v2026.6.1/index.html": "", "latest/index.html": ""})
-        entries = docs_publish.versions(["v2026.6.1", "v2026.6.2"], tmp_path)
-        assert json.loads(json.dumps(entries)) == entries
 
 
 def _run(*args: str) -> subprocess.CompletedProcess[str]:

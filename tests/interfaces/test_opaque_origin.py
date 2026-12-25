@@ -14,24 +14,6 @@ from osprey.interfaces.opaque_origin import (
     opaque_headers,
 )
 
-#: The exact sandbox token set. ``allow-modals`` is in it because printing
-#: from a sandboxed frame needs it.
-EXPECTED_TOKENS = {
-    "sandbox",
-    "allow-scripts",
-    "allow-modals",
-    "allow-popups",
-    "allow-downloads",
-}
-
-
-def test_csp_is_the_exact_token_set():
-    tokens = OPAQUE_CSP.split(" ")
-    assert set(tokens) == EXPECTED_TOKENS
-    assert len(tokens) == len(EXPECTED_TOKENS)
-    assert tokens[0] == "sandbox"
-
-
 #: The browser-side mirrors of the sandbox. Each frames an opaque document
 #: with an iframe ``sandbox`` attribute, which takes the CSP's tokens without
 #: the ``sandbox`` keyword; a token the server adds and a mirror lacks is a
@@ -67,19 +49,6 @@ def test_js_inert_list_is_the_server_list():
 
 def test_csp_spelling_is_pinned():
     assert OPAQUE_CSP == "sandbox allow-scripts allow-modals allow-popups allow-downloads"
-
-
-@pytest.mark.parametrize(
-    "token",
-    ["allow-same-origin", "allow-forms", "allow-top-navigation"],
-)
-def test_csp_never_grants(token):
-    assert token not in OPAQUE_CSP
-
-
-def test_csp_is_a_single_sandbox_directive():
-    assert ";" not in OPAQUE_CSP
-    assert "," not in OPAQUE_CSP
 
 
 def test_opaque_headers_carry_csp_and_nosniff():

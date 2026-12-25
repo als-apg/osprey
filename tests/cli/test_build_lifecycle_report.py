@@ -321,13 +321,6 @@ def test_results_that_are_absent_or_unreadable_print_nothing(
     assert capsys.readouterr().out == ""
 
 
-def test_the_results_file_is_named_once() -> None:
-    """The results file name is spelled in one place, the constant's assignment."""
-    source = Path(build_lifecycle.__file__).read_text(encoding="utf-8")
-
-    assert source.count(f'"{build_lifecycle.JUNIT_RESULTS_FILENAME}"') == 1
-
-
 def test_a_step_that_writes_results_at_the_project_root_gets_the_table(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

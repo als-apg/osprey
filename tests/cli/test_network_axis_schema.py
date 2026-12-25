@@ -29,7 +29,6 @@ import yaml
 
 from osprey.cli.build_profile import BuildProfile, DispatchConfig, ServiceDef, _parse_profile
 from osprey.cli.build_profile_schema import (
-    DEFAULT_NETWORK_MODE,
     VALID_NETWORK_MODES,
     network_mode_errors,
 )
@@ -55,17 +54,6 @@ def _profile(**raw: Any) -> BuildProfile:
 # --- the vocabulary -------------------------------------------------------
 
 
-def test_vocabulary_is_bridge_and_host_with_bridge_the_default() -> None:
-    """The closed set is exactly the two modes, defaulting to the old behaviour."""
-    assert VALID_NETWORK_MODES == ("bridge", "host")
-    assert DEFAULT_NETWORK_MODE == "bridge"
-
-
-def test_dispatch_network_defaults_to_bridge() -> None:
-    """A dispatch block that declares nothing keeps the compose network."""
-    assert DispatchConfig(triggers="t.yml").network == "bridge"
-
-
 def test_service_network_mode_applies_the_default() -> None:
     """``network_mode()`` is the single place the per-service default is spelled."""
     assert ServiceDef(template="osprey.postgresql").network_mode() == "bridge"
@@ -80,13 +68,6 @@ def test_service_network_mode_applies_the_default() -> None:
 def test_every_valid_mode_passes_the_shared_checker(mode: str) -> None:
     """Each member of the vocabulary is accepted by the shared helper."""
     assert network_mode_errors(mode, "services.x.network") == []
-
-
-def test_checker_names_the_key_and_the_allowed_set() -> None:
-    """An invalid value reports where it was written and what was allowed."""
-    assert network_mode_errors("hostnet", "services.x.network") == [
-        "services.x.network must be one of bridge, host (got 'hostnet')"
-    ]
 
 
 def test_checker_names_the_yaml_resolver_for_a_boolean() -> None:

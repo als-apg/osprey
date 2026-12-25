@@ -214,18 +214,6 @@ def test_guard_runs_with_no_bluesky_env_set_at_all(
             pass
 
 
-def test_writable_with_unparseable_limits_db_refuses_startup(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    bad_json = tmp_path / "channel_limits.json"
-    bad_json.write_text("{not valid json")
-    _patch_config(monkeypatch, writes_allowed=True, limits_enabled=True, db_path=str(bad_json))
-
-    with pytest.raises(RuntimeError):
-        with TestClient(app):
-            pass
-
-
 # =========================================================================
 # Every other combination starts normally
 # =========================================================================

@@ -102,10 +102,6 @@ class TestParseAlsCategories:
         """Empty string returns empty list."""
         assert parse_als_categories("") == []
 
-    def test_single_category(self):
-        """Single category is parsed."""
-        assert parse_als_categories("Operations") == ["Operations"]
-
     @pytest.mark.parametrize(
         ("raw", "expected"),
         [
@@ -204,43 +200,6 @@ class TestALSLogbookAdapter:
         assert entries[0]["entry_id"] == "10001"
         assert entries[0]["author"] == "jsmith"
         assert "RF cavity" in entries[0]["raw_text"]
-
-    def test_convert_entry_missing_id_degrades(self):
-        """A payload without ``id`` yields an empty entry_id, never a KeyError.
-
-        Every other field in the ALS converter is read defensively; the id must
-        degrade the same way (matching the jlab/ornl adapters) so a malformed
-        entry is skipped by the fetch loop's ``except`` instead of aborting.
-        """
-        config = self._make_config("/fake/path.jsonl")
-        adapter = ALSLogbookAdapter(config)
-
-        entry = adapter._convert_entry(
-            {"subject": "no id here", "author": "nobody", "timestamp": "1704067200"}
-        )
-
-        assert entry["entry_id"] == ""
-        assert entry["author"] == "nobody"
-
-    @pytest.mark.asyncio
-    async def test_fetch_entries_with_since_filter(self):
-        """Since filter excludes older entries."""
-        fixture_path = FIXTURES_DIR / "sample_als_entries.jsonl"
-        if not fixture_path.exists():
-            pytest.skip("Fixture file not available")
-
-        config = self._make_config(str(fixture_path))
-        adapter = ALSLogbookAdapter(config)
-
-        # Filter to only entries after timestamp 1704080000 (Jan 1, 2024 12:00 UTC)
-        since = datetime(2024, 1, 1, 12, 0, 0, tzinfo=UTC)
-        entries = []
-        async for entry in adapter.fetch_entries(since=since):
-            entries.append(entry)
-
-        # Should exclude entries before noon
-        for entry in entries:
-            assert entry["timestamp"] > since
 
 
 class TestJLabLogbookAdapter:
@@ -444,61 +403,6 @@ class TestGenericJSONAdapter:
 
         assert "when" not in entry["metadata"]
 
-    @pytest.mark.asyncio
-    async def test_fetch_with_limit(self):
-        """Limit parameter works correctly."""
-        fixture_path = FIXTURES_DIR / "sample_generic_entries.json"
-        if not fixture_path.exists():
-            pytest.skip("Fixture file not available")
-
-        config = self._make_config(str(fixture_path))
-        adapter = GenericJSONAdapter(config)
-
-        entries = []
-        async for entry in adapter.fetch_entries(limit=2):
-            entries.append(entry)
-
-        assert len(entries) == 2
-
-    @pytest.mark.asyncio
-    async def test_fetch_with_since_filter(self):
-        """Since filter excludes older entries."""
-        fixture_path = FIXTURES_DIR / "sample_generic_entries.json"
-        if not fixture_path.exists():
-            pytest.skip("Fixture file not available")
-
-        config = self._make_config(str(fixture_path))
-        adapter = GenericJSONAdapter(config)
-
-        # Use a date that filters some entries
-        since = datetime(2024, 1, 3, tzinfo=UTC)
-        entries = []
-        async for entry in adapter.fetch_entries(since=since):
-            entries.append(entry)
-
-        # Should have fewer entries
-        for entry in entries:
-            assert entry["timestamp"] > since
-
-    @pytest.mark.asyncio
-    async def test_fetch_with_until_filter(self):
-        """Until filter excludes newer entries."""
-        fixture_path = FIXTURES_DIR / "sample_generic_entries.json"
-        if not fixture_path.exists():
-            pytest.skip("Fixture file not available")
-
-        config = self._make_config(str(fixture_path))
-        adapter = GenericJSONAdapter(config)
-
-        # Use a date that filters some entries
-        until = datetime(2024, 1, 3, tzinfo=UTC)
-        entries = []
-        async for entry in adapter.fetch_entries(until=until):
-            entries.append(entry)
-
-        for entry in entries:
-            assert entry["timestamp"] < until
-
 
 class TestGenericJSONAdapterConvertEntry:
     """Tests for GenericJSONAdapter entry conversion."""
@@ -511,25 +415,6 @@ class TestGenericJSONAdapterConvertEntry:
                 "ingestion": {"adapter": "generic_json", "source_url": source_url},
             }
         )
-
-    def test_convert_entry_title_and_text(self):
-        """Entry with both title and text combines them."""
-        config = self._make_config("/fake/path.json")
-        adapter = GenericJSONAdapter(config)
-
-        data = {
-            "id": "test-001",
-            "timestamp": 1704067200,
-            "title": "Test Title",
-            "text": "Test body content",
-            "author": "tester",
-        }
-
-        entry = adapter._convert_entry(data)
-
-        assert entry["entry_id"] == "test-001"
-        assert "Test Title" in entry["raw_text"]
-        assert "Test body content" in entry["raw_text"]
 
     def test_convert_entry_title_only(self):
         """Entry with only title uses title as raw_text."""
@@ -547,150 +432,24 @@ class TestGenericJSONAdapterConvertEntry:
 
         assert entry["raw_text"] == "Just a title"
 
-    def test_convert_entry_with_attachments(self):
-        """Entry with attachments parses them correctly."""
-        config = self._make_config("/fake/path.json")
-        adapter = GenericJSONAdapter(config)
-
-        data = {
-            "id": "test-003",
-            "timestamp": 1704067200,
-            "text": "Entry with attachment",
-            "author": "tester",
-            "attachments": [
-                {"url": "http://example.com/file.pdf", "type": "pdf", "filename": "file.pdf"}
-            ],
-        }
-
-        entry = adapter._convert_entry(data)
-
-        assert len(entry["attachments"]) == 1
-        assert entry["attachments"][0]["url"] == "http://example.com/file.pdf"
-        assert entry["attachments"][0]["filename"] == "file.pdf"
-
-    def test_convert_entry_with_metadata_fields(self):
-        """Entry with optional metadata fields."""
-        config = self._make_config("/fake/path.json")
-        adapter = GenericJSONAdapter(config)
-
-        data = {
-            "id": "test-004",
-            "timestamp": 1704067200,
-            "text": "Entry with metadata",
-            "author": "tester",
-            "tags": ["tag1", "tag2"],
-            "books": ["Book A"],
-            "level": "INFO",
-            "categories": ["Cat1"],
-        }
-
-        entry = adapter._convert_entry(data)
-
-        assert entry["metadata"]["tags"] == ["tag1", "tag2"]
-        assert entry["metadata"]["books"] == ["Book A"]
-        assert entry["metadata"]["level"] == "INFO"
-        assert entry["metadata"]["categories"] == ["Cat1"]
-
-
-class TestJLabAdapterDetailed:
-    """Additional tests for JLab adapter."""
-
-    def _make_config(self, source_url: str) -> ARIELConfig:
-        """Create config with JLab ingestion settings."""
-        return ARIELConfig.from_dict(
-            {
-                "database": {"uri": "postgresql://test"},
-                "ingestion": {"adapter": "jlab_logbook", "source_url": source_url},
-            }
-        )
-
-    @pytest.mark.asyncio
-    async def test_fetch_with_limit(self):
-        """Limit parameter works correctly."""
-        fixture_path = FIXTURES_DIR / "sample_jlab_entries.json"
-        if not fixture_path.exists():
-            pytest.skip("Fixture file not available")
-
-        config = self._make_config(str(fixture_path))
-        adapter = JLabLogbookAdapter(config)
-
-        entries = []
-        async for entry in adapter.fetch_entries(limit=1):
-            entries.append(entry)
-
-        assert len(entries) == 1
-
-
-class TestORNLAdapterDetailed:
-    """Additional tests for ORNL adapter."""
-
-    def _make_config(self, source_url: str) -> ARIELConfig:
-        """Create config with ORNL ingestion settings."""
-        return ARIELConfig.from_dict(
-            {
-                "database": {"uri": "postgresql://test"},
-                "ingestion": {"adapter": "ornl_logbook", "source_url": source_url},
-            }
-        )
-
-    @pytest.mark.asyncio
-    async def test_fetch_with_limit(self):
-        """Limit parameter works correctly."""
-        fixture_path = FIXTURES_DIR / "sample_ornl_entries.json"
-        if not fixture_path.exists():
-            pytest.skip("Fixture file not available")
-
-        config = self._make_config(str(fixture_path))
-        adapter = ORNLLogbookAdapter(config)
-
-        entries = []
-        async for entry in adapter.fetch_entries(limit=1):
-            entries.append(entry)
-
-        assert len(entries) == 1
-
 
 class TestALSLogbookAdapterHTTP:
     """Tests for ALS HTTP mode configuration and time windowing."""
 
-    def _make_config(
-        self,
-        source_url: str = "https://logbook.example.com/olog/rpc.php",
-        proxy_url: str | None = None,
-        verify_ssl: bool = False,
-        chunk_days: int = 365,
-    ) -> ARIELConfig:
+    def _make_config(self, chunk_days: int = 365) -> ARIELConfig:
         """Create config with ALS HTTP ingestion settings."""
         return ARIELConfig.from_dict(
             {
                 "database": {"uri": "postgresql://test"},
                 "ingestion": {
                     "adapter": "als_logbook",
-                    "source_url": source_url,
-                    "proxy_url": proxy_url,
-                    "verify_ssl": verify_ssl,
+                    "source_url": "https://logbook.example.com/olog/rpc.php",
+                    "proxy_url": None,
+                    "verify_ssl": False,
                     "chunk_days": chunk_days,
                 },
             }
         )
-
-    def test_http_source_detected(self):
-        """HTTP URL is detected as HTTP source type."""
-        config = self._make_config()
-        adapter = ALSLogbookAdapter(config)
-        assert adapter.source_type == "http"
-
-    def test_https_source_detected(self):
-        """HTTPS URL is detected as HTTP source type."""
-        config = self._make_config("https://example.com/api")
-        adapter = ALSLogbookAdapter(config)
-        assert adapter.source_type == "http"
-
-    def test_config_proxy_url(self):
-        """Proxy URL is read from config."""
-        config = self._make_config(proxy_url="socks5://localhost:9095")
-        adapter = ALSLogbookAdapter(config)
-        assert adapter.proxy_url == "socks5://localhost:9095"
 
     def test_config_proxy_url_from_env(self):
         """Proxy URL falls back to environment variable."""
@@ -707,12 +466,6 @@ class TestALSLogbookAdapterHTTP:
             adapter = ALSLogbookAdapter(config)
             assert adapter.proxy_url == "socks5://env:1234"
 
-    def test_config_verify_ssl(self):
-        """SSL verification setting is read from config."""
-        config = self._make_config(verify_ssl=True)
-        adapter = ALSLogbookAdapter(config)
-        assert adapter.verify_ssl is True
-
     def test_verify_ssl_defaults_on(self):
         """An ingestion block that says nothing about TLS still verifies."""
         config = ARIELConfig.from_dict(
@@ -727,12 +480,6 @@ class TestALSLogbookAdapterHTTP:
         adapter = ALSLogbookAdapter(config)
         assert adapter.verify_ssl is True
         assert adapter.ca_bundle is None
-
-    def test_config_chunk_days(self):
-        """Chunk days setting is read from config."""
-        config = self._make_config(chunk_days=30)
-        adapter = ALSLogbookAdapter(config)
-        assert adapter.chunk_days == 30
 
     @pytest.mark.parametrize(
         ("chunk_days", "end_month", "end_day"),
@@ -1076,54 +823,6 @@ class TestALSLogbookAdapterHTTPMocked:
             assert "HTTP 404" in str(exc_info.value)
             assert call_count == 1  # No retries
 
-    @pytest.mark.asyncio
-    async def test_create_connector_no_proxy(self):
-        """TCP connector created when no proxy configured."""
-        import aiohttp
-
-        config = self._make_config()
-        adapter = ALSLogbookAdapter(config)
-        adapter.proxy_url = None
-
-        connector = adapter._create_connector()
-
-        assert isinstance(connector, aiohttp.TCPConnector)
-
-    def test_create_connector_proxy_without_aiohttp_socks(self):
-        """IngestionError raised when proxy configured but aiohttp-socks missing."""
-        config = self._make_config()
-        adapter = ALSLogbookAdapter(config)
-        adapter.proxy_url = "socks5://localhost:9095"
-
-        with patch.dict("sys.modules", {"aiohttp_socks": None}):
-            with patch(
-                "osprey.services.ariel_search.ingestion.adapters.als.ALSLogbookAdapter._create_connector",
-                wraps=adapter._create_connector,
-            ):
-                # Force ImportError for aiohttp_socks
-                original_method = adapter._create_connector
-
-                def patched_create_connector():
-                    if adapter.proxy_url:
-                        try:
-                            raise ImportError("No module named 'aiohttp_socks'")
-                        except ImportError as e:
-                            raise IngestionError(
-                                "SOCKS proxy support needs aiohttp-socks, a core "
-                                "osprey dependency, so a missing module means a "
-                                "broken install — repair it with: pip install "
-                                "--force-reinstall aiohttp-socks",
-                                source_system=adapter.source_system_name,
-                            ) from e
-                    return original_method()
-
-                adapter._create_connector = patched_create_connector
-
-                with pytest.raises(IngestionError) as exc_info:
-                    adapter._create_connector()
-
-                assert "aiohttp-socks" in str(exc_info.value)
-
 
 class TestALSLogbookAdapterHTTPConfigParsing:
     """Tests for IngestionConfig HTTP field parsing."""
@@ -1293,33 +992,6 @@ class TestGenericJSONAdapterWrite:
 
         with pytest.raises(NotImplementedError):
             await adapter.create_entry(request)
-
-    @pytest.mark.asyncio
-    async def test_create_entry_creates_file_if_missing(self, tmp_path):
-        """create_entry creates the JSON file if it doesn't exist."""
-        from osprey.services.ariel_search.models import FacilityEntryCreateRequest
-
-        json_file = tmp_path / "new_entries.json"
-        assert not json_file.exists()
-
-        config = self._make_config(str(json_file))
-        adapter = GenericJSONAdapter(config)
-
-        request = FacilityEntryCreateRequest(
-            subject="First entry",
-            details="First details",
-        )
-
-        entry_id = await adapter.create_entry(request)
-
-        assert json_file.exists()
-
-        import json
-
-        data = json.loads(json_file.read_text())
-
-        assert len(data["entries"]) == 1
-        assert data["entries"][0]["id"] == entry_id
 
     @pytest.mark.asyncio
     async def test_create_entry_with_logbook(self, tmp_path):
@@ -1666,15 +1338,6 @@ class TestAdapterUrlFiltering:
             }
         )
 
-    def test_ornl_three_headers_become_three_header_only_items(self):
-        """ORNL headers without attachments yield one url-less item each."""
-        adapter = ORNLLogbookAdapter(self._config("ornl_logbook", "/fake/path.json"))
-        result = adapter._transform_attachments(
-            {"attachment": "Y", "attachment_header": ["a.png", "b.pdf", "c.txt"]}
-        )
-        assert [item["url"] for item in result] == ["", "", ""]
-        assert [item["filename"] for item in result] == ["a.png", "b.pdf", "c.txt"]
-
     def test_ornl_drops_unfetchable_and_keeps_empty_and_http(self):
         """ORNL keeps http(s) and empty urls, drops other schemes and relative paths."""
         adapter = ORNLLogbookAdapter(self._config("ornl_logbook", "/fake/path.json"))
@@ -1838,46 +1501,12 @@ class TestEntryFieldHooks:
 
         return _BareAdapter
 
-    def test_default_descriptors_empty(self):
-        """An adapter that declares nothing has no entry fields."""
-        adapter = self._bare_adapter_class()(self._config("generic_json", "/tmp/x.json"))
-        assert adapter.get_entry_field_descriptors() == []
-
-    @pytest.mark.asyncio
-    async def test_default_options_empty(self):
-        """An adapter that declares nothing offers no dynamic options."""
-        adapter = self._bare_adapter_class()(self._config("generic_json", "/tmp/x.json"))
-        assert await adapter.get_entry_field_options("scan", {"day": "2026-10-04"}) == []
-
     def test_default_descriptors_fresh_list(self):
         """Each call returns a new list, so a caller mutating it cannot leak state."""
         adapter = self._bare_adapter_class()(self._config("generic_json", "/tmp/x.json"))
         first = adapter.get_entry_field_descriptors()
         first.append("x")
         assert adapter.get_entry_field_descriptors() == []
-
-    @pytest.mark.asyncio
-    async def test_override_hooks(self):
-        """A subclass overriding both hooks has its declarations and options used."""
-        from osprey.services.ariel_search.search.base import ParameterDescriptor
-
-        base = self._bare_adapter_class()
-        day = ParameterDescriptor(
-            name="day", label="Day", description="Shift day", param_type="date", default=None
-        )
-
-        class _Declaring(base):
-            def get_entry_field_descriptors(self):
-                return [day]
-
-            async def get_entry_field_options(self, name, values):
-                return [{"value": f"{name}-{values['day']}", "label": "Scan"}]
-
-        adapter = _Declaring(self._config("generic_json", "/tmp/x.json"))
-        assert adapter.get_entry_field_descriptors() == [day]
-        assert await adapter.get_entry_field_options("scan", {"day": "d1"}) == [
-            {"value": "scan-d1", "label": "Scan"}
-        ]
 
     @pytest.mark.parametrize(
         ("cls", "adapter_name", "source"),

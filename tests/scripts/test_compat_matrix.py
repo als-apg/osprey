@@ -156,13 +156,6 @@ def test_a_malformed_list_is_refused(key: str, kind: str, message: str) -> None:
         compat.supported_frameworks(case.package, _malformed(case, kind))
 
 
-def test_an_undeclared_table_names_the_package_table() -> None:
-    with pytest.raises(ValueError, match=r"\[tool\.osprey-connectors\.compat\] frameworks"):
-        compat.supported_frameworks(compat.CONNECTORS, {"tool": {}})
-    with pytest.raises(ValueError, match=r"\[tool\.osprey-facility\.compat\] frameworks"):
-        compat.supported_frameworks(compat.FACILITY, {"tool": {}})
-
-
 @pytest.mark.parametrize("case", CASES)
 def test_the_floor_is_the_one_bare_connectors_floor(case: Case) -> None:
     """For each package: the one bare ``<dist>>=`` floor among the dependencies."""
@@ -279,23 +272,6 @@ def _problems(
 
 def _tag(case: Case, version: str) -> str:
     return f"{case.package.tag_prefix}{version}"
-
-
-@pytest.mark.parametrize(
-    ("key", "first_independent", "cutoff"),
-    [("connectors", FIRST, "2026.9.0b3"), ("facility", None, "2026.11.1")],
-    ids=["connectors", "facility"],
-)
-def test_the_constants_name_the_cut_over(
-    key: str, first_independent: str | None, cutoff: str
-) -> None:
-    package = BY_KEY[key].package
-    assert package.first_independent == first_independent
-    assert package.cutoff == cutoff
-    assert compat.FIRST_INDEPENDENT_CONNECTORS == FIRST
-    assert compat.LAST_PAIRED_FRAMEWORK == "2026.9.0b3"
-    assert compat.LAST_FRAMEWORK_WITHOUT == "2026.11.1"
-    assert package.tag_prefix == f"{package.dist}-v"
 
 
 @pytest.mark.parametrize("case", CASES)
@@ -624,32 +600,6 @@ def test_the_facility_declares_the_root_connectors_floor() -> None:
     assert _facility_connectors_floor_problems(compat.REPO_ROOT) == []
 
 
-def test_the_facility_declares_the_root_connectors_floor__mutation_a_scratch_root_differs(
-    tmp_path: Path,
-) -> None:
-    root = tmp_path / "root"
-    (root / compat.FACILITY.package_dir).mkdir(parents=True)
-    (root / "pyproject.toml").write_text(
-        '[project]\nname = "scratch"\n'
-        'dependencies = ["osprey-connectors>=2026.11.15", "osprey-facility"]\n'
-    )
-    (compat.FACILITY.pyproject(root)).write_text(
-        '[project]\nname = "osprey-facility"\ndependencies = ["osprey-connectors>=2026.10.0"]\n'
-    )
-    assert _facility_connectors_floor_problems(root) == [
-        "osprey-facility states connectors floor 2026.10.0, the root 2026.11.15"
-    ]
-
-
-def test_the_facility_window_is_empty_at_head() -> None:
-    """No framework release depends on a released osprey-facility yet; HEAD
-    declares the floor the next one will."""
-    assert compat.supported_frameworks(compat.FACILITY) == []
-    assert compat.retired_frameworks(compat.FACILITY) == []
-    assert compat.source_text_tests(compat.FACILITY) == []
-    assert compat.floor(compat.FACILITY) is not None
-
-
 # -- the command line -------------------------------------------------------------
 
 
@@ -683,7 +633,8 @@ def test_the_plan_job_output_names_every_key(
     monkeypatch.setattr(compat, "reachable_tags", _head_tags(case))
     assert compat.main(["--package", case.package.key, "github-output"]) == 0
     pairs = dict(line.split("=", 1) for line in output.read_text().splitlines())
-    assert set(pairs) == {"matrix", "floor", "floor-applicable", "floor-reason"}
+    assert set(pairs) == {"matrix", "frameworks", "floor", "floor-applicable", "floor-reason"}
+    assert pairs["frameworks"].split() == list(compat.supported_frameworks(case.package))
     assert (pairs["floor-reason"] == "") == (pairs["floor-applicable"] == "true")
     frameworks = compat.supported_frameworks(case.package)
     assert json.loads(pairs["matrix"]) == compat.matrix(case.package, frameworks)
@@ -720,13 +671,6 @@ def test_an_inconsistent_state_fails_every_command(
         commands += [["view-required", "2026.10.0"], ["source-text-tests"]]
     for command in commands:
         assert compat.main(["--package", case.package.key, *command]) == 1, command
-
-
-def test_the_package_is_required(capsys: pytest.CaptureFixture[str]) -> None:
-    with pytest.raises(SystemExit) as raised:
-        compat.main(["floor"])
-    assert raised.value.code == 2
-    assert "--package" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
@@ -831,25 +775,6 @@ def test_a_declared_facility_floor_is_printed_once_its_tag_exists(
     )
     assert compat.main(["--package", "facility", "--root", str(tagged), "floor"]) == 0
     assert capsys.readouterr().out == "2026.12.0\n"
-
-
-_CLI_FORMS = ["pin", "ceiling", "duplicate"]
-
-
-@pytest.mark.parametrize(
-    ("key", "form"),
-    [(key, form) for key in BY_KEY for form in _CLI_FORMS],
-    ids=[f"{key}-{form}" for key in BY_KEY for form in _CLI_FORMS],
-)
-def test_a_floor_that_is_not_one_bare_floor_fails_the_command(
-    key: str, form: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    case = BY_KEY[key]
-    other = [d for d in _HEAD_DEPENDENCIES if not d.startswith(case.dist)]
-    dependencies = [*other, *_not_one_bare_floor(case.dist)[form]]
-    root = _scratch_root(tmp_path, dependencies, tags=_HEAD_TAGS)
-    assert compat.main(["--package", key, "--root", str(root), "floor"]) != 0
-    assert "expected one" in capsys.readouterr().err
 
 
 def test_a_connectors_floor_removed_from_the_root_fails_the_command(

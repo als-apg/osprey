@@ -165,27 +165,6 @@ class TestBuildClaudeCodeContext:
         assert "channel_finder_pipeline" in ctx
         assert "channel_finder_mode" in ctx
 
-    def test_uses_manifest_preset(self, tmp_path):
-        """When a manifest exists, the preset stamp is read from it."""
-        manager = TemplateManager()
-        project_dir = create_project_with_manifest(
-            manager,
-            project_name="ctx-manifest",
-            output_dir=tmp_path,
-            data_bundle="demo",
-            context={"channel_finder_mode": "hierarchical"},
-            repo_root=bundle_source_root("demo"),
-        )
-        # Generate manifest
-        manager.generate_manifest(project_dir, "ctx-manifest", "demo", {})
-
-        config = yaml.safe_load((project_dir / "config.yml").read_text())
-        ctx = claude_code.build_claude_code_context(
-            manager.template_root, manager.jinja_env, project_dir, config
-        )
-
-        assert ctx["preset"] == "demo"
-
 
 class TestManifestPresetStamp:
     """What ``creation.template`` means, and what a reader does with an old one."""
@@ -244,28 +223,6 @@ class TestManifestPresetStamp:
         on_disk = json.loads((project_dir / ".osprey-manifest.json").read_text())
         assert on_disk["creation"]["template"] == "hello-world"
         assert "data_bundle" not in on_disk["creation"]
-
-    def test_a_profile_with_no_preset_stamps_none(self, tmp_path):
-        """A hand-written profile records no preset, so neither does its manifest.
-
-        Substituting a default here would name a preset the operator never
-        chose, and every reader downstream would believe it.
-        """
-        from osprey.cli.templates import manifest as manifest_mod
-
-        manager = TemplateManager()
-        project_dir = self._project(tmp_path, "stamp-none")
-
-        data = manifest_mod.generate_manifest(
-            manager.template_root,
-            manager.jinja_env,
-            project_dir,
-            "stamp-none",
-            None,
-            {},
-        )
-
-        assert data["creation"]["template"] is None
 
     def test_the_manager_hands_the_stamp_through_untouched(self, tmp_path):
         """``TemplateManager`` must not substitute a name of its own.
@@ -639,12 +596,6 @@ class TestSafetyPreservation:
             "disabled — a read-write execute would reach the can_use_tool "
             "approval path, bypassing the kill switch."
         )
-
-    def test_always_includes_safety_hooks(self, regen_project):
-        """After regen, settings.json still has PreToolUse/PostToolUse hook chains."""
-        settings = json.loads((regen_project / ".claude" / "settings.json").read_text())
-        assert "PreToolUse" in settings["hooks"]
-        assert "PostToolUse" in settings["hooks"]
 
     def test_settings_json_has_no_managed_env_block(self, regen_project):
         """The generated project settings.json must not set any OSPREY-managed

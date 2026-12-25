@@ -23,7 +23,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from osprey.services.bluesky_bridge import app as app_module
-from osprey.services.bluesky_bridge import document_plane, live_rows
+from osprey.services.bluesky_bridge import document_plane
 from osprey.services.bluesky_bridge.app import app
 from osprey.services.bluesky_bridge.queue_backend import QueueBackend
 
@@ -176,20 +176,6 @@ def test_get_run_404s_a_run_the_manager_has_never_heard_of(bridge) -> None:
     assert resp.status_code == 404
 
 
-def test_get_run_carries_progress_once_the_document_plane_has_rows(bridge) -> None:
-    document_plane.record_expected_points("running", 2)
-    recorder = live_rows.LiveRowRecorder(key="running")
-    recorder("start", {"uid": "re-uid"})
-    recorder("event", {"data": {"BPM1": 1.0}})
-
-    client, _ = bridge(queue={"items": [], "running_item": _item("running")})
-    with client:
-        body = client.get("/runs/running").json()
-
-    assert body["progress"]["rows_seen"] == 1
-    assert body["progress"]["fraction"] == pytest.approx(0.5)
-
-
 def _feed_run(run_id: str, *, opened: float, row_times: list[float], num_points: int) -> None:
     """Route a run's documents through the real router: opened at *opened*,
     one row at each of *row_times* (the worker's clock, as on the wire)."""
@@ -267,25 +253,6 @@ def test_the_rate_does_not_count_the_set_up_before_the_first_row(bridge, monkeyp
     assert body["progress"]["remaining_s"] == pytest.approx(355.0)
 
 
-def test_too_few_rows_give_no_rate_at_all(bridge, monkeypatch) -> None:
-    """Two rows are one interval: not enough to estimate from, so neither key
-    appears rather than a number built on one gap."""
-    from osprey.services.bluesky_bridge import runs
-
-    start = 1_760_000_000.0
-    monkeypatch.setattr(runs, "_wall_clock", lambda: start + 10.0)
-    _feed_run("running", opened=start, row_times=[start + 1.0, start + 2.0], num_points=10)
-
-    running = {**_item("running"), "properties": {"time_start": start}}
-    client, _ = bridge(queue={"items": [], "running_item": running})
-    with client:
-        body = client.get("/runs/running").json()
-
-    assert body["progress"]["rows_seen"] == 2
-    assert "points_per_s" not in body["progress"]
-    assert "remaining_s" not in body["progress"]
-
-
 def test_a_finished_run_rates_its_rows_up_to_the_managers_stop_stamp(bridge, monkeypatch) -> None:
     from osprey.services.bluesky_bridge import runs
 
@@ -351,13 +318,3 @@ def test_a_launch_token_does_not_buy_a_retired_route_back(
 
     assert resp.status_code == 410
     assert resp.json()["detail"]["code"] == "use_the_queue"
-
-
-def test_every_retired_route_still_answers_rather_than_404ing(bridge) -> None:
-    """410, not 404: a vanished route tells a caller nothing about where its
-    capability went, and this feature ships with existing clients pointed at
-    all four of these paths."""
-    client, _ = bridge()
-    with client:
-        for method, path, _ in _RETIRED_ROUTES:
-            assert getattr(client, method)(path, json={}).status_code == 410

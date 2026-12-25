@@ -94,8 +94,7 @@ jobs:
       # below cannot tell: a commit off main whose tree had a green run passes
       # it. And a component tag main cannot reach leaves main's dev builds
       # describing from an older tag of that package, below the framework's
-      # floor. Shared with release.yml; tests/deployment/test_ci_workflow_wiring.py
-      # holds the two copies equal and runs this one against a scratch repo.
+      # floor. Shared with release.yml.
       env:
         TAG_SHA: ${{ github.sha }}
         TAG_NAME: ${{ github.ref_name }}

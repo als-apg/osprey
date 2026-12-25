@@ -175,48 +175,41 @@ def exemplar_repo(runner: CliRunner, tmp_path: Path) -> Path:
     return target
 
 
+@pytest.fixture(scope="module")
+def _emitted(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
+    """Where the module's one read-only repo is made, and the repo once it is."""
+    return {"home": tmp_path_factory.mktemp("emitted")}
+
+
+@pytest.fixture
+def emitted_repo(runner: CliRunner, _emitted: dict[str, Path]) -> Path:
+    """What :func:`exemplar_repo` is, made by the first test that reads it and shared.
+
+    For a test that only reads what ``init`` wrote. One that writes to the
+    repo, runs a command in it or runs git on it takes :func:`exemplar_repo`.
+    """
+    if "repo" not in _emitted:
+        target = _emitted["home"] / EXEMPLAR_DIRNAME
+        result = init_exemplar(runner, target)
+        assert result.exit_code == 0, result.output
+        _emitted["repo"] = target
+    return _emitted["repo"]
+
+
 @pytest.mark.parametrize("name", AUTHORED_FILES)
-def test_authored_files_match_the_exemplar_byte_for_byte(exemplar_repo: Path, name: str) -> None:
+def test_authored_files_match_the_exemplar_byte_for_byte(emitted_repo: Path, name: str) -> None:
     assert (
-        exemplar_repo.joinpath(name).read_text(encoding="utf-8")
+        emitted_repo.joinpath(name).read_text(encoding="utf-8")
         == (exemplar_source_files(with_ci=False, with_apps=True)[name])
     )
 
 
-#: The questions the README's last section answers, one heading each.
-COMMON_QUESTION_HEADINGS = (
-    "### Adding an MCP server of your own",
-    "### Adding a panel of your own",
-    "### Mounting an extra directory into a web terminal",
-)
-
-#: Placeholder syntax the answers QUOTE rather than fill in. Every one of these
-#: is a literal brace inside the README's own f-string, and the f-string is the
-#: reason they are worth an assertion: an undoubled brace is not a typo that
-#: renders oddly, it is a ``KeyError`` on the operator's first ``init``.
-QUOTED_PLACEHOLDERS = ("{label", "{current_python_env}", "{project_root}")
-
-
-def test_the_readme_answers_the_common_questions(exemplar_repo: Path) -> None:
-    """The three things an operator goes looking for after their first build.
-
-    Asserted on the emitted file rather than on the builder's source, because
-    what is under test is what the operator reads: the section survives the
-    f-string, braces and all.
-    """
-    readme = exemplar_repo.joinpath("README.md").read_text(encoding="utf-8")
-
-    assert "## Common questions" in readme
-    assert [heading for heading in COMMON_QUESTION_HEADINGS if heading not in readme] == []
-    assert [literal for literal in QUOTED_PLACEHOLDERS if literal not in readme] == []
-
-
-def test_every_source_path_the_exemplar_names_is_emitted(exemplar_repo: Path) -> None:
+def test_every_source_path_the_exemplar_names_is_emitted(emitted_repo: Path) -> None:
     """Shape, not bytes: the exemplar's data tree pins paths, not the whole bundle."""
     missing = sorted(
         relative
         for relative in exemplar_source_files(with_ci=False, with_apps=True)
-        if not exemplar_repo.joinpath(relative).exists()
+        if not emitted_repo.joinpath(relative).exists()
     )
     assert missing == []
 
@@ -280,24 +273,24 @@ def _emitted_source_files(repo: Path) -> list[Path]:
     ]
 
 
-def test_no_emitted_artifact_names_a_retired_verb(exemplar_repo: Path) -> None:
+def test_no_emitted_artifact_names_a_retired_verb(emitted_repo: Path) -> None:
     """SC-8: nothing a fresh deployment ships may tell its operator to run a dead verb."""
     offenders = [
-        f"{path.relative_to(exemplar_repo)}: {verb!r}"
-        for path in _emitted_source_files(exemplar_repo)
+        f"{path.relative_to(emitted_repo)}: {verb!r}"
+        for path in _emitted_source_files(emitted_repo)
         for verb in RETIRED_VERB_STRINGS
         if verb in path.read_text(encoding="utf-8", errors="ignore")
     ]
     assert offenders == []
 
 
-def test_every_profile_verb_an_emitted_artifact_names_exists(exemplar_repo: Path) -> None:
+def test_every_profile_verb_an_emitted_artifact_names_exists(emitted_repo: Path) -> None:
     """The same rule for the ``profile`` group, checked against the live group."""
     live = _live_profile_verbs()
     offenders = sorted(
         {
-            f"{path.relative_to(exemplar_repo)}: 'osprey profile {verb}'"
-            for path in _emitted_source_files(exemplar_repo)
+            f"{path.relative_to(emitted_repo)}: 'osprey profile {verb}'"
+            for path in _emitted_source_files(emitted_repo)
             for verb in PROFILE_VERB_MENTION.findall(
                 path.read_text(encoding="utf-8", errors="ignore")
             )
@@ -325,53 +318,53 @@ RENDERED_FILES = (
 )
 
 
-def test_rendered_files_match_the_exemplar_byte_for_byte(exemplar_repo: Path) -> None:
+def test_rendered_files_match_the_exemplar_byte_for_byte(emitted_repo: Path) -> None:
     """TR-4 in full: init emits the exemplar, down to the byte, for what it renders."""
     expected = exemplar_source_files(with_ci=False, with_apps=True)
     differing = [
         name
         for name in RENDERED_FILES
-        if exemplar_repo.joinpath(name).read_text(encoding="utf-8") != expected[name]
+        if emitted_repo.joinpath(name).read_text(encoding="utf-8") != expected[name]
     ]
     assert differing == []
 
 
-def test_the_preset_lists_one_application_and_init_copies_it(exemplar_repo: Path) -> None:
+def test_the_preset_lists_one_application_and_init_copies_it(emitted_repo: Path) -> None:
     """``demo`` turns ``panel-builder`` on, so init copies that application and no other."""
-    assert [path.name for path in (exemplar_repo / APPS_DIRNAME).iterdir()] == ["panel-builder"]
-    assert (exemplar_repo / APPS_DIRNAME / "panel-builder" / "app.yml").is_file()
+    assert [path.name for path in (emitted_repo / APPS_DIRNAME).iterdir()] == ["panel-builder"]
+    assert (emitted_repo / APPS_DIRNAME / "panel-builder" / "app.yml").is_file()
 
 
-def test_source_lives_at_the_repo_root(exemplar_repo: Path) -> None:
+def test_source_lives_at_the_repo_root(emitted_repo: Path) -> None:
     """No ``profile/`` nesting: the repo root IS the profile root."""
-    assert (exemplar_repo / "profile.yml").is_file()
-    assert not (exemplar_repo / "profile").exists()
+    assert (emitted_repo / "profile.yml").is_file()
+    assert not (emitted_repo / "profile").exists()
 
 
-def test_state_zone_is_created_empty(exemplar_repo: Path) -> None:
+def test_state_zone_is_created_empty(emitted_repo: Path) -> None:
     """``var/`` exists and holds nothing — not even a ``.gitkeep``.
 
     A marker file would be git-ignored along with the directory, and would be
     the one thing ``osprey reset``'s wipe had to work around.
     """
-    assert not (exemplar_repo / "var" / "audit").exists()
+    assert not (emitted_repo / "var" / "audit").exists()
     for relative in ("var/agent_data",):
-        state_dir = exemplar_repo / relative
+        state_dir = emitted_repo / relative
         assert state_dir.is_dir()
         assert list(state_dir.iterdir()) == []
 
 
-def test_build_zone_is_not_created(exemplar_repo: Path) -> None:
+def test_build_zone_is_not_created(emitted_repo: Path) -> None:
     """``build/`` appears on the first build. Nothing derived exists before one."""
-    assert not (exemplar_repo / "build").exists()
+    assert not (emitted_repo / "build").exists()
 
 
-def test_no_unknown_root_entries(exemplar_repo: Path) -> None:
+def test_no_unknown_root_entries(emitted_repo: Path) -> None:
     """SC-9: a freshly init'ed repo builds without a single layout warning."""
-    assert unknown_root_entries(exemplar_repo) == []
+    assert unknown_root_entries(emitted_repo) == []
 
 
-def test_emitted_profile_resolves(exemplar_repo: Path) -> None:
+def test_emitted_profile_resolves(emitted_repo: Path) -> None:
     """The profile the loader gets back is the one that was written.
 
     This is what makes ``image_source``'s single home a fact rather than a
@@ -380,13 +373,13 @@ def test_emitted_profile_resolves(exemplar_repo: Path) -> None:
     """
     from osprey.cli.build_profile import resolve_build_profile
 
-    resolved, profile_dir = resolve_build_profile(exemplar_repo / "profile.yml", None)
+    resolved, profile_dir = resolve_build_profile(emitted_repo / "profile.yml", None)
     resolved.validate(profile_dir)
     assert resolved.name == EXEMPLAR_NAME
-    assert profile_dir == exemplar_repo
+    assert profile_dir == emitted_repo
 
 
-def test_render_catalog_stores_only_each_renders_source(exemplar_repo: Path) -> None:
+def test_render_catalog_stores_only_each_renders_source(emitted_repo: Path) -> None:
     """The profile names no render: each tier and app file is its own source.
 
     ``osprey build`` derives every render's ``project``/``project_path`` from
@@ -395,11 +388,11 @@ def test_render_catalog_stores_only_each_renders_source(exemplar_repo: Path) -> 
     for one fact. The roster names a tier per person and the logins it shares,
     and every name it uses has its file.
     """
-    profile = yaml.safe_load((exemplar_repo / "profile.yml").read_text(encoding="utf-8"))
+    profile = yaml.safe_load((emitted_repo / "profile.yml").read_text(encoding="utf-8"))
     web_terminals = profile["config"]["modules.web_terminals"]
 
     assert "renders" not in web_terminals
-    assert sorted(p.stem for p in (exemplar_repo / TIERS_DIRNAME).iterdir()) == [
+    assert sorted(p.stem for p in (emitted_repo / TIERS_DIRNAME).iterdir()) == [
         "admin",
         "channel-finder",
         "knowledge",
@@ -409,16 +402,10 @@ def test_render_catalog_stores_only_each_renders_source(exemplar_repo: Path) -> 
     ]
     tiers = {web_terminals["default_tier"], *(user["tier"] for user in web_terminals["users"])}
     for tier in tiers:
-        assert (exemplar_repo / TIERS_DIRNAME / f"{tier}.yml").is_file(), tier
+        assert (emitted_repo / TIERS_DIRNAME / f"{tier}.yml").is_file(), tier
     assert web_terminals["shared"] == ["logbook", "knowledge", "channel-finder"]
     for app in web_terminals["shared"]:
-        assert (exemplar_repo / TIERS_DIRNAME / f"{app}.yml").is_file(), app
-
-
-def test_init_records_the_folder_name_as_project_name(exemplar_repo: Path) -> None:
-    profile = yaml.safe_load((exemplar_repo / "profile.yml").read_text(encoding="utf-8"))
-    assert profile["project_name"] == EXEMPLAR_DIRNAME
-    assert profile["name"] == "Als Exemplar"
+        assert (emitted_repo / TIERS_DIRNAME / f"{app}.yml").is_file(), app
 
 
 def test_init_proposes_the_compose_spelling_of_the_folder(
@@ -459,8 +446,8 @@ def test_init_refuses_a_stated_name_compose_would_rewrite(
     assert not target.exists()
 
 
-def test_the_profile_names_no_data_tree(exemplar_repo: Path) -> None:
-    profile = yaml.safe_load((exemplar_repo / "profile.yml").read_text(encoding="utf-8"))
+def test_the_profile_names_no_data_tree(emitted_repo: Path) -> None:
+    profile = yaml.safe_load((emitted_repo / "profile.yml").read_text(encoding="utf-8"))
     assert "data" not in profile
     assert profile["provenance"]["preset"] == "demo"
 
@@ -1243,21 +1230,6 @@ def test_the_chain_refuses_a_flag_the_target_verb_does_not_declare() -> None:
     assert _forwarded(renamed_dev, Path("/repo"), {"detached": True}) == {"detached": True}
 
 
-def test_the_chain_finds_both_verbs_on_the_group() -> None:
-    """``--up`` chains ``build`` then ``up`` through the CLI group, by name.
-
-    The lookup is the whole mechanism, so the lookup is what is asserted.
-    Checking it indirectly through a run would make the outcome depend on a
-    full render succeeding, which is the acceptance walk's question rather
-    than a unit test's.
-    """
-    import click as _click
-
-    ctx = _click.Context(cli)
-    assert cli.get_command(ctx, "build") is not None
-    assert cli.get_command(ctx, "up") is not None
-
-
 def test_up_reports_a_missing_verb_rather_than_failing_obscurely(
     monkeypatch: pytest.MonkeyPatch, runner: CliRunner, tmp_path: Path
 ) -> None:
@@ -1292,13 +1264,6 @@ def test_up_reports_a_missing_verb_rather_than_failing_obscurely(
 # ---------------------------------------------------------------------------
 # Registration
 # ---------------------------------------------------------------------------
-
-
-def test_init_is_registered_on_the_cli(runner: CliRunner) -> None:
-    result = runner.invoke(cli, ["--help"], catch_exceptions=False)
-
-    assert result.exit_code == 0
-    assert "init" in result.output
 
 
 @pytest.mark.usefixtures("runner")

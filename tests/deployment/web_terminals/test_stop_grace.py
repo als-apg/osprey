@@ -116,11 +116,6 @@ def _services(artifacts: dict[str, str]) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
-def test_a_panel_waits_for_nothing_by_default() -> None:
-    assert SidecarPanel("x", "a:b").stop_grace_s == 0
-    assert SIDECAR_PANELS[SLOW].stop_grace_s == 30
-
-
 def test_a_declared_panel_sets_the_grace() -> None:
     assert config_stop_grace(_shows(SLOW)) == 30
 

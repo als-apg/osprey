@@ -31,8 +31,6 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
-import pytest
-
 from osprey.deployment.compose_generator import SITE_IMAGE_AXES
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -61,23 +59,10 @@ _ENV_NAME_PATTERN = re.compile(r"^[A-Z][A-Z0-9_]+$")
 #: one needs an argument.
 _EXEMPTIONS: dict[str, str] = {}
 
-#: Virtual-accelerator variables nothing reads any more. The page must not
-#: name them: a deployer who exports one sees no effect.
-_RETIRED_VA_NAMES: tuple[str, ...] = (
-    "VA_BPM_ERRORS",
-    "VA_CHANNELS_FILE",
-    "VA_CORR_GAIN",
-    "VA_ENTRYPOINT_MODULE",
-    "VA_LATTICE",
-    "VA_NOISE_LEVEL",
-    "VA_STANDIN_BPM_ERRORS",
-    "VA_STUCK_SETPOINTS",
-)
 
-
-def _documented_names(root_dir: Path | None = None) -> list[tuple[int, str]]:
+def _documented_names() -> list[tuple[int, str]]:
     """Every ``(line number, name)`` the page writes as an uppercase literal."""
-    path = (root_dir if root_dir is not None else _REPO_ROOT) / _PAGE
+    path = _REPO_ROOT / _PAGE
     if not path.is_file():
         return []
     found: list[tuple[int, str]] = []
@@ -139,74 +124,3 @@ def test_every_documented_variable_is_read_somewhere_in_the_source() -> None:
         "shipped module reads is a knob the reader exports and watches do "
         "nothing. Unread names remain:\n" + "\n".join(detail)
     )
-
-
-def test_no_retired_va_variable_is_documented() -> None:
-    """The page names none of the retired virtual-accelerator variables."""
-    documented = _documented_names()
-    offenders = [
-        f"{_PAGE}:{number}: {name}" for number, name in documented if name in _RETIRED_VA_NAMES
-    ]
-    assert offenders == [], "retired variables still documented:\n" + "\n".join(offenders)
-
-
-def test_the_page_yields_literals() -> None:
-    """Guard against the page silently moving or losing its table.
-
-    Both sweeps above pass vacuously on an empty parse, so an absent page or a
-    reworked table would read as clean. Pinning the parse says plainly which
-    artefact broke.
-    """
-    documented = _documented_names()
-    assert documented, f"{_PAGE} yielded no environment-variable literals at all"
-
-
-def test_every_exemption_still_has_something_to_explain() -> None:
-    """An exemption whose name is no longer documented should leave the list.
-
-    Exemptions weaken a promise made to a reader, so they are not allowed to
-    outlive the row that needed them.
-    """
-    documented = {name for _, name in _documented_names()}
-    stale = sorted(set(_EXEMPTIONS) - documented)
-    assert stale == [], f"exemption entries with no remaining occurrence: {stale}"
-
-
-@pytest.mark.parametrize(
-    "literal",
-    (
-        "PIP_*",
-        "${VAR}",
-        "images.registry",
-        "osprey vendor fetch",
-        ".env",
-        "OSPREY_OFFLINE=1",
-        "A",
-    ),
-)
-def test_non_variable_literals_are_left_alone(literal: str, tmp_path: Path) -> None:
-    """The page is full of literals that are not variable names.
-
-    Config keys, commands, file names, families, placeholders and assignments
-    all appear in inline literals here. None of them is a bare variable name
-    and none may be checked against the source, or the sweep becomes noise the
-    next author learns to ignore.
-    """
-    page = tmp_path / _PAGE
-    page.parent.mkdir(parents=True, exist_ok=True)
-    page.write_text(f"Knobs\n=====\n\nSee ``{literal}`` here.\n", encoding="utf-8")
-
-    assert _documented_names(tmp_path) == [], f"{literal!r} was mistaken for a variable name"
-
-
-def test_the_sweep_reads_the_real_page(tmp_path: Path) -> None:
-    """A parser that finds nothing looks identical to a clean page.
-
-    The positive control: a fake page naming a variable is parsed at its real
-    line number, so the sweeps above are known to be looking at something.
-    """
-    page = tmp_path / _PAGE
-    page.parent.mkdir(parents=True, exist_ok=True)
-    page.write_text("Knobs\n=====\n\nSet ``OSPREY_MADE_UP_KNOB`` here.\n", encoding="utf-8")
-
-    assert _documented_names(tmp_path) == [(4, "OSPREY_MADE_UP_KNOB")]

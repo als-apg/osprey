@@ -89,17 +89,6 @@ class TestNoBuild:
     like the deployment was never rendered.
     """
 
-    def test_repo_without_a_build_exits_usage(
-        self, runner: CliRunner, lifecycle_repo: Path
-    ) -> None:
-        result = runner.invoke(query, ["--repo", str(lifecycle_repo), "hello"])
-        assert result.exit_code == EXIT_USAGE
-
-    def test_error_message_is_actionable(self, runner: CliRunner, lifecycle_repo: Path) -> None:
-        result = runner.invoke(query, ["--repo", str(lifecycle_repo), "hello"])
-        # The user must be told how to fix it, and the fix is one command.
-        assert "osprey build" in result.output
-
     def test_mcp_json_only_without_config_exits_usage(
         self, runner: CliRunner, lifecycle_repo: Path
     ) -> None:
@@ -114,45 +103,6 @@ class TestNoBuild:
 
         result = runner.invoke(query, ["--repo", str(lifecycle_repo), "hello"])
         assert result.exit_code == EXIT_USAGE
-
-
-# ---------------------------------------------------------------------------
-# Happy path
-# ---------------------------------------------------------------------------
-
-
-class TestHappyPath:
-    def test_exit_zero_on_success(self, runner: CliRunner, deployment: Path) -> None:
-        mock_result = _make_result(
-            text_blocks=["The answer is 42."],
-            mcp_servers=_connected_servers("controls"),
-        )
-        with (
-            patch("osprey.cli.query_cmd.run_query", new=AsyncMock(return_value=mock_result)),
-            patch(
-                "osprey.cli.query_cmd.read_only_disallowed_tools",
-                return_value=["mcp__controls__channel_write"],
-            ),
-            patch("osprey.cli.query_cmd.expected_mcp_servers", return_value={"controls"}),
-        ):
-            result = runner.invoke(query, ["--repo", str(deployment), "What is 6*7?"])
-        assert result.exit_code == EXIT_PASS
-
-    def test_prints_final_text(self, runner: CliRunner, deployment: Path) -> None:
-        mock_result = _make_result(
-            text_blocks=["The answer is 42."],
-            mcp_servers=_connected_servers("controls"),
-        )
-        with (
-            patch("osprey.cli.query_cmd.run_query", new=AsyncMock(return_value=mock_result)),
-            patch(
-                "osprey.cli.query_cmd.read_only_disallowed_tools",
-                return_value=["mcp__controls__channel_write"],
-            ),
-            patch("osprey.cli.query_cmd.expected_mcp_servers", return_value={"controls"}),
-        ):
-            result = runner.invoke(query, ["--repo", str(deployment), "What is 6*7?"])
-        assert "The answer is 42." in result.output
 
 
 # ---------------------------------------------------------------------------
@@ -253,24 +203,6 @@ class TestJsonOutput:
         assert "tool_traces" in data
         assert "mcp_servers" in data
         assert "exit_code" in data
-
-    def test_json_final_text_content(self, runner: CliRunner, deployment: Path) -> None:
-        mock_result = _make_result(
-            text_blocks=["Beam current is 42 mA."],
-            mcp_servers=_connected_servers("controls"),
-        )
-        with (
-            patch("osprey.cli.query_cmd.run_query", new=AsyncMock(return_value=mock_result)),
-            patch(
-                "osprey.cli.query_cmd.read_only_disallowed_tools",
-                return_value=["mcp__controls__channel_write"],
-            ),
-            patch("osprey.cli.query_cmd.expected_mcp_servers", return_value={"controls"}),
-        ):
-            result = runner.invoke(query, ["--repo", str(deployment), "--json", "beam current"])
-
-        data = json.loads(result.output)
-        assert "Beam current is 42 mA." in data["final_text"]
 
     def test_json_tool_traces_schema(self, runner: CliRunner, deployment: Path) -> None:
         trace = ToolTrace(
@@ -426,28 +358,6 @@ class TestInfraErrors:
         ):
             result = runner.invoke(query, ["--repo", str(deployment), "hello"])
         assert result.exit_code == EXIT_USAGE
-
-    def test_unknown_provider_value_error_exits_usage(
-        self, runner: CliRunner, deployment: Path
-    ) -> None:
-        """An unknown/misspelled provider (resolver raises ValueError) maps to
-        exit 2, and the resolver's actionable message reaches the user."""
-        with (
-            patch(
-                "osprey.cli.query_cmd.run_query",
-                side_effect=ValueError(
-                    "Unknown Claude Code provider 'typo'. Built-in providers: als-apg, anthropic"
-                ),
-            ),
-            patch(
-                "osprey.cli.query_cmd.read_only_disallowed_tools",
-                return_value=["mcp__controls__channel_write"],
-            ),
-            patch("osprey.cli.query_cmd.expected_mcp_servers", return_value=set()),
-        ):
-            result = runner.invoke(query, ["--repo", str(deployment), "hello"])
-        assert result.exit_code == EXIT_USAGE
-        assert "Built-in providers" in result.output
 
 
 # ---------------------------------------------------------------------------

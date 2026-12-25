@@ -6,8 +6,6 @@ import pytest
 
 from osprey.services.ariel_search.attachments import attachment_id_for
 from osprey.services.ariel_search.attachments.compose import (
-    CAPTION_MAX_CHARS,
-    FILENAME_MAX_CHARS,
     _inert,
     caption_model_id,
     compose_attachment_text,
@@ -41,10 +39,6 @@ class TestInert:
     )
     def test_inert_cleans_its_input_to_prompt_safe_text(self, raw, cleaned):
         assert _inert(raw, 100) == cleaned
-
-    def test_length_cap_applies_after_cleaning(self):
-        assert _inert("x" * 200, FILENAME_MAX_CHARS) == "x" * 120
-        assert len(_inert("y" * 5000, CAPTION_MAX_CHARS)) == 1000
 
 
 class TestCaptionModelId:

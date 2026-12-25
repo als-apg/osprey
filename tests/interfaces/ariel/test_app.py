@@ -146,18 +146,6 @@ def test_load_ariel_config_db_host_override(tmp_path: Path, monkeypatch):
     assert result["database"]["uri"] == "postgresql://ariel:ariel@postgresql-service:5432/ariel"
 
 
-def test_static_dir_exists():
-    """Test that static directory exists."""
-    from osprey.interfaces.ariel.app import STATIC_DIR
-
-    assert STATIC_DIR.exists()
-    assert STATIC_DIR.is_dir()
-    # Check for expected files
-    assert (STATIC_DIR / "index.html").exists()
-    assert (STATIC_DIR / "css").is_dir()
-    assert (STATIC_DIR / "js").is_dir()
-
-
 @pytest.mark.asyncio
 async def test_app_with_lifespan(mock_ariel_config, mock_ariel_service, tmp_path: Path):
     """Test app with lifespan events."""

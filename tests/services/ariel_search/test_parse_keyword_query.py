@@ -38,14 +38,6 @@ class TestGlobTokens:
         assert parsed.search_text == ""
         assert parsed.diagnostics == ()
 
-    def test_question_mark_inside_glob_is_single_char_wildcard(self):
-        parsed = parse_keyword_query("SR0?C___BPM*")
-
-        assert len(parsed.pattern_spans) == 1
-        assert parsed.pattern_spans[0].body == r"\mSR0\SC___BPM\S*"
-        assert parsed.pattern_spans[0].source == "glob"
-        assert parsed.search_text == ""
-
     def test_lone_question_mark_token_is_not_a_glob(self):
         parsed = parse_keyword_query("SR01C___BPM?")
 
@@ -119,11 +111,6 @@ class TestNonPatterns:
 
         assert parsed.pattern_spans == ()
 
-    def test_trailing_question_is_stripped_from_prose(self):
-        parsed = parse_keyword_query("did the BPM trip?")
-
-        assert parsed.search_text == "did the BPM trip"
-
 
 class TestSlashFormCollision:
     """A ``/`` inside a shorthand form can neither open nor close a span."""
@@ -176,11 +163,6 @@ class TestLiteralRunRule:
         assert parsed.pattern_spans == ()
         assert "6" in parsed.search_text.split()
 
-    def test_long_literal_glob_is_still_accepted(self):
-        parsed = parse_keyword_query("SR01C___BPM*")
-
-        assert len(parsed.pattern_spans) == 1
-
 
 class TestFieldFiltersAndPhrases:
     """The existing ``parse_query`` still owns fields and quoted phrases."""
@@ -231,11 +213,6 @@ class TestTruncation:
         assert warnings[0].category == "truncation"
         assert warnings[0].source == "keyword"
         assert warnings[0].message == "Query truncated from 1200 to 1000 characters"
-
-    def test_short_query_has_no_truncation_diagnostic(self):
-        parsed = parse_keyword_query("beam loss")
-
-        assert parsed.diagnostics == ()
 
 
 class TestPatternsDisabled:

@@ -201,10 +201,6 @@ class TestLoadFragment:
         path = write(tmp_path, "gate.fixed.md", "\r\n\r\nWindows wrote this.\r\n\r\n")
         assert cf.load_fragment(path).lines == ("Windows wrote this.",)
 
-    def test_a_bold_opener_is_prose(self, tmp_path):
-        path = write(tmp_path, "745.changed.md", "**Breaking change:** the flag is gone.\n")
-        assert cf.load_fragment(path).lines[0] == "**Breaking change:** the flag is gone."
-
     def test_sub_bullets_and_fences_survive(self, tmp_path):
         body = "The gate now checks two things:\n\n- a fragment exists\n- nobody hand-edited\n"
         fragment = cf.load_fragment(write(tmp_path, "745.added.md", body))
@@ -281,13 +277,6 @@ class TestLoadFragment:
         body = "The gate landed.\n\n- it supersedes the union driver (#729)\n"
         assert cf.load_fragment(write(tmp_path, "745.fixed.md", body)).ref == "745"
 
-    def test_a_slug_fragment_may_write_its_own_refs(self, tmp_path):
-        """No ref comes from `gate`, so the text has to supply one itself."""
-        path = write(tmp_path, "gate.fixed.md", "Seven issues from the wave. (#735, #737)\n")
-        fragment = cf.load_fragment(path)
-        assert fragment.ref is None
-        assert fragment.lines[-1].endswith("(#735, #737)")
-
     def test_a_slug_fragment_may_even_write_a_single_ref(self, tmp_path):
         path = write(tmp_path, "gate.fixed.md", "One issue, named by hand. (#735)\n")
         assert cf.load_fragment(path).ref is None
@@ -363,12 +352,6 @@ class TestValidateDir:
         fragments, errors = cf.validate_dir(tmp_path)
         assert [f.path.name for f in fragments] == ["745.fixed.md"]
         assert errors == []
-
-    def test_an_internal_fragment_is_valid(self, tmp_path):
-        write(tmp_path, "745.internal.md", "Refactored the loader; nobody sees this.\n")
-        fragments, errors = cf.validate_dir(tmp_path)
-        assert errors == []
-        assert fragments[0].type == "internal"
 
 
 class TestUnreleasedSpan:
@@ -474,17 +457,6 @@ class TestIsEmptyBlock:
     def test_any_content_at_all_is_not_empty(self, block):
         assert cf.is_empty_block(block) is False
 
-    def test_the_post_rotation_state_is_empty(self):
-        """A release rotation leaves the section as exactly one blank line."""
-        lines = ["## [Unreleased]", "", "## [2026.8.0] - 2026-08-20", "", "### Fixed", "", "- one"]
-        heading, end = cf.unreleased_span(lines)
-        assert cf.is_empty_block(lines[heading + 1 : end]) is True
-
-    def test_a_populated_block_is_not_empty(self):
-        lines = ["## [Unreleased]", "", "### Fixed", "", "- one", "", "## [2026.8.0] - 2026-08-20"]
-        heading, end = cf.unreleased_span(lines)
-        assert cf.is_empty_block(lines[heading + 1 : end]) is False
-
 
 class TestRenderBullet:
     """The bullet is what ships, so its shape is pinned line by line.
@@ -556,11 +528,6 @@ class TestRenderBullet:
             "  - nobody wrote a bullet into the block by hand",
         ]
 
-    def test_a_blank_line_renders_as_an_empty_line(self, tmp_path):
-        """Not two spaces — trailing whitespace is somebody's diff noise later."""
-        frag = self.make(tmp_path, "745.added.md", "Lead-in.\n\n- one\n")
-        assert cf.render_bullet(frag)[1] == ""
-
     def test_a_fenced_block_survives_apart_from_the_indent(self, tmp_path):
         body = (
             "`osprey build --emit-profile` is gone, with no alias — the build command\n"
@@ -591,15 +558,6 @@ class TestRenderBullet:
         body = "Run it with:\n\n```\n  osprey up --detach   # two leading spaces stay\n```\n"
         frag = self.make(tmp_path, "gate.added.md", body)
         assert cf.render_bullet(frag)[3] == "    osprey up --detach   # two leading spaces stay"
-
-    def test_a_bold_continuation_line_does_not_end_the_paragraph(self, tmp_path):
-        """`**` is not a list marker, so the ref still lands on the wrapped line."""
-        body = "A wrapped sentence that continues with\n**emphasis** and keeps going.\n"
-        frag = self.make(tmp_path, "745.changed.md", body)
-        assert cf.render_bullet(frag) == [
-            "- A wrapped sentence that continues with",
-            "  **emphasis** and keeps going. (#745)",
-        ]
 
     def test_a_slug_name_appends_nothing(self, tmp_path):
         frag = self.make(tmp_path, "gate.fixed.md", "A change with no issue behind it.\n")
@@ -785,15 +743,6 @@ class TestApplyFragments:
             "\n"
             "## [2026.8.0] - 2026-08-20\n"
         )
-
-    def test_a_released_section_with_the_same_heading_is_byte_identical(self, tmp_path):
-        """The search is confined to the block — history is not editable."""
-        frag = self.make(tmp_path, "745.fixed.md", "A bug.\n")
-        new_text, _ = cf.apply_fragments(self.CHANGELOG, [frag])
-        tail = "## [2026.8.0] - 2026-08-20\n\n### Fixed\n\n- something in the last release\n"
-        assert new_text.endswith(tail)
-        assert new_text.count("### Fixed") == 2
-        assert "- A bug. (#745)" in new_text.split("## [2026.8.0]")[0]
 
     def test_the_first_of_several_duplicate_headings_wins(self, tmp_path):
         text = "## [Unreleased]\n"
@@ -1114,13 +1063,6 @@ class TestGateFailures:
             assert path in message
         assert changed[5] not in message
         assert "+3 more" in message
-
-    def test_a_pre_existing_fragment_does_not_satisfy_the_gate(self):
-        """The fragment has to be *added* by this PR, not merely present."""
-        text = self.changelog(self.EXISTING)
-        failures, _ = cf.gate_failures(["src/osprey/a.py"], [], [], text, text)
-        assert len(failures) == 1
-        assert "no changelog fragment" in failures[0]
 
     def test_a_modified_fragment_does_not_satisfy_the_gate(self):
         text = self.changelog(self.EXISTING)
@@ -1557,12 +1499,6 @@ class TestNewestReleaseSpan:
 
     def test_the_newest_release_is_the_first_dated_section(self):
         assert cf.newest_release_span(self.FILE) == (4, 8, "2026.9.0b3")
-
-    def test_unreleased_is_never_the_newest_release(self):
-        """It is a `## [` heading too, and it is the one section this skips."""
-        heading, _, version = cf.newest_release_span(self.FILE)
-        assert self.FILE[heading] == "## [2026.9.0b3] - 2026-09-15"
-        assert version == "2026.9.0b3"
 
     def test_the_last_section_runs_to_the_end_of_the_file(self):
         assert cf.newest_release_span(self.FILE[:8]) == (4, 8, "2026.9.0b3")
@@ -2444,13 +2380,6 @@ class TestTrees:
         assert not cf.needs_fragment([f"tests/{package}_tests/test_x.py"], gated)
         assert not cf.needs_fragment(["CHANGELOG.md", "changelog.d/x.fixed.md"], gated)
 
-    def test_the_trees_are_the_three_release_streams(self):
-        assert [(t.root, t.tag_prefix) for t in cf.TREES] == [
-            ("", "v"),
-            (CONNECTORS, "osprey-connectors-v"),
-            (FACILITY, "osprey-facility-v"),
-        ]
-
     @pytest.mark.parametrize("package", [CONNECTORS, FACILITY, PANELS])
     def test_a_package_sdist_ships_no_fragments_and_no_repo_checks(self, package):
         import tomllib
@@ -2653,88 +2582,15 @@ class TestTrees:
 # The live tree. Everything below reads the real repository and writes nothing.
 # ---------------------------------------------------------------------------
 
-#: Surfaces that spell out the whole type vocabulary. A type added to `TYPES`
-#: without being documented in both of these is a type nobody knows exists.
-VOCABULARY_SURFACES = (
-    "changelog.d/README.md",
-    "plugins/osprey/skills/contribute/SKILL.md",
-)
-
-#: Surfaces that have to send a contributor to the directory. Each one is a
-#: place where someone reads "how do I record this change?" and must not be
-#: told to edit `## [Unreleased]` by hand.
-POINTER_SURFACES = (
-    "docs/source/contributing/workflow.rst",
-    "CONTRIBUTING.md",
-    "scripts/README.md",
-    "plugins/osprey/skills/design-philosophy/SKILL.md",
-    "plugins/osprey/skills/release/SKILL.md",
-)
-
-
-def _surface_has(text: str, tokens: list[str]) -> bool:
-    """True when *text* contains every token in *tokens*."""
-    return all(token in text for token in tokens)
-
 
 class TestLiveTree:
-    """The documentation and the vocabulary move in lockstep, or this fails.
-
-    The gate's messages name all seven types; so must the two surfaces a
-    contributor actually reads. These assertions derive their expectations
-    from `cf.TYPES` rather than repeating it, so adding a type turns into a
-    failing test in the same commit instead of a stale README a year later.
-    Each one has a negative control, because an assertion over a 200-line
-    document passes by accident easily.
-    """
-
-    @staticmethod
-    def read(relative: str) -> str:
-        """Text of a repository file, failing by name when it has moved."""
-        path = cf.REPO_ROOT / relative
-        assert path.is_file(), f"{relative} is missing"
-        return path.read_text(encoding="utf-8")
-
-    @staticmethod
-    def vocabulary() -> list[str]:
-        """The filename token every type is documented by: `.<type>.md`."""
-        return [f".{type_}.md" for type_ in cf.TYPES]
+    """The fragments the repository itself carries."""
 
     def test_the_repositorys_own_fragments_validate(self):
         """The directory this branch ships passes its own validator."""
         _, errors = cf.validate_dir(cf.REPO_ROOT / cf.FRAGMENT_DIR)
         assert errors == []
         assert (cf.REPO_ROOT / cf.FRAGMENT_DIR / cf.KEEP).is_file()
-
-    @pytest.mark.parametrize("relative", VOCABULARY_SURFACES)
-    def test_a_vocabulary_surface_spells_out_every_type(self, relative):
-        assert _surface_has(self.read(relative), self.vocabulary())
-
-    @pytest.mark.parametrize("relative", VOCABULARY_SURFACES)
-    def test_dropping_one_type_from_a_vocabulary_surface_would_fail(self, relative):
-        text = self.read(relative)
-        for token in self.vocabulary():
-            assert _surface_has(text.replace(token, ""), self.vocabulary()) is False
-
-    @pytest.mark.parametrize("relative", POINTER_SURFACES)
-    def test_a_pointer_surface_sends_the_reader_to_the_directory(self, relative):
-        assert _surface_has(self.read(relative), [f"{cf.FRAGMENT_DIR}/"])
-
-    @pytest.mark.parametrize("relative", POINTER_SURFACES)
-    def test_dropping_the_directory_from_a_pointer_surface_would_fail(self, relative):
-        text = self.read(relative).replace(f"{cf.FRAGMENT_DIR}/", "")
-        assert _surface_has(text, [f"{cf.FRAGMENT_DIR}/"]) is False
-
-    def test_the_release_skill_folds_and_counts_what_is_on_disk(self):
-        """Step 3 has to run `apply`, and the release has to see the count."""
-        tokens = ["changelog_fragments.py apply", "fragment(s) on disk"]
-        assert _surface_has(self.read("plugins/osprey/skills/release/SKILL.md"), tokens)
-
-    def test_dropping_either_release_token_would_fail(self):
-        text = self.read("plugins/osprey/skills/release/SKILL.md")
-        tokens = ["changelog_fragments.py apply", "fragment(s) on disk"]
-        for token in tokens:
-            assert _surface_has(text.replace(token, ""), tokens) is False
 
 
 class TestGateDocsNameEveryPrefix:

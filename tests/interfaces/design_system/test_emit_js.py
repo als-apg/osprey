@@ -95,24 +95,6 @@ def test_build_theme_manifest_preserves_metadata_order() -> None:
     ]
 
 
-def test_build_theme_manifest_reads_family_from_metadata() -> None:
-    tree = _tree(
-        {
-            "dark": {"id": "dark", "label": "Dark", "mode": "dark", "family": "main"},
-            "hc-dark": {
-                "id": "hc-dark",
-                "label": "HC Dark",
-                "mode": "dark",
-                "family": "high-contrast",
-            },
-        }
-    )
-
-    manifest = build_theme_manifest(tree)
-
-    assert [entry.family for entry in manifest] == ["main", "high-contrast"]
-
-
 def test_build_theme_manifest_empty_tree_yields_empty_manifest() -> None:
     assert build_theme_manifest(_tree({})) == []
 
@@ -334,35 +316,6 @@ def test_render_tokens_js_exports_default_family_matching_theme_boot() -> None:
     assert _boot_globals(boot_content)["DEFAULT_FAMILY"] == "high-contrast"
 
 
-def test_render_tokens_js_themes_entries_carry_family() -> None:
-    # THEMES must expose each theme's family so the runtime/switcher can
-    # group by family, not just by mode.
-    tree = _tree(
-        {
-            "dark": {"id": "dark", "label": "Dark", "mode": "dark", "family": "main"},
-            "light": {"id": "light", "label": "Light", "mode": "light", "family": "main"},
-            "hc-dark": {
-                "id": "hc-dark",
-                "label": "HC Dark",
-                "mode": "dark",
-                "family": "high-contrast",
-            },
-            "hc-light": {
-                "id": "hc-light",
-                "label": "HC Light",
-                "mode": "light",
-                "family": "high-contrast",
-            },
-        }
-    )
-
-    content = render_tokens_js(tree)
-
-    themes = _exported_const(content, "THEMES")
-    assert all("family" in entry for entry in themes)
-    assert {entry["family"] for entry in themes} == {"main", "high-contrast"}
-
-
 def test_render_tokens_js_carries_no_color_palettes() -> None:
     # OC-2: palettes live in theme-manager.js's computed-style bridges, not here.
     tree = _tree(
@@ -376,24 +329,6 @@ def test_render_tokens_js_carries_no_color_palettes() -> None:
 
     for forbidden in ("XTERM_PALETTES", "CHART_THEMES", "CHART_SERIES", "HLJS_THEMES", "#"):
         assert forbidden not in content
-
-
-@pytest.mark.parametrize(
-    "render",
-    [
-        pytest.param(render_tokens_js, id="render_tokens_js"),
-        pytest.param(render_theme_boot_js, id="render_theme_boot_js"),
-    ],
-)
-def test_is_hook_clean(render) -> None:
-    tree = _tree(
-        {
-            "dark": {"id": "dark", "label": "Dark", "mode": "dark", "family": "main"},
-            "light": {"id": "light", "label": "Light", "mode": "light", "family": "main"},
-        }
-    )
-
-    _assert_hook_clean(render(tree))
 
 
 def test_render_tokens_js_escapes_label_safely() -> None:

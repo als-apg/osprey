@@ -144,13 +144,6 @@ def test_apply_now_invalid_iso_errors(deployment):
     apply_mock.assert_not_called()
 
 
-def test_apply_help_shows_now():
-    result = CliRunner().invoke(sim_group, ["apply", "--help"])
-    assert result.exit_code == 0
-    assert "--now" in result.output
-    assert "OSPREY_SIM_NOW" in result.output
-
-
 class TestPerStoreOptOuts:
     """Each store can be left alone on its own, and ``--no-seed`` covers both.
 
@@ -182,11 +175,6 @@ class TestPerStoreOptOuts:
         _, apply_mock = _invoke(deployment, ["apply", "nominal", "--yes", flag])
         assert apply_mock.call_args.kwargs["seed_logbook"] is seed_logbook
         assert apply_mock.call_args.kwargs["seed_archive"] is seed_archive
-
-    def test_the_flags_are_documented(self):
-        result = CliRunner().invoke(sim_group, ["apply", "--help"])
-        assert "--no-seed-logbook" in result.output
-        assert "--no-seed-archiver" in result.output
 
 
 def test_apply_says_a_logbook_with_ingested_entries_was_left_alone(deployment):

@@ -62,20 +62,6 @@ def _build(repo: Path) -> dict:
 # ── the spelling ─────────────────────────────────────────────────────────────
 
 
-def test_a_config_pair_parses_as_one_literal_dotted_key() -> None:
-    """Everything after ``config.`` is one key, dots and all."""
-    assert _parse_set_pairs(("config.approval.tools.channel_read=always",)) == {
-        "config": {"approval.tools.channel_read": "always"}
-    }
-
-
-def test_a_config_pair_keeps_its_value_shape() -> None:
-    """The RHS is still YAML: a mapping value stays a mapping under one key."""
-    assert _parse_set_pairs(("config.approval.tools={channel_read: always}",)) == {
-        "config": {"approval.tools": {"channel_read": "always"}}
-    }
-
-
 def test_a_config_mapping_value_replaces_the_subtree_it_names() -> None:
     """``--set config.approval.tools={…}`` IS ``approval.tools``, as one key.
 

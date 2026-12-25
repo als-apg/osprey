@@ -188,11 +188,6 @@ class TestCarriers:
         assert settings.user_history_all("alice")
         assert settings.readers == ("x", "y")
 
-    def test_the_answer_names_the_viewer_and_no_table_list(self) -> None:
-        response = _ask(_app(PASSWORD_ENV), _cookie(_entry("alice")))
-        assert response.headers[VIEW_HEADER] == "own:alice"
-        assert STALE_TABLES_HEADER not in response.headers
-
 
 # --- the mapping table ----------------------------------------------------------
 

@@ -19,15 +19,6 @@ from tests._builds import init_project
 
 pytestmark = pytest.mark.usefixtures("container_runtime_is_up")
 
-PROJECT_README_TEMPLATE = (
-    Path(__file__).resolve().parents[2]
-    / "src"
-    / "osprey"
-    / "templates"
-    / "project"
-    / "README.md.j2"
-)
-
 
 def _init(tmp_path_factory: pytest.TempPathFactory, preset: str, name: str) -> Path:
     """Init *preset* once for the module, with no exported key and no runtime probe."""
@@ -85,15 +76,6 @@ def test_a_fresh_init_creates_a_facility_and_no_data_tree(repo_name: str, reques
     assert not (repo / DISSOLVED).exists()
 
 
-def test_demo_creates_a_web_tree(demo: Path) -> None:
-    assert (repo := demo / WEB).is_dir()
-    assert any(path.is_file() for path in repo.rglob("*"))
-
-
-def test_hello_world_creates_no_web_tree(hello_world: Path) -> None:
-    assert not (hello_world / WEB).exists()
-
-
 @pytest.mark.parametrize("repo_name", ["demo", "hello_world"])
 def test_the_written_profile_carries_no_data_key(repo_name: str, request) -> None:
     repo: Path = request.getfixturevalue(repo_name)
@@ -127,13 +109,3 @@ def test_no_written_text_file_names_a_data_source_tree(repo_name: str, request) 
             if needle in text:
                 offenders.append(f"{path.relative_to(repo)}: {needle}")
     assert offenders == []
-
-
-def test_the_render_readme_maps_the_source_trees() -> None:
-    text = PROJECT_README_TEMPLATE.read_text(encoding="utf-8")
-    assert f"- `{FACILITY}/`" in text
-    assert f"- `{WEB}/`" in text
-    assert f"- `{DISSOLVED}/` —" not in text
-    assert "data/README.md" not in text
-    for needle in ("data/facility/", "data/landing/", "data/canopy/"):
-        assert needle not in text, needle

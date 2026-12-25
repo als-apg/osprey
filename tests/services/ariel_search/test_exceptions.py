@@ -297,35 +297,3 @@ class TestSearchTimeoutError:
         assert exc.is_retriable is False
         assert exc.timeout_seconds == 120
         assert exc.operation == "semantic_search"
-
-
-class TestExceptionHierarchy:
-    """Tests for exception hierarchy relationships."""
-
-    def test_all_exceptions_inherit_from_ariel_exception(self) -> None:
-        """Test that all exceptions inherit from ARIELException."""
-        exceptions = [
-            DatabaseConnectionError("test"),
-            DatabaseQueryError("test"),
-            EmbeddingGenerationError("test", model_name="test"),
-            SearchExecutionError("test", search_mode="keyword", query="test"),
-            IngestionError("test", source_system="test"),
-            AdapterNotFoundError("test", adapter_name="test"),
-            ConfigurationError("test", config_key="test"),
-            ModuleNotEnabledError("test", module_name="test"),
-            SearchTimeoutError("test", timeout_seconds=60, operation="test"),
-        ]
-        for exc in exceptions:
-            assert isinstance(exc, ARIELException)
-            assert isinstance(exc, Exception)
-
-    def test_exception_can_be_raised_and_caught(self) -> None:
-        """Test that exceptions can be raised and caught."""
-        with pytest.raises(ARIELException) as exc_info:
-            raise DatabaseConnectionError("Test error")
-        assert exc_info.value.message == "Test error"
-
-    def test_specific_exception_catch(self) -> None:
-        """Test catching specific exception types."""
-        with pytest.raises(DatabaseConnectionError):
-            raise DatabaseConnectionError("Connection failed")

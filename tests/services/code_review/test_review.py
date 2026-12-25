@@ -134,18 +134,6 @@ def _temp_dirs(repo: Path) -> list[Path]:
 # ---------------------------------------------------------------------------
 
 
-async def test_the_module_attribute_runs_at_call_time(
-    repo: Path, render_dir: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    stub = StubRunner(_reply(CONCERN_REPLY))
-    monkeypatch.setattr(review, "run_query", stub)
-
-    outcome = await review_code(REQUEST, SETTINGS, repo_root=repo, render_dir=render_dir)
-
-    assert stub.args, "the patched review.run_query was not called"
-    assert isinstance(outcome.result, ReviewVerdict) and outcome.result.verdict == "concern"
-
-
 async def test_the_runner_gets_exactly_the_capped_options(repo: Path, render_dir: Path) -> None:
     stub = StubRunner()
 

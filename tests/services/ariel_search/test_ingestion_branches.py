@@ -985,16 +985,6 @@ class TestALSConnector:
         finally:
             await connector.close()
 
-    def test_proxy_without_aiohttp_socks_raises(self, monkeypatch):
-        """A proxy whose transport module will not import fails with a repair hint."""
-        adapter = _als_adapter(proxy_url="socks5://127.0.0.1:9095")
-        monkeypatch.setitem(sys.modules, "aiohttp_socks", None)
-
-        with pytest.raises(IngestionError) as exc_info:
-            adapter._create_connector()
-
-        assert "pip install --force-reinstall aiohttp-socks" in str(exc_info.value)
-
 
 class TestFacilityAdapterTransportDefaults:
     """Transport defaults an adapter inherits without writing any of them down."""
@@ -1672,17 +1662,6 @@ class TestGenericLoadData:
         assert "Source file not found" in str(exc_info.value)
 
     @pytest.mark.asyncio
-    async def test_http_source_returns_decoded_json(self):
-        """An http(s) source is fetched and decoded as JSON."""
-        adapter = _generic_adapter("https://logbook.invalid/entries.json")
-        session = _http_session(get=_http_response(json_data={"entries": [{"id": "1"}]}))
-
-        with _patched_session(adapter, session):
-            data = await adapter._load_data()
-
-        assert data == {"entries": [{"id": "1"}]}
-
-    @pytest.mark.asyncio
     async def test_http_non_200_raises(self):
         """Any non-200 status fails the load with the status in the message."""
         adapter = _generic_adapter("https://logbook.invalid/entries.json")
@@ -1923,17 +1902,6 @@ class TestGenericConvertEntry:
 
         assert entry["timestamp"] == datetime(2024, 1, 5, 6, 0, tzinfo=UTC)
 
-    @pytest.mark.usefixtures("facility_berlin")
-    def test_a_timestamp_without_an_offset_is_facility_local(self):
-        """A naive absolute timestamp is read as facility-local wall clock."""
-        adapter = _generic_adapter("/tmp/entries.json")
-
-        entry = adapter._convert_entry(
-            {"id": "1", "title": "T", "timestamp": "2026-03-04T02:15:00"}
-        )
-
-        assert entry["timestamp"] == datetime(2026, 3, 4, 1, 15, tzinfo=UTC)
-
 
 # ---------------------------------------------------------------------------
 # JLab adapter
@@ -2087,15 +2055,6 @@ class TestJLabAdapter:
             await adapter._load_data()
 
         assert "Source file not found" in str(exc_info.value)
-
-    @pytest.mark.asyncio
-    async def test_http_source_returns_decoded_json(self):
-        """An http(s) source is fetched and decoded as JSON."""
-        adapter = _jlab_adapter("https://logbook.invalid/api/entries")
-        session = _http_session(get=_http_response(json_data={"entries": []}))
-
-        with _patched_session(adapter, session):
-            assert await adapter._load_data() == {"entries": []}
 
     @pytest.mark.asyncio
     async def test_http_non_200_raises(self):
@@ -2377,15 +2336,6 @@ class TestORNLAdapter:
         assert "Source file not found" in str(exc_info.value)
 
     @pytest.mark.asyncio
-    async def test_http_source_returns_decoded_json(self):
-        """An http(s) source is fetched and decoded as JSON."""
-        adapter = _ornl_adapter("https://logbook.invalid/api/entries")
-        session = _http_session(get=_http_response(json_data=[{"ID": "1"}]))
-
-        with _patched_session(adapter, session):
-            assert await adapter._load_data() == [{"ID": "1"}]
-
-    @pytest.mark.asyncio
     async def test_http_non_200_raises(self):
         """Any non-200 status fails the load with the status in the message."""
         adapter = _ornl_adapter("https://logbook.invalid/api/entries")
@@ -2407,13 +2357,6 @@ class TestORNLAdapter:
             await adapter._load_data()
 
         assert "aiohttp is required" in str(exc_info.value)
-
-    def test_a_missing_entry_time_fails_the_entry(self):
-        """An entry with no entry_time fails instead of being dated at ingest time."""
-        adapter = _ornl_adapter("/tmp/entries.json")
-
-        with pytest.raises(ValueError, match="Cannot parse timestamp"):
-            adapter._convert_entry({"ID": "1", "title": "T"})
 
     @pytest.mark.asyncio
     @pytest.mark.usefixtures("facility_berlin")

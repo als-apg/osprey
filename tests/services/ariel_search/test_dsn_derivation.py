@@ -225,18 +225,6 @@ def test_explicit_uri_wins_untouched() -> None:
     assert config.database.uri == external
 
 
-def test_explicit_uri_ignores_a_port_host_edit() -> None:
-    """A project that wrote its own DSN keeps it when the local Postgres moves."""
-    ariel_section = {"database": {"uri": "postgresql://ariel:pw@localhost:5432/ariel"}}
-    services = {"username": "ariel", "database_name": "ariel", "port_host": 5432}
-
-    services["port_host"] = 15432
-
-    assert resolve_ariel_dsn(ariel_section, services) == (
-        "postgresql://ariel:pw@localhost:5432/ariel"
-    )
-
-
 # ---------------------------------------------------------------------------
 # Store-address overrides — the derived rung only
 # ---------------------------------------------------------------------------

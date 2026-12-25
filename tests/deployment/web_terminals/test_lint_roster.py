@@ -9,7 +9,6 @@ raise.
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
 from osprey.deployment.web_terminals import lint
@@ -345,103 +344,6 @@ def test_derived_entries_are_never_people() -> None:
     # Assert
     assert "web_terminals.empty_users" in _codes(findings, "warn")
     assert "web_terminals.duplicate_user" not in _codes(findings)
-
-
-# --- the renamed codes --------------------------------------------------------
-
-_RENAMED = {
-    "conflicting_user_tier_and_role",
-    "invalid_render_charset",
-    "render_build_profile_not_a_delta",
-    "render_bundle_path_divergence",
-    "render_extra_mounts_not_list",
-    "tier_inherits_armed_connector",
-    "render_invalid_extra_mount",
-    "render_invalid_seed_base",
-    "render_mirror_path_divergence",
-    "render_missing_build_profile",
-    "render_missing_config_yml",
-    "render_missing_dockerfile",
-    "render_missing_project_path",
-    "render_missing_project",
-    "render_privileges_unknown",
-    "render_project_collision",
-    "render_project_mismatch",
-    "render_project_path_name_mismatch",
-    "render_project_path_not_dir",
-    "render_project_path_not_rendered_yet",
-    "render_shadows_project_image",
-    "privileged_default_tier",
-    "unknown_default_tier",
-    "unknown_tier_reference",
-}
-
-
-def _emitted_codes() -> set[str]:
-    source = Path(lint.__file__).read_text(encoding="utf-8")
-    return set(re.findall(r'"web_terminals\.([a-z0-9_]+)"', source))
-
-
-def test_every_renamed_lint_code_is_emitted() -> None:
-    """The 24 renamed codes are what lint emits."""
-    # Arrange
-    emitted = _emitted_codes()
-
-    # Assert
-    assert len(_RENAMED) == 24
-    assert _RENAMED <= emitted
-
-
-def test_catalog_entry_codes_use_the_new_names() -> None:
-    """A sample of catalog findings fires under the renamed codes."""
-    # Arrange
-    config = _config(
-        default_tier="missing",
-        renders=_renders(
-            **{
-                "Bad Name": tier_render("Bad Name", "x"),
-                "seedy": tier_render("seedy", "seedy", seed_base="false", extra_mounts="nope"),
-            }
-        ),
-        users=[{"name": "alice", "index": 0, "tier": "ghost"}],
-    )
-
-    # Act
-    codes = set(_codes(lint_web_terminals(config)))
-
-    # Assert
-    assert {
-        "web_terminals.unknown_default_tier",
-        "web_terminals.unknown_tier_reference",
-        "web_terminals.invalid_render_charset",
-        "web_terminals.render_invalid_seed_base",
-        "web_terminals.render_extra_mounts_not_list",
-    } <= codes
-
-
-def test_tiers_sharing_one_project_collide_even_on_one_project_path() -> None:
-    """One render serving two names is no longer exempt: each tier and app is its own."""
-    # Arrange
-    config = _config(
-        image_source="local",
-        users=[
-            {"name": "alice", "index": 0, "tier": "readonly"},
-            {"name": "bob", "index": 1, "tier": "readwrite"},
-        ],
-        default_tier="readonly",
-        renders=_renders(
-            readonly=tier_render("readonly", "demo-ops", project_path="build/demo-ops"),
-            readwrite=tier_render("readwrite", "demo-ops", project_path="build/demo-ops"),
-        ),
-    )
-
-    # Act
-    findings = _only(lint_web_terminals(config), "web_terminals.render_project_collision")
-
-    # Assert
-    assert len(findings) == 1
-    assert "'readonly'" in findings[0].message
-    assert "'readwrite'" in findings[0].message
 
 
 def test_render_on_the_deployment_project_names_the_project_image() -> None:

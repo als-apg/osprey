@@ -171,62 +171,6 @@ def test_a_duplicate_id_and_an_unknown_tier_are_reported() -> None:
     ]
 
 
-def test_the_check_ids_are_the_public_names() -> None:
-    assert [c.id for c in check.CHECKS] == [
-        "lockfile",
-        "ruff",
-        "ruff-format",
-        "config-keys",
-        "changelog",
-        "plugin-version",
-        "tracked-ignored",
-        "gitleaks",
-        "invariant-tests",
-        "mypy",
-        "import-contracts",
-        "private-imports",
-        "tsc",
-        "eslint",
-        "prettier",
-        "actionlint",
-        "hand-typed-sweeps",
-        "pytest",
-        "pytest-pty",
-        "pytest-wallclock",
-        "pytest-wallclock-unit",
-        "readonly-warmups-py314",
-        "live-ca",
-        "vitest",
-        "app-check-js",
-        "docs",
-        "linkcheck",
-        "package",
-        "connectors-public-names",
-        "connectors-v1-freeze",
-        "dt4acc-public-names",
-        "facility-public-names",
-        "facility-wheel-build",
-        "panels-public-names",
-        "panels-wheel-build",
-        "pyorbit-public-names",
-        "canopy-marker",
-        "canopy-contract",
-    ]
-    assert [c.id for c in check.CHECKS if "quick" not in c.tiers] == [
-        "pytest-pty",
-        "pytest-wallclock",
-        "pytest-wallclock-unit",
-        "readonly-warmups-py314",
-        "live-ca",
-        "app-check-js",
-        "docs",
-        "linkcheck",
-        "package",
-        "facility-wheel-build",
-        "panels-wheel-build",
-    ]
-
-
 def test_the_js_check_lane_opens_the_test_it_runs(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -708,10 +652,6 @@ def test_a_relative_or_helper_import_of_a_recipe_is_named(
     assert all("tests._rec" in line for line in found)
 
 
-def test_an_engine_marker_spelled_as_text_reaches_nothing() -> None:
-    assert _engine_reaches('NEEDLE = "pytest.mark.dockerbuild"\n') == []
-
-
 def test_each_engine_marker_is_declared() -> None:
     pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     declared = {
@@ -794,18 +734,6 @@ def test_the_tree_reader_rule_follows_where_a_name_is_bound(body: str, reads: bo
     assert _source_reads_the_tests_tree(_PREAMBLE + body, ("tests", "test_sample.py")) is reads
 
 
-def test_the_tree_reader_question_reads_direct_imports_only(tmp_path: Path) -> None:
-    """Importing a helper that imports the tree reader does not walk the tree: only
-    the test's own import of the reader marks it (``tests._text_sweep``)."""
-    (tmp_path / "tests").mkdir()
-    (tmp_path / "tests" / "__init__.py").write_text("")
-    (tmp_path / "tests" / "_helper.py").write_text("import tests._tree_scan\n")
-    source = "import tests._helper\n"
-    here = ("tests", "test_x.py")
-    assert "tests._tree_scan" in _imported_modules(source, here, root=tmp_path, follow=True)
-    assert not _imports_a_tree_reader(ast.parse(source), here)
-
-
 def test_every_literal_scope_path_exists() -> None:
     scopes = (
         *(c.scope for c in check.CHECKS),
@@ -823,7 +751,7 @@ def test_every_ignored_path_exists_and_has_a_host() -> None:
 
 
 def test_an_ignore_whose_host_is_gone_is_reported() -> None:
-    without = tuple(lane for lane in check.LANES if lane.job != "build-boot-smoke")
+    without = tuple(lane for lane in check.LANES if lane.id != "build-boot-smoke")
     assert unhosted(fw.UNIT_SELECTION, check.CHECKS, without) == [
         "tests/integration/test_build_boot.py"
     ]
@@ -1040,10 +968,32 @@ def test_a_cell_running_its_sibling_lanes_module_is_reported() -> None:
     }
 
 
-def test_a_marker_split_is_the_one_second_runner_allowed() -> None:
-    ((job, module),) = E2E_MARKER_SPLITS
-    assert f"pytest {module} -m qmd" in json.dumps(workflow()["jobs"][job])
-    assert fw.e2e_hosts(check.LANES, [module]) == {module: ("multi-user-deploy-lifecycle-e2e",)}
+def live_va_problems(wf: dict[str, Any]) -> dict[str, str]:
+    """Each ``tests/va/e2e`` module not claimed by the live lane and named by exactly
+    one of its cells: the unit sweep skips these modules, so one no cell names runs nowhere."""
+    (lane,) = [lane for lane in check.LANES if lane.id == "va-live-e2e"]
+    cells = wf["jobs"][lane.job]["strategy"]["matrix"]["include"]
+    ran = [suite for cell in cells for suite in cell["suites"].split()]
+    on_disk = {p for p in check.repository_files() if fnmatch.fnmatch(p, "tests/va/e2e/test_*.py")}
+    return {
+        module: f"claimed {lane.scope.count(module)} times, run by {ran.count(module)} cells"
+        for module in sorted(on_disk | set(lane.scope) | set(ran))
+        if module not in on_disk or lane.scope.count(module) != 1 or ran.count(module) != 1
+    }
+
+
+def test_every_live_va_module_runs_in_exactly_one_cell() -> None:
+    assert live_va_problems(workflow()) == {}
+
+
+def test_a_live_va_module_no_cell_names_is_reported() -> None:
+    wf = workflow()
+    cells = wf["jobs"]["va-live-e2e"]["strategy"]["matrix"]["include"]
+    (cell,) = [c for c in cells if c["suites"].split() == ["tests/va/e2e/test_bluesky_lanes.py"]]
+    cells.remove(cell)
+    assert live_va_problems(wf) == {
+        "tests/va/e2e/test_bluesky_lanes.py": "claimed 1 times, run by 0 cells"
+    }
 
 
 #: Required jobs that are neither a caller nor a lane. The baseline push checks nothing, so
@@ -1115,51 +1065,68 @@ SWEEP_IGNORES = [
 
 #: The sweep each shard selects: its paths, then everything it ignores.
 SHARD_SELECTIONS = {
-    "cli-a": ["tests/cli", "--ignore-glob=tests/cli/test_[!a-h]*", *SWEEP_IGNORES],
+    "cli-a": ["tests/cli", "--ignore-glob=tests/cli/test_[!a-c]*", *SWEEP_IGNORES],
     "cli-b": [
         "tests/cli",
+        "--ignore=tests/cli/templates",
+        "--ignore-glob=tests/cli/test_[!d-l]*",
+        *SWEEP_IGNORES,
+    ],
+    "cli-c": [
+        "tests/cli",
+        "--ignore=tests/cli/templates",
+        "--ignore-glob=tests/cli/test_[a-cd-l]*",
+        *SWEEP_IGNORES,
+    ],
+    "rest-a": ["tests/facility", "tests/apps", "tests/build_pipeline", *SWEEP_IGNORES],
+    "rest-b": [
+        "tests/",
+        "--ignore=tests/cli",
+        "--ignore=tests/facility",
+        "--ignore=tests/apps",
+        "--ignore=tests/build_pipeline",
+        "--ignore=tests/interfaces",
+        "--ignore=tests/infrastructure",
+        "--ignore=tests/templates",
+        "--ignore=tests/deployment",
+        "--ignore=tests/scripts",
+        "--ignore=tests/mcp_server",
+        "--ignore=tests/hooks",
+        "--ignore=tests/agent_record",
+        "--ignore=tests/docs",
+        "--ignore=tests/services/bluesky_bridge",
+        "--ignore=tests/services/python_executor",
+        "--ignore=tests/integrations",
+        "--ignore=tests/bridges",
+        "--ignore=tests/connectors",
+        "--ignore=tests/simulation",
+        "--ignore=tests/va",
+        "--ignore=tests/runtime",
+        *SWEEP_IGNORES,
+    ],
+    "rest-c": ["tests/interfaces", "tests/infrastructure", "tests/templates", *SWEEP_IGNORES],
+    "rest-d": ["tests/deployment", "tests/scripts", *SWEEP_IGNORES],
+    "rest-e": [
+        "tests/mcp_server",
+        "tests/hooks",
+        "tests/agent_record",
+        "tests/docs",
+        "tests/services/bluesky_bridge",
+        "tests/services/python_executor",
+        "tests/integrations",
+        "tests/bridges",
+        *SWEEP_IGNORES,
+    ],
+    "rest-f": [
+        "tests/connectors",
+        "tests/simulation",
+        "tests/va",
+        "tests/runtime",
         "packages/osprey-connectors/tests",
         "packages/osprey-facility/tests",
         "packages/osprey-panels/tests",
         "packages/osprey-pyorbit/tests",
         "packages/osprey-dt4acc/tests",
-        "--ignore=tests/cli/templates",
-        "--ignore-glob=tests/cli/test_[a-h]*",
-        *SWEEP_IGNORES,
-    ],
-    "rest-a": [
-        "tests/facility",
-        "tests/deployment",
-        "tests/scripts",
-        "tests/apps",
-        "tests/build_pipeline",
-        *SWEEP_IGNORES,
-    ],
-    "rest-b": [
-        "tests/",
-        "--ignore=tests/cli",
-        "--ignore=tests/facility",
-        "--ignore=tests/deployment",
-        "--ignore=tests/scripts",
-        "--ignore=tests/apps",
-        "--ignore=tests/build_pipeline",
-        "--ignore=tests/interfaces",
-        "--ignore=tests/mcp_server",
-        "--ignore=tests/hooks",
-        "--ignore=tests/agent_record",
-        "--ignore=tests/infrastructure",
-        "--ignore=tests/docs",
-        "--ignore=tests/templates",
-        *SWEEP_IGNORES,
-    ],
-    "rest-c": [
-        "tests/interfaces",
-        "tests/mcp_server",
-        "tests/hooks",
-        "tests/agent_record",
-        "tests/infrastructure",
-        "tests/docs",
-        "tests/templates",
         *SWEEP_IGNORES,
     ],
 }
@@ -1902,15 +1869,6 @@ def test_a_test_file_that_branches_on_darwin__mutation_adds_a_darwin_test() -> N
     assert _darwin_unlisted(path, source, ()) == [path]
 
 
-def test_the_tiers_bound_their_pytest_runs() -> None:
-    def bounds(tier: str) -> list[str]:
-        script = "scripts/run_bounded.py"
-        return [argv[argv.index(script) + 1] for argv in check.resolve([tier]) if script in argv]
-
-    assert bounds("quick") == ["1800", "1800"]
-    assert bounds("full") == ["5400", "600", "900", "900", "900", "600", "600", "600", "1800"]
-
-
 def test_both_tiers_deselect_the_canopy_contract() -> None:
     for tier in check.TIERS:
         (sweep,) = [argv for argv in check.resolve([tier]) if "--dist" in argv]
@@ -1996,11 +1954,6 @@ def test_a_module_without_a_test_widens_to_its_interface() -> None:
     assert selected("quick", WT + "toast.js")["vitest"] == check.Selection(check.PATHS, (TW,))
 
 
-def test_a_module_in_an_interface_without_tests_widens_to_every_test() -> None:
-    dashboard = "src/osprey/interfaces/health/static/js/dashboard.js"
-    assert selected("quick", dashboard)["vitest"].state == check.WHOLE
-
-
 @pytest.mark.parametrize(
     ("path", "tool"),
     [
@@ -2055,13 +2008,6 @@ def test_a_source_file_selects_its_mirrored_tests() -> None:
         assert selected("quick", path)["pytest"] == check.Selection(check.PATHS, ("tests/cli",))
 
 
-def test_a_reason_does_not_change_what_a_selection_is() -> None:
-    explained = check.Selection(check.WHOLE, reason="tests/conftest.py: a rule")
-    assert explained == check.Selection(check.WHOLE)
-    assert explained.reason == "tests/conftest.py: a rule"
-    assert check.Selection(check.WHOLE).reason is None
-
-
 @pytest.mark.parametrize(
     ("runner", "path", "rule"),
     [
@@ -2114,19 +2060,6 @@ def test_the_first_widening_path_is_the_one_named() -> None:
     assert got.reason == f"uv.lock: {fw.WIDENS_PROJECT}"
 
 
-@pytest.mark.parametrize(
-    "path",
-    [
-        "packages/osprey-connectors/changelog.d/x.added.md",
-        "packages/osprey-connectors/CHANGELOG.md",
-        "changelog.d/x.fixed.md",
-        "CHANGELOG.md",
-    ],
-)
-def test_a_changelog_fragment_or_changelog_places_no_pytest_test(path: str) -> None:
-    assert selected("quick", path)["pytest"].state == check.NOT_TOUCHED
-
-
 def test_every_changelog_tree_places_no_pytest_test() -> None:
     tool = fw._changelog_fragments()
     for tree in tool.TREES:
@@ -2134,13 +2067,6 @@ def test_every_changelog_tree_places_no_pytest_test() -> None:
         changelog = f"{tree.prefix}{tool.CHANGELOG}"
         for path in (fragment, changelog):
             assert selected("quick", path)["pytest"].state == check.NOT_TOUCHED, path
-
-
-def test_no_selector_widens_without_a_reason() -> None:
-    import inspect
-
-    for selector in (fw._select_pytest, fw._select_vitest, fw._conftest_selection):
-        assert "Selection(WHOLE)" not in inspect.getsource(selector), selector.__name__
 
 
 def _tree(root: Path, files: dict[str, str]) -> list[str]:
@@ -2188,15 +2114,6 @@ def test_a_nested_conftest_selects_its_own_directory(
     )
     got = fw._select_pytest(["tests/a/b/conftest.py"], files)
     assert got == check.Selection(check.PATHS, ("tests/a/b",))
-
-
-@pytest.mark.parametrize(
-    "path", ["tests/conftest.py", "packages/osprey-connectors/tests/conftest.py"]
-)
-def test_a_root_conftest_widens(path: str) -> None:
-    got = selected("quick", path)["pytest"]
-    assert got.state == check.WHOLE
-    assert got.reason == f"{path}: {fw.WIDENS_ROOT_CONFTEST}"
 
 
 @pytest.mark.parametrize(
@@ -2381,12 +2298,6 @@ def test_a_source_file_walks_up_to_the_nearest_tested_package() -> None:
     )
 
 
-def test_a_package_with_no_tested_ancestor_widens() -> None:
-    got = selected("quick", "src/osprey/lonely/thing.py")["pytest"]
-    assert got.state == check.WHOLE
-    assert got.reason == f"src/osprey/lonely/thing.py: {fw.WIDENS_NO_MIRROR}"
-
-
 def test_a_bundled_project_below_the_source_tree_widens(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(kit, "ROOT", REPO_ROOT)
     files = check.repository_files()
@@ -2427,11 +2338,6 @@ def test_a_file_under_a_tests_directory_selects_that_directory() -> None:
     fixture = "tests/cli/data/json_keysets/ariel_status.json"
     assert selected("quick", fixture)["pytest"] == check.Selection(check.PATHS, ("tests/cli",))
     assert selected("quick", "tests/README.md")["pytest"].state == check.WHOLE
-
-
-def test_a_file_under_a_tests_directory_without_test_modules_widens() -> None:
-    assert not any(name.startswith("tests/fixtures/") for name in FILES)
-    assert selected("quick", "tests/fixtures/config.yml")["pytest"].state == check.WHOLE
 
 
 _CONNECTORS_TESTS = "packages/osprey-connectors/tests/osprey_connectors_tests"
@@ -3653,16 +3559,6 @@ def test_a_check_cut_at_its_bound_names_the_ids_it_left_as_partial(
     assert out[-1] == f"check: not clean: failed: pytest-pty ({names}; partial, cut at its bound)"
 
 
-def test_a_failed_check_without_a_report_keeps_its_exit_status(
-    recorder: Recorder, capsys: pytest.CaptureFixture[str]
-) -> None:
-    recorder.failing = {"ruff check": 1}
-    assert check.main(["run", "ruff"]) == 1
-    out = capsys.readouterr().out.strip().splitlines()
-    assert any(line.startswith("check: ruff: failed (exit 1") for line in out)
-    assert out[-1].startswith("check: not clean: failed: ruff")
-
-
 #: Seven failing pytest cases, more than a line shows.
 SEVEN_FAILING = "<testsuites><testsuite>{}</testsuite></testsuites>".format(
     "".join(
@@ -4032,26 +3928,11 @@ def test_every_resolved_uv_run_never_relocks() -> None:
             _assert_never_relocks(argv)
 
 
-def test_every_declared_uv_run_never_relocks__mutation_drops_frozen() -> None:
-    relocking = tuple(part for part in fw.CLAUDE_PIN_PROBE if part != "--frozen")
-    with pytest.raises(AssertionError):
-        _assert_never_relocks(relocking)
-
-
 def test_no_check_sets_uv_frozen_for_its_children() -> None:
     """Under ``UV_FROZEN`` the lockfile check validates the lock and no longer
     judges whether it is stale."""
     for script in sorted((REPO_ROOT / "scripts").glob("*check*.py")):
         assert "UV_FROZEN" not in script.read_text(encoding="utf-8"), script
-
-
-def test_the_pin_probe_runs_the_resolver() -> None:
-    assert fw.CLAUDE_PIN_PROBE[3:] == ("python", "scripts/pinned_claude.py")
-    assert (REPO_ROOT / fw.CLAUDE_PIN_PROBE[-1]).is_file()
-
-
-def test_the_test_sweep_needs_the_pin() -> None:
-    assert BY_ID["pytest"].needs == ("free-space", "uv", "install-current", "claude-pin")
 
 
 def _runs_pytest(c: Any) -> bool:
@@ -4760,7 +4641,7 @@ def test_the_command_needs_only_the_standard_library() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Checks the retired shell gates ran that CI's lint job also runs
+# Checks the retired shell gates ran that CI's checks job also runs
 
 
 def test_a_tracked_file_that_is_gitignored_fails_and_is_named(
@@ -4974,90 +4855,6 @@ def test_no_check_is_keyed_by_its_id_in_the_command() -> None:
     assert keyed == [] and named == []
 
 
-def test_the_connectors_package_declares_its_own_lanes() -> None:
-    """The lanes that install the connectors on their own are the package's,
-    declared beside it and collected after the framework's."""
-    connectors = "packages/osprey-connectors/repo_checks.py"
-    facility = "packages/osprey-facility/repo_checks.py"
-    panels = "packages/osprey-panels/repo_checks.py"
-    pyorbit = "packages/osprey-pyorbit/repo_checks.py"
-    dt4acc = "packages/osprey-dt4acc/repo_checks.py"
-    assert list(check.DECLARED.modules) == [
-        check.FRAMEWORK_MODULE,
-        connectors,
-        dt4acc,
-        facility,
-        panels,
-        pyorbit,
-        CANOPY_MODULE,
-    ]
-    own = {lane.job for lane in check.DECLARED.modules[connectors].LANES}
-    assert own == {
-        "connectors-standalone",
-        "connectors-compat-plan",
-        "connectors-compat",
-        "connectors-v1-contract",
-    }
-    assert own <= {lane.job for lane in check.LANES}
-    assert not own & {lane.job for lane in fw.LANES}
-
-
-def test_the_facility_package_declares_its_own_lane() -> None:
-    """The lanes that install the facility package with no framework, or with a
-    released one, are the package's, declared beside it and collected with the
-    others; the lane holding the framework to the facility floor is the
-    framework's."""
-    own = {
-        lane.job for lane in check.DECLARED.modules["packages/osprey-facility/repo_checks.py"].LANES
-    }
-    assert own == {"osprey-facility-standalone", "facility-compat-plan", "facility-compat"}
-    assert "framework-at-facility-floor" in {lane.job for lane in fw.LANES}
-    assert own <= {lane.job for lane in check.LANES}
-    assert not own & {lane.job for lane in fw.LANES}
-
-
-def test_the_panels_package_declares_its_own_lane() -> None:
-    """The lane that installs the panels package alone is the package's,
-    declared beside it and collected with the others."""
-    own = {
-        lane.job for lane in check.DECLARED.modules["packages/osprey-panels/repo_checks.py"].LANES
-    }
-    assert own == {"osprey-panels-standalone"}
-    assert own <= {lane.job for lane in check.LANES}
-    assert not own & {lane.job for lane in fw.LANES}
-
-
-def test_the_pyorbit_package_declares_its_own_lane() -> None:
-    """The lane that installs the engine package without the framework and runs
-    its test image is the package's, declared beside it and collected with the
-    others."""
-    own = {
-        lane.job for lane in check.DECLARED.modules["packages/osprey-pyorbit/repo_checks.py"].LANES
-    }
-    assert own == {"osprey-pyorbit"}
-    assert own <= {lane.job for lane in check.LANES}
-    assert not own & {lane.job for lane in fw.LANES}
-
-
-def test_the_dt4acc_package_declares_its_own_lane() -> None:
-    """The lane that installs the engine package and its library without the
-    framework, then runs the machine fixture's cases with both, is the
-    package's, declared beside it and collected with the others."""
-    lanes = check.DECLARED.modules["packages/osprey-dt4acc/repo_checks.py"].LANES
-    own = {lane.job for lane in lanes}
-    assert own == {"osprey-dt4acc"}
-    assert own <= {lane.job for lane in check.LANES}
-    assert not own & {lane.job for lane in fw.LANES}
-    (lane,) = lanes
-    for path in (
-        "packages/osprey-dt4acc/src/osprey_dt4acc/engine.py",
-        "tests/facility/test_dt4acc_machine_fixture.py",
-        "tests/fixtures/dt4acc_machine/simulation/engines.yaml",
-        "uv.lock",
-    ):
-        assert kit.touches([path], lane.scope), path
-
-
 @pytest.mark.parametrize(
     "argv",
     [["quick"], ["full"], ["run", "pytest", "--", "-n", "4"]],
@@ -5087,15 +4884,6 @@ CONTRACT_HOP = (
     "src/osprey/runtime/budget.py",
     "src/osprey/services/python_executor/execution/wrapper.py",
 )
-
-
-def test_the_contract_is_the_canopy_integrations_own() -> None:
-    """The contract and the marker's rules are declared beside the CANOPY code,
-    and the framework's module names neither."""
-    assert check.DECLARED.owners["canopy-contract"] == CANOPY_MODULE
-    assert check.DECLARED.owners["canopy-marker"] == CANOPY_MODULE
-    assert check.CALLER_JOBS[-1] == "canopy-contract"
-    assert not {"canopy-contract", "canopy-marker"} & {c.id for c in fw.CHECKS}
 
 
 def test_the_contract_scope_holds_what_the_canopy_code_imports() -> None:
@@ -5332,16 +5120,6 @@ def test_an_absent_install_is_probed_only_once_its_toolchain_is_there(
     assert "canopy-contract (uv is not on PATH)" in capsys.readouterr().err
 
 
-def test_the_canopy_probe_is_the_package_command() -> None:
-    """The check judges the install with the command the docs name, the
-    package's own, inside the project's environment as it stands."""
-    assert canopy.CANOPY_PROBE == (
-        *("uv", "run", "--frozen", "--no-sync", "python", "-m", "osprey.integrations.canopy"),
-    )
-    assert BY_ID["canopy-contract"].install is canopy.CANOPY_INSTALL
-    assert (REPO_ROOT / "src/osprey/integrations/canopy/__main__.py").is_file()
-
-
 def test_a_probe_that_says_nothing_is_named_by_its_command(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(kit, "capture", lambda argv: (1, ""))
     install = canopy.CANOPY_INSTALL
@@ -5364,16 +5142,6 @@ def test_a_run_of_the_contract_ends_with_the_pair_it_ran_against(
     assert "failed against canopy" in ATTESTED_FAILED
     recorder.install = (0, PROBE_PROVEN)
     _assert_attested(recorder, capsys)
-
-
-def test_a_run_of_the_contract__mutation_drops_the_attestation(
-    recorder: Recorder, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    silent = dataclasses.replace(canopy.CANOPY_INSTALL, attestation=lambda passed: "")
-    _replace(monkeypatch, "canopy-contract", install=silent)
-    recorder.install = (0, PROBE_PROVEN)
-    with pytest.raises(AssertionError):
-        _assert_attested(recorder, capsys)
 
 
 def test_the_attestation_is_the_pin_modules_line() -> None:

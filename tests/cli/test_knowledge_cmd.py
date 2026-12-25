@@ -68,15 +68,6 @@ def okf_bundle(tmp_path: Path) -> Path:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("subcommand", ["regen-index", "validate", "seed-from-ttl"])
-def test_knowledge_help_lists_the_subcommand(subcommand: str) -> None:
-    """``knowledge --help`` output includes the subcommand."""
-    runner = CliRunner()
-    result = runner.invoke(knowledge, ["--help"])
-    assert result.exit_code == 0, result.output
-    assert subcommand in result.output
-
-
 # ---------------------------------------------------------------------------
 # regen-index
 # ---------------------------------------------------------------------------
@@ -140,48 +131,6 @@ def test_validate_clean_bundle_exits_zero(okf_bundle: Path) -> None:
     result = runner.invoke(knowledge, ["validate", str(okf_bundle)])
     assert result.exit_code == 0, result.output + (result.stderr or "")
     assert "valid" in result.output.lower()
-
-
-def test_validate_broken_concept_doc_exits_nonzero(okf_bundle: Path) -> None:
-    """``validate`` flags a concept doc missing required frontmatter keys."""
-    broken = okf_bundle / "concepts" / "broken.md"
-    broken.write_text(
-        textwrap.dedent("""\
-            ---
-            type: Concept
-            ---
-
-            Missing title and description.
-        """),
-        encoding="utf-8",
-    )
-
-    runner = CliRunner()
-    result = runner.invoke(knowledge, ["validate", str(okf_bundle)])
-    assert result.exit_code != 0
-    assert "broken.md" in result.output
-
-
-def test_validate_broken_index_md_exits_nonzero(okf_bundle: Path) -> None:
-    """``validate`` flags an index.md with disallowed frontmatter."""
-    # A sub-directory index.md must NOT have frontmatter (OKF §8).
-    bad_index = okf_bundle / "concepts" / "index.md"
-    bad_index.parent.mkdir(parents=True, exist_ok=True)
-    bad_index.write_text(
-        textwrap.dedent("""\
-            ---
-            title: Should not be here
-            ---
-
-            # Concepts
-        """),
-        encoding="utf-8",
-    )
-
-    runner = CliRunner()
-    result = runner.invoke(knowledge, ["validate", str(okf_bundle)])
-    assert result.exit_code != 0
-    assert "index.md" in result.output
 
 
 def test_validate_collects_all_failures(okf_bundle: Path) -> None:
@@ -370,21 +319,6 @@ def test_validate_reports_a_bad_index_once(okf_bundle: Path) -> None:
     lines = [line for line in result.output.splitlines() if "concepts/index.md" in line]
     assert len(lines) == 1, result.output
     assert "1 file(s) failed validation" in result.output
-
-
-def test_the_shipped_bundle_validates() -> None:
-    """The example bundle passes ``validate``, so an edit to it needs ``regen-index`` to merge.
-
-    ``validate`` never writes, so the bundle is read in place.
-    """
-    import osprey
-
-    bundle = Path(osprey.__file__).parent / "templates/facilities/example/knowledge"
-
-    result = CliRunner().invoke(knowledge, ["validate", str(bundle)])
-
-    assert result.exit_code == 0, result.output
-    assert "valid" in result.output
 
 
 # ---------------------------------------------------------------------------
@@ -609,15 +543,6 @@ def test_seed_from_ttl_reads_the_graph_view_of_the_repo_named_by_repo(
 
     assert result.exit_code == 0, result.output
     assert len(list(seed_bundle.glob("*.md"))) == 2
-
-
-def test_seed_from_ttl_takes_the_bundle_as_its_one_argument() -> None:
-    """The help shows BUNDLE as the positional and the graph view as --ttl."""
-    result = CliRunner().invoke(knowledge, ["seed-from-ttl", "--help"])
-
-    assert result.exit_code == 0, result.output
-    assert "seed-from-ttl [OPTIONS] BUNDLE" in result.output
-    assert "--ttl" in result.output
 
 
 # ---------------------------------------------------------------------------

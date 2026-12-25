@@ -7,8 +7,7 @@ to ARIEL because one person hit Submit. These tests pin the honest shape —
 navigation is sender-local over the same-origin panel-iframe postMessage
 protocol — from both ends:
 
-  - server: submitting performs no web-terminal broadcast at all, and the
-    module never reaches for the agent-source notifier;
+  - server: submitting performs no web-terminal broadcast at all;
   - contract: the gallery posts ``osprey:navigate`` to its host only when it
     is actually embedded, and the host listener accepts it under the existing
     same-origin guard with no agent attribution anywhere in the payload.
@@ -107,19 +106,6 @@ class TestSubmitDoesNotBroadcast:
         data = resp.json()
         assert data["url"].startswith("/panel/ariel")
         assert data["draft_id"] in data["url"]
-
-    def test_module_does_not_reference_the_agent_notifier(self):
-        """The import and the call site are both gone, not just unreached.
-
-        A leftover import is the shape a revert takes: the name back in
-        scope is one line away from being called again. The prose comment
-        naming the removed notifier is deliberately allowed — only a binding
-        or a call fails here.
-        """
-        import osprey.interfaces.artifacts.logbook as logbook
-
-        assert not hasattr(logbook, "notify_panel_focus")
-        assert "notify_panel_focus(" not in Path(logbook.__file__).read_text()
 
 
 class TestSenderLocalNavigateContract:

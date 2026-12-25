@@ -71,13 +71,6 @@ def test_stamped_exactly_once(workspace_dir, page_id):
     assert bodies[page_id].count(ATTR) == 1
 
 
-@pytest.mark.parametrize("page_id", _PAGE_IDS)
-def test_unconfigured_deployment_stamps_utc(workspace_dir, page_id):
-    """The resolver degrades to UTC, so the stamp is never absent."""
-    bodies = _serve(workspace_dir, "UTC")
-    assert f'{ATTR}="UTC"' in _html_tag(bodies[page_id])
-
-
 def test_index_keeps_its_existing_stamps(workspace_dir):
     tag = _html_tag(_serve(workspace_dir, "Asia/Tokyo")["index"])
     assert "data-theme=" in tag

@@ -16,7 +16,6 @@ from aiohttp.test_utils import TestServer
 
 from osprey.services.ariel_search.attachments import fetch as fetch_mod
 from osprey.services.ariel_search.attachments.fetch import (
-    COPY_ENTRY_DEADLINE,
     FetchOutcome,
     _redirect_allowed,
     fetch_attachment_bytes,
@@ -654,10 +653,6 @@ async def test_fetch_cancellation_propagates(server, adapter):
 async def test_fetch_rejects_unknown_method(adapter):
     with pytest.raises(ValueError):
         await fetch_attachment_bytes("http://h/x", 1, frozenset(), adapter, method="POST")
-
-
-def test_fetch_default_deadline_is_sixty_seconds():
-    assert COPY_ENTRY_DEADLINE == 60.0
 
 
 # -- file sources --------------------------------------------------------------

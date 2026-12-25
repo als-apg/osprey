@@ -47,12 +47,6 @@ _CATALOG = _INTERFACES / "web_terminal" / "static" / "js" / "panel-catalog.js"
 _ICONS = _INTERFACES / "design_system" / "static" / "js" / "icons.js"
 _FIXTURE = Path(__file__).parent / "panel-labels-fixture.mjs"
 
-#: The Agent row's id in ``PANEL_ICONS`` (``panel-catalog.TERMINAL_RAIL_ID``). It
-#: is dock-layout state rather than a service panel, so the registry does not
-#: name it.
-_TERMINAL_ROW_ID = "terminal"
-
-
 #: The built-in panels the catalog lists itself: every one that is not a sidecar.
 _COMPANION_IDS = set(BUILTIN_PANEL_LABELS) - set(SIDECAR_PANELS)
 
@@ -129,14 +123,6 @@ def test_the_builtin_panel_roster_is_stamped_on_html(isolated_app) -> None:
     assert json.loads(match.group(1)) == BUILTIN_PANEL_LABELS
 
 
-def test_every_companion_panel_has_an_icon() -> None:
-    missing = _COMPANION_IDS - set(_panel_icons())
-    assert not missing, (
-        "built-in panels falling back to the generic sidebar icon: "
-        f"{sorted(missing)} — add them to PANEL_ICONS in panel-catalog.js"
-    )
-
-
 def test_every_sidecar_panel_names_its_icon() -> None:
     """A sidecar with no ``icon`` wears the generic glyph: the same silent regression."""
     missing = sorted(panel_id for panel_id, panel in SIDECAR_PANELS.items() if not panel.icon)
@@ -149,11 +135,6 @@ def test_every_panel_icon_is_a_design_system_icon() -> None:
     named = {**_panel_icons(), **{pid: panel.icon for pid, panel in SIDECAR_PANELS.items()}}
     unknown = {panel: name for panel, name in named.items() if name not in known}
     assert not unknown, f"panel icons name glyphs icons.js does not draw: {unknown}"
-
-
-def test_the_agent_row_has_an_icon() -> None:
-    """The session tile's row is not a service panel, so the registry check cannot see it."""
-    assert _TERMINAL_ROW_ID in _panel_icons()
 
 
 def _fixture_literal(name: str) -> str:

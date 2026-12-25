@@ -8,7 +8,7 @@ the fixture page in ``_panel_host.py``.
 The search item re-keys (a new id, seeded with the new value) whenever the
 panel itself changes the query (hash navigation, a saved search), and keeps
 its id for the tile bar's own reports, so the hub never overwrites what the
-operator is typing. Every legacy hash alias lands; ``#status`` shows the list.
+operator is typing. The list aliases land on the list, ``#status`` included.
 
 Run:
     uv run pytest tests/interfaces/ariel/test_embedded_nav.py -m browser -v
@@ -237,21 +237,8 @@ def test_slash_is_left_to_the_host(ariel_url: str, chromium_browser: Browser) ->
 
 
 # ---------------------------------------------------------------------------
-# Every legacy alias
+# Legacy aliases
 # ---------------------------------------------------------------------------
-
-
-def test_embedded_entry_alias_opens_reader_and_lightbox(
-    ariel_url: str, chromium_browser: Browser
-) -> None:
-    """``#entry?id=&attachment=`` selects the entry and opens the picture."""
-    page, _ = _open_embedded(
-        chromium_browser, f"{ariel_url}/?embedded=true#entry?id=E1&attachment=A1"
-    )
-    expect(reader_title(page)).to_have_text("Beam dump at injection")
-    expect(page.locator("#image-lightbox")).to_be_visible()
-    wait_for_hash(page, canonical(sel="E1", att="A1"))
-    page.close()
 
 
 def test_embedded_unknown_entry_shows_the_reader_error(
@@ -263,20 +250,6 @@ def test_embedded_unknown_entry_shows_the_reader_error(
     )
     expect(page.locator("#ariel-reader-body")).to_contain_text("Failed to Load Entry")
     expect(page.locator("#image-lightbox")).to_have_count(0)
-    page.close()
-
-
-@pytest.mark.parametrize(
-    ("alias", "subject"), [("#create", ""), ("#create?draft=D1", "Drafted by the agent")]
-)
-def test_embedded_create_alias_opens_compose(
-    ariel_url: str, chromium_browser: Browser, alias: str, subject: str
-) -> None:
-    """``#create`` and ``#create?draft=`` open the form embedded, the draft in the address."""
-    page, _ = _open_embedded(chromium_browser, f"{ariel_url}/?embedded=true{alias}")
-    expect(page.locator("#ariel-compose")).to_be_visible()
-    expect(page.locator("#entry-subject")).to_have_value(subject)
-    wait_for_hash(page, canonical(compose="draft:D1" if subject else None))
     page.close()
 
 

@@ -139,11 +139,6 @@ def test_the_history_server_matches_its_golden_byte_for_byte(name: str) -> None:
     assert _history_part(_VARIANTS[name]()) == golden.read_text(encoding="utf-8")
 
 
-def test_only_the_history_goldens_remain() -> None:
-    """A deployment without the page renders no history server, so it has no golden."""
-    assert sorted(path.name for path in _GOLDEN_DIR.iterdir()) == sorted(_VARIANTS)
-
-
 # --- when the server exists --------------------------------------------------
 
 

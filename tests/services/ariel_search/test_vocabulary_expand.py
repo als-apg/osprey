@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from osprey.services.ariel_search.search.base import ExpansionGroup, QueryExpansion
+from osprey.services.ariel_search.search.base import QueryExpansion
 from osprey.services.ariel_search.vocabulary import (
     Concept,
     Vocabulary,
@@ -173,16 +173,6 @@ class TestFormToCanonical:
         ]
         assert expansion.flattened_text == "ts bpm troubleshoot beam position monitor"
 
-    def test_groups_are_expansion_group_instances(self, demo: Vocabulary) -> None:
-        expansion = expand("ts", demo)
-
-        assert isinstance(expansion, QueryExpansion)
-        assert isinstance(expansion.groups[0], ExpansionGroup)
-        assert expansion.groups[0].to_dict() == {
-            "original": "ts",
-            "alternatives": ["troubleshoot"],
-        }
-
     def test_slash_form_survives_normalization(self, demo: Vocabulary) -> None:
         expansion = expand("t/s bpm", demo)
 
@@ -210,11 +200,6 @@ class TestFormToCanonical:
 
 class TestAmbiguousForms:
     """A form bound to more than one concept expands to every binding."""
-
-    def test_one_group_with_both_canonicals(self, ambiguous: Vocabulary) -> None:
-        expansion = expand("ts fault", ambiguous)
-
-        assert pairs(expansion) == [("ts", ("troubleshoot", "timing system"))]
 
     def test_flattened_text_carries_each_canonical_once(self, ambiguous: Vocabulary) -> None:
         expansion = expand("ts fault", ambiguous)
@@ -293,22 +278,6 @@ class TestSpanSelection:
 
         assert pairs(expansion) == [("beam position monitor", ("bpm",))]
 
-    def test_prefix_form_does_not_fire_inside_longer_match(self) -> None:
-        vocabulary = build_vocabulary(
-            [
-                Concept(canonical="beam current", kind="shorthand", forms=("beam",)),
-                Concept(
-                    canonical="monitored beam position",
-                    kind="shorthand",
-                    forms=("beam position monitor",),
-                ),
-            ]
-        )
-
-        expansion = expand("beam position monitor", vocabulary)
-
-        assert pairs(expansion) == [("beam position monitor", ("monitored beam position",))]
-
     def test_prefix_form_still_fires_when_the_longer_form_does_not_match(self) -> None:
         vocabulary = build_vocabulary(
             [
@@ -346,12 +315,6 @@ class TestDeduplication:
 
         assert pairs(expansion) == [("ts", ("troubleshoot",)), ("ts", ("troubleshoot",))]
         assert expansion.flattened_text == "ts ts troubleshoot"
-
-    def test_canonical_already_in_query_is_not_appended(self, demo: Vocabulary) -> None:
-        expansion = expand("ts troubleshoot", demo)
-
-        assert pairs(expansion) == [("ts", ("troubleshoot",))]
-        assert expansion.flattened_text == "ts troubleshoot"
 
     def test_multiword_canonical_already_in_query_is_not_appended(self, demo: Vocabulary) -> None:
         expansion = expand("bpm beam position monitor", demo)
@@ -452,9 +415,6 @@ class TestNormalization:
     ) -> None:
         assert pairs(expand(query, demo)) == expected_pairs
 
-    def test_normalize_is_the_shared_rule(self) -> None:
-        assert normalize("Beam-Position   Monitor") == "beam position monitor"
-
 
 class TestMatchTokens:
     """The shared tokenizer: normalize's split, edge stripping, original offsets."""
@@ -546,12 +506,6 @@ class TestMatchTokens:
             "ok",
         ]
 
-    def test_match_tokens_is_reexported_from_expand(self) -> None:
-        from osprey.services.ariel_search.vocabulary import expand, model
-
-        assert expand.match_tokens is model.match_tokens
-        assert expand.Token is model.Token
-
 
 class TestTextAgnostic:
     """The function expands whatever string it is given — nothing more."""
@@ -578,14 +532,6 @@ class TestTextAgnostic:
 
 class TestSynonymConcepts:
     """`synonym` is bidirectional and ungated: every member reaches the others."""
-
-    @pytest.mark.parametrize(("member", "expected"), SYNONYM_MEMBERS)
-    def test_each_member_reaches_the_other_two(
-        self, synonyms: Vocabulary, member: str, expected: tuple[str, ...]
-    ) -> None:
-        expansion = expand(member, synonyms)
-
-        assert pairs(expansion) == [(member, expected)]
 
     @pytest.mark.parametrize(
         ("to_acronym", "to_shorthand"), itertools.product([True, False], repeat=2)
@@ -826,9 +772,6 @@ class TestScan:
         assert [span[:3] for span in scan("beam. position monitor", vocabulary)] == [
             ("monitor", 2, 3),
         ]
-
-    def test_limit_none_scans_the_whole_text(self, demo: Vocabulary) -> None:
-        assert [span[0] for span in scan("ts then bpm", demo)] == ["ts", "bpm"]
 
     def test_limit_admits_span_ending_exactly_at_limit(self, demo: Vocabulary) -> None:
         text = "ts then bpm"

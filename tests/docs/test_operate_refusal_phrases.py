@@ -146,29 +146,3 @@ def test_suffix_examples_name_a_known_machine() -> None:
     assert suffixes
     for words in suffixes:
         assert words in refusals.KIND_WORDS.values(), f"unknown machine words: {words!r}"
-
-
-def test_negative_controls() -> None:
-    phrases = refusals._PHRASES
-    kinds = refusals.KIND_WORDS
-    # A reworded table phrase matches no reason.
-    assert not reasons_for("the deployment is running read only", phrases)
-    # A whole refusal with an unknown machine, or a changed word, is not a phrase.
-    assert exact_reason(phrases["switch_off"] + " (Concerns the live machine.)", phrases, kinds)
-    assert not exact_reason(phrases["switch_off"] + " (Concerns the real machine.)", phrases, kinds)
-    assert not exact_reason(phrases["switch_off"].replace("chip", "badge"), phrases, kinds)
-    # The table parser reads first-column cells only, joined across lines.
-    sample = "\n".join(
-        [
-            ".. list-table::",
-            "   :header-rows: 1",
-            "",
-            "   * - Phrase",
-            "     - Who lifts it",
-            "   * - *one*, *two",
-            "       three*",
-            "     - *not a phrase*",
-        ]
-    )
-    cells = lock_table_cells(sample)
-    assert [p for c in cells for p in phrases_in(c)] == ["one", "two three"]

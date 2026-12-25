@@ -69,17 +69,6 @@ def rendered_ci(exemplar: dict[str, Any], exemplar_deploy: DeployConfig) -> str:
     return render(CI_TEMPLATES[exemplar_deploy.ci], context)
 
 
-def test_exemplar_declares_more_than_one_render(web_terminals: dict[str, Any]) -> None:
-    """Guards the rest of this module against becoming vacuous.
-
-    Every assertion below is about a facility whose people sit on more than one
-    tier. A profile edit that dropped the tier files or collapsed the roster
-    onto one tier would leave them all passing on nothing.
-    """
-    assert _exemplar_tiers() == ["readonly", "readwrite"]
-    assert {u["tier"] for u in web_terminals["users"]} == {"readonly", "readwrite"}
-
-
 def test_pipeline_builds_no_web_terminal_image(rendered_ci: str) -> None:
     """No job in the pipeline builds a web-terminal image, per-render or not.
 

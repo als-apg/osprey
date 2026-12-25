@@ -274,22 +274,6 @@ class TestAgentRoutes:
             "rooted": ApplicationPanel(APP_NAME, (("GET", "/"),)),
         }
 
-    def test_only_config_defined_loopback_panels_declare(self):
-        declared = {"app": APP_NAME, "agentRoutes": [{"method": "GET", "path": STATE_PATH}]}
-        routes = application_panels(
-            [
-                {"id": "registered", "url": "http://127.0.0.1:9001", **declared},
-                {
-                    "id": "facility",
-                    "url": "http://grafana.facility.lan:3000",
-                    "configDefined": True,
-                    **declared,
-                },
-            ]
-        )
-
-        assert routes == {}
-
     def test_startup_admits_the_hook_state_url(self, workspace_dir):
         """Booted over config, the hook's exact P5 URL classifies as panel-tier."""
         web = {

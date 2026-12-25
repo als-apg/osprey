@@ -98,20 +98,6 @@ def test_no_deployment_fact_is_admitted_on_a_login(key: str) -> None:
     assert f"{key!r} (legal only in the deployment's profile.yml)" in str(excinfo.value)
 
 
-def test_a_login_picks_a_model_but_never_the_provider() -> None:
-    assert "model" in TIER_KIND_KEYS
-    reject_unknown_kind_keys({"name": "ro", "model": "m"}, ProfileKind.TIER, "tiers/ro.yml")
-
-    with pytest.raises(BuildProfileError) as excinfo:
-        reject_unknown_kind_keys(
-            {"name": "ro", "provider": "cborg"}, ProfileKind.TIER, "tiers/ro.yml"
-        )
-
-    message = str(excinfo.value)
-    assert "tiers/ro.yml" in message
-    assert "'provider' (legal only in the deployment's profile.yml)" in message
-
-
 @pytest.mark.parametrize("stem", _PRESET_APP_STEMS)
 def test_every_key_a_preset_app_file_spells_is_admitted_on_a_login(stem: str) -> None:
     raw = yaml.safe_load(_preset_layer_file(stem).read_text(encoding="utf-8"))

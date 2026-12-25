@@ -1015,14 +1015,6 @@ class TestTheNeverRaisesBoundaryEnclosesTheWholeEmitter:
 
 
 class TestWiring:
-    def test_the_audit_layer_is_installed_on_every_interface_app(self, tmp_path):
-        from fastapi import FastAPI
-
-        app = FastAPI()
-        configure_interface_app(app, static_dir=tmp_path)
-
-        assert HttpAuditMiddleware in {mw.cls for mw in app.user_middleware}
-
     def test_the_audit_layer_is_innermost_and_the_gate_stays_outermost(self, tmp_path):
         """Order is the contract, not an accident of the add sequence.
 

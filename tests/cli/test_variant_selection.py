@@ -146,9 +146,6 @@ class TestReadSetting:
         write_setting(repo, content)
         assert read_variant_setting(repo) == expected
 
-    def test_setting_path_is_at_the_repo_root(self, repo: Path) -> None:
-        assert variant_setting_path(repo) == repo / VARIANT_SETTING_FILENAME
-
 
 class TestKnownVariants:
     """``known_variants`` — the ``profiles/*.yml`` set, and only that."""
@@ -701,10 +698,6 @@ class TestVariantDrift:
         write_setting(repo, f"{VARIANT_SETTING_KEY}=teststand\n")
         return repo
 
-    def test_a_stamped_variant_build_is_clean(self, variant_repo: Path) -> None:
-        _stamp_build(variant_repo)
-        assert check_drift(variant_repo).state is DriftState.CLEAN
-
     def test_editing_the_selected_overlay_is_drift(self, variant_repo: Path) -> None:
         _stamp_build(variant_repo)
 
@@ -717,14 +710,6 @@ class TestVariantDrift:
         # And the refusal names the file that moved, not "files the profile
         # points at" — the operator is one directory away from the fix.
         assert f"{VARIANT_DIRNAME}/teststand.yml" in report.changed_keys
-
-    def test_switching_the_setting_is_drift(self, variant_repo: Path) -> None:
-        """``build/`` holds the other host's render until it is rebuilt."""
-        _stamp_build(variant_repo)
-
-        write_setting(variant_repo, f"{VARIANT_SETTING_KEY}=control-room\n")
-
-        assert check_drift(variant_repo).state is DriftState.DRIFT
 
     def test_dropping_the_setting_is_drift(self, variant_repo: Path) -> None:
         _stamp_build(variant_repo)

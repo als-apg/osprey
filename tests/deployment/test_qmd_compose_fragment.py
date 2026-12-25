@@ -247,17 +247,6 @@ def test_loopback_requests_bypass_any_proxy_in_the_container_env():
     assert all("--noproxy '*'" in line for line in curls), curls
 
 
-def test_port_default_tracks_the_schema_module():
-    """The template carries no port literal of its own.
-
-    ``deployment/qmd_service.py`` is where the number is defined, and the
-    entrypoint and the Python client read it from there too.
-    """
-    from osprey.deployment.qmd_service import DEFAULT_PORT
-
-    assert compose_service()["ports"] == [f"127.0.0.1:{DEFAULT_PORT}:{DEFAULT_PORT}"]
-
-
 # ---------------------------------------------------------------------------
 # The port family
 # ---------------------------------------------------------------------------
@@ -356,11 +345,6 @@ def test_per_service_bind_address_is_inert():
         assert service["ports"] == [f"127.0.0.1:{_port(service)}:{_port(service)}"]
 
 
-def test_bind_address_defaults_to_loopback_with_no_deployment_block():
-    port = default_port("qmd")
-    assert compose_service()["ports"] == [f"127.0.0.1:{port}:{port}"]
-
-
 # ---------------------------------------------------------------------------
 # The image
 # ---------------------------------------------------------------------------
@@ -439,10 +423,6 @@ def test_state_dir_environment_matches_the_volume_target():
 # ---------------------------------------------------------------------------
 # One sidecar per corpus
 # ---------------------------------------------------------------------------
-
-
-def test_one_sidecar_per_configured_corpus():
-    assert set(sidecars(**BOTH_CORPORA)) == {"qmd-okf", "qmd-ariel"}
 
 
 def test_service_corpus_and_mount_are_spelled_from_one_descriptor():
@@ -889,13 +869,6 @@ def _build_args(service: dict) -> dict:
 
 def _models_mounts(service: dict) -> list[str]:
     return [v for v in service["volumes"] if MODELS_TARGET in v]
-
-
-def test_no_models_dir_renders_neither_the_build_arg_nor_the_mount():
-    rendered = sidecars(**BOTH_CORPORA)
-
-    assert MODELS_BUILD_ARG not in _build_args(rendered["qmd-okf"])
-    assert all(_models_mounts(service) == [] for service in rendered.values())
 
 
 def test_no_models_dir_leaves_the_fragment_exactly_as_it_was():

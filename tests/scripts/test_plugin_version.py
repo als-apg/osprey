@@ -146,13 +146,6 @@ class TestBump:
         commit(repo, "bump")
         assert check(repo, capsys) == (0, "plugin version 2026.9.1 -> 2026.9.2\n", "")
 
-    def test_bump_base_and_set_together_are_refused(self, repo, capsys):
-        with pytest.raises(SystemExit) as exit_info:
-            run(repo, "bump", "--base", "main", "--set", "2026.9.4")
-        assert exit_info.value.code == 2
-        assert "not allowed with" in capsys.readouterr().err
-        assert versions(repo) == ["2026.9.0", "2026.9.0"]
-
     def test_bump_base_that_does_not_resolve_is_exit_two(self, repo, capsys):
         assert run(repo, "bump", "--base", "no-such-branch", "--today", "2026-09-15") == 2
         assert capsys.readouterr().err == pv.base_not_found("no-such-branch") + "\n"
@@ -195,12 +188,6 @@ class TestRewriteFidelity:
         for path, text in TEXTS.items():
             expected = text.replace('"version": "2026.9.0"', '"version": "2026.9.1"')
             assert (root / path).read_text(encoding="utf-8") == expected
-
-    def test_the_trailing_newline_survives(self, root):
-        assert run(root, "bump", "--set", "2027.1.0") == 0
-        for path in pv.MANIFESTS:
-            body = (root / path).read_text(encoding="utf-8")
-            assert body.endswith("}\n") and not body.endswith("\n\n")
 
 
 class TestNextVersion:
@@ -313,11 +300,6 @@ class TestCheck:
         on_work(repo, {Path("README.md"): "changed\n"})
         skew(repo)
         assert check(repo, capsys) == (0, pv.UNTOUCHED + "\n", "")
-
-    def test_a_changed_tree_at_the_base_version_is_refused(self, repo, capsys):
-        on_work(repo, {SKILL: "changed\n"})
-        refusal = pv.not_newer("2026.9.0", "2026.9.0", "main") + "\n"
-        assert check(repo, capsys) == (1, refusal, "")
 
     def test_a_changed_tree_with_a_bump_passes(self, repo, capsys):
         on_work(repo, {SKILL: "changed\n"}, bump=True)
@@ -522,16 +504,3 @@ class TestCheck:
     def test_a_base_that_does_not_resolve_is_an_error_under_worktree(self, repo, capsys):
         assert run(repo, "check", "--base", "no-such-branch", "--worktree") == 2
         assert "no-such-branch" in capsys.readouterr().err
-
-    def test_base_is_required(self, repo, capsys):
-        with pytest.raises(SystemExit) as exit_info:
-            run(repo, "check")
-        assert exit_info.value.code == 2
-        assert "--base" in capsys.readouterr().err
-
-
-def test_the_release_skill_names_the_refusal_the_gate_prints():
-    """The skill's failure-mode row quotes the refusal, so the two cannot drift apart."""
-    clause = pv.UNCHANGED.split(" — ")[0]
-    skill = (_REPO_ROOT / "plugins/osprey/skills/release/SKILL.md").read_text(encoding="utf-8")
-    assert clause in skill

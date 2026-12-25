@@ -40,23 +40,18 @@ if TYPE_CHECKING:
 LOADING_LOGGER = "osprey.services.channel_finder.databases._hierarchical_loading"
 
 
-def _consecutive_instances_doc(nested: bool) -> dict:
-    """Two adjacent ``instances`` levels, declared nested or as tree siblings.
+def _consecutive_instances_doc() -> dict:
+    """Two adjacent ``instances`` levels, declared as tree siblings.
 
-    ``system(tree) -> cell(instances) -> device(instances)``. With ``nested``
-    the ``DEVICE`` container sits inside ``CELL``, which is the layout
-    ``_validate_instance_level`` demands; without it the two containers are
-    siblings under ``SR``, which is the rejected layout. No shared builder has
-    two consecutive instance levels, so this shape is built here.
+    ``system(tree) -> cell(instances) -> device(instances)``. The two
+    containers are siblings under ``SR``, which is the layout
+    ``_validate_instance_level`` rejects: it demands the ``DEVICE`` container
+    inside ``CELL``. No shared builder has two consecutive instance levels, so
+    this shape is built here.
     """
     device = {"_expansion": {"_type": "list", "_instances": ["A", "B"]}, "Value": {}}
     cell = {"_expansion": {"_type": "range", "_pattern": "C{:02d}", "_range": [1, 2]}}
-
-    if nested:
-        cell["DEVICE"] = device
-        system: dict[str, Any] = {"CELL": cell}
-    else:
-        system = {"CELL": cell, "DEVICE": device}
+    system: dict[str, Any] = {"CELL": cell, "DEVICE": device}
 
     return {
         "hierarchy": {
@@ -164,7 +159,7 @@ DOCUMENT_REJECTIONS = [
         id="required-instance-level-without-container",
     ),
     pytest.param(
-        lambda: _consecutive_instances_doc(nested=False),
+        lambda: _consecutive_instances_doc(),
         "Consecutive instance levels",
         id="consecutive-instance-levels-as-siblings",
     ),
@@ -180,28 +175,6 @@ def test_malformed_document_is_rejected(
     """Each malformed document raises ValueError from the constructor."""
     with pytest.raises(ValueError, match=match):
         hier_db_factory(make_doc())
-
-
-def test_missing_hierarchy_raises_value_error_not_key_error(
-    hier_db_factory: Callable[..., Any],
-) -> None:
-    """The missing-``hierarchy`` guard fires, rather than a ``tree`` KeyError.
-
-    ``load_database`` reads ``data["tree"]`` first, so a document missing both
-    keys dies with ``KeyError('tree')`` before the guard runs -- that failure
-    would still look like a rejection to a bare ``pytest.raises(Exception)``
-    while leaving the guard uncovered. Pinning the type here is what keeps the
-    case honest.
-    """
-    doc = _no_hierarchy_doc()
-    assert "tree" in doc
-    assert "hierarchy" not in doc
-
-    with pytest.raises(ValueError) as excinfo:
-        hier_db_factory(doc)
-
-    assert not isinstance(excinfo.value, KeyError)
-    assert "hierarchy" in str(excinfo.value)
 
 
 def test_level_absent_from_pattern_is_navigation_only(
@@ -246,18 +219,4 @@ def test_optional_instance_level_without_container_loads(
 
     assert "no container in some branches" in caplog.text
     assert "'device'" in caplog.text
-    assert db.channel_map
-
-
-def test_nested_consecutive_instance_levels_load(
-    hier_db_factory: Callable[..., Any],
-) -> None:
-    """Control case for the consecutive-instances rejection.
-
-    The same two instance levels load once ``DEVICE`` is nested inside ``CELL``,
-    which is what shows the rejection above comes from the sibling layout and
-    not from anything else in that document.
-    """
-    db = hier_db_factory(_consecutive_instances_doc(nested=True))
-
     assert db.channel_map

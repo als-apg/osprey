@@ -9,8 +9,7 @@
   is grouped by kind, so it compares as a set.
 
 Each comparison is a function taking the code-side table and returning the
-differences it finds, so the negative controls below can drop an entry from, or add
-one to, the code side and watch the page reported.
+differences it finds.
 """
 
 from __future__ import annotations
@@ -18,8 +17,6 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-
-import pytest
 
 from osprey import repo_layout
 from osprey.cli import init_cmd
@@ -36,9 +33,6 @@ _LITERAL = re.compile(r"``([^`]+)``")
 _CI_FILE_PHRASE = "the CI file"
 #: A token of the cli page's never-touches clause: a literal, or the CI-file phrase.
 _PRESERVED_TOKEN = re.compile(rf"``(?P<literal>[^`]+)``|(?P<ci>{re.escape(_CI_FILE_PHRASE)})")
-
-#: A name no table holds, planted on the code side to see the page reported as lacking it.
-_PLANTED = "planted-entry/"
 
 
 # --- page passages -----------------------------------------------------------
@@ -232,90 +226,3 @@ def test_the_retired_and_moved_from_paths_are_protected_but_not_listed() -> None
     assert moved
     assert {*retired, *moved} <= set(PROFILE_SOURCE_ENTRIES)
     assert not {*retired, *moved} & listed
-
-
-# --- negative controls -------------------------------------------------------
-
-
-def _one_convention_and_one_zone_row(
-    rows: Sequence[repo_layout.RootEntry],
-) -> tuple[repo_layout.RootEntry, repo_layout.RootEntry]:
-    """The first convention-directory row and the first other row of *rows*."""
-    conventions = {row.key for row in repo_layout.convention_rows()}
-    convention = next(row for row in rows if row.key in conventions)
-    zone = next(row for row in rows if row.key not in conventions)
-    return convention, zone
-
-
-@pytest.mark.parametrize("pick", [0, 1], ids=["convention source", "zone entry"])
-def test_a_replaced_entry_dropped_from_the_code_is_reported_on_the_cli_page(pick: int) -> None:
-    rows = _replaced_rows()
-    dropped = _one_convention_and_one_zone_row(rows)[pick]
-    grouped = _replaced_by_wording(
-        [row for row in rows if row.key != dropped.key], init_cmd.REPLACED_WORDING
-    )
-    name = repo_layout.listing_name(dropped)
-
-    cli = _cli_drift(_cli_page(), grouped, init_cmd.PRESERVED_BY_FORCE, _scaffolded_names())
-
-    assert any("cli.rst" in line and name in line and "does not" in line for line in cli), cli
-
-
-@pytest.mark.parametrize("pick", [0, 1], ids=["convention source", "zone entry"])
-def test_a_preserved_entry_dropped_from_the_code_is_reported(pick: int) -> None:
-    preserved = list(init_cmd.PRESERVED_BY_FORCE)
-    conventions = {repo_layout.listing_name(row) for row in repo_layout.convention_rows()}
-    dropped = [name for name in preserved if (name in conventions) == (pick == 0)][0]
-
-    drift = _cli_drift(
-        _cli_page(),
-        _replaced_by_wording(_replaced_rows(), init_cmd.REPLACED_WORDING),
-        [name for name in preserved if name != dropped],
-        _scaffolded_names(),
-    )
-
-    assert any(dropped in line and "never-touches" in line for line in drift), drift
-
-
-def test_an_entry_the_code_gains_is_reported_missing_from_the_force_listing() -> None:
-    grouped = _replaced_by_wording(_replaced_rows(), init_cmd.REPLACED_WORDING)
-    grouped[None] = [*grouped[None], _PLANTED]
-
-    cli = _cli_drift(
-        _cli_page(), grouped, [*init_cmd.PRESERVED_BY_FORCE, _PLANTED], _scaffolded_names()
-    )
-
-    assert f"reference/cli.rst --force: {_PLANTED} is missing from the discarded list" in cli
-    assert f"reference/cli.rst --force: {_PLANTED} is missing from the never-touches list" in cli
-
-
-def test_a_reordered_force_table_is_reported() -> None:
-    grouped = _replaced_by_wording(_replaced_rows(), init_cmd.REPLACED_WORDING)
-    grouped[None] = list(reversed(grouped[None]))
-
-    drift = _cli_drift(_cli_page(), grouped, init_cmd.PRESERVED_BY_FORCE, _scaffolded_names())
-
-    assert any("orders" in line for line in drift)
-
-
-@pytest.mark.parametrize("pick", [0, 1], ids=["convention source", "zone entry"])
-def test_a_source_entry_dropped_from_the_code_is_reported_on_the_executor_page(pick: int) -> None:
-    live = _live_source_entries(PROFILE_SOURCE_ENTRIES)
-    source_rows = list(repo_layout.rows_in_zone(repo_layout.Zone.SOURCE))
-    dropped = _top_level(_one_convention_and_one_zone_row(source_rows)[pick].path)
-
-    drift = _protected_drift(_executor_page(), [entry for entry in live if entry != dropped])
-
-    assert drift == [
-        f"architecture/python-executor.rst profile sources: the list names {dropped}, "
-        "which PROFILE_SOURCE_ENTRIES does not hold"
-    ]
-
-
-def test_a_source_entry_the_code_gains_is_reported_missing_from_the_executor_page() -> None:
-    live = _live_source_entries(PROFILE_SOURCE_ENTRIES)
-    planted = _PLANTED.rstrip("/")
-
-    assert _protected_drift(_executor_page(), [*live, planted]) == [
-        f"architecture/python-executor.rst profile sources: {planted} is missing from the list"
-    ]

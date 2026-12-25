@@ -209,7 +209,8 @@ def _import_origin(scope: Scope, node: ast.ImportFrom) -> str:
     return ".".join([*package, node.module] if node.module else package)
 
 
-def _bind(scope: Scope) -> None:
+def _bind(scope: Scope, own: list[ast.AST]) -> None:
+    """Fill ``scope``'s bindings from ``own``, the nodes of its body."""
     node = scope.node
     if isinstance(node, _FUNCTIONS):
         args = node.args
@@ -219,7 +220,7 @@ def _bind(scope: Scope) -> None:
         for arg in (args.vararg, args.kwarg):
             if arg is not None:
                 scope.local.add(arg.arg)
-    for child in _own_nodes(node):
+    for child in own:
         if isinstance(child, ast.Import):
             for alias in child.names:
                 if alias.asname:
@@ -237,13 +238,15 @@ def _bind(scope: Scope) -> None:
             scope.local.add(child.id)
         elif isinstance(child, ast.arg):
             scope.local.add(child.arg)
-    for child in _defs(node):
+    for child in _defs(own):
         scope.bound[child.name] = f"{scope.qualname}.{child.name}"
     scope.local -= scope.bound.keys()
 
 
-def _defs(node: ast.AST) -> Iterator[ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef]:
-    for child in _own_nodes(node):
+def _defs(
+    own: list[ast.AST],
+) -> Iterator[ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef]:
+    for child in own:
         if isinstance(child, (*_FUNCTIONS, ast.ClassDef)):
             yield child
 
@@ -271,14 +274,15 @@ class Index:
 
     def _add(self, scope: Scope) -> None:
         self.scopes[scope.qualname] = scope
-        _bind(scope)
+        own = list(_own_nodes(scope.node))
+        _bind(scope, own)
         for child in ast.iter_child_nodes(scope.node):
             self.parent[child] = scope.node
-        for node in _own_nodes(scope.node):
+        for node in own:
             self.scope_of[node] = scope
             for child in ast.iter_child_nodes(node):
                 self.parent[child] = node
-        for child in _defs(scope.node):
+        for child in _defs(own):
             inner = Scope(
                 f"{scope.qualname}.{child.name}",
                 scope.module,

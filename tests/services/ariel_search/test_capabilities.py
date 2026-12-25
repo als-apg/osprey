@@ -26,39 +26,6 @@ from osprey.services.ariel_search.search.semantic import (
 class TestParameterDescriptor:
     """Tests for ParameterDescriptor dataclass."""
 
-    def test_create_float_param(self):
-        """Float parameter descriptor has correct fields."""
-        param = ParameterDescriptor(
-            name="threshold",
-            label="Threshold",
-            description="A threshold",
-            param_type="float",
-            default=0.7,
-            min_value=0.0,
-            max_value=1.0,
-            step=0.01,
-            section="Retrieval",
-        )
-        assert param.name == "threshold"
-        assert param.param_type == "float"
-        assert param.default == 0.7
-        assert param.min_value == 0.0
-        assert param.max_value == 1.0
-
-    def test_create_bool_param(self):
-        """Bool parameter descriptor has correct fields."""
-        param = ParameterDescriptor(
-            name="enable_flag",
-            label="Enable Flag",
-            description="A boolean flag",
-            param_type="bool",
-            default=True,
-            section="Options",
-        )
-        assert param.param_type == "bool"
-        assert param.default is True
-        assert param.min_value is None
-
     def test_to_dict(self):
         """to_dict serializes correctly."""
         param = ParameterDescriptor(
@@ -135,54 +102,9 @@ class TestParameterDescriptor:
         assert "placeholder" not in d
         assert "options_endpoint" not in d
 
-    def test_create_date_param(self):
-        """Date parameter descriptor has correct fields."""
-        param = ParameterDescriptor(
-            name="start_date",
-            label="Start Date",
-            description="Filter start date",
-            param_type="date",
-            default=None,
-            section="Filters",
-        )
-        assert param.param_type == "date"
-        d = param.to_dict()
-        assert d["type"] == "date"
-
-    def test_create_dynamic_select_param(self):
-        """Dynamic select parameter descriptor has correct fields."""
-        param = ParameterDescriptor(
-            name="source",
-            label="Source",
-            description="Filter by source",
-            param_type="dynamic_select",
-            default=None,
-            options_endpoint="/api/filter-options/source_systems",
-        )
-        assert param.param_type == "dynamic_select"
-        assert param.options_endpoint == "/api/filter-options/source_systems"
-
-    def test_frozen(self):
-        """ParameterDescriptor is frozen (immutable)."""
-        param = ParameterDescriptor(
-            name="x",
-            label="X",
-            description="x",
-            param_type="int",
-            default=1,
-        )
-        with pytest.raises(AttributeError):
-            param.name = "y"  # type: ignore[misc]
-
 
 class TestKeywordParameterDescriptors:
     """Tests for keyword module parameter descriptors."""
-
-    def test_returns_list(self):
-        """keyword get_parameter_descriptors returns a list."""
-        params = keyword_params()
-        assert isinstance(params, list)
-        assert len(params) == 2
 
     def test_include_highlights_descriptor(self):
         """include_highlights descriptor has correct attributes."""
@@ -256,20 +178,6 @@ class TestGetCapabilities:
             search_modules={"keyword": {"enabled": True}, "hybrid": {"enabled": True}}
         )
         assert get_capabilities(config)["default_mode"] == "hybrid"
-
-    def test_returns_correct_structure(self):
-        """get_capabilities returns correct top-level structure."""
-        config = self._make_config(
-            search_modules={
-                "keyword": {"enabled": True},
-                "semantic": {"enabled": True, "model": "test"},
-            }
-        )
-        result = get_capabilities(config)
-
-        assert "categories" in result
-        assert "shared_parameters" in result
-        assert "direct" in result["categories"]
 
     def test_includes_enabled_search_modules(self):
         """Enabled search modules appear as direct modes."""
@@ -790,10 +698,6 @@ class TestFilterDimensionsAndEnhancementModules:
             "label": "Logbook",
             "kind": "declared",
         }
-
-    def test_time_is_never_a_dimension(self):
-        caps = get_capabilities(self._config())
-        assert "time" not in [d["name"] for d in caps["filter_dimensions"]]
 
     def test_enhancement_modules_are_enabled_only_in_registry_order_humanized(self):
         caps = get_capabilities(

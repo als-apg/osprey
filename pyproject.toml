@@ -947,14 +947,14 @@ markers = [
     "real_graph_index: Build test of the channel search index derivation itself — opts out of the conftest stub that builds each corpus once per session and copies it into every render",
     "real_fetch: opt out of the ARIEL attachment fetch fake",
     "real_server_launch: Test of ServerLauncher's own launch — opts out of the conftest stub that keeps companion servers from starting real uvicorn daemon threads in the unit suite",
-    "wallclock: Tests that assert an absolute wall-clock budget. Deselected from every parallel run, whose other workers would distort the clock they read; each is timed in a serial step that selects this marker. tests/deployment/test_ci_workflow_wiring.py LANE_LEAVING_MARKERS names the step and fails when a marked file has none.",
+    "wallclock: Tests that assert an absolute wall-clock budget. Deselected from every parallel run, whose other workers would distort the clock they read; each is timed in a serial step that selects this marker.",
     "real_bounded_run: Test of run_captured's bounded (timeout/watch) runner itself — opts out of the conftest stub that routes bounded runs through the plain subprocess.run spool path the deploy tests fake",
     "pty: Real-terminal tests that run an osprey verb on a pty and read back the bytes an operator would have seen. POSIX-only (they self-skip elsewhere), and deselected from the parallel lane because they assert on repaint cadence and on a spinner advancing between frames, which three other xdist workers loading the box would distort; they get their own serial CI step instead. Carried per-test, not per-directory: tests/pty/test_stub_coverage.py needs no terminal and stays in the parallel lane.",
-    "wheel_build: Tests that read a built osprey-facility wheel named by OSPREY_FACILITY_WHEEL. Declared here as in the package's own pytest config; deselected from the root unit shards, the package's standalone CI job builds the wheel once and selects them.",
+    "wheel_build: Tests that read a built osprey-facility wheel named by OSPREY_FACILITY_WHEEL. Declared here as in the package's own pytest config; deselected from the root unit shards, the package's standalone CI lane builds the wheel once and selects them.",
     "foreign_header: Test that writes a facility.json whose header osprey_facility.reading.READS does not hold, on purpose (a /3 document, a header-less one, a non-object): the header-sweep check of tests that write facility.json skips it",
 ]
 
-# Import boundaries, checked by `lint-imports` (import-linter) in the lint job.
+# Import boundaries, checked by `lint-imports` (import-linter) in the checks job.
 # The graph covers two distributions: `osprey` is the framework and
 # `osprey_connectors` the separately installable connectors package. Every
 # import statement counts, including ones inside functions and under

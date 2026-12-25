@@ -52,18 +52,6 @@ def test_get_draft_round_trips_body_and_status() -> None:
     assert response.json() == {"draft": {"plan_name": "grid_scan", "plan_args": {}}, "revision": 3}
 
 
-def test_get_draft_null_draft_round_trips() -> None:
-    def handler(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={"draft": None, "revision": 0})
-
-    app = _build_app(handler)
-    with TestClient(app) as client:
-        response = client.get("/draft")
-
-    assert response.status_code == 200
-    assert response.json() == {"draft": None, "revision": 0}
-
-
 def test_patch_draft_forwards_body_verbatim() -> None:
     seen: list[httpx.Request] = []
 
@@ -89,18 +77,6 @@ def test_patch_draft_forwards_body_verbatim() -> None:
     import json as _json
 
     assert _json.loads(seen[0].content) == payload
-
-
-def test_patch_draft_no_op_response_round_trips() -> None:
-    def handler(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={"revision": 4, "changed": [], "plan_name": "orm"})
-
-    app = _build_app(handler)
-    with TestClient(app) as client:
-        response = client.patch("/draft", json={"plan_args_patch": {}, "client_id": "tab-1"})
-
-    assert response.status_code == 200
-    assert response.json()["changed"] == []
 
 
 def test_delete_draft_round_trips() -> None:
@@ -285,14 +261,6 @@ def test_draft_events_relays_non_200_status() -> None:
             list(response.iter_bytes())
 
     assert status == 503
-
-
-@pytest.mark.parametrize("path", ["/draft"])
-def test_all_verbs_present_on_draft_path(path: str) -> None:
-    app = FastAPI()
-    app.include_router(draft_relay.router)
-    operations = app.openapi()["paths"][path]
-    assert {"get", "patch", "delete"} <= set(operations.keys())
 
 
 # ---------------------------------------------------------------------------

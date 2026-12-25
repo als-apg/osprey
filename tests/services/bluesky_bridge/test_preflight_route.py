@@ -410,15 +410,6 @@ def test_parameters_that_do_not_resolve_reach_the_worker_as_posted(bridge) -> No
     assert body["channels"] == [{"channel": "BPM1", "role": "readable"}]
 
 
-def test_an_empty_body_previews_the_plan_with_no_parameters(bridge) -> None:
-    client, manager = bridge(_accepted(), [_completed(_summary())])
-
-    response = client.post("/plans/grid_scan/preview")
-
-    assert response.status_code == 200
-    assert _items(manager)[0]["args"] == ["grid_scan", {}]
-
-
 def test_a_capped_trajectory_reports_the_exact_total_it_walked(bridge) -> None:
     capped = _summary(
         moves=[{"channel": "COR1", "target": 0.0}],

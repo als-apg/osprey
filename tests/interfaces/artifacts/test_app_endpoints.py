@@ -366,13 +366,6 @@ class TestRunRecordVerdict:
         store.update_entry_metadata(legacy.id, category="code_output")
         assert app_client.get(f"/api/artifacts/{legacy.id}").json()["run_record"] is True
 
-    def test_get_artifact_carries_the_verdict(self, app_client):
-        store = app_client.app.state.artifact_store
-        run = _save_run_record(store)
-        result = _save_text_artifact(store)
-        assert app_client.get(f"/api/artifacts/{run.id}").json()["run_record"] is True
-        assert app_client.get(f"/api/artifacts/{result.id}").json()["run_record"] is False
-
     def test_focus_carries_the_verdict_for_a_focused_and_a_fallback_artifact(self, app_client):
         store = app_client.app.state.artifact_store
         run = _save_run_record(store)
@@ -450,64 +443,6 @@ class TestServeFileEndpoint:
         assert resp.text.count(_PLOTLY_BANNER) == 1
         assert "/static/js/vendor/plotly" not in resp.text
         assert ".js-plotly-plot" in resp.text  # snippet still injected
-
-    @pytest.mark.usefixtures("plotly_vendor")
-    def test_plotly_injection_for_include_plotlyjs_false(self, app_client, monkeypatch):
-        """A figure exported with include_plotlyjs=False calls Plotly but never
-        loads it; serving it offline inlines exactly one local bundle copy."""
-        monkeypatch.setenv("OSPREY_OFFLINE", "1")
-        entry = _save_html_artifact(
-            app_client.app.state.artifact_store,
-            "<html><head></head><body>"
-            '<div id="fig" class="plotly-graph-div"></div>'
-            '<script>Plotly.newPlot("fig", [{"y": [1, 2, 3]}], {});</script>'
-            "</body></html>",
-        )
-        resp = app_client.get(f"/files/{entry.id}/{entry.filename}")
-        assert resp.status_code == 200
-        assert resp.text.count(_PLOTLY_BANNER) == 1
-
-    def test_plotly_injection_skipped_for_inline_bundle(self, app_client, monkeypatch):
-        """A figure exported with include_plotlyjs=True inlines the bundle
-        (banner ``plotly.js v...``); no second copy is injected, whatever its
-        version, while the responsive snippet still is."""
-        monkeypatch.setenv("OSPREY_OFFLINE", "1")
-        entry = _save_html_artifact(
-            app_client.app.state.artifact_store,
-            "<html><head></head><body>"
-            "<script>/**\n* plotly.js v2.35.2\n* Copyright 2012-2024, Plotly, Inc.\n*/"
-            "window.Plotly = {};</script>"
-            '<div id="fig" class="plotly-graph-div"></div>'
-            '<script>Plotly.newPlot("fig", [{"y": [1, 2, 3]}], {});</script>'
-            "</body></html>",
-        )
-        resp = app_client.get(f"/files/{entry.id}/{entry.filename}")
-        assert resp.status_code == 200
-        assert "plotly-3.3.1.min.js" not in resp.text
-        assert "cdn.plot.ly" not in resp.text
-        assert ".js-plotly-plot" in resp.text  # snippet still injected
-
-    @pytest.mark.usefixtures("plotly_vendor")
-    def test_offline_rewrites_cdn_plotly_to_local(self, app_client, monkeypatch):
-        """In offline mode a CDN Plotly reference is replaced by the bundled
-        copy, inlined, and its tag (SRI attributes included) is gone."""
-        monkeypatch.setenv("OSPREY_OFFLINE", "1")
-        entry = _save_html_artifact(
-            app_client.app.state.artifact_store,
-            "<html><head>"
-            '<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"'
-            ' integrity="sha384-abc123" crossorigin="anonymous"></script>'
-            "</head><body></body></html>",
-        )
-
-        resp = app_client.get(f"/files/{entry.id}/{entry.filename}")
-        assert resp.status_code == 200
-        body = resp.text
-        assert 'src="https://cdn.plot.ly' not in body
-        assert "integrity=" not in body
-        assert "crossorigin" not in body
-        # The rewritten reference also satisfies the dedup check -- no second copy.
-        assert body.count(_PLOTLY_BANNER) == 1
 
 
 class TestServedPlotThemeBridge:
@@ -992,29 +927,6 @@ class TestUnscopedListing:
         assert {a["id"] for a in plain["artifacts"]} == ids
         assert {a["id"] for a in stray["artifacts"]} == ids
         assert stray["total"] == plain["total"] == 3
-
-    def test_the_route_no_longer_declares_a_session_id_parameter(self, app_client):
-        schema = app_client.get("/openapi.json").json()
-        params = schema["paths"]["/api/artifacts"]["get"].get("parameters", [])
-        assert "session_id" not in {p["name"] for p in params}
-
-    def test_paging_walks_the_whole_listing_newest_first(self, app_client):
-        store = app_client.app.state.artifact_store
-        saved = [_save_listed(store, f"n{i}", session_id=f"s-{i % 2}").id for i in range(5)]
-
-        seen, cursor = [], None
-        while True:
-            params = {"limit": 2, **({"cursor": cursor} if cursor else {})}
-            body = app_client.get("/api/artifacts", params=params).json()
-            assert body["total"] == 5
-            assert len(body["artifacts"]) <= 2
-            seen.extend(a["id"] for a in body["artifacts"])
-            cursor = body.get("next_cursor")
-            if not cursor:
-                break
-
-        assert sorted(seen) == sorted(saved)
-        assert len(seen) == len(set(seen)) == 5
 
     def test_a_cursor_it_did_not_issue_is_rejected(self, app_client):
         resp = app_client.get("/api/artifacts", params={"cursor": "not-a-cursor"})

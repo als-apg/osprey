@@ -323,24 +323,6 @@ def _emitted_profile(preset: str) -> dict:
 
 
 @pytest.fixture(scope="module")
-def _built_exemplar(tmp_path_factory) -> Path:
-    """The exemplar repo after one real ``osprey build`` (no venv, no hooks)."""
-
-    from tests.fixtures.lifecycle_repo import (
-        EXEMPLAR_DIRNAME,
-        build_exemplar_repo,
-        preserved_environ,
-    )
-
-    base = tmp_path_factory.mktemp("flagship-dispatch-tier")
-    repo = build_exemplar_repo(base / EXEMPLAR_DIRNAME, seed_env=True)
-    with preserved_environ():
-        result = invoke_build_in(repo)
-    assert result.exit_code == 0, result.output
-    return repo
-
-
-@pytest.fixture(scope="module")
 def _asked_exemplar(tmp_path_factory) -> Path:
     """The exemplar repo built as shipped, ``asked`` authored in the readwrite tier."""
     import os
@@ -396,10 +378,10 @@ class TestFlagshipExemplar:
         }
 
     @pytest.mark.slow
-    def test_built_worker_runs_the_readonly_render(self, _built_exemplar: Path) -> None:
+    def test_built_worker_runs_the_readonly_render(self, _asked_exemplar: Path) -> None:
         from tests.fixtures.lifecycle_repo import EXEMPLAR_DIRNAME
 
-        compose = _built_exemplar / "build" / "services" / "dispatch_worker" / "docker-compose.yml"
+        compose = _asked_exemplar / "build" / "services" / "dispatch_worker" / "docker-compose.yml"
         services = YAML(typ="safe").load(compose.read_text(encoding="utf-8"))["services"]
         workers = {k: v for k, v in services.items() if k.startswith("dispatch-worker")}
         assert workers, sorted(services)

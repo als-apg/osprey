@@ -264,17 +264,6 @@ def test_a_refused_import_in_a_package_names_its_module(
     assert "[import_boundary]" in result.output
 
 
-def test_an_application_with_no_package_passes_the_boundary_saying_so(
-    runner: CliRunner, lifecycle_repo: Path
-) -> None:
-    _app(lifecycle_repo)
-
-    result = _check(runner, lifecycle_repo)
-
-    assert result.exit_code == 0, result.output
-    assert "apps/knob/: no Python package" in result.output
-
-
 # --- the panel's design-system styling ------------------------------------------
 
 

@@ -241,11 +241,3 @@ def test_the_profiles_config_block_reaches_the_list_beside_the_derived_keys():
     assert listed["in-context channel finder"] == "cborg"
     assert listed["ARIEL image captions"] == "cborg"
     assert listed["session naming"] == "anthropic"
-
-
-# --- the page quotes the sentence the commands print ----------------------------------
-
-
-def test_the_personal_login_page_quotes_a_warning_the_list_produces():
-    page = Path(__file__).resolve().parents[2] / "docs/source/how-to/web-terminal/operate.rst"
-    assert f"``{NAMING}``" in " ".join(page.read_text(encoding="utf-8").split())

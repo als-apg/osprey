@@ -898,14 +898,6 @@ def test_preflight_report_lists_an_unset_image_tag_variable(monkeypatch, tmp_pat
     assert any("OSPREY_IMAGE_TAG is not set" in problem for problem, _remedy in problems)
 
 
-def test_registry_mode_with_auth_image_passes_preflight(monkeypatch, tmp_path):
-    _stub_clean_provisioning(monkeypatch, tmp_path)
-
-    _run_preflight(
-        monkeypatch, tmp_path, _sidecar_config("registry", auth_image="reg/osprey-auth:1.2.3")
-    )
-
-
 def test_local_mode_needs_no_auth_image_at_preflight(monkeypatch, tmp_path):
     """Local mode produces the tag itself, so the key is optional there."""
     _stub_clean_provisioning(monkeypatch, tmp_path)

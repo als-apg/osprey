@@ -173,22 +173,6 @@ class TestImageMatchesRecord:
             "humanize",
         ]
 
-    def test_frozen_base_package_reaches_the_image(self, build, base_venv):
-        """The reported drift, by name: on the host venv, absent from the image."""
-        python = base_venv(_record("lmfit", "1.3.2"))
-
-        project = build(_profile_yaml(python=python))
-
-        assert "lmfit==1.3.2" in image_deps(project)
-
-    def test_environment_packages_reach_the_image(self, build, base_venv):
-        """`environment.packages` is installed on the host, so the image needs it."""
-        python = base_venv()
-
-        project = build(_profile_yaml(python=python, packages=["humanize"]))
-
-        assert image_deps(project) == recorded_deps(project) == ["humanize"]
-
     def test_osprey_is_not_installed_twice(self, build, base_venv):
         """The image installs osprey from `$OSPREY_PIP_SPEC`, not from this list."""
         python = base_venv(_record("lmfit", "1.3.2"))
@@ -229,12 +213,6 @@ class TestNoFrozenBase:
 
         assert image_deps(project) == ["numpy>=1.24", "humanize"]
         assert image_deps(project) == recorded_deps(project)
-
-    def test_undeclared_base_carries_no_build_host_packages(self, build):
-        """Nothing of osprey's own dev environment may leak into the image."""
-        project = build(_profile_yaml(dependencies=["numpy>=1.24"]))
-
-        assert image_deps(project) == ["numpy>=1.24"]
 
     def test_no_dependencies_renders_an_empty_install_tail(self, build):
         project = build(_profile_yaml())

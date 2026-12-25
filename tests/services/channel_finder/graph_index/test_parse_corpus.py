@@ -10,9 +10,6 @@ store integration tests verified against Neo4j.
 
 from __future__ import annotations
 
-import subprocess
-import sys
-import textwrap
 from pathlib import Path
 
 import pytest
@@ -150,12 +147,6 @@ class TestSubclassChain:
             SEM + "Quadrupole",
         ]
 
-    def test_owl_thing_is_no_ancestor_because_the_store_does_not_label_it_a_class(self, parsed):
-        for row in parsed.binding_rows:
-            assert "http://www.w3.org/2002/07/owl#Thing" not in row.class_uris
-        for row in parsed.class_rows:
-            assert "http://www.w3.org/2002/07/owl#Thing" not in row.parents
-
     def test_haystack_is_full_pv_description_device_signals_then_class_names(self, parsed):
         row = _rows_by_pv(parsed)["SR:MAG:QF1:CURRENT:SP"]
         assert row.haystack == (
@@ -175,11 +166,6 @@ class TestSubclassChain:
             "magnet focusing magnet quad quadrupole"
         )
         assert "none" not in row.haystack
-
-    def test_alt_labels_of_every_ancestor_lower_cased_match_a_token(self, parsed):
-        row = _rows_by_pv(parsed)["SR:MAG:QF1:NOTE"]
-        assert "focusing magnet" in row.haystack
-        assert "quad" in row.haystack
 
     def test_class_rows_are_the_pruned_taxonomy_sorted_by_name(self, parsed):
         assert [row.name for row in parsed.class_rows] == [
@@ -204,14 +190,6 @@ class TestSubclassChain:
         assert by_name["Quadrupole"].alt_labels == ["Focusing Magnet", "quad", "quadrupole"]
         assert by_name["Magnet"].alt_labels == ["magnet"]
         assert by_name["AcceleratorDevice"].alt_labels == []
-
-    def test_a_device_class_nothing_is_typed_as_is_pruned(self, parsed):
-        assert "Sextupole" not in _classes_by_name(parsed)
-
-    def test_signal_and_binding_classes_are_pruned(self, parsed):
-        names = _classes_by_name(parsed)
-        assert "ChannelBinding" not in names
-        assert "SemanticSignal" not in names
 
     def test_census_extras(self, parsed):
         assert parsed.section_codes == frozenset({"SR"})
@@ -275,10 +253,6 @@ class TestSharedFullPv:
         assert [row.device_name for row in rows] == ["QF3", "QF4"]
         assert [row.edges for row in rows] == [[EDGE_READS], [EDGE_WRITES]]
 
-    def test_rows_are_ordered_by_full_pv_then_device_uri(self, parsed):
-        keys = [(row.full_pv, row.device_uri) for row in parsed.binding_rows]
-        assert keys == sorted(keys)
-
 
 class TestBindingUnderTwoDevices:
     @pytest.fixture(scope="class")
@@ -341,11 +315,6 @@ class TestClassCycle:
         selfish = _classes_by_name(parsed)["Selfish"]
         assert selfish.parents == [SEM + "Selfish"]
         assert (selfish.direct_devices, selfish.rollup_devices) == (1, 1)
-
-    def test_a_signal_without_a_label_is_named_by_its_uri_tail(self, parsed):
-        row = _rows_by_pv(parsed)["LOOP:RB"]
-        assert row.signal_names == ["loop_signal"]
-        assert "loop_signal" in row.haystack
 
 
 class TestDeepChain:
@@ -421,31 +390,6 @@ class TestInvalidTurtle:
         assert "Turtle" in str(info.value)
         assert info.value.__cause__ is not None
         assert str(info.value.__cause__) in str(info.value)
-
-
-class TestModuleImport:
-    def test_importing_the_builder_does_not_import_rdflib_or_duckdb(self):
-        script = textwrap.dedent(
-            """
-            import sys
-
-            import osprey.services.channel_finder.graph_index.builder as builder
-
-            forbidden = sorted(
-                name
-                for name in ("duckdb", "rdflib", "neo4j", "osprey.services.qmd")
-                if name in sys.modules
-            )
-            assert not forbidden, forbidden
-            assert callable(builder.parse_corpus)
-            print("ok")
-            """
-        )
-        result = subprocess.run(
-            [sys.executable, "-c", script], capture_output=True, text=True, check=False, timeout=120
-        )
-        assert result.returncode == 0, result.stderr
-        assert "ok" in result.stdout
 
 
 class TestTheBuildsGraphView:

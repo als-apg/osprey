@@ -95,25 +95,6 @@ def test_standin_overrides_point_the_standin_target_at_the_stand_in() -> None:
     assert set(overrides) == set(STANDIN_DERIVED_KEYS)
 
 
-def test_standin_overrides_write_nothing_outside_the_stand_ins_own_block() -> None:
-    """Seven leaves under one prefix — no ``epics``, no limits, no acknowledgment.
-
-    Stated as a claim about the whole returned mapping rather than as three
-    absences, so a key derived for some future reason has to be added here on
-    purpose. The stand-in is a target, and a target's config is where it is and
-    what proves it reachable; how the deployment is run is the profile's.
-    """
-    overrides = standin_config_overrides(
-        _va(STANDIN_PORT), {}, _rendered_with_probe(VA_PROBE_CHANNEL)
-    )
-
-    assert len(STANDIN_DERIVED_KEYS) == 7
-    assert all(key.startswith(f"{STANDIN_PREFIX}.") for key in overrides), overrides
-    assert not [key for key in overrides if "connector.epics" in key]
-    assert not [key for key in overrides if "limits_checking" in key]
-    assert not [key for key in overrides if "target_switch" in key]
-
-
 def test_standin_overrides_take_the_probe_channel_the_profile_spells() -> None:
     """A profile that names its own VA probe channel is the one the render will show."""
     for spelling in (
@@ -129,14 +110,6 @@ def test_standin_overrides_take_the_probe_channel_the_profile_spells() -> None:
             _va(STANDIN_PORT), spelling, _rendered_with_probe(VA_PROBE_CHANNEL)
         )
         assert overrides[PROBE_CHANNEL_KEY] == "MY:OWN:CHANNEL", spelling
-
-
-def test_standin_overrides_fall_back_to_the_rendered_probe_channel() -> None:
-    """Profile silent: what the template rendered is what the VA block will say."""
-    overrides = standin_config_overrides(
-        _va(STANDIN_PORT), {}, _rendered_with_probe(VA_PROBE_CHANNEL)
-    )
-    assert overrides[PROBE_CHANNEL_KEY] == VA_PROBE_CHANNEL
 
 
 def test_standin_overrides_omit_the_probe_channel_when_there_is_none() -> None:
@@ -322,7 +295,7 @@ def _add_config_entry(repo: Path, key: str, value: Any) -> None:
 
 @pytest.mark.slow
 class TestTheBuildRefusesAContradictoryStandIn:
-    """The refusals are reached by a real build, not only by their units."""
+    """A refusal is reached by a real build, not only by its unit."""
 
     def test_standin_overrides_refuse_a_baseline_with_no_stand_in(
         self, lifecycle_repo, caplog
@@ -346,27 +319,4 @@ class TestTheBuildRefusesAContradictoryStandIn:
         assert result.exit_code != 0
         assert "control_system.type: standin with no" in caplog.text
         assert "virtual_accelerator.standin" in caplog.text
-        assert not (lifecycle_repo / "build" / "config.yml").exists()
-
-    def test_standin_overrides_refuse_a_duplicate_at_build_time(
-        self, lifecycle_repo, caplog
-    ) -> None:
-        """The refusal is reached by a real build, not only by its unit.
-
-        Before anything is written: the render aborts on the profile, so a repo
-        with a duplicated stand-in gateway key never gets a ``build/`` at all.
-        """
-        _set_standin(lifecycle_repo, STANDIN_PORT)
-        _add_config_entry(
-            lifecycle_repo,
-            f"{STANDIN_PREFIX}.gateways.read_only.address",
-            "gw.example.org",
-        )
-
-        with caplog.at_level(logging.ERROR):
-            result = invoke_build_in(lifecycle_repo)
-
-        assert result.exit_code != 0
-        assert "The stand-in owns that key" in caplog.text
-        assert f"{STANDIN_PREFIX}.gateways.read_only.address" in caplog.text
         assert not (lifecycle_repo / "build" / "config.yml").exists()

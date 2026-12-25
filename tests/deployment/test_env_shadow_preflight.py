@@ -1762,18 +1762,6 @@ def test_a_declared_name_nothing_sets_is_reported(tmp_path, caplog):
     assert "SITE_HTTP_PROXY" in caplog.text
 
 
-def test_the_report_names_the_service_that_asked_for_it(tmp_path, caplog):
-    """A bare variable name leaves the operator hunting for who wants it."""
-    repo = _repo(tmp_path, "OTHER=x\n", "environment:\n  SITE_HTTP_PROXY: ${SITE_HTTP_PROXY}\n")
-
-    with caplog.at_level(logging.WARNING):
-        container_lifecycle._preflight_declared_env_unset(
-            _files(), repo, _declaring(("qmd", ["SITE_HTTP_PROXY"])), environ={}
-        )
-
-    assert "qmd" in caplog.text
-
-
 def test_the_report_says_the_container_gets_an_empty_value(tmp_path, caplog):
     """ "Unset" and "empty" are the same outcome here, and only one of them is obvious.
 

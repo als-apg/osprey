@@ -114,7 +114,7 @@ Every pull request that touches a directory the changelog gate covers needs a
 changelog fragment: a small file in ``changelog.d/`` named ``<name>.<type>.md``
 (use the issue number as the name when there is one).
 ``uv run python scripts/changelog_fragments.py check --base origin/main`` names the
-directories the gate covers in every verdict. The ``lint`` CI job checks for a fragment,
+directories the gate covers in every verdict. The ``checks`` CI job checks for a fragment,
 and ``uv run python scripts/check.py quick --changed origin/main`` checks the same thing locally. Fragments
 are folded into ``CHANGELOG.md`` when a release is cut — never add entries to
 ``CHANGELOG.md`` by hand. See ``changelog.d/README.md`` for the type list.
@@ -136,6 +136,9 @@ protection on ``main`` enforces:
 - The required status checks must pass: ``pre-commit.ci - pr`` and
   ``All CI Checks Passed`` (the aggregate job every CI lane feeds). Admins
   cannot bypass them.
+- A pull request merges through the merge queue, which runs the end-to-end lanes
+  its pushes did not. A lane that fails there takes the pull request out of the
+  queue: fix it, or queue it again if the failure was not its own.
 - Force-pushes and branch deletion on ``main`` are denied.
 
 Linear history is not enforced: a PR may land as a merge commit or a rebase,
@@ -151,8 +154,7 @@ escape hatch.
 Model-Spending Lanes: ``full-ci`` on a PR, On Demand on ``main``
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-The CI lanes the LANES table in ``scripts/repo_checks.py`` marks ``why="models"``
-(the workflow wiring test holds the set against the workflow) drive real agent
+The CI lanes the LANES table in ``scripts/repo_checks.py`` marks ``why="models"`` drive real agent
 sessions against a live model endpoint. Together they cost about $15 per run (measured on the
 gateway ledger, week of 2026-09-01: ~150 runs a week, ~$2,300, on pace for $10k
 a month, 95% of the group's model spend) — and they used to run on every push of
@@ -196,10 +198,14 @@ one lane; it reads the runs through ``gh``, so sign in to the GitHub CLI first:
    python3 scripts/ci/full_ci_on_main.py last-green
    python3 scripts/ci/full_ci_on_main.py last-green scan-agentic-e2e
 
-Everything else on a PR is unchanged: the unit, lint, docs and package lanes and
-every secret-free e2e lane (build-and-boot, deploy, bluesky, auth, podman) still
-run on every push. Those cost runner minutes, not tokens, and the deploy lanes
-are the per-PR proof that a render builds and starts.
+The unit, lint, docs and package lanes run on every push of a PR, and so do
+five end-to-end lanes: the model-free suite, the deploy lane, the multi-user
+deploy lifecycle under docker, the privilege split and the full-chain auth
+lane. Those cost runner minutes, not tokens, and the
+deploy lanes are the per-PR proof that a render builds and starts. Every other
+secret-free e2e lane (bluesky, the auth perimeter, podman) runs in the merge queue, and on the
+same two events as the model-spending lanes. A pull request into an ``epic/**`` branch
+has no merge queue, so it runs them on every push.
 
 Path filtering was measured and rejected as the mechanism for the
 model-spending lanes: over the 161 PRs

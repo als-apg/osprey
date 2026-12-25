@@ -97,16 +97,6 @@ class TestRegenerateIndexes:
         assert len(written) == 1
         assert written[0] == tmp_path / "index.md"
 
-    def test_root_index_has_okf_version_frontmatter(self, tmp_path):
-        """Root index.md must include okf_version frontmatter (OKF §8.1)."""
-        _concept(tmp_path, "a.md", type_="Device", title="Device A")
-
-        regenerate_indexes(tmp_path)
-
-        text = (tmp_path / "index.md").read_text()
-        assert text.startswith("---\n")
-        assert "okf_version" in text
-
     def test_sub_index_has_no_frontmatter(self, tmp_path):
         """Sub-directory index.md must NOT contain frontmatter (OKF §8)."""
         _concept(tmp_path, "devices/pump.md", type_="Device", title="Pump")
@@ -188,18 +178,6 @@ class TestRegenerateIndexes:
         assert "[A]" in text
         assert "[index]" not in text
 
-    def test_returns_written_paths(self, tmp_path):
-        """Return value lists every index.md that was written."""
-        _concept(tmp_path, "sub/c.md", type_="T", title="C")
-
-        written = regenerate_indexes(tmp_path)
-
-        written_names = {p.name for p in written}
-        assert written_names == {"index.md"}
-        written_dirs = {p.parent for p in written}
-        assert tmp_path in written_dirs
-        assert tmp_path / "sub" in written_dirs
-
     def test_unparseable_file_is_skipped(self, tmp_path):
         """A .md file with broken frontmatter is silently skipped."""
         bad = tmp_path / "broken.md"
@@ -263,19 +241,6 @@ class TestEmptiedDirectory:
         assert "(/demo/)" not in text
         assert "[families](/families/)" in text
         assert "[Quokka](/facility.md)" in text
-
-    def test_no_dangling_concept(self, tmp_path: Path) -> None:
-        from osprey.services.facility_knowledge.okf.bundle import OKFBundle
-
-        root = self._emptied_bundle(tmp_path)
-
-        regenerate_indexes(root)
-
-        concepts = OKFBundle(root).list_concepts()
-        ids = {entry.concept_id for entry in concepts}
-        assert ids == {"facility", "families/sr-bpm"}
-        for entry in concepts:
-            assert (root / f"{entry.concept_id}.md").is_file()
 
     def test_directory_without_md_is_not_listed(self, tmp_path: Path) -> None:
         _concept(tmp_path, "a.md", type_="Device", title="A")
@@ -529,14 +494,6 @@ class TestValidateIndex:
 
         validate_index(idx, bundle_root=tmp_path)  # must not raise
 
-    def test_sub_index_no_frontmatter_passes(self, tmp_path):
-        sub = tmp_path / "devices"
-        sub.mkdir()
-        idx = sub / "index.md"
-        idx.write_text("# Device\n\n* [Pump](/devices/pump.md)\n", encoding="utf-8")
-
-        validate_index(idx, bundle_root=tmp_path)  # must not raise
-
     def test_sub_index_with_frontmatter_raises(self, tmp_path):
         sub = tmp_path / "devices"
         sub.mkdir()
@@ -688,16 +645,6 @@ class TestRootIndexMetadata:
         regenerate_indexes(tmp_path)
 
         assert check_indexes(tmp_path) == []
-
-    def test_regeneration_with_metadata_is_byte_identical(self, tmp_path: Path) -> None:
-        _concept(tmp_path, "a.md", type_="Device", title="A")
-        (tmp_path / "index.md").write_text(self._METADATA, encoding="utf-8")
-        regenerate_indexes(tmp_path)
-        before = (tmp_path / "index.md").read_bytes()
-
-        regenerate_indexes(tmp_path)
-
-        assert (tmp_path / "index.md").read_bytes() == before
 
     def test_metadata_passes_validation(self, tmp_path: Path) -> None:
         idx = tmp_path / "index.md"

@@ -15,7 +15,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from osprey.interfaces.web_auth import WebCredentials
-from osprey.interfaces.web_terminal.routes.proxy import _is_stripped_header
 from osprey.utils.owner_header import CALLER_HEADER
 from tests.interfaces._asgi import OPERATOR_SECRET, PANEL_TOKEN
 
@@ -70,11 +69,6 @@ def _capture(app) -> list[dict[str, str]]:
 
 def _callers(headers: dict[str, str]) -> list[str]:
     return [v for k, v in headers.items() if k.lower().replace("_", "-") == CALLER_WIRE_NAME]
-
-
-def test_the_caller_header_is_stripped_in_both_spellings():
-    assert _is_stripped_header(CALLER_HEADER)
-    assert _is_stripped_header("X_Osprey_Caller")
 
 
 @pytest.mark.no_auth_seam

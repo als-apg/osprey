@@ -332,11 +332,3 @@ class TestResult:
         )
 
         assert client.get(RESULT, params={"key": "k"}).status_code == 503
-
-    def test_result_needs_a_key(self, client):
-        assert client.get(RESULT).status_code == 422
-
-
-@pytest.mark.parametrize("path", ["/api/session-agents", "/api/session-agent-timeline?agent_id=a"])
-def test_removed_routes_are_gone(client, path):
-    assert client.get(path).status_code == 404

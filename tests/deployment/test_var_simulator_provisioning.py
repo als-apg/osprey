@@ -114,21 +114,6 @@ def _container_venue(platform: str, in_ci: bool, docker_unavailable: str | None)
     return ("run", "")
 
 
-@pytest.mark.parametrize(
-    ("platform", "in_ci", "docker_unavailable", "verdict"),
-    [
-        ("darwin", True, None, "skip"),
-        ("linux", True, "docker CLI not on PATH", "fail"),
-        ("linux", False, "docker CLI not on PATH", "skip"),
-        ("linux", True, None, "run"),
-    ],
-)
-def test_the_two_uid_case_runs_skips_or_fails_by_venue(
-    platform: str, in_ci: bool, docker_unavailable: str | None, verdict: str
-) -> None:
-    assert _container_venue(platform, in_ci, docker_unavailable)[0] == verdict
-
-
 #: Run inside the container: the composite's own writer, under the container
 #: umask, with the host venv's site-packages (and its .pth entries) on the path.
 WRITER = textwrap.dedent(

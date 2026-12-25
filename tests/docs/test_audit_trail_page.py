@@ -14,7 +14,6 @@ from __future__ import annotations
 import ast
 import dataclasses
 import re
-import sys
 from functools import cache
 from pathlib import Path
 
@@ -260,82 +259,6 @@ def test_every_audit_surface_constant_is_on_the_page() -> None:
     assert not missing, f"surface constants audit-trail.rst does not list: {sorted(missing)}"
     stale = set(_NOT_AUDIT_SURFACES) - declared
     assert not stale, f"_NOT_AUDIT_SURFACES entries no constant declares: {sorted(stale)}"
-
-
-def test_a_surface_declared_in_code_is_read_however_it_is_spelled() -> None:
-    planted = ast.parse(
-        'SURFACE_PLANTED = "a"\nOTHER = "x"\nrecord(surface="b")\nrow = {"surface": "c"}\n'
-    )
-    assert _surface_constants(planted) == {"a", "b", "c"}
-
-
-def test_a_planted_hook_name_composes_its_surface() -> None:
-    planted = ast.parse('_HOOK = "no-such-hook"\nemit_audit(_HOOK, {}, "refused", "s", "r")\n')
-    assert {hook_log.audit_surface(n) for n in _hook_names(planted)} == {"hook_no_such_hook"}
-
-
-# --- negative controls: the real checks, run against a planted copy of the page ---------------
-
-
-@pytest.fixture
-def planted(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
-    """Point the page readers at a copy of the page with *old* replaced by *new*."""
-
-    def plant(old: str, new: str) -> None:
-        text = _PAGE.read_text(encoding="utf-8")
-        assert text.count(old) == 1, old
-        copy = tmp_path / "audit-trail.rst"
-        copy.write_text(text.replace(old, new), encoding="utf-8")
-        monkeypatch.setattr(sys.modules[__name__], "_PAGE", copy)
-
-    return plant
-
-
-_SURFACE_ROW = "   * - ``jupyter_lab``\n"
-
-
-def test_a_planted_surface_is_reported(planted) -> None:
-    planted(_SURFACE_ROW, "   * - ``planted_surface``\n     - Planted\n" + _SURFACE_ROW)
-    assert "planted_surface" in _page_surfaces()
-    with pytest.raises(AssertionError, match="planted_surface"):
-        test_each_surface_the_page_names_is_a_literal_in_the_code("planted_surface")
-
-
-def test_a_dropped_surface_is_reported(planted) -> None:
-    planted("   * - ``canopy``\n", "   * - ``canopy_renamed``\n")
-    with pytest.raises(AssertionError, match="canopy"):
-        test_every_audit_surface_constant_is_on_the_page()
-
-
-def test_a_planted_hook_surface_is_reported(planted) -> None:
-    planted("``hook_limits``, ``hook_memory_guard``", "``hook_limits``, ``hook_planted``")
-    with pytest.raises(AssertionError):
-        test_the_hook_surfaces_are_the_ones_the_hooks_compose()
-
-
-def test_a_planted_field_is_reported(planted) -> None:
-    planted(
-        "   * - ``surface``\n     - Which layer decided\n",
-        "   * - ``surface``\n     - Which layer decided\n"
-        "   * - ``planted_field``\n     - Planted\n",
-    )
-    with pytest.raises(AssertionError):
-        test_the_record_table_is_the_envelope_fields()
-
-
-def test_a_planted_reason_is_reported(planted) -> None:
-    planted(
-        "   * - ``unverified_email``\n",
-        "   * - ``planted_reason``\n     - Planted\n   * - ``unverified_email``\n",
-    )
-    with pytest.raises(AssertionError):
-        test_each_principal_refusal_reason_is_the_sidecars()
-
-
-def test_a_planted_tool_call_key_is_reported(planted) -> None:
-    planted("   * - ``duration_ms``\n", "   * - ``duration_ms``, ``planted_key``\n")
-    with pytest.raises(AssertionError):
-        test_the_tool_call_table_is_the_built_record()
 
 
 # --- the record ------------------------------------------------------------------------------

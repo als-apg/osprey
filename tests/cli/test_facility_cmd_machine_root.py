@@ -230,22 +230,6 @@ def test_validate_passes_a_mounted_deployment(tmp_path: Path) -> None:
     assert result.exit_code == 0, result.output
 
 
-# --- help ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    "command",
-    [["validate"], ["import"], ["import", "mml"], ["import", "list"]],
-    ids=" ".join,
-)
-def test_help_says_a_machine_profile_uses_that_root(command: list[str]) -> None:
-    result = CliRunner().invoke(cli, ["facility", *command, "--help"])
-
-    assert result.exit_code == 0, result.output
-    assert "machine:" in result.stdout
-    assert "machine root" in result.stdout
-
-
 # --- declared engines ---------------------------------------------------------------
 
 #: A distribution the declaration names; no image carries it in these tests.

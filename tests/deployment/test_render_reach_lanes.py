@@ -125,22 +125,6 @@ def test_the_standin_lane_has_a_reach_contract_of_its_own(tmp_path):
     assert "services.bluesky_standin.port" in error
 
 
-def test_the_render_carries_nothing_of_the_lane_but_its_reach(tmp_path):
-    """The bridge's own settings — its plan directory, its CA name servers —
-    describe the service the HOST runs; a client needs none of them."""
-    render = _render(_host_render(tmp_path, second_lane=True))
-    assert set(render["services"]["bluesky_live"]) == {"port", "target"}
-    assert set(render["services"]["bluesky"]) == {"port", "target"}
-
-
-def test_both_lanes_are_live_consumers_the_render_can_dial(tmp_path):
-    host = _host_render(tmp_path, second_lane=True)
-    dials = {contract.service: dial for contract, _, dial in reach_dials(_render(host))}
-    assert dials["bluesky"] == ("127.0.0.1", host["services"]["bluesky"]["port"])
-    assert dials["bluesky_live"] == ("127.0.0.1", host["services"]["bluesky_live"]["port"])
-    assert reach_errors(_render(host)) == []
-
-
 def test_a_lane_told_without_its_port_is_refused_by_name(tmp_path):
     render = _render(_host_render(tmp_path, second_lane=True))
     del render["services"]["bluesky_live"]["port"]

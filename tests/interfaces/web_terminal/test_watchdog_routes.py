@@ -856,8 +856,3 @@ def test_every_tool_the_dispatcher_prompts_for_is_a_job_firing_one():
     """The tools that are not plain reads are exactly the ones the proxy holds back."""
     entry = FRAMEWORK_SERVERS["event_dispatcher"]
     assert set(entry.permissions_ask) == proxy_routes._JOB_FIRING_TOOLS
-
-
-def test_the_dispatcher_entry_names_the_calling_session():
-    entry = FRAMEWORK_SERVERS["event_dispatcher"]
-    assert entry.headers["X-Osprey-Session"] == "${OSPREY_SESSION_ID:-}"

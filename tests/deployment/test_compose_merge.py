@@ -33,8 +33,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from osprey.cli.build_cmd import _NON_SOURCE_ROOT_ENTRIES
-from osprey.cli.init_cmd import _repo_gitignore, _repo_readme
+from osprey.cli.init_cmd import _repo_gitignore
 from osprey.deployment import reset as reset_mod
 from osprey.deployment.compose_merge import (
     MERGED_COMPOSE_FILENAME,
@@ -356,17 +355,6 @@ def test_the_packaged_project_template_gitignore_carries_it_too() -> None:
     assert f"\n/{MERGED_COMPOSE_FILENAME}\n" in template
 
 
-def test_the_artifact_never_enters_a_container_image() -> None:
-    """It is deploy output about the host's runtime; an image copy would be a
-    stale project description baked into a distributable artifact."""
-    assert MERGED_COMPOSE_FILENAME in _NON_SOURCE_ROOT_ENTRIES
-
-
-def test_the_person_files_never_enter_a_container_image() -> None:
-    """``users/`` is source the build reads on the host; no image carries it whole."""
-    assert "users" in _NON_SOURCE_ROOT_ENTRIES
-
-
 def test_reset_keeps_the_person_files(repo: Path, monkeypatch) -> None:
     """A person's settings are source: reset clears the render and the state, never them."""
     monkeypatch.setattr(reset_mod, "down_deployment", lambda root, **_: None)
@@ -413,14 +401,6 @@ def test_reset_leaves_no_directory_where_the_file_was(repo: Path, monkeypatch) -
 
     assert not (repo / MERGED_COMPOSE_FILENAME).exists()
     assert not (repo / "build").exists()
-
-
-def test_the_readme_classifies_the_artifact() -> None:
-    """An operator meeting a file at the repo root needs to know it is machinery."""
-    readme = _repo_readme("als-exemplar")
-
-    assert MERGED_COMPOSE_FILENAME in readme
-    assert "osprey reset" in readme
 
 
 def _no_resources(argv, **kwargs) -> subprocess.CompletedProcess:

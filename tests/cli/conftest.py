@@ -10,9 +10,10 @@ from __future__ import annotations
 import contextlib
 import logging
 import os
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from io import StringIO
 from pathlib import Path
+from typing import Any
 
 import pytest
 from click.testing import CliRunner
@@ -520,3 +521,100 @@ def terminal_probe(
             root.removeHandler(probe_handler)
         elif previous_console is not None:
             probe_handler.console = previous_console
+
+
+#: Under xdist, the file in the run's shared base temp directory that names the
+#: exemplar built from outside and holds what that build said and reported.
+_OUTSIDE_EXEMPLAR_BUILD_RECORD = "built-exemplar-from-outside.pickle"
+
+
+class _EveryRecord(logging.Handler):
+    """The level and message of every record emitted while it is attached."""
+
+    def __init__(self) -> None:
+        super().__init__(level=logging.DEBUG)
+        self.messages: list[tuple[int, str]] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.messages.append((record.levelno, record.getMessage()))
+
+
+def _build_exemplar_from_outside(outside: Path) -> dict[str, Any]:
+    """Build the stock exemplar under *outside*, from *outside*, keeping what the build did."""
+    from osprey.cli import build_cmd
+    from tests.cli._lifecycle_build import invoke_build
+    from tests.fixtures.lifecycle_repo import (
+        EXEMPLAR_DIRNAME,
+        build_exemplar_repo,
+        preserved_environ,
+    )
+
+    repo = build_exemplar_repo(outside / "deployments" / EXEMPLAR_DIRNAME)
+    panel_reports: list[tuple[Path, list[Path], bool]] = []
+    report = build_cmd._report_panels_not_served
+
+    def reported(stage: Path, renders: Iterable[Path]) -> None:
+        listed = list(renders)
+        panel_reports.append((stage, listed, (stage / "config.yml").is_file()))
+        report(stage, listed)
+
+    records = _EveryRecord()
+    root = logging.getLogger()
+    previous_level = root.level
+    root.addHandler(records)
+    root.setLevel(logging.DEBUG)
+    try:
+        with pytest.MonkeyPatch.context() as patch, preserved_environ():
+            patch.setattr(build_cmd, "_report_panels_not_served", reported)
+            patch.chdir(outside)
+            result = invoke_build(repo)
+    finally:
+        root.removeHandler(records)
+        root.setLevel(previous_level)
+    assert result.exit_code == 0, result.output
+    return {
+        "repo": repo,
+        "output": result.output,
+        "log": records.messages,
+        "panel_reports": panel_reports,
+    }
+
+
+@pytest.fixture(scope="session")
+def exemplar_built_from_outside(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
+    """The stock exemplar, built once per run from a working directory outside it.
+
+    Tests read it and never write to it. ``repo`` is the built repo, ``output``
+    what the build printed, ``log`` the level and message of every record it
+    emitted, and ``panel_reports`` each call it made to its report of the panels
+    not served: the staged render, the login renders it was handed, and whether
+    the staged render held its ``config.yml`` at that moment. Under xdist the
+    workers share the one build, as they share ``built_demo``.
+    """
+    from tests._builds import _built_once
+
+    built: dict[str, Any] = _built_once(
+        tmp_path_factory,
+        "built-exemplar-from-outside",
+        _OUTSIDE_EXEMPLAR_BUILD_RECORD,
+        _build_exemplar_from_outside,
+    )
+    return built
+
+
+@pytest.fixture(scope="session")
+def built_knob_exemplar(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The exemplar with the ``knob`` application, built once per run.
+
+    The application carries two agents and a skill, and the host profile and
+    one login pin an agent's model (``tests.cli.test_app_agents_build._knob_repo``).
+    Tests read it and never write to it. Outside xdist the session builds it;
+    under xdist the workers share one build in the run's base temp directory.
+    """
+    from tests._builds import _built_once
+    from tests.cli.test_app_agents_build import _knob_repo
+
+    repo: Path = _built_once(
+        tmp_path_factory, "built-knob-exemplar", "built-knob-exemplar.pickle", _knob_repo
+    )
+    return repo

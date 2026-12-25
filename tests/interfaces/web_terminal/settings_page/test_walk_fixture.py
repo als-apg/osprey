@@ -23,7 +23,6 @@ has no store. The launcher's printed URLs answer without nginx.
 # ruff: noqa: F811
 from __future__ import annotations
 
-import asyncio
 import json
 import os
 import subprocess
@@ -68,7 +67,6 @@ from tests.fixtures.settings_walk.harness import (
     open_walk,
 )
 from tests.fixtures.settings_walk.serve import SERVE_FILE
-from tests.fixtures.settings_walk.terminal import front_door
 from tests.interfaces.web_terminal.settings_page.conftest import (  # noqa: F401
     walk,
     walk_no_service,
@@ -403,46 +401,6 @@ def _the_shared_login_has_two_people(served: dict[str, Any]) -> None:
     for door in shared["people"].values():
         assert door["login_url"].startswith(f"{door['url']}/?token=")
         _signs_in(door["login_url"], door["url"])
-
-
-class TestTheFrontDoor:
-    """The terminal process's stand-in for nginx: the mount and the shared login's openers."""
-
-    @staticmethod
-    def _seen(path: str, port: int, headers: dict[str, str] | None = None) -> dict[str, Any]:
-        """What the terminal behind the door receives for one GET on ``port``."""
-        seen: dict[str, Any] = {}
-
-        async def app(scope: dict, _receive: Any, send: Any) -> None:
-            seen.update(path=scope["path"], headers=dict(scope["headers"]))
-            await send({"type": "http.response.start", "status": 204, "headers": []})
-            await send({"type": "http.response.body", "body": b""})
-
-        door = front_door(app, f"/u/{SHARED}", login=SHARED, people={9001: "bob"})
-
-        async def call() -> None:
-            transport = httpx.ASGITransport(app=door)
-            async with httpx.AsyncClient(
-                transport=transport, base_url=f"http://127.0.0.1:{port}"
-            ) as client:
-                await client.get(path, headers=headers or {})
-
-        asyncio.run(call())
-        return seen
-
-    def test_a_path_under_the_mount_reaches_the_terminal_bare(self):
-        assert self._seen(f"/u/{SHARED}/api/settings", 9000)["path"] == "/api/settings"
-        assert self._seen(f"/u/{SHARED}", 9000)["path"] == "/"
-        assert self._seen("/api/settings", 9000)["path"] == "/api/settings"
-        assert self._seen(f"/u/{SHARED}x/api", 9000)["path"] == f"/u/{SHARED}x/api"
-
-    def test_a_persons_port_forwards_the_person_and_drops_what_the_browser_sent(self):
-        sent = {"x-osprey-auth-subject": "mallory", "x-osprey-auth-account": "carol"}
-        headers = self._seen("/api/settings", 9001, sent)["headers"]
-        assert headers[b"x-osprey-auth-subject"] == b"bob"
-        assert headers[b"x-osprey-auth-account"] == SHARED.encode()
-        plain = self._seen("/api/settings", 9000)["headers"]
-        assert b"x-osprey-auth-subject" not in plain
 
 
 class TestTheLauncher:

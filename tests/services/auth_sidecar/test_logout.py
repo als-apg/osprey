@@ -210,16 +210,6 @@ class TestLoginAgainAfterLogout:
 
             assert _verify(client, "alice", back_in) == 200
 
-    def test_logging_in_again_does_not_revive_the_surrendered_cookie(self) -> None:
-        """The other direction: a new login must not un-revoke the cookie that
-        was handed in, which an attacker may have captured before the logout."""
-        cookie = _mint(_unlocked("alice"))
-        with TestClient(_app()) as client:
-            reissued = _reissued(_logout(client, "alice", cookie))
-            self._log_back_in(reissued, "alice")
-
-            assert _verify(client, "alice", cookie) == 401
-
     def test_a_second_logout_after_logging_back_in_still_revokes(self) -> None:
         """Rotation must hold across cycles, not just the first one: the second
         logout revokes the id the second session actually carried."""

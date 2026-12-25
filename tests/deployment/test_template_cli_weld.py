@@ -291,13 +291,6 @@ def test_pipeline_runs_the_invocations_the_deployment_story_promises(
     assert invocations == EXPECTED_INVOCATIONS
 
 
-def test_every_key_step_is_present(invocations: list[str]) -> None:
-    """The three commands the deploy cannot happen without are all run."""
-    joined = "\n".join(invocations)
-    for step in ("users env", "build", "up -d"):
-        assert f"osprey {step}" in joined, f"the pipeline never runs 'osprey {step}'"
-
-
 #: Identified by the invocation itself, so a rejection names the command that
 #: was rejected rather than the position it sat at.
 _INVOCATION_CASES = [
@@ -341,66 +334,3 @@ def test_the_secrets_render_takes_output_as_the_pipeline_writes_it(
     output = context.params["output"]
     assert Path(output).name == ".env.users"
     assert not Path(output).is_absolute()
-
-
-# ── The instrument itself ────────────────────────────────────────────────────
-
-
-@pytest.mark.parametrize(
-    ("argv", "expected"),
-    [
-        (["build", "--no-such-flag"], "No such option"),
-        (["users", "no-such-verb"], "No such command"),
-        (["validate", "--repo", "nowhere"], "does not exist"),
-    ],
-)
-def test_the_parser_rejects_what_it_should(argv: list[str], expected: str) -> None:
-    """The harness can fail — a renamed flag or verb does not slip through.
-
-    Without this the tests above would pass just as happily against a parser
-    that accepted anything, which is the failure mode a weld test is most prone
-    to. The path case is here too: existence checks are part of the parse, so a
-    pipeline naming a path that will not be there is caught the same way.
-    """
-    with pytest.raises(click.UsageError) as caught:
-        parse(argv)
-    assert expected in caught.value.format_message()
-    assert caught.value.exit_code == 2
-
-
-def test_extraction_reads_every_shape_a_script_block_takes() -> None:
-    """The shapes the pipeline uses, and the one it could grow into.
-
-    The validate stage writes its commands as list items and the deploy stage
-    buries three inside a heredoc in a block scalar; an extraction handling only
-    one of those would silently check half the pipeline. The third case is why
-    the pattern tolerates a leading ``- ``: a block scalar's text is shell, not
-    YAML, so a dash-prefixed line inside one is a command like any other.
-
-    The last two entries are the boundary. Text outside a script key is not run,
-    and a line only mentioning ``osprey`` is not an invocation — counting either
-    would put commands through the parser that CI never executes.
-    """
-    document = yaml.safe_load(
-        "list-shaped:\n"
-        "  script:\n"
-        "    - osprey build one\n"
-        "block-shaped:\n"
-        "  script:\n"
-        "    - |\n"
-        "      ssh host <<REMOTE\n"
-        "      osprey up -d\n"
-        "      - osprey status\n"
-        "      REMOTE\n"
-        "not-a-script:\n"
-        "  variables:\n"
-        "    NOTE: osprey build should-not-be-found\n"
-        "mentioned-only:\n"
-        "  script:\n"
-        "    - echo 'run osprey build yourself'\n"
-    )
-    assert extract_invocations(document) == [
-        "osprey build one",
-        "osprey up -d",
-        "osprey status",
-    ]

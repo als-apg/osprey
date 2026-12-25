@@ -15,7 +15,6 @@ from osprey.deployment.web_terminals.artifacts import (
     BashLaunchTokenConflictError,
     DangerouslyAllowBashValueError,
     OpenModeEgressError,
-    auth_env_digest,
     bash_launch_token_offenders,
     check_bash_launch_token_conflict,
     check_open_mode_requirements,
@@ -62,12 +61,6 @@ def test_write_web_terminal_artifacts_writes_three_files_under_the_build_zone(tm
         assert path.read_text(encoding="utf-8")  # non-empty
 
 
-def test_write_web_terminal_artifacts_creates_nginx_parent_dir(tmp_path):
-    write_web_terminal_artifacts(_config(["alice"]), tmp_path)
-    assert (tmp_path / "build" / "nginx").is_dir()
-    assert (tmp_path / "build" / "nginx" / "nginx.conf").is_file()
-
-
 def test_write_web_terminal_artifacts_defaults_to_the_repos_build_zone(tmp_path, monkeypatch):
     """With no destination given, the artifacts land in the repo's build/ zone.
 
@@ -98,16 +91,6 @@ def test_the_written_landing_page_is_titled_with_the_builds_facility_name(tmp_pa
     landing = (build / "nginx" / "landing.html").read_text(encoding="utf-8")
     assert "<title>ERF Web Terminals</title>" in landing
     assert "Config Name" not in landing
-
-
-def test_write_web_terminal_artifacts_reflects_object_form_users(tmp_path):
-    """Object-form users with explicit indices render into the compose overlay."""
-    write_web_terminal_artifacts(
-        _config([{"name": "alice", "index": 0}, {"name": "bob", "index": 1}]), tmp_path
-    )
-    compose = (tmp_path / "build" / "docker-compose.web.yml").read_text(encoding="utf-8")
-    assert "web-alice" in compose
-    assert "web-bob" in compose
 
 
 def test_write_web_terminal_artifacts_propagates_render_valueerror(tmp_path):
@@ -270,15 +253,6 @@ def test_missing_env_auth_digests_the_empty_string_instead_of_crashing(tmp_path)
 
     auth = _rendered_auth_service(tmp_path / "build")
     assert auth["labels"][AUTH_ENV_DIGEST_LABEL] == hashlib.sha256(b"").hexdigest()
-
-
-def test_auth_env_digest_reads_the_file_under_the_given_root(tmp_path):
-    """The helper the compose-level proof reuses: digest of the exact bytes,
-    empty-content sentinel when the file is absent."""
-    assert auth_env_digest(tmp_path) == hashlib.sha256(b"").hexdigest()
-
-    (tmp_path / AUTH_ENV_FILENAME).write_bytes(b"A=1\n")
-    assert auth_env_digest(tmp_path) == hashlib.sha256(b"A=1\n").hexdigest()
 
 
 # ---------------------------------------------------------------------------

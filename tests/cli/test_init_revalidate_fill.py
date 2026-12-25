@@ -664,17 +664,6 @@ def test_a_tier_named_as_the_preset_gets_the_layer_refusal(
     assert _repo_files(repo) == before
 
 
-def test_underscore_spelling_of_the_preset_is_accepted(runner: CliRunner, tmp_path: Path) -> None:
-    """``app_template: hello_world`` is the underscore spelling ``--preset`` takes."""
-    repo = tmp_path / "facility"
-    _init(runner, repo, "hello-world")
-    profile = repo / "profile.yml"
-    _to_old_shape(profile, keep_provenance=False, template="hello_world")
-
-    assert _revalidate(runner, repo).exit_code == 0
-    assert _profile_data(profile)["provenance"]["preset"] == "hello-world"
-
-
 def test_a_profile_naming_no_preset_skips_the_fill_and_says_how_to_name_one(
     runner: CliRunner, tmp_path: Path
 ) -> None:

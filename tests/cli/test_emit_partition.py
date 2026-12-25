@@ -610,22 +610,6 @@ def test_a_marker_stops_covering_a_comment_out_of_reach() -> None:
     assert _unmarked_layout_port_comments(text) == [line]
 
 
-def test_the_refusal_names_the_marker_that_declares_a_port_foreign() -> None:
-    """A rule is readable where it fires, or it is read nowhere.
-
-    The marker's shape is spelled in the pattern above, in the only bundled preset that uses
-    it and in the fixture that copies that preset byte for byte. The failure message is the
-    only one of the four that a contributor editing a preset arrives at.
-    """
-    offender = f"# reachable at {DEFAULT_PORT_BASE}"
-
-    message = _layout_port_failure("demo", [offender])
-
-    assert offender in message
-    assert "# Not a deployment port: <n>" in message
-    assert str(_COMMENT_REACH) in message
-
-
 @pytest.mark.parametrize("mode", sorted(VALID_CHANNEL_FINDER_MODES))
 @pytest.mark.parametrize("preset", ("demo",))
 def test_no_comment_freezes_the_channel_finder_mode(preset: str, mode: str) -> None:

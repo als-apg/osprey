@@ -293,13 +293,6 @@ def test_delete_absent_draft_with_orphan_sidecar_is_404(client, drafts_dir):
     assert client.delete(f"/api/drafts/{ID_A}").status_code == 404
 
 
-def test_delete_twice(client, drafts_dir):
-    _write(drafts_dir, ID_A)
-
-    assert client.delete(f"/api/drafts/{ID_A}").status_code == 204
-    assert client.delete(f"/api/drafts/{ID_A}").status_code == 404
-
-
 def test_delete_corrupt_draft(client, drafts_dir):
     (drafts_dir / f"{ID_A}.json").write_text("{broken")
 

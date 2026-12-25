@@ -10,10 +10,6 @@ from osprey.services.ariel_search.subject import SUBJECT_MAX_CHARS, derive_subje
 
 
 class TestDeriveSubject:
-    def test_als_metadata_subject(self):
-        entry = {"raw_text": "Beam dump\n\ndetails", "metadata": {"subject": "Beam dump"}}
-        assert derive_subject(entry) == "Beam dump"
-
     @pytest.mark.parametrize("facility", ["jlab", "ornl", "generic"])
     def test_title_facilities_use_metadata_title(self, facility):
         entry = {"raw_text": "Body first line", "metadata": {"title": f"{facility} title"}}

@@ -178,16 +178,19 @@ def test_a_changed_preset_is_one_line_pointing_at_revalidate(repo: Path) -> None
     assert "jupyter" not in result.output
 
 
-def test_build_prints_the_note_and_goes_on(repo: Path) -> None:
+def test_build_prints_the_note_and_goes_on(tmp_path: Path) -> None:
     """Build prints the line ``validate`` prints, whatever it says, and lists nothing.
 
     The saved copy is one nobody can read, so the line is about a broken record
-    and the build still succeeds.
+    and the build still succeeds. The line is the same for any preset, so the
+    repo is the hello-world one.
     """
-    (repo / TRIGGERS_BASE).write_text(CONFLICT, encoding="utf-8")
-    _edit(repo / PROFILE, THEME, "  web.theme: dark\n")
+    repo = init_project(tmp_path, "hello-world", "small")
+    broken = f"{PRESET_BASE_DIR.as_posix()}/providers.yml"
+    (repo / broken).write_text(CONFLICT, encoding="utf-8")
+    _edit(repo / PROFILE, "  hooks.debug: false\n", "  hooks.debug: true\n")
     note = preset_update_note(repo / PROFILE)
-    assert note is not None and TRIGGERS_BASE in note
+    assert note is not None and broken in note
     args = ["build", "--repo", str(repo), "--skip-deps", "--skip-lifecycle"]
 
     result = CliRunner().invoke(cli, args)
@@ -195,7 +198,7 @@ def test_build_prints_the_note_and_goes_on(repo: Path) -> None:
     assert result.exit_code == 0, result.output
     assert " ".join(note.split()) in " ".join(result.output.split())
     assert "Build error" not in result.output
-    assert "web.theme" not in result.output
+    assert "hooks.debug" not in result.output
 
 
 def test_a_new_osprey_version_alone_changes_nothing(

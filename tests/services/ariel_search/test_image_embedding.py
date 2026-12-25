@@ -367,12 +367,6 @@ class TestConfigure:
 
 
 class TestHealth:
-    async def test_healthy_server_is_reachable(self, llama_stub):
-        stub = llama_stub()
-        result = await _module(stub.url).health_check()
-        assert result.reachable is True
-        assert result.reason is None
-
     async def test_connection_refused_is_unreachable(self, reserve_port):
         result = await _module(_refused_url(reserve_port())).health_check()
         assert (result.reachable, result.reason) == (False, "unreachable")

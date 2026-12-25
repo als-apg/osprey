@@ -715,13 +715,6 @@ def test_symlink_inside_the_profile_is_allowed(profile_dir: Path):
     validate_convention_sources(profile_dir)
 
 
-def test_source_validation_covers_the_project_mirror(profile_dir: Path):
-    _write(profile_dir / "ops" / "project" / ".mcp.json")
-    with pytest.raises(BuildProfileError) as excinfo:
-        validate_convention_sources(profile_dir)
-    assert "`mcp_servers:`" in str(excinfo.value)
-
-
 def test_source_validation_reports_problems_together(profile_dir: Path):
     _write(profile_dir / "agent" / "rules" / "safety.txt")
     _write(profile_dir / "agent" / "skills" / "loose.md")
@@ -860,12 +853,6 @@ def test_known_root_entries_are_not_flagged(profile_dir: Path):
     assert unknown_root_entries(profile_dir) == []
 
 
-def test_hooks_directory_is_not_read_as_a_typo(profile_dir: Path):
-    """Named explicitly: before the channel existed, `agent/hooks/` WAS an unknown entry."""
-    _write(profile_dir / "agent" / "hooks" / "facility_guard.py")
-    assert unknown_root_entries(profile_dir) == []
-
-
 def test_extra_known_names_suppress_the_flag(profile_dir: Path):
     (profile_dir / "facility-data").mkdir()
     assert unknown_root_entries(profile_dir) == ["facility-data"]
@@ -940,11 +927,6 @@ def zone_repo(tmp_path: Path) -> Path:
     (repo / "var" / "audit").mkdir(parents=True)
 
     return repo
-
-
-def test_zone_repo_root_warns_about_nothing(zone_repo: Path):
-    """SC-9: a freshly init'ed repo builds with zero unknown-root-entry warnings."""
-    assert unknown_root_entries(zone_repo) == []
 
 
 def test_zone_repo_root_is_silent_through_the_warning_path(

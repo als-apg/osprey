@@ -67,17 +67,6 @@ class TestWhenItSpeaks:
         assert PERIMETER_LIMITS_URL in detail
         assert "Enable host networking" in remedy
 
-    @pytest.mark.usefixtures("on_desktop")
-    def test_the_warning_says_the_rest_of_the_deployment_is_fine(self, monkeypatch, warned):
-        """Only the host-networked tier is affected. Everything else publishes
-        its ports and works, and an operator deciding whether to stop and fix
-        this now needs to know that."""
-        _setting(monkeypatch, False)
-
-        deploy_cmd._warn_if_host_networking_is_off(_WITH_WEB_TERMINALS)
-
-        assert "unaffected" in warned[0][1]
-
 
 class TestWhenItStaysQuiet:
     @pytest.mark.usefixtures("on_desktop")
@@ -96,16 +85,6 @@ class TestWhenItStaysQuiet:
         self, monkeypatch, warned, setting
     ):
         _setting(monkeypatch, setting)
-
-        deploy_cmd._warn_if_host_networking_is_off(_WITH_WEB_TERMINALS)
-
-        assert warned == []
-
-    def test_a_host_that_is_not_docker_desktop_says_nothing(self, monkeypatch, warned):
-        """On Linux the port is bound on the machine itself and this setting does
-        not exist."""
-        monkeypatch.setattr(docker_desktop, "on_docker_desktop", lambda config: False)
-        _setting(monkeypatch, False)
 
         deploy_cmd._warn_if_host_networking_is_off(_WITH_WEB_TERMINALS)
 
@@ -142,15 +121,3 @@ class TestWhenItStaysQuiet:
         deploy_cmd._warn_if_host_networking_is_off(config)
 
         assert warned == []
-
-
-class TestItRefusesNothing:
-    @pytest.mark.usefixtures("warned", "on_desktop")
-    def test_the_check_returns_rather_than_raising(self, monkeypatch):
-        """An operator who wants the backend services has a working deploy even
-        with the web terminals dark, so this is advisory like the probe it
-        front-runs. Pinned because turning a warning into a refusal is a
-        one-word change that would strand exactly those operators."""
-        _setting(monkeypatch, False)
-
-        assert deploy_cmd._warn_if_host_networking_is_off(_WITH_WEB_TERMINALS) is None

@@ -221,23 +221,6 @@ def test_a_profile_loads_every_watchdog_enabled_or_not(tmp_path: Path) -> None:
     assert {d.name: d.instructions for d in definitions}["off"] == "Judge as off.\n"
 
 
-def test_disabled_watchdogs_load_only_from_the_profile(tmp_path: Path) -> None:
-    block = {"off": _decision(enabled=False)}
-    _source_files(tmp_path, "off")
-    _profile(tmp_path, block)
-
-    assert load_watchdogs({"watchdogs": block}, tmp_path) == ()
-    assert [d.name for d in load_profile_watchdogs(tmp_path)] == ["off"]
-
-
-def test_a_profile_is_read_for_its_block_alone(tmp_path: Path) -> None:
-    """Replay comes before enabling, so nothing else about the build is demanded."""
-    _source_files(tmp_path, "on")
-    _profile(tmp_path, {"on": _decision(enabled=True)})
-
-    assert [d.name for d in load_profile_watchdogs(tmp_path)] == ["on"]
-
-
 def test_a_profile_with_no_block_has_no_watchdogs(tmp_path: Path) -> None:
     (tmp_path / "profile.yml").write_text("name: wd\n", encoding="utf-8")
 

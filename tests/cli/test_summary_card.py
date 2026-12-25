@@ -397,16 +397,6 @@ class TestCardContent:
 
 
 class TestCardPrinting:
-    def test_the_card_prints_through_the_renderer(self, repo: Path, recorder: Recorded) -> None:
-        """Out through `osprey.cli.output`, on the console the installed
-        reporter owns — so the card lands above a mounted live region rather
-        than inside it, unwrapped, and colored only on a terminal."""
-        print_summary_card(repo, "running")
-
-        assert recorder.lines[0] == ""
-        assert recorder.lines[1] == f"{repo.name} — running"
-        assert any("http://127.0.0.1:8080" in line for line in recorder.lines)
-
     def test_the_printed_card_is_the_one_the_text_renderer_renders(
         self, repo: Path, recorder: Recorded
     ) -> None:

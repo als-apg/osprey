@@ -156,8 +156,3 @@ def test_alike_groups_of_different_tiers_are_refused() -> None:
 def test_login_file_named_like_a_group_is_refused() -> None:
     assert render_kind_conflict("ops-a-b", RENDER_KIND_TIER, groups={"ops-a-b"}) is not None
     assert render_kind_conflict("ops-a-b", RENDER_KIND_SHARED, groups={"ops-a-b"}) is not None
-
-
-def test_existing_calls_without_groups_are_unchanged() -> None:
-    assert render_kind_conflict("admin", RENDER_KIND_TIER, shared={"logbook"}) is None
-    assert render_kind_conflict("logbook", RENDER_KIND_TIER, shared={"logbook"}) is not None

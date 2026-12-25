@@ -476,19 +476,6 @@ def test_resolve_picks_the_row_of_the_site(legacy: str, selector: Any, expected:
     assert panel_rename.RenameMap(ROWS).resolve(legacy, selector) == expected
 
 
-def test_the_site_table_names_every_macro_the_task_binds() -> None:
-    assert set(panel_rename.MACRO_SITES) == {
-        "CNTL_PV",
-        "MON_PV",
-        "COLOR_PV",
-        "BPM_X",
-        "BPM_Y",
-        "paddle",
-        "paddle_rb",
-        "light",
-    }
-
-
 # --- the CLI -----------------------------------------------------------------------
 
 

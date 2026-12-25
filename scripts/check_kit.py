@@ -202,7 +202,8 @@ class Check:
 
 @dataclass(frozen=True)
 class Lane:
-    """A CI job, or one cell of a matrix job, this command never runs and always names."""
+    """A CI lane this command never runs and always names: a job, one cell of a
+    matrix job, or one part of a job that hosts several lanes."""
 
     job: str
     why: str
@@ -216,8 +217,9 @@ class Lane:
     #: means the scope's test modules are exactly the ones it runs.
     modules: tuple[str, ...] | None = None
     #: The lane's own handle, unique across every lane: ``job`` for a lane that
-    #: is a whole job, the cell's ``lane:`` value for one cell of a matrix job
-    #: that hosts several lanes. Its ``prefix`` then names that cell alone.
+    #: is a whole job, its own name for a lane sharing a job with others (for a
+    #: cell of a matrix job, the cell's ``lane:`` value; its ``prefix`` then
+    #: names that cell alone).
     id: str = ""
 
     def __post_init__(self) -> None:

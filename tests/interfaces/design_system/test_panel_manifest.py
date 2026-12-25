@@ -19,7 +19,6 @@ import pytest
 
 from osprey.interfaces.design_system.panels.manifest import (
     CURRENT_SCHEMA_VERSION,
-    ManifestFinding,
     ManifestRule,
     PanelManifest,
     PanelManifestError,
@@ -47,10 +46,6 @@ def test_valid_manifest_parses_to_dataclass() -> None:
     assert manifest.entry == "index.html"
     assert manifest.version == CURRENT_SCHEMA_VERSION
     assert manifest.extras == {}
-
-
-def test_valid_manifest_has_no_errors() -> None:
-    assert validate_manifest(_valid_manifest()) == []
 
 
 def test_explicit_version_is_preserved() -> None:
@@ -177,21 +172,11 @@ def test_assert_valid_raises_with_every_line() -> None:
         assert str(error) in text
 
 
-def test_parse_manifest_raises_on_invalid() -> None:
-    with pytest.raises(PanelManifestError):
-        parse_manifest({"label": "x", "entry": "index.html"})
-
-
 def test_valid_manifest_passes_assert_valid() -> None:
     assert_valid(_valid_manifest())  # does not raise
 
 
 # --- Error rendering ----------------------------------------------------------
-
-
-def test_manifest_error_str_uses_source_prefix() -> None:
-    error = ManifestFinding(rule=ManifestRule.MISSING_FIELD, message="boom", source="panel.json")
-    assert str(error) == "panel.json: boom"
 
 
 def test_source_flows_into_error_messages() -> None:

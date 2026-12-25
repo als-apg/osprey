@@ -7,6 +7,7 @@ on:
     branches: [ main, 'epic/**' ]
     # `labeled`: so applying the `full-ci` label starts a run.
     types: [ opened, synchronize, reopened, labeled ]
+  merge_group:
   workflow_dispatch:
     inputs:
       e2e_filter:
@@ -43,8 +44,13 @@ on:
         type: boolean
         default: false
 
-# Model-spending lanes (LANES in scripts/repo_checks.py, why="models") run only on a same-repo,
-# non-Dependabot PR labelled `full-ci`, or on a `revalidate_secret_lanes` dispatch (nightly on main).
+# A pull request runs the unit shards, the checks and five end-to-end lanes: Model-Free E2E, Deploy E2E,
+# the multi-user deploy lifecycle under docker, Privilege Split E2E and Full-Chain Auth E2E. The merge
+# queue runs every other lane that spends no model (QUEUE_LANES in all-checks-passed). A pull request into
+# epic/** runs them itself: GitHub offers no merge queue on a wildcard branch rule. The model-spending
+# lanes (LANES in scripts/repo_checks.py, why="models") run only on a same-repo, non-Dependabot PR
+# labelled `full-ci`, or on a `revalidate_secret_lanes` dispatch (nightly on main); both run the queue's
+# lanes too.
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ (github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number)) || (github.event_name == 'push' && github.ref) || github.run_id }}
@@ -55,9 +61,9 @@ concurrency:
 permissions:
   contents: read
 
-# Every `uv sync` carries `--locked` and every `uv run` follows one; test_ci_workflow_wiring.py holds this.
-# Every external action is pinned by commit SHA, and no `run:` holds `${{ }}` (values go through `env:`);
-# test_ci_workflow_wiring.py holds both.
+# Every `uv sync` carries `--locked` and every `uv run` follows one. Every external action is pinned by
+# commit SHA, and no `run:` holds `${{ }}` (values go through `env:`). tests/deployment/
+# test_ci_workflow_wiring.py holds all three.
 
 env:
   # No literal default: a fork points at its own gateway through the repository variable.
@@ -75,6 +81,8 @@ jobs:
   test:
     name: Test Python — ${{ matrix.python-version }} on ${{ matrix.os }}, ${{ matrix.shard }}
     runs-on: ${{ matrix.os }}
+    # The pull request already ran this job; the merge queue runs only what it did not.
+    if: &not-in-the-merge-queue github.event_name != 'merge_group'
     # Generous on purpose: runtime varies by runner, and a cap at the healthy runtime reds healthy runs.
     timeout-minutes: 75
     strategy:
@@ -83,8 +91,7 @@ jobs:
         python-version: ['3.11', '3.12', '3.14']
         os: [ubuntu-latest]
         # Shards are defined by the pytest check; a new test directory lands in rest-b.
-        # test_ci_workflow_wiring.py holds that the shards cover tests/ exactly once.
-        shard: [cli-a, cli-b, rest-a, rest-b, rest-c]
+        shard: [cli-a, cli-b, cli-c, rest-a, rest-b, rest-c, rest-d, rest-e, rest-f]
         # macOS is one job running only _MACOS_RUNS (repo_checks.py): the account's macOS ceiling is 5 jobs.
         include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"python-version":"3.12","os":"macos-latest","shard":"macos"}]' || '[{"python-version":"3.11","os":"macos-latest","shard":"macos"},{"python-version":"3.12","os":"macos-latest","shard":"macos"}]') }}
         # PRs run 3.12 only, except `full-ci` and Dependabot PRs; serial-suites carries the same exclude.
@@ -153,7 +160,7 @@ jobs:
         MATRIX_OS: ${{ matrix.os }}
         SHARD: ${{ matrix.shard }}
       # Coverage on 3.12/ubuntu only (sys.monitoring makes it ~free); this guard and the Codecov `if:` must
-      # match (test_ci_workflow_wiring.py). --dist loadgroup relies on FileOrGroupScheduling in tests/conftest.py.
+      # match. --dist loadgroup relies on FileOrGroupScheduling in tests/conftest.py.
       run: |
         if [ "$PYTHON_VERSION" = "3.12" ] && [ "$MATRIX_OS" = "ubuntu-latest" ]; then
           COV_ARGS="--cov=src/osprey --cov=packages/osprey-connectors/src/osprey_connectors --cov=packages/osprey-facility/src/osprey_facility --cov=packages/osprey-optimizer/src/osprey_optimizer --cov=packages/osprey-panels/src/osprey_panels --cov=packages/pyaml-cs-osprey/src/pyaml_cs_osprey --cov-report=xml"
@@ -189,7 +196,11 @@ jobs:
     - name: Summarise lane diagnostics
       if: always()
       # `python3`, not `uv run`: it still reports when the install failed.
-      run: python3 scripts/ci/diag_summary.py ci-diag >> "$GITHUB_STEP_SUMMARY" || true
+      # The shard's coverage report rides with the diagnostics, so the shards' union can be read
+      # from one run's artifacts.
+      run: |
+        python3 scripts/ci/diag_summary.py ci-diag >> "$GITHUB_STEP_SUMMARY" || true
+        if [ -f coverage.xml ]; then cp coverage.xml ci-diag/coverage.xml; fi
 
     - name: Upload lane diagnostics
       if: always()
@@ -214,8 +225,9 @@ jobs:
   serial-suites:
     name: Serial Test Suites — Python ${{ matrix.python-version }}
     runs-on: ubuntu-latest
+    if: *not-in-the-merge-queue
     # Suites that must not share a runner (they time the box or need their own process). The job cap is
-    # the step caps plus setup; test_ci_workflow_wiring.py holds the sum.
+    # the step caps plus setup.
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -247,17 +259,17 @@ jobs:
       timeout-minutes: 25
       run: uv run python scripts/check.py run live-ca
 
-  dependency-floor:
-    # The archiver suite against the lowest dependency versions the package declares.
-    name: Archiver Dependency Floor Tests
+  package-suites:
+    # Each package's suite in the environment it ships into, one after another in one job: the archiver
+    # suite at the lowest dependency versions the package declares; the optimizer engine against a real
+    # Redis (the `service` extra is installed only here, so the `test` lanes skip its engine suite);
+    # then the connectors, the facility package and the panels package, each with no framework installed.
+    name: Package Suites
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    if: *not-in-the-merge-queue
+    timeout-minutes: 45
     steps:
-    - &checkout
-      name: Checkout repository
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      with:
-        persist-credentials: false
+    - *checkout-full-history
 
     # `python-version` sets UV_PYTHON for every later step of the job.
     - &install-uv
@@ -293,17 +305,6 @@ jobs:
           tests/utils/test_timeseries.py \
           -v --tb=short
 
-  optimizer:
-    # The optimizer engine against a real Redis.
-    name: Optimizer Service Tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    # The `service` extra is installed only here, so the `test` lanes skip its engine suite.
-    steps:
-    - *checkout
-
-    - *install-uv
-
     - name: Install redis-server
       run: sudo apt-get update && sudo apt-get install -y --no-install-recommends redis-server
 
@@ -318,11 +319,6 @@ jobs:
         --timeout=600 --timeout-method=signal
         --cov=packages/osprey-optimizer/src/osprey_optimizer --cov-report=xml --cov-report=term
 
-    - &capture-diagnostics
-      name: Capture failure diagnostics
-      if: failure()
-      uses: ./.github/actions/capture-ci-diagnostics
-
     - name: Upload coverage reports to Codecov
       uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5  # v7.1.1
       with:
@@ -332,16 +328,6 @@ jobs:
         fail_ci_if_error: false
       env:
         CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
-
-  connectors-standalone:
-    # The connectors suite with no framework installed.
-    name: Connectors Standalone Tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-    - *checkout-full-history
-
-    - *install-uv
 
     - name: Install the connectors package alone
       run: uv sync --locked --package osprey-connectors
@@ -358,18 +344,6 @@ jobs:
         uv run --no-sync pytest -c packages/osprey-connectors/pyproject.toml
         packages/osprey-connectors/tests -m "not wallclock" -n 4 --dist loadgroup
         --timeout=600 --timeout-method=signal
-
-    - *capture-diagnostics
-
-  osprey-facility-standalone:
-    # The facility package with no framework installed: a base install first, then the MML layer.
-    name: Facility Standalone Tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-    - *checkout-full-history
-
-    - *install-uv
 
     - name: Install the facility package alone
       run: uv sync --locked --package osprey-facility
@@ -429,18 +403,6 @@ jobs:
         export OSPREY_FACILITY_WHEEL
         uv run --no-sync pytest -c packages/osprey-facility/pyproject.toml packages/osprey-facility/tests -m wheel_build --timeout=600 --timeout-method=signal
 
-    - *capture-diagnostics
-
-  osprey-panels-standalone:
-    # The panels package with none of the framework, the facility package or the connectors installed.
-    name: Panels Standalone Tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-    - *checkout-full-history
-
-    - *install-uv
-
     - name: Install the panels package alone
       run: uv sync --locked --package osprey-panels
 
@@ -491,13 +453,18 @@ jobs:
         export OSPREY_PANELS_WHEEL
         uv run --no-sync pytest -c packages/osprey-panels/pyproject.toml packages/osprey-panels/tests -m wheel_build --timeout=600 --timeout-method=signal
 
-    - *capture-diagnostics
+    - &capture-diagnostics
+      name: Capture failure diagnostics
+      if: failure()
+      uses: ./.github/actions/capture-ci-diagnostics
 
-  osprey-pyorbit:
-    # The engine package without the framework: its suite on the host, where PyORBIT3 is absent and
-    # the tests that need it skip, then the same suite in the package's test image, which builds
-    # PyORBIT3 from source and runs every test. The package is not published; its wheel is an artifact.
-    name: PyORBIT Engine Package Tests
+  engine-packages:
+    # Each engine package without the framework, one after the other. dt4acc: its suite with dt4acc-lib,
+    # where every test that solves must find the library, then the machine fixture's cases with the
+    # framework beside it. PyORBIT: its suite on the host, where PyORBIT3 is absent and the tests that
+    # need it skip, then the same suite in the package's test image, which builds PyORBIT3 from source
+    # and runs every test. Neither package is published; each wheel is an artifact.
+    name: Engine Package Tests
     runs-on: ubuntu-latest
     # A cold image build compiles PyORBIT3 and installs the locked dev environment.
     timeout-minutes: 60
@@ -506,7 +473,7 @@ jobs:
 
     - *install-uv
 
-    - name: Install the engine package alone
+    - name: Install the PyORBIT engine package alone
       run: uv sync --locked --package osprey-pyorbit
 
     - name: Refuse an environment that holds the framework or PyORBIT3
@@ -519,14 +486,14 @@ jobs:
         if d.name.lower() in ('osprey', 'osprey-framework', 'pyorbit', 'pyorbit3')];
         sys.exit(f'installed: {held}' if held else 0)"
 
-    - name: Run the engine suite on the host
+    - name: Run the PyORBIT engine suite on the host
       # `-c` makes the package the rootdir, so the framework's conftest never loads.
       run: >-
         uv run --no-sync pytest -c packages/osprey-pyorbit/pyproject.toml
         packages/osprey-pyorbit/tests -n 4 --dist loadgroup
         --timeout=600 --timeout-method=signal
 
-    - name: Build and check the engine distributions
+    - name: Build and check the PyORBIT engine distributions
       # The sdist, then the wheel from it; the only place they are built.
       run: |
         uv build --package osprey-pyorbit --out-dir dist/
@@ -535,7 +502,7 @@ jobs:
         [ "${#sdists[@]}" -eq 1 ] && [ -f "${sdists[0]}" ] || { echo "want one sdist: ${sdists[*]}"; exit 1; }
         uvx twine check "${sdists[0]}" "${wheels[0]}"
 
-    - name: Upload the engine wheel
+    - name: Upload the PyORBIT engine wheel
       # What a deployment's engine declaration names as its `wheel:`.
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
       with:
@@ -544,7 +511,27 @@ jobs:
         if-no-files-found: error
         retention-days: 7
 
+    - name: Decide whether the PyORBIT3 image suite applies
+      # The image compiles PyORBIT3, a quarter of an hour on a cold cache. A pull request into main runs it
+      # when it touches the engine package (its lane declaration and prose aside), its fixtures, its
+      # acceptance suite or the lock, or carries `full-ci`. The merge queue, a pull request into epic/**
+      # and every other event always run it.
+      id: image
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+        HAS_FULL_CI: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}
+        BASE: ${{ format('origin/{0}', github.event.pull_request.base.ref) }}
+      run: |
+        run=true
+        if [ "$EVENT_NAME" = pull_request ] && [ "$BASE" = origin/main ] && [ "$HAS_FULL_CI" != true ]; then
+          if git diff --quiet "$BASE...HEAD" -- packages/osprey-pyorbit tests/engines tests/fixtures/pyorbit_machine uv.lock \
+            ':!packages/osprey-pyorbit/repo_checks.py' ':!packages/osprey-pyorbit/README.md' ':!packages/osprey-pyorbit/CHANGELOG.md'; then run=false; fi
+        fi
+        echo "run=$run" >> "$GITHUB_OUTPUT"
+        echo "PyORBIT3 image suite: run=$run"
+
     - name: Derive the test image's layer-cache key
+      if: steps.image.outputs.run == 'true'
       id: pyorbit-cache
       env:
         IMAGE_HASH: ${{ hashFiles('packages/osprey-pyorbit/tests/image/Containerfile', 'uv.lock', 'pyproject.toml', 'packages/*/pyproject.toml') }}
@@ -556,6 +543,7 @@ jobs:
       # A PR reads main's entry and saves none: an entry saved on a PR branch serves only that PR.
       # A near key still helps: buildx revalidates every layer, so the PyORBIT3 build hits while
       # the locked environment reinstalls.
+      if: steps.image.outputs.run == 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
       with:
         path: /tmp/pyorbit-buildx-cache
@@ -565,12 +553,14 @@ jobs:
 
     - name: Set up Docker Buildx
       # A `type=local` layer cache needs a Buildx builder; the plain docker builder cannot read one.
+      if: steps.image.outputs.run == 'true'
       uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
 
     - name: Run the engine suite and its acceptance suite in the test image
       # The acceptance suite runs under the repository's pytest config, beside the vendored
       # reference runs it compares against. The cache export goes to a sibling directory: buildx
       # cannot export to the directory it imports from in the same build.
+      if: steps.image.outputs.run == 'true'
       timeout-minutes: 50
       env:
         OSPREY_PYORBIT_CACHE_FROM: type=local,src=/tmp/pyorbit-buildx-cache
@@ -582,30 +572,13 @@ jobs:
           -- -n 4 --dist loadgroup --timeout=600 --timeout-method=signal
 
     - name: Save the test image's layer cache in main's scope
-      if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      if: steps.image.outputs.run == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
       with:
         path: /tmp/pyorbit-buildx-cache-new
         key: ${{ steps.pyorbit-cache.outputs.key }}
 
-    - *capture-diagnostics
-
-  osprey-dt4acc:
-    # The engine package with dt4acc-lib and without the framework: its suite, where every test that
-    # solves must find the library, then the machine fixture's cases with the framework beside it.
-    # The package is not published; its wheel is an artifact.
-    name: dt4acc Engine Package Tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    env:
-      # A test that needs dt4acc-lib fails instead of skipping when the library is absent.
-      OSPREY_DT4ACC_REQUIRE_LIB: "1"
-    steps:
-    - *checkout-full-history
-
-    - *install-uv
-
-    - name: Install the engine package alone with its library
+    - name: Install the dt4acc engine package alone with its library
       # `lib` is a dependency group, not an extra: the GPL library never enters the wheel's metadata.
       run: uv sync --locked --package osprey-dt4acc --group lib
 
@@ -618,14 +591,17 @@ jobs:
         if d.name.lower() in ('osprey', 'osprey-framework')];
         sys.exit(f'installed: {held}' if held else 0)"
 
-    - name: Run the engine suite
+    - name: Run the dt4acc engine suite
+      env:
+        # A test that needs dt4acc-lib fails instead of skipping when the library is absent.
+        OSPREY_DT4ACC_REQUIRE_LIB: "1"
       # `-c` makes the package the rootdir, so the framework's conftest never loads.
       run: >-
         uv run --no-sync pytest -c packages/osprey-dt4acc/pyproject.toml
         packages/osprey-dt4acc/tests -n 4 --dist loadgroup
         --timeout=600 --timeout-method=signal
 
-    - name: Build and check the engine distributions
+    - name: Build and check the dt4acc engine distributions
       # The sdist, then the wheel from it; the only place they are built.
       run: |
         uv build --package osprey-dt4acc --out-dir dist/
@@ -634,7 +610,7 @@ jobs:
         [ "${#sdists[@]}" -eq 1 ] && [ -f "${sdists[0]}" ] || { echo "want one sdist: ${sdists[*]}"; exit 1; }
         uvx twine check "${sdists[0]}" "${wheels[0]}"
 
-    - name: Upload the engine wheel
+    - name: Upload the dt4acc engine wheel
       # What a deployment's engine declaration names as its `wheel:`.
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
       with:
@@ -646,7 +622,9 @@ jobs:
     - name: Install every package with the library
       run: uv sync --locked --all-packages --group lib --extra dev
 
-    - name: Run the machine fixture's cases
+    - name: Run the dt4acc machine fixture's cases
+      env:
+        OSPREY_DT4ACC_REQUIRE_LIB: "1"
       # Building the fixture's facility solves its ring with dt4acc-lib, under the repository's config.
       run: >-
         uv run --locked --all-packages --group lib --extra dev
@@ -655,83 +633,19 @@ jobs:
 
     - *capture-diagnostics
 
-  # Lane A holds HEAD connectors to every supported framework release; Lane B holds HEAD framework to
-  # its connectors floor. Each stands down while its data says it does not apply (scripts/ci/compat_matrix.py).
-  connectors-compat-plan:
-    name: Plan the connectors compatibility lanes
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    outputs:
-      matrix: ${{ steps.plan.outputs.matrix }}
-      floor: ${{ steps.plan.outputs.floor }}
-      floor-applicable: ${{ steps.plan.outputs.floor-applicable }}
-      floor-reason: ${{ steps.plan.outputs.floor-reason }}
-    steps:
-    - *checkout-full-history
-
-    - name: Read the supported releases and the connectors floor
-      id: plan
-      run: python3 scripts/ci/compat_matrix.py --package connectors github-output
-
-  connectors-compat:
-    # Connectors HEAD under each listed framework release.
-    name: Connectors Compat — framework ${{ matrix.framework || 'none listed' }}
-    needs: connectors-compat-plan
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.connectors-compat-plan.outputs.matrix) }}
-    env:
-      FRAMEWORK: ${{ matrix.framework }}
-      # Outside the checkout, so nothing of this tree is importable from it.
-      COMPAT_VENV: /tmp/connectors-compat
-    steps:
-    - name: Stand down while no framework release is listed
-      if: matrix.framework == ''
-      env:
-        REASON: ${{ matrix.reason }}
-      run: echo "$REASON"
-
-    - name: Checkout repository
-      if: matrix.framework != ''
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      # Tags: the wheel's version comes from the git tag.
-      with:
-        fetch-depth: 0
-        persist-credentials: false
-
-    - name: Install uv
-      if: matrix.framework != ''
-      uses: ./.github/actions/setup-uv
-      with:
-        enable-cache: true
-        python-version: '3.11'
-
-    - name: Build the connectors wheel at HEAD
-      if: matrix.framework != ''
-      run: uv build --package osprey-connectors --wheel --out-dir dist/
-
-    - name: Install the framework release from PyPI with the HEAD connectors
-      if: matrix.framework != ''
-      run: >-
-        python3 scripts/ci/compat_lane.py --package connectors install
-        --venv "$COMPAT_VENV" --framework "$FRAMEWORK" --under-test head
-
-    - name: Check the release against the connectors
-      if: matrix.framework != ''
-      run: >-
-        python3 scripts/ci/compat_lane.py --package connectors check
-        --venv "$COMPAT_VENV" --workdir "$RUNNER_TEMP/contracts"
-
-  connectors-v1-contract:
+  compat:
+    # Every compatibility lane, one after another. Lane A holds a package at HEAD (connectors, facility)
+    # to every supported framework release; Lane B holds HEAD framework to the package's floor. A lane
+    # whose data says it does not apply is left out, and the plan step prints why
+    # (scripts/ci/compat_matrix.py).
     # The V1 contract release's contract_v1 tests, checked out from its tag and run unchanged against
     # the connectors built at HEAD, with no framework installed. contract_v1 drives the connectors
     # through public names only (its test_public_only.py holds it to that), as a framework does: what
     # fails here is V1 behaviour that changed. A framework's own tests test the framework and are no
     # contract on the connectors' internals.
-    name: Connectors V1 Contract Tests
+    name: Compatibility
     runs-on: ubuntu-latest
+    if: *not-in-the-merge-queue
     timeout-minutes: 60
     env:
       # scripts/check_connectors_v1_freeze.py V1_CONTRACT_TAG.
@@ -741,14 +655,22 @@ jobs:
     steps:
     - *checkout-full-history
 
+    - name: Read the supported releases and the connectors floor
+      id: connectors
+      run: python3 scripts/ci/compat_matrix.py --package connectors github-output
+
+    - name: Read the supported releases and the facility floor
+      id: facility
+      run: python3 scripts/ci/compat_matrix.py --package facility github-output
+
+    - *install-uv
+
     - name: Checkout the V1 contract release's tag
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       with:
         ref: ${{ env.CONTRACT_TAG }}
         path: contract
         persist-credentials: false
-
-    - *install-uv
 
     - name: Build the connectors wheel at HEAD
       run: uv build --package osprey-connectors --wheel --out-dir dist/
@@ -770,207 +692,122 @@ jobs:
         -m "not wallclock" -n 4 --dist loadgroup
         --timeout=600 --timeout-method=signal
 
-    - *capture-diagnostics
+    - name: Check each listed framework release against the connectors at HEAD
+      # The wheel built above, under each release from PyPI. The venv is outside the checkout, so
+      # nothing of this tree is importable from it. Every release is tried; one failure fails the step.
+      if: steps.connectors.outputs.frameworks != ''
+      env:
+        FRAMEWORKS: ${{ steps.connectors.outputs.frameworks }}
+      run: |
+        failed=""
+        for framework in $FRAMEWORKS; do
+          venv="$RUNNER_TEMP/connectors-compat-$framework"
+          python3 scripts/ci/compat_lane.py --package connectors install --venv "$venv" --framework "$framework" --under-test head \
+            && python3 scripts/ci/compat_lane.py --package connectors check --venv "$venv" --workdir "$RUNNER_TEMP/contracts-$framework" \
+            || failed="$failed $framework"
+        done
+        if [ -n "$failed" ]; then echo "connectors at HEAD fail under framework:$failed"; exit 1; fi
 
-  framework-at-connectors-floor:
-    # Framework HEAD against its declared connectors floor.
-    name: Framework at Connectors Floor Tests
-    needs: connectors-compat-plan
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
     # pyaml-cs-osprey and osprey-optimizer are named by path: `--no-sources-package` alone leaves workspace
     # sources a `uv pip install` refuses, and the optimizer is not on PyPI.
-    env:
-      FLOOR: ${{ needs.connectors-compat-plan.outputs.floor }}
-      FLOOR_REASON: ${{ needs.connectors-compat-plan.outputs.floor-reason }}
-    steps:
-    - name: Stand down while the floor does not apply
-      if: needs.connectors-compat-plan.outputs.floor-applicable != 'true'
-      run: |
-        echo "not applicable: $FLOOR_REASON"
-        echo "(scripts/ci/compat_matrix.py --package connectors)"
-
-    - name: Checkout repository
-      if: needs.connectors-compat-plan.outputs.floor-applicable == 'true'
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      with:
-        fetch-depth: 0
-        persist-credentials: false
-
-    - name: Install uv
-      if: needs.connectors-compat-plan.outputs.floor-applicable == 'true'
-      uses: ./.github/actions/setup-uv
-      with:
-        enable-cache: true
-        python-version: '3.11'
-
     - name: Install the framework with the floor connectors
-      if: needs.connectors-compat-plan.outputs.floor-applicable == 'true'
+      if: steps.connectors.outputs.floor-applicable == 'true'
+      env:
+        FLOOR: ${{ steps.connectors.outputs.floor }}
       run: |
-        uv venv
-        uv pip install --no-sources -e ".[dev]" -e ./packages/pyaml-cs-osprey -e ./packages/osprey-optimizer -e ./packages/osprey-facility "osprey-connectors==$FLOOR"
+        uv venv .venv-connectors-floor
+        uv pip install --python .venv-connectors-floor/bin/python --no-sources -e ".[dev]" -e ./packages/pyaml-cs-osprey -e ./packages/osprey-optimizer -e ./packages/osprey-facility "osprey-connectors==$FLOOR"
 
     - name: Hold the lane to the floor connectors from site-packages
-      if: needs.connectors-compat-plan.outputs.floor-applicable == 'true'
+      if: steps.connectors.outputs.floor-applicable == 'true'
+      env:
+        FLOOR: ${{ steps.connectors.outputs.floor }}
       run: >-
         python3 scripts/ci/compat_lane.py --package connectors assert-installed
-        --python .venv/bin/python --module osprey_connectors --version "$FLOOR"
+        --python .venv-connectors-floor/bin/python --module osprey_connectors --version "$FLOOR"
 
     - name: Scan the framework for connectors names the floor lacks
-      if: needs.connectors-compat-plan.outputs.floor-applicable == 'true'
+      if: steps.connectors.outputs.floor-applicable == 'true'
       run: >-
-        .venv/bin/python -I
+        .venv-connectors-floor/bin/python -I
         packages/osprey-connectors/tests/osprey_connectors_tests/compat/scan_framework_imports.py
         src/osprey packages/pyaml-cs-osprey/src/pyaml_cs_osprey packages/osprey-facility/src/osprey_facility
 
     - name: Run the connector-facing framework suites at the floor
-      if: needs.connectors-compat-plan.outputs.floor-applicable == 'true'
+      if: steps.connectors.outputs.floor-applicable == 'true'
       run: >-
         python3 scripts/ci/compat_lane.py --package connectors pytest
-        --python .venv/bin/python --installed osprey_connectors --
+        --python .venv-connectors-floor/bin/python --installed osprey_connectors --
         tests/connectors tests/registry
         -m "not pty and not wallclock" -n 4 --dist loadgroup
         --timeout=600 --timeout-method=signal
 
-  # Lane A holds HEAD facility to every supported framework release; Lane B holds HEAD framework to its
-  # facility floor. Lane A stands down green while the window is empty (scripts/ci/compat_matrix.py
-  # --package facility).
-  facility-compat-plan:
-    name: Plan the facility compatibility lanes
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    outputs:
-      matrix: ${{ steps.plan.outputs.matrix }}
-      floor: ${{ steps.plan.outputs.floor }}
-      floor-applicable: ${{ steps.plan.outputs.floor-applicable }}
-      floor-reason: ${{ steps.plan.outputs.floor-reason }}
-    steps:
-    - *checkout-full-history
-
-    - name: Read the supported releases and the facility floor
-      id: plan
-      run: python3 scripts/ci/compat_matrix.py --package facility github-output
-
-  facility-compat:
-    # Facility HEAD under each listed framework release.
-    name: Facility Compat — framework ${{ matrix.framework || 'none listed' }}
-    needs: facility-compat-plan
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.facility-compat-plan.outputs.matrix) }}
-    env:
-      FRAMEWORK: ${{ matrix.framework }}
-      # Outside the checkout, so nothing of this tree is importable from it.
-      COMPAT_VENV: /tmp/facility-compat
-    steps:
-    - name: Stand down while no framework release is listed
-      if: matrix.framework == ''
-      env:
-        REASON: ${{ matrix.reason }}
-      run: echo "$REASON"
-
-    - name: Checkout repository
-      if: matrix.framework != ''
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      # Tags: the wheel's version comes from the git tag.
-      with:
-        fetch-depth: 0
-        persist-credentials: false
-
-    - name: Install uv
-      if: matrix.framework != ''
-      uses: ./.github/actions/setup-uv
-      with:
-        enable-cache: true
-        python-version: '3.11'
-
     - name: Build the facility wheel at HEAD
-      if: matrix.framework != ''
+      if: steps.facility.outputs.frameworks != ''
       run: uv build --package osprey-facility --wheel --out-dir dist/
 
-    - name: Install the framework release from PyPI with the HEAD facility
-      if: matrix.framework != ''
-      run: >-
-        python3 scripts/ci/compat_lane.py --package facility install
-        --venv "$COMPAT_VENV" --framework "$FRAMEWORK" --under-test head
-
-    - name: Check the release against the facility
-      if: matrix.framework != ''
-      run: >-
-        python3 scripts/ci/compat_lane.py --package facility check
-        --venv "$COMPAT_VENV"
-
-  framework-at-facility-floor:
-    # Framework HEAD against its declared facility floor, with the connectors floor beside it.
-    name: Framework at Facility Floor Tests
-    needs: [facility-compat-plan, connectors-compat-plan]
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    # No editable osprey-facility: the floor wheel is the one under test. pyaml-cs-osprey and
-    # osprey-optimizer are named by path for the reason framework-at-connectors-floor gives.
-    env:
-      FLOOR: ${{ needs.facility-compat-plan.outputs.floor }}
-      CONNECTORS_FLOOR: ${{ needs.connectors-compat-plan.outputs.floor }}
-      FLOOR_REASON: ${{ needs.facility-compat-plan.outputs.floor-reason }}
-    steps:
-    - name: Stand down while the floor does not apply
-      if: needs.facility-compat-plan.outputs.floor-applicable != 'true'
+    - name: Check each listed framework release against the facility at HEAD
+      if: steps.facility.outputs.frameworks != ''
+      env:
+        FRAMEWORKS: ${{ steps.facility.outputs.frameworks }}
       run: |
-        echo "not applicable: $FLOOR_REASON"
-        echo "(scripts/ci/compat_matrix.py --package facility)"
+        failed=""
+        for framework in $FRAMEWORKS; do
+          venv="$RUNNER_TEMP/facility-compat-$framework"
+          python3 scripts/ci/compat_lane.py --package facility install --venv "$venv" --framework "$framework" --under-test head \
+            && python3 scripts/ci/compat_lane.py --package facility check --venv "$venv" \
+            || failed="$failed $framework"
+        done
+        if [ -n "$failed" ]; then echo "facility at HEAD fails under framework:$failed"; exit 1; fi
 
-    - name: Checkout repository
-      if: needs.facility-compat-plan.outputs.floor-applicable == 'true'
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      with:
-        fetch-depth: 0
-        persist-credentials: false
-
-    - name: Install uv
-      if: needs.facility-compat-plan.outputs.floor-applicable == 'true'
-      uses: ./.github/actions/setup-uv
-      with:
-        enable-cache: true
-        python-version: '3.11'
-
+    # No editable osprey-facility: the floor wheel is the one under test, with the connectors floor beside it.
     - name: Install the framework with the floor facility
-      if: needs.facility-compat-plan.outputs.floor-applicable == 'true'
+      if: steps.facility.outputs.floor-applicable == 'true'
+      env:
+        FLOOR: ${{ steps.facility.outputs.floor }}
+        CONNECTORS_FLOOR: ${{ steps.connectors.outputs.floor }}
       run: |
-        uv venv
-        uv pip install --no-sources -e ".[dev]" -e ./packages/pyaml-cs-osprey -e ./packages/osprey-optimizer "osprey-facility==$FLOOR" "osprey-connectors==$CONNECTORS_FLOOR"
+        uv venv .venv-facility-floor
+        uv pip install --python .venv-facility-floor/bin/python --no-sources -e ".[dev]" -e ./packages/pyaml-cs-osprey -e ./packages/osprey-optimizer "osprey-facility==$FLOOR" "osprey-connectors==$CONNECTORS_FLOOR"
 
     - name: Hold the lane to the floor facility from site-packages
-      if: needs.facility-compat-plan.outputs.floor-applicable == 'true'
+      if: steps.facility.outputs.floor-applicable == 'true'
+      env:
+        FLOOR: ${{ steps.facility.outputs.floor }}
       run: >-
         python3 scripts/ci/compat_lane.py --package facility assert-installed
-        --python .venv/bin/python --module osprey_facility --version "$FLOOR"
+        --python .venv-facility-floor/bin/python --module osprey_facility --version "$FLOOR"
 
     - name: Scan the framework for facility names the floor lacks
-      if: needs.facility-compat-plan.outputs.floor-applicable == 'true'
+      if: steps.facility.outputs.floor-applicable == 'true'
       # The facility's floor consumers only: a tree with no osprey_facility import site fails the scan.
       run: >-
-        .venv/bin/python -I
+        .venv-facility-floor/bin/python -I
         packages/osprey-connectors/tests/osprey_connectors_tests/compat/scan_framework_imports.py
         --target osprey_facility src/osprey
 
     - name: Run the facility-facing framework suites at the floor
-      if: needs.facility-compat-plan.outputs.floor-applicable == 'true'
+      if: steps.facility.outputs.floor-applicable == 'true'
       # Named, not tests/facility: the package's own tests there hold only at HEAD.
       run: >-
         python3 scripts/ci/compat_lane.py --package facility pytest
-        --python .venv/bin/python --installed osprey_facility --
+        --python .venv-facility-floor/bin/python --installed osprey_facility --
         tests/cli/test_facility_validate.py tests/cli/test_facility_name_resolution.py
         tests/cli/test_facility_error_output.py tests/cli/test_facility_cmd_machine_root.py
         tests/build_pipeline/test_facility_render_roots.py
         -m "not pty and not wallclock" -n 4 --dist loadgroup
         --timeout=600 --timeout-method=signal
 
-  lint:
-    name: Lint and Code Quality
+    - *capture-diagnostics
+
+  checks:
+    # Lint and types, the frontend's typecheck, lint and vitest, the framework and lean connectors
+    # wheels, and the plugin install from the marketplace (no path filter: changes outside `plugins/`
+    # can break the install).
+    name: Lint, Frontend, Package and Plugin Checks
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    if: *not-in-the-merge-queue
+    timeout-minutes: 25
 
     steps:
     - *checkout-full-history
@@ -982,9 +819,9 @@ jobs:
 
     - *sync-dev-deps
 
-    - name: Run ruff, import boundaries, tracked-ignored, mypy and actionlint
+    - name: Run ruff, import boundaries, tracked-ignored, the test-count ceiling, mypy and actionlint
       # One call: check.py runs every check it names, whatever the earlier ones did.
-      run: uv run python scripts/check.py run ruff ruff-format import-contracts private-imports tracked-ignored mypy actionlint facility-public-names panels-public-names pyorbit-public-names dt4acc-public-names
+      run: uv run python scripts/check.py run ruff ruff-format import-contracts private-imports tracked-ignored test-count mypy actionlint facility-public-names panels-public-names pyorbit-public-names dt4acc-public-names
 
     - name: Run changelog-fragment guard
       # `!cancelled()` here and below: an earlier failure must not hide this one. The base reaches the
@@ -1002,7 +839,7 @@ jobs:
       run: python3 scripts/check.py run plugin-version --base "$BASE"
 
     - name: Install gitleaks
-      # Same version as the pre-commit hook (the wiring test holds them equal).
+      # Same version as the pre-commit hook.
       if: ${{ !cancelled() && github.event_name == 'pull_request' }}
       env:
         GITLEAKS_VERSION: 8.30.0
@@ -1019,10 +856,66 @@ jobs:
         BASE: ${{ format('origin/{0}', github.event.pull_request.base.ref) }}
       run: python3 scripts/check.py run gitleaks --base "$BASE"
 
+    - name: Set up Node
+      if: ${{ !cancelled() }}
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+      with:
+        node-version-file: .nvmrc
+        cache: 'npm'
+
+    - name: Install JS dependencies
+      # Regenerate the lock with `npm install --package-lock-only`, which is platform-neutral.
+      if: ${{ !cancelled() }}
+      run: npm ci
+
+    - name: Run tsc, eslint, prettier, vitest and the app check over a panel
+      if: ${{ !cancelled() }}
+      run: python3 scripts/check.py run tsc eslint prettier vitest app-check-js
+
+    - name: Build and check the packages
+      if: ${{ !cancelled() }}
+      run: python3 scripts/check.py run package
+
+    - name: Upload package artifacts
+      if: ${{ !cancelled() }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+      with:
+        name: package
+        path: dist/osprey_framework-*
+        retention-days: 7
+
+    # The plugin install from the marketplace, last: its plain `uv sync` drops the dev extra.
+    # GITHUB_ENV, not job `env:`: the `runner` context is unavailable there. Every later step needs it.
+    - name: Point the Claude CLI at a scratch config dir
+      if: ${{ !cancelled() }}
+      run: echo "CLAUDE_CONFIG_DIR=$RUNNER_TEMP/claude-cfg" >> "$GITHUB_ENV"
+
+    - name: Install dependencies
+      if: ${{ !cancelled() }}
+      run: uv sync --locked
+
+    - name: Install the pinned Claude Code CLI
+      if: ${{ !cancelled() }}
+      uses: ./.github/actions/install-pinned-claude-code
+
+    - name: Install the osprey plugin from the in-repo marketplace
+      if: ${{ !cancelled() }}
+      run: |
+        claude plugin marketplace add "$GITHUB_WORKSPACE"
+        claude plugin install osprey@osprey
+
+    - name: Check the plugin exposes all twelve skills
+      if: ${{ !cancelled() }}
+      run: |
+        claude plugin details osprey@osprey | tee /tmp/details.txt
+        grep -q 'Skills (12)' /tmp/details.txt
+        for s in build-app contribute design-philosophy doc-sync facility-review housekeeping panel pre-commit release setup test-audit upstream-scout; do grep -q "$s" /tmp/details.txt; done
+
   docs:
     # Check only: the deploy lives in docs.yml.
     name: Documentation Build
     runs-on: ubuntu-latest
+    if: *not-in-the-merge-queue
     timeout-minutes: 20
     outputs:
       build-failed: ${{ steps.build-failed.outputs.value }}
@@ -1058,32 +951,13 @@ jobs:
     - name: Check for broken links
       run: python3 scripts/check.py run linkcheck
 
-  package:
-    # The framework and lean connectors wheels.
-    name: Package Build
+  presets:
+    # Preset YAML and builds, skill ↔ MCP-tool consistency, podman-compose parse, then each preset's
+    # build + MCP boot.
+    name: Preset Checks
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-
-    steps:
-    - *checkout-full-history
-
-    - *install-uv
-
-    - name: Build and check the packages
-      run: python3 scripts/check.py run package
-
-    - name: Upload package artifacts
-      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-      with:
-        name: package
-        path: dist/osprey_framework-*
-        retention-days: 7
-
-  static-checks:
-    # Preset YAML and builds, skill ↔ MCP-tool consistency, podman-compose parse.
-    name: Preset Static Checks
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    if: *not-in-the-merge-queue
+    timeout-minutes: 30
 
     steps:
     - *checkout-full-history
@@ -1122,6 +996,26 @@ jobs:
         CONTAINER_RUNTIME: podman
       run: uv run python scripts/ci/podman_compose.py parse-check
 
+    - name: Run the build + MCP boot smoke for every case
+      # A preset each, and demo with the scaffold app added by `osprey app new`: the one full install
+      # with an app.
+      env:
+        # Over /tmp's tmpfs quota otherwise; see "Run unit tests".
+        TMPDIR: ${{ runner.temp }}
+      run: uv run pytest tests/integration/test_build_boot.py -v --tb=short
+
+    - name: Run the demo-app boot smoke on Python 3.12
+      # The demo-app install, the one that installs an app's wheel beside osprey, also on the Python the
+      # unit shards run on pull requests. The sync rebuilds the environment on 3.12, so this stays last
+      # among the steps that use it.
+      env:
+        UV_PYTHON: '3.12'
+        TMPDIR: ${{ runner.temp }}
+      # The brackets match the case's test ids exactly: "demo" alone also matches "demo-app".
+      run: |
+        uv sync --locked --extra dev
+        uv run pytest tests/integration/test_build_boot.py -v --tb=short -k "[demo-app]"
+
     - &capture-diagnostics-podman
       name: Capture failure diagnostics
       if: failure()
@@ -1131,9 +1025,27 @@ jobs:
 
   visual-theming:
     # Playwright over the design system.
-    name: Behavioral + Visual Theming Tests
+    name: Behavioral + Visual Theming Tests — ${{ matrix.part }}
     runs-on: ubuntu-latest
+    if: *not-in-the-merge-queue
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # Two halves of the browser suites by test time. `terminal` takes the web terminal's
+        # subdirectories and its modules outside the letter range; `panels` takes those inside it,
+        # every other panel's suite and the screenshot tool's. A new directory under
+        # tests/interfaces lands in `panels`.
+        include:
+        - part: terminal
+          select: >-
+            tests/interfaces/web_terminal
+            --ignore-glob=tests/interfaces/web_terminal/test_[oq-z]*
+        - part: panels
+          select: >-
+            tests/interfaces tests/docs/screenshots
+            --ignore-glob=tests/interfaces/web_terminal/*/*
+            --ignore-glob=tests/interfaces/web_terminal/test_[!oq-z]*
     # No `if:`: nothing else runs the browser suites, and UI changes come from outside `interfaces/`.
     env:
       OSPREY_OFFLINE: "1"
@@ -1204,13 +1116,17 @@ jobs:
         key: ${{ steps.playwright-key.outputs.key }}
 
     # `loadfile`: a file's tests share module fixtures. Every browser-marked module but those
-    # visual-theming-agent runs. The slowest test takes about a minute and the step 14 to 18: a test
+    # visual-theming-agent runs. The slowest test takes about a minute and each half's step 7 to 9: a test
     # stuck far past that fails at --timeout with its name and every thread's stack (`signal`, as in
     # the unit lane), and the step cap ends anything else stuck before the runner is lost.
     - name: Run behavioral theming suite
       timeout-minutes: 30
+      env:
+        SELECT: ${{ matrix.select }}
+      # $SELECT is a list of pytest arguments: it is split on purpose.
       run: |
-        uv run pytest -n 4 --dist loadfile -m browser tests/interfaces tests/docs/screenshots \
+        # shellcheck disable=SC2086
+        uv run pytest -n 4 --dist loadfile -m browser $SELECT \
           --ignore=tests/interfaces/test_watchdog_e2e.py \
           --ignore=tests/interfaces/web_terminal/test_auth_login_browser.py \
           --ignore=tests/interfaces/web_terminal/test_ariel_embedded_agent_browser.py \
@@ -1221,6 +1137,7 @@ jobs:
     # Playwright.
     name: Watchdog Browser + Visual Regression Tests
     runs-on: ubuntu-latest
+    if: *not-in-the-merge-queue
     timeout-minutes: 30
     env:
       OSPREY_OFFLINE: "1"
@@ -1355,73 +1272,14 @@ jobs:
         commit_user_name: "github-actions[bot]"
         commit_user_email: "github-actions[bot]@users.noreply.github.com"
 
-  frontend-js:
-    # Typecheck, lint and vitest.
-    name: Frontend JS Checks
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-
-    steps:
-    - *checkout-full-history
-
-    - name: Set up Node
-      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
-      with:
-        node-version-file: .nvmrc
-        cache: 'npm'
-
-    - name: Install JS dependencies
-      # Regenerate the lock with `npm install --package-lock-only`, which is platform-neutral.
-      run: npm ci
-
-    - *install-uv
-
-    - *sync-dev-deps
-
-    - name: Run tsc, eslint, prettier, vitest and the app check over a panel
-      run: python3 scripts/check.py run tsc eslint prettier vitest app-check-js
-
-  plugin-smoke:
-    # Installs the osprey plugin from the marketplace.
-    name: Plugin Marketplace Smoke
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    # No `if:`: changes outside `plugins/` can break the install.
-    steps:
-    - *checkout-full-history
-
-    # GITHUB_ENV, not job `env:`: the `runner` context is unavailable there. Every later step needs it.
-    - name: Point the Claude CLI at a scratch config dir
-      run: echo "CLAUDE_CONFIG_DIR=$RUNNER_TEMP/claude-cfg" >> "$GITHUB_ENV"
-
-    - *install-uv
-
-    - name: Install dependencies
-      run: uv sync --locked
-
-    - *install-pinned-cli
-
-    - name: Install the osprey plugin from the in-repo marketplace
-      run: |
-        claude plugin marketplace add "$GITHUB_WORKSPACE"
-        claude plugin install osprey@osprey
-
-    - name: Check the plugin exposes all twelve skills
-      run: |
-        claude plugin details osprey@osprey | tee /tmp/details.txt
-        grep -q 'Skills (12)' /tmp/details.txt
-        for s in build-app contribute design-philosophy doc-sync facility-review housekeeping panel pre-commit release setup test-audit upstream-scout; do grep -q "$s" /tmp/details.txt; done
-
   stop-on-failed-cheap-lane:
     # A deterministic cheap lane failed, so the run cannot pass: cancel the rest. A job of its own, so the
     # failed lane keeps its own red conclusion instead of being cancelled with the run.
     name: Stop the run on a failed cheap lane
-    needs: [lint, docs, package, frontend-js, plugin-smoke]
+    needs: [checks, docs]
     if: >-
       always() && github.event_name == 'pull_request'
-      && (needs.lint.result == 'failure' || needs.package.result == 'failure'
-        || needs.frontend-js.result == 'failure' || needs.plugin-smoke.result == 'failure'
-        || needs.docs.outputs.build-failed == 'true')
+      && (needs.checks.result == 'failure' || needs.docs.outputs.build-failed == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -1431,39 +1289,6 @@ jobs:
       env:
         GH_TOKEN: ${{ github.token }}
       run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
-
-  build-boot-smoke:
-    # Only a cell off 3.11 names its Python, so the 3.11 cells keep their check names.
-    name: Preset Build + MCP Boot — ${{ matrix.case }}${{ matrix.python-version != '3.11' && format(' (Python {0})', matrix.python-version) || '' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        # A preset each, and demo with the scaffold app added by `osprey app new`: the one full
-        # install with an app. Every case runs on 3.11. The demo-app install, the one that installs
-        # an app's wheel beside osprey, runs on 3.12 as well, the Python the unit shards run on
-        # pull requests.
-        case: [hello-world, demo, demo-app]
-        python-version: ['3.11']
-        include:
-          - case: demo-app
-            python-version: '3.12'
-
-    steps:
-    - *checkout-full-history
-
-    - *install-uv-matrix-python
-
-    - *sync-dev-deps
-
-    - name: Run the build + MCP boot smoke for the case
-      env:
-        CASE: ${{ matrix.case }}
-        # Over /tmp's tmpfs quota otherwise; see "Run unit tests".
-        TMPDIR: ${{ runner.temp }}
-      # The brackets match the case's test ids exactly: "demo" alone also matches "demo-app".
-      run: uv run pytest tests/integration/test_build_boot.py -v --tb=short -k "[$CASE]"
 
   agentic-per-preset:
     name: Preset Agentic Flow — ${{ matrix.preset }}
@@ -1590,7 +1415,7 @@ jobs:
     name: Model-Free E2E
     runs-on: ubuntu-latest
     # Any PR, forks included: no secret, no image push.
-    if: &any-pr-or-secret-revalidation >-
+    if: >-
       (github.event_name == 'pull_request')
       || (github.event_name == 'workflow_dispatch' && inputs.revalidate_secret_lanes)
     timeout-minutes: 30
@@ -1631,8 +1456,18 @@ jobs:
     # Replays every captured fixture through the real stack.
     name: Agent Record E2E — ${{ matrix.backend }}
     runs-on: ubuntu-latest
-    if: *any-pr-or-secret-revalidation
-    # One case per runner: cases share a per-host project name and port block. The wiring test holds the cells.
+    # A pull request into epic/** runs it on every push: an epic branch has no merge queue.
+    if: &merge-queue-or-full-ci-pr-or-secret-revalidation >-
+      github.event_name == 'merge_group'
+      || (github.event_name == 'pull_request'
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && startsWith(github.event.pull_request.base.ref, 'epic/'))
+      || (github.event_name == 'pull_request'
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && github.event.pull_request.user.login != 'dependabot[bot]'
+        && contains(github.event.pull_request.labels.*.name, 'full-ci'))
+      || (github.event_name == 'workflow_dispatch' && inputs.revalidate_secret_lanes)
+    # One case per runner: cases share a per-host project name and port block.
     strategy:
       fail-fast: false
       matrix:
@@ -1721,11 +1556,10 @@ jobs:
     # The build + deploy pipeline.
     name: Deploy E2E
     runs-on: ubuntu-latest
-    # The engine-package lane compiles the engine kernel and builds the VA image twice (dev and release
-    # path) on a cold layer cache; the single-pass views step compiles PyORBIT3 into one more.
-    timeout-minutes: 100
+    # The single-pass views step compiles PyORBIT3 into its image.
+    timeout-minutes: 60
     # Same-repo only even without secrets: house policy for every image build-and-deploy job. No base
-    # clause: the trigger admits only main and epic/** (test_same_repo_gate_matches_the_trigger_bases),
+    # clause: the trigger admits only main and epic/**,
     # so a safety lane also runs on epic phase PRs, not first after the epic merged.
     if: &same-repo-pr-or-secret-revalidation >-
       (github.event_name == 'pull_request'
@@ -1773,6 +1607,38 @@ jobs:
       if: always()
       run: scripts/ci/cleanup_stacks.sh hello-world-test
 
+    # A deployment mounting the single-pass pyorbit fixture (PyORBIT3 fetched at its pinned commit, the
+    # engine wheel built from this checkout) shows what its simulator serves: the Lattice app's
+    # beam-profile and BPM-reading results, the served channels in the guidance, and both results
+    # unavailable with the simulator stopped (tests/e2e/test_single_pass_views.py). It never skips.
+    - name: Single-pass views
+      timeout-minutes: 45
+      run: uv run pytest tests/e2e/test_single_pass_views.py -v --tb=short
+
+    # A killed step never runs the module's teardown; remove its stack and images by exact name.
+    - name: Clean up any stranded single-pass views resources
+      if: always()
+      run: scripts/ci/cleanup_stacks.sh --image 'osprey-single-pass-views-*' osprey-single-pass-views
+
+  engine-package-e2e:
+    name: Engine Package E2E
+    runs-on: ubuntu-latest
+    # Compiles the engine kernel and builds the VA image twice (dev and release path) on a cold layer cache.
+    timeout-minutes: 100
+    if: *merge-queue-or-full-ci-pr-or-secret-revalidation
+    env:
+      # Not a secret; see deploy-e2e.
+      ALS_APG_API_KEY: placeholder-deploy-e2e-calls-no-model
+
+    steps:
+    - *checkout-full-history
+
+    - *install-uv
+
+    - *sync-dev-deps
+
+    - *read-deploy-layer-cache
+
     # A machine's declared engine packages, end to end on the same `osprey build --dev` / `osprey up
     # --dev` path: a rebuild recompiles nothing, the VA serves the fixture model, the refusals hold, and a
     # release-path build installs and serves it (scripts/va/engine_package_check.sh, which tears its own
@@ -1792,18 +1658,7 @@ jobs:
         scripts/ci/cleanup_stacks.sh --image 'engine-lane-*' --image 'osprey-engine-lane-bundled-only:lane'
         engine-lane
 
-    # A deployment mounting the single-pass pyorbit fixture (PyORBIT3 fetched at its pinned commit, the
-    # engine wheel built from this checkout) shows what its simulator serves: the Lattice app's
-    # beam-profile and BPM-reading results, the served channels in the guidance, and both results
-    # unavailable with the simulator stopped (tests/e2e/test_single_pass_views.py). It never skips.
-    - name: Single-pass views
-      timeout-minutes: 45
-      run: uv run pytest tests/e2e/test_single_pass_views.py -v --tb=short
-
-    # A killed step never runs the module's teardown; remove its stack and images by exact name.
-    - name: Clean up any stranded single-pass views resources
-      if: always()
-      run: scripts/ci/cleanup_stacks.sh --image 'osprey-single-pass-views-*' osprey-single-pass-views
+    - *capture-diagnostics
 
   dispatch-stack-e2e:
     name: Dispatch Stack E2E — ${{ matrix.name }}
@@ -1932,7 +1787,7 @@ jobs:
     name: Stack E2E — ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ matrix.timeout }}
-    if: *same-repo-pr-or-secret-revalidation
+    if: *merge-queue-or-full-ci-pr-or-secret-revalidation
     # One cell per stack module, none with a model secret (test_secret_free_lane_has_no_llm_secret).
     # `lane` names its diagnostics, `cleanup` the stranded resources it removes.
     strategy:
@@ -2026,7 +1881,7 @@ jobs:
             osprey-e2e-auth-perimeter
           timeout: 35
           step_timeout: 30
-        # Must stay under full-chain-auth-e2e's caps (test_full_chain_auth_lane_outbudgets_the_single_build_lanes).
+        # Must stay under full-chain-auth-e2e's caps.
         - lane: terminal-auth-multiuser-e2e
           name: Terminal Auth Multi-User
           module: tests/e2e/web_terminals/test_terminal_auth_multiuser_e2e.py
@@ -2077,7 +1932,7 @@ jobs:
     name: ORM + Grid Scan Roundtrip E2E
     runs-on: ubuntu-latest
     # Sequential steps: two modules bind CA port 5064, and a runner fits one stack at a time.
-    if: *same-repo-pr-or-secret-revalidation
+    if: *merge-queue-or-full-ci-pr-or-secret-revalidation
     timeout-minutes: 100
 
     steps:
@@ -2145,7 +2000,7 @@ jobs:
 
     - name: Pull the pinned Nextcloud Talk fixture image
       run: |
-        # Pulled here: the module skips without the image. The wiring test binds this constant to the Dockerfile.
+        # Pulled here: the module skips without the image. The constant is the Dockerfile's.
         IMAGE=$(uv run python -c 'import importlib.util as i, sys; s=i.spec_from_file_location("_nc","tests/e2e/test_nextcloud_talk_bridge_e2e.py"); m=i.module_from_spec(s); sys.modules["_nc"]=m; s.loader.exec_module(m); print(m.NEXTCLOUD_FIXTURE_IMAGE)')
         echo "Pulling fixture image: $IMAGE"
         docker pull "$IMAGE"
@@ -2214,6 +2069,7 @@ jobs:
     # Microsoft Teams and Slack over loopback fakes, no container.
     name: Teams + Slack Bridge E2E
     runs-on: ubuntu-latest
+    if: *merge-queue-or-full-ci-pr-or-secret-revalidation
     timeout-minutes: 25
 
     steps:
@@ -2248,6 +2104,7 @@ jobs:
     runs-on: ubuntu-latest
     # The job `name:` names only the first module: branch protection matches on it.
     timeout-minutes: 120
+    # A security boundary: a break must red the pull request, not the next nightly.
     if: *same-repo-pr-or-secret-revalidation
 
     steps:
@@ -2329,7 +2186,7 @@ jobs:
     # Above the 25 + 15 of the step caps, with room for setup and the proxy steps.
     timeout-minutes: 50
     # No model key: the agent turn through the image is dockerfile-agent-e2e's.
-    if: *same-repo-pr-or-secret-revalidation
+    if: *merge-queue-or-full-ci-pr-or-secret-revalidation
 
     steps:
     - *checkout-full-history
@@ -2382,16 +2239,19 @@ jobs:
     name: Multi-User Deploy Lifecycle E2E — ${{ matrix.runtime }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # PRs into main only (not epic phases): it runs real destructive lifecycle verbs.
+    # PRs into main only (not epic phases): it runs real destructive lifecycle verbs. docker runs on the
+    # pull request, podman in the merge queue.
     if: >-
-      (github.event_name == 'pull_request'
+      github.event_name == 'merge_group'
+      || (github.event_name == 'pull_request'
       && github.event.pull_request.base.ref == 'main' &&
         github.event.pull_request.head.repo.full_name == github.repository)
       || (github.event_name == 'workflow_dispatch' && inputs.revalidate_secret_lanes)
     strategy:
       fail-fast: false
       matrix:
-        runtime: [docker, podman]
+        # A pull request runs docker and the merge queue podman; `full-ci` and a revalidation run both.
+        runtime: ${{ fromJSON(github.event_name == 'merge_group' && '["podman"]' || github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'full-ci') && '["docker"]' || '["docker", "podman"]') }}
 
     steps:
     - *checkout-full-history
@@ -2455,9 +2315,9 @@ jobs:
     # Real sidecar + role-resolved tier render + audit ledgers.
     name: Full-Chain Auth E2E
     runs-on: ubuntu-latest
-    # Above the single-build auth lanes: test_full_chain_auth_lane_outbudgets_the_single_build_lanes
-    # pins the relation and test_full_chain_auth_lane_caps_are_the_measured_ones the numbers.
+    # Above the single-build auth lanes.
     timeout-minutes: 85
+    # A security boundary: a break must red the pull request, not the next nightly.
     if: *same-repo-pr-or-secret-revalidation
 
     steps:
@@ -2502,7 +2362,7 @@ jobs:
     name: Two-Shape Boot E2E
     runs-on: ubuntu-latest
     timeout-minutes: 75
-    if: *same-repo-pr-or-secret-revalidation
+    if: *merge-queue-or-full-ci-pr-or-secret-revalidation
 
     steps:
     # Out of disk, podman-compose 1.0.6 answers `up -d` with 0 and creates no container; the capture logs `df -h /`.
@@ -2550,7 +2410,7 @@ jobs:
     # Image build + live daemon over a fixture corpus.
     name: qmd Sidecar E2E
     runs-on: ubuntu-latest
-    if: *same-repo-pr-or-secret-revalidation
+    if: *merge-queue-or-full-ci-pr-or-secret-revalidation
     # Covers the step caps plus the image build; tests/integration/test_qmd_sidecar_time_budget.py checks it.
     timeout-minutes: 240
     env:
@@ -2625,7 +2485,10 @@ jobs:
     timeout-minutes: 45
 
     steps:
-    - *checkout
+    - name: Checkout repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      with:
+        persist-credentials: false
 
     - name: Warm the qmd layer cache
       uses: ./.github/actions/build-qmd-image
@@ -2757,9 +2620,9 @@ jobs:
   va-live-e2e:
     name: Live VA E2E — ${{ matrix.group }}
     runs-on: ubuntu-latest
-    if: *same-repo-pr-or-secret-revalidation
+    if: *merge-queue-or-full-ci-pr-or-secret-revalidation
     timeout-minutes: ${{ matrix.timeout }}
-    # Every suite in exactly one cell (the wiring test reads `suites`); modules sharing the session
+    # Every suite in exactly one cell; modules sharing the session
     # container stay in one cell, in order.
     strategy:
       fail-fast: false
@@ -2869,12 +2732,13 @@ jobs:
         # Every cell: removing a tag the cell never built is a no-op.
         extra-tags: bench-ioc:latest
 
-  # No job-level `if:`: it decides inside, so it never ends skipped (the gate treats it as always-on).
+  # It decides inside whether the change needs it, so it never ends skipped outside the merge queue.
   # The credential never shares a step with code the change controls, and nothing the job builds
   # reaches the shared Actions cache.
   canopy-contract:
     name: CANOPY Contract
     runs-on: ubuntu-latest
+    if: *not-in-the-merge-queue
     timeout-minutes: 30
 
     steps:
@@ -3014,11 +2878,12 @@ jobs:
   all-checks-passed:
     name: All CI Checks Passed
     # qmd-cache-warmup stays out: it runs on main pushes only, whose own run it already turns red.
-    needs: [test, serial-suites, dependency-floor, connectors-standalone, osprey-facility-standalone, osprey-panels-standalone, osprey-pyorbit, osprey-dt4acc, connectors-compat-plan, connectors-compat, connectors-v1-contract, framework-at-connectors-floor, facility-compat-plan, facility-compat, framework-at-facility-floor, optimizer, lint, docs, package, static-checks, visual-theming, visual-theming-agent, visual-baselines-push, frontend-js, build-boot-smoke, e2e-tests, e2e-no-model, agent-record-e2e, deploy-e2e, dispatch-stack-e2e, stack-e2e, orm-roundtrip-e2e, nextcloud-talk-bridge-e2e, gchat-bridge-e2e, teams-slack-bridge-e2e, dockerfile-e2e, dockerfile-agent-e2e, privilege-split-e2e, agentic-per-preset, multi-user-deploy-lifecycle-e2e, full-chain-auth-e2e, two-shape-boot-e2e, qmd-sidecar-e2e, target-switch-agentic-e2e, va-live-e2e, plugin-smoke, canopy-contract]
+    needs: [test, serial-suites, package-suites, engine-packages, compat, checks, docs, presets, visual-theming, visual-theming-agent, visual-baselines-push, agentic-per-preset, e2e-tests, e2e-no-model, agent-record-e2e, deploy-e2e, engine-package-e2e, dispatch-stack-e2e, stack-e2e, orm-roundtrip-e2e, nextcloud-talk-bridge-e2e, gchat-bridge-e2e, teams-slack-bridge-e2e, privilege-split-e2e, dockerfile-agent-e2e, dockerfile-e2e, multi-user-deploy-lifecycle-e2e, full-chain-auth-e2e, two-shape-boot-e2e, qmd-sidecar-e2e, target-switch-agentic-e2e, va-live-e2e, canopy-contract]
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # Not on cancel: a superseded run must not leave a red gate on the same sha.
-    if: ${{ !cancelled() }}
+    # Not on cancel: a superseded run must not leave a red gate on the same sha. In the merge queue it
+    # does run: nothing supersedes a queue run, and GitHub counts a skipped required check as passed.
+    if: ${{ !cancelled() || github.event_name == 'merge_group' }}
 
     steps:
     - name: Check all jobs status
@@ -3031,10 +2896,25 @@ jobs:
         REVALIDATE: ${{ inputs.revalidate_secret_lanes }}
         PR_NUMBER: ${{ github.event.pull_request.number }}
         HAS_FULL_CI: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}
+        EPIC_PR: ${{ startsWith(github.event.pull_request.base.ref, 'epic/') && github.event.pull_request.head.repo.full_name == github.repository }}
+        # What the merge queue runs: the lanes a pull request into main skips, less the model-spending ones,
+        # and the engine packages, whose image suite such a pull request may leave out.
+        QUEUE_LANES: >-
+          engine-packages agent-record-e2e engine-package-e2e stack-e2e orm-roundtrip-e2e teams-slack-bridge-e2e
+          dockerfile-e2e two-shape-boot-e2e qmd-sidecar-e2e va-live-e2e multi-user-deploy-lifecycle-e2e
       run: |
-        # A skip passes (the lane's `if:` did not match the event), but a revalidation must run every lane.
-        passing='["success", "skipped"]'
-        if [[ "$EVENT_NAME" == "workflow_dispatch" && "$REVALIDATE" == "true" ]]; then passing='["success"]'; fi
+        # A skip passes (the job's `if:` did not match the event) except for the jobs in `must_run`: every
+        # lane of a revalidation, and the queue's own lanes in the merge queue and on an epic pull request,
+        # which leaves out the multi-user lifecycle (it runs for main only). The baseline push runs only when
+        # a same-repo PR rendered a baseline, never on a dispatch, so its skip always passes.
+        must_run='[]'
+        if [[ "$EVENT_NAME" == "workflow_dispatch" && "$REVALIDATE" == "true" ]]; then
+          must_run=$(jq -c 'keys - ["visual-baselines-push"]' <<< "$NEEDS")
+        elif [[ "$EVENT_NAME" == "merge_group" ]]; then
+          must_run=$(jq -nc --arg lanes "$QUEUE_LANES" '$lanes | split(" ")')
+        elif [[ "$EPIC_PR" == "true" ]]; then
+          must_run=$(jq -nc --arg lanes "$QUEUE_LANES" '$lanes | split(" ") - ["multi-user-deploy-lifecycle-e2e"]')
+        fi
         summary=${GITHUB_STEP_SUMMARY:-/dev/null}
         {
           echo "| Job | Result |"
@@ -3045,18 +2925,16 @@ jobs:
         if [[ "$PR_AUTHOR" == "dependabot[bot]" ]]; then
           hint="Dependabot runs get no secrets, so the API-key lanes skipped. After reviewing the diff, revalidate: \`gh workflow run ci.yml --ref $HEAD_BRANCH -f revalidate_secret_lanes=true\`"
         elif [[ "$EVENT_NAME" == "pull_request" && "$HAS_FULL_CI" != "true" ]]; then
-          hint="The model-spending lanes run only under the full-ci label: \`gh pr edit $PR_NUMBER --add-label full-ci\`"
+          hint="The merge queue runs the end-to-end lanes a pull request into main skips. The model-spending lanes run only under the full-ci label, and nightly on main: \`gh pr edit $PR_NUMBER --add-label full-ci\`"
         fi
         if [[ -n "${hint:-}" ]]; then
           echo "ℹ️  $hint"
           printf '\n%s\n' "$hint" >> "$summary"
         fi
 
-        # The baseline push runs only when a same-repo PR rendered a baseline, never on a dispatch,
-        # so its skip always passes; its failure fails like any other.
-        bad=$(jq -nr --argjson needs "$NEEDS" --argjson ok "$passing" --arg push visual-baselines-push \
-          '$needs | to_entries[] | select(.value.result | IN($ok[]) | not)
-            | select(.key != $push or .value.result != "skipped") | "❌ \(.key): \(.value.result)"')
+        bad=$(jq -nr --argjson needs "$NEEDS" --argjson must_run "$must_run" \
+          '$needs | to_entries[] | select(.value.result != "success")
+            | select(.value.result != "skipped" or (.key | IN($must_run[]))) | "❌ \(.key): \(.value.result)"')
         if [[ -n "$bad" ]]; then
           echo "$bad"
           exit 1

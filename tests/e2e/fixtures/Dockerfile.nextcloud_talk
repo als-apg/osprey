@@ -12,8 +12,8 @@
 # per run.
 #
 # ---------------------------------------------------------------------------
-# PINS (greppable — a wiring test asserts the e2e module's image constant
-# against these two tokens, so do not reformat them):
+# PINS (greppable — the fixture build workflow reads these two tokens, so do
+# not reformat them):
 #   NEXTCLOUD_PIN=33.0.7
 #   SPREED_PIN=23.0.9
 # ---------------------------------------------------------------------------
@@ -32,9 +32,9 @@
 #   - NEXTCLOUD_FIXTURE_IMAGE in tests/e2e/test_nextcloud_talk_bridge_e2e.py
 #   - SPREED_SHA256 below (the release tarball checksum)
 #
-# The FROM tag and ARG SPREED_VERSION are not merely documentation: a wiring test
-# asserts both against the two greppable pin tokens above, so all four values must
-# move in lockstep or the test fails.
+# The FROM tag and ARG SPREED_VERSION are not merely documentation: the fixture
+# build workflow checks both against the two greppable pin tokens above, so all
+# four values must move in lockstep or the build is refused.
 FROM nextcloud:33.0.7-apache
 
 # Keep in lockstep with SPREED_PIN above. The checksum is verified at build

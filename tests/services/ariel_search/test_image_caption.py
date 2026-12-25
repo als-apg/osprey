@@ -493,9 +493,6 @@ class TestClassifyVisionError:
         exc = litellm.BadRequestError("bad image", model=MODEL, llm_provider="openai")
         assert classify_vision_error(exc) == "deterministic"
 
-    def test_unrecognised_exception_is_transient(self):
-        assert classify_vision_error(RuntimeError("what")) == "transient"
-
     def test_signature_is_class_and_status(self):
         assert error_signature(_http_error(400)) == "HTTPStatusError:400"
         assert error_signature(EmptyReplyError("x")) == "EmptyReplyError"

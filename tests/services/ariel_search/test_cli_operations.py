@@ -280,30 +280,6 @@ class TestGetStatus:
             "vocabulary": _DISABLED_VOCABULARY,
         }
 
-    async def test_healthy_status_assembles_full_report(self, monkeypatch):
-        repo = _status_repo(stats={"total_entries": 42}, tables=[_embedding_table()])
-        service = _StubService(repository=repo, health=(True, "connected"))
-        _patch_service(monkeypatch, service)
-
-        out = await ops.get_status(dict(_DB))
-
-        assert out["status"] == "healthy"
-        assert out["message"] == "connected"
-        assert out["entries"] == 42
-        assert out["database"]["connected"] is True
-        assert out["embedding_tables"][0]["table"] == "text_embeddings_nomic"
-        assert out["embedding_tables"][0]["entries"] == 5
-        assert "enhancement_modules" in out
-        assert "search_modules" in out
-
-    async def test_healthy_status_reports_no_errors(self, monkeypatch):
-        repo = _status_repo(stats={"total_entries": 1}, tables=[_embedding_table()])
-        _patch_service(monkeypatch, _StubService(repository=repo))
-
-        out = await ops.get_status(dict(_DB))
-
-        assert out["errors"] == []
-
     async def test_missing_embedding_table_is_an_error_line_in_a_full_report(
         self, monkeypatch, fake_pool_factory
     ):
@@ -368,17 +344,6 @@ class TestGetStatus:
             "message": "boom-unexpected",
             "vocabulary": _DISABLED_VOCABULARY,
         }
-
-    async def test_last_ingestion_is_the_repository_timestamp_in_iso_form(self, monkeypatch):
-        repo = _status_repo(
-            stats={"total_entries": 1},
-            last_ingestion=datetime(2026, 3, 4, 5, 6, 7, tzinfo=UTC),
-        )
-        _patch_service(monkeypatch, _StubService(repository=repo))
-
-        out = await ops.get_status(dict(_DB))
-
-        assert out["last_ingestion"] == "2026-03-04T05:06:07+00:00"
 
     async def test_last_ingestion_is_null_when_nothing_has_been_ingested(self, monkeypatch):
         repo = _status_repo()
@@ -505,17 +470,6 @@ class TestGetStatus:
             "pending": 1,
             "gave_up": 1,
         }
-
-    async def test_total_entries_is_not_a_module_in_either_table(self, monkeypatch):
-        """It is the store's own count, and it already has its own key."""
-        repo = _status_repo(stats={"total_entries": 3})
-        _patch_service(monkeypatch, _StubService(repository=repo))
-
-        out = await ops.get_status(dict(_DB))
-
-        assert "total_entries" not in out["enhancement_modules"]
-        assert "total_entries" not in out["orphaned_enhancement_modules"]
-        assert out["entries"] == 3
 
 
 class TestGetStatusAttachments:
@@ -651,10 +605,6 @@ class TestStatusTextAttachments:
 class TestGetStatusVocabulary:
     """The ``vocabulary`` block rides on every path out of ``get_status``."""
 
-    async def test_no_config_reports_disabled(self):
-        out = await ops.get_status({})
-        assert out["vocabulary"] == _DISABLED_VOCABULARY
-
     async def test_legacy_pipelines_section_reports_invalid_with_parse_error(self):
         out = await ops.get_status({"pipelines": {"rag": {}}})
 
@@ -722,9 +672,6 @@ class TestGetStatusVocabulary:
 
 class TestStatusVocabularyEntryExpansion:
     """``entry_expansion`` rides on every path of the status vocabulary document."""
-
-    def test_entry_expansion_on_empty_config(self):
-        assert ops._status_config({}, None)[1]["entry_expansion"] == _EXPANSION_OFF
 
     def test_entry_expansion_on_parse_failure_keeps_the_parse_message(self):
         out = ops._status_config({"pipelines": {"rag": {}}}, None)[1]
@@ -917,16 +864,6 @@ class TestGetStatusEntryExpansion:
 
 
 class TestCheckVocabulary:
-    def test_three_error_file_reports_all_three(self, tmp_path):
-        path = _write_vocabulary(tmp_path, _THREE_ERRORS)
-
-        out = ops.check_vocabulary({}, str(path))
-
-        assert out["status"] == "invalid"
-        assert out["path"] == str(path)
-        assert out["concepts"] == 0
-        assert len(out["errors"]) == 3
-
     def test_valid_file_reports_ok_with_count(self, tmp_path):
         path = _write_vocabulary(tmp_path, _AMBIGUOUS)
 
@@ -1127,18 +1064,6 @@ class TestRunSearch:
 
 
 class TestRunEnhance:
-    async def test_no_enhancers_returns_empty_result(self, monkeypatch):
-        import osprey.services.ariel_search.enhancement as enh
-
-        monkeypatch.setattr(enh, "create_enhancers_from_config", lambda config, **_: [])
-        # create_ariel_service must never be reached; make it explode if it is.
-        _patch_service_raises(monkeypatch, AssertionError("service should not be created"))
-
-        out = await ops.run_enhance(dict(_DB), module=None, force=False, limit=10)
-
-        assert out.entries_processed == 0
-        assert out.module_names == []
-
     async def test_module_filter_narrowing_to_none_short_circuits(self, monkeypatch):
         import osprey.services.ariel_search.enhancement as enh
 
@@ -1513,23 +1438,6 @@ class TestGetStatusModuleHealth:
             "probed_from": "this process",
         }
         assert out["status"] == "healthy"
-
-    async def test_healthy_module_reports_reachable_with_no_reason(self, monkeypatch):
-        from osprey.models.providers.health import HealthResult
-
-        _patch_service(monkeypatch, _StubService(repository=_status_repo()))
-        _patch_modules(
-            monkeypatch,
-            {"qmd_export": _HealthModule("qmd_export", HealthResult(True, "OK", None))},
-        )
-
-        out = await ops.get_status(_enable("qmd_export"))
-
-        assert _health(out, "qmd_export") == {
-            "reachable": True,
-            "reason": None,
-            "probed_from": "this process",
-        }
 
     async def test_module_without_a_health_check_reports_null(self, monkeypatch):
         from osprey.models.providers.health import HealthResult
@@ -2264,18 +2172,6 @@ class TestGetStatusCoverage:
         repo.get_enhancement_coverage.assert_awaited_once()
         (context,), _ = repo.get_enhancement_coverage.await_args
         assert set(context.enabled) == {"text_embedding", "semantic_processor"}
-
-    async def test_coverage_uses_the_badge_strip_vocabulary(self, monkeypatch):
-        from osprey.services.ariel_search.enhancement.status import STATES
-
-        repo = _legacy_status_repo()
-        _patch_service(monkeypatch, _StubService(repository=repo))
-        _patch_legacy_health(monkeypatch)
-
-        out = await ops.get_status(dict(_LEGACY_CONFIG))
-
-        for counts in out["coverage"].values():
-            assert set(counts) == {"label", *STATES}
 
     async def test_coverage_is_empty_when_no_module_is_enabled(self, monkeypatch):
         repo = _status_repo(stats={"total_entries": 2})

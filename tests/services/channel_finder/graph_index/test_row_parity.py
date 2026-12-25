@@ -49,24 +49,6 @@ def test_the_strip_removes_something(graphs: tuple[str, Graph, Graph]) -> None:
     assert len(stripped) < len(full)
 
 
-def test_binding_rows_are_equal(parsed: tuple[ParsedCorpus, ParsedCorpus]) -> None:
-    full, stripped = parsed
-    assert full.binding_rows == stripped.binding_rows
-
-
-def test_class_rows_are_equal(parsed: tuple[ParsedCorpus, ParsedCorpus]) -> None:
-    full, stripped = parsed
-    assert full.class_rows == stripped.class_rows
-
-
-def test_section_codes_and_signal_count_are_equal(
-    parsed: tuple[ParsedCorpus, ParsedCorpus],
-) -> None:
-    full, stripped = parsed
-    assert full.section_codes == stripped.section_codes
-    assert full.signal_count == stripped.signal_count
-
-
 def test_the_parsed_corpora_are_equal(parsed: tuple[ParsedCorpus, ParsedCorpus]) -> None:
     full, stripped = parsed
     assert full == stripped

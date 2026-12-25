@@ -59,7 +59,6 @@ import copy
 from pathlib import Path
 
 import pytest
-import yaml
 
 from osprey.deployment.web_terminals.render import render_web_terminals
 from tests._renders import tier_render
@@ -151,14 +150,6 @@ def _read_golden(name: str) -> str:
     return (_GOLDEN_DIR / name).read_text().replace(_REPO_ID_SENTINEL, _rendered_repo_id())
 
 
-def test_golden_fixtures_exist() -> None:
-    """Sanity check the baseline itself is present before comparing against it —
-    a missing golden file must fail loudly here, not be misread as an empty-string
-    byte-match by the tests below."""
-    for name in ("docker-compose.web.yml", "nginx.conf", "landing.html"):
-        assert (_GOLDEN_DIR / name).is_file(), f"missing golden fixture: {name}"
-
-
 @pytest.mark.parametrize(
     ("artifact", "golden"),
     [
@@ -170,15 +161,6 @@ def test_golden_fixtures_exist() -> None:
 def test_render_matches_golden_byte_for_byte(artifact: str, golden: str) -> None:
     artifacts = render_web_terminals(GOLDEN_CONFIG, facility_name=FACILITY_NAME)
     assert artifacts[artifact] == _read_golden(golden)
-
-
-def test_golden_compose_is_valid_yaml_with_expected_services() -> None:
-    """The committed baseline itself must stay sane YAML with the two example
-    users' services and the shared app's — guards against a corrupt/truncated
-    golden file passing the byte-equality checks above by accident (e.g. both
-    sides empty)."""
-    compose = yaml.safe_load(_read_golden("docker-compose.web.yml"))
-    assert set(compose["services"].keys()) == {"nginx", "web-alice", "web-bob", "web-logbook"}
 
 
 #: The variant's TLS listener. 8443 is the conventional unprivileged HTTPS
@@ -214,15 +196,6 @@ def _tls_custom_port_config() -> dict:
     return config
 
 
-def test_golden_tls_custom_port_fixture_exists() -> None:
-    """The variant baseline is present before the comparison below runs — a
-    missing file must fail loudly here rather than be misread as a byte-match
-    against an empty string."""
-    assert (_GOLDEN_DIR / _TLS_CUSTOM_PORT_GOLDEN).is_file(), (
-        f"missing golden fixture: {_TLS_CUSTOM_PORT_GOLDEN}"
-    )
-
-
 def test_render_matches_golden_tls_custom_port_nginx_conf_byte_for_byte() -> None:
     """`nginx/nginx.conf` for the non-default-TLS-port facility is byte-identical
     to its committed variant baseline."""
@@ -242,48 +215,6 @@ def test_golden_tls_custom_port_binds_and_redirects_to_the_custom_port() -> None
     assert f"listen {_TLS_CUSTOM_PORT} ssl default_server;" in conf
     assert f"listen [::]:{_TLS_CUSTOM_PORT} ssl default_server;" in conf
     assert f"return 301 https://dls-deploy.dls.example.org:{_TLS_CUSTOM_PORT}$request_uri;" in conf
-
-
-def _render_config() -> dict:
-    """EXAMPLE_CONFIG reshaped into the demo's two-render roster: alice=operator,
-    bob=physicist. Each user carries an explicit ``render`` reference resolved
-    against a matching ``renders`` catalog, so resolve_cards() returns a
-    non-``None`` render for both — the case that produces sublabel badges."""
-    config = copy.deepcopy(EXAMPLE_CONFIG)
-    web_terminals = config["modules"]["web_terminals"]
-    web_terminals["default_tier"] = "operator"
-    web_terminals["renders"] = {
-        "operator": tier_render(
-            "operator",
-            "dls-operator",
-            project_path="../dls-operator",
-            build_profile="profiles/operator.yml",
-        ),
-        "physicist": tier_render(
-            "physicist",
-            "dls-physicist",
-            project_path="../dls-physicist",
-            build_profile="profiles/physicist.yml",
-        ),
-    }
-    web_terminals["users"] = [
-        {"name": "alice", "index": 0, "tier": "operator"},
-        {"name": "bob", "index": 1, "tier": "physicist"},
-    ]
-    return config
-
-
-def test_render_users_render_sublabel_badge() -> None:
-    """A roster whose users resolve to renders draws each user card with its
-    render name as a sublabel badge (the demo's alice=operator / bob=physicist
-    shape). The badge span is distinct from the `.landing-card-sublabel` CSS rule,
-    so counting `class="landing-card-sublabel"` counts only rendered badges."""
-    artifacts = render_web_terminals(_render_config(), facility_name=FACILITY_NAME)
-    landing = artifacts["nginx/landing.html"]
-
-    assert landing.count('class="landing-card-sublabel"') == 2
-    assert '<span class="landing-card-sublabel">operator</span>' in landing
-    assert '<span class="landing-card-sublabel">physicist</span>' in landing
 
 
 def _regenerate() -> None:

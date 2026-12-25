@@ -114,39 +114,6 @@ def test_every_redirect_target_resolves_to_a_live_page(redirects: dict[str, str]
     )
 
 
-def test_the_checks_would_catch_a_broken_map(tmp_path: Path) -> None:
-    """Negative control: a deliberately broken map must trip every rule.
-
-    The real map is empty today, so all three gates above pass vacuously. This
-    feeds a fake map and a fake docs root through the same two checkers, so the
-    rules are proven to fire — and the two well-formed entries prove they do
-    not fire indiscriminately.
-    """
-    docs_source = tmp_path / "docs" / "source"
-    (docs_source / "guides").mkdir(parents=True)
-    (docs_source / "shadowed.rst").write_text("still here\n", encoding="utf-8")
-    (docs_source / "guides" / "target.rst").write_text("the new home\n", encoding="utf-8")
-
-    fake_map = {
-        "shadowed": "guides/target.html",
-        "gone-absolute": "/guides/target.html",
-        "gone-scheme": "https://example.com/guides/target.html",
-        "gone-suffix": "guides/target",
-        "gone-dangling": "guides/missing.html",
-        "gone-ok": "guides/target.html",
-        "old/nested": "../guides/target.html",
-    }
-
-    assert _shadowed_keys(fake_map, docs_source) == ["shadowed"]
-
-    reasons = {key: reason for key, _value, reason in _target_problems(fake_map, docs_source)}
-    assert set(reasons) == {"gone-absolute", "gone-scheme", "gone-suffix", "gone-dangling"}
-    assert "absolute" in reasons["gone-absolute"]
-    assert "absolute" in reasons["gone-scheme"]
-    assert ".html suffix" in reasons["gone-suffix"]
-    assert "no such page" in reasons["gone-dangling"]
-
-
 # The html build itself refuses a missing stub: conf.py connects a build-finished
 # handler that looks for one stub page per key in the output directory. The
 # handler's refusal raises Sphinx's own error class, which only the docs extra

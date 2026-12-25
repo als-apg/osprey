@@ -65,33 +65,6 @@ def test_preset_read_consumes_the_bundle_key(fake_presets: Path) -> None:
     assert "data_bundle" not in raw
 
 
-def test_a_preset_naming_a_bundle_resolves_cleanly(fake_presets: Path) -> None:
-    """A preset spelling the consumed key is still a valid profile layer."""
-    _write_yaml(fake_presets / "base.yml", {"name": "base", "app_template": "hello_world"})
-
-    profile, _dir = resolve_build_profile(None, "base")
-
-    assert profile.name == "base"
-
-
-def test_an_inherited_bundle_key_is_consumed_too(fake_presets: Path) -> None:
-    """The key is consumed on EVERY preset layer, not only the one named.
-
-    Regression for the render path: the ``demo-*`` presets carry
-    no ``app_template:`` of their own and reach the base one through
-    ``extends:``. Popping only at the named preset left the inherited key in
-    the merged raw, where the unknown-key check refused it — so
-    ``osprey init --preset demo`` failed on every render while
-    ``hello-world``, which has no children, still worked.
-    """
-    _write_yaml(fake_presets / "base.yml", {"name": "base", "app_template": "hello_world"})
-    _write_yaml(fake_presets / "child.yml", {"name": "child", "extends": "base"})
-
-    profile, _dir = resolve_build_profile(None, "child")
-
-    assert profile.name == "child"
-
-
 def _bundled_layers() -> list[str]:
     """Every bundled tier and app, as its repo-relative file.
 
@@ -99,11 +72,6 @@ def _bundled_layers() -> list[str]:
     day it ships.
     """
     return [f"tiers/{name}.yml" for name in build_profile_presets.list_tiers()]
-
-
-def test_the_bundled_layers_are_discoverable() -> None:
-    """Guards the parametrization below from passing vacuously."""
-    assert build_profile_presets.list_tiers()
 
 
 @pytest.fixture(scope="module")

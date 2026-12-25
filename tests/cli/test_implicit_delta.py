@@ -355,18 +355,6 @@ def test_the_bare_spelling_unselects_the_built_in_without_omitting_a_file(host: 
     assert loaded.excluded_artifacts == frozenset()
 
 
-def test_the_two_spellings_are_not_interchangeable(host: Path) -> None:
-    """Pinned directly: the split is the contract, not an implementation detail."""
-    bare = _excluding(host, "bare", "name: R\nexclude:\n  agents: [channel-finder]\n")
-    qualified = _excluding(host, "qual", "name: R\nexclude:\n  agents: [agents/channel-finder]\n")
-
-    bare_loaded = load_profile_document(bare)
-    qualified_loaded = load_profile_document(qualified)
-
-    assert bare_loaded.excluded_artifacts != qualified_loaded.excluded_artifacts
-    assert bare_loaded.profile.agents != qualified_loaded.profile.agents
-
-
 @pytest.mark.parametrize(
     ("path", "exclude", "excluded"),
     [

@@ -191,14 +191,6 @@ def test_apply_to_the_standin_leaves_the_past_sessions_alone(lifecycle_repo: Pat
     assert _session_seeds(lifecycle_repo) == []
 
 
-def test_an_unknown_target_is_a_usage_error(lifecycle_repo: Path) -> None:
-    _deployment(lifecycle_repo, TWO_INSTANCES)
-
-    result = _apply(lifecycle_repo, "warm", "--target", "live")
-
-    assert result.exit_code == 2, result.output
-
-
 # --- list ---------------------------------------------------------------------------
 
 

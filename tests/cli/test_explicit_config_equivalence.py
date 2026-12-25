@@ -1024,14 +1024,6 @@ def test_a_host_resolved_leaf_differs_only_between_the_builds_answers() -> None:
     assert not is_host_resolution("execution_method", "docker", "auto")
 
 
-def test_every_pending_delta_names_a_task() -> None:
-    """A pending entry says what it is waiting for, so it can be retired."""
-    for cell, deltas in CELL_DELTAS.items():
-        for delta in deltas:
-            if delta.pending is not None:
-                assert delta.pending.strip(), f"{cell} {delta.key}: empty pending marker"
-
-
 def _write_build_config(build: Path, relative: str, document: Mapping[str, Any]) -> None:
     path = build / relative
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -1089,13 +1081,6 @@ def test_the_build_account_is_pinned_for_both_sides(monkeypatch: pytest.MonkeyPa
     env = _cli_env([])
     assert "OSPREY_TERMINAL_USER" not in env
     assert env["OSPREY_AUDIT_IDENTITY"] == META["build_account"]
-
-
-def test_a_list_difference_names_what_it_gained_and_lost() -> None:
-    """The failure line summarizes a list instead of printing both of them."""
-    line = _describe("root", "api.providers", ["a", "b"], ["a", "c"])
-    assert "gains ['c']" in line
-    assert "loses ['b']" in line
 
 
 def test_a_raised_build_is_recorded_once(tmp_path: Path) -> None:

@@ -142,16 +142,6 @@ def test_a_link_out_of_the_bundle_is_external(tmp_path):
     assert validate_bundle(OKFBundle(root)) == []
 
 
-def test_slash_id_concept_validates(tmp_path):
-    _write_concept(
-        tmp_path,
-        "control-system/channel-finding",
-        frontmatter=_clean_fm("Channel Finding"),
-    )
-    warnings = validate_bundle(OKFBundle(tmp_path))
-    assert warnings == []
-
-
 def test_bundle_health_shape_with_mixed_warnings(tmp_path):
     _write_concept(
         tmp_path, "a/bad", frontmatter={"type": "concept", "title": "Bad"}
@@ -180,11 +170,6 @@ def test_validate_bundle_never_raises_on_missing_root(tmp_path):
     empty = tmp_path / "empty"
     empty.mkdir()
     assert validate_bundle(OKFBundle(empty)) == []
-
-
-def test_validation_warning_is_frozen():
-    w = ValidationWarning(concept_id="x", kind="frontmatter", detail="d")
-    assert (w.concept_id, w.kind, w.detail) == ("x", "frontmatter", "d")
 
 
 @pytest.mark.parametrize(

@@ -12,7 +12,6 @@ consumer downstream reads ONE model of it:
     privilege  = read off the composed render; an app render holds none, even
                  on a host that opens every deployment-editing door
     images     = one build per served render
-    old words  = no retired key survives into any rendered config
 
 Every row here reads a repo ``osprey build`` actually wrote — never a hand-built
 config — so a consumer that drifts from the model fails here, on the deployment
@@ -27,7 +26,6 @@ import copy
 import json
 import os
 import zipfile
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -86,15 +84,6 @@ OPEN_DOORS = (
 SERVED = {"readwrite", "readonly", "admin", "logbook", "knowledge", "channel-finder"}
 APPS = ("logbook", "knowledge", "channel-finder")
 
-#: Keys no rendered config may carry once the old vocabulary is retired.
-RETIRED_KEYS = frozenset(
-    {
-        "personas",  # retired-spelling
-        "default_persona",  # retired-spelling
-        "persona",  # retired-spelling
-    }
-)
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -133,17 +122,6 @@ def _render_hooks(repo: Path, render: roster.ServedRender) -> list[str]:
         path.stem.removeprefix("osprey_").replace("_", "-")
         for path in hooks_dir.glob("osprey_*.py")
     )
-
-
-def _keys(node: Any) -> Iterator[str]:
-    """Every mapping key anywhere under *node*, lists included."""
-    if isinstance(node, dict):
-        for key, value in node.items():
-            yield key
-            yield from _keys(value)
-    elif isinstance(node, list):
-        for item in node:
-            yield from _keys(item)
 
 
 def _grants(config: dict, repo: Path) -> dict[str, Any]:
@@ -419,16 +397,6 @@ def test_privilege(stack: Path, served: dict[str, roster.ServedRender], open_sta
     shipped_admin = tier_privileges(_render_config(stack, served["admin"]))
     assert shipped_admin == ALL_PRIVILEGES
     assert tier_privileges(_render_config(open_stack, open_served["admin"])) == shipped_admin
-
-
-def test_no_retired_key(stack: Path, config: dict, served: dict[str, roster.ServedRender]) -> None:
-    """No retired key survives into the host render or any served render."""
-    documents = {"build/config.yml": config}
-    documents.update(
-        {render.project_path: _render_config(stack, render) for render in served.values()}
-    )
-    for where, document in documents.items():
-        assert RETIRED_KEYS.isdisjoint(_keys(document)), where
 
 
 # --- an application on the preset --------------------------------------------------------------

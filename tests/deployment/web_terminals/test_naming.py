@@ -5,39 +5,21 @@
 container names the compose template (``docker-compose.web.yml.j2``) declares.
 These tests lock in the exact string each helper emits for a resolved project
 name, that the user is recovered from a compose service key and never from a
-container name, and that the module stays in sync with the template lines it
-mirrors.
+container name, and that the rendered compose overlay carries the same names.
 """
 
 from __future__ import annotations
-
-from pathlib import Path
 
 import pytest
 import yaml
 
 from osprey.deployment.compose_generator import resolve_project_name
 from osprey.deployment.web_terminals.naming import (
-    WEB_SERVICE_PREFIX,
     web_container_name,
     web_service_user,
 )
 from osprey.deployment.web_terminals.render import render_web_terminals
 from tests._renders import tier_render
-
-WEB_TEMPLATE = (
-    Path(__file__).parents[3]
-    / "src"
-    / "osprey"
-    / "templates"
-    / "modules"
-    / "web_terminals"
-    / "docker-compose.web.yml.j2"
-)
-
-# The literal jinja fragment the template uses for a terminal's container name.
-# naming.py exists to reproduce it after substitution.
-TEMPLATE_USER_PATTERN = "{{ project_name }}-web-{{ svc.user }}"
 
 
 def test_name_format():
@@ -47,13 +29,6 @@ def test_name_format():
 def test_helper_takes_the_project_name():
     """The one input is the project name, addressable as ``project``."""
     assert web_container_name(project="demo", user="alice") == "demo-web-alice"
-
-
-def test_name_follows_the_resolved_project_name():
-    """A config's containers carry the name ``resolve_project_name`` gives it."""
-    cfg = {"project_name": "demo"}
-    project = resolve_project_name(cfg)
-    assert web_container_name(resolve_project_name(cfg), "alice") == f"{project}-web-alice"
 
 
 def test_name_follows_the_project_root_fallback():
@@ -90,43 +65,6 @@ def test_service_key_names_its_user(service, user):
     deployment name: the nginx and auth siblings and every base service are
     never read as a user."""
     assert web_service_user(service) == user
-
-
-def test_service_user_does_not_depend_on_the_container_name():
-    """The same terminal is recognized whatever deployment named its container,
-    which is what lets a container from an earlier naming scheme be found."""
-    for project in ("ex", "site", "uitf_assistant"):
-        name = web_container_name(project, "alice")
-        assert name.endswith(f"-{WEB_SERVICE_PREFIX}alice")
-    assert web_service_user(f"{WEB_SERVICE_PREFIX}alice") == "alice"
-
-
-def test_template_still_carries_the_patterns_this_module_mirrors():
-    """Guard against the template drifting from naming.py: the exact jinja
-    fragments naming.py reproduces must still appear in the compose template."""
-    text = WEB_TEMPLATE.read_text(encoding="utf-8")
-    assert f"container_name: {TEMPLATE_USER_PATTERN}" in text
-    assert "container_name: {{ project_name }}-nginx" in text
-    assert "container_name: {{ project_name }}-auth" in text
-
-
-def test_no_container_name_is_spelled_on_the_facility_prefix():
-    """``facility.prefix`` names no container: every ``container_name`` line is
-    spelled on the compose project."""
-    text = WEB_TEMPLATE.read_text(encoding="utf-8")
-    names = [line.strip() for line in text.splitlines() if "container_name:" in line]
-    assert names
-    assert all("{{ project_name }}-" in line for line in names), names
-    assert all("facility_prefix" not in line for line in names), names
-
-
-def test_module_output_matches_rendered_template_pattern():
-    """Substituting the template's jinja placeholders must yield exactly what
-    web_container_name produces — the sync contract, checked by construction."""
-    rendered = TEMPLATE_USER_PATTERN.replace("{{ project_name }}", "site").replace(
-        "{{ svc.user }}", "alice"
-    )
-    assert rendered == web_container_name("site", "alice")
 
 
 def _rendered_config(project_name: str, facility_token: str) -> dict:

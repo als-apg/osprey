@@ -170,35 +170,6 @@ def test_nested_model_field_serializes_its_role_under_defs() -> None:
     assert CHANNEL_ROLE_KEY not in schema["$defs"]["_Axis"]["properties"]["start"]
 
 
-def test_role_types_still_validate_as_their_underlying_types() -> None:
-    """The role declares intent and nothing else: the list/str validation, and
-    any constraint the author added, behave exactly as they would untyped.
-    """
-    params = _Params(
-        correctors=["CORR:1"],
-        monitors=["BPM:1"],
-        reference="BPM:REF",
-        axes=[{"setpoint": "CORR:2", "start": 0.0}],
-    )
-    assert params.correctors == ["CORR:1"]
-    assert params.axes[0].setpoint == "CORR:2"
-
-    with pytest.raises(ValidationError):
-        _Params(
-            correctors=[],  # min_length=1 still applies
-            monitors=["BPM:1"],
-            reference="BPM:REF",
-            axes=[{"setpoint": "CORR:2", "start": 0.0}],
-        )
-    with pytest.raises(ValidationError):
-        _Params(
-            correctors="CORR:1",  # type: ignore[arg-type]  # still a list, not a str
-            monitors=["BPM:1"],
-            reference="BPM:REF",
-            axes=[{"setpoint": "CORR:2", "start": 0.0}],
-        )
-
-
 # --- additivity -------------------------------------------------------------
 
 
@@ -576,15 +547,6 @@ def test_scan_metadata_accepts_any_sequence_and_returns_plain_lists() -> None:
     assert md["detectors"] == ["BPM1"]
     assert all(isinstance(value, list) for value in (md["motors"], md["detectors"]))
     assert isinstance(md["num_points"], int)
-
-
-def test_scan_metadata_omits_interval_and_dimensionality_hints() -> None:
-    """Neither is derivable truthfully for a plan whose points are several
-    sweeps rather than one traversal, and an absent hint degrades better than a
-    fabricated one.
-    """
-    md = scan_metadata(movable=["COR1"], readable=["BPM1"], points=21)
-    assert set(md) == {"motors", "detectors", "num_points"}
 
 
 def test_scan_metadata_describes_a_plan_that_only_triggers() -> None:

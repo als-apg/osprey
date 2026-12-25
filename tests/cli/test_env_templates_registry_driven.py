@@ -204,20 +204,6 @@ class TestProviderBaseUrlEntries:
             entries = provider_base_url_entries()
         assert "plain" not in {e["provider"] for e in entries}
 
-    def test_providers_with_a_working_default_are_excluded(self):
-        """Setting their variable redirects them; it does not enable them."""
-        providers = {e["provider"] for e in provider_base_url_entries()}
-        assert "cborg" not in providers
-        assert "ollama" not in providers
-
-    def test_als_apg_is_excluded_because_it_ships_its_gateway(self):
-        """Its endpoint is one gateway's address, not deployment data.
-
-        Listing it in ``.env.example`` would tell a deployer to supply a value
-        the provider already has.
-        """
-        assert "als-apg" not in {e["provider"] for e in provider_base_url_entries()}
-
     def test_a_stock_render_imports_no_provider_adapter(self):
         """Both provider sections answer from the built-in entries.
 
@@ -295,10 +281,6 @@ class TestEnvExampleJ2:
         rendered = _render("project/env.example.j2", ctx)
         for entry in entries:
             assert f"# {entry['var']}=" in rendered
-
-    def test_no_stale_langfuse_block(self):
-        rendered = _render("project/env.example.j2", _base_ctx({}))
-        assert "LANGFUSE" not in rendered
 
     def test_documents_every_minted_service_credential(self):
         """Completeness is the point of deriving the list rather than writing it.

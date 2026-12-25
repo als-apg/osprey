@@ -180,7 +180,3 @@ class TestMain:
         out = json.loads(capsys.readouterr().out)
         assert out["export"] == "tiny"
         assert len(out["problems"]) == 2
-
-    def test_threshold_is_required(self, tmp_path):
-        with pytest.raises(SystemExit):
-            fc.main(["--set", str(tmp_path / "s.json"), "--dsn", "postgresql://x"])

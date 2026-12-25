@@ -167,32 +167,45 @@ TEST_MIRRORS: tuple[tuple[str, str], ...] = (
 #: The test directories of the ``rest-a`` shard.
 _REST_A = (
     "tests/facility",
-    "tests/deployment",
-    "tests/scripts",
     "tests/apps",
     "tests/build_pipeline",
 )
 
-#: The test directories of the ``rest-c`` shard. None of them uses a session
-#: container another shard uses (agent_record's ClickHouse is its own; the
-#: shared Mongo, Neo4j and Postgres sessions stay in ``rest-b``), so no
-#: container is started in two jobs.
+#: The test directories of the ``rest-c`` to ``rest-f`` shards; ``rest-f`` also
+#: takes the package suites. Each group is about a sixth of the test time outside
+#: tests/cli, and ``rest-b`` takes every directory no group names.
 _REST_C = (
     "tests/interfaces",
+    "tests/infrastructure",
+    "tests/templates",
+)
+_REST_D = (
+    "tests/deployment",
+    "tests/scripts",
+)
+_REST_E = (
     "tests/mcp_server",
     "tests/hooks",
     "tests/agent_record",
-    "tests/infrastructure",
     "tests/docs",
-    "tests/templates",
+    "tests/services/bluesky_bridge",
+    "tests/services/python_executor",
+    "tests/integrations",
+    "tests/bridges",
+)
+_REST_F = (
+    "tests/connectors",
+    "tests/simulation",
+    "tests/va",
+    "tests/runtime",
 )
 
-#: The tests/cli modules of the ``cli-a`` shard, by the first letter of the name
-#: after ``test_``: a-h with tests/cli/templates is about half the directory's
-#: test time. ``cli-b`` takes every other top-level module, so a new module
-#: lands in one shard by its name; tests/deployment/test_ci_workflow_wiring.py
-#: holds that every tests/cli module is in exactly one.
-_CLI_A_LETTERS = "a-h"
+#: The tests/cli modules of the three cli shards, by the first letter of the name
+#: after ``test_``: each range is about a third of the directory's test time, and
+#: a new module lands in one shard by its name. ``cli-a`` also takes
+#: tests/cli/templates; ``cli-c`` takes every module the other two leave.
+_CLI_A_LETTERS = "a-c"
+_CLI_B_LETTERS = "d-l"
 
 #: What the macOS cell runs: the test files, and the tests of a file (a node
 #: ID, ``path::name`` or ``path::Class::name``, every parametrization of it),
@@ -621,10 +634,10 @@ _MACOS_RUNS = (
     "tests/test_e2e_chart_value_reading_build.py",
 )
 
-#: The packages' own suites. They use no container, so the ``cli-b`` shard, the
+#: The packages' own suites. They use no container, so the ``rest-d`` shard, the
 #: lightest, runs them. The engine packages' tests that need their engine skip
 #: here, naming why: PyORBIT3's run in the package's test image (the
-#: ``osprey-pyorbit`` job), dt4acc-lib's in the ``osprey-dt4acc`` job.
+#: ``osprey-pyorbit`` lane), dt4acc-lib's in the ``osprey-dt4acc`` lane.
 _PACKAGE_ROOTS = (
     "packages/osprey-connectors/tests",
     "packages/osprey-facility/tests",
@@ -657,19 +670,29 @@ UNIT_SELECTION = UnitSelection(
         ("tests/integration/test_preset_build.py", "static-checks"),
     ),
     # A `wheel_build` test reads a built facility or panels wheel; the package's
-    # standalone CI job builds one and runs them. A `canopy` test needs CANOPY installed and
+    # standalone CI lane builds one and runs them. A `canopy` test needs CANOPY installed and
     # refuses to skip; the CANOPY integration's `canopy-contract` check runs them.
     marker="not pty and not wallclock and not wheel_build and not canopy",
     quick_marker="not pty and not wallclock and not wheel_build and not canopy and not slow",
     shards={
         "cli-a": (("tests/cli",), (f"tests/cli/test_[!{_CLI_A_LETTERS}]*",)),
         "cli-b": (
-            ("tests/cli", *_PACKAGE_ROOTS),
-            ("tests/cli/templates", f"tests/cli/test_[{_CLI_A_LETTERS}]*"),
+            ("tests/cli",),
+            ("tests/cli/templates", f"tests/cli/test_[!{_CLI_B_LETTERS}]*"),
+        ),
+        "cli-c": (
+            ("tests/cli",),
+            ("tests/cli/templates", f"tests/cli/test_[{_CLI_A_LETTERS}{_CLI_B_LETTERS}]*"),
         ),
         "rest-a": (_REST_A, ()),
-        "rest-b": (("tests/",), ("tests/cli", *_REST_A, *_REST_C)),
+        "rest-b": (
+            ("tests/",),
+            ("tests/cli", *_REST_A, *_REST_C, *_REST_D, *_REST_E, *_REST_F),
+        ),
         "rest-c": (_REST_C, ()),
+        "rest-d": (_REST_D, ()),
+        "rest-e": (_REST_E, ()),
+        "rest-f": ((*_REST_F, *_PACKAGE_ROOTS), ()),
     },
     subsets={"macos": _MACOS_RUNS},
     # A dead worker ends the sweep with its report instead of being replaced.
@@ -1199,7 +1222,7 @@ def _wallclock_unit_command(
 #: The component wheels' import walk, called with a package key of
 #: scripts/ci/release_streams.py. Shared with release-package.yml, so the wheel
 #: a tag publishes passes the check every pull request runs, and with ci.yml's
-#: ``osprey-panels-standalone`` job, which walks the unpublished panels wheel. Run with ``-I`` by the bare venv's
+#: ``osprey-panels-standalone`` lane, which walks the unpublished panels wheel. Run with ``-I`` by the bare venv's
 #: interpreter: neither the checkout nor ``PYTHONPATH`` can lend it a module the
 #: wheel does not ship.
 LEAN_IMPORT_WALK = "scripts/ci/lean_import_walk.py"
@@ -1362,6 +1385,32 @@ def _check_tracked_ignored(_context: Context) -> int:
         kit.say("tracked-ignored: tracked files matched by .gitignore (narrow the rule or untrack")
         kit.say(f"tracked-ignored: the file): {' '.join(ignored)}")
         return FAILED_EXIT
+    return CLEAN
+
+
+#: The most test functions the tree may hold. A new test that proves something
+#: new replaces one the suite already proves; raising the number is a decision
+#: the pull request states.
+TEST_FUNCTION_CEILING = 67000
+
+#: Prints one line per test function of the tracked test modules.
+TEST_FUNCTIONS = ("git", "grep", "-hE", r"^[[:space:]]*(async )?def test_", "--", "*test_*.py")
+
+
+def _check_test_count(_context: Context) -> int:
+    status, out = kit.capture(TEST_FUNCTIONS)
+    if status != 0:
+        kit.say(f"test-count: {shlex.join(TEST_FUNCTIONS)} exited {status}")
+        return FAILED_EXIT
+    count = len(out.splitlines())
+    if count > TEST_FUNCTION_CEILING:
+        kit.say(f"test-count: {count} test functions, over the ceiling of {TEST_FUNCTION_CEILING}")
+        kit.say(
+            "test-count: remove a test the suite already proves, or raise TEST_FUNCTION_CEILING"
+        )
+        kit.say("test-count: in scripts/repo_checks.py and say why in the pull request")
+        return FAILED_EXIT
+    kit.say(f"test-count: {count} test functions, ceiling {TEST_FUNCTION_CEILING}")
     return CLEAN
 
 
@@ -1861,6 +1910,8 @@ CHECKS: tuple[Check, ...] = (
     ),
     # Implemented in Python: git lists what is both tracked and ignored.
     Check("tracked-ignored", "invariant", BOTH, (), builtin=_check_tracked_ignored),
+    # Implemented in Python: git counts the test functions against the stored ceiling.
+    Check("test-count", "invariant", BOTH, (), builtin=_check_test_count),
     Check(
         "gitleaks",
         "invariant",
@@ -2156,7 +2207,7 @@ CHECKS: tuple[Check, ...] = (
 )
 
 #: The CI jobs that call the check command; every other required job is a lane.
-CALLER_JOBS = ("test", "serial-suites", "lint", "docs", "package", "frontend-js")
+CALLER_JOBS = ("test", "serial-suites", "checks", "docs")
 
 #: The paths of the scan stack: a range that touches one needs the container lanes.
 SCAN_STACK = (
@@ -2226,7 +2277,7 @@ def _va(job: str, *tests: str) -> Lane:
 
 LANES: tuple[Lane, ...] = (
     Lane(
-        "dependency-floor",
+        "package-suites",
         "dependency floor",
         (
             "pyproject.toml",
@@ -2241,9 +2292,10 @@ LANES: tuple[Lane, ...] = (
             "tests/connectors/test_simulation_integration.py",
             "tests/utils/test_timeseries.py",
         ),
+        id="dependency-floor",
     ),
     Lane(
-        "framework-at-connectors-floor",
+        "compat",
         "installs the published connectors floor",
         (
             "src/osprey/**",
@@ -2257,9 +2309,10 @@ LANES: tuple[Lane, ...] = (
             "pyproject.toml",
             "uv.lock",
         ),
+        id="framework-at-connectors-floor",
     ),
     Lane(
-        "framework-at-facility-floor",
+        "compat",
         "installs the published facility floor",
         (
             "src/osprey/**",
@@ -2274,16 +2327,19 @@ LANES: tuple[Lane, ...] = (
             "pyproject.toml",
             "uv.lock",
         ),
+        id="framework-at-facility-floor",
     ),
     Lane(
-        "optimizer",
+        "package-suites",
         "search stack and redis",
         ("packages/osprey-optimizer/**", "tests/optimizer/**", "pyproject.toml", "uv.lock"),
+        id="optimizer",
     ),
     Lane(
-        "static-checks",
+        "presets",
         "builds a project",
         ("tests/integration/test_preset_static.py", "tests/integration/test_preset_build.py"),
+        id="static-checks",
     ),
     Lane(
         "visual-theming",
@@ -2304,7 +2360,7 @@ LANES: tuple[Lane, ...] = (
             "tests/interfaces/design_system/baselines/**",
         ),
     ),
-    Lane("build-boot-smoke", "matrix", ("tests/integration/test_build_boot.py",)),
+    Lane("presets", "matrix", ("tests/integration/test_build_boot.py",), id="build-boot-smoke"),
     Lane("e2e-tests", SPENDS, ("tests/e2e/**",), "E2E Tests"),
     Lane(
         "e2e-no-model",
@@ -2337,14 +2393,25 @@ LANES: tuple[Lane, ...] = (
         "containers",
         (
             "src/osprey/**",
+            "tests/e2e/test_single_pass_views.py",
+            "tests/fixtures/pyorbit_machine/**",
+            "packages/osprey-pyorbit/**",
+        ),
+        modules=("tests/e2e/test_single_pass_views.py",),
+    ),
+    Lane(
+        "engine-package-e2e",
+        "containers",
+        (
+            "src/osprey/**",
             "scripts/va/engine_package_check.sh",
             "tests/e2e/test_engine_package_lane.py",
-            "tests/e2e/test_single_pass_views.py",
             "tests/fixtures/pyorbit_machine/**",
             "packages/osprey-pyorbit/**",
             "tests/fixtures/dt4acc_machine/**",
             "packages/osprey-dt4acc/**",
         ),
+        modules=("tests/e2e/test_engine_package_lane.py",),
     ),
     *(
         _e2e(
@@ -2489,7 +2556,7 @@ LANES: tuple[Lane, ...] = (
         "test_ca_loop_exit.py",
         "test_instance_scenarios.py",
     ),
-    Lane("plugin-smoke", "plugin install", _PLUGIN_TREES),
+    Lane("checks", "plugin install", _PLUGIN_TREES, id="plugin-smoke"),
     Lane(
         "benchmarks",
         "on-demand benchmark",

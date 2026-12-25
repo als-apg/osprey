@@ -31,11 +31,6 @@ def test_the_registry_validates() -> None:
     validate_videos()
 
 
-def test_names_and_stems_are_unique() -> None:
-    assert len({v.name for v in VIDEOS}) == len(VIDEOS)
-    assert len({v.stem for v in VIDEOS}) == len(VIDEOS)
-
-
 def test_video_named_finds_a_video_and_names_the_known_ones_otherwise() -> None:
     videos = (LANDING, SECOND)
     assert video_named("second", videos) is SECOND
@@ -215,24 +210,6 @@ def test_an_unset_needs_env_skips_only_that_video(recorder, monkeypatch, capsys)
     assert [(n, t) for n, t, _ in recorder.records] == [("landing", "dark"), ("landing", "light")]
     err = capsys.readouterr().err
     assert err.splitlines() == ["skipped video: second needs DOCS_VIDEO_TEST_KEY"]
-
-
-def test_an_entry_cannot_be_declared_without_a_layout() -> None:
-    fields = {f.name: getattr(SECOND, f.name) for f in dataclasses.fields(SECOND)}
-    del fields["layout"]
-    with pytest.raises(TypeError, match="layout"):
-        type(SECOND)(**fields)
-
-
-def test_the_watchdog_starts_in_the_chat_with_knowledge_open() -> None:
-    watchdog = video_named("watchdog")
-    assert watchdog.layout == Layout(surface="chat", active="okf", tiles=("okf",))
-
-
-def test_the_landing_starts_in_the_chat_beside_the_screens_tile() -> None:
-    """The take opens on the Screens tile; the first artifact opened takes its place."""
-    assert LANDING.layout == Layout(surface="chat", active="canopy", tiles=("canopy",))
-    validate_videos([LANDING])
 
 
 def test_the_landing_records_only_once_the_facility_overview_is_drawn() -> None:

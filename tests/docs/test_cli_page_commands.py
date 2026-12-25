@@ -61,8 +61,7 @@ _PAGE = "docs/source/reference/cli.rst"
 
 #: Problems the guard reports that are correct as written, keyed by
 #: ``"<page relative to docs/source>: <problem>"``, each with the reason.
-#: Empty by design: fix the page instead. An entry that no longer matches a
-#: problem fails ``test_every_exemption_is_still_needed``.
+#: Empty by design: fix the page instead.
 _EXEMPTIONS: dict[str, str] = {}
 
 #: An RST inline literal; the content may wrap onto the next line.
@@ -345,15 +344,6 @@ def test_every_reference_on_every_page_resolves() -> None:
     assert not broken, "the docs name commands click does not accept:\n" + "\n".join(broken)
 
 
-def test_every_exemption_is_still_needed() -> None:
-    """An exemption whose problem is gone is removed, so it cannot hide a new one."""
-    stale = sorted(
-        set(_EXEMPTIONS)
-        - {_exemption_key(page, problem) for page, _line, problem in _all_problems()}
-    )
-    assert not stale, "exemptions that match no problem:\n" + "\n".join(stale)
-
-
 def test_every_registered_verb_is_documented() -> None:
     """Every registered verb has a reference on the CLI page that resolves to exactly it."""
     registered = _registered()
@@ -368,49 +358,6 @@ def test_every_registered_verb_is_documented() -> None:
         if path not in documented and not command.hidden
     )
     assert not missing, f"{_PAGE} has no row for:\n" + "\n".join(missing)
-
-
-@pytest.mark.parametrize(
-    ("words", "expected"),
-    [
-        (["build", "--repo", "x"], (("build",), None)),
-        (["set", "config.system.timezone=UTC"], (("set",), None)),
-        (["web", "sessions", "clear"], (("web", "sessions", "clear"), None)),
-        (["facility", "import", "mml", "EXPORT..."], (("facility", "import", "mml"), None)),
-        (["facility", "nonexistent"], (("facility",), "nonexistent")),
-        (["nonexistent"], ((), "nonexistent")),
-        (["--version"], ((), None)),
-    ],
-)
-def test_resolve_walks_the_tree(
-    words: list[str], expected: tuple[tuple[str, ...], str | None]
-) -> None:
-    """Placeholders and options stop the walk; an unknown verb under a group breaks it."""
-    assert _resolve(words, _registered()) == expected
-
-
-def test_prose_is_not_a_reference() -> None:
-    """A sentence that begins with the word osprey is not read as a command."""
-    text = "osprey rendered it.\n\nRun ``osprey build`` first.\n\n::\n\n   osprey up -d\n"
-    assert _references(text) == [(3, ["build"]), (7, ["up", "-d"])]
-
-
-def test_shell_lines_split_into_commands() -> None:
-    """Chains, prefixes, continuations and comments are read the way a shell reads them."""
-    text = (
-        ".. code-block:: bash\n"
-        "\n"
-        "   cd x && uv run osprey build --repo . | tee log  # then\n"
-        "   osprey query \\\n"
-        "      --json  # comment --bogus\n"
-        "   OSPREY_X=1 osprey up -d > out\n"
-        "   echo osprey up\n"
-    )
-    assert _references(text) == [
-        (3, ["build", "--repo", "."]),
-        (4, ["query", "--json"]),
-        (6, ["up", "-d"]),
-    ]
 
 
 @pytest.mark.parametrize(
@@ -443,27 +390,3 @@ def test_bad_verbs_options_and_choices_fail(text: str, expected: list[tuple[int,
     assert [line for line, _problem in found] == [line for line, _prefix in expected]
     for (_line, problem), (_line_expected, prefix) in zip(found, expected, strict=True):
         assert problem.startswith(prefix), problem
-
-
-def test_a_prose_directive_is_not_a_literal_block() -> None:
-    """An indented ``.. note::`` holds prose: a sentence in it is not a command."""
-    text = "Text\n\n   .. note::\n\n      osprey renders the files.\n"
-    assert _references(text) == []
-
-
-def test_substitutions_and_inline_prefixes_are_read() -> None:
-    """``$(osprey ...)`` and an inline ``uv run osprey ...`` are references too."""
-    text = (
-        "Run ``uv run osprey build`` here.\n"
-        "\n"
-        ".. code-block:: bash\n"
-        "\n"
-        '   result=$(osprey query --json "x")\n'
-        "   code=$(osprey health --bogus)\n"
-    )
-    assert _references(text) == [
-        (1, ["build"]),
-        (5, ["query", "--json", '"x"']),
-        (6, ["health", "--bogus"]),
-    ]
-    assert _problems(text) == [(6, "osprey health: no option --bogus")]

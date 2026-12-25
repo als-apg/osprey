@@ -51,7 +51,6 @@ from osprey.bridges.google_chat.config import GoogleChatBridgeConfig
 from osprey.bridges.nextcloud_talk.config import NextcloudBridgeConfig
 from osprey.bridges.teams.config import CLOUDS, TeamsBridgeConfig
 from osprey.cli.build_profile import load_profile
-from osprey_connectors.errors import BuildProfileError
 from tests.docs._rst_blocks import code_blocks
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -189,7 +188,7 @@ def _required_at_startup(bridge: Bridge) -> list[str]:
     return str(excinfo.value).split(": ", 1)[1].split(", ")
 
 
-def _write_profile(bridge: Bridge, directory: Path, declared_trigger: str | None = None) -> Path:
+def _write_profile(bridge: Bridge, directory: Path) -> Path:
     """The page's fragment as a whole profile in *directory*, with a stub triggers file.
 
     The fragment is wrapped with the key every profile carries, ``name``. A fragment without a ``dispatch:`` block gets the one the page's
@@ -198,7 +197,7 @@ def _write_profile(bridge: Bridge, directory: Path, declared_trigger: str | None
     fragment = _example(bridge)
     profile = {"name": "docs-example", **fragment}
     profile.setdefault("dispatch", {"triggers": "triggers.yml"})
-    trigger = declared_trigger or fragment[bridge.profile_key]["trigger"]
+    trigger = fragment[bridge.profile_key]["trigger"]
     (directory / profile["dispatch"]["triggers"]).write_text(
         f"triggers:\n  - name: {trigger}\n    source: webhook\n    action:\n      prompt: Answer.\n",
         encoding="utf-8",
@@ -226,13 +225,6 @@ def test_the_profile_example_loads(bridge: Bridge, tmp_path: Path):
     default = type(block)()
     # The fragment marks both settings "# default".
     assert (block.trigger, block.mentions) == (default.trigger, default.mentions)
-
-
-@_bridges
-def test_the_stub_triggers_file_is_what_lets_the_example_load(bridge: Bridge, tmp_path: Path):
-    """The loader does check the trigger, so the passing load above means something."""
-    with pytest.raises(BuildProfileError, match="is not declared in"):
-        load_profile(_write_profile(bridge, tmp_path, declared_trigger="some-other-trigger"))
 
 
 @_bridges

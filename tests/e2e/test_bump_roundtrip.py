@@ -119,9 +119,7 @@ pytestmark = [
     pytest.mark.slow,
     # dockerbuild: full VA/bridge/Tiled image build + deploy -- runs in the
     # dedicated orm-roundtrip-e2e CI job alongside test_orm_roundtrip.py and
-    # test_grid_scan_roundtrip.py, never the shared e2e-tests lane (the
-    # marker->--ignore pairing is enforced by
-    # tests/deployment/test_ci_workflow_wiring.py).
+    # test_grid_scan_roundtrip.py, never the shared e2e-tests lane.
     pytest.mark.dockerbuild,
     pytest.mark.skipif(shutil.which("docker") is None, reason="docker not available"),
 ]

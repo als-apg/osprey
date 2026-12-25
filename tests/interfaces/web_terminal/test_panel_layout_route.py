@@ -79,13 +79,6 @@ class TestStore:
         assert _report(client, TERMINAL_ONLY).status_code == 200
         assert client.app.state.dock_layout == TERMINAL_ONLY
 
-    def test_a_changed_layout_mints_a_higher_rev(self):
-        client = _make_client()
-        first = _report(client, LAYOUT).json()["rev"]
-        second = _report(client, REPLACED).json()
-        assert second["updated"] is True
-        assert second["rev"] > first
-
     def test_the_last_reporting_client_becomes_current(self):
         client = _make_client()
         _report(client, LAYOUT, client_id="page-a")

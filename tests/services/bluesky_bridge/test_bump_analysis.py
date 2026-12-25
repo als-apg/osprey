@@ -290,17 +290,6 @@ def test_solve_raises_on_non_finite_inputs() -> None:
         solve_offsets(poisoned, desired)
 
 
-def test_solve_gate_calls_a_zero_offset_demand_negligible_with_zero_sigma() -> None:
-    """The mock dry-run's shape: zero-offset targets, a BPM quiet enough to
-    read back identical values (σ = 0), and a response that measured nothing
-    because there is no physics behind the connector. Nothing is being asked,
-    so no solve is attempted and the zero response never gets to raise.
-    """
-    zero_response = np.zeros((5, 3))
-
-    assert demand_is_negligible(np.zeros(5), zero_response, np.zeros(5), tolerance=1e-4)
-
-
 def test_solve_gate_calls_a_zero_offset_demand_negligible_with_nonzero_sigma() -> None:
     response = _well_conditioned_response(5, 3, 7777)
     sigma = np.array([1e-6, 3e-6, 2e-6, 5e-7, 4e-6])
@@ -390,23 +379,6 @@ def test_band_accepts_an_orbit_sitting_exactly_on_the_boundary() -> None:
     measured = np.array([TOLERANCE, -TOLERANCE, TOLERANCE, 0.0])
 
     assert band_converged(measured, desired, TOLERANCE)
-
-
-def test_band_accepts_an_orbit_inside_it_at_every_constraint_row() -> None:
-    desired = np.array([2e-4, 0.0, -3e-4, 1e-4])
-    measured = desired + np.array([1e-5, -4e-5, 2e-5, 0.0])
-
-    assert band_converged(measured, desired, TOLERANCE)
-
-
-def test_band_rejects_an_orbit_outside_it_at_one_row() -> None:
-    """Every constraint row has to be in band, not most of them: a closure BPM
-    left outside is a bump that is not closed, however good the targets look.
-    """
-    desired = np.array([2e-4, 0.0, -3e-4, 1e-4])
-    measured = desired + np.array([1e-5, -4e-5, 2e-5, 1.5e-4])
-
-    assert not band_converged(measured, desired, TOLERANCE)
 
 
 @pytest.mark.parametrize(

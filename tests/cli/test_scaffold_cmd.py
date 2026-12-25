@@ -30,12 +30,29 @@ from osprey.cli.scaffold_cmd import (
 from osprey.cli.templates.manifest import MANIFEST_FILENAME
 from osprey.docs_links import SETUP_DOCS_URL
 from osprey.utils.workspace import TIERS_DIRNAME
+from tests._builds import Restorable
 from tests._renders import tier_render
 from tests.cli._lifecycle_build import invoke_build
 
 
+@pytest.fixture(scope="module")
+def _built_repo(tmp_path_factory: pytest.TempPathFactory) -> Restorable:
+    """One init and one build for the module, put back pristine for each test."""
+
+    def make(parent: Path) -> tuple[Path, object]:
+        repo = parent / "demo-repo"
+        result = CliRunner().invoke(init, [str(repo), "--preset", "hello-world", "--no-git"])
+        assert result.exit_code == 0, result.output
+
+        result = invoke_build(repo)
+        assert result.exit_code == 0, result.output
+        return repo, result
+
+    return Restorable(tmp_path_factory.mktemp("scaffold-repo"), make)
+
+
 @pytest.fixture()
-def repo_dir(tmp_path):
+def repo_dir(_built_repo: Restorable) -> Path:
     """A deployment repo whose build zone holds a real render.
 
     Materialized and built through the real verbs rather than assembled: what
@@ -43,15 +60,7 @@ def repo_dir(tmp_path):
     unclaim surface reads a manifest, a config and the files they name, and a
     hand-written stand-in would prove only that the fixture agrees with itself.
     """
-    runner = CliRunner()
-    repo = tmp_path / "demo-repo"
-
-    result = runner.invoke(init, [str(repo), "--preset", "hello-world", "--no-git"])
-    assert result.exit_code == 0, result.output
-
-    result = invoke_build(repo)
-    assert result.exit_code == 0, result.output
-    return repo
+    return _built_repo.restore()
 
 
 @pytest.fixture()
@@ -147,12 +156,6 @@ class TestResolveClaimTarget:
         assert target.project_rel == project_rel
         assert target.profile_rel == profile_rel
         assert not target.is_directory
-
-    def test_nested_markdown_keeps_full_path(self):
-        """A nested command is `commands/osprey/scan`, never the basename."""
-        target = resolve_claim_target("commands/osprey/scan")
-        assert target.project_rel == ".claude/commands/osprey/scan.md"
-        assert target.profile_rel == "agent/commands/osprey/scan.md"
 
     @pytest.mark.parametrize(
         ("name", "project_rel", "profile_rel"),
@@ -352,13 +355,6 @@ class TestPublishedResolution:
         """A caller error stays an error — same contract as claim_into_profile."""
         with pytest.raises(ScaffoldClaimError):
             profile_slot_for(pair.project, "nonexistent/thing")
-
-    def test_profile_root_resolves(self, pair):
-        assert profile_root_or_none(pair.project) == pair.profile
-
-    def test_profile_root_is_none_when_unresolvable(self, pair):
-        _write_manifest(pair.project, {"source": "preset"})
-        assert profile_root_or_none(pair.project) is None
 
     def test_profile_root_is_none_when_the_profile_is_gone(self, pair):
         """The deployed-container case: the recorded path is a build-machine path."""

@@ -227,8 +227,9 @@ CHECKS: tuple[Check, ...] = (
 
 LANES: tuple[Lane, ...] = (
     Lane(
-        "osprey-pyorbit",
+        "engine-packages",
         "installs the engine package without the framework",
         ("packages/osprey-pyorbit/**", "pyproject.toml", "uv.lock"),
+        id="osprey-pyorbit",
     ),
 )
