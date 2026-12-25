@@ -182,6 +182,9 @@ def test_the_check_ids_are_the_public_names() -> None:
         "tracked-ignored",
         "ledger",
         "retired-names",
+        "breaking-changes",
+        "released-entries",
+        "upgrade-snapshots",
         "gitleaks",
         "invariant-tests",
         "mypy",
@@ -1200,6 +1203,15 @@ def test_run_resolves_each_check_to_its_one_command(monkeypatch: pytest.MonkeyPa
     ]
     assert run("plugin-version", "--base", "origin/main") == [
         ["python3", "scripts/plugin_version.py", "check", "--base", "origin/main"]
+    ]
+    assert run("breaking-changes") == [
+        [*fw.UV_RUN, "python", "scripts/check_breaking_changes.py", "check"]
+    ]
+    assert run("released-entries") == [
+        [*fw.UV_RUN, "python", "scripts/check_upgrade_history.py", "entries"]
+    ]
+    assert run("upgrade-snapshots", "--base", "origin/main") == [
+        ["python3", "scripts/check_upgrade_history.py", "snapshots", "--base", "origin/main"]
     ]
     assert run("import-contracts") == [[*fw.UV_RUN, "lint-imports"]]
     private = [*fw.UV_RUN, "ruff", "check", "--preview", "--select=PLC2701", "."]
@@ -2853,7 +2865,7 @@ def test_a_clean_full_run_names_what_it_did_not_run(
     verdict = last_line(capsys)
     assert verdict.startswith(
         f"check: clean; {ATTESTED}; "
-        "not run, no base given: changelog, plugin-version, gitleaks; "
+        "not run, no base given: changelog, plugin-version, upgrade-snapshots, gitleaks; "
         "run on CI, never run here: dependency-floor, "
     )
     assert all(lane.id in verdict for lane in check.LANES)
@@ -2870,7 +2882,7 @@ def test_every_check_runs_after_a_failure_and_the_verdict_names_them(
     assert "check: mypy: ran" in out
     assert out[-1] == (
         f"check: not clean: failed: ruff (fix: {check.FIX_HINT}), vitest; {ATTESTED}; "
-        "not run, no base given: changelog, plugin-version, gitleaks"
+        "not run, no base given: changelog, plugin-version, upgrade-snapshots, gitleaks"
     )
 
 
@@ -2891,6 +2903,7 @@ def test_full_with_a_base_arms_every_range_check_and_runs_whole(
     assert check.main(["full", "--base", "B"]) == 0
     assert recorder.ran("changelog_fragments.py check --base B")
     assert recorder.ran("plugin_version.py check --base B")
+    assert recorder.ran("check_upgrade_history.py snapshots --base B")
     assert recorder.ran("gitleaks git --log-opts=B..HEAD")
     verdict = last_line(capsys)
     assert "no base given" not in verdict
@@ -2942,6 +2955,7 @@ def test_the_working_tree_reaches_every_range_check(
         argvs
     )
     assert ["python3", "scripts/plugin_version.py", "check", "--base", "B", "--worktree"] in argvs
+    assert ["python3", "scripts/check_upgrade_history.py", "snapshots", "--base", "B"] in argvs
     scans = [argv for argv in argvs if argv[:1] == ["gitleaks"]]
     assert scans == [
         *GITLEAKS_WORKTREE,
@@ -2960,7 +2974,12 @@ def test_every_range_check_declares_its_working_tree_form() -> None:
     working-tree lines carries the base, beside the lines that read the index,
     the unstaged diff and the untracked files."""
     ranged = [c for c in check.CHECKS if "base" in c.needs]
-    assert {c.id for c in ranged} == {"changelog", "plugin-version", "gitleaks"}
+    assert {c.id for c in ranged} == {
+        "changelog",
+        "plugin-version",
+        "upgrade-snapshots",
+        "gitleaks",
+    }
     for declared in ranged:
         assert declared.worktree, f"{declared.id} judges a range but not the working tree"
         assert any("{base}" in part for line in declared.worktree for part in line), (

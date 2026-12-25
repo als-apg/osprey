@@ -13,6 +13,9 @@ This directory contains testing and validation scripts for the Osprey Framework 
 | `changelog_fragments.py` | Changelog-fragment gate and release fold | < 1s | After touching a gated directory; when cutting a release |
 | `plugin_version.py` | Show, bump and check the plugin version | < 1s | After touching the plugin tree |
 | `check_ledger.py` | Check every entry folder of the facility and deployment ledgers against the entry format | < 1s | After adding or editing a ledger entry folder |
+| `check_retired_names.py` | Report shipped code that names a spelling the ledger entries retired | ~4 s | After adding a ledger entry, or a string or message that names a config key or a file of a repository |
+| `check_breaking_changes.py` | Hold every breaking change since the last final framework release to the upgrade entry that gets a repository past it | ~1 s | After writing a breaking changelog fragment, adding a ledger entry or removing a config key |
+| `check_upgrade_history.py` | Keep released ledger entries and the archived deployments of the upgrade tests as they were: `entries`, `snapshots --base <ref>` | ~2 s | After touching a ledger entry folder or `tests/upgrade/fixtures/` |
 | `cli_tool_inventory.py` | CLI tool inventory of the pinned build | ~2 s plus an npm download | After bumping `_DEFAULT_CLAUDE_CLI_VERSION` |
 | `transcript_resume_probe.py` | Prove the pinned build resumes a transcript OSPREY authored | ~5 s plus an npm download | After bumping `_DEFAULT_CLAUDE_CLI_VERSION` or changing `transcript_author.py` |
 | `bpm_polarity_picture.py` | Redraw the example facility's bpm-polarity logbook picture from its model and scenario | ~5 s | After changing the example's SR deck or wiring, the bpm-polarity scenario, or the BPM noise seeds |
@@ -37,7 +40,7 @@ check from there, so they cannot disagree about what a check is.
 |---------|------|--------------|
 | `uv run python scripts/check.py quick` | Before every commit | `--fix` lets ruff rewrite files first |
 | `uv run python scripts/check.py full` | Before pushing | The serial suites (real terminal, wall clock, live Channel Access), the documentation build and the package build |
-| `uv run python scripts/check.py quick --changed origin/main` | Before creating a PR | Scopes the tier to `origin/main...HEAD`, runs the checks that judge a range (changelog fragment and plugin version) and names the CI lanes the diff touches; with `--worktree` the tier and the range checks judge the working tree |
+| `uv run python scripts/check.py quick --changed origin/main` | Before creating a PR | Scopes the tier to `origin/main...HEAD`, runs the checks that judge a range (changelog fragment, plugin version and upgrade snapshots) and names the CI lanes the diff touches; with `--worktree` the tier and the range checks judge the working tree |
 | `uv run python scripts/check.py run ID...` | To run one check as CI does | Execution flags after `--` reach pytest |
 | `uv run python scripts/check.py list` | To see what a tier runs | `--tier quick` or `--tier full` narrows it, `--json` prints the declaration |
 | `uv run python scripts/check.py failures DIR` | After a run given `--reports-dir DIR` (any tier or `run`; `DIR` missing or empty) | Every failing test id the run left, one per line, from the reader the verdict uses; a check stopped at its bound with no ids reads `no verdict, host bound`, a failed one with no ids `failed, no ids`; `--json` adds each check's state |

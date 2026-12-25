@@ -1875,6 +1875,31 @@ CHECKS: tuple[Check, ...] = (
         needs=("uv",),
     ),
     Check(
+        "breaking-changes",
+        "invariant",
+        BOTH,
+        (*UV_RUN, "python", "scripts/check_breaking_changes.py", "check"),
+        needs=("uv", "history"),
+    ),
+    Check(
+        "released-entries",
+        "invariant",
+        BOTH,
+        (*UV_RUN, "python", "scripts/check_upgrade_history.py", "entries"),
+        needs=("uv", "history"),
+    ),
+    Check(
+        "upgrade-snapshots",
+        "invariant",
+        BOTH,
+        ("python3", "scripts/check_upgrade_history.py", "snapshots", "--base", "{base}"),
+        needs=("base",),
+        # The script compares the working tree with the base in either form.
+        worktree=(
+            ("python3", "scripts/check_upgrade_history.py", "snapshots", "--base", "{base}"),
+        ),
+    ),
+    Check(
         "gitleaks",
         "invariant",
         BOTH,

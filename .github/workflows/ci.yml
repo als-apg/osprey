@@ -984,7 +984,7 @@ jobs:
 
     - name: Run ruff, import boundaries, tracked-ignored, mypy and actionlint
       # One call: check.py runs every check it names, whatever the earlier ones did.
-      run: uv run python scripts/check.py run ruff ruff-format import-contracts private-imports tracked-ignored ledger retired-names mypy actionlint facility-public-names panels-public-names pyorbit-public-names dt4acc-public-names
+      run: uv run python scripts/check.py run ruff ruff-format import-contracts private-imports tracked-ignored ledger retired-names breaking-changes released-entries mypy actionlint facility-public-names panels-public-names pyorbit-public-names dt4acc-public-names
 
     - name: Run changelog-fragment guard
       # `!cancelled()` here and below: an earlier failure must not hide this one. The base reaches the
@@ -992,7 +992,7 @@ jobs:
       if: ${{ !cancelled() && github.event_name == 'pull_request' }}
       env:
         BASE: ${{ format('origin/{0}', github.event.pull_request.base.ref) }}
-      run: python3 scripts/check.py run changelog --base "$BASE"
+      run: python3 scripts/check.py run changelog upgrade-snapshots --base "$BASE"
 
     - name: Run plugin version-bump gate
       # On a push the base is the first parent. No fetch here: a shallow fetch would break the merge base.
