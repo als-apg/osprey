@@ -151,6 +151,22 @@ async def test_a_person_may_allow_less_but_not_more(stand: Stand) -> None:
     assert await asking == Declined(by="alice")
 
 
+async def test_the_page_says_whose_programs_may_already_write_a_channel(stand: Stand) -> None:
+    channels: dict[str, Allowed] = {"MAGNET": Span(low=0, high=8), "STATE": ("Off", "On")}
+    _, granted = await allowed(stand, channels, "the first")
+    asking = asyncio.create_task(
+        stand.writer("second").authorize(channels, purpose="second", period_s=60, deadline=30)
+    )
+    async with person(stand, "alice") as alice:
+        form = await alice.form("second")
+        rows = re.findall(r"<td>(.*?)</td>", await alice.page(), re.DOTALL)
+        entry = f"{granted.asked_by} until {granted.until:%H:%M} UTC"
+        assert sum(entry in row for row in rows) >= 2  # other tests' may be listed beside it
+        assert "no range" in [row.strip() for row in rows]  # STATE has no limits of its own
+        await alice.press("/decline", id=form["id"])
+    assert await asking == Declined(by="alice")
+
+
 async def test_who_is_not_a_writer_allows_nothing_and_may_stop(stand: Stand) -> None:
     writer, granted = await allowed(stand, {"MAGNET": Span(low=0, high=8)}, "before the stop")
     asking = asyncio.create_task(

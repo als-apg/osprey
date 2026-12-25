@@ -23,6 +23,7 @@ th { font-weight: 500; color: var(--soft); font-size: .875rem; }
 input { font: inherit; width: 7rem; padding: .25rem .4rem; border: 1px solid var(--line); border-radius: 4px; }
 button { font: inherit; padding: .4rem 1rem; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: inherit; cursor: pointer; }
 button.go { background: var(--go); border-color: var(--go); color: #fff; }
+button:disabled { opacity: .4; cursor: not-allowed; }
 button.stop { background: #b3261e; border-color: #b3261e; color: #fff; font-weight: 600; }
 .row { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; }
 form { margin: 0; }
@@ -67,11 +68,14 @@ form { margin: 0; }
         {%- if not seen %}?
         {%- elif not seen.limits %}not listed: will be refused
         {%- elif not seen.limits.writable %}not writable: will be refused
-        {%- else %}{{ seen.limits.min_value if seen.limits.min_value is not none else "none" }} to {{ seen.limits.max_value if seen.limits.max_value is not none else "none" }}
+        {%- else %}
+          {%- if seen.limits.min_value is none and seen.limits.max_value is none %}no range
+          {%- else %}{{ seen.limits.min_value if seen.limits.min_value is not none else "none" }} to {{ seen.limits.max_value if seen.limits.max_value is not none else "none" }}
+          {%- endif %}
           {%- if seen.limits.max_step is not none %}, step {{ seen.limits.max_step }}{% endif %}
         {%- endif -%}
       </td>
-      <td>{% for other in running if channel in other.channels %}{{ other.approved_by }} until {{ other.until.strftime("%H:%M") }} UTC{{ "" if loop.last else "; " }}{% else %}<span class="soft">nobody</span>{% endfor %}</td>
+      <td>{% for other in running if channel in other.channels %}{{ other.asked_by }} until {{ other.until.strftime("%H:%M") }} UTC{{ "" if loop.last else "; " }}{% else %}<span class="soft">nobody</span>{% endfor %}</td>
     </tr>
     {% endfor %}
   </table></div>
