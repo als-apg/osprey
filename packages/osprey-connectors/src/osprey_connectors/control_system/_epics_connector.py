@@ -16,7 +16,7 @@ import os
 import sys
 import threading
 import time
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from types import ModuleType
@@ -162,6 +162,55 @@ class _WriteExecutor(concurrent.futures.Executor):
         if wait:
             for thread in threads:
                 thread.join()
+
+
+def _record_key(address: str) -> str:
+    """The record whose value field *address* names: ``ca://X`` and ``X.VAL`` are ``X``."""
+    return normalise_address(address.strip()).removesuffix(".VAL")
+
+
+def _listed_records(listed: Iterable[str]) -> dict[str, tuple[str, ...]]:
+    """The names a limits database lists, by the record each one names."""
+    records: dict[str, tuple[str, ...]] = {}
+    for name in listed:
+        key = _record_key(name)
+        records[key] = (*records.get(key, ()), name)
+    return records
+
+
+def _listed_name(address: str, records: Mapping[str, Sequence[str]]) -> str:
+    """The name *address*'s record is listed under in *records*, else *address* itself.
+
+    Raises:
+        ValueError: The record is listed more than once, so no entry is the one.
+    """
+    names = records.get(_record_key(address), (address,))
+    if len(names) > 1:
+        raise ValueError(
+            f"the limits database lists one record {len(names)} times, as "
+            f"{', '.join(repr(name) for name in names)}: keep one entry"
+        )
+    return names[0]
+
+
+#: Why no write goes to an address routed over PV Access.
+_PVA_READ_ONLY = (
+    "PVAccess writes are not supported. This address matches a configured 'pva_channels' "
+    "pattern, so it is routed over PVAccess and is read-only in this deployment."
+)
+
+
+def _pva_globs(block: Mapping[str, ContractAny]) -> list[str]:
+    """The ``pva_channels`` patterns of a connector block: one string, or several."""
+    patterns: str | Iterable[object] = block.get("pva_channels") or []
+    if isinstance(patterns, str):
+        patterns = [patterns]
+    return [str(p).strip() for p in patterns if str(p).strip()]
+
+
+def _is_pva_routed(address: str, globs: Iterable[str]) -> bool:
+    """Whether *address* matches one of *globs*, by case on every host OS."""
+    return any(fnmatch.fnmatchcase(address, pattern) for pattern in globs)
 
 
 # Channel Access status codes the connector branches on (EPICS base caerr.h).
@@ -913,6 +962,9 @@ class EPICSConnector(ControlSystemConnector):
         # PVA routing state. Empty globs => this connector is pure Channel
         # Access: p4p is never imported and no PVA environment variable is set.
         self._pva_channel_globs: list[str] = []
+        # The limits database's names by record, with the database they were
+        # read from; see :meth:`_limits_name`.
+        self._listed_records: tuple[object, dict[str, tuple[str, ...]]] | None = None
         self._p4p: ModuleType | None = None
         self._pva_context: _PvaContext | None = None
         # Per PVA subscription id: the metadata its monitor delivered.
@@ -1162,10 +1214,7 @@ class EPICSConnector(ControlSystemConnector):
         # served by the p4p client; every other address keeps using Channel
         # Access. An absent or empty list is a hard no-op: no p4p import, no PVA
         # environment variable, no client context.
-        pva_channels: str | Iterable[object] = config.get("pva_channels") or []
-        if isinstance(pva_channels, str):
-            pva_channels = [pva_channels]
-        self._pva_channel_globs = [str(p).strip() for p in pva_channels if str(p).strip()]
+        self._pva_channel_globs = _pva_globs(config)
 
         if self._pva_channel_globs:
             # Import p4p here (never at module scope) to give a clear error if
@@ -1252,9 +1301,7 @@ class EPICSConnector(ControlSystemConnector):
 
         A connector with no configured globs always returns False.
         """
-        return any(
-            fnmatch.fnmatchcase(channel_address, pattern) for pattern in self._pva_channel_globs
-        )
+        return _is_pva_routed(channel_address, self._pva_channel_globs)
 
     @override
     async def disconnect(self) -> None:
@@ -1944,9 +1991,9 @@ class EPICSConnector(ControlSystemConnector):
         """The record a write names, and the refusal that needs no I/O to make."""
         # One name for the whole write, decided before any check runs. ``X``,
         # ``ca://X`` and a spelling with surrounding whitespace are one record,
-        # and every refusal, the limits lookup, the current-value read, the put
-        # and the result judge and name that one record; a check on the raw
-        # spelling would judge a different entry than the one the put targets.
+        # and every refusal, the current-value read, the put and the result name
+        # that one record. The limits lookup asks for the record's entry, which
+        # may be listed under another spelling (:meth:`_limits_name`).
         given = channel_address.strip()
         channel_address = normalise_address(given)
 
@@ -1966,9 +2013,8 @@ class EPICSConnector(ControlSystemConnector):
                 outcome=WriteOutcome.REFUSED,
                 refusal_reason=RefusalReason.VALIDATION_ERROR,
                 error_message=(
-                    f"Write to '{channel_address}' refused: PVAccess writes are not supported. "
-                    "This address matches a configured 'pva_channels' pattern, so it is routed "
-                    "over PVAccess and is read-only in this deployment. No write was attempted."
+                    f"Write to '{channel_address}' refused: {_PVA_READ_ONLY} "
+                    "No write was attempted."
                 ),
             )
 
@@ -2017,24 +2063,23 @@ class EPICSConnector(ControlSystemConnector):
 
         timeout = timeout or self._timeout
 
-        # Step 1: Resolve the channel's confirmation policy when the caller has
-        # no opinion (cheap, on-loop). An explicit False is an answer and is
-        # never re-resolved.
-        if confirm is None:
-            confirm = self._resolve_confirm(channel_address)
-
         # Import here to avoid circular dependency
         from osprey_connectors.errors import ChannelLimitsViolationError
 
-        # Step 2: Validate limits (FAIL CLOSED) in a thread of the write
+        # Step 1: Validate limits (FAIL CLOSED) in a thread of the write
         # executor, so a caller on the event loop is never stalled by the
         # blocking read that max_step validation waits for, and the validation
         # never queues behind PVA reads on the default executor.
         def _validate() -> Exception | None:
             if self._limits_validator:
                 try:
+                    # The entry may be under another spelling of the record; a
+                    # step is measured on the name the put goes to.
+                    reader = self.current_value_reader()
                     self._limits_validator.validate(
-                        channel_address, value, read_current=self.current_value_reader()
+                        self._limits_name(channel_address),
+                        value,
+                        read_current=None if reader is None else lambda _: reader(channel_address),
                     )
                     logger.debug(f"✓ Limits validation passed: {channel_address}={value}")
                 except ChannelLimitsViolationError:
@@ -2049,6 +2094,11 @@ class EPICSConnector(ControlSystemConnector):
         validation_error = await self._run_write_phase(_validate)
         if validation_error is not None:
             return self._validation_refusal(channel_address, value, validation_error)
+
+        # Step 2: Resolve the channel's confirmation policy when the caller has
+        # no opinion. An explicit False is an answer and is never re-resolved.
+        if confirm is None:
+            confirm = self._resolve_confirm(channel_address)
 
         return await self._put_and_verify(channel_address, value, timeout, confirm)
 
@@ -2464,7 +2514,22 @@ class EPICSConnector(ControlSystemConnector):
     @override
     def channel_key(self, address: str) -> str:
         """``ca://X``, ``X.VAL`` and ``X`` are one record's value field: key ``X``."""
-        return normalise_address(address.strip()).removesuffix(".VAL")
+        return _record_key(address)
+
+    @override
+    def _limits_name(self, channel_address: str) -> str:
+        """The spelling of the record the limits database lists.
+
+        Asked under another spelling the database would answer that it has no
+        entry, which under ``mode: optional`` is permission to write with no
+        limits.
+        """
+        listed: object = getattr(self._limits_validator, "limits", None)
+        if not isinstance(listed, Mapping):
+            return channel_address
+        if self._listed_records is None or self._listed_records[0] is not listed:
+            self._listed_records = (listed, _listed_records(listed))
+        return _listed_name(channel_address, self._listed_records[1])
 
     def _one_shot_states(self) -> dict[str, bool]:
         """Connected state of every channel in aioca's cache, by name. CA loop.
