@@ -3,17 +3,23 @@
 from __future__ import annotations
 
 import logging
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
+from starlette.exceptions import HTTPException
 from starlette.requests import ClientDisconnect
 
 from osprey.interfaces.common_middleware import (
+    OWNER_STATE_KEY,
     ExceptionLoggingMiddleware,
     NoCacheStaticMiddleware,
     _stamp_owner,
+    admin_owner,
 )
+from osprey.settings_changes.store import ADMINS_ENV
 from osprey.utils.owner_header import OWNER_HEADER
 
 #: The owner header's wire name as an ASGI scope carries it. Derived from the
@@ -255,3 +261,35 @@ class TestStampOwner:
 
         assert len(self._owners(scope)) == 1
         assert scope["state"]["osprey_owner"] == "小明"
+
+
+class TestAdminOwner:
+    """The one admin check: the owner the gate named, against the admin list."""
+
+    @staticmethod
+    def _ask(owner: str | None, environ: dict[str, str]) -> str:
+        state: Any = SimpleNamespace(**({} if owner is None else {OWNER_STATE_KEY: owner}))
+        request = cast(Request, SimpleNamespace(state=state))
+        return admin_owner(request, environ, untouched="changed", refused="admins only")
+
+    @pytest.mark.parametrize("listed", ["carol", "erin, carol", "erin carol"])
+    def test_a_listed_login_is_admitted(self, listed: str) -> None:
+        assert self._ask("carol", {ADMINS_ENV: listed}) == "carol"
+
+    @pytest.mark.parametrize("environ", [{}, {ADMINS_ENV: ""}, {ADMINS_ENV: " , "}])
+    def test_a_blank_list_admits_nobody(self, environ: dict[str, str]) -> None:
+        with pytest.raises(HTTPException) as refusal:
+            self._ask("carol", environ)
+        assert (refusal.value.status_code, refusal.value.detail) == (403, "admins only")
+
+    def test_a_login_the_list_leaves_out_is_refused(self) -> None:
+        with pytest.raises(HTTPException) as refusal:
+            self._ask("carol", {ADMINS_ENV: "erin"})
+        assert (refusal.value.status_code, refusal.value.detail) == (403, "admins only")
+
+    @pytest.mark.parametrize("environ", [{}, {ADMINS_ENV: "carol"}])
+    def test_a_request_naming_nobody_is_refused(self, environ: dict[str, str]) -> None:
+        with pytest.raises(HTTPException) as refusal:
+            self._ask(None, environ)
+        assert refusal.value.status_code == 403
+        assert "named no admin" in refusal.value.detail

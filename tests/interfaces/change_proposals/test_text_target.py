@@ -39,6 +39,9 @@ from tests.interfaces.change_proposals.test_service import (
     store,  # noqa: F401  (fixture)
 )
 
+# The service calls present the admin login's own credential.
+pytestmark = pytest.mark.no_auth_seam
+
 COPY = "---\nbased_on: 0123abcd\n---\n\n# Safety\n\nOld words.\n"
 NEW_PIECE = "---\naudience: main\ndescription: Beamline habits.\n---\nOld habit.\n"
 

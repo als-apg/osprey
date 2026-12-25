@@ -1169,11 +1169,18 @@ def config_is_settings_admin(render_config: Any) -> bool:
     return coerce_config_flag(CONFIG_PANEL_KEY, value, False)
 
 
-def settings_admin_renders(config: Any, root: Path) -> set[str]:
-    """Renders whose rendered config is a settings admin's (:func:`config_is_settings_admin`)."""
+def settings_admin_renders(config: Any, root: Path, layer_root: Any = None) -> set[str]:
+    """Renders whose rendered config is a settings admin's (:func:`config_is_settings_admin`).
+
+    Args:
+        config: The parsed deploy config.
+        root: The deployment repo root.
+        layer_root: Where a build in flight has rendered its renders; ``None``
+            reads the published build.
+    """
     return {
         name
-        for name, document in rendered_configs(config, root).items()
+        for name, document in rendered_configs(config, root, layer_root).items()
         if config_is_settings_admin(document)
     }
 
