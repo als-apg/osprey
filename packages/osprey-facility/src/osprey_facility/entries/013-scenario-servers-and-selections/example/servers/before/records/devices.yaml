@@ -1,0 +1,4 @@
+- {id: BR/DCCT, place: BR}
+- {id: SR/BPM1, place: SR}
+- {id: SR/HCM1, place: SR}
+- {id: SR/RACK, model: SR, place: SR}

@@ -2,7 +2,8 @@
 
 ``scenario-errors-by-location`` names what is left under ``faults``,
 ``stopped-servers`` each stopped server, ``scenario-selection-place-or-group``
-each selection by model and ``scenario-start-set`` each ``start`` mark. Trees
+each selection by model and ``scenario-start-set`` each ``start`` mark: all of
+them what an automatic step before it left. Trees
 holding a link or another git repository are made here, because no checked-in
 example can hold them.
 """
@@ -23,13 +24,14 @@ from osprey_facility.ledger import (
     verify_examples,
 )
 from osprey_facility.scenario_channels import selection_refusal
+from osprey_facility_tests._entry_trees import write_file
 
 SCENARIO = "simulation/scenarios/warm.yaml"
 
 ERRORS = "012-scenario-errors-by-location"
-SERVERS = "013-stopped-servers"
-SELECTIONS = "014-scenario-selection-place-or-group"
-START = "015-scenario-start-set"
+SERVERS = "014-stopped-servers"
+SELECTIONS = "015-scenario-selection-place-or-group"
+START = "016-scenario-start-set"
 LEFT = {
     name: load_entry_function(FACILITY_ENTRIES / name / "check.py", "remaining")
     for name in (ERRORS, SERVERS, SELECTIONS, START)
@@ -41,20 +43,23 @@ OLD = {
     SELECTIONS: "still: [{model: SR}]\n",
     START: "start: true\n",
 }
+#: The wiring that makes ``A:X`` a channel of the ring.
+WIRING = """\
+- name: SR
+  engine: pyat
+  deck: sr.json
+  wiring: [{address: 'A:X', element: BPM, engine: {axis: x}}]
+"""
+name_channels = load_entry_function(
+    FACILITY_ENTRIES / "013-scenario-servers-and-selections" / "step.py", "plan"
+)
 move_addresses = load_entry_function(
     FACILITY_ENTRIES / "009-scenario-errors-address-keys" / "step.py", "plan"
 )
 
 
-def _write(root: Path, rel: str, text: str) -> Path:
-    path = root / rel
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(text.encode("utf-8"))
-    return path
-
-
 def _left(name: str, root: Path, text: str) -> list[str]:
-    _write(root, SCENARIO, text)
+    write_file(root, SCENARIO, text)
     return LEFT[name](root)
 
 
@@ -74,10 +79,10 @@ def test_a_scenario_that_is_not_this_repositorys_is_named(
 ) -> None:
     root = tmp_path / "facility"
     if held == "another-repository":
-        _write(root, SCENARIO, OLD[name])
-        _write(root, "simulation/.git", "gitdir: elsewhere\n")
+        write_file(root, SCENARIO, OLD[name])
+        write_file(root, "simulation/.git", "gitdir: elsewhere\n")
     else:
-        target = _write(tmp_path, "elsewhere/warm.yaml", OLD[name])
+        target = write_file(tmp_path, "elsewhere/warm.yaml", OLD[name])
         link = root / SCENARIO if held == "file-link" else (root / SCENARIO).parent
         link.parent.mkdir(parents=True)
         link.symlink_to(target if held == "file-link" else target.parent)
@@ -143,9 +148,9 @@ def test_the_words_of_the_old_keys_elsewhere_are_not_named(tmp_path: Path, name:
     ],
 )
 def test_each_error_the_step_leaves_is_named(tmp_path: Path, faults: str, says: list[str]) -> None:
-    _write(tmp_path, "records/channels.yaml", "- {id: 'A:X'}\n")
+    write_file(tmp_path, "records/channels.yaml", "- {id: 'A:X'}\n")
     text = f"faults: {faults}\n"
-    _write(tmp_path, SCENARIO, text)
+    write_file(tmp_path, SCENARIO, text)
     assert move_addresses(tmp_path) == {}
 
     left = LEFT[ERRORS](tmp_path)
@@ -156,8 +161,9 @@ def test_each_error_the_step_leaves_is_named(tmp_path: Path, faults: str, says: 
 
 
 def test_what_the_step_moves_is_not_named(tmp_path: Path) -> None:
-    _write(tmp_path, "records/channels.yaml", "- {id: 'A:X'}\n")
-    _write(tmp_path, SCENARIO, "faults:\n  SR:\n    A:X: {gain: 2}\n    QF03: {dx: 1}\n")
+    write_file(tmp_path, "records/channels.yaml", "- {id: 'A:X'}\n")
+    write_file(tmp_path, "simulation/models.yaml", WIRING)
+    write_file(tmp_path, SCENARIO, "faults:\n  SR:\n    A:X: {gain: 2}\n    QF03: {dx: 1}\n")
     apply_plan(check_plan(move_addresses(tmp_path), tmp_path))
     [left] = LEFT[ERRORS](tmp_path)
     assert "`QF03` under `faults.SR`" in left
@@ -176,10 +182,28 @@ def test_each_stopped_server_is_named_with_the_model_it_served(tmp_path: Path) -
     line, texture, other = _left(
         SERVERS, tmp_path, "stopped_servers:\n- sim-LINE\n- sim-texture\n- LINE\n"
     )
-    assert "line 2" in line and "model `LINE` owns" in line
-    assert "line 3" in texture and "no simulated model owns" in texture
+    assert "line 2" in line and "channels model `LINE` wires" in line
+    assert "line 3" in texture and "no simulated model wires" in texture
     assert "line 4" in other and "is no simulated server" in other
     assert all("`channel_faults.unreachable`" in left for left in (line, texture, other))
+
+
+@pytest.mark.parametrize(
+    ("name", "text", "line"),
+    [
+        (SERVERS, "stopped_servers: [sim-SR, sim-LINE]\n", 2),
+        (SELECTIONS, "still:\n- {model: SR}\n- {model: SR, plane: x}\n", 3),
+    ],
+)
+def test_what_the_step_lists_by_address_is_not_named(
+    tmp_path: Path, name: str, text: str, line: int
+) -> None:
+    write_file(tmp_path, "records/channels.yaml", "- {id: 'A:X'}\n")
+    write_file(tmp_path, "simulation/models.yaml", WIRING)
+    assert len(_left(name, tmp_path, text)) == 2
+    apply_plan(check_plan(name_channels(tmp_path), tmp_path))
+    [left] = LEFT[name](tmp_path)
+    assert f"line {line}: " in left
 
 
 @pytest.mark.parametrize("empty", ["", " []", " [null]", " {}"])
