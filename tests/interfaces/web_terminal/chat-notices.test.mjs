@@ -21,6 +21,7 @@ import { test, expect, describe } from 'vitest';
 import {
   HANDOFF_FALLBACK,
   handoffRefusal,
+  stopNotice,
   transportNotice,
 } from '../../../src/osprey/interfaces/web_terminal/static/js/chat-notices.js';
 import {
@@ -71,6 +72,30 @@ describe('transportNotice', () => {
     ['null failure', null, 'The connection to the agent failed.'],
   ])('%s', (_case, err, notice) => {
     expect(transportNotice(err)).toBe(notice);
+  });
+});
+
+describe('stopNotice', () => {
+  const REFUSED = /^The agent did not take the stop/;
+  const UNKNOWN = /^No answer to the stop/;
+
+  test.each([
+    ['the agent refused it', transportError(502, 'interrupt_failed'), REFUSED],
+    ['the server refused the request', transportError(403), REFUSED],
+    ['a proxy failed on the way', transportError(502), UNKNOWN],
+    ['the server failed', transportError(500), UNKNOWN],
+    ['the network failed', new TypeError('Failed to fetch'), UNKNOWN],
+  ])('%s: what is known, that the agent may still work, and both ways out', (_why, err, says) => {
+    const notice = stopNotice(err);
+    expect(notice).toMatch(says);
+    expect(notice).toContain('may still be working');
+    expect(notice).toContain('Press Stop to ask again.');
+    expect(notice).toContain('"Turn all writes off"');
+    expect(notice).not.toMatch(/stopped/);
+  });
+
+  test('a stop whose turn was over points at the turn that runs now', () => {
+    expect(stopNotice(transportError(409, 'turn_ended'))).toMatch(/on another turn: press Stop/);
   });
 });
 

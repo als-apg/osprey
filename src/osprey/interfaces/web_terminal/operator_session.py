@@ -949,6 +949,15 @@ class TurnInProgressError(RuntimeError):
     """
 
 
+class TurnEndedError(RuntimeError):
+    """Raised by :meth:`OperatorSession.interrupt` when the turn it names is over
+    and another one runs.
+
+    Routes map this to HTTP 409: a stop that arrives late never reaches the
+    turn after the one it was meant for.
+    """
+
+
 class TurnSilenceTimeout(RuntimeError):
     """Raised by :meth:`OperatorSession.run_turn` when the SDK goes silent past
     the turn deadline. Non-terminal: the turn is quiesced before this propagates.
@@ -1051,6 +1060,9 @@ class OperatorSession:
         # that lets a client holding two streams draw each frame once.
         self._subscribers: set[asyncio.Queue[dict[str, Any]]] = set()
         self._seq = 0
+        # The ``seq`` of the last ``turn_start`` frame: what names a turn on the
+        # wire, so a stop can say which one it is meant for.
+        self._turn_seq = 0
         # The transcript the live child is writing to, as the child last
         # reported it: the init message's id, then every result's. ``None``
         # until the child has said.
@@ -1467,13 +1479,15 @@ class OperatorSession:
         the context window and the model that answers, so a tab that opens
         mid-turn can show the turn and answer its cards, and one that opens
         mid-session shows the meter and the model tag. A response the CLI
-        started on its own (no prompt behind it) is in flight too.
+        started on its own (no prompt behind it) is in flight too. ``turn`` is
+        the ``seq`` of the last turn's ``turn_start``, which names it in a stop.
         """
         feed: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=_SUBSCRIBER_BUFFER)
         self._subscribers.add(feed)
         hello = {
             "type": "hello",
             "seq": self._seq,
+            "turn": self._turn_seq,
             "in_flight": self._turn_open or self._pending_turn or self._in_response,
             "prompt": self._turn_prompt,
             "pending": [pending.frame for pending in self._permissions.values()],
@@ -1495,6 +1509,8 @@ class OperatorSession:
         """Number *frame*, hand it to every feed, and to the turn's consumer while it reads."""
         self._seq += 1
         frame = {**frame, "seq": self._seq}
+        if frame["type"] == "turn_start":
+            self._turn_seq = self._seq
         for feed in list(self._subscribers):
             try:
                 feed.put_nowait(frame)
@@ -2159,7 +2175,12 @@ class OperatorSession:
         self._model = model
         await self._emit({"type": "model", "model": model})
 
-    async def interrupt(self, *, send_queued: bool = False) -> None:
+    def _require_turn(self, turn: int | None) -> None:
+        """Raise :class:`TurnEndedError` when a turn runs and it is not *turn*."""
+        if turn is not None and self.turn_running and turn != self._turn_seq:
+            raise TurnEndedError("the turn to stop has ended and another one runs")
+
+    async def interrupt(self, *, send_queued: bool = False, turn: int | None = None) -> None:
         """Signal-only interrupt: forward the runner's interrupt if connected.
 
         Never touches the turn guard — the pump closes the turn when the
@@ -2170,21 +2191,37 @@ class OperatorSession:
                 CLI then answers them in a turn of their own once the
                 interrupted one has ended. Without it they are held back, since
                 an operator who stops the agent has not asked it to go on.
+            turn: The turn to stop, by the ``seq`` of its ``turn_start`` frame.
+                A later turn is left alone. ``None`` stops whatever runs.
+
+        Raises:
+            TurnEndedError: When *turn* is over and another one runs.
+            RuntimeError: When the main agent waits on a background agent and
+                that agent does not take the stop.
+            Exception: Whatever the agent SDK raises when the interrupt is not
+                delivered or not acknowledged.
         """
+        self._require_turn(turn)
         if not send_queued:
             await self._hold_queued(withdraw=True)
+            self._require_turn(turn)
         self._deny_pending()
         idle = self._idle_wait
-        await self._stop_background()
-        agent = self._connected_agent
+        stopped = await self._stop_background()
         # Waiting on a background agent the main agent is idle: an interrupt
         # there answers with a result of its own that would end the turn before
-        # the stopped agent's follow-up arrives, so only the agent stops. With
-        # nothing running there is nothing to interrupt either.
+        # the stopped agent's follow-up arrives, so only the agent stops.
+        if idle:
+            if self._background - {self._task_calls.get(task_id) for task_id in stopped}:
+                raise RuntimeError("a background agent did not take the stop")
+            return
+        agent = self._connected_agent
+        # With nothing running there is nothing to interrupt either.
         working = (
             self._turn_open or self._pending_turn or self._in_response or self._unanswered_prompts
         )
-        if agent is not None and working and not idle:
+        if agent is not None and working:
+            self._require_turn(turn)
             await agent.interrupt()
 
     async def cancel(self) -> Literal["stopped", "abandoned", "idle"]:

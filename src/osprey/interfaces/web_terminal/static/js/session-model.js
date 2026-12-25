@@ -589,7 +589,8 @@ async function runRefresh() {
 
 /**
  * Stop the chat's streaming turn and wait for it to end: true once the
- * console is idle, false when it still streams after `timeoutMs`.
+ * console is idle, false when the agent did not take the stop or the console
+ * still streams after `timeoutMs`.
  * @param {number} [timeoutMs]
  * @returns {Promise<boolean>}
  */
@@ -605,11 +606,10 @@ export function stopAndWait(timeoutMs = STOP_TIMEOUT_MS) {
     off = onChat('busy', () => {
       if (!isStreaming()) finish(true);
     });
-    void Promise.resolve(stopTurn())
-      .catch(() => {})
-      .then(() => {
-        if (!isStreaming()) finish(true);
-      });
+    void stopTurn().then((taken) => {
+      // A stop the agent did not take leaves nothing to wait for.
+      if (!isStreaming() || !taken) finish(!isStreaming());
+    });
   });
 }
 

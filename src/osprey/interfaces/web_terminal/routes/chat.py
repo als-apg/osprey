@@ -48,6 +48,7 @@ from osprey.interfaces.web_terminal.operator_session import (
     POSTURE_SOURCE_LIVE,
     QUEUE_HELD,
     OperatorSession,
+    TurnEndedError,
     TurnInProgressError,
     TurnSilenceTimeout,
     build_operator_child_env,
@@ -118,9 +119,13 @@ class InterruptRequest(BaseModel):
 
     ``send_queued`` leaves the queued messages with the agent, which answers
     them once the interrupted turn has ended. Without it they are held back.
+    ``turn`` names the turn to stop by the ``seq`` of its ``turn_start`` frame
+    (``turn`` in the feed's ``hello``), so a stop that arrives late does not
+    reach the turn after it. Without it whatever runs is stopped.
     """
 
     send_queued: bool = False
+    turn: int | None = None
 
 
 class _TurnRunning(Exception):
@@ -729,16 +734,37 @@ async def interrupt_chat(
     A turn in flight, or a response the CLI started on its own — either can be
     stopped from any tab. It never releases the turn guard; the turn's owner
     (its consumer, or the pump for a turn whose tab went away) does that when
-    the interrupt's result arrives. A 204 is returned whether or not there was
-    anything to interrupt (idempotent).
+    the interrupt's result arrives.
+
+    204 when the agent took the interrupt, or when there was nothing to
+    interrupt (idempotent): it says the stop was asked, never that the turn
+    ended. 409 ``turn_ended`` when the turn the body names is over and another
+    one runs. 502 ``interrupt_failed`` when the agent did not take the
+    interrupt: the turn may still run.
     """
     registry = request.app.state.operator_registry
     session = registry.get_chat_session(chat_id)
     if session is not None:
+        body = body or InterruptRequest()
         try:
-            await session.interrupt(send_queued=body is not None and body.send_queued)
+            await session.interrupt(send_queued=body.send_queued, turn=body.turn)
+        except TurnEndedError:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "error": "turn_ended",
+                    "message": "That turn has ended; the agent is on another one.",
+                },
+            ) from None
         except Exception:
-            logger.debug("Interrupt signal failed for chat %s", chat_id, exc_info=True)
+            logger.warning("Chat %s did not take the interrupt", chat_id, exc_info=True)
+            raise HTTPException(
+                status_code=502,
+                detail={
+                    "error": "interrupt_failed",
+                    "message": "The agent did not take the stop; the turn may still run.",
+                },
+            ) from None
     return Response(status_code=204)
 
 
