@@ -47,8 +47,8 @@ channel is no conflict. Two shapes are:
 - `` `inputs` starts with different addresses: <layer>=<address>; <layer>=<address> ``:
   a layer that adds an input restates the inputs the record has first. Usually the
   hand-kept layer meant to add an input and left the setpoint out: restate the setpoint
-  first and the added input after it, and state it as `setpoint`, since a record of
-  several inputs has no setpoint it does not state. If the layers really name different
+  first and the added input after it, and state it as `setpoint`, which every record of
+  several inputs carries (`setpoint: null` for none). If the layers really name different
   setpoints, ask which is right.
 
 Look at: both layers' files for the record; the same field on sibling records in both

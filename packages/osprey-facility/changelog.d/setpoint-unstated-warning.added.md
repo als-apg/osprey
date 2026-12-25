@@ -1,1 +1,0 @@
-The build warns with `setpoint-unstated` when a wiring record of several inputs states no `setpoint` but has an input no other record of its model takes, and finds two records owning one setpoint in whichever order they are stated.

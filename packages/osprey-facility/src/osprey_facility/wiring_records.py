@@ -18,7 +18,8 @@ through :func:`one_input_channels`, and one record through
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
+from dataclasses import dataclass
 from typing import Any
 
 from osprey_connectors.simulation.engines import BARE_QUANTITY_WORDS, wired_channels
@@ -28,11 +29,13 @@ from osprey_facility.errors import FacilityBuildError
 __all__ = [
     "INPUTS",
     "READS",
+    "UnstatedSetpoint",
     "channel_entries",
     "described_channel",
     "is_retired",
     "is_retired_fix",
     "entry_addresses",
+    "unstated_setpoint_records",
     "node_text",
     "one_input_channels",
     "record_channels",
@@ -83,6 +86,107 @@ def is_retired_fix(fix: Any) -> bool:
     return is_retired(record) or (
         isinstance(record, Mapping) and INPUTS not in record and READS not in record
     )
+
+
+def _unstated_setpoints(wiring: Iterable[Mapping[str, Any]]) -> dict[str, str | None]:
+    """The records of one model that are of several inputs and state no ``setpoint``.
+
+    A record of several inputs states its own setpoint as ``setpoint``, or
+    states that it has none. Until facility file ``/7`` it stated neither: it
+    was served under its first input when that input had weight 1 and no
+    earlier record of the model was served under it, and mixed otherwise.
+
+    Args:
+        wiring: A model's wiring records, in the order the model lists them.
+
+    Returns:
+        Record id to what such a record had for its setpoint in that earlier
+        form: the address of its first input, or ``None`` for none.
+    """
+    own: set[str] = set()
+    found: dict[str, str | None] = {}
+    for record in wiring:
+        inputs = [entry for entry in record.get(INPUTS) or [] if isinstance(entry, Mapping)]
+        if not inputs:
+            continue
+        stated = len(inputs) > 1 and "setpoint" in record
+        named = [entry for entry in inputs if entry.get("address") == record.get("setpoint")]
+        entry = (named[0] if len(named) == 1 else None) if stated else inputs[0]
+        address = None
+        if entry is not None:
+            weight = entry.get("weight")
+            unweighted = weight is None or (not isinstance(weight, bool | str) and weight == 1)
+            if unweighted and str(entry.get("address")) not in own:
+                address = str(entry.get("address"))
+                own.add(address)
+        if len(inputs) > 1 and not stated:
+            found[str(record.get("id"))] = address
+    return found
+
+
+@dataclass(frozen=True)
+class UnstatedSetpoint:
+    """A record of several inputs that states no ``setpoint``.
+
+    Attributes:
+        model: The record's model.
+        record: The record's id.
+        address: What it had for its setpoint until ``/7``: its first input,
+            or ``None`` for none.
+        file: The file that states its inputs, relative to the facility
+            directory: where ``setpoint`` belongs.
+        fix: The position in ``fixes`` of the fix that states its inputs, for
+            a record that has them from one; else ``None``.
+    """
+
+    model: str
+    record: str
+    address: str | None
+    file: str
+    fix: int | None = None
+
+
+def unstated_setpoint_records(sources: Any, document: Mapping[str, Any]) -> list[UnstatedSetpoint]:
+    """The records of a combined tree that are of several inputs and state no ``setpoint``.
+
+    The key belongs where the record's inputs are stated: in the fix that
+    sets or adds them; else in the models file that states the most of them,
+    which is the one that adds an input to another layer's record, and of
+    several that state as many the first in layer order, the hand-kept file
+    before an imported one.
+
+    Args:
+        sources: The tree's sources, as ``load_sources`` returns them.
+        document: The combined document of those sources.
+
+    Returns:
+        One entry per record of several inputs that states no ``setpoint``, by model and
+        record id.
+    """
+    fixes_file = source_tree.path("fixes")
+    fixes = sources.fixes.get("fixes") if isinstance(sources.fixes, dict) else None
+    by_fix: dict[str, int] = {}
+    for position, fix in enumerate(fixes if isinstance(fixes, list) else []):
+        stated = None
+        if isinstance(fix, dict) and fix.get("kind") == "wiring":
+            stated = fix.get("fields") if fix.get("op") == "set" else fix.get("record")
+        if isinstance(stated, dict) and INPUTS in stated:
+            by_fix.setdefault(str(fix.get("id")), position)
+    by_file: dict[str, tuple[int, str]] = {}
+    for record in sources.records:
+        inputs = record.fields.get(INPUTS) if record.kind == "wiring" else None
+        if isinstance(inputs, list) and len(inputs) > by_file.get(record.id, (0, ""))[0]:
+            by_file[record.id] = (len(inputs), record.file)
+    found = []
+    for model in document.get("models") or []:
+        wiring = model.get("wiring") if isinstance(model, Mapping) else None
+        for wid, address in _unstated_setpoints(wiring or []).items():
+            if wid in by_fix:
+                place: tuple[str, int | None] = (fixes_file, by_fix[wid])
+            else:
+                place = (by_file.get(wid, (0, fixes_file))[1], None)
+            found.append(UnstatedSetpoint(str(model.get("name")), wid, address, *place))
+    return found
 
 
 def entry_addresses(entry: Mapping[str, Any]) -> list[str]:

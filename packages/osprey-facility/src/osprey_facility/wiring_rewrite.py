@@ -1,4 +1,4 @@
-"""Rewrite a facility tree's wiring from one record per address to one per quantity.
+"""Rewrite a facility tree's wiring from an earlier form to the current one.
 
 Until facility file ``/6`` a model's wiring held one record per channel: an
 ``address`` with the element and engine block it reads or sets, further
@@ -44,6 +44,17 @@ and an ``add`` that wires a channel a sum names goes, because an input needs no
 record of its own. A fix whose outcome the tree does not decide is a problem
 that says what to state instead.
 
+Until facility file ``/7`` a record of several inputs did not say which of
+them was its own setpoint: it was served under its first input when that
+input had weight 1 and no earlier record of the model was served under it,
+and mixed otherwise. A record of several inputs now states ``setpoint``: the
+address of that input, or ``null`` for none. The rewrite writes the key on
+each record that lacks it, with what the record had, on a line after its
+``inputs`` (behind them in a record written on one line). The key goes where
+the inputs are stated: in the fix that sets or adds them, else in the models
+file that states the most of them, the hand-kept file before an imported one.
+Nothing else of such a file changes.
+
 The new text of a file is its old text with the rewritten records put in
 place of the old ones: the lines of a key that is kept are copied, the lines
 of ``inputs`` and ``reads`` are written, and nothing else of the file is
@@ -75,8 +86,10 @@ from __future__ import annotations
 import copy
 import json
 import os
+import shutil
+import tempfile
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -89,13 +102,20 @@ from osprey_facility.wiring_join import Joined, Joining, join_channels, names_qu
 from osprey_facility.wiring_records import (
     INPUTS,
     READS,
+    UnstatedSetpoint,
     is_retired,
     is_retired_fix,
     node_text,
     target_key,
+    unstated_setpoint_records,
 )
 
-__all__ = ["Rewrite", "old_form_files", "replace_files", "rewrite_wiring"]
+__all__ = [
+    "Rewrite",
+    "old_form_files",
+    "replace_files",
+    "rewrite_wiring",
+]
 
 _WHY = "No layer places the channel; the build places every wired channel."
 _FOLDED = "Stated for the address alone in {file}; the record is another layer's."
@@ -123,11 +143,15 @@ class Rewrite:
             as ``line <number>: <comment>``: one inside the changed value of a
             rewritten fix, on a key a rewritten fix or record no longer
             states, or on a fix that joined another.
+        setpoints: Each record given the ``setpoint`` key, as
+            ``<file>: <record id> states setpoint <address>`` or
+            ``<file>: <record id> states no setpoint``.
         problems: What the rewrite could not decide, one line each; a tree
             with problems is left as it was.
     """
 
     files: list[str] = field(default_factory=list)
+    setpoints: list[str] = field(default_factory=list)
     devices: list[str] = field(default_factory=list)
     held: dict[str, list[str]] = field(default_factory=dict)
     relaid: list[str] = field(default_factory=list)
@@ -140,7 +164,7 @@ class _Stop(Exception):
 
 
 def old_form_files(facility_dir: Path) -> list[str]:
-    """The files of a facility tree that state wiring in the old form.
+    """The files of a facility tree that state wiring in an earlier form.
 
     Args:
         facility_dir: The ``facility`` directory.
@@ -148,10 +172,20 @@ def old_form_files(facility_dir: Path) -> list[str]:
     Returns:
         Each models file with a wiring record keyed by ``address``, and the
         fixes file when a wiring fix states ``address``, ``also`` or ``sum``
-        or adds a record with neither ``inputs`` nor ``reads``;
-        relative to ``facility_dir``, sorted. A file that does not parse is
-        left to the reader's own stop.
+        or adds a record with neither ``inputs`` nor ``reads``. For a tree
+        with none of those, each file that states the inputs of a record of
+        several inputs that states no ``setpoint``. Relative to
+        ``facility_dir``, sorted. A file that does not parse, and a tree that does not combine,
+        are left to the build's own stop.
     """
+    found = _address_form_files(facility_dir)
+    if found:
+        return found
+    return sorted({record.file for record in _unstated(facility_dir)[1]})
+
+
+def _address_form_files(facility_dir: Path) -> list[str]:
+    """The files that state wiring one record per address."""
     found = []
     for path in _models_files(facility_dir):
         models = _plain(path)
@@ -166,8 +200,33 @@ def old_form_files(facility_dir: Path) -> list[str]:
     return sorted(found)
 
 
+def _unstated(facility_dir: Path) -> tuple[Any, list[UnstatedSetpoint]]:
+    """A tree's sources and its records of several inputs without ``setpoint``.
+
+    Neither for a tree that does not combine.
+    """
+    from osprey_facility.combine import combine
+    from osprey_facility.sources import load_sources
+
+    try:
+        loaded = load_sources(facility_dir)
+    except FacilityError:
+        return None, []
+    if loaded.errors:
+        return None, []
+    combined = combine(loaded.sources)
+    if combined.errors:
+        return None, []
+    return loaded.sources, unstated_setpoint_records(loaded.sources, combined.document)
+
+
 def rewrite_wiring(facility_dir: Path, *, write: bool = True) -> Rewrite:
-    """Rewrite a facility tree's old-form wiring in place.
+    """Rewrite a facility tree's earlier-form wiring in place.
+
+    Wiring stated one record per address becomes one record per quantity.
+    Then each record of several inputs that states no ``setpoint`` is given
+    the key, after its ``inputs``: the address it was served under until
+    ``/7``, or ``null`` where it was served mixed.
 
     Every file's new text is worked out and read back first. Only then, and
     only with ``write``, are the files replaced, each by a rename.
@@ -179,23 +238,27 @@ def rewrite_wiring(facility_dir: Path, *, write: bool = True) -> Rewrite:
             them changes.
 
     Returns:
-        The files the rewrite writes and the devices it adds, each with the
-        channels it holds. With ``problems``, or with ``write`` off, nothing
-        was written.
+        The files the rewrite writes, the devices it adds, each with the
+        channels it holds, and the records it gave a ``setpoint``. With
+        ``problems``, or with ``write`` off, nothing was written.
     """
     done = Rewrite()
-    if not old_form_files(facility_dir):
-        return done
-    work = _Work(facility_dir, done)
+    texts: dict[Path, str] = {}
+    work: _Work | None = None
     try:
-        texts = work.run()
+        if _address_form_files(facility_dir):
+            work = _Work(facility_dir, done)
+            texts = work.run()
+        if not done.problems:
+            texts = _with_setpoints(facility_dir, texts, done)
     except _Stop as stop:
         done.problems.append(str(stop))
-        texts = {}
     if done.problems:
+        done.setpoints = []
         return done
-    done.devices = sorted(work.devices)
-    done.held = {device: list(work.devices[device]) for device in done.devices}
+    if work is not None:
+        done.devices = sorted(work.devices)
+        done.held = {device: list(work.devices[device]) for device in done.devices}
     done.files = sorted(path.relative_to(facility_dir).as_posix() for path in texts)
     for path in sorted(texts):
         before = path.read_text(encoding="utf-8") if path.is_file() else ""
@@ -205,6 +268,130 @@ def rewrite_wiring(facility_dir: Path, *, write: bool = True) -> Rewrite:
     if write:
         replace_files(texts)
     return done
+
+
+def _with_setpoints(facility_dir: Path, texts: dict[Path, str], done: Rewrite) -> dict[Path, str]:
+    """*texts* with ``setpoint`` stated on each record of several inputs that lacks it.
+
+    The records are read from the tree as *texts* leave it, so with texts
+    pending they are worked out on a copy of the tree that holds them.
+    """
+    if not texts:
+        return _setpoint_texts(facility_dir, done)
+    with tempfile.TemporaryDirectory() as scratch:
+        copy_dir = Path(scratch) / facility_dir.name
+        shutil.copytree(facility_dir, copy_dir, symlinks=True)
+        replace_files(
+            {copy_dir / path.relative_to(facility_dir): text for path, text in texts.items()}
+        )
+        more = _setpoint_texts(copy_dir, done)
+        return {
+            **texts,
+            **{facility_dir / path.relative_to(copy_dir): text for path, text in more.items()},
+        }
+
+
+def _setpoint_texts(facility_dir: Path, done: Rewrite) -> dict[Path, str]:
+    """Each file's text with ``setpoint`` stated on its records of several inputs that lack it."""
+    from osprey_facility.sources import source_wiring_id
+
+    sources, records = _unstated(facility_dir)
+    by_file: dict[str, list[UnstatedSetpoint]] = {}
+    for record in records:
+        by_file.setdefault(record.file, []).append(record)
+    fixes_file = source_tree.path("fixes")
+    texts: dict[Path, str] = {}
+    for rel, held in sorted(by_file.items()):
+        doc = _Text(facility_dir / rel, rel)
+        expected = copy.deepcopy(doc.data)
+        holders: list[tuple[UnstatedSetpoint, Any, dict[str, Any]]] = []
+        if rel == fixes_file:
+            nodes = _pairs(doc.root).get("fixes", (None, None))[1]
+            for record in held:
+                if record.fix is None:
+                    raise _Stop(
+                        f"no file states the inputs of {record.record}; state "
+                        f"`{_key_text(record)}` for it by hand"
+                    )
+                key = "fields" if expected["fixes"][record.fix].get("op") == "set" else "record"
+                holder = _pairs(nodes.value[record.fix])[key][1]
+                holders.append((record, holder, expected["fixes"][record.fix][key]))
+        else:
+            wanted = {record.record: record for record in held}
+            models = _models_nodes(doc)
+            for position, model in enumerate(expected if isinstance(expected, list) else []):
+                wiring = model.get("wiring") if isinstance(model, dict) else None
+                for at, entry in enumerate(wiring if isinstance(wiring, list) else []):
+                    if not isinstance(entry, dict) or INPUTS not in entry:
+                        continue
+                    wid, _reason = source_wiring_id(
+                        str(model.get("name")), entry, sources.channel_nodes
+                    )
+                    if wid in wanted:
+                        node = _pairs(models[position])["wiring"][1].value[at]
+                        holders.append((wanted.pop(wid), node, entry))
+            for record in wanted.values():
+                raise _Stop(
+                    f"{rel} does not state the inputs of {record.record} where the tree "
+                    f"was read; state `{_key_text(record)}` for it by hand"
+                )
+        seen: set[int] = set()
+        for record, node, stated in holders:
+            if id(node) not in seen:
+                seen.add(id(node))
+                _state_setpoint(doc, node, record)
+            stated["setpoint"] = record.address
+            said = "no setpoint" if record.address is None else f"setpoint {record.address}"
+            done.setpoints.append(f"{rel}: {record.record} states {said}")
+        texts[doc.path] = doc.checked(expected)
+    return texts
+
+
+def _key_text(record: UnstatedSetpoint) -> str:
+    """The line that states a record's setpoint, or that it has none."""
+    return f"setpoint: {_in_flow(record.address)}"
+
+
+def _models_nodes(doc: _Text) -> Sequence[Any]:
+    return doc.root.value if isinstance(doc.root, yaml.SequenceNode) else ()
+
+
+def _scalars(node: Any) -> Iterable[Any]:
+    """Every scalar node under a node."""
+    if isinstance(node, yaml.ScalarNode):
+        yield node
+    elif isinstance(node, yaml.SequenceNode):
+        for item in node.value:
+            yield from _scalars(item)
+    elif isinstance(node, yaml.MappingNode):
+        for key, value in node.value:
+            yield from _scalars(key)
+            yield from _scalars(value)
+
+
+def _state_setpoint(doc: _Text, holder: Any, record: UnstatedSetpoint) -> None:
+    """Write ``setpoint`` into a mapping, after its ``inputs``.
+
+    A mapping on one line takes it behind the inputs; one of a key to a line
+    takes a line of its own, under the last line of the inputs.
+    """
+    key, value = _pairs(holder)[INPUTS]
+    text = _key_text(record)
+    by_hand = f"state `{text}` for {record.record} by hand"
+    scalars = list(_scalars(value))
+    if not scalars or any(scalar.start_mark.index < key.end_mark.index for scalar in scalars):
+        # An alias stands for text written elsewhere.
+        raise _Stop(
+            f"{doc.rel} line {key.start_mark.line + 1}: `inputs` is not written out here; {by_hand}"
+        )
+    if holder.flow_style:
+        if not value.flow_style:
+            raise _Stop(f"{doc.rel} line {key.start_mark.line + 1}: {by_hand}")
+        doc.insert(value.end_mark.index, f", {text}")
+        return
+    last = value.end_mark.line if value.flow_style else max(s.end_mark.line for s in scalars)
+    ending = "\r\n" if doc.lines[key.start_mark.line].endswith("\r\n") else "\n"
+    doc.insert_lines(last + 1, " " * key.start_mark.column + text + ending)
 
 
 def _comments(text: str) -> list[tuple[int, str]]:
@@ -1694,6 +1881,7 @@ def _main(arguments: list[str]) -> int:
     for name in arguments:
         done = rewrite_wiring(Path(name))
         lines = [f"rewrote {Path(name) / rel}" for rel in done.files]
+        lines += [f"stated in {Path(name) / line}" for line in done.setpoints]
         lines += [
             f"added device {device} for {', '.join(done.held.get(device, []))}; "
             "rename it in records/devices.yaml where the facility has a better name"

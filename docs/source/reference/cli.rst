@@ -217,6 +217,13 @@ build refuses, is rewritten to one record per quantity
 left as it was. A calibration or an ``also`` that one file states for an
 address another file wires becomes a wiring fix.
 
+A record of several inputs that states no ``setpoint``, which the build
+refuses too, is given the key on a line after its ``inputs``: the address of
+its first input where that input has weight 1 and no earlier record of the
+model had it, which is the setpoint the record had, and ``null`` otherwise.
+The key is written where the record's inputs are stated, a fix included, and
+the output lists each record with what it now states.
+
 Comments are kept where the line they belong to is kept:
 
 - The comment lines above an old record stand above the record it became. For
@@ -1410,11 +1417,6 @@ The operator screens drawn from the built facility are written by
    machine root and lists no application and no dependency, prints one
    ``facility: kind-deferred: measurement <model> — …; fix: …`` warning, in
    ``osprey build`` and in this command; the exit code is unchanged.
-   A wiring record of several inputs that states no ``setpoint`` and has an
-   input of weight 1 no other record of its model takes prints one
-   ``facility: setpoint-unstated: wiring <id> — …; fix: …`` warning, in
-   ``osprey build`` and in this command; the exit code is unchanged. The
-   record is served by its ``id`` and set from its inputs alone.
    A group whose sources state different members prints one
    ``members-disagree`` warning naming which source states which member; the
    group carries them all.

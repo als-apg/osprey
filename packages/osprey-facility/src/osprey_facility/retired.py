@@ -568,17 +568,24 @@ def refuse_retired(
 
 
 def refuse_retired_wiring(
-    facility_dir: Path, files: Sequence[str], *, repo: Path | None = None
+    facility_dir: Path,
+    files: Sequence[str],
+    *,
+    repo: Path | None = None,
+    setpoints: Sequence[str] = (),
 ) -> None:
-    """Stop when a facility directory still states wiring one record per address.
+    """Stop when a facility directory still states wiring in an earlier form.
 
     Args:
         facility_dir: The ``facility`` directory.
-        files: The files the reader found the retired form in, relative to
-            the directory: a models file with a wiring record keyed by
-            ``address``, the fixes file with such a wiring fix.
+        files: The files the earlier form was found in, relative to the
+            directory: a models file with a wiring record keyed by
+            ``address``, the fixes file with such a wiring fix, or a file
+            that states the inputs of a record named in ``setpoints``.
         repo: The deployment repo the refusal's closing command migrates;
             ``None`` means the one :func:`_deployment_of` finds.
+        setpoints: Each record of several inputs that states no ``setpoint``
+            as ``<file>: <record id>``.
 
     Raises:
         RetiredWiringRefused: ``files`` names a file.
@@ -588,6 +595,7 @@ def refuse_retired_wiring(
             facility_dir.resolve(),
             files,
             (repo if repo is not None else _deployment_of(facility_dir)).resolve(),
+            setpoints=setpoints,
         )
 
 

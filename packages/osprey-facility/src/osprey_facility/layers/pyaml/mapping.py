@@ -951,6 +951,8 @@ class _Mapper:
                         "on": {"device": strength},
                         "engine": {"attribute": attribute, "index": index},
                         "inputs": inputs,
+                        # A strength its magnet's supplies share has no setpoint of its own.
+                        **({"setpoint": None} if len(inputs) > 1 else {}),
                         "calibration": {
                             "curve": {"table": {"grid": grid, "values": values}},
                             "inverse": {"table": {"grid": values, "values": grid}},

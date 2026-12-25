@@ -2229,6 +2229,7 @@ def _plan_facility(
     wiring_devices: list[str] = []
     wiring_relaid: list[str] = []
     wiring_lost: list[str] = []
+    wiring_setpoints: list[str] = []
     wiring_rewritten = False
     scenario_trees: list[tuple[Path, RetiredLayout]] = []
     scenarios_there: list[Path] = []
@@ -2255,6 +2256,7 @@ def _plan_facility(
             )
             wiring_rewritten = wiring_rewritten or bool(planned.files)
             wiring_relaid.extend(f"#   {now(directory) / rel}" for rel in planned.relaid)
+            wiring_setpoints.extend(f"#   {now(directory) / line}" for line in planned.setpoints)
             wiring_lost.extend(
                 f"#   {now(directory) / rel} {comment}"
                 for rel, comments in planned.lost.items()
@@ -2354,6 +2356,12 @@ def _plan_facility(
             "file back; it did not build the facility. Check that the build takes it:"
         )
         manual.append("osprey facility validate")
+    if wiring_setpoints:
+        manual.append(
+            "# The wiring rewrite wrote `setpoint` on each of these records of several inputs, "
+            "with what the record had before: its first input, or `null` for none:"
+        )
+        manual.extend(wiring_setpoints)
     if wiring_devices:
         manual.append(
             "# The wiring rewrite added a device for each wired channel that no layer placed. "

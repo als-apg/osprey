@@ -1187,11 +1187,11 @@ classes:
           quantity's own setpoint; of several, the one `setpoint` names.
       setpoint:
         description: >-
-          On a record of several inputs: the address of the input that is the
-          quantity's own setpoint, an input of weight 1. The quantity is then
-          written by that channel's name and the other inputs add to it.
-          Absent, a record of several inputs has no setpoint of its own and
-          is set from its inputs alone.
+          Stated on every record of several inputs: the address of the input
+          that is the quantity's own setpoint, an input of weight 1, or null
+          for none. The quantity is written by that channel's name and the
+          other inputs add to it; with null the record has no setpoint of its
+          own and is set from its inputs alone.
       reads:
         range: WiringRead
         multivalued: true

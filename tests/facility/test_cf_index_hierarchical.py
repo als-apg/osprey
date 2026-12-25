@@ -18,7 +18,7 @@ import pytest
 
 from osprey_facility.records import FacilityRecords
 from tests._builds import FRAMEWORK_CHECKS
-from tests._facility_file import FACILITY_V6
+from tests._facility_file import FACILITY_V7
 
 if TYPE_CHECKING:
     from tests.facility.conftest import BuiltProject
@@ -582,7 +582,7 @@ def test_a_render_that_selects_another_index_names_none(
 
     written = render_facility_outputs(
         tmp_path,
-        {"schema": FACILITY_V6, "channels": []},
+        {"schema": FACILITY_V7, "channels": []},
         {"channel_finder": {"pipeline_mode": "graph"}},
         tmp_path,
     )

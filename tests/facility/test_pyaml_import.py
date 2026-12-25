@@ -747,6 +747,8 @@ def test_a_matrix_magnet_is_supplies_on_the_magnet_and_one_record_per_strength(
         record = records[strength]
         assert record["element"] == "HC1", multipole
         assert [i["address"] for i in record["inputs"]] == _MATRIX_SUPPLIES, multipole
+        # the supplies are shared, so the strength states that it has no setpoint of its own
+        assert "setpoint" in record and record["setpoint"] is None, multipole
         weights = [i.get("weight", 1.0) for i in record["inputs"]]
         assert weights == pytest.approx([w / factor for w in row]), multipole
         assert set(record["calibration"]) == {"curve", "inverse"}, multipole

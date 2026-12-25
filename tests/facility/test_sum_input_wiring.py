@@ -18,6 +18,7 @@ import pytest
 
 from osprey.facility.views.simulator import simulator_wiring
 from osprey_connectors.simulation.engines import wired_channels
+from osprey_facility.errors import KINDS, WARNING_KINDS, RetiredWiringRefused
 from osprey_facility.records import FacilityRecords
 from tests.facility.test_wiring_slots import ENGINE, _files, _lines, _records, _run
 
@@ -222,6 +223,10 @@ class TestLimits:
         assert self._ranges(served)["Q1:SP"] == [-10.0, 10.0]
 
 
+#: A ``setpoint`` argument that leaves the key out of the record.
+_UNSTATED_KEY = object()
+
+
 class TestOwnSetpoint:
     """A record's one input is its setpoint; of several, the one its ``setpoint`` names."""
 
@@ -230,7 +235,7 @@ class TestOwnSetpoint:
         tmp_path: Path,
         owner: str,
         *further: dict[str, Any],
-        setpoint: str | None = None,
+        setpoint: Any = _UNSTATED_KEY,
         ok: bool = True,
     ) -> Any:
         files = _files()
@@ -242,7 +247,7 @@ class TestOwnSetpoint:
         record = files["simulation/models.yaml"][0]["wiring"][0]
         record["on"] = {"device": "SR/Q1"}
         record["inputs"] = [{"address": "PS:SP"}, *further]
-        if setpoint is not None:
+        if setpoint is not _UNSTATED_KEY:
             record["setpoint"] = setpoint
         result = _run(tmp_path, files)
         assert result.ok or not ok, _lines(result)
@@ -263,9 +268,12 @@ class TestOwnSetpoint:
         (entry,) = [e for e in simulator_wiring(served, "SR") if e["id"] == RECORD]
         assert [e["address"] for e in wired_channels([entry]) if not e.get("held")] == ["PS:SP"]
 
-    def test_a_sum_that_states_no_setpoint_has_none_wherever_its_inputs_are(self, tmp_path):
+    def test_a_sum_whose_setpoint_is_null_has_none_wherever_its_inputs_are(self, tmp_path):
         for owner in ("SR/PS", "SR/Q1"):
-            result = self._built(tmp_path / owner.replace("/", "-"), owner, {"address": "TRIM:SP"})
+            result = self._built(
+                tmp_path / owner.replace("/", "-"), owner, {"address": "TRIM:SP"}, setpoint=None
+            )
+            assert result.validated.warnings == []
             assert all("on" not in entry for entry in _record(result)["inputs"])
             records = FacilityRecords(result.validated.document)
             (served,) = [e for e in simulator_wiring(records, "SR") if e["id"] == RECORD]
@@ -349,29 +357,27 @@ class TestOneOwner:
         assert len([entry for entry in written if entry.get("mixed")]) == 1
 
 
-def _warnings(result: Any) -> list[str]:
-    return [w.line for w in result.validated.warnings if w.kind == "setpoint-unstated"]
+class TestSetpointStatedOrNone:
+    """A record of several inputs states its setpoint or that it has none."""
 
-
-class TestUnstatedSetpoint:
-    """A record of several inputs that states no setpoint is served mixed, and said so."""
-
-    def test_a_setpoint_with_a_trim_and_no_setpoint_stated_is_warned_of(self, tmp_path):
+    @pytest.mark.parametrize(
+        "inputs", [["Q1:SP", "TRIM:SP"], ["TRIM:SP", "Q1:SP"]], ids=["own-first", "own-last"]
+    )
+    def test_a_record_of_several_inputs_without_the_key_stops_the_build(self, tmp_path, inputs):
         files = _files()
         _input_channels(files, "TRIM:SP")
-        files["simulation/models.yaml"][0]["wiring"][0].update(_UNSTATED)
+        record = files["simulation/models.yaml"][0]["wiring"][0]
+        record["inputs"] = [{"address": address} for address in inputs]
 
-        result = _run(tmp_path, files)
+        with pytest.raises(RetiredWiringRefused) as refused:
+            _run(tmp_path, files)
 
-        assert result.ok, _lines(result)
-        (line,) = _warnings(result)
-        assert "takes 2 inputs and states no `setpoint`" in line
-        assert "served mixed" in line
-        assert line.endswith(
-            "fix: state `setpoint: Q1:SP` if that input is the quantity's own setpoint"
-        )
+        message = str(refused.value)
+        assert "states wiring records of several inputs without `setpoint`" in message
+        assert f"simulation/models.yaml: {RECORD}" in message
+        assert message.splitlines()[-1].startswith("osprey init --revalidate ")
 
-    def test_a_stated_setpoint_is_not_warned_of(self, tmp_path):
+    def test_a_stated_setpoint_builds_with_no_message(self, tmp_path):
         files = _files()
         _input_channels(files, "TRIM:SP")
         files["simulation/models.yaml"][0]["wiring"][0].update(_SUM)
@@ -379,16 +385,36 @@ class TestUnstatedSetpoint:
         result = _run(tmp_path, files)
 
         assert result.ok, _lines(result)
-        assert _warnings(result) == []
+        assert result.validated.warnings == []
 
-    def test_strengths_that_share_every_supply_are_not_warned_of(self, tmp_path):
+    def test_a_null_setpoint_builds_mixed_with_no_message(self, tmp_path):
+        """A setpoint with a trim may still say it has no setpoint of its own."""
+        files = _files()
+        _input_channels(files, "TRIM:SP")
+        files["simulation/models.yaml"][0]["wiring"][0].update({**_UNSTATED, "setpoint": None})
+
+        result = _run(tmp_path, files)
+
+        assert result.ok, _lines(result)
+        assert result.validated.warnings == []
+        record = _record(result)
+        assert "setpoint" in record and record["setpoint"] is None
+        records = FacilityRecords(result.validated.document)
+        (served,) = [e for e in simulator_wiring(records, "SR") if e["id"] == RECORD]
+        (mixed,) = [entry for entry in wired_channels([served]) if entry.get("mixed")]
+        assert mixed["address"] == RECORD
+
+    def test_strengths_that_share_every_supply_state_null(self, tmp_path):
         """The rows of a matrix magnet: each input feeds another record too."""
         rows = (
-            {"inputs": [{"address": "PS1"}, {"address": "PS2"}]},
-            {"inputs": [{"address": "PS1"}, {"address": "PS2", "weight": -1.0}]},
+            {"inputs": [{"address": "PS1"}, {"address": "PS2"}], "setpoint": None},
+            {"inputs": [{"address": "PS1"}, {"address": "PS2", "weight": -1.0}], "setpoint": None},
         )
 
         result = _run(tmp_path, _two_records(*rows))
 
         assert result.ok, _lines(result)
-        assert _warnings(result) == []
+        assert result.validated.warnings == []
+
+    def test_the_warning_of_an_unstated_setpoint_is_gone(self):
+        assert "setpoint-unstated" not in (*KINDS, *WARNING_KINDS)

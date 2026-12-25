@@ -40,7 +40,7 @@ from osprey_facility.errors import FacilityFileError
 from osprey_facility.records import FacilityRecords
 from osprey_facility.validate import FACILITY_HEADER, vocabulary
 from tests._builds import FRAMEWORK_CHECKS
-from tests._facility_file import FACILITY_V6, write_facility_document, write_facility_v4
+from tests._facility_file import FACILITY_V7, write_facility_document, write_facility_v4
 from tests.facility._pyaml_trees import measured_tree
 from tests.facility._synthetic_trees import BPM, QUAD, plain_tree, write_tree
 
@@ -709,7 +709,7 @@ def test_the_shared_parse_refuses_a_v3_document(tmp_path: Path) -> None:
         parsed_facility_file(path)
 
     assert str(raised.value) == (
-        f"{path} is {V3}; this reader reads {FACILITY_V6} -- rebuild with osprey build"
+        f"{path} is {V3}; this reader reads {FACILITY_V7} -- rebuild with osprey build"
     )
 
 
@@ -732,7 +732,7 @@ def test_the_shared_parse_refuses_a_header_less_document(tmp_path: Path) -> None
 
     assert str(raised.value) == (
         f"{path} is a document without a schema header; this reader reads "
-        f"{FACILITY_V6} -- rebuild with osprey build"
+        f"{FACILITY_V7} -- rebuild with osprey build"
     )
 
 
@@ -752,7 +752,7 @@ def test_the_shared_parse_reads_a_v4_document_as_before(tmp_path: Path) -> None:
     document = {"identity": {"code": "lab"}, "channels": [{"id": "A:SP"}]}
     path = write_facility_v4(tmp_path, document)
 
-    assert parsed_facility_file(path) == {**document, "schema": FACILITY_V6}
+    assert parsed_facility_file(path) == {**document, "schema": FACILITY_V7}
 
 
 def test_the_shared_parse_lets_absence_through(tmp_path: Path) -> None:

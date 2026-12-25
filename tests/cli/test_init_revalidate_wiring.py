@@ -135,6 +135,36 @@ def test_revalidate_brings_a_tree_of_the_earlier_form_to_one_the_build_takes(
     assert "SR/LOOSE:SP holds" not in again.output
 
 
+def test_revalidate_states_the_setpoint_of_a_record_of_several_inputs(tmp_path: Path) -> None:
+    """One record per quantity already, but written before a record stated its own setpoint."""
+    tree = deck_tree()
+    (record,) = [r for r in model(tree, "SR")["wiring"] if r.get("element") == "QD"]
+    record["inputs"] = [{"address": "QD:SP"}, {"address": "QD:TRIM"}]
+    tree[CHANNELS].append({"id": "QD:TRIM", "role": "setpoint", "on": {"device": "SR/QD"}})
+    repo = _plant(tmp_path, tree)
+    facility = repo / "facility"
+    with pytest.raises(RetiredWiringRefused) as refused:
+        build_facility(facility, project_name="plant", extra_checks=FRAMEWORK_CHECKS)
+    assert "without `setpoint`" in str(refused.value)
+    assert str(refused.value).splitlines()[-1] == f"osprey init --revalidate {repo}"
+
+    result = _revalidate(repo)
+
+    assert result.exit_code == 0, result.output
+    assert "SR/SR/QD/QD.PolynomB[1] states setpoint QD:SP" in result.output
+    assert "    setpoint: QD:SP\n" in (facility / MODELS).read_text(encoding="utf-8")
+    assert old_form_files(facility) == []
+    document = build_facility(facility, project_name="plant", extra_checks=FRAMEWORK_CHECKS)
+    own = _served(document, "SR")["QD:SP"]
+    assert "mixed" not in own
+    assert [entry["address"] for entry in own["inputs"]] == ["QD:SP", "QD:TRIM"]
+
+    again = _revalidate(repo)
+
+    assert again.exit_code == 0, again.output
+    assert "states setpoint" not in again.output
+
+
 def test_revalidate_changes_nothing_where_one_record_cannot_be_decided(tmp_path: Path) -> None:
     tree = _earlier_tree()
     # Two setpoints of one quantity: which one the others add to is the author's call.

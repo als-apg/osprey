@@ -486,7 +486,7 @@ def test_labels_refuse_a_v3_facility_file_naming_the_rebuild(render: Path, tmp_p
 
     assert str(raised.value) == (
         f"{path} is osprey.facility.facility/3; this reader reads "
-        "osprey.facility.facility/6 -- rebuild with osprey build"
+        "osprey.facility.facility/7 -- rebuild with osprey build"
     )
 
 

@@ -97,7 +97,6 @@ WARNING_KINDS: tuple[str, ...] = (
     "place-unplaced",
     "members-disagree",
     "kind-deferred",
-    "setpoint-unstated",
 )
 
 
@@ -361,30 +360,54 @@ class RetiredLayoutRefused(FacilityError):
 
 
 class RetiredWiringRefused(FacilityError):
-    """A facility tree still states wiring one record per address, so nothing is read.
+    """A facility tree still states wiring in an earlier form, so nothing is built.
 
-    The message names each file that states the retired form and ends with
+    The message names each file that states the earlier form and ends with
     :func:`_revalidate_command` for *repo*, which rewrites them.
 
     Args:
         facility_dir: The facility directory, resolved.
-        files: The files that state the retired form, relative to it.
+        files: The files that state the earlier form, relative to it.
         repo: The deployment repo the closing command migrates.
+        setpoints: For a tree whose records are one per quantity already:
+            each record of several inputs that states no ``setpoint``, as
+            ``<file>: <record id>``. Empty
+            for a tree that states wiring one record per address.
     """
 
-    def __init__(self, facility_dir: Path, files: Sequence[str], repo: Path) -> None:
+    def __init__(
+        self,
+        facility_dir: Path,
+        files: Sequence[str],
+        repo: Path,
+        *,
+        setpoints: Sequence[str] = (),
+    ) -> None:
         self.facility_dir = facility_dir
         self.files = tuple(files)
         self.repo = repo
-        lines = [
-            f"# The facility tree at {facility_dir} still states wiring one record per "
-            "address; nothing was read.",
-            "# A wiring record is now one quantity of a device or place, with its channels "
-            "under `inputs` and `reads`.",
-            *(f"#   {facility_dir / name}" for name in self.files),
-            "# This rewrites the files, keeping their comments and order:",
-            _revalidate_command(repo),
-        ]
+        self.setpoints = tuple(setpoints)
+        if self.setpoints:
+            lines = [
+                f"# The facility tree at {facility_dir} states wiring records of several "
+                "inputs without `setpoint`; nothing was built.",
+                "# Such a record now states `setpoint`: the address of the input that is its "
+                "own setpoint, or `null` for none.",
+                *(f"#   {facility_dir / name}" for name in self.setpoints),
+                "# This writes the key with what each record had before, keeping the files' "
+                "comments and order:",
+                _revalidate_command(repo),
+            ]
+        else:
+            lines = [
+                f"# The facility tree at {facility_dir} still states wiring one record per "
+                "address; nothing was read.",
+                "# A wiring record is now one quantity of a device or place, with its channels "
+                "under `inputs` and `reads`.",
+                *(f"#   {facility_dir / name}" for name in self.files),
+                "# This rewrites the files, keeping their comments and order:",
+                _revalidate_command(repo),
+            ]
         super().__init__("\n".join(lines))
 
 

@@ -693,7 +693,9 @@ class TestRelativeNoiseOnAWiredReading:
             _setpoint("QD:SP2", "SR/QD"),
             _setpoint("QD:W", "SR/QD"),
         ]
-        _model(files, "SR")["wiring"][1]["inputs"].append({"address": "QD:SP2", "weight": "QD:W"})
+        record = _model(files, "SR")["wiring"][1]
+        record["inputs"].append({"address": "QD:SP2", "weight": "QD:W"})
+        record["setpoint"] = record["inputs"][0]["address"]
         files["simulation/scenarios/loud.yaml"] = {"noise": {"QD:W": {"relative": 0.001}}}
 
         (error,) = _run(tmp_path, files).errors

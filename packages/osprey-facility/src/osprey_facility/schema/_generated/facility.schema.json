@@ -3617,7 +3617,7 @@
             }
           ],
           "default": null,
-          "description": "On a record of several inputs: the address of the input that is the quantity's own setpoint, an input of weight 1. The quantity is then written by that channel's name and the other inputs add to it. Absent, a record of several inputs has no setpoint of its own and is set from its inputs alone.",
+          "description": "Stated on every record of several inputs: the address of the input that is the quantity's own setpoint, an input of weight 1, or null for none. The quantity is written by that channel's name and the other inputs add to it; with null the record has no setpoint of its own and is set from its inputs alone.",
           "title": "Setpoint"
         },
         "slices": {
@@ -3816,7 +3816,7 @@
       "type": "object"
     }
   },
-  "$id": "https://als-apg.github.io/osprey/latest/schemas/facility/6.schema.json",
+  "$id": "https://als-apg.github.io/osprey/latest/schemas/facility/7.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "The whole facility file.",
   "properties": {
@@ -3979,7 +3979,7 @@
       "title": "Scenarios"
     },
     "schema": {
-      "const": "osprey.facility.facility/6",
+      "const": "osprey.facility.facility/7",
       "description": "The file header, `osprey.facility.<doc>/<version>`.",
       "title": "Schema",
       "type": "string"

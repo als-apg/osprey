@@ -84,7 +84,7 @@ from osprey_facility.pairing import (
 from osprey_facility.plan_names import is_plan_name
 from osprey_facility.records import FacilityRecords
 from osprey_facility.relations import shape_problems
-from osprey_facility.retired import refuse_retired
+from osprey_facility.retired import refuse_retired, refuse_retired_wiring
 from osprey_facility.scenario_channels import channel_fault_stops, selection_refusal
 from osprey_facility.scenario_errors import BLOCKS as ERROR_BLOCKS
 from osprey_facility.sources import REFUSED_KEYS, Sources, group_families, load_sources
@@ -97,6 +97,7 @@ from osprey_facility.wiring_records import (
     record_channels,
     same_element_quantity,
     shared_node,
+    unstated_setpoint_records,
 )
 
 if TYPE_CHECKING:
@@ -152,7 +153,7 @@ STAGES: tuple[str, ...] = (
 )
 
 #: The header of the combined facility file.
-FACILITY_HEADER = "osprey.facility.facility/6"
+FACILITY_HEADER = "osprey.facility.facility/7"
 
 #: The order errors print in: one entry per row of the error table.
 _TABLE_ROWS: tuple[tuple[str, ...], ...] = (
@@ -356,6 +357,9 @@ def run_stages(
     Raises:
         RetiredLayoutRefused: Either root still holds a source at a retired
             path; no stage runs.
+        RetiredWiringRefused: The tree states wiring in an earlier form: one
+            record per address, or a record of several inputs that states no
+            ``setpoint``.
     """
     refuse_retired(facility_dir, content_dir)
     validated = Validated(
@@ -374,12 +378,18 @@ def run_stages(
     if combined.errors:
         return _failed("combine", combined.errors, validated)
     validated.warnings.extend(combined.warnings)
+    unstated = unstated_setpoint_records(loaded.sources, combined.document)
+    refuse_retired_wiring(
+        facility_dir,
+        sorted({record.file for record in unstated}),
+        setpoints=[f"{record.file}: {record.record}" for record in unstated],
+    )
     document = schema_document(combined.document, loaded.sources, project_name=project_name)
     validated.document = document
     checks: list[tuple[str, Stage]] = [
         ("schema", lambda v: check_schema(need(v.document), need(v.sources))),
         ("references", lambda v: check_references(need(v.sources), need(v.combined))),
-        ("records", _records_stage),
+        ("records", lambda v: check_records(need(v.document), v.facility_dir)),
         *later,
     ]
     for name, check in checks:
@@ -1487,14 +1497,6 @@ def _relation_slot(detail: str) -> str | None:
     return None
 
 
-def _records_stage(validated: Validated) -> list[FacilityBuildError]:
-    """The record checks, with the warnings of a clean pass."""
-    errors = check_records(need(validated.document), validated.facility_dir)
-    if not errors:
-        validated.warnings.extend(_unstated_setpoints(need(validated.document)))
-    return errors
-
-
 def check_records(
     document: Mapping[str, Any], facility_dir: Path | None = None
 ) -> list[FacilityBuildError]:
@@ -1753,49 +1755,6 @@ def _own_setpoint_of(record: Mapping[str, Any]) -> str | None:
     if len(found) == 1 and _unweighted(found[0]):
         return str(found[0].get("address"))
     return None
-
-
-def _unstated_setpoints(document: Mapping[str, Any]) -> list[FacilityBuildWarning]:
-    """Warn of each record of several inputs that states no ``setpoint`` and looks like it has one.
-
-    Such a record has no setpoint of its own: it is served by its ``id`` and
-    set from its inputs alone. That is what a strength a few supplies share
-    is, and every input of such a record feeds other records too. A record
-    with an input of weight 1 that no other record of its model takes is the
-    shape of a main setpoint with a trim, where the author most likely meant
-    that input as the setpoint; only that shape is warned of.
-    """
-    index = _Index(document)
-    taken: dict[tuple[str, str], int] = {}
-    several: list[tuple[str, Mapping[str, Any], list[Mapping[str, Any]]]] = []
-    record: Mapping[str, Any]
-    inputs: list[Mapping[str, Any]]
-    for model, record in index.records:
-        inputs = [entry for entry in record.get(INPUTS) or [] if isinstance(entry, dict)]
-        for address in {str(entry.get("address")) for entry in inputs}:
-            taken[str(model), address] = taken.get((str(model), address), 0) + 1
-        if len(inputs) > 1 and "setpoint" not in record:
-            several.append((str(model), record, inputs))
-    warnings: list[FacilityBuildWarning] = []
-    for of_model, record, inputs in several:
-        alone = [
-            str(entry.get("address"))
-            for entry in inputs
-            if _unweighted(entry) and taken[of_model, str(entry.get("address"))] == 1
-        ]
-        if not alone:
-            continue
-        warnings.append(
-            FacilityBuildWarning(
-                "setpoint-unstated",
-                "wiring",
-                str(record.get("id")),
-                f"takes {len(inputs)} inputs and states no `setpoint`; it has no setpoint of "
-                "its own and is served mixed, set from its inputs alone",
-                f"state `setpoint: {alone[0]}` if that input is the quantity's own setpoint",
-            )
-        )
-    return warnings
 
 
 class _Records:
@@ -3984,13 +3943,14 @@ class _Records:
     def _own_setpoint(
         self, wid: str, record: Mapping[str, Any], inputs: Sequence[Mapping[str, Any]]
     ) -> Iterator[FacilityBuildError]:
-        """A record's ``setpoint`` names one of its inputs, one of weight 1.
+        """A record's ``setpoint`` names one of its inputs, one of weight 1, or is null.
 
-        A record of one input may state it: it says what holds without it.
+        Null states that the record has no setpoint of its own. A record of
+        one input may name that input: it says what holds without it.
         """
-        if "setpoint" not in record:
+        named = record.get("setpoint")
+        if named is None:
             return
-        named = record["setpoint"]
         files = stating_files(record, "setpoint")
         matches = [entry for entry in inputs if entry.get("address") == named]
         if not matches:
@@ -4000,8 +3960,8 @@ class _Records:
                 wid,
                 files,
                 f"`setpoint` names {named}, which is none of its inputs",
-                "name one of the record's inputs, or drop `setpoint`: the record is then "
-                "set from its inputs alone",
+                "name one of the record's inputs, or state `setpoint: null`: the record is "
+                "then set from its inputs alone",
             )
             return
         weight = matches[0].get("weight")
@@ -4021,7 +3981,7 @@ class _Records:
         A record's own setpoint is its one input, or of several the input its
         ``setpoint`` names, either at weight 1. Whichever way two records come
         to own one channel, and in whichever order they are stated, each
-        record that states ``setpoint`` stops.
+        record whose ``setpoint`` names it stops.
         """
         owners: dict[tuple[str, str], list[Mapping[str, Any]]] = {}
         for model, record in self.index.records:
@@ -4032,7 +3992,7 @@ class _Records:
             if len(records) < 2:
                 continue
             for stated in records:
-                if "setpoint" not in stated:
+                if stated.get("setpoint") is None:
                     continue
                 wid = str(stated.get("id"))
                 other = next(str(r.get("id")) for r in records if r is not stated)
@@ -4042,8 +4002,8 @@ class _Records:
                     wid,
                     stating_files(stated, "setpoint"),
                     f"`setpoint` names {named}, which is the setpoint of record {other}",
-                    f"a channel is the own setpoint of one quantity; drop `setpoint` here or "
-                    f"name another input of {wid}",
+                    f"a channel is the own setpoint of one quantity; state `setpoint: null` "
+                    f"here or name another input of {wid}",
                 )
 
     def _also(self, wid: str, entry: Mapping[str, Any]) -> Iterator[FacilityBuildError]:

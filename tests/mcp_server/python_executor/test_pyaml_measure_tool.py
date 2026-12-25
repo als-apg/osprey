@@ -627,7 +627,7 @@ def test_a_v3_facility_file_is_refused_before_any_write(gated, rendered, tmp_pat
     assert envelope["error_type"] == "validation_error"
     assert envelope["error_message"] == (
         f"{path} is osprey.facility.facility/3; this reader reads "
-        f"osprey.facility.facility/6 {REBUILD}"
+        f"osprey.facility.facility/7 {REBUILD}"
     )
     assert any("osprey build" in hint for hint in envelope["suggestions"])
     gated.assert_not_called()
