@@ -1,10 +1,11 @@
-"""The instruction files of the deployment's own that nothing reads any more, one sentence each.
+"""The instruction files of the deployment's own that no session reads, one sentence each.
 
 Named are every rule file of the deployment's own that a build still holds in
 its ``.claude/rules/``, whatever ``agent/rules/`` holds beside it, every
-``CLAUDE.md`` of its own, in a build or kept under ``var/``, and every copy of
-an OSPREY text in ``agent/rules/`` whose frontmatter does not state
-``based_on``. An ownership entry whose file is gone protects nothing and is not
+``CLAUDE.md`` of its own, in a build or kept under ``var/``, every copy of an
+OSPREY text in ``agent/rules/`` whose frontmatter does not state ``based_on``,
+and every file in ``agent/rules/`` the build refuses for its place or its kind:
+one in a subdirectory, and one that is not Markdown. An ownership entry whose file is gone protects nothing and is not
 named, and neither is a copy without frontmatter, which is read as it is.
 """
 
@@ -14,10 +15,14 @@ import hashlib
 import json
 import os
 import re
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import yaml
+
+#: What loading a file its reader refuses raises: broken YAML, an impossible date,
+#: a ``!!bool``, ``!!int`` or ``!!timestamp`` that cannot be read.
+_UNREADABLE = (yaml.YAMLError, ValueError, LookupError, AttributeError)
 
 _BUILD = "build"
 _CONFIG = "config.yml"
@@ -117,6 +122,7 @@ def remaining(root: Path) -> list[str]:
         if path.is_file()
     )
     left.extend(_left_copies(root))
+    left.extend(_left_refused(root))
     return left
 
 
@@ -146,10 +152,14 @@ def _rule_file_left(root: Path, render: Path, rel: str) -> str:
     here = source.relative_to(root).as_posix()
     place = f"{_PIECES}/{rel}"
     if not os.path.lexists(root / place):
+        if _refused(rel):
+            return _refused_in_render(here)
         return f"`{here}` is your own text; move it to `{place}`"
     text, held = _text(source), _text(root / place)
     if text is not None and held is not None and _same(rel.removesuffix(".md"), text, held):
         return f"`{here}` says the same as `{place}`; delete `{here}`"
+    if _refused(rel):
+        return _refused_in_render(here)
     return (
         f"`{here}` is your own text and `{place}` holds different text; merge the two into "
         f"`{place}`, then delete `{here}`"
@@ -168,6 +178,41 @@ def _left_copies(root: Path) -> list[str]:
                 f"`based_on`; replace the frontmatter with `based_on: {fact}`"
             )
     return left
+
+
+def _refused_in_render(here: str) -> str:
+    return (
+        f"`{here}` is your own, and `{_PIECES}/` takes only Markdown files directly in it; make "
+        f"it one Markdown file directly in `{_PIECES}/`, or move it out of the build"
+    )
+
+
+def _left_refused(root: Path) -> list[str]:
+    """The files in ``agent/rules/`` the build refuses for their place or their kind.
+
+    The build passes over a hidden file and everything in a hidden directory.
+    """
+    pieces = root / _PIECES
+    left: list[str] = []
+    for path in sorted(pieces.rglob("*")):
+        rel = path.relative_to(pieces)
+        if any(part.startswith(".") for part in rel.parts) or not path.is_file():
+            continue
+        reason = _refused(rel.as_posix())
+        if reason is not None:
+            left.append(
+                f"`{_PIECES}/{rel.as_posix()}` {reason}, and the build refuses it; make it one "
+                f"Markdown file directly in `{_PIECES}/`, or move it out of `{_PIECES}/`"
+            )
+    return left
+
+
+def _refused(rel: str) -> str | None:
+    """Why ``agent/rules/`` does not take a file at *rel* below it, or None when it does."""
+    path = PurePosixPath(rel)
+    if path.suffix != ".md":
+        return "is not a Markdown file"
+    return "is in a subdirectory" if len(path.parts) > 1 else None
 
 
 # ── The renders and what each holds as the deployment's own ──────────────────
@@ -197,7 +242,7 @@ def _config(render: Path) -> dict[Any, Any] | None:
     """The render's configuration, or None when it cannot be read."""
     try:
         document = yaml.safe_load((render / _CONFIG).read_bytes().decode("utf-8"))
-    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+    except (OSError, *_UNREADABLE):
         return None
     return document if isinstance(document, dict) else {}
 

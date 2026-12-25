@@ -3,7 +3,11 @@
 The assistant reads your own instruction texts from `agent/rules/` only.
 `CLAUDE.md` is composed by every build, and `.claude/rules/` in a build is no
 longer read. The upgrade moved every rule file it could. Each line it printed
-names one text that is left.
+names one file that is left.
+
+`agent/rules/` takes Markdown files only, each directly in that folder. The
+build refuses a file in a subdirectory of it and a file whose name does not end
+in `.md`.
 
 ## What to do
 
@@ -11,9 +15,16 @@ names one text that is left.
 | --- | --- |
 | A rule file in a build, and different text in `agent/rules/` under the same name | Merge the two into the file in `agent/rules/`, then delete the one in the build. |
 | A rule file in a build with nothing in `agent/rules/` | Move it to `agent/rules/`. |
+| A Markdown file in a subdirectory of `agent/rules/` | Move it directly into `agent/rules/`, under a name no file there has. If the assistant should not read it, move it out of `agent/rules/`. |
+| A file in `agent/rules/` that is not Markdown, such as a table or a picture | Move it out of `agent/rules/`, to a folder outside `agent/`. If the assistant should read its text, put that text into one Markdown file directly in `agent/rules/` and delete the original. |
+| The same two kinds of file in a build | Do the same with the file in the build; the next build does not keep it. |
 | A `CLAUDE.md` you had claimed, in the build or kept in `var/agent_data/claude-md/` | Put what you still want into a file in `agent/rules/`, for example `agent/rules/our-notes.md`, then delete the copy the line names. |
 | A file in `agent/rules/` named like an OSPREY text, with other frontmatter | Replace the frontmatter with the `based_on` line the printed line gives. To add a text of your own instead, rename the file. |
 | A build whose `config.yml` cannot be read | Move the rule files you wrote to `agent/rules/`, then delete the build's `.claude/rules/`. |
+
+Name each file you add in lower-case words joined by hyphens, for example
+`beam-operations.md`. A file named like an OSPREY text replaces that text, so
+give your own rule another name.
 
 Compare safety texts line by line: what `agent/rules/safety.md` says replaces
 OSPREY's own safety text.
@@ -21,4 +32,4 @@ OSPREY's own safety text.
 ## Check
 
 Run `osprey upgrade` again. It prints nothing for this step once every text is
-in `agent/rules/`.
+in `agent/rules/` and no file there is refused.

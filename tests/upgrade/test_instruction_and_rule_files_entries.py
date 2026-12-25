@@ -19,6 +19,7 @@ import pytest
 import yaml
 
 from osprey.cli.build_profile_load import load_profile
+from osprey.cli.profile_conventions import validate_convention_sources
 from osprey.cli.templates.claude_code import owned_rule_files
 from osprey.cli.templates.manager import TemplateManager
 from osprey.upgrade.stamp import DEPLOYMENT_ENTRIES
@@ -220,7 +221,9 @@ def test_own_files_move_and_nothing_else_does(tmp_path: Path) -> None:
     assert left == ["workflows.md"]
     assert _claims(root / "build") == ["skills/mine"]
     assert owned_rule_files(root / "build", ["skills/mine"]) == []
-    assert remaining(root) == []
+    beam, table = remaining(root)
+    assert "`agent/rules/ops/beam.md` is in a subdirectory" in beam
+    assert "`agent/rules/ops/table.csv` is not a Markdown file" in table
 
 
 @pytest.mark.parametrize("agents", [[], ["facility-knowledge-graph"]], ids=["plain", "graph"])
@@ -309,7 +312,10 @@ def test_the_entry_that_owns_a_file_left_behind_stays(claim: str, tmp_path: Path
     assert _claims(root / "build") == [claim]
     manifest = json.loads(_read(root / "build" / ".osprey-manifest.json"))
     assert manifest["user_owned"] == {claim: {}}
-    assert len(remaining(root)) == 1
+    in_build, in_pieces = remaining(root)
+    assert "`build/.claude/rules/ops/beam.md` is your own" in in_build
+    assert "make it one Markdown file directly in `agent/rules/`" in in_build
+    assert "`agent/rules/ops/beam.md` is in a subdirectory" in in_pieces
 
 
 def test_a_copy_is_the_same_whatever_its_frontmatter_and_an_own_rule_is_not(tmp_path: Path) -> None:
@@ -443,6 +449,43 @@ def test_a_repository_never_built_has_no_work(tmp_path: Path) -> None:
     root = write_files(tmp_path, {"profile.yml": "name: x\n", "agent/rules/ours.md": "Ours.\n"})
     assert plan_rules(root) == {}
     assert remaining(root) == []
+
+
+# ── What `agent/rules/` refuses ──────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("rel", "refused"),
+    [
+        ("beam.md", False),
+        ("ops/beam.md", True),
+        ("ops/night/beam.md", True),
+        ("table.csv", True),
+        ("ops/table.csv", True),
+        ("beam.MD", True),
+        ("beam.markdown", True),
+        ("beam", True),
+        (".keep", False),
+        ("ops/.keep", False),
+        (".drafts/beam.md", False),
+    ],
+)
+def test_a_file_is_named_exactly_when_the_build_refuses_its_place_or_kind(
+    rel: str, refused: bool, tmp_path: Path
+) -> None:
+    root = write_files(tmp_path, {f"agent/rules/{rel}": "Announce every dump.\n"})
+
+    left = remaining(root)
+
+    if not refused:
+        assert left == []
+        validate_convention_sources(root)
+        return
+    (sentence,) = left
+    assert f"`agent/rules/{rel}`" in sentence
+    with pytest.raises(BuildProfileError) as refusal:
+        validate_convention_sources(root)
+    assert f"agent/rules/{rel}" in str(refusal.value)
 
 
 # ── A whole deployment ───────────────────────────────────────────────────────
