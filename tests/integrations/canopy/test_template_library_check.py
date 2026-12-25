@@ -77,7 +77,7 @@ IMAGES = ("Light off", "Light on", "Paddle in", "Paddle out", "TV off", "TV on")
 # The converted Phoebus display and the cavity block it embeds once per cavity.
 PHOEBUS = "storage-ring/rf-phoebus/storage-ring-rf"
 PHOEBUS_CAVITY = "storage-ring/rf-phoebus/_cavity"
-LIBRARY_FILES = 5 + len(SECTORS) + len(DETAILS) + len(PANELS) + len(EMBEDDED) + len(IMAGES)
+LIBRARY_FILES = 6 + len(SECTORS) + len(DETAILS) + len(PANELS) + len(EMBEDDED) + len(IMAGES)
 
 
 def _panel_files() -> list[str]:
@@ -133,6 +133,8 @@ class TestWhatTheTemplateShips:
                 REPORT_MD,
                 NAVIGATION_NAME,
                 "screens",
+                "screens/end-station",
+                "screens/end-station/sample-stage.screen.json",
                 "screens/facility",
                 FACILITY_OVERVIEW,
                 "screens/injector",
@@ -182,6 +184,7 @@ class TestWhatTheTemplateShips:
         assert report["generator"]["schema"] in KNOWN_SCHEMAS
         assert report["manifest"] == sorted(
             [
+                "end-station/sample-stage",
                 "facility/overview",
                 *(f"injector/{name}" for name in EMBEDDED),
                 *PANELS,
@@ -233,13 +236,14 @@ class TestWhatTheTemplateShips:
         # macro-only names left unresolved. A button's readback is not a write. The six
         # at the end: each cavity's voltage and tuner setpoints, and the cavity block's
         # two on its own.
-        assert len(tops) == 161 + 2 * sum(vacuum.values()) + 2 + 3 + 6
+        assert len(tops) == 2 + 161 + 2 * sum(vacuum.values()) + 2 + 3 + 6
         assert {top: tops.count(top) for top in set(tops)} == {
             "injector/gtl/gtl": 113,
             "injector/bts/bts": 47,
             "storage-ring/orbit-feedback": 1,
             "injector/_tv": 2,
             "injector/_knob-device": 1,
+            "end-station/sample-stage": 2,
             PHOEBUS: 4,
             PHOEBUS_CAVITY: 2,
             **{

@@ -137,14 +137,14 @@ def generate_attachment_id() -> str:
     return f"att-{uuid.uuid4().hex[:12]}"
 
 
-def read_local_file(path: str | Path) -> tuple[bytes, str, str | None]:
-    """Read a local file and return its data, filename, and MIME type.
+def read_entry_attachment(path: str | Path) -> EntryAttachment:
+    """Read a local file as one file of an entry.
 
     Args:
         path: Path to the file.
 
     Returns:
-        Tuple of (data, filename, mime_type).
+        The file's name, guessed MIME type and content.
 
     Raises:
         AttachmentValidationError: If file doesn't exist or exceeds size limit.
@@ -160,17 +160,11 @@ def read_local_file(path: str | Path) -> tuple[bytes, str, str | None]:
     size = file_path.stat().st_size
     validate_file_size(size, file_path.name)
 
-    data = file_path.read_bytes()
-    filename = file_path.name
-    mime_type = guess_mime_type(filename)
-
-    return data, filename, mime_type
-
-
-def read_entry_attachment(path: str | Path) -> EntryAttachment:
-    """:func:`read_local_file` as one file of an entry."""
-    data, filename, mime_type = read_local_file(path)
-    return EntryAttachment(filename=filename, mime_type=mime_type, data=data)
+    return EntryAttachment(
+        filename=file_path.name,
+        mime_type=guess_mime_type(file_path.name),
+        data=file_path.read_bytes(),
+    )
 
 
 async def store_native_attachment(
@@ -323,14 +317,9 @@ def _collect_screen_records(files: Sequence[EntryAttachment]) -> list[EntryAttac
 
 
 def _screen_records_in(file: EntryAttachment) -> Sequence[ScreenRecord]:
-    from osprey.services.ariel_search.screen_record import parse_record, parse_record_list
+    from osprey.services.ariel_search.screen_record import records_in
 
-    if isinstance(file, ScreenRecordsFile):
-        return file.records
-    record = parse_record(file.data)
-    if record is not None:
-        return [record]
-    return parse_record_list(file.data) or []
+    return file.records if isinstance(file, ScreenRecordsFile) else records_in(file.data)
 
 
 def with_screen_records(
@@ -354,20 +343,20 @@ def with_screen_records(
         if isinstance(file, ScreenRecordsFile):
             attachment_id = item["url"].rsplit("/", 1)[-1]
             result[SCREEN_RECORDS_KEY] = [
-                _jsonb_safe(digest(record, n=n, attachment=attachment_id))
+                jsonb_safe(digest(record, n=n, attachment=attachment_id))
                 for n, record in enumerate(file.records, start=1)
             ]
     return result
 
 
-def _jsonb_safe(value: Any) -> Any:
+def jsonb_safe(value: Any) -> Any:
     """*value* with the characters ``jsonb`` refuses replaced, so the entry can be stored."""
     if isinstance(value, str):
         return _NOT_JSONB_RE.sub("\ufffd", value)
     if isinstance(value, dict):
-        return {key: _jsonb_safe(item) for key, item in value.items()}
+        return {key: jsonb_safe(item) for key, item in value.items()}
     if isinstance(value, list):
-        return [_jsonb_safe(item) for item in value]
+        return [jsonb_safe(item) for item in value]
     return value
 
 
@@ -376,6 +365,11 @@ def _digests(metadata: Any) -> list[Mapping[str, Any]]:
     if not isinstance(digests, list):
         return []
     return [digest for digest in digests if isinstance(digest, Mapping)]
+
+
+def screen_record_digest(metadata: Any, n: int) -> Mapping[str, Any] | None:
+    """The digest of an entry's screen record *n*, or ``None`` when it has none."""
+    return next((digest for digest in _digests(metadata) if digest.get("n") == n), None)
 
 
 def screen_record_file_ids(metadata: Any) -> set[str]:
@@ -387,45 +381,44 @@ def screen_record_file_ids(metadata: Any) -> set[str]:
     }
 
 
-def screen_record_counts(metadata: Any) -> tuple[int, int]:
-    """How many screen records an entry has, and how many distinct channels they list."""
-    digests = _digests(metadata)
+def screen_record_channels(metadata: Any) -> set[str]:
+    """The distinct channels an entry's screen record digests list."""
     channels: set[str] = set()
-    for digest in digests:
+    for digest in _digests(metadata):
         names = digest.get("channels")
         if isinstance(names, list):
             channels.update(name for name in names if isinstance(name, str))
-    return len(digests), len(channels)
+    return channels
+
+
+def screen_record_counts(metadata: Any) -> tuple[int, int]:
+    """How many screen records an entry has, and how many distinct channels they list."""
+    return len(_digests(metadata)), len(screen_record_channels(metadata))
 
 
 async def process_attachments_for_entry(
     entry_id: str,
-    file_paths: Sequence[str | EntryAttachment],
+    files: Sequence[EntryAttachment],
     repository: ARIELRepository,
 ) -> list[AttachmentInfo]:
-    """Read, validate, and store attachments for an entry.
+    """Store the files of an entry.
 
-    Every file is validated before any is stored, and screen records are put into
-    one list file (:func:`collect_screen_records`); each file is then stored
-    through :func:`store_native_attachment`.
+    Screen records are put into one list file (:func:`collect_screen_records`)
+    before any file is stored; each file is then stored through
+    :func:`store_native_attachment`.
 
     Args:
         entry_id: The entry ID to associate attachments with.
-        file_paths: Local file paths, or files already read.
+        files: The entry's files.
         repository: ARIEL repository for database storage.
 
     Returns:
         List of AttachmentInfo dicts for the entry's attachments JSONB.
 
     Raises:
-        AttachmentValidationError: If any file fails validation.
+        AttachmentValidationError: If the screen records are too many or too large
+            together; nothing is stored.
     """
-    files = await collect_screen_records(
-        [
-            path if isinstance(path, EntryAttachment) else read_entry_attachment(path)
-            for path in file_paths
-        ]
-    )
     return [
         await store_native_attachment(
             repository,
@@ -434,7 +427,7 @@ async def process_attachments_for_entry(
             declared_mime=file.mime_type,
             data=file.data,
         )
-        for file in files
+        for file in await collect_screen_records(files)
     ]
 
 

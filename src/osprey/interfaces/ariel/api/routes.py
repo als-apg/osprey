@@ -59,7 +59,6 @@ if TYPE_CHECKING:
         FilterValidationError,
     )
     from osprey.services.ariel_search.models import (
-        AttachmentInfo,
         EnhancedLogbookEntry,
         EntryAttachment,
         FacilityEntryCreateResult,
@@ -1289,7 +1288,7 @@ async def get_entry_screen_record(request: Request, entry_id: str, n: int) -> Re
     ``n`` is the record's number in the entry, from 1. An unknown entry, a number
     the entry has no digest for, and a record without a stored copy answer 404.
     """
-    from osprey.services.ariel_search.attachments import SCREEN_RECORDS_KEY
+    from osprey.services.ariel_search.attachments import screen_record_digest
     from osprey.services.ariel_search.screen_record import parse_record_list
 
     service = _require_service(request)
@@ -1299,8 +1298,7 @@ async def get_entry_screen_record(request: Request, entry_id: str, n: int) -> Re
         if not entry:
             raise HTTPException(status_code=404, detail=f"Entry {entry_id} not found")
 
-        digests = (entry.get("metadata") or {}).get(SCREEN_RECORDS_KEY) or []
-        digest = next((d for d in digests if isinstance(d, Mapping) and d.get("n") == n), None)
+        digest = screen_record_digest(entry.get("metadata"), n)
         if digest is None:
             raise HTTPException(
                 status_code=404, detail=f"Entry {entry_id} has no screen record {n}"
@@ -1962,21 +1960,12 @@ async def _store_and_link_attachments(
     """
     from osprey.services.ariel_search.attachments import (
         collect_screen_records,
-        store_native_attachment,
+        process_attachments_for_entry,
         with_screen_records,
     )
 
     files = await collect_screen_records(staged)
-    attachment_infos: list[AttachmentInfo] = [
-        await store_native_attachment(
-            service.repository,
-            entry_id,
-            filename=attachment.filename,
-            declared_mime=attachment.mime_type,
-            data=attachment.data,
-        )
-        for attachment in files
-    ]
+    attachment_infos = await process_attachments_for_entry(entry_id, files, service.repository)
 
     if attachment_infos:
         entry = await service.repository.get_entry(entry_id)

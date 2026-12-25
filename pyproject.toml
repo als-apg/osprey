@@ -291,7 +291,7 @@ dev = [
     "osprey-optimizer>=2026.6.2",
     # Reads osprey-connectors' public API from source for the V1 freeze guard
     # (scripts/check_connectors_v1_freeze.py).
-    "griffelib>=2.1",
+    "griffelib>=2.5",
     "pytest",
     "setuptools-scm",  # The build backend under hatch-vcs, called directly by the version-parity test
     "pytest-asyncio",

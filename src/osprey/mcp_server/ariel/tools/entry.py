@@ -800,7 +800,7 @@ async def entry_create(
 
             attachment_infos = await process_attachments_for_entry(
                 entry_id=entry_id,
-                file_paths=files,
+                files=files,
                 repository=service.repository,
             )
             # Update entry's attachments JSONB

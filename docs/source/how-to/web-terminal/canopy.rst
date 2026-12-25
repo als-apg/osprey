@@ -457,6 +457,44 @@ logged screens show that channel.
 A facility logbook that takes only text receives only the text. The Logbook
 panel keeps the picture and the data.
 
+Restore setpoints from an entry
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+A logged screen keeps its setpoints as they were, so you can return to them
+without typing each value. Open the entry in the Logbook panel. Each logged
+screen in it has two buttons:
+
+- **Reopen screen** opens the screen in the **SCREENS** panel with its recorded
+  macros and tab pages. It shows the present values, not the recorded ones.
+- **Restore setpoints** opens it the same way, with a bar above the screen.
+  Press **Restore setpoints** in that bar to open the write dialog. Nothing is
+  written before you confirm it.
+
+The dialog lists each channel's present value beside the recorded one. For a
+control that sets one bit, it shows the bit and the whole number that would be
+sent now, not the recorded number. Clear the checkbox of every channel you do
+not want to write. Only controls that set a value are offered, such as entry
+fields and sliders, and only those on the screen as it is now. Push buttons are
+left out. A recorded value that the screen cannot write now is listed as *not
+restorable* with the reason, for example a value outside the control's range. A
+setpoint without one usable recorded value, such as a channel that was
+disconnected when the screen was logged, is not listed. If the record was cut,
+the dialog says that setpoints may be missing.
+
+A control with a write password asks for it before the dialog opens. Without
+the password it is listed as *not restorable*.
+
+Every write is checked like any write from a screen. The writes are sent one
+after another and stop at the first one that is refused or that the machine does
+not read back as sent. They also stop when the control target changes, or when a
+control would now send something else than the dialog showed. Those already sent
+are not undone.
+
+If the screen was recorded on another control target, or its values were not
+live, the entry says so and offers only **Reopen screen**. A screen from a
+personal store, or one that is no longer in the library, has neither button. A
+user without the CANOPY panel sees neither button on any entry.
+
 .. _canopy-queue-plan:
 
 Queue a plan from a button

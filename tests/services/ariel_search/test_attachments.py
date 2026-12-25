@@ -18,13 +18,14 @@ from osprey.services.ariel_search.attachments import (
     guess_mime_type,
     is_native_item,
     process_attachments_for_entry,
-    read_local_file,
+    read_entry_attachment,
     store_native_attachment,
     validate_file_size,
 )
 from osprey.services.ariel_search.attachments import prepare as prepare_module
 from osprey.services.ariel_search.attachments.prepare import PreparedPicture, RenderUnavailable
 from osprey.services.ariel_search.database.repository import CopyRendition, SchemaFacts
+from osprey.services.ariel_search.models import EntryAttachment
 
 _DEFAULT_MAX_BYTES = DEFAULT_MAX_ATTACHMENT_MB * 1024 * 1024
 
@@ -64,28 +65,28 @@ class TestGenerateAttachmentId:
         assert len(ids) == 100
 
 
-class TestReadLocalFile:
-    """Tests for read_local_file."""
+class TestReadEntryAttachment:
+    """Tests for read_entry_attachment."""
 
     def test_reads_file(self, tmp_path):
-        """Reading a valid file returns data, filename, and mime_type."""
+        """Reading a valid file returns its name, MIME type and data."""
         f = tmp_path / "test.png"
         f.write_bytes(b"\x89PNG" + b"\x00" * 100)
 
-        data, filename, mime_type = read_local_file(str(f))
-        assert data == b"\x89PNG" + b"\x00" * 100
-        assert filename == "test.png"
-        assert mime_type == "image/png"
+        file = read_entry_attachment(str(f))
+        assert file.data == b"\x89PNG" + b"\x00" * 100
+        assert file.filename == "test.png"
+        assert file.mime_type == "image/png"
 
     def test_file_not_found(self):
         """Nonexistent file raises AttachmentValidationError."""
         with pytest.raises(AttachmentValidationError, match="not found"):
-            read_local_file("/nonexistent/path/file.txt")
+            read_entry_attachment("/nonexistent/path/file.txt")
 
     def test_directory_rejected(self, tmp_path):
         """Directories are rejected."""
         with pytest.raises(AttachmentValidationError, match="Not a file"):
-            read_local_file(str(tmp_path))
+            read_entry_attachment(str(tmp_path))
 
     def test_oversized_file(self, tmp_path):
         """Files exceeding the size limit are rejected."""
@@ -93,25 +94,22 @@ class TestReadLocalFile:
         f.write_bytes(b"\x00" * (_DEFAULT_MAX_BYTES + 1))
 
         with pytest.raises(AttachmentValidationError, match="exceeds"):
-            read_local_file(str(f))
+            read_entry_attachment(str(f))
 
 
 class TestProcessAttachmentsForEntry:
     """Tests for process_attachments_for_entry."""
 
-    async def test_processes_files(self, tmp_path):
-        """Processing valid files stores them and returns AttachmentInfo list."""
-        f1 = tmp_path / "image.png"
-        f1.write_bytes(b"\x89PNG" + b"\x00" * 50)
-
-        f2 = tmp_path / "notes.txt"
-        f2.write_bytes(b"Some notes here")
-
+    async def test_processes_files(self):
+        """Files are stored and returned as an AttachmentInfo list."""
         mock_repo = _fake_repo(SchemaFacts(False, False))
 
         result = await process_attachments_for_entry(
             entry_id="test-entry-1",
-            file_paths=[str(f1), str(f2)],
+            files=[
+                EntryAttachment("image.png", "image/png", b"\x89PNG" + b"\x00" * 50),
+                EntryAttachment("notes.txt", "text/plain", b"Some notes here"),
+            ],
             repository=mock_repo,
         )
 
@@ -126,24 +124,6 @@ class TestProcessAttachmentsForEntry:
 
         assert result[1]["filename"] == "notes.txt"
         assert result[1]["type"] == "text/plain"
-
-    async def test_validation_fails_before_storing(self, tmp_path):
-        """If any file fails validation, no attachments are stored."""
-        good = tmp_path / "good.txt"
-        good.write_bytes(b"ok")
-
-        mock_repo = _fake_repo(SchemaFacts(True, True))
-
-        with pytest.raises(AttachmentValidationError, match="not found"):
-            await process_attachments_for_entry(
-                entry_id="test-entry-2",
-                file_paths=[str(good), "/nonexistent/bad.txt"],
-                repository=mock_repo,
-            )
-
-        # No store calls should have been made
-        mock_repo.store_attachment.assert_not_called()
-        mock_repo.insert_native_attachment.assert_not_called()
 
 
 def _section(section: object):
@@ -577,7 +557,7 @@ class TestStoreNativeAttachment:
         img.write_bytes(_png_bytes())
         repo = _fake_repo(SchemaFacts(True, True))
 
-        infos = await process_attachments_for_entry("e-2", [str(img)], repo)
+        infos = await process_attachments_for_entry("e-2", [read_entry_attachment(img)], repo)
 
         assert len(infos) == 1
         repo.store_attachment.assert_not_called()

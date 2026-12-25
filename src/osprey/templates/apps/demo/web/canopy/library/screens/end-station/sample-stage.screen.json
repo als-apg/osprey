@@ -1,0 +1,254 @@
+{
+  "schemaVersion": "1.1",
+  "kind": "screen",
+  "id": "end-station/sample-stage",
+  "metadata": {
+    "title": "Sample stage",
+    "source": {
+      "type": "native"
+    },
+    "size": {
+      "width": 420,
+      "height": 260
+    },
+    "description": "The sample stage of end station 1: its target and measured position, a checkbox that adds 8 mm to the target (bit 3 of its whole millimetres), and the Move button that starts the move."
+  },
+  "macros": [],
+  "formulas": [],
+  "root": {
+    "id": "root",
+    "type": "absolute-canvas",
+    "props": {
+      "width": 420,
+      "height": 260,
+      "backgroundColor": {
+        "$role": "Page_Background",
+        "fallback": "#f4f5f5",
+        "fallbackDark": "#111217"
+      }
+    },
+    "geometry": {
+      "x": 0,
+      "y": 0,
+      "width": 420,
+      "height": 260
+    },
+    "children": [
+      {
+        "id": "w-001",
+        "type": "text-label",
+        "props": {
+          "text": "Sample stage",
+          "align": "left",
+          "foregroundColor": {
+            "$role": "Page_Text",
+            "fallback": "#24292e",
+            "fallbackDark": "#ccccdc"
+          },
+          "backgroundColor": {
+            "$role": "Page_Background",
+            "fallback": "#f4f5f5",
+            "fallbackDark": "#111217"
+          },
+          "variant": "heading"
+        },
+        "geometry": {
+          "x": 16,
+          "y": 8,
+          "width": 380,
+          "height": 36
+        }
+      },
+      {
+        "id": "w-002",
+        "type": "text-label",
+        "props": {
+          "text": "Target",
+          "align": "left",
+          "foregroundColor": {
+            "$role": "Page_Text",
+            "fallback": "#24292e",
+            "fallbackDark": "#ccccdc"
+          },
+          "backgroundColor": {
+            "$role": "Page_Background",
+            "fallback": "#f4f5f5",
+            "fallbackDark": "#111217"
+          }
+        },
+        "geometry": {
+          "x": 16,
+          "y": 60,
+          "width": 140,
+          "height": 24
+        }
+      },
+      {
+        "id": "w-003",
+        "type": "pv-label",
+        "props": {
+          "pv": "ES1:MOT:STAGE:01:POSITION:SP",
+          "showUnits": true,
+          "alarmSensitive": true,
+          "alarmBorder": true,
+          "precision": 0,
+          "foregroundColor": {
+            "$role": "Page_Text",
+            "fallback": "#24292e",
+            "fallbackDark": "#ccccdc"
+          },
+          "backgroundColor": {
+            "$role": "Field_Background",
+            "fallback": "#fafbfc",
+            "fallbackDark": "#181b1f"
+          }
+        },
+        "geometry": {
+          "x": 170,
+          "y": 60,
+          "width": 140,
+          "height": 24
+        }
+      },
+      {
+        "id": "w-004",
+        "type": "text-label",
+        "props": {
+          "text": "Position",
+          "align": "left",
+          "foregroundColor": {
+            "$role": "Page_Text",
+            "fallback": "#24292e",
+            "fallbackDark": "#ccccdc"
+          },
+          "backgroundColor": {
+            "$role": "Page_Background",
+            "fallback": "#f4f5f5",
+            "fallbackDark": "#111217"
+          }
+        },
+        "geometry": {
+          "x": 16,
+          "y": 96,
+          "width": 140,
+          "height": 24
+        }
+      },
+      {
+        "id": "w-005",
+        "type": "pv-label",
+        "props": {
+          "pv": "ES1:MOT:STAGE:01:POSITION:RB",
+          "showUnits": true,
+          "alarmSensitive": true,
+          "alarmBorder": true,
+          "precision": 2,
+          "foregroundColor": {
+            "$role": "Page_Text",
+            "fallback": "#24292e",
+            "fallbackDark": "#ccccdc"
+          },
+          "backgroundColor": {
+            "$role": "Field_Background",
+            "fallback": "#fafbfc",
+            "fallbackDark": "#181b1f"
+          }
+        },
+        "geometry": {
+          "x": 170,
+          "y": 96,
+          "width": 140,
+          "height": 24
+        }
+      },
+      {
+        "id": "w-006",
+        "type": "text-label",
+        "props": {
+          "text": "Status",
+          "align": "left",
+          "foregroundColor": {
+            "$role": "Page_Text",
+            "fallback": "#24292e",
+            "fallbackDark": "#ccccdc"
+          },
+          "backgroundColor": {
+            "$role": "Page_Background",
+            "fallback": "#f4f5f5",
+            "fallbackDark": "#111217"
+          }
+        },
+        "geometry": {
+          "x": 16,
+          "y": 132,
+          "width": 140,
+          "height": 24
+        }
+      },
+      {
+        "id": "w-007",
+        "type": "pv-label",
+        "props": {
+          "pv": "ES1:MOT:STAGE:01:STATUS:MOVE",
+          "showUnits": true,
+          "alarmSensitive": true,
+          "alarmBorder": true,
+          "foregroundColor": {
+            "$role": "Page_Text",
+            "fallback": "#24292e",
+            "fallbackDark": "#ccccdc"
+          },
+          "backgroundColor": {
+            "$role": "Field_Background",
+            "fallback": "#fafbfc",
+            "fallbackDark": "#181b1f"
+          }
+        },
+        "geometry": {
+          "x": 170,
+          "y": 132,
+          "width": 140,
+          "height": 24
+        }
+      },
+      {
+        "id": "w-008",
+        "type": "pv-checkbox",
+        "props": {
+          "pv": "ES1:MOT:STAGE:01:POSITION:SP",
+          "bit": 3,
+          "label": "Add 8 mm to the target",
+          "fontSize": 14,
+          "foregroundColor": {
+            "$role": "Page_Text",
+            "fallback": "#24292e",
+            "fallbackDark": "#ccccdc"
+          }
+        },
+        "geometry": {
+          "x": 16,
+          "y": 172,
+          "width": 300,
+          "height": 28
+        }
+      },
+      {
+        "id": "w-009",
+        "type": "pv-button",
+        "props": {
+          "pv": "ES1:MOT:STAGE:01:MOVE:SP",
+          "buttonType": "push",
+          "label": "Move",
+          "pressValue": 1,
+          "fontSize": 14
+        },
+        "geometry": {
+          "x": 16,
+          "y": 212,
+          "width": 120,
+          "height": 32
+        }
+      }
+    ]
+  }
+}

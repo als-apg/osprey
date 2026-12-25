@@ -1,11 +1,15 @@
 {
   "generator": {
     "schema": "canopy-library-report/1",
-    "canopy_version": "0.0.2.dev606+g4e4bbea66"
+    "canopy_version": "0.0.2.dev608+g9014ccc5b"
   },
   "files": {
-    "digest": "sha256:6708dad85434790db53c3a144a128a1f4122e471d4e9463703d5dd6990c7a61a",
+    "digest": "sha256:7347592ccfc9b78a7d13eb7e3c18f5288b407339be56539fc0fdd9bc830042e9",
     "list": [
+      {
+        "path": "screens/end-station/sample-stage.screen.json",
+        "sha256": "953ac3fb5016c24657614d89802d69fe75fade90c5f82bde68828ce384a6cc9e"
+      },
       {
         "path": "screens/facility/overview.screen.json",
         "sha256": "716630f4f416b9a60ab9301477c17502a532b79f10ee4c8e8d97f134af2e7474"
@@ -209,6 +213,7 @@
     ]
   },
   "manifest": [
+    "end-station/sample-stage",
     "facility/overview",
     "injector/_bpm",
     "injector/_knob-device",
@@ -255,6 +260,14 @@
     "storage-ring/sectors/sector-12"
   ],
   "templates": [
+    {
+      "path": "screens/end-station/sample-stage.screen.json",
+      "screen": "end-station/sample-stage",
+      "role": "manifest",
+      "sha256": "953ac3fb5016c24657614d89802d69fe75fade90c5f82bde68828ce384a6cc9e",
+      "declaredMacros": [],
+      "referencedMacros": []
+    },
     {
       "path": "screens/facility/overview.screen.json",
       "screen": "facility/overview",
@@ -685,6 +698,20 @@
     }
   ],
   "screens": [
+    {
+      "id": "end-station/sample-stage",
+      "path": "screens/end-station/sample-stage.screen.json",
+      "instances": [
+        {
+          "instance": "",
+          "screen": "end-station/sample-stage",
+          "hidden": false
+        }
+      ],
+      "urlMacros": [],
+      "unresolvedRefs": [],
+      "unresolvedMacros": []
+    },
     {
       "id": "facility/overview",
       "path": "screens/facility/overview.screen.json",
@@ -2583,6 +2610,28 @@
     }
   ],
   "writeBindings": [
+    {
+      "top": "end-station/sample-stage",
+      "screen": "end-station/sample-stage",
+      "instance": "",
+      "nodeId": "w-008",
+      "kind": "pv-checkbox",
+      "pvAsWritten": "ES1:MOT:STAGE:01:POSITION:SP",
+      "pvResolved": "ES1:MOT:STAGE:01:POSITION:SP",
+      "local": false,
+      "unresolvedMacro": false
+    },
+    {
+      "top": "end-station/sample-stage",
+      "screen": "end-station/sample-stage",
+      "instance": "",
+      "nodeId": "w-009",
+      "kind": "pv-button",
+      "pvAsWritten": "ES1:MOT:STAGE:01:MOVE:SP",
+      "pvResolved": "ES1:MOT:STAGE:01:MOVE:SP",
+      "local": false,
+      "unresolvedMacro": false
+    },
     {
       "top": "injector/_knob-device",
       "screen": "injector/_knob-device",

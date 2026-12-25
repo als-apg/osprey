@@ -1430,28 +1430,20 @@ class ARIELSearchService:
 
         Args:
             entry_id: The entry the files belong to.
-            attachments: The files.
+            attachments: The files, as ``collect_screen_records`` returned them.
             published: Whether the facility logbook holds them too; the items
                 are then marked so its read-back replaces them. The list file
                 of the screen records is never marked: ARIEL keeps its copy.
         """
         from osprey.services.ariel_search.attachments import (
             ScreenRecordsFile,
-            store_native_attachment,
+            process_attachments_for_entry,
         )
 
-        items: list[AttachmentInfo] = []
-        for attachment in attachments:
-            item = await store_native_attachment(
-                self.repository,
-                entry_id,
-                filename=attachment.filename,
-                declared_mime=attachment.mime_type,
-                data=attachment.data,
-            )
-            if published and not isinstance(attachment, ScreenRecordsFile):
+        items = await process_attachments_for_entry(entry_id, attachments, self.repository)
+        for file, item in zip(attachments, items, strict=True):
+            if published and not isinstance(file, ScreenRecordsFile):
                 item["published"] = True
-            items.append(item)
         return items
 
     async def _native_attachments(
