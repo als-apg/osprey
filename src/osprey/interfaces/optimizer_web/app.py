@@ -8,10 +8,12 @@ router to use, the start-up task that warms the knob-history cache, and the
 mount that serves the panel bundle verbatim (its ``index.html`` included) plus
 the shared design-system assets.
 
-What it does NOT own is policy. The read proxy and the write relay pass the
-service's answers through verbatim; the service decides what a request may do.
-The relay adds the two things only this process can: the owner the auth gate
-matched, and the launch token on start and resume.
+What it does NOT own is policy, with one exception: the relay lets only an
+admin, from the panel, create, change, copy or delete an environment. Apart from
+that the read proxy and the write relay pass the service's answers through
+verbatim, and the service decides what a request may do. The relay adds the two
+things only this process can: the owner the auth gate matched, and the launch
+token on the routes the service asks it for.
 
 The one state the sidecar keeps of its own is, per account, the stored runs
 removed from the panel's history of runs (``hidden_runs``), in a file in its
@@ -35,7 +37,7 @@ from fastapi import FastAPI
 
 from osprey.interfaces._app_setup import configure_interface_app
 from osprey.interfaces._media_types import PinnedTypeStaticFiles
-from osprey.interfaces.optimizer_web import hidden_runs, knob_history, read_proxy, relay
+from osprey.interfaces.optimizer_web import channels, hidden_runs, knob_history, read_proxy, relay
 from osprey.optimizer_connection import OPTIMIZER_TIMEOUT_S, optimizer_url
 
 _PANELS_ROOT = Path(__file__).parent / "panels"
@@ -120,6 +122,7 @@ def health() -> dict:
 
 app.include_router(read_proxy.router)
 app.include_router(relay.router)
+app.include_router(channels.router)
 app.include_router(hidden_runs.router)
 app.include_router(knob_history.router)
 

@@ -5,15 +5,24 @@ The router is mounted on a local app with the optimizer faked by
 relayed to the matching service path, nothing else and no other verb is), the
 verbatim relay (body, status and query string), and the ``X-Config-Revision``
 header reaching the browser.
+
+The one read the sidecar answers itself, the channel list at ``/channels``, is
+tested here too: that the build writes it for this sidecar, and that it is served
+as written.
 """
 
 from __future__ import annotations
+
+import json
+from pathlib import Path
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 from osprey.interfaces.optimizer_web import read_proxy
+from osprey.interfaces.optimizer_web.app import app as sidecar_app
+from tests._facility_file import channel_tree, write_facility_file
 from tests.interfaces.optimizer_web._relay import (
     OPTIMIZER_URL,
     build_router_app,
@@ -25,12 +34,16 @@ from tests.interfaces.optimizer_web._relay import (
 _ALLOWLIST = [
     ("/service/health", "/health"),
     ("/environments", "/environments"),
+    ("/environments/channels/states", "/environments/channels/states"),
+    ("/environments/channels/readings", "/environments/channels/readings"),
     ("/environments/booster", "/environments/booster"),
     ("/environments/booster/status", "/environments/booster/status"),
     ("/environments/booster/variables", "/environments/booster/variables"),
     ("/environments/booster/presets", "/environments/booster/presets"),
     ("/environments/booster/observables", "/environments/booster/observables"),
     ("/environments/booster/initial-bounds", "/environments/booster/initial-bounds"),
+    ("/environments/booster/channel-states", "/environments/booster/channel-states"),
+    ("/environments/env-1/content", "/environments/env-1/content"),
     ("/jobs", "/jobs"),
     ("/jobs/current", "/jobs/current"),
     ("/jobs/job-1", "/jobs/job-1"),
@@ -193,3 +206,55 @@ def test_a_read_carries_no_credential_header() -> None:
 
     assert "x-launch-token" not in seen[0].headers
     assert "x-osprey-owner" not in seen[0].headers
+
+
+# ---------------------------------------------------------------------------
+# The channel list
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def channel_list(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """Where the container has the channel list: beside the config it is handed."""
+    monkeypatch.setenv("CONFIG_FILE", str(tmp_path / "config.yml"))
+    return tmp_path / "channels.json"
+
+
+def test_the_channel_list_is_served_as_written_and_revalidated(channel_list: Path) -> None:
+    channel_list.write_bytes(b'["SR:BPM:01:X", "SR:BPM:02:X"]')
+
+    with TestClient(sidecar_app) as client:
+        first = client.get("/channels")
+        again = client.get("/channels", headers={"If-None-Match": first.headers["etag"]})
+        channel_list.write_bytes(b'["SR:BPM:03:X"]')
+        rebuilt = client.get("/channels", headers={"If-None-Match": first.headers["etag"]})
+
+    assert first.json() == ["SR:BPM:01:X", "SR:BPM:02:X"]
+    assert first.headers["cache-control"] == "no-cache"
+    assert (again.status_code, again.content) == (304, b"")
+    assert rebuilt.json() == ["SR:BPM:03:X"]
+
+
+def test_a_deployment_without_a_channel_list_answers_404(channel_list: Path) -> None:
+    assert not channel_list.exists()
+
+    with TestClient(sidecar_app) as client:
+        response = client.get("/channels")
+
+    assert response.status_code == 404
+    assert response.headers["cache-control"] == "no-cache, no-store, must-revalidate"
+
+
+def test_the_build_writes_the_channel_list_for_this_sidecar(tmp_path: Path) -> None:
+    from osprey.deployment.compose_generator import _stage_channel_snapshot
+
+    write_facility_file(tmp_path, channel_tree(readbacks=["SR:BPM:02:X", "SR:BPM:01:X"]))
+    config = {
+        "project_root": str(tmp_path),
+        "config_dir": str(tmp_path),
+        "channel_finder": {"pipeline_mode": "in_context"},
+    }
+    out_dir = tmp_path / "out"
+
+    assert _stage_channel_snapshot(config, "services/optimizer_web", str(out_dir)) is True
+    assert json.loads((out_dir / "channels.json").read_text()) == ["SR:BPM:01:X", "SR:BPM:02:X"]
