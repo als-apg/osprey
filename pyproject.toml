@@ -1444,7 +1444,6 @@ name = "The framework reaches the facility description only through its public m
 #   `osprey_facility.roots` | framework job: `osprey.apps.sdk`, `osprey.cli`, `osprey.facility.bundled`, `osprey.upgrade`
 #   `osprey_facility.scenario_channels` | framework job: `osprey.facility.settings`, `osprey.facility.views`
 #   `osprey_facility.scenario_errors` | framework job: `osprey.facility.views`
-#   `osprey_facility.scenario_rewrite` | framework job: `osprey.cli.init_revalidate`
 #   `osprey_facility.scenarios` | framework job: `osprey.facility.views`, `osprey.simulation.apply`
 #   `osprey_facility.schema` | fork/tool
 #   `osprey_facility.behaviour_files` | framework job: `osprey.facility.views`
@@ -1456,7 +1455,6 @@ name = "The framework reaches the facility description only through its public m
 #   `osprey_facility.validate` | framework job: `osprey.cli`, `osprey.facility.views`, `osprey.mcp_server.channel_finder_graph`, `osprey.registry`
 #   `osprey_facility.wiring_join` | fork/tool
 #   `osprey_facility.wiring_records` | framework job: `osprey.simulation.engines`
-#   `osprey_facility.wiring_rewrite` | framework job: `osprey.cli.init_revalidate`
 # The modules listed below are the rest. `osprey_facility._version` is written
 # by the build and gitignored, so no list names it. The package's own modules
 # are its allowed importers; the panel engine reaches none of it (S3).
@@ -1544,7 +1542,15 @@ extend-exclude = [
 # in the shipped agent rules and skill references are documentation, not code we
 # run: they are hand-aligned for readability and are sometimes deliberately
 # partial. Reformatting them serves no one, so the formatter stays out of prose.
-exclude = ["**/*.md"]
+#
+# An upgrade entry never changes once it is released, so no version of the
+# formatter rewrites one. Entries are still linted, because new ones need it: a
+# rule that newly fires on a released entry gets a per-file ignore below.
+exclude = [
+    "**/*.md",
+    "src/osprey/upgrade/entries/**",
+    "packages/osprey-facility/src/osprey_facility/entries/**",
+]
 
 [tool.ruff.lint]
 select = [
