@@ -40,7 +40,9 @@ if TYPE_CHECKING:
 PROMPT_PULSE = (
     "Show me the live current waveform of the storage ring injection septum below this screen"
 )
-PROMPT_RESIDUAL = "Subtract its rolling mean and show me what is left"
+# "One pulse" and "a new plot": the viewer can take out a rolling mean itself, over
+# the last pulses, and would answer the bare question there.
+PROMPT_RESIDUAL = "Take one pulse, subtract its rolling mean and show me what is left in a new plot"
 
 SECTOR = "library/storage-ring/sectors/sector-01"
 #: The overview's clickable area over the injection straight.
@@ -85,7 +87,7 @@ READ = "The agent finds the channel and opens it live"
 LIVE = "The live waveform, below the screen"
 ROOM = "Drag its tab to give it the room"
 REFINE = "Ask for the next step"
-WORK = "The agent works on the same data"
+WORK = "The agent works on one pulse of it"
 BESIDE = "The plot goes under the live waveform"
 LEFT = "What is left after the rolling mean"
 
