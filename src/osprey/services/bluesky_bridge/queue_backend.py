@@ -271,6 +271,9 @@ REASON_FUNCTION_FAILED = "function_failed"
 REASON_INTERRUPTED_ITEM_IN_QUEUE = "interrupted_item_in_queue"
 REASON_MANAGER_NOT_IDLE = "manager_not_idle"
 REASON_QUEUE_CHANGED_SINCE_APPROVAL = "queue_changed_since_approval"
+# A list that names another queue than the status read beside it: the queue moved
+# between the two reads, so neither describes what the manager holds now.
+REASON_QUEUE_CHANGED_WHILE_READ = "queue_changed_while_read"
 REASON_UNKNOWN_DEVICE = "unknown_device"
 REASON_PLAN_REGISTRY_UNREADABLE = "plan_registry_unreadable"
 REASON_STALE_DRAFT_REVISION = "stale_draft_revision"
@@ -336,6 +339,7 @@ REFUSAL_REASONS: Mapping[str, ReasonRecord] = MappingProxyType(
         REASON_INTERRUPTED_ITEM_IN_QUEUE: ReasonRecord(409, False),
         REASON_MANAGER_NOT_IDLE: ReasonRecord(409, False),
         REASON_QUEUE_CHANGED_SINCE_APPROVAL: ReasonRecord(409, False),
+        REASON_QUEUE_CHANGED_WHILE_READ: ReasonRecord(503, True),
         REASON_UNKNOWN_DEVICE: ReasonRecord(400, False),
         REASON_PLAN_REGISTRY_UNREADABLE: ReasonRecord(503, True),
         REASON_STALE_DRAFT_REVISION: ReasonRecord(409, False),

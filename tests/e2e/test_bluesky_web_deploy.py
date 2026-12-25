@@ -659,7 +659,10 @@ def test_plan_via_sidecar_owner_less_is_refused_and_named_route_completes(
         assert status == 200, f"GET /queue (via sidecar) failed: {status} {queue_body}"
         _assert_no_token("queue snapshot", queue_body)
         if not queue_body["status"].get("queue_autostart_enabled"):
-            status, started = _sidecar_post("/queue/start", {})
+            status, started = _sidecar_post(
+                "/queue/start",
+                {"expected_plan_queue_uid": queue_body["status"]["plan_queue_uid"]},
+            )
             assert status == 200, (
                 "the sidecar must attach the launch token it resolved in-process, so a "
                 f"browser with no credential can still start the queue: {status} {started}"
