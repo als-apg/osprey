@@ -1,0 +1,11 @@
+- name: SR
+  engine: pyat
+  wiring:
+  # The main supply and the trim supply of one magnet.
+  - {address: QD:SP, element: QD, engine: {attribute: PolynomB, index: 1}}
+  - {address: TRIM:SP, element: QD, engine: {attribute: PolynomB, index: 1}}
+  - {address: QD:RB, element: QD, engine: {attribute: PolynomB, index: 1}}
+  - reads:
+      - {address: BPM1:X}
+    element: BPM1
+    engine: {axis: x}

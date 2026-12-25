@@ -1,0 +1,6 @@
+- name: SR
+  engine: pyat
+  wiring:
+  - {address: QD:SP, element: QD, engine: {attribute: PolynomB, index: 1}}
+  - {address: QD:RB, element: QD, engine: {attribute: PolynomB, index: 1}}
+  - {address: BPM1:X, element: BPM1, engine: {axis: x}}
