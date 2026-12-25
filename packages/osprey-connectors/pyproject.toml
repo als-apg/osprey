@@ -197,6 +197,10 @@ exclude = ["changelog.d", "repo_checks.py", "ruff.toml"]
 # reach the wheel's metadata. `uv sync --package osprey-connectors` installs it.
 [dependency-groups]
 dev = [
+    # The tests run the two servers of the V2 write path, and a sign-in system
+    # for them that signs its tokens with joserfc.
+    "osprey-connectors[write-servers]",
+    "joserfc",
     "pytest",
     "pytest-asyncio",
     "pytest-timeout",

@@ -5514,6 +5514,8 @@ write-servers = [
 dev = [
     { name = "asyncua" },
     { name = "cryptography" },
+    { name = "joserfc" },
+    { name = "osprey-connectors", extra = ["write-servers"] },
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "pytest-timeout" },
@@ -5550,6 +5552,8 @@ provides-extras = ["alarm-state", "write-servers"]
 dev = [
     { name = "asyncua", specifier = ">=2.1" },
     { name = "cryptography" },
+    { name = "joserfc" },
+    { name = "osprey-connectors", extras = ["write-servers"], editable = "packages/osprey-connectors" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "pytest-timeout" },
