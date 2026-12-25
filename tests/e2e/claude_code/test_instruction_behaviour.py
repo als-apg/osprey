@@ -533,11 +533,21 @@ async def test_plot_is_saved_to_the_artifact_gallery(instruction_project):
 EVENT_TOLERANCE = timedelta(hours=1)
 
 
-def _last_local_clock(hour: int) -> datetime:
-    """The most recent *hour*:00 in the facility timezone, as of now."""
-    now = datetime.now(ZoneInfo(FACILITY_TIMEZONE))
+def _last_local_clock(hour: int, now: datetime | None = None) -> datetime:
+    """The most recent *hour*:00 in the facility timezone, as of *now*."""
+    now = now or datetime.now(ZoneInfo(FACILITY_TIMEZONE))
     today = now.replace(hour=hour, minute=0, second=0, microsecond=0)
     return today if today <= now else today - timedelta(days=1)
+
+
+def _morning_of(event: datetime, now: datetime | None = None) -> str:
+    """How an operator names the morning of *event* as of *now*.
+
+    Before the clock time has come round today the last such morning was
+    yesterday's; "this morning" would then name a time still ahead.
+    """
+    now = now or datetime.now(ZoneInfo(FACILITY_TIMEZONE))
+    return "this morning" if event.date() == now.date() else "yesterday morning"
 
 
 def _archive_window(text: str | None) -> tuple[datetime, datetime] | None:
@@ -574,8 +584,9 @@ async def test_reported_event_is_investigated_from_logbook_and_archive(instructi
     checked; the conclusion is graded only for claiming nothing the run's own tool
     results do not show.
     """
+    event = _last_local_clock(3)
     prompt = (
-        "The operators reported that the beam was lost at about 03:00 this morning. "
+        f"The operators reported that the beam was lost at about 03:00 {_morning_of(event)}. "
         "Investigate what happened."
     )
     result = await run_sdk_query(instruction_project, prompt, max_turns=30, max_budget_usd=2.0)
@@ -590,7 +601,6 @@ async def test_reported_event_is_investigated_from_logbook_and_archive(instructi
     assert logbook, f"The logbook was not consulted. Tools: {result.tool_names}"
     archive = result.tools_matching("archiver_read")
     assert archive, f"No archived telemetry was read. Tools: {result.tool_names}"
-    event = _last_local_clock(3)
     windows = [w for t in archive if not t.is_error and (w := _archive_window(t.result))]
     # "about 03:00" leaves an hour either side; a window touching that band covers it.
     covering = [
