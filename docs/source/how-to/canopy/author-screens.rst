@@ -7,7 +7,7 @@ A screen is a JSON file of nodes. This page lists what a screen author sets
 on a node beyond its widget: the wording of the write dialog, actions that
 save values or queue a plan, and how shapes take the pointer. To build a
 screen with the agent, see :doc:`/how-to/apps/build-a-screen-by-chat`; what
-the operator sees of a write is on :doc:`write-from-a-screen`.
+the operator sees of a write is on :doc:`use-screens`.
 
 .. _canopy-write-dialog-wording:
 

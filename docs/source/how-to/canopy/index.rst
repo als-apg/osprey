@@ -3,11 +3,18 @@
 CANOPY Screens
 ==============
 
-**CANOPY** shows the machine the way a control-room display does: screens with
-live readbacks, setpoints and buttons, plus **Trace** for archived history, a
-correlation plot and a waveform view. In an OSPREY deployment it is the
-**SCREENS** panel in the web terminal's sidebar, and the agent works in it with you: it
-opens the screen you ask for, arranges tabs, and builds new screens.
+**CANOPY** brings the control room's displays into the web terminal. A screen
+shows the machine's values as they change, and its buttons, sliders and entry
+fields set them, as operators know it from EDM or Phoebus. Beside the screens
+it plots how a value changed over time, and one value against another.
+
+Displays a facility already has do not need to be drawn again. Phoebus,
+CS-Studio, EDM and PyDM displays are converted into CANOPY screens, and the
+list of formats grows. New screens are built by asking the agent, which also
+opens the screen you ask for and reads what it shows.
+
+In an OSPREY deployment CANOPY is the **SCREENS** panel in the web terminal's
+sidebar.
 
 How it fits together
 --------------------
@@ -45,21 +52,13 @@ In this section
 .. grid:: 1 1 2 3
    :gutter: 3
 
-   .. grid-item-card:: Work with screens
-      :link: work-with-screens
+   .. grid-item-card:: Use screens
+      :link: use-screens
       :link-type: doc
       :shadow: md
 
-      Open and arrange screens, read a channel's menu, and see which control
-      target and which archive the values come from.
-
-   .. grid-item-card:: Write from a screen
-      :link: write-from-a-screen
-      :link-type: doc
-      :shadow: md
-
-      What a click on a screen may write, what the dialog shows, and what
-      stops a write.
+      Open and arrange screens, see where their values come from, and know
+      what a click may write and what stops it.
 
    .. grid-item-card:: Screens in the logbook
       :link: logbook
@@ -76,6 +75,14 @@ In this section
 
       What the agent reads, arranges and builds in your CANOPY, and what it
       never does there.
+
+   .. grid-item-card:: Bring in existing displays
+      :link: existing-displays
+      :link-type: doc
+      :shadow: md
+
+      Convert the Phoebus, CS-Studio, EDM and PyDM displays you already have
+      into CANOPY screens.
 
    .. grid-item-card:: Author screens
       :link: author-screens
@@ -104,10 +111,10 @@ In this section
 .. toctree::
    :hidden:
 
-   work-with-screens
-   write-from-a-screen
+   use-screens
    logbook
    agent
+   existing-displays
    author-screens
    share-screens
    set-up

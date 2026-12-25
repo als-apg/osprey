@@ -7,7 +7,7 @@ The **library** is the set of CANOPY screens every user of a deployment sees.
 It is a directory of the deployment repository, so a screen joins it the way
 code does: someone reviews the change, commits it, and the next build ships it
 to every terminal. This page is for the person who looks after the
-deployment. Using the panel is on :doc:`work-with-screens`.
+deployment. Using the panel is on :doc:`use-screens`.
 
 .. raw:: html
    :file: ../../_diagrams/canopy-library.html
@@ -156,6 +156,8 @@ If ``accept`` is interrupted, the library no longer matches its report, and
 ``osprey build``, ``show`` and ``accept`` refuse until you repair it. The
 refusal lists the files that differ and prints two ways out: discard the
 half-written files, or keep them and regenerate the report. Follow it.
+
+.. _canopy-library-dev-server:
 
 Build screens on your own machine
 ---------------------------------
@@ -372,7 +374,7 @@ Three things stay with you:
 - The report does not cover a set, and neither does review of a shared
   screen. Nobody reads the diff of a generated set, so what its screens can
   write is decided by the generator. Every write from a screen still passes
-  the writes gate of the user's project (:doc:`write-from-a-screen`).
+  the writes gate of the user's project (:ref:`canopy-write-from-a-screen`).
 - A set is served in the web terminals. ``osprey web`` on your own machine
   shows the committed library only.
 

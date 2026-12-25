@@ -59,8 +59,9 @@ Operate
       :link: canopy/index
       :link-type: doc
 
-      Control-room screens in the web terminal: work with them, write from
-      them, log them, author and share them, and set CANOPY up.
+      The control room's displays in the web terminal: use them, log them,
+      bring in the Phoebus and EDM displays you have, author and share
+      screens, and set CANOPY up.
 
    .. grid-item-card:: Control Systems
       :link: control-systems/index
