@@ -84,14 +84,15 @@ Shipping a format change
 ------------------------
 
 One of the two stamp rows rises by one when a release adds a folder
-``<format>-<slug>/`` to that row's directory. Its ``entry.yml`` says what
-changed, from which release an unchanged repository is refused, and whether the
-change is automatic, guided or a notice.
+``<format>-<slug>/`` to that row's directory. This folder is an **upgrade
+entry**; some messages call it a ledger entry. Its ``entry.yml`` says what
+changed, from which release an unchanged repository is refused
+(``refuse_from``), and whether the change is automatic, guided or a notice.
 
 An automatic change is a function ``plan(root)`` in ``step.py``. It writes
 nothing itself: it returns one mapping from paths, relative to the row's root,
-to what happens there, and OSPREY checks the plan, applies it and puts every
-file back if any part fails.
+to what happens there, and OSPREY checks the plan and applies it. If any part
+fails, it puts the files back and names each one it could not.
 
 .. list-table::
    :header-rows: 1
@@ -120,3 +121,99 @@ outside the root, behind a linked directory or in another git repository. Leave
 such a case out of the plan and name it in a guided change that follows.
 The full rules, and the files a guided change needs, are in the
 ``osprey_facility.ledger`` module.
+
+Name the entry in the changelog
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A changelog fragment that starts with ``**Breaking change:**`` ends with one
+line that names every entry for the break, the guided one beside the automatic
+one, for example
+``Upgrade entry: deployment/040-response-delay, deployment/041-response-delay-by-hand``.
+When no repository has anything to change, the line gives the reason instead,
+as in ``Upgrade entry: none (Python API only)``. ``changelog.d/README.md`` lists
+the reasons it may give. ``uv run python scripts/check.py run breaking-changes``
+finds a breaking change without the line and a new entry that no breaking
+change names.
+
+A released entry is frozen
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Nothing in an entry's folder may change once a final release of its package
+holds it, ``osprey-framework`` for the deployment row and ``osprey-facility``
+for the facility row. Some repositories have taken the change by then and never
+run it again, so a correction is a new entry. A beta freezes nothing.
+
+Only ``refuse_from`` can still move, and only to a later release. Change it in
+``entry.yml`` and add the entry, the new date and the reason to ``EXTENSIONS``
+in ``scripts/check_upgrade_history.py``.
+
+When the upgrade tests fail
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``tests/upgrade/test_upgrade_from_<YYYY>_<MM>.py`` takes archived deployments of
+the last final release, the **snapshots**, through ``osprey upgrade``,
+``osprey validate`` and ``osprey build``. What a failure says decides what to do:
+
+- **"A deployment of the last final release no longer upgrades"** — OSPREY no
+  longer accepts something that release wrote, and no entry changes it. The
+  output below the message names it. Add the entry, or accept the old form
+  again. If the output is a crash instead, fix the crash.
+- **"no answer for <entry>"** — a new guided entry stopped the upgrade. Add the
+  edit a person would make to ``ANSWERS`` in
+  ``tests/upgrade/hand_edited_<YYYY>_<MM>.py``, or to ``UNEDITED`` in the test
+  module when a snapshot nobody edited stops there.
+- **"<entry> is still left"** — the edit was made and the entry's ``check.py``
+  still lists work. Correct the edit, the guide or the check.
+- **A list of entries differs** — each new entry must find something to change
+  in the hand-edited deployment. Add an old spelling for it to ``lay()`` in
+  ``hand_edited_<YYYY>_<MM>.py``.
+
+Never change a snapshot to make a test pass; a check refuses it. New ones are
+made after each final release, once it is on PyPI:
+
+.. code-block:: bash
+
+   uv run python scripts/make_upgrade_snapshot.py presets 2026.12.0
+
+This writes an archive and a ``.sha256`` file for each preset to
+``tests/upgrade/fixtures/from_2026_12/``. Commit both and add the archive's name
+to ``UNEDITED``. The first release of a month also moves the tests to the new
+folder; "Move the upgrade tests to the new release" in
+``plugins/osprey/skills/release/SKILL.md`` has the steps.
+
+Before a release
+~~~~~~~~~~~~~~~~
+
+Check that the entries and the snapshots fit the release before you tag it. The
+release workflows run the same check on the tag:
+
+.. code-block:: bash
+
+   uv run python scripts/check_upgrade_release.py --tag v2026.12.0
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 60
+
+   * - The check says
+     - What to do
+   * - an entry "would first ship in" another release
+     - Write the date from the message into its ``entry.yml``.
+   * - code "still accepts" what an entry refuses
+     - Make the code refuse the old spelling and remove it from
+       ``ALLOWED_NAMES`` in ``scripts/check_retired_names.py``. To accept it
+       longer, move the entry's ``refuse_from`` to a later release.
+   * - a snapshot folder "holds no" file
+     - Make the missing snapshots with the command it prints.
+   * - the upgrade tests fail "when it judges as" the release
+     - Repeat the run with the command it prints and treat it as any failure of
+       the upgrade tests.
+   * - ``next-framework`` is missing or already released (``osprey-facility``
+       tags only)
+     - Set it in ``packages/osprey-facility/pyproject.toml`` to the framework
+       release that comes next.
+   * - an entry breaks a rule of the format
+     - Correct the entry folder the message names.
+   * - the tag "cannot be judged"
+     - This is not a pass. Do what the message says, such as fetching the tags
+       and the full history, and run the check again.
