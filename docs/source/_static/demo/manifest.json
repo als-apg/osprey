@@ -1,5 +1,40 @@
 {
   "videos": {
+    "canopy": {
+      "release": null,
+      "themes": {
+        "dark": {
+          "duration_s": 57.52,
+          "mp4": {
+            "name": "canopy-screens-dark.mp4",
+            "sha256": "747d7e60d627eb6b009f5cb51ba3fb391280366d33f165014ac590652dd825c1"
+          },
+          "osprey_version": "2026.11.1.post2357+g220aef7be.d20261225",
+          "poster": {
+            "name": "canopy-screens-dark-poster.jpg",
+            "sha256": "6f72a452a9d91a7c309a23195c66b5fdfee26bdadb4f8ac096f3f3e645b3fb02"
+          },
+          "real_session_s": 147.9,
+          "recorded_at": "2026-12-25T14:48:29.617544+00:00",
+          "speed": 4.98
+        },
+        "light": {
+          "duration_s": 57.52,
+          "mp4": {
+            "name": "canopy-screens-light.mp4",
+            "sha256": "bf255ee490ad47d873ce9df72aa345eb4d69ad6e569a7ac0cdaa56bec2faf28b"
+          },
+          "osprey_version": "2026.11.1.post2357+g220aef7be",
+          "poster": {
+            "name": "canopy-screens-light-poster.jpg",
+            "sha256": "e57612eee2e3559e64576fa64d7bf7280a29da874d35d72f849e0318f15dacd3"
+          },
+          "real_session_s": 127.1,
+          "recorded_at": "2026-12-25T14:36:22.278028+00:00",
+          "speed": 4.12
+        }
+      }
+    },
     "code-review": {
       "release": "docs-media-v2026.11.0",
       "themes": {
