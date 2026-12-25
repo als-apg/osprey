@@ -737,19 +737,23 @@ Knowing which target you are on
 
 OSPREY tells you which control target you are on at every step:
 
-- **Every approval prompt names the target**, not only the write prompts. A
-  queue start, a patch or an execution all carry the line too, so you never
-  learn to read its absence as safe. The prompt names:
+- **Every approval prompt names the target in its first row**, not only the
+  write prompts. A queue start, a patch or an execution all name it too, so you
+  never learn to read its absence as safe. The prompt names:
 
   - the live machine as ``Live — writes move hardware``, with the gateway the
     deployment actually holds;
   - the stand-in as ``Rehearsal — nothing moves``;
   - the virtual accelerator as ``Virtual — nothing moves``.
 
-  If the target cannot be read at all, the line says so explicitly instead of
+  If the target cannot be read at all, the row says so explicitly instead of
   disappearing. The web terminal names the same targets by what they are
   (*Live*, *Rehearsal*, *Virtual*, or the deployment's own configured names)
   and keeps these technical labels on its tooltips.
+  A terminal shows only the first ten rows of a prompt. A longer one says so in
+  its third row, with its length: ``LONG: 28 lines.`` Decline it and ask again
+  in the web chat, which shows the whole prompt. The count is for a window 140
+  columns wide; a narrower window can cut a prompt that does not say so.
 - **Results and artifacts are stamped.** Archive reads carry the control
   target and the archiver that served them, so a saved plot still says what it
   is about a week later.

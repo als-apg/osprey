@@ -234,6 +234,7 @@ from osprey_hook_log import (
     AUDIT_DECISION_ASK,
     AUDIT_DECISION_DENIED,
     AUDIT_DECISION_REFUSED,
+    approval_text,
     builtin_tool_name,
     emit_audit,
     get_hook_input,
@@ -394,16 +395,21 @@ except ImportError:
 
 
 def build_approval_output(
-    reason_detail: str, hook_input=None, read_record=None, updated_input=None
+    detail: str, hook_input=None, read_record=None, updated_input=None, header=((), ())
 ) -> dict:
-    """The ask envelope, with the target identity line above every detail.
+    """The ask envelope, with the target identity line in every text's first row.
 
     Every ask this hook emits goes out through here, which is why the identity
     line is added here and not at the three call sites: a line that is assembled
     per branch is a line that eventually goes missing from one of them, and the
     absence of a `Target:` line is indistinguishable from a target that is not
-    the machine. It sits directly under the headline so a long enrichment block
-    (a full queue listing, a plan's source) cannot push it out of view.
+    the machine. It shares the headline's row so a long enrichment block (a full
+    queue listing, a plan's source) cannot push it out of view.
+
+    *header* is the second row, a pair: the names the call goes by, which are cut
+    where the row has no room, and the facts of it, such as the switch's position
+    or the policy, which never are. *detail* is what the person decides on and
+    starts in the third (:func:`osprey_hook_log.approval_text`).
 
     The record is read ONCE here and handed to both consumers: the line the
     human reads and the stamp the server later cross-checks have to be the same
@@ -425,19 +431,19 @@ def build_approval_output(
     record = (read_record or _record_reader(hook_input))()
     _stamp_write_approval(hook_input, record)
     _record_ask(hook_input)
-    return _ask_envelope(reason_detail, hook_input, record, updated_input)
+    return _ask_envelope(header, detail, hook_input, record, updated_input)
 
 
-def _ask_envelope(reason_detail, hook_input, record, updated_input=None) -> dict:
+def _ask_envelope(header, detail, hook_input, record, updated_input=None) -> dict:
     """The ask envelope alone: no stamp, no audit entry."""
     specific: dict = {
         "hookEventName": "PreToolUse",
         "permissionDecision": "ask",
-        "permissionDecisionReason": (
-            "\u26a0\ufe0f  OSPREY APPROVAL REQUIRED\n\n"
-            f"{_target_line(hook_input, record=record)}\n\n"
-            f"{reason_detail}\n\n"
-            "Review the operation above and approve to proceed."
+        "permissionDecisionReason": approval_text(
+            header,
+            detail,
+            "Review the operation above and approve to proceed.",
+            target_line=_target_line(hook_input, record=record),
         ),
     }
     if updated_input is not None:
@@ -966,7 +972,10 @@ def _channel_write_summary(tool_input) -> str:
         val = tool_input.get("value")
         if ch is not None:
             channels = [{"channel": ch, "value": val}]
-    return ", ".join(f"{op.get('channel')}={op.get('value')}" for op in channels)
+    return ", ".join(
+        f"{_sanitize_label(op.get('channel'))}={_sanitize_label(op.get('value'))}"
+        for op in channels
+    )
 
 
 def _stamp_binding(record):
@@ -4225,8 +4234,28 @@ def _app_requirement_unmet(entry, binding) -> str | None:
     return None
 
 
-def _app_prompt(entry, tool_name, tool_input, state, target, hook_input, position) -> str:
-    """The prompt detail: the header the declaration cannot suppress, then its text."""
+def _app_header(entry, tool_name, target, hook_input, record, position) -> tuple:
+    """The header the declaration cannot suppress.
+
+    The machine's words stand in it only where the target line has none for the
+    machine, so every ask says once what the write lands on.
+    """
+    words = _KIND_WORDS[_target_kind(target, hook_input)]
+    named = words in _target_line(hook_input, record=record)
+    facts = [_APP_WRITES_LINE, f"Write switch: {position}"]
+    return _app_names(entry, tool_name), facts if named else [words, *facts]
+
+
+def _app_names(entry, tool_name) -> list[str]:
+    """The names an application's call goes by."""
+    return [
+        f"Application: {_sanitize_label(entry.get('app') or '')}",
+        f"Tool: {_sanitize_label(tool_name)}",
+    ]
+
+
+def _app_prompt(entry, tool_input, state) -> str:
+    """The declaration's text, then the application's display lines."""
     template = entry.get("prompt")
     if not isinstance(template, str):
         raise _AppRefused("refused", "the declaration has no prompt")
@@ -4236,15 +4265,7 @@ def _app_prompt(entry, tool_name, tool_input, state, target, hook_input, positio
         lines = _prompt_render.render_display_lines(state.get(lines_key)) if lines_key else []
     except Exception as exc:
         raise _AppRefused("refused", f"the prompt cannot be rendered: {exc}") from exc
-    app = _sanitize_label(entry.get("app") or "")
-    header = [
-        f"Application: {app}",
-        f"Tool: {_sanitize_label(tool_name)}",
-        _KIND_WORDS[_target_kind(target, hook_input)],
-        _APP_WRITES_LINE,
-        f"Write switch: {position}",
-    ]
-    return "\n".join([*header, "", rendered, *lines])
+    return "\n".join([rendered, *lines])
 
 
 def _app_approval(hook_input, tool_name, short_name, tool_input, config, entry):
@@ -4300,7 +4321,8 @@ def _app_approval(hook_input, tool_name, short_name, tool_input, config, entry):
         unmet = _app_requirement_unmet(entry, binding)
         if unmet is not None:
             raise _AppRefused("refused", unmet)
-        reason = _app_prompt(entry, tool_name, kept, state, target, hook_input, position)
+        header = _app_header(entry, tool_name, target, hook_input, read_record(), position)
+        detail = _app_prompt(entry, kept, state)
     except _AppRefused as refused:
         _deny_app_call(
             hook_input,
@@ -4318,10 +4340,12 @@ def _app_approval(hook_input, tool_name, short_name, tool_input, config, entry):
 
     bound = _bound_input(kept, binding)
     if position == _POSITION_ALLOWED:
-        _allow_switch(hook_input, tool_name, short_name, read_record(), bound, binding, reason)
+        _allow_switch(
+            hook_input, tool_name, short_name, read_record(), bound, binding, header, detail
+        )
     log_hook("approval", hook_input, status="ask", detail=f"position=asked tool={tool_name}")
     _emit_ask(
-        build_approval_output(reason, hook_input, read_record, bound),
+        build_approval_output(detail, hook_input, read_record, bound, header),
         hook_input,
         binding,
         position=_POSITION_ASKED,
@@ -4342,29 +4366,21 @@ def _app_approval(hook_input, tool_name, short_name, tool_input, config, entry):
 APP_CONFIRMS_KEY = "app_confirms"
 
 #: What the header says of every confirm call; the declaration cannot suppress it.
-_APP_OUTSIDE_LINE = (
-    "This call acts outside the control system. The write switch does not decide it."
-)
+_APP_OUTSIDE_LINE = "Acts outside the control system; the write switch does not decide it."
 
 #: Audit reason of a confirm call refused because no person can be asked.
 _APP_CONFIRM_UNPROMPTED = "app_confirm_unprompted"
 
 
-def _app_confirm_prompt(entry, tool_name, tool_input) -> str:
-    """The prompt detail of a confirm call: the fixed header, then the declared text."""
+def _app_confirm_prompt(entry, tool_input) -> str:
+    """The declared text of a confirm call."""
     template = entry.get("prompt")
     if not isinstance(template, str):
         raise _AppRefused("refused", "the declaration has no prompt")
     try:
-        rendered = _prompt_render.render_prompt(template, input=tool_input, state={})
+        return _prompt_render.render_prompt(template, input=tool_input, state={})
     except Exception as exc:
         raise _AppRefused("refused", f"the prompt cannot be rendered: {exc}") from exc
-    header = [
-        f"Application: {_sanitize_label(entry.get('app') or '')}",
-        f"Tool: {_sanitize_label(tool_name)}",
-        _APP_OUTSIDE_LINE,
-    ]
-    return "\n".join([*header, "", rendered])
 
 
 def _app_confirm(hook_input, tool_name, tool_input, entry):
@@ -4409,7 +4425,8 @@ def _app_confirm(hook_input, tool_name, tool_input, entry):
         kept = _bound_input(tool_input, {})
         binding: dict = {}
         _bind_input_digests(bind, kept, binding)
-        reason = _app_confirm_prompt(entry, tool_name, kept)
+        detail = _app_confirm_prompt(entry, kept)
+        header = _app_names(entry, tool_name), [_APP_OUTSIDE_LINE]
     except _AppRefused as refused:
         _deny_app_call(
             hook_input,
@@ -4427,7 +4444,7 @@ def _app_confirm(hook_input, tool_name, tool_input, entry):
 
     log_hook("approval", hook_input, status="ask", detail=f"confirm tool={tool_name}")
     _emit_ask(
-        build_approval_output(reason, hook_input, None, _bound_input(kept, binding)),
+        build_approval_output(detail, hook_input, None, _bound_input(kept, binding), header),
         hook_input,
         binding,
     )
@@ -4881,7 +4898,7 @@ def _describe_ask(hook_input, tool_name, short_name, tool_input, config, read_re
                 hook_input.get("session_id"),
             )
             if gallery_link:
-                lines.append(f"\nApproval preview: {gallery_link}")
+                lines.append(f"Approval preview: {gallery_link}")
     elif builtin == "channel_write":
         channel_list = _channel_write_summary(tool_input)
         if channel_list:
@@ -4898,7 +4915,8 @@ def _describe_ask(hook_input, tool_name, short_name, tool_input, config, read_re
 def _ask_governed(hook_input, tool_name, short_name, tool_input, config, *, store_naming):
     """Put a governed call to a person, whatever the approval policy says. Does not return."""
     read_record = _record_reader(hook_input)
-    reason_parts = [f"Tool: {short_name}", f"Write switch: {_POSITION_ASKED}"]
+    header = [f"Tool: {short_name}"], [f"Write switch: {_POSITION_ASKED}"]
+    reason_parts = []
     if builtin_tool_name(tool_name) == "execute":
         code = tool_input.get("code")
         reason_parts.append(
@@ -4914,7 +4932,9 @@ def _ask_governed(hook_input, tool_name, short_name, tool_input, config, *, stor
     reason_parts.extend(lines)
     log_hook("approval", hook_input, status="ask", detail=f"position=asked tool={short_name}")
     _emit_ask(
-        build_approval_output("\n".join(reason_parts), hook_input, read_record, updated_input),
+        build_approval_output(
+            "\n".join(reason_parts), hook_input, read_record, updated_input, header
+        ),
         hook_input,
         binding,
         review_id=review_id,
@@ -4941,11 +4961,13 @@ def _allow_governed(hook_input, tool_name, short_name, tool_input):
     _allow_switch(hook_input, tool_name, short_name, read_record(), updated_input, binding)
 
 
-def _allow_switch(hook_input, tool_name, short_name, record, updated_input, binding, reason=None):
+def _allow_switch(
+    hook_input, tool_name, short_name, record, updated_input, binding, header=None, detail=""
+):
     """Run a call the switch approved, with the records an ask leaves. Does not return.
 
-    *reason* is the ask envelope's text in a dispatch run; the framework's names
-    the tool and the position, an application's is its prompt.
+    *header* and *detail* are the ask envelope's text in a dispatch run; the
+    framework's names the tool and the position, an application's is its prompt.
     """
     _stamp_write_approval(hook_input, record)
     if builtin_tool_name(tool_name) == _LANE_ADDRESSED_TOOL:
@@ -4964,9 +4986,9 @@ def _allow_switch(hook_input, tool_name, short_name, record, updated_input, bind
     _stamp_ask(hook_input, approved=binding, position=_POSITION_ALLOWED)
     log_hook("approval", hook_input, status="allow", detail=f"position=allowed tool={short_name}")
     if os.environ.get("OSPREY_DISPATCH_RUN") == "1":
-        if reason is None:
-            reason = f"Tool: {short_name}\nWrite switch: {_POSITION_ALLOWED}"
-        output = _ask_envelope(reason, hook_input, record, updated_input)
+        if header is None:
+            header = [f"Tool: {short_name}"], [f"Write switch: {_POSITION_ALLOWED}"]
+        output = _ask_envelope(header, detail, hook_input, record, updated_input)
     else:
         output = build_allow_output()
         if updated_input is not None:
@@ -5194,6 +5216,8 @@ def main():
         json.dump(build_allow_output(), sys.stdout)
         sys.exit(0)
 
+    header = [f"Tool: {short_name}"], [f"Approval policy: {policy}"]
+
     # Selective policy — content-aware analysis
     if policy == "selective":
         if builtin == "execute":
@@ -5227,11 +5251,11 @@ def main():
                         hook_input.get("session_id"),
                     )
                     if gallery_link:
-                        reason_parts.append(f"\nApproval preview: {gallery_link}")
+                        reason_parts.append(f"Approval preview: {gallery_link}")
                 reason = "\n".join(reason_parts)
                 log_hook("approval", hook_input, status="ask", detail="execute_selective")
                 _emit_ask(
-                    build_approval_output(reason, hook_input, read_record, updated_input),
+                    build_approval_output(reason, hook_input, read_record, updated_input, header),
                     hook_input,
                     binding,
                     review_id=review_id,
@@ -5249,17 +5273,13 @@ def main():
             channel_list = _channel_write_summary(tool_input)
             reason = f"Channel write: {channel_list or 'unknown'}"
             log_hook("approval", hook_input, status="ask", detail="channel_write_selective")
-            _emit_ask(build_approval_output(reason, hook_input), hook_input)
+            _emit_ask(build_approval_output(reason, hook_input, header=header), hook_input)
             sys.exit(0)
 
         # Other tools under selective: treat as always (conservative)
         # Falls through to "always" handling below
 
     # Always policy (explicit or fallback from selective for non-execute/write tools)
-    reason_parts = [
-        f"Tool: {short_name}",
-        f"Approval policy: {policy}",
-    ]
     # One reader for this whole prompt: whatever a describer learns about the
     # recorded control target, the `Target:` line and the write-approval stamp below are
     # rendered from the same read. It resolves nothing until something asks, so a
@@ -5268,9 +5288,6 @@ def main():
     lines, updated_input, binding, review_id, review_stamp = _describe_ask(
         hook_input, tool_name, short_name, tool_input, config, read_record
     )
-    reason_parts.extend(lines)
-
-    reason = "\n".join(reason_parts)
     log_hook(
         "approval",
         hook_input,
@@ -5278,7 +5295,7 @@ def main():
         detail=f"policy={policy} tool={short_name}",
     )
     _emit_ask(
-        build_approval_output(reason, hook_input, read_record, updated_input),
+        build_approval_output("\n".join(lines), hook_input, read_record, updated_input, header),
         hook_input,
         binding,
         review_id=review_id,

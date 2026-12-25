@@ -22,7 +22,7 @@ that is invisible or reshapes the text around it (a control, a format character
 such as a bidi override or a zero-width space, a line or paragraph separator, a
 private-use or unassigned code point) becomes a visible ``\\x`` token carrying
 its codepoint (:func:`escape_control`), so a value can never forge a line or
-reorder what the approver reads, and HTML specials become entities
+reorder what the approver reads, and HTML specials but ``>`` become entities
 (:func:`escape_html`). Each value and each display line is capped on its own,
 never mid-escape, so the template's own text always shows; a prompt still over
 :data:`MAX_OUTPUT_CHARS` is refused rather than cut. The number of display lines
@@ -120,8 +120,14 @@ def escape_control(text: object) -> str:
 
 
 def escape_html(text: object) -> str:
-    """Escape HTML specials, quotes included."""
-    return html.escape(str(text), quote=True)
+    """Escape HTML specials, quotes included, but for ``>``.
+
+    Every surface shows the text as text, so an entity is read as it is spelled
+    and the escaping only holds a value inert should one ever parse it. A ``>``
+    opens nothing while every ``<`` is escaped, and an arrow is what most display
+    lines carry.
+    """
+    return html.escape(str(text), quote=True).replace("&gt;", ">")
 
 
 def _escaped_capped(text: str, limit: int) -> str:

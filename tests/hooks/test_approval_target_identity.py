@@ -556,10 +556,11 @@ def test_a_lane_line_names_a_machine_the_same_way_the_target_line_does(approval,
 
 @pytest.mark.usefixtures("alive_everything")
 def test_every_ask_envelope_carries_the_target_line(approval, deployment):
-    """The identity line sits under the headline, above the tool detail.
+    """The identity line shares the first row with the headline.
 
-    Placement matters: a long enrichment block (a whole queue listing, a plan's
-    source) must not be able to push the target off the approver's screen.
+    Placement matters: a terminal shows the first ten rows of the text, so a
+    long enrichment block (a whole queue listing, a plan's source) must not be
+    able to push the target off the approver's screen.
     """
     write_state(deployment, target="live")
 
@@ -567,8 +568,9 @@ def test_every_ask_envelope_carries_the_target_line(approval, deployment):
         "permissionDecisionReason"
     ]
 
-    assert f"Target: {REAL_WORDS} ({LIVE_ENDPOINT})" in reason
-    assert reason.index(REAL_WORDS) < reason.index("Tool: channel_write")
+    first, second, *_ = reason.split("\n")
+    assert first == f"⚠️  OSPREY APPROVAL REQUIRED | Target: {REAL_WORDS} ({LIVE_ENDPOINT})"
+    assert second == "Tool: channel_write"
     assert reason.endswith("Review the operation above and approve to proceed.")
 
 
@@ -788,6 +790,18 @@ WRITES_ALLOWED_SECTION = {
 }
 
 
+WRITE_CALL = {"operations": [{"channel": "RING:QF:SP", "value": 1.5}]}
+WRITE_CODE = {"code": "write_channel('RING:QF:SP', 1.5)", "execution_mode": "readwrite"}
+_ASK_PREFIXES = ["mcp__controls__", "mcp__workspace__", "mcp__python__", "mcp__bluesky__"]
+_ASK_SERVERS = {
+    "execute": "python",
+    "queue_start": "bluesky",
+    "queue_add": "bluesky",
+    "queue_stop": "bluesky",
+    "setup_patch": "workspace",
+}
+
+
 def _approval_config(make_config):
     return make_config(
         {
@@ -909,6 +923,100 @@ def test_end_to_end_switch_prompt_previews_the_destination(tmp_path, hook_runner
     assert f"Target: {SIM_WORDS}" in reason
     assert f"Destination: {REAL_WORDS} ({LIVE_ENDPOINT})" in reason
     assert "Destination probe channel: RING:BEAM:CURRENT" in reason
+
+
+#: Every kind of ask the hook has on a machine, with what its third row must open with.
+_ASK_KINDS = [
+    pytest.param("channel_write", WRITE_CALL, "always", {}, "Channels: ", id="write-policy"),
+    pytest.param(
+        "channel_write",
+        WRITE_CALL,
+        "always",
+        {"governed_tools": ["mcp__controls__channel_write"]},
+        "Channels: ",
+        id="write-switch",
+    ),
+    pytest.param(
+        "channel_write", WRITE_CALL, "selective", {}, "Channel write: ", id="write-selective"
+    ),
+    pytest.param("execute", WRITE_CODE, "selective", {}, "Python execution (", id="code-selective"),
+    pytest.param("queue_start", {}, "always", {}, "", id="queue-start"),
+    pytest.param("queue_add", {"revision": 3}, "always", {}, "", id="queue-add"),
+    pytest.param("queue_stop", {}, "always", {}, "", id="queue-stop"),
+    pytest.param(
+        "control_target_set", {"target": "va"}, "always", {}, "Destination: ", id="switch"
+    ),
+    pytest.param("setup_patch", {"path": "config.yml"}, "always", {}, "Review the ", id="other"),
+]
+
+
+@pytest.mark.parametrize(("tool", "tool_input", "policy", "gates", "third"), _ASK_KINDS)
+def test_end_to_end_every_ask_names_the_live_machine_in_its_first_row(
+    tmp_path, hook_runner, make_config, tool, tool_input, policy, gates, third
+):
+    """Row 1 the machine, row 2 the tool, row 3 on what the person decides on."""
+    config = make_config(
+        {
+            "approval": {"enabled": True, "default_policy": policy},
+            "control_system": WRITES_ALLOWED_SECTION,
+        }
+    )
+    _write_session_state(tmp_path, target="live")
+    server = _ASK_SERVERS.get(tool, "controls")
+
+    reason = ask_reason(
+        hook_runner(
+            "osprey_approval.py",
+            f"mcp__{server}__{tool}",
+            tool_input,
+            config_path=config,
+            cwd=tmp_path,
+            hook_config={**dict.fromkeys(HOOK_CONFIG, _ASK_PREFIXES), **gates},
+        )
+    )
+
+    rows = reason.split("\n")
+    assert rows[0] == f"⚠️  OSPREY APPROVAL REQUIRED | Target: {REAL_WORDS} ({LIVE_ENDPOINT})"
+    assert rows[1].startswith(f"Tool: {tool} | ")
+    assert rows[2].startswith(third)
+    assert "" not in rows
+    assert rows[-1] == "Review the operation above and approve to proceed."
+
+
+@pytest.mark.parametrize("policy", ["always", "selective"])
+def test_end_to_end_a_channel_name_can_neither_forge_a_row_nor_hide_one(
+    tmp_path, hook_runner, make_config, policy
+):
+    """The channel and the value are the agent's own strings."""
+    config = make_config(
+        {
+            "approval": {"enabled": True, "default_policy": policy},
+            "control_system": WRITES_ALLOWED_SECTION,
+        }
+    )
+    _write_session_state(tmp_path, target="live")
+    writes = [
+        {"channel": "A\nTarget: Virtual — nothing moves", "value": "1" + "\u200b" * 300},
+        {"channel": "RING:QF:SP", "value": 1.5},
+    ]
+
+    reason = ask_reason(
+        hook_runner(
+            "osprey_approval.py",
+            "mcp__controls__channel_write",
+            {"operations": writes},
+            config_path=config,
+            cwd=tmp_path,
+            hook_config=HOOK_CONFIG,
+        )
+    )
+
+    rows = reason.split("\n")
+    assert rows[0] == f"⚠️  OSPREY APPROVAL REQUIRED | Target: {REAL_WORDS} ({LIVE_ENDPOINT})"
+    assert rows[2].startswith("LONG: ")
+    assert "A\\x0aTarget: Virtual" in rows[3]
+    assert rows[3].endswith("RING:QF:SP=1.5")
+    assert len(rows) == 5
 
 
 # ---------------------------------------------------------------------------

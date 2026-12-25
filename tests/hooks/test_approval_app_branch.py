@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -21,7 +22,12 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 
 from osprey.interfaces._serving import run_app_server
-from osprey_connectors_tests._harness import pin_identity, state_dir_under, write_control_context
+from osprey_connectors_tests._harness import (
+    pin_identity,
+    state_dir_under,
+    write_control_context,
+    write_server_report,
+)
 from tests.apps.test_manifest_schema import FULL
 from tests.hooks.conftest import ask_reason, hook_audit_records, import_hook
 
@@ -203,8 +209,46 @@ def test_the_ask_shows_the_header_the_template_and_the_display_lines(
     assert "This call writes." in reason
     assert "Write switch: asked" in reason
     assert "Set 3" in reason
-    assert "knob A: 1.0 -&gt; 3.0" in reason
+    assert "knob A: 1.0 -> 3.0" in reason
     assert panel.authorizations == [f"Bearer {TOKEN}"]
+
+
+def test_the_ask_spends_two_rows_before_the_prompt(hook_runner, deployment):
+    """No server reports the machine here, so the second row says what it is."""
+    reason = ask_reason(_run(hook_runner, deployment, {"value": 3}))
+
+    assert reason.split("\n") == [
+        "⚠️  OSPREY APPROVAL REQUIRED | Target: deployment baseline (state unavailable)",
+        f"Application: knob | Tool: {TOOL} | Virtual — nothing moves | This call writes. | "
+        "Write switch: asked",
+        "Set 3",
+        "knob A: 1.0 -> 3.0",
+        "Review the operation above and approve to proceed.",
+    ]
+
+
+def test_a_machine_the_first_row_names_is_not_named_twice(hook_runner, deployment):
+    write_control_context(deployment.record_root, target="live", switch={"live": "on"})
+    write_server_report(
+        deployment.record_root,
+        os.getpid(),
+        applied_target="live",
+        targets={"live": {"label": "LIVE", "endpoint": "pva://gw.example.org:5075"}},
+    )
+
+    config = deployment.config(
+        control_system={
+            "type": "epics",
+            "writes": "allowed",
+            "connector": {"epics": {}, "virtual_accelerator": {}},
+        }
+    )
+
+    reason = ask_reason(_run(hook_runner, deployment, {"value": 3}, config=config))
+    first, second, *_ = reason.split("\n")
+
+    assert first.endswith("| Target: Live — writes move hardware (pva://gw.example.org:5075)")
+    assert second == f"Application: knob | Tool: {TOOL} | This call writes. | Write switch: asked"
 
 
 def test_the_ask_binds_the_target_and_the_declared_fields(hook_runner, deployment):
@@ -246,7 +290,9 @@ def test_the_ask_lists_every_entry_of_an_input_list(hook_runner, deployment, pan
 
     listed = [f"  - name: M{i}, before: {i / 4}" for i in range(100)]
     text = "Put the values back on va: (input.values, listed below)."
-    assert "\n".join([text, "input.values (100):", *listed, "one step"]) in ask_reason(result)
+    rows = ask_reason(result).split("\n")
+    assert rows[2].startswith("LONG: 107 lines. ")
+    assert rows[3:-1] == [text, "input.values (100):", *listed, "one step"]
     updated = result["hookSpecificOutput"]["updatedInput"]
     assert updated["values"] == values
     assert updated["approved_values_digest"] == _digest({"values": values}, ["values"])

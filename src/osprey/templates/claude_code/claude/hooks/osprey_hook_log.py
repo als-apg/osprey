@@ -5,11 +5,113 @@ import json
 import os
 import re
 import sys
-from collections.abc import Mapping
+import textwrap
+import unicodedata
+from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 
 _hook_config_cache = None
+
+# -- The approval text ---------------------------------------------------------
+#
+# One text serves two surfaces. The web chat's card shows all of it. The
+# terminal's approval dialog shows the first ten rows and drops the rest, with
+# no way to expand it, so the header takes two rows and a text the dialog cuts
+# says so in the third.
+
+_APPROVAL_HEADLINE = "\u26a0\ufe0f  OSPREY APPROVAL REQUIRED"
+
+#: Rows the terminal's dialog shows of a text it cuts.
+_DIALOG_ROWS = 10
+#: Columns a row of the text has in a 140-column window, in the narrowest of the
+#: terminal's dialogs, a tool server's. A hook is not told the window's width; in
+#: a narrower one, a text can be cut that does not say so.
+_DIALOG_COLUMNS = 132
+
+
+def _visible(line: str) -> str:
+    """*line* with every kind of space a plain one and other invisible characters spelled out.
+
+    The dialog spells most of those out itself, ``<U+202E>``, so a line that kept
+    them would be drawn on more rows than it counts for.
+    """
+    return "".join(
+        c if c.isprintable() else " " if unicodedata.category(c) == "Zs" else f"\\x{ord(c):02x}"
+        for c in line.replace("\t", "    ")
+    )
+
+
+def _cells(line: str) -> str:
+    """*line* with one character for each column it takes."""
+    return "".join("xx" if unicodedata.east_asian_width(c) in "WF" else c for c in line)
+
+
+def _dialog_rows(line: str) -> int:
+    """How many rows the dialog wraps *line* onto, or a few more, never fewer.
+
+    It strips a line's indent and drops some of the blanks at a wrap; those are
+    counted.
+    """
+    rows = textwrap.wrap(
+        _cells(line.strip()), _DIALOG_COLUMNS, break_on_hyphens=False, drop_whitespace=False
+    )
+    return len(rows) or 1
+
+
+def _cut(text: str, columns: int) -> str:
+    """*text*, cut with an ellipsis where it takes more than *columns*."""
+    if len(_cells(text)) <= columns:
+        return text
+    text = text[:columns]
+    while len(_cells(text)) >= columns:
+        text = text[:-1]
+    return f"{text}\u2026"
+
+
+def _header_row(names: Iterable[str], facts: Iterable[str]) -> str:
+    """*names*, then *facts*, on one row of the dialog.
+
+    A name is another's text: the longest are cut until the row fits, so none can
+    push out of view what stands below it. The facts are the hook's own words and
+    stay whole.
+    """
+    names = [_cut(_visible(name), _DIALOG_COLUMNS) for name in names]
+    facts = list(facts)
+    for columns in range(_DIALOG_COLUMNS, 0, -1):
+        row = " | ".join([*(_cut(name, columns) for name in names), *facts])
+        if len(_cells(row)) <= _DIALOG_COLUMNS:
+            break
+    return row
+
+
+def approval_text(
+    header: tuple[Iterable[str], Iterable[str]],
+    detail: str,
+    footer: str,
+    target_line: str | None = None,
+) -> str:
+    """The text a person approves: two header rows, then *detail*, then *footer*.
+
+    The first row is the headline with *target_line*, the machine the call acts
+    on, so no detail can push it out of view. The second is *header*: the names
+    the call goes by, then the facts of it. A text longer than the terminal's
+    dialog shows says so in the next row, with its whole length in rows.
+    """
+    first = _APPROVAL_HEADLINE
+    if target_line:
+        room = _DIALOG_COLUMNS - len(_cells(f"{first} | "))
+        first = f"{first} | {_cut(_visible(target_line), room)}"
+    rows = [row for row in (first, _header_row(*header)) if row]
+    body = [_visible(line) for line in detail.split("\n")] if detail else []
+    length = len(rows) + sum(_dialog_rows(line) for line in [*body, footer])
+    # The dialog prints an eleventh row rather than a count of one.
+    if length > _DIALOG_ROWS + 1:
+        rows.append(
+            f"LONG: {length + 1} lines. A terminal shows the first {_DIALOG_ROWS}. If you cannot "
+            "see them all, decline and ask again in the web chat."
+        )
+    return "\n".join([*rows, *body, footer])
 
 
 def load_hook_config():
