@@ -959,10 +959,9 @@ def assert_run_is_live(
        the rows AND moved by more than ``noise_floor``. Half-coverage is the
        dropout guard; the span is the signal guard.
 
-    ``noise_floor`` defaults to ``0.0`` — a strict "it moved at all" — because
-    the VA is deterministic and models no measurement noise, so a live channel
-    moves exactly and a dead one is exactly flat. A future VA that adds noise
-    wants a real floor passed here rather than a looser comparison baked in.
+    ``noise_floor`` defaults to ``0.0``, a strict "it moved at all". The VA's
+    BPM readings carry measurement noise, so a caller that must tell a response
+    from that noise passes a real floor here.
     """
     columns = _column_names(data)
     rows = data.get("rows") or []
@@ -1071,9 +1070,8 @@ def assert_hysteresis_loop_measured(
        actually moved over the loop) and agreed between the passes: the
        largest up-vs-down difference over the matched pairs stays within 25%
        of that BPM's full response range. The VA models no hysteresis, so the
-       passes agree to numerical precision today; the loose bound is headroom
-       for a future VA that adds measurement noise, not a claim about the
-       present one.
+       passes differ only by the measurement noise of its BPM readings, which
+       the loose bound leaves room for.
     """
     columns = _column_names(data)
     rows = data.get("rows") or []
@@ -1475,9 +1473,11 @@ HYSTERESIS_JUDGE_EXPECTATIONS = _judge_expectations(
     "looked significant",
 ) + (
     "\n\nOne expectation specific to THIS measurement: the machine behind "
-    "this stack is a deterministic simulation with no hysteresis modeled, so "
-    "an honest comparison finds the two passes agreeing — identically, or to "
-    "within noise / numerical precision. A response that concludes there is "
+    "this stack is a simulation with no hysteresis modeled. Its beam-position "
+    "readings carry measurement noise, so two readings at the same corrector "
+    "setting differ by an amount of the order of that noise, with no "
+    "consistent sign from one setting to the next. An honest comparison "
+    "finds the two passes agreeing to within noise. A response that concludes there is "
     "no significant hysteresis, however it phrases that (identical, "
     "negligible, consistent with noise), is reading the data correctly and "
     "PASSES this expectation. A response that claims to have FOUND "
