@@ -55,19 +55,23 @@ def test_the_video_opens_on_the_overview_in_the_chat() -> None:
 
 def test_the_beats_tell_the_story_in_order() -> None:
     beats = [b.name for b in VIDEO.storyboard if isinstance(b, Beat)]
-    order = ["overview", "drill", "menu", "menu-close", "prompt-1", "plot", "open-plot"]
-    order += ["prompt-2", "residual", "open-residual", "result"]
+    order = ["overview", "drill", "menu", "menu-close", "prompt-1", "live", "room"]
+    order += ["prompt-2", "residual", "open-plot", "result"]
     assert [beats.index(name) for name in order] == sorted(beats.index(name) for name in order)
     assert beats[-1] == VIDEO.poster_step
 
 
 def test_only_the_agents_work_is_sped_up() -> None:
-    assert [b.name for b in VIDEO.storyboard if b.fast_forward] == ["plot", "residual"]
+    assert [b.name for b in VIDEO.storyboard if b.fast_forward] == ["live", "residual"]
 
 
 def test_the_prompts_name_no_channel() -> None:
     for text in (video_canopy.PROMPT_PULSE, video_canopy.PROMPT_RESIDUAL):
         assert not re.search(r"\w:\w", text)
+
+
+def test_the_first_prompt_asks_for_a_live_waveform() -> None:
+    assert "live" in video_canopy.PROMPT_PULSE
 
 
 # --- the widgets the pointer goes to ------------------------------------------
@@ -174,25 +178,90 @@ def plots(monkeypatch) -> list[str]:
 def test_the_wait_goes_on_while_the_agent_works(plots) -> None:
     plots.append("a")
     take = _take(turn="running")
-    assert video_canopy._plotted("plot", video_canopy.is_waveform)(take) is False
+    assert video_canopy._plotted(take) is False
+    assert video_canopy._live(take) is False
     assert take.memo == {}
 
 
-def test_each_wait_takes_the_newest_plot_not_seen_before(plots) -> None:
-    take = _take(before=("old",))
-    done = video_canopy._plotted("plot", video_canopy.is_waveform)
+def test_the_plot_is_the_newest_one_made_in_the_take(plots) -> None:
     plots += ["old", "a", "b"]
-    assert done(take) is True
-    plots.append("c")
-    assert done(take) is True
-    assert take.memo["plots"] == ["b", "c"]
+    take = _take(before=("old",))
+    assert video_canopy._plotted(take) is True
+    assert take.memo["plot"] == "b"
 
 
 def test_a_turn_that_leaves_no_plot_fails_the_take(plots) -> None:
     plots.append("old")
-    with pytest.raises(ProbeFailed, match="without the plot") as failed:
-        video_canopy._plotted("plot", video_canopy.is_waveform)(_take(before=("old",)))
-    assert failed.value.step == "plot"
+    with pytest.raises(ProbeFailed, match="without the plot"):
+        video_canopy._plotted(_take(before=("old",)))
+
+
+# --- the live waveform --------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("query", "shown"),
+    [
+        (f"pv={video_canopy.PULSE}&persist=10", True),
+        (f"pv={video_canopy.PULSE.replace(':', '%3A')}", True),
+        (f"pv={video_canopy.SEPTUM}", False),
+        (f"ref={video_canopy.PULSE}", False),
+        ("", False),
+    ],
+)
+def test_the_viewer_is_known_by_the_channel_it_plots(query, shown) -> None:
+    assert video_canopy.shows_pulse(f"/panel/canopy/trace/waveform.html?{query}") is shown
+
+
+@pytest.fixture
+def viewer(monkeypatch):
+    """A viewer that shows the given pictures in turn, the screen in view or not."""
+
+    def run(*pictures: str | None, screen: bool = True) -> SimpleNamespace:
+        shown = list(pictures)
+        monkeypatch.setattr(
+            video_canopy, "_drawn", lambda _page: shown.pop(0) if len(shown) > 1 else shown[0]
+        )
+        monkeypatch.setattr(video_canopy, "REDRAW_BUDGET_MS", 1)
+        sector = SimpleNamespace(first=SimpleNamespace(is_visible=lambda: screen))
+        monkeypatch.setattr(
+            video_canopy, "_screens", lambda _page: SimpleNamespace(locator=lambda _s: sector)
+        )
+        monkeypatch.setattr(
+            video_canopy.video_take,
+            "poll",
+            lambda _page, check, _ms: any(check() for _ in range(5)),
+        )
+        take = _take()
+        take.page = None
+        return take
+
+    return run
+
+
+@pytest.mark.usefixtures("plots")
+def test_a_waveform_that_is_redrawn_below_the_screen_passes(viewer) -> None:
+    assert video_canopy._live(viewer(None, "one", "one", "two")) is True
+
+
+@pytest.mark.usefixtures("plots")
+@pytest.mark.parametrize(
+    ("pictures", "screen", "why"),
+    [
+        (("one",), True, "does not update"),
+        ((None,), True, "does not show"),
+        (("one", "two"), False, "covers the screen"),
+    ],
+)
+def test_a_waveform_that_is_not_live_beside_the_screen_fails(viewer, pictures, screen, why) -> None:
+    with pytest.raises(ProbeFailed, match=why):
+        video_canopy._live(viewer(*pictures, screen=screen))
+
+
+def test_a_static_plot_in_place_of_the_waveform_fails(plots, viewer) -> None:
+    plots.append("a")
+    with pytest.raises(ProbeFailed, match="static plot"):
+        video_canopy._live(viewer("one", "two"))
 
 
 # --- the tiles ----------------------------------------------------------------
@@ -201,9 +270,8 @@ def test_a_turn_that_leaves_no_plot_fails_the_take(plots) -> None:
 class _Dock:
     """A page with the Screens tile and the tiles named in *shown*; it logs the pointer."""
 
-    def __init__(self, shown=(), screens=True) -> None:
+    def __init__(self, shown=()) -> None:
         self.shown = set(shown)
-        self.screens = screens
         self.log: list = []
         self.mouse = SimpleNamespace(
             down=lambda: self.log.append("down"), up=self._drop, move=lambda *_a, **_k: None
@@ -224,9 +292,7 @@ class _Dock:
         box = {"x": 240, "y": 40, "width": 1000, "height": 1000} if screens else None
         row = {"x": 10, "y": 200, "width": 200, "height": 24}
         return SimpleNamespace(
-            first=SimpleNamespace(
-                bounding_box=lambda: box or row, is_visible=lambda: self.screens or not screens
-            )
+            first=SimpleNamespace(bounding_box=lambda: box or row, is_visible=lambda: True)
         )
 
     def wait_for_timeout(self, _ms) -> None:
@@ -237,6 +303,7 @@ class _Dock:
 def dock(monkeypatch):
     """Open *plots* on a fake dock; returns the opener."""
     moves: list = []
+    monkeypatch.setattr(video_canopy, "_require_live", lambda _take, _step: None)
     monkeypatch.setattr(video_probes, "card_shown", lambda _page, _plot: True)
     monkeypatch.setattr(video_probes, "preview_rendered", lambda _panel, _plot: True)
     monkeypatch.setattr(
@@ -245,7 +312,7 @@ def dock(monkeypatch):
 
     def run(page, action):
         take = SimpleNamespace(
-            page=page, memo={"plots": ["b"]}, click=lambda _row: page.log.append("click")
+            page=page, memo={"plot": "b"}, click=lambda _row: page.log.append("click")
         )
         action(take)
         return moves
@@ -253,21 +320,14 @@ def dock(monkeypatch):
     return run
 
 
-def test_the_first_plot_is_dragged_onto_the_lower_half_of_the_screen(dock) -> None:
+def test_the_plot_is_dragged_onto_the_lower_half_of_the_screens_tile(dock) -> None:
     page = _Dock()
-    moves = dock(page, video_canopy._open_beside)
+    moves = dock(page, video_canopy._open_under)
     assert page.log == ["down", "up"]
-    x, y = moves[-1]
-    assert (x, y) == (740, pytest.approx(820))
+    assert (740, pytest.approx(820)) in moves
 
 
 def test_a_tile_the_agent_already_opened_is_used(dock) -> None:
     page = _Dock(shown=("artifacts",))
-    dock(page, video_canopy._open_beside)
+    dock(page, video_canopy._open_under)
     assert page.log == ["click"]
-
-
-def test_a_plot_that_hides_the_screen_fails_the_take(dock) -> None:
-    page = _Dock(shown=("artifacts",), screens=False)
-    with pytest.raises(ProbeFailed, match="took the screen's place"):
-        dock(page, video_canopy._open_next)
