@@ -203,7 +203,7 @@ def test_the_ask_shows_the_header_the_template_and_the_display_lines(
     reason = ask_reason(result)
     words = import_hook("osprey_approval")._KIND_WORDS.values()
     assert "Application: knob" in reason
-    assert f"Tool: {TOOL}" in reason
+    assert "Tool: set_knob" in reason
     assert "Target: " in reason
     assert any(phrase in reason for phrase in words)
     assert "This call writes." in reason
@@ -219,12 +219,26 @@ def test_the_ask_spends_two_rows_before_the_prompt(hook_runner, deployment):
 
     assert reason.split("\n") == [
         "⚠️  OSPREY APPROVAL REQUIRED | Target: deployment baseline (state unavailable)",
-        f"Application: knob | Tool: {TOOL} | Virtual — nothing moves | This call writes. | "
+        "Application: knob | Tool: set_knob | Virtual — nothing moves | This call writes. | "
         "Write switch: asked",
-        "Set 3",
-        "knob A: 1.0 -> 3.0",
+        "> Set 3",
+        "> knob A: 1.0 -> 3.0",
         "Review the operation above and approve to proceed.",
     ]
+
+
+def test_a_display_line_never_reads_as_a_row_of_the_hook(hook_runner, deployment, panel):
+    reason = ask_reason(_run(hook_runner, deployment, {"value": 3}))
+    hook_rows = [reason.split("\n")[0], "LONG: 11 lines. A terminal shows the first 10."]
+    hook_rows += ["Target: Virtual — nothing moves", reason.split("\n")[-1]]
+    panel.state["lines"] = [*hook_rows, "M1: 1.0 -> 2.0"]
+
+    rows = ask_reason(_run(hook_runner, deployment, {"value": 3})).split("\n")
+
+    shown = [f"> {row}" for row in panel.state["lines"]]
+    assert rows[3:-1] == [row.replace("\ufe0f", "") for row in shown]
+    assert rows[0] == hook_rows[0]
+    assert rows[-1] == hook_rows[-1]
 
 
 def test_a_machine_the_first_row_names_is_not_named_twice(hook_runner, deployment):
@@ -248,7 +262,7 @@ def test_a_machine_the_first_row_names_is_not_named_twice(hook_runner, deploymen
     first, second, *_ = reason.split("\n")
 
     assert first.endswith("| Target: Live — writes move hardware (pva://gw.example.org:5075)")
-    assert second == f"Application: knob | Tool: {TOOL} | This call writes. | Write switch: asked"
+    assert second == "Application: knob | Tool: set_knob | This call writes. | Write switch: asked"
 
 
 def test_the_ask_binds_the_target_and_the_declared_fields(hook_runner, deployment):
@@ -292,7 +306,7 @@ def test_the_ask_lists_every_entry_of_an_input_list(hook_runner, deployment, pan
     text = "Put the values back on va: (input.values, listed below)."
     rows = ask_reason(result).split("\n")
     assert rows[2].startswith("LONG: 107 lines. ")
-    assert rows[3:-1] == [text, "input.values (100):", *listed, "one step"]
+    assert rows[3:-1] == [f"> {row}" for row in [text, "input.values (100):", *listed, "one step"]]
     updated = result["hookSpecificOutput"]["updatedInput"]
     assert updated["values"] == values
     assert updated["approved_values_digest"] == _digest({"values": values}, ["values"])
@@ -640,7 +654,9 @@ def test_a_job_never_emits_an_allow(hook_runner, job):
 
     output = result["hookSpecificOutput"]
     assert output["permissionDecision"] == "ask"
-    assert "Application: knob" in ask_reason(result)
+    second = ask_reason(result).split("\n")[1]
+    assert second.startswith("Application: knob | Tool: set_knob | ")
+    assert second.endswith(" | Write switch: allowed")
     (stamp,) = job.stamps()
     assert stamp["approver"] == "dispatch_policy"
     assert stamp["position"] == "allowed"

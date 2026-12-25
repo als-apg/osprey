@@ -227,6 +227,24 @@ def ask_reason(result):
     return output["permissionDecisionReason"]
 
 
+def unwrapped(reason):
+    """An approval text without its layout: no mark on a row, a wrapped line in one."""
+    lines, last = [], ""
+    for row in reason.split("\n"):
+        text = row[2:] if row.startswith(">") else row
+        if text.startswith("  ") and len(f"{last} {text.split()[0]}") > 132:
+            lines[-1] += f" {text.strip()}"
+        else:
+            lines.append(text)
+        last = row
+    return "\n".join(lines)
+
+
+def ask_text(result):
+    """What an approval prompt says, whatever rows it is laid out on."""
+    return unwrapped(ask_reason(result))
+
+
 def error_response(error_type, message, suggestions=None):
     """An OSPREY tool error as PostToolUse sees it.
 

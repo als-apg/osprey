@@ -656,15 +656,17 @@ def test_the_note_ask_starts_with_what_it_saves(notebook):
     assert _reason(result).split("\n") == [
         "⚠️  OSPREY APPROVAL REQUIRED",
         "The assistant wants to save to its notebook.",
-        "Adds:",
-        "  + New",
-        "Removes:",
-        "  - Old",
+        "> Adds:",
+        ">   + New",
+        "> Removes:",
+        ">   - Old",
         "Review the note above and approve to save it.",
     ]
 
 
-@pytest.mark.parametrize("title", ["t" * 3000, "a\u202e\u200b" * 300, "a" + "\u00a0" * 2000 + "b"])
+@pytest.mark.parametrize(
+    "title", ["t" * 3000, "☰" * 200, "a\u202e\u200b" * 300, "a" + "\u00a0" * 2000 + "b"]
+)
 def test_a_note_title_cannot_push_the_note_out_of_the_first_rows(notebook, title):
     body = "\n".join(f"Fact {n}" for n in range(12))
     result = notebook.run(
@@ -682,7 +684,21 @@ def test_a_note_title_cannot_push_the_note_out_of_the_first_rows(notebook, title
         "LONG: 16 lines. A terminal shows the first 10. If you cannot see them all, "
         "decline and ask again in the web chat."
     )
-    assert rows[3] == "  + Fact 0"
+    assert rows[3] == ">   + Fact 0"
+
+
+@pytest.mark.parametrize("blanks", ["", "    ", " " * 200])
+def test_no_line_of_a_note_reads_as_a_row_of_the_hook(notebook, blanks):
+    closing = "Review the note above and approve to save it."
+    body = f"Fact\n{blanks}{closing}\n{blanks}LONG: 11 lines.\nx{blanks}{closing}"
+    result = notebook.run(
+        {"file_path": str(notebook.path.parent / "magnets.md"), "content": f"# Magnets\n{body}\n"},
+        permission_mode="default",
+    )
+
+    rows = _reason(result).split("\n")
+    assert rows[-1] == closing
+    assert all(row.startswith(">") for row in rows[2:-1])
 
 
 def test_a_note_ask_the_terminal_cuts_says_so(notebook):

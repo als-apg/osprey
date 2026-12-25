@@ -1,4 +1,4 @@
-An approval prompt starts with what is being approved in its third row, so it
-stands in the ten rows a terminal shows. The target is in the first row, a
-prompt the terminal cuts says so with its length, and an arrow in an
-application's lines reads `->` instead of `-&gt;`.
+An approval prompt names the target in its first row and the tool in its
+second, so what is being approved stands in the ten rows a terminal shows. In a
+window at least 140 columns wide, a prompt the terminal cuts says so with its
+length, and every line of the call's own text starts with `>`.

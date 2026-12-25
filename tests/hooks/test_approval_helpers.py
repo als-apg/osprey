@@ -147,7 +147,7 @@ def test_build_approval_output_emits_an_ask_envelope(approval):
     assert specific["permissionDecision"] == "ask"
     reason = specific["permissionDecisionReason"]
     assert "OSPREY APPROVAL REQUIRED" in reason
-    assert "Tool: execute\nPolicy: always" in reason
+    assert "\n> Tool: execute\n> Policy: always\n" in reason
     assert reason.endswith("Review the operation above and approve to proceed.")
 
 

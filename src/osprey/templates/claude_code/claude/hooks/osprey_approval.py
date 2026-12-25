@@ -4247,10 +4247,11 @@ def _app_header(entry, tool_name, target, hook_input, record, position) -> tuple
 
 
 def _app_names(entry, tool_name) -> list[str]:
-    """The names an application's call goes by."""
+    """The names an application's call goes by; beside the application, its tool's own."""
+    prefixes = load_hook_config().get("server_prefixes")
     return [
         f"Application: {_sanitize_label(entry.get('app') or '')}",
-        f"Tool: {_sanitize_label(tool_name)}",
+        f"Tool: {_sanitize_label(short_tool_name(tool_name, prefixes))}",
     ]
 
 

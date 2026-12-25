@@ -742,7 +742,8 @@ OSPREY tells you which control target you are on at every step:
   never learn to read its absence as safe. The prompt names:
 
   - the live machine as ``Live — writes move hardware``, with the gateway the
-    deployment actually holds;
+    deployment actually holds (a ``host:port`` longer than 63 characters is cut
+    there, the words before it never are);
   - the stand-in as ``Rehearsal — nothing moves``;
   - the virtual accelerator as ``Virtual — nothing moves``.
 
@@ -750,10 +751,16 @@ OSPREY tells you which control target you are on at every step:
   disappearing. The web terminal names the same targets by what they are
   (*Live*, *Rehearsal*, *Virtual*, or the deployment's own configured names)
   and keeps these technical labels on its tooltips.
+
+  Below that row and the one that names the tool, every line that describes the
+  call starts with ``>``. A line that reads like the prompt's own, a target or
+  a closing sentence, but stands behind a ``>`` is text of the call.
+
   A terminal shows only the first ten rows of a prompt. A longer one says so in
   its third row, with its length: ``LONG: 28 lines.`` Decline it and ask again
-  in the web chat, which shows the whole prompt. The count is for a window 140
-  columns wide; a narrower window can cut a prompt that does not say so.
+  in the web chat, which shows the whole prompt. The marks and the count are for
+  a window at least 140 columns wide. In a narrower one a line can go on without
+  its mark, and a prompt can be cut without saying so.
 - **Results and artifacts are stamped.** Archive reads carry the control
   target and the archiver that served them, so a saved plot still says what it
   is about a week later.

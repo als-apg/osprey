@@ -50,7 +50,7 @@ from osprey_connectors_tests._harness import (
     write_control_context,
     write_server_report,
 )
-from tests.hooks.conftest import ask_reason
+from tests.hooks.conftest import ask_text, unwrapped
 
 LIVE_ENDPOINT = "pva://live-gw.example.org:5075"
 VA_ENDPOINT = "pva://127.0.0.1:5074"
@@ -285,7 +285,7 @@ def test_one_prompt_describes_one_read_of_the_state_file(
     output = approval.build_approval_output(text(lines), None, read_record)
 
     assert len(reads) == 1
-    reason = output["hookSpecificOutput"]["permissionDecisionReason"]
+    reason = unwrapped(output["hookSpecificOutput"]["permissionDecisionReason"])
     assert f"Target: {VA_PHRASE}" in reason
     assert f"Bluesky PLAN lane: bluesky_va (target: {VA_PHRASE})" in reason
 
@@ -723,7 +723,7 @@ def test_end_to_end_a_mismatched_start_reaches_the_human(tmp_path, hook_runner, 
         hook_config=END_TO_END_HOOK_CONFIG,
     )
 
-    reason = ask_reason(result)
+    reason = ask_text(result)
     assert "LANE MISMATCH" in reason
     assert f"the 'bluesky_live' lane serves {LIVE_PHRASE}" in reason
     assert f"this login is on the {VA_PHRASE} target" in reason
@@ -749,7 +749,7 @@ def test_end_to_end_a_single_lane_start_says_nothing_about_lanes(
         hook_config=END_TO_END_HOOK_CONFIG,
     )
 
-    reason = ask_reason(result)
+    reason = ask_text(result)
     assert START_HEADLINE in reason
     assert "lane" not in reason.lower()
 
@@ -771,4 +771,4 @@ def test_end_to_end_the_hook_survives_garbage_everywhere(tmp_path, hook_runner, 
         hook_config=END_TO_END_HOOK_CONFIG,
     )
 
-    assert "Tool: queue_add" in ask_reason(result)
+    assert "Tool: queue_add" in ask_text(result)

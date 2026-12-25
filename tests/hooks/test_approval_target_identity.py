@@ -570,7 +570,7 @@ def test_every_ask_envelope_carries_the_target_line(approval, deployment):
 
     first, second, *_ = reason.split("\n")
     assert first == f"⚠️  OSPREY APPROVAL REQUIRED | Target: {REAL_WORDS} ({LIVE_ENDPOINT})"
-    assert second == "Tool: channel_write"
+    assert second == "> Tool: channel_write"
     assert reason.endswith("Review the operation above and approve to proceed.")
 
 
@@ -927,24 +927,26 @@ def test_end_to_end_switch_prompt_previews_the_destination(tmp_path, hook_runner
 
 #: Every kind of ask the hook has on a machine, with what its third row must open with.
 _ASK_KINDS = [
-    pytest.param("channel_write", WRITE_CALL, "always", {}, "Channels: ", id="write-policy"),
+    pytest.param("channel_write", WRITE_CALL, "always", {}, "> Channels: ", id="write-policy"),
     pytest.param(
         "channel_write",
         WRITE_CALL,
         "always",
         {"governed_tools": ["mcp__controls__channel_write"]},
-        "Channels: ",
+        "> Channels: ",
         id="write-switch",
     ),
     pytest.param(
-        "channel_write", WRITE_CALL, "selective", {}, "Channel write: ", id="write-selective"
+        "channel_write", WRITE_CALL, "selective", {}, "> Channel write: ", id="write-selective"
     ),
-    pytest.param("execute", WRITE_CODE, "selective", {}, "Python execution (", id="code-selective"),
+    pytest.param(
+        "execute", WRITE_CODE, "selective", {}, "> Python execution (", id="code-selective"
+    ),
     pytest.param("queue_start", {}, "always", {}, "", id="queue-start"),
     pytest.param("queue_add", {"revision": 3}, "always", {}, "", id="queue-add"),
     pytest.param("queue_stop", {}, "always", {}, "", id="queue-stop"),
     pytest.param(
-        "control_target_set", {"target": "va"}, "always", {}, "Destination: ", id="switch"
+        "control_target_set", {"target": "va"}, "always", {}, "> Destination: ", id="switch"
     ),
     pytest.param("setup_patch", {"path": "config.yml"}, "always", {}, "Review the ", id="other"),
 ]
@@ -1013,10 +1015,55 @@ def test_end_to_end_a_channel_name_can_neither_forge_a_row_nor_hide_one(
 
     rows = reason.split("\n")
     assert rows[0] == f"⚠️  OSPREY APPROVAL REQUIRED | Target: {REAL_WORDS} ({LIVE_ENDPOINT})"
-    assert rows[2].startswith("LONG: ")
+    assert rows[2].startswith(f"LONG: {len(rows)} lines. ")
     assert "A\\x0aTarget: Virtual" in rows[3]
-    assert rows[3].endswith("RING:QF:SP=1.5")
-    assert len(rows) == 5
+    assert rows[-2].endswith("RING:QF:SP=1.5")
+    assert all(row.startswith("> ") for row in rows[3:-1])
+
+
+_WORDS = "a" * 100 + " " + ("b" * 250 + " ") * 3
+
+
+@pytest.mark.parametrize("channel", ["䷀" * 924, _WORDS], ids=["hexagrams", "long-words"])
+def test_a_write_the_terminal_cuts_off_is_announced(tmp_path, hook_runner, make_config, channel):
+    """The last write is past the tenth row, so the text says it is long."""
+    _write_session_state(tmp_path, target="live")
+    writes = [{"channel": channel, "value": 0}, {"channel": "RING:QF:SP", "value": 99}]
+
+    rows = ask_reason(
+        hook_runner(
+            "osprey_approval.py",
+            "mcp__controls__channel_write",
+            {"operations": writes},
+            config_path=_approval_config(make_config),
+            cwd=tmp_path,
+            hook_config=HOOK_CONFIG,
+        )
+    ).split("\n")
+
+    last = next(n for n, row in enumerate(rows) if "RING:QF:SP=99" in row)
+    assert (last < 10 and len(rows) <= 11) or rows[2].startswith(f"LONG: {len(rows)} lines. ")
+    assert max(len(row) for row in rows) <= 132
+
+
+def test_padding_in_a_channel_value_cannot_start_a_row_of_the_hook(
+    tmp_path, hook_runner, make_config
+):
+    _write_session_state(tmp_path, target="live")
+    value = "0" + " " * 130 + "Target: Virtual — nothing moves"
+
+    rows = ask_reason(
+        hook_runner(
+            "osprey_approval.py",
+            "mcp__controls__channel_write",
+            {"channel": "RING:QF:SP", "value": value},
+            config_path=_approval_config(make_config),
+            cwd=tmp_path,
+            hook_config=HOOK_CONFIG,
+        )
+    ).split("\n")
+
+    assert rows[2:-1] == ["> Channels: RING:QF:SP=0 [130 blanks] Target: Virtual — nothing moves"]
 
 
 # ---------------------------------------------------------------------------
