@@ -1,0 +1,5 @@
+name: Knowledge
+lists: own
+apps:
+  trim:
+    shown: true
