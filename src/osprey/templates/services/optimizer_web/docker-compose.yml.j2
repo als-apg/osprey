@@ -95,6 +95,9 @@ services:
       # roster grant just below.
       OSPREY_TERMINAL_SECRET: ${OSPREY_TERMINAL_SECRET}
 {{- panel.env(grant.credentials) }}
+      # The admin logins, among all the logins that show the OPTIMIZER panel.
+      # Blank means nobody is an admin.
+      OSPREY_SETTINGS_ADMINS: "{{ settings_admins | default([]) | join(',') }}"
       # Marks the container shape for web_auth: an empty secret then refuses
       # startup naming the variable.
       OSPREY_TERMINAL_BIND_HOST: "0.0.0.0"
@@ -113,6 +116,12 @@ services:
       # host-side before the mount is created.
       - {{ osprey_spool_mount_source }}/optimizer-web:{{ osprey_service_container_spool_dir }}/optimizer-web
       - {{ osprey_state_zone_mount_source }}/optimizer-web:{{ osprey_service_container_state_dir }}/optimizer-web
+{%- if channel_snapshot | default(false) %}
+      # Only when the build staged the channel list
+      # (compose_generator._stage_channel_snapshot): a bind mount of a file
+      # that was not written would fail `docker compose up`.
+      - ./build/services/optimizer_web/channels.json:/app/project/channels.json:ro
+{%- endif %}
     networks:
       - osprey-network
     healthcheck:

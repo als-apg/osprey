@@ -38,6 +38,7 @@ from osprey.interfaces.web_terminal.safety_switches import (
     SafetySwitches,
     ServiceStore,
 )
+from osprey.settings_changes.store import ADMINS_ENV
 from tests.interfaces.web_terminal.conftest import PanelAdmission
 
 from .conftest import bare_route_app
@@ -121,7 +122,7 @@ class Calls:
 
 
 def service_app(store: Path) -> Any:
-    app = service.create_app(env={STORE_ROOT_ENV: str(store)})
+    app = service.create_app(env={STORE_ROOT_ENV: str(store), ADMINS_ENV: ADMIN})
     app.state.web_credentials = WebCredentials(
         operator_secret="service-secret-" + "o" * 32,
         panel_token="service-panel-" + "p" * 32,

@@ -74,9 +74,9 @@ services:
       # The switch store, bound read-write below: one directory per admin
       # login, of which the service writes only the admitted owner's.
       OSPREY_LIVE_SWITCHES_DIR: {{ live_switches_container_dir }}
-      # The logins its gate admits: the admins, the only cards whose render
-      # declares this service's panel.
-      OSPREY_SETTINGS_ADMINS: "{{ grant.credentials | default([]) | map(attribute='owner') | join(',') }}"
+      # The admin logins, the only ones this service answers. Blank admits
+      # nobody.
+      OSPREY_SETTINGS_ADMINS: "{{ settings_admins | default([]) | join(',') }}"
       # The operator credential for this service's own web gate
       # (WebAuthMiddleware). No :-default: an unset secret must stay EMPTY
       # rather than arm the gate with a guessable one; `osprey up` mints it.

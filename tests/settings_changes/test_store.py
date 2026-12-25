@@ -611,7 +611,7 @@ class TestComposeRender:
         monkeypatch.setattr(
             artifacts,
             "rendered_configs",
-            lambda config, root: {
+            lambda config, root, layer_root=None: {
                 "admin": {"web": {"config_panel": {"enabled": True}}},
                 "worded": {"web": {"config_panel": {"enabled": "true"}}},
                 "off": {"web": {"config_panel": {"enabled": False}}},

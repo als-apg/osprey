@@ -94,7 +94,7 @@ def deployment(prefix: str = "", **changes: str | None) -> dict[str, str]:
 
 
 def client(project: FakeForge, store: Path, **env: str) -> TestClient:
-    environment = {STORE_ROOT_ENV: str(store), **env}
+    environment = {STORE_ROOT_ENV: str(store), ADMINS_ENV: ADMIN, **env}
     app = service.create_app(env=environment, forge=lambda: project)
     app.state.web_credentials = WebCredentials(
         operator_secret="own-secret-" + "o" * 32,
@@ -190,6 +190,8 @@ def test_a_call_without_an_admitted_admin_owner_is_refused(store: Path) -> None:
     assert no_credential.status_code in (401, 403)
     not_an_admin = _propose(project, store, ids, **{ADMINS_ENV: "dave"})
     assert not_an_admin.status_code == 403
+    no_admins = _propose(project, store, ids, **{ADMINS_ENV: ""})
+    assert no_admins.status_code == 403
     _nothing_opened(project)
 
 

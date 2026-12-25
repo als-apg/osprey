@@ -271,7 +271,7 @@ class TestProvisioning:
         monkeypatch.setattr(
             artifacts,
             "rendered_configs",
-            lambda config, root: {
+            lambda config, root, layer_root=None: {
                 "admin": {"web": {"config_panel": {"enabled": True}}},
                 "assistant": {"web": {"config_panel": {"enabled": False}}},
             },

@@ -260,6 +260,31 @@ def test_mount_absent_when_the_decision_is_false(repo, web_block, with_facility_
     assert CONFIG_MOUNT in volumes
 
 
+@pytest.mark.parametrize("with_facility_file", [True, False])
+def test_the_optimizer_panel_mounts_its_own_snapshot_when_it_emits(repo, with_facility_file):
+    """The optimizer_web sidecar serves the same list, from its own build directory."""
+    import osprey
+    from osprey.deployment.compose_generator import setup_build_dir
+
+    packaged = resources.files(osprey).joinpath("templates", "services", "optimizer_web")
+    shutil.copytree(str(packaged), repo / "services" / "optimizer_web")
+    config = _config(repo, _facility_file(repo) if with_facility_file else None)
+    config["services"] |= {"optimizer_web": {}, "optimizer": {}}
+
+    setup_build_dir("services/optimizer_web/docker-compose.yml.j2", config, {})
+
+    out_dir = Path("build") / "services" / "optimizer_web"
+    document = yaml.safe_load((out_dir / "docker-compose.yml").read_text())
+    mounts = [
+        volume
+        for volume in document["services"]["optimizer-web"]["volumes"]
+        if "channels.json" in volume
+    ]
+    source = "./build/services/optimizer_web/channels.json"
+    assert mounts == ([f"{source}:/app/project/channels.json:ro"] if with_facility_file else [])
+    assert (out_dir / "channels.json").exists() is with_facility_file
+
+
 def test_mount_present_when_the_graph_snapshot_emits(repo):
     """A graph-mode project's snapshot is mounted like any other."""
     config = _graph_config(repo)
