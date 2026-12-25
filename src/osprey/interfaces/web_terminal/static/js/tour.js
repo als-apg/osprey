@@ -41,6 +41,7 @@
 import { installFocusTrap, removeFocusTrap } from '/design-system/js/focus-trap.js';
 import { isMacPlatform, paletteChord } from '/design-system/js/platform.js';
 import { scopedStorageKey } from '/design-system/js/storage-scope.js';
+import { isTerminalSurface } from './agent-surface.js';
 import { hintFor } from './key-bindings.js';
 import { KIND_REAL, KIND_REHEARSAL, KIND_VIRTUAL, KIND_WORDS } from './control-target-facts.js';
 import { capabilitySentence, chipRow, starterPrompts } from './first-contact.js';
@@ -203,7 +204,7 @@ const chipFacts = () => {
  * @property {(() => (() => void) | null)} [activate]
  * @property {() => (Element | null)[]} [extras]
  * @property {'right'} [place]
- * @property {string} [foot]
+ * @property {() => string} [foot]
  * @property {() => string[]} [chips] resolved at render, not at module load —
  *   the prompts on offer follow the machine this deployment stands on, and that
  *   can change under a tour that is already open.
@@ -238,7 +239,13 @@ const STEPS = [
       if (sentence) parts.push(` ${sentence}`);
       return parts;
     },
-    foot: 'Enter sends · Esc interrupts the agent at any time.',
+    // Esc reaches the agent through the terminal only. Both sentences say
+    // "asks": neither control promises that the agent, or a write it already
+    // sent, has stopped.
+    foot: () =>
+      isTerminalSurface()
+        ? 'Enter sends · While the agent works, Esc in the terminal asks it to stop its turn.'
+        : 'Enter sends · While the agent works, Send becomes Stop, which asks it to stop its turn.',
   },
   {
     anchor: () => document.querySelector('#sidebar-toggle'),
@@ -320,7 +327,7 @@ const STEPS = [
       strong(panelLabel('artifacts', 'Artifacts')),
       ', listed here in the sidebar, ready to open or download.',
     ],
-    foot: '＋ Add panel, under Apps, adds more panels.',
+    foot: () => '＋ Add panel, under Apps, adds more panels.',
   },
   {
     anchor: () => panelRow('okf'),
@@ -343,21 +350,23 @@ const STEPS = [
       strong(panelLabel('ariel', 'Ariel')),
       ' searches the electronic logbook. Ask the agent what happened on a shift, or search it yourself here.',
     ],
-    foot: 'Tip: right-click any sidebar row → “Open in new window” to move the panel into its own window.',
+    foot: () =>
+      'Tip: right-click any sidebar row → “Open in new window” to move the panel into its own window.',
   },
   {
     anchor: () => document.querySelector('#panel-feedback-btn'),
     place: 'right',
     title: 'Something wrong? Tell us',
     body: () => ['If something is not working as you expect, please let us know.'],
-    foot: 'Tip: save it as Local, then paste the record id into your coding-agent session to have it looked at.',
+    foot: () =>
+      'Tip: save it as Local, then paste the record id into your coding-agent session to have it looked at.',
   },
   {
     anchor: () => document.querySelector('.terminal-card'),
     title: 'Try it',
     body: () => ['Pick a question to start.'],
     chips: starterPrompts,
-    foot: 'Retake this tour any time from ☰ More in the sidebar.',
+    foot: () => 'Retake this tour any time from ☰ More in the sidebar.',
   },
 ];
 
@@ -538,7 +547,7 @@ const tour = {
     // would be a gap under the body with nothing in it.
     const prompts = step.chips ? step.chips() : [];
     if (prompts.length) card.appendChild(chipRow(prompts));
-    if (step.foot) card.appendChild(el('div', 'tour-foot', step.foot));
+    if (step.foot) card.appendChild(el('div', 'tour-foot', step.foot()));
 
     const nav = el('div', 'tour-nav');
     const backBtn = el('button', 'tour-btn ghost', 'Back');
