@@ -1,0 +1,4 @@
+bluesky:
+  external:
+    zmq_control_addr: tcp://queue.example.org:60615
+    insecure_plaintext: true

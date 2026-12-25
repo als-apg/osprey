@@ -1,0 +1,7 @@
+name: storage-ring
+bluesky:
+  tiled_enabled: true
+config:
+  control_system.type: epics
+  services.bluesky.env: [HTTPS_PROXY, EPICS_CA_NAME_SERVERS]
+  services.bluesky.target: live

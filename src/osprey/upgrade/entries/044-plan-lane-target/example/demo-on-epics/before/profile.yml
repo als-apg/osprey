@@ -1,0 +1,4 @@
+name: storage-ring
+extends: demo
+config:
+  control_system.type: epics
