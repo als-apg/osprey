@@ -205,8 +205,7 @@ lane. Those cost runner minutes, not tokens, and the
 deploy lanes are the per-PR proof that a render builds and starts. Every other
 secret-free e2e lane (bluesky, the auth perimeter, podman) runs in the merge queue, and on the
 same two events as the model-spending lanes. A pull request into an ``epic/**`` branch
-has no merge queue: label it ``full-ci`` to run them there, or they first run when the
-epic branch itself merges into ``main``.
+has no merge queue, so it runs them on every push.
 
 Path filtering was measured and rejected as the mechanism for the
 model-spending lanes: over the 161 PRs

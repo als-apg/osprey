@@ -157,14 +157,16 @@ advisory lane. What differs is the event that starts a lane.
        request's base is ``main``)
      - they build and deploy images; house policy keeps that to same-repo
        branches
-   * - the merge queue, and a pull request labelled ``full-ci``
+   * - the merge queue, a pull request into ``epic/**``, and a pull request
+       labelled ``full-ci``
      - ``agent-record-e2e``, ``stack-e2e``, ``va-live-e2e``,
        ``orm-roundtrip-e2e``, ``teams-slack-bridge-e2e``,
        ``dockerfile-e2e``, ``two-shape-boot-e2e``, ``qmd-sidecar-e2e``,
        ``engine-package-e2e``, ``multi-user-deploy-lifecycle-e2e`` under podman
      - no model, but minutes of image builds and deploys each, so they run once
-       before the merge, not on every push; a failure or a skip there blocks
-       the merge
+       before the merge into ``main``, not on every push; a failure or a skip
+       blocks the merge. An epic branch has no merge queue, so its pull
+       requests run them on every push, the podman lane aside
    * - a pull request labelled ``full-ci``
      - ``e2e-tests``, ``agentic-per-preset``, ``dispatch-stack-e2e``,
        ``target-switch-agentic-e2e``, ``dockerfile-agent-e2e``,
@@ -177,8 +179,9 @@ advisory lane. What differs is the event that starts a lane.
 
 A pull request without the label runs the unit suite on Python 3.12 only;
 ``main``, a ``full-ci`` pull request and a Dependabot pull request run 3.11,
-3.12 and 3.14. The merge queue runs its own row only: the pull request already ran
-the rest. A push to ``main`` runs the first row only. ``main`` gets the
+3.12 and 3.14. The merge queue runs its own row and ``engine-packages``, whose
+PyORBIT image suite a pull request into ``main`` runs only when it touches the
+engine; the pull request already ran the rest. A push to ``main`` runs the first row only. ``main`` gets the
 other lanes from the ``revalidate_secret_lanes`` dispatch, which
 ``.github/workflows/main-full-ci.yml`` starts once a day when ``main`` has
 moved. :doc:`/contributing/workflow` has the commands and the cost.

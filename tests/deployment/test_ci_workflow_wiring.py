@@ -1428,9 +1428,9 @@ def _event(name: str, **pull_request: Any) -> dict[str, Any]:
     return {"event_name": name, "ref": "", "event": {"pull_request": pull_request}}
 
 
-def _pull(login: str = "someone", repo: str = _OWN_REPO) -> dict[str, Any]:
-    """An unlabelled pull request into main."""
-    head, base = {"repo": {"full_name": repo}}, {"ref": "main"}
+def _pull(login: str = "someone", repo: str = _OWN_REPO, base_ref: str = "main") -> dict[str, Any]:
+    """An unlabelled pull request."""
+    head, base = {"repo": {"full_name": repo}}, {"ref": base_ref}
     return _event("pull_request", user={"login": login}, head=head, base=base, labels=[])
 
 
@@ -1451,6 +1451,7 @@ def _runs_on(job: dict[str, Any], github: dict[str, Any]) -> bool:
     operators = {"&&": " and ", "||": " or ", "!": " not "}
     functions = {
         "contains": lambda items, item: item in items,
+        "startsWith": lambda text, prefix: text.startswith(prefix),
         "always": lambda: True,
         "cancelled": lambda: False,
     }
@@ -1533,7 +1534,13 @@ def _gate_passes(wf: dict[str, Any], event: str, results: dict[str, str], **env:
     """Whether the gate's own script passes *results*, every other job having succeeded."""
     needs = {job: {"result": results.get(job, "success")} for job in _gate(wf)["needs"]}
     (step,) = _gate(wf)["steps"]
-    values = {"NEEDS": json.dumps(needs), "EVENT_NAME": event, "REVALIDATE": "false", **env}
+    values = {
+        "NEEDS": json.dumps(needs),
+        "EVENT_NAME": event,
+        "REVALIDATE": "false",
+        "EPIC_PR": "false",
+        **env,
+    }
     done = subprocess.run(
         ["bash", "-e", "-c", step["run"]],
         env={
@@ -1566,6 +1573,71 @@ def test_the_gate_in_the_queue_refuses_a_lane_that_did_not_succeed(
         assert not _gate_passes(workflow, "merge_group", {**skipped, lane: "skipped"}), lane
     for result in ("failure", "cancelled"):
         assert not _gate_passes(workflow, "merge_group", {**skipped, "stack-e2e": result})
+
+
+#: Runs for pull requests into main only, on origin/main too.
+MAIN_ONLY_LANE = "multi-user-deploy-lifecycle-e2e"
+
+
+@pytest.mark.parametrize("login", ["someone", "dependabot[bot]"])
+def test_an_epic_pull_request_runs_the_queue_lanes_itself(
+    workflow: dict[str, Any], login: str
+) -> None:
+    """An epic branch has no merge queue, so its pull requests run every lane but the
+    model-spending ones and the one main keeps to itself, and the gate requires them."""
+    epic = _pull(login, base_ref="epic/some-epic")
+    unrun = {job for job in _gate(workflow)["needs"] if not _runs_on(_jobs(workflow)[job], epic)}
+    assert unrun - {BASELINE_PUSH_JOB} == SPENDING_JOBS | {MAIN_ONLY_LANE}
+    passes = functools.partial(_gate_passes, workflow, "pull_request", EPIC_PR="true")
+    skipped = dict.fromkeys(unrun, "skipped")
+    assert passes(skipped)
+    for lane in sorted(_queue_lanes(workflow) - unrun):
+        assert not passes({**skipped, lane: "skipped"}), lane
+
+
+def _runs_the_pyorbit_image_suite(wf: dict[str, Any], tmp_path: Path, **env: str) -> bool:
+    """What the deciding step answers for a change that touches nothing of the engine."""
+    steps = _jobs(wf)["engine-packages"]["steps"]
+    (decide,) = [step for step in steps if step.get("id") == "image"]
+    git = tmp_path / "git"
+    git.write_text("#!/bin/sh\nexit 0\n")  # `git diff --quiet`: no difference
+    git.chmod(0o755)
+    output = tmp_path / "output"
+    output.write_text("")
+    subprocess.run(
+        ["bash", "-e", "-c", decide["run"]],
+        env={
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "GITHUB_OUTPUT": str(output),
+            "HAS_FULL_CI": "false",
+            **env,
+        },
+        check=True,
+        capture_output=True,
+    )
+    return {"run=true": True, "run=false": False}[output.read_text().strip()]
+
+
+@pytest.mark.parametrize(
+    ("event", "base", "runs"),
+    [
+        ("merge_group", "origin/", True),
+        ("pull_request", "origin/epic/some-epic", True),
+        ("pull_request", "origin/main", False),
+    ],
+)
+def test_the_pyorbit_image_suite_is_left_out_only_on_a_pull_request_into_main(
+    workflow: dict[str, Any], tmp_path: Path, event: str, base: str, runs: bool
+) -> None:
+    """The queue's gate reads the job's result, and the job succeeds without the suite."""
+    assert _runs_the_pyorbit_image_suite(workflow, tmp_path, EVENT_NAME=event, BASE=base) == runs
+    suite = [
+        step
+        for step in _jobs(workflow)["engine-packages"]["steps"]
+        if "OSPREY_PYORBIT_CACHE_TO" in step.get("env", {})
+    ]
+    assert [step["if"] for step in suite] == ["steps.image.outputs.run == 'true'"]
+    assert "engine-packages" in _queue_lanes(workflow)
 
 
 def test_the_gate_reports_on_a_cancelled_queue_run(workflow: dict[str, Any]) -> None:

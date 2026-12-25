@@ -46,7 +46,8 @@ on:
 
 # A pull request runs the unit shards, the checks and five end-to-end lanes: Model-Free E2E, Deploy E2E,
 # the multi-user deploy lifecycle under docker, Privilege Split E2E and Full-Chain Auth E2E. The merge
-# queue runs every other lane that spends no model (QUEUE_LANES in all-checks-passed). The model-spending
+# queue runs every other lane that spends no model (QUEUE_LANES in all-checks-passed). A pull request into
+# epic/** runs them itself: GitHub offers no merge queue on a wildcard branch rule. The model-spending
 # lanes (LANES in scripts/repo_checks.py, why="models") run only on a same-repo, non-Dependabot PR
 # labelled `full-ci`, or on a `revalidate_secret_lanes` dispatch (nightly on main); both run the queue's
 # lanes too.
@@ -465,7 +466,6 @@ jobs:
     # and runs every test. Neither package is published; each wheel is an artifact.
     name: Engine Package Tests
     runs-on: ubuntu-latest
-    if: *not-in-the-merge-queue
     # A cold image build compiles PyORBIT3 and installs the locked dev environment.
     timeout-minutes: 60
     steps:
@@ -512,9 +512,10 @@ jobs:
         retention-days: 7
 
     - name: Decide whether the PyORBIT3 image suite applies
-      # The image compiles PyORBIT3, a quarter of an hour on a cold cache. A pull request runs it when it
-      # touches the engine package (its lane declaration and prose aside), its fixtures, its acceptance
-      # suite or the lock, or carries `full-ci`; every other event (the nightly on main included) runs it.
+      # The image compiles PyORBIT3, a quarter of an hour on a cold cache. A pull request into main runs it
+      # when it touches the engine package (its lane declaration and prose aside), its fixtures, its
+      # acceptance suite or the lock, or carries `full-ci`. The merge queue, a pull request into epic/**
+      # and every other event always run it.
       id: image
       env:
         EVENT_NAME: ${{ github.event_name }}
@@ -522,7 +523,7 @@ jobs:
         BASE: ${{ format('origin/{0}', github.event.pull_request.base.ref) }}
       run: |
         run=true
-        if [ "$EVENT_NAME" = pull_request ] && [ "$HAS_FULL_CI" != true ]; then
+        if [ "$EVENT_NAME" = pull_request ] && [ "$BASE" = origin/main ] && [ "$HAS_FULL_CI" != true ]; then
           if git diff --quiet "$BASE...HEAD" -- packages/osprey-pyorbit tests/engines tests/fixtures/pyorbit_machine uv.lock \
             ':!packages/osprey-pyorbit/repo_checks.py' ':!packages/osprey-pyorbit/README.md' ':!packages/osprey-pyorbit/CHANGELOG.md'; then run=false; fi
         fi
@@ -1455,8 +1456,12 @@ jobs:
     # Replays every captured fixture through the real stack.
     name: Agent Record E2E — ${{ matrix.backend }}
     runs-on: ubuntu-latest
+    # A pull request into epic/** runs it on every push: an epic branch has no merge queue.
     if: &merge-queue-or-full-ci-pr-or-secret-revalidation >-
       github.event_name == 'merge_group'
+      || (github.event_name == 'pull_request'
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && startsWith(github.event.pull_request.base.ref, 'epic/'))
       || (github.event_name == 'pull_request'
         && github.event.pull_request.head.repo.full_name == github.repository
         && github.event.pull_request.user.login != 'dependabot[bot]'
@@ -2891,19 +2896,24 @@ jobs:
         REVALIDATE: ${{ inputs.revalidate_secret_lanes }}
         PR_NUMBER: ${{ github.event.pull_request.number }}
         HAS_FULL_CI: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}
-        # What the merge queue runs: the lanes a pull request skips, less the model-spending ones.
+        EPIC_PR: ${{ startsWith(github.event.pull_request.base.ref, 'epic/') && github.event.pull_request.head.repo.full_name == github.repository }}
+        # What the merge queue runs: the lanes a pull request into main skips, less the model-spending ones,
+        # and the engine packages, whose image suite such a pull request may leave out.
         QUEUE_LANES: >-
-          agent-record-e2e engine-package-e2e stack-e2e orm-roundtrip-e2e teams-slack-bridge-e2e
+          engine-packages agent-record-e2e engine-package-e2e stack-e2e orm-roundtrip-e2e teams-slack-bridge-e2e
           dockerfile-e2e two-shape-boot-e2e qmd-sidecar-e2e va-live-e2e multi-user-deploy-lifecycle-e2e
       run: |
         # A skip passes (the job's `if:` did not match the event) except for the jobs in `must_run`: every
-        # lane of a revalidation, and the queue's own lanes in the merge queue. The baseline push runs only
-        # when a same-repo PR rendered a baseline, never on a dispatch, so its skip always passes.
+        # lane of a revalidation, and the queue's own lanes in the merge queue and on an epic pull request,
+        # which leaves out the multi-user lifecycle (it runs for main only). The baseline push runs only when
+        # a same-repo PR rendered a baseline, never on a dispatch, so its skip always passes.
         must_run='[]'
         if [[ "$EVENT_NAME" == "workflow_dispatch" && "$REVALIDATE" == "true" ]]; then
           must_run=$(jq -c 'keys - ["visual-baselines-push"]' <<< "$NEEDS")
         elif [[ "$EVENT_NAME" == "merge_group" ]]; then
           must_run=$(jq -nc --arg lanes "$QUEUE_LANES" '$lanes | split(" ")')
+        elif [[ "$EPIC_PR" == "true" ]]; then
+          must_run=$(jq -nc --arg lanes "$QUEUE_LANES" '$lanes | split(" ") - ["multi-user-deploy-lifecycle-e2e"]')
         fi
         summary=${GITHUB_STEP_SUMMARY:-/dev/null}
         {
@@ -2915,7 +2925,7 @@ jobs:
         if [[ "$PR_AUTHOR" == "dependabot[bot]" ]]; then
           hint="Dependabot runs get no secrets, so the API-key lanes skipped. After reviewing the diff, revalidate: \`gh workflow run ci.yml --ref $HEAD_BRANCH -f revalidate_secret_lanes=true\`"
         elif [[ "$EVENT_NAME" == "pull_request" && "$HAS_FULL_CI" != "true" ]]; then
-          hint="The merge queue runs the other end-to-end lanes. The model-spending lanes run only under the full-ci label, and nightly on main: \`gh pr edit $PR_NUMBER --add-label full-ci\`"
+          hint="The merge queue runs the end-to-end lanes a pull request into main skips. The model-spending lanes run only under the full-ci label, and nightly on main: \`gh pr edit $PR_NUMBER --add-label full-ci\`"
         fi
         if [[ -n "${hint:-}" ]]; then
           echo "ℹ️  $hint"
