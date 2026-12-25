@@ -41,6 +41,12 @@
  * on screen, disabled, with the reason on hover. So a stored `allowed` the
  * login's tier caps reads `asked` beside a checked, disabled `allowed`.
  *
+ * **A view the server no longer confirms.** When the chip's last read failed,
+ * the last view stays, under a banner that says since when. Every stop is still
+ * sent from it, whatever it says about armed machines; the armed positions and
+ * Switch to are held with the reason, and a confirm already on screen sends
+ * nothing until a read succeeds.
+ *
  * **Focus survives a rebuild.** Every poll and push repaints the whole
  * subtree, so {@link render} re-focuses the option that had focus, and a
  * dismissed confirm hands focus back to the option that raised it.
@@ -89,6 +95,8 @@ import {
   switchConfirm,
   TURN_ON_SENTENCE,
   turnOnConfirm,
+  unconfirmedBanner,
+  unconfirmedHold,
 } from './control-target-facts.js';
 import { confirmSkipped, rememberConfirmSkip } from './confirm-skip.js';
 import { el, focusOption, focusedOption } from './control-target-popover-switch.js';
@@ -470,6 +478,14 @@ function render() {
   const rows = Array.isArray(state.targets) ? state.targets : [];
   const ctx = rowContext();
 
+  const unconfirmed = unconfirmedBanner(state);
+  if (unconfirmed) {
+    const note = el('div', 'ctc-banner', unconfirmed);
+    note.dataset.tone = 'warn';
+    note.dataset.unconfirmed = 'true';
+    popover.append(note);
+  }
+
   const banner = bannerNote(state);
   if (banner) {
     const note = el('div', 'ctc-banner', banner.text);
@@ -702,8 +718,8 @@ function setSwitch(target, to, state, ui, waived = false) {
 
 /**
  * Route one committed option: the stored position is a no-op (except `off`
- * while a program holds the machine), a widening goes through its confirm,
- * and anything else POSTs at once. `off` is always a
+ * while a program holds the machine or the view is not confirmed), a widening
+ * goes through its confirm, and anything else POSTs at once. `off` is always a
  * narrowing, including from a record nobody can read.
  * @param {any} row
  * @param {'off'|'asked'|'allowed'} to
@@ -712,8 +728,10 @@ function setSwitch(target, to, state, ui, waived = false) {
  */
 function moveSwitch(row, to, state, reshow = false) {
   // Off is never a no-op while a program's authorization holds the machine:
-  // the stop is what revokes it, whatever the switch beside it says.
-  if (to === row.switch && !(to === 'off' && row.program_hold === true)) return;
+  // the stop is what revokes it, whatever the switch beside it says. Nor from a
+  // view the server no longer confirms, which may have missed a turn-on.
+  const stop = to === 'off' && (row.program_hold === true || unconfirmedHold(state) !== null);
+  if (to === row.switch && !stop) return;
   if (to === 'off' || POSITIONS.indexOf(to) < POSITIONS.indexOf(row.switch)) {
     void setSwitch(row.target, to, state);
   } else {
@@ -761,6 +779,20 @@ function requestSwitch(row, state, ui) {
 /* ---- confirms (the dialog itself lives in posture-confirm.js) ---- */
 
 /**
+ * Send a confirmed gesture, unless the view stopped being confirmed while its
+ * dialog was up: then the dialog says so and stays, and Confirm works again
+ * after the next good read.
+ * @param {ConfirmUi} ui
+ * @param {() => Promise<void>} send
+ */
+function sendConfirmed(ui, send) {
+  const held = unconfirmedHold(getState());
+  ui.error.textContent = held ?? '';
+  ui.error.hidden = held === null;
+  if (held === null) void send();
+}
+
+/**
  * Release the parked option on every dismissal path: cancel, Escape, a
  * confirmed gesture's done(), the popover closing over it. Registered as the
  * widening confirm's `onDismiss`, which posture-confirm.js runs exactly once
@@ -793,7 +825,7 @@ function confirmWiden(row, to, state, reshow = false) {
   showConfirm({
     ...turnOnConfirm(row, kindAttr(row), to),
     skipKeyBase: SKIP_KEY_MOVE,
-    onConfirm: (ui) => void setSwitch(row.target, to, state, ui),
+    onConfirm: (ui) => sendConfirmed(ui, () => setSwitch(row.target, to, state, ui)),
     onDismiss: releaseParkedSwitch,
   });
   // After showConfirm: its stale-dialog sweep dismisses (and releases) any
@@ -820,6 +852,6 @@ function confirmSwitchTo(row, state, reshow = false) {
   showConfirm({
     ...switchConfirm(row, kindAttr(row), stateWord(row)),
     skipKeyBase: SKIP_KEY_SWITCH,
-    onConfirm: (ui) => void requestSwitch(row, state, ui),
+    onConfirm: (ui) => sendConfirmed(ui, () => requestSwitch(row, state, ui)),
   });
 }

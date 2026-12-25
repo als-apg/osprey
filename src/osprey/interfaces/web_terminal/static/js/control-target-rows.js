@@ -27,6 +27,7 @@ import {
   reachException,
   reasonPhrase,
   switchProgressLabel,
+  unconfirmedHold,
 } from './control-target-facts.js';
 import {
   isPending,
@@ -331,6 +332,13 @@ function renderAction(row, state, ctx) {
   // One request is outstanding at a time, so while it is out no row offers a
   // second.
   if (isPending()) return action;
+  const unconfirmed = unconfirmedHold(state);
+  if (unconfirmed) {
+    const held = el('span', 'ctc-reason', 'not confirmed');
+    held.title = unconfirmed;
+    action.append(held);
+    return action;
+  }
   if (row.available_now && contextWritable(state)) {
     const swap = button('ctc-switch osprey-btn primary', 'Switch to');
     swap.title = `Move all control reads and writes to ${displayName(row, kindAttr(row))}`;
@@ -359,7 +367,8 @@ function renderAction(row, state, ctx) {
  * The foot: all-off, and the popover's scope said once. `Turn all writes off`
  * only ever removes reach, so it applies on click; it is enabled exactly when
  * the read says some switch of this login's is armed (`any_armed`) — including a
- * machine no longer configured, which no row shows.
+ * machine no longer configured, which no row shows — or when the view is not
+ * confirmed: a machine may have been armed since.
  *
  * The note beside it is the popover's scope, said once at rest: the switch is
  * the login's, so a stop recorded here reaches every session, notebook kernel
@@ -370,7 +379,7 @@ function renderAction(row, state, ctx) {
 export function renderFoot(state, ctx) {
   const foot = el('div', 'ctc-foot');
   const all = button('ctc-all-off osprey-btn', 'Turn all writes off');
-  all.disabled = state.any_armed !== true;
+  all.disabled = state.any_armed !== true && !unconfirmedHold(state);
   all.addEventListener('click', (event) => {
     event.stopPropagation();
     ctx.onAllOff(state);

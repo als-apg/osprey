@@ -790,6 +790,29 @@ html:not([data-control-target="off"]) .sidebar-target {
   background: color-mix(in srgb, var(--target-tone) 14%, transparent);
 }
 
+/* Not confirmed: a second line under the name and the pill. Beside a one-word
+   pill it fits the row's own height, so nothing below the block moves when a
+   read fails. */
+.sidebar-target .ctc-unconfirmed {
+  grid-column: 2 / 4;
+  grid-row: 2;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: var(--leading-tight);
+}
+
+.sidebar-target .ctc-unconfirmed::before {
+  content: none;
+}
+
+.sidebar-target .control-target-chip[data-unconfirmed="true"] {
+  grid-template-areas:
+    "glyph name state caret"
+    "glyph . . caret";
+  row-gap: 0;
+}
+
 /* The block's pill is short; the words stay for the chip's text and label. */
 .sidebar-target .ctc-sep,
 .sidebar-target .ctc-caret,
@@ -971,7 +994,8 @@ html[data-sidebar="collapsed"] .sidebar-target :is(
   .sidebar-target-caret,
   .sidebar-target-requests,
   .ctc-short,
-  .ctc-state
+  .ctc-state,
+  .ctc-unconfirmed
 ) {
   display: none;
 }
@@ -1112,11 +1136,12 @@ html[data-sidebar="collapsed"] .sidebar-target :is(
    trigger's, so it reads as a peer of the other header actions rather than as a
    banner; the state it carries is what makes it worth looking at.
 
-   Everything is keyed off four data attributes the chip module sets —
+   Everything is keyed off five data attributes the chip module sets —
    `data-target-kind` (real | rehearsal | virtual, GET's `target_kind`; none
    while the login has no control target),
    `data-state` (off | asked | allowed | locked), `data-enforceable`,
-   `data-pending` — so no colour name and no state word lives in the JS.
+   `data-pending`, `data-unconfirmed` (the last read failed) — so no colour name
+   and no state word lives in the JS.
 
    The popover is a design-system `.osprey-popover` (primitives.css) that
    popover.js places at <body> level, turned into a table of the targets this
@@ -1224,6 +1249,12 @@ html[data-sidebar="collapsed"] .sidebar-target :is(
   --state-tone: var(--text-muted);
 }
 
+/* Not confirmed: off, asked and locked lose their colour, which would vouch for
+   a state nobody has read. Allowed and a program in force stay loud. */
+:is(.control-target-chip, .ctc-switchwrap)[data-unconfirmed="true"]:not([data-state="allowed"], [data-program="true"]) {
+  --state-tone: var(--text-muted);
+}
+
 /* A program's approved authorization in force, whatever the switch word says:
    no person is asked before its writes, inside the channels, ranges and steps
    that were approved — the colour of allowed, with its own shape (the ring
@@ -1293,6 +1324,17 @@ html[data-sidebar="collapsed"] .sidebar-target :is(
   font-style: italic;
 }
 
+/* Since when the view is not confirmed. In a page bar it follows the state as
+   one more part of the chip's sentence. */
+.ctc-unconfirmed {
+  font-size: var(--text-sm);
+  color: var(--color-warning);
+}
+
+.ctc-unconfirmed::before {
+  content: "· ";
+}
+
 .ctc-caret {
   flex-shrink: 0;
   margin-left: 1px;
@@ -1345,6 +1387,13 @@ html[data-sidebar="collapsed"] .sidebar-target :is(
 [data-program="true"] > .ctc-dot,
 .ctc-dot[data-program="true"] {
   background: radial-gradient(circle, var(--dot) 30%, transparent 40%);
+}
+
+/* Not confirmed: the dot is a diamond. Its fill is still the last view's
+   position, and its outline says that the view is old. */
+[data-unconfirmed="true"] > .ctc-dot {
+  border-radius: 0;
+  transform: rotate(45deg);
 }
 
 /* A switch request is out: the dot breathes until the answer lands. Motion is
@@ -1485,6 +1534,18 @@ html[data-sidebar="collapsed"] .sidebar-target :is(
 .ctc-banner[data-tone="warn"] {
   color: var(--color-warning);
   background: color-mix(in srgb, var(--color-warning) 10%, transparent);
+}
+
+/* The chip's diamond, before the sentence that says since when. */
+.ctc-banner[data-unconfirmed]::before,
+.wa-status[data-unconfirmed]::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: var(--space-2);
+  border: 1.5px solid currentColor;
+  transform: rotate(45deg);
 }
 
 .ctc-banner[data-tone="error"] {
@@ -1753,6 +1814,11 @@ html[data-sidebar="collapsed"] .sidebar-target :is(
   --pos-tone: var(--color-error);
 }
 
+/* Not confirmed: a checked off is the last view's, not a state to trust. */
+[data-unconfirmed="true"] .ctc-position[data-position="off"] {
+  --pos-tone: var(--text-muted);
+}
+
 .ctc-position[aria-checked="true"] {
   color: var(--pos-tone);
   background: color-mix(in srgb, var(--pos-tone) 16%, transparent);
@@ -1960,6 +2026,10 @@ html[data-sidebar="collapsed"] .sidebar-target :is(
 .wa-note,
 .wa-status {
   color: var(--text-muted);
+}
+
+.wa-status[data-unconfirmed] {
+  color: var(--color-warning);
 }
 
 .wa-refusal {

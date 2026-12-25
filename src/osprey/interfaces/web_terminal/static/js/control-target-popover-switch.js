@@ -21,6 +21,7 @@ import {
   programHolders,
   programQualifier,
   statePhrase,
+  unconfirmedHold,
 } from './control-target-facts.js';
 import { kindAttr } from './control-target-chip.js';
 
@@ -51,7 +52,9 @@ export function button(cls, text) {
  * `allowed` stays checked and disabled while the word beside it reads `asked`,
  * and an unreadable row checks nothing. Each armed option asks
  * {@link lockReason} about itself, so the tier's ceiling holds `allowed` alone;
- * `off` is never asked, because no lock refuses a stop.
+ * `off` is never asked, because no lock refuses a stop. In a view the server no
+ * longer confirms every option is offered as a change, `off` included: the
+ * stored position may have moved.
  *
  * Native `disabled` keeps an option out of the focus order, so the tab stop is
  * the checked option when it is enabled, else the next one down: `off` at the
@@ -68,12 +71,14 @@ export function button(cls, text) {
 export function renderSwitch(row, state, word, pending, onMove) {
   const name = displayName(row, kindAttr(row));
   const stored = POSITIONS.indexOf(row.switch);
+  const unconfirmed = Boolean(unconfirmedHold(state));
   /** @param {'off'|'asked'|'allowed'} position */
   const lockOf = (position) => (position === 'off' ? null : lockReason(row, state, position));
 
   const wrap = el('span', 'ctc-switchwrap');
   wrap.dataset.state = word;
   wrap.dataset.program = String(row.program_hold === true);
+  if (unconfirmed) wrap.dataset.unconfirmed = 'true';
   wrap.append(el('span', 'ctc-switch-word', 'Writes'));
 
   const group = el('span', 'ctc-positions');
@@ -106,7 +111,7 @@ export function renderSwitch(row, state, word, pending, onMove) {
     option.title =
       position === 'off' && row.program_hold === true
         ? `Turn writes off for ${name} — revokes the program's authorization now`
-        : optionTitle(position, rank, stored, name, lock);
+        : optionTitle(position, rank, unconfirmed ? -1 : stored, name, lock);
     option.addEventListener('click', (event) => {
       event.stopPropagation();
       onMove(position, event.shiftKey);

@@ -11,7 +11,9 @@
  * on load, on every event-stream open, on any `watchdog_*` frame, when a
  * `session_held` refusal lands in the conversation, and on a low-rate poll for as
  * long as the route has not answered `enabled: false`. The poll is what recovers
- * a frame the stream dropped.
+ * a frame the stream dropped. One read is out at a time and each has a deadline
+ * (bounded-read.js), so a read that hangs ends as a failed one and the next poll
+ * reads again.
  *
  * **Only a click on Stop or Continue answers.** This is not `showConfirm`, whose
  * stale sweep and dismissal belong to other dialogs: no Escape handler, no scrim
@@ -24,7 +26,7 @@
  * statement about the session at all.
  */
 
-import { createLatestRequest } from '/design-system/js/latest-request.js';
+import { createBoundedRead } from '/design-system/js/bounded-read.js';
 import { apiRequest, fetchJSON } from './api.js';
 import { setSessionSource } from './control-target-chip.js';
 import { fadeOutOverlay, mountOverlay } from './modal-overlay.js';
@@ -58,8 +60,26 @@ let started = false;
 let enabled = null;
 /** @type {ReturnType<typeof setInterval>|null} */
 let pollTimer = null;
-/** The flag reads: a newer read aborts and retires this one, so a slow answer cannot overwrite it. */
-const reads = createLatestRequest();
+/** The flag reads, one at a time; each names the session it asked about. */
+const reads = createBoundedRead({
+  read: async (signal) => {
+    const key = getCurrentSessionId();
+    if (!key) throw new Error('the page has no session');
+    const path = `/api/watchdog/flags?session_key=${encodeURIComponent(key)}`;
+    return { key, body: await fetchJSON(path, { signal }) };
+  },
+  onAnswer: ({ key, body }) => {
+    enabled = body.enabled === true;
+    syncPoll();
+    if (!answering) setNote('');
+    render(key, Array.isArray(body.flags) ? body.flags : []);
+  },
+  onFailure: (err) => {
+    // Not knowing is not "no flags": what is on screen stays on screen.
+    console.error('osprey web_terminal: could not read the watchdog flags', err);
+    setNote('Could not refresh the flags from the server.');
+  },
+});
 
 /** The session and flags on screen: exactly what a click answers. */
 /** @type {{key: string, flags: WatchdogFlag[]}|null} */
@@ -110,33 +130,26 @@ export { isWatchdogFrame } from './control-target-chip.js';
  */
 export function onWatchdogFrame(frame) {
   if (frame.type === 'watchdog_status') noteStatus(frame);
-  void refetchFlags();
+  if (readable()) reads.hint();
 }
 
 /**
- * Re-read the session's open flags and repaint.
+ * Re-read the session's open flags now, in place of a read that is out, and
+ * repaint. A frame, a refusal and the poll wait for the read that is out
+ * instead.
  * @returns {Promise<void>}
  */
 export async function refetchFlags() {
-  const key = getCurrentSessionId();
+  if (readable()) await reads.now();
+}
+
+/**
+ * Repaint what needs no read, and say whether there is a session to read for.
+ * @returns {boolean}
+ */
+function readable() {
   renderStatus();
-  if (!key) return;
-  const token = reads.begin();
-  try {
-    const body = await fetchJSON(`/api/watchdog/flags?session_key=${encodeURIComponent(key)}`, {
-      signal: token.signal,
-    });
-    if (!token.isCurrent()) return;
-    enabled = body.enabled === true;
-    syncPoll();
-    if (!answering) setNote('');
-    render(key, Array.isArray(body.flags) ? body.flags : []);
-  } catch (err) {
-    if (!token.isCurrent()) return;
-    // Not knowing is not "no flags": what is on screen stays on screen.
-    console.error('osprey web_terminal: could not read the watchdog flags', err);
-    setNote('Could not refresh the flags from the server.');
-  }
+  return Boolean(getCurrentSessionId());
 }
 
 function syncPoll() {
@@ -144,7 +157,9 @@ function syncPoll() {
     if (pollTimer !== null) clearInterval(pollTimer);
     pollTimer = null;
   } else if (pollTimer === null) {
-    pollTimer = setInterval(() => void refetchFlags(), WATCHDOG_POLL_MS);
+    pollTimer = setInterval(() => {
+      if (readable()) reads.tick();
+    }, WATCHDOG_POLL_MS);
   }
 }
 
@@ -160,7 +175,7 @@ function watchHeldRefusals() {
           node instanceof Element &&
           (node.matches(HELD_REFUSAL_SELECTOR) || node.querySelector(HELD_REFUSAL_SELECTOR))
         ) {
-          void refetchFlags();
+          if (readable()) reads.hint();
           return;
         }
       }
