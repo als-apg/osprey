@@ -538,10 +538,9 @@ Earlier releases armed writes per connector type, with
   ``writes: allowed`` --- for every control target, not only the type it
   named; any other value becomes ``never``. A shared login always becomes
   ``never``. A layer it cannot decide is left to you, with a guide.
-- **Per-tool approval policies for governed tools are deleted.** The operator's
-  switch now decides whether a governed write asks first, so
-  ``approval.tools.<tool>`` no longer applies to those tools. A login that must
-  prompt on every write needs ``writes: asked``.
+- **Approval policies of governed tools are deleted.** The login's write switch,
+  not ``approval.tools.<tool>``, decides whether a governed write asks first. For
+  a login that must keep prompting, change ``writes: allowed`` to ``asked``.
 - **Until you do**, ``osprey build`` and ``osprey validate`` refuse the
   repository, naming the step and ``osprey upgrade``.
 - **A render built before this release** is not reread with the old rule: at

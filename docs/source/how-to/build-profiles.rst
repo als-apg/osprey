@@ -250,8 +250,8 @@ artifact for wiring, checks and the brief, and supplies only the content.
 Listing both in one render is a build error. A skill an always-read rule names
 (``diagnose``, ``control-system-connections``) cannot be replaced; the build
 asks for another name. A path naming no file fails the build; a file no list names
-reaches no render, and the build warns. ``osprey scaffold claim`` names the file
-it copies by its path for you.
+reaches no render, and the build warns. ``osprey scaffold claim`` turns
+the bare entry into the path for you.
 
 A ``hooks:`` list names a ``hooks/<file>`` only to replace an OSPREY hook; any
 other entry is refused. Your own hooks are wired, and copied, by their
@@ -1207,19 +1207,16 @@ Upgrading OSPREY
    osprey validate
    osprey build
 
-``osprey upgrade`` applies the steps between the repository's format and this
-release's, and stops at a step you make by hand with its guide and what is
-left: do it and run ``osprey upgrade`` again. ``osprey build``,
-``osprey validate``, ``osprey web`` and ``osprey init --revalidate`` refuse the
-repository until nothing is left.
-``osprey upgrade --check`` shows the same steps and writes nothing. The full
-report is in the ``osprey upgrade`` section of :doc:`/reference/cli`.
+``osprey upgrade`` rewrites what it can decide and stops at a step you make by
+hand, printing its guide and what is left. Do it and run ``osprey upgrade``
+again: the repository is refused until nothing is left. Read the note printed
+for each step, because some say what behaves differently now.
+``osprey upgrade --check`` shows the steps and writes nothing. The
+``osprey upgrade`` section of :doc:`/reference/cli` describes both.
 
-No profile states which OSPREY it needs. Once the repository is current,
-``osprey upgrade`` records the release you installed in ``.osprey/format``, and
-the CI pipeline ``osprey scaffold ci`` writes installs exactly that release.
-Commit ``.osprey/format`` with the rest of the upgrade: CI moves to the new
-release only then.
+Commit ``.osprey/format`` with the rest of the upgrade. It records the release
+the pipeline of ``osprey scaffold ci`` installs, so CI moves to the new release
+only then.
 
 ``osprey init --revalidate`` applies only what the presets changed since the
 repository last took them, and only where you kept the preset's old value. Your
@@ -1282,28 +1279,10 @@ entry is at its current one:
 ``data/`` itself is gone, and so is the profile's ``data:`` key: the render
 assembles ``build/data/`` from ``facility/`` and ``web/`` alone. A ``deck:``
 value that begins ``decks/`` is rewritten to begin ``simulation/decks/``, and a
-behaviour's ``nominal`` becomes ``start``, in the behaviours file and in the
-channel records of ``records/`` and of every imported layer.
+behaviour's ``nominal`` becomes ``start``.
 
-Scenarios and the wiring of the simulator's models are rewritten as far as the
-facility's own files decide what each entry means; the rest is left to you:
-
-- **Scenarios.** The entries of ``faults`` move to ``errors``, by where each
-  error sits, and a plain setpoint value moves to ``overrides``. A server under
-  ``stopped_servers`` becomes the channels it served, listed under
-  ``channel_faults.unreachable``. A ``channel_faults`` keyed by address is keyed
-  by the fault word instead, and a ``still`` selection that names a model lists
-  the addresses it selected. A scenario marked ``start: true`` is always left to
-  you: list it under ``simulation.default_scenarios`` in ``profile.yml``, then
-  delete the mark.
-- **Wiring.** ``simulation/models.yaml`` states one record per quantity of a
-  device or place, not one per channel address
-  (:ref:`facility-models-and-decks`). A wired channel on no device or place gets
-  a device named ``<model>/<address>`` in ``records/devices.yaml``. Rename it
-  where you have a better name.
-
-A rewritten scenario can act differently in the simulator, so apply yours once
-after the upgrade and look for these three effects:
+Scenarios are rewritten too, and a rewritten one can act differently in the
+simulator. Apply yours once after the upgrade and look for these three effects:
 
 - A stopped server or a setpoint value of a model this deployment does not
   simulate had no effect before, and can take effect for the first time.
@@ -1313,36 +1292,18 @@ after the upgrade and look for these three effects:
 
 Every command that reads the sources, ``osprey build``, ``osprey up``,
 ``osprey validate`` and ``osprey web`` among them, stops before it reads or
-writes anything and names the steps left. ``osprey down``, ``osprey status``
+writes anything and names the step to take next. ``osprey down``, ``osprey status``
 and ``osprey logs`` keep working, so a running stack can still be stopped and
-watched:
+watched.
 
-.. code-block:: text
+``osprey upgrade`` moves the files and rewrites the profile lines that name a
+moved path. Two things are yours to check:
 
-   The repository at /srv/my-facility needs upgrading before this release reads it; nothing was read.
-     deployment: 002-regroup-deployment-root (automatic)
-     → run `cd /srv/my-facility && osprey upgrade`
-     facility: 002-regroup-facility-tree (automatic)
-     → run `cd /srv/my-facility && osprey upgrade`
-
-``osprey upgrade`` moves the files and rewrites the lines of ``profile.yml``,
-the login files and ``.dockerignore`` that name a moved path. It does not run
-git; it prints the one line that stages the moves, for you to run from the
-repository root. What it cannot decide is left to you, and it stops there with
-a guide:
-
-- **A file at both its retired and its current path.** Keep one and delete the
-  other.
-- **A file of your own in** ``data/``. Move what the render must see under
-  ``facility/`` and the rest wherever you keep it, then delete ``data/``.
-- **A path that is, or holds, another git repository.** Move it yourself.
-- **Lines of** ``.gitlab-ci.yml``. The upgrade never writes that file; it lists
-  the lines that name a retired path.
-
-Two things it cannot see. Read ``ops/ci-extra.yml``, each service's Dockerfile
-and your scripts for old paths. And on every host that starts the deployment
-from the ``osprey scaffold systemd`` unit or boot hook, install it again from
-``ops/``. The run prints both as a notice.
+- Read ``ops/ci-extra.yml``, each service's Dockerfile and your scripts for old
+  paths.
+- On every host that starts the deployment from the ``osprey scaffold systemd``
+  unit or boot hook, install it again from ``ops/``. Until then the deployment
+  may not start after a reboot.
 
 Upgrade OSPREY on every host that deploys the repository before you commit the
 move: an older OSPREY does not read the moved entries. A machine repository

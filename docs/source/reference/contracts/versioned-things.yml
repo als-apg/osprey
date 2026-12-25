@@ -350,7 +350,7 @@ rows:
     written_by: host state (browser storage, sidebar groups)
     defined: {file: src/osprey/interfaces/web_terminal/static/js/sidebar-groups.js, constant: MODEL_VERSION}
     readers: the web terminal
-    mismatch: versions 1 to 3 are migrated
+    mismatch: versions 1 and 2 are migrated
   - name: palette-recent-key
     value: osprey-palette-recent-v1
     written_by: host state (browser storage key)

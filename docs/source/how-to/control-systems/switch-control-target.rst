@@ -308,8 +308,9 @@ The value is ``va``, ``live`` or ``standin``, and a target this deployment
 configures; ``osprey build`` refuses anything else, naming the line. It also
 refuses the key in ``profile.yml``, where ``control_system.type`` is the
 start, and ``control_system.type`` in a login file. ``osprey upgrade`` rewrites
-a login file's ``control_system.type`` of ``epics``, ``virtual_accelerator`` or
-``standin`` to the matching start.
+that type to the matching start (``epics`` to ``live``, ``virtual_accelerator``
+to ``va``, ``standin`` unchanged) and lists the login files it leaves for you to
+change.
 
 The start is a switch, not a second default. When the login opens and nobody
 has switched it yet, the start is asked for once, and the same gates answer
@@ -389,9 +390,8 @@ line. A login with no list may be on every target the deployment configures,
 as before.
 
 When ``osprey upgrade`` rewrites a login file's ``control_system.type`` to a
-start, it does not add a list. The old type let the login switch to the other
-targets too, so whether a login should be kept to the live machine is your
-decision for each login file.
+start, it does not add a list. Decide for each login file whether to add one,
+for example to keep the login to the live machine.
 
 From the Web Terminal
 ---------------------

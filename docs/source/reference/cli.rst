@@ -136,9 +136,9 @@ handy for a second stack beside one already on the default 10000 block).
 repository, discarding edits to ``profile.yml``, ``facility/``, ``web/``, ``tiers/``,
 ``apps/``, ``triggers.yml``, ``agent/context/``, ``.env.example``,
 ``agent/watchdogs/``, and ``agent/code_review/``, and rewriting ``.osprey/`` except
-``.osprey/format``, which it keeps byte for byte: the format the repository is at
-and the OSPREY release its CI installs change only through ``osprey upgrade``.
-In ``providers.yml`` the entries OSPREY ships are reset to the packaged values and the ones you added are kept. Never touches ``users/``, ``.env``,
+``.osprey/format``, which it keeps: only ``osprey upgrade`` changes it.
+In ``providers.yml`` the entries OSPREY ships are reset to the
+packaged values and the ones you added are kept. Never touches ``users/``, ``.env``,
 ``.git``, ``var/``, ``build/``, ``.gitignore``, ``.env.shared``, ``README.md``,
 ``ops/ci-extra.yml``, the CI file, ``ops/scripts/verify.sh``, ``agent/mcp_servers/``,
 or ``agent/rules/``.
@@ -160,11 +160,10 @@ no container runtime answers. To keep the old data instead, pass
 
 .. _cli-osprey-init-revalidate:
 
-``--revalidate [--preset NAME]`` — Take what the bundled presets changed into
-an existing deployment repository, in place: the preset changes since the
-repository last took them, and the provider entries and keys OSPREY added since
-(every value already in ``providers.yml`` is kept). It prints a diff to review
-and commit.
+``--revalidate [--preset NAME]`` — Apply in place what the bundled presets
+changed since an existing deployment repository last took them, and add the
+provider entries and keys OSPREY added since (every value already in
+``providers.yml`` is kept). Prints a diff to review and commit.
 A preset change is applied only where your file still holds the preset's old
 value: an added key, panel or step you lack is added, and a removed or changed
 one you kept is removed or updated. Anything you changed yourself is left
@@ -180,17 +179,16 @@ it has and the profile lacks. A repository made before this tracking existed
 starts it on its first ``--revalidate``: nothing records what its presets said,
 so that run fills in the ``config:`` keys the profile lacks and lists whatever
 else differs from the presets under "left for you", applying none of it.
-With no preset recorded in the profile and none named, nothing is filled in,
-and the command to run is printed under "Left for you to do by hand".
+When the profile records no preset this OSPREY ships and you name none, the
+preset's changes to ``profile.yml`` are not applied, and the command to run is
+printed under "Left for you to do by hand".
 Your deployment's own selections — the roster, the shared logins, the default
 tier, role tiers, the landing groups — and ``control_system.writes`` are left
 for you and named in the output.
 
-``--revalidate`` does not bring a repository to a newer format; ``osprey
-upgrade`` does. It refuses a repository that still has an upgrade step to take,
-such as one at a retired layout (:ref:`profile-root-migration`) or one that
-mounts a machine repository :ref:`not yet upgraded <machine-repository-upgrade>`,
-and names the command to run first.
+It refuses a repository that needs ``osprey upgrade`` first, such as one at a
+retired layout (:ref:`profile-root-migration`) or one that mounts a machine
+repository :ref:`not yet upgraded <machine-repository-upgrade>`.
 
 ``--up`` / ``-d, --detach`` / ``--dev`` — Build and start the deployment right
 away, optionally in the background or in development mode.
@@ -297,115 +295,86 @@ record that release as the one its CI installs.
    osprey upgrade [--repo DIRECTORY]
    osprey upgrade --check [--json] [--repo DIRECTORY]
 
-A repository records which format its files are written in, in two rows of
-one table: the **deployment** row in ``.osprey/format`` covers the profile and
-the rest of the deployment's own files, and the **facility** row in
-``.osprey-format`` at the root of the facility tree covers the machine facts.
-The facility row sits with the facility tree, so deployments that mount one
-machine repository through ``machine:`` read the same number. An overlay in
-``profiles/`` whose ``machine:`` names another tree adds a row for that tree,
-shown as ``facility of profiles/<name>.yml``, whichever overlay this host
-builds. A ``machine:`` stated in an ``extends:`` base counts as the file's own.
-A missing stamp, or a missing row in it, reads as format 1.
+A repository records its format in two rows. The **deployment** row, in
+``.osprey/format``, covers the profile and the rest of the deployment's own
+files. The **facility** row, in ``.osprey-format`` at the root of the facility
+tree, covers the machine facts. An overlay in ``profiles/`` whose ``machine:``
+names another tree adds a row, ``facility of profiles/<name>.yml``. See
+:ref:`reference-versioned-things`.
 
-Run it anywhere inside the repository; it upgrades the deployment whose
-``profile.yml`` is nearest, never crossing into another git repository. In a
-machine repository without a ``profile.yml`` it upgrades only the facility row
-of the tree that holds ``identity.yaml`` (:ref:`machine-repository-upgrade`).
+Run it anywhere inside the repository. In a machine repository without a
+``profile.yml`` it upgrades the facility row alone
+(:ref:`machine-repository-upgrade`).
 
 Running an upgrade
 ------------------
 
-``osprey upgrade`` takes each row from its format to the current one, one step
-at a time, the deployment row first and then each facility row. Each step is
-one of three kinds:
+``osprey upgrade`` takes the deployment row and then each facility row to the
+current format, one step at a time. A step is one of three kinds:
 
-- **automatic** — the step rewrites the files itself. When anything in it
-  fails, the files it touched are put back as they were and the row stops
-  there. A file it could not put back is named, for you to restore by hand.
-- **guided** — a change you make by hand. When it is already done the run
-  passes it; otherwise the run stops at it and prints its guide and what is
-  left.
+- **automatic** — rewrites the files itself. When it fails, its changes are
+  undone and the row stops. A file it could not put back is named, for you to
+  restore by hand.
+- **guided** — a change you make by hand. The run stops there until it is done.
 - **notice** — something to know about; it is printed and passed.
 
-The report lists the rows with their old and new format, then:
+The report lists each row's old and new format, then:
 
 - **Applied automatically** — each step that ran, with a note and the files it
-  changed. Read the notes: they say what was rewritten and, for some steps, what
-  can behave differently now. A file or directory it moved shows as
-  ``old → new``. The run never calls git: after a move it prints one shell line
-  that stages the old and new places, to copy and run from the repository root.
-  A file git ignores at its new place is not staged: git names it and stages the
-  rest. Review the changes with ``git diff HEAD`` and commit.
-- **Left for you** — the guided step the run stopped at: its guide and, under
-  "What is left", each item still to do. Do them and run ``osprey upgrade``
-  again.
+  changed. Read the notes: some say what can behave differently now. The run
+  never calls git: after a move it prints the line that stages it, to run from
+  the repository root. Review the changes with ``git diff HEAD`` and commit.
+- **Left for you** — the guided step the run stopped at: its guide and what is
+  left. Do it and run ``osprey upgrade`` again.
 - **Notices** — the notices passed on the way.
-- **Not reached** — the steps after the one the run stopped at. A deployment
-  row that stops leaves every facility row unreached.
+- **Not reached** — the steps after the one the run stopped at.
 
-A facility tree in another repository, such as a machine repository mounted as
-a submodule, is never written: the report says it lies outside this
-repository, lists its steps and prints the command that upgrades it from its
-own directory. When that upgrade moves a tree an overlay names, the report also
-says which ``machine:`` line to change here, and to what. When the run raises a
-facility row, it reminds you that every deployment mounting that tree needs an
-OSPREY release that reads the new format.
+A facility tree outside the deployment directory, or in a git repository of its
+own such as a mounted machine repository, is never written. The report prints
+the command that upgrades it from its own directory, and the ``machine:`` line to change here when that upgrade moves the
+tree an overlay names.
 
 Once the deployment row is current, the run records the installed release in
-``.osprey/format`` and prints the line ``CI installs osprey-framework==<release>``.
-Commit ``.osprey/format``: the pipeline ``osprey scaffold ci`` writes installs
-exactly that release, and moves to a new one only when ``osprey upgrade``
-records it. An OSPREY that is not a release (a development checkout) leaves
-the recorded release as it was and says so.
+``.osprey/format``. Commit that file: the pipeline ``osprey scaffold ci`` writes
+installs exactly the release it names. A development checkout leaves the
+recorded release as it was and says so.
 
-Exits 0 when nothing is left that stops this host, the same judgement
-``--check`` makes, and 1 otherwise.
+Exits 0 when nothing is left that stops this host, 1 otherwise.
 
-Every command that reads the repository's sources, ``osprey build``,
-``osprey up``, ``osprey validate`` and ``osprey web`` among them, refuses one
-that has a step still to take, before it reads anything, and prints each step
-left and ``cd <repo> && osprey upgrade``. ``osprey down``, ``osprey status``,
-``osprey logs`` and ``osprey web stop`` keep working. A step this release does
-not enforce yet, and every notice, prints as a warning and the command goes on.
+Until nothing is left, every command that reads the repository's sources, ``osprey build``,
+``osprey up``, ``osprey validate`` and ``osprey web`` among them, refuses the
+repository before it reads anything, and prints the step to take next and the
+command to run. ``osprey down``, ``osprey status``, ``osprey logs`` and
+``osprey web stop`` keep working. Notices print as warnings.
 
-A facility tree that only overlays name, and that lies outside the deployment
-directory or in a git repository of its own, stops nothing until this host
-selects one of those overlays (:ref:`profile-host-variants`). Until then these
-commands print one warning, with what is left in that tree and the command to
-run there, and go on. The tree ``profile.yml`` names, and an overlay's tree
-inside this repository, are refused like the rest of the repository.
+Such an outside tree that only overlays name stops these commands only on a host
+that selects one of those overlays (:ref:`profile-host-variants`). On any other
+host they print a warning and go on.
 
 Checking without writing
 ------------------------
 
-``--check`` places each row against the format the installed packages read
-and shows one of:
+``--check`` writes nothing, and also reads a repository the other commands
+refuse. It shows each row as one of:
 
-- **current** — nothing to do.
-- **older** — run ``osprey upgrade``; the row lists, with their kind and note,
-  the changes between its format and the current one. A facility tree still
-  where OSPREY 2026.11 kept it reads older too.
-- **newer**, or a row this release does not know — a newer release wrote the
-  stamp; install a newer ``osprey-framework`` (deployment row) or
-  ``osprey-facility`` (facility row).
-- **unreadable** — the stamp, ``profile.yml`` or the shipped changes cannot be
-  read; the row says how to repair it.
-- **no tree** — the repository has no facility tree (``facility/`` holds no
-  machine facts and ``machine:`` is not set). This is not a failure.
-- **tree missing** — ``machine:`` names a directory with no
-  ``identity.yaml``; the row says where to point it. An overlay whose machine
-  is not on this host has no row here; run the check on the host that builds it.
+- ``current`` — nothing to do.
+- ``older`` — run ``osprey upgrade``; the steps between the row's format and the
+  current one are listed.
+- ``newer`` or ``unknown_row`` — a newer release wrote the file; install a newer
+  ``osprey-framework`` or ``osprey-facility``, as the row says.
+- ``unreadable`` — a file cannot be read; the row says how to repair it.
+- ``no_tree`` — the repository has no facility tree. This is not a failure.
+- ``tree_missing`` — ``machine:`` names a directory that holds no facility tree;
+  the row says what to do. An overlay whose machine is not on this host has no
+  row here; run the check on the host that builds it.
 
-It also shows the header ``facility.json`` is written with, beside the one
-the last build wrote; that line is for reading and never fails the check.
+It also shows the ``facility.json`` header this release writes beside the one
+the last build wrote; that line never fails the check.
 
-Exits 0 when every row is current or has no tree, 1 otherwise. A row that stops
-nothing on this host says so and does not count. ``--check`` writes nothing,
-needs no network, containers or build, and reads a repository this release would
-refuse to build. ``--json`` prints the same report as one
-JSON document (``ok``, ``rows``, ``contracts``) for a script or an agent to
-read; it needs ``--check``.
+Exits 0 when every row is ``current`` or ``no_tree``, 1 otherwise. A row that
+stops nothing on this host says so and does not count. ``--json``, only with
+``--check``, prints the report as one JSON document (``ok``, ``rows``,
+``contracts``).
 
 .. code-block:: bash
 
@@ -1859,8 +1828,7 @@ Launch the Web Terminal interface. See :doc:`/how-to/web-terminal/operate`.
 
 ``osprey web [OPTIONS]``
    Start the web terminal server (default: ``127.0.0.1`` at the port layout's
-   web port, ``port_base`` + 100, so ``10100`` on the default block). It refuses
-   a repository that still needs ``osprey upgrade`` and changes nothing in it. On
+   web port, ``port_base`` + 100, so ``10100`` on the default block). On
    startup it prints a login URL (``…/?token=…``) that signs you in and then
    redirects to the clean address. The cookie it sets lasts
    ``modules.web_terminals.auth.session_lifetime`` seconds (default ``43200``,

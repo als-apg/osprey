@@ -380,7 +380,7 @@
      - ``host state (browser storage, sidebar groups)``
      - ``src/osprey/interfaces/web_terminal/static/js/sidebar-groups.js MODEL_VERSION``
      - ``the web terminal``
-     - ``versions 1 to 3 are migrated``
+     - ``versions 1 and 2 are migrated``
      - ``none``
    * - ``palette-recent-key``
      - ``osprey-palette-recent-v1``

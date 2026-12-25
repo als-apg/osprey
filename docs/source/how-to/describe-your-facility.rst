@@ -73,12 +73,9 @@ with the layer and file each of its fields came from, the fields the build
 filled and the fixes applied. Both are described in full under
 :ref:`cli-osprey-facility`.
 
-A tree in an older format is refused before anything is read: one with files at
-:ref:`retired paths <profile-root-migration>`, for example, or one that states
-one wiring record per address (:ref:`facility-models-and-decks`). Run
+A tree in an older format is refused before anything is read. Run
 ``osprey upgrade``: it moves and rewrites the files, and lists what it leaves to
-you. ``osprey init --revalidate`` refuses such a tree too; it only takes what
-the presets changed
+you. ``osprey init --revalidate`` refuses such a tree too
 (:ref:`--revalidate <cli-osprey-init-revalidate>`).
 
 Identity
@@ -1429,11 +1426,10 @@ Each file under ``simulation/scenarios/`` is one way the simulated facility depa
 the base scenario: value overrides, errors, channel faults, its own motion
 (drivers, couplings, noise), archive history and logbook entries. The
 simulator activates the scenarios the profile lists under
-``simulation.default_scenarios`` when it first comes up. Only that list starts a
-scenario: a scenario file that states ``start`` stops the build. A deployment that runs
-the stand-in has two simulator targets, and ``{va: [...], standin: [...]}``
-gives each its own list, so one target starts clean and the other with a set of
-errors.
+``simulation.default_scenarios`` when it first comes up. A scenario file that
+states ``start`` or ``start_on`` stops the build. A deployment that runs the stand-in has two
+simulator targets, and ``{va: [...], standin: [...]}`` gives each its own
+list, so one target starts clean and the other with a set of errors.
 Writing and applying them is in :ref:`how-to-run-scenarios`.
 
 Knowledge
