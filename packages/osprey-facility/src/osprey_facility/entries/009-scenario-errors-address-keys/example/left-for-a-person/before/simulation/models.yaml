@@ -1,0 +1,23 @@
+- name: SR
+  engine: pyat
+  wiring:
+  - address: SR:DIAG:BPM:17:POSITION:X
+    element: BPM17
+    engine: {axis: x}
+  - address: SR:DIAG:BPM:17:POSITION:Y
+    element: BPM17
+    engine: {axis: y}
+  - address: SR:MAG:HCM:01:CURRENT:SP
+    element: HCM01
+    engine: {attribute: KickAngle, index: 0}
+  - address: SR:RF:CAVITY:01:VOLTAGE:SP
+    element: CAV01
+    engine: {attribute: Voltage}
+  - address: SR:VAC:PUMP:01:VOLTAGE:SP
+    element: HCM01
+    engine: {attribute: KickAngle, index: 1}
+- name: LINE
+  engine: pyat
+  wiring:
+  - address: TL:MAG:QF:01:CURRENT:SP
+    element: QF01

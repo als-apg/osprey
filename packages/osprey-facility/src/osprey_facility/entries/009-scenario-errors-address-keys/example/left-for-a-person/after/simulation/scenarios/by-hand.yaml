@@ -1,8 +1,12 @@
 faults:
   SR:
-    QF03: {dx: 0.0002}                        # a lattice element
-    lattice: {tune_x: 0.01}                   # the lattice as a whole
-    SR:MAG:HCM:01:CURRENT:SP: 0.5             # a bare value
-    SR:DIAG:BPM:17:POSITION:X: {roll: 0.002}  # a monitor's roll goes on its device
-    SR:DIAG:BPM:99:POSITION:X: {polarity: -1} # no channel record lists it
-  gun: {emission: 0.9}                        # an engine variable
+    SR:DIAG:BPM:17:POSITION:X: 0.5                                    # a value for a reading
+    SR:MAG:HCM:01:CURRENT:SP: {cal_factor: -0.5, cal_offset: 0.1}     # an offset beside the sign
+    SR:RF:CAVITY:01:VOLTAGE:SP: {cal_factor: -0.9}                    # a supply without a polarity
+    SR:VAC:PUMP:01:VOLTAGE:SP: 0.5                                    # limits.yaml locks it
+    SR:DIAG:BPM:99:POSITION:X: {polarity: -1}                         # no channel record lists it
+    QF99: {dx: 0.0002}                                                # no element of the model
+  LINE:
+    SR:DIAG:BPM:17:POSITION:Y: {polarity: -1}                         # another model's channel
+    lattice: {circumference_error: 0.0001}                            # no place holds the model
+  gun: {emission: 0.9}                                                # no model

@@ -1,6 +1,13 @@
 - id: SR:DIAG:BPM:17:POSITION:X
-  device: SR/BPM17
+  on: {device: SR/BPM17}
 - id: SR:DIAG:BPM:17:POSITION:Y
-  device: SR/BPM17
+  on: {device: SR/BPM17}
 - id: SR:MAG:HCM:01:CURRENT:SP
-  device: SR/HCM01
+  role: setpoint
+  on: {device: SR/HCM01}
+- id: SR:RF:CAVITY:01:VOLTAGE:SP
+  role: setpoint
+  on: {device: SR/CAV01}
+- id: SR:VAC:PUMP:01:VOLTAGE:SP
+  role: setpoint
+  on: {device: SR/HCM01}

@@ -1,6 +1,6 @@
 faults:
   SR:
-    SR:MAG:HCM:01:CURRENT:SP: 0.5             # a bare value
+    SR:DIAG:BPM:17:POSITION:Y: 0.5            # a value for a reading
     SR:MAG:HCM:02:CURRENT:SP: stuck           # a fault word
     SR:DIAG:BPM:17:POSITION:X: {roll: 0.002}  # a monitor's roll
     SR:DIAG:BPM:99:POSITION:X: {polarity: -1} # no channel record lists it

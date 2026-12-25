@@ -1,0 +1,14 @@
+- '`simulation/scenarios/by-hand.yaml` line 3: `SR:MAG:HCM:01:CURRENT:SP` under `faults.SR` states a negative `cal_factor`,
+  and a factor takes no sign; under `errors.channels` state a magnet supply''s as `polarity: -1` and the factor
+  without its sign, a `cal_offset` beside it with its sign turned; any other supply takes no `polarity`, so state
+  the factor you mean'
+- '`simulation/scenarios/by-hand.yaml` line 4: `SR:RF:CAVITY:01:VOLTAGE:SP` under `faults.SR` states a negative
+  `cal_factor`, and a factor takes no sign; under `errors.channels` state a magnet supply''s as `polarity: -1` and
+  the factor without its sign, a `cal_offset` beside it with its sign turned; any other supply takes no `polarity`,
+  so state the factor you mean'
+- '`simulation/scenarios/by-hand.yaml` line 5: `SR:RF:CAVITY:02:VOLTAGE:SP/cal_factor` under `faults.SR` states
+  a negative `cal_factor`, and a factor takes no sign; under `errors.channels` state a magnet supply''s as `polarity:
+  -1` and the factor without its sign, a `cal_offset` beside it with its sign turned; any other supply takes no
+  `polarity`, so state the factor you mean'
+- '`simulation/scenarios/by-hand.yaml` line 6: `SR:VAC:PUMP:01:VOLTAGE:SP` under `faults.SR` states the bare value
+  `0.5` of a setpoint `limits.yaml` locks, and the build refuses an override of it; delete it'
