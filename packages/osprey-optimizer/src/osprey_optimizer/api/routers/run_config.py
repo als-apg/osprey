@@ -28,10 +28,9 @@ from osprey_optimizer.models.api import (
     ResolveBoundsResponse,
     ResolvedBoundsModel,
 )
-from osprey_optimizer.models.config import Preset, VariableOverride
-from osprey_optimizer.models.protocols import VariableMetadata
+from osprey_optimizer.models.config import Preset
 from osprey_optimizer.optimization.coercion import reading_to_float
-from osprey_optimizer.services.bounds_resolver import effective_step_size, resolve_bounds
+from osprey_optimizer.services.draft_resolution import require_window_in_range, resolve_window
 from osprey_optimizer.services.plugin_registry import EnvironmentRegistry
 
 logger = logging.getLogger(__name__)
@@ -39,27 +38,12 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/environments", tags=["environments"])
 
 
-def _resolve_one_bound(
-    var_name: str,
-    meta: VariableMetadata,
-    override: VariableOverride | None,
-    current_value: float,
-) -> ResolvedBoundsModel:
-    """Resolve one variable's bounds, mapping a ``ValueError`` to a 422."""
-    step = effective_step_size(override, meta.step_size)
-    try:
-        return resolve_bounds(
-            override,
-            current_value=current_value,
-            safety_min=meta.min_value,
-            safety_max=meta.max_value,
-            step_size=step,
-        )
-    except ValueError as e:
+def _refuse(refusals: list[str]) -> None:
+    """422 with every reason, as a draft of the same windows is refused."""
+    if refusals:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail=f"Variable '{var_name}': {e}",
-        ) from e
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="; ".join(refusals)
+        )
 
 
 @router.get("/{name}/presets", response_model=dict[str, Preset])
@@ -86,6 +70,10 @@ def get_environment_initial_bounds(
     Without one, every variable gets its safety range. Variables whose setpoint
     is unavailable (NaN) fall back to the safety range as well — the operator
     can still see the table while connectivity is being investigated.
+
+    The windows are the ones a draft of this preset gets: cut at the variable's
+    range when they are centered on its setpoint, and refused with a 422 when
+    the preset states a bound outside that range.
     """
     chosen = lookup_preset(registry, name, preset) if preset is not None else None
     overrides = chosen.variable_overrides if chosen is not None else {}
@@ -100,18 +88,25 @@ def get_environment_initial_bounds(
             readings = env.get_setpoints(list(variables.keys()))
 
         bounds: dict[str, ResolvedBoundsModel] = {}
+        refusals: list[str] = []
         for var_name, meta in variables.items():
+            override = overrides.get(var_name)
             current = reading_to_float(readings[var_name]) if var_name in readings else None
-            if current is None:
-                bounds[var_name] = ResolvedBoundsModel(
-                    min=meta.min_value,
-                    max=meta.max_value,
-                    requested_min=meta.min_value,
-                    requested_max=meta.max_value,
-                    was_clamped=False,
-                )
-                continue
-            bounds[var_name] = _resolve_one_bound(var_name, meta, overrides.get(var_name), current)
+            try:
+                if current is None:
+                    require_window_in_range(var_name, meta, override)
+                    bounds[var_name] = ResolvedBoundsModel(
+                        min=meta.min_value,
+                        max=meta.max_value,
+                        requested_min=meta.min_value,
+                        requested_max=meta.max_value,
+                        was_clamped=False,
+                    )
+                else:
+                    bounds[var_name] = resolve_window(var_name, meta, override, current)
+            except ValueError as e:
+                refusals.append(str(e))
+        _refuse(refusals)
         return InitialBoundsResponse(bounds=bounds, current_values=readings)
 
 
@@ -135,8 +130,13 @@ def resolve_environment_bounds(
             )
 
         bounds: dict[str, ResolvedBoundsModel] = {}
+        refusals: list[str] = []
         for var_name, current_value in body.current_values.items():
-            bounds[var_name] = _resolve_one_bound(
-                var_name, variables[var_name], body.overrides.get(var_name), current_value
-            )
+            try:
+                bounds[var_name] = resolve_window(
+                    var_name, variables[var_name], body.overrides.get(var_name), current_value
+                )
+            except ValueError as e:
+                refusals.append(str(e))
+        _refuse(refusals)
         return ResolveBoundsResponse(bounds=bounds)
