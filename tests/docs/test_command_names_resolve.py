@@ -109,7 +109,7 @@ _THIRD_PARTY_MODULES: dict[str, str] = {
 #: with its reason. ``page`` is relative to ``docs/source``. An entry whose pair
 #: no longer fails is stale and fails :func:`test_every_allowlist_entry_is_needed`.
 _ALLOWLIST: dict[tuple[str, str], str] = {
-    ("how-to/web-terminal/canopy-library.rst", "CANOPY_DEV_ACCESS"): (
+    ("how-to/canopy/share-screens.rst", "CANOPY_DEV_ACCESS"): (
         "a shell variable the page exports for the claude mcp add header above it; "
         "nothing in OSPREY reads it"
     ),
@@ -127,7 +127,7 @@ _ALLOWLIST: dict[tuple[str, str], str] = {
         "a placeholder path in the 'run one test file' example"
     ),
     **{
-        ("how-to/web-terminal/canopy.rst", name): (
+        ("how-to/canopy/set-up.rst", name): (
             "an input of the Canopy repository's scripts/build-payload.sh, which the "
             "page runs; nothing in OSPREY reads it"
         )

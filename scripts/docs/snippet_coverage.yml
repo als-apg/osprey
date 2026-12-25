@@ -342,7 +342,7 @@ tested:
     kind: checks
     what: postMessage types and stylesheet links are ones the terminal defines or serves
   - test: tests/docs/test_web_terminal_quoted_strings.py
-    pages: [how-to/web-terminal/panels.rst, how-to/web-terminal/theming.rst, how-to/web-terminal/canopy.rst]
+    pages: [how-to/web-terminal/panels.rst, how-to/web-terminal/theming.rst, how-to/canopy/set-up.rst]
     languages: [yaml]
     kind: checks
     what: theme names are known themes; preset stanzas are subsets of the preset
@@ -690,17 +690,17 @@ not_testable:
     contains: "podman machine init"
     reason: third-party-tool
     why: creates and boots Podman's Linux VM on macOS or Windows
-  - pages: [how-to/web-terminal/canopy-library.rst]
+  - pages: [how-to/canopy/share-screens.rst]
     languages: [bash]
     contains: "python3 -m venv ~/canopy-dev/venv"
     reason: third-party-tool
     why: builds a venv from the Canopy and pydmconverter wheels (not in this repository) and installs Playwright's Chromium
-  - pages: [how-to/web-terminal/canopy-library.rst]
+  - pages: [how-to/canopy/share-screens.rst]
     languages: [bash]
     contains: "canopy_mcp.skill install"
     reason: third-party-tool
     why: runs the Canopy wheel's skill installer and writes an access key; the module comes from the Canopy wheel, not OSPREY
-  - pages: [how-to/web-terminal/canopy-library.rst]
+  - pages: [how-to/canopy/share-screens.rst]
     languages: [bash]
     contains: "canopy_mcp.report"
     reason: third-party-tool
