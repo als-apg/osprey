@@ -47,6 +47,7 @@ from typing import TYPE_CHECKING
 
 from docs.screenshots import recipes
 
+from osprey.agent_runner.provider_env import LOGIN_CREDENTIAL_FILE, PERSONAL_LOGIN_KEY
 from osprey.cli.build_profile_resolve import preset_authored_config
 from osprey.interfaces._serving import (
     authorize_browser_context,
@@ -83,6 +84,10 @@ _TUTORIAL_PROJECT_NAME = "docshots-tutorial"
 # credentials belong to a provider other than the preset's default. Unset keeps
 # the preset's own provider.
 PROVIDER_ENV = "OSPREY_DOCSHOTS_PROVIDER"
+#: When set, a Claude login file (the ``.credentials.json`` a completed ``/login``
+#: leaves in its config dir) the live session runs on instead of a provider key.
+#: Its bytes are copied, never read or printed.
+LOGIN_ENV = "OSPREY_DOCSHOTS_LOGIN_FILE"
 #: When set, a directory each live session's transcripts are copied into before
 #: its config dir is removed, so a failed take can be read afterwards.
 KEEP_ENV = "OSPREY_DOCSHOTS_KEEP"
@@ -256,7 +261,9 @@ def chromium_context() -> Iterator[Browser]:
         browser = pw.chromium.launch(headless=True)
     except Exception as exc:
         pw.stop()
-        raise ScreenshotSkip(f"chromium binary not available: {exc}") from exc
+        # Playwright's message goes on with a boxed notice; a skip is one line.
+        reason = str(exc).partition("\n")[0]
+        raise ScreenshotSkip(f"chromium binary not available: {reason}") from exc
 
     try:
         yield browser
@@ -527,6 +534,35 @@ def rendered_artifact_port(project_dir: Path) -> int:
     return port
 
 
+def personal_login_file() -> Path | None:
+    """The login file :data:`LOGIN_ENV` names, or ``None`` when it is not set.
+
+    Raises :class:`ScreenshotSkip` when it names no file, and when
+    :data:`PROVIDER_ENV` is set too: a login reaches Anthropic alone, so the two
+    name different routes to the model.
+    """
+    named = os.environ.get(LOGIN_ENV)
+    if not named:
+        return None
+    path = Path(named).expanduser()
+    if not path.is_file():
+        raise ScreenshotSkip(f"{LOGIN_ENV} names no file: {path}")
+    if os.environ.get(PROVIDER_ENV):
+        raise ScreenshotSkip(f"{LOGIN_ENV} and {PROVIDER_ENV} are both set; unset one")
+    return path
+
+
+def _login_sets() -> list[str]:
+    """The init values a personal login needs, or none without one.
+
+    The provider is the one the login reaches, so the pinned model and the
+    subagents' models are ids it serves.
+    """
+    if personal_login_file() is None:
+        return []
+    return ["provider=anthropic", f"config.{PERSONAL_LOGIN_KEY}=true"]
+
+
 def _opus_model_id(project_dir: Path) -> str:
     """The Opus model id the tutorial repo's provider serves.
 
@@ -581,7 +617,8 @@ def tutorial_stack(sets: Sequence[str] = ()) -> Iterator[Path]:
     on real time. The init pins the default scenario set to the preset's own
     minus ``demo-history`` (:func:`_default_scenarios_pin`): no docs capture
     lays down history. *sets* adds ``--set KEY=VALUE`` values to the init,
-    after the shared ones. Yields the deployment repo directory
+    after the shared ones, and a personal login (:data:`LOGIN_ENV`) adds its own.
+    Yields the deployment repo directory
     (``<build_root>/<name>``). The ``finally`` block always tears the deployment
     down with the repo-scoped ``osprey reset --yes --purge-audit`` — containers,
     volumes and built images carrying this repo's identity, so the next run's
@@ -589,6 +626,7 @@ def tutorial_stack(sets: Sequence[str] = ()) -> Iterator[Path]:
     agent record with them, so the next run's session list starts empty — and
     removes the build root. It never issues any prune or system-wide command.
     """
+    login_sets = _login_sets()
     try:
         build_root = Path(tempfile.mkdtemp(prefix="osprey-docshot-"))
     except OSError as exc:
@@ -623,6 +661,8 @@ def tutorial_stack(sets: Sequence[str] = ()) -> Iterator[Path]:
         provider = os.environ.get(PROVIDER_ENV)
         if provider:
             init_cmd += ["--set", f"provider={provider}"]
+        for pair in login_sets:
+            init_cmd += ["--set", pair]
         # A video's or a recipe's own deployment settings (its ``init_sets``).
         for pair in sets:
             init_cmd += ["--set", pair]
@@ -859,6 +899,48 @@ def _isolated_claude_config(project_dir: Path) -> Path:
     return config_dir
 
 
+def _place_login(config_dir: Path) -> None:
+    """Copy the file :data:`LOGIN_ENV` names into *config_dir*, for its owner alone.
+
+    The web terminal looks for it once, at its start, so it is placed before that.
+    """
+    source = personal_login_file()
+    if source is None:
+        return
+    target = config_dir / LOGIN_CREDENTIAL_FILE
+    try:
+        target.touch(mode=0o600, exist_ok=False)
+        shutil.copyfile(source, target)
+    except OSError as exc:
+        raise ScreenshotSkip(f"could not copy the login file: {exc}") from exc
+
+
+def _remove_config(config_dir: Path) -> None:
+    """Remove a session's config dir, its login first; say so if a login stays behind."""
+    login = config_dir / LOGIN_CREDENTIAL_FILE
+    with suppress(OSError):
+        login.unlink(missing_ok=True)
+    shutil.rmtree(config_dir, ignore_errors=True)
+    if login.exists():
+        print(f"WARNING: the copied login is still at {login}; remove it")
+
+
+def answering_models(config_dir: Path) -> set[str]:
+    """The model ids that answered in the sessions of *config_dir*, from their transcripts."""
+    models: set[str] = set()
+    for transcript in (config_dir / "projects").rglob("*.jsonl"):
+        for line in transcript.read_text(encoding="utf-8", errors="replace").splitlines():
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            message = entry.get("message") if isinstance(entry, dict) else None
+            model = message.get("model") if isinstance(message, dict) else None
+            if isinstance(model, str) and not model.startswith("<"):
+                models.add(model)
+    return models
+
+
 def _web_server_pid(project_dir: Path) -> int | None:
     """The PID a detached ``osprey web`` recorded for *project_dir*, if any."""
     from osprey.cli.web_cmd import PID_FILE
@@ -954,6 +1036,11 @@ def web_terminal(project_dir: Path) -> Iterator[WebTerminal]:
     # terminal out of every application panel.
     operator_secret = _deployment_operator_secret(project_dir) or mint_secret()
     config_dir = _isolated_claude_config(project_dir)
+    try:
+        _place_login(config_dir)
+    except ScreenshotSkip:
+        _remove_config(config_dir)
+        raise
     # An application's tool server is the package in its apps/<name>/ folder. The
     # terminal images install it; this terminal runs on the host, where the
     # session's `python -m <package>.tools` finds it on PYTHONPATH or not at all.
@@ -988,7 +1075,7 @@ def web_terminal(project_dir: Path) -> Iterator[WebTerminal]:
             text=True,
         )
     except FileNotFoundError as exc:
-        shutil.rmtree(config_dir, ignore_errors=True)
+        _remove_config(config_dir)
         raise ScreenshotSkip(f"osprey CLI unavailable to launch web terminal: {exc}") from exc
 
     try:
@@ -1026,7 +1113,7 @@ def web_terminal(project_dir: Path) -> Iterator[WebTerminal]:
         if server_pid is not None:
             _reap_web_server(server_pid)
         _keep_session_record(config_dir)
-        shutil.rmtree(config_dir, ignore_errors=True)
+        _remove_config(config_dir)
         with suppress(OSError, ValueError):
             proc.terminate()
 
