@@ -1,11 +1,17 @@
-"""One 2026.11 deployment, edited by hand until it holds every ported spelling.
+"""One 2026.11 deployment, edited by hand to give the shipped entries work.
 
 :func:`lay` edits the unpacked ``demo-2026.11.0`` snapshot in place, the way a
 facility would have: files of its own, and lines changed in the files ``osprey
-init`` wrote. Afterwards every automatic and every guided entry of both ledgers
-has work, except the parts of an entry that rule another one out: a ``data:``
-line naming another repository, for one, leaves nothing for the regroup to move.
-``stopped_servers`` is the one spelling only 2026.11.1 accepted.
+init`` wrote. Afterwards every guided entry of both ledgers has work, and every
+automatic one but the two that other edits rule out: the behaviours file, which
+stands at both its paths, and the untouched block of ``amsc-i2``, which this
+deployment uses. An entry can hold more spellings than this deployment does; the
+examples in its folder show each. ``stopped_servers`` is the one spelling only
+2026.11.1 accepted.
+
+A host may build ``profile.yml`` alone or with one overlay of ``profiles/``.
+Alone it runs the simulator in its container; ``laptop`` runs it in process, and
+``control-room`` points the plan lane at the facility's own machine.
 
 :data:`ANSWERS` holds, for each guided entry, the edit its guide asks for.
 """
@@ -44,6 +50,8 @@ _ADDED: dict[str, str] = {
         "  # Operators rehearse first.\n"
         "  control_system.type: virtual_accelerator\n"
         "  control_system.writes_enabled: true\n"
+        "exclude:\n"
+        "  skills: [demo-ui]\n"
     ),
     # At both paths; the one the facility means still has the retired key.
     "personas/readonly.yml": (  # retired-spelling
@@ -60,6 +68,20 @@ _ADDED: dict[str, str] = {
         "      replay_file: demo:example-alarms\n"
         "  channel_directory:\n"
         "    alarm_state: {}\n"
+    ),
+    # Runs the simulator without containers.
+    "profiles/laptop.yml": (
+        "name: Laptop\n"
+        "config:\n"
+        "  control_system.connector.virtual_accelerator.serving: in_process\n"
+    ),
+    # Runs plans on the facility's own machine.
+    "profiles/control-room.yml": (
+        "name: Control room\n"
+        "virtual_accelerator: null\n"
+        "config:\n"
+        "  control_system.type: epics\n"
+        "  services.bluesky.env: [EPICS_CA_NAME_SERVERS]\n"
     ),
     # --- one person's own text -------------------------------------------------------
     "users/alice.yml": "# Alice's own settings\nskills: []\n",
@@ -120,17 +142,51 @@ _ADDED: dict[str, str] = {
         "    lattice:\n"
         "      circumference_error: 0.0001\n"
     ),
+    "data/facility/scenarios/pump-trip.yaml": (
+        "description: An ion pump trips.\n"
+        # limits.yaml locks this setpoint.
+        "faults:\n  SR:\n    SR:VAC:ION-PUMP:01:VOLTAGE:SP: 0.0\n"
+    ),
     "data/facility/scenarios/line-server-stopped.yaml": (
-        "description: One simulated server stops.\nstopped_servers: [sim-BTS]\n"
+        "description: One simulated server stops.\n"
+        # Unreachable and stuck at once, which only a person can put right.
+        "stopped_servers: [sim-BTS]\nchannel_faults:\n  BTS:MAG:HCM:01:CURRENT:SP: stuck\n"
     ),
     "data/facility/scenarios/quiet-ring.yaml": (
-        "description: The monitors stand still.\nstill:\n  - {model: SR, engine_role: monitor}\n"
+        "description: The horizontal plane stands still.\nstart: false\n"
+        "still:\n  - {model: SR, plane: x}\n"
     ),
     "data/facility/scenarios/warm-morning.yaml": "description: A warm start.\nstart: true\n",
 }
 
 #: The channel whose first value the behaviours file states under both names.
 _CHANNEL_BOTH_WAYS = "BR:DIAG:BPM:01:POSITION:X"
+
+#: The login ``profile.yml`` takes out of the shared ones and gives to a person.
+#: It hides the application :data:`HIDDEN_APP`.
+EXCLUDED_LOGIN = "channel-finder"
+HIDDEN_APP = "shift-plan"
+
+#: A channel a model computes, and the behaviour that gives it a value as well.
+_WIRED_CHANNEL = "SR:DIAG:BPM:02:POSITION:X"
+_CORRECTOR_SHARE = "  linear: {SR:MAG:HCM:01:CURRENT:RB: 0.02}\n"
+
+#: The setpoint that sets one quantity together with ``SR:MAG:QF:01:CURRENT:SP``.
+TRIM_SUPPLY = "SR:MAG:QF:01:TRIM:SP"
+
+#: What both supplies set.
+_QF01_GRADIENT = """\
+    element: QF01
+    engine:
+      attribute: PolynomB
+      index: 1
+    calibration:
+      curve:
+        linear:
+          gain: 0.006006155556990854
+          offset: 0.0
+      energy_scaling: brho
+"""
 
 
 def _swap(path: Path, old: str, new: str) -> None:
@@ -154,8 +210,15 @@ def lay(repo: Path) -> None:
         "  control_system.writes_enabled: true\n"
         "  control_system.connector.epics.writes_enabled: false\n"
         "  control_system.connector.virtual_accelerator.serving: served\n"
+        "  # As slow as the machine.\n"
+        "  control_system.connector.virtual_accelerator.response_delay_ms: 25\n"
+        "  control_system.connector.live_standin.response_delay_ms: 25\n"
         "  control_system.write_tools: [mcp__site__push]\n"
         "  approval.tools.channel_write: always\n"
+        "  # The Phoebus console of the control room.\n"
+        "  claude_code.servers.phoebus.enabled: true\n"
+        "  phoebus.port: 7979\n"
+        "  approval.tools.phoebus_open_panel: always\n"
         "  web.bar_items:\n"
         "    header: [clock]\n",
     )
@@ -174,6 +237,44 @@ def lay(repo: Path) -> None:
         "        index: 1\n        tier: readonly\n",
         "        index: 1\n        persona: readonly\n        tier: readwrite\n",  # retired-spelling
     )
+    # An exclusion reaches the list of shared logins only under its own dotted key.
+    shared = (
+        "    shared:\n"
+        "      - logbook          # Logbook Research: search and synthesise the logbook\n"
+        "      - knowledge        # Facility Knowledge: how the machine is built\n"
+        "      - channel-finder   # Channel Finder: channel addresses from the hierarchy\n"
+    )
+    _swap(
+        profile,
+        shared,
+        "  modules.web_terminals.shared:\n    - logbook\n    - knowledge\n    - channel-finder\n",
+    )
+    _swap(
+        profile,
+        "\nservices:\n  archive:\n",
+        "\nexclude:\n"
+        "  config:\n"
+        f"    modules.web_terminals.shared: [{EXCLUDED_LOGIN}]\n"
+        "\nservices:\n  archive:\n",
+    )
+    _swap(
+        profile,
+        '        display_name: "Deployment Admin (Carol)"\n',
+        '        display_name: "Deployment Admin (Carol)"\n'
+        f"      - name: dana\n        index: 3\n        tier: {EXCLUDED_LOGIN}\n",
+    )
+    _swap(
+        repo / f"tiers/{EXCLUDED_LOGIN}.yml",
+        "\nprovenance:\n",
+        f"\napps:\n  {HIDDEN_APP}:\n    shown: false\n\nprovenance:\n",
+    )
+    _swap(profile, "\nprovider: anthropic\n", "\nprovider: amsc-i2\nmodel: claude-sonnet\n")
+    _swap(
+        profile,
+        "  tiled_enabled: true      # also runs the Tiled data catalog\n",
+        "  tiled_enabled: true      # also runs the Tiled data catalog\n"
+        "  live_max_rows_per_run: 50000\n",
+    )
     _swap(profile, "        - type: shared\n", "        - type: apps\n")
     _swap(profile, "  - diagnose        #", "  - skills/diagnose  #")
     _swap(profile, "  - okf             #", "  - lattice\n  - okf             #")
@@ -181,7 +282,7 @@ def lay(repo: Path) -> None:
         profile,
         "\nservices:\n  archive:\n",
         "\napps:\n"
-        "  shift-plan:\n"
+        f"  {HIDDEN_APP}:\n"
         "    shown: true\n"
         "  trim-view:\n"
         "    shown: [host, roster]\n"
@@ -217,6 +318,32 @@ def lay(repo: Path) -> None:
         f"{_CHANNEL_BOTH_WAYS}:\n  nominal: 0.0\n",
         f"{_CHANNEL_BOTH_WAYS}:\n  nominal: 0.0\n  start: 0.1\n",
     )
+    _swap(
+        repo / "data/facility/seeds.yaml",
+        f"{_WIRED_CHANNEL}:\n",
+        f"{_WIRED_CHANNEL}:\n{_CORRECTOR_SHARE}",
+    )
+    # An earlier import created the file.
+    _swap(
+        repo / "data/facility/limits.yaml",
+        "# Bundled with OSPREY: the example facility. Delete this line to make the file yours.\n",
+        "# Seeded once by the mml import; edit this file by hand.\n",
+    )
+    # A trim supply on a magnet that has a main supply.
+    _swap(
+        repo / "data/facility/records/channels.yaml",
+        "- id: SR:MAG:QF:01:CURRENT:SP\n",
+        f"- id: {TRIM_SUPPLY}\n"
+        "  role: setpoint\n"
+        "  'on':\n"
+        "    device: SR/QF01\n"
+        "  unit: A\n"
+        "  description: Trim supply of quadrupole QF01.\n"
+        "- id: SR:MAG:QF:01:CURRENT:SP\n",
+    )
+    models = repo / "data/facility/models.yaml"
+    main = f"  - address: SR:MAG:QF:01:CURRENT:SP\n{_QF01_GRADIENT}"
+    _swap(models, main, f"{main}  - address: {TRIM_SUPPLY}\n{_QF01_GRADIENT}")
 
 
 # --- the answers ---------------------------------------------------------------------
@@ -236,7 +363,18 @@ def _login_at_both_paths(repo: Path) -> None:
 
 
 def _roster(repo: Path) -> None:
-    _swap(repo / "profile.yml", "        persona: readonly\n", "")  # retired-spelling
+    profile = repo / "profile.yml"
+    _swap(profile, "        persona: readonly\n", "")  # retired-spelling
+    # The skill one login excluded goes to every login that keeps it.
+    _swap(repo / "tiers/operator.yml", "exclude:\n  skills: [demo-ui]\n", "")
+    text = profile.read_text(encoding="utf-8")
+    text, count = re.subn(r"(?m)^  - demo-ui .*\n", "", text)
+    assert count == 1
+    profile.write_text(text, encoding="utf-8")
+    _swap(repo / "tiers/admin.yml", "\nskills:\n", "\nskills:\n  - demo-ui\n")
+    for name in ("readonly", "readwrite"):
+        login = repo / f"tiers/{name}.yml"
+        login.write_text(login.read_text(encoding="utf-8") + "skills: [demo-ui]\n")
 
 
 def _writes(repo: Path) -> None:
@@ -299,6 +437,20 @@ def _skill_name(repo: Path) -> None:
     )
 
 
+#: The block the guide of ``amsc-i2-to-amsc-mag`` gives.
+_AMSC_MAG = """\
+  amsc-mag:
+    api_key: ${AMSC_MAG_API_KEY}
+    base_url: https://mag.genesis.americansciencecloud.org/v1
+    default_model: claude-sonnet-5-5
+    health_model: claude-haiku-5-5
+    models:
+      - claude-opus-5-5
+      - claude-sonnet-5-5
+      - claude-haiku-5-5
+"""
+
+
 def published_passwords(repo: Path) -> None:
     """The three passwords the demo publishes on purpose go to the roster."""
     profile = repo / "profile.yml"
@@ -330,6 +482,42 @@ def _app_contract(repo: Path) -> None:
         manifest.write_text("contract: 1\n" + manifest.read_text(encoding="utf-8"))
 
 
+def _response_delay(repo: Path) -> None:
+    delay = "  control_system.connector.virtual_accelerator.response_delay_ms: 25\n"
+    _swap(repo / "profile.yml", f"  # As slow as the machine.\n{delay}", "")
+    laptop = repo / "profiles/laptop.yml"
+    laptop.write_text(laptop.read_text(encoding="utf-8") + delay, encoding="utf-8")
+
+
+def _provider(repo: Path) -> None:
+    _swap(
+        repo / "profile.yml",
+        "\nprovider: amsc-i2\nmodel: claude-sonnet\n",
+        "\nprovider: amsc-mag\nmodel: claude-sonnet-5-5\n",
+    )
+    providers = repo / "providers.yml"
+    text = providers.read_text(encoding="utf-8")
+    text, count = re.subn(r"(?m)^  amsc-i2:\n(?:    .*\n)+", _AMSC_MAG, text)
+    assert count == 1
+    providers.write_text(text, encoding="utf-8")
+
+
+def _plan_lane(repo: Path) -> None:
+    _swap(
+        repo / "profiles/control-room.yml",
+        "  services.bluesky.env: [EPICS_CA_NAME_SERVERS]\n",
+        "  services.bluesky.env: [EPICS_CA_NAME_SERVERS]\n  services.bluesky.target: live\n",
+    )
+
+
+def _live_data(repo: Path) -> None:
+    _swap(
+        repo / "profile.yml",
+        "  live_max_rows_per_run: 50000\n",
+        "  live_max_bytes_per_run: 32000000\n",
+    )
+
+
 def _regroup_facility(repo: Path) -> None:
     old = repo / "facility/scenarios"
     (old / "orm-dual-fault.yaml").replace(
@@ -358,24 +546,34 @@ def _scenario(name: str, old: str, new: str) -> Callable[[Path], None]:
     return answer
 
 
-def stopped_example_line(repo: Path) -> None:
-    """The scenario 2026.11.1 shipped lists the groups of the line's devices.
-
-    The example facility states no place for them, so no place selects them.
-    """
-    _swap(
-        repo / "facility/simulation/scenarios/line-server-stopped.yaml",
-        "stopped_servers:\n- sim-LINE\n",
-        "channel_faults:\n  unreachable:\n"
-        + "".join(f"  - {{group: LINE/{name}}}\n" for name in ("BPM", "HCM", "VCM", "QF", "QD")),
-    )
-
-
 def _start_set(repo: Path) -> None:
     _swap(
         repo / "profile.yml", "rf-thermal, demo-history]", "rf-thermal, demo-history, warm-morning]"
     )
     _scenario("warm-morning", "start: true\n", "")(repo)
+
+
+def _wiring(repo: Path) -> None:
+    """The main and the trim supply add up, so one record takes both."""
+    models = repo / "facility/simulation/models.yaml"
+    old = "".join(
+        f"  - address: {address}\n{_QF01_GRADIENT}"
+        for address in ("SR:MAG:QF:01:CURRENT:RB", "SR:MAG:QF:01:CURRENT:SP", TRIM_SUPPLY)
+    )
+    _swap(
+        models,
+        old,
+        "  - inputs:\n"
+        "      - {address: SR:MAG:QF:01:CURRENT:SP}\n"
+        f"      - {{address: {TRIM_SUPPLY}}}\n"
+        "    reads:\n"
+        "      - {address: SR:MAG:QF:01:CURRENT:RB}\n"
+        f"{_QF01_GRADIENT}",
+    )
+
+
+def _wired_channel(repo: Path) -> None:
+    _swap(repo / "facility/simulation/behaviours.yaml", _CORRECTOR_SHARE, "")
 
 
 #: The guided entries as the report names them, in the order their stops come,
@@ -398,6 +596,10 @@ ANSWERS: dict[str, Callable[[Path], None]] = {
     "034-published-password-defaults": published_passwords,
     "035-orbit-bump-app-removed": _orbit_bump,
     "036-app-contract-number": _app_contract,
+    "041-response-delay-by-hand": _response_delay,
+    "043-amsc-i2-to-amsc-mag": _provider,
+    "044-plan-lane-target": _plan_lane,
+    "045-live-rows-to-bytes": _live_data,
     "003-regroup-facility-tree-by-hand": _regroup_facility,
     "006-behaviours-file-by-hand": _behaviours_file,
     "010-behaviours-keys-by-hand": _behaviours_keys,
@@ -407,15 +609,15 @@ ANSWERS: dict[str, Callable[[Path], None]] = {
         "  stuck: [SR:MAG:HCM:02:CURRENT:SP]\n",
     ),
     "012-scenario-errors-by-location": _scenario(
-        "long-ring",
-        "faults:\n  SR:\n    lattice:\n      circumference_error: 0.0001\n",
-        "errors:\n  places:\n    SR: {circumference_error: 0.0001}\n",
+        "pump-trip", "faults:\n  SR:\n    SR:VAC:ION-PUMP:01:VOLTAGE:SP: 0.0\n", ""
     ),
-    "013-stopped-servers": _scenario(
+    "014-stopped-servers": _scenario(
         "line-server-stopped",
-        "stopped_servers: [sim-BTS]\n",
+        "stopped_servers: [sim-BTS]\nchannel_faults:\n  stuck:\n    - BTS:MAG:HCM:01:CURRENT:SP\n",
         "channel_faults:\n  unreachable:\n    - {place: BTS}\n",
     ),
-    "014-scenario-selection-place-or-group": _scenario("quiet-ring", "{model: SR", "{place: SR"),
-    "015-scenario-start-set": _start_set,
+    "015-scenario-selection-place-or-group": _scenario("quiet-ring", "{model: SR", "{place: SR"),
+    "016-scenario-start-set": _start_set,
+    "018-wiring-per-quantity-by-hand": _wiring,
+    "019-wired-channel-values": _wired_channel,
 }

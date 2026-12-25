@@ -11,8 +11,11 @@ path, so a file missing from the archive is seen.
 
 Each deployment is upgraded as a person would: run ``osprey upgrade``, do what
 the guide it stops at asks for, and run it again until nothing is left. The
-last one is :mod:`tests.upgrade.hand_edited_2026_11`, which holds every ported
-spelling.
+last one is :mod:`tests.upgrade.hand_edited_2026_11`, which gives the shipped
+entries work.
+
+A command that fails on one of them fails the test with :data:`TRIPWIRE` first.
+``OSPREY_CORPUS_RELEASE=YYYY.M`` judges them all as that release.
 """
 
 from __future__ import annotations
@@ -20,15 +23,22 @@ from __future__ import annotations
 import hashlib
 import re
 import tarfile
+import traceback
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 import yaml
-from click.testing import CliRunner
+from click.testing import CliRunner, Result
 
+from osprey.apps.loader import check_deployment
 from osprey.cli.main import cli
+from osprey.cli.variant_selection import (
+    VARIANT_SETTING_FILENAME,
+    VARIANT_SETTING_KEY,
+    known_variants,
+)
 from osprey.upgrade.stamp import ledger_directory
 from osprey_facility.format_stamp import FORMAT_STAMP_NAME
 from osprey_facility.ledger import LedgerEntry, load_ledger
@@ -37,15 +47,12 @@ from tests.fixtures.machine_repository import commit_all, git_init
 from tests.upgrade.entry_steps import snapshot
 from tests.upgrade.hand_edited_2026_11 import (
     ANSWERS,
+    EXCLUDED_LOGIN,
+    HIDDEN_APP,
     lay,
     published_passwords,
-    stopped_example_line,
 )
-from tests.upgrade.test_upgrade_scenarios import (
-    FACILITY,
-    _assert_current,
-    _upgrade,
-)
+from tests.upgrade.test_upgrade_scenarios import FACILITY, _assert_current
 
 pytestmark = [pytest.mark.slow]
 
@@ -57,15 +64,43 @@ UNEDITED: dict[str, dict[str, Callable[[Path], None]]] = {
     "hello-world-2026.11.0": {},
     "hello-world-2026.11.1": {},
     "demo-2026.11.0": _PASSWORDS,
-    "demo-2026.11.1": {**_PASSWORDS, "013-stopped-servers": stopped_example_line},
+    "demo-2026.11.1": _PASSWORDS,
 }
 
 DEPLOYMENT_REGROUP = "002-regroup-deployment-root"
 HOST_STEPS = "003-regroup-host-steps"
 
-#: The one automatic entry the hand-edited deployment leaves no work for: its
-#: clash is the by-hand entry's to resolve. Every unedited snapshot applies it.
+#: The automatic entries the hand-edited deployment leaves no work for. Its
+#: clash over the behaviours file is the by-hand entry's to resolve, and it uses
+#: the provider `amsc-i2`. Every unedited snapshot applies both.
 BEHAVIOURS_FILE = "005-behaviours-file"
+STOCK_BLOCK = "042-amsc-i2-stock-block"
+UNEDITED_ONLY = {(BEHAVIOURS_FILE, "facility"), (STOCK_BLOCK, "deployment")}
+
+
+# --- what a failure says --------------------------------------------------------------
+
+#: The page and its section that say how to add a ledger entry.
+LEDGER_PAGE = "docs/source/reference/contracts/versioned-things.rst"
+LEDGER_SECTION = "Shipping a format change"
+
+#: How the failure of a command on a snapshot starts.
+TRIPWIRE = (
+    "A deployment of the last final release no longer upgrades, so a format change is "
+    f'missing its ledger entry. The section "{LEDGER_SECTION}" of {LEDGER_PAGE} says how '
+    "to add one."
+)
+
+
+def _assert_worked(command: str, result: Result, *, exit_code: int = 0) -> None:
+    """``command`` ended with ``exit_code`` and no crash; its output follows the tripwire."""
+    said = result.output
+    crash = result.exception
+    if crash is not None and not isinstance(crash, SystemExit):
+        said += "".join(traceback.format_exception(crash))
+    elif result.exit_code == exit_code and "Traceback" not in said:
+        return
+    raise AssertionError(f"{TRIPWIRE}\n\n{command} exits {result.exit_code}:\n{said}")
 
 
 # --- running an upgrade to its end ---------------------------------------------------
@@ -91,10 +126,10 @@ def _entries(output: str, header: str) -> list[tuple[str, str]]:
 
 
 def _run(repo: Path) -> _RunSeen:
-    result = _upgrade("--repo", str(repo))
+    result = CliRunner().invoke(cli, ["upgrade", "--repo", str(repo)])
     left = _entries(result.output, "Left for you:")
+    _assert_worked("osprey upgrade", result, exit_code=1 if left else 0)
     assert len(left) <= 1, result.output
-    assert result.exit_code == (1 if left else 0), result.output
     return _RunSeen(
         output=result.output,
         applied=_entries(result.output, "Applied automatically:"),
@@ -125,15 +160,22 @@ def _upgrade_to_current(
 
 
 def _assert_finished(repo: Path) -> None:
-    """The deployment is current, validates and builds, and has no more to upgrade."""
+    """The deployment is current, every build of it stands, and no more is to upgrade."""
+    check = CliRunner().invoke(cli, ["upgrade", "--check", "--repo", str(repo)])
+    _assert_worked("osprey upgrade --check", check)
     _assert_current(repo, repo / FACILITY)
-    check = _upgrade("--check", "--repo", str(repo))
-    assert check.exit_code == 0, check.output
 
-    validated = CliRunner().invoke(cli, ["validate", "--repo", str(repo)])
-    assert validated.exit_code == 0, validated.output
-    built = invoke_build(repo)
-    assert built.exit_code == 0, built.output
+    # `profile.yml` alone is built last, so its build is the one that stays.
+    selected = repo / VARIANT_SETTING_FILENAME
+    for overlay in [*known_variants(repo), None]:
+        if overlay is None:
+            selected.unlink(missing_ok=True)
+        else:
+            selected.write_text(f"{VARIANT_SETTING_KEY}={overlay}\n", encoding="utf-8")
+        of = "profile.yml" if overlay is None else f"profiles/{overlay}.yml"
+        validated = CliRunner().invoke(cli, ["validate", "--repo", str(repo)])
+        _assert_worked(f"osprey validate ({of})", validated)
+        _assert_worked(f"osprey build ({of})", invoke_build(repo))
 
     before = snapshot(repo)
     again = _run(repo)
@@ -180,7 +222,7 @@ def test_an_unedited_deployment_upgrades_validates_and_builds(name: str, tmp_pat
     runs = _upgrade_to_current(repo, UNEDITED[name])
     assert [run.stop[0] for run in runs if run.stop] == list(UNEDITED[name])
     assert (DEPLOYMENT_REGROUP, "deployment") in runs[0].applied
-    assert (BEHAVIOURS_FILE, "facility") in [entry for run in runs for entry in run.applied]
+    assert UNEDITED_ONLY <= {entry for run in runs for entry in run.applied}
     _assert_finished(repo)
 
 
@@ -223,9 +265,7 @@ def test_stops_come_in_format_order_and_every_guided_entry_stops_once(walked: _W
 
 def test_every_automatic_entry_is_applied_in_format_order(walked: _Walk) -> None:
     applied = [entry for run in walked.runs for entry in run.applied]
-    assert applied == [
-        entry for entry in _shipped("automatic") if entry != (BEHAVIOURS_FILE, "facility")
-    ]
+    assert applied == [entry for entry in _shipped("automatic") if entry not in UNEDITED_ONLY]
 
 
 def test_the_host_steps_are_shown_in_the_run_that_moves_the_root(walked: _Walk) -> None:
@@ -253,10 +293,12 @@ def test_a_clash_resolved_by_hand_ends_with_the_later_spellings(walked: _Walk) -
     def held(rel: str) -> dict:
         return yaml.safe_load((walked.repo / rel).read_text(encoding="utf-8"))
 
-    # Kept at the login remainder; `writes_enabled: false` before.
+    # Kept at the login remainder; `writes_enabled: false` before. The skill is what
+    # the answer about another login's `exclude:` added.
     assert held("tiers/readonly.yml") == {
         "name": "Look only",
         "config": {"control_system.writes": "never"},
+        "skills": ["demo-ui"],
     }
     # Kept at the facility tree's remainder; the errors stood under `faults` before.
     scenario = held(f"{FACILITY}/simulation/scenarios/orm-dual-fault.yaml")
@@ -276,19 +318,13 @@ def test_what_moved_and_was_rewritten_keeps_its_meaning(walked: _Walk) -> None:
     assert config["control_system.connector.virtual_accelerator.serving"] == "container"
     assert profile["virtual_accelerator"]["standin"] is True
     assert config["channel_directory"]["alarm_state"] == {"replay_file": "demo:example-alarms"}
-    assert set(profile["apps"]["shift-plan"]["shown"]) == {
-        "host",
-        "roster",
-        "channel-finder",
-        "knowledge",
-        "logbook",
-    }
     terminals = config["modules.web_terminals"]
     assert terminals["default_tier"] == "readonly"
     assert {user["name"]: user["tier"] for user in terminals["users"]} == {
         "alice": "operator",
         "bob": "readwrite",
         "carol": "admin",
+        "dana": EXCLUDED_LOGIN,
     }
     operator = yaml.safe_load((walked.repo / "tiers/operator.yml").read_text(encoding="utf-8"))
     assert operator["config"] == {
@@ -299,6 +335,25 @@ def test_what_moved_and_was_rewritten_keeps_its_meaning(walked: _Walk) -> None:
     assert context.read_text(encoding="utf-8") == "Alice reads currents in milliamperes.\n"
     rule = (walked.repo / "agent/rules/beam-check.md").read_text(encoding="utf-8")
     assert "Announce every dump." in rule
+
+
+def test_an_excluded_shared_login_does_not_see_the_application_it_hid(walked: _Walk) -> None:
+    """The login is a person's, so the `shown` line answers for it by its tier."""
+    profile = yaml.safe_load((walked.repo / "profile.yml").read_text(encoding="utf-8"))
+    assert EXCLUDED_LOGIN in profile["config"]["modules.web_terminals.shared"]
+    apps = check_deployment(walked.repo)
+    seen = {
+        card: apps.selections[render].apps[HIDDEN_APP].shown
+        for card, render in apps.card_render.items()
+    }
+    assert seen == {
+        "alice": True,
+        "bob": True,
+        "carol": True,
+        "dana": False,
+        "knowledge": True,
+        "logbook": True,
+    }
 
 
 def test_the_hand_edited_deployment_validates_and_builds(walked: _Walk) -> None:
