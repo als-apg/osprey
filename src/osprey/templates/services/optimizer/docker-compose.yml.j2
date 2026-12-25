@@ -127,8 +127,8 @@ services:
 {%- if svc.writes_enabled %}
       # The read-only control-context tree, mounted below: the connector judges
       # an owned write against the record the identity behind it last wrote.
-      # Gated on the write tier like the limits mount: with a tier that allows
-      # no writes the tree is a bind nothing reads.
+      # Gated on the write tier: with a tier that allows no writes the tree is a
+      # bind nothing reads.
       OSPREY_CONTROL_CONTEXT_TREE: {{ osprey_container_control_tree_dir }}
       # The write ledger, mounted read-write below: where a run writes the
       # request a person approves, and where its connector child spends the
@@ -158,9 +158,10 @@ services:
       # against the repo root), so it renders verbatim.
       - {{ svc.environments_dir }}:/app/environments:ro
 {%- endif %}
-{%- if svc.writes_enabled and limits_mount is defined %}
-      # The channel-limits database the connector checks every write against,
-      # as finished strings computed host-side by `resolve_limits_mount`.
+{%- if limits_mount is defined %}
+      # The channel-limits database, as finished strings computed host-side by
+      # `resolve_limits_mount`. Mounted with the writes off too: the service
+      # tells each knob's limits from it, and the connector checks every write.
       - {{ limits_mount.source }}:{{ limits_mount.target }}:ro
 {%- endif %}
 {%- if svc.writes_enabled %}
