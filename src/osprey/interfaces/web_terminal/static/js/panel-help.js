@@ -33,7 +33,7 @@ export const HELP_PAGES = Object.freeze({
   okf: 'how-to/facility-knowledge/okf-bundle.html',
   'system-health': 'how-to/health-and-monitoring/index.html',
   jupyter: 'how-to/web-terminal/notebooks.html',
-  canopy: 'how-to/web-terminal/canopy.html',
+  canopy: 'how-to/canopy/index.html',
   bluesky: 'how-to/bluesky/index.html',
   events: 'how-to/agent-interfaces/event-dispatch.html#the-events-panel',
 });

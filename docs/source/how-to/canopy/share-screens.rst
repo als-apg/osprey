@@ -7,7 +7,7 @@ The **library** is the set of CANOPY screens every user of a deployment sees.
 It is a directory of the deployment repository, so a screen joins it the way
 code does: someone reviews the change, commits it, and the next build ships it
 to every terminal. This page is for the person who looks after the
-deployment. Using the panel is on :doc:`canopy`.
+deployment. Using the panel is on :doc:`work-with-screens`.
 
 .. raw:: html
    :file: ../../_diagrams/canopy-library.html
@@ -27,7 +27,7 @@ the source tree directly. Both end in the same kind of commit.
    - How to remove a screen, or undo an accepted one
 
    **Prerequisites:** a deployment that shows the CANOPY panel (see
-   :doc:`canopy`), kept in git, as ``osprey init`` sets it up. The examples
+   :doc:`set-up`), kept in git, as ``osprey init`` sets it up. The examples
    use ``~/my-assistant`` for the deployment.
 
 The library and its report
@@ -372,7 +372,7 @@ Three things stay with you:
 - The report does not cover a set, and neither does review of a shared
   screen. Nobody reads the diff of a generated set, so what its screens can
   write is decided by the generator. Every write from a screen still passes
-  the writes gate of the user's project (:doc:`canopy`).
+  the writes gate of the user's project (:doc:`write-from-a-screen`).
 - A set is served in the web terminals. ``osprey web`` on your own machine
   shows the committed library only.
 
@@ -417,7 +417,7 @@ when:
 
 .. seealso::
 
-   :doc:`canopy`
+   :doc:`index`
       The CANOPY panel: turning it on, writes, the agent, upgrades.
 
    :doc:`../deploy-a-facility`

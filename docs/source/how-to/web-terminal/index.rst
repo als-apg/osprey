@@ -59,8 +59,8 @@ without ever leaving the page.
       Run JupyterLab in a tab, with kernels that read and write the control
       system through the session you already have open.
 
-   .. grid-item-card:: CANOPY
-      :link: canopy
+   .. grid-item-card:: CANOPY screens
+      :link: ../canopy/index
       :link-type: doc
       :shadow: md
 
@@ -84,14 +84,6 @@ without ever leaving the page.
       Report a problem from the terminal itself, and read back the reports a
       deployment collected.
 
-   .. grid-item-card:: Share CANOPY screens
-      :link: canopy-library
-      :link-type: doc
-      :shadow: md
-
-      Review a screen a user asks to share, and add it to the library every
-      terminal ships.
-
 .. toctree::
    :hidden:
 
@@ -99,7 +91,5 @@ without ever leaving the page.
    theming
    panels
    notebooks
-   canopy
-   canopy-library
    send-feedback
    multi-user/index

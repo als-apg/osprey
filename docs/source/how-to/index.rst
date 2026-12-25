@@ -56,6 +56,13 @@ Operate
       adding your own side panels, reporting problems from inside it, and
       serving a whole team from one host.
 
+   .. grid-item-card:: CANOPY Screens
+      :link: canopy/index
+      :link-type: doc
+
+      Control-room screens in the web terminal: work with them, write from
+      them, log them, author and share them, and set CANOPY up.
+
    .. grid-item-card:: Agent Interfaces
       :link: agent-interfaces/index
       :link-type: doc
@@ -164,6 +171,7 @@ Integrations
    :caption: Operate
 
    web-terminal/index
+   canopy/index
    agent-interfaces/index
    control-systems/index
    Safety Watchdogs <safety-watchdogs>

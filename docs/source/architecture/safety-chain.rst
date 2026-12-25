@@ -345,7 +345,7 @@ the connector through the same checked write a Python run uses, and :ref:`the co
 target switch, or a write switch moved to or from *off* where the target has a separate write
 gateway, replaces the data process. Any other write switch change or a hold reaches the open panel
 without a restart. Unlike the agent's servers, the data process holds its connector in its own
-process. See :doc:`/how-to/web-terminal/canopy`.
+process. See :doc:`/how-to/canopy/write-from-a-screen`.
 
 .. _architecture-safety-chain-guarded-run:
 

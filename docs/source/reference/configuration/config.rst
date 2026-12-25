@@ -777,7 +777,7 @@ watcher that can go blind without saying so.
 
 The SCREENS tab is the built-in CANOPY panel that each web terminal serves from
 two processes of its own, one CANOPY per user
-(:doc:`/how-to/web-terminal/canopy`).
+(:doc:`/how-to/canopy/set-up`).
 Besides the ``enabled`` switch every built-in panel has, its block carries the
 settings the terminal hands to those processes. The terminal reads them each
 time it starts the panel's processes, so an edit takes effect at the next
@@ -852,7 +852,7 @@ tools on or off, because those follow the panel.
 The panel's other properties are fixed in OSPREY's panel registry
 (``osprey.profiles.sidecar_panels``), not set in configuration: which of its
 agent tools run without a prompt and which ask on every call (see
-:doc:`/how-to/web-terminal/canopy`), the two library checks an image build runs,
+:doc:`/how-to/canopy/set-up`), the two library checks an image build runs,
 and the 34 s a stopping terminal gives a write already sent.
 
 .. _config-dangerously-allow-bash:
