@@ -19,7 +19,7 @@ import yaml
 from osprey_connectors.simulation.engines import wired_channels
 from osprey_facility import source_tree
 from osprey_facility.build import build_facility_with_warnings
-from osprey_facility.errors import RetiredWiringRefused
+from osprey_facility.errors import FacilityBuildError, RetiredWiringRefused
 from osprey_facility.wiring_rewrite import old_form_files, rewrite_wiring
 from tests.facility._synthetic_trees import SETTING, deck_tree, model, write_tree
 from tests.facility.test_wiring_layers import CHANNELS, FIXES, LAYER, MODELS, RB, RECORD, SP, _tree
@@ -203,6 +203,42 @@ def test_a_record_whose_first_input_an_earlier_record_had_is_given_null(tmp_path
     assert warnings == []
 
 
+@pytest.mark.parametrize("write", [False, True], ids=["plan", "write"])
+def test_a_later_record_of_the_one_input_is_named_as_the_conflict_to_come(
+    tmp_path: Path, write: bool
+) -> None:
+    """A supply first in a record of several inputs, then the one input of a later record.
+
+    The first record was served under the supply and the later one mixed. A
+    record of one input owns it now, so the two conflict: the rewrite states
+    what the first had, says so, and the build stops at the pair.
+    """
+    tree = deck_tree()
+    skew = {"attribute": "PolynomA", "index": 1}
+    model(tree, "SR")["wiring"] += [
+        {"element": "QFA", "engine": skew, "inputs": [{"address": "S:SP"}, {"address": "S:TRIM"}]},
+        {"element": "QFB", "engine": skew, "inputs": [{"address": "S:SP"}]},
+    ]
+    tree["records/channels.yaml"] += [
+        {"id": address, "role": "setpoint", "on": {"device": "SR/QF"}}
+        for address in ("S:SP", "S:TRIM")
+    ]
+    root = _written(tmp_path, tree)
+    first, later = "SR/SR/QF/QFA.PolynomA[1]", "SR/SR/QF/QFB.PolynomA[1]"
+
+    done = rewrite_wiring(root, write=write)
+
+    assert done.problems == []
+    assert done.setpoints == [f"{MODELS}: {first} states setpoint S:SP"]
+    detail = f"`setpoint` names S:SP, which is the setpoint of record {later}"
+    assert done.conflicts == [f"{MODELS}: wiring {first} — {detail}"]
+    if write:
+        with pytest.raises(FacilityBuildError) as stopped:
+            _served(root)
+        assert f"wiring-conflict: wiring {first} — {detail}" in str(stopped.value)
+        assert rewrite_wiring(root).files == []
+
+
 def test_inputs_stated_by_an_alias_are_named_and_nothing_is_written(tmp_path: Path) -> None:
     """The text of an alias stands elsewhere, so the key has no line to follow."""
     root = _written(tmp_path, _shared_supply_tree(anchored=True))
@@ -294,3 +330,31 @@ def test_a_plan_writes_nothing(tmp_path: Path) -> None:
 
     assert planned.files == [source_tree.path("models")]
     assert _text(root, MODELS) == before
+
+
+def test_inputs_that_come_through_a_merge_key_are_named_and_nothing_is_written(
+    tmp_path: Path,
+) -> None:
+    """A record written ``<<: *base`` has no ``inputs`` line of its own to follow."""
+    root = _written(tmp_path, _shared_supply_tree(anchored=False))
+    path = root / MODELS
+    text = path.read_text(encoding="utf-8")
+    first = (
+        "  - element: QFA\n    engine:\n      attribute: PolynomA\n      index: 1\n"
+        "    inputs:\n    - address: S:SP\n    - address: SA:TRIM\n"
+    )
+    second = (
+        "  - element: QFB\n    engine:\n      attribute: PolynomA\n      index: 1\n"
+        "    inputs:\n    - address: S:SP\n    - address: SB:TRIM\n"
+    )
+    assert first in text and second in text
+    merged = text.replace(first, first.replace("  - element", "  - &base\n    element"))
+    merged = merged.replace(second, "  - <<: *base\n    element: QFB\n")
+    path.write_text(merged, encoding="utf-8")
+
+    done = rewrite_wiring(root)
+
+    (problem,) = done.problems
+    assert "`inputs` is not written out here" in problem
+    assert "for SR/SR/QF/QFB.PolynomA[1] by hand" in problem
+    assert path.read_text(encoding="utf-8") == merged

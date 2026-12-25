@@ -295,6 +295,28 @@ class TestOwnSetpoint:
     def test_one_input_may_state_itself_as_the_setpoint(self, tmp_path):
         assert self._built(tmp_path, "SR/Q1", setpoint="PS:SP").ok
 
+    def test_one_input_may_not_state_null(self, tmp_path):
+        result = self._built(tmp_path, "SR/Q1", setpoint=None, ok=False)
+        assert not result.ok
+        (line,) = _lines(result)
+        assert "pair-invalid" in line
+        assert "`setpoint` is null on a record of one input" in line
+
+    @pytest.mark.parametrize("setpoint", [None, "PS:SP"], ids=["null", "address"])
+    def test_a_record_with_no_inputs_states_no_setpoint(self, tmp_path, setpoint):
+        files = _files()
+        record = files["simulation/models.yaml"][0]["wiring"][0]
+        del record["inputs"]
+        record["reads"] = [{"address": "Q1:RB"}]
+        record["setpoint"] = setpoint
+
+        result = _run(tmp_path, files)
+
+        assert not result.ok
+        (line,) = _lines(result)
+        assert "pair-invalid" in line
+        assert "`setpoint` is stated on a record with no inputs" in line
+
     @pytest.mark.parametrize(
         ("further", "setpoint", "problem"),
         [

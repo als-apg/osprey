@@ -20,7 +20,7 @@ from osprey.cli.init_cmd import init
 from osprey_connectors.simulation.engines import wired_channels
 from osprey_facility import source_tree
 from osprey_facility.build import build_facility
-from osprey_facility.errors import RetiredWiringRefused
+from osprey_facility.errors import FacilityBuildError, RetiredWiringRefused
 from osprey_facility.records import FacilityRecords
 from osprey_facility.wiring_rewrite import old_form_files
 from tests._builds import FRAMEWORK_CHECKS, init_project
@@ -163,6 +163,81 @@ def test_revalidate_states_the_setpoint_of_a_record_of_several_inputs(tmp_path: 
 
     assert again.exit_code == 0, again.output
     assert "states setpoint" not in again.output
+
+
+def _trimmed_tree() -> dict[str, Any]:
+    """The synthetic ring with a trim added to QD's strength and no ``setpoint`` stated."""
+    tree = deck_tree()
+    (record,) = [r for r in model(tree, "SR")["wiring"] if r.get("element") == "QD"]
+    record["inputs"] = [{"address": "QD:SP"}, {"address": "QD:TRIM"}]
+    tree[CHANNELS].append({"id": "QD:TRIM", "role": "setpoint", "on": {"device": "SR/QD"}})
+    return tree
+
+
+def test_one_run_states_the_setpoint_of_a_tree_that_also_writes_a_retired_key(
+    tmp_path: Path,
+) -> None:
+    """The tree is read only once its retired behaviour key is renamed; the plan reads it so."""
+    tree = _trimmed_tree()
+    tree[CHANNELS].append(
+        {
+            "id": "FREE:SP",
+            "role": "setpoint",
+            "on": {"device": "SR/QD"},
+            "simulation": {"nominal": 0.5},
+        }
+    )
+    repo = _plant(tmp_path, tree)
+    facility = repo / "facility"
+
+    result = _revalidate(repo)
+
+    assert result.exit_code == 0, result.output
+    assert "SR/SR/QD/QD.PolynomB[1] states setpoint QD:SP" in result.output
+    assert "nominal" not in (facility / CHANNELS).read_text(encoding="utf-8")
+    assert "    setpoint: QD:SP\n" in (facility / MODELS).read_text(encoding="utf-8")
+    build_facility(facility, project_name="plant", extra_checks=FRAMEWORK_CHECKS)
+
+
+@pytest.mark.parametrize("stated", [3, True], ids=["number", "flag"])
+def test_inputs_that_are_no_list_are_left_to_the_build(tmp_path: Path, stated: Any) -> None:
+    tree = deck_tree()
+    (record,) = [r for r in model(tree, "SR")["wiring"] if r.get("element") == "QD"]
+    record["inputs"] = stated
+    repo = _plant(tmp_path, tree)
+    before = _files(repo / "facility")
+
+    result = _revalidate(repo)
+
+    assert result.exit_code == 0, result.output
+    assert _files(repo / "facility") == before
+    with pytest.raises(FacilityBuildError) as stopped:
+        build_facility(repo / "facility", project_name="plant", extra_checks=FRAMEWORK_CHECKS)
+    assert "source-invalid" in str(stopped.value)
+
+
+def test_revalidate_names_two_records_that_now_have_one_setpoint(tmp_path: Path) -> None:
+    """The first input of a record of several inputs is the one input of a later record."""
+    tree = deck_tree()
+    skew = {"attribute": "PolynomA", "index": 1}
+    model(tree, "SR")["wiring"] += [
+        {"element": "QFA", "engine": skew, "inputs": [{"address": "S:SP"}, {"address": "S:TRIM"}]},
+        {"element": "QFB", "engine": skew, "inputs": [{"address": "S:SP"}]},
+    ]
+    tree[CHANNELS] += [
+        {"id": address, "role": "setpoint", "on": {"device": "SR/QF"}}
+        for address in ("S:SP", "S:TRIM")
+    ]
+    repo = _plant(tmp_path, tree)
+
+    result = _revalidate(repo)
+
+    assert result.exit_code == 0, result.output
+    assert "The build will stop with `wiring-conflict` at each of these" in result.output
+    assert (
+        "wiring SR/SR/QF/QFA.PolynomA[1] — `setpoint` names S:SP, which is the setpoint of "
+        "record SR/SR/QF/QFB.PolynomA[1]"
+    ) in result.output
 
 
 def test_revalidate_changes_nothing_where_one_record_cannot_be_decided(tmp_path: Path) -> None:

@@ -34,7 +34,7 @@ The document's first key is its header:
    {"schema": "osprey.facility.facility/7", "identity": {"...": "..."}}
 
 The header is ``osprey.facility.facility/N``, where ``N`` is a positive integer
-with no leading zero. The current version is ``6``; the build takes it from
+with no leading zero. The current version is ``7``; the build takes it from
 ``osprey_facility.validate.FACILITY_HEADER``.
 
 Tables a reader needs besides the records

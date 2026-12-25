@@ -97,8 +97,8 @@ from osprey_facility.wiring_records import (
     record_channels,
     same_element_quantity,
     shared_node,
-    unstated_setpoint_records,
 )
+from osprey_facility.wiring_setpoints import unstated_setpoint_records
 
 if TYPE_CHECKING:
     from osprey_connectors.simulation.engine_runtime import EngineRoute
@@ -3945,13 +3945,36 @@ class _Records:
     ) -> Iterator[FacilityBuildError]:
         """A record's ``setpoint`` names one of its inputs, one of weight 1, or is null.
 
-        Null states that the record has no setpoint of its own. A record of
-        one input may name that input: it says what holds without it.
+        Null states that a record of several inputs has no setpoint of its
+        own. A record of one input may name that input, which says what holds
+        without it, and may not state null: its one input is its setpoint. A
+        record with no inputs states neither.
         """
-        named = record.get("setpoint")
-        if named is None:
+        if "setpoint" not in record:
             return
+        named = record["setpoint"]
         files = stating_files(record, "setpoint")
+        if not inputs:
+            yield self._error(
+                "pair-invalid",
+                "wiring",
+                wid,
+                files,
+                "`setpoint` is stated on a record with no inputs",
+                "drop `setpoint`: only a record that is set has a setpoint",
+            )
+            return
+        if named is None:
+            if len(inputs) == 1:
+                yield self._error(
+                    "pair-invalid",
+                    "wiring",
+                    wid,
+                    files,
+                    "`setpoint` is null on a record of one input",
+                    "drop `setpoint`: a record's one input is its own setpoint",
+                )
+            return
         matches = [entry for entry in inputs if entry.get("address") == named]
         if not matches:
             yield self._error(

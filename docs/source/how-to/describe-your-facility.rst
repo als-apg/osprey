@@ -1339,7 +1339,8 @@ The other inputs add to it. The build stops with ``pair-invalid`` unless
 ``wiring-conflict`` when it names the setpoint of another record of the model.
 A record of several inputs that has no setpoint of its own says so with
 ``setpoint: null``: it is set from its inputs alone and named by its ``id``,
-as a strength a few supplies share is. A record of several inputs without the
+as a strength a few supplies share is. A record of one input cannot state
+null: its input is its setpoint. A record of several inputs without the
 key is the form of an earlier OSPREY, where the first input was the setpoint
 unstated; the build stops at it, and ``osprey init --revalidate`` writes the
 key with what the record had (:ref:`--revalidate <cli-osprey-init-revalidate>`).

@@ -2026,24 +2026,49 @@ def _move_in_copy(copy: Path, moves: Iterable[Move]) -> None:
         shutil.move(copy / move.old, target)
 
 
-def _planned_wiring(directory: Path, moves: Sequence[Move]) -> Rewrite | None:
-    """What the wiring rewrite does to the tree at *directory* once *moves* are made.
+def _edited_copy(source: Path, directory: Path, found: RetiredLayout, scratch: str) -> Path:
+    """A scratch copy of the tree at *source* with *found*'s moves and edits made in it.
 
-    The rewrite reads a tree where its files lie after the moves, and the
-    plan is made before any of them. With moves pending it is worked out on a
-    copy of the tree that has them made, so a problem in a file still at a
-    retired path stops the run before anything is written.
+    *directory* is where the tree lies after the root moves, which is where
+    *found* names its files.
+    """
+
+    def inside(path: Path) -> Path | None:
+        resolved = path.resolve()
+        return resolved.relative_to(directory) if resolved.is_relative_to(directory) else None
+
+    copy = Path(scratch) / directory.name
+    # An editor's lock file is a link to nowhere.
+    shutil.copytree(source, copy, ignore_dangling_symlinks=True)
+    _move_in_copy(copy, [move for move in found.moves if move.root.resolve() == directory])
+    for edit in found.deck_edits:
+        if (rel := inside(edit.file)) is not None:
+            _splice_deck_values(copy / rel, [edit])
+    for rename in found.key_edits:
+        if (rel := inside(rename.file)) is not None:
+            text = (copy / rel).read_text(encoding="utf-8")
+            (copy / rel).write_text(rename.apply(text), encoding="utf-8")
+    return copy
+
+
+def _planned_wiring(source: Path, directory: Path, found: RetiredLayout) -> Rewrite | None:
+    """What the wiring rewrite does to a tree once its moves and edits are made.
+
+    The rewrite reads a tree where its files lie after the moves and as the
+    edits leave them, and the plan is made before any of them. With either
+    pending it is worked out on a copy of *source*, where the tree lies now,
+    that has them made (:func:`_edited_copy`), so a problem in a file still
+    at a retired path stops the run before anything is written, and a record
+    the tree can only be read for after an edit is planned with the rest.
 
     Returns:
         The planned rewrite, or ``None`` for a tree with no wiring record of
         the earlier form.
     """
-    if not moves:
-        return rewrite_wiring(directory, write=False) if old_form_files(directory) else None
+    if found.empty or not source.is_dir():
+        return rewrite_wiring(source, write=False) if old_form_files(source) else None
     with tempfile.TemporaryDirectory() as scratch:
-        copy = Path(scratch) / directory.name
-        shutil.copytree(directory, copy, symlinks=True)
-        _move_in_copy(copy, moves)
+        copy = _edited_copy(source, directory, found, scratch)
         return rewrite_wiring(copy, write=False) if old_form_files(copy) else None
 
 
@@ -2062,23 +2087,8 @@ def _planned_scenarios(
     *source*, where the tree lies now, with the moves, edits and wiring rewrite
     of *directory*, where it lies after the root moves, made in the copy.
     """
-
-    def inside(path: Path) -> Path | None:
-        resolved = path.resolve()
-        return resolved.relative_to(directory) if resolved.is_relative_to(directory) else None
-
     with tempfile.TemporaryDirectory() as scratch:
-        copy = Path(scratch) / directory.name
-        # An editor's lock file is a link to nowhere.
-        shutil.copytree(source, copy, ignore_dangling_symlinks=True)
-        _move_in_copy(copy, [move for move in found.moves if move.root.resolve() == directory])
-        for edit in found.deck_edits:
-            if (rel := inside(edit.file)) is not None:
-                _splice_deck_values(copy / rel, [edit])
-        for rename in found.key_edits:
-            if (rel := inside(rename.file)) is not None:
-                text = (copy / rel).read_text(encoding="utf-8")
-                (copy / rel).write_text(rename.apply(text), encoding="utf-8")
+        copy = _edited_copy(source, directory, found, scratch)
         rewrite_wiring(copy)
         return rewrite_scenarios(
             copy, starts=starts, listed=listed, simulated=simulated, write=False
@@ -2230,6 +2240,7 @@ def _plan_facility(
     wiring_relaid: list[str] = []
     wiring_lost: list[str] = []
     wiring_setpoints: list[str] = []
+    wiring_conflicts: list[str] = []
     wiring_rewritten = False
     scenario_trees: list[tuple[Path, RetiredLayout]] = []
     scenarios_there: list[Path] = []
@@ -2245,8 +2256,7 @@ def _plan_facility(
         for directory in dict.fromkeys((roots.machine.resolve(), roots.content.resolve())):
             if directory in wiring_here or directory in wiring_there:
                 continue
-            pending = [move for move in found.moves if move.root.resolve() == directory]
-            planned = _planned_wiring(now(directory), pending)
+            planned = _planned_wiring(now(directory), directory, found)
             if planned is None:
                 continue
             wiring_problems.extend(f"{now(directory)}: {problem}" for problem in planned.problems)
@@ -2257,6 +2267,7 @@ def _plan_facility(
             wiring_rewritten = wiring_rewritten or bool(planned.files)
             wiring_relaid.extend(f"#   {now(directory) / rel}" for rel in planned.relaid)
             wiring_setpoints.extend(f"#   {now(directory) / line}" for line in planned.setpoints)
+            wiring_conflicts.extend(f"#   {now(directory) / line}" for line in planned.conflicts)
             wiring_lost.extend(
                 f"#   {now(directory) / rel} {comment}"
                 for rel, comments in planned.lost.items()
@@ -2362,6 +2373,13 @@ def _plan_facility(
             "with what the record had before: its first input, or `null` for none:"
         )
         manual.extend(wiring_setpoints)
+    if wiring_conflicts:
+        manual.append(
+            "# The build will stop with `wiring-conflict` at each of these: the record had the "
+            "channel for its setpoint, and another record has it for its own. State "
+            "`setpoint: null` on the record, or change the other, whichever the facility has:"
+        )
+        manual.extend(wiring_conflicts)
     if wiring_devices:
         manual.append(
             "# The wiring rewrite added a device for each wired channel that no layer placed. "

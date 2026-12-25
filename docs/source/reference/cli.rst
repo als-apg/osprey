@@ -222,7 +222,10 @@ refuses too, is given the key on a line after its ``inputs``: the address of
 its first input where that input has weight 1 and no earlier record of the
 model had it, which is the setpoint the record had, and ``null`` otherwise.
 The key is written where the record's inputs are stated, a fix included, and
-the output lists each record with what it now states.
+the output lists each record with what it now states. Where a later record
+has that first input as its one input, the two now have one setpoint: the
+output names the pair, the build stops at it with ``wiring-conflict``, and
+you settle it by hand.
 
 Comments are kept where the line they belong to is kept:
 

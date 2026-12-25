@@ -102,13 +102,12 @@ from osprey_facility.wiring_join import Joined, Joining, join_channels, names_qu
 from osprey_facility.wiring_records import (
     INPUTS,
     READS,
-    UnstatedSetpoint,
     is_retired,
     is_retired_fix,
     node_text,
     target_key,
-    unstated_setpoint_records,
 )
+from osprey_facility.wiring_setpoints import UnstatedSetpoint, unstated_setpoint_records
 
 __all__ = [
     "Rewrite",
@@ -146,12 +145,19 @@ class Rewrite:
         setpoints: Each record given the ``setpoint`` key, as
             ``<file>: <record id> states setpoint <address>`` or
             ``<file>: <record id> states no setpoint``.
+        conflicts: Each record given a ``setpoint`` that another record of
+            its model has for its own, as
+            ``<file>: wiring <record id> — `setpoint` names <address>, which
+            is the setpoint of record <other id>``: the detail of the
+            ``wiring-conflict`` the build stops with until the two are
+            settled by hand.
         problems: What the rewrite could not decide, one line each; a tree
             with problems is left as it was.
     """
 
     files: list[str] = field(default_factory=list)
     setpoints: list[str] = field(default_factory=list)
+    conflicts: list[str] = field(default_factory=list)
     devices: list[str] = field(default_factory=list)
     held: dict[str, list[str]] = field(default_factory=dict)
     relaid: list[str] = field(default_factory=list)
@@ -255,6 +261,7 @@ def rewrite_wiring(facility_dir: Path, *, write: bool = True) -> Rewrite:
         done.problems.append(str(stop))
     if done.problems:
         done.setpoints = []
+        done.conflicts = []
         return done
     if work is not None:
         done.devices = sorted(work.devices)
@@ -343,6 +350,11 @@ def _setpoint_texts(facility_dir: Path, done: Rewrite) -> dict[Path, str]:
             stated["setpoint"] = record.address
             said = "no setpoint" if record.address is None else f"setpoint {record.address}"
             done.setpoints.append(f"{rel}: {record.record} states {said}")
+            if record.shared_with is not None:
+                done.conflicts.append(
+                    f"{rel}: wiring {record.record} — `setpoint` names {record.address}, "
+                    f"which is the setpoint of record {record.shared_with}"
+                )
         texts[doc.path] = doc.checked(expected)
     return texts
 
@@ -375,9 +387,15 @@ def _state_setpoint(doc: _Text, holder: Any, record: UnstatedSetpoint) -> None:
     A mapping on one line takes it behind the inputs; one of a key to a line
     takes a line of its own, under the last line of the inputs.
     """
-    key, value = _pairs(holder)[INPUTS]
     text = _key_text(record)
     by_hand = f"state `{text}` for {record.record} by hand"
+    if INPUTS not in _pairs(holder):
+        # A merge key brings the inputs in from a mapping written elsewhere.
+        raise _Stop(
+            f"{doc.rel} line {holder.start_mark.line + 1}: `inputs` is not written out here; "
+            f"{by_hand}"
+        )
+    key, value = _pairs(holder)[INPUTS]
     scalars = list(_scalars(value))
     if not scalars or any(scalar.start_mark.index < key.end_mark.index for scalar in scalars):
         # An alias stands for text written elsewhere.
@@ -1882,6 +1900,11 @@ def _main(arguments: list[str]) -> int:
         done = rewrite_wiring(Path(name))
         lines = [f"rewrote {Path(name) / rel}" for rel in done.files]
         lines += [f"stated in {Path(name) / line}" for line in done.setpoints]
+        lines += [
+            f"the build will stop with wiring-conflict at {Path(name) / line}; "
+            "settle the two records by hand"
+            for line in done.conflicts
+        ]
         lines += [
             f"added device {device} for {', '.join(done.held.get(device, []))}; "
             "rename it in records/devices.yaml where the facility has a better name"
