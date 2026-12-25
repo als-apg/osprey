@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 
 
@@ -27,36 +26,37 @@
   </noscript>
   
   <!-- Loaded before other Sphinx assets -->
-  <link href="../../_static/styles/theme.css?digest=8878045cc6db502f8baf" rel="stylesheet" />
-<link href="../../_static/styles/pydata-sphinx-theme.css?digest=8878045cc6db502f8baf" rel="stylesheet" />
+  <link href="../../_static/styles/theme.css?digest=635c5482e65e7b04ff08" rel="stylesheet" />
+<link href="../../_static/styles/pydata-sphinx-theme.css?digest=635c5482e65e7b04ff08" rel="stylesheet" />
 
     <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=8f2a1f02" />
     <link rel="stylesheet" type="text/css" href="../../_static/copybutton.css?v=76b2166b" />
     <link rel="stylesheet" type="text/css" href="../../_static/graphviz.css?v=4ae1632d" />
     <link rel="stylesheet" type="text/css" href="../../_static/workflow-autodoc.css?v=8680bdfd" />
-    <link rel="stylesheet" type="text/css" href="../../_static/sphinx-design.min.css?v=95c83b7e" />
+    <link rel="stylesheet" type="text/css" href="../../_static/sphinx-design.min.css?v=6a604523" />
     <link rel="stylesheet" type="text/css" href="../../_static/custom.css?v=ef4de9ba" />
   
   <!-- So that users can add custom icons -->
-  <script src="../../_static/scripts/fontawesome.js?digest=8878045cc6db502f8baf"></script>
+  <script defer src="../../_static/scripts/fontawesome.js?digest=635c5482e65e7b04ff08"></script>
   <!-- Pre-loaded scripts that we'll load fully later -->
-  <link rel="preload" as="script" href="../../_static/scripts/bootstrap.js?digest=8878045cc6db502f8baf" />
-<link rel="preload" as="script" href="../../_static/scripts/pydata-sphinx-theme.js?digest=8878045cc6db502f8baf" />
+  <link rel="preload" as="script" href="../../_static/scripts/bootstrap.js?digest=635c5482e65e7b04ff08" />
+<link rel="preload" as="script" href="../../_static/scripts/pydata-sphinx-theme.js?digest=635c5482e65e7b04ff08" />
 
     <script src="../../_static/documentation_options.js?v=632f9628"></script>
     <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/clipboard.min.js?v=a7894cd8"></script>
     <script src="../../_static/copybutton.js?v=30646c52"></script>
-    <script src="../../_static/design-tabs.js?v=f930bc37"></script>
+    <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../../_static/design-tabs.js?v=fcb327ea"></script>
     <script>DOCUMENTATION_OPTIONS.pagename = 'reference/connectors-api/simulation';</script>
     <script>
-        DOCUMENTATION_OPTIONS.theme_version = '0.16.1';
+        DOCUMENTATION_OPTIONS.theme_version = '0.25.0';
         DOCUMENTATION_OPTIONS.theme_switcher_json_url = 'https://als-apg.github.io/osprey/_static/versions.json';
         DOCUMENTATION_OPTIONS.theme_switcher_version_match = 'dev';
         DOCUMENTATION_OPTIONS.show_version_warning_banner =
             true;
         </script>
+    <script>DOCUMENTATION_OPTIONS.search_as_you_type = false;</script>
     <link rel="canonical" href="https://als-apg.github.io/osprey/reference/connectors-api/simulation.html" />
     <link rel="icon" href="../../_static/logo.svg"/>
     <link rel="index" title="Index" href="../../genindex.html" />
@@ -64,23 +64,30 @@
     <link rel="next" title="Directory, alarms and put log" href="services.html" />
     <link rel="prev" title="Supervising Connector Processes" href="supervision.html" />
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <meta name="color-scheme" content="light dark"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Dec 24, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 25, 2026"/>
+  
+    
+    <script src="../../_static/searchtools.js"></script>
+    <script src="../../_static/language_data.js"></script>
+    <script src="../../searchindex.js"></script>
+  
   </head>
-  
-  
-  <body data-bs-spy="scroll" data-bs-target=".bd-toc-nav" data-offset="180" data-bs-root-margin="0px 0px -60%" data-default-mode="">
-
+  <body data-default-mode="">
   
   
   <div id="pst-skip-link" class="skip-link d-print-none"><a href="#main-content">Skip to main content</a></div>
+
   
   <div id="pst-scroll-pixel-helper"></div>
   
   <button type="button" class="btn rounded-pill" id="pst-back-to-top">
     <i class="fa-solid fa-arrow-up"></i>Back to top</button>
-
+  
+  
+  
   
   <dialog id="pst-search-dialog">
     
@@ -106,9 +113,9 @@
 </div>
 
   
-    <header class="bd-header navbar navbar-expand-lg bd-navbar d-print-none">
+    <header id="pst-header" class="bd-header navbar navbar-expand-lg bd-navbar d-print-none">
 <div class="bd-header__inner bd-page-width">
-  <button class="pst-navbar-icon sidebar-toggle primary-toggle" aria-label="Site navigation">
+  <button type="button" class="pst-navbar-icon sidebar-toggle primary-toggle" aria-label="Site navigation" aria-expanded="false" aria-controls="pst-primary-sidebar-modal">
     <span class="fa-solid fa-bars"></span>
   </button>
   
@@ -187,7 +194,7 @@
         <div class="navbar-item navbar-persistent--container">
           
 
-<button class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
+<button type="button" class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
  <i class="fa-solid fa-magnifying-glass"></i>
  <span class="search-button__default-text">Search</span>
  <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd class="kbd-shortcut__modifier">K</kbd></span>
@@ -217,11 +224,18 @@
       
         <div class="navbar-item">
 
-<button class="btn btn-sm nav-link pst-navbar-icon theme-switch-button pst-js-only" aria-label="Color mode" data-bs-title="Color mode"  data-bs-placement="bottom" data-bs-toggle="tooltip">
-  <i class="theme-switch fa-solid fa-sun                fa-lg" data-mode="light" title="Light"></i>
-  <i class="theme-switch fa-solid fa-moon               fa-lg" data-mode="dark"  title="Dark"></i>
-  <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto"  title="System Settings"></i>
-</button></div>
+<div class="theme-switch-container dropdown pst-js-only" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Color mode">
+  <button type="button" class="btn btn-sm nav-link pst-navbar-icon theme-switch-button dropdown-toggle" aria-label="Color mode" data-bs-toggle="dropdown">
+    <i class="theme-switch fa-solid fa-sun fa-lg" data-mode="light" title="Light"></i>
+    <i class="theme-switch fa-solid fa-moon fa-lg" data-mode="dark" title="Dark"></i>
+    <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto" title="System Settings"></i>
+  </button>
+  <ul class="dropdown-menu dropdown-menu-end">
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="auto"><i class="fa-solid fa-circle-half-stroke fa-lg me-1"></i>System Settings</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="light"><i class="fa-solid fa-sun fa-lg me-1"></i>Light</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="dark"><i class="fa-solid fa-moon fa-lg me-1"></i>Dark</button></li>
+  </ul>
+</div></div>
       
         <div class="navbar-item"><ul class="navbar-icon-links"
     aria-label="Icon Links">
@@ -234,8 +248,7 @@
           
           
           
-          <a href="https://github.com/als-apg/osprey" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-github fa-lg" aria-hidden="true"></i>
-            <span class="sr-only">GitHub</span></a>
+          <a href="https://github.com/als-apg/osprey" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-github fa-lg" aria-hidden="true"></i><span class="visually-hidden">GitHub</span></a>
         </li>
 </ul></div>
       
@@ -246,7 +259,7 @@
   
     <div class="navbar-persistent--mobile">
 
-<button class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
+<button type="button" class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
  <i class="fa-solid fa-magnifying-glass"></i>
  <span class="search-button__default-text">Search</span>
  <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd class="kbd-shortcut__modifier">K</kbd></span>
@@ -255,7 +268,7 @@
   
 
   
-    <button class="pst-navbar-icon sidebar-toggle secondary-toggle" aria-label="On this page">
+    <button type="button" class="pst-navbar-icon sidebar-toggle secondary-toggle" aria-label="On this page" aria-expanded="false" aria-controls="pst-secondary-sidebar-modal">
       <span class="fa-solid fa-outdent"></span>
     </button>
   
@@ -269,7 +282,7 @@
       
       
       
-      <dialog id="pst-primary-sidebar-modal"></dialog>
+      <dialog id="pst-primary-sidebar-modal" tabindex="-1"></dialog>
       <div id="pst-primary-sidebar" class="bd-sidebar-primary bd-sidebar">
         
 
@@ -351,11 +364,18 @@
         
           <div class="navbar-item">
 
-<button class="btn btn-sm nav-link pst-navbar-icon theme-switch-button pst-js-only" aria-label="Color mode" data-bs-title="Color mode"  data-bs-placement="bottom" data-bs-toggle="tooltip">
-  <i class="theme-switch fa-solid fa-sun                fa-lg" data-mode="light" title="Light"></i>
-  <i class="theme-switch fa-solid fa-moon               fa-lg" data-mode="dark"  title="Dark"></i>
-  <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto"  title="System Settings"></i>
-</button></div>
+<div class="theme-switch-container dropdown pst-js-only" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Color mode">
+  <button type="button" class="btn btn-sm nav-link pst-navbar-icon theme-switch-button dropdown-toggle" aria-label="Color mode" data-bs-toggle="dropdown">
+    <i class="theme-switch fa-solid fa-sun fa-lg" data-mode="light" title="Light"></i>
+    <i class="theme-switch fa-solid fa-moon fa-lg" data-mode="dark" title="Dark"></i>
+    <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto" title="System Settings"></i>
+  </button>
+  <ul class="dropdown-menu dropdown-menu-end">
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="auto"><i class="fa-solid fa-circle-half-stroke fa-lg me-1"></i>System Settings</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="light"><i class="fa-solid fa-sun fa-lg me-1"></i>Light</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="dark"><i class="fa-solid fa-moon fa-lg me-1"></i>Dark</button></li>
+  </ul>
+</div></div>
         
           <div class="navbar-item"><ul class="navbar-icon-links"
     aria-label="Icon Links">
@@ -368,8 +388,7 @@
           
           
           
-          <a href="https://github.com/als-apg/osprey" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-github fa-lg" aria-hidden="true"></i>
-            <span class="sr-only">GitHub</span></a>
+          <a href="https://github.com/als-apg/osprey" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-github fa-lg" aria-hidden="true"></i><span class="visually-hidden">GitHub</span></a>
         </li>
 </ul></div>
         
@@ -378,7 +397,15 @@
   </div>
   
     <div class="sidebar-primary-items__start sidebar-primary__section">
+        <div class="sidebar-primary-item pst-sidebar-collapse"><button type="button" id="pst-collapse-sidebar-button" aria-expanded="true" aria-controls="pst-primary-sidebar">
+  <svg class="pst-icon" role="img" aria-hidden="true" focusable="false" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">
+    <path fill="currentColor" d="M3 15.5C2.36232 15.5 1.74874 15.2564 1.28478 14.8189C0.820828 14.3815 0.541576 13.7832 0.504167 13.1467L0.5 13L0.5 3C0.499965 2.36232 0.743605 1.74874 1.18107 1.28478C1.61854 0.820828 2.21676 0.541576 2.85333 0.504167L3 0.5L13 0.5C13.6377 0.499965 14.2513 0.743605 14.7152 1.18107C15.1792 1.61854 15.4584 2.21676 15.4958 2.85333L15.5 3L15.5 13C15.5 13.6377 15.2564 14.2513 14.8189 14.7152C14.3815 15.1792 13.7832 15.4584 13.1467 15.4958L13 15.5L3 15.5ZM3 13.8333L10.5 13.8333L10.5 2.16667L3 2.16667C2.79589 2.16669 2.59889 2.24163 2.44636 2.37726C2.29383 2.5129 2.19638 2.69979 2.1725 2.9025L2.16667 3L2.16667 13C2.16669 13.2041 2.24163 13.4011 2.37726 13.5536C2.5129 13.7062 2.69979 13.8036 2.9025 13.8275L3 13.8333ZM6.65583 10.325L6.5775 10.2558L4.91083 8.58917C4.76735 8.44567 4.68116 8.25476 4.66843 8.05223C4.65569 7.84971 4.71729 7.6495 4.84167 7.48917L4.91083 7.41083L6.5775 5.74417C6.72747 5.59471 6.9287 5.50794 7.14032 5.50148C7.35194 5.49502 7.55809 5.56935 7.7169 5.70937C7.8757 5.8494 7.97525 6.04463 7.99533 6.25539C8.01541 6.46616 7.95451 6.67667 7.825 6.84417L7.75583 6.9225L6.67917 8L7.75583 9.0775C7.89931 9.22099 7.98551 9.41191 7.99824 9.61443C8.01097 9.81695 7.94938 10.0172 7.825 10.1775L7.75583 10.2558C7.61234 10.3993 7.42142 10.4855 7.2189 10.4982C7.01638 10.511 6.81617 10.4494 6.65583 10.325Z"/>
+  </svg>
+  <span class="pst-collapse-sidebar-label">Collapse Sidebar</span>
+  <span class="pst-expand-sidebar-label">Expand Sidebar</span>
+</button></div>
         <div class="sidebar-primary-item">
+
 <nav class="bd-docs-nav bd-links"
      aria-label="Section Navigation">
   <p class="bd-links__title" role="heading" aria-level="1">Section Navigation</p>
@@ -420,7 +447,7 @@
 <li class="toctree-l2"><a class="reference internal" href="write-safety.html">Write Safety</a></li>
 <li class="toctree-l2"><a class="reference internal" href="deployment.html">A Deployment’s Control Targets</a></li>
 <li class="toctree-l2"><a class="reference internal" href="supervision.html">Supervising Connector Processes</a></li>
-<li class="toctree-l2 current active"><a class="current reference internal" href="#">Simulation</a></li>
+<li class="toctree-l2 current active"><a aria-current="page" class="current reference internal" href="#">Simulation</a></li>
 <li class="toctree-l2"><a class="reference internal" href="services.html">Directory, alarms and put log</a></li>
 <li class="toctree-l2"><a class="reference internal" href="utilities.html">Utilities</a></li>
 </ul>
@@ -464,7 +491,7 @@
     
     <li class="breadcrumb-item breadcrumb-home">
       <a href="../../index.html" class="nav-link" aria-label="Home">
-        <i class="fa-solid fa-home"></i>
+        <i class="fa-solid fa-house"></i>
       </a>
     </li>
     
@@ -5169,7 +5196,7 @@ so a client’s read times out and its write is never sent.</p></li>
 the composite share one table.</p>
 <dl class="py data">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.channel_faults.CHANNEL_FAULTS">
-<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.channel_faults.</span></span><span class="sig-name descname"><span class="pre">CHANNEL_FAULTS</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Mapping</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><a class="reference internal" href="#osprey_connectors.simulation.channel_faults.ChannelFault" title="osprey_connectors.simulation.channel_faults.ChannelFault"><span class="pre">ChannelFault</span></a><span class="p"><span class="pre">]</span></span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">mappingproxy({'stuck':</span> <span class="pre">ChannelFault(roles=frozenset({'setpoint'}),</span> <span class="pre">write=True,</span> <span class="pre">read=None,</span> <span class="pre">severity=None,</span> <span class="pre">answers=True),</span> <span class="pre">'frozen':</span> <span class="pre">ChannelFault(roles=frozenset({'readback',</span> <span class="pre">'none'}),</span> <span class="pre">write=False,</span> <span class="pre">read=&lt;function</span> <span class="pre">_snapshot&gt;,</span> <span class="pre">severity=None,</span> <span class="pre">answers=True),</span> <span class="pre">'disconnected':</span> <span class="pre">ChannelFault(roles=frozenset({'setpoint',</span> <span class="pre">'readback',</span> <span class="pre">'none'}),</span> <span class="pre">write=True,</span> <span class="pre">read=&lt;function</span> <span class="pre">_not_a_number&gt;,</span> <span class="pre">severity='udf',</span> <span class="pre">answers=True),</span> <span class="pre">'unreachable':</span> <span class="pre">ChannelFault(roles=frozenset({'setpoint',</span> <span class="pre">'readback',</span> <span class="pre">'none'}),</span> <span class="pre">write=False,</span> <span class="pre">read=None,</span> <span class="pre">severity=None,</span> <span class="pre">answers=False)})</span></span><a class="headerlink" href="#osprey_connectors.simulation.channel_faults.CHANNEL_FAULTS" title="Link to this definition">#</a></dt>
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.channel_faults.</span></span><span class="sig-name descname"><span class="pre">CHANNEL_FAULTS</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Mapping</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><a class="reference internal" href="#osprey_connectors.simulation.channel_faults.ChannelFault" title="osprey_connectors.simulation.channel_faults.ChannelFault"><span class="pre">ChannelFault</span></a><span class="p"><span class="pre">]</span></span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">mappingproxy({'stuck':</span> <span class="pre">ChannelFault(roles=frozenset({'setpoint'}),</span> <span class="pre">write=True,</span> <span class="pre">read=None,</span> <span class="pre">severity=None,</span> <span class="pre">answers=True),</span> <span class="pre">'frozen':</span> <span class="pre">ChannelFault(roles=frozenset({'readback',</span> <span class="pre">'none'}),</span> <span class="pre">write=False,</span> <span class="pre">read=&lt;function</span> <span class="pre">_snapshot&gt;,</span> <span class="pre">severity=None,</span> <span class="pre">answers=True),</span> <span class="pre">'disconnected':</span> <span class="pre">ChannelFault(roles=frozenset({'readback',</span> <span class="pre">'none',</span> <span class="pre">'setpoint'}),</span> <span class="pre">write=True,</span> <span class="pre">read=&lt;function</span> <span class="pre">_not_a_number&gt;,</span> <span class="pre">severity='udf',</span> <span class="pre">answers=True),</span> <span class="pre">'unreachable':</span> <span class="pre">ChannelFault(roles=frozenset({'readback',</span> <span class="pre">'none',</span> <span class="pre">'setpoint'}),</span> <span class="pre">write=False,</span> <span class="pre">read=None,</span> <span class="pre">severity=None,</span> <span class="pre">answers=False)})</span></span><a class="headerlink" href="#osprey_connectors.simulation.channel_faults.CHANNEL_FAULTS" title="Link to this definition">#</a></dt>
 <dd><p>Every channel fault, by its word.</p>
 </dd></dl>
 
@@ -6736,7 +6763,7 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
             
             
               
-                <dialog id="pst-secondary-sidebar-modal"></dialog>
+                <dialog id="pst-secondary-sidebar-modal" tabindex="-1"></dialog>
                 <div id="pst-secondary-sidebar" class="bd-sidebar-secondary bd-toc"><div class="sidebar-secondary-items sidebar-secondary__inner">
 
 
@@ -6746,8 +6773,8 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
     class="page-toc tocsection onthispage">
     <i class="fa-solid fa-list"></i> On this page
   </div>
-  <nav class="bd-toc-nav page-toc" aria-labelledby="pst-page-navigation-heading-2">
-    <ul class="visible nav section-nav flex-column">
+  <nav id="pst-page-toc-nav" class="page-toc" aria-labelledby="pst-page-navigation-heading-2">
+    <ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.DEFAULT_FAST_TICK_S"><code class="docutils literal notranslate"><span class="pre">DEFAULT_FAST_TICK_S</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.DEFAULT_TICK_S"><code class="docutils literal notranslate"><span class="pre">DEFAULT_TICK_S</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.FAST_TICK_KEY"><code class="docutils literal notranslate"><span class="pre">FAST_TICK_KEY</span></code></a></li>
@@ -6761,7 +6788,7 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.state.DEFAULT_SCENARIO"><code class="docutils literal notranslate"><span class="pre">DEFAULT_SCENARIO</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.state.CONFLICT_EVENT"><code class="docutils literal notranslate"><span class="pre">CONFLICT_EVENT</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.state.STILL_SCENARIO"><code class="docutils literal notranslate"><span class="pre">STILL_SCENARIO</span></code></a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.state.Conflict"><code class="docutils literal notranslate"><span class="pre">Conflict</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.state.Conflict"><code class="docutils literal notranslate"><span class="pre">Conflict</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.state.Conflict.target"><code class="docutils literal notranslate"><span class="pre">Conflict.target</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.state.Conflict.first"><code class="docutils literal notranslate"><span class="pre">Conflict.first</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.state.Conflict.second"><code class="docutils literal notranslate"><span class="pre">Conflict.second</span></code></a></li>
@@ -6796,7 +6823,7 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.view.SIMULATED_MODELS_FILE"><code class="docutils literal notranslate"><span class="pre">SIMULATED_MODELS_FILE</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.view.STATUS_SIGNAL"><code class="docutils literal notranslate"><span class="pre">STATUS_SIGNAL</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.view.VIEW_RELPATH"><code class="docutils literal notranslate"><span class="pre">VIEW_RELPATH</span></code></a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.view.Binding"><code class="docutils literal notranslate"><span class="pre">Binding</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.view.Binding"><code class="docutils literal notranslate"><span class="pre">Binding</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.view.Binding.id"><code class="docutils literal notranslate"><span class="pre">Binding.id</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.view.Binding.model"><code class="docutils literal notranslate"><span class="pre">Binding.model</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.view.Binding.address"><code class="docutils literal notranslate"><span class="pre">Binding.address</span></code></a></li>
@@ -6813,7 +6840,7 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.view.Binding.__init__"><code class="docutils literal notranslate"><span class="pre">Binding.__init__()</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.view.Channel"><code class="docutils literal notranslate"><span class="pre">Channel</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.view.Channel"><code class="docutils literal notranslate"><span class="pre">Channel</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.view.Channel.address"><code class="docutils literal notranslate"><span class="pre">Channel.address</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.view.Channel.role"><code class="docutils literal notranslate"><span class="pre">Channel.role</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.view.Channel.pair"><code class="docutils literal notranslate"><span class="pre">Channel.pair</span></code></a></li>
@@ -6832,7 +6859,7 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.view.Channel.__init__"><code class="docutils literal notranslate"><span class="pre">Channel.__init__()</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.view.Model"><code class="docutils literal notranslate"><span class="pre">Model</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.view.Model"><code class="docutils literal notranslate"><span class="pre">Model</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.view.Model.name"><code class="docutils literal notranslate"><span class="pre">Model.name</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.view.Model.engine"><code class="docutils literal notranslate"><span class="pre">Model.engine</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.view.Model.simulated"><code class="docutils literal notranslate"><span class="pre">Model.simulated</span></code></a></li>
@@ -6845,7 +6872,7 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 </ul>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.view.NoSimulatorView"><code class="docutils literal notranslate"><span class="pre">NoSimulatorView</span></code></a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.view.SimulatorView"><code class="docutils literal notranslate"><span class="pre">SimulatorView</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.view.SimulatorView"><code class="docutils literal notranslate"><span class="pre">SimulatorView</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.view.SimulatorView.__init__"><code class="docutils literal notranslate"><span class="pre">SimulatorView.__init__()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.view.SimulatorView.open"><code class="docutils literal notranslate"><span class="pre">SimulatorView.open()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.view.SimulatorView.of_render"><code class="docutils literal notranslate"><span class="pre">SimulatorView.of_render()</span></code></a></li>
@@ -6884,7 +6911,7 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.RIGIDITY_PER_MOMENTUM"><code class="docutils literal notranslate"><span class="pre">RIGIDITY_PER_MOMENTUM</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.TIME_CONTRACT"><code class="docutils literal notranslate"><span class="pre">TIME_CONTRACT</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.Calibration"><code class="docutils literal notranslate"><span class="pre">Calibration</span></code></a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.EnginePlugin"><code class="docutils literal notranslate"><span class="pre">EnginePlugin</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.EnginePlugin"><code class="docutils literal notranslate"><span class="pre">EnginePlugin</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.EnginePlugin.locate"><code class="docutils literal notranslate"><span class="pre">EnginePlugin.locate()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.EnginePlugin.prepare"><code class="docutils literal notranslate"><span class="pre">EnginePlugin.prepare()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.EnginePlugin.start_values"><code class="docutils literal notranslate"><span class="pre">EnginePlugin.start_values()</span></code></a></li>
@@ -6894,27 +6921,27 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 </ul>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.FacilityDefectError"><code class="docutils literal notranslate"><span class="pre">FacilityDefectError</span></code></a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.Linear"><code class="docutils literal notranslate"><span class="pre">Linear</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.Linear"><code class="docutils literal notranslate"><span class="pre">Linear</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.Linear.gain"><code class="docutils literal notranslate"><span class="pre">Linear.gain</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.Linear.offset"><code class="docutils literal notranslate"><span class="pre">Linear.offset</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.Linear.__init__"><code class="docutils literal notranslate"><span class="pre">Linear.__init__()</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.NoInverse"><code class="docutils literal notranslate"><span class="pre">NoInverse</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.NoInverse"><code class="docutils literal notranslate"><span class="pre">NoInverse</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.NoInverse.__init__"><code class="docutils literal notranslate"><span class="pre">NoInverse.__init__()</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.PrepareContractError"><code class="docutils literal notranslate"><span class="pre">PrepareContractError</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.PrepareContractError"><code class="docutils literal notranslate"><span class="pre">PrepareContractError</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.PrepareContractError.__init__"><code class="docutils literal notranslate"><span class="pre">PrepareContractError.__init__()</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.PreparedFacts"><code class="docutils literal notranslate"><span class="pre">PreparedFacts</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.PreparedFacts"><code class="docutils literal notranslate"><span class="pre">PreparedFacts</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.PreparedFacts.solve"><code class="docutils literal notranslate"><span class="pre">PreparedFacts.solve</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.PreparedFacts.length_m"><code class="docutils literal notranslate"><span class="pre">PreparedFacts.length_m</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.PreparedFacts.__init__"><code class="docutils literal notranslate"><span class="pre">PreparedFacts.__init__()</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.Table"><code class="docutils literal notranslate"><span class="pre">Table</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.Table"><code class="docutils literal notranslate"><span class="pre">Table</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.Table.grid"><code class="docutils literal notranslate"><span class="pre">Table.grid</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.Table.values"><code class="docutils literal notranslate"><span class="pre">Table.values</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.Table.__init__"><code class="docutils literal notranslate"><span class="pre">Table.__init__()</span></code></a></li>
@@ -6932,19 +6959,19 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.to_hardware"><code class="docutils literal notranslate"><span class="pre">to_hardware()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.to_physics"><code class="docutils literal notranslate"><span class="pre">to_physics()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.engines.wired_channels"><code class="docutils literal notranslate"><span class="pre">wired_channels()</span></code></a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.AddressesDocument"><code class="docutils literal notranslate"><span class="pre">AddressesDocument</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.AddressesDocument"><code class="docutils literal notranslate"><span class="pre">AddressesDocument</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.AddressesDocument.schema"><code class="docutils literal notranslate"><span class="pre">AddressesDocument.schema</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.AddressesDocument.channels"><code class="docutils literal notranslate"><span class="pre">AddressesDocument.channels</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.AddressesDocument.status"><code class="docutils literal notranslate"><span class="pre">AddressesDocument.status</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.AddressesDocument.server_health"><code class="docutils literal notranslate"><span class="pre">AddressesDocument.server_health</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.AlarmLimitsRecord"><code class="docutils literal notranslate"><span class="pre">AlarmLimitsRecord</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.AlarmLimitsRecord"><code class="docutils literal notranslate"><span class="pre">AlarmLimitsRecord</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.AlarmLimitsRecord.warning"><code class="docutils literal notranslate"><span class="pre">AlarmLimitsRecord.warning</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.AlarmLimitsRecord.alarm"><code class="docutils literal notranslate"><span class="pre">AlarmLimitsRecord.alarm</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ArchiverEvent"><code class="docutils literal notranslate"><span class="pre">ArchiverEvent</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ArchiverEvent"><code class="docutils literal notranslate"><span class="pre">ArchiverEvent</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ArchiverEvent.shape"><code class="docutils literal notranslate"><span class="pre">ArchiverEvent.shape</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ArchiverEvent.at"><code class="docutils literal notranslate"><span class="pre">ArchiverEvent.at</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ArchiverEvent.at_offset"><code class="docutils literal notranslate"><span class="pre">ArchiverEvent.at_offset</span></code></a></li>
@@ -6962,7 +6989,7 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ArchiverEvent.amount"><code class="docutils literal notranslate"><span class="pre">ArchiverEvent.amount</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ChannelRecord"><code class="docutils literal notranslate"><span class="pre">ChannelRecord</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ChannelRecord"><code class="docutils literal notranslate"><span class="pre">ChannelRecord</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ChannelRecord.address"><code class="docutils literal notranslate"><span class="pre">ChannelRecord.address</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ChannelRecord.role"><code class="docutils literal notranslate"><span class="pre">ChannelRecord.role</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ChannelRecord.pair"><code class="docutils literal notranslate"><span class="pre">ChannelRecord.pair</span></code></a></li>
@@ -6980,28 +7007,28 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ChannelRecord.element_type"><code class="docutils literal notranslate"><span class="pre">ChannelRecord.element_type</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.CouplingTerm"><code class="docutils literal notranslate"><span class="pre">CouplingTerm</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.CouplingTerm"><code class="docutils literal notranslate"><span class="pre">CouplingTerm</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.CouplingTerm.driver"><code class="docutils literal notranslate"><span class="pre">CouplingTerm.driver</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.CouplingTerm.gain"><code class="docutils literal notranslate"><span class="pre">CouplingTerm.gain</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.CouplingTerm.gain_wander"><code class="docutils literal notranslate"><span class="pre">CouplingTerm.gain_wander</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.DriveRecord"><code class="docutils literal notranslate"><span class="pre">DriveRecord</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.DriveRecord"><code class="docutils literal notranslate"><span class="pre">DriveRecord</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.DriveRecord.kind"><code class="docutils literal notranslate"><span class="pre">DriveRecord.kind</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.DriveRecord.amplitude"><code class="docutils literal notranslate"><span class="pre">DriveRecord.amplitude</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.DriveRecord.period_s"><code class="docutils literal notranslate"><span class="pre">DriveRecord.period_s</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.GateRecord"><code class="docutils literal notranslate"><span class="pre">GateRecord</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.GateRecord"><code class="docutils literal notranslate"><span class="pre">GateRecord</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.GateRecord.inputs"><code class="docutils literal notranslate"><span class="pre">GateRecord.inputs</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.GateRecord.gated"><code class="docutils literal notranslate"><span class="pre">GateRecord.gated</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.LinearTerm"><code class="docutils literal notranslate"><span class="pre">LinearTerm</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.LinearTerm"><code class="docutils literal notranslate"><span class="pre">LinearTerm</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.LinearTerm.coefficient"><code class="docutils literal notranslate"><span class="pre">LinearTerm.coefficient</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ModelEntry"><code class="docutils literal notranslate"><span class="pre">ModelEntry</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ModelEntry"><code class="docutils literal notranslate"><span class="pre">ModelEntry</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ModelEntry.name"><code class="docutils literal notranslate"><span class="pre">ModelEntry.name</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ModelEntry.engine"><code class="docutils literal notranslate"><span class="pre">ModelEntry.engine</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ModelEntry.simulated"><code class="docutils literal notranslate"><span class="pre">ModelEntry.simulated</span></code></a></li>
@@ -7011,34 +7038,34 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ModelEntry.inputs"><code class="docutils literal notranslate"><span class="pre">ModelEntry.inputs</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.MomentaryRecord"><code class="docutils literal notranslate"><span class="pre">MomentaryRecord</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.MomentaryRecord"><code class="docutils literal notranslate"><span class="pre">MomentaryRecord</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.MomentaryRecord.for_s"><code class="docutils literal notranslate"><span class="pre">MomentaryRecord.for_s</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.NoiseRecord"><code class="docutils literal notranslate"><span class="pre">NoiseRecord</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.NoiseRecord"><code class="docutils literal notranslate"><span class="pre">NoiseRecord</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.NoiseRecord.absolute"><code class="docutils literal notranslate"><span class="pre">NoiseRecord.absolute</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.NoiseRecord.relative"><code class="docutils literal notranslate"><span class="pre">NoiseRecord.relative</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.PulseRecord"><code class="docutils literal notranslate"><span class="pre">PulseRecord</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.PulseRecord"><code class="docutils literal notranslate"><span class="pre">PulseRecord</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.PulseRecord.driver"><code class="docutils literal notranslate"><span class="pre">PulseRecord.driver</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.PulseRecord.enable"><code class="docutils literal notranslate"><span class="pre">PulseRecord.enable</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ResolvedCoupling"><code class="docutils literal notranslate"><span class="pre">ResolvedCoupling</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ResolvedCoupling"><code class="docutils literal notranslate"><span class="pre">ResolvedCoupling</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ResolvedCoupling.drive"><code class="docutils literal notranslate"><span class="pre">ResolvedCoupling.drive</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ResolvedCoupling.driver"><code class="docutils literal notranslate"><span class="pre">ResolvedCoupling.driver</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ResolvedCoupling.gain"><code class="docutils literal notranslate"><span class="pre">ResolvedCoupling.gain</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ResolvedCoupling.gain_wander"><code class="docutils literal notranslate"><span class="pre">ResolvedCoupling.gain_wander</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.RespondsRecord"><code class="docutils literal notranslate"><span class="pre">RespondsRecord</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.RespondsRecord"><code class="docutils literal notranslate"><span class="pre">RespondsRecord</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.RespondsRecord.to"><code class="docutils literal notranslate"><span class="pre">RespondsRecord.to</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.RespondsRecord.for_s"><code class="docutils literal notranslate"><span class="pre">RespondsRecord.for_s</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.RespondsRecord.value"><code class="docutils literal notranslate"><span class="pre">RespondsRecord.value</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ScenarioRecord"><code class="docutils literal notranslate"><span class="pre">ScenarioRecord</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ScenarioRecord"><code class="docutils literal notranslate"><span class="pre">ScenarioRecord</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ScenarioRecord.name"><code class="docutils literal notranslate"><span class="pre">ScenarioRecord.name</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ScenarioRecord.description"><code class="docutils literal notranslate"><span class="pre">ScenarioRecord.description</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ScenarioRecord.overrides"><code class="docutils literal notranslate"><span class="pre">ScenarioRecord.overrides</span></code></a></li>
@@ -7053,12 +7080,12 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ScenarioRecord.errors"><code class="docutils literal notranslate"><span class="pre">ScenarioRecord.errors</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ScenariosDocument"><code class="docutils literal notranslate"><span class="pre">ScenariosDocument</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ScenariosDocument"><code class="docutils literal notranslate"><span class="pre">ScenariosDocument</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ScenariosDocument.schema"><code class="docutils literal notranslate"><span class="pre">ScenariosDocument.schema</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ScenariosDocument.scenarios"><code class="docutils literal notranslate"><span class="pre">ScenariosDocument.scenarios</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.BehaviourRecord"><code class="docutils literal notranslate"><span class="pre">BehaviourRecord</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.BehaviourRecord"><code class="docutils literal notranslate"><span class="pre">BehaviourRecord</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.BehaviourRecord.start"><code class="docutils literal notranslate"><span class="pre">BehaviourRecord.start</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.BehaviourRecord.start_array"><code class="docutils literal notranslate"><span class="pre">BehaviourRecord.start_array</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.BehaviourRecord.noise"><code class="docutils literal notranslate"><span class="pre">BehaviourRecord.noise</span></code></a></li>
@@ -7076,35 +7103,35 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.BehaviourRecord.momentary"><code class="docutils literal notranslate"><span class="pre">BehaviourRecord.momentary</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.BehavioursDocument"><code class="docutils literal notranslate"><span class="pre">BehavioursDocument</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.BehavioursDocument"><code class="docutils literal notranslate"><span class="pre">BehavioursDocument</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.BehavioursDocument.schema"><code class="docutils literal notranslate"><span class="pre">BehavioursDocument.schema</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.BehavioursDocument.behaviours"><code class="docutils literal notranslate"><span class="pre">BehavioursDocument.behaviours</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.SimulatedModelsDocument"><code class="docutils literal notranslate"><span class="pre">SimulatedModelsDocument</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.SimulatedModelsDocument"><code class="docutils literal notranslate"><span class="pre">SimulatedModelsDocument</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.SimulatedModelsDocument.schema"><code class="docutils literal notranslate"><span class="pre">SimulatedModelsDocument.schema</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.SimulatedModelsDocument.models"><code class="docutils literal notranslate"><span class="pre">SimulatedModelsDocument.models</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.StreamRecord"><code class="docutils literal notranslate"><span class="pre">StreamRecord</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.StreamRecord"><code class="docutils literal notranslate"><span class="pre">StreamRecord</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.StreamRecord.rate_hz"><code class="docutils literal notranslate"><span class="pre">StreamRecord.rate_hz</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.StreamRecord.enable"><code class="docutils literal notranslate"><span class="pre">StreamRecord.enable</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.TopoffRecord"><code class="docutils literal notranslate"><span class="pre">TopoffRecord</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.TopoffRecord"><code class="docutils literal notranslate"><span class="pre">TopoffRecord</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.TopoffRecord.ceiling"><code class="docutils literal notranslate"><span class="pre">TopoffRecord.ceiling</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.TopoffRecord.lifetime_h"><code class="docutils literal notranslate"><span class="pre">TopoffRecord.lifetime_h</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.TopoffRecord.period_s"><code class="docutils literal notranslate"><span class="pre">TopoffRecord.period_s</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.VariablesDocument"><code class="docutils literal notranslate"><span class="pre">VariablesDocument</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.VariablesDocument"><code class="docutils literal notranslate"><span class="pre">VariablesDocument</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.VariablesDocument.schema"><code class="docutils literal notranslate"><span class="pre">VariablesDocument.schema</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.VariablesDocument.code"><code class="docutils literal notranslate"><span class="pre">VariablesDocument.code</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.VariablesDocument.models"><code class="docutils literal notranslate"><span class="pre">VariablesDocument.models</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.VariablesDocument.channels"><code class="docutils literal notranslate"><span class="pre">VariablesDocument.channels</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.WiringRecord"><code class="docutils literal notranslate"><span class="pre">WiringRecord</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.WiringRecord"><code class="docutils literal notranslate"><span class="pre">WiringRecord</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.WiringRecord.id"><code class="docutils literal notranslate"><span class="pre">WiringRecord.id</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.WiringRecord.address"><code class="docutils literal notranslate"><span class="pre">WiringRecord.address</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.WiringRecord.also"><code class="docutils literal notranslate"><span class="pre">WiringRecord.also</span></code></a></li>
@@ -7137,7 +7164,7 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.EXPIRE_FIELD"><code class="docutils literal notranslate"><span class="pre">EXPIRE_FIELD</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.MANIFEST_ID"><code class="docutils literal notranslate"><span class="pre">MANIFEST_ID</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.REDUCTION_FIELD"><code class="docutils literal notranslate"><span class="pre">REDUCTION_FIELD</span></code></a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.ArchiveComposite"><code class="docutils literal notranslate"><span class="pre">ArchiveComposite</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.ArchiveComposite"><code class="docutils literal notranslate"><span class="pre">ArchiveComposite</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.ArchiveComposite.__init__"><code class="docutils literal notranslate"><span class="pre">ArchiveComposite.__init__()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.ArchiveComposite.topoff_record"><code class="docutils literal notranslate"><span class="pre">ArchiveComposite.topoff_record()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.ArchiveComposite.close"><code class="docutils literal notranslate"><span class="pre">ArchiveComposite.close()</span></code></a></li>
@@ -7150,7 +7177,7 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.ArchiveComposite.samples"><code class="docutils literal notranslate"><span class="pre">ArchiveComposite.samples()</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.FingerprintComparison"><code class="docutils literal notranslate"><span class="pre">FingerprintComparison</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.FingerprintComparison"><code class="docutils literal notranslate"><span class="pre">FingerprintComparison</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.FingerprintComparison.state"><code class="docutils literal notranslate"><span class="pre">FingerprintComparison.state</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.FingerprintComparison.differences"><code class="docutils literal notranslate"><span class="pre">FingerprintComparison.differences</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.FingerprintComparison.generated_until"><code class="docutils literal notranslate"><span class="pre">FingerprintComparison.generated_until</span></code></a></li>
@@ -7158,7 +7185,7 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.FingerprintComparison.__init__"><code class="docutils literal notranslate"><span class="pre">FingerprintComparison.__init__()</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.SeedKnobs"><code class="docutils literal notranslate"><span class="pre">SeedKnobs</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.SeedKnobs"><code class="docutils literal notranslate"><span class="pre">SeedKnobs</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.SeedKnobs.retention_days"><code class="docutils literal notranslate"><span class="pre">SeedKnobs.retention_days</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.SeedKnobs.hot_span_hours"><code class="docutils literal notranslate"><span class="pre">SeedKnobs.hot_span_hours</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.SeedKnobs.hot_cadence_sec"><code class="docutils literal notranslate"><span class="pre">SeedKnobs.hot_cadence_sec</span></code></a></li>
@@ -7180,7 +7207,7 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.SeedKnobs.__init__"><code class="docutils literal notranslate"><span class="pre">SeedKnobs.__init__()</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.SeedReport"><code class="docutils literal notranslate"><span class="pre">SeedReport</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.SeedReport"><code class="docutils literal notranslate"><span class="pre">SeedReport</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.SeedReport.documents"><code class="docutils literal notranslate"><span class="pre">SeedReport.documents</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.SeedReport.channels"><code class="docutils literal notranslate"><span class="pre">SeedReport.channels</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.SeedReport.start"><code class="docutils literal notranslate"><span class="pre">SeedReport.start</span></code></a></li>
@@ -7191,13 +7218,13 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.SeedReport.__init__"><code class="docutils literal notranslate"><span class="pre">SeedReport.__init__()</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.SeedState"><code class="docutils literal notranslate"><span class="pre">SeedState</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.SeedState"><code class="docutils literal notranslate"><span class="pre">SeedState</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.SeedState.ABSENT"><code class="docutils literal notranslate"><span class="pre">SeedState.ABSENT</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.SeedState.MATCH"><code class="docutils literal notranslate"><span class="pre">SeedState.MATCH</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.SeedState.MISMATCH"><code class="docutils literal notranslate"><span class="pre">SeedState.MISMATCH</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.StoredWaveform"><code class="docutils literal notranslate"><span class="pre">StoredWaveform</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.StoredWaveform"><code class="docutils literal notranslate"><span class="pre">StoredWaveform</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.StoredWaveform.shape"><code class="docutils literal notranslate"><span class="pre">StoredWaveform.shape</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.StoredWaveform.factors"><code class="docutils literal notranslate"><span class="pre">StoredWaveform.factors</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.StoredWaveform.stored_shape"><code class="docutils literal notranslate"><span class="pre">StoredWaveform.stored_shape</span></code></a></li>
@@ -7234,7 +7261,7 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.envelope.motion_envelope"><code class="docutils literal notranslate"><span class="pre">motion_envelope()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.channel_faults.CHANNEL_FAULTS"><code class="docutils literal notranslate"><span class="pre">CHANNEL_FAULTS</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.channel_faults.STUCK"><code class="docutils literal notranslate"><span class="pre">STUCK</span></code></a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.channel_faults.ChannelFault"><code class="docutils literal notranslate"><span class="pre">ChannelFault</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.channel_faults.ChannelFault"><code class="docutils literal notranslate"><span class="pre">ChannelFault</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.channel_faults.ChannelFault.roles"><code class="docutils literal notranslate"><span class="pre">ChannelFault.roles</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.channel_faults.ChannelFault.write"><code class="docutils literal notranslate"><span class="pre">ChannelFault.write</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.channel_faults.ChannelFault.read"><code class="docutils literal notranslate"><span class="pre">ChannelFault.read</span></code></a></li>
@@ -7251,14 +7278,14 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.topoff.tau_period"><code class="docutils literal notranslate"><span class="pre">tau_period()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.topoff.tooth_depth"><code class="docutils literal notranslate"><span class="pre">tooth_depth()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.topoff.topoff_record"><code class="docutils literal notranslate"><span class="pre">topoff_record()</span></code></a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.alarms.LimitAlarm"><code class="docutils literal notranslate"><span class="pre">LimitAlarm</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.alarms.LimitAlarm"><code class="docutils literal notranslate"><span class="pre">LimitAlarm</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.alarms.LimitAlarm.status"><code class="docutils literal notranslate"><span class="pre">LimitAlarm.status</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.alarms.LimitAlarm.severity"><code class="docutils literal notranslate"><span class="pre">LimitAlarm.severity</span></code></a></li>
 </ul>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.alarms.limit_alarm"><code class="docutils literal notranslate"><span class="pre">limit_alarm()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.texture.TEXTURE_OWNER"><code class="docutils literal notranslate"><span class="pre">TEXTURE_OWNER</span></code></a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.texture.TextureModel"><code class="docutils literal notranslate"><span class="pre">TextureModel</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.texture.TextureModel"><code class="docutils literal notranslate"><span class="pre">TextureModel</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.texture.TextureModel.__init__"><code class="docutils literal notranslate"><span class="pre">TextureModel.__init__()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.texture.TextureModel.supported_variables"><code class="docutils literal notranslate"><span class="pre">TextureModel.supported_variables</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.texture.TextureModel.reset"><code class="docutils literal notranslate"><span class="pre">TextureModel.reset()</span></code></a></li>
@@ -7277,7 +7304,7 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.texture.channel_value_type"><code class="docutils literal notranslate"><span class="pre">channel_value_type()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.texture.channel_variable"><code class="docutils literal notranslate"><span class="pre">channel_variable()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.texture.is_float_channel"><code class="docutils literal notranslate"><span class="pre">is_float_channel()</span></code></a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.composite.Composite"><code class="docutils literal notranslate"><span class="pre">Composite</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.composite.Composite"><code class="docutils literal notranslate"><span class="pre">Composite</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.composite.Composite.__init__"><code class="docutils literal notranslate"><span class="pre">Composite.__init__()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.composite.Composite.now"><code class="docutils literal notranslate"><span class="pre">Composite.now()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.composite.Composite.advance"><code class="docutils literal notranslate"><span class="pre">Composite.advance()</span></code></a></li>
@@ -7310,18 +7337,18 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.composite.Composite.log_event"><code class="docutils literal notranslate"><span class="pre">Composite.log_event()</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.composite.WriteRefusedError"><code class="docutils literal notranslate"><span class="pre">WriteRefusedError</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.composite.WriteRefusedError"><code class="docutils literal notranslate"><span class="pre">WriteRefusedError</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.composite.WriteRefusedError.__init__"><code class="docutils literal notranslate"><span class="pre">WriteRefusedError.__init__()</span></code></a></li>
 </ul>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.composite.log_dir"><code class="docutils literal notranslate"><span class="pre">log_dir()</span></code></a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.logbook.PlotSeries"><code class="docutils literal notranslate"><span class="pre">PlotSeries</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.logbook.PlotSeries"><code class="docutils literal notranslate"><span class="pre">PlotSeries</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.logbook.PlotSeries.label"><code class="docutils literal notranslate"><span class="pre">PlotSeries.label</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.logbook.PlotSeries.values"><code class="docutils literal notranslate"><span class="pre">PlotSeries.values</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.logbook.PlotSeries.__init__"><code class="docutils literal notranslate"><span class="pre">PlotSeries.__init__()</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.logbook.PlotSpec"><code class="docutils literal notranslate"><span class="pre">PlotSpec</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.logbook.PlotSpec"><code class="docutils literal notranslate"><span class="pre">PlotSpec</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.logbook.PlotSpec.filename"><code class="docutils literal notranslate"><span class="pre">PlotSpec.filename</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.logbook.PlotSpec.title"><code class="docutils literal notranslate"><span class="pre">PlotSpec.title</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.logbook.PlotSpec.ylabel"><code class="docutils literal notranslate"><span class="pre">PlotSpec.ylabel</span></code></a></li>
@@ -7331,7 +7358,7 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.logbook.PlotSpec.__init__"><code class="docutils literal notranslate"><span class="pre">PlotSpec.__init__()</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.logbook.ScenarioLogEntry"><code class="docutils literal notranslate"><span class="pre">ScenarioLogEntry</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.logbook.ScenarioLogEntry"><code class="docutils literal notranslate"><span class="pre">ScenarioLogEntry</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.logbook.ScenarioLogEntry.entry_id"><code class="docutils literal notranslate"><span class="pre">ScenarioLogEntry.entry_id</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.logbook.ScenarioLogEntry.when"><code class="docutils literal notranslate"><span class="pre">ScenarioLogEntry.when</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.logbook.ScenarioLogEntry.author"><code class="docutils literal notranslate"><span class="pre">ScenarioLogEntry.author</span></code></a></li>
@@ -7380,8 +7407,8 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
   </div>
   
   <!-- Scripts loaded after <body> so the DOM is not blocked -->
-  <script defer src="../../_static/scripts/bootstrap.js?digest=8878045cc6db502f8baf"></script>
-<script defer src="../../_static/scripts/pydata-sphinx-theme.js?digest=8878045cc6db502f8baf"></script>
+  <script defer src="../../_static/scripts/bootstrap.js?digest=635c5482e65e7b04ff08"></script>
+<script defer src="../../_static/scripts/pydata-sphinx-theme.js?digest=635c5482e65e7b04ff08"></script>
 
   <footer class="bd-footer">
 <div class="bd-footer__inner bd-page-width">
@@ -7402,7 +7429,6 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 
   <p class="sphinx-version">
     Created using <a href="https://www.sphinx-doc.org/">Sphinx</a> 9.0.4.
-    <br/>
   </p>
 </div>
       
@@ -7415,7 +7441,7 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
         <div class="footer-item">
 <p class="theme-version">
   <!-- # L10n: Setting the PST URL as an argument as this does not need to be localized -->
-  Built with the <a href="https://pydata-sphinx-theme.readthedocs.io/en/stable/index.html">PyData Sphinx Theme</a> 0.16.1.
+  Built with the <a href="https://pydata-sphinx-theme.readthedocs.io/en/stable/index.html">PyData Sphinx Theme</a> 0.25.0.
 </p></div>
       
     </div>

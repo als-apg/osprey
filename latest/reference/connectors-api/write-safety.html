@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 
 
@@ -27,36 +26,37 @@
   </noscript>
   
   <!-- Loaded before other Sphinx assets -->
-  <link href="../../_static/styles/theme.css?digest=8878045cc6db502f8baf" rel="stylesheet" />
-<link href="../../_static/styles/pydata-sphinx-theme.css?digest=8878045cc6db502f8baf" rel="stylesheet" />
+  <link href="../../_static/styles/theme.css?digest=635c5482e65e7b04ff08" rel="stylesheet" />
+<link href="../../_static/styles/pydata-sphinx-theme.css?digest=635c5482e65e7b04ff08" rel="stylesheet" />
 
     <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=8f2a1f02" />
     <link rel="stylesheet" type="text/css" href="../../_static/copybutton.css?v=76b2166b" />
     <link rel="stylesheet" type="text/css" href="../../_static/graphviz.css?v=4ae1632d" />
     <link rel="stylesheet" type="text/css" href="../../_static/workflow-autodoc.css?v=8680bdfd" />
-    <link rel="stylesheet" type="text/css" href="../../_static/sphinx-design.min.css?v=95c83b7e" />
+    <link rel="stylesheet" type="text/css" href="../../_static/sphinx-design.min.css?v=6a604523" />
     <link rel="stylesheet" type="text/css" href="../../_static/custom.css?v=ef4de9ba" />
   
   <!-- So that users can add custom icons -->
-  <script src="../../_static/scripts/fontawesome.js?digest=8878045cc6db502f8baf"></script>
+  <script defer src="../../_static/scripts/fontawesome.js?digest=635c5482e65e7b04ff08"></script>
   <!-- Pre-loaded scripts that we'll load fully later -->
-  <link rel="preload" as="script" href="../../_static/scripts/bootstrap.js?digest=8878045cc6db502f8baf" />
-<link rel="preload" as="script" href="../../_static/scripts/pydata-sphinx-theme.js?digest=8878045cc6db502f8baf" />
+  <link rel="preload" as="script" href="../../_static/scripts/bootstrap.js?digest=635c5482e65e7b04ff08" />
+<link rel="preload" as="script" href="../../_static/scripts/pydata-sphinx-theme.js?digest=635c5482e65e7b04ff08" />
 
     <script src="../../_static/documentation_options.js?v=632f9628"></script>
     <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/clipboard.min.js?v=a7894cd8"></script>
     <script src="../../_static/copybutton.js?v=30646c52"></script>
-    <script src="../../_static/design-tabs.js?v=f930bc37"></script>
+    <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../../_static/design-tabs.js?v=fcb327ea"></script>
     <script>DOCUMENTATION_OPTIONS.pagename = 'reference/connectors-api/write-safety';</script>
     <script>
-        DOCUMENTATION_OPTIONS.theme_version = '0.16.1';
+        DOCUMENTATION_OPTIONS.theme_version = '0.25.0';
         DOCUMENTATION_OPTIONS.theme_switcher_json_url = 'https://als-apg.github.io/osprey/_static/versions.json';
         DOCUMENTATION_OPTIONS.theme_switcher_version_match = 'dev';
         DOCUMENTATION_OPTIONS.show_version_warning_banner =
             true;
         </script>
+    <script>DOCUMENTATION_OPTIONS.search_as_you_type = false;</script>
     <link rel="canonical" href="https://als-apg.github.io/osprey/reference/connectors-api/write-safety.html" />
     <link rel="icon" href="../../_static/logo.svg"/>
     <link rel="index" title="Index" href="../../genindex.html" />
@@ -64,23 +64,30 @@
     <link rel="next" title="A Deployment’s Control Targets" href="deployment.html" />
     <link rel="prev" title="Configuration" href="configuration.html" />
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <meta name="color-scheme" content="light dark"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Dec 24, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 25, 2026"/>
+  
+    
+    <script src="../../_static/searchtools.js"></script>
+    <script src="../../_static/language_data.js"></script>
+    <script src="../../searchindex.js"></script>
+  
   </head>
-  
-  
-  <body data-bs-spy="scroll" data-bs-target=".bd-toc-nav" data-offset="180" data-bs-root-margin="0px 0px -60%" data-default-mode="">
-
+  <body data-default-mode="">
   
   
   <div id="pst-skip-link" class="skip-link d-print-none"><a href="#main-content">Skip to main content</a></div>
+
   
   <div id="pst-scroll-pixel-helper"></div>
   
   <button type="button" class="btn rounded-pill" id="pst-back-to-top">
     <i class="fa-solid fa-arrow-up"></i>Back to top</button>
-
+  
+  
+  
   
   <dialog id="pst-search-dialog">
     
@@ -106,9 +113,9 @@
 </div>
 
   
-    <header class="bd-header navbar navbar-expand-lg bd-navbar d-print-none">
+    <header id="pst-header" class="bd-header navbar navbar-expand-lg bd-navbar d-print-none">
 <div class="bd-header__inner bd-page-width">
-  <button class="pst-navbar-icon sidebar-toggle primary-toggle" aria-label="Site navigation">
+  <button type="button" class="pst-navbar-icon sidebar-toggle primary-toggle" aria-label="Site navigation" aria-expanded="false" aria-controls="pst-primary-sidebar-modal">
     <span class="fa-solid fa-bars"></span>
   </button>
   
@@ -187,7 +194,7 @@
         <div class="navbar-item navbar-persistent--container">
           
 
-<button class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
+<button type="button" class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
  <i class="fa-solid fa-magnifying-glass"></i>
  <span class="search-button__default-text">Search</span>
  <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd class="kbd-shortcut__modifier">K</kbd></span>
@@ -217,11 +224,18 @@
       
         <div class="navbar-item">
 
-<button class="btn btn-sm nav-link pst-navbar-icon theme-switch-button pst-js-only" aria-label="Color mode" data-bs-title="Color mode"  data-bs-placement="bottom" data-bs-toggle="tooltip">
-  <i class="theme-switch fa-solid fa-sun                fa-lg" data-mode="light" title="Light"></i>
-  <i class="theme-switch fa-solid fa-moon               fa-lg" data-mode="dark"  title="Dark"></i>
-  <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto"  title="System Settings"></i>
-</button></div>
+<div class="theme-switch-container dropdown pst-js-only" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Color mode">
+  <button type="button" class="btn btn-sm nav-link pst-navbar-icon theme-switch-button dropdown-toggle" aria-label="Color mode" data-bs-toggle="dropdown">
+    <i class="theme-switch fa-solid fa-sun fa-lg" data-mode="light" title="Light"></i>
+    <i class="theme-switch fa-solid fa-moon fa-lg" data-mode="dark" title="Dark"></i>
+    <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto" title="System Settings"></i>
+  </button>
+  <ul class="dropdown-menu dropdown-menu-end">
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="auto"><i class="fa-solid fa-circle-half-stroke fa-lg me-1"></i>System Settings</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="light"><i class="fa-solid fa-sun fa-lg me-1"></i>Light</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="dark"><i class="fa-solid fa-moon fa-lg me-1"></i>Dark</button></li>
+  </ul>
+</div></div>
       
         <div class="navbar-item"><ul class="navbar-icon-links"
     aria-label="Icon Links">
@@ -234,8 +248,7 @@
           
           
           
-          <a href="https://github.com/als-apg/osprey" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-github fa-lg" aria-hidden="true"></i>
-            <span class="sr-only">GitHub</span></a>
+          <a href="https://github.com/als-apg/osprey" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-github fa-lg" aria-hidden="true"></i><span class="visually-hidden">GitHub</span></a>
         </li>
 </ul></div>
       
@@ -246,7 +259,7 @@
   
     <div class="navbar-persistent--mobile">
 
-<button class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
+<button type="button" class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
  <i class="fa-solid fa-magnifying-glass"></i>
  <span class="search-button__default-text">Search</span>
  <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd class="kbd-shortcut__modifier">K</kbd></span>
@@ -255,7 +268,7 @@
   
 
   
-    <button class="pst-navbar-icon sidebar-toggle secondary-toggle" aria-label="On this page">
+    <button type="button" class="pst-navbar-icon sidebar-toggle secondary-toggle" aria-label="On this page" aria-expanded="false" aria-controls="pst-secondary-sidebar-modal">
       <span class="fa-solid fa-outdent"></span>
     </button>
   
@@ -269,7 +282,7 @@
       
       
       
-      <dialog id="pst-primary-sidebar-modal"></dialog>
+      <dialog id="pst-primary-sidebar-modal" tabindex="-1"></dialog>
       <div id="pst-primary-sidebar" class="bd-sidebar-primary bd-sidebar">
         
 
@@ -351,11 +364,18 @@
         
           <div class="navbar-item">
 
-<button class="btn btn-sm nav-link pst-navbar-icon theme-switch-button pst-js-only" aria-label="Color mode" data-bs-title="Color mode"  data-bs-placement="bottom" data-bs-toggle="tooltip">
-  <i class="theme-switch fa-solid fa-sun                fa-lg" data-mode="light" title="Light"></i>
-  <i class="theme-switch fa-solid fa-moon               fa-lg" data-mode="dark"  title="Dark"></i>
-  <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto"  title="System Settings"></i>
-</button></div>
+<div class="theme-switch-container dropdown pst-js-only" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Color mode">
+  <button type="button" class="btn btn-sm nav-link pst-navbar-icon theme-switch-button dropdown-toggle" aria-label="Color mode" data-bs-toggle="dropdown">
+    <i class="theme-switch fa-solid fa-sun fa-lg" data-mode="light" title="Light"></i>
+    <i class="theme-switch fa-solid fa-moon fa-lg" data-mode="dark" title="Dark"></i>
+    <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto" title="System Settings"></i>
+  </button>
+  <ul class="dropdown-menu dropdown-menu-end">
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="auto"><i class="fa-solid fa-circle-half-stroke fa-lg me-1"></i>System Settings</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="light"><i class="fa-solid fa-sun fa-lg me-1"></i>Light</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="dark"><i class="fa-solid fa-moon fa-lg me-1"></i>Dark</button></li>
+  </ul>
+</div></div>
         
           <div class="navbar-item"><ul class="navbar-icon-links"
     aria-label="Icon Links">
@@ -368,8 +388,7 @@
           
           
           
-          <a href="https://github.com/als-apg/osprey" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-github fa-lg" aria-hidden="true"></i>
-            <span class="sr-only">GitHub</span></a>
+          <a href="https://github.com/als-apg/osprey" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-github fa-lg" aria-hidden="true"></i><span class="visually-hidden">GitHub</span></a>
         </li>
 </ul></div>
         
@@ -378,7 +397,15 @@
   </div>
   
     <div class="sidebar-primary-items__start sidebar-primary__section">
+        <div class="sidebar-primary-item pst-sidebar-collapse"><button type="button" id="pst-collapse-sidebar-button" aria-expanded="true" aria-controls="pst-primary-sidebar">
+  <svg class="pst-icon" role="img" aria-hidden="true" focusable="false" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">
+    <path fill="currentColor" d="M3 15.5C2.36232 15.5 1.74874 15.2564 1.28478 14.8189C0.820828 14.3815 0.541576 13.7832 0.504167 13.1467L0.5 13L0.5 3C0.499965 2.36232 0.743605 1.74874 1.18107 1.28478C1.61854 0.820828 2.21676 0.541576 2.85333 0.504167L3 0.5L13 0.5C13.6377 0.499965 14.2513 0.743605 14.7152 1.18107C15.1792 1.61854 15.4584 2.21676 15.4958 2.85333L15.5 3L15.5 13C15.5 13.6377 15.2564 14.2513 14.8189 14.7152C14.3815 15.1792 13.7832 15.4584 13.1467 15.4958L13 15.5L3 15.5ZM3 13.8333L10.5 13.8333L10.5 2.16667L3 2.16667C2.79589 2.16669 2.59889 2.24163 2.44636 2.37726C2.29383 2.5129 2.19638 2.69979 2.1725 2.9025L2.16667 3L2.16667 13C2.16669 13.2041 2.24163 13.4011 2.37726 13.5536C2.5129 13.7062 2.69979 13.8036 2.9025 13.8275L3 13.8333ZM6.65583 10.325L6.5775 10.2558L4.91083 8.58917C4.76735 8.44567 4.68116 8.25476 4.66843 8.05223C4.65569 7.84971 4.71729 7.6495 4.84167 7.48917L4.91083 7.41083L6.5775 5.74417C6.72747 5.59471 6.9287 5.50794 7.14032 5.50148C7.35194 5.49502 7.55809 5.56935 7.7169 5.70937C7.8757 5.8494 7.97525 6.04463 7.99533 6.25539C8.01541 6.46616 7.95451 6.67667 7.825 6.84417L7.75583 6.9225L6.67917 8L7.75583 9.0775C7.89931 9.22099 7.98551 9.41191 7.99824 9.61443C8.01097 9.81695 7.94938 10.0172 7.825 10.1775L7.75583 10.2558C7.61234 10.3993 7.42142 10.4855 7.2189 10.4982C7.01638 10.511 6.81617 10.4494 6.65583 10.325Z"/>
+  </svg>
+  <span class="pst-collapse-sidebar-label">Collapse Sidebar</span>
+  <span class="pst-expand-sidebar-label">Expand Sidebar</span>
+</button></div>
         <div class="sidebar-primary-item">
+
 <nav class="bd-docs-nav bd-links"
      aria-label="Section Navigation">
   <p class="bd-links__title" role="heading" aria-level="1">Section Navigation</p>
@@ -417,7 +444,7 @@
 <li class="toctree-l2"><a class="reference internal" href="building.html">Building Connectors</a></li>
 <li class="toctree-l2"><a class="reference internal" href="errors-logging.html">Errors and Logging</a></li>
 <li class="toctree-l2"><a class="reference internal" href="configuration.html">Configuration</a></li>
-<li class="toctree-l2 current active"><a class="current reference internal" href="#">Write Safety</a></li>
+<li class="toctree-l2 current active"><a aria-current="page" class="current reference internal" href="#">Write Safety</a></li>
 <li class="toctree-l2"><a class="reference internal" href="deployment.html">A Deployment’s Control Targets</a></li>
 <li class="toctree-l2"><a class="reference internal" href="supervision.html">Supervising Connector Processes</a></li>
 <li class="toctree-l2"><a class="reference internal" href="simulation.html">Simulation</a></li>
@@ -464,7 +491,7 @@
     
     <li class="breadcrumb-item breadcrumb-home">
       <a href="../../index.html" class="nav-link" aria-label="Home">
-        <i class="fa-solid fa-home"></i>
+        <i class="fa-solid fa-house"></i>
       </a>
     </li>
     
@@ -5018,7 +5045,7 @@ than <code class="docutils literal notranslate"><span class="pre">act.timeout_s<
             
             
               
-                <dialog id="pst-secondary-sidebar-modal"></dialog>
+                <dialog id="pst-secondary-sidebar-modal" tabindex="-1"></dialog>
                 <div id="pst-secondary-sidebar" class="bd-sidebar-secondary bd-toc"><div class="sidebar-secondary-items sidebar-secondary__inner">
 
 
@@ -5028,8 +5055,8 @@ than <code class="docutils literal notranslate"><span class="pre">act.timeout_s<
     class="page-toc tocsection onthispage">
     <i class="fa-solid fa-list"></i> On this page
   </div>
-  <nav class="bd-toc-nav page-toc" aria-labelledby="pst-page-navigation-heading-2">
-    <ul class="visible nav section-nav flex-column">
+  <nav id="pst-page-toc-nav" class="page-toc" aria-labelledby="pst-page-navigation-heading-2">
+    <ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.posture_env.POSTURE_ENV_VAR"><code class="docutils literal notranslate"><span class="pre">POSTURE_ENV_VAR</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.posture_env.SANDBOX_MODE"><code class="docutils literal notranslate"><span class="pre">SANDBOX_MODE</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.posture_env.is_readonly_run"><code class="docutils literal notranslate"><span class="pre">is_readonly_run()</span></code></a></li>
@@ -5045,7 +5072,7 @@ than <code class="docutils literal notranslate"><span class="pre">act.timeout_s<
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.posture_store.POSTURE_WRITES"><code class="docutils literal notranslate"><span class="pre">POSTURE_WRITES</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.posture_store.RESERVED_OWNER_KWARG"><code class="docutils literal notranslate"><span class="pre">RESERVED_OWNER_KWARG</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.posture_store.STATE_DIR_NAME"><code class="docutils literal notranslate"><span class="pre">STATE_DIR_NAME</span></code></a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.posture_store.WriteVerdict"><code class="docutils literal notranslate"><span class="pre">WriteVerdict</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.posture_store.WriteVerdict"><code class="docutils literal notranslate"><span class="pre">WriteVerdict</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.posture_store.WriteVerdict.allowed"><code class="docutils literal notranslate"><span class="pre">WriteVerdict.allowed</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.posture_store.WriteVerdict.reason"><code class="docutils literal notranslate"><span class="pre">WriteVerdict.reason</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.posture_store.WriteVerdict.target"><code class="docutils literal notranslate"><span class="pre">WriteVerdict.target</span></code></a></li>
@@ -5082,25 +5109,25 @@ than <code class="docutils literal notranslate"><span class="pre">act.timeout_s<
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.REQUESTS_DIR_ENV_VAR"><code class="docutils literal notranslate"><span class="pre">REQUESTS_DIR_ENV_VAR</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.REQUESTS_DIR_NAME"><code class="docutils literal notranslate"><span class="pre">REQUESTS_DIR_NAME</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.SELF_ISSUE_SURFACE"><code class="docutils literal notranslate"><span class="pre">SELF_ISSUE_SURFACE</span></code></a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.Approver"><code class="docutils literal notranslate"><span class="pre">Approver</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.Approver"><code class="docutils literal notranslate"><span class="pre">Approver</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.Approver.identity"><code class="docutils literal notranslate"><span class="pre">Approver.identity</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.Approver.surface"><code class="docutils literal notranslate"><span class="pre">Approver.surface</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.Approver.at_ns"><code class="docutils literal notranslate"><span class="pre">Approver.at_ns</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.Approver.__init__"><code class="docutils literal notranslate"><span class="pre">Approver.__init__()</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.AuthorizationRefused"><code class="docutils literal notranslate"><span class="pre">AuthorizationRefused</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.AuthorizationRefused"><code class="docutils literal notranslate"><span class="pre">AuthorizationRefused</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.AuthorizationRefused.__init__"><code class="docutils literal notranslate"><span class="pre">AuthorizationRefused.__init__()</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.ChannelRange"><code class="docutils literal notranslate"><span class="pre">ChannelRange</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.ChannelRange"><code class="docutils literal notranslate"><span class="pre">ChannelRange</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.ChannelRange.min"><code class="docutils literal notranslate"><span class="pre">ChannelRange.min</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.ChannelRange.max"><code class="docutils literal notranslate"><span class="pre">ChannelRange.max</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.ChannelRange.holds"><code class="docutils literal notranslate"><span class="pre">ChannelRange.holds()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.ChannelRange.__init__"><code class="docutils literal notranslate"><span class="pre">ChannelRange.__init__()</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.Grant"><code class="docutils literal notranslate"><span class="pre">Grant</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.Grant"><code class="docutils literal notranslate"><span class="pre">Grant</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.Grant.id"><code class="docutils literal notranslate"><span class="pre">Grant.id</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.Grant.owner"><code class="docutils literal notranslate"><span class="pre">Grant.owner</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.Grant.holder"><code class="docutils literal notranslate"><span class="pre">Grant.holder</span></code></a></li>
@@ -5119,7 +5146,7 @@ than <code class="docutils literal notranslate"><span class="pre">act.timeout_s<
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.Grant.__init__"><code class="docutils literal notranslate"><span class="pre">Grant.__init__()</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.GrantStanding"><code class="docutils literal notranslate"><span class="pre">GrantStanding</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.GrantStanding"><code class="docutils literal notranslate"><span class="pre">GrantStanding</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.GrantStanding.grant"><code class="docutils literal notranslate"><span class="pre">GrantStanding.grant</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.GrantStanding.in_force"><code class="docutils literal notranslate"><span class="pre">GrantStanding.in_force</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.GrantStanding.used"><code class="docutils literal notranslate"><span class="pre">GrantStanding.used</span></code></a></li>
@@ -5127,7 +5154,7 @@ than <code class="docutils literal notranslate"><span class="pre">act.timeout_s<
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.GrantStanding.__init__"><code class="docutils literal notranslate"><span class="pre">GrantStanding.__init__()</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.Ledger"><code class="docutils literal notranslate"><span class="pre">Ledger</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.Ledger"><code class="docutils literal notranslate"><span class="pre">Ledger</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.Ledger.authorization"><code class="docutils literal notranslate"><span class="pre">Ledger.authorization</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.Ledger.holder_pid"><code class="docutils literal notranslate"><span class="pre">Ledger.holder_pid</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.Ledger.holder_start"><code class="docutils literal notranslate"><span class="pre">Ledger.holder_start</span></code></a></li>
@@ -5138,20 +5165,20 @@ than <code class="docutils literal notranslate"><span class="pre">act.timeout_s<
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.Ledger.__init__"><code class="docutils literal notranslate"><span class="pre">Ledger.__init__()</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.LedgerStep"><code class="docutils literal notranslate"><span class="pre">LedgerStep</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.LedgerStep"><code class="docutils literal notranslate"><span class="pre">LedgerStep</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.LedgerStep.n"><code class="docutils literal notranslate"><span class="pre">LedgerStep.n</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.LedgerStep.at_ns"><code class="docutils literal notranslate"><span class="pre">LedgerStep.at_ns</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.LedgerStep.channels"><code class="docutils literal notranslate"><span class="pre">LedgerStep.channels</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.LedgerStep.__init__"><code class="docutils literal notranslate"><span class="pre">LedgerStep.__init__()</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.Revocation"><code class="docutils literal notranslate"><span class="pre">Revocation</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.Revocation"><code class="docutils literal notranslate"><span class="pre">Revocation</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.Revocation.at_ns"><code class="docutils literal notranslate"><span class="pre">Revocation.at_ns</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.Revocation.by"><code class="docutils literal notranslate"><span class="pre">Revocation.by</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.Revocation.__init__"><code class="docutils literal notranslate"><span class="pre">Revocation.__init__()</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.WriteRequest"><code class="docutils literal notranslate"><span class="pre">WriteRequest</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.WriteRequest"><code class="docutils literal notranslate"><span class="pre">WriteRequest</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.WriteRequest.id"><code class="docutils literal notranslate"><span class="pre">WriteRequest.id</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.WriteRequest.owner"><code class="docutils literal notranslate"><span class="pre">WriteRequest.owner</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.WriteRequest.holder"><code class="docutils literal notranslate"><span class="pre">WriteRequest.holder</span></code></a></li>
@@ -5198,7 +5225,7 @@ than <code class="docutils literal notranslate"><span class="pre">act.timeout_s<
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.session_hold.HOLD_DIR_ENV_VAR"><code class="docutils literal notranslate"><span class="pre">HOLD_DIR_ENV_VAR</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.session_hold.RECORD_NAME"><code class="docutils literal notranslate"><span class="pre">RECORD_NAME</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.session_hold.UNREADABLE_FLAG_ID"><code class="docutils literal notranslate"><span class="pre">UNREADABLE_FLAG_ID</span></code></a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.session_hold.HoldFlag"><code class="docutils literal notranslate"><span class="pre">HoldFlag</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.session_hold.HoldFlag"><code class="docutils literal notranslate"><span class="pre">HoldFlag</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.session_hold.HoldFlag.flag_id"><code class="docutils literal notranslate"><span class="pre">HoldFlag.flag_id</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.session_hold.HoldFlag.source"><code class="docutils literal notranslate"><span class="pre">HoldFlag.source</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.session_hold.HoldFlag.reason"><code class="docutils literal notranslate"><span class="pre">HoldFlag.reason</span></code></a></li>
@@ -5225,7 +5252,7 @@ than <code class="docutils literal notranslate"><span class="pre">act.timeout_s<
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.run_lock.GUARDED_RUN_DIR_MODE"><code class="docutils literal notranslate"><span class="pre">GUARDED_RUN_DIR_MODE</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.run_lock.LOCK_DIR_ENV_VAR"><code class="docutils literal notranslate"><span class="pre">LOCK_DIR_ENV_VAR</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.run_lock.LOCK_FILE_NAME"><code class="docutils literal notranslate"><span class="pre">LOCK_FILE_NAME</span></code></a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.run_lock.ActionContext"><code class="docutils literal notranslate"><span class="pre">ActionContext</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.run_lock.ActionContext"><code class="docutils literal notranslate"><span class="pre">ActionContext</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.run_lock.ActionContext.target"><code class="docutils literal notranslate"><span class="pre">ActionContext.target</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.run_lock.ActionContext.owner"><code class="docutils literal notranslate"><span class="pre">ActionContext.owner</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.run_lock.ActionContext.approved_target"><code class="docutils literal notranslate"><span class="pre">ActionContext.approved_target</span></code></a></li>
@@ -5235,11 +5262,11 @@ than <code class="docutils literal notranslate"><span class="pre">act.timeout_s<
 </ul>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.run_lock.GuardedRunDirError"><code class="docutils literal notranslate"><span class="pre">GuardedRunDirError</span></code></a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.run_lock.OspreyRunBusy"><code class="docutils literal notranslate"><span class="pre">OspreyRunBusy</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.run_lock.OspreyRunBusy"><code class="docutils literal notranslate"><span class="pre">OspreyRunBusy</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.run_lock.OspreyRunBusy.__init__"><code class="docutils literal notranslate"><span class="pre">OspreyRunBusy.__init__()</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.run_lock.OspreyWriteRefused"><code class="docutils literal notranslate"><span class="pre">OspreyWriteRefused</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.run_lock.OspreyWriteRefused"><code class="docutils literal notranslate"><span class="pre">OspreyWriteRefused</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.run_lock.OspreyWriteRefused.__init__"><code class="docutils literal notranslate"><span class="pre">OspreyWriteRefused.__init__()</span></code></a></li>
 </ul>
 </li>
@@ -5256,7 +5283,7 @@ than <code class="docutils literal notranslate"><span class="pre">act.timeout_s<
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.STATE_DIR_NAME"><code class="docutils literal notranslate"><span class="pre">STATE_DIR_NAME</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.SWITCH_APPLIED"><code class="docutils literal notranslate"><span class="pre">SWITCH_APPLIED</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.SWITCH_POSITIONS"><code class="docutils literal notranslate"><span class="pre">SWITCH_POSITIONS</span></code></a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.ControlContext"><code class="docutils literal notranslate"><span class="pre">ControlContext</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.ControlContext"><code class="docutils literal notranslate"><span class="pre">ControlContext</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.ControlContext.target"><code class="docutils literal notranslate"><span class="pre">ControlContext.target</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.ControlContext.generation"><code class="docutils literal notranslate"><span class="pre">ControlContext.generation</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.ControlContext.owner"><code class="docutils literal notranslate"><span class="pre">ControlContext.owner</span></code></a></li>
@@ -5269,13 +5296,13 @@ than <code class="docutils literal notranslate"><span class="pre">act.timeout_s<
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.ControlContext.__init__"><code class="docutils literal notranslate"><span class="pre">ControlContext.__init__()</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.NoTarget"><code class="docutils literal notranslate"><span class="pre">NoTarget</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.NoTarget"><code class="docutils literal notranslate"><span class="pre">NoTarget</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.NoTarget.targets"><code class="docutils literal notranslate"><span class="pre">NoTarget.targets</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.NoTarget.start"><code class="docutils literal notranslate"><span class="pre">NoTarget.start</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.NoTarget.__init__"><code class="docutils literal notranslate"><span class="pre">NoTarget.__init__()</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.Owner"><code class="docutils literal notranslate"><span class="pre">Owner</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.Owner"><code class="docutils literal notranslate"><span class="pre">Owner</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.Owner.kind"><code class="docutils literal notranslate"><span class="pre">Owner.kind</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.Owner.pid"><code class="docutils literal notranslate"><span class="pre">Owner.pid</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.Owner.port"><code class="docutils literal notranslate"><span class="pre">Owner.port</span></code></a></li>
@@ -5284,7 +5311,7 @@ than <code class="docutils literal notranslate"><span class="pre">act.timeout_s<
 </ul>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.opened"><code class="docutils literal notranslate"><span class="pre">opened()</span></code></a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.ServerReport"><code class="docutils literal notranslate"><span class="pre">ServerReport</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.ServerReport"><code class="docutils literal notranslate"><span class="pre">ServerReport</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.ServerReport.server_pid"><code class="docutils literal notranslate"><span class="pre">ServerReport.server_pid</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.ServerReport.session"><code class="docutils literal notranslate"><span class="pre">ServerReport.session</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.ServerReport.applied_target"><code class="docutils literal notranslate"><span class="pre">ServerReport.applied_target</span></code></a></li>
@@ -5301,7 +5328,7 @@ than <code class="docutils literal notranslate"><span class="pre">act.timeout_s<
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.ServerReport.__init__"><code class="docutils literal notranslate"><span class="pre">ServerReport.__init__()</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.StoppedSince"><code class="docutils literal notranslate"><span class="pre">StoppedSince</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.StoppedSince"><code class="docutils literal notranslate"><span class="pre">StoppedSince</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.StoppedSince.__init__"><code class="docutils literal notranslate"><span class="pre">StoppedSince.__init__()</span></code></a></li>
 </ul>
 </li>
@@ -5338,7 +5365,7 @@ than <code class="docutils literal notranslate"><span class="pre">act.timeout_s<
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_target.Unresolved"><code class="docutils literal notranslate"><span class="pre">Unresolved</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_target.frame_target"><code class="docutils literal notranslate"><span class="pre">frame_target()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_target.write_target_for_tool"><code class="docutils literal notranslate"><span class="pre">write_target_for_tool()</span></code></a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.settle.Landing"><code class="docutils literal notranslate"><span class="pre">Landing</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.settle.Landing"><code class="docutils literal notranslate"><span class="pre">Landing</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.settle.Landing.setpoint"><code class="docutils literal notranslate"><span class="pre">Landing.setpoint</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.settle.Landing.readback"><code class="docutils literal notranslate"><span class="pre">Landing.readback</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.settle.Landing.demand"><code class="docutils literal notranslate"><span class="pre">Landing.demand</span></code></a></li>
@@ -5346,18 +5373,18 @@ than <code class="docutils literal notranslate"><span class="pre">act.timeout_s<
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.settle.Landing.__init__"><code class="docutils literal notranslate"><span class="pre">Landing.__init__()</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.settle.SettleReadError"><code class="docutils literal notranslate"><span class="pre">SettleReadError</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.settle.SettleReadError"><code class="docutils literal notranslate"><span class="pre">SettleReadError</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.settle.SettleReadError.__init__"><code class="docutils literal notranslate"><span class="pre">SettleReadError.__init__()</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.settle.SettleTimeoutError"><code class="docutils literal notranslate"><span class="pre">SettleTimeoutError</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.settle.SettleTimeoutError"><code class="docutils literal notranslate"><span class="pre">SettleTimeoutError</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.settle.SettleTimeoutError.__init__"><code class="docutils literal notranslate"><span class="pre">SettleTimeoutError.__init__()</span></code></a></li>
 </ul>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.settle.declared_tolerance"><code class="docutils literal notranslate"><span class="pre">declared_tolerance()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.settle.settle"><code class="docutils literal notranslate"><span class="pre">settle()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.settle.settle_bound"><code class="docutils literal notranslate"><span class="pre">settle_bound()</span></code></a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.command.CommandAct"><code class="docutils literal notranslate"><span class="pre">CommandAct</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.command.CommandAct"><code class="docutils literal notranslate"><span class="pre">CommandAct</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.command.CommandAct.command"><code class="docutils literal notranslate"><span class="pre">CommandAct.command</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.command.CommandAct.status"><code class="docutils literal notranslate"><span class="pre">CommandAct.status</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.command.CommandAct.idle"><code class="docutils literal notranslate"><span class="pre">CommandAct.idle</span></code></a></li>
@@ -5366,19 +5393,19 @@ than <code class="docutils literal notranslate"><span class="pre">act.timeout_s<
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.command.CommandAct.__init__"><code class="docutils literal notranslate"><span class="pre">CommandAct.__init__()</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.command.CommandBusyError"><code class="docutils literal notranslate"><span class="pre">CommandBusyError</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.command.CommandBusyError"><code class="docutils literal notranslate"><span class="pre">CommandBusyError</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.command.CommandBusyError.__init__"><code class="docutils literal notranslate"><span class="pre">CommandBusyError.__init__()</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.command.CommandNoEffectError"><code class="docutils literal notranslate"><span class="pre">CommandNoEffectError</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.command.CommandNoEffectError"><code class="docutils literal notranslate"><span class="pre">CommandNoEffectError</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.command.CommandNoEffectError.__init__"><code class="docutils literal notranslate"><span class="pre">CommandNoEffectError.__init__()</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.command.CommandStatusError"><code class="docutils literal notranslate"><span class="pre">CommandStatusError</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.command.CommandStatusError"><code class="docutils literal notranslate"><span class="pre">CommandStatusError</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.command.CommandStatusError.__init__"><code class="docutils literal notranslate"><span class="pre">CommandStatusError.__init__()</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.command.CommandTimeoutError"><code class="docutils literal notranslate"><span class="pre">CommandTimeoutError</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.command.CommandTimeoutError"><code class="docutils literal notranslate"><span class="pre">CommandTimeoutError</span></code></a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.command.CommandTimeoutError.__init__"><code class="docutils literal notranslate"><span class="pre">CommandTimeoutError.__init__()</span></code></a></li>
 </ul>
 </li>
@@ -5415,8 +5442,8 @@ than <code class="docutils literal notranslate"><span class="pre">act.timeout_s<
   </div>
   
   <!-- Scripts loaded after <body> so the DOM is not blocked -->
-  <script defer src="../../_static/scripts/bootstrap.js?digest=8878045cc6db502f8baf"></script>
-<script defer src="../../_static/scripts/pydata-sphinx-theme.js?digest=8878045cc6db502f8baf"></script>
+  <script defer src="../../_static/scripts/bootstrap.js?digest=635c5482e65e7b04ff08"></script>
+<script defer src="../../_static/scripts/pydata-sphinx-theme.js?digest=635c5482e65e7b04ff08"></script>
 
   <footer class="bd-footer">
 <div class="bd-footer__inner bd-page-width">
@@ -5437,7 +5464,6 @@ than <code class="docutils literal notranslate"><span class="pre">act.timeout_s<
 
   <p class="sphinx-version">
     Created using <a href="https://www.sphinx-doc.org/">Sphinx</a> 9.0.4.
-    <br/>
   </p>
 </div>
       
@@ -5450,7 +5476,7 @@ than <code class="docutils literal notranslate"><span class="pre">act.timeout_s<
         <div class="footer-item">
 <p class="theme-version">
   <!-- # L10n: Setting the PST URL as an argument as this does not need to be localized -->
-  Built with the <a href="https://pydata-sphinx-theme.readthedocs.io/en/stable/index.html">PyData Sphinx Theme</a> 0.16.1.
+  Built with the <a href="https://pydata-sphinx-theme.readthedocs.io/en/stable/index.html">PyData Sphinx Theme</a> 0.25.0.
 </p></div>
       
     </div>
