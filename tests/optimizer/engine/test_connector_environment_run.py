@@ -92,7 +92,6 @@ def test_an_environment_file_runs_an_optimization_end_to_end(algorithm: str) -> 
         return ConnectorEnvironment(
             {**env_config, "spec": SPEC},
             interface_factory=lambda target, mode: machine,
-            limits_lookup=lambda target: None,
         )
 
     config = OptimizationConfig(
