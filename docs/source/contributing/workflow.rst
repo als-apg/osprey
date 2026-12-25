@@ -136,6 +136,9 @@ protection on ``main`` enforces:
 - The required status checks must pass: ``pre-commit.ci - pr`` and
   ``All CI Checks Passed`` (the aggregate job every CI lane feeds). Admins
   cannot bypass them.
+- A pull request merges through the merge queue, which runs the end-to-end lanes
+  its pushes did not. A lane that fails there takes the pull request out of the
+  queue: fix it, or queue it again if the failure was not its own.
 - Force-pushes and branch deletion on ``main`` are denied.
 
 Linear history is not enforced: a PR may land as a merge commit or a rebase,
@@ -200,8 +203,10 @@ five end-to-end lanes: the model-free suite, the deploy lane, the multi-user
 deploy lifecycle under docker, the privilege split and the full-chain auth
 lane. Those cost runner minutes, not tokens, and the
 deploy lanes are the per-PR proof that a render builds and starts. Every other
-secret-free e2e lane (bluesky, the auth perimeter, podman) runs on the same two events as the
-model-spending lanes.
+secret-free e2e lane (bluesky, the auth perimeter, podman) runs in the merge queue, and on the
+same two events as the model-spending lanes. A pull request into an ``epic/**`` branch
+has no merge queue: label it ``full-ci`` to run them there, or they first run when the
+epic branch itself merges into ``main``.
 
 Path filtering was measured and rejected as the mechanism for the
 model-spending lanes: over the 161 PRs

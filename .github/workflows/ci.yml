@@ -7,6 +7,7 @@ on:
     branches: [ main, 'epic/**' ]
     # `labeled`: so applying the `full-ci` label starts a run.
     types: [ opened, synchronize, reopened, labeled ]
+  merge_group:
   workflow_dispatch:
     inputs:
       e2e_filter:
@@ -43,10 +44,12 @@ on:
         type: boolean
         default: false
 
-# A pull request runs the unit shards, the checks and three end-to-end lanes: Model-Free E2E, Deploy E2E
-# and the multi-user deploy lifecycle under docker. Every other end-to-end lane, and every model-spending
-# lane (LANES in scripts/repo_checks.py, why="models"), runs only on a same-repo, non-Dependabot PR
-# labelled `full-ci`, or on a `revalidate_secret_lanes` dispatch (nightly on main).
+# A pull request runs the unit shards, the checks and five end-to-end lanes: Model-Free E2E, Deploy E2E,
+# the multi-user deploy lifecycle under docker, Privilege Split E2E and Full-Chain Auth E2E. The merge
+# queue runs every other lane that spends no model (QUEUE_LANES in all-checks-passed). The model-spending
+# lanes (LANES in scripts/repo_checks.py, why="models") run only on a same-repo, non-Dependabot PR
+# labelled `full-ci`, or on a `revalidate_secret_lanes` dispatch (nightly on main); both run the queue's
+# lanes too.
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ (github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number)) || (github.event_name == 'push' && github.ref) || github.run_id }}
@@ -77,6 +80,8 @@ jobs:
   test:
     name: Test Python — ${{ matrix.python-version }} on ${{ matrix.os }}, ${{ matrix.shard }}
     runs-on: ${{ matrix.os }}
+    # The pull request already ran this job; the merge queue runs only what it did not.
+    if: &not-in-the-merge-queue github.event_name != 'merge_group'
     # Generous on purpose: runtime varies by runner, and a cap at the healthy runtime reds healthy runs.
     timeout-minutes: 75
     strategy:
@@ -219,6 +224,7 @@ jobs:
   serial-suites:
     name: Serial Test Suites — Python ${{ matrix.python-version }}
     runs-on: ubuntu-latest
+    if: *not-in-the-merge-queue
     # Suites that must not share a runner (they time the box or need their own process). The job cap is
     # the step caps plus setup.
     timeout-minutes: 60
@@ -259,6 +265,7 @@ jobs:
     # then the connectors, the facility package and the panels package, each with no framework installed.
     name: Package Suites
     runs-on: ubuntu-latest
+    if: *not-in-the-merge-queue
     timeout-minutes: 45
     steps:
     - *checkout-full-history
@@ -458,6 +465,7 @@ jobs:
     # and runs every test. Neither package is published; each wheel is an artifact.
     name: Engine Package Tests
     runs-on: ubuntu-latest
+    if: *not-in-the-merge-queue
     # A cold image build compiles PyORBIT3 and installs the locked dev environment.
     timeout-minutes: 60
     steps:
@@ -636,6 +644,7 @@ jobs:
     # contract on the connectors' internals.
     name: Compatibility
     runs-on: ubuntu-latest
+    if: *not-in-the-merge-queue
     timeout-minutes: 60
     env:
       # scripts/check_connectors_v1_freeze.py V1_CONTRACT_TAG.
@@ -796,6 +805,7 @@ jobs:
     # can break the install).
     name: Lint, Frontend, Package and Plugin Checks
     runs-on: ubuntu-latest
+    if: *not-in-the-merge-queue
     timeout-minutes: 25
 
     steps:
@@ -904,6 +914,7 @@ jobs:
     # Check only: the deploy lives in docs.yml.
     name: Documentation Build
     runs-on: ubuntu-latest
+    if: *not-in-the-merge-queue
     timeout-minutes: 20
     outputs:
       build-failed: ${{ steps.build-failed.outputs.value }}
@@ -944,6 +955,7 @@ jobs:
     # build + MCP boot.
     name: Preset Checks
     runs-on: ubuntu-latest
+    if: *not-in-the-merge-queue
     timeout-minutes: 30
 
     steps:
@@ -1014,6 +1026,7 @@ jobs:
     # Playwright over the design system.
     name: Behavioral + Visual Theming Tests — ${{ matrix.part }}
     runs-on: ubuntu-latest
+    if: *not-in-the-merge-queue
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -1123,6 +1136,7 @@ jobs:
     # Playwright.
     name: Watchdog Browser + Visual Regression Tests
     runs-on: ubuntu-latest
+    if: *not-in-the-merge-queue
     timeout-minutes: 30
     env:
       OSPREY_OFFLINE: "1"
@@ -1441,7 +1455,13 @@ jobs:
     # Replays every captured fixture through the real stack.
     name: Agent Record E2E — ${{ matrix.backend }}
     runs-on: ubuntu-latest
-    if: *full-ci-pr-or-secret-revalidation
+    if: &merge-queue-or-full-ci-pr-or-secret-revalidation >-
+      github.event_name == 'merge_group'
+      || (github.event_name == 'pull_request'
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && github.event.pull_request.user.login != 'dependabot[bot]'
+        && contains(github.event.pull_request.labels.*.name, 'full-ci'))
+      || (github.event_name == 'workflow_dispatch' && inputs.revalidate_secret_lanes)
     # One case per runner: cases share a per-host project name and port block.
     strategy:
       fail-fast: false
@@ -1600,7 +1620,7 @@ jobs:
     runs-on: ubuntu-latest
     # Compiles the engine kernel and builds the VA image twice (dev and release path) on a cold layer cache.
     timeout-minutes: 100
-    if: *full-ci-pr-or-secret-revalidation
+    if: *merge-queue-or-full-ci-pr-or-secret-revalidation
     env:
       # Not a secret; see deploy-e2e.
       ALS_APG_API_KEY: placeholder-deploy-e2e-calls-no-model
@@ -1762,7 +1782,7 @@ jobs:
     name: Stack E2E — ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ matrix.timeout }}
-    if: *full-ci-pr-or-secret-revalidation
+    if: *merge-queue-or-full-ci-pr-or-secret-revalidation
     # One cell per stack module, none with a model secret (test_secret_free_lane_has_no_llm_secret).
     # `lane` names its diagnostics, `cleanup` the stranded resources it removes.
     strategy:
@@ -1907,7 +1927,7 @@ jobs:
     name: ORM + Grid Scan Roundtrip E2E
     runs-on: ubuntu-latest
     # Sequential steps: two modules bind CA port 5064, and a runner fits one stack at a time.
-    if: *full-ci-pr-or-secret-revalidation
+    if: *merge-queue-or-full-ci-pr-or-secret-revalidation
     timeout-minutes: 100
 
     steps:
@@ -2044,7 +2064,7 @@ jobs:
     # Microsoft Teams and Slack over loopback fakes, no container.
     name: Teams + Slack Bridge E2E
     runs-on: ubuntu-latest
-    if: *full-ci-pr-or-secret-revalidation
+    if: *merge-queue-or-full-ci-pr-or-secret-revalidation
     timeout-minutes: 25
 
     steps:
@@ -2161,7 +2181,7 @@ jobs:
     # Above the 25 + 15 of the step caps, with room for setup and the proxy steps.
     timeout-minutes: 50
     # No model key: the agent turn through the image is dockerfile-agent-e2e's.
-    if: *full-ci-pr-or-secret-revalidation
+    if: *merge-queue-or-full-ci-pr-or-secret-revalidation
 
     steps:
     - *checkout-full-history
@@ -2214,17 +2234,19 @@ jobs:
     name: Multi-User Deploy Lifecycle E2E — ${{ matrix.runtime }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # PRs into main only (not epic phases): it runs real destructive lifecycle verbs.
+    # PRs into main only (not epic phases): it runs real destructive lifecycle verbs. docker runs on the
+    # pull request, podman in the merge queue.
     if: >-
-      (github.event_name == 'pull_request'
+      github.event_name == 'merge_group'
+      || (github.event_name == 'pull_request'
       && github.event.pull_request.base.ref == 'main' &&
         github.event.pull_request.head.repo.full_name == github.repository)
       || (github.event_name == 'workflow_dispatch' && inputs.revalidate_secret_lanes)
     strategy:
       fail-fast: false
       matrix:
-        # A pull request runs docker; `full-ci` and a revalidation add podman.
-        runtime: ${{ fromJSON(github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'full-ci') && '["docker"]' || '["docker", "podman"]') }}
+        # A pull request runs docker and the merge queue podman; `full-ci` and a revalidation run both.
+        runtime: ${{ fromJSON(github.event_name == 'merge_group' && '["podman"]' || github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'full-ci') && '["docker"]' || '["docker", "podman"]') }}
 
     steps:
     - *checkout-full-history
@@ -2335,7 +2357,7 @@ jobs:
     name: Two-Shape Boot E2E
     runs-on: ubuntu-latest
     timeout-minutes: 75
-    if: *full-ci-pr-or-secret-revalidation
+    if: *merge-queue-or-full-ci-pr-or-secret-revalidation
 
     steps:
     # Out of disk, podman-compose 1.0.6 answers `up -d` with 0 and creates no container; the capture logs `df -h /`.
@@ -2383,7 +2405,7 @@ jobs:
     # Image build + live daemon over a fixture corpus.
     name: qmd Sidecar E2E
     runs-on: ubuntu-latest
-    if: *full-ci-pr-or-secret-revalidation
+    if: *merge-queue-or-full-ci-pr-or-secret-revalidation
     # Covers the step caps plus the image build; tests/integration/test_qmd_sidecar_time_budget.py checks it.
     timeout-minutes: 240
     env:
@@ -2593,7 +2615,7 @@ jobs:
   va-live-e2e:
     name: Live VA E2E — ${{ matrix.group }}
     runs-on: ubuntu-latest
-    if: *full-ci-pr-or-secret-revalidation
+    if: *merge-queue-or-full-ci-pr-or-secret-revalidation
     timeout-minutes: ${{ matrix.timeout }}
     # Every suite in exactly one cell; modules sharing the session
     # container stay in one cell, in order.
@@ -2705,12 +2727,13 @@ jobs:
         # Every cell: removing a tag the cell never built is a no-op.
         extra-tags: bench-ioc:latest
 
-  # No job-level `if:`: it decides inside, so it never ends skipped (the gate treats it as always-on).
+  # It decides inside whether the change needs it, so it never ends skipped outside the merge queue.
   # The credential never shares a step with code the change controls, and nothing the job builds
   # reaches the shared Actions cache.
   canopy-contract:
     name: CANOPY Contract
     runs-on: ubuntu-latest
+    if: *not-in-the-merge-queue
     timeout-minutes: 30
 
     steps:
@@ -2853,8 +2876,9 @@ jobs:
     needs: [test, serial-suites, package-suites, engine-packages, compat, checks, docs, presets, visual-theming, visual-theming-agent, visual-baselines-push, agentic-per-preset, e2e-tests, e2e-no-model, agent-record-e2e, deploy-e2e, engine-package-e2e, dispatch-stack-e2e, stack-e2e, orm-roundtrip-e2e, nextcloud-talk-bridge-e2e, gchat-bridge-e2e, teams-slack-bridge-e2e, privilege-split-e2e, dockerfile-agent-e2e, dockerfile-e2e, multi-user-deploy-lifecycle-e2e, full-chain-auth-e2e, two-shape-boot-e2e, qmd-sidecar-e2e, target-switch-agentic-e2e, va-live-e2e, canopy-contract]
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # Not on cancel: a superseded run must not leave a red gate on the same sha.
-    if: ${{ !cancelled() }}
+    # Not on cancel: a superseded run must not leave a red gate on the same sha. In the merge queue it
+    # does run: nothing supersedes a queue run, and GitHub counts a skipped required check as passed.
+    if: ${{ !cancelled() || github.event_name == 'merge_group' }}
 
     steps:
     - name: Check all jobs status
@@ -2867,10 +2891,20 @@ jobs:
         REVALIDATE: ${{ inputs.revalidate_secret_lanes }}
         PR_NUMBER: ${{ github.event.pull_request.number }}
         HAS_FULL_CI: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}
+        # What the merge queue runs: the lanes a pull request skips, less the model-spending ones.
+        QUEUE_LANES: >-
+          agent-record-e2e engine-package-e2e stack-e2e orm-roundtrip-e2e teams-slack-bridge-e2e
+          dockerfile-e2e two-shape-boot-e2e qmd-sidecar-e2e va-live-e2e multi-user-deploy-lifecycle-e2e
       run: |
-        # A skip passes (the lane's `if:` did not match the event), but a revalidation must run every lane.
-        passing='["success", "skipped"]'
-        if [[ "$EVENT_NAME" == "workflow_dispatch" && "$REVALIDATE" == "true" ]]; then passing='["success"]'; fi
+        # A skip passes (the job's `if:` did not match the event) except for the jobs in `must_run`: every
+        # lane of a revalidation, and the queue's own lanes in the merge queue. The baseline push runs only
+        # when a same-repo PR rendered a baseline, never on a dispatch, so its skip always passes.
+        must_run='[]'
+        if [[ "$EVENT_NAME" == "workflow_dispatch" && "$REVALIDATE" == "true" ]]; then
+          must_run=$(jq -c 'keys - ["visual-baselines-push"]' <<< "$NEEDS")
+        elif [[ "$EVENT_NAME" == "merge_group" ]]; then
+          must_run=$(jq -nc --arg lanes "$QUEUE_LANES" '$lanes | split(" ")')
+        fi
         summary=${GITHUB_STEP_SUMMARY:-/dev/null}
         {
           echo "| Job | Result |"
@@ -2881,18 +2915,16 @@ jobs:
         if [[ "$PR_AUTHOR" == "dependabot[bot]" ]]; then
           hint="Dependabot runs get no secrets, so the API-key lanes skipped. After reviewing the diff, revalidate: \`gh workflow run ci.yml --ref $HEAD_BRANCH -f revalidate_secret_lanes=true\`"
         elif [[ "$EVENT_NAME" == "pull_request" && "$HAS_FULL_CI" != "true" ]]; then
-          hint="Most end-to-end lanes and every model-spending lane run only under the full-ci label, and nightly on main: \`gh pr edit $PR_NUMBER --add-label full-ci\`"
+          hint="The merge queue runs the other end-to-end lanes. The model-spending lanes run only under the full-ci label, and nightly on main: \`gh pr edit $PR_NUMBER --add-label full-ci\`"
         fi
         if [[ -n "${hint:-}" ]]; then
           echo "ℹ️  $hint"
           printf '\n%s\n' "$hint" >> "$summary"
         fi
 
-        # The baseline push runs only when a same-repo PR rendered a baseline, never on a dispatch,
-        # so its skip always passes; its failure fails like any other.
-        bad=$(jq -nr --argjson needs "$NEEDS" --argjson ok "$passing" --arg push visual-baselines-push \
-          '$needs | to_entries[] | select(.value.result | IN($ok[]) | not)
-            | select(.key != $push or .value.result != "skipped") | "❌ \(.key): \(.value.result)"')
+        bad=$(jq -nr --argjson needs "$NEEDS" --argjson must_run "$must_run" \
+          '$needs | to_entries[] | select(.value.result != "success")
+            | select(.value.result != "skipped" or (.key | IN($must_run[]))) | "❌ \(.key): \(.value.result)"')
         if [[ -n "$bad" ]]; then
           echo "$bad"
           exit 1

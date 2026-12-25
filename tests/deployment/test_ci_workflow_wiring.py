@@ -1415,3 +1415,169 @@ def _expressions_in_run(docs: dict[str, Any]) -> list[str]:
 def test_no_expression_is_pasted_into_a_run_script() -> None:
     docs = {str(p.relative_to(REPO_ROOT)): yaml.safe_load(p.read_text()) for p in _step_files()}
     assert _expressions_in_run(docs) == []
+
+
+# ---------------------------------------------------------------------------
+# The merge queue: what a pull request does not run, the queue does
+
+_OWN_REPO = "als-apg/osprey"
+
+
+def _event(name: str, **pull_request: Any) -> dict[str, Any]:
+    """The ``github`` context of one event, as far as the job conditions read it."""
+    return {"event_name": name, "ref": "", "event": {"pull_request": pull_request}}
+
+
+def _pull(login: str = "someone", repo: str = _OWN_REPO) -> dict[str, Any]:
+    """An unlabelled pull request into main."""
+    head, base = {"repo": {"full_name": repo}}, {"ref": "main"}
+    return _event("pull_request", user={"login": login}, head=head, base=base, labels=[])
+
+
+MERGE_GROUP = _event("merge_group")
+_CONDITION_TOKEN = re.compile(
+    r"\s*(?:(?P<op>&&|\|\||==|!=|!|[(),])|(?P<text>'[^']*')|(?P<name>[A-Za-z_][\w.*-]*))"
+)
+
+
+def _runs_on(job: dict[str, Any], github: dict[str, Any]) -> bool:
+    """Whether *job*'s ``if:`` holds for *github*, its needs having succeeded.
+
+    The operators are Python's under other names; a context name becomes its value, a
+    missing one the empty string, as GitHub reads it. A name or a function this does not
+    know is an error, never a guess.
+    """
+    text = str(job.get("if", "true")).strip().removeprefix("${{").removesuffix("}}").strip()
+    operators = {"&&": " and ", "||": " or ", "!": " not "}
+    functions = {
+        "contains": lambda items, item: item in items,
+        "always": lambda: True,
+        "cancelled": lambda: False,
+    }
+    python, position = "", 0
+    while position < len(text):
+        token = _CONDITION_TOKEN.match(text, position)
+        assert token, f"cannot read the condition at {text[position:]!r}"
+        position = token.end()
+        name = token["name"]
+        if token["op"]:
+            python += operators.get(token["op"], token["op"])
+        elif token["text"]:
+            python += token["text"]
+        elif name in functions:
+            python += name
+        elif name == "true":
+            python += "True"
+        elif name == "github.event.pull_request.labels.*.name":
+            python += repr(github["event"]["pull_request"].get("labels", []))
+        elif name.startswith("inputs."):
+            python += "''"
+        elif name.startswith("needs."):
+            python += "'success'"
+        else:
+            assert name == "github.repository" or name.startswith("github."), name
+            value: Any = {**github, "repository": _OWN_REPO}
+            for part in name.split(".")[1:]:
+                value = value.get(part, "") if isinstance(value, dict) else ""
+            python += repr(value)
+    return bool(eval(python, {"__builtins__": {}}, functions))
+
+
+def _gate(wf: dict[str, Any]) -> dict[str, Any]:
+    return _jobs(wf)["all-checks-passed"]
+
+
+def _queue_lanes(wf: dict[str, Any]) -> set[str]:
+    return set(_gate(wf)["steps"][0]["env"]["QUEUE_LANES"].split())
+
+
+def test_the_queue_runs_exactly_the_lanes_its_gate_requires(workflow: dict[str, Any]) -> None:
+    """A lane the queue starts and the gate does not require could be skipped unseen; one
+    the gate requires and the queue does not start would block every merge."""
+    needs = _gate(workflow)["needs"]
+    started = {job for job in needs if _runs_on(_jobs(workflow)[job], MERGE_GROUP)}
+    assert started == _queue_lanes(workflow)
+    outside = {job for job, body in _jobs(workflow).items() if _runs_on(body, MERGE_GROUP)}
+    assert outside - started == {"all-checks-passed"}
+
+
+def test_the_queue_spends_no_model_and_holds_no_secret(workflow: dict[str, Any]) -> None:
+    lanes = _queue_lanes(workflow)
+    assert lanes & SPENDING_JOBS == set()
+    assert [job for job in sorted(lanes) if "secrets." in json.dumps(_jobs(workflow)[job])] == []
+
+
+@pytest.mark.parametrize("login", ["someone", "dependabot[bot]"])
+def test_no_lane_reaches_main_unrun(workflow: dict[str, Any], login: str) -> None:
+    """Every required job runs on the pull request or in the queue, but for the
+    model-spending lanes, which the label and the nightly run."""
+    unrun = {
+        job
+        for job in _gate(workflow)["needs"]
+        if not _runs_on(_jobs(workflow)[job], _pull(login))
+        and not _runs_on(_jobs(workflow)[job], MERGE_GROUP)
+    }
+    # The push job needs a baseline to have been rendered, and is no check.
+    assert unrun - {BASELINE_PUSH_JOB} == SPENDING_JOBS
+
+
+def test_the_multi_user_lifecycle_runs_docker_on_the_pull_request_and_podman_in_the_queue(
+    workflow: dict[str, Any],
+) -> None:
+    runtime = _jobs(workflow)["multi-user-deploy-lifecycle-e2e"]["strategy"]["matrix"]["runtime"]
+    queue_arm = "github.event_name == 'merge_group' && '[\"podman\"]' ||"
+    assert runtime.startswith(f"${{{{ fromJSON({queue_arm}")
+
+
+def _gate_passes(wf: dict[str, Any], event: str, results: dict[str, str], **env: str) -> bool:
+    """Whether the gate's own script passes *results*, every other job having succeeded."""
+    needs = {job: {"result": results.get(job, "success")} for job in _gate(wf)["needs"]}
+    (step,) = _gate(wf)["steps"]
+    values = {"NEEDS": json.dumps(needs), "EVENT_NAME": event, "REVALIDATE": "false", **env}
+    done = subprocess.run(
+        ["bash", "-e", "-c", step["run"]],
+        env={
+            "PATH": os.environ["PATH"],
+            "PR_AUTHOR": "",
+            "HEAD_BRANCH": "",
+            "PR_NUMBER": "",
+            "HAS_FULL_CI": "false",
+            "QUEUE_LANES": step["env"]["QUEUE_LANES"],
+            **values,
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode in (0, 1), done.stderr
+    assert (done.returncode == 0) == ("All CI checks passed" in done.stdout), done.stderr
+    return done.returncode == 0
+
+
+def test_the_gate_in_the_queue_refuses_a_lane_that_did_not_succeed(
+    workflow: dict[str, Any],
+) -> None:
+    """A skipped required check counts as passed on GitHub, so only this script stands
+    between a queue lane that never started and the merge."""
+    lanes = _queue_lanes(workflow)
+    skipped = {job: "skipped" for job in _gate(workflow)["needs"] if job not in lanes}
+    assert _gate_passes(workflow, "merge_group", skipped)
+    for lane in sorted(lanes):
+        assert not _gate_passes(workflow, "merge_group", {**skipped, lane: "skipped"}), lane
+    for result in ("failure", "cancelled"):
+        assert not _gate_passes(workflow, "merge_group", {**skipped, "stack-e2e": result})
+
+
+def test_the_gate_reports_on_a_cancelled_queue_run(workflow: dict[str, Any]) -> None:
+    assert _gate(workflow)["if"] == "${{ !cancelled() || github.event_name == 'merge_group' }}"
+
+
+def test_the_gate_outside_the_queue(workflow: dict[str, Any]) -> None:
+    """A pull request's skips pass and its failures do not; a revalidation runs every
+    lane, but for the baseline push."""
+    assert _gate_passes(workflow, "pull_request", {"stack-e2e": "skipped"})
+    assert not _gate_passes(workflow, "pull_request", {"test": "failure"})
+    dispatch = functools.partial(_gate_passes, workflow, "workflow_dispatch", REVALIDATE="true")
+    assert dispatch({BASELINE_PUSH_JOB: "skipped"})
+    assert not dispatch({BASELINE_PUSH_JOB: "failure"})
+    assert not dispatch({"stack-e2e": "skipped"})

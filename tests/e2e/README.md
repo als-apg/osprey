@@ -337,7 +337,7 @@ The marked set is the selection of the two model-free CI lanes —
 (`test_agent_record_e2e.py`) on its own because each of its two cases
 deploys a whole stack and waits out a stopped source (hello-world on the
 embedded record, demo on ClickHouse; one matrix cell, and one
-runner, per case; under the `full-ci` label and nightly). Adding
+runner, per case; in the merge queue, under the `full-ci` label and nightly). Adding
 a model-free module therefore means marking it and adding it to the
 `e2e-no-model` lane's `modules` in `LANES` (`scripts/repo_checks.py`), which
 the job reads at run time, in one change.

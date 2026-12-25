@@ -104,7 +104,8 @@ lane on every pull request, fork pull requests included; the lane fails on a
 single skip.
 
 **The stacks** are the container-backed e2e files, each hosted by a lane of its
-own or by one cell of the ``stack-e2e`` matrix, and run under the ``full-ci``
+own or by one cell of the ``stack-e2e`` matrix. Most run in the merge queue, a few
+on every pull request, and those that spend model tokens under the ``full-ci``
 label and nightly on ``main``: the Bluesky, Tiled, archiver and
 optimizer stacks, the dispatch stacks, the privilege split inside the image, the
 auth perimeter behind nginx, the chat bridges, and the two-shape boot (bridge
@@ -156,13 +157,14 @@ advisory lane. What differs is the event that starts a lane.
        request's base is ``main``)
      - they build and deploy images; house policy keeps that to same-repo
        branches
-   * - a pull request labelled ``full-ci``
+   * - the merge queue, and a pull request labelled ``full-ci``
      - ``agent-record-e2e``, ``stack-e2e``, ``va-live-e2e``,
        ``orm-roundtrip-e2e``, ``teams-slack-bridge-e2e``,
        ``dockerfile-e2e``, ``two-shape-boot-e2e``, ``qmd-sidecar-e2e``,
        ``engine-package-e2e``, ``multi-user-deploy-lifecycle-e2e`` under podman
-     - each takes minutes of image builds and deploys, and in a month of pull
-       requests almost never failed alone
+     - no model, but minutes of image builds and deploys each, so they run once
+       before the merge, not on every push; a failure or a skip there blocks
+       the merge
    * - a pull request labelled ``full-ci``
      - ``e2e-tests``, ``agentic-per-preset``, ``dispatch-stack-e2e``,
        ``target-switch-agentic-e2e``, ``dockerfile-agent-e2e``,
@@ -175,7 +177,8 @@ advisory lane. What differs is the event that starts a lane.
 
 A pull request without the label runs the unit suite on Python 3.12 only;
 ``main``, a ``full-ci`` pull request and a Dependabot pull request run 3.11,
-3.12 and 3.14. A push to ``main`` runs the first row only. ``main`` gets the
+3.12 and 3.14. The merge queue runs its own row only: the pull request already ran
+the rest. A push to ``main`` runs the first row only. ``main`` gets the
 other lanes from the ``revalidate_secret_lanes`` dispatch, which
 ``.github/workflows/main-full-ci.yml`` starts once a day when ``main`` has
 moved. :doc:`/contributing/workflow` has the commands and the cost.
