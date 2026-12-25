@@ -24,7 +24,9 @@
  * Review`, a button of its own below the chip; the block takes the accent tone.
  * The line, and a press on the badge, open the review dialog
  * (write-request-review.js); the chip itself still opens its popover, whose
- * Programs section lists the same requests. The chip's `aria-describedby`
+ * Programs section lists the same requests. Requests that wait on the V2
+ * authorization server (write-watch.js) count too; while there are any, the
+ * line and the badge open the popover. The chip's `aria-describedby`
  * names the line's words while there is a count. With no request waiting the
  * row is as it was.
  *
@@ -36,6 +38,7 @@ import { icon } from '/design-system/js/icons.js';
 import { getChipElement, getState, subscribe, targetReading } from './control-target-chip.js';
 import { closeControlTargetPopover } from './control-target-popover.js';
 import { openWriteRequestReview } from './write-request-review.js';
+import { subscribeWriteWatch, watchedWaiting } from './write-watch.js';
 
 /** The id of the line's words, which describe the chip while requests wait. */
 const REQUESTS_TEXT_ID = 'sidebar-target-requests-text';
@@ -55,21 +58,30 @@ let lineText = null;
 let started = false;
 /** @type {(() => void) | null} */
 let unsubscribeChip = null;
+/** @type {(() => void) | null} */
+let unsubscribeWatch = null;
 
-/** Open the review dialog in place of the chip's popover, which closes first. */
+/**
+ * Show what waits: the review dialog in place of the chip's popover, which
+ * closes first. Requests on the authorization server are not answered here, so
+ * while there are any the popover opens instead, which lists both kinds.
+ */
 function review() {
   closeControlTargetPopover();
-  openWriteRequestReview();
+  if (watchedWaiting().length) getChipElement()?.click();
+  else openWriteRequestReview();
 }
 
 /**
- * How many write requests wait for this login, as the chip last read it: a
- * whole number, 0 when the answer says none or says nothing readable.
+ * How many write requests wait: those for this login, as the chip last read
+ * them (0 when the answer says none or says nothing readable), and those on the
+ * authorization server, which anybody who may write can answer.
  * @returns {number}
  */
 export function requestsWaiting() {
   const n = getState()?.write_requests_waiting;
-  return typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : 0;
+  const here = typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : 0;
+  return here + watchedWaiting().length;
 }
 
 /**
@@ -171,6 +183,7 @@ export function initSidebarTarget() {
   line = buildLine();
   host.append(line);
   unsubscribeChip = subscribe(paint);
+  unsubscribeWatch = subscribeWriteWatch(paint);
   paint();
   host.dataset.target = 'chip';
 }
@@ -183,6 +196,8 @@ export function initSidebarTarget() {
 export function teardownSidebarTarget() {
   unsubscribeChip?.();
   unsubscribeChip = null;
+  unsubscribeWatch?.();
+  unsubscribeWatch = null;
   for (const node of decorations) node.remove();
   decorations = [];
   line?.remove();

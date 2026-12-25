@@ -116,6 +116,12 @@ import {
 import { renderCard, renderFoot, renderRow } from './control-target-rows.js';
 import { programsSection, refreshPrograms, resetPrograms } from './write-authorization-panel.js';
 import { openWriteRequestReview } from './write-request-review.js';
+import {
+  initWriteWatch,
+  subscribeWriteWatch,
+  teardownWriteWatch,
+  writeWatchSection,
+} from './write-watch.js';
 
 /**
  * The `target` value that turns every machine in this login's record off at
@@ -134,6 +140,8 @@ const CONFIRM_OVERLAY = '.posture-modal-overlay';
 let popover = null;
 /** @type {(() => void)|null} */
 let unsubscribe = null;
+/** @type {(() => void)|null} */
+let unsubscribeWatch = null;
 /** The chip the toggle listener is on, so a re-mounted chip is re-wired. */
 /** @type {HTMLElement|null} */
 let wiredChip = null;
@@ -256,6 +264,8 @@ export function initControlTargetPopover() {
       render();
       rereadPrograms();
     });
+    unsubscribeWatch = subscribeWriteWatch(render);
+    initWriteWatch();
   }
   render();
   return { open: openPopover, close: closePopover, isOpen };
@@ -273,6 +283,9 @@ export function teardownControlTargetPopover() {
   document.removeEventListener('osprey-collapsible-change', closePopover);
   unsubscribe?.();
   unsubscribe = null;
+  unsubscribeWatch?.();
+  unsubscribeWatch = null;
+  teardownWriteWatch();
   wiredChip?.removeEventListener(CHIP_TOGGLE_EVENT, onChipToggle);
   wiredChip = null;
   popover?.remove();
@@ -513,6 +526,12 @@ function render() {
   if (programs) {
     popover.append(separator());
     popover.append(programs);
+  }
+
+  const watched = writeWatchSection();
+  if (watched) {
+    popover.append(separator());
+    popover.append(watched);
   }
 
   popover.append(separator());

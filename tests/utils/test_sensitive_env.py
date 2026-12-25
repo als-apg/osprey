@@ -46,6 +46,10 @@ class TestDeclaredNames:
         """Bridge launch tokens are covered by convention, not per-name."""
         assert "_LAUNCH_TOKEN" in SENSITIVE_ENV_SUFFIXES
 
+    def test_watch_token_suffix_present(self) -> None:
+        """The token that reads and stops V2 writes is covered by convention too."""
+        assert "_WATCH_TOKEN" in SENSITIVE_ENV_SUFFIXES
+
     def test_no_empty_entries(self) -> None:
         """An empty suffix would match every variable and strip the whole env."""
         assert all(SENSITIVE_ENV_EXACT)

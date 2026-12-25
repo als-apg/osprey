@@ -341,6 +341,7 @@
   {"key": "control_system.limits_checking.database_path", "scope": "tier"},
   {"key": "control_system.limits_checking.mode", "scope": "tier"},
   {"key": "control_system.write_tools", "scope": "tier"},
+  {"key": "control_system.authorization_server", "scope": "deployment"},
   {"key": "control_system.target_display_names", "scope": "deployment"},
   {"key": "control_system.target_display_names.live", "scope": "deployment"},
   {"key": "control_system.target_display_names.standin", "scope": "deployment"},

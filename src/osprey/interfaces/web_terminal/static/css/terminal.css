@@ -1916,6 +1916,21 @@ html[data-sidebar="collapsed"] .sidebar-target :is(
   border: 1.5px solid var(--color-error);
 }
 
+/* What the V2 authorization server says (write-watch.js). */
+.ww-channels {
+  font-family: var(--font-mono);
+}
+
+.ww-problem {
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--color-error);
+}
+
+.ww-foot {
+  padding: var(--space-1) var(--space-2);
+}
+
 .wa-card {
   display: flex;
   flex-direction: column;

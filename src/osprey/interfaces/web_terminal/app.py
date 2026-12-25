@@ -101,6 +101,7 @@ from osprey.interfaces.web_terminal.sidecar_status import (
     write_status,
 )
 from osprey.interfaces.web_terminal.transcript_map import load as load_transcript_map
+from osprey.interfaces.web_terminal.write_watch import WriteWatch
 from osprey.port_layout import default_port
 from osprey.profiles.web_panels import (
     BUILTIN_PANELS,
@@ -2407,6 +2408,14 @@ def _create_lifespan(
             app.state.safety_switches.watch(app.state.broadcaster.broadcast)
         )
 
+        # ── Write requests of the V2 authorization server ──
+        app.state.write_watch = WriteWatch(
+            _load_config_section("control_system", config_path).get("authorization_server")
+        )
+        write_watch_task = asyncio.create_task(
+            app.state.write_watch.follow(app.state.broadcaster.broadcast)
+        )
+
         # ── Control-context ownership ──
         # This login keeps one control context, and it has one writer: the
         # web terminal whenever there is one, a controls server otherwise. The
@@ -2438,7 +2447,7 @@ def _create_lifespan(
         if app.state.code_review_switch_listener is not None:
             await app.state.code_review_switch_listener.close()
 
-        for background in (reaper_task, loop_watch_task, switch_watch_task):
+        for background in (reaper_task, loop_watch_task, switch_watch_task, write_watch_task):
             background.cancel()
             with suppress(asyncio.CancelledError):
                 await background

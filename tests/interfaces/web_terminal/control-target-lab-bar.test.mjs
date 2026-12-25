@@ -243,7 +243,8 @@ function mountLabFixture() {
 const barEl = () => document.getElementById('osprey-control-target-bar');
 const chipEl = () => document.querySelector('.control-target-chip');
 const anchorEl = () => document.querySelector('.ctc-anchor');
-const getCount = () => fetchCalls.filter((c) => c.method === 'GET').length;
+/** How often the chip read its roster. */
+const getCount = () => fetchCalls.filter((c) => c.url.includes('/api/terminal/posture')).length;
 
 beforeEach(async () => {
   vi.resetModules();
@@ -309,6 +310,7 @@ describe('import closure', () => {
       'write-authorization-panel.js',
       'write-request-card.js',
       'write-request-review.js',
+      'write-watch.js',
     ]);
   });
 });
