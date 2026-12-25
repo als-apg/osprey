@@ -10,13 +10,13 @@
 rows:
   # --- format stamps -------------------------------------------------------
   - name: deployment-format
-    value: 38
+    value: 47
     written_by: deployment stamp (.osprey/format)
     defined: {entries: src/osprey/upgrade/entries, row: deployment}
     readers: osprey upgrade --check compares the stamp with the number the shipped entries reach
     mismatch: older lists the entries `osprey upgrade` applies; newer asks to install a newer release
   - name: facility-format
-    value: 15
+    value: 20
     written_by: facility stamp (.osprey-format at the root of the facility tree)
     defined: {entries: packages/osprey-facility/src/osprey_facility/entries, row: facility}
     readers: osprey upgrade --check compares the stamp with the number the shipped entries reach
@@ -56,7 +56,7 @@ rows:
     readers: the staleness check compares a render's stamped release with it
     mismatch: a render stamped by an older release is refused as made before the login vocabulary
   - name: facility-json-schema
-    value: osprey.facility.facility/5
+    value: osprey.facility.facility/6
     written_by: build (facility.json schema, the readers' contract)
     defined: {file: packages/osprey-facility/src/osprey_facility/reading.py, constant: FACILITY_HEADER}
     readers: the facility readers and osprey-panels compare it exactly
@@ -78,17 +78,11 @@ rows:
     readers: the simulator compares it exactly
     mismatch: ViewSchemaError; rebuild
   - name: simulator-variables-schema
-    value: osprey.facility.simulator/4
+    value: osprey.facility.simulator/5
     written_by: build (simulator view)
     defined: {file: packages/osprey-connectors/src/osprey_connectors/simulation/view.py, constant: VARIABLES_SCHEMA}
     readers: the simulator compares it exactly
     mismatch: ViewSchemaError; rebuild
-  - name: simulator-variables-also-read
-    value: [osprey.facility.simulator/3]
-    written_by: build (simulator view, earlier release)
-    defined: {file: packages/osprey-connectors/src/osprey_connectors/simulation/view.py, pattern: 'VARIABLES_FILE: frozenset\((\{[^}]*\})\)'}
-    readers: the simulator reads these as models that declare no inputs
-    mismatch: any other schema is a ViewSchemaError; rebuild
   - name: simulator-behaviours-schema
     value: osprey.facility.behaviours/1
     written_by: build (simulator view)
@@ -108,7 +102,7 @@ rows:
     readers: none compare it
     mismatch: never compared
   - name: facility-facts-schema
-    value: osprey.facility.facility_facts/4
+    value: osprey.facility.facility_facts/5
     written_by: build (facility_facts.json)
     defined: {file: src/osprey/facility/views/facts.py, constant: FACTS_SCHEMA}
     readers: the facts reader compares it exactly
@@ -204,12 +198,20 @@ rows:
     mismatch: reseed
   - name: control-context-schema
     value: 1
-    written_by: host state (control context)
+    written_by: host state (control context, a record on a control target)
     defined: {file: packages/osprey-connectors/src/osprey_connectors/control_context.py, constant: _SCHEMA_VERSION}
     readers: compared exactly, also by the target-state hook
     mismatch: ignored
     mirrors:
       - {file: src/osprey/templates/claude_code/claude/hooks/osprey_target_state.py, constant: SCHEMA_VERSION}
+  - name: control-context-no-target-schema
+    value: 2
+    written_by: host state (control context, a record on no control target)
+    defined: {file: packages/osprey-connectors/src/osprey_connectors/control_context.py, constant: _NO_TARGET_SCHEMA_VERSION}
+    readers: compared exactly, also by the target-state hook
+    mismatch: ignored
+    mirrors:
+      - {file: src/osprey/templates/claude_code/claude/hooks/osprey_target_state.py, constant: NO_TARGET_SCHEMA_VERSION}
   - name: session-hold-schema
     value: 1
     written_by: host state (session hold)
@@ -287,6 +289,12 @@ rows:
     defined: {file: src/osprey/services/ariel_search/enhancement/qmd_export/exporter.py, constant: QMD_FORMAT_VERSION}
     readers: compared exactly
     mismatch: re-export
+  - name: ariel-screen-record-list
+    value: 1
+    written_by: host state (logbook attachment screen-records.json)
+    defined: {file: src/osprey/services/ariel_search/screen_record.py, constant: _LIST_VERSION}
+    readers: compared exactly
+    mismatch: read as an ordinary attachment
   - name: optimizer-hidden-runs
     value: 1
     written_by: host state (optimizer hidden runs)
@@ -302,7 +310,7 @@ rows:
   - name: scenario-sessions-version
     value: 1
     written_by: host state (simulator scenario sessions)
-    defined: {file: src/osprey/simulation/apply.py, pattern: '\{"version": (\d+), "anchor": anchor'}
+    defined: {file: src/osprey/simulation/apply.py, pattern: '\{"version": (\d+), "applied_at": applied_at'}
     readers: none compare it
     mismatch: never compared
   - name: notes-meta-version
@@ -394,7 +402,7 @@ rows:
     readers: compared exactly
     mismatch: refuse
   - name: connectors-v1-contract-tag
-    value: osprey-connectors-v2026.12.2
+    value: osprey-connectors-v2026.12.4
     written_by: framework (frozen connectors contract)
     defined: {file: scripts/check_connectors_v1_freeze.py, constant: V1_CONTRACT_TAG}
     readers: the freeze check and the compatibility matrix

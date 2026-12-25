@@ -36,7 +36,6 @@ EXPECTED_ROWS = frozenset(
         "simulator-served-models-schema",
         "simulator-addresses-schema",
         "simulator-variables-schema",
-        "simulator-variables-also-read",
         "simulator-behaviours-schema",
         "simulator-scenarios-schema",
         "follows-schema",
@@ -57,6 +56,7 @@ EXPECTED_ROWS = frozenset(
         # host state
         "archiver-seed-schema",
         "control-context-schema",
+        "control-context-no-target-schema",
         "session-hold-schema",
         "write-authorization-schema",
         "settings-changes-schema",
@@ -69,6 +69,7 @@ EXPECTED_ROWS = frozenset(
         "ariel-qmd-watermark-format",
         "ariel-qmd-renderer",
         "ariel-qmd-export-format",
+        "ariel-screen-record-list",
         "optimizer-hidden-runs",
         "web-terminal-layout",
         "scenario-sessions-version",

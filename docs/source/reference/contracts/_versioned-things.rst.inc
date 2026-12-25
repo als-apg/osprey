@@ -12,14 +12,14 @@
      - ``On mismatch``
      - ``Mirrors``
    * - ``deployment-format``
-     - ``38``
+     - ``47``
      - ``deployment stamp (.osprey/format)``
      - ``src/osprey/upgrade/entries/ (the deployment ledger)``
      - ``osprey upgrade --check compares the stamp with the number the shipped entries reach``
      - ``older lists the entries `osprey upgrade` applies; newer asks to install a newer release``
      - ``none``
    * - ``facility-format``
-     - ``15``
+     - ``20``
      - ``facility stamp (.osprey-format at the root of the facility tree)``
      - ``packages/osprey-facility/src/osprey_facility/entries/ (the facility ledger)``
      - ``osprey upgrade --check compares the stamp with the number the shipped entries reach``
@@ -61,7 +61,7 @@
      - ``a render stamped by an older release is refused as made before the login vocabulary``
      - ``none``
    * - ``facility-json-schema``
-     - ``osprey.facility.facility/5``
+     - ``osprey.facility.facility/6``
      - ``build (facility.json schema, the readers' contract)``
      - ``packages/osprey-facility/src/osprey_facility/reading.py FACILITY_HEADER``
      - ``the facility readers and osprey-panels compare it exactly``
@@ -82,18 +82,11 @@
      - ``ViewSchemaError; rebuild``
      - ``none``
    * - ``simulator-variables-schema``
-     - ``osprey.facility.simulator/4``
+     - ``osprey.facility.simulator/5``
      - ``build (simulator view)``
      - ``packages/osprey-connectors/src/osprey_connectors/simulation/view.py VARIABLES_SCHEMA``
      - ``the simulator compares it exactly``
      - ``ViewSchemaError; rebuild``
-     - ``none``
-   * - ``simulator-variables-also-read``
-     - ``osprey.facility.simulator/3``
-     - ``build (simulator view, earlier release)``
-     - ``packages/osprey-connectors/src/osprey_connectors/simulation/view.py VARIABLES_FILE: frozenset\((\{[^}]*\})\)``
-     - ``the simulator reads these as models that declare no inputs``
-     - ``any other schema is a ViewSchemaError; rebuild``
      - ``none``
    * - ``simulator-behaviours-schema``
      - ``osprey.facility.behaviours/1``
@@ -117,7 +110,7 @@
      - ``never compared``
      - ``none``
    * - ``facility-facts-schema``
-     - ``osprey.facility.facility_facts/4``
+     - ``osprey.facility.facility_facts/5``
      - ``build (facility_facts.json)``
      - ``src/osprey/facility/views/facts.py FACTS_SCHEMA``
      - ``the facts reader compares it exactly``
@@ -223,11 +216,18 @@
      - ``none``
    * - ``control-context-schema``
      - ``1``
-     - ``host state (control context)``
+     - ``host state (control context, a record on a control target)``
      - ``packages/osprey-connectors/src/osprey_connectors/control_context.py _SCHEMA_VERSION``
      - ``compared exactly, also by the target-state hook``
      - ``ignored``
      - ``src/osprey/templates/claude_code/claude/hooks/osprey_target_state.py SCHEMA_VERSION``
+   * - ``control-context-no-target-schema``
+     - ``2``
+     - ``host state (control context, a record on no control target)``
+     - ``packages/osprey-connectors/src/osprey_connectors/control_context.py _NO_TARGET_SCHEMA_VERSION``
+     - ``compared exactly, also by the target-state hook``
+     - ``ignored``
+     - ``src/osprey/templates/claude_code/claude/hooks/osprey_target_state.py NO_TARGET_SCHEMA_VERSION``
    * - ``session-hold-schema``
      - ``1``
      - ``host state (session hold)``
@@ -312,6 +312,13 @@
      - ``compared exactly``
      - ``re-export``
      - ``none``
+   * - ``ariel-screen-record-list``
+     - ``1``
+     - ``host state (logbook attachment screen-records.json)``
+     - ``src/osprey/services/ariel_search/screen_record.py _LIST_VERSION``
+     - ``compared exactly``
+     - ``read as an ordinary attachment``
+     - ``none``
    * - ``optimizer-hidden-runs``
      - ``1``
      - ``host state (optimizer hidden runs)``
@@ -329,7 +336,7 @@
    * - ``scenario-sessions-version``
      - ``1``
      - ``host state (simulator scenario sessions)``
-     - ``src/osprey/simulation/apply.py \{"version": (\d+), "anchor": anchor``
+     - ``src/osprey/simulation/apply.py \{"version": (\d+), "applied_at": applied_at``
      - ``none compare it``
      - ``never compared``
      - ``none``
@@ -432,7 +439,7 @@
      - ``refuse``
      - ``none``
    * - ``connectors-v1-contract-tag``
-     - ``osprey-connectors-v2026.12.2``
+     - ``osprey-connectors-v2026.12.4``
      - ``framework (frozen connectors contract)``
      - ``scripts/check_connectors_v1_freeze.py V1_CONTRACT_TAG``
      - ``the freeze check and the compatibility matrix``
