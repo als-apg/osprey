@@ -587,14 +587,17 @@ class Take:
 
     # -- actions -----------------------------------------------------------
 
-    def click(self, locator: Any) -> None:
-        """Glide the overlay cursor to ``locator`` and click it."""
+    def click(self, locator: Any, **how: Any) -> None:
+        """Glide the overlay cursor to ``locator`` and click it.
+
+        ``how`` goes to Playwright's click as it is, ``button="right"`` for a menu.
+        """
         box = locator.bounding_box()
         if box:
             video_overlay.move_cursor(
                 self.page, box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
             )
-        locator.click(timeout=CLICK_TIMEOUT_MS)
+        locator.click(timeout=CLICK_TIMEOUT_MS, **how)
 
     def require_focus(self, step_name: str) -> None:
         if self.chat:

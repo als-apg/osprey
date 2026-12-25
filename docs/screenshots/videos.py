@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING
 
 from docs.screenshots import video_forge, video_layout, video_proposal
 from docs.screenshots.video_beats import Beat, click, focus, hold, prompt, wait_for, wait_gone
+from docs.screenshots.video_canopy import CANOPY, overview_alone
 from docs.screenshots.video_code_review import CODE_REVIEW, INIT_SETS
 from docs.screenshots.video_landing import LANDING, overview_drawn
 from docs.screenshots.video_layout import Layout
@@ -175,6 +176,18 @@ VIDEOS: tuple[DocVideo, ...] = (
         window_s=(40.0, 90.0),
         init_sets=video_proposal.INIT_SETS,
         environment=video_forge.environment,
+    ),
+    DocVideo(
+        name="canopy",
+        stem="canopy-screens",
+        storyboard=CANOPY,
+        # The operator chat beside the Screens tab, open on the facility overview
+        # with its screen browser folded away. The plots open in a tile below it.
+        layout=Layout(surface="chat", active="canopy", tiles=("canopy",)),
+        pages=("how-to/canopy/index.rst",),
+        poster_step="result",
+        window_s=(50.0, 80.0),
+        before_record=overview_alone,
     ),
 )
 
