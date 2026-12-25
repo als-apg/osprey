@@ -1,0 +1,7 @@
+# The lab keeps the logbook to one person.
+exclude:
+  config:
+    modules.web_terminals.shared: [logbook]
+apps:
+  trim:
+    shown: [host, roster]

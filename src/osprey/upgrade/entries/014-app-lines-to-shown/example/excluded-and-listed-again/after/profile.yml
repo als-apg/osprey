@@ -1,0 +1,5 @@
+extends: site/base.yml
+name: Logbook for one person
+exclude:
+  config:
+    modules.web_terminals.shared: [logbook]  # carol keeps the logbook

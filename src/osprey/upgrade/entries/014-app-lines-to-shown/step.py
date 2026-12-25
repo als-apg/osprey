@@ -22,6 +22,10 @@ from typing import Any, NamedTuple
 
 import yaml
 
+#: What loading a file its reader refuses raises: broken YAML, an impossible date,
+#: a ``!!bool``, ``!!int`` or ``!!timestamp`` that cannot be read.
+_UNREADABLE = (yaml.YAMLError, ValueError, LookupError, AttributeError)
+
 _PROFILE = "profile.yml"
 _VARIANTS = "profiles"
 _TIERS = "tiers"
@@ -85,11 +89,11 @@ def plan(root: Path) -> dict[str, bytes | None]:
                 carried = _carry(name, repo, texts)
                 if all(carried[rel] == texts[rel] or _writable(root / rel, root) for rel in texts):
                     texts = carried
-            except _Undecided:
+            except (_Undecided, RecursionError):  # a block that holds itself has no end
                 pass
         for rel in repo.tiers:
             texts[rel] = _without_empty_block(texts[rel], _writable(root / rel, root))
-    except (_Undecided, OSError, UnicodeDecodeError, yaml.YAMLError):
+    except (_Undecided, OSError, UnicodeDecodeError, yaml.YAMLError, RecursionError):
         return {}
     return {rel: text.encode("utf-8") for rel, text in texts.items() if text != original[rel]}
 
@@ -104,7 +108,10 @@ def _read(root: Path) -> tuple[_Repo, dict[str, str]]:
     def load(path: Path) -> dict[str, Any]:
         rel = path.relative_to(root).as_posix()
         texts[rel] = path.read_bytes().decode("utf-8")
-        document = yaml.safe_load(texts[rel])
+        try:
+            document = yaml.safe_load(texts[rel])
+        except _UNREADABLE as unreadable:
+            raise _Undecided from unreadable
         if document is not None and not isinstance(document, dict):
             raise _Undecided
         return document or {}
@@ -221,7 +228,8 @@ def _carry(name: str, repo: _Repo, texts: dict[str, str]) -> dict[str, str]:
         _check_entry(entry)
         if not set(entry or {}) <= set(_LINE_KEYS):
             raise _Undecided
-    if name not in _apps(_merged(repo, repo.chains[_PROFILE])) and any(
+    profile = _merged(repo, _PROFILE)
+    if name not in _apps(profile) and any(
         name in _apps(document) for document in repo.tiers.values()
     ):
         raise _Undecided
@@ -229,10 +237,13 @@ def _carry(name: str, repo: _Repo, texts: dict[str, str]) -> dict[str, str]:
     texts = dict(texts)
     lines: dict[str, dict[str, Any]] = {}
     for rel, document in repo.roots.items():
-        merged = _merged(repo, repo.chains[rel])
+        merged = _merged(repo, rel)
         if name not in _apps(merged):
             continue
-        target = _line(*_answers(name, merged, repo.tiers))
+        # A base is built only beneath `profile.yml`, which says who is shared.
+        build = profile if rel in repo.chains[_PROFILE] else merged
+        shared = _shared_logins(build.get("config"))
+        target = _line(*_answers(name, merged, repo.tiers, shared))
         below = next((lines[b] for b in reversed(repo.chains[rel][:-1]) if b in lines), {})
         lines[rel] = target
         spelled = any(key in (_apps(document).get(name) or {}) for key in _LINE_KEYS)
@@ -267,10 +278,45 @@ def _check_entry(entry: Any) -> None:
         raise _Undecided
 
 
-def _merged(repo: _Repo, chain: list[str]) -> dict[str, Any]:
+def _merged(repo: _Repo, rel: str) -> dict[str, Any]:
+    """What *rel* and everything beneath it say together, each ``exclude:`` applied.
+
+    An overlay and ``profile.yml`` are one document before a base counts: their
+    exclusions join, and apply after the lists of both.
+    """
+    chain = repo.chains[rel]
+    bases, top = chain[:-1], [rel]
+    if rel != _PROFILE and _PROFILE in bases:
+        bases, top = bases[:-1], [_PROFILE, rel]
     merged = repo.presets.get(chain[0], {})
-    for rel in chain:
-        merged = _union(merged, repo.roots[rel])
+    for base in bases:
+        merged = _without_excluded(_union(merged, repo.roots[base]))
+    document: dict[str, Any] = {}
+    for layer in top:
+        document = _union(document, repo.roots[layer])
+    return _without_excluded(_union(merged, document))
+
+
+def _without_excluded(merged: dict[str, Any]) -> dict[str, Any]:
+    """*merged* without its ``exclude:``, and without the list items of ``config:`` that names.
+
+    The key it names is compared letter by letter. What a build refuses is undecided.
+    """
+    exclude, config = merged.get("exclude"), merged.get("config")
+    merged = {key: value for key, value in merged.items() if key != "exclude"}
+    if exclude is None:
+        return merged
+    removals = exclude.get("config", {}) if isinstance(exclude, dict) else None
+    if not isinstance(removals, dict):
+        raise _Undecided
+    for key, removal in removals.items():
+        if not isinstance(removal, list):
+            raise _Undecided
+        if isinstance(config, dict) and key in config:
+            if not isinstance(config[key], list):
+                raise _Undecided
+            config = {**config, key: [item for item in config[key] if item not in removal]}
+            merged["config"] = config
     return merged
 
 
@@ -291,11 +337,13 @@ def _union(base: dict[str, Any], child: dict[str, Any]) -> dict[str, Any]:
 
 
 def _answers(
-    name: str, merged: dict[str, Any], tiers: dict[str, dict[str, Any]]
+    name: str, merged: dict[str, Any], tiers: dict[str, dict[str, Any]], shared: set[str]
 ) -> tuple[list[_Render], dict[str, _Answer]]:
-    """Every render, and what each had of the app under the root *merged*."""
+    """Every render, and what each had of the app under the root *merged*.
+
+    The logins *shared* names are selected by name, every other by its tier.
+    """
     entry = _apps(merged).get(name) or {}
-    shared = _shared_logins(merged.get("config"))
     host = _Render(_HOST, False, True)
     renders, answers = [host], {_HOST: _answer(entry, host)}
     for rel, document in sorted(tiers.items()):
@@ -717,5 +765,5 @@ def _flat(value: Any) -> str:
 def _reads_plain(word: str) -> bool:
     try:
         return "\n" not in word and yaml.safe_load(f"{{{word}: [{word}]}}") == {word: [word]}
-    except yaml.YAMLError:
+    except _UNREADABLE:
         return False

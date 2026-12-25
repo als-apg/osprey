@@ -1,0 +1,7 @@
+name: One lab
+config:
+  modules.web_terminals.enabled: true
+  modules.web_terminals.shared: [knowledge, logbook]
+apps:
+  trim:
+    shown: [host, roster, logbook]

@@ -8,6 +8,3 @@ config:
     users:
       - {name: alice, index: 0, tier: readwrite}
       - {name: bob, index: 1, tier: readonly}
-apps:
-  trim:
-    shown: [host, roster, logbook]
