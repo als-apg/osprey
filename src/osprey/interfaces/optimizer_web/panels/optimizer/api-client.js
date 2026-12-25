@@ -121,6 +121,19 @@ export function sessionOwner(result) {
 }
 
 /**
+ * Who may change environments, as a `relay/session` answer says it; undefined
+ * when the read failed or the answer does not say.
+ *
+ * @param {{ ok: boolean, data: any }} result
+ * @returns {import('./environment-model.js').Rights|undefined}
+ */
+export function sessionRights({ ok, data }) {
+  if (!ok || typeof data?.admin !== 'boolean') return undefined;
+  const admins = Array.isArray(data.admins) ? data.admins.map(String) : [];
+  return { admin: data.admin, admins, reason: data.no_admin_reason || null };
+}
+
+/**
  * The sidecar path of one stored run. A run id is `<environment>/<timestamp>`
  * (`ResultInfo.run_id`); each part is one path segment.
  *
@@ -192,10 +205,22 @@ export function createApi({ prefix, fetchImpl }) {
     /**
      * @param {string} path
      * @param {unknown} body
+     * @param {Query} [query]
      */
-    put: (path, body) => request('PUT', path, { body }),
-    /** The owner this session's writes carry, as the gate minted it ({@link sessionOwner}). */
-    session: async () => sessionOwner(await request('GET', 'relay/session')),
+    put: (path, body, query) => request('PUT', path, { body, query }),
+    /**
+     * @param {string} path
+     * @param {Query} [query]
+     */
+    delete: (path, query) => request('DELETE', path, { query }),
+    /**
+     * The owner this session's writes carry, as the gate minted it
+     * ({@link sessionOwner}), and whether it may change environments.
+     */
+    session: async () => {
+      const answer = await request('GET', 'relay/session');
+      return { ...sessionOwner(answer), rights: sessionRights(answer) };
+    },
     /** `GET jobs`: every job that has not ended (drafts and the active run). */
     jobs: () => request('GET', 'jobs'),
     /** `GET results`: one `ResultInfo` per stored run. */

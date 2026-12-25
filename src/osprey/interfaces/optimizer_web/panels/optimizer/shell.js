@@ -9,7 +9,9 @@
  * fills the slot through {@link Shell.setPrimary}; during a run the slot
  * stays empty whatever a view asks, and the chip takes the place where Start
  * was, so a second press there opens its detail and starts nothing. Pause
- * and Cancel live in the run header, never here.
+ * and Cancel live in the run header, never here. A button beside the history
+ * toggle opens the environments (environment-form.js), a dialog over whatever
+ * the screen shows.
  *
  * Up to {@link NARROW_PX} the runs list is an overlay (panel-sidebar.js) and
  * the inspector a drawer over the stage, opened from an edge tab; Escape
@@ -27,39 +29,19 @@
 import { icon } from '/design-system/js/icons.js';
 import { openInfoPopover } from '/design-system/js/info-popover.js';
 import { initPanelSidebar } from '/design-system/js/panel-sidebar.js';
+import { createEnvironments } from './environment-form.js';
 import { h, replaceChildren } from './hyperscript.js';
 import { stopText } from './outcome-model.js';
 import { pauseWords } from './run-page-model.js';
+import { screenEnvironment } from './runs-list.js';
 import { RUN_SCREENS } from './store.js';
+import { TARGETS } from './targets.js';
 import { ENDINGS, SCREEN_STATUS, endedChip, endingOf } from './words.js';
+
+export { TARGETS };
 
 /** The widest tile with the narrow layout: runs list overlay, inspector drawer. */
 const NARROW_PX = 1040;
-
-/**
- * Every `ControlTarget`, in the operator's words. The service names the
- * target of a draft; the panel never picks one by default.
- */
-export const TARGETS = Object.freeze({
-  va: {
-    label: 'Virtual',
-    icon: 'monitor',
-    tone: '',
-    detail: 'Writes go to the virtual accelerator, not to the machine.',
-  },
-  standin: {
-    label: 'Rehearsal',
-    icon: 'layers',
-    tone: 'info',
-    detail: 'Writes go to the rehearsal stand-in, not to the machine.',
-  },
-  live: {
-    label: 'Live',
-    icon: 'radiation',
-    tone: 'err',
-    detail: 'Writes go to the accelerator itself.',
-  },
-});
 
 /** The edge tab's word for what the inspector holds on each screen. */
 const EDGE_LABELS = Object.freeze({
@@ -352,6 +334,22 @@ export function createShell({ actions, doc = document }) {
   els.filterField.prepend(icon('search'));
   els.newRun.append(icon('plus'));
   els.history.append(icon('history'));
+  const environmentsBtn = h(
+    'button',
+    {
+      type: 'button',
+      class: 'osprey-icon-btn',
+      id: 'environments-btn',
+      'aria-label': 'Environments',
+      'aria-haspopup': 'dialog',
+      title: 'Environments',
+      'data-tip-detail': 'The knobs and measurements a run can use.',
+      onclick: () => actions.openEnvironments('list'),
+    },
+    icon('sliders')
+  );
+  els.history.after(environmentsBtn);
+  const environments = createEnvironments({ actions, doc });
 
   function applyDrawer() {
     const open = narrow && drawer;
@@ -426,7 +424,7 @@ export function createShell({ actions, doc = document }) {
   /** @param {State} state @param {Screen} screen */
   function renderIdentity(state, screen) {
     const { environment, target } = screen.subject;
-    const info = (state.environments.list || []).find((e) => e.name === environment);
+    const info = screenEnvironment(state, screen);
     const key = JSON.stringify([environment, target, info?.display_name, info?.description]);
     if (key === identityKey) return;
     identityKey = key;
@@ -481,7 +479,8 @@ export function createShell({ actions, doc = document }) {
     els.banner.textContent = state.service.ok === false ? state.service.error || '' : '';
     els.history.setAttribute('aria-pressed', String(state.selection.kind === 'history'));
     const running = RUN_SCREENS.includes(screen.id);
-    const order = running ? [els.history, els.chip, els.slot] : [els.chip, els.history, els.slot];
+    const tools = [els.history, environmentsBtn];
+    const order = running ? [...tools, els.chip, els.slot] : [els.chip, ...tools, els.slot];
     if (order.some((node, i) => els.end.children[i] !== node)) els.end.replaceChildren(...order);
     renderPrimary();
     els.edgeLabel.textContent = EDGE_LABELS[screen.id];
@@ -494,6 +493,7 @@ export function createShell({ actions, doc = document }) {
     if (moved && !sameRun) drawer = narrow && DRAWER_OPENS.has(screen.id);
     if (opensForRun()) drawer = true;
     if (moved || drawer !== was) applyDrawer();
+    environments.update(state, screen.subject.target);
   }
 
   els.chip.addEventListener('click', () => {

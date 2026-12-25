@@ -71,8 +71,8 @@ function sidecar() {
   /** @type {Record<string, () => any>} */
   const routes = {
     'GET /environments': () => [
-      { name: 'injector', display_name: 'Injector', valid: true },
-      { name: 'linac', display_name: 'Linac', valid: true },
+      { id: 'injector', name: 'injector', display_name: 'Injector', valid: true },
+      { id: 'linac', name: 'linac', display_name: 'Linac', valid: true },
     ],
     'GET /environments/injector': () => envDetails(),
     'GET /environments/linac': () => ({ ...envDetails(), name: 'linac' }),
