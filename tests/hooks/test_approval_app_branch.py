@@ -223,6 +223,59 @@ def test_the_ask_binds_the_target_and_the_declared_fields(hook_runner, deploymen
     assert {k: v for k, v in stamp.items() if k.startswith("approved_")} == bound
 
 
+# --- a list or a mapping in the call ----------------------------------------------
+
+RESTORE_ENTRY: dict[str, Any] = {
+    **ENTRY,
+    "prompt": "Put the values back on {{ state.target }}: {{ input.values }}.",
+    "bind": {
+        "state_fields": [],
+        "input_digests": [{"field": "approved_values_digest", "over": ["values"]}],
+    },
+    "require": {"all_of": ["approved_target", "approved_values_digest"], "one_of": []},
+}
+
+
+def test_the_ask_lists_every_entry_of_an_input_list(hook_runner, deployment, panel):
+    panel.state = {"target": "va", "lines": ["one step"]}
+    values = [{"name": f"M{i}", "before": i / 4} for i in range(100)]
+
+    result = _run(
+        hook_runner, deployment, {"values": values}, hook_config=_hook_config(RESTORE_ENTRY)
+    )
+
+    listed = [f"  - name: M{i}, before: {i / 4}" for i in range(100)]
+    text = "Put the values back on va: (input.values, listed below)."
+    assert "\n".join([text, "input.values (100):", *listed, "one step"]) in ask_reason(result)
+    updated = result["hookSpecificOutput"]["updatedInput"]
+    assert updated["values"] == values
+    assert updated["approved_values_digest"] == _digest({"values": values}, ["values"])
+
+
+@pytest.mark.parametrize(
+    ("values", "detail"),
+    [
+        pytest.param(list(range(1000)), "1000 entries", id="too-many"),
+        pytest.param(["a" * 100_000], "characters", id="too-long"),
+        pytest.param([{"name": ["M1"]}], "not a scalar", id="too-deep"),
+    ],
+)
+def test_an_input_the_prompt_cannot_show_in_full_is_refused_unasked(
+    hook_runner, deployment, panel, values, detail
+):
+    panel.state = {"target": "va", "lines": []}
+
+    result = _run(
+        hook_runner, deployment, {"values": values}, hook_config=_hook_config(RESTORE_ENTRY)
+    )
+
+    reason = _deny_reason(result)
+    assert "input.values" in reason
+    assert detail in reason
+    assert REFUSED in reason
+    assert deployment.stamps() == []
+
+
 # --- the switch at allowed ------------------------------------------------------
 
 

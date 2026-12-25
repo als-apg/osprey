@@ -111,6 +111,16 @@ def test_a_read_only_login_with_the_switch_off_is_asked(hook_runner, deployment)
     assert "Write switch:" not in reason
 
 
+def test_the_ask_lists_a_list_of_the_call(hook_runner, deployment):
+    entry = {**ENTRY, "prompt": "Propose {{ input.draft_ids }}", "bind": {}}
+
+    result = _run(hook_runner, deployment, {"draft_ids": ["a/one", "b/two"]}, entry=entry)
+
+    assert (
+        "Propose (input.draft_ids, listed below)\ninput.draft_ids (2):\n  - a/one\n  - b/two\n"
+    ) in ask_reason(result)
+
+
 def test_the_ask_binds_the_declared_digest_and_names_a_person(hook_runner, deployment):
     result = _run(hook_runner, deployment)
 
