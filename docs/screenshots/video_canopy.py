@@ -268,7 +268,8 @@ CANOPY = (
         dialogs=video_check_stall.PLOT_DIALOGS,
     ),
     Beat("open-plot", BESIDE, _open_beside),
-    hold("pulse", BESIDE, 4_000),
+    # No caption over a plot at rest: the bar would cover its axis.
+    hold("pulse", None, 4_000),
     focus("focus-2", REFINE),
     prompt("prompt-2", REFINE, PROMPT_RESIDUAL),
     wait_until(
@@ -282,5 +283,6 @@ CANOPY = (
         dialogs=video_check_stall.PLOT_DIALOGS,
     ),
     Beat("open-residual", LEFT, _open_next),
-    hold("result", LEFT, 7_000),
+    hold("left", LEFT, 2_500),
+    hold("result", None, 5_000),
 )
