@@ -7,7 +7,7 @@ Written into ``<render>/data/simulator/``::
                           server_health: [...]}
     decks/<model><suffix>   a byte copy of each deck-bearing model's deck, under its own suffix
     decks/<model>.<file>    a byte copy of each file the model's settings name beside its deck
-    variables.json       {schema: osprey.facility.simulator/5, code, models: [...], channels: [...]}
+    variables.json       {schema: osprey.facility.simulator/6, code, models: [...], channels: [...]}
     behaviours.json      {schema: osprey.facility.behaviours/1,
                           behaviours: {<address>: <behaviour record>}}
     arrays/<checksum>.npy  a byte copy of each NumPy array file a behaviour names

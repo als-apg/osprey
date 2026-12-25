@@ -156,7 +156,7 @@ step between two of them.
 
 A view an older OSPREY wrote is refused before the ready line, with a message
 asking for ``osprey build``. The current schema is
-``osprey.facility.simulator/5``.
+``osprey.facility.simulator/6``.
 
 Two transports, one write path
 ==============================

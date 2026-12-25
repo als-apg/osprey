@@ -551,7 +551,7 @@ def wired_channels(wiring: Iterable[_EngineAny]) -> list[dict[str, _EngineAny]]:
       ``setpoint`` key names, when that input has weight 1 and no earlier
       record of the list is named by it. A write to that channel is then the
       quantity's own setpoint and the other inputs add to it. A record of
-      several inputs that states no ``setpoint`` has none, whatever its
+      several inputs whose ``setpoint`` is null has none, whatever its
       inputs are: nothing is taken from their order, their weights or where
       their channels are. Otherwise the entry is ``mixed``: its ``address`` is
       the record's ``id``, no channel is written under that name and it
