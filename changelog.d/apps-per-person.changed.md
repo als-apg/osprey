@@ -4,3 +4,5 @@ Tier files no longer take `apps:`. `osprey upgrade` moves each app so that
 every login still sees the apps it had (entry `014-app-lines-to-shown`), and
 lists the ones left for you to move by hand (entry
 `025-app-lines-to-shown-by-hand`).
+
+Upgrade entry: deployment/014-app-lines-to-shown, deployment/025-app-lines-to-shown-by-hand

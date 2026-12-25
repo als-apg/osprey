@@ -20,3 +20,5 @@ set:
 
 Hook declarations (`claude_code.hooks`) and `simulation.models` stay settable
 per access level.
+
+Upgrade entry: deployment/032-target-switch-keys-to-profile

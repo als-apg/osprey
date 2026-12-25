@@ -40,6 +40,39 @@ proxy now drops the browser's `Origin` header on the hop to the panel's
 sidecar, as it already did for the operator's credentials.
 ```
 
+## A breaking change
+
+A fragment is breaking when a deployment, a facility tree or code that worked
+with the last release no longer does. It starts with `**Breaking change:**`, and
+its last paragraph is one line that names the upgrade entries for the break:
+
+```
+Upgrade entry: deployment/012-live-standin-to-standin, deployment/024-live-standin-to-standin-by-hand
+```
+
+An entry is `<row>/<folder>`, by its full folder name. `deployment` entries are
+the folders of `src/osprey/upgrade/entries/`, and `facility` entries those of
+`packages/osprey-facility/src/osprey_facility/entries/`. A fragment may name
+entries of both. Name every entry that carries part of the break, the guided one
+beside the automatic one.
+
+An HTML comment may follow at the end of the line, such as the
+`<!-- retired-spelling -->` that lets a folder name spell a retired word.
+
+When the upgrade has nothing to change or to say, the line gives the reason
+instead, as in `Upgrade entry: none (Python API only)`. The reason is one of:
+
+| Reason | Use it when |
+| --- | --- |
+| `Python API only` | Only Python code that imports the name is affected |
+| `written by the build` | `osprey build` writes the file or value again |
+| `runtime behaviour` | A running program does or reports something else, and no file states it |
+| `example data` | Only the content of the example facility changed |
+| `command removed` | A command is gone or has a new name |
+
+Keep the line when the release notes are edited: it stays with the entry in
+`CHANGELOG.md`.
+
 ## The check
 
 A pull request that touches `src/`, `packages/` or `plugins/` needs a fragment;

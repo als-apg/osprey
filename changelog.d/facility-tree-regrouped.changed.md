@@ -30,3 +30,5 @@ builds then refuse the machine. Next, run `osprey upgrade` in the machine
 repository and commit, then commit the new submodule commit in each deployment.
 An older OSPREY reads a moved machine without the moved files and says nothing,
 so the upgrade comes first.
+
+Upgrade entry: facility/002-regroup-facility-tree, facility/003-regroup-facility-tree-by-hand

@@ -26,3 +26,5 @@ entry `rules:`, and `osprey upgrade` deletes them (entry
   instruction text, which the admin answers under **Incoming change requests**.
   Unlike a setting change, it carries no mark, **Accept all** never takes it,
   and a safety text needs its name typed.
+
+Upgrade entry: deployment/015-drop-instruction-keys, deployment/016-rule-files-to-agent-rules, deployment/017-person-text-to-folder, deployment/026-rule-files-to-agent-rules-by-hand

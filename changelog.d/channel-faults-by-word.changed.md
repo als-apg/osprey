@@ -15,3 +15,5 @@ where you wrote `channel_faults: {SR:MAG:HCM:01:CURRENT:SP: stuck}`.
 facility entry `008-channel-faults-by-word`), and `011-channel-faults-by-word-by-hand`
 lists, by file and line, each entry it leaves for you, such as one whose word is
 not a fault word.
+
+Upgrade entry: facility/008-channel-faults-by-word, facility/011-channel-faults-by-word-by-hand

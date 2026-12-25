@@ -54,3 +54,5 @@ Check by hand; the paths inside these files are not rewritten:
 `ops/ci-extra.yml`, each `ops/services/<name>/Dockerfile`, the operator
 scripts in `ops/scripts/`, and any shell command in the profile's
 `lifecycle` `run` values.
+
+Upgrade entry: deployment/002-regroup-deployment-root, deployment/003-regroup-host-steps, deployment/004-regroup-deployment-root-by-hand, deployment/030-regroup-pipeline-and-foreign-data

@@ -46,3 +46,5 @@ source paths as `/app/<project>/data/...` inside the image now spells them
 `/app/<project>/facility/...` or `/app/<project>/web/...`; paths under
 `build/data/` do not change. `osprey.apps.sdk.testing.synthetic_deployment`
 places the facility tree at `facility/`.
+
+Upgrade entry: deployment/002-regroup-deployment-root, deployment/004-regroup-deployment-root-by-hand, deployment/030-regroup-pipeline-and-foreign-data

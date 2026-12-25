@@ -16,6 +16,10 @@ directory a fragment goes in:
   needs one in the root `changelog.d/`;
 - a pull request that changes both brings one of each.
 
+A breaking fragment ends with its `Upgrade entry:` line here too. It names the
+same entries as a root fragment does, `deployment/<folder>` or
+`facility/<folder>`, or gives the reason there is none.
+
 `uv run python scripts/changelog_fragments.py check --base origin/main` checks
 both directories; the `lint` CI job runs the same command. The release fold for
 this package is
