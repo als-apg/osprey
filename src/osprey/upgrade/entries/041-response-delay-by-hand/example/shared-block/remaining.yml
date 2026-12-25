@@ -1,0 +1,2 @@
+- '`profile.yml` line 5 states `control_system.connector.standin.response_delay_ms`, and the stand-in always runs in its container: delete it.'
+- '`profile.yml` line 5 states `control_system.connector.virtual_accelerator.response_delay_ms`, and every build that reads it runs the simulator in its container: delete it.'

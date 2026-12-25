@@ -1,0 +1,12 @@
+row: deployment
+format: 41
+kind: guided
+refuse_from: "2026.12"
+files: ["profile.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
+note: >-
+  Each `response_delay_ms` that `response-delay` left where a build may refuse
+  it: one build that reads it runs the simulator in process and another does
+  not, a file that decides where the simulator runs is not here or cannot be
+  read, another block shares the key, or its file is a link or belongs to
+  another repository. A key is not listed when every build that inherits it runs
+  the simulator in process.

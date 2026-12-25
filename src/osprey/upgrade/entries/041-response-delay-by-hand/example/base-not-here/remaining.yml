@@ -1,0 +1,1 @@
+- '`profile.yml` line 4 states `control_system.connector.virtual_accelerator.response_delay_ms`, which only the simulator in process reads: where `profile.yml` alone runs it is not known, because `profile.yml` extends `../site/base.yml`, which is not here. Keep the key only where the simulator runs in process.'

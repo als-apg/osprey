@@ -1,0 +1,7 @@
+name: Light Source
+extends: demo
+config:
+  control_system.connector.virtual_accelerator: &simulator
+    response_delay_ms: 25
+    timeout_s: 5.0
+  control_system.connector.standin: *simulator
