@@ -18,13 +18,11 @@ const transport = {
   queuePrompt: vi.fn(),
   fetchQueue: vi.fn(),
   takeBackQueued: vi.fn(),
-  interrupt: vi.fn(),
 };
 vi.mock('../../../src/osprey/interfaces/web_terminal/static/js/chat-client.js', () => ({
   queuePrompt: (/** @type {any[]} */ ...args) => transport.queuePrompt(...args),
   fetchQueue: (/** @type {any[]} */ ...args) => transport.fetchQueue(...args),
   takeBackQueued: (/** @type {any[]} */ ...args) => transport.takeBackQueued(...args),
-  interrupt: (/** @type {any[]} */ ...args) => transport.interrupt(...args),
   uploadChatAttachment: vi.fn(),
   removeChatAttachment: vi.fn(),
 }));
@@ -44,7 +42,6 @@ beforeEach(() => {
   setChatNoticeSink((/** @type {string} */ text) => void notices.push(text));
   for (const fn of Object.values(transport)) fn.mockReset();
   transport.queuePrompt.mockResolvedValue({});
-  transport.interrupt.mockResolvedValue({});
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -88,7 +85,7 @@ describe('the labels', () => {
 describe('createQueueView', () => {
   const actions = () => ({
     takeBack: vi.fn(),
-    interrupt: vi.fn(() => Promise.resolve()),
+    interrupt: vi.fn(() => Promise.resolve(true)),
     sendHeld: vi.fn(),
   });
 
@@ -160,9 +157,9 @@ describe('createQueueView', () => {
     expect(calls.interrupt).toHaveBeenCalledTimes(1);
   });
 
-  test('a failed interrupt leaves the button usable', async () => {
+  test('an interrupt the agent did not take leaves the button usable', async () => {
     const calls = actions();
-    calls.interrupt.mockRejectedValue(new Error('network down'));
+    calls.interrupt.mockResolvedValue(false);
     const view = createQueueView(calls);
     view.render([item('a', 'first')]);
     /** @type {HTMLButtonElement} */ (qs(view.root, '.op-queued-action')).click();
@@ -218,6 +215,7 @@ describe('createChatQueue', () => {
       autoResize: vi.fn(),
       key: () => console_.key,
       streaming: () => console_.streaming,
+      interrupt: vi.fn(async () => true),
       send: vi.fn(),
       transforms: /** @type {Array<(text: string, queued?: boolean) => string>} */ ([]),
       reread: vi.fn(),
@@ -336,13 +334,14 @@ describe('createChatQueue', () => {
   });
 
   describe('the buttons', () => {
-    test('the interrupt leaves the queue with the agent to answer', async () => {
-      const { queue } = mount();
+    test('the interrupt goes out once and stays under way when the agent took it', async () => {
+      const { queue, deps } = mount();
       queue.frame({ type: 'queue', items: [item('a', 'first')] });
       /** @type {HTMLButtonElement} */ (qs(queue.root, '.op-queued-action')).click();
       await settle();
 
-      expect(transport.interrupt).toHaveBeenCalledWith('K1', { sendQueued: true });
+      expect(deps.interrupt).toHaveBeenCalledTimes(1);
+      expect(texts(queue.root, 'op-queued-action')).toEqual(['Interrupting…']);
     });
 
     test('take-back removes the message on the server and returns it ahead of newer text', async () => {
@@ -379,14 +378,17 @@ describe('createChatQueue', () => {
       expect(deps.send).toHaveBeenCalledWith('first', expect.any(Function), 'first');
     });
 
-    test("the operator's Stop returns what was waiting to the box", async () => {
+    test.each([
+      ['took', true],
+      ['did not take', false],
+    ])('a Stop the agent %s returns what was waiting to the box', async (_how, taken) => {
       transport.takeBackQueued.mockImplementation(async (_key, id) =>
         item(id, id === 'a' ? 'first' : 'second', 'held')
       );
       const { queue, textarea } = mount();
       queue.frame({ type: 'queue', items: [item('a', 'first'), item('b', 'second')] });
-      const stop = vi.fn(async () => {});
-      await queue.recallAfter(stop);
+      const stop = vi.fn(async () => taken);
+      expect(await queue.recallAfter(stop)).toBe(taken);
 
       expect(stop).toHaveBeenCalledTimes(1);
       expect(transport.takeBackQueued.mock.calls).toEqual([

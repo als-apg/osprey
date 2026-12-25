@@ -566,7 +566,10 @@ composer, one row per message, until the agent takes it in.
        - **Keep planning and send**
 
 - **Stop.** **Stop** ends the turn without sending the queue: the queued
-  messages return to the composer.
+  messages return to the composer. The chat shows the turn as running until it
+  has ended. If the agent does not take the stop, or does not answer within 10
+  seconds, a notice says so and the turn stays on screen: press **Stop** again,
+  or use **Turn all writes off** to stop its writes.
 - **Slash commands.** A slash command is not queued. It stays in the composer
   and a notice says it runs between turns; send it when the agent has
   finished.

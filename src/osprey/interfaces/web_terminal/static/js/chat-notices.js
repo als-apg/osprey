@@ -72,6 +72,31 @@ function commandNotice(command) {
   return SIGN_IN_COMMANDS.has(command) ? `${notice} Your administrator sets sign-in.` : notice;
 }
 
+/** What is left to an operator whose stop is not known to have reached the agent. */
+const STOP_REMEDY =
+  'Press Stop to ask again. To stop its writes, use "Turn all writes off" in the control target.';
+
+/** Why a stop did nothing: its turn was over, and the agent is on the next one. */
+export const STOP_OVERTAKEN_NOTICE =
+  'That turn ended before the stop reached it. The agent is on another turn: press Stop to stop it.';
+
+/**
+ * The notice for a stop that failed. It says the agent did not take it only
+ * when the server said so. A network failure, a deadline or a proxy's own error
+ * leaves open whether the agent got it, and the notice says that instead.
+ * @param {unknown} err
+ * @returns {string}
+ */
+export function stopNotice(err) {
+  const { slug } = /** @type {{ slug?: unknown }} */ (err ?? {});
+  if (slug === 'turn_ended') return STOP_OVERTAKEN_NOTICE;
+  const status = statusFromError(err);
+  const refused = slug === 'interrupt_failed' || (status >= 400 && status < 500);
+  return refused
+    ? `The agent did not take the stop and may still be working. ${STOP_REMEDY}`
+    : `No answer to the stop: the agent may still be working. ${STOP_REMEDY}`;
+}
+
 /**
  * What the operator may do about a refused hand-off, keyed on the endpoint's
  * `detail.error` slug. A refusal is not a transport failure: it is the other
