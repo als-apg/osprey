@@ -1,0 +1,18 @@
+row: deployment
+format: 40
+kind: automatic
+refuse_from: "2026.12"
+files: ["profile.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
+note: >-
+  `response_delay_ms` is read only by the simulator that runs in process, and
+  the build refuses it anywhere else. The step deletes the key under
+  `control_system.connector.standin`, whose simulator always runs in its
+  container, and under `control_system.connector.virtual_accelerator` where
+  every build that reads the file runs the simulator in its container. It reads
+  `profile.yml`, every variant in `profiles/` and every `extends` base; a file
+  that is a link or belongs to another repository is not changed. The comment
+  directly above a deleted key goes with it, unless another key follows on the
+  next line, and so does a block the step leaves empty. The key stays when a
+  build that reads it runs the simulator in process, when a file that decides
+  where the simulator runs cannot be read, when its block carries a YAML anchor
+  that another block uses, or when it arrives through a merge (`<<`).

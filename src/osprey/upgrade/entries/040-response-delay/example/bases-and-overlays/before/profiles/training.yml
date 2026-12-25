@@ -1,0 +1,5 @@
+# Reads its base from the repository root.
+extends: shared/training.yml
+connector: virtual_accelerator
+config:
+  control_system.connector.standin.response_delay_ms: 50
