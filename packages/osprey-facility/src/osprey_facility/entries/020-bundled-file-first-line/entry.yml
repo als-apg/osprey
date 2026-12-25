@@ -1,0 +1,7 @@
+row: facility
+format: 20
+kind: automatic
+refuse_from: "2026.12"
+files: ["**/*.yaml", "**/*.yml", "**/*.md"]
+note: >-
+  The facility import opens each file it creates once for a person to edit with one line, and knows such a file by that line. A tree that an earlier import filled can still hold the line in its former words, `# Seeded once by the mml import; edit this file by hand.`, and such a file now counts as written by hand. The step puts `# Seeded once by the facility import; edit this file by hand.` in its place, in every YAML and Markdown file outside `imported/`, and keeps every other byte. A file whose line is worded in any other way, and a file reached through a symbolic link or in another git repository, stays as it is.

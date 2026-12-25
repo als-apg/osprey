@@ -21,6 +21,7 @@ from osprey_facility.format_stamp import (
 )
 from osprey_facility.ledger import load_ledger, verify_examples
 from osprey_facility.sources import Sources, load_sources
+from osprey_facility_tests._entry_trees import write_file
 
 ENTRY = FACILITY_ENTRIES / "004-retire-source-headers"
 TEMPLATES = Path(__file__).resolve().parents[4] / "src" / "osprey" / "templates" / "facilities"
@@ -34,15 +35,6 @@ def _step() -> ModuleType:
     return module
 
 
-def _write(root: Path, rel: str, data: bytes | str) -> Path:
-    path = root / rel
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if isinstance(data, str):
-        data = data.encode("utf-8")
-    path.write_bytes(data)
-    return path
-
-
 # --- the entry ----------------------------------------------------------------
 
 
@@ -52,7 +44,7 @@ def test_the_entry_examples_hold() -> None:
     [entry] = [e for e in entries if e.slug == "retire-source-headers"]
     assert (entry.format, entry.kind, entry.warn_from) == (4, "automatic", None)
     assert verify_examples(entry) == []
-    assert current_facility_format() == 15
+    assert current_facility_format() == 20
 
 
 def test_the_example_carries_a_header_in_the_format_2_behaviours_and_a_scenario() -> None:
@@ -85,22 +77,22 @@ def test_the_example_carries_a_header_in_the_format_2_behaviours_and_a_scenario(
 def test_the_step_deletes_the_header_line_and_keeps_every_other_byte(
     tmp_path: Path, rel: str
 ) -> None:
-    _write(tmp_path, rel, "# Kept.\r\nschema: osprey.facility.x/1\r\nkey: 1  # also kept\r\n")
+    write_file(tmp_path, rel, "# Kept.\r\nschema: osprey.facility.x/1\r\nkey: 1  # also kept\r\n")
     assert _step().plan(tmp_path) == {rel: b"# Kept.\r\nkey: 1  # also kept\r\n"}
 
 
 def test_the_step_deletes_a_header_continued_on_indented_lines(tmp_path: Path) -> None:
-    _write(tmp_path, "identity.yaml", "schema:\n  osprey.facility.identity/1\ncode: demo\n")
+    write_file(tmp_path, "identity.yaml", "schema:\n  osprey.facility.identity/1\ncode: demo\n")
     assert _step().plan(tmp_path) == {"identity.yaml": b"code: demo\n"}
 
 
 def test_a_header_only_file_becomes_comments_only(tmp_path: Path) -> None:
-    _write(tmp_path, "limits.yaml", "# Limits are opt-in.\nschema: osprey.facility.limits/1\n")
+    write_file(tmp_path, "limits.yaml", "# Limits are opt-in.\nschema: osprey.facility.limits/1\n")
     assert _step().plan(tmp_path) == {"limits.yaml": b"# Limits are opt-in.\n"}
 
 
 def test_a_header_the_line_edit_cannot_remove_stops_the_plan(tmp_path: Path) -> None:
-    _write(tmp_path, "provenance/fixes.yaml", "{schema: osprey.facility.fixes/1, fixes: []}\n")
+    write_file(tmp_path, "provenance/fixes.yaml", "{schema: osprey.facility.fixes/1, fixes: []}\n")
     with pytest.raises(ValueError, match=r"provenance/fixes\.yaml"):
         _step().plan(tmp_path)
 
@@ -109,7 +101,7 @@ def test_a_header_the_line_edit_cannot_remove_stops_the_plan(tmp_path: Path) -> 
 def test_the_step_deletes_the_header_of_a_hidden_keyed_file_the_reader_reads(
     tmp_path: Path, rel: str
 ) -> None:
-    _write(tmp_path, rel, "schema: osprey.facility.x/1\nkey: 1\n")
+    write_file(tmp_path, rel, "schema: osprey.facility.x/1\nkey: 1\n")
     assert _step().plan(tmp_path) == {rel: b"key: 1\n"}
 
 
@@ -118,7 +110,7 @@ def test_a_symlinked_source_with_a_header_is_never_rewritten_through_the_link(
     tmp_path: Path, through: str
 ) -> None:
     root = tmp_path / "facility"
-    elsewhere = _write(tmp_path, "elsewhere/warm.yaml", "schema: osprey.facility.x/1\nkey: 1\n")
+    elsewhere = write_file(tmp_path, "elsewhere/warm.yaml", "schema: osprey.facility.x/1\nkey: 1\n")
     (root / "simulation").mkdir(parents=True)
     if through == "file":
         (root / "simulation" / "scenarios").mkdir()
@@ -135,12 +127,12 @@ def test_the_note_says_a_symlinked_source_is_left_for_the_person() -> None:
 
 
 def test_the_step_leaves_files_outside_the_set_and_nested_keys_alone(tmp_path: Path) -> None:
-    _write(tmp_path, "imported/mml/mapping.yaml", "schema: osprey.facility.mml/1\n")
-    _write(tmp_path, "records/channels.yaml", "- id: A\n")
-    _write(tmp_path, "knowledge/notes.yaml", "schema: x\n")
-    _write(tmp_path, "provenance/policy.yaml", "relations:\n  schema: x\n")
-    _write(tmp_path, "identity.yaml", "code: [unclosed\n")
-    _write(tmp_path, "simulation/scenarios/list.yaml", "- schema: x\n")
+    write_file(tmp_path, "imported/mml/mapping.yaml", "schema: osprey.facility.mml/1\n")
+    write_file(tmp_path, "records/channels.yaml", "- id: A\n")
+    write_file(tmp_path, "knowledge/notes.yaml", "schema: x\n")
+    write_file(tmp_path, "provenance/policy.yaml", "relations:\n  schema: x\n")
+    write_file(tmp_path, "identity.yaml", "code: [unclosed\n")
+    write_file(tmp_path, "simulation/scenarios/list.yaml", "- schema: x\n")
     assert _step().plan(tmp_path) == {}
 
 
@@ -163,7 +155,7 @@ def test_the_bundled_facilities_carry_no_header(name: str) -> None:
     ],
 )
 def test_a_header_is_refused_as_an_unknown_key(tmp_path: Path, rel: str) -> None:
-    _write(tmp_path, rel, "schema: osprey.facility.x/1\n")
+    write_file(tmp_path, rel, "schema: osprey.facility.x/1\n")
     [error] = load_sources(tmp_path).errors
     assert error.kind == "source-invalid"
     assert "unknown key `schema`" in error.detail
@@ -172,7 +164,7 @@ def test_a_header_is_refused_as_an_unknown_key(tmp_path: Path, rel: str) -> None
 
 def test_a_behaviours_header_is_refused(tmp_path: Path) -> None:
     """Every top-level key there is an address, so the header is an address with no mapping."""
-    _write(tmp_path, "simulation/behaviours.yaml", "schema: osprey.facility.x/1\n")
+    write_file(tmp_path, "simulation/behaviours.yaml", "schema: osprey.facility.x/1\n")
     [error] = load_sources(tmp_path).errors
     assert (error.kind, error.record_id) == (
         "source-invalid",
@@ -181,7 +173,7 @@ def test_a_behaviours_header_is_refused(tmp_path: Path) -> None:
 
 
 def test_a_fixes_header_is_refused_as_an_unknown_key(tmp_path: Path) -> None:
-    _write(tmp_path, "provenance/fixes.yaml", "schema: osprey.facility.fixes/1\nfixes: []\n")
+    write_file(tmp_path, "provenance/fixes.yaml", "schema: osprey.facility.fixes/1\nfixes: []\n")
     loaded = load_sources(tmp_path)
     assert loaded.errors == []
     [error] = combine(loaded.sources).errors
