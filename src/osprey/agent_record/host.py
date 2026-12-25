@@ -41,6 +41,12 @@ and this module), one owner of the DuckDB file at a time.
   the record, starts the host-local process again under the same lock and
   the same rules. The holder's lease is the one it already holds, so the
   record comes back after ``osprey down`` or a crash without a second lease.
+  When the record answers ready with no marker and no host-local process of
+  ours, while the stack's agent-record container runs, the stack was started
+  without ``osprey up`` (a daemon restart, a reboot under a restart policy, a
+  plain ``docker compose up``): the supervisor writes the marker itself, under
+  the lock, so forwarding resumes. A ready record that neither runs is
+  warned about once, since the host's transcripts then reach no record.
 - The stack's agent-record never reads the host's transcripts: Claude Code
   writes them for the account that runs the session alone. While a
   ``stack-owner`` marker is in the state directory, the host session forwards
@@ -109,6 +115,7 @@ __all__ = [
     "marker_is_live",
     "running_record_pid",
     "stack_owns_record",
+    "stack_record_container",
     "stop_host_process",
     "stop_unheld_record",
     "write_stack_marker",
@@ -418,6 +425,13 @@ def _container_running(name: str) -> bool:
     except (OSError, subprocess.SubprocessError):
         return False
     return out.returncode == 0 and out.stdout.strip() == "true"
+
+
+def stack_record_container(config: Mapping[str, Any]) -> str:
+    """The stack's agent-record container, the name the ``stack-owner`` marker carries."""
+    from osprey.deployment.compose_generator import resolve_project_name
+
+    return f"{resolve_project_name(config)}-{creds.RECORD_SERVICE}"
 
 
 def write_stack_marker(state_dir: Path, container: str) -> None:
@@ -926,6 +940,8 @@ class _Supervisor:
     again, and starts the process only under the rules an ensure spawns by:
     no live marker, no process of ours still coming up, the embedded backend.
     It never waits for the new process to answer; the next rounds see it.
+    When the record answers ready but no marker and no process of ours are
+    there, it adopts the stack's running container (:meth:`adopt_stack_record`).
     Every round then forwards the host's transcripts while the stack owns the
     record (:func:`forward_host_transcripts`), skipping a busy round.
     """
@@ -953,6 +969,7 @@ class _Supervisor:
         self._interval = interval
         self._stopped = threading.Event()
         self._warned_clickhouse = False
+        self._warned_unowned = False
         self._thread = threading.Thread(
             target=self._run, name="agent-record-supervisor", daemon=True
         )
@@ -975,7 +992,11 @@ class _Supervisor:
     def tick(self) -> bool:
         """One round; returns whether it started the process."""
         record = self._record
-        if _probe(record.url, record.login, record.token)[0] != _DOWN:
+        state = _probe(record.url, record.login, record.token)[0]
+        if state == _READY:
+            self.adopt_stack_record()
+            return False
+        if state != _DOWN:
             return False
         try:
             with host_record_lock(self._state_dir, wait_s=self._interval):
@@ -998,6 +1019,54 @@ class _Supervisor:
         except HostRecordRefused as exc:
             logger.warning("the agent-record supervisor skipped a round: %s", exc)
             return False
+
+    def adopt_stack_record(self) -> bool:
+        """Write the marker for a stack record started without ``osprey up``; returns whether.
+
+        Called when the record answers ready. With a marker, or a host-local
+        process of ours, the record has a known owner and nothing is done.
+        Otherwise the stack's agent-record container, when it runs, is the
+        record: only ``osprey up`` writes the marker, so a stack started any
+        other way leaves the forwarder (:func:`forward_host_transcripts`)
+        skipping every round and the host's sessions never reach the record.
+        The marker is written under the ensure lock, as ``osprey up`` writes
+        it. When no such container runs, nothing this host knows runs the
+        record, and that is warned about once.
+        """
+        state_dir = self._state_dir
+        if stack_owns_record(state_dir) or _running_process(state_dir):
+            self._warned_unowned = False
+            return False
+        container = stack_record_container(self._config)
+        if not _container_running(container):
+            if not self._warned_unowned:
+                self._warned_unowned = True
+                logger.warning(
+                    "the agent record on port %s answers, but neither this host's agent-record "
+                    "process nor the stack's container %r runs it: the host's transcripts are "
+                    "not forwarded to it",
+                    self._port,
+                    container,
+                )
+            return False
+        try:
+            with host_record_lock(state_dir, wait_s=self._interval):
+                if self._stopped.is_set():
+                    return False
+                if stack_owns_record(state_dir) or _running_process(state_dir):
+                    return False
+                write_stack_marker(state_dir, container)
+        except HostRecordRefused as exc:
+            logger.warning("the agent-record supervisor skipped a round: %s", exc)
+            return False
+        self._warned_unowned = False
+        logger.warning(
+            "the stack's agent-record %r runs the record with no stack-owner marker (it was "
+            "started without `osprey up`); adopted it, so the host's transcripts are "
+            "forwarded to it again",
+            container,
+        )
+        return True
 
     def _keep_lease(self) -> None:
         """Write the holder's lease again if something removed it."""

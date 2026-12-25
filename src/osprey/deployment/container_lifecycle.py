@@ -6857,9 +6857,9 @@ def _host_record_state_dir(config: Mapping[str, Any] | None, repo_root: Path | s
 
 def _record_container_name(config: Mapping[str, Any]) -> str:
     """The stack's agent-record container, the name the ``stack-owner`` marker carries."""
-    from osprey.agent_record.credentials import RECORD_SERVICE
+    from osprey.agent_record.host import stack_record_container
 
-    return f"{resolve_project_name(config)}-{RECORD_SERVICE}"
+    return stack_record_container(config)
 
 
 def _wait_for_stack_record(config: Mapping[str, Any], repo_root: Path | str) -> None:
