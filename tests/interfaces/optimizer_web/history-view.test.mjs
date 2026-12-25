@@ -107,6 +107,29 @@ describe('the table of stored runs', () => {
     expect(first?.textContent).toContain('charge');
   });
 
+  test('a run of an earlier environment shows its recorded names, not those of the new one', () => {
+    const environments = [{ id: 'new1', name: 'injector', display_name: 'New injector' }];
+    const details = { ...envDetails(), id: 'new1' };
+    const { stage } = show([
+      {
+        type: 'results',
+        list: [
+          stored('2026-11-16_14-12-00', { environment_id: 'new1' }),
+          stored('2026-11-15_09-00-00', { environment_id: 'old1' }),
+        ],
+        error: null,
+      },
+      { type: 'environments', list: environments, error: null },
+      { type: 'env/loaded', name: 'injector', details, presets: {}, error: null },
+    ]);
+    const [mine, earlier] = [...stage.querySelectorAll('tbody tr')].map((r) => r.textContent);
+    expect(mine).toContain('New injector');
+    expect(mine).toContain('Charge');
+    expect(earlier).toContain('injector');
+    expect(earlier).not.toContain('New injector');
+    expect(earlier).not.toContain('Charge');
+  });
+
   test('shows only the runs the runs list filter lets through', () => {
     const { stage } = show([
       { type: 'results', list: RESULTS, error: null },

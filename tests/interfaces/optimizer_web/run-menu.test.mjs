@@ -199,6 +199,27 @@ describe('the items', () => {
     expect(removed.tip).toContain('Put it back');
   });
 
+  test('Compare is held for a run of an earlier environment of the same name', () => {
+    const earlier = { ...B, environment_id: 'ab12' };
+    const { item } = menuOf(
+      [...A_ON_STAGE, { type: 'results', list: [A, earlier], error: null }],
+      B.run_id
+    );
+    expect(item(COMPARE_LABEL)).toMatchObject({
+      disabled: true,
+      tip: 'It does not seek the same objective in the same environment.',
+    });
+  });
+
+  test('Compare is held while the environment of the run on the stage is not known', () => {
+    const job = { job_id: 'j7', status: 'completed', data: [{ phase_a: 1, sol_b: 3, charge: 2 }] };
+    const { item } = menuOf([...LISTS, { type: 'poll/job', job, at: 0 }], B.run_id);
+    expect(item(COMPARE_LABEL)).toMatchObject({
+      disabled: true,
+      tip: 'The environment of the run on the stage is not known.',
+    });
+  });
+
   test('a run on the stage that is still being read holds Compare', () => {
     const reading = [...LISTS, { type: 'select', selection: { kind: 'run', runId: A.run_id } }];
     expect(
@@ -208,7 +229,15 @@ describe('the items', () => {
 
   test('an ended job of now on the stage: Compare draws the run behind it, by its key', () => {
     const job = runningJob({ job_id: 'jdone', status: 'completed' });
-    const { item, actions } = menuOf([...LISTS, { type: 'poll/job', job, at: 1 }], B.run_id);
+    const config = storedConfig({ objective_direction: 'MAXIMIZE' });
+    const { item, actions } = menuOf(
+      [
+        ...LISTS,
+        { type: 'poll/job', job, at: 1 },
+        { type: 'poll/config', jobId: 'jdone', revision: 'r1', config },
+      ],
+      B.run_id
+    );
     item(COMPARE_LABEL).run?.();
     expect(actions.compareWith).toHaveBeenCalledWith('job:jdone', B.run_id);
   });

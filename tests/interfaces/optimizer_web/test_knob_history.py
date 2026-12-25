@@ -284,7 +284,18 @@ async def test_a_request_that_goes_away_leaves_its_read_to_the_one_still_waiting
 _SERVICE = "http://optimizer.test"
 
 #: The environment both runs tune: six knobs, each with its setpoint channel.
-_RING = {"variables": {f"k{i}": {"setpoint_pv": f"K{i}:SP"} for i in range(6)}}
+_RING = {
+    "id": "ring",
+    "revision": "r1",
+    "variables": {f"k{i}": {"setpoint_pv": f"K{i}:SP"} for i in range(6)},
+}
+
+#: What a draft made from it records.
+_MADE_FROM_RING = {
+    "environment_name": "ring",
+    "environment_id": "ring",
+    "environment_revision": "r1",
+}
 
 
 def _service(answers: dict[str, object]) -> httpx.AsyncClient:
@@ -303,12 +314,15 @@ def _runs(current: dict, newest: dict) -> dict[str, object]:
     stamp = "2026-11-30_10-00-00"
     return {
         "/jobs/current": {"job_id": "job-1"},
-        "/jobs/job-1/config": {"environment_name": "ring", **current},
+        "/jobs/job-1/config": {**_MADE_FROM_RING, **current},
         "/results": [
             {"run_id": f"ring/{stamp}", "environment": "ring", "timestamp": stamp},
             {"run_id": "ring/older", "environment": "ring", "timestamp": "older"},
         ],
-        f"/results/ring/{stamp}": {"config": {"environment_name": "ring", **newest}},
+        f"/results/ring/{stamp}": {
+            "config": {**_MADE_FROM_RING, **newest},
+            "channels": {f"k{i}": f"K{i}:SP" for i in range(6)},
+        },
         "/environments/ring": _RING,
     }
 
@@ -367,6 +381,57 @@ async def test_the_warm_up_reads_only_archived_targets_and_only_so_many_channels
         await knob_history.warm(client, _SERVICE)
 
     assert warm_archive == [["K0:SP", "K1:SP"]]
+
+
+async def test_a_stored_run_is_warmed_by_the_channels_it_wrote(
+    warm_archive: list[list[str]],
+) -> None:
+    """Its environment's name has another knob mapping by now; the current job drafts from that."""
+    answers = _runs(
+        {"control_target": "va", "variables": ["k0"], "environment_revision": "r2"},
+        {"control_target": "va", "variables": ["k0"]},
+    )
+    answers["/environments/ring"] = {
+        "id": "ring",
+        "revision": "r2",
+        "variables": {"k0": {"setpoint_pv": "NEW:SP"}},
+    }
+    async with _service(answers) as client:
+        await knob_history.warm(client, _SERVICE)
+
+    assert warm_archive == [["NEW:SP", "K0:SP"]]
+
+
+@pytest.mark.parametrize(
+    "served",
+    [
+        pytest.param({"id": "5f" * 16}, id="another environment has the name"),
+        pytest.param({"revision": "r2"}, id="changed"),
+    ],
+)
+async def test_nothing_is_warmed_for_a_run_whose_channels_are_not_known(
+    warm_archive: list[list[str]], served: dict[str, str]
+) -> None:
+    """The draft's environment is served no more, and the stored run recorded no channels."""
+    answers = _runs({"control_target": "va"}, {"control_target": "va"})
+    answers["/environments/ring"] = {**_RING, **served}
+    for path, answer in answers.items():
+        if path.startswith("/results/") and isinstance(answer, dict):
+            answer["channels"] = None
+    async with _service(answers) as client:
+        await knob_history.warm(client, _SERVICE)
+
+    assert warm_archive == []
+
+
+async def test_a_plugin_is_warmed_by_its_id_alone(warm_archive: list[list[str]]) -> None:
+    """A plugin's details state no revision."""
+    answers = _runs({"control_target": "va", "variables": ["k0"]}, {"control_target": "live"})
+    answers["/environments/ring"] = {**_RING, "revision": None}
+    async with _service(answers) as client:
+        await knob_history.warm(client, _SERVICE)
+
+    assert warm_archive == [["K0:SP"]]
 
 
 async def test_a_service_that_cannot_be_read_ends_the_warm_up_with_one_line(
