@@ -17,7 +17,7 @@
  * without a server; {@link refreshPrograms} and Revoke are the only requests.
  */
 
-import { createLatestRequest } from '/design-system/js/latest-request.js';
+import { createBoundedRead } from '/design-system/js/bounded-read.js';
 import { targetRequest } from './control-target-chip.js';
 import { counted, relativeTime, sentenceCase, tidyLabel } from './write-request-card.js';
 
@@ -37,39 +37,45 @@ export const PROGRAMS_API = '/api/terminal/write-authorizations';
 export const SELF_ISSUED_SENTENCE =
   'Self-issued at allowed: moving the switch away from allowed ends it.';
 
+/** Said under a listing whose last read failed. */
+export const UNCONFIRMED_LISTING_SENTENCE =
+  'This list is not confirmed: its last read failed. Revoke is still sent.';
+
 /** @type {Listing|null} */
 let listing = null;
+/** Whether the last read of the listing succeeded. */
+let confirmed = true;
 /** @type {string|null} */
 let note = null;
 
-/** The listing's lives: a reset retires this one, so a read that left before it is dropped. */
-const lives = createLatestRequest();
-let life = lives.begin();
+/** The listing's reads; a reset drops the one that is out. */
+const reads = createBoundedRead({
+  read: (signal) => targetRequest(PROGRAMS_API, { signal }),
+  onAnswer: (answer) => {
+    listing = answer;
+    confirmed = true;
+  },
+  onFailure: () => {
+    confirmed = false;
+  },
+});
 
 /** Forget everything: the popover closed, or a test starts over. */
 export function resetPrograms() {
-  life = lives.begin();
+  reads.cancel();
   listing = null;
+  confirmed = true;
   note = null;
 }
 
 /**
  * Read the listing again. Never throws: a listing that cannot be read leaves
- * the section out rather than showing a stale one.
+ * the last one on screen, marked, so its Revoke stays in reach. With none read
+ * yet the section stays out.
  * @returns {Promise<void>}
  */
-export async function refreshPrograms() {
-  const mine = life;
-  /** @type {Listing|null} */
-  let answer;
-  try {
-    answer = /** @type {Listing} */ (await targetRequest(PROGRAMS_API));
-  } catch {
-    answer = null;
-  }
-  // The popover closed while this read was out: it must not bring back the
-  // listing the close forgot.
-  if (mine.isCurrent()) listing = answer;
+export function refreshPrograms() {
+  return reads.now();
 }
 
 /** @param {string} tag @param {string} [cls] @param {string} [text] */
@@ -197,7 +203,7 @@ function revokeNote(answer) {
  */
 export function programsSection(sessionId, rerender, review, nameOf) {
   const session = sessionId ? { session_id: sessionId } : {};
-  return renderPrograms(
+  const section = renderPrograms(
     listing,
     note,
     {
@@ -216,4 +222,10 @@ export function programsSection(sessionId, rerender, review, nameOf) {
     },
     nameOf
   );
+  if (section && !confirmed) {
+    const line = el('div', 'wa-status', UNCONFIRMED_LISTING_SENTENCE);
+    line.dataset.unconfirmed = 'true';
+    section.append(line);
+  }
+  return section;
 }

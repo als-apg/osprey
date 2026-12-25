@@ -34,6 +34,7 @@
 
 import { icon } from '/design-system/js/icons.js';
 import { getChipElement, getState, subscribe, targetReading } from './control-target-chip.js';
+import { unconfirmedWords } from './control-target-facts.js';
 import { closeControlTargetPopover } from './control-target-popover.js';
 import { openWriteRequestReview } from './write-request-review.js';
 
@@ -135,9 +136,12 @@ function paint() {
     delete chip.dataset.tip;
     delete chip.dataset.tipDetail;
   } else {
+    const unconfirmed = unconfirmedWords(getState());
     chip.dataset.tip = reading.name;
     chip.dataset.tipDetail =
-      `Control system: ${reading.name}, ${reading.state}` + (n ? ` · ${sentence}` : '');
+      `Control system: ${reading.name}, ${reading.state}` +
+      (unconfirmed && `, ${unconfirmed}`) +
+      (n ? ` · ${sentence}` : '');
   }
   const host = chip.closest('#sidebar-target');
   if (host instanceof HTMLElement) host.dataset.requests = String(n > 0);

@@ -198,6 +198,15 @@ describe('with the chip mounted', () => {
     expect(chipEl().dataset.tipDetail).toBeUndefined();
   });
 
+  test('the tooltip text says when the reading is not confirmed', () => {
+    mod.initSidebarTarget();
+    chip.state = { unconfirmed_since: Date.now() };
+    for (const fn of chip.listeners) fn();
+    expect(chipEl().dataset.tipDetail).toMatch(
+      /^Control system: Virtual, writes on, not confirmed since \d/
+    );
+  });
+
   test('the tooltip text stays while the popover is open: the tooltip layer steps aside', () => {
     mod.initSidebarTarget();
     chipEl().setAttribute('aria-expanded', 'true');
