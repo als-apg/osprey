@@ -14,6 +14,7 @@ import re
 import httpx
 import pytest
 
+from osprey.mcp_server.optimizer import server_context
 from osprey.mcp_server.optimizer.server import mcp
 from osprey.mcp_server.optimizer.tools import environments, jobs, results
 from tests.mcp_server.conftest import assert_raises_error, get_tool_fn
@@ -288,3 +289,70 @@ async def test_every_tool_sends_a_get_or_an_ungated_draft_or_stop(optimizer, mod
             sent.method == method and pattern.fullmatch(sent.url.path)
             for method, pattern in _UNGATED_WRITES
         ), f"{name} sent {sent.method} {sent.url.path}"
+
+
+_STORED = {
+    "id": "env-1",
+    "revision": "r1",
+    "name": "lin",
+    "display_name": "Linac",
+    "description": None,
+    "valid": True,
+    "error": None,
+    "source": "stored",
+}
+_UNUSABLE = {**_STORED, "id": "env-2", "name": "old", "valid": False, "error": "not valid YAML"}
+
+
+@pytest.mark.parametrize("listed", [[], [_STORED, _UNUSABLE]], ids=["empty", "stored"])
+async def test_the_list_of_environments_reaches_the_agent_as_the_service_gives_it(
+    optimizer, listed
+):
+    optimizer.respond = lambda _r: httpx.Response(200, json=listed)
+    assert json.loads(await _tool(environments, "list_environments")()) == listed
+
+
+# How the service changes environments: api/routers/environments.py of osprey-optimizer.
+_ENVIRONMENT_CHANGES = [
+    ("POST", "/environments"),
+    ("PUT", "/environments/env-1"),
+    ("DELETE", "/environments/env-1"),
+    ("POST", "/environments/lin/copy"),
+]
+
+
+def _service_with_a_stored_environment(request: httpx.Request) -> httpx.Response:
+    """Lists one, takes drafts, and refuses a change without the launch token."""
+    if (request.method, request.url.path) == ("GET", "/environments"):
+        return httpx.Response(200, json=[_STORED])
+    if (request.method, request.url.path) == ("POST", "/optimizations"):
+        return httpx.Response(201, json={"job_id": "j1", "status": "created"})
+    if (request.method, request.url.path) in _ENVIRONMENT_CHANGES:
+        if "X-Launch-Token" not in request.headers:
+            return httpx.Response(403, json={"detail": "invalid or missing launch token"})
+        return httpx.Response(200, json={})
+    return httpx.Response(404, json={"detail": "no such route"})
+
+
+async def test_the_agent_drafts_against_a_stored_environment(optimizer):
+    optimizer.respond = _service_with_a_stored_environment
+    (listed,) = json.loads(await _tool(environments, "list_environments")())
+    config = {"environment_name": listed["name"], "objective_name": "q"}
+    draft = json.loads(await _tool(jobs, "create_draft")(config=config))
+    assert draft == {"job_id": "j1", "status": "created", "control_target": SESSION_TARGET}
+    assert json.loads(optimizer.requests[-1].content)["environment_name"] == "lin"
+
+
+@pytest.mark.parametrize(("method", "path"), _ENVIRONMENT_CHANGES)
+async def test_a_change_to_an_environment_from_the_agents_server_is_refused(
+    optimizer, monkeypatch, method, path
+):
+    """Its server sends no token and no identity, even with the token in its environment."""
+    monkeypatch.setenv("OPTIMIZER_LAUNCH_TOKEN", "secret")
+    optimizer.respond = _service_with_a_stored_environment
+    with assert_raises_error(error_type="optimizer_error") as ctx:
+        await server_context.request(method, path, json_body={"name": "x"})
+    assert ctx["envelope"]["details"]["status"] == 403
+    (sent,) = optimizer.requests
+    assert not [name for name in sent.headers if name.startswith(("x-osprey", "x-launch"))]
+    assert "secret" not in str(sent.headers)
