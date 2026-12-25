@@ -17,12 +17,16 @@ import polars as pl
 from osprey_optimizer.models.api import HistoricalRunDetails, ModelFileInfo, ResultInfo
 from osprey_optimizer.models.config import OptimizationConfig
 from osprey_optimizer.models.types import BestPoint, ConfigDict
+from osprey_optimizer.services.plugin_registry import EnvironmentSnapshot
 
 logger = logging.getLogger(__name__)
 
 #: Where runs are written when the caller names no directory. The deployment
 #: sets it to the mounted results volume; unset, runs land in ``./results``.
 RESULTS_DIR_ENV = "OPTIMIZER_RESULTS_DIR"
+
+#: The file of a run directory that holds the environment the run worked from.
+_SNAPSHOT_FILE = "environment.json"
 
 
 def results_root() -> Path:
@@ -101,6 +105,8 @@ def initialize_results_dir(
     config: OptimizationConfig,
     job_id: str | None = None,
     output_dir: Path | None = None,
+    *,
+    environment: EnvironmentSnapshot | None = None,
 ) -> Path:
     """Initialize the results directory and save configuration/metadata immediately.
 
@@ -109,6 +115,8 @@ def initialize_results_dir(
         job_id: Optional job identifier
         output_dir: Base output directory. Unset, the run goes under
             :func:`results_root`, in a subdirectory named for its environment.
+        environment: The environment the run works from. A run saved without it
+            cannot be restored.
 
     Returns:
         Path to the initialized results directory
@@ -144,7 +152,40 @@ def initialize_results_dir(
         _write_json(metadata_path, {"job_id": job_id})
         logger.info("  - Metadata: %s", metadata_path)
 
+    if environment is not None:
+        snapshot_path = run_dir / _SNAPSHOT_FILE
+        _write_json(snapshot_path, environment.model_dump(mode="json"))
+        logger.info("  - Environment: %s", snapshot_path)
+
     return run_dir
+
+
+def read_environment_snapshot(
+    identifier: str, output_dir: Path | None = None
+) -> EnvironmentSnapshot | None:
+    """The environment run ``identifier`` worked from; ``None`` when the run kept none.
+
+    Raises:
+        ValueError: The snapshot is there and is damaged.
+        OSError: It cannot be read.
+    """
+    path = _run_dir(identifier, output_dir) / _SNAPSHOT_FILE
+    try:
+        content = path.read_bytes()
+    except FileNotFoundError:
+        return None
+    return EnvironmentSnapshot.model_validate_json(content)
+
+
+def _run_dir(identifier: str, output_dir: Path | None) -> Path:
+    """The directory of run ``identifier``: absolute, or relative to the results root.
+
+    Never relative to the working directory: the API's traversal guard checks an
+    identifier against the root, so it must be read from there.
+    """
+    path = Path(identifier)
+    root = results_root() if output_dir is None else output_dir
+    return path if path.is_absolute() else root / identifier
 
 
 def save_early_results(
@@ -267,12 +308,7 @@ def load_results(
     Returns:
         Tuple of (data, best_point, config)
     """
-    output_dir = results_root() if output_dir is None else output_dir
-    # A relative identifier names a run under the results root, never one
-    # relative to the working directory: the API's traversal guard checks it
-    # against the root, so it must be read from there.
-    path = Path(identifier)
-    run_dir = path if path.is_absolute() else output_dir / identifier
+    run_dir = _run_dir(identifier, output_dir)
     if not run_dir.exists():
         raise FileNotFoundError(f"Run directory not found: {run_dir}")
 
@@ -319,11 +355,18 @@ def build_run_details(identifier: str, output_dir: Path | None = None) -> Histor
     CLI's local mode.
     """
     data, best_point, config = load_results(identifier, output_dir)
+    environment = None
+    try:
+        environment = read_environment_snapshot(identifier, output_dir)
+    except (OSError, ValueError) as e:
+        logger.warning("Failed to read the environment of run %s: %s", identifier, e)
     return HistoricalRunDetails(
         timestamp=identifier,
         config=config,
         best_point=best_point,
         initial_point=config.get("snapshots", {}).get("initial"),
+        environment_id=config.get("environment_id"),
+        channels=environment.channels if environment is not None else None,
         data_records=data.to_dicts(),
     )
 
@@ -349,8 +392,8 @@ def scan_results_directory(results_dir: Path | None = None) -> list[str]:
 _StatToken = tuple[int, int] | None
 """``(mtime_ns, size)`` identity of a file, or ``None`` when it is not there."""
 
-_RunMeta = tuple[str | None, str | None]
-"""``(objective_name, job_id)`` — the parsed half of a run's ResultInfo."""
+_RunMeta = tuple[str | None, str | None, str | None]
+"""``(objective_name, environment_id, job_id)`` — the parsed half of a run's ResultInfo."""
 
 _RUN_META_CACHE: dict[Path, tuple[tuple[_StatToken, _StatToken], _RunMeta]] = {}
 """Read-through cache for the two JSON files :func:`scan_result_infos` parses per run.
@@ -376,7 +419,7 @@ def _stat_token(path: Path) -> _StatToken:
 
 
 def _run_metadata(run_dir: Path) -> _RunMeta:
-    """Return ``(objective_name, job_id)`` for a run, re-parsing only on change."""
+    """Return ``(objective_name, environment_id, job_id)`` for a run, re-parsing only on change."""
     config_path = run_dir / "config.json"
     metadata_path = run_dir / "metadata.json"
     token = (_stat_token(config_path), _stat_token(metadata_path))
@@ -385,7 +428,7 @@ def _run_metadata(run_dir: Path) -> _RunMeta:
     if cached is not None and cached[0] == token:
         return cached[1]
 
-    meta = (_read_config_metadata(config_path), _read_run_job_id(metadata_path))
+    meta = (*_read_config_metadata(config_path), _read_run_job_id(metadata_path))
     _RUN_META_CACHE[run_dir] = (token, meta)
     return meta
 
@@ -404,11 +447,12 @@ def scan_result_infos(results_dir: Path | None = None) -> list[ResultInfo]:
         env, ts = run_id.rsplit("/", 1)
         run_dir = results_dir / run_id
         scanned.add(run_dir)
-        objective_name, job_id = _run_metadata(run_dir)
+        objective_name, environment_id, job_id = _run_metadata(run_dir)
         infos.append(
             ResultInfo(
                 run_id=run_id,
                 environment=env,
+                environment_id=environment_id,
                 timestamp=ts,
                 objective_name=objective_name,
                 # Deliberately uncached: model.joblib appears at the end of a run,
@@ -429,21 +473,34 @@ def scan_result_infos(results_dir: Path | None = None) -> list[ResultInfo]:
     return infos
 
 
-def _read_config_metadata(config_path: Path) -> str | None:
-    """Read objective_name from a config.json.
+def is_of_environment(run: ResultInfo, environment_id: str) -> bool:
+    """Whether ``run`` was made from the environment with this id.
 
-    Returns None if the key is absent. Logs a warning and returns None if the
+    A run that recorded no id belongs to the file or plugin of its environment's
+    name, whose id is that name. A stored environment's id is never a name, so
+    such a run is never one of its runs.
+    """
+    recorded = run.environment if run.environment_id is None else run.environment_id
+    return recorded == environment_id
+
+
+def _read_config_metadata(config_path: Path) -> tuple[str | None, str | None]:
+    """Read ``(objective_name, environment_id)`` from a config.json.
+
+    A key that is absent is None. Logs a warning and returns None for both if the
     file cannot be read or parsed.
     """
     cfg = _read_json_or_warn(config_path, "config metadata from")
     if cfg is None:
-        return None
-    objective_name = cfg.get("objective_name")
-    if objective_name is not None and not isinstance(objective_name, str):
-        raise TypeError(
-            f"Expected str objective_name in {config_path}, got {type(objective_name).__name__}"
-        )
-    return objective_name
+        return None, None
+    return _text(cfg, "objective_name", config_path), _text(cfg, "environment_id", config_path)
+
+
+def _text(cfg: dict[str, Any], key: str, config_path: Path) -> str | None:
+    value = cfg.get(key)
+    if value is not None and not isinstance(value, str):
+        raise TypeError(f"Expected str {key} in {config_path}, got {type(value).__name__}")
+    return value
 
 
 def _read_run_job_id(metadata_path: Path) -> str | None:
@@ -516,7 +573,7 @@ def scan_model_files(results_dir: Path | None = None) -> list[ModelFileInfo]:
 
             # Same cache the results listing fills: /models and /results are polled
             # together and read the same run directories.
-            obj_name, _ = _run_metadata(model_path.parent)
+            obj_name, _, _ = _run_metadata(model_path.parent)
 
             models.append(
                 ModelFileInfo(

@@ -24,6 +24,7 @@ from osprey_optimizer.models.exceptions import (
     CancellationError,
     RestoreFailedError,
 )
+from osprey_optimizer.models.protocols import EnvironmentFactory
 from osprey_optimizer.models.types import BestPoint
 
 from ..optimization.best_point import build_best_point
@@ -47,7 +48,6 @@ from .orchestration import (
     require_objective,
     resolve_environment,
 )
-from .plugin_registry import EnvironmentRegistry
 from .result_pipeline import ParquetResultWriter, process_results
 from .write_authorization import RunAuthorization
 
@@ -76,10 +76,15 @@ class ExecutionService:
         results_dir: Path | None = None,
         control_key: str | None = None,
         specific_run_dir: Path | None = None,
+        *,
+        environment_factory: EnvironmentFactory,
     ) -> None:
         """Initialize the execution service.
 
         Args:
+            environment_factory: Builds the run's environment, for the baseline, the
+                search and the last write alike. The worker's builds it from the
+                snapshot the start checked, so no edit made since reaches the run.
             results_dir: Directory for saving results. If None, defaults to :func:`results_root`.
             control_key: Redis key for pause/resume/cancel coordination.
                 Must be a job-scoped key (e.g. the job_id). If None or empty,
@@ -97,6 +102,7 @@ class ExecutionService:
         if not control_key:
             raise ValueError("control_key is required for ExecutionService — pass a job-scoped key")
         self._control_state_key = control_key
+        self._environment_factory = environment_factory
         self._authorization: RunAuthorization | None = None
 
         self._cancellation_token: CancellationToken | None = None
@@ -118,13 +124,12 @@ class ExecutionService:
         self,
         config: OptimizationConfig,
     ) -> Callable[[OptimizationResult], BestPoint]:
-        """Create function to apply best point to machine using EnvironmentRegistry."""
+        """Create function to apply best point to machine."""
 
         def apply_best_point_fn(result: OptimizationResult) -> BestPoint:
             """Apply the best optimization result to the environment."""
             logger.info("Applying best point to machine...")
-            registry = EnvironmentRegistry()
-            _, env = resolve_environment(config, registry.load_environment)
+            _, env = resolve_environment(config, self._environment_factory)
 
             best_point = apply_best_point(env, result)
 
@@ -155,7 +160,7 @@ class ExecutionService:
             return
         logger.info("Restoring %d starting setpoint(s): %s", len(start_values), start_values)
         try:
-            _, env = resolve_environment(config, EnvironmentRegistry().load_environment)
+            _, env = resolve_environment(config, self._environment_factory)
             with env:
                 env.set_variables(start_values)
         except Exception as exc:
@@ -207,7 +212,8 @@ class ExecutionService:
             ValueError: If ``config.environment_name`` is missing, or the
                 configured objective is not present in the environment.
             OptimizerConnectionError: If required variable PVs cannot be read.
-            KeyError: If the environment plugin name is not registered.
+            UnusableEnvironmentError: If the environment is a plugin that is no
+                longer the one the start checked.
             Exception: Any other failure raised by environment loading,
                 ``env.get_setpoints``, or the objective measurement.
 
@@ -215,8 +221,7 @@ class ExecutionService:
         must translate failures into an ``OPTIMIZATION_ERROR`` status rather
         than running with an empty baseline.
         """
-        environment_registry = EnvironmentRegistry()
-        environment_name, env = resolve_environment(config, environment_registry.load_environment)
+        environment_name, env = resolve_environment(config, self._environment_factory)
 
         with env:
             active_variables = config.variables or list(env.variables.keys())
@@ -484,7 +489,7 @@ class ExecutionService:
 
                 engine = OptimizationEngine(
                     config,
-                    environment_factory=EnvironmentRegistry().load_environment,
+                    environment_factory=self._environment_factory,
                     services=services,
                     job_id=self._control_state_key,
                     initial_point=initial_state.initial_point,
