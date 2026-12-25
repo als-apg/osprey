@@ -51,6 +51,8 @@ def test_from_the_request_to_the_answer_and_the_stop(
             expect(waiting).to_contain_text("1 write request waiting", timeout=5000)
             toast = page.locator(".osprey-toast-host")
             expect(toast).to_contain_text("A program of yours asks to write: a beam study")
+            # No style of the terminal's own may fade it before its time is up.
+            expect(toast.locator(".osprey-toast")).to_have_css("animation-name", "osprey-toast-in")
 
             waiting.click()
             popover = page.locator(POPOVER)

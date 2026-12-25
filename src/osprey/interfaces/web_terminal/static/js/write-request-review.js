@@ -28,8 +28,8 @@
  * keeps the list under a notice that it may be out of date.
  *
  * **It leaves when nothing waits.** Once an answer lands and the listing read
- * after it holds no request, the dialog closes and a toast at the control-target
- * row says what was answered: what the program does next is behind the dialog.
+ * after it holds no request, the dialog closes and a toast says what was
+ * answered: what the program does next is behind the dialog.
  * While other requests wait it stays open.
  *
  * **One size.** The dialog has one fixed size (the stylesheet's `.wa-review-dialog`,
@@ -46,9 +46,9 @@
 import { installFocusTrap, removeFocusTrap } from '/design-system/js/focus-trap.js';
 import { createLatestRequest } from '/design-system/js/latest-request.js';
 import { renderState } from '/design-system/js/panel-state.js';
+import { showToast } from '/design-system/js/toast.js';
 import {
   TargetRequestError,
-  getChipElement,
   getState,
   isPending,
   refetch,
@@ -56,7 +56,6 @@ import {
   targetRequest,
 } from './control-target-chip.js';
 import { fadeOutOverlay, mountOverlay } from './modal-overlay.js';
-import { showToast } from './toast.js';
 import {
   approveSentence,
   counted,
@@ -324,8 +323,7 @@ async function readListing() {
     view.answered = null;
     if (answered !== null && requests.length === 0) {
       closeWriteRequestReview();
-      const host = getChipElement()?.closest('.ctc-anchor');
-      if (host instanceof HTMLElement) showToast(host, answered);
+      showToast(answered, { kind: 'success' });
       return;
     }
     reselect();

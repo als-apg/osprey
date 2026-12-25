@@ -93,11 +93,11 @@ import {
 import { confirmSkipped, rememberConfirmSkip } from './confirm-skip.js';
 import { el, focusOption, focusedOption } from './control-target-popover-switch.js';
 import { dismissConfirm, isConfirmUp, showConfirm } from './posture-confirm.js';
-import { showToast } from './toast.js';
 import {
   closePopover as closeShellPopover,
   openPopover as openShellPopover,
 } from '/design-system/js/popover.js';
+import { showToast } from '/design-system/js/toast.js';
 
 import {
   CHIP_TOGGLE_EVENT,
@@ -454,10 +454,7 @@ function settleSwitch(state) {
   if (last.status !== SWITCH_APPLIED) return;
   const rows = Array.isArray(state.targets) ? state.targets : [];
   const row = rows.find((/** @type {any} */ r) => r.target === target) ?? null;
-  const host = getChipElement()?.closest('.ctc-anchor');
-  if (host instanceof HTMLElement) {
-    showToast(host, `Switched to ${row ? displayName(row, kindAttr(row)) : target}`);
-  }
+  showToast(`Switched to ${row ? displayName(row, kindAttr(row)) : target}`, { kind: 'success' });
 }
 
 /**
