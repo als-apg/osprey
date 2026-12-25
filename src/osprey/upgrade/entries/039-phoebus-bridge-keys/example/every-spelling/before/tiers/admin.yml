@@ -1,0 +1,9 @@
+name: Admin
+config:
+  web.config_panel.enabled: true
+  # Admins may drive screens.
+  phoebus.agent_access: read_write
+  approval.tools.phoebus_drive: always
+
+  # The second console stays off here.
+  claude_code.servers.screens.enabled: false

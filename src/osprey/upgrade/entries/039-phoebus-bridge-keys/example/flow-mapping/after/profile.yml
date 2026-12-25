@@ -1,0 +1,7 @@
+name: Demo Light Source
+config:
+  approval: {enabled: true, tools: {entry_create: always}}
+  claude_code.servers: {
+    # A second plan lane.
+    bluesky2: {extends: bluesky}   # on its own port
+  }
