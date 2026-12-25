@@ -210,10 +210,16 @@ def stamp_manifest(name: str, kind: str) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _driver_start_failure(exc: AttributeError | OSError) -> str:
-    """Return the skip reason for a Playwright driver that did not start."""
+#: What Playwright raises, as a bare ``Exception``, when its driver exits before the handshake.
+_DRIVER_GONE = "Connection closed while reading from the driver"
+
+
+def _driver_start_failure(exc: Exception) -> str | None:
+    """Return the skip reason for a Playwright driver that did not start, else None."""
     if isinstance(exc, OSError):
         return f"playwright driver did not start: {exc}"
+    if str(exc) != _DRIVER_GONE:
+        return None
     reason = "playwright driver exited before its handshake"
     node_options = os.environ.get("NODE_OPTIONS")
     if node_options:
@@ -221,20 +227,6 @@ def _driver_start_failure(exc: AttributeError | OSError) -> str:
         # acts before any Playwright code runs, so it is the host setting worth naming.
         reason += f" (NODE_OPTIONS={node_options!r})"
     return reason
-
-
-def _retrieve_handshake_failure(manager: object) -> None:
-    """Read the failure of a dead driver's connection-init task, so asyncio never logs it.
-
-    A driver that exits before its handshake fails Playwright's connection-init task, and
-    stopping the manager does not read that failure. Left unread, asyncio logs "Task
-    exception was never retrieved" with its traceback whenever the garbage collector
-    reaches the task -- into whatever stream is current by then. The skip already reports
-    the dead driver.
-    """
-    task = getattr(getattr(manager, "_connection", None), "_init_task", None)
-    if task is not None and task.done() and not task.cancelled():
-        task.exception()
 
 
 @contextmanager
@@ -252,19 +244,13 @@ def chromium_context() -> Iterator[Browser]:
     except ImportError as exc:
         raise ScreenshotSkip("playwright is not installed") from exc
 
-    manager = sync_playwright()
     try:
-        pw = manager.start()
-    # The sync API reports a driver that exited before its handshake as a missing
-    # ``_playwright`` attribute and one it cannot spawn as an OSError; only those two are
-    # an absent browser stack. ``__exit__`` is best-effort: an unspawned driver has no pipe.
-    except (AttributeError, OSError) as exc:
-        if isinstance(exc, AttributeError) and exc.name != "_playwright":
+        pw = sync_playwright().start()
+    except Exception as exc:
+        reason = _driver_start_failure(exc)
+        if reason is None:
             raise
-        with suppress(Exception):
-            manager.__exit__(None, None, None)
-        _retrieve_handshake_failure(manager)
-        raise ScreenshotSkip(_driver_start_failure(exc)) from exc
+        raise ScreenshotSkip(reason) from exc
 
     try:
         browser = pw.chromium.launch(headless=True)

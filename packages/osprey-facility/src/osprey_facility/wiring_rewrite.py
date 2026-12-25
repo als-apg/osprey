@@ -282,7 +282,7 @@ class _Text:
         self.aliases: dict[int, set[str]] = {}
         for event in events if anchored else []:
             name = getattr(event, "anchor", None)
-            if name is not None:
+            if name is not None and event.start_mark is not None:
                 held = self.aliases if isinstance(event, yaml.AliasEvent) else self.anchors
                 held.setdefault(event.start_mark.line, set()).add(name)
         #: The anchors defined in the text written so far, while records are laid out.
