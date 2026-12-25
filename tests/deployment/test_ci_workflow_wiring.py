@@ -6462,6 +6462,10 @@ def test_unit_lane_uploads_its_diagnostics(workflow: dict[str, Any]) -> None:
     assert upload["with"]["path"].rstrip("/") == "ci-diag"
     summary = _find_named_step(workflow, UNIT_TEST_JOB, "Summarise lane diagnostics")
     assert summary["if"] == "always()"
+    crashes = _find_named_step(workflow, UNIT_TEST_JOB, "Collect macOS crash reports")
+    assert crashes["if"] == "always() && runner.os == 'macOS'"
+    names = [step.get("name") for step in workflow["jobs"][UNIT_TEST_JOB]["steps"]]
+    assert names.index(crashes["name"]) < names.index(upload["name"])
 
 
 def test_unit_lane_uploads_its_diagnostics__mutation_narrows_to_failure() -> None:
@@ -16958,6 +16962,8 @@ CALLER_SETUP_STEPS: dict[str, tuple[str, ...]] = {
     UNIT_TEST_JOB: (
         "Start pulling the container suites' images",
         "Fetch the pinned neosemantics (n10s) jar for the graph suites",
+        # Copies files into the lane's artifact (test_unit_lane_uploads_its_diagnostics).
+        "Collect macOS crash reports",
     ),
     # The canopy-contract job decides whether the change needs the contract,
     # then reads the pins, fetches and installs CANOPY, and copies the verdict

@@ -2354,7 +2354,7 @@ def _short_label(target_kind: str) -> str:
 
     Read off the published kind and nothing else — never the label's shape nor
     the target name. Only the controls server can vouch that a ``standin`` is
-    this deployment's live stand-in; any kind this table does not know reads as
+    this deployment's stand-in; any kind this table does not know reads as
     the real machine, the direction this stack must fail in.
     """
     return _SHORT_BY_KIND.get(target_kind, SHORT_LIVE)

@@ -1,8 +1,8 @@
 """The simulated servers: which server serves each channel of a simulator view.
 
-A served physics model is one server, ``sim-<model>``; it serves the channels
+A simulated model is one server, ``sim-<model>``; it serves the channels
 the model owns, the model's status address and its server health addresses.
-Every channel no served physics model owns is served by one more server,
+Every channel no simulated model owns is served by one more server,
 :data:`TEXTURE_SERVER`.
 
 The directory lists each channel under the server this rule names. A
@@ -22,17 +22,17 @@ __all__ = ["TEXTURE_SERVER", "channel_server", "model_server", "served_servers"]
 #: The prefix of every simulated server name.
 _SERVER_PREFIX = "sim-"
 
-#: The server of every channel no served physics model owns.
+#: The server of every channel no simulated model owns.
 TEXTURE_SERVER = f"{_SERVER_PREFIX}texture"
 
 
 def model_server(model: str) -> str:
-    """The server of the served physics model ``model``: ``sim-<model>``."""
+    """The server of the simulated model ``model``: ``sim-<model>``."""
     return f"{_SERVER_PREFIX}{model}"
 
 
 def channel_server(owner: str | None, physics: Collection[str]) -> str:
-    """The server serving a channel owned by ``owner``, given the served physics models."""
+    """The server serving a channel owned by ``owner``, given the simulated models."""
     return model_server(owner) if owner is not None and owner in physics else TEXTURE_SERVER
 
 

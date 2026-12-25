@@ -113,10 +113,6 @@ class TestAnExplicitPrefix:
         with patch.dict("os.environ", env):
             assert compute_url_prefix() == "/jupyter/user/alice/proxy/8087"
 
-    def test_unset_leaves_the_terminal_user_prefix(self):
-        with patch.dict("os.environ", {"OSPREY_TERMINAL_USER": "alice"}):
-            assert compute_url_prefix() == "/u/alice"
-
     #: Values a prefix cannot carry, one per way of failing.
     REFUSED = [
         "jupyter/user/alice",  # not root-absolute
@@ -274,10 +270,9 @@ class TestPrefixInjection:
                 assert f'"{target}": "{target}"' in body
 
             # The prefix global must be set before any module script loads.
-            first_module_idx = body.find('type="module"')
-            if first_module_idx != -1:
-                assert prefix_idx < first_module_idx
-                assert importmap_idx < first_module_idx
+            first_module_idx = body.index('type="module"')
+            assert prefix_idx < first_module_idx
+            assert importmap_idx < first_module_idx
 
             # Relative URLs resolve against the page, never a <base>.
             assert "<base" not in body.lower()

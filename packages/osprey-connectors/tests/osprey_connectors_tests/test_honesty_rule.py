@@ -17,7 +17,7 @@ virtual accelerator is asking for a pairing the config does not yet have, so it
 is judged against the target's control system and the config's own archiver.
 
 All three are asked of both machines a deployment stands up for itself — the
-virtual accelerator and the live stand-in — because neither has a past anybody
+virtual accelerator and the stand-in — because neither has a past anybody
 recorded: a stand-in is a soft IOC this deployment stood up for itself, so its
 past is as invented as the simulator's. Every pairing rule below is therefore
 parametrized over both machines (``machine``/``target`` ids ``va`` and

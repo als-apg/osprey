@@ -169,7 +169,7 @@ SWITCH_IN_PROGRESS_ERROR = "switch_in_progress"
 
 #: Error type of a write the write verdict refused at entry: the session's
 #: target is one this login may not write to right now. The word the Bluesky
-#: queue tools and ``phoebus_drive`` use for the same refusal.
+#: queue tools use for the same refusal.
 WRITES_DISABLED_ERROR = "writes_disabled"
 
 #: Which of the three comparisons refused a call, reported in ``details.window``

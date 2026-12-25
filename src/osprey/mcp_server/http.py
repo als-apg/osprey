@@ -77,48 +77,6 @@ def web_terminal_url() -> str:
     return f"http://{host}:{port}"
 
 
-def phoebus_bridge_default(config: dict) -> str:
-    """The bridge URL ``phoebus.host``/``phoebus.port`` configure.
-
-    Stock ``http://127.0.0.1:7979`` when the config carries neither key
-    (matches ``bridge_preferences.properties``). This is the ONE spelling of
-    the config half of :func:`phoebus_bridge_url`, shared with the render
-    (``config_derived_context``'s ``phoebus_bridge_default`` context key) so
-    the ``.mcp.json`` fallback the build emits and the resolution the running
-    server performs cannot fork — a fallback rendered from anything else pins
-    the client to a port the backend does not serve (#829).
-    """
-    ph = config.get("phoebus", {}) or {}
-    host = ph.get("host", "127.0.0.1")
-    port = ph.get("port", 7979)
-    return f"http://{host}:{port}"
-
-
-def phoebus_bridge_url() -> str:
-    """Build the Phoebus agent-bridge base URL from env or config.
-
-    The bridge is the in-JVM HTTP server embedded in a running Phoebus product
-    (default ``http://127.0.0.1:7979``). Resolution order:
-
-    1. ``PHOEBUS_BRIDGE_URL`` env var (full URL) — set by the framework server
-       definition; wins outright. The definition's rendered fallback is
-       :func:`phoebus_bridge_default`, so on a rendered project this step
-       already answers with the configured host/port.
-    2. ``phoebus.host`` / ``phoebus.port`` in config.yml, each defaulting to
-       ``127.0.0.1`` / ``7979`` (:func:`phoebus_bridge_default`) — what a
-       server launched outside a rendered entry resolves to.
-    """
-    import os
-
-    from osprey_connectors.workspace import load_osprey_config
-
-    full = os.environ.get("PHOEBUS_BRIDGE_URL")
-    if full:
-        return full.rstrip("/")
-
-    return phoebus_bridge_default(load_osprey_config())
-
-
 _PANEL_TOKEN_LATCH: str | None = None
 
 
@@ -542,7 +500,7 @@ def panel_op(op: str, args: dict, *, base_rev: int | None = None) -> dict:
     """Run one dock op through the web terminal and return its outcome.
 
     The one agent dock-write path: every MCP caller that opens, moves or closes
-    panels (workspace tools, ARIEL, Phoebus) comes through here. The helper
+    panels (workspace tools, ARIEL) comes through here. The helper
     mints the ``request_id``; the route relays the op to the current dock client
     and answers once that client has applied (or refused) it.
 
@@ -622,7 +580,7 @@ def resolve_activity_target() -> str | None:
 
     Answers from the deployment's control-context record, through
     :func:`~osprey.mcp_server.control_system.target_banner.resolve_control_target`
-    — the same reader the approval prompt, the Phoebus guard and the health row
+    — the same reader the approval prompt and the health row
     use, so no two surfaces can describe one deployment differently. That it is
     one record read the same way everywhere is what makes the reader
     holder-agnostic: this call is made from whichever MCP server process emitted

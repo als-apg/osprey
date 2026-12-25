@@ -6,7 +6,7 @@ client tool: that each tool builds the right bridge request and maps a normal
 response straight through, and that a genuinely unreachable bridge surfaces
 the standard ``bluesky_bridge_unreachable`` error envelope raised by the
 module-level ``_http_get_json``/``_http_post_json`` primitives — patched here
-(phoebus pattern, no network) so tools never need their own try/except
+(no network) so tools never need their own try/except
 around that failure mode.
 """
 

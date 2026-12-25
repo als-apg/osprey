@@ -112,7 +112,7 @@ from lume_pyat.actions import (
 from lume_pyat.simulator import PyATSimulator
 from pydantic import ConfigDict, Field, PrivateAttr, model_validator
 
-from osprey.simulation.engines.pyat_faults import magnet_cal, multipole_error, supply_calibration
+from osprey.simulation.engines.pyat_errors import magnet_cal, multipole_error, supply_calibration
 from osprey.simulation.engines.pyat_turn_settings import (
     ARRAY_SIGNALS,
     PULSED_KICK,
@@ -590,7 +590,7 @@ class CalibratedSetpoint(PyATWritableScalarVariable):
         untouched.
 
         A multipole error an element holds on the written coefficient
-        (:func:`~osprey.simulation.engines.pyat_faults.multipole_error`) is
+        (:func:`~osprey.simulation.engines.pyat_errors.multipole_error`) is
         added to what lands there, so a write moves the nominal strength and
         the error stays.
 

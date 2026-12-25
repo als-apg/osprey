@@ -4,7 +4,7 @@ A bundled service's valid sub-keys are the config-key manifest's rows under its
 family (``services.<family>.*``) plus the generic axes any service block may
 carry (:data:`~osprey.cli.build_profile_model.SERVICE_AXES`). A second plan
 lane is an instance of the bluesky service and is closed against its rows; the
-live stand-in keeps rows of its own. A custom service — one OSPREY does not
+stand-in keeps rows of its own. A custom service — one OSPREY does not
 bundle, declared by a ``path`` to the facility's own template — stays open.
 """
 

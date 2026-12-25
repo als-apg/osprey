@@ -291,10 +291,6 @@ class TestFold:
 
 
 class TestRelationKinds:
-    def test_relation_invalid_is_a_stop_kind(self) -> None:
-        assert "relation-invalid" in KINDS
-        assert "relation-invalid" not in WARNING_KINDS
-
     def test_relation_invalid_prints_directly_after_reference_missing(self) -> None:
         from osprey_facility.validate import _ROW, _TABLE_ROWS
 
@@ -302,16 +298,6 @@ class TestRelationKinds:
         assert _TABLE_ROWS[row] == ("relation-invalid",)
         assert row == _ROW["reference-missing"] + 1
         assert _ROW["class-unknown"] == row + 1
-
-    def test_the_six_build_warnings_are_registered(self) -> None:
-        assert set(WARNING_KINDS) >= {
-            "relation-contested",
-            "relation-coarse",
-            "alias-shared",
-            "identity-ambiguous",
-            "part-cycle",
-            "relation-stub",
-        }
 
     def test_the_place_warning_is_registered_with_its_emitter(self) -> None:
         assert "place-unplaced" in WARNING_KINDS

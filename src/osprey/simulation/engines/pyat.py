@@ -6,7 +6,7 @@ These functions read a deck -- a lattice file pyAT loads with
 * :func:`locate` gives an element's entrance and length along the lattice;
 * :func:`prepare` checks the deck against the model's ``pyat`` settings block
   and normalises that block once;
-* :func:`start_values` derives each wired channel's operating point from the
+* :func:`start_values` derives each wired channel's start value from the
   deck;
 * :func:`describe` says what a wiring record is: its role, the transverse
   plane it steers or reads, and how often it refreshes;
@@ -62,7 +62,7 @@ from typing import TYPE_CHECKING, Any
 from lume_pyat.exceptions import AmbiguousElementError, OrbitSolveError, UnknownElementError
 
 from osprey.simulation.engines import pyat_turn_settings as turn_settings
-from osprey.simulation.engines.pyat_faults import (
+from osprey.simulation.engines.pyat_errors import (
     CIRCUMFERENCE_ERROR,
     ELEMENT_SCOPE,
     ERROR_ELEMENTS_KEY,
@@ -885,7 +885,7 @@ def start_values(
     value_types: Mapping[str, str] | None = None,
     shapes: Mapping[str, Iterable[int]] | None = None,
 ) -> dict[str, float | list[float]]:
-    """Derive each wired channel's operating point from the deck.
+    """Derive each wired channel's start value from the deck.
 
     A setpoint's value is its first slice's element attribute (the
     ``element`` when the record has no slices) divided by that slice's
@@ -1705,7 +1705,7 @@ def build(
     is an error, ``<address>/<field>``, written onto its element before the
     model adopts the variables, or an element error, ``<element>/<field>``,
     on an element the wiring binds or the settings' ``error_elements`` declare
-    (:func:`~osprey.simulation.engines.pyat_faults.error_variables`): a
+    (:func:`~osprey.simulation.engines.pyat_errors.error_variables`): a
     misalignment (``dx``, ``dy``, ``roll``) becomes the element's entrance and
     exit transforms, a multipole error (``dB<n>``, ``dA<n>``) is added to the
     element's polynomial coefficient and held there across every later write
@@ -1743,7 +1743,7 @@ def build(
             with no drift, an
             ``error_elements`` element is a wired monitor's or is named like
             a wired address
-            (:class:`~osprey.simulation.engines.pyat_faults.ErrorElementsError`),
+            (:class:`~osprey.simulation.engines.pyat_errors.ErrorElementsError`),
             a ``single_pass`` model wires a tune or
             chromaticity record, or a ring that is not a turn-by-turn ring
             wires an RF switch or another turn-by-turn record, or a turn
@@ -1872,22 +1872,24 @@ def build(
         if variable is not None:
             channels.append(variable)
 
-    faults = {name: float(value) for name, value in active.items() if name not in writes}
+    errors = {name: float(value) for name, value in active.items() if name not in writes}
     slots = error_variables(records, settings)
     element_slots = {name: slot for name, slot in slots.items() if slot.scope == ELEMENT_SCOPE}
-    errors = {name: faults.pop(name) for name in sorted(faults) if name in element_slots}
-    misalignments, multipoles = _element_errors(errors, element_slots)
+    element_errors = {name: errors.pop(name) for name in sorted(errors) if name in element_slots}
+    misalignments, multipoles = _element_errors(element_errors, element_slots)
     _seed_multipoles(lattice, multipoles)
-    if CIRCUMFERENCE_ERROR in slots and CIRCUMFERENCE_ERROR in faults:
-        errors[CIRCUMFERENCE_ERROR] = faults.pop(CIRCUMFERENCE_ERROR)
-        _check_seed(CIRCUMFERENCE_ERROR, errors[CIRCUMFERENCE_ERROR], slots[CIRCUMFERENCE_ERROR])
-        lengthen(lattice, errors[CIRCUMFERENCE_ERROR])
+    if CIRCUMFERENCE_ERROR in slots and CIRCUMFERENCE_ERROR in errors:
+        element_errors[CIRCUMFERENCE_ERROR] = errors.pop(CIRCUMFERENCE_ERROR)
+        _check_seed(
+            CIRCUMFERENCE_ERROR, element_errors[CIRCUMFERENCE_ERROR], slots[CIRCUMFERENCE_ERROR]
+        )
+        lengthen(lattice, element_errors[CIRCUMFERENCE_ERROR])
     try:
         if prepared.turn_by_turn is None:
             built = PyATLatticeModel(
                 lattice,
                 channels,
-                faults=faults,
+                errors=errors,
                 element_misalignments=misalignments or None,
                 solve=prepared.solve,
                 twiss_in=prepared.twiss_in,
@@ -1898,7 +1900,7 @@ def build(
                 channels,
                 turn_settings=prepared.turn_by_turn,
                 model_id=str(model),
-                faults=faults,
+                errors=errors,
                 element_misalignments=misalignments or None,
                 solve=prepared.solve,
                 twiss_in=prepared.twiss_in,
@@ -1910,9 +1912,9 @@ def build(
             # particle is tracked from its launch, has something to serve.
             raise OrbitSolveError(lost[0])
     except SOLVE_ERRORS as exc:
-        if not errors:
+        if not element_errors:
             raise
-        raise OrbitSolveError(_seeded_failure(model, exc, errors)) from exc
+        raise OrbitSolveError(_seeded_failure(model, exc, element_errors)) from exc
     return built
 
 
@@ -2019,7 +2021,7 @@ def _seeded_failure(model: str, exc: BaseException, errors: Mapping[str, float])
     )
     detail = " ".join(str(exc).split()) or type(exc).__name__
     return (
-        f"model {model} has no solve with the element errors seeded on {len(elements)} "
+        f"model {model} has no solve with the element errors on {len(elements)} "
         f"element(s) ({shown}): {detail}"
     )
 

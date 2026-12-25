@@ -145,11 +145,19 @@ async def test_capture_window_by_name(backend, tmp_path):
     """capture_window with app name resolves WID via Swift."""
     filepath = str(tmp_path / "test.png")
     windows = [
-        {"wid": 42, "app": "Phoebus", "title": "Main", "x": 0, "y": 0, "width": 800, "height": 600},
+        {
+            "wid": 42,
+            "app": "Terminal",
+            "title": "Main",
+            "x": 0,
+            "y": 0,
+            "width": 800,
+            "height": 600,
+        },
     ]
 
     _, spawned = await _with_fake_tools(
-        lambda: backend.capture_window("Phoebus", filepath), windows=windows
+        lambda: backend.capture_window("Terminal", filepath), windows=windows
     )
 
     assert "-l42" in _screencapture_args(spawned)
@@ -194,11 +202,11 @@ async def test_list_windows_filter(backend):
 
 async def test_bring_to_front(backend):
     """bring_to_front runs osascript with activate."""
-    _, spawned = await _with_fake_tools(lambda: backend.bring_to_front("Phoebus"))
+    _, spawned = await _with_fake_tools(lambda: backend.bring_to_front("Terminal"))
 
     assert spawned[0][0] == "osascript"
     assert "activate" in spawned[0][2]
-    assert "Phoebus" in spawned[0][2]
+    assert "Terminal" in spawned[0][2]
 
 
 async def test_injection_prevention(backend):

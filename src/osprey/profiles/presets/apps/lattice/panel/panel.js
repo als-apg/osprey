@@ -451,7 +451,7 @@ export function showResult(panel, result) {
 }
 
 /**
- * The line under the toolbar for a served model: its values are what the simulator served.
+ * The line under the toolbar for a simulated model: its values are what the simulator served.
  * @param {string | undefined} readAt
  */
 function servedLine(readAt) {

@@ -1,7 +1,7 @@
 """The stand-in's connector type is ``standin``; ``live_standin`` is refused.
 
 The type, its connector block ``control_system.connector.standin``, its service
-``services.standin`` and the simulator instance it runs as all carry the target's
+``services.standin`` and the simulator target it runs as all carry the target's
 own name. A profile, an ``osprey set`` line, a rendered config or a container
 that still says ``live_standin`` is refused with the one sentence that names the
 new spelling, and ``osprey init --revalidate`` renames it in a profile that

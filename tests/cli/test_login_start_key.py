@@ -6,8 +6,8 @@ login file it must name a control target (``va``, ``live`` or ``standin``) the
 deployment configures; anything else is refused naming the file and line. Every
 other ``control_system.*`` key stays the deployment's (tabled in
 ``test_tier_key_validation.py``), and the login's render
-keeps the deployment's ``control_system.type``: health, the plan lanes and
-Phoebus follow that, not the login's start.
+keeps the deployment's ``control_system.type``: health and the plan lanes
+follow that, not the login's start.
 """
 
 from __future__ import annotations
@@ -146,7 +146,7 @@ def test_a_render_without_a_start_has_nothing_to_judge():
 
 
 def test_the_login_render_keeps_the_deployment_default():
-    """Health, the plan lanes and Phoebus read the default, which the start never moves."""
+    """Health and the plan lanes read the default, which the start never moves."""
     assert default_target(_rendered("live")["control_system"]) == "va"
 
 

@@ -45,8 +45,11 @@ in place, with the round-trip writer so every comment the operator kept survives
    step left to do by hand.
    In the same files, ``approval.tools.<tool>`` for a switch-governed tool and
    the retired gallery write switch ``web.scaffold_gallery.write_enabled`` (any
-   spelling, its bare block included) are deleted with their own comments;
-   each file that lost one is reported. Neither leaves a step by hand.
+   spelling, its bare block included) and every key of the removed Phoebus
+   bridge (the ``phoebus`` section, its server entry, a server with
+   ``extends: phoebus`` and an ``approval.tools`` policy for one of its tools)
+   are deleted with their own comments; each file that lost one is reported.
+   None leaves a step by hand.
 6. What the presets changed since the repo last took them is applied
    (:mod:`osprey.cli.build_profile_updates`): the delta between the saved copy
    under ``.osprey/preset-base/`` and what the presets produce today, in
@@ -90,11 +93,23 @@ in place, with the round-trip writer so every comment the operator kept survives
    the retired decks directory rewritten on its line. Retired behaviour keys
    are renamed in place (``nominal`` to ``start``), and wiring stated one
    record per address is rewritten to one record per quantity, with a device
-   added for each wired channel no layer placed. A tree in another
-   repository (a mounted machine repository, a submodule) is not touched: the
-   commands that move it, rename its keys and rewrite its wiring are printed
-   as steps left to do by hand. A file at both a retired path and its
-   successor, or wiring that cannot be rewritten, stops the rewrite.
+   added for each wired channel no layer placed. A scenario of the 2026.11.1
+   form (``faults``, ``stopped_servers``, ``start``, ``channel_faults`` keyed
+   by address, a ``still`` selection by model) is then rewritten where the
+   tree decides every entry of it, and its ``start: true`` becomes an entry of
+   the profile's start set. What is left is printed as steps to do by hand:
+   each entry the tree does not decide, by file, its scenario left whole to
+   rewrite by hand; each pair of scenarios that could be active together
+   before and are refused together now, with the channels both change, to
+   activate one of or to change; for a scenario that stopped a server, the
+   server's status and health addresses, which still answer while it is
+   active, to correct a description that says otherwise; and each comment the
+   rewrite did not keep, at its line before the run, to put back. A tree in
+   another repository (a mounted machine repository, a submodule) is not
+   touched: the commands that move it, rename its keys and rewrite its wiring
+   and its scenarios are printed as steps left to do by hand, the scenario
+   rewrite last. A file at both a retired path and its successor, or wiring
+   that cannot be rewritten, stops the rewrite.
 11. Nothing is kept in a render's ``.claude/rules/``. Each rule file there
    that ``build/`` or a login render holds as the deployment's own (an edited
    facility description, a claimed copy) moves into ``agent/rules/<name>.md``;
@@ -130,7 +145,7 @@ import shlex
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
@@ -154,6 +169,7 @@ from osprey.repo_retired import (
     plan_retired,
     source_of,
 )
+from osprey.simulation import DEFAULT_SCENARIOS_KEY
 from osprey.utils.config_writer import _yaml as _ROUND_TRIP
 from osprey.utils.workspace import (
     APPS_DIRNAME,
@@ -168,7 +184,6 @@ from osprey_connectors.errors import BuildProfileError
 from osprey_facility.retired import (
     Clash,
     KeyRename,
-    KeyReshape,
     LineDelete,
     LineEdit,
     Move,
@@ -178,7 +193,9 @@ from osprey_facility.retired import (
     repository_root,
 )
 from osprey_facility.roots import FacilityRoots
-from osprey_facility.wiring_rewrite import Rewrite, old_form_files, rewrite_wiring
+from osprey_facility.scenario_rewrite import ScenarioRewrite, old_form_keys, rewrite_scenarios
+from osprey_facility.simulated_models import SIMULATION_MODELS_KEY
+from osprey_facility.wiring_rewrite import Rewrite, old_form_files, replace_files, rewrite_wiring
 
 from .build_profile_document import (
     _WEB_TERMINALS,
@@ -199,6 +216,7 @@ from .build_profile_document import (
     governed_policy_spellings,
     governed_policy_tools,
     retired_approval_policy_message,
+    retired_bridge_spellings,
     retired_gallery_write_spellings,
     retired_write_answer,
     write_spellings_conflict,
@@ -1233,6 +1251,43 @@ def _drop_gallery_write_key(document: Any, rel: str, report: list[str]) -> bool:
     return True
 
 
+def _drop_bridge_keys(document: Any, rel: str, report: list[str]) -> bool:
+    """Remove every key of the removed Phoebus bridge from one document, in place.
+
+    The spellings the parse point refuses
+    (:func:`~osprey.cli.build_profile_document.retired_bridge_spellings`), each
+    with its own comment; a mapping the removal empties goes too. Nothing reads
+    them, so nothing is left to do by hand. Each document that lost one is
+    reported in *report* (:attr:`RevalidateResult.retired_keys`).
+
+    Returns:
+        Whether anything was removed.
+    """
+    config = document.get("config") if isinstance(document, dict) else None
+    hits = retired_bridge_spellings(config)
+    if not hits:
+        return False
+    for _dotted, chain in hits:
+        container, key = chain[-1]
+        if key not in container:
+            continue
+        _drop_node(container, key, _predecessor(container, key), _key_column(container, key, 0))
+        node = container
+        for parent, parent_key in reversed(chain[:-1]):
+            if len(node) or parent.get(parent_key) is not node:
+                break
+            _drop_node(
+                parent,
+                parent_key,
+                _predecessor(parent, parent_key),
+                _key_column(parent, parent_key, 0),
+            )
+            node = parent
+    spelled = ", ".join(f"`{dotted}`" for dotted, _chain in hits)
+    report.append(f"{rel}: {spelled} deleted: the Phoebus bridge was removed")
+    return True
+
+
 def _rewrite_write_prose(text: str, rel: str, steps: list[str], *, rewrote: bool) -> str:
     """*text* with the previous release's write-posture comments brought to this one.
 
@@ -1679,12 +1734,15 @@ class _RootPlan:
         return [*(move.new for move in self.moves), *self.originals]
 
 
-def _plan_retired(root: Path, documents: dict[str, Any]) -> tuple[_RootPlan, _FacilityPlan]:
+def _plan_retired(
+    root: Path, documents: dict[str, Any], parents: Mapping[str, Any]
+) -> tuple[_RootPlan, _FacilityPlan]:
     """Plan the migration off every retired path: the root entries, then each facility tree.
 
     One :func:`osprey.repo_retired.plan_retired` per facility root
     ``profile.yml`` or a variant overlay builds from; the facility half of
-    each is read as the root moves leave the tree.
+    each is read as the root moves leave the tree. *parents* are the documents
+    the profile extends inside the repo, by path.
 
     Raises:
         BuildProfileError: A file is present at a retired path and at its
@@ -1699,7 +1757,16 @@ def _plan_retired(root: Path, documents: dict[str, Any]) -> tuple[_RootPlan, _Fa
         for plan in plans
         if plan.facility_roots is not None and plan.facility is not None
     ]
-    return root_plan, _plan_facility(root, plans[0].layout, facilities, root_plan.elsewhere_moves)
+    configs = _resolved_configs(root, documents, parents)
+    return root_plan, _plan_facility(
+        root,
+        plans[0].layout,
+        facilities,
+        root_plan.elsewhere_moves,
+        start_set_open=_start_set_open(documents, configs),
+        start_set_listed=_start_set_listed(configs),
+        simulated=_simulated_everywhere(configs),
+    )
 
 
 def _plan_root(layout: RetiredRoot) -> _RootPlan:
@@ -1907,10 +1974,14 @@ class _FacilityPlan:
         key_edits: The behaviour keys renamed here, after the moves and deck edits.
         wiring: The facility directories whose wiring is rewritten here, one
             record per quantity, after everything else.
+        scenarios: Each rewritten scenario's new text, by its path once the
+            moves are done, written after ``profile.yml``.
+        start_set: The scenarios whose ``start: true`` the rewrite removed, for
+            ``profile.yml`` to list.
         trees: Each facility root the moves or edits touch, relative to the
             deployment, whose files the diff covers.
         manual_steps: The commands for every tree in another repository, and
-            each retired scenario key to rewrite by hand.
+            each scenario entry the tree does not decide.
     """
 
     moves: tuple[Move, ...] = ()
@@ -1919,6 +1990,8 @@ class _FacilityPlan:
     trees: tuple[str, ...] = ()
     manual_steps: tuple[str, ...] = ()
     wiring: tuple[Path, ...] = ()
+    scenarios: dict[Path, str] = field(default_factory=dict)
+    start_set: tuple[str, ...] = ()
 
 
 def _facility_roots(root: Path, documents: dict[str, Any]) -> list[FacilityRoots]:
@@ -1945,6 +2018,14 @@ def _facility_roots(root: Path, documents: dict[str, Any]) -> list[FacilityRoots
     return found
 
 
+def _move_in_copy(copy: Path, moves: Iterable[Move]) -> None:
+    """Make *moves* in a scratch copy of the tree they are planned for."""
+    for move in moves:
+        target = copy / move.new
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(copy / move.old, target)
+
+
 def _planned_wiring(directory: Path, moves: Sequence[Move]) -> Rewrite | None:
     """What the wiring rewrite does to the tree at *directory* once *moves* are made.
 
@@ -1962,18 +2043,135 @@ def _planned_wiring(directory: Path, moves: Sequence[Move]) -> Rewrite | None:
     with tempfile.TemporaryDirectory() as scratch:
         copy = Path(scratch) / directory.name
         shutil.copytree(directory, copy, symlinks=True)
-        for move in moves:
-            target = copy / move.new
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.move(copy / move.old, target)
+        _move_in_copy(copy, moves)
         return rewrite_wiring(copy, write=False) if old_form_files(copy) else None
+
+
+def _planned_scenarios(
+    source: Path,
+    directory: Path,
+    found: RetiredLayout,
+    *,
+    starts: bool,
+    listed: frozenset[str],
+    simulated: frozenset[str] | None,
+) -> ScenarioRewrite:
+    """What the scenario rewrite does to a tree once every other step of it is made.
+
+    The rewrite reads a tree that builds, so it is worked out on a copy of
+    *source*, where the tree lies now, with the moves, edits and wiring rewrite
+    of *directory*, where it lies after the root moves, made in the copy.
+    """
+
+    def inside(path: Path) -> Path | None:
+        resolved = path.resolve()
+        return resolved.relative_to(directory) if resolved.is_relative_to(directory) else None
+
+    with tempfile.TemporaryDirectory() as scratch:
+        copy = Path(scratch) / directory.name
+        # An editor's lock file is a link to nowhere.
+        shutil.copytree(source, copy, ignore_dangling_symlinks=True)
+        _move_in_copy(copy, [move for move in found.moves if move.root.resolve() == directory])
+        for edit in found.deck_edits:
+            if (rel := inside(edit.file)) is not None:
+                _splice_deck_values(copy / rel, [edit])
+        for rename in found.key_edits:
+            if (rel := inside(rename.file)) is not None:
+                text = (copy / rel).read_text(encoding="utf-8")
+                (copy / rel).write_text(rename.apply(text), encoding="utf-8")
+        rewrite_wiring(copy)
+        return rewrite_scenarios(
+            copy, starts=starts, listed=listed, simulated=simulated, write=False
+        )
+
+
+def _resolved_configs(
+    root: Path, documents: dict[str, Any], parents: Mapping[str, Any]
+) -> list[dict[str, Any]]:
+    """The ``config:`` tree of ``profile.yml`` alone and under each variant overlay.
+
+    Each is merged as the build merges it, over the *parents* the profile
+    extends inside the repo and the bundled preset below them. The parents are
+    the documents this run holds, which may still state a key the build refuses.
+    """
+    from .build_profile_archiver import _expand_dotted
+    from .build_profile_merge import _deep_merge, _resolve_extends
+    from .build_profile_presets import _preset_exists
+
+    profile = _plain(documents[PROFILE_FILENAME])
+    configs = []
+    for rel, overlay in documents.items():
+        own = profile if rel == PROFILE_FILENAME else _deep_merge(profile, _plain(overlay))
+        layers = {name: _plain(parent) for name, parent in parents.items()}
+        layers[PROFILE_FILENAME] = own
+        chain = _extends_chain(root, PROFILE_FILENAME, layers)
+        merged: dict[str, Any] = {}
+        preset = layers[chain[0]].get("extends")
+        if isinstance(preset, str) and _preset_exists(preset) is not None:
+            merged = _resolve_extends({"extends": preset}, root / PROFILE_FILENAME)
+        for name in chain:
+            merged = _deep_merge(merged, layers[name])
+        configs.append(_expand_dotted(merged.get("config")))
+    return configs
+
+
+def _resolved(config: Any, dotted: str) -> Any:
+    """What a resolved ``config:`` tree states at *dotted*; ``None`` where it states nothing."""
+    home = _config_home(config, dotted)
+    return None if home is None else home[0][home[1]]
+
+
+def _start_set_open(documents: dict[str, Any], configs: Sequence[dict[str, Any]]) -> bool:
+    """Whether ``profile.yml`` alone can take the start set the facility's marks named.
+
+    It can when it resolves to none, or to the ``null`` that made way for the
+    marks, and no variant overlay states one of its own.
+    """
+    if not isinstance(documents[PROFILE_FILENAME].get("config"), dict):
+        return False
+    return all(_resolved(config, DEFAULT_SCENARIOS_KEY) is None for config in configs) and not any(
+        _config_home(overlay.get("config"), DEFAULT_SCENARIOS_KEY)
+        for rel, overlay in documents.items()
+        if rel != PROFILE_FILENAME
+    )
+
+
+def _start_set_listed(configs: Sequence[dict[str, Any]]) -> frozenset[str]:
+    """The scenarios the start set lists for ``profile.yml`` and for every variant overlay."""
+    stated = [_resolved(config, DEFAULT_SCENARIOS_KEY) for config in configs]
+    lists = [frozenset(map(str, names)) if isinstance(names, list) else None for names in stated]
+    named = [names for names in lists if names is not None]
+    return frozenset.intersection(*named) if len(named) == len(lists) else frozenset()
+
+
+def _put_start_set(document: Any, names: Sequence[str]) -> None:
+    """List *names* as the start set of ``profile.yml``, where it stated none."""
+    config = document["config"]
+    listed = CommentedSeq(names)
+    listed.fa.set_flow_style()
+    home = _config_home(config, DEFAULT_SCENARIOS_KEY)
+    if home is None:
+        _put_leaf(config, DEFAULT_SCENARIOS_KEY, listed, None)
+    else:
+        home[0][home[1]] = listed
+
+
+def _simulated_everywhere(configs: Sequence[dict[str, Any]]) -> frozenset[str] | None:
+    """The models ``profile.yml`` and every variant overlay simulate; ``None`` for all of them."""
+    stated = [_resolved(config, SIMULATION_MODELS_KEY) for config in configs]
+    named = [frozenset(map(str, models)) for models in stated if isinstance(models, list)]
+    return frozenset.intersection(*named) if named else None
 
 
 def _plan_facility(
     root: Path,
     layout: RetiredRoot,
-    facilities: Iterable[tuple[FacilityRoots, RetiredLayout]],
+    facilities: Sequence[tuple[FacilityRoots, RetiredLayout]],
     root_elsewhere: Sequence[Move] = (),
+    *,
+    start_set_open: bool = False,
+    start_set_listed: frozenset[str] = frozenset(),
+    simulated: frozenset[str] | None = None,
 ) -> _FacilityPlan:
     """Plan the move of every facility tree the deployment builds from off its retired paths.
 
@@ -1986,6 +2184,10 @@ def _plan_facility(
     become manual steps. Those commands run after the ones that make
     *root_elsewhere*, the root moves left to the person, and each is chosen
     where its source lies before them.
+
+    *start_set_open*, *start_set_listed* and *simulated* are what the profile
+    documents state of the simulator (:func:`_start_set_open`,
+    :func:`_start_set_listed`, :func:`_simulated_everywhere`).
 
     Raises:
         BuildProfileError: A file is present at a retired path and at its
@@ -2016,7 +2218,6 @@ def _plan_facility(
     keys_here: list[KeyRename] = []
     keys_there: list[KeyRename] = []
     seen_keys: set[tuple[Path, str]] = set()
-    reshapes: dict[tuple[Path, str], KeyReshape] = {}
     clashes: list[Clash] = []
     trees: list[str] = []
     elsewhere: list[str] = []
@@ -2026,9 +2227,20 @@ def _plan_facility(
     wiring_there: list[Path] = []
     wiring_problems: list[str] = []
     wiring_devices: list[str] = []
+    wiring_relaid: list[str] = []
+    wiring_lost: list[str] = []
+    wiring_rewritten = False
+    scenario_trees: list[tuple[Path, RetiredLayout]] = []
+    scenarios_there: list[Path] = []
     for roots, found in facilities:
+        machine = roots.machine.resolve()
+        planned_trees = [*scenarios_there, *(tree for tree, _found in scenario_trees)]
+        if machine not in planned_trees and old_form_keys(now(machine)):
+            if is_ours(machine):
+                scenario_trees.append((machine, found))
+            else:
+                scenarios_there.append(machine)
         clashes.extend(clash for clash in found.clashes if clash not in clashes)
-        reshapes.update(((step.file.resolve(), step.key), step) for step in found.reshapes)
         for directory in dict.fromkeys((roots.machine.resolve(), roots.content.resolve())):
             if directory in wiring_here or directory in wiring_there:
                 continue
@@ -2040,6 +2252,13 @@ def _plan_facility(
             wiring_devices.extend(
                 f"#   {device} holds {', '.join(planned.held[device])}"
                 for device in planned.devices
+            )
+            wiring_rewritten = wiring_rewritten or bool(planned.files)
+            wiring_relaid.extend(f"#   {now(directory) / rel}" for rel in planned.relaid)
+            wiring_lost.extend(
+                f"#   {now(directory) / rel} {comment}"
+                for rel, comments in planned.lost.items()
+                for comment in comments
             )
             if is_ours(directory):
                 wiring_here.append(directory)
@@ -2095,13 +2314,67 @@ def _plan_facility(
             "quantity; nothing was changed: " + "; ".join(wiring_problems) + ". Rewrite "
             "those records by hand and run `osprey init --revalidate` again."
         )
+    scenarios: dict[Path, str] = {}
+    start_set: list[str] = []
+    undecided: list[str] = []
+    answering: list[str] = []
+    scenarios_lost: list[str] = []
+    conflicts: list[str] = []
+    for directory, found in scenario_trees:
+        done = _planned_scenarios(
+            now(directory),
+            directory,
+            found,
+            starts=start_set_open and len(facilities) == 1,
+            listed=start_set_listed,
+            simulated=simulated,
+        )
+        if done.texts:
+            _append_tree(trees, directory, deployment)
+        scenarios.update((directory / rel, text) for rel, text in done.texts.items())
+        start_set.extend(done.started)
+        conflicts.extend(
+            f"#   {first} and {second}: {', '.join(shared)}"
+            for (first, second), shared in done.conflicts.items()
+        )
+        for lines, by_file in (
+            (undecided, done.problems),
+            (answering, {rel: [", ".join(held)] for rel, held in done.answering.items()}),
+            (scenarios_lost, done.lost),
+        ):
+            lines.extend(
+                f"#   {_shown(directory / rel, deployment)}: {line}"
+                for rel, held in by_file.items()
+                for line in held
+            )
     manual: list[str] = []
+    if wiring_rewritten:
+        manual.append(
+            "# The wiring was rewritten to one record per quantity. The run read every new "
+            "file back; it did not build the facility. Check that the build takes it:"
+        )
+        manual.append("osprey facility validate")
     if wiring_devices:
         manual.append(
             "# The wiring rewrite added a device for each wired channel that no layer placed. "
             "Rename one in records/devices.yaml where the facility has a better name:"
         )
         manual.extend(wiring_devices)
+    if wiring_relaid:
+        manual.append(
+            "# The rewritten wiring records or fixes of these files were written out anew, "
+            "because their copied text did not read back. Look in the diff for a comment "
+            "inside one of them that is gone:"
+        )
+        manual.extend(wiring_relaid)
+    if wiring_lost:
+        manual.append(
+            "# The wiring rewrite did not keep these comments: each stood inside a value it "
+            "changed, on a key the record or fix no longer states, or on a fix that joined "
+            "another. The line is the one of the file before the run; put each back where "
+            "it belongs:"
+        )
+        manual.extend(wiring_lost)
     if elsewhere:
         manual.append(
             f"# {', '.join(elsewhere)} lies outside this deployment or in another repository "
@@ -2110,14 +2383,33 @@ def _plan_facility(
         )
         elsewhere_layout = RetiredLayout(tuple(there), tuple(edits_there), (), tuple(keys_there))
         manual.extend(move_script(elsewhere_layout, after=root_elsewhere))
-    if reshapes:
+    if undecided:
         manual.append(
-            "# These scenario keys are retired and take another shape; rewrite each by hand:"
+            "# These scenarios state keys of an earlier form, and the facility does not decide "
+            "what replaces them. Each file is as it was; rewrite it by hand:"
         )
-        manual.extend(
-            f"#   {_shown(step.file, deployment)}: `{step.key}`: {step.remedy}"
-            for step in reshapes.values()
+        manual.extend(undecided)
+    if answering:
+        manual.append(
+            "# These scenarios stopped a simulated server. They now list the channels it "
+            "answered for as unreachable, but its own status and health addresses answer while "
+            "the scenario is active, because no scenario can fault them. Correct a description "
+            "that says otherwise:"
         )
+        manual.extend(answering)
+    if conflicts:
+        manual.append(
+            "# These scenarios could be active together before the rewrite and are refused "
+            "together now, because both change what is listed. Activate one of each pair, or "
+            "change what one of them states:"
+        )
+        manual.extend(conflicts)
+    if scenarios_lost:
+        manual.append(
+            "# The scenario rewrite did not keep these comments. The line is the one of the "
+            "file before the run; put each back where it belongs:"
+        )
+        manual.extend(scenarios_lost)
     for directory in wiring_there:
         manual.append(
             f"# {directory} lies outside this deployment or in another repository and still "
@@ -2125,6 +2417,13 @@ def _plan_facility(
             f"Run this command to rewrite it:"
         )
         manual.append(f"python -m osprey_facility.wiring_rewrite {shlex.quote(str(directory))}")
+    for directory in scenarios_there:
+        manual.append(
+            f"# {directory} lies outside this deployment or in another repository and still "
+            f"states scenarios in an earlier form; nothing there was rewritten. Run this "
+            f"command last. It reads every model as simulated and names what it cannot decide:"
+        )
+        manual.append(f"python -m osprey_facility.scenario_rewrite {shlex.quote(str(directory))}")
     return _FacilityPlan(
         tuple(here),
         tuple(edits_here),
@@ -2132,6 +2431,8 @@ def _plan_facility(
         tuple(trees),
         tuple(manual),
         tuple(wiring_here),
+        scenarios,
+        tuple(sorted(start_set)),
     )
 
 
@@ -2163,7 +2464,11 @@ def _shown(path: Path, deployment: Path) -> str:
 
 
 def _apply_facility(root: Path, plan: _FacilityPlan) -> dict[str, str]:
-    """Make *plan*'s moves (:func:`_make_moves`), deck edits and key edits; every moved file's old → new path."""
+    """Make *plan*'s moves (:func:`_make_moves`), edits and wiring rewrite; every moved file's old → new path.
+
+    The scenarios are left to the caller, which writes them after the profile
+    that takes their start set.
+    """
     renamed = _make_moves(root, plan.moves)
     by_file: dict[Path, list[LineEdit]] = {}
     for edit in plan.deck_edits:
@@ -4219,7 +4524,11 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
             retired_in_parents.add(rel)
 
     # ── Root entries at retired root paths: planned before every other pass ──
-    root_plan, facility = _plan_retired(root, documents)
+    root_plan, facility = _plan_retired(
+        root, documents, {rel: parent for rel, (_text, parent) in parents.items()}
+    )
+    if facility.start_set:
+        _put_start_set(document, facility.start_set)
     before.update(_tree_texts(root, root_plan.before_trees()))
     before.update(_tree_texts(root, [root_plan.source(tree) for tree in facility.trees]))
 
@@ -4484,6 +4793,7 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
     for rel, doc in list(documents.items()):
         _drop_governed_policies(doc, rel, result.retired_policies)
         _drop_gallery_write_key(doc, rel, result.retired_keys)
+        _drop_bridge_keys(doc, rel, result.retired_keys)
         rewrote = _rewrite_write_keys(doc, rel, steps)
         dumped = _dump_text(doc)
         text = _rewrite_write_prose(dumped, rel, steps, rewrote=rewrote)
@@ -4499,6 +4809,7 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
             )
         _drop_governed_policies(parent, rel, result.retired_policies)
         _drop_gallery_write_key(parent, rel, result.retired_keys)
+        _drop_bridge_keys(parent, rel, result.retired_keys)
         rewrote = _rewrite_write_keys(parent, rel, steps)
         dumped = _dump_text(parent)
         if dumped != unchanged:
@@ -4534,6 +4845,7 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
             continue
         dropped = _drop_governed_policies(layer_doc, rel, result.retired_policies)
         dropped = _drop_gallery_write_key(layer_doc, rel, result.retired_keys) or dropped
+        dropped = _drop_bridge_keys(layer_doc, rel, result.retired_keys) or dropped
         dropped = _rename_standin_key(layer_doc, rel) or dropped
         rewrote = _rewrite_write_keys(layer_doc, rel, steps, shared=rel in shared_files)
         moved_type = _move_tier_type(layer_doc, rel, steps)
@@ -4732,6 +5044,8 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
             continue
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
+    # After profile.yml: until it lists the start set, the scenarios' marks are the only record.
+    replace_files(facility.scenarios)
     for rel in sweeps:
         shutil.rmtree(root / rel)
     if resolved is not None:

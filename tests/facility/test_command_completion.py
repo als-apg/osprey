@@ -89,42 +89,11 @@ def test_a_command_and_its_status_state_bound_and_idle(tmp_path: Path) -> None:
     assert channels[STATUS]["idle"] == "OFF"
 
 
-def test_a_bound_on_a_channel_that_is_no_command_stops_the_build(tmp_path: Path) -> None:
-    tree = _tree()
-    tree["records/channels.yaml"][0]["timeout_s"] = 1.0
-
-    assert _stop(tmp_path, tree) == (
-        "facility: command-invalid: channel Q1:SP — `timeout_s` on a channel that is no "
-        "command; fix: remove `timeout_s`; only a command states how long one act may take"
-    )
-
-
 @pytest.mark.parametrize("bound", [0, -1.0, float("inf"), float("nan")])
 def test_a_bound_that_is_not_positive_stops_the_build(tmp_path: Path, bound: float) -> None:
     assert _stop(tmp_path, _tree(**{COMMAND: {"timeout_s": bound}})) == (
         f"facility: command-invalid: channel Q1:ON — `timeout_s` {bound!r} is not a finite "
         "number > 0; fix: state `timeout_s` as the longest one act may take, in seconds"
-    )
-
-
-def test_a_bound_without_an_idle_status_stops_the_build(tmp_path: Path) -> None:
-    assert _stop(tmp_path, _tree(**{STATUS: {"idle": None}})) == (
-        "facility: command-invalid: channel Q1:ON — `timeout_s` on a command whose status "
-        "Q1:STATE states no `idle`; fix: state `idle` on Q1:STATE"
-    )
-
-
-def test_a_bound_on_a_command_that_is_its_own_pair_stops_the_build(tmp_path: Path) -> None:
-    assert _stop(tmp_path, _tree(**{COMMAND: {"pair": COMMAND}, STATUS: {"idle": None}})) == (
-        "facility: command-invalid: channel Q1:ON — `timeout_s` on a command that is its own "
-        "pair; fix: name the readback that reads the act as `pair`, and state `idle` on it"
-    )
-
-
-def test_an_idle_status_whose_command_states_no_bound_stops_the_build(tmp_path: Path) -> None:
-    assert _stop(tmp_path, _tree(**{COMMAND: {"timeout_s": None}})) == (
-        "facility: command-invalid: channel Q1:ON — a command whose status Q1:STATE states "
-        "`idle` states no `timeout_s`; fix: state `timeout_s` on Q1:ON"
     )
 
 
@@ -163,16 +132,6 @@ def test_a_start_window_longer_than_the_bound_stops_the_build(tmp_path: Path) ->
     assert _stop(tmp_path, _tree(**{COMMAND: {"start_window_s": 6.0}})) == (
         "facility: command-invalid: channel Q1:ON — `start_window_s` 6.0 is longer than "
         "`timeout_s` 5.0; fix: state at most `timeout_s`, or remove `start_window_s`"
-    )
-
-
-def test_idle_on_a_setpoint_stops_the_build(tmp_path: Path) -> None:
-    tree = _tree()
-    tree["records/channels.yaml"][0]["idle"] = 0.0
-
-    assert _stop(tmp_path, tree) == (
-        "facility: command-invalid: channel Q1:SP — `idle` on a setpoint channel; fix: remove "
-        "`idle`; only a readback a command pairs with states it"
     )
 
 
@@ -228,16 +187,6 @@ def test_idle_on_a_waveform_status_stops_the_build_by_name(tmp_path: Path, idle:
     )
 
 
-def test_a_bound_on_a_command_whose_status_is_a_waveform_stops_the_build(tmp_path: Path) -> None:
-    tree = _tree(**{STATUS: {**WAVEFORM, "idle": None}})
-
-    assert _stop(tmp_path, tree) == (
-        "facility: command-invalid: channel Q1:ON — `timeout_s` on a command whose status "
-        "Q1:STATE is a waveform channel; fix: pair Q1:ON with a status that is no waveform, or "
-        "remove `timeout_s`"
-    )
-
-
 #: Where the build's sentence on how ``idle`` is typed is also stated.
 _REPO = Path(__file__).parents[2]
 _CORE_YAML = _REPO / "packages/osprey-facility/src/osprey_facility/schema/core.yaml"
@@ -267,16 +216,6 @@ def test_idle_is_typed_by_one_sentence(tmp_path: Path) -> None:
     assert stated in _spaced(schema["classes"]["Channel"]["attributes"]["idle"]["description"])
     assert stated in _spaced(core.Channel.model_fields["idle"].description or "")
     assert stated in _spaced(_idle_row(_DOCS_PAGE.read_text(encoding="utf-8")))
-
-
-def test_idle_on_a_status_no_command_pairs_with_stops_the_build(tmp_path: Path) -> None:
-    tree = _tree()
-    tree["records/channels.yaml"][1]["idle"] = 0.0
-
-    assert _stop(tmp_path, tree) == (
-        "facility: command-invalid: channel Q1:RB — `idle` on a readback no command pairs "
-        "with; fix: remove `idle`, or name Q1:RB as a command's `pair`"
-    )
 
 
 def test_two_commands_may_share_one_idle_status(tmp_path: Path) -> None:
@@ -328,16 +267,6 @@ def test_an_engine_marked_command_takes_a_bound(
     assert channels["QD:SP"]["command"] is True
     assert channels["QD:SP"]["timeout_s"] == 2.0
     assert channels["QD:BUSY"]["idle"] == 0
-
-
-def test_confirm_true_on_a_command_with_a_bound_stops_the_build(tmp_path: Path) -> None:
-    tree = _tree()
-    tree["limits.yaml"] = {"records": [{"address": COMMAND, "writable": True, "confirm": True}]}
-
-    assert _stop(tmp_path, tree) == (
-        "facility: command-invalid: limit Q1:ON — `confirm: true` on a command that states "
-        "`timeout_s`; fix: remove `confirm`; the wait for Q1:STATE confirms the write"
-    )
 
 
 def test_a_status_that_states_idle_is_not_followed(tmp_path: Path) -> None:

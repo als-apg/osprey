@@ -301,19 +301,19 @@ def test_a_position_surface_is_asked_every_position(name, tmp_path):
 
 _HOOK = REPO / "src" / "osprey" / "templates" / "claude_code" / "claude" / "hooks"
 
-#: The framework's governed tools as a render lists them; ``phoebus_drive`` keeps its policy.
+#: The framework's governed tools as a render lists them.
 _GOVERNED = (
     "mcp__controls__channel_write",
     "mcp__python__execute",
     "mcp__python__execute_file",
     "mcp__python__pyaml_measure",
 )
-_PREFIXES = ["mcp__controls__", "mcp__python__", "mcp__phoebus__"]
+_PREFIXES = ["mcp__controls__", "mcp__python__"]
 _HOOK_CONFIG = {
     "server_prefixes": _PREFIXES,
     "framework_prefixes": _PREFIXES,
     "approval_prefixes": _PREFIXES,
-    "write_tools": [*_GOVERNED, "mcp__phoebus__phoebus_drive"],
+    "write_tools": list(_GOVERNED),
     "governed_tools": list(_GOVERNED),
     "lane_addressed_tools": [],
 }
@@ -475,16 +475,6 @@ def test_every_governed_stage_1_reader_requires_a_record_whatever_approval_says(
     from osprey.cli.build_posture_check import ask_capable
 
     assert ask_capable({"approval": _APPROVALS[approval], "control_system": _SECTION}, tool)
-
-
-@pytest.mark.parametrize(
-    ("approval", "asks"), [("disabled", False), ("skip", False), ("always", True)]
-)
-def test_a_tool_that_keeps_its_policy_requires_a_record_only_where_it_asks(approval, asks):
-    from osprey.cli.build_posture_check import ask_capable
-
-    config = {"approval": _APPROVALS[approval], "control_system": _SECTION}
-    assert ask_capable(config, "phoebus_drive") is asks
 
 
 def test_an_allowed_channel_write_pairs_the_hooks_stamps_with_the_servers_checks(deployment):

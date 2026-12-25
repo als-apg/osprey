@@ -16,7 +16,7 @@ capability record's dependence on the deployed connector are the other half,
 and only a real deploy exercises them.
 
 **The preset is the subject, not a fixture detail.** ``demo``
-baselines ``control_system.type`` on its live stand-in, so this module
+baselines ``control_system.type`` on its stand-in, so this module
 deliberately does NOT override it (unlike ``tests/e2e/_orm_stack.py``, written
 when ``mock`` was the default): stage 1 asserts the *shipped baseline* is the
 executable one. The three ``--override`` entries and four ``--set`` ports are
@@ -1026,7 +1026,7 @@ def test_1_capability_is_executable_on_the_shipped_preset() -> None:
     capability = body["capability"]
     assert capability["can_execute"] is True, (
         "the shipped demo preset must deploy EXECUTABLE (it baselines "
-        f"control_system.type on the live stand-in): {capability}"
+        f"control_system.type on the stand-in): {capability}"
     )
     assert capability["reason"] == REASON_EXECUTABLE, f"unexpected reason: {capability}"
     assert capability["detail"], "capability carries no operator-facing detail sentence"

@@ -197,13 +197,13 @@ def no_artifact(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixtur
 def test_two_invalid_apps_report_both_violations_and_leave_build_untouched(
     lifecycle_repo: Path, no_artifact
 ) -> None:
-    _write_app(lifecycle_repo, _knob(name="phoebus", panel=None, tools=None))
+    _write_app(lifecycle_repo, _knob(name="bluesky", panel=None, tools=None))
     _write_app(lifecycle_repo, _knob(name="ariel", panel=None, tools=None))
-    _list_apps(lifecycle_repo, {"phoebus": {}, "ariel": {}})
+    _list_apps(lifecycle_repo, {"bluesky": {}, "ariel": {}})
 
     output = no_artifact(lifecycle_repo)
 
-    assert "apps/phoebus/app.yml" in output
+    assert "apps/bluesky/app.yml" in output
     assert "apps/ariel/app.yml" in output
     assert "a name OSPREY keeps for itself" in output
 

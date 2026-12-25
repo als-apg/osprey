@@ -184,13 +184,6 @@ _NOT_CONFIG: dict[tuple[str, str], str] = {
 #: ``(page, dotted key)``, each with its reason.
 _EXAMPLE_NAME = "an example name the reader picks; the manifest cannot list a reader's own names"
 _UNDECLARED: dict[tuple[str, str], str] = {
-    ("how-to/control-systems/phoebus-bridge.rst", "claude_code.servers.phoebus2.extends"): (
-        _EXAMPLE_NAME
-    ),
-    (
-        "how-to/control-systems/phoebus-bridge.rst",
-        "claude_code.servers.phoebus2.env.PHOEBUS_BRIDGE_URL",
-    ): _EXAMPLE_NAME,
     ("how-to/web-terminal/panels.rst", "web.panels.pvinfo.url"): _EXAMPLE_NAME,
     ("how-to/web-terminal/panels.rst", "web.panels.pvinfo.path"): _EXAMPLE_NAME,
     ("how-to/web-terminal/panels.rst", "web.panels.pvinfo.rewrite_prefixes"): _EXAMPLE_NAME,

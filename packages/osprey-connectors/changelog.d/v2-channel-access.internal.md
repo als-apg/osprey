@@ -1,1 +1,0 @@
-Add the channels of a control system to `osprey_connectors.v2`, read over EPICS Channel Access: a channel's value with its time and alarm, its units, limits and state names, or its updates as they come. A process reads one network for good and a second one is refused. The V1 EPICS connector is unchanged.

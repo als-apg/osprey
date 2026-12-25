@@ -91,7 +91,7 @@ def test_deploy_time_entries_and_calendar_events_name_one_instant(tmp_path, monk
     from datetime import UTC, datetime
 
     from osprey.simulation.apply import active_logbook_entries
-    from osprey_connectors.simulation.series import anchored_instant
+    from osprey_connectors.simulation.series import placed_instant
 
     project = _make_project(tmp_path)
 
@@ -107,6 +107,6 @@ def test_deploy_time_entries_and_calendar_events_name_one_instant(tmp_path, monk
     entries = {e["entry_id"]: e["timestamp"] for e in active_logbook_entries(config, project)}
 
     event = {"at_when": {"days_ago": 4, "time": "03:20:00"}}  # DEMO-026's own `when`
-    expected = anchored_instant(event, anchor.timestamp(), LA)
+    expected = placed_instant(event, anchor.timestamp(), LA)
     assert entries["DEMO-026"].timestamp() == expected
     assert entries["DEMO-026"].astimezone(LA).day == 8

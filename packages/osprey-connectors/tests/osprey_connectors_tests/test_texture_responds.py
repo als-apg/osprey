@@ -274,7 +274,7 @@ def test_started_by_on_a_setpoint_a_physics_model_serves_names_the_model(
         ViewSchemaError,
         match=(
             f"channel '{POSITION_SP}' states `started_by` '{MOVE}', "
-            "but model 'M' serves it, not the texture: rebuild with osprey build"
+            "but model 'M' serves it, not the behaviour model: rebuild with osprey build"
         ),
     ):
         view.document(VARIABLES_FILE)
@@ -643,7 +643,7 @@ def test_a_composite_on_a_view_starting_a_physics_setpoint_is_refused(tmp_path: 
     _serve_the_position_by_a_model(variables, engine="plain", served=True)
     view = _composite_view(tmp_path, variables, seeds)
 
-    with pytest.raises(ViewSchemaError, match="model 'M' serves it, not the texture"):
+    with pytest.raises(ViewSchemaError, match="model 'M' serves it, not the behaviour model"):
         Composite(view, state_dir=tmp_path / "state", clock=lambda: T0, model_log=False)
 
 

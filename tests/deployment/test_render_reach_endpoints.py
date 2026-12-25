@@ -201,7 +201,7 @@ _HOST_VA_PORT = 5064
 
 
 def _standin_baseline_host() -> dict:
-    """A hosting deployment whose baseline is the live stand-in.
+    """A hosting deployment whose baseline is the stand-in.
 
     Three targets at once: the facility's ``epics`` block naming the real
     machine ``live`` still means, the sandbox virtual accelerator, and the

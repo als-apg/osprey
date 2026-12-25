@@ -2,7 +2,7 @@
 
 :class:`~osprey.services.virtual_accelerator.serving.runner.ModelRunner`
 serving a :class:`~osprey_connectors.simulation.composite.Composite` built to
-post streams serves a camera: a frame whose seed states ``stream``, the channel
+post streams serves a camera: a frame whose behaviour states ``stream``, the channel
 that counts its posts and the setpoint that switches them. The frame never
 changes, and a monitor still receives it at the stream's rate; the counter, the
 ``uniqueId`` of the PVAccess array and the events a client receives are one

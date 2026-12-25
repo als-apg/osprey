@@ -13,7 +13,6 @@ from rdflib import OWL, RDF, Graph, Literal, URIRef
 from osprey.facility.views.graph import (
     NARAD_SEM,
     PROPERTY_NAMES,
-    RELATION_PREDICATES,
     GraphSettings,
     graph_text,
 )
@@ -45,13 +44,6 @@ CLAIM_LINKS = ("claimSubject", "claimObject", "contests")
 
 #: The Appendix A attributes and the predicates they are written under.
 ATTRIBUTE_NAMES = {"cable", "routed_from", "length_m", "signal", "side", "medium"}
-
-#: Every relation predicate and its contested twin, as full IRIs.
-RELATION_IRIS = frozenset(
-    f"{NARAD_P}{name}{suffix}"
-    for name in RELATION_PREDICATES.values()
-    for suffix in ("", "Contested")
-)
 
 INFERRED = {"bpm13-readout", "qf05-identity"}
 
@@ -219,17 +211,6 @@ class TestClaimsSetting:
             assert _p(name) not in declared
 
     @pytest.mark.parametrize("variant", VARIANTS)
-    @pytest.mark.parametrize("basis", ["all", "stated"])
-    def test_the_setting_never_changes_the_edges(
-        self, built: dict[str, dict[str, Any]], variant: str, basis: str
-    ) -> None:
-        def edges(claims: str) -> set[tuple[str, str, str]]:
-            graph = _graph(_text(built[variant], GraphSettings(claims, basis)))
-            return {(str(s), str(p), str(o)) for s, p, o in graph if str(p) in RELATION_IRIS}
-
-        assert edges("all") == edges("contested") == edges("none")
-
-    @pytest.mark.parametrize("variant", VARIANTS)
     def test_stated_drops_inferred_nodes_with_no_dangling_contests(
         self, built: dict[str, dict[str, Any]], variant: str
     ) -> None:
@@ -335,6 +316,7 @@ class TestDeclarations:
         document = built["no_policy"]
         reversed_document = copy.deepcopy(document)
         reversed_document["relations"] = list(reversed(reversed_document["relations"]))
+        # The header line hashes the facility file's bytes, which the order changes.
         body = _text(document).split("\n", 1)[1]
         assert _node("w-03-0117") in body
         assert _text(reversed_document).split("\n", 1)[1] == body

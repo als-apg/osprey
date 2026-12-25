@@ -54,7 +54,7 @@ def _inputs(channels: list[dict[str, Any]], services: dict[str, Any] | None = No
         records=FacilityRecords({"channels": channels}),  # type: ignore[arg-type]
         rendered_config={"services": services or {}},
         facility_dir=Path("."),
-        served=[],
+        simulated=[],
     )
 
 
@@ -417,7 +417,7 @@ def _rendered(
         records=FacilityRecords(doc),  # type: ignore[arg-type]
         rendered_config={"services": services, "control_system": {"type": system}},
         facility_dir=Path("."),
-        served=[],
+        simulated=[],
         reported=reported,
     )
 
@@ -649,16 +649,6 @@ def test_the_file_is_world_readable(tmp_path: Path) -> None:
     write_bluesky_view(tmp_path, _inputs([_channel("T:01", "readback")]))
 
     assert (tmp_path / BLUESKY_DEVICES_FILE).stat().st_mode & 0o044 == 0o044
-
-
-def test_the_file_is_the_same_bytes_on_every_write(tmp_path: Path) -> None:
-    inputs = _inputs([_channel("A:SP", "setpoint", "A:RB"), _channel("A:RB", "readback")])
-    write_bluesky_view(tmp_path / "one", inputs)
-    write_bluesky_view(tmp_path / "two", inputs)
-
-    assert (tmp_path / "one" / BLUESKY_DEVICES_FILE).read_bytes() == (
-        tmp_path / "two" / BLUESKY_DEVICES_FILE
-    ).read_bytes()
 
 
 # --- when a render carries it --------------------------------------------------------

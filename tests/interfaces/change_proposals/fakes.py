@@ -6,7 +6,6 @@ to ``create_app(forge=...)``.
 
 from __future__ import annotations
 
-import time
 from collections.abc import Mapping
 from typing import Any
 
@@ -36,8 +35,6 @@ class FakeForge:
         self.branches_deleted: list[str] = []
         self.open_rows: list[OpenRequest] = []
         self.open_requests_calls = 0
-        #: Seconds each commit takes.
-        self.commit_delay = 0.0
 
     def exists(self, path: str, ref: str) -> bool:  # noqa: ARG002
         self.reads.append(path)
@@ -53,8 +50,6 @@ class FakeForge:
         return {name: data for name, data in self.contents.items() if name.startswith(folder)}
 
     def commit(self, *, branch: str, base: str, message: str, files: Mapping[str, bytes]) -> None:
-        if self.commit_delay:
-            time.sleep(self.commit_delay)
         self.commits_created.append(
             {
                 "branch": branch,

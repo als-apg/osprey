@@ -96,7 +96,7 @@ def _seed_document() -> dict:
                 ],
             }
         )
-    return {"version": 1, "anchor": ANCHOR.isoformat(), "sessions": sessions}
+    return {"version": 1, "applied_at": ANCHOR.isoformat(), "sessions": sessions}
 
 
 def _app(**state) -> SimpleNamespace:
@@ -222,7 +222,7 @@ def test_scenario_sessions_interrupted_lay_down_completes_next_run(hub, monkeypa
 
     assert report.laid == ()
     assert set(report.incomplete) == {KEY_1, KEY_3}
-    assert _claimed(hub).exists()
+    assert not hub.seed.exists() and _claimed(hub).exists()
     assert (hub.sessions_dir / f"{KEY_1}.jsonl").exists()
     assert _store(hub).list_entries() == []
     assert session_ledger.append_many is real_append
@@ -230,7 +230,8 @@ def test_scenario_sessions_interrupted_lay_down_completes_next_run(hub, monkeypa
     report = scenario_sessions.lay_down_scenario_sessions(hub.app)
     again = scenario_sessions.lay_down_scenario_sessions(hub.app)
 
-    assert report.seed_removed and not hub.seed.exists()
+    assert report.laid == (KEY_1, KEY_3)
+    assert report.seed_removed and not hub.seed.exists() and not _claimed(hub).exists()
     assert again == scenario_sessions.LayDownReport()
     rows = _rows(hub)
     assert len(rows) == len(set(rows)) == 3
@@ -350,7 +351,7 @@ def _write_later_seed(path: Path) -> None:
 
 
 def _write_empty_seed(path: Path) -> None:
-    path.write_text(json.dumps({"version": 1, "anchor": ANCHOR.isoformat(), "sessions": []}))
+    path.write_text(json.dumps({"version": 1, "applied_at": ANCHOR.isoformat(), "sessions": []}))
 
 
 def _add_operator_session(h) -> str:
@@ -501,20 +502,6 @@ def test_scenario_sessions_a_newer_seed_wins_over_a_claimed_one(hub):
     assert report.laid == (LATER_IDS[KEY_1], LATER_IDS[KEY_3])
     assert not (hub.sessions_dir / f"{KEY_1}.jsonl").exists()
     assert not hub.seed.exists() and not _claimed(hub).exists()
-
-
-def test_scenario_sessions_an_incomplete_claim_is_retried(hub, monkeypatch):
-    _write_seed(hub.seed)
-    with monkeypatch.context() as m:
-        m.setattr(session_ledger, "append_many", lambda *_a, **_k: [])
-        scenario_sessions.lay_down_scenario_sessions(hub.app)
-
-    assert not hub.seed.exists() and _claimed(hub).exists()
-
-    report = scenario_sessions.lay_down_scenario_sessions(hub.app)
-
-    assert report.laid == (KEY_1, KEY_3)
-    assert report.seed_removed and not _claimed(hub).exists()
 
 
 def test_scenario_sessions_a_session_the_operator_deleted_is_not_laid_down_again(hub):

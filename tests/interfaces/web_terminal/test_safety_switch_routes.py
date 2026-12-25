@@ -266,11 +266,14 @@ def test_a_body_that_is_not_json_is_422() -> None:
     assert switches.store.history() == []
 
 
-def test_an_unregistered_switch_is_404_unknown_switch(audit: list[dict[str, Any]]) -> None:
+@pytest.mark.parametrize("name", [CODE_REVIEW_SWITCH, "nope"])
+def test_an_unregistered_switch_is_404_unknown_switch(
+    audit: list[dict[str, Any]], name: str
+) -> None:
     switches = SafetySwitches()
     switches.register(WATCHDOG_SWITCH, "Safety watchdog")
     with terminal(switches) as client:
-        answer = client.post(f"/api/safety-switches/{CODE_REVIEW_SWITCH}", json={"state": "off"})
+        answer = client.post(f"/api/safety-switches/{name}", json={"state": "off"})
     assert answer.status_code == 404
     [line] = _switch_lines(audit)
     assert line["reason"] == "unknown_switch"

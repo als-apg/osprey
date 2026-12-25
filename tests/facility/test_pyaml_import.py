@@ -58,7 +58,7 @@ def _view(facility: Path) -> Path:
     from osprey.facility.views.pyaml import write_pyaml_view
     from osprey_facility.build import build_facility
     from osprey_facility.records import FacilityRecords
-    from osprey_facility.served import resolve_served
+    from osprey_facility.simulated_models import resolve_simulated
 
     document = build_facility(facility, project_name="demo", extra_checks=FRAMEWORK_CHECKS)
     records = FacilityRecords(document)
@@ -66,7 +66,7 @@ def _view(facility: Path) -> Path:
         records=records,
         rendered_config={},
         facility_dir=facility,
-        served=resolve_served({}, records),
+        simulated=resolve_simulated({}, records),
     )
     out = facility.parent / "view"
     write_pyaml_view(out, inputs)

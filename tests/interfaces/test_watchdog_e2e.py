@@ -355,7 +355,6 @@ def served(
     monkeypatch.setenv(TYPESAFE_KEY_ENV, "fake-jev-key")
     monkeypatch.setenv(DISPATCHER_TOKEN_ENV, "fake-dispatcher-token")
     monkeypatch.setenv("BLUESKY_LAUNCH_TOKEN", "fake-launch-token")
-    monkeypatch.setenv("PHOEBUS_REQUIRE_HANDLE", "0")
     for name, value in cli_mcp_ready_env().items():
         monkeypatch.setenv(name, value)
     # With the barrier on, the CLI answers the SDK's initialize only once every

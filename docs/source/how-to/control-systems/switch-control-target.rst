@@ -68,7 +68,7 @@ describes, which is often two:
    * - ``standin``
      - *Rehearsal*
      - ``rehearsal``
-     - The **live stand-in**: a second soft IOC the deployment runs for itself,
+     - The **stand-in**: a second soft IOC the deployment runs for itself,
        configured from its own ``control_system.connector.standin`` block.
        It is a target of its own, not a relabelled ``live``. It is operated
        like the real one, which is what makes it worth rehearsing on.
@@ -79,7 +79,7 @@ Three more terms run through this page:
   is ``real`` and ``va`` is ``virtual``. ``standin`` is ``rehearsal`` when the
   config shows its endpoint to be the stand-in this deployment runs, and
   ``real`` otherwise. Every surface shows the same kind.
-- **Stand-in.** *Live stand-in*, *stand-in* and *Rehearsal* all name the
+- **Stand-in.** *Stand-in* and *Rehearsal* both name the
   ``standin`` target. The build-profile key
   ``virtual_accelerator.standin: true`` deploys it, and
   ``control_system.type: standin`` makes it the default target.
@@ -142,7 +142,7 @@ The archive does not follow the target switch. Archive reads:
 
 - keep the deployment's one configured archiver;
 - answer only for the targets whose past it holds (see
-  `Rehearse on the live stand-in`_);
+  `Rehearse on the stand-in`_);
 - are stamped with the control target and the archiver that served them, so
   which target a set of history is about is never ambiguous.
 
@@ -245,7 +245,7 @@ The archive is not a gate. The deployment's own store is the virtual
 accelerator's: the recorder samples the simulator and nothing else. The live
 machine and its stand-in share the facility's archiver appliance. So no target switch
 can put one target's readings into another target's past. See
-`Rehearse on the live stand-in`_ for whose history each target is shown.
+`Rehearse on the stand-in`_ for whose history each target is shown.
 
 There is one exemption. A login can always come **home** to the deployment's
 default target, whichever of the three that is, with none of the gates above
@@ -323,8 +323,8 @@ as for any switch:
 - A read-only run is refused the start, like any switch. Whether a run is
   read-only is decided when it starts, not by the build, so ``osprey build``
   cannot warn you about it.
-- Home is still the default target, and ``osprey health``, Phoebus and the
-  first plan lane stay pinned to it.
+- Home is still the default target, and ``osprey health`` and the first plan
+  lane stay pinned to it.
 
 .. _switch-login-targets:
 
@@ -357,7 +357,7 @@ The login is then never on any other target:
   without a list. With no control target, channel reads and writes are refused
   as ``no_control_target``, and the message names the start's own refusal.
   Scripts and notebooks raise ``NoControlTargetError`` with the same words.
-  Phoebus, health and the plan lanes refuse in the same words. The chip reads
+  Health and the plan lanes refuse in the same words. The chip reads
   *No control target*, and the agent's control-context block reads
   ``target: none`` with the start's line and a ``targets:`` line under it.
 - The same holds wherever a login reaches a machine without a channel call:
@@ -366,9 +366,9 @@ The login is then never on any other target:
   The channel directory and application backends learn this from the login's
   record, so in the moment between the login starting and its record first
   being written they still answer for the default.
-- Phoebus and health read only the default target, whatever target the login
-  is on. If your list leaves the default out, they refuse as
-  ``no_control_target`` even while the login is on one of its own targets.
+- Health reads only the default target, whatever target the login is on. If
+  your list leaves the default out, it refuses as ``no_control_target`` even
+  while the login is on one of its own targets.
 - A read-only run is refused the start, like any switch. So in a read-only run,
   a login whose list leaves the default out never gets a control target.
 - While the login has no control target, its start is asked again every 30
@@ -473,7 +473,7 @@ target nobody deployed is unavailable.
        deploys.
    * - ``standin``
      - ``control_system.connector.standin``: derived, and only when the
-       build profile asks for a stand-in. See `Rehearse on the live
+       build profile asks for a stand-in. See `Rehearse on the
        stand-in`_.
 
 A deployment serving the simulator in process is switchable like any simulator
@@ -490,7 +490,7 @@ channel the target switch reads to prove that target is reachable.
    * - Target
      - ``probe_channel``
    * - ``va``
-     - Derived by the build from the first readback the served models
+     - Derived by the build from the first readback the simulated models
        hold. A stated value is an override, and the build stops while it
        names a channel the facility file does not hold.
    * - ``live``
@@ -708,15 +708,10 @@ must not quietly land on another.
   the same way and says to re-run the cell, because a kernel re-reads the
   target before every cell (:doc:`../web-terminal/notebooks`).
 
-Finally, two surfaces stay deliberately pinned to the deployment's default target while
-a login is on another target. They say so rather than following along:
-
-- Driving a Phoebus widget is refused.
-- ``osprey health`` keeps reporting against the default target, with an added line
-  naming the targets.
-
-Both talk to the deployment's own configured stack, which a target switch does not
-move.
+Finally, ``osprey health`` stays deliberately pinned to the deployment's default target
+while a login is on another target. It says so rather than following along: it keeps
+reporting against the default target, with an added line naming the targets. It talks
+to the deployment's own configured stack, which a target switch does not move.
 
 Failures name the target they happened on
 =========================================
@@ -782,13 +777,13 @@ A Bluesky **plan lane** is a whole plan stack (bridge, queue manager, worker)
 wired at build time to one target. Every deployment renders one.
 
 By default every deployment has a single lane, and the build writes its target
-from the machine its wiring reaches:
+from the control target its wiring reaches:
 
 - on a ``standin`` default target, ``standin``;
 - otherwise, beside a deployed virtual accelerator, ``va``, whatever the
   default target is. On a ``live`` default target, plans are then refused
   until you switch to ``va`` or add a second lane;
-- where the build cannot see the machine (a Channel Access address passed in
+- where the build cannot see the control system (a Channel Access address passed in
   from the host, or an externally-run RE Manager), the target you declare as
   ``services.bluesky.target`` (:ref:`profile-bluesky`).
 
@@ -833,12 +828,12 @@ onto the other lane's bridge. Its plans, shared draft, queue and results all
 move together, and starting the queue uses that lane's own launch token. A
 single-lane deployment shows no picker, and nothing about its panel changes.
 
-Rehearse on the live stand-in
-=============================
+Rehearse on the stand-in
+========================
 
 A generated project describes a simulator and a facility gateway. But the
 gateway may not exist yet, or not be reachable from this laptop, so you cannot
-try the ``live`` half of this page at all. A **live stand-in** gives you
+try the ``live`` half of this page at all. A **stand-in** gives you
 something to rehearse the procedure on. It is a second soft IOC the deployment
 runs for itself, deployed as a third control target of its own.
 
@@ -885,7 +880,7 @@ a deployment that is not yet wired to its facility, or whose machine is down.
 
 Flipping it back takes three settings, not one, because the archive goes with
 the machine. The ``va_archiver:`` block is the virtual accelerator's store: the
-simulator's seeded and recorded history. The build refuses to serve a
+simulator's generated and recorded history. The build refuses to serve a
 simulated store as the facility's past. So in the same step, you drop the
 store and point the archiver at the one that records the facility's machine:
 
@@ -925,14 +920,14 @@ machine, so the past it is shown is the real machine's:
 - no archive otherwise.
 
 It is never shown the simulator's store. That store stays the virtual
-accelerator's: the recorder samples the simulator, and the history seeded on
+accelerator's: the recorder samples the simulator, and the history generated on
 the first deploy is the simulator's own. So a trend read on the stand-in and
 one read on the live machine come from one archive, the way a rehearsal
 should.
 
 **Each simulator target has its own scenarios.** The simulator and the stand-in each
 hold an active scenario set, so the stand-in can run a set of errors while the
-simulator runs the clean model. ``osprey sim apply --target standin <names>``
+simulator runs the base scenario. ``osprey sim apply --target standin <names>``
 replaces the stand-in's set and ``--target va`` the simulator's; without
 ``--target`` it acts on the deployment's default target when that is ``va``
 or ``standin``, else on ``va``. The logbook and

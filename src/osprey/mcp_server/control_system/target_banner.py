@@ -3,11 +3,10 @@
 Most of the system follows the deployment's control-system target. A few holders
 cannot, because they are bound to something the switch does not move:
 
-* the **Phoebus bridge** talks to one running Phoebus product, whose PV context
-  was established when that product started — a target switch does not
-  re-address it;
 * the **health runtime** reports on the deployment as configured, not on
-  whatever target has since been selected.
+  whatever target has since been selected;
+* a deployment's **single Bluesky plan lane** is bound at build time to one
+  control target.
 
 A holder in that position must never be silent about it. Two agent-facing
 strings come out of this module, and both are rendered from the same computed
@@ -28,7 +27,7 @@ Why this module lives here
 module is the one place that turns that record plus the deployment config into
 the sentence a user reads. Keeping the two together means there is exactly one
 in-venv answer to "which target is this deployment on, and which one is its
-baseline". The phoebus MCP server and the health runtime are each a *different
+baseline". The Bluesky server and the health runtime are each a *different
 process* from the controls server, and both import this module rather than
 restating the rule. Claude Code hooks, which run outside the venv and cannot
 import any of this, restate it stdlib-only — see the ``control_context``
@@ -41,7 +40,7 @@ from it without a second implementation:
 
 * :func:`resolve_target_situation` returns the three facts
   (``control_target`` / ``default_target`` / ``switched``) and never raises;
-* every renderer takes a *subject* (``"Phoebus"``, ``"HealthRuntime"``, …) and
+* every renderer takes a *subject* (``"HealthRuntime"``, …) and
   an optional pre-computed :class:`TargetSituation`, so a caller that needs
   several strings resolves the state once and renders many.
 
@@ -81,18 +80,7 @@ from osprey_connectors.workspace import load_osprey_config
 
 logger = logging.getLogger("osprey.mcp_server.control_system.target_banner")
 
-#: Subject string for the phoebus holder. Spelled once so the refusal and the
-#: read-tool label cannot drift apart across two modules.
-PHOEBUS_SUBJECT = "Phoebus"
-
-#: Error type carried by a baseline-pinned refusal envelope. Machine-readable
-#: category shared by every holder that refuses for this reason, so a caller can
-#: recognise "you are switched away" without matching on prose.
-BASELINE_REFUSAL_ERROR_TYPE = "target_switched"
-
 __all__ = [
-    "BASELINE_REFUSAL_ERROR_TYPE",
-    "PHOEBUS_SUBJECT",
     "TargetSituation",
     "baseline_pinned_line",
     "baseline_refusal",
@@ -216,7 +204,7 @@ def refuse_without_a_target(situation: TargetSituation | None = None, *, subject
 
     The one envelope every surface that answers about a machine raises in that
     state, so the agent reads the same sentence from a channel read, an archive
-    read, a Phoebus screen, a health check or a plan lane. Returns quietly when
+    read, a health check or a plan lane. Returns quietly when
     the login is on a target.
 
     Args:
@@ -230,42 +218,6 @@ def refuse_without_a_target(situation: TargetSituation | None = None, *, subject
     if situation.no_target is None:
         return
     raise_no_control_target(situation.no_target, subject=subject)
-
-
-def refuse_off_the_default(situation: TargetSituation | None = None, *, subject: str) -> None:
-    """Refuse a baseline-pinned call the login may not make on the default target.
-
-    A holder pinned to the deployment's default target answers from that
-    target whatever the login is on. For a login whose file lists its own
-    targets and leaves the default out, that is a machine it may not use, so
-    the call is refused with ``no_control_target`` as it is while the login has
-    no control target at all. Every other login is refused only in the second
-    case, exactly as :func:`refuse_without_a_target` refuses it.
-
-    Args:
-        situation: The resolved situation; resolved here when omitted.
-        subject: What was refused, as a sentence's subject ("Phoebus").
-
-    Raises:
-        ToolError: The login has no control target, or the default target is
-            not one of its own.
-    """
-    situation = resolve_target_situation() if situation is None else situation
-    refuse_without_a_target(situation, subject=subject)
-    try:
-        config = load_osprey_config()
-        if login_targets(config) is None:
-            return
-        try:
-            record = control_context.read_record()
-        except Exception:
-            record = None
-        bound = no_control_target_at(config, situation.default_target, record)
-    except Exception:
-        logger.debug("Could not read this login's own targets", exc_info=True)
-        return
-    if bound is not None:
-        raise_no_control_target(bound, subject=subject)
 
 
 def raise_no_control_target(no_target: NoControlTarget, *, subject: str) -> None:
@@ -296,7 +248,7 @@ def baseline_pinned_line(subject: str, situation: TargetSituation | None = None)
     caller cannot accidentally prepend a blank line to unswitched output.
 
     Args:
-        subject: The holder speaking, e.g. ``"Phoebus"``.
+        subject: The holder speaking, e.g. ``"HealthRuntime"``.
         situation: Pre-resolved facts; resolved here when omitted.
     """
     situation = resolve_target_situation() if situation is None else situation
@@ -323,9 +275,10 @@ def baseline_refusal(
     the refusal as the same fact rather than a new one.
 
     Args:
-        subject: The holder speaking, e.g. ``"Phoebus"``.
+        subject: The holder speaking, e.g. ``"This deployment's single Bluesky
+            plan lane"``.
         action: What was refused, as a capitalised noun phrase — e.g.
-            ``"Driving a Phoebus widget"``.
+            ``"Starting a plan"``.
         situation: Pre-resolved facts; resolved here when omitted.
 
     Returns:

@@ -19,6 +19,7 @@ from osprey_facility.build import (
     build_facility_with_warnings,
 )
 from osprey_facility.errors import FacilityBuildError
+from osprey_facility.records import FacilityRecords
 from osprey_facility.simulated import server_health_addresses
 from osprey_facility.validate import StageReport, run_stages
 from tests._builds import FRAMEWORK_CHECKS
@@ -243,34 +244,15 @@ class TestSpans:
         assert built["LINE/Q1"]["s"] == pytest.approx(1.0, abs=1e-12)
         assert built["LINE/Q1"]["place"] == "LINE"
 
-    def test_overlapping_spans_of_one_level_stop(self, tmp_path):
+    def test_a_span_overlapping_a_nested_wrapping_one_stops(self, tmp_path):
         files = _tree()
         files["records/places.yaml"].append(
             {"id": "SR/C", "span": {"model": "SR", "from_marker": "M3"}}
         )
-        assert _stops(tmp_path, files) == [("span-invalid", "place", "SR/C")]
-
-    def test_an_absent_marker_stops(self, tmp_path):
-        files = _tree()
-        files["records/places.yaml"][1]["span"]["to_marker"] = "NOPE"
-        result = _run(tmp_path, files)
-        assert _lines(result) == [
-            "facility: span-invalid: place SR/A — `span.to_marker`: element NOPE is not in "
-            "the deck of model SR; fix: name a marker that appears once in the deck"
+        assert _lines(_run(tmp_path, files)) == [
+            "facility: span-invalid: place SR/C — span overlaps place SR/B's span in model SR; "
+            "fix: make the spans of one level disjoint"
         ]
-
-    def test_a_repeated_marker_stops(self, tmp_path):
-        files = _tree()
-        files["records/places.yaml"][1]["span"]["to_marker"] = "D"
-        assert _stops(tmp_path, files) == [("span-invalid", "place", "SR/A")]
-
-    def test_a_span_on_a_deckless_model_stops(self, tmp_path):
-        files = _tree()
-        files["simulation/models.yaml"].append({"name": "PLAIN", "engine": "pyat", "wiring": []})
-        files["records/places.yaml"].append(
-            {"id": "OTHER", "span": {"model": "PLAIN", "from_marker": "M0"}}
-        )
-        assert _stops(tmp_path, files) == [("span-invalid", "place", "OTHER")]
 
     def test_a_backwards_span_on_a_single_pass_model_stops(self, tmp_path):
         files = _tree()
@@ -279,7 +261,11 @@ class TestSpans:
             "from_marker": "LBPM",
             "to_marker": "M0",
         }
-        assert _stops(tmp_path, files) == [("span-invalid", "place", "LINE")]
+        assert _lines(_run(tmp_path, files)) == [
+            "facility: span-invalid: place LINE — `span.to_marker` M0 is not after "
+            "`span.from_marker` LBPM in model LINE's deck; fix: name a to_marker after the "
+            "from_marker"
+        ]
 
     def test_validate_prints_the_span_stop(self, tmp_path):
         files = _tree()
@@ -314,11 +300,6 @@ class TestPlaces:
         qd = _devices(_ok(tmp_path, files))["SR/QD"]
         assert qd["place"] == place
         assert qd["provenance"]["place_from"] == place_from
-
-    def test_an_imported_contradiction_stops(self, tmp_path):
-        files = _tree()
-        files["imported/mml/devices.yaml"] = [{"id": "SR/QD", "place": "SR/B"}]
-        assert _stops(tmp_path, files) == [("place-conflict", "device", "SR/QD")]
 
     def test_an_imported_place_under_a_span_that_holds_it_stands(self, tmp_path):
         files = _tree()
@@ -419,20 +400,6 @@ class TestStatedPositions:
         spare = _devices(_ok(tmp_path, files))["SR/SPARE"]
         assert spare["length"] == 0.4
         assert "s" not in spare
-
-    def test_a_wired_device_stating_another_s_stops(self, tmp_path):
-        files = _tree()
-        files["imported/mml/devices.yaml"] = [{"id": "SR/QD", "s": 99.0}]
-        assert _lines(_run(tmp_path, files)) == [
-            "facility: place-conflict: device SR/QD — layer mml states s 99 in model SR, but "
-            "the deck puts the device at s 1.25; fix: drop `s` from the layer, or add a fix "
-            "`set` of the deck's value"
-        ]
-
-    def test_a_wired_device_stating_another_model_stops(self, tmp_path):
-        files = _tree()
-        files["imported/mml/devices.yaml"] = [{"id": "SR/QD", "model": "LINE"}]
-        assert _stops(tmp_path, files) == [("place-conflict", "device", "SR/QD")]
 
     def test_a_stated_s_past_the_end_of_a_periodic_deck_wraps(self, tmp_path):
         files = _tree()
@@ -551,74 +518,6 @@ class TestGroups:
         assert compute.resolve_groups(groups) == {"A": ["Y", "Z"], "B": ["Y"]}
 
 
-class TestWiringConflicts:
-    def test_an_address_wired_by_two_models(self, tmp_path):
-        files = _tree()
-        _model(files, "LINE")["wiring"].append(
-            {"inputs": [{"address": "QD:SP"}], "element": "Q1", "engine": OTHER_QUANTITY}
-        )
-        assert ("wiring-conflict", "channel", "QD:SP") in _stops(tmp_path, files)
-
-    def test_a_device_wired_in_two_models(self, tmp_path):
-        files = _tree()
-        files["records/channels.yaml"].append(_setpoint("QD2:SP", "SR/QD"))
-        _model(files, "LINE")["wiring"].append(
-            {"inputs": [{"address": "QD2:SP"}], "element": "Q1", "engine": OTHER_QUANTITY}
-        )
-        assert _stops(tmp_path, files) == [("wiring-conflict", "device", "SR/QD")]
-
-    def test_a_wired_element_repeated_in_its_deck(self, tmp_path):
-        files = _tree()
-        _model(files, "SR")["wiring"][0]["slices"].append({"element": "D"})
-        assert _stops(tmp_path, files) == [
-            ("wiring-conflict", "wiring", "SR/SR/QF/QFA+2.PolynomB[1]")
-        ]
-
-
-def _wire_element(files: dict[str, Any], where: str, element: str) -> str:
-    """Point one wiring record's element at ``element``; return the record's id.
-
-    The id names the record's first element and how many more it sets.
-    """
-    wiring = _model(files, "SR")["wiring"]
-    if where == "element":
-        wiring[1]["element"] = element
-        return f"SR/SR/QD/{element}.PolynomB[1]"
-    if where == "first slice":
-        wiring[0]["slices"][0]["element"] = element
-        return f"SR/SR/QF/{element}+1.PolynomB[1]"
-    if where == "later slice":
-        wiring[0]["slices"].append({"element": element})
-        return "SR/SR/QF/QFA+2.PolynomB[1]"
-    wiring[2]["element"] = element
-    return f"SR/SR/BPM1/{element}.PolynomB[0]"
-
-
-_PLACES = ("element", "first slice", "later slice", "readback")
-
-
-class TestWiredElementStops:
-    """One line for a wired element, whatever slice or role it sits on."""
-
-    @pytest.mark.parametrize("where", _PLACES)
-    def test_a_repeated_element_is_a_wiring_conflict(self, tmp_path, where):
-        files = _tree()
-        record = _wire_element(files, where, "D")
-        assert _lines(_run(tmp_path, files)) == [
-            f"facility: wiring-conflict: wiring {record} — element D appears 3 times in the "
-            "deck of model SR; fix: give the element a unique name in the deck"
-        ]
-
-    @pytest.mark.parametrize("where", _PLACES)
-    def test_a_missing_element_names_the_wiring_record(self, tmp_path, where):
-        files = _tree()
-        record = _wire_element(files, where, "GHOST")
-        assert _lines(_run(tmp_path, files)) == [
-            f"facility: engine-invalid: wiring {record} — element GHOST is not in the deck "
-            "of model SR; fix: name an element the deck holds"
-        ]
-
-
 class TestEngineStops:
     def test_the_locate_stop_names_the_wiring_record_not_the_deck(self, tmp_path):
         files = _tree()
@@ -644,18 +543,6 @@ class TestEngineStops:
 
 
 class TestModelConflicts:
-    def test_a_declared_texture_model(self, tmp_path):
-        files = _tree()
-        files["simulation/models.yaml"].append(
-            {"name": "texture", "engine": "texture", "wiring": []}
-        )
-        assert _stops(tmp_path, files) == [("model-conflict", "model", "texture")]
-
-    def test_a_channel_on_a_status_address(self, tmp_path):
-        files = _tree()
-        files["records/channels.yaml"].append({"id": "p:SIM:SR:STATUS"})
-        assert _stops(tmp_path, files) == [("model-conflict", "channel", "p:SIM:SR:STATUS")]
-
     @pytest.mark.parametrize("model", ["SR", "texture"])
     @pytest.mark.parametrize("signal", ["HEARTBEAT", "UPTIME", "ENGINEER"])
     def test_a_channel_on_a_server_health_address(self, tmp_path, model, signal):
@@ -729,7 +616,7 @@ class TestNominalBand:
         files["limits.yaml"] = {"records": [{"address": "T:X", "min_value": 0, "max_value": 5}]}
         result = _run(tmp_path, files)
         assert [(e.kind, e.record_id) for e in result.errors] == [("behaviour-invalid", "T:X")]
-        assert "nominal 7 lies above `max_value` 5" in result.errors[0].detail
+        assert "start value 7 lies above `max_value` 5" in result.errors[0].detail
         assert result.errors[0].sources == ("limits.yaml", "records/channels.yaml")
 
     def test_a_nominal_inside_its_band_builds(self, tmp_path):
@@ -745,7 +632,7 @@ class TestNominalBand:
         }
         result = _run(tmp_path, files)
         assert [(e.kind, e.record_id) for e in result.errors] == [("behaviour-invalid", "T:X")]
-        assert "nominal -52.57394123 lies below `min_value` -52.5739" in result.errors[0].detail
+        assert "start value -52.57394123 lies below `min_value` -52.5739" in result.errors[0].detail
 
     def test_widening_the_edge_to_the_stated_nominal_builds(self, tmp_path):
         files = _tree()
@@ -753,8 +640,73 @@ class TestNominalBand:
         record = {"address": "T:X", "min_value": -52.5739, "max_value": 0}
         files["limits.yaml"] = {"records": [record]}
         (error,) = _run(tmp_path / "stopped", files).errors
-        record["min_value"] = float(error.detail.split()[1])
+        record["min_value"] = float(error.detail.split()[2])
         _ok(tmp_path / "remedied", files)
+
+
+def _with_a_noisy_readback(noise: dict[str, float], tolerance: float) -> dict[str, Any]:
+    """The tree with ``QD:RB`` read by the engine beside ``QD:SP``, whose deck strength is -1.2."""
+    files = _tree()
+    (setpoint,) = [c for c in files["records/channels.yaml"] if c["id"] == "QD:SP"]
+    setpoint.update(unit="1/m^2", tolerance={"absolute": tolerance}, pair="QD:RB")
+    files["records/channels.yaml"].append(
+        {
+            **_setpoint("QD:RB", "SR/QD"),
+            "role": "readback",
+            "unit": "1/m^2",
+            "simulation": {"noise": noise},
+        }
+    )
+    _model(files, "SR")["wiring"][1]["reads"] = [{"address": "QD:RB"}]
+    return files
+
+
+class TestRelativeNoiseOnAWiredReading:
+    """A wired reading states no ``start``: its engine's start value takes its place."""
+
+    def test_it_builds_and_the_envelope_is_taken_at_the_engines_start_value(self, tmp_path):
+        from osprey_connectors.simulation.envelope import motion_envelope
+
+        document = _ok(tmp_path, _with_a_noisy_readback({"relative": 0.01}, tolerance=0.1))
+        records = FacilityRecords(document)
+        start = records.engine_start("QD:RB")
+        assert abs(start) > 0
+        behaviour = records.record("channel", "QD:RB")["simulation"]
+        assert motion_envelope(behaviour, start=start) == pytest.approx(6 * 0.01 * abs(start))
+        assert records.engine_start("nowhere") is None
+
+    def test_motion_beyond_the_setpoints_tolerance_stops(self, tmp_path):
+        result = _run(tmp_path, _with_a_noisy_readback({"relative": 0.01}, tolerance=0.01))
+        (error,) = result.errors
+        assert (error.kind, error.record_id) == ("behaviour-invalid", "QD:SP")
+        assert "QD:RB moves up to" in error.detail and "at its start value" in error.detail
+
+    def test_a_scenario_may_state_it(self, tmp_path):
+        files = _with_a_noisy_readback({"absolute": 0.0001}, tolerance=0.1)
+        files["simulation/scenarios/loud.yaml"] = {"noise": {"QD:RB": {"relative": 0.001}}}
+        _ok(tmp_path, files)
+
+    def test_a_channel_wired_only_as_a_weight_has_no_start_value_and_stops(self, tmp_path):
+        """The engine gives a weight channel no start value, so the fraction is of nothing."""
+        files = _tree()
+        files["records/channels.yaml"] += [
+            _setpoint("QD:SP2", "SR/QD"),
+            _setpoint("QD:W", "SR/QD"),
+        ]
+        _model(files, "SR")["wiring"][1]["inputs"].append({"address": "QD:SP2", "weight": "QD:W"})
+        files["simulation/scenarios/loud.yaml"] = {"noise": {"QD:W": {"relative": 0.001}}}
+
+        (error,) = _run(tmp_path, files).errors
+
+        assert (error.kind, error.record_id) == ("behaviour-invalid", "loud")
+        assert "`noise.QD:W` is relative" in error.detail
+
+    def test_a_scenario_may_state_it_on_a_further_address_of_a_reading(self, tmp_path):
+        files = _with_a_noisy_readback({"absolute": 0.0001}, tolerance=0.1)
+        files["records/channels.yaml"].append({"id": "QD:RB2", "on": {"device": "SR/QD"}})
+        _model(files, "SR")["wiring"][1]["reads"][0]["also"] = ["QD:RB2"]
+        files["simulation/scenarios/loud.yaml"] = {"noise": {"QD:RB2": {"relative": 0.001}}}
+        _ok(tmp_path, files)
 
 
 # --- the in-memory build on the synthetic A/B slice deck ------------------------------

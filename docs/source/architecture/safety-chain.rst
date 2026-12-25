@@ -18,11 +18,7 @@ machine through the connector --- a single channel write, Python the agent wrote
 the executor runs, a Bluesky plan, a notebook cell, and a panel write --- and each has gates of
 its own below the checks. Three of them can be driven by a person, from the BLUESKY panel, a
 Jupyter cell or a screen of a panel that writes, and a person's action goes through none of the
-checks. All six end at the same connector and leave the same audit record. A deployment that
-enables the ``phoebus`` server and sets ``phoebus.agent_access: read_write`` has one more:
-``phoebus_drive`` passes the checks and then the Phoebus product writes the value through its
-own connections, not through the connector --- see :ref:`A Phoebus drive
-<architecture-safety-chain-phoebus-drive>`.
+checks. All six end at the same connector and leave the same audit record.
 
 A deployment that runs an application has one more, whose writes meet the same chain and
 connector --- see :doc:`/how-to/apps/index`.
@@ -37,13 +33,13 @@ this page, says where the name comes from and what it does not cover.
 The checks
 ==========
 
-They run in this order; a channel write meets all three; a Python run, a plan and a Phoebus
-drive meet the first and the last:
+They run in this order; a channel write meets all three; a Python run and a plan meet the
+first and the last:
 
 1. **May this login write to this target?** (``osprey_writes_check``) --- the write
    verdict: the login's tier, then the owner, then that login's write switch for the target the
-   login is on (:ref:`write-safety-config`). It applies to channel writes, Phoebus
-   drives, read-write Python runs, and queueing or starting a plan. On a ``never`` tier the
+   login is on (:ref:`write-safety-config`). It applies to channel writes, read-write Python
+   runs, and queueing or starting a plan. On a ``never`` tier the
    build denies those tools outright rather than refusing them call by call, and a Python run
    is always asked. Stopping a plan is never refused.
 
@@ -63,10 +59,9 @@ drive meet the first and the last:
    artifact gallery and linked from the prompt, so the operator can read what is about to run.
    The approval is the terminal prompt; the preview only shows the code.
 
-   **What a prompt guarantees (stage 1).** A governed write, and a Phoebus drive where its
-   policy asks, go ahead only on the record the hook left for that call; a call the hook
-   never saw is refused by the server that
-   would carry it out. That is all it claims: the record is checked on the agent's own host,
+   **What a prompt guarantees (stage 1).** A governed write goes ahead only on the record the
+   hook left for that call; a call the hook never saw is refused by the server that would
+   carry it out. That is all it claims: the record is checked on the agent's own host,
    by processes of the agent's own user, so it binds every tool path and does not contain code
    already running there (see :ref:`architecture-safety-chain-residual`). Python code that names the store holding the machine's switch is asked
    in every position and refused where nothing can ask, as in a dispatch run. The executor
@@ -154,7 +149,7 @@ safe, so no record or screen says so: a clear verdict is logged and not shown. A
 watchdog raises no dialog and no hold, and the terminal shows it as unavailable.
 
 **The hold.** A flag holds the writes of the agent in that session, by every route the agent
-has: write tools, executed scripts, plans queued through its tools, ``phoebus_drive``. Each
+has: write tools, executed scripts and plans queued through its tools. Each
 flag stays open until an operator answers it, whether or not anyone is attached; a reload or
 a reattach brings the dialog back. The hold is one more reason to refuse, and it loosens
 nothing: every other gate on this page still applies once it is gone. Stopping a plan, and
@@ -458,38 +453,6 @@ this page holds whatever it answers.
 
 .. raw:: html
    :file: ../_diagrams/code-review.html
-
-.. _architecture-safety-chain-phoebus-drive:
-
-A Phoebus drive
-===============
-
-With the ``phoebus`` server enabled and ``phoebus.agent_access: read_write`` set (both off
-unless a deployment switches them on), ``phoebus_drive`` clicks a control or types a value into
-a widget of a display open in a running Phoebus product. Under the default, ``read``, the agent
-is not offered the tool and the server refuses a call to it. The call passes the write verdict
-and the approval prompt, like the other tool paths, and is refused while the control target is
-switched away from the deployment's default target, because the Phoebus product stays connected to
-the default target. The switch is judged once, when the call passes the verdict.
-``phoebus.agent_access`` is all or nothing, because a panel runs whatever its widgets are wired
-to; finer control belongs to the EPICS gateway or access security the Phoebus product connects
-through.
-
-Below the checks, OSPREY does not write the value. The Phoebus agent bridge performs the drive
-inside the Phoebus process, and the product writes through its own channel connections in both
-modes: synthetic, the default, fires the widget's GUI event so the display's own confirm
-dialogs, enable rules and scripts run; semantic writes a typed value straight to the widget's
-channel. So none of :ref:`what every path shares <architecture-safety-chain-shared>` reaches
-the value: the limits check does not see it, neither at the ``osprey_limits`` hook nor at a
-connector; no connector asks the verdict at write time; and nothing reads the channel back.
-
-The audit trail records the call as it records any tool call: one entry naming
-``phoebus_drive``, who called it, the posture in force and the decision. The tool call's
-own entry in the agent record carries the widget, verb, mode and value the call was given
-and the bridge's answer. Neither names the channel written, because the bridge decides
-which channel a widget writes. See
-:doc:`/how-to/control-systems/phoebus-bridge` for the configuration and for the displays a
-drive is fit for.
 
 .. _architecture-safety-chain-owner:
 

@@ -23,8 +23,8 @@ from lume_pyat.exceptions import OrbitSolveError, UnknownElementError
 
 from osprey.facility.views.simulator import simulator_wiring
 from osprey.simulation.engines import pyat as engine
-from osprey.simulation.engines import pyat_faults
-from osprey.simulation.engines.pyat_faults import (
+from osprey.simulation.engines import pyat_errors
+from osprey.simulation.engines.pyat_errors import (
     ELEMENT_SCOPE,
     MULTIPOLE_INDICES,
     ErrorElementsError,
@@ -121,7 +121,7 @@ def test_a_monitor_and_an_optics_reading_carry_no_element_error() -> None:
 
     assert not any(slot.element == "BPM1" for slot in slots.values())
     roll = error_variables(SERIES)["BPM1/roll"]
-    assert (roll.scope, roll.element) == (pyat_faults.MONITOR_SCOPE, "BPM1")
+    assert (roll.scope, roll.element) == (pyat_errors.MONITOR_SCOPE, "BPM1")
     assert "BPM1:X/roll" not in error_variables(SERIES)
     assert {slot.element for slot in slots.values()} == {"SF_1", "SF_2", "SF_3", "HCM1"}
 
@@ -588,7 +588,7 @@ def test_the_deck_on_disk_is_never_seeded(demo: dict[str, Any]) -> None:
 
     quad = _element(fresh, demo["quad"])
     assert not np.any(getattr(quad, "T1", np.zeros(6)))
-    assert not hasattr(quad, pyat_faults.multipole_attribute("PolynomB", 1))
+    assert not hasattr(quad, pyat_errors.multipole_attribute("PolynomB", 1))
 
 
 @pytest.mark.parametrize(
@@ -618,7 +618,7 @@ def test_a_seed_with_no_closed_orbit_raises_the_solve_error_naming_it(
     demo: dict[str, Any],
 ) -> None:
     with pytest.raises(
-        OrbitSolveError, match=rf"element errors seeded on 1 element\(s\) \({demo['quad']}\)"
+        OrbitSolveError, match=rf"the element errors on 1 element\(s\) \({demo['quad']}\)"
     ):
         _build(demo, {f"{demo['quad']}/dB1": 50.0})
 
@@ -848,5 +848,5 @@ def test_a_default_scenario_seeds_element_errors_at_boot(
     )
     status = failed.status(MODEL)
     assert status.startswith("scenario broken: ")
-    assert "element errors seeded" in status
+    assert "the element errors on" in status
     assert math.isnan(failed.get(reading))

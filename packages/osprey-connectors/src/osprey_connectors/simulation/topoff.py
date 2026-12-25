@@ -134,7 +134,7 @@ def held_value(
 
     Args:
         seed: A channel's seed, or None.
-        lookup: Returns the seed of an address, or None; resolves the channel
+        lookup: Returns the behaviour of an address, or None; resolves the channel
             a ``topoff_lifetime`` names. Without one a ``topoff_lifetime``
             holds nothing.
 

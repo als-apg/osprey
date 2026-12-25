@@ -45,7 +45,6 @@ The record's directory is pinned against ``target_state``'s own derivation in
 from __future__ import annotations
 
 import ast
-import inspect
 import os
 from contextlib import contextmanager
 from pathlib import Path
@@ -54,7 +53,6 @@ from unittest.mock import patch
 
 import pytest
 
-from osprey.audit.envelope import POSTURE_SOURCE_PROCESS
 from osprey.audit.posture import OSPREY_AGENT_DATA_ROOT
 from osprey.interfaces.web_terminal.operator_session import (
     POSTURE_SESSION_ENV,
@@ -65,7 +63,6 @@ from osprey.interfaces.web_terminal.operator_session import (
     resolve_agent_data_root,
 )
 from osprey.interfaces.web_terminal.pty_manager import env_fingerprint
-from osprey.interfaces.web_terminal.routes import chat as chat_routes
 from osprey.interfaces.web_terminal.routes import websocket as websocket_routes
 from osprey_connectors import control_context, posture_store
 from osprey_connectors.ipc._launch import host_env
@@ -175,15 +172,16 @@ def _sdk_env(client, session_key=None, *, posture_source=POSTURE_SOURCE_LIVE, ap
 def _seed_posture(write_control_context, root, posture):
     """Record *posture* for every target on the deployment under *root*.
 
-    The narrowing is deployment-wide now, so there is no key to seed it under:
-    ``sandbox`` narrows every target and ``writes`` is spelled by the absence
-    of an entry. Either way it is a fact about the record, and the point of
+    The narrowing is deployment-wide now, so there is no key to seed it under.
+    It goes in through ``switch``, the field the writer derives the stored
+    ``posture`` from: every target on is ``writes``, every target off is
+    ``sandbox``. Either way it is a fact about the record, and the point of
     the tests that call this is that neither shape moves the stamped pair.
     """
     narrowed = posture == POSTURE_SANDBOX
     write_control_context(
         root,
-        posture=dict.fromkeys(posture_store.CONTROL_TARGETS, POSTURE_SANDBOX) if narrowed else {},
+        switch={} if narrowed else dict.fromkeys(posture_store.CONTROL_TARGETS, "allowed"),
     )
 
 
@@ -355,9 +353,9 @@ class TestTheStampSurvivesEveryScrub:
 # --------------------------------------------------------------------------- #
 
 
-def _builder_calls(module) -> list[ast.Call]:
-    """Every ``build_operator_child_env(...)`` call in *module*'s source."""
-    tree = ast.parse(Path(inspect.getsourcefile(module)).read_text(encoding="utf-8"))
+def _builder_calls(source: Path) -> list[ast.Call]:
+    """Every ``build_operator_child_env(...)`` call in the file *source*."""
+    tree = ast.parse(source.read_text(encoding="utf-8"))
     return [
         node
         for node in ast.walk(tree)
@@ -370,20 +368,15 @@ def _builder_calls(module) -> list[ast.Call]:
 def _resolve_source(node: ast.expr, module) -> tuple:
     """Every literal source *node* can evaluate to.
 
-    Resolves the spellings a call site may use: a bare string, the
-    module-level constant (``POSTURE_SOURCE_LIVE``) looked up in *module*'s
-    namespace, and a conditional between two of those. The conditional is what
-    the chat site needs — its key is caller-supplied, so it says ``live`` only
-    for one the posture surface can actually address — and both arms are
-    returned so the pin covers each. Anything else (a lookup, a call, a value
-    derived from the posture) is refused here rather than silently admitted.
+    Resolves the spellings a call site may use: a bare string, or the
+    module-level constant (``POSTURE_SOURCE_SPAWN``) looked up in *module*'s
+    namespace. Anything else (a lookup, a call, a value derived from the
+    posture) is refused here rather than silently admitted.
     """
     if isinstance(node, ast.Constant):
         return (node.value,)
     if isinstance(node, ast.Name):
         return (getattr(module, node.id),)
-    if isinstance(node, ast.IfExp):
-        return _resolve_source(node.body, module) + _resolve_source(node.orelse, module)
     raise AssertionError("posture_source is passed as a computed expression, not a literal source")
 
 
@@ -395,77 +388,34 @@ def _keyword_values(call: ast.Call, name: str, module) -> tuple:
     return ()
 
 
-def _keyword_condition(call: ast.Call, name: str) -> ast.expr | None:
-    """The test of keyword *name*'s conditional, or ``None`` if it is not one."""
-    for kw in call.keywords:
-        if kw.arg == name and isinstance(kw.value, ast.IfExp):
-            return kw.value.test
-    return None
-
-
 class TestPostureSource:
-    """Every builder call site names its own ``posture_source``, and the builder stamps it.
+    """The operator call site names its own ``posture_source``, and the builder stamps it.
 
     A default that a call site is allowed to fall through would put the
     envelope's provenance field one refactor away from being wrong in silence,
-    so the pin is on the call sites and not only on the signature.
+    so the pin is on the call site and not only on the signature. What the chat
+    site stamps is read off its spawned child, in ``test_chat_routes.py``
+    (``TestChatPostureSource``).
     """
 
-    def test_chat_site_passes_live_or_process(self):
-        calls = _builder_calls(chat_routes)
-        assert len(calls) == 1, "chat.py should spawn its SDK child in exactly one place"
-        assert set(_keyword_values(calls[0], "posture_source", chat_routes)) == {
-            POSTURE_SOURCE_LIVE,
-            POSTURE_SOURCE_PROCESS,
-        }
-
-    def test_the_chat_sites_choice_is_the_key_grammar(self):
-        """What the chat site branches on, pinned as well as what it passes.
-
-        ``live`` claims a store keeps answering for this key, so the only
-        honest condition is whether the posture surface can address the key at
-        all. Branching on anything else — the posture value above all — would
-        put a provenance in the ledger that means nothing.
-        """
-        condition = _keyword_condition(_builder_calls(chat_routes)[0], "posture_source")
-        assert condition is not None, "the chat site no longer chooses its source"
-        names = {node.id for node in ast.walk(condition) if isinstance(node, ast.Name)}
-        assert "is_posture_key" in names
-
     def test_operator_site_passes_spawn(self):
-        calls = _builder_calls(websocket_routes)
+        calls = _builder_calls(Path(websocket_routes.__file__))
         assert len(calls) == 1, "websocket.py should spawn its SDK child in exactly one place"
         assert _keyword_values(calls[0], "posture_source", websocket_routes) == (
             POSTURE_SOURCE_SPAWN,
         )
 
     def test_every_builder_call_site_is_explicit(self):
-        """No in-tree caller relies on the parameter's default."""
-        for module in (chat_routes, websocket_routes):
-            for call in _builder_calls(module):
-                assert _keyword_values(call, "posture_source", module), (
-                    f"{module.__name__} calls the builder without an explicit posture_source"
-                )
-
-    @pytest.mark.parametrize("posture", [POSTURE_SANDBOX, POSTURE_WRITES, None])
-    def test_sdk_markers_and_no_execution_mode(
-        self, client, shared_root, write_control_context, posture
-    ):
-        """A narrowed deployment is stamped, not sandboxed at spawn.
-
-        The narrowing is in the record; the child is handed the key and the
-        root it reads that record out of, and nothing else. Stamping
-        ``OSPREY_EXECUTION_MODE`` here would sandbox EVERY target for the
-        session, which is the one thing a per-target narrowing must not do —
-        and a run under a record nobody narrowed was still *checked*.
-        """
-        if posture is not None:
-            _seed_posture(write_control_context, shared_root, posture)
-        env = _sdk_env(client, CHAT_ID)
-
-        assert env[POSTURE_SOURCE_ENV] == POSTURE_SOURCE_LIVE
-        assert env[POSTURE_SESSION_ENV] == CHAT_ID
-        assert EXECUTION_MODE_ENV not in env
+        """No caller in the web terminal relies on the parameter's default."""
+        package = Path(websocket_routes.__file__).parents[1]
+        calls = [(path, call) for path in package.rglob("*.py") for call in _builder_calls(path)]
+        assert {"chat.py", "websocket.py"} <= {path.name for path, _ in calls}
+        implicit = [
+            f"{path.name}:{call.lineno}"
+            for path, call in calls
+            if "posture_source" not in {kw.arg for kw in call.keywords}
+        ]
+        assert implicit == []
 
     @pytest.mark.parametrize("posture", [POSTURE_SANDBOX, POSTURE_WRITES])
     def test_operator_spawn_key_is_stamped_spawn(
@@ -480,18 +430,27 @@ class TestPostureSource:
         assert EXECUTION_MODE_ENV not in env
 
     def test_source_outside_the_closed_set_is_refused(self, client):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="posture_source must be one of"):
             _sdk_env(client, CHAT_ID, posture_source="sandbox")
 
 
 class TestNoExecutionMode:
     """Neither seam reads the record to build the env: a flip churns no pool."""
 
-    @pytest.mark.parametrize("posture", [POSTURE_SANDBOX, POSTURE_WRITES])
+    @pytest.mark.parametrize("posture", [POSTURE_SANDBOX, POSTURE_WRITES, None])
     def test_neither_seam_carries_an_execution_mode(
         self, client, shared_root, write_control_context, posture
     ):
-        _seed_posture(write_control_context, shared_root, posture)
+        """A narrowed deployment is stamped, not sandboxed at spawn.
+
+        The narrowing is in the record; the child is handed the key and the
+        root it reads that record out of, and nothing else. Stamping
+        ``OSPREY_EXECUTION_MODE`` here would sandbox EVERY target for the
+        session, which is the one thing a per-target narrowing must not do.
+        ``None`` leaves the record as the app starts it.
+        """
+        if posture is not None:
+            _seed_posture(write_control_context, shared_root, posture)
 
         assert EXECUTION_MODE_ENV not in _pty_env(client, SESSION_A, SESSION_A)
         assert EXECUTION_MODE_ENV not in _sdk_env(client, SESSION_A)
@@ -505,9 +464,9 @@ class TestNoExecutionMode:
         killing it.
         """
         _seed_posture(write_control_context, shared_root, POSTURE_WRITES)
-        unnarrowed = _pty_env(client, SESSION_A)
+        unnarrowed = (_pty_env(client, SESSION_A), _sdk_env(client, CHAT_ID))
         _seed_posture(write_control_context, shared_root, POSTURE_SANDBOX)
-        narrowed = _pty_env(client, SESSION_A)
+        narrowed = (_pty_env(client, SESSION_A), _sdk_env(client, CHAT_ID))
 
         assert narrowed == unnarrowed
 

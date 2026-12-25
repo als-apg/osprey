@@ -201,3 +201,50 @@ def test_revalidate_moves_a_models_file_and_rewrites_its_wiring_in_one_run(
         repo / "facility", project_name="plant", extra_checks=FRAMEWORK_CHECKS
     )
     assert sorted(_served(document, "SR")) == sorted(record["address"] for record in EARLIER)
+
+
+FIXES = "provenance/fixes.yaml"
+LAYER = source_tree.layer_entry("mml", "models")
+#: Two fixes the rewrite joins. The anchor of the first is gone with it, so the
+#: channel fix that names it makes the rewrite write every fix out anew.
+ANCHORED_FIXES = """\
+schema: osprey.facility.fixes/1
+fixes:
+  - op: add
+    kind: wiring
+    id: SR/TRIM:SP  # the winding's own channel
+    record: {}
+    why: &seen Seen on the panel.
+  - op: set
+    kind: wiring
+    id: SR/QD:SP
+    fields: {sum: [{address: TRIM:SP}]}
+    why: The trim adds.
+  - op: add
+    kind: channel
+    id: SPARE:X
+    record: {'on': {device: SR/QD}}
+    why: *seen
+"""
+
+
+def test_revalidate_names_a_file_it_wrote_out_anew_and_each_comment_it_did_not_keep(
+    tmp_path: Path,
+) -> None:
+    tree = _earlier_tree()
+    sr, *rest = tree[MODELS]
+    tree[LAYER], tree[MODELS] = [sr], rest
+    tree[CHANNELS].append({"id": "TRIM:SP", "role": "setpoint", "on": {"device": "SR/QD"}})
+    repo = _plant(tmp_path, tree)
+    (repo / "facility" / FIXES).parent.mkdir(parents=True, exist_ok=True)
+    (repo / "facility" / FIXES).write_text(ANCHORED_FIXES, encoding="utf-8")
+
+    result = _revalidate(repo)
+
+    assert result.exit_code == 0, result.output
+    assert "were written out anew" in result.output
+    # The run read the files back and did not build them: it names the step that does.
+    assert "osprey facility validate" in result.output
+    assert "The wiring rewrite did not keep these comments" in result.output
+    assert f"{FIXES} line 5: # the winding's own channel" in result.output
+    build_facility(repo / "facility", project_name="plant", extra_checks=FRAMEWORK_CHECKS)

@@ -33,7 +33,7 @@ its engine's ``solve`` setting as authored and ``periodic``, whether its path
 closes as the build's deck preparation gives it (``null`` for a model with no
 deck, ``texture`` among them), and ``deck_format``, the format its engine states
 for its deck (``pyat`` for a lattice file ``at.load_lattice`` reads; ``null``
-when the engine states none). ``served_quantities`` maps each served model
+when the engine states none). ``served_quantities`` maps each simulated model
 whose ``periodic`` is false to the quantities its wiring serves, one entry per
 monitor or output record whose binding words name one, sorted by address:
 ``{quantity, address, s, s_source, accepted}``. ``quantity`` is one of ``s``,
@@ -714,7 +714,7 @@ def write_facts_view(root: Path, inputs: ViewInputs) -> list[Path]:
     table = {name: kind_table_row(declaration) for name, declaration in declared.items()}
     facts = facts_document(
         inputs.records,
-        inputs.served,
+        inputs.simulated,
         str(project_name) if project_name else None,
         models,
         table,

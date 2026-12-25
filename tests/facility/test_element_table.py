@@ -337,14 +337,17 @@ def test_the_frozen_bts_channels_are_rows() -> None:
 
 def test_nominals_agree_with_the_committed_seeds() -> None:
     seeds = read_yaml((EXAMPLE / "simulation" / "behaviours.yaml").read_text(encoding="utf-8"))
+    compared = []
     for row in ROWS:
         seed = seeds.get(row.demo_name) or {}
         if "start" not in seed:
             continue
+        compared.append(row.demo_name)
         if row.template.value_type == "bool":
             assert str(seed["start"]) == row.nominal, row
         else:
             assert float(seed["start"]) == pytest.approx(float(row.nominal)), row
+    assert compared, "no seed of the table's channels states a start value"
 
 
 # --- the deck ---------------------------------------------------------------------------

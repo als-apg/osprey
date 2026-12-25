@@ -173,11 +173,6 @@ class TestFormOf:
                 id="screenshot",
             ),
             pytest.param(
-                _entry("json", tool_source="phoebus_snapshot"),
-                "images",
-                id="phoebus-snapshot",
-            ),
-            pytest.param(
                 _entry(
                     "json",
                     tool_source="archiver_read",

@@ -408,7 +408,7 @@ def simulator_project(tmp_path_factory: pytest.TempPathFactory) -> Path:
     from osprey.facility.views import ViewInputs
     from osprey.facility.views.simulator import write_simulator_view
     from osprey_facility.records import FacilityRecords
-    from osprey_facility.served import resolve_served
+    from osprey_facility.simulated_models import resolve_simulated
     from tests._simulator_view import write_scenarios_view
 
     config = {"control_system": {"type": "virtual_accelerator"}}
@@ -420,7 +420,7 @@ def simulator_project(tmp_path_factory: pytest.TempPathFactory) -> Path:
             records=records,
             rendered_config=config,
             facility_dir=TEMPLATE_FACILITY,
-            served=resolve_served(config, records),
+            simulated=resolve_simulated(config, records),
             reported=None,
         ),
     )

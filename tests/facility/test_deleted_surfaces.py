@@ -102,7 +102,7 @@ RETIRED_SOURCE_PATHSPEC: tuple[str, ...] = (
 
 #: Surviving module -> names it no longer defines.
 DELETED_NAMES: dict[str, tuple[str, ...]] = {
-    "osprey.cli.build_profile_va_faults": (
+    "osprey.cli.build_profile_standin_checks": (
         "STANDIN_BPM_ERRORS_ENV",
         "effective_standin_bpm_errors",
     ),

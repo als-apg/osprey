@@ -979,7 +979,6 @@ def render_web_terminals(
     archiver_ca_bundle_renders: dict[str, tuple[str, ...]] | None = None,
     channel_directory_credential_renders: dict[str, tuple[str, ...]] | None = None,
     channel_directory_ca_bundle_renders: dict[str, tuple[str, ...]] | None = None,
-    phoebus_handle_renders: set[str] | None = None,
     stop_grace_renders: dict[str, int] | None = None,
     terminal_secrets: dict[str, str] | None = None,
     proxy_env_names: tuple[str, ...] = (),
@@ -1165,13 +1164,6 @@ def render_web_terminals(
             (:func:`osprey.deployment.compose_generator.canopy_screen_set_mounts`).
             Resolved from disk and passed in for the same reason as
             ``dispatcher_renders``. ``None`` emits no mount.
-        phoebus_handle_renders: Render names whose project runs a Phoebus
-            MCP server and does not set ``phoebus.require_handle: false`` (see
-            :func:`osprey.deployment.web_terminals.roster.renders_needing_phoebus_handles`).
-            Every terminal of this stack reaches the same Phoebus product over
-            host networking, so the implicit ``"active"`` display resolves
-            another user's focus. Resolved from disk and passed in for the
-            same reason as ``dispatcher_renders``. ``None`` emits no line.
         stop_grace_renders: ``{render: seconds}`` for renders whose terminal
             needs more than compose's default to stop (see
             :func:`osprey.deployment.web_terminals.roster.render_stop_grace`).
@@ -1658,11 +1650,6 @@ def render_web_terminals(
                     if entry["render"] in (canopy_renders or set())
                     else []
                 ),
-                # Whether this user's container carries PHOEBUS_REQUIRE_HANDLE=1,
-                # which makes the Phoebus MCP server refuse the implicit
-                # "active" display. Not a credential: a switch the Phoebus MCP
-                # server reads from the environment it inherits.
-                "phoebus_require_handle": entry["render"] in (phoebus_handle_renders or set()),
                 # Seconds between the stop signal and the kill (compose
                 # `stop_grace_period`): the slowest sidecar its project shows
                 # plus the terminal's own stop, when that exceeds compose's

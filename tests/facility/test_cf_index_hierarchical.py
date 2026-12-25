@@ -83,7 +83,7 @@ def _inputs(doc: dict[str, Any], rendered_config: dict[str, Any] | None = None) 
         records=FacilityRecords(doc),
         rendered_config=rendered_config or {},
         facility_dir=Path("."),
-        served=[],
+        simulated=[],
     )
 
 
@@ -413,7 +413,13 @@ def test_a_level_word_that_is_a_tail_level_stops_with_view_unsupported() -> None
             )
         )
 
-    assert caught.value.kind == "view-unsupported"
+    stop = caught.value
+    assert (stop.kind, stop.record_kind, stop.record_id) == ("view-unsupported", "place", "A")
+    assert stop.detail == "level `device` cannot name a hierarchical level"
+    assert stop.remedy == (
+        "use a level word of letters, digits and `_` other than class, device, leaf, "
+        "or select another channel_finder_mode"
+    )
 
 
 def test_a_place_without_a_level_word_is_no_node(tmp_path: Path) -> None:

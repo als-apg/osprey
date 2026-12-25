@@ -136,13 +136,17 @@ class MockArchiverConnector(ArchiverConnector):
         # the two shows as a change on the next read.
         signature = self._signature()
         names: list[str] = []
-        anchor_s: float | None = None
+        applied_at_s: float | None = None
         if signature is not None and self._state_file is not None:
             try:
-                names, anchor_s = parse_active_state(self._state_file.read_text(encoding="utf-8"))
+                names, applied_at_s = parse_active_state(
+                    self._state_file.read_text(encoding="utf-8")
+                )
             except FileNotFoundError:
                 signature = None
-        archive = build(self._view, names, anchor_s=anchor_s)
+            except ValueError as exc:
+                raise ValueError(f"{self._state_file}: {exc}") from None
+        archive = build(self._view, names, applied_at_s=applied_at_s)
         if self._archive is not None:
             self._archive.close()
         self._archive = archive

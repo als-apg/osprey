@@ -1226,7 +1226,10 @@ def _landings(demands: "Mapping[str, float]") -> "list[Landing]":
             section = _target_connector_config() or _control_system_section()
             simulated = is_simulated(resolve_control_system_type(section))
         read = records.record("channel", readback) or {}
-        motion = motion_envelope(read.get("simulation")) if simulated else 0.0
+        motion = 0.0
+        if simulated:
+            start = records.engine_start(readback)
+            motion = motion_envelope(read.get("simulation"), start=start)
         bound = settle_bound(
             held.get("tolerance"), float(demand), motion=motion, simulated=simulated
         )

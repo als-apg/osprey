@@ -1,1 +1,0 @@
-Add the archive to `osprey_connectors.v2`, read from an EPICS Archiver Appliance: a channel's samples with their severity and lost connections, or its statistics in bins. A period in which nothing was recorded stays empty, and a channel that is not archived reads as `None`. The V1 archiver connectors are unchanged.

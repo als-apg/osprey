@@ -139,7 +139,7 @@ def test_registry_loads_the_index_and_database_the_build_writes(tmp_path, monkey
         "channels": [{"id": "SR:BPM1:X", "on": {"device": "SR/BPM1"}}],
     }
     inputs = ViewInputs(
-        records=FacilityRecords(doc), rendered_config={}, facility_dir=Path("."), served=[]
+        records=FacilityRecords(doc), rendered_config={}, facility_dir=Path("."), simulated=[]
     )
     write_middle_layer(tmp_path / "data" / "channel_finder", inputs)
     config = {

@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 import osprey.interfaces.change_proposals as package
 from osprey.interfaces.change_proposals import app as service
 from osprey.interfaces.change_proposals.base import Place, fetch_tree
+from osprey.interfaces.change_proposals.prepare import Budget
 from osprey.interfaces.common_middleware import OPERATOR_SECRET_HEADER
 from osprey.interfaces.web_auth import WebCredentials
 from osprey.settings_changes.model import UNCHECKED, DraftedBy, Line
@@ -432,6 +433,8 @@ def test_a_moved_base_is_refused_with_its_base_and_recomputed_marks(store: Path)
     assert detail["code"] == "moved"
     [moved] = detail["lines"]
     assert moved["moved"] is True and moved["base"] == {"set": True, "value": False}
+    # The base already holds the new value, so the line's own mark no longer applies.
+    assert moved["marks"] == []
     _nothing_opened(project)
 
 
@@ -527,15 +530,22 @@ def test_a_machine_deployment_without_its_submodule_still_prepares_a_profile_lin
 def test_a_forge_slower_than_the_budget_opens_nothing_and_leaves_no_branch(
     store: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(package, "PREPARE_BUDGET_S", 0.2)
     project = FakeForge(deployment())
-    project.commit_delay = 0.4
+
+    def spent_by_the_commit(seconds: float) -> Budget:
+        # Each commit takes the whole budget and no more, so a longer one is not spent.
+        return Budget(
+            seconds, clock=lambda: package.PREPARE_BUDGET_S * len(project.commits_created)
+        )
+
+    monkeypatch.setattr(service, "Budget", spent_by_the_commit)
     ids = prepared(store, review_off(), base_fact=SET_TRUE)
     answer = _propose(project, store, ids)
     assert answer.status_code == 504
     assert answer.json()["detail"]["code"] == "timed_out"
     assert project.requests_created == []
-    assert not project.branch_exists(BRANCH)
+    assert len(project.commits_created) == 1
+    assert project.branches_deleted == [BRANCH]
 
 
 # ---------------------------------------------------------------------------

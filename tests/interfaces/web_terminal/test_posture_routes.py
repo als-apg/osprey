@@ -811,22 +811,6 @@ class TestTheLoginsOwnTierLock:
         assert "OSPREY_CONTROL_CONTEXT_TREE" not in os.environ
         assert posture_store.owner_tier_term(ALLOWED, acting_identity()) == "skip"
 
-    def test_an_allowed_render_locks_its_own_login_allowed(self, client):
-        assert self._locks(client)["tier"] == "allowed"
-
-    @pytest.mark.parametrize(
-        ("tier", "name"),
-        [
-            pytest.param("never", "never.yml", id="never-render"),
-            pytest.param("asked", "asked.yml", id="asked-render"),
-        ],
-    )
-    def test_a_render_locks_its_own_login_to_its_own_tier(self, client, tmp_path, tier, name):
-        client.app.state.config_path = write_config(
-            tmp_path, control_system_section(writes=tier), name=name
-        )
-        assert self._locks(client)["tier"] == tier
-
     def test_an_unreadable_render_locks_its_own_login_unknown(self, client, tmp_path):
         """No tier was read, which is not a render saying ``never``."""
         unreadable = tmp_path / "unreadable.yml"

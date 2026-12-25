@@ -54,7 +54,7 @@ logger = logging.getLogger(__name__)
 #:
 #: **The archive belongs to the machine it records, and a model has no past.**
 #: This service samples the simulator and stores it in the collection that
-#: already holds the simulator's seeded history: the past was synthesized and
+#: already holds the simulator's generated history: the past was synthesized and
 #: the present is recorded, and the two halves are the same kind of thing on
 #: one timeline. It records whatever machine a session starts on — a
 #: deployment baselined on its stand-in or on the facility's machine still
@@ -68,7 +68,7 @@ logger = logging.getLogger(__name__)
 #: derives no endpoint and is never recorded: nothing on a network serves its
 #: channels to sample.
 #:
-#: A live stand-in beside the simulator is never what this service samples.
+#: A stand-in beside the simulator is never what this service samples.
 #: The stand-in rehearses the facility's real machine, so the past it is shown
 #: is the real machine's — the archiver appliance, when the deployment names
 #: one (:mod:`osprey_connectors.archive_targets`). The compose entry addresses

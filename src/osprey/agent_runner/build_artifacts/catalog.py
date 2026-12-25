@@ -1190,7 +1190,7 @@ def _listed(names: Any) -> str:
 
 
 def _unloadable_models(ctx: Mapping[str, Any]) -> list[Any]:
-    """The names of the served models pyAT cannot load: their engine states no pyAT deck.
+    """The names of the simulated models pyAT cannot load: their engine states no pyAT deck.
 
     The built-in ``texture`` model is no simulated model and is not counted.
     """
@@ -3000,7 +3000,7 @@ _HELPER_PIECES: tuple[InstructionPiece, ...] = (
         "helper-pyat-specialist-models-unloadable",
         ("pyat-specialist",),
         f"{_HELPER_DIR}/pyat-specialist/models-unloadable.md.j2",
-        "The served models pyAT cannot load, each read from its channels.",
+        "The simulated models pyAT cannot load, each read from its channels.",
         condition="pyat-unloadable-models",
         settings=("facility_facts",),
         continues="helper-pyat-specialist-models",
@@ -3870,7 +3870,7 @@ _SKILL_PIECES: tuple[InstructionPiece, ...] = (
         "setup-mode",
         f"{_SKILL_DIR}/setup-mode/config-reference-servers.md.j2",
         "Each MCP server, what it is for, and whether this login has it.",
-        settings=("enabled_servers", "channel_finder_pipeline", "phoebus_agent_access"),
+        settings=("enabled_servers", "channel_finder_pipeline"),
     ),
     _skill_piece(
         "skill-setup-mode-config-reference-environment",

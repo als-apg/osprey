@@ -308,7 +308,7 @@ STANDIN_INSTANCES = {
 
 @pytest.fixture
 def two_instances() -> dict[str, Any]:
-    """A deployment with the live stand-in alongside the baseline VA."""
+    """A deployment with the stand-in alongside the baseline VA."""
     return _render(
         _context(
             instances=STANDIN_INSTANCES,
