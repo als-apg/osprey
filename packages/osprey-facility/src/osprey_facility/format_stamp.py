@@ -125,14 +125,37 @@ def _error(path: Path, sentence: str) -> StampRead:
     return StampRead(present=True, number=None, unknown_rows={}, error=f"{path}: {sentence}")
 
 
+_UNREADABLE = (yaml.YAMLError, ValueError, LookupError, AttributeError, RecursionError)
+"""What PyYAML raises on text it cannot read.
+
+Only its own errors are :class:`yaml.YAMLError`. An impossible date, a tag its
+value does not fit and nesting past the recursion limit surface as the plain
+Python error they ran into.
+"""
+
+
+def _not_yaml(path: Path, row: str, exc: Exception) -> StampRead:
+    """The error for a stamp whose text raised one of :data:`_UNREADABLE`."""
+    if isinstance(exc, yaml.YAMLError):
+        problem = getattr(exc, "problem", None) or str(exc).splitlines()[0]
+    elif isinstance(exc, ValueError):
+        problem = str(exc)
+    elif isinstance(exc, RecursionError):
+        problem = "it nests too deeply"
+    else:
+        problem = "a value does not fit its tag"
+    return _error(path, f"the stamp is not valid YAML ({problem}); write it as `{row}: <number>`")
+
+
 def read_stamp_file(path: Path, row: str) -> StampRead:
     """Read the stamp file at ``path`` for its own ``row``.
 
     No file reads as not present. A file without the row's key reads as
     present with no number and no error. An empty file, a document that is not
-    a mapping, YAML that does not parse, a key that is not a string or appears
-    twice, another known row's key, or a value of ``row`` that is not a
-    positive integer is an error. For the ``deployment`` row, a
+    a mapping, YAML that does not parse or holds a value that cannot be read
+    (an impossible date, a tag its value does not fit), a key that is not a
+    string or appears twice, another known row's key, or a value of ``row``
+    that is not a positive integer is an error. For the ``deployment`` row, a
     :data:`_RELEASE_KEY` whose value is not a string naming a PEP 440 version
     is an error too; for any other row that key is an unknown row.
     """
@@ -146,11 +169,8 @@ def read_stamp_file(path: Path, row: str) -> StampRead:
         return _error(path, f"the stamp cannot be read ({exc.strerror}); make it a readable file")
     try:
         node = yaml.compose(text, Loader=yaml.SafeLoader)
-    except yaml.YAMLError as exc:
-        problem = getattr(exc, "problem", None) or str(exc).splitlines()[0]
-        return _error(
-            path, f"the stamp is not valid YAML ({problem}); write it as `{row}: <number>`"
-        )
+    except _UNREADABLE as exc:
+        return _not_yaml(path, row, exc)
     if node is None:
         return _error(path, f"the stamp is empty; write it as `{row}: <number>`")
     if not isinstance(node, yaml.MappingNode):
@@ -162,7 +182,10 @@ def read_stamp_file(path: Path, row: str) -> StampRead:
         if key_node.value in seen:
             return _error(path, f"`{key_node.value}` appears twice; keep one")
         seen.add(key_node.value)
-    document = yaml.safe_load(text)
+    try:
+        document = yaml.safe_load(text)
+    except _UNREADABLE as exc:
+        return _not_yaml(path, row, exc)
     number: int | None = None
     release: str | None = None
     unknown: dict[str, object] = {}

@@ -150,6 +150,43 @@ def test_an_unparseable_file_is_an_error(tmp_path: Path, text: str) -> None:
     assert "YAML" in read.error
 
 
+#: Lines on which PyYAML raises something other than a parse error, with what the error says.
+UNREADABLE_VALUES = [
+    pytest.param("later: 2026-13-45\n", "month must be in 1..12", id="impossible-date"),
+    pytest.param("later: !!int foo\n", "invalid literal for int()", id="tagged-int"),
+    pytest.param("later: !!int ''\n", "does not fit its tag", id="tagged-empty-int"),
+    pytest.param("later: !!bool foo\n", "does not fit its tag", id="tagged-bool"),
+    pytest.param("later: !!timestamp foo\n", "does not fit its tag", id="tagged-timestamp"),
+    pytest.param("later: {[a]: 1}\n", "found unhashable key", id="unhashable-key"),
+    pytest.param("later: " + "[" * 5000 + "]" * 5000 + "\n", "nests too deeply", id="deep"),
+    pytest.param('later: "\\UFFFFFFFF"\n', "chr()", id="impossible-character"),
+]
+
+
+@pytest.mark.parametrize(("line", "problem"), UNREADABLE_VALUES)
+def test_a_value_that_cannot_be_read_is_reported_as_invalid_yaml(
+    tmp_path: Path, line: str, problem: str
+) -> None:
+    path = _stamp(tmp_path, HEADER + "facility: 2\n" + line)
+    read = read_stamp_file(path, "facility")
+    assert read.present
+    assert read.number is None
+    assert read.unknown_rows == {}
+    assert read.error is not None
+    assert read.error.startswith(f"{path}: the stamp is not valid YAML (")
+    assert problem in read.error
+    assert read.error.endswith("; write it as `facility: <number>`")
+    assert "\n" not in read.error
+
+
+def test_an_own_row_whose_tag_does_not_fit_is_an_error(tmp_path: Path) -> None:
+    path = _deployment(tmp_path, HEADER + "deployment: !!int foo\n")
+    read = read_stamp_file(path, "deployment")
+    assert read.number is None
+    assert read.error is not None
+    assert read.error.startswith(f"{path}: the stamp is not valid YAML (")
+
+
 def test_a_file_that_is_not_utf8_is_an_error(tmp_path: Path) -> None:
     path = tmp_path / FORMAT_STAMP_NAME
     path.write_bytes(b"facility: \xff\xfe\n")
@@ -406,6 +443,19 @@ def test_an_existing_unreadable_file_is_refused_with_the_readers_sentence(
     with pytest.raises(StampWriteError) as caught:
         write_stamp_file(path, "facility", 2, current=2)
     assert str(caught.value) == expected
+    assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize(("line", "problem"), UNREADABLE_VALUES)
+def test_an_existing_file_with_an_unreadable_value_is_refused_and_kept(
+    tmp_path: Path, line: str, problem: str
+) -> None:
+    path = _stamp(tmp_path, HEADER + "facility: 1\n" + line)
+    before = path.read_bytes()
+    with pytest.raises(StampWriteError) as caught:
+        write_stamp_file(path, "facility", 2, current=2)
+    assert str(caught.value) == read_stamp_file(path, "facility").error
+    assert problem in str(caught.value)
     assert path.read_bytes() == before
 
 
