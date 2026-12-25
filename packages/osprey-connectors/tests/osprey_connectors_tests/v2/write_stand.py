@@ -64,6 +64,10 @@ LIMITS: dict[str, object] = {
 }
 
 
+#: What an interface that follows the authorization server logs in with.
+TOKEN = "stand-token"
+
+
 class Provider:
     """An OpenID Connect provider that believes whoever says who they are."""
 
@@ -170,6 +174,7 @@ class Stand:
             "writers": ["alice", "bob"],
             "signing_key": str(home / "server.key"),
             "session_secret_env": "STAND_SECRET",
+            "watch_token_env": "STAND_TOKEN",
             "longest_period_s": 3600,
             "log": str(home / "server.jsonl"),
             "host": "127.0.0.1",
@@ -232,7 +237,7 @@ class Stand:
             process = subprocess.Popen(
                 [sys.executable, "-m", f"osprey_connectors.v2.{module}", f"{name}.json"],
                 cwd=self.home,
-                env={**os.environ, "STAND_SECRET": "only on the loopback"},
+                env={**os.environ, "STAND_SECRET": "only on the loopback", "STAND_TOKEN": TOKEN},
                 stdout=log,
                 stderr=subprocess.STDOUT,
             )

@@ -11,10 +11,13 @@ again, and an authorization given before holds until it ends or somebody stops.
 from __future__ import annotations
 
 import asyncio
+import hmac
+import re
 import secrets
 import sys
 import time
 from collections.abc import Awaitable, Callable, Mapping
+from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Self, cast
@@ -35,10 +38,11 @@ from osprey_connectors.v2._serving import body, json_route, serve, settings
 from osprey_connectors.v2.broker import Log, Look, Stop
 from osprey_connectors.v2.broker_server import Names, Stopped
 from osprey_connectors.v2.broker_writer import HELD_S, Answer, Granted, Waiting
-from osprey_connectors.v2.http import HttpReader, HttpService
+from osprey_connectors.v2.http import HttpReader, HttpService, TokenLogin, authorization
 from osprey_connectors.v2.record import FrozenTuple, Record
 from osprey_connectors.v2.service import EnvName, Unavailable, read_secret, tls_context
 from osprey_connectors.v2.signing import SigningKey
+from osprey_connectors.v2.write_watch import Answered, StopFor, StopSaid, Watch, WriteState
 from osprey_connectors.v2.writer import (
     Allowed,
     Authorization,
@@ -70,7 +74,11 @@ class OidcProvider(Record):
 
 
 class ServerSettings(Record):
-    """``url`` is where people reach this server; ``writers`` are identities of the provider."""
+    """``url`` is where people reach this server; ``writers`` are identities of the provider.
+
+    ``watch_token_env`` names the token of the interfaces that may follow this server and
+    stop all writes. Without it none may.
+    """
 
     url: str
     broker: HttpService
@@ -78,6 +86,7 @@ class ServerSettings(Record):
     writers: FrozenTuple[str]
     signing_key: Annotated[Path, Field(strict=False)]
     session_secret_env: EnvName
+    watch_token_env: EnvName | None = None
     longest_period_s: Annotated[int, Field(gt=0)]
     log: Annotated[Path, Field(strict=False)]
     host: str
@@ -114,6 +123,12 @@ class _Desk:
         self._broker = HttpReader(chosen.broker)
         self._log = Log(chosen.log)
         self._asked: dict[str, _Asked] = {}
+        self._url = chosen.url
+        self._changed = asyncio.Event()
+
+    def _change(self) -> None:
+        self._changed.set()
+        self._changed = asyncio.Event()
 
     def is_writer(self, person: str) -> bool:
         return person in self._writers()
@@ -121,6 +136,37 @@ class _Desk:
     def waiting(self) -> list[Request]:
         self._forget()
         return [each.request for each in self._asked.values() if not each.answer.done()]
+
+    def answered(self) -> list[Answered]:
+        self._forget()
+        return [
+            Answered(
+                request=request_id,
+                answer=said.authorization if isinstance(said, Granted) else said,
+            )
+            for request_id, asked in self._asked.items()
+            if asked.answer.done()
+            for said in [asked.answer.result()]
+        ]
+
+    async def watch(self, asked: Watch) -> WriteState:
+        changed = self._changed  # before the state is read, so that no change is missed
+        state = await self._state()
+        if state.version == asked.seen:
+            with suppress(TimeoutError):
+                async with asyncio.timeout(HELD_S):
+                    await changed.wait()
+            state = await self._state()
+        return state
+
+    async def _state(self) -> WriteState:
+        look = await self.look()
+        return WriteState(
+            page=self._url,
+            waiting=tuple(self.waiting()),
+            answered=tuple(self.answered()),
+            in_force=tuple(self.in_force(look.run)) if isinstance(look, Look) else look,
+        )
 
     def in_force(self, run: str) -> list[Authorization]:
         now = datetime.now(UTC)
@@ -139,6 +185,7 @@ class _Desk:
             if len(self._asked) >= _MOST_WAITING:
                 raise HTTPException(503, "too many requests are waiting")
             asked = self._asked.setdefault(request.id, _Asked(request))
+            self._change()
         if asked.request != request:
             raise HTTPException(409, "another request had this id")
         asked.heard = time.monotonic()
@@ -197,10 +244,12 @@ class _Desk:
             raise ValueError("somebody else has just answered it")
         signed = self._key.sign(authorization)
         asked.answer.set_result(Granted(authorization=authorization, signed=signed))
+        self._change()
 
     async def decline(self, request_id: str, person: str) -> None:
         asked = self._open(request_id, person)
         asked.answer.set_result(Declined(by=person))
+        self._change()
         await self._log.add("declined", request=request_id, by=person)
 
     async def stop(self, person: str) -> None:
@@ -212,6 +261,7 @@ class _Desk:
         said = await self._broker.post("stop", signed, reply=Stopped, deadline=_BROKER_DEADLINE_S)
         if isinstance(said, Unavailable):
             raise ValueError(f"perhaps NOT stopped, the broker: {said.reason}")
+        self._change()
         try:
             await self._log.add("stop", by=person)
         except OSError as e:
@@ -262,6 +312,13 @@ class _Desk:
                 del self._asked[request_id]
 
 
+def _request_id(text: str) -> str:
+    """*text*, when it can be the id of a request: it becomes part of an address."""
+    if not re.fullmatch(r"[0-9a-f]{32}", text):
+        raise HTTPException(404)
+    return text
+
+
 def _narrowed(request: Request, form: Mapping[str, str]) -> dict[str, Allowed]:
     """What the form allows of each channel that was asked for."""
     channels: dict[str, Allowed] = {}
@@ -295,8 +352,11 @@ def authorization_app(path: Path) -> Starlette:
         loader=FileSystemLoader(Path(__file__).parent), autoescape=True, undefined=StrictUndefined
     ).get_template("authorization_page.html")
 
-    async def show(person: str | None, problem: str | None = None) -> Response:
-        waiting = desk.waiting() if person else []
+    async def show(
+        person: str | None, problem: str | None = None, *, only: str | None = None
+    ) -> Response:
+        waiting = [each for each in desk.waiting() if only in (None, each.id)] if person else []
+        said = [each.answer for each in desk.answered() if each.request == only] if person else []
         names = tuple(dict.fromkeys(name for each in waiting for name in each.channels))
         look = await desk.look(names) if person else None
         running = desk.in_force(look.run) if isinstance(look, Look) else []
@@ -304,6 +364,8 @@ def authorization_app(path: Path) -> Starlette:
             person=person,
             writer=person is not None and desk.is_writer(person),
             problem=problem,
+            only=only,
+            said=said[0] if said else None,
             broker_problem=look.reason if isinstance(look, Unavailable) else None,
             look=look if isinstance(look, Look) else None,
             waiting=waiting,
@@ -328,7 +390,13 @@ def authorization_app(path: Path) -> Starlette:
     async def home(request: HttpRequest) -> Response:
         return await show(signed_in(request))
 
+    async def one(request: HttpRequest) -> Response:
+        return await show(signed_in(request), only=_request_id(request.path_params["id"]))
+
     async def login(request: HttpRequest) -> Response:
+        request.session.pop("request", None)
+        if "request" in request.query_params:
+            request.session["request"] = _request_id(request.query_params["request"])
         answer = await oauth.provider.authorize_redirect(request, f"{chosen.url}/callback")
         return cast(Response, answer)
 
@@ -343,9 +411,10 @@ def authorization_app(path: Path) -> Starlette:
             return await show(None, f"the sign-in names no {provider.identity_claim}")
         if provider.identity_claim == "email" and claims.get("email_verified") is False:
             return await show(None, "the sign-in system has not verified this address")
+        back = request.session.get("request")
         request.session.clear()
         request.session["person"] = person
-        return RedirectResponse("/", status_code=303)
+        return RedirectResponse(f"/requests/{back}" if back else "/", status_code=303)
 
     def decision(
         decide: Callable[[str, dict[str, str]], Awaitable[None]],
@@ -359,15 +428,17 @@ def authorization_app(path: Path) -> Starlette:
             if person is None:
                 return RedirectResponse("/", status_code=303)
             raw = parse_qs((await body(request)).decode(), keep_blank_values=True)
+            form = {name: values[0] for name, values in raw.items()}
+            only = _request_id(form["id"]) if "id" in form else None
             try:
-                await decide(person, {name: values[0] for name, values in raw.items()})
+                await decide(person, form)
             except KeyError as e:
-                return await show(person, f"the form lacks {e}")
+                return await show(person, f"the form lacks {e}", only=only)
             except ValidationError as e:
-                return await show(person, e.errors()[0]["msg"])
+                return await show(person, e.errors()[0]["msg"], only=only)
             except (ValueError, OSError) as e:
-                return await show(person, str(e))
-            return RedirectResponse("/", status_code=303)
+                return await show(person, str(e), only=only)
+            return RedirectResponse(f"/requests/{only}" if only else "/", status_code=303)
 
         return route
 
@@ -390,17 +461,46 @@ def authorization_app(path: Path) -> Starlette:
     async def stop(person: str, _: dict[str, str]) -> None:
         await desk.stop(person)
 
+    async def stop_for(asked: StopFor) -> StopSaid:
+        try:
+            await desk.stop(f"OSPREY, for {asked.login}")
+        except ValueError as e:
+            return StopSaid(problem=str(e))
+        return StopSaid(problem=None)
+
     async def logout(request: HttpRequest) -> Response:
         request.session.clear()
         return RedirectResponse("/", status_code=303)
 
+    watching = []
+    if chosen.watch_token_env is not None:
+        login_header = authorization(TokenLogin(token_env=chosen.watch_token_env))["Authorization"]
+
+        def with_token(
+            route: Callable[[HttpRequest], Awaitable[Response]],
+        ) -> Callable[[HttpRequest], Awaitable[Response]]:
+            async def guarded(request: HttpRequest) -> Response:
+                sent = request.headers.get("authorization", "")
+                if not hmac.compare_digest(sent.encode(), login_header.encode()):
+                    raise HTTPException(401)
+                return await route(request)
+
+            return guarded
+
+        watching = [
+            Route("/watch", with_token(json_route(Watch, desk.watch)), methods=["POST"]),
+            Route("/watch/stop", with_token(json_route(StopFor, stop_for)), methods=["POST"]),
+        ]
+
     return Starlette(
         routes=[
+            *watching,
             Route("/", home),
             Route("/login", login),
             Route("/callback", callback),
             Route("/logout", logout, methods=["POST"]),
             Route("/requests", json_route(Request, desk.ask), methods=["POST"]),
+            Route("/requests/{id}", one),
             Route("/allow", decision(allow), methods=["POST"]),
             Route("/decline", decision(decline), methods=["POST"]),
             Route("/stop", decision(stop), methods=["POST"]),

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-{% if person and not waiting and not problem %}<meta http-equiv="refresh" content="5">{% endif %}
+{% if person and not waiting and not problem and not said %}<meta http-equiv="refresh" content="5">{% endif %}
 <title>{{ "(%d) " % waiting|length if waiting }}Write authorizations</title>
 <style>
 :root { color-scheme: light dark; --line: light-dark(#d5d9de, #3a4048); --soft: light-dark(#5b6470, #a3acb7);
@@ -23,6 +23,9 @@ th { font-weight: 500; color: var(--soft); font-size: .875rem; }
 input { font: inherit; width: 7rem; padding: .25rem .4rem; border: 1px solid var(--line); border-radius: 4px; }
 button { font: inherit; padding: .4rem 1rem; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: inherit; cursor: pointer; }
 button.go { background: var(--go); border-color: var(--go); color: #fff; }
+/* Not there for the first second, so the second click of a double click elsewhere misses it. */
+button.go { animation: appear 1s steps(1); }
+@keyframes appear { from { visibility: hidden; } to { visibility: visible; } }
 button:disabled { opacity: .4; cursor: not-allowed; }
 button.stop { background: #b3261e; border-color: #b3261e; color: #fff; font-weight: 600; }
 .row { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; }
@@ -40,10 +43,15 @@ form { margin: 0; }
 </header>
 {% if problem %}<p class="card bad" role="alert">{{ problem }}</p>{% endif %}
 {% if not person %}
-<p class="card">Sign in to see what programs ask to write. <a href="/login">Sign in</a></p>
+<p class="card">Sign in to see what programs ask to write. <a href="/login{{ "?request=" ~ only if only }}">Sign in</a></p>
 {% else %}
 {% if broker_problem %}<p class="card bad" role="alert">The write broker does not answer, so nothing can be written or allowed: {{ broker_problem }}</p>{% endif %}
 
+{% if only %}<p><a href="/">All requests</a></p>{% endif %}
+{% if said %}
+{% if said.until is defined %}<p class="card" role="status">Allowed by {{ said.approved_by }}, at most until {{ said.until.strftime("%H:%M:%S") }} UTC: {{ said.purpose }}. You can close this window.</p>
+{% else %}<p class="card" role="status">Declined by {{ said.by }}. You can close this window.</p>{% endif %}
+{% else %}
 <h2>Waiting</h2>
 {% for asked in waiting %}
 <form class="card" method="post" action="/allow">
@@ -86,8 +94,9 @@ form { margin: 0; }
     <button formaction="/decline" {{ "" if writer else "disabled" }}>Decline</button>
   </div>
 </form>
-{% else %}<p class="soft">No program is waiting. This page looks again every five seconds.</p>
+{% else %}<p class="soft">{{ "This request is not waiting: its program gave up, or has not asked again yet." if only else "No program is waiting." }} This page looks again every five seconds.</p>
 {% endfor %}
+{% endif %}
 
 <h2>In force</h2>
 {% if running %}
