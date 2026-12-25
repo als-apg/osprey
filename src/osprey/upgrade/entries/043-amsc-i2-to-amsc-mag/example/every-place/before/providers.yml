@@ -1,0 +1,16 @@
+providers:
+  amsc-i2:
+    api_key: ${AMSC_I2_API_KEY}
+    base_url: https://api.i2-core.american-science-cloud.org/v1
+    default_model: claude-sonnet
+    models:
+      - claude-haiku
+      - claude-sonnet
+      - claude-opus
+  cborg:
+    api_key: ${CBORG_API_KEY}
+    base_url: https://llm.example.org/v1
+    default_model: claude-haiku-4-5
+    models:
+      - claude-sonnet-5
+      - claude-haiku-4-5

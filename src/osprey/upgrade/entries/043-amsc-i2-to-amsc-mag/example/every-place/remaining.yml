@@ -1,0 +1,7 @@
+- '`agent/agents/orbit-reader.md` line 4 names `claude-haiku` under `model`, a model `amsc-mag` does not serve: name `claude-haiku-5-5` or another model of its list. Read by the build of `profile.yml` alone.'
+- '`profile.yml` line 3 names `amsc-i2` under `provider`, a provider that is gone.'
+- '`profile.yml` line 7 names `claude-haiku` under `claude_code.aliases.haiku`, a model `amsc-mag` does not serve: name `claude-haiku-5-5` or another model of its list. Read by the build of `profile.yml` alone.'
+- '`profile.yml` line 8 names `amsc-i2` under `channel_finder.pipelines.in_context.subagent_provider`, a provider that is gone.'
+- '`providers.yml` line 2 holds the block of `amsc-i2`, a provider that is gone.'
+- '`site/base.yml` line 2 names `claude-sonnet` under `model`, a model `amsc-mag` does not serve: name `claude-sonnet-5-5` or another model of its list. Read by the build of `profile.yml` alone.'
+- '`tiers/expert.yml` line 2 names `claude-opus` under `model`, a model `amsc-mag` does not serve: name `claude-opus-5-5` or another model of its list. Read by the build of `profile.yml` alone.'

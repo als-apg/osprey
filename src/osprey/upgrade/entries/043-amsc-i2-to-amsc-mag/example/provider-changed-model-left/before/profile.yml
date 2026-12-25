@@ -1,0 +1,4 @@
+extends: demo
+name: Ring assistant
+provider: amsc-mag
+model: claude-opus-5-5

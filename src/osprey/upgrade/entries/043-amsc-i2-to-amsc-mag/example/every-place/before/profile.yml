@@ -1,0 +1,8 @@
+extends: site/base.yml
+name: Ring assistant
+provider: amsc-i2
+agents:
+  - agents/orbit-reader
+config:
+  claude_code.aliases.haiku: claude-haiku
+  channel_finder.pipelines.in_context.subagent_provider: amsc-i2
