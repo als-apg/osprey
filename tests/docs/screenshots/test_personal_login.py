@@ -123,7 +123,8 @@ def test_a_missing_file_skips_with_one_line_before_anything_is_built(
     monkeypatch.setenv(capture.LOGIN_ENV, str(tmp_path / "nope.json"))
     run = Mock(return_value=_ok_result())
     _drive_stack(monkeypatch, tmp_path, run=run)
-    monkeypatch.setattr(cli, "_preflight", lambda: None)
+    browser = Mock(side_effect=AssertionError("the browser started before the check"))
+    monkeypatch.setattr(capture, "chromium_context", browser)
 
     assert cli.main(["video", "--video", "canopy", "--theme", "light"]) == 0
 
@@ -132,6 +133,22 @@ def test_a_missing_file_skips_with_one_line_before_anything_is_built(
         f"skipped video: OSPREY_DOCSHOTS_LOGIN_FILE names no file: {tmp_path / 'nope.json'}"
     ]
     run.assert_not_called()
+
+
+def test_a_missing_browser_skips_with_one_line(monkeypatch) -> None:
+    import playwright.sync_api
+
+    driver = Mock()
+    driver.chromium.launch.side_effect = RuntimeError(
+        "Executable doesn't exist at /x\n\u2554\u2550\u2550\u2557\n\u2551 playwright install \u2551"
+    )
+    monkeypatch.setattr(playwright.sync_api, "sync_playwright", lambda: Mock(start=lambda: driver))
+
+    with pytest.raises(capture.ScreenshotSkip) as skipped, capture.chromium_context():
+        pytest.fail("body must not run")
+
+    assert str(skipped.value) == ("chromium binary not available: Executable doesn't exist at /x")
+    driver.stop.assert_called_once_with()
 
 
 @pytest.mark.usefixtures("login")

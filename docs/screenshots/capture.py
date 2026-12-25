@@ -261,7 +261,9 @@ def chromium_context() -> Iterator[Browser]:
         browser = pw.chromium.launch(headless=True)
     except Exception as exc:
         pw.stop()
-        raise ScreenshotSkip(f"chromium binary not available: {exc}") from exc
+        # Playwright's message goes on with a boxed notice; a skip is one line.
+        reason = str(exc).partition("\n")[0]
+        raise ScreenshotSkip(f"chromium binary not available: {reason}") from exc
 
     try:
         yield browser

@@ -239,7 +239,9 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _preflight() -> None:
-    """Raise ScreenshotSkip unless ffmpeg, ffprobe and this checkout's osprey are in reach.
+    """Raise ScreenshotSkip unless what a take needs from this host is in reach.
+
+    That is the login file, when one is named, ffmpeg, ffprobe and this checkout's osprey.
 
     The recorder drives the ``osprey`` CLI to build the tutorial stack, so the
     CLI must be the one installed next to this interpreter and the package it
@@ -247,6 +249,8 @@ def _preflight() -> None:
     other OSPREY than the one being documented.
     """
     from docs.screenshots import capture
+
+    capture.personal_login_file()
 
     for tool in ("ffmpeg", "ffprobe"):
         if shutil.which(tool) is None:
