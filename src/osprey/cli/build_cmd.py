@@ -4019,6 +4019,7 @@ def _stage_source_zone(
     *,
     build_inputs: Sequence[Path],
     machine: Path | None = None,
+    left_out: Sequence[Path] = (),
 ) -> None:
     """Copy the repo's SOURCE zone into the container repo being assembled.
 
@@ -4048,7 +4049,7 @@ def _stage_source_zone(
     The repo's ``.dockerignore`` carries Docker's meaning for a file at the
     context root, which this copy of the repo root becomes: patterns anchored at
     the repo root, read by :func:`_matches_ignore_pattern`. It is consumed here
-    and not copied, so an excluded path never enters the context, and two
+    and not copied, so an excluded path never enters the context, and three
     invariants hold whatever it says:
 
     * it only subtracts. Its patterns decide among the entries that survive
@@ -4056,7 +4057,12 @@ def _stage_source_zone(
       directory or the repo's Claude Code files;
     * it never removes a build input. A pattern excluding a path that equals,
       lies under or contains one of ``build_inputs`` raises, because an image
-      without that file is no longer the source its render came from.
+      without that file is no longer the source its render came from;
+    * it never removes a format stamp. The deployment's
+      (:data:`~osprey.upgrade.stamp.DEPLOYMENT_STAMP`) always travels, and a
+      ``.osprey-format`` travels with the directory it lies in. A pattern
+      naming one is no error: without its stamp a tree reads as the oldest
+      format, and the container would refuse a repository the host accepts.
 
     ``.env`` is excluded HERE, not left to the image's ``.dockerignore``: this
     copy decides what the build context contains at all, and a secret that never
@@ -4085,16 +4091,28 @@ def _stage_source_zone(
     machine root is copied, so none of the mount's own files reach the image.
     An unversioned machine directory has no mount top and drops nothing extra.
 
+    A facility tree of another repository that only overlays this host does not
+    build name (``left_out``) is not copied, wherever a directory or a link
+    reaches it. The image holds no ``.git``, so nothing in it would show that
+    the tree is another repository's, and the container would refuse to start
+    over a format this host only warns about. A build input inside such a tree
+    stays, with the folders leading to it. A link that is itself part of a build
+    input is copied as what it is there.
+
     :param repo_root: The deployment repo whose source zone this is.
     :param image_root: The container repo root being assembled.
     :param build_inputs: Repo-relative paths the build reads (the fold's inputs
         and the repo marker); the repo's ``.dockerignore`` may not exclude them.
     :param machine: The mounted machine root relative to ``repo_root``
         (:func:`_image_machine_input`), or ``None`` when the profile mounts none.
+    :param left_out: The resolved roots of the facility trees no image holds
+        (:func:`_image_left_out_trees`).
     :raises BuildProfileError: When a ``.dockerignore`` pattern excludes a build
         input.
     """
 
+    from osprey.upgrade.stamp import DEPLOYMENT_STAMP
+    from osprey_facility.format_stamp import FORMAT_STAMP_NAME
     from osprey_facility.roots import is_vcs_metadata
 
     from .profile_conventions import REPO_CLAUDE_CODE_ENTRIES, REPO_DOCKERIGNORE_FILENAME
@@ -4109,18 +4127,24 @@ def _stage_source_zone(
     protected = [PurePosixPath(path.as_posix()) for path in build_inputs]
     excluded: list[str] = []
     descended: list[str] = []
+    stamps: list[str] = []
+
+    def _in_build_input(path: PurePosixPath) -> bool:
+        return any(path == kept or kept in path.parents for kept in protected)
+
+    def _touches_build_input(path: PurePosixPath) -> bool:
+        # A build input, part of one, or a folder leading to one.
+        return _in_build_input(path) or any(path in kept.parents for kept in protected)
 
     def _excludes(relative: str) -> bool:
         pattern = _excluding_pattern(relative, patterns)
         if pattern is None:
             return False
-        path = PurePosixPath(relative)
-        for build_input in protected:
-            if path == build_input or path in build_input.parents or build_input in path.parents:
-                raise BuildProfileError(
-                    f"`.dockerignore` pattern `{pattern}` excludes `{relative}`, which the "
-                    "build reads; narrow the pattern so the image keeps it."
-                )
+        if _touches_build_input(PurePosixPath(relative)):
+            raise BuildProfileError(
+                f"`.dockerignore` pattern `{pattern}` excludes `{relative}`, which the "
+                "build reads; narrow the pattern so the image keeps it."
+            )
         excluded.append(relative)
         return True
 
@@ -4147,6 +4171,37 @@ def _stage_source_zone(
             return False
         return name != machine_path.parts[len(prefix.parts)]
 
+    own_root = repo_root.resolve()
+    # Where the walk met a tree of `left_out`, and the root that tree really has.
+    foreign_trees: dict[PurePosixPath, Path] = {}
+
+    def _left_out(path: PurePosixPath) -> bool:
+        # Whether the entry belongs to a tree of `left_out` and to no build input.
+        # A build input is named where it really lies, so links are followed to compare.
+        if not left_out or _in_build_input(path):
+            return False
+        tree = next((tree for tree in foreign_trees if tree in path.parents), None)
+        if tree is None:
+            source = repo_root / path
+            if not source.is_dir() or source.resolve() not in left_out:
+                return False
+            tree = path
+            foreign_trees[tree] = source.resolve()
+        place = foreign_trees[tree] / path.relative_to(tree)
+        return not any(
+            own_root in real.parents
+            and _touches_build_input(PurePosixPath(real.relative_to(own_root).as_posix()))
+            for real in (place, place.resolve())
+        )
+
+    def _is_stamp(relative: str) -> bool:
+        # Held back from the copy: whether it travels is known once its directory stands.
+        path = PurePosixPath(relative)
+        if path.name != FORMAT_STAMP_NAME or not (repo_root / path).is_file():
+            return False
+        stamps.append(relative)
+        return True
+
     def _ignore(directory: str, names: list[str]) -> set[str]:
         relative = PurePosixPath(Path(directory).relative_to(repo_root).as_posix())
         prefix = relative.as_posix()
@@ -4156,6 +4211,8 @@ def _stage_source_zone(
             if name.startswith(".env")
             or is_vcs_metadata(PurePosixPath(name))
             or _off_mount_path(relative, name)
+            or _left_out(relative / name)
+            or _is_stamp(f"{prefix}/{name}")
             or _skipped(f"{prefix}/{name}", is_dir=(Path(directory) / name).is_dir())
         }
 
@@ -4166,6 +4223,8 @@ def _stage_source_zone(
             or entry.name.startswith(".env")
             or entry.name == REPO_DOCKERIGNORE_FILENAME
         ):
+            continue
+        if _left_out(PurePosixPath(entry.name)):
             continue
         if _skipped(entry.name, is_dir=entry.is_dir()):
             continue
@@ -4179,6 +4238,12 @@ def _stage_source_zone(
         directory = image_root / relative
         if directory.is_dir() and not any(directory.iterdir()):
             directory.rmdir()
+    for relative in stamps:
+        if (image_root / relative).parent.is_dir():
+            shutil.copy2(repo_root / relative, image_root / relative)
+    if (repo_root / DEPLOYMENT_STAMP).is_file():
+        (image_root / DEPLOYMENT_STAMP).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(repo_root / DEPLOYMENT_STAMP, image_root / DEPLOYMENT_STAMP)
     if ignore_file.is_file():
         logger.debug("%d path(s) kept out of the image by %s", len(excluded), ignore_file)
 
@@ -4309,15 +4374,19 @@ def _write_image_context_dockerignore(image_root: Path) -> list[str]:
 
     The file written here is OSPREY's alone. The deployment repo's own root
     ``.dockerignore`` never reaches the context: :func:`_stage_source_zone`
-    applies it while copying and leaves it behind.
+    applies it while copying and leaves it behind. The render's copy may still
+    be the repo's, from ``ops/project/.dockerignore``, so a pattern in it can
+    name a format stamp. Each stamp a pattern would remove from a tree the image
+    holds gets a ``!`` line of its own at the end, where the last match decides.
 
     This is the SECOND guard on the repo's secrets, not the first:
     :func:`_strip_secrets` has already removed every ``.env`` from the tree. Two
     independent guards is the right number for a facility's provider keys — but
     only if the one that runs at build time actually matches.
 
-    :returns: The patterns written, in file order, for
-        :func:`_prune_ignored_entries` to apply to the tree itself.
+    :returns: The render's patterns as written, in file order and without the
+        stamps' own ``!`` lines, for :func:`_prune_ignored_entries` to apply to
+        the tree itself.
     """
     source = (image_root / BUILD_DIR_NAME / ".dockerignore").read_text(encoding="utf-8")
     patterns: list[str] = []
@@ -4327,6 +4396,9 @@ def _write_image_context_dockerignore(image_root: Path) -> list[str]:
             continue
         negation, pattern = ("!", line[1:]) if line.startswith("!") else ("", line)
         patterns.append(f"{negation}**/{pattern}")
+    excluded = _excluded_entries(image_root, patterns)
+    kept = [f"!{stamp}" for stamp in _stamps_to_keep(image_root, excluded)]
+    heading = ["", "# The format stamps, which every image carries whatever stands above."]
     image_root.joinpath(".dockerignore").write_text(
         "# Generated by `osprey build` for THIS context: a deployment repo, whose\n"
         "# root is one level above the render. Every pattern is the rendered\n"
@@ -4345,10 +4417,51 @@ def _write_image_context_dockerignore(image_root: Path) -> list[str]:
         "# The build also DELETES everything below from the context tree, so this\n"
         "# list is a record of what is already gone rather than the only thing\n"
         "# keeping it out. That is what makes the tree the build fingerprints and\n"
-        "# the tree the image receives the same tree.\n\n" + "\n".join(patterns) + "\n",
+        "# the tree the image receives the same tree.\n\n"
+        + "\n".join([*patterns, *(heading if kept else []), *kept])
+        + "\n",
         encoding="utf-8",
     )
     return patterns
+
+
+def _excluded_entries(image_root: Path, patterns: Sequence[str]) -> set[str]:
+    """The entries of the context tree that *patterns* exclude, as posix paths.
+
+    An excluded directory is excluded whole: a ``!`` pattern gives nothing back
+    from inside it. The render's patterns are re-spelled for any depth, so a
+    ``!config.yml`` written for the root would otherwise name every
+    ``config.yml`` in a directory the facility keeps out.
+    """
+    excluded: set[str] = set()
+    for path in sorted(image_root.rglob("*"), key=lambda entry: len(entry.parts)):
+        relative = path.relative_to(image_root)
+        if (
+            relative.parent.as_posix() in excluded
+            or _excluding_pattern(relative.as_posix(), patterns) is not None
+        ):
+            excluded.add(relative.as_posix())
+    return excluded
+
+
+def _stamps_to_keep(image_root: Path, excluded: set[str]) -> list[str]:
+    """The format stamps among *excluded* that the image carries all the same.
+
+    The deployment's own, and the ``.osprey-format`` of each source directory
+    that stays in the image. A stamp whose directory goes, goes with it.
+    """
+    from osprey.upgrade.stamp import DEPLOYMENT_STAMP
+    from osprey_facility.format_stamp import FORMAT_STAMP_NAME
+
+    build = image_root / BUILD_DIR_NAME
+    stamps = [DEPLOYMENT_STAMP] if (image_root / DEPLOYMENT_STAMP).is_file() else []
+    stamps += [
+        path.relative_to(image_root).as_posix()
+        for path in sorted(image_root.rglob(FORMAT_STAMP_NAME))
+        if build not in path.parents
+        and path.parent.relative_to(image_root).as_posix() not in excluded
+    ]
+    return [stamp for stamp in stamps if stamp in excluded]
 
 
 def _read_ignore_patterns(text: str) -> list[str]:
@@ -4429,28 +4542,23 @@ def _prune_ignored_entries(image_root: Path, patterns: Sequence[str]) -> None:
     same files being silently absent from a shipped source tree the profile
     says is there.
 
-    Negations (``!**/.env.example``) are honored, so what the list keeps, this
-    keeps.
+    Negations (``!**/.env.example``) are honored, the last match deciding, except
+    inside an excluded directory, which goes whole (:func:`_excluded_entries`).
+    The format stamps alone stay (:func:`_stamps_to_keep`), each with the folders
+    leading to it.
 
     :param image_root: The container repo root being assembled.
-    :param patterns: What :func:`_write_image_context_dockerignore` emitted.
+    :param patterns: What :func:`_write_image_context_dockerignore` returned.
     """
-    keep = [pattern[1:] for pattern in patterns if pattern.startswith("!")]
-    drop = [pattern for pattern in patterns if not pattern.startswith("!")]
-
-    for path in sorted(image_root.rglob("*"), key=lambda entry: len(entry.parts)):
-        if not path.exists():
-            # A parent directory matched and was already removed whole.
-            continue
-        relative = path.relative_to(image_root).as_posix()
-        if any(_matches_ignore_pattern(relative, pattern) for pattern in keep):
-            continue
-        if not any(_matches_ignore_pattern(relative, pattern) for pattern in drop):
-            continue
-        if path.is_dir():
-            shutil.rmtree(path)
-        else:
+    excluded = _excluded_entries(image_root, patterns)
+    excluded.difference_update(_stamps_to_keep(image_root, excluded))
+    # Deepest first, so a directory is empty by its turn unless a stamp stays in it.
+    for relative in sorted(excluded, key=lambda entry: entry.count("/"), reverse=True):
+        path = image_root / relative
+        if path.is_symlink() or not path.is_dir():
             path.unlink()
+        elif not any(path.iterdir()):
+            path.rmdir()
 
 
 def _relocate_container_manifest(image_root: Path, runtime_root: str, profile_relpath: str) -> None:
@@ -4572,6 +4680,23 @@ def _image_machine_input(repo_root: Path) -> Path | None:
     return None
 
 
+def _image_left_out_trees(repo_root: Path) -> list[Path]:
+    """The resolved roots of the facility trees no image of a build holds.
+
+    Those of the advisory rows of :func:`~osprey.upgrade.locate.locate_rows`:
+    trees of another repository that overlays alone name, none of them the one
+    this host builds. The render reads nothing from them but the build inputs
+    the profile names there itself.
+    """
+    from osprey.upgrade.locate import locate_rows
+
+    return [
+        row.root.resolve()
+        for row in locate_rows(repo_root, repo_root=repo_root).rows
+        if row.advisory and row.root is not None
+    ]
+
+
 def _render_container_project(
     shared: _SharedRenderInputs,
     resolved: Any,
@@ -4580,7 +4705,8 @@ def _render_container_project(
     profile_path: Path,
     project_name: str,
     build_inputs: Sequence[Path],
-    machine: Path | None = None,
+    machine: Path | None,
+    left_out: Sequence[Path],
     deployment: bool = True,
     render: str | None = None,
     person_file: Path | None = None,
@@ -4629,6 +4755,8 @@ def _render_container_project(
         may not exclude (:func:`_image_build_inputs`).
     :param machine: The repo-relative mounted machine root, or ``None``
         (:func:`_image_machine_input`).
+    :param left_out: The facility trees the image does not hold
+        (:func:`_image_left_out_trees`).
     :param deployment: Whether this is the deployment's own image rather than a
         render's — see :func:`_render_project`'s parameter of the same name.
     :param person_file: For a person's image, their ``users/<p>.yml``. The
@@ -4660,7 +4788,13 @@ def _render_container_project(
     )
     rendered.rename(image_root / BUILD_DIR_NAME)
     scratch.rmdir()
-    _stage_source_zone(shared.repo_root, image_root, build_inputs=build_inputs, machine=machine)
+    _stage_source_zone(
+        shared.repo_root,
+        image_root,
+        build_inputs=build_inputs,
+        machine=machine,
+        left_out=left_out,
+    )
     if person_file is not None:
         relative = person_file.relative_to(shared.repo_root)
         (image_root / relative).parent.mkdir(parents=True, exist_ok=True)
@@ -4759,6 +4893,7 @@ def _render_container_projects(
     """
     build_inputs = _image_build_inputs(shared.repo_root)
     machine = _image_machine_input(shared.repo_root)
+    left_out = _image_left_out_trees(shared.repo_root)
     contexts = [
         _render_container_project(
             shared,
@@ -4768,6 +4903,7 @@ def _render_container_projects(
             project_name=project_name,
             build_inputs=build_inputs,
             machine=machine,
+            left_out=left_out,
             deployment=True,
         )
     ]
@@ -4783,6 +4919,7 @@ def _render_container_projects(
                 project_name=project,
                 build_inputs=build_inputs,
                 machine=machine,
+                left_out=left_out,
                 deployment=False,
                 render=group,
             )
@@ -4798,6 +4935,7 @@ def _render_container_projects(
                 project_name=project,
                 build_inputs=build_inputs,
                 machine=machine,
+                left_out=left_out,
                 deployment=False,
                 render=group,
                 person_file=person_file,
@@ -5140,15 +5278,12 @@ def _build_repo(
         )
         # Only a chat provider can drive the agent; an embeddings-only one is
         # named by an embedding module instead, so it is left out of the list.
-        # A retired name is left out too; the check below refuses it.
         from osprey.agent_runner.provider_env import non_chat_provider_refusal
-        from osprey.models.provider_registry import get_provider_registry, retired_provider_notice
+        from osprey.models.provider_registry import get_provider_registry
 
         registry = get_provider_registry()
         catalog_names = ", ".join(
-            name
-            for name in sorted(catalog.entries)
-            if registry.is_chat(name) and not retired_provider_notice(name)
+            name for name in sorted(catalog.entries) if registry.is_chat(name)
         )
         if not build_profile.provider:
             raise click.UsageError(
@@ -5156,14 +5291,6 @@ def _build_repo(
                 f"one of {catalog_names}, or run `osprey set provider=<name>`. Those "
                 f"are the entries of {catalog_named}; add your own there for a gateway "
                 "it does not list."
-            )
-        # Check retired names first: the repo's providers.yml may still list the
-        # old entry, so the catalog check below could pass. The fix is to switch
-        # provider, not to edit the catalog.
-        retired_notice = retired_provider_notice(build_profile.provider)
-        if retired_notice:
-            raise click.UsageError(
-                f"{PROFILE_FILENAME} names provider `{build_profile.provider}`. {retired_notice}"
             )
         if build_profile.provider not in catalog.entries:
             raise click.UsageError(
