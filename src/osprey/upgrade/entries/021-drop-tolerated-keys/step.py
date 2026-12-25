@@ -3,16 +3,24 @@
 The deletion is made in the file's own text, so every other byte stays, and is
 kept only when the edited text parses to exactly the document without those
 keys. A mapping the deletion empties goes with it.
+
+The comment a release shipped about ``control_system.write_tools``, a key the
+build refuses, is deleted where nobody edited it.
 """
 
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 import yaml
+
+#: What loading a file its reader refuses raises: broken YAML, an impossible date,
+#: a ``!!bool``, ``!!int`` or ``!!timestamp`` that cannot be read.
+_UNREADABLE = (yaml.YAMLError, ValueError, LookupError, AttributeError)
 
 #: The keys under ``config:``, with everything below them.
 _CONFIG_KEYS = (
@@ -24,6 +32,14 @@ _CONFIG_KEYS = (
 )
 #: The retired panel's name, which the application of the same name still gives its own panel.
 _PANEL = "lattice"
+
+#: The comment ``osprey init`` wrote about a key the build refuses, as whole lines at one indent.
+_SHIPPED_COMMENT = re.compile(
+    r"^( *)# Extra tools the kill switch refuses while writes are off\. Framework write\r?\n"
+    r"\1# tools are covered automatically; list your own servers' write tools here\.\r?\n"
+    r"\1# control_system\.write_tools: \[mcp__my_server__dangerous_write\](?:\r?\n|\Z)",
+    re.MULTILINE,
+)
 
 _LAYER_DIRS = ("tiers", "profiles")
 _YAML_SUFFIXES = (".yml", ".yaml")
@@ -38,12 +54,19 @@ def plan(root: Path) -> dict[str, bytes | None]:
     app = any(_names_the_app(document) for document in documents.values())
     changes: dict[str, bytes | None] = {}
     for path, text in texts.items():
-        wanted = _without_keys(documents[path], keep_default=app)
-        if wanted == documents[path] or not _is_own_file(path, root):
+        if not _is_own_file(path, root):
             continue
-        edited = _edited(text, keep_default=app)
-        if _parses_to(edited, wanted):
-            changes[path.relative_to(root).as_posix()] = edited.encode("utf-8")
+        kept, document = text, documents[path]
+        wanted = _without_keys(document, keep_default=app)
+        if wanted != document:
+            edited = _edited(text, keep_default=app)
+            if _parses_to(edited, wanted):
+                kept, document = edited, wanted
+        uncommented = _SHIPPED_COMMENT.sub("", kept)
+        if uncommented != kept and _parses_to(uncommented, document):
+            kept = uncommented
+        if kept != text:
+            changes[path.relative_to(root).as_posix()] = kept.encode("utf-8")
     return changes
 
 
@@ -52,10 +75,10 @@ def _names_the_app(document: Any) -> bool:
     return isinstance(apps, dict) and _PANEL in apps
 
 
-def _parses_to(text: str, wanted: dict) -> bool:
+def _parses_to(text: str, wanted: Any) -> bool:
     try:
         return bool(yaml.safe_load(text) == wanted)
-    except yaml.YAMLError:
+    except (yaml.YAMLError, RecursionError):  # a block that holds itself has no end to compare
         return False
 
 
@@ -190,13 +213,20 @@ def _spans(node: yaml.CollectionNode) -> list[tuple[int, int]]:
     ]
 
 
-def _end(node: yaml.Node) -> int:
-    """Where *node*'s last character stands: PyYAML ends a block at the token after it."""
+def _end(node: yaml.Node, inside: tuple[int, ...] = ()) -> int:
+    """Where *node*'s last character stands: PyYAML ends a block at the token after it.
+
+    An alias to a block it stands in, one of those *inside* names by id, ends
+    with its key.
+    """
+    if id(node) in inside:
+        return int(node.start_mark.index)
     if isinstance(node, yaml.CollectionNode) and not node.flow_style and node.value:
+        inside = (*inside, id(node))
         last = node.value[-1]
         if isinstance(last, tuple):
-            return max(int(last[0].end_mark.index), _end(last[1]))
-        return _end(last)
+            return max(int(last[0].end_mark.index), _end(last[1], inside))
+        return _end(last, inside)
     return int(node.end_mark.index)
 
 
@@ -268,7 +298,7 @@ def _profile_texts(root: Path) -> dict[Path, str]:
         try:
             text = path.read_bytes().decode("utf-8")
             document = yaml.safe_load(text)
-        except (yaml.YAMLError, UnicodeDecodeError):
+        except _UNREADABLE:
             continue
         texts[path] = text
         base = document.get("extends") if isinstance(document, dict) else None

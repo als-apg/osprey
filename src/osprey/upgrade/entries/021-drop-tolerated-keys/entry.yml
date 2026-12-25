@@ -10,7 +10,9 @@ note: >-
   `web_panels` and `default_panel: lattice`. `default_panel: lattice` stays
   when a profile file's `apps:` names the application `lattice`, whose panel
   has the same name. The step deletes the comment directly above a deleted key
-  with it, unless another key follows on the next line. It reads `profile.yml`,
+  with it, unless another key follows on the next line. It also deletes the
+  three-line comment `osprey init` wrote about `control_system.write_tools`, a
+  key the build refuses; a comment you edited stays. It reads `profile.yml`,
   every `extends` base in this repository, every login file and every variant;
   a file that is a link or belongs to another repository is not changed. The
   entry carries the change "`osprey upgrade` deletes profile keys that no longer do

@@ -1,13 +1,15 @@
 """The entry deleting the profile keys nothing reads.
 
 The entry's own examples cover the plain cases. These cover every spelling, the
-comments that go or stay, the ``lattice`` application whose panel carries a
-retired panel's name, and the previous release's login files.
+comments that go or stay, the comment a release shipped about a refused key,
+the ``lattice`` application whose panel carries a retired panel's name, and the
+previous release's login files.
 """
 
 from __future__ import annotations
 
 import shutil
+import tarfile
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +22,14 @@ from osprey_facility.ledger import apply_plan, check_plan, load_entry_function
 REPO_ROOT = Path(__file__).resolve().parents[2]
 LOGIN_DIR = "personas"  # retired-spelling
 PREVIOUS_LOGINS = REPO_ROOT / "tests" / "fixtures" / "previous_release_repo" / LOGIN_DIR
+SNAPSHOTS = sorted((Path(__file__).parent / "fixtures" / "from_2026_11").glob("*.tar.gz"))
+
+#: What ``osprey init`` of 2026.11 wrote under ``control_system.writes``.
+SHIPPED = (
+    "  # Extra tools the kill switch refuses while writes are off. Framework write\n"
+    "  # tools are covered automatically; list your own servers' write tools here.\n"
+    "  # control_system.write_tools: [mcp__my_server__dangerous_write]\n"
+)
 
 plan = load_entry_function(DEPLOYMENT_ENTRIES / "021-drop-tolerated-keys" / "step.py", "plan")
 
@@ -172,6 +182,53 @@ def test_a_file_of_another_repository_is_left(tmp_path: Path) -> None:
     _write(tmp_path / "profile.yml", "extends: site/base.yml\n")
     (tmp_path / "tiers").mkdir()
     (tmp_path / "tiers" / "readonly.yml").symlink_to("../shared.yml")
+    assert plan(tmp_path) == {}
+
+
+@pytest.mark.parametrize("snapshot", SNAPSHOTS, ids=lambda path: path.name)
+def test_a_released_profile_loses_exactly_the_shipped_comment(
+    tmp_path: Path, snapshot: Path
+) -> None:
+    with tarfile.open(snapshot) as archive:
+        member = archive.extractfile("profile.yml")
+        assert member is not None
+        text = member.read().decode("utf-8")
+    assert text.count(SHIPPED) == 1
+    assert _after(tmp_path, text) == text.replace(SHIPPED, "")
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("mcp__my_server__dangerous_write", "mcp__magnets__ramp"),
+        ("  # control_system", "  control_system"),
+        ("[mcp__my_server__dangerous_write]", "[mcp__my_server__dangerous_write]  # ours"),
+        ("Extra tools", "Our extra tools"),
+        ("here.\n", "here.\n  # Ask the controls group first.\n"),
+    ],
+)
+def test_an_edited_shipped_comment_is_left(tmp_path: Path, old: str, new: str) -> None:
+    edited = SHIPPED.replace(old, new)
+    assert edited != SHIPPED
+    _write(tmp_path / "profile.yml", f"config:\n  a: 1\n{edited}  b: 2\n")
+    assert plan(tmp_path) == {}
+
+
+def test_the_shipped_comment_goes_whatever_the_line_ends(tmp_path: Path) -> None:
+    text = f"config:\n  a: 1\n{SHIPPED}  # Names.\n  b: 2\n".replace("\n", "\r\n")
+    assert _after(tmp_path, text) == "config:\r\n  a: 1\r\n  # Names.\r\n  b: 2\r\n"
+    assert _after(tmp_path, f"config:\n  a: 1\n{SHIPPED.rstrip()}") == "config:\n  a: 1\n"
+
+
+def test_the_shipped_comment_goes_beside_a_key(tmp_path: Path) -> None:
+    text = f"config:\n  # Mine.\n  web.ui_mode: expert\n{SHIPPED}  web.theme: main\n"
+    assert _after(tmp_path, text) == "config:\n  web.theme: main\n"
+    anchored = f"config:\n  web.bar_items: &items [clock]\n{SHIPPED}  other: *items\n"
+    assert _after(tmp_path, anchored) == anchored.replace(SHIPPED, "")
+
+
+def test_the_shipped_lines_inside_a_value_are_left(tmp_path: Path) -> None:
+    _write(tmp_path / "profile.yml", f"notes: |\n  Before.\n{SHIPPED}")
     assert plan(tmp_path) == {}
 
 
