@@ -1397,6 +1397,177 @@ describe('one gesture at a time', () => {
   });
 });
 
+describe('stops pressed while another request is out', () => {
+  const TAKEN = { ok: true, status: 200, body: {} };
+  const NOT_TAKEN = {
+    ok: false,
+    status: 503,
+    body: { detail: { reason: 'not_taken', taken: false, phrase: STOP_NOT_TAKEN } },
+  };
+  const NO_ANSWER = 'No answer from the server. The re-read shows what the record holds.';
+
+  /** Every machine armed, so each has a stop to press. */
+  const armed = () =>
+    viewOf({
+      targets: [rowOf(KINDS.live), rowOf(KINDS.standin, { active: true }), rowOf(KINDS.va)],
+    });
+
+  /** The notes under the list, where a stop of every machine reports. */
+  const listNotes = () =>
+    [...document.querySelectorAll('.ctc-popover > .ctc-outcome')].map((n) => n.textContent);
+
+  /**
+   * Leave every POST open until it is answered by hand. `sent` is what has left
+   * the browser, in order.
+   */
+  const answerByHand = () => {
+    /** @type {string[]} */
+    const sent = [];
+    /** @type {((answer: any) => void)[]} */
+    const open = [];
+    const stubbed = /** @type {any} */ (globalThis.fetch);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((/** @type {any} */ url, /** @type {any} */ init) => {
+        if ((init?.method ?? 'GET') !== 'POST') return stubbed(url, init);
+        const { target, state } = JSON.parse(String(init.body));
+        sent.push(`${target} ${state}`);
+        return new Promise((resolve) => open.push(resolve));
+      })
+    );
+    /** Answer the oldest open POST. @param {{ok: boolean, status: number, body: any}} answer */
+    const answer = async ({ ok, status, body }) => {
+      open.shift()?.({ ok, status, json: async () => body });
+      await flush();
+    };
+    return { sent, answer };
+  };
+
+  test('a named stop pressed after all-off does not replace it', async () => {
+    await bootOpen(armed());
+    const { sent, answer } = answerByHand();
+    optionEl('va', 'off')?.click();
+    allOffEl().click();
+    optionEl('standin', 'off')?.click();
+    expect(sent).toEqual(['va off']);
+    await answer(TAKEN);
+    expect(sent).toEqual(['va off', 'all off']);
+    // The all-off left after the named stop was pressed, so it covers it.
+    await answer(TAKEN);
+    expect(sent).toEqual(['va off', 'all off']);
+  });
+
+  test('all-off goes before the named stops pressed before it', async () => {
+    await bootOpen(armed());
+    const { sent, answer } = answerByHand();
+    optionEl('va', 'off')?.click();
+    optionEl('standin', 'off')?.click();
+    allOffEl().click();
+    await answer(TAKEN);
+    expect(sent).toEqual(['va off', 'all off']);
+  });
+
+  test('two named stops are both sent, and a repeated one once', async () => {
+    await bootOpen(armed());
+    const { sent, answer } = answerByHand();
+    optionEl('va', 'off')?.click();
+    optionEl('standin', 'off')?.click();
+    optionEl('live', 'off')?.click();
+    optionEl('standin', 'off')?.click();
+    for (let i = 0; i < 4; i++) await answer(TAKEN);
+    expect(sent).toEqual(['va off', 'standin off', 'live off']);
+  });
+
+  test('a stop pressed while all-off is out is still sent', async () => {
+    // Another tab can turn the machine on again after the server took the
+    // all-off and before its answer is here.
+    await bootOpen(armed());
+    const { sent, answer } = answerByHand();
+    allOffEl().click();
+    optionEl('va', 'off')?.click();
+    await answer(TAKEN);
+    expect(sent).toEqual(['all off', 'va off']);
+  });
+
+  test('a refused all-off leaves the named stops to be sent', async () => {
+    await bootOpen(armed());
+    const { sent, answer } = answerByHand();
+    optionEl('va', 'off')?.click();
+    optionEl('standin', 'off')?.click();
+    allOffEl().click();
+    await answer(TAKEN);
+    await answer(NOT_TAKEN);
+    expect(sent).toEqual(['va off', 'all off', 'standin off']);
+    await answer(TAKEN);
+    expect(listNotes()).toContain(`✗ ${STOP_NOT_TAKEN}`);
+  });
+
+  test('a refused stop says so at once, and still when the queue is empty', async () => {
+    await bootOpen(armed());
+    const { sent, answer } = answerByHand();
+    optionEl('va', 'off')?.click();
+    optionEl('standin', 'off')?.click();
+    await answer(NOT_TAKEN);
+    expect(sent).toEqual(['va off', 'standin off']);
+    expect(outcomes('va')).toEqual([`✗ ${STOP_NOT_TAKEN}`]);
+    await answer(TAKEN);
+    expect(outcomes('va')).toEqual([`✗ ${STOP_NOT_TAKEN}`]);
+    expect(outcomes('standin')).toHaveLength(0);
+  });
+
+  test('a taken all-off ends the “writes are still on” of a refused stop', async () => {
+    await bootOpen(armed());
+    const { answer } = answerByHand();
+    optionEl('va', 'off')?.click();
+    allOffEl().click();
+    await answer(NOT_TAKEN);
+    expect(outcomes('va')).toEqual([`✗ ${STOP_NOT_TAKEN}`]);
+    await answer(TAKEN);
+    expect(outcomes('va')).toHaveLength(0);
+    expect(listNotes()).toHaveLength(0);
+  });
+
+  test('all-off is sent when the stop before it gets no answer', async () => {
+    await bootOpen(armed());
+    vi.useFakeTimers();
+    try {
+      const { sent } = answerByHand();
+      optionEl('va', 'off')?.click();
+      allOffEl().click();
+      optionEl('standin', 'off')?.click();
+      await vi.advanceTimersByTimeAsync(14_999);
+      expect(sent).toEqual(['va off']);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(sent).toEqual(['va off', 'all off']);
+      // Nobody answers the all-off either: it is not known to cover the rest.
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(sent).toEqual(['va off', 'all off', 'standin off']);
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(outcomes('va')).toEqual([`✗ ${NO_ANSWER}`]);
+      expect(outcomes('standin')).toEqual([`✗ ${NO_ANSWER}`]);
+      expect(listNotes()).toEqual([`✗ ${NO_ANSWER}`]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('a turn-on is refused until every queued stop has settled', async () => {
+    await bootOpen(armed());
+    const { sent, answer } = answerByHand();
+    optionEl('va', 'off')?.click();
+    optionEl('standin', 'off')?.click();
+    await answer(TAKEN);
+    optionEl('live', 'allowed')?.click();
+    confirmBtn()?.click();
+    expect(inConfirm('.posture-modal-error').textContent).toMatch(/still being sent/);
+    expect(sent).toEqual(['va off', 'standin off']);
+    await answer(TAKEN);
+    expect(sent).toEqual(['va off', 'standin off']);
+    confirmBtn()?.click();
+    expect(sent).toEqual(['va off', 'standin off', 'live allowed']);
+  });
+});
+
 describe('Turn all writes off', () => {
   test('POSTs all/off with the epoch the chip read', async () => {
     await bootOpen();
