@@ -34,6 +34,11 @@ classifies on ``detail.code`` (``launch_token_invalid``,
 is the bridge's, and a relay that reshaped it would be a second, drifting copy
 of the contract.
 
+It asks one thing of its own caller: a start must name the queue the panel
+showed (``expected_plan_queue_uid``), and one that names none is refused 400
+here. The bridge takes such a start as "start whatever is queued", which is a
+meaning for its other clients and never for a person looking at a list.
+
 Every route takes the read proxy's optional ``lane`` query parameter naming
 which PLAN LANE the request is addressed to -- a two-lane deployment runs two
 bridges answering these same paths about two different machines. It is
@@ -118,6 +123,7 @@ flow straight through.
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import AsyncIterator
 from typing import Any
@@ -162,6 +168,17 @@ _LAUNCH_TOKEN_HEADER = "X-Launch-Token"  # noqa: S105 -- names a header, holds n
 #: Starlette's ``state`` raises ``AttributeError`` for a key nothing set, and
 #: "nothing set" is the ordinary owner-less case.
 _OWNER_STATE_ATTR = OWNER_STATE_KEY
+
+#: The body field a start names the displayed queue by.
+_QUEUE_UID_FIELD = "expected_plan_queue_uid"
+
+#: The 400 body for a start that names no queue.
+MISSING_QUEUE_UID_BODY: dict[str, str] = {
+    "detail": (
+        f"{_QUEUE_UID_FIELD} is required: Start must name the queue the panel "
+        "displayed (the plan_queue_uid of the last queue frame). Nothing was started."
+    )
+}
 
 logger = logging.getLogger("osprey.interfaces.bluesky_web.queue_relay")
 
@@ -365,9 +382,23 @@ async def remove_run(request: Request, run_id: str) -> JSONResponse:
     return await _forward_write(request, "DELETE", f"/runs/{quote(run_id, safe='')}")
 
 
+def _names_a_queue(content: bytes) -> bool:
+    """Whether a start's raw body carries a usable queue uid."""
+    try:
+        body = json.loads(content)
+    except ValueError:
+        return False
+    uid = body.get(_QUEUE_UID_FIELD) if isinstance(body, dict) else None
+    return isinstance(uid, str) and uid != ""
+
+
 @router.post("/queue/start")
 async def start_queue(request: Request) -> JSONResponse:
     """Relay a queue start -- the bridge's arming action.
+
+    400 without calling the bridge when the body names no queue. The sidecar
+    never reads a uid itself, so a start covers the list the operator read; the
+    bridge answers 409 when the queue has moved since.
 
     The resolved launch token rides along; whether it is accepted, and what a
     rejection looks like, is entirely the bridge's answer (``503``
@@ -375,6 +406,8 @@ async def start_queue(request: Request) -> JSONResponse:
     mismatch), relayed here
     with its body intact.
     """
+    if not _names_a_queue(await request.body()):
+        return JSONResponse(content=MISSING_QUEUE_UID_BODY, status_code=400)
     return await _forward_write(request, "POST", "/queue/start")
 
 
