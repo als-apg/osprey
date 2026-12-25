@@ -35,8 +35,8 @@ permissions:
 # Only the upstream repository publishes. Every job carries the repository
 # guard, so a version tag on a mirror or fork builds and publishes nothing.
 jobs:
-  # Nothing else in this workflow runs a test, so without this job a tag can
-  # publish a tree whose agentic lanes never ran. Every lane `REQUIRED_LANES`
+  # Nothing else in this workflow asks for the agentic lanes, so without this job
+  # a tag can publish a tree on which they never ran. Every lane `REQUIRED_LANES`
   # below names is gated on the `full-ci` label, and `all-checks-passed` counts a
   # conditionally skipped lane as a pass — so an unlabeled release PR merges
   # fully green having proved nothing about the agent paths. This is where that
@@ -112,10 +112,40 @@ jobs:
           --hint "gh pr edit <release-notes PR> --add-label full-ci   # before merging it" \
           --hint "gh workflow run ci.yml --ref $TAG_NAME -f revalidate_secret_lanes=true"
 
+  # No earlier run can answer this one: which release an upgrade entry first
+  # ships in is settled by the tag. The script refuses the tag while an unreleased
+  # entry names another release, or while a deployment of the last release does
+  # not upgrade to this one. The release skill runs the same command before tagging.
+  verify-upgrade-release:
+    name: Verify The Upgrade Ledger For This Release
+    runs-on: ubuntu-latest
+    if: github.repository == 'als-apg/osprey' && startsWith(github.ref, 'refs/tags/v')
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      with:
+        fetch-depth: 0  # the ledger is compared with the trees of the released tags
+        persist-credentials: false
+
+    - name: Install uv
+      uses: ./.github/actions/setup-uv
+      with:
+        python-version: '3.11'
+
+    - name: Install dependencies
+      # The dev extra: the script runs the upgrade tests with pytest.
+      run: uv sync --locked --extra dev
+
+    - name: Check the upgrade ledger for this tag
+      env:
+        TAG_NAME: ${{ github.ref_name }}
+      run: uv run python scripts/check_upgrade_release.py --tag "$TAG_NAME"
+
   build:
     name: Build Distribution
     runs-on: ubuntu-latest
-    needs: [verify-full-ci]
+    needs: [verify-full-ci, verify-upgrade-release]
     if: github.repository == 'als-apg/osprey' && startsWith(github.ref, 'refs/tags/v')
     outputs:
       # The wheel prefix of every component package, read from PACKAGES, so the
@@ -430,10 +460,11 @@ jobs:
 
   publish-to-pypi:
     name: Publish to PyPI
-    # `verify-full-ci` already gates `build`, so this repeats it — deliberately.
+    # `verify-full-ci` and `verify-upgrade-release` already gate `build`, so this
+    # repeats them — deliberately.
     # The publish is the one step nobody can take back, and a future edit that
     # re-wires the chain above must not be able to un-gate it silently.
-    needs: [verify-full-ci, build, validate-install-docs, verify-pypi-resolvable, verify-component-floors]
+    needs: [verify-full-ci, verify-upgrade-release, build, validate-install-docs, verify-pypi-resolvable, verify-component-floors]
     if: github.repository == 'als-apg/osprey' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     environment:

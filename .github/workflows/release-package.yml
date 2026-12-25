@@ -67,7 +67,7 @@ jobs:
       id: stream
       run: python3 scripts/ci/release_streams.py resolve "$GITHUB_REF"
 
-  # Nothing else in this workflow runs a test. A component package is proved
+  # Nothing else in this workflow runs the package's tests. A package is proved
   # by always-on lanes rather than model-spending ones, so no label is involved
   # here: what the gate asks is that the ci.yml run on the tagged tree ran the
   # stream's lanes and every one of them went green.
@@ -130,10 +130,45 @@ jobs:
         REQUIRED_LANES="$(python3 scripts/ci/release_streams.py lanes "$GITHUB_REF")"
         python3 scripts/ci/require_green_lanes.py --lanes "$REQUIRED_LANES"
 
+  # osprey-facility ships upgrade entries, and the script judges them as the
+  # framework release they go into: `next-framework` in the package's
+  # pyproject.toml. osprey-connectors ships none, so on its tag every step after
+  # the checkout is skipped. The condition is on the steps, not the job: a skipped
+  # job would skip `build` and the publish with it.
+  verify-upgrade-release:
+    name: Verify The Upgrade Ledger For This Release
+    runs-on: ubuntu-latest
+    needs: [resolve]
+    if: github.repository == 'als-apg/osprey' && (startsWith(github.ref, 'refs/tags/osprey-connectors-v2') || startsWith(github.ref, 'refs/tags/osprey-facility-v2'))
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      with:
+        fetch-depth: 0  # the ledger is compared with the trees of the released tags
+        persist-credentials: false
+
+    - name: Install uv
+      if: needs.resolve.outputs.key != 'connectors'
+      uses: ./.github/actions/setup-uv
+      with:
+        python-version: '3.11'
+
+    - name: Install dependencies
+      # The dev extra: the script runs the upgrade tests with pytest.
+      if: needs.resolve.outputs.key != 'connectors'
+      run: uv sync --locked --extra dev
+
+    - name: Check the upgrade ledger for this tag
+      if: needs.resolve.outputs.key != 'connectors'
+      env:
+        TAG_NAME: ${{ github.ref_name }}
+      run: uv run python scripts/check_upgrade_release.py --tag "$TAG_NAME"
+
   build:
     name: Build The Package
     runs-on: ubuntu-latest
-    needs: [resolve, verify-ci]
+    needs: [resolve, verify-ci, verify-upgrade-release]
     if: github.repository == 'als-apg/osprey' && (startsWith(github.ref, 'refs/tags/osprey-connectors-v2') || startsWith(github.ref, 'refs/tags/osprey-facility-v2'))
 
     steps:
@@ -260,10 +295,11 @@ jobs:
 
   publish-to-pypi:
     name: Publish The Package To PyPI
-    # `verify-ci` already gates `build`, so this repeats it — deliberately.
+    # `verify-ci` and `verify-upgrade-release` already gate `build`, so this
+    # repeats them — deliberately.
     # The publish is the one step nobody can take back, and a future edit that
     # re-wires the chain above must not be able to un-gate it silently.
-    needs: [resolve, verify-ci, build, verify-install]
+    needs: [resolve, verify-ci, verify-upgrade-release, build, verify-install]
     if: github.repository == 'als-apg/osprey' && (startsWith(github.ref, 'refs/tags/osprey-connectors-v2') || startsWith(github.ref, 'refs/tags/osprey-facility-v2'))
     runs-on: ubuntu-latest
     # The stream's own environment, which its PyPI trusted publisher names.
