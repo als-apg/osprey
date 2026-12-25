@@ -448,11 +448,17 @@ the agent drafts a run and a person starts it. A tool that reads a machine
 (``environment_status``, ``read_observables``, ``initial_bounds``) asks about
 the session's control target, as every app does, and a draft is always for
 that target: ``create_draft`` and ``update_draft`` refuse a config naming
-another.
+another. The service also refuses a draft with a knob the channel limits refuse.
+
+No tool creates, changes or deletes an environment. An admin does that in the
+OPTIMIZER panel (:doc:`/how-to/optimizer-environments`), and the panel's service
+refuses such a request from the agent in an admin's session too.
 
 **Tools:**
 
-- ``list_environments`` -- List the optimization environments the service offers.
+- ``list_environments`` -- List the optimization environments, with where each
+  comes from. One that cannot be used is listed with the reason. The list can
+  be empty.
 - ``get_environment`` -- Read one environment's variable and observable definitions.
 - ``environment_status`` -- Check whether an environment is reachable on a machine.
 - ``read_observables`` -- Read the current values of an environment's observables.

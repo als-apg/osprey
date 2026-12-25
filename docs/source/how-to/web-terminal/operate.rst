@@ -159,7 +159,13 @@ headings in the texts. A value that comes from a :ref:`person file
 only*.
 
 The **admin login** is the one whose tier sets ``web.config_panel.enabled``,
-as the ``admin`` tier and the ``hello-world`` preset do.
+as the ``admin`` tier and the ``hello-world`` preset do. The admin login also
+creates and changes :doc:`optimizer environments
+</how-to/optimizer-environments>`. Without a login roster, those environments,
+the live switches and the pull request for accepted changes have an admin only
+while ``deployment.bind_address`` and ``web_terminal.host`` are both loopback
+addresses, which is the default. A deployment published on the network needs a
+roster that names one.
 
 .. _web-terminal-propose-change:
 
@@ -739,8 +745,10 @@ writes, until this time. To approve a request that names your login:
    read, it says *Reading current values*. A target that does not answer
    within a few seconds leaves them *not read*. The request then shows:
 
-   - every channel with the range asked for, the limits-database bound it sits
-     inside, and its current value;
+   - every channel with the range asked for, its limits, and its current value.
+     A side without a limit reads *−∞* or *+∞*. *no known limits* means that the
+     deployment allows the write but knows no limits for the channel: the range
+     asked for is then the only bound, so check it with care;
    - the number of writes (steps), what the run does at the end (nothing,
      apply the best point found, or restore the values it started from), the
      expiry, the lease the program renews while it runs, the program (holder)
@@ -780,9 +788,14 @@ What can go wrong:
 
   - your tier is ``never`` or cannot be read;
   - this terminal runs read-only;
-  - a range is outside the limits database;
-  - a channel has no numeric range there, or a current value that is not a
-    number;
+  - a range is outside the channel's limits. A limit on one side only holds on
+    that side;
+  - the limits database lists a channel without a numeric range, or its current
+    value is not a number;
+  - the target refuses writes to a channel: the limits database marks it not
+    writable, or does not list it and ``limits_checking.mode`` is not
+    ``optional``;
+  - the limits cannot be read;
   - another program already holds one of the channels on this target.
 
 - A program that issued its own authorization while your write switch stood at

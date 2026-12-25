@@ -2062,8 +2062,25 @@ the valid set:
        at the default base (:ref:`reference-ports`).
    * - ``environments_dir``
      - A directory of optimizer environment files (YAML), mounted read-only
-       into the service. Unset, only installed environment plugins are
-       offered.
+       into the service. The service reads it when it starts, so a changed
+       file needs a restart of the service. The key is optional: the
+       environments an admin makes in the OPTIMIZER panel, and the enabled
+       environment plugins, are offered with or without it.
+
+An **environment** names the knobs a run may set and the measurements it reads
+(:doc:`/how-to/optimizer-environments`). The service keeps the ones made in the
+panel in ``var/state/optimizer/environments/``, in the format of the files, with
+a record of every change in ``record.jsonl``. An environment that cannot be used
+is listed with the reason, and the others stay available: a file that breaks a
+rule, such as an empty range or a step larger than the range, or a name used
+twice. When a file or a plugin has the name of one made in the panel, the file
+or the plugin is the one served.
+
+A knob's range is never narrowed to the channel limits. A range that goes
+beyond them is refused when an environment is saved in the panel, when a run is
+drafted and when it starts. A draft or a start is also refused when the limits
+allow no write to a knob or cannot be read. The limits are those of the run's
+control target, and a read-only run is not held to them.
 
 Every write the optimizer makes goes through the control-system connector, so
 the deployment's write tier, channel limits and ``max_step`` apply to it, and
@@ -2071,16 +2088,19 @@ its put-log entries name it as ``osprey-optimizer``. A run writes for the login
 that started it: ``POST /jobs/{id}/start`` reads that login from the
 ``X-Osprey-Owner`` header, and the run's writes follow that login's tier (the
 staged ``login_tiers`` map). A run started with no owner has every write
-refused. The routes that move hardware are guarded by
-``OPTIMIZER_LAUNCH_TOKEN``, which ``osprey up`` mints into the project ``.env``;
-the token says a caller may start a run, not whose run it is. Drafts are not
-guarded: creating one (``POST /optimizations``), editing it (``PUT
-/jobs/{id}/config``) and selecting it (``PUT /jobs/current``) need no token. A
-draft write reads the target's setpoints and writes nothing to the machine.
-``GET /jobs/{id}/config`` returns the draft's revision in its
-``X-Config-Revision`` header, and ``POST /jobs/{id}/start`` must name it
-(``?config_revision=``): when the draft changed since it was shown, the start
-answers ``409`` rather than run. The image is built locally on the first
+refused. The routes that move hardware, and those that create, change, copy or
+delete an environment, are guarded by ``OPTIMIZER_LAUNCH_TOKEN``, which
+``osprey up`` mints into the project ``.env``; the token says a caller may start
+a run, not whose run it is. Drafts are not guarded: creating one (``POST
+/optimizations``), editing it (``PUT /jobs/{id}/config``) and selecting it
+(``PUT /jobs/current``) need no token. A draft write reads the target's
+setpoints and writes nothing to the machine. ``GET /jobs/{id}/config`` returns
+the draft's revision in its ``X-Config-Revision`` header, and
+``POST /jobs/{id}/start`` must name it (``?config_revision=``): when the draft changed since it was shown, the start
+answers ``409`` rather than run. A draft also records the revision of its
+environment, and a start answers ``409`` when the environment changed since. It
+answers ``412``, with every reason, when the machine does not answer or the
+channel limits refuse a knob. The image is built locally on the first
 ``osprey up``; set ``OSPREY_OPTIMIZER_IMAGE`` to run a published one.
 
 The agent reaches the service through the ``optimizer`` MCP server
@@ -2092,8 +2112,9 @@ never under the owner's write switch alone, so the switch can stay off for the w
 run and turning it on does not widen the run:
 
 * **What it asks for.** The setpoint channels the run writes, each with the
-  run's resolved window narrowed to the environment's range and the channel
-  limits database; a step per evaluation (``n_initial + n_iterations``,
+  run's resolved window. A run whose window goes beyond the environment's
+  range, or with a knob the channel limits refuse, asks for nothing and ends.
+  The request also names a step per evaluation (``n_initial + n_iterations``,
   each evaluation one write call) plus one for the completion write when
   ``on_complete`` is ``apply_best`` (the default) or ``restore``, none for
   ``hold``; an eight-hour expiry (``OPTIMIZER_AUTHORIZATION_EXPIRES_S``, held
@@ -2130,6 +2151,10 @@ writes once and revokes it, which the switch allows only while it stands at
 *allowed*: below it the call answers ``403`` with the refusal's reason and
 writes nothing; set the switch to *allowed* from the chip and repeat the call.
 There is no request to approve for a manual write; a run still asks for one.
+The restore writes the starting values to the channels the run itself wrote,
+also when its environment was changed or deleted since. It answers ``409`` for a
+run that did not record its environment, as older runs did not, and for a value
+the channel limits refuse now.
 
 What these rules do not cover:
 
@@ -2142,7 +2167,9 @@ What these rules do not cover:
   any caller holding the launch token: a token holder can start runs, and
   make manual writes while that login's write switch is at *allowed*, as any login.
   While the switch is at *allowed* a run issues its own write authorization,
-  so the person who clicks Start is the only reviewer of its plan.
+  so the person who clicks Start is the only reviewer of its plan. Who is an
+  admin is checked by the OPTIMIZER panel's sidecar, not by the service: a token
+  holder can also create, change and delete environments under any login.
 * **Drafts are open to any caller.** Any caller that can reach the service can
   edit any draft or move the current-job pointer. The revision protects a start
   only if the token-holding panel or relay forwards the revision it displayed.
@@ -2206,7 +2233,9 @@ sentence saying that pull requests are not set up.
 The service runs in a container of its own and is the one place the forge
 token for settings changes lives: no web terminal and no agent container is
 handed it. Only an admin's terminal can reach it, and it reads the change
-requests without writing them.
+requests without writing them. Without a login roster, the single user counts
+as the admin only while ``deployment.bind_address`` and the ``host`` under
+``web_terminal:`` are both loopback addresses, which is the default.
 
 Name the forge in the deployment's ``.env``. The token is a secret and must
 not go into a committed file. These variables reach this service's container

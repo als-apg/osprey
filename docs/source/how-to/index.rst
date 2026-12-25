@@ -158,6 +158,13 @@ Integrations
       chromaticity responses through the agent, and add measurement kinds
       of your own.
 
+   .. grid-item-card:: Optimizer Environments
+      :link: optimizer-environments
+      :link-type: doc
+
+      Choose the knobs, ranges and measurements the optimizer may use, in the
+      OPTIMIZER panel, and see what the channel limits allow.
+
 .. toctree::
    :hidden:
    :caption: Build & deploy
@@ -194,3 +201,4 @@ Integrations
    bluesky/index
    OSPREY Apps <apps/index>
    pyaml/index
+   Optimizer Environments <optimizer-environments>
