@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 import osprey_facility.ledger as ledger
+from osprey_connectors.safety_file import atomic_replace
 from osprey_facility.format_stamp import FACILITY_ENTRIES
 from osprey_facility.ledger import LedgerEntry, entries_between, load_ledger, verify_examples
 
@@ -1052,7 +1053,7 @@ def test_restore_puts_back_every_file_mode_and_removed_directory(tree: Path) -> 
         )
     )
     assert not (tree / "data").exists()
-    undo.restore()
+    assert undo.restore() == []
     assert _state(tree) == before
 
 
@@ -1067,9 +1068,114 @@ def test_a_plan_failing_part_way_is_restored_and_names_where(tree: Path) -> None
         },
         tree,
     )
-    with pytest.raises(ledger.PlanApplyFailed, match="writing `blocker/child.yml` fails"):
+    with pytest.raises(ledger.PlanApplyFailed, match="writing `blocker/child.yml` fails") as failed:
         ledger.apply_plan(checked)
     assert _state(tree) == before
+    assert failed.value.not_restored == []
+    assert str(failed.value).endswith("; its changes were undone")
+
+
+def _full_disk(*full: bytes):
+    """A ``replace`` that writes every file but those whose new bytes are in ``full``."""
+
+    def replace(path: Path, data: bytes, *, mode: int) -> None:
+        if data in full:
+            raise OSError(28, "No space left on device")
+        atomic_replace(path, data, mode=mode)
+
+    return replace
+
+
+def test_restore_names_the_one_file_it_could_not_put_back(tree: Path) -> None:
+    (tree / "other.yml").write_text("other\n", encoding="utf-8")
+    before = _state(tree)
+    undo = ledger.apply_plan(
+        ledger.check_plan(
+            {
+                "moved/seeds.yaml": "data/deep/seeds.yaml",
+                "other.yml": b"rewritten\n",
+                "profile.yml": b"rewritten\n",
+            },
+            tree,
+        ),
+        replace=_full_disk(b"name: demo\n"),
+    )
+    assert undo.restore() == ["profile.yml"]
+    after = _state(tree)
+    assert after.pop("profile.yml")[0] == b"rewritten\n"
+    before.pop("profile.yml")
+    assert after == before
+    assert undo.restore() == ["profile.yml"]
+
+
+def test_a_failing_plan_names_the_file_it_could_not_put_back(tree: Path) -> None:
+    (tree / "other.yml").write_text("other\n", encoding="utf-8")
+    checked = ledger.check_plan({"profile.yml": b"one\n", "other.yml": b"two\n"}, tree)
+    with pytest.raises(ledger.PlanApplyFailed) as failed:
+        ledger.apply_plan(checked, replace=_full_disk(b"two\n", b"name: demo\n"))
+    assert failed.value.not_restored == ["profile.yml"]
+    says = str(failed.value)
+    assert says.startswith("writing `other.yml` fails (OSError: ")
+    assert says.endswith(
+        f"its changes could not all be undone; not as before in `{tree}`: `profile.yml`"
+    )
+    assert "were undone" not in says
+
+
+def test_a_file_the_plan_never_changed_is_not_named_when_it_cannot_be_written(tree: Path) -> None:
+    before = _state(tree)
+    checked = ledger.check_plan({"profile.yml": b"rewritten\n"}, tree)
+    with pytest.raises(ledger.PlanApplyFailed) as failed:
+        ledger.apply_plan(checked, replace=_full_disk(b"rewritten\n", b"name: demo\n"))
+    assert failed.value.not_restored == []
+    assert _state(tree) == before
+
+
+def test_restore_names_a_created_directory_it_could_not_remove(tree: Path) -> None:
+    before = _state(tree)
+    undo = ledger.apply_plan(
+        ledger.check_plan(
+            {
+                "moved/deep/seeds.yaml": "data/deep/seeds.yaml",
+                "made/new.yml": b"made\n",
+                "gone/new.yml": b"made\n",
+            },
+            tree,
+        )
+    )
+    (tree / "made" / "stray.txt").write_text("stray\n", encoding="utf-8")
+    (tree / "moved" / "stray.txt").write_text("stray\n", encoding="utf-8")
+    assert undo.restore() == ["made", "moved"]
+    after = _state(tree)
+    assert {key for key in after if key not in before} == {
+        "made/",
+        "made/stray.txt",
+        "moved/",
+        "moved/stray.txt",
+    }
+    assert {key: after[key] for key in before} == before
+
+
+def test_a_file_left_changed_in_a_moved_directory_is_named_where_it_lies(tree: Path) -> None:
+    undo = ledger.apply_plan(
+        ledger.check_plan({"simulation": "data", "simulation/deep/seeds.yaml": b"new\n"}, tree),
+        replace=_full_disk(b"seeds\n"),
+    )
+    assert undo.restore() == ["data/deep/seeds.yaml"]
+    assert (tree / "data" / "deep" / "seeds.yaml").read_bytes() == b"new\n"
+
+
+def test_a_move_that_cannot_be_undone_names_both_places(tree: Path) -> None:
+    undo = ledger.apply_plan(ledger.check_plan({"new/profile.yml": "profile.yml"}, tree))
+    (tree / "profile.yml").mkdir()
+    assert undo.restore() == ["new", "new/profile.yml", "profile.yml"]
+    assert (tree / "new" / "profile.yml").read_text() == "name: demo\n"
+
+
+def test_a_removed_directory_that_cannot_be_made_again_is_named_with_its_file(tree: Path) -> None:
+    undo = ledger.apply_plan(ledger.check_plan({"data/deep/seeds.yaml": None}, tree))
+    (tree / "data").write_text("in the way\n", encoding="utf-8")
+    assert undo.restore() == ["data", "data/deep", "data/deep/seeds.yaml"]
 
 
 def test_a_leaf_symlink_moves_as_the_link_itself(tree: Path) -> None:

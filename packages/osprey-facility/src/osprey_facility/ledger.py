@@ -29,8 +29,9 @@ keys are POSIX paths relative to the row's root; a value is the new bytes of
 the file, ``None`` to delete it, or a ``str`` naming the relative path the key
 moves from (a file, a link or a whole directory); an empty dict means no work.
 :func:`check_plan` holds a plan to its rules and :func:`apply_plan` applies a
-checked one and restores the tree exactly on request; both the upgrade and
-:func:`verify_examples` run plans through them. ``check.py`` defines
+checked one, and its :class:`PlanUndo` puts the tree back on request and names
+what it could not; both the upgrade and :func:`verify_examples` run plans
+through them. ``check.py`` defines
 ``remaining(root: Path) -> list[str]``, one sentence per thing left to do by
 hand, empty when done. Neither ever writes. Each file is self-contained: it
 never imports ``osprey`` or an ``osprey_*`` package, and imports only the
@@ -50,7 +51,6 @@ the ledger check and the ledger tests.
 from __future__ import annotations
 
 import ast
-import contextlib
 import os
 import re
 import shutil
@@ -81,6 +81,7 @@ __all__ = [
     "format_reached",
     "load_entry_function",
     "load_ledger",
+    "undo_outcome",
     "verify_examples",
 ]
 
@@ -765,12 +766,18 @@ class PlanRefused(Exception):
 
 
 class PlanApplyFailed(Exception):
-    """:func:`apply_plan` failed part-way and restored the tree; the message says where.
+    """:func:`apply_plan` failed part-way and undid what it had done; the message says where.
 
     The message names the action and the path it failed on, with the error
-    (``writing `a/b.yml` fails (NotADirectoryError: ...)``); the error itself
-    is the ``__cause__``.
+    (``writing `a/b.yml` fails (NotADirectoryError: ...)``), and ends with the
+    :func:`undo_outcome`; the error itself is the ``__cause__``.
+    ``not_restored`` is what :meth:`PlanUndo.restore` returned: empty when the
+    tree is as it was before the plan.
     """
+
+    def __init__(self, message: str, not_restored: list[str]) -> None:
+        super().__init__(message)
+        self.not_restored = not_restored
 
 
 @dataclass(frozen=True)
@@ -956,8 +963,9 @@ def apply_plan(checked: CheckedPlan, *, replace: Callable[..., None] = atomic_re
     Missing parent directories are created; a rewritten file keeps its mode
     and a new one gets ``0o644``; a directory a move or delete leaves empty is
     removed, up to the root. Returns the :class:`PlanUndo` that puts the tree
-    back exactly, for a caller whose own next step fails. When applying fails
-    part-way, the tree is restored first and :class:`PlanApplyFailed` raised.
+    back, for a caller whose own next step fails. When applying fails part-way,
+    the changes are undone first and :class:`PlanApplyFailed` raised, which
+    names every path that could not be put back.
     Every file is written whole by ``replace``, called as
     ``replace(path, data, mode=mode)``: by default
     :func:`~osprey_connectors.safety_file.atomic_replace`.
@@ -977,26 +985,40 @@ def apply_plan(checked: CheckedPlan, *, replace: Callable[..., None] = atomic_re
             + [key for key, value in checked.changes if value is None]
         )
     except Exception as exc:
-        undo.restore()
-        raise PlanApplyFailed(f"{doing} fails ({type(exc).__name__}: {exc})") from exc
+        left = undo.restore()
+        raise PlanApplyFailed(
+            f"{doing} fails ({type(exc).__name__}: {exc}); {undo_outcome(checked.root, left)}", left
+        ) from exc
     return undo
+
+
+def undo_outcome(root: Path, not_restored: list[str]) -> str:
+    """What became of a failed step's changes, given what :meth:`PlanUndo.restore` returned."""
+    if not not_restored:
+        return "its changes were undone"
+    paths = ", ".join(f"`{path}`" for path in not_restored)
+    return f"its changes could not all be undone; not as before in `{root}`: {paths}"
 
 
 #: The mode of a file a plan creates; a rewritten file keeps its own.
 _NEW_FILE_MODE = 0o644
 
+#: What lay at a path before a plan: ``file`` or ``link``, its bytes or target, its mode.
+_Held = tuple[str, bytes | str, int]
+
 
 class PlanUndo:
-    """What :func:`apply_plan` changed, in the order it changed it, to put back exactly."""
+    """What :func:`apply_plan` changed, in the order it changed it, to put back."""
 
     def __init__(self, root: Path, replace: Callable[..., None] = atomic_replace) -> None:
         self._root = root
         self._replace = replace
         self._moved: list[tuple[Path, Path]] = []
         self._move_dirs: list[Path] = []
-        self._held: list[tuple[Path, tuple[str, bytes | str, int] | None]] = []
+        self._held: list[tuple[Path, _Held | None]] = []
         self._write_dirs: list[Path] = []
         self._removed: list[tuple[Path, int]] = []
+        self._not_restored: list[str] = []
 
     def move(self, source: str, destination: str) -> None:
         old, new = self._root / source, self._root / destination
@@ -1031,14 +1053,24 @@ class PlanUndo:
                 self._removed.append((directory, held.st_mode & 0o7777))
                 directory = directory.parent
 
-    def restore(self) -> None:
-        """Put the tree back as it was before :func:`apply_plan`, every step it took undone."""
+    def restore(self) -> list[str]:
+        """Undo every step :func:`apply_plan` took; the paths that are not as they were.
+
+        The list is empty exactly when every step was undone. A path is
+        relative to the root and names a place that differs from the tree
+        before the plan: what is missing or changed there, or what still lies
+        where nothing did. A move that cannot be undone names both its places.
+        One path that cannot be put back keeps no other from being put back.
+        """
+        left: list[Path] = []
         for directory, mode in reversed(self._removed):
-            with contextlib.suppress(OSError):
+            try:
                 directory.mkdir()
                 directory.chmod(mode)
+            except OSError:
+                left.append(directory)
         for target, held in reversed(self._held):
-            with contextlib.suppress(OSError):
+            try:
                 if held is None:
                     if _lstat(target) is not None:
                         target.unlink()
@@ -1048,13 +1080,28 @@ class PlanUndo:
                     os.symlink(held[1], target)
                 else:
                     self._replace(target, cast(bytes, held[1]), mode=held[2])
-        _remove_created(self._write_dirs)
+            except OSError:
+                if not _is_as_held(target, held):
+                    left.append(target)
+        left += _remove_created(self._write_dirs)
         for old, new in reversed(self._moved):
-            with contextlib.suppress(OSError):
+            try:
                 os.rename(new, old)
-        _remove_created(self._move_dirs)
+            except OSError:
+                left.append(old)
+                if not _is_as_held(new, None):
+                    left.append(new)
+            else:
+                # What could not be put back inside the moved directory went back with it.
+                left = [
+                    old / path.relative_to(new) if path.is_relative_to(new) else path
+                    for path in left
+                ]
+        left += _remove_created(self._move_dirs)
+        self._not_restored += sorted({path.relative_to(self._root).as_posix() for path in left})
         self._removed, self._held, self._moved = [], [], []
         self._write_dirs, self._move_dirs = [], []
+        return list(self._not_restored)
 
     def _make_parents(self, target: Path, created: list[Path]) -> None:
         missing = [d for d in (target.parent, *target.parent.parents) if _lstat(d) is None]
@@ -1063,7 +1110,32 @@ class PlanUndo:
             created.append(directory)
 
 
-def _remove_created(created: list[Path]) -> None:
+def _remove_created(created: list[Path]) -> list[Path]:
+    """Remove the directories a plan created, innermost first; those still there."""
+    left: list[Path] = []
     for directory in reversed(created):
-        with contextlib.suppress(OSError):
+        try:
             directory.rmdir()
+        except FileNotFoundError:
+            continue
+        except OSError:
+            left.append(directory)
+    return left
+
+
+def _is_as_held(target: Path, held: _Held | None) -> bool:
+    """Whether ``target`` is what ``held`` says it was; False when it cannot be read."""
+    try:
+        now = _lstat(target)
+        if held is None or now is None:
+            return held is None and now is None
+        kind, content, mode = held
+        if kind == "link":
+            return stat.S_ISLNK(now.st_mode) and os.readlink(target) == content
+        return (
+            stat.S_ISREG(now.st_mode)
+            and now.st_mode & 0o7777 == mode
+            and target.read_bytes() == content
+        )
+    except OSError:
+        return False
