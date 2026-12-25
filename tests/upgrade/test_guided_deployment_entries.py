@@ -211,7 +211,8 @@ def test_a_skill_that_replaces_a_required_one_is_left_until_renamed(
 
     assert f"`{entry}`" in sentence
     [refusal] = convention_selection_errors(tmp_path, {"skills": [entry]})
-    assert "sends the agent to" in refusal
+    assert f"replaces OSPREY's {skill!r} skill" in refusal
+    assert "Rename the directory and its entry" in refusal
 
     renamed = f"skills/site-{skill}"
     write_file(tmp_path, "profile.yml", f"skills: [{renamed}, {skill}]\n")
