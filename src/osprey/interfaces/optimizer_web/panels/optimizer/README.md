@@ -24,7 +24,8 @@ Up to 1040 px, the runs list is an overlay and the inspector is a drawer. An edg
 | `sync.js` | The reads: the poll tick, an active job beside a newer draft, the runs list, the machine connection, the catalogue (environments and model files). Reads become store events. |
 | `actions.js` | What the operator can do, and the reads a view asks for. Every write goes to `relay/...`. |
 | `words.js` | The words for what the service names: methods, end actions, what a stop leaves, when a run may write, how a job ended, the status of each screen, directions, a change, and an instant on the facility clock. See [Shared words](#shared-words). |
-| `shell.js` | The toolbar, the status chip and its popover, the zones, the drawer. Pure helpers: `chipFor`, `chipDetails`, `inspectorFrame`, `TARGETS`. |
+| `shell.js` | The toolbar, the status chip and its popover, the zones, the drawer, and the button that opens the environments. Pure helpers: `chipFor`, `chipDetails`, `inspectorFrame`. |
+| `targets.js` | `TARGETS`: the control targets in the words of the operator. |
 | `runs-list.js` | The runs list. Pure helpers: `runsModel`, `storedRuns` (the stored runs that the history lists, newest first: not the run of now, and not a removed run unless the removed runs show), `pastRuns` (`storedRuns` under the filter; the history table uses it too), `runTime` (the start of a stored run, read as written), `dayLabel` (Today and Yesterday on the facility calendar, else the date in the locale of the viewer, from `formatFacilityTime`), `objectiveLabel`, `environmentLabel`. `moreButton` is the "more" button of a stored run's row. |
 | `view-host.js` | The view contract (types) and the host that mounts one view at a time. |
 | `knob-bar.js` | The knob bar and the knob name. Use them in every view that shows a knob. With the `zoom` option, the track shows only the part of the range where the window, the marks and the history are, when that part is small. Then the end labels are the values that the track shows, a break marks each cut end, and a line and the text alternative give the full range. Every view that shows a knob bar sets `zoom`. |
@@ -32,6 +33,10 @@ Up to 1040 px, the runs list is an overlay and the inspector is a drawer. An edg
 | `facts-strip.js` | The facts strip (a band of caption and value pairs). |
 | `empty-view.js` | The `empty` screen. |
 | `setup-view.js`, `setup-form.js`, `setup-notices.js`, `setup-model.js`, `knob-picker.js` | The set-up screens (`setup`, `setup-issues`): the view, the fields of its inspector, its notices (what holds Save and why), its pure helpers around `draft-model.js`, the knob picker. |
+| `environment-form.js`, `environment-fields.js`, `environment-list.js`, `environment-model.js` | The environments, in a dialog over any screen: the dialog and the form that makes or changes one, the rows of the form, the list with copy and delete, and the pure rules (the form and the content that it stands for, the checks before a save, the field that a refusal names, the range offered, who can change environments, and the reducer of their events). |
+| `channel-limits.js`, `channel-answers.js` | The limits of a channel in words and as a chip, with one wording on every screen. How the panel asks the service about channels: each channel one time, many of them in parts. |
+| `knob-limits.js` | The limits of each knob on the target of a draft, in the set-up and in the review, and the reasons of a refused start, one by one. |
+| `form-parts.js` | The parts of the forms and dialogs: a field with the reasons it was refused for, a segmented control, a button, a banner, a redraw that keeps the focus. |
 | `review-view.js`, `draft-glance.js`, `draft-stage.js`, `config-sections.js`, `draft-keep.js`, `draft-history.js` | The review screens; the review's summary of a draft (one row per fact, each with the flags of its fields, over a folder of every stored value, closed until opened); the stage of a draft (set-up and review); the settings of a stored config, read only, by section, and their flags (`configFlags`); how long the service keeps a draft and what the review says about it; where a draft's knobs have been (the bar of each knob's range over its history of the last 30 days, set-up and review). |
 | `run-page.js`, `run-header.js`, `run-knobs.js`, `run-page-model.js` | The run page (`waiting-approval`, `running`, `paused`): the mount, the header with the controls and the cancel confirmation, the inspector with one card per knob and the run details, the pure sentences and facts of the page. |
 | `objective-chart.js`, `evaluations-table.js` | The objective chart (each evaluation, best so far, the value before the run, and a second run behind it for a comparison) and the evaluations as a table. |
@@ -125,7 +130,7 @@ Rules:
 | `start(shown)` | Starts the job and revision in `shown` (from `screen.shown` when the view drew). It sends nothing when the store has moved on or the gate holds Start. |
 | `pause(jobId?)`, `resume(jobId?)` | Sends the control to the active run (else the current job) when its status allows it. Pass the id of the job the view shows: a control for another job sends nothing. |
 | `requestCancel()`, `confirmCancel(jobId?)`, `dismissCancel()` | Cancel has two steps. `confirmCancel` sends only an armed cancel, to the same job as `pause`. |
-| `loadCatalog()` | Reads the environments and the model files again, one read at a time. A set-up that opens after a failed read reads them again. |
+| `loadCatalog()` | Reads the environments and the model files again, one read at a time. A set-up that opens reads them again. |
 | `loadEnvironment(name)` | Reads the details and presets into `state.envs`. An entry that was read is kept; an entry that failed is read again. |
 | `read(kind, environment, target, names)` | Reads `variables` or `observables` into `state.readings`. |
 | `initialBounds(environment, target, preset)` | Returns the initial search windows of the service (not stored). |
@@ -294,7 +299,6 @@ A view shows only what the service supplies. This list tells what each element c
 | Status of a stored run | `GET jobs/{job_id}` | The service keeps an ended job for about one hour. After that the status is unknown. |
 | Change per stored run in the list | Not supplied | It needs one stored-run read per row. Show it on the selected run only. |
 | Open jobs (`GET jobs`) | Jobs that have not ended | Ended jobs are not in this list. Use `GET results` for past runs. |
-| Knob not in the limits database | Not supplied | Show the refusal reason after the fact. |
 | Restore | Not part of this panel | No button. |
 
 ## Checks
