@@ -13,6 +13,10 @@ errors:
 where you wrote `faults: {SR: {SR:DIAG:BPM:17:POSITION:X: {polarity: -1}}}`;
 a monitor's `roll` now goes on its device, and the example scenario
 `orm-dual-fault` is now `orm-dual-error`. `osprey upgrade` moves each entry
-keyed by the address of a channel record to `errors.channels` (facility entry
+whose place the facility's own files decide (facility entry
 `009-scenario-errors-address-keys`) and lists what is left under `faults` for
-you to place (`012-scenario-errors-by-location`).
+you to place (`012-scenario-errors-by-location`). A bare value on a setpoint
+moves to `overrides`: one of a model your deployment does not simulate, which
+did nothing, can take effect in the simulator for the first time.
+
+Upgrade entry: facility/009-scenario-errors-address-keys, facility/012-scenario-errors-by-location

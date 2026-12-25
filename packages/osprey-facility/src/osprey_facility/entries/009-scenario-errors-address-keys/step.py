@@ -1,37 +1,68 @@
-"""Move each scenario fault stated on a channel address to ``errors.channels``.
+"""Move each scenario error the facility's own files place from ``faults`` to ``errors``.
 
-``faults`` keyed every error by model; ``errors`` keys it by where it sits. An
-entry of ``faults.<model>`` moves when its key is, verbatim, the ``id`` of a
-channel record of the same tree (the facility's own records or an imported
-layer's) and its value is a mapping of fields. Everything else stays under
-``faults`` for a person: an element, ``lattice``, an engine variable, an
-address no record lists, a bare value, a monitor's ``roll`` (which goes on its
-device), an address stated under two models or already under
-``errors.channels``. A model left empty goes, and so does ``faults``.
+``faults`` keyed every error by model; ``errors`` keys it by where it sits, and
+a start value is an override. An entry of ``faults.<model>`` is one target, a
+channel, a lattice element or ``lattice``, spelled ``<target>: {<field>: ...}``
+or ``<target>/<field>: ...``, and goes
 
-An entry moves as its own lines, comments included, shifted to its new depth;
-a block written in flow style is first written out in block style. The result
-is parsed and compared with what the move means, comments included, and a file
-where the two differ is left as it is. A scenario that is a symbolic link, or
-lies under one, is never rewritten through the link.
+* to ``errors.channels`` when it is a channel record the model wires. Its
+  ``roll`` goes to ``errors.devices.<device>`` when exactly one device has that
+  monitor as its only wired element. A negative ``cal_factor`` of a magnet
+  supply becomes ``polarity: -1`` and the factor without its sign;
+* to ``overrides`` when it is a bare value on a setpoint the model wires,
+  unless ``limits.yaml`` locks the setpoint or ``overrides`` says otherwise;
+* to ``errors.elements.<place>`` when the model's wiring or its
+  ``error_elements`` name the element, and to ``errors.places.<place>`` for
+  ``lattice``, under a place that leads to that model alone whatever place the
+  lattice deck gives a device that states none (:meth:`_Facility.place_of`).
+
+Everything else stays under ``faults`` for a person. A model left empty goes,
+and so does ``faults``. While one of the facility files read here does not load,
+nothing is decided from them.
+
+An entry that keeps its fields moves as its own lines, comments included,
+shifted to its new depth; any other is written on one line, its comments with
+it. A block written in flow style is first written out in block style. The
+result is parsed and compared with what the move means, comments included, and
+a file where the two differ is left as it is. So is a scenario that is a
+symbolic link, lies under one or lies in another git repository.
 """
 
 from __future__ import annotations
 
+import copy
+import os
 import re
 from bisect import bisect_right
-from collections import Counter
-from dataclasses import dataclass
+from collections import Counter, defaultdict
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import yaml
 
+#: What loading a file its reader refuses raises: broken YAML, an impossible date,
+#: a ``!!bool``, ``!!int`` or ``!!timestamp`` that cannot be read.
+_UNREADABLE = (yaml.YAMLError, ValueError, LookupError, AttributeError)
+
 _SCENARIOS = "simulation/scenarios"
-#: The channel records: the facility's own, then each imported layer's.
-_CHANNELS = ("records/channels.yaml", "imported/*/channels.yaml")
+_MODELS = "simulation/models.yaml"
+_LIMITS = "limits.yaml"
+_FIXES = "provenance/fixes.yaml"
 _NULL_TAG = "tag:yaml.org,2002:null"
-#: A field no channel carries: a monitor's roll is stated on its device.
+_FAULTS = "faults"
+_LATTICE = "lattice"
 _ROLL = "roll"
+_FACTOR = "cal_factor"
+_POLARITY = "polarity"
+#: The blocks of ``errors``, in the order a new one is written.
+_BLOCKS = ("channels", "devices", "elements", "places")
+#: The words a channel fault is stated with; one is no start value.
+_WORDS = ("stuck", "frozen", "disconnected", "unreachable")
+#: The element attributes whose supply can be wired the wrong way.
+_SIGNED = ("PolynomB", "KickAngle")
+_TEXTURE = "texture"
 _STEP = 2
 
 
@@ -41,139 +72,559 @@ class _Left(Exception):
 
 def plan(root: Path) -> dict[str, bytes | None]:
     changes: dict[str, bytes | None] = {}
-    addresses: set[str] | None = None
-    directory = root / _SCENARIOS
-    if not directory.is_dir():
-        return changes
-    for path in sorted(directory.glob("*.yaml")):
-        if not path.is_file() or _through_link(path, root):
+    facility: _Facility | None = None
+    for path in sorted((root / _SCENARIOS).glob("*.yaml")):
+        if not path.is_file() or not _own(path, root):
             continue
         try:
             text = path.read_bytes().decode("utf-8")
-            document = yaml.safe_load(text)
-        except (OSError, ValueError, yaml.YAMLError):
+            document = _load(text) if _FAULTS in text else None
+        except (OSError, RecursionError, *_UNREADABLE):
             continue
-        if not isinstance(document, dict) or "faults" not in document:
+        if not isinstance(document, dict) or _FAULTS not in document:
             continue
-        if addresses is None:
-            addresses = _addresses(root)
+        if facility is None:
+            facility = _Facility(root)
         try:
-            rewritten = _rewrite(text, document, addresses)
-        except (_Left, ValueError, yaml.YAMLError):
+            rewritten = _rewrite(text, document, facility)
+        except (_Left, ValueError, yaml.YAMLError, RecursionError):
+            # The last: a block that holds itself has no end to compare.
             continue
         if rewritten != text:
             changes[path.relative_to(root).as_posix()] = rewritten.encode("utf-8")
     return changes
 
 
-def _through_link(path: Path, root: Path) -> bool:
+def _own(path: Path, root: Path) -> bool:
+    """Whether *path* is reached through no link and through no other git repository."""
     parts = path.relative_to(root).parts
-    return any(root.joinpath(*parts[:depth]).is_symlink() for depth in range(1, len(parts) + 1))
+    steps = [root.joinpath(*parts[:depth]) for depth in range(1, len(parts) + 1)]
+    return not any(step.is_symlink() or os.path.lexists(step / ".git") for step in steps)
 
 
-def _addresses(root: Path) -> set[str]:
-    """The ``id`` of every channel record of the tree; a file that does not parse has none."""
-    loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
-    found: set[str] = set()
-    for pattern in _CHANNELS:
-        for path in sorted(root.glob(pattern)):
-            try:
-                records = yaml.load(path.read_bytes().decode("utf-8"), Loader=loader)
-            except (OSError, ValueError, yaml.YAMLError):
+class _Loader(getattr(yaml, "CSafeLoader", yaml.SafeLoader)):  # type: ignore[misc]
+    """A safe loader that reads only ``true`` and ``false`` as booleans, so ``on`` is a word."""
+
+
+_BOOL = "tag:yaml.org,2002:bool"
+_Loader.yaml_implicit_resolvers = {
+    first: [(tag, pattern) for tag, pattern in resolvers if tag != _BOOL]
+    for first, resolvers in yaml.SafeLoader.yaml_implicit_resolvers.items()
+}
+_Loader.add_implicit_resolver(
+    _BOOL, re.compile(r"^(?:true|True|TRUE|false|False|FALSE)$"), list("tTfF")
+)
+
+
+def _load(text: str) -> Any:
+    return yaml.load(text, Loader=_Loader)
+
+
+# -- the facility ---------------------------------------------------------------
+
+
+class _Facility:
+    """What deciding where an error sits reads of the source records, the fixes applied.
+
+    Where two layers state one field, the first is taken; the build refuses a
+    tree whose layers disagree without a fix.
+    """
+
+    def __init__(self, root: Path) -> None:
+        self._root = root
+        #: Whether every file read here loads.
+        self.reads = True
+        self.channels = self._keyed("channels")
+        self.devices = self._keyed("devices")
+        self.places = self._keyed("places")
+        self._claims = self._keyed("relations")
+        self.models: dict[str, dict] = {}
+        #: Each model's wiring records, by address in the form that has one per address.
+        self.wiring: dict[str, dict[Any, dict]] = defaultdict(dict)
+        #: The models a fix changes in a way not read here.
+        self.unsure: set[str] = set()
+        for model in self._rows(_MODELS, "models"):
+            self._add_model(model)
+        limits = self._read(_LIMITS)
+        self.limits = {
+            row["address"]: row
+            for row in _dicts(limits.get("records") if isinstance(limits, dict) else None)
+            if isinstance(row.get("address"), str)
+        }
+        self._apply_fixes()
+        self._index()
+
+    def _read(self, rel: str | Path) -> Any:
+        path = self._root / rel
+        if not path.is_file():
+            return None
+        try:
+            return _load(path.read_bytes().decode("utf-8"))
+        except (OSError, RecursionError, *_UNREADABLE):
+            self.reads = False
+            return None
+
+    def _rows(self, own: str, name: str) -> Iterator[dict]:
+        """The records of the facility's own file, then of each imported layer's."""
+        yield from _dicts(self._read(own))
+        for path in sorted(self._root.glob(f"imported/*/{name}.yaml")):
+            yield from _dicts(self._read(path.relative_to(self._root)))
+
+    def _keyed(self, name: str) -> dict[str, dict]:
+        found: dict[str, dict] = {}
+        for row in self._rows(f"records/{name}.yaml", name):
+            if isinstance(row.get("id"), str):
+                found[row["id"]] = {**row, **found.get(row["id"], {})}
+        return found
+
+    def _add_model(self, model: dict) -> None:
+        name = model.get("name")
+        if not isinstance(name, str):
+            return
+        self.models[name] = {**model, **self.models.get(name, {})}
+        for record in _dicts(model.get("wiring")):
+            self._add_wiring(name, record)
+
+    def _add_wiring(self, model: str, record: dict) -> None:
+        held = self.wiring[model]
+        key = record.get("address")
+        key = key if isinstance(key, str) else len(held)
+        held[key] = {**record, **held.get(key, {})}
+
+    def _apply_fixes(self) -> None:
+        stated = self._read(_FIXES)
+        fixes = _dicts(stated.get("fixes") if isinstance(stated, dict) else None)
+        fixes = [fix for fix in fixes if isinstance(fix.get("id"), str)]
+        for op in ("add", "set", "drop"):
+            for fix in fixes:
+                if fix.get("op") == op:
+                    fields = fix.get("fields" if op == "set" else "record")
+                    self._apply(op, fix.get("kind"), fix["id"], _dict(fields))
+
+    def _apply(self, op: str, kind: Any, rid: str, fields: dict) -> None:
+        if kind == "wiring":
+            model, _slash, address = rid.partition("/")
+            held = self.wiring[model]
+            if op == "add" and fields.get("address") == address:
+                held[address] = fields
+            elif address not in held:
+                # The id of a record that lists its channels names no address.
+                self.unsure.add(model)
+            elif op == "set":
+                held[address] = {**held[address], **fields}
+            else:
+                del held[address]
+        elif kind == "model":
+            if op == "add":
+                self._add_model({**fields, "name": rid})
+            elif op == "set":
+                self.models[rid] = {**self.models.get(rid, {}), **fields}
+            else:
+                self.models.pop(rid, None)
+                self.wiring.pop(rid, None)
+        else:
+            records = {
+                "channel": self.channels,
+                "device": self.devices,
+                "place": self.places,
+                "relation": self._claims,
+            }.get(kind if isinstance(kind, str) else "")
+            if records is None:
+                return
+            if op == "drop":
+                records.pop(rid, None)
+                if kind == "channel":
+                    for wiring in self.wiring.values():
+                        wiring.pop(rid, None)
+            else:
+                records[rid] = {**records.get(rid, {}), **fields}
+
+    def _index(self) -> None:
+        self._owners: dict[str, set[str]] = defaultdict(set)
+        self._records: dict[str, dict] = {}
+        #: Each device's wired elements, and the devices of each element.
+        self._holds: dict[str, set[tuple[str, str]]] = defaultdict(set)
+        self._devices_of: dict[tuple[str, str], set[str | None]] = defaultdict(set)
+        nodes: dict[str, list[dict]] = {}
+        for model, wiring in self.wiring.items():
+            if self.models.get(model, {}).get("engine") in (None, _TEXTURE):
                 continue
-            if isinstance(records, list):
-                found.update(
-                    record["id"]
-                    for record in records
-                    if isinstance(record, dict) and isinstance(record.get("id"), str)
-                )
-    return found
+            nodes[model] = []
+            lattice = False
+            for record in wiring.values():
+                addresses = list(_addresses(record))
+                for address in addresses:
+                    self._owners[address].add(model)
+                    self._records.setdefault(address, record)
+                    nodes[model].append(self._on(address))
+                node = self._node(record, addresses)
+                for element, on in _elements(record, node):
+                    lattice = True
+                    nodes[model].append(on)
+                    device = _word(on.get("device"))
+                    self._devices_of[(model, element)].add(device)
+                    if device is not None:
+                        self._holds[device].add((model, element))
+            if not lattice:
+                # A model that binds no element has no lattice to place.
+                del nodes[model]
+        self._spans: dict[str, set[str]] = defaultdict(set)
+        for place, record in self.places.items():
+            span = record.get("span")
+            for piece in _dicts(span if isinstance(span, list) else [span]):
+                if isinstance(piece.get("model"), str):
+                    self._spans[piece["model"]].add(place)
+        self._located: dict[str, set[str]] = defaultdict(set)
+        for claim in self._claims.values():
+            subject = _word(_dict(claim.get("subject")).get("device"))
+            where = _word(_dict(claim.get("object")).get("place"))
+            if claim.get("type") == "located_in" and subject is not None and where is not None:
+                self._located[subject].add(where)
+        #: Every place a channel or element of each model with a lattice may lie at.
+        self._reach = {
+            model: {place for on in found for place in self._possible(on)}
+            for model, found in nodes.items()
+        }
+
+    def _on(self, address: str) -> dict:
+        return _dict(self.channels.get(address, {}).get("on"))
+
+    def _node(self, record: dict, addresses: list[str]) -> dict:
+        """The device or place of a wiring record: its own, or the one its channels share."""
+        own = record.get("on")
+        if isinstance(own, dict):
+            return own
+        if "address" in record:
+            return self._on(addresses[0]) if addresses else {}
+        shared = [self._on(address) for address in addresses]
+        return shared[0] if shared and all(on == shared[0] for on in shared) else {}
+
+    def _possible(self, on: dict) -> set[str]:
+        """The places a node may lie at.
+
+        The build puts a device that states no place in the deepest span that
+        holds it, or where a ``located_in`` claim says, and moves one that
+        states a place into a span under it. Only the deck tells which span, so
+        each of the spans of the device's models is one.
+        """
+        device = _word(on.get("device"))
+        if device is None:
+            place = _word(on.get("place"))
+            return set() if place is None else {place}
+        stated = _word(self.devices.get(device, {}).get("place"))
+        spans = {place for model, _ in self._holds[device] for place in self._spans[model]}
+        if stated is None:
+            return spans | self._located[device]
+        return {stated, *(place for place in spans if _at_or_under(place, stated))}
+
+    def wires(self, model: str, address: str) -> bool:
+        return self._owners.get(address) == {model} and model not in self.unsure
+
+    def role(self, address: str) -> Any:
+        return self.channels[address].get("role")
+
+    def attribute(self, address: str) -> Any:
+        """The element attribute the record that wires *address* drives or reads."""
+        return _dict(self._records[address].get("engine")).get("attribute")
+
+    def locks(self, address: str) -> bool:
+        """Whether ``limits.yaml`` leaves the setpoint no value to take."""
+        limit = self.limits.get(address)
+        if limit is None:
+            return False
+        if self.channels[address].get("value_type") in (None, "float", "int"):
+            edges = (limit.get("min_value"), limit.get("max_value"))
+            return limit.get("writable") is False or None in edges
+        return limit.get("writable") is not True
+
+    def monitor_device(self, model: str, address: str) -> str | None:
+        """The one device whose only wired element is the monitor *address* reads."""
+        element = _word(self._records[address].get("element"))
+        if element is None or self.role(address) == "setpoint":
+            return None
+        held = {(model, element)}
+        found = [device for device, elements in self._holds.items() if elements == held]
+        return found[0] if len(found) == 1 else None
+
+    def has_element(self, model: str, element: str) -> bool:
+        """Whether the wiring names *element*, or a settings block lists it to carry errors."""
+        if (model, element) in self._devices_of:
+            return True
+        settings = _dict(self.models.get(model, {}).get("settings"))
+        return any(
+            _word(item.get("element")) == element
+            for block in settings.values()
+            for item in _dicts(_dict(block).get("error_elements"))
+        )
+
+    def place_of(self, model: str, element: str | None = None) -> str | None:
+        """A place that leads to *model* alone: the element's stated one, else the lattice's."""
+        if self.unsure or not self._reach.get(model):
+            return None
+        reach = sorted(self._reach[model])
+        whole = os.path.commonpath(reach) if all(reach) else ""
+        tries = [whole]
+        if element is not None:
+            stated = {
+                _word(self.devices.get(device or "", {}).get("place"))
+                for device in self._devices_of.get((model, element), ())
+            }
+            tries = [*(stated if len(stated) == 1 else ()), whole]
+        for place in tries:
+            if place in self.places and not any(
+                _at_or_under(at, place)
+                for other, places in self._reach.items()
+                if other != model
+                for at in places
+            ):
+                return place
+        return None
+
+
+def _dict(value: Any) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def _dicts(value: Any) -> list[dict]:
+    return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
+
+
+def _word(value: Any) -> str | None:
+    """A name as text; ``None`` for a value that is no name."""
+    if isinstance(value, bool) or not isinstance(value, str | int | float):
+        return None
+    return str(value)
+
+
+def _at_or_under(place: str, named: str) -> bool:
+    return place == named or place.startswith(f"{named}/")
+
+
+def _addresses(record: dict) -> Iterator[str]:
+    """Every address a wiring record names, its own first."""
+    entries = [record]
+    for side in ("sum", "inputs", "reads"):
+        entries.extend(_dicts(record.get(side)))
+    for entry in entries:
+        also = entry.get("also")
+        for address in [entry.get("address"), *(also if isinstance(also, list) else ())]:
+            if isinstance(address, str):
+                yield address
+
+
+def _elements(record: dict, node: dict) -> Iterator[tuple[str, dict]]:
+    """Each element a wiring record names, with the node it belongs to."""
+    if (element := _word(record.get("element"))) is not None:
+        yield element, node
+    for piece in _dicts(record.get("slices")):
+        if (element := _word(piece.get("element"))) is not None:
+            yield element, {"device": piece["device"]} if "device" in piece else node
 
 
 # -- what moves -----------------------------------------------------------------
 
 
-def _moving(document: dict, addresses: set[str]) -> dict[str, set[str]]:
-    """The addresses that move, by the model they are stated under."""
-    models = document["faults"]
-    if not isinstance(models, dict):
-        return {}
-    errors = document.get("errors")
-    held = errors.get("channels") if isinstance(errors, dict) else None
-    taken = set(held) if isinstance(held, dict) else set()
-    stated = Counter(key for block in models.values() if isinstance(block, dict) for key in block)
-    return {
-        model: {
-            key
-            for key, fields in block.items()
-            if isinstance(key, str)
-            and key in addresses
-            and key not in taken
-            and stated[key] == 1
-            and isinstance(fields, dict)
-            and _ROLL not in fields
-        }
-        for model, block in models.items()
-        if isinstance(block, dict)
-    }
+@dataclass
+class _Put:
+    """One entry of the new form: a location, and the fields or the start value there."""
+
+    path: tuple[str, ...]
+    key: str
+    value: Any
 
 
-def _expected(document: dict, moving: dict[str, set[str]]) -> dict:
+@dataclass
+class _Target:
+    """One target of ``faults.<model>`` that moves, and the entries that state it."""
+
+    model: str
+    key: str
+    sources: list[str] = field(default_factory=list)
+    value: Any = None
+    puts: list[_Put] = field(default_factory=list)
+
+
+def _moving(document: dict, facility: _Facility) -> list[_Target]:
+    """The targets that move, in file order, each with what it becomes."""
+    if not facility.reads:
+        return []
+    moved: list[_Target] = []
+    #: What the new form states by then, per location.
+    stated: dict[tuple[str, ...], Any] = {}
+    for model, block in document[_FAULTS].items():
+        if not isinstance(model, str) or not isinstance(block, dict):
+            continue
+        for target in _targets(model, block, facility):
+            puts = _puts(target, facility)
+            if puts is None or not all(
+                _free(put, document, stated.get((*put.path, put.key))) for put in puts
+            ):
+                continue
+            for put in puts:
+                where = (*put.path, put.key)
+                if where not in stated and not _is_stated(put, document):
+                    target.puts.append(put)
+                stated[where] = put.value
+            moved.append(target)
+    return moved
+
+
+def _targets(model: str, block: dict, facility: _Facility) -> Iterable[_Target]:
+    """The targets of one model's entries; one with two values for a field is left out."""
+    found: dict[str, _Target] = {}
+    clash: set[str] = set()
+    for source, value in block.items():
+        if not isinstance(source, str) or value is None:
+            continue
+        key = source
+        if not isinstance(value, dict) and source not in facility.channels:
+            key, _slash, name = source.rpartition("/")
+            if not key:
+                continue
+            value = {name: value}
+        target = found.setdefault(key, _Target(model, key))
+        target.sources.append(source)
+        if target.value is None:
+            target.value = value
+        elif not isinstance(value, dict) or not isinstance(target.value, dict):
+            # A start value beside an error: two statements, and only one could move whole.
+            clash.add(key)
+        elif any(target.value.get(name, held) != held for name, held in value.items()):
+            clash.add(key)
+        else:
+            target.value = {**target.value, **value}
+    return [target for key, target in found.items() if key not in clash]
+
+
+def _puts(target: _Target, facility: _Facility) -> list[_Put] | None:
+    """What a target becomes; ``None`` where the facility's files do not decide it."""
+    model, key, fields = target.model, target.key, target.value
+    if key in facility.channels:
+        if not facility.wires(model, key):
+            return None
+        if not isinstance(fields, dict):
+            word = isinstance(fields, str) and fields in _WORDS
+            if word or facility.role(key) != "setpoint" or facility.locks(key):
+                return None
+            return [_Put(("overrides",), key, fields)]
+        return _readout_or_supply(model, key, fields, facility)
+    if key == _LATTICE:
+        place = facility.place_of(model)
+        return None if place is None else [_Put(("errors", "places"), place, fields)]
+    if not facility.has_element(model, key):
+        return None
+    place = facility.place_of(model, key)
+    return None if place is None else [_Put(("errors", "elements", place), key, fields)]
+
+
+def _readout_or_supply(
+    model: str, address: str, fields: dict, facility: _Facility
+) -> list[_Put] | None:
+    puts = []
+    own = {name: value for name, value in fields.items() if name != _ROLL}
+    if _ROLL in fields:
+        device = facility.monitor_device(model, address)
+        if device is None:
+            return None
+        puts.append(_Put(("errors", "devices"), device, {_ROLL: fields[_ROLL]}))
+    factor = own.get(_FACTOR)
+    if isinstance(factor, int | float) and not isinstance(factor, bool) and factor < 0:
+        beside = "cal_offset" in own or _POLARITY in own
+        if beside or facility.attribute(address) not in _SIGNED:
+            return None
+        del own[_FACTOR]
+        own[_POLARITY] = -1
+        if factor != -1:
+            own[_FACTOR] = -factor
+    if own or not puts:
+        puts.insert(0, _Put(("errors", "channels"), address, own))
+    return puts
+
+
+def _held(put: _Put, document: dict) -> tuple[bool, Any]:
+    """Whether the blocks on the way to a location are mappings, and what sits there."""
+    block: Any = document
+    for name in put.path:
+        block = block.get(name)
+        if block is None:
+            return True, None
+        if not isinstance(block, dict):
+            return False, None
+    return True, block.get(put.key)
+
+
+def _free(put: _Put, document: dict, moved: Any) -> bool:
+    """Whether a location is unstated, or an override or an error moved there says the same."""
+    open_, held = _held(put, document)
+    if held is not None and put.path != ("overrides",):
+        return False
+    return open_ and all(other is None or other == put.value for other in (held, moved))
+
+
+def _is_stated(put: _Put, document: dict) -> bool:
+    return _held(put, document)[1] is not None
+
+
+def _gone(targets: list[_Target]) -> dict[str, set[str]]:
+    """The entries that move, by the model they are stated under."""
+    gone: dict[str, set[str]] = defaultdict(set)
+    for target in targets:
+        gone[target.model].update(target.sources)
+    return gone
+
+
+def _expected(document: dict, targets: list[_Target]) -> dict:
     """The document the rewritten text must parse to."""
-    after = {key: value for key, value in document.items() if key not in ("faults", "errors")}
-    channels: dict = {}
+    after = {key: copy.deepcopy(value) for key, value in document.items() if key != _FAULTS}
+    gone = _gone(targets)
     faults: dict = {}
-    for model, block in (document["faults"] or {}).items():
-        gone = moving.get(model, set())
+    for model, block in (document[_FAULTS] or {}).items():
         kept = block
         if isinstance(block, dict):
-            channels.update((key, block[key]) for key in block if key in gone)
-            kept = {key: value for key, value in block.items() if key not in gone}
+            kept = {key: value for key, value in block.items() if key not in gone.get(model, ())}
         if kept not in ({}, None):
             faults[model] = kept
     if faults:
-        after["faults"] = faults
-    if channels:
-        errors = document.get("errors") or {}
-        after["errors"] = {**errors, "channels": {**(errors.get("channels") or {}), **channels}}
-    elif "errors" in document:
-        after["errors"] = document["errors"]
+        after[_FAULTS] = faults
+    for put in (put for target in targets for put in target.puts):
+        block = after
+        for name in put.path:
+            if block.get(name) is None:
+                block[name] = {}
+            block = block[name]
+        block[put.key] = put.value
     return after
 
 
-def _rewrite(text: str, document: dict, addresses: set[str]) -> str:
-    faults = document["faults"]
+def _rewrite(text: str, document: dict, facility: _Facility) -> str:
+    faults = document[_FAULTS]
     if faults is not None and not isinstance(faults, dict):
         raise _Left
-    moving = _moving(document, addresses)
-    count = sum(map(len, moving.values()))
+    targets = _moving(document, facility) if faults else []
+    gone = _gone(targets)
     emptied = [
         model
         for model, block in (faults or {}).items()
-        if block is None or (isinstance(block, dict) and len(block) == len(moving.get(model, ())))
+        if block is None or (isinstance(block, dict) and len(block) == len(gone.get(model, ())))
     ]
-    if faults and not count and not emptied:
+    if faults and not targets and not emptied:
         return text
-    if count:
-        errors = document.get("errors")
-        if not isinstance(errors, dict | None):
-            raise _Left
-        if errors and not isinstance(errors.get("channels"), dict | None):
-            raise _Left
 
     newline = "\r\n" if "\r\n" in text else "\n"
     ended = text.endswith("\n")
     work = text if ended else text + newline
-    touched = {str(model) for model in moving if moving[model]} | set(map(str, emptied))
-    work = _in_block_style(work, "faults", touched, newline)
-    if count:
-        work = _in_block_style(work, "errors", {"channels"}, newline)
-    work = _move(work, moving, newline)
+    opened = {(_FAULTS,), *((_FAULTS, str(model)) for model in (*gone, *emptied))}
+    for path in {put.path for target in targets for put in target.puts}:
+        opened.update(path[:depth] for depth in range(1, len(path) + 1))
+    for name in (_FAULTS, "errors", "overrides"):
+        if (name,) in opened:
+            work = _in_block_style(work, name, opened, newline)
+    work = _move(work, targets, newline)
     if not ended:
         work = work.removesuffix(newline)
 
-    after = yaml.safe_load(work)
-    if (after if after is not None else {}) != _expected(document, moving):
+    after = _load(work)
+    if (after if after is not None else {}) != _expected(document, targets):
         raise _Left
     if _comment_texts(text) != _comment_texts(work):
         raise _Left
@@ -265,26 +716,36 @@ def _pairs(node: yaml.Node) -> list[_Pair]:
     return pairs
 
 
-def _content_end(node: yaml.Node) -> int:
-    """Where *node*'s content ends; a block collection's own end mark is the next token's."""
+def _content_end(node: yaml.Node, inside: tuple[int, ...] = ()) -> int:
+    """Where *node*'s content ends; a block collection's own end mark is the next token's.
+
+    A block that holds itself, one of those *inside* names by id, is refused.
+    """
+    if id(node) in inside:
+        raise _Left
     if isinstance(node, yaml.ScalarNode):
         if node.style in ("|", ">"):
             raise _Left
         return node.end_mark.index if node.end_mark.index > node.start_mark.index else 0
-    if node.flow_style:
+    if isinstance(node, yaml.CollectionNode) and node.flow_style:
         return node.end_mark.index
+    inside = (*inside, id(node))
     last = node.value[-1]
     if isinstance(last, tuple):
-        return _content_end(last[1]) or last[0].end_mark.index
-    return _content_end(last) or node.start_mark.index + 1
+        return _content_end(last[1], inside) or last[0].end_mark.index
+    return _content_end(last, inside) or node.start_mark.index + 1
 
 
 def _comments(text: str, node: yaml.Node) -> list[tuple[int, str]]:
     """Every comment as ``(index, text)``: a ``#`` after white space, outside every scalar."""
     spans: list[tuple[int, int]] = []
     pending = [node]
+    seen: set[int] = set()  # a block may hold itself
     while pending:
         item = pending.pop()
+        if id(item) in seen:
+            continue
+        seen.add(id(item))
         if isinstance(item, yaml.ScalarNode):
             spans.append((item.start_mark.index, item.end_mark.index))
         else:
@@ -319,18 +780,24 @@ def _shifted(lines: list[str], by: int) -> list[str]:
 # -- flow style to block style --------------------------------------------------
 
 
-def _in_block_style(text: str, name: str, children: set[str], newline: str) -> str:
-    """*text* with top-level block *name*, and those of its *children*, in block style.
+def _in_block_style(text: str, name: str, opened: set[tuple[str, ...]], newline: str) -> str:
+    """*text* with top-level block *name*, and each block under it *opened* names, in block style.
 
-    Values below are kept as they are written. Text already in block style is
-    returned unchanged.
+    A name in *opened* is the block's keys from the top. Values below are kept
+    as they are written. Text already in block style is returned unchanged.
     """
     source = _Text(text)
     top = source.block(name)
     if top is None:
         return text
-    wanted = [pair for pair in _pairs(top.value) if pair.key.value in children]
-    if not any(_is_flow(value) for value in (top.value, *(pair.value for pair in wanted))):
+
+    def flows(pair: _Pair, path: tuple[str, ...]) -> bool:
+        return path in opened and (
+            _is_flow(pair.value)
+            or any(flows(p, (*path, p.key.value)) for p in _pairs_or_none(pair.value))
+        )
+
+    if not flows(top, (name,)):
         return text
 
     first, last = source.line(top.start), source.line(top.end - 1)
@@ -340,15 +807,14 @@ def _in_block_style(text: str, name: str, children: set[str], newline: str) -> s
     # Where each written item ended in the source, to give a comment its line.
     ends: list[tuple[int, int]] = []
 
-    def write(pair: _Pair, indent: int, depth: int) -> None:
+    def write(pair: _Pair, indent: int, path: tuple[str, ...]) -> None:
         place(pair.start)
         key = text[pair.key.start_mark.index : pair.key.end_mark.index]
-        opened = depth == 0 or (depth == 1 and pair.key.value in children)
-        if opened and (_is_flow(pair.value) or _pairs_or_none(pair.value)):
+        if path in opened and (_is_flow(pair.value) or _pairs_or_none(pair.value)):
             out.append((indent, f"{key}:"))
             ends.append((pair.value.start_mark.index, len(out) - 1))
             for child in _pairs(pair.value):
-                write(child, indent + _STEP, depth + 1)
+                write(child, indent + _STEP, (*path, child.key.value))
             return
         body = text[pair.key.end_mark.index : pair.end]
         inside = [at for at, _ in comments if pair.start <= at < pair.end]
@@ -376,7 +842,7 @@ def _in_block_style(text: str, name: str, children: set[str], newline: str) -> s
             else:
                 out.append((max(out[-1][0], _STEP) if out else 0, body))
 
-    write(top, 0, 0)
+    write(top, 0, (name,))
     place(len(text))
     written = [(" " * indent + line).rstrip() + newline for indent, line in out]
     return "".join([*source.lines(0, first), *written, *source.lines(last + 1, len(source.starts))])
@@ -393,17 +859,30 @@ def _pairs_or_none(node: yaml.Node) -> list[_Pair]:
 # -- the move -------------------------------------------------------------------
 
 
-def _move(text: str, moving: dict[str, set[str]], newline: str) -> str:
-    """*text*, all touched blocks in block style, with each moving entry's lines moved."""
+@dataclass
+class _Source:
+    """The lines of one moving entry of ``faults``, at indentation 0, and its pair."""
+
+    pair: _Pair
+    lines: list[str]
+    #: How many of the lines come before the entry's own first.
+    above: int
+    #: The comments of those lines, the last ending the entry's one line if ``trails``.
+    comments: list[str]
+    trails: bool
+
+
+def _move(text: str, targets: list[_Target], newline: str) -> str:
+    """*text*, all touched blocks in block style, with each moving target's entries moved."""
     source = _Text(text)
-    faults = source.block("faults")
+    faults = source.block(_FAULTS)
     if faults is None:
         raise _Left
+    moving = _gone(targets)
     header, last = source.line(faults.start), source.line(faults.end - 1)
     dropped: set[int] = set()
     carried: list[str] = []
-    # Each moving entry's lines, already at indentation 0.
-    entries: list[list[str]] = []
+    entries: dict[tuple[str, str], _Source] = {}
     models = _pairs(faults.value)
     kept = 0
     previous = header
@@ -428,8 +907,14 @@ def _move(text: str, moving: dict[str, set[str]], newline: str) -> str:
             if pair.key.value not in gone:
                 continue
             dropped.update(range(begins, entry_last + 1))
-            lines = _shifted(source.lines(begins, entry_last + 1), -indent)
-            entries.append(lines)
+            own = source.line(pair.start)
+            entries[model.key.value, pair.key.value] = _Source(
+                pair,
+                _shifted(source.lines(begins, entry_last + 1), -indent),
+                own - begins,
+                [body for at, body in source.comments if begins <= source.line(at) <= entry_last],
+                own == entry_last and bool(source.comment_on(own)),
+            )
         model_last = max(model_last, before)
         if empty:
             dropped.update(range(previous + 1, model_line + 1))
@@ -442,60 +927,134 @@ def _move(text: str, moving: dict[str, set[str]], newline: str) -> str:
         previous = model_last
     last = _with_comments_below(source, max(last, previous), len(source.starts) - 1, 1)
 
+    pieces: list[tuple[tuple[str, ...], list[str]]] = []
+    for target in targets:
+        stated = [entries[target.model, key] for key in target.sources]
+        if target.puts:
+            pieces.extend(_pieces(source, target, stated, newline))
+        else:
+            carried.extend(body for entry in stated for body in entry.comments)
+    fresh = [
+        name
+        for name in ("errors", "overrides")
+        if source.block(name) is None and any(path[0] == name for path, _ in pieces)
+    ]
+
     faults_comment = source.comment_on(header)
-    errors = source.block("errors")
     if not kept:
         dropped.add(header)
-        if faults_comment and (errors is not None or not entries):
+        if faults_comment and not fresh:
             carried.insert(0, faults_comment)
     # Comments of a dropped line go above the first entry that moved.
     notes = [comment + newline for comment in carried]
-    if entries:
-        entries[0] = [*notes, *entries[0]]
+    if pieces:
+        pieces[0] = (pieces[0][0], [*notes, *pieces[0][1]])
         notes = []
-    moved = [line for lines in entries for line in lines]
+    pieces.sort(key=lambda piece: _BLOCKS.index(piece[0][1]) if len(piece[0]) > 1 else 0)
+    opening = _nested([piece for piece in pieces if piece[0][0] in fresh], 0, newline)
+    if fresh and faults_comment and not kept:
+        opening[0] = opening[0].removesuffix(newline) + f"  {faults_comment}{newline}"
 
-    inserts: dict[int, list[str]] = {}
-    if not moved:
-        if notes:
-            inserts[header] = notes
-    elif errors is None:
-        opening = "errors:" + (f"  {faults_comment}" if faults_comment and not kept else "")
-        inserts[last + 1 if kept else header] = [
-            opening + newline,
-            " " * _STEP + "channels:" + newline,
-            *_shifted(moved, 2 * _STEP),
-        ]
-    else:
-        at, lines = _into_errors(source, errors, moved, newline)
-        inserts[at] = lines
-
+    inserted = {(last + 1 if kept else header) if fresh else header: opening or notes}
     out: list[str] = []
     for number in range(len(source.starts)):
-        out.extend(inserts.get(number, []))
+        out.extend(inserted.get(number, []))
         if number not in dropped:
             out.extend(source.lines(number, number + 1))
-    return "".join(out)
+    text = "".join(out)
+    for path, lines in pieces:
+        if path[0] not in fresh:
+            text = _inserted(text, path, lines, newline)
+    return text
 
 
-def _into_errors(
-    source: _Text, errors: _Pair, moved: list[str], newline: str
-) -> tuple[int, list[str]]:
-    """The line to insert at, and the lines that add *moved* to an ``errors`` block."""
-    blocks = _pairs(errors.value)
-    indent = source.column(blocks[0]) if blocks else _STEP
-    channels = next((pair for pair in blocks if pair.key.value == "channels"), None)
-    if channels is None:
-        at = source.line(errors.end - 1) + 1
-        return at, [
-            " " * indent + "channels:" + newline,
-            *_shifted(moved, indent + _STEP),
-        ]
-    held = _pairs(channels.value)
-    depth = source.column(held[0]) if held else source.column(channels) + _STEP
-    last = source.line(channels.end - 1)
+def _pieces(
+    source: _Text, target: _Target, stated: list[_Source], newline: str
+) -> list[tuple[tuple[str, ...], list[str]]]:
+    """The lines of each location a target goes to, at indentation 0, with the target's comments."""
+    [first, *more] = target.puts
+    entry = stated[0]
+    whole = len(stated) == 1 and target.sources == [target.key]
+    if whole and not more and first.value == target.value:
+        lines = list(entry.lines)
+        if first.key != target.key:
+            written = source.text[entry.pair.start : entry.pair.key.end_mark.index]
+            line = lines[entry.above]
+            lines[entry.above] = _key_text(first.key) + line.removeprefix(written)
+        return [(first.path, lines)]
+    texts = _field_texts(source, target, stated)
+    comments = [body for held in stated for body in held.comments]
+    ending = f"  {comments.pop()}" if len(stated) == 1 and entry.trails else ""
+    made = []
+    for put in target.puts:
+        fields = ", ".join(
+            f"{_key_text(name)}: {_value_text(texts, name, value)}"
+            for name, value in put.value.items()
+        )
+        above = [body + newline for body in comments]
+        made.append((put.path, [*above, f"{_key_text(put.key)}: {{{fields}}}{ending}{newline}"]))
+        comments, ending = [], ""
+    return made
+
+
+def _field_texts(source: _Text, target: _Target, stated: list[_Source]) -> dict[str, str]:
+    """Each field's value as the file writes it."""
+    texts: dict[str, str] = {}
+    for key, entry in zip(target.sources, stated, strict=True):
+        pairs = (
+            [(pair.key.value, pair.value) for pair in _pairs(entry.pair.value)]
+            if key == target.key
+            else [(key.rpartition("/")[2], entry.pair.value)]
+        )
+        for name, value in pairs:
+            texts.setdefault(name, source.text[value.start_mark.index : _content_end(value)])
+    return texts
+
+
+def _value_text(texts: dict[str, str], name: str, value: Any) -> str:
+    if name == _POLARITY and name not in texts:
+        return str(value)
+    # A factor is written here only without its sign, which the polarity states.
+    return texts[name].removeprefix("-") if name == _FACTOR else texts[name]
+
+
+def _key_text(key: str) -> str:
+    """*key* as YAML writes it, plain where a plain scalar says the same."""
+    if re.fullmatch(r"[A-Za-z][\w./-]*(?::[\w./-]+)*", key) and _load(key) == key:
+        return key
+    return "'" + key.replace("'", "''") + "'"
+
+
+def _nested(
+    pieces: list[tuple[tuple[str, ...], list[str]]], indent: int, newline: str
+) -> list[str]:
+    """The lines of new blocks: each piece under the keys of its path."""
+    out = [line for path, lines in pieces if not path for line in _shifted(lines, indent)]
+    for name in dict.fromkeys(path[0] for path, _ in pieces if path):
+        out.append(" " * indent + f"{_key_text(name)}:{newline}")
+        below = [(path[1:], lines) for path, lines in pieces if path and path[0] == name]
+        out.extend(_nested(below, indent + _STEP, newline))
+    return out
+
+
+def _inserted(text: str, path: tuple[str, ...], lines: list[str], newline: str) -> str:
+    """*text* with *lines* at the end of the block *path* names, its missing keys written."""
+    source = _Text(text)
+    block = source.block(path[0])
+    if block is None:
+        raise _Left
+    rest = path[1:]
+    while rest:
+        child = next((pair for pair in _pairs(block.value) if pair.key.value == rest[0]), None)
+        if child is None:
+            break
+        block, rest = child, rest[1:]
+    held = _pairs(block.value)
+    depth = source.column(held[0]) if held else source.column(block) + _STEP
+    last = source.line(block.end - 1)
     last = _with_comments_below(source, last, len(source.starts) - 1, depth)
-    return last + 1, _shifted(moved, depth)
+    at = source.starts[last + 1]
+    return text[:at] + "".join(_nested([(rest, lines)], depth, newline)) + text[at:]
 
 
 def _is_empty(node: yaml.Node) -> bool:
