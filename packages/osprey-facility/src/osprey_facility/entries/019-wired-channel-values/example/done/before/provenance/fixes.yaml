@@ -1,0 +1,11 @@
+fixes:
+- op: set
+  kind: channel
+  id: BPM1:X
+  fields: {simulation: {noise: {absolute: 0.01}}}
+  was: {simulation: {mml: {linear: {HCM1:RB: 1.0}}}}
+  why: The model computes this reading.
+- op: drop
+  kind: wiring
+  id: SR/SR/BPM2/BPM2.x
+  why: The sum gives this reading.

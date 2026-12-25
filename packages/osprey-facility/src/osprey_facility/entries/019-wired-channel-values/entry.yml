@@ -1,0 +1,6 @@
+row: facility
+format: 19
+kind: guided
+refuse_from: "2026.12"
+files: ["simulation/behaviours.yaml", "records/channels.yaml", "imported/*/channels.yaml", "provenance/fixes.yaml", "simulation/models.yaml", "imported/*/models.yaml"]
+note: A channel that a model wires takes its value from the model, so its behaviour may no longer state `linear`, `gate`, `pulse` or `topoff_lifetime`. For each one, decide whether the model or the key gives the channel its value.

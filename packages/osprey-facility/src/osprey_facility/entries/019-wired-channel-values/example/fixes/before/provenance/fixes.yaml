@@ -1,0 +1,28 @@
+fixes:
+- op: set
+  kind: channel
+  id: BPM1:X
+  fields:
+    simulation:
+      linear: {HCM1:RB: 1.0}
+  why: The sum the display shows.
+- op: add
+  kind: channel
+  id: LT:SCOPE
+  record:
+    on: {device: LT/SCOPE}
+    value_type: waveform
+    shape: [512]
+    simulation:
+      pulse: {driver: GUN:BIAS, enable: LT:ARMED}
+  why: The export leaves it out.
+- op: add
+  kind: model
+  id: LT
+  record:
+    engine: pyat
+    wiring:
+    - reads: [{address: LT:SCOPE}]
+      element: SCOPE
+      engine: {axis: x}
+  why: The export leaves it out.

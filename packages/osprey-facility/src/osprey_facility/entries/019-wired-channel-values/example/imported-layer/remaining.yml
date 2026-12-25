@@ -1,0 +1,1 @@
+- '`imported/mml/channels.yaml` line 3: `BPM1:X` states `linear`, and the model `SR` wires the channel; delete the key, or take the channel out of the wiring'
