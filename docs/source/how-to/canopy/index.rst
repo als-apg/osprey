@@ -9,6 +9,39 @@ correlation plot and a waveform view. In an OSPREY deployment it is the
 **SCREENS** panel in the web terminal's sidebar, and the agent works in it with you: it
 opens the screen you ask for, arranges tabs, and builds new screens.
 
+How it fits together
+--------------------
+
+.. raw:: html
+   :file: ../../_diagrams/canopy-panel.html
+
+Every user's web terminal runs its **own** CANOPY. It reads and writes the
+machine through the terminal's control session, the same one the agent and the
+notebooks use. So a screen shows the machine the control-target chip names, and
+a click on it is judged like any other write from that login: same tier, same
+write switch, same limits, same audit trail. CANOPY has no permissions of its
+own.
+
+A screen comes from one of two places:
+
+- **The library** holds the deployment's shared screens, in
+  ``web/canopy/library`` of the deployment repository. Everyone sees them, and
+  nobody can change them from the panel. :doc:`share-screens` explains how a
+  screen gets in.
+- **Your personal store** holds the screens you or the agent built. It lives in
+  your own agent data, survives rebuilds, and only you see it. CANOPY keeps
+  its listing of both stores' screens in a ``.cache`` directory there, so a
+  restart does not read every screen again; nothing is written into the
+  library, and the directory can be deleted at any time.
+
+In a multi-user deployment, every login card has its own CANOPY. A
+:ref:`shared card <multi-user-shared-card>` is one CANOPY for everyone who
+opens it: they share its screens and saved views, and its writes are audited
+under the card's name.
+
+In this section
+---------------
+
 .. grid:: 1 1 2 3
    :gutter: 3
 
@@ -67,36 +100,6 @@ opens the screen you ask for, arranges tabs, and builds new screens.
 
       Turn the panel on in a deployment, build the payload, size the host and
       upgrade.
-
-How it fits together
---------------------
-
-.. raw:: html
-   :file: ../../_diagrams/canopy-panel.html
-
-Every user's web terminal runs its **own** CANOPY. It reads and writes the
-machine through the terminal's control session, the same one the agent and the
-notebooks use. So a screen shows the machine the control-target chip names, and
-a click on it is judged like any other write from that login: same tier, same
-write switch, same limits, same audit trail. CANOPY has no permissions of its
-own.
-
-A screen comes from one of two places:
-
-- **The library** holds the deployment's shared screens, in
-  ``web/canopy/library`` of the deployment repository. Everyone sees them, and
-  nobody can change them from the panel. :doc:`share-screens` explains how a
-  screen gets in.
-- **Your personal store** holds the screens you or the agent built. It lives in
-  your own agent data, survives rebuilds, and only you see it. CANOPY keeps
-  its listing of both stores' screens in a ``.cache`` directory there, so a
-  restart does not read every screen again; nothing is written into the
-  library, and the directory can be deleted at any time.
-
-In a multi-user deployment, every login card has its own CANOPY. A
-:ref:`shared card <multi-user-shared-card>` is one CANOPY for everyone who
-opens it: they share its screens and saved views, and its writes are audited
-under the card's name.
 
 .. toctree::
    :hidden:
