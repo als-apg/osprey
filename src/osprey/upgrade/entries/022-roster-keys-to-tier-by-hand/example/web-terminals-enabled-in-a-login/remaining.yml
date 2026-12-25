@@ -1,0 +1,1 @@
+- '`tiers/readonly.yml` line 4 states `modules.web_terminals.enabled`, which the build sets for every login: delete it here and leave `profile.yml` as it is.'

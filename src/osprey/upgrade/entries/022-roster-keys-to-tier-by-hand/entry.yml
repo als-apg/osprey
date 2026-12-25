@@ -8,5 +8,8 @@ note: >-
   `persona` and `tier` with two values, and a field of the `personas` catalog
   that has no clear place in a login file, such as `landing_group`, a setting
   the login file already states otherwise, or an entry built from a file of
-  another name. The entry carries part of the breaking change "a profile that
+  another name. It also names each key that a login file could hold in
+  `personas/` and may not hold in `tiers/`: `exclude`, `deploy_services`,
+  `services` and `modules.web_terminals.enabled`. The build refuses a login file
+  that states one of them. The entry carries part of the breaking change "a profile that
   still uses a retired spelling is refused".

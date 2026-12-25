@@ -455,5 +455,7 @@ def test_the_catalog_the_previous_release_wrote_keeps_only_its_landing_groups(
     after = yaml.safe_load(_rewritten(tmp_path, text))["config"][WT][CATALOG]
 
     assert after == {"logbook": {"landing_group": "Standalone deployments"}}
-    (sentence,) = remaining(tmp_path)
+    # The login files themselves state keys the build refuses; the catalog leaves one line.
+    left = remaining(tmp_path)
+    (sentence,) = [line for line in left if not line.startswith("`tiers/")]
     assert f"`{CATALOG}.logbook.landing_group`" in sentence

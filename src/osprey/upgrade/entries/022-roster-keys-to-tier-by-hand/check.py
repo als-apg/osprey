@@ -1,8 +1,10 @@
-"""Every place in a profile document that still uses a retired roster key.
+"""Every retired roster key in a profile document, and every key a login file may not hold.
 
 One sentence per place, whatever the reason it was left: a key beside its
 successor, a key a ``<<`` merges in, a field of the ``personas`` catalog, a file
 reached through a link or in another repository, or a file that is not valid YAML.
+A login file may not take anything away from the deployment, nor say how the
+login is attached to it.
 """
 
 from __future__ import annotations
@@ -36,6 +38,21 @@ _USER_OLD, _USER_NEW = "persona", "tier"
 _DERIVED = frozenset({"build_profile", "project", "project_path"})
 _CARRIED = frozenset({"extra_mounts", "seed_base", "image"})
 
+_CONFIG = "config"
+#: The key that takes entries out of the lists of the deployment.
+_EXCLUDE = "exclude"
+#: How a login is attached to its deployment, which the build sets: the
+#: top-level keys, and the path below ``config:``.
+_ATTACHMENT = ("deploy_services", "services")
+_OWN_TERMINALS = ("modules", "web_terminals", "enabled")
+
+#: A key a login file may not hold, in a file that cannot be read as YAML.
+_REFUSED_WORD = re.compile(
+    r"""(?:^\ufeff?|[{,]\s*)["']?(?:exclude|deploy_services|services)["']?\s*:"""
+    r"""|\bweb_terminals\b[\s\S]*?\benabled["']?\s*:""",
+    re.MULTILINE,
+)
+
 #: A retired key in a file that cannot be read as YAML.
 _WORD = re.compile(r"""\b(?:default_persona|personas?)["']?\s*:""")
 
@@ -50,22 +67,38 @@ def remaining(root: Path) -> list[str]:
     root = Path(os.path.normpath(root))
     left: list[str] = []
     for path in _profile_files(root):
-        text = path.read_bytes().decode("utf-8", errors="replace")
-        if "persona" in text:
-            left.extend(_places(text, path.relative_to(root).as_posix(), root))
+        left.extend(_places(path, root))
     return left
 
 
-def _places(text: str, rel: str, root: Path) -> list[str]:
+def _places(path: Path, root: Path) -> list[str]:
+    text = path.read_bytes().decode("utf-8", errors="replace")
+    rel = path.relative_to(root).as_posix()
     try:
         document = yaml.compose(text)
     except yaml.YAMLError:
-        if not any(_WORD.search(line.partition("#")[0]) for line in text.splitlines()):
-            return []
-        return [
-            f"`{rel}` is not valid YAML and uses a retired roster key: "
-            "repair it and write `tier` or `default_tier`."
-        ]
+        code = "\n".join(line.partition("#")[0] for line in text.splitlines())
+        if _WORD.search(code):
+            return [
+                f"`{rel}` is not valid YAML and uses a retired roster key: "
+                "repair it and write `tier` or `default_tier`."
+            ]
+        if _is_login(path, root) and _REFUSED_WORD.search(code):
+            return [
+                f"`{rel}` is not valid YAML and seems to state a key a login file may not: "
+                "repair it, then run the upgrade again."
+            ]
+        return []
+    found = _roster(document, root)
+    if _is_login(path, root):
+        found.extend(_refused(document))
+    return [f"`{rel}` line {line} {sentence}" for line, sentence in sorted(set(found))]
+
+
+# ── The roster ───────────────────────────────────────────────────────────────
+
+
+def _roster(document: yaml.Node | None, root: Path) -> list[tuple[int, str]]:
     found: list[tuple[int, str]] = []
     for target, new in _RENAMED:
         for key, _value, path in _exactly(document, target):
@@ -89,7 +122,7 @@ def _places(text: str, rel: str, root: Path) -> list[str]:
             )
     for pair in _spelled(document, _CATALOG):
         found.extend(_catalog(root, *pair))
-    return [f"`{rel}` line {line} {sentence}" for line, sentence in sorted(set(found))]
+    return found
 
 
 def _line(node: yaml.Node) -> int:
@@ -167,6 +200,42 @@ def _login_of(build_profile: yaml.Node) -> str | None:
     return None
 
 
+# ── What a login file may not hold ───────────────────────────────────────────
+
+
+def _is_login(path: Path, root: Path) -> bool:
+    """Whether the build reads *path* as a login file."""
+    return path.parent == root / _TIERS and path.suffix == ".yml" and not path.name.startswith(".")
+
+
+def _refused(document: yaml.Node | None) -> list[tuple[int, str]]:
+    found: list[tuple[int, str]] = []
+    for key, value in _pairs(document):
+        if key.value == _EXCLUDE:
+            found.append(
+                (
+                    _line(key),
+                    f"states `{_EXCLUDE}`, but a login cannot take anything away from the "
+                    "deployment: keep the entries out as the guide shows, then delete it.",
+                )
+            )
+        elif key.value in _ATTACHMENT:
+            found.append(_attached(key, key.value))
+        elif key.value == _CONFIG:
+            found.extend(
+                _attached(inner, ".".join(path))
+                for inner, _value, path in _exactly(value, _OWN_TERMINALS)
+            )
+    return found
+
+
+def _attached(key: yaml.Node, shown: str) -> tuple[int, str]:
+    return _line(key), (
+        f"states `{shown}`, which the build sets for every login: "
+        f"delete it here and leave `{_PROFILE}` as it is."
+    )
+
+
 # ── Which files ──────────────────────────────────────────────────────────────
 
 
@@ -211,7 +280,11 @@ def _inside(root: Path, path: Path) -> Path:
     """*path* as a path under *root*: the file a link leads to, or the link when that is outside."""
     real_root = Path(os.path.realpath(root))
     plain = Path(os.path.normpath(path))
-    for target in (Path(os.path.realpath(path)), plain):
+    try:
+        real = Path(os.path.realpath(path))
+    except ValueError:  # no path holds a NUL, so nothing is there
+        real = plain
+    for target in (real, plain):
         for top in (real_root, root):
             if target.is_relative_to(top):
                 return root / target.relative_to(top)

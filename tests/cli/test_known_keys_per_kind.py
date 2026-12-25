@@ -287,6 +287,7 @@ def test_validate_refuses_a_deployment_key_in_a_tier_file(tmp_path: Path) -> Non
 
     repo = _repo(tmp_path)
     layer = _write_yaml(repo / "tiers" / "ro.yml", {"name": "ro", "services": {}})
+    write_deployment_stamp(repo, current_deployment_format(), release=None)
 
     result = CliRunner().invoke(validate, [str(layer)])
 
