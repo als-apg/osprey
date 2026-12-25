@@ -20,7 +20,8 @@ refuse_from``, which makes it ``warn``. An unknown running release grants no
 window. An entry without work is ``none``; a notice before the first entry with
 work is ``notice``. Entry code that fails to load, raises, or answers in the
 wrong shape is ``block``, with one sentence naming the entry and what went
-wrong, never a traceback.
+wrong, never a traceback. When code raises, the sentence also names the first
+file matching the entry's ``files`` that does not load, if there is one.
 
 Row-level states (a newer or unreadable stamp, an unknown row, an unloadable
 ledger) are judged by the callers before they call :func:`pending`.
@@ -28,10 +29,13 @@ ledger) are judged by the callers before they call :func:`pending`.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, cast
+
+import yaml
 
 from osprey.upgrade.stamp import UNSTAMPED_FORMAT, row_format
 from osprey_facility.ledger import (
@@ -164,9 +168,10 @@ def _judge(entry: LedgerEntry, root: Path, release: tuple[int, int] | None) -> P
 def entry_answer(entry: LedgerEntry, root: Path) -> dict[object, object] | list[str]:
     """What ``entry``'s code answers on ``root``: the plan dict, or the guided sentences.
 
-    Raises :class:`EntryCodeError` when the code cannot be loaded, raises, or
-    answers in a shape other than its kind's: a dict for ``plan`` (its keys and
-    values are checked when it is applied), a list of strings for
+    Raises :class:`EntryCodeError` when the code cannot be loaded, raises (the
+    message then names the first of the entry's ``files`` that does not load),
+    or answers in a shape other than its kind's: a dict for ``plan`` (its keys
+    and values are checked when it is applied), a list of strings for
     ``remaining``.
     """
     function = _entry_function(entry)
@@ -174,8 +179,10 @@ def entry_answer(entry: LedgerEntry, root: Path) -> dict[object, object] | list[
     try:
         answer = function(root)
     except Exception as exc:  # entry code may fail any way; report it
+        broken = _first_unloadable(entry, root)
+        repair = f"; `{broken}` does not load, so repair that file" if broken else ""
         raise EntryCodeError(
-            f"{entry_name(entry)}: `{name}(root)` raises {type(exc).__name__}: {exc}"
+            f"{entry_name(entry)}: `{name}(root)` raises {type(exc).__name__}: {exc}{repair}"
         ) from exc
     if entry.kind == "automatic":
         if not isinstance(answer, dict):
@@ -189,6 +196,39 @@ def entry_answer(entry: LedgerEntry, root: Path) -> dict[object, object] | list[
             f"{entry_name(entry)}: `remaining(root)` returns {answer!r}, not a list of sentences"
         )
     return answer
+
+
+def _first_unloadable(entry: LedgerEntry, root: Path) -> str | None:
+    """The first YAML or JSON file one of ``entry``'s ``files`` matches that does not load.
+
+    Files below a hidden directory no glob spells, an environment or a git
+    directory, are not the repository's own and are passed over.
+    """
+    for pattern in entry.files:
+        spelled = pattern.split("/")
+        for path in sorted(root.glob(pattern)):
+            rel = path.relative_to(root)
+            if any(part.startswith(".") and part not in spelled for part in rel.parts):
+                continue
+            if path.is_file() and not _loads(path):
+                return rel.as_posix()
+    return None
+
+
+def _loads(path: Path) -> bool:
+    """Whether ``path`` loads as the YAML or JSON its suffix says; a file of another kind does."""
+    load: Callable[[str], object]
+    if path.suffix in (".yml", ".yaml"):
+        load = yaml.safe_load
+    elif path.suffix == ".json":
+        load = json.loads
+    else:
+        return True
+    try:
+        load(path.read_bytes().decode("utf-8"))
+    except Exception:  # a loader raises whatever the value it stumbles over raises
+        return False
+    return True
 
 
 def _in_window(entry: LedgerEntry, release: tuple[int, int] | None) -> bool:

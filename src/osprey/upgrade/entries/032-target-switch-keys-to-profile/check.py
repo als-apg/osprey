@@ -140,12 +140,19 @@ def _seems_to_set_one(text: str) -> bool:
     return any(_deployment_decides(key) or key in _SECTIONS for key in _SPELLED_KEY.findall(code))
 
 
-def _leaves(node: yaml.Node, prefix: tuple[str, ...] = ()) -> Iterator[tuple[yaml.ScalarNode, str]]:
-    """The key and dotted path of every value below *node*; an empty mapping states none."""
+def _leaves(
+    node: yaml.Node, prefix: tuple[str, ...] = (), inside: tuple[int, ...] = ()
+) -> Iterator[tuple[yaml.ScalarNode, str]]:
+    """The key and dotted path of every value below *node*; an empty mapping states none.
+
+    Nor does a mapping that holds itself, one of those *inside* names by id.
+    """
+    if id(node) in inside:
+        return
     for key, value in _pairs(node):
         path = (*prefix, key.value)
         if isinstance(value, yaml.MappingNode):
-            yield from _leaves(value, path)
+            yield from _leaves(value, path, (*inside, id(node)))
         else:
             yield key, ".".join(path)
 
@@ -160,13 +167,20 @@ def _below(dotted: str, keys: tuple[str, ...]) -> bool:
     return any(dotted == key or dotted.startswith(f"{key}.") for key in keys)
 
 
-def _pairs(node: yaml.Node | None) -> Iterator[tuple[yaml.ScalarNode, yaml.Node]]:
-    """The key and value nodes of a mapping, those a ``<<`` merges in included."""
-    for key, value in node.value if isinstance(node, yaml.MappingNode) else ():
+def _pairs(
+    node: yaml.Node | None, inside: tuple[int, ...] = ()
+) -> Iterator[tuple[yaml.ScalarNode, yaml.Node]]:
+    """The key and value nodes of a mapping, those a ``<<`` merges in included.
+
+    A mapping that merges itself, one of those *inside* names by id, adds nothing.
+    """
+    if not isinstance(node, yaml.MappingNode) or id(node) in inside:
+        return
+    for key, value in node.value:
         if not isinstance(key, yaml.ScalarNode):
             continue
         if key.tag == _MERGE_TAG:
             for source in value.value if isinstance(value, yaml.SequenceNode) else (value,):
-                yield from _pairs(source)
+                yield from _pairs(source, (*inside, id(node)))
         else:
             yield key, value

@@ -8,6 +8,10 @@ from pathlib import Path
 
 import yaml
 
+#: What loading a file its reader refuses raises: broken YAML, an impossible date,
+#: a ``!!bool``, ``!!int`` or ``!!timestamp`` that cannot be read.
+_UNREADABLE = (yaml.YAMLError, ValueError, LookupError, AttributeError)
+
 _KEY = re.compile(r"^requires_osprey_version\s*:")
 _EMITTED_COMMENT = "# Minimum OSPREY release that understands this profile's keys."
 _LAYER_DIRS = ("tiers", "personas", "profiles")  # retired-spelling
@@ -74,7 +78,7 @@ def _inside(path: Path, root: Path) -> bool:
 def _extends(path: Path) -> list[str]:
     try:
         document = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except (yaml.YAMLError, UnicodeDecodeError):
+    except _UNREADABLE:
         return []
     if not isinstance(document, dict):
         return []

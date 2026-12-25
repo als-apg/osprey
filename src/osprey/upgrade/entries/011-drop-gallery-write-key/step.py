@@ -15,6 +15,10 @@ from pathlib import Path
 
 import yaml
 
+#: What loading a file its reader refuses raises: broken YAML, an impossible date,
+#: a ``!!bool``, ``!!int`` or ``!!timestamp`` that cannot be read.
+_UNREADABLE = (yaml.YAMLError, ValueError, LookupError, AttributeError)
+
 _BLOCK = ("config", "web", "scaffold_gallery")
 _KEY = (*_BLOCK, "write_enabled")
 _LAYER_DIRS = ("tiers", "profiles")
@@ -96,7 +100,7 @@ def _anchors(path: Path, root: Path) -> list[Path]:
 def _extends(path: Path) -> list[str]:
     try:
         document = yaml.safe_load(path.read_bytes().decode("utf-8"))
-    except (OSError, ValueError, yaml.YAMLError):
+    except (OSError, *_UNREADABLE):
         return []
     bases = document.get("extends") if isinstance(document, dict) else None
     return [b for b in (bases if isinstance(bases, list) else [bases]) if isinstance(b, str)]
@@ -146,19 +150,23 @@ def _edited(text: str, edits: Iterable[_Edit]) -> str:
 # ── Deleting a key ───────────────────────────────────────────────────────────
 
 
-def _removal(text: str, mapping: yaml.MappingNode, doomed: set[int]) -> list[_Edit] | None:
+def _removal(
+    text: str, mapping: yaml.MappingNode, doomed: set[int], inside: tuple[int, ...] = ()
+) -> list[_Edit] | None:
     """The edits deleting the *doomed* keys (by id) at and below *mapping*.
 
     A mapping the deletion empties goes with its key; None when that is
-    *mapping* itself.
+    *mapping* itself. A mapping that holds itself, one of those *inside* names
+    by id, is cut where it stands and not again where it is named.
     """
+    inside = (*inside, id(mapping))
     gone: list[int] = []
     edits: list[_Edit] = []
     for index, (key, value) in enumerate(mapping.value):
         if id(key) in doomed:
             gone.append(index)
-        elif isinstance(value, yaml.MappingNode) and value.value:
-            below = _removal(text, value, doomed)
+        elif isinstance(value, yaml.MappingNode) and value.value and id(value) not in inside:
+            below = _removal(text, value, doomed, inside)
             if below is None:
                 gone.append(index)
             else:

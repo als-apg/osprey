@@ -18,6 +18,10 @@ from pathlib import Path
 
 import yaml
 
+#: What loading a file its reader refuses raises: broken YAML, an impossible date,
+#: a ``!!bool``, ``!!int`` or ``!!timestamp`` that cannot be read.
+_UNREADABLE = (yaml.YAMLError, ValueError, LookupError, AttributeError)
+
 #: The single-file sources, relative to the facility root.
 _FILES = (
     "identity.yaml",
@@ -58,8 +62,7 @@ def plan(root: Path) -> dict[str, bytes | None]:
             continue
         stripped = _without_header(text)
         expected = {key: value for key, value in document.items() if key != "schema"}
-        after = _load(stripped)
-        if (after if after is not None else {}) != expected:
+        if not _loads_as(stripped, expected):
             raise ValueError(
                 f"{rel}: its `schema:` header is not a line of its own that can be deleted; "
                 f"remove the `schema:` key from {rel} by hand"
@@ -91,8 +94,16 @@ def _load(text: str) -> object:
     """The parsed document, or ``_UNPARSED`` when *text* does not parse."""
     try:
         return yaml.safe_load(text)
-    except yaml.YAMLError:
+    except _UNREADABLE:
         return _UNPARSED
+
+
+def _loads_as(text: str, expected: dict) -> bool:
+    after = _load(text)
+    try:
+        return (after if after is not None else {}) == expected
+    except RecursionError:  # a block that holds itself has no end to compare
+        return False
 
 
 def _without_header(text: str) -> str:

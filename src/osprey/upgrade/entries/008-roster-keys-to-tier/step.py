@@ -31,6 +31,14 @@ from typing import Any, NamedTuple
 
 import yaml
 
+#: What loading a file its reader refuses raises: broken YAML, an impossible date,
+#: a ``!!bool``, ``!!int`` or ``!!timestamp`` that cannot be read.
+_UNREADABLE = (yaml.YAMLError, ValueError, LookupError, AttributeError)
+
+#: What leaves a file as it is: a value that cannot be read, and a block that
+#: holds itself, which has no end to compare.
+_LEFT = (yaml.YAMLError, ValueError, RecursionError)
+
 _PROFILE = "profile.yml"
 _TIERS = "tiers"
 _VARIANTS = "profiles"
@@ -98,10 +106,10 @@ def plan(root: Path) -> dict[str, bytes | None]:
         try:
             texts[rel] = path.read_bytes().decode("utf-8")
             after[rel] = _rewritten(texts[rel], moved=())
-        except (ValueError, yaml.YAMLError):
+        except _LEFT:
             after[rel] = texts.get(rel, "")
     if _PROFILE in texts:
-        with contextlib.suppress(ValueError, yaml.YAMLError):
+        with contextlib.suppress(*_LEFT):
             after.update(_with_moves(texts[_PROFILE], after))
     return {
         rel: text.encode("utf-8")
@@ -150,7 +158,7 @@ def _rewritten(text: str, moved: Sequence[_Move]) -> str:
     edited = _edited(text, edits)
     try:
         return edited if yaml.safe_load(edited) == _data(document) else text
-    except yaml.YAMLError:
+    except _UNREADABLE:
         return text
 
 
@@ -183,8 +191,12 @@ def _disputed(document: yaml.Node | None) -> set[int]:
 
 
 def _data(node: yaml.Node) -> Any:
+    """What *node* loads to; ``ValueError`` when it holds a value that cannot be read."""
     # Constructing folds a mapping's merge keys into the node itself.
-    return yaml.constructor.SafeConstructor().construct_document(copy.deepcopy(node))
+    try:
+        return yaml.constructor.SafeConstructor().construct_document(copy.deepcopy(node))
+    except _UNREADABLE as unreadable:
+        raise ValueError(f"{unreadable}") from unreadable
 
 
 def _user_pairs(document: yaml.Node | None) -> Iterator[_Pair]:
@@ -303,7 +315,7 @@ def _with_knob(login: str, profile: str, field: _Pair) -> str | None:
     try:
         document = yaml.compose(login, Loader=yaml.SafeLoader)
         stated = yaml.safe_load(login)
-    except (ValueError, yaml.YAMLError):
+    except _UNREADABLE:
         return None
     if not isinstance(document, yaml.MappingNode) or document.flow_style or not document.value:
         return None
@@ -320,7 +332,7 @@ def _with_knob(login: str, profile: str, field: _Pair) -> str | None:
         try:
             if yaml.safe_load(edited) == {**stated, knob: value}:
                 return edited
-        except (ValueError, yaml.YAMLError):
+        except _UNREADABLE:
             continue
     return None
 
@@ -388,7 +400,11 @@ def _inside(root: Path, path: Path) -> Path:
     """*path* as a path under *root*: the file a link leads to, or the link when that is outside."""
     real_root = Path(os.path.realpath(root))
     plain = Path(os.path.normpath(path))
-    for target in (Path(os.path.realpath(path)), plain):
+    try:
+        real = Path(os.path.realpath(path))
+    except ValueError:  # no path holds a NUL, so nothing is there
+        real = plain
+    for target in (real, plain):
         for top in (real_root, root):
             if target.is_relative_to(top):
                 return root / target.relative_to(top)
@@ -568,13 +584,20 @@ def _cuts(text: str, node: yaml.MappingNode, doomed: Sequence[bool]) -> list[_Ed
     return edits
 
 
-def _end(node: yaml.Node) -> int:
-    """Where *node*'s last character stands: PyYAML ends a block at the token after it."""
+def _end(node: yaml.Node, inside: tuple[int, ...] = ()) -> int:
+    """Where *node*'s last character stands: PyYAML ends a block at the token after it.
+
+    An alias to a block it stands in, one of those *inside* names by id, ends
+    with its key.
+    """
+    if id(node) in inside:
+        return int(node.start_mark.index)
     if isinstance(node, yaml.CollectionNode) and not node.flow_style and node.value:
+        inside = (*inside, id(node))
         last = node.value[-1]
         if isinstance(last, tuple):
-            return max(int(last[0].end_mark.index), _end(last[1]))
-        return _end(last)
+            return max(int(last[0].end_mark.index), _end(last[1], inside))
+        return _end(last, inside)
     return int(node.end_mark.index)
 
 

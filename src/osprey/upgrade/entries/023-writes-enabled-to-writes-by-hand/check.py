@@ -16,6 +16,10 @@ from typing import Any, NamedTuple
 
 import yaml
 
+#: What loading a file its reader refuses raises: broken YAML, an impossible date,
+#: a ``!!bool``, ``!!int`` or ``!!timestamp`` that cannot be read.
+_UNREADABLE = (yaml.YAMLError, ValueError, LookupError, AttributeError)
+
 _SECTION = "control_system"
 _CONNECTOR = (_SECTION, "connector")
 _OLD = "writes_enabled"
@@ -65,7 +69,7 @@ def _left_in(text: str, name: str, shared: bool) -> list[str]:
         document = yaml.safe_load(text)
         tree = yaml.compose(text, Loader=yaml.SafeLoader)
         comments = _comment_lines(text)
-    except yaml.YAMLError:
+    except _UNREADABLE:
         return [
             f"`{name}` is not valid YAML and names the retired `{_OLD}` on line {line}; fix the "
             f"file, then state `{_NEW_KEY}` in its place"
@@ -168,8 +172,16 @@ def _comment_lines(text: str) -> list[int]:
     ]
 
 
-def _expanded(mapping: dict, prefix: tuple[str, ...] = ()) -> dict[str, Any]:
-    """The nested tree *mapping* addresses, dotted keys folded in, the last spelling winning."""
+def _expanded(
+    mapping: dict, prefix: tuple[str, ...] = (), inside: tuple[int, ...] = ()
+) -> dict[str, Any]:
+    """The nested tree *mapping* addresses, dotted keys folded in, the last spelling winning.
+
+    A mapping that holds itself, one of those *inside* names by id, adds nothing.
+    """
+    if id(mapping) in inside:
+        return {}
+    inside = (*inside, id(mapping))
     tree: dict[str, Any] = {}
     for key, value in mapping.items():
         if not isinstance(key, str):
@@ -182,7 +194,7 @@ def _expanded(mapping: dict, prefix: tuple[str, ...] = ()) -> dict[str, Any]:
             node = node[part]
         leaf = parts[-1]
         if isinstance(value, dict):
-            inner = _expanded(value, prefix + parts)
+            inner = _expanded(value, prefix + parts, inside)
             known = node.get(leaf)
             node[leaf] = {**known, **inner} if isinstance(known, dict) else inner
         else:
@@ -262,7 +274,7 @@ def _extends(path: Path) -> list[str]:
         return []
     try:
         document = yaml.safe_load(text)
-    except (ValueError, yaml.YAMLError):
+    except _UNREADABLE:
         return [found.group(2).strip() for found in _EXTENDS.finditer(text)]
     bases = document.get("extends") if isinstance(document, dict) else None
     return [b for b in (bases if isinstance(bases, list) else [bases]) if isinstance(b, str)]
@@ -271,7 +283,7 @@ def _extends(path: Path) -> list[str]:
 def _load(path: Path) -> Any:
     try:
         return yaml.safe_load(path.read_bytes().decode("utf-8"))
-    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+    except (OSError, *_UNREADABLE):
         return None
 
 

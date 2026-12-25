@@ -53,14 +53,22 @@ def remaining(root: Path) -> list[str]:
     return left
 
 
-def _entries(block: yaml.Node) -> Iterator[tuple[yaml.ScalarNode, yaml.ScalarNode]]:
-    """The entries of *block* that hold a scalar, those it merges in with ``<<`` included."""
+def _entries(
+    block: yaml.Node, inside: tuple[int, ...] = ()
+) -> Iterator[tuple[yaml.ScalarNode, yaml.ScalarNode]]:
+    """The entries of *block* that hold a scalar, those it merges in with ``<<`` included.
+
+    A mapping that merges itself, one of those *inside* names by id, adds nothing.
+    """
+    if id(block) in inside:
+        return
+    inside = (*inside, id(block))
     if isinstance(block, yaml.SequenceNode):
         for merged in block.value:
-            yield from _entries(merged)
+            yield from _entries(merged, inside)
     elif isinstance(block, yaml.MappingNode):
         for key, value in block.value:
             if key.tag == _MERGE_TAG:
-                yield from _entries(value)
+                yield from _entries(value, inside)
             elif isinstance(key, yaml.ScalarNode) and isinstance(value, yaml.ScalarNode):
                 yield key, value

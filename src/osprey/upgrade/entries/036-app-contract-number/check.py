@@ -10,6 +10,10 @@ from pathlib import Path
 
 import yaml
 
+#: What loading a file its reader refuses raises: broken YAML, an impossible date,
+#: a ``!!bool``, ``!!int`` or ``!!timestamp`` that cannot be read.
+_UNREADABLE = (yaml.YAMLError, ValueError, LookupError, AttributeError)
+
 _APPS_DIR = "apps"
 _MANIFEST = "app.yml"
 _KEY = "contract"
@@ -39,7 +43,7 @@ def _ask(text: str) -> str | None:
     check = "check the application against contract 1, then add `contract: 1`."
     try:
         document = yaml.safe_load(text)
-    except (yaml.YAMLError, ValueError):
+    except _UNREADABLE:
         if _DECLARED.search(text):
             return None
         return f"is not valid YAML and declares no `{_KEY}`: repair it, {check}"

@@ -65,14 +65,21 @@ def _spelled(
             yield from _spelled(value, target, path)
 
 
-def _pairs(node: yaml.Node | None) -> Iterator[tuple[yaml.ScalarNode, yaml.Node]]:
-    """The key and value nodes of a mapping, those a ``<<`` merges in included."""
-    for key, value in node.value if isinstance(node, yaml.MappingNode) else ():
+def _pairs(
+    node: yaml.Node | None, inside: tuple[int, ...] = ()
+) -> Iterator[tuple[yaml.ScalarNode, yaml.Node]]:
+    """The key and value nodes of a mapping, those a ``<<`` merges in included.
+
+    A mapping that merges itself, one of those *inside* names by id, adds nothing.
+    """
+    if not isinstance(node, yaml.MappingNode) or id(node) in inside:
+        return
+    for key, value in node.value:
         if not isinstance(key, yaml.ScalarNode):
             continue
         if key.tag == _MERGE_TAG:
             for source in value.value if isinstance(value, yaml.SequenceNode) else (value,):
-                yield from _pairs(source)
+                yield from _pairs(source, (*inside, id(node)))
         else:
             yield key, value
 

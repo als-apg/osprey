@@ -17,6 +17,10 @@ from typing import Any, NamedTuple
 
 import yaml
 
+#: What loading a file its reader refuses raises: broken YAML, an impossible date,
+#: a ``!!bool``, ``!!int`` or ``!!timestamp`` that cannot be read.
+_UNREADABLE = (yaml.YAMLError, ValueError, LookupError, AttributeError)
+
 _POLICIES = ("approval", "tools")
 _LAYER_DIRS = ("tiers", "profiles")
 _YAML_SUFFIXES = (".yml", ".yaml")
@@ -149,7 +153,7 @@ def _anchors(path: Path, root: Path) -> list[Path]:
 def _load(path: Path) -> Any:
     try:
         return yaml.safe_load(path.read_bytes().decode("utf-8"))
-    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+    except (OSError, *_UNREADABLE):
         return None
 
 
@@ -226,12 +230,16 @@ def _rewrite(text: str) -> str:
     """*text* without its governed policies and with its shipped comments brought along."""
     try:
         before = yaml.safe_load(text)
+    except _UNREADABLE:
+        return text
+    try:
         tree = yaml.compose(text, Loader=yaml.SafeLoader)
         rewritten = _drop_policies(text, tree, before)
         after = yaml.safe_load(rewritten)
         commented = _rewrite_comments(rewritten)
         return commented if yaml.safe_load(commented) == after else rewritten
-    except (_Undecided, yaml.YAMLError):
+    except (_Undecided, yaml.YAMLError, RecursionError):
+        # The last: a block that holds itself has no end to compare.
         return text
 
 

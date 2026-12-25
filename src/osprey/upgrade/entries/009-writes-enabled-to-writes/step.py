@@ -25,6 +25,10 @@ from typing import Any, NamedTuple
 
 import yaml
 
+#: What loading a file its reader refuses raises: broken YAML, an impossible date,
+#: a ``!!bool``, ``!!int`` or ``!!timestamp`` that cannot be read.
+_UNREADABLE = (yaml.YAMLError, ValueError, LookupError, AttributeError)
+
 _SECTION = "control_system"
 _CONNECTOR = (_SECTION, "connector")
 _OLD = "writes_enabled"
@@ -314,7 +318,7 @@ def _anchors(path: Path, root: Path) -> list[Path]:
 def _load(path: Path) -> Any:
     try:
         return yaml.safe_load(path.read_bytes().decode("utf-8"))
-    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+    except (OSError, *_UNREADABLE):
         return None
 
 
@@ -361,6 +365,9 @@ def _rewrite(text: str, shared: bool) -> str:
     """*text* with its keys and shipped comments rewritten, or *text* when it is left."""
     try:
         before = yaml.safe_load(text)
+    except _UNREADABLE:
+        return text
+    try:
         tree = yaml.compose(text, Loader=yaml.SafeLoader)
         rewritten = _rewrite_keys(text, tree, before, shared)
         after = yaml.safe_load(rewritten)
@@ -368,7 +375,8 @@ def _rewrite(text: str, shared: bool) -> str:
         while (again := _rewrite_comments(commented)) != commented:
             commented = again
         return commented if yaml.safe_load(commented) == after else rewritten
-    except (_Undecided, yaml.YAMLError):
+    except (_Undecided, yaml.YAMLError, RecursionError):
+        # The last: a block that holds itself has no end to compare.
         return text
 
 

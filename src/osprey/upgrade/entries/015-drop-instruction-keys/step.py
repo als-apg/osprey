@@ -18,6 +18,10 @@ from typing import Any
 
 import yaml
 
+#: What loading a file its reader refuses raises: broken YAML, an impossible date,
+#: a ``!!bool``, ``!!int`` or ``!!timestamp`` that cannot be read.
+_UNREADABLE = (yaml.YAMLError, ValueError, LookupError, AttributeError)
+
 _KEYS = ("rules", "claude_md_template")
 _EXCLUDE = "exclude"
 _EXCLUDED = "rules"
@@ -39,7 +43,8 @@ def plan(root: Path) -> dict[str, bytes | None]:
         try:
             text = path.read_bytes().decode("utf-8")
             rewritten = _rewrite(text)
-        except (UnicodeDecodeError, yaml.YAMLError):
+        except (UnicodeDecodeError, yaml.YAMLError, RecursionError):
+            # The last: a block that holds itself has no end to compare.
             continue
         if rewritten != text:
             changes[path.relative_to(root).as_posix()] = rewritten.encode("utf-8")
@@ -48,7 +53,10 @@ def plan(root: Path) -> dict[str, bytes | None]:
 
 def _rewrite(text: str) -> str:
     """*text* without the retired keys, or *text* when they cannot be cut out of it."""
-    document = yaml.safe_load(text)
+    try:
+        document = yaml.safe_load(text)
+    except _UNREADABLE:
+        return text
     tree = yaml.compose(text, Loader=yaml.SafeLoader)
     if not isinstance(document, dict) or not isinstance(tree, yaml.MappingNode):
         return text
@@ -129,7 +137,7 @@ def _anchors(path: Path, root: Path) -> list[Path]:
 def _extends(path: Path) -> list[str]:
     try:
         document = yaml.safe_load(path.read_bytes().decode("utf-8"))
-    except (OSError, ValueError, yaml.YAMLError):
+    except (OSError, *_UNREADABLE):
         return []
     bases = document.get("extends") if isinstance(document, dict) else None
     return [b for b in (bases if isinstance(bases, list) else [bases]) if isinstance(b, str)]

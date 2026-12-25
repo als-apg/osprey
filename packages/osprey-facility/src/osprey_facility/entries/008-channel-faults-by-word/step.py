@@ -22,6 +22,10 @@ from pathlib import Path
 
 import yaml
 
+#: What loading a file its reader refuses raises: broken YAML, an impossible date,
+#: a ``!!bool``, ``!!int`` or ``!!timestamp`` that cannot be read.
+_UNREADABLE = (yaml.YAMLError, ValueError, LookupError, AttributeError)
+
 _SCENARIOS = "simulation/scenarios"
 _BLOCK = "channel_faults"
 #: The words a channel fault is stated with.
@@ -45,7 +49,8 @@ def plan(root: Path) -> dict[str, bytes | None]:
         try:
             text = path.read_bytes().decode("utf-8")
             rewritten = _by_word(text) if _BLOCK in text else text
-        except (_Left, OSError, UnicodeDecodeError, yaml.YAMLError):
+        except (_Left, OSError, UnicodeDecodeError, yaml.YAMLError, RecursionError):
+            # The last: a block that holds itself has no end to compare.
             continue
         if rewritten != text:
             changes[path.relative_to(root).as_posix()] = rewritten.encode("utf-8")
@@ -63,6 +68,10 @@ def _owned(root: Path) -> bool:
 
 def _by_word(text: str) -> str:
     """*text* with its ``channel_faults`` keyed by word."""
+    try:
+        document = yaml.safe_load(text)
+    except _UNREADABLE as unreadable:
+        raise _Left from unreadable
     top = yaml.compose(text, Loader=yaml.SafeLoader)
     if not isinstance(top, yaml.MappingNode) or top.flow_style:
         return text
@@ -79,7 +88,7 @@ def _by_word(text: str) -> str:
     lines, end = _written(text, name, block)
     newline = "\r\n" if "\r\n" in text else "\n"
     after = text[: name.start_mark.index] + newline.join(lines) + text[end:]
-    if yaml.safe_load(after) != _expected(yaml.safe_load(text)):
+    if yaml.safe_load(after) != _expected(document):
         raise _Left
     return after
 

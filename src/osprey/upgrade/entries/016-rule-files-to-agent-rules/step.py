@@ -25,6 +25,10 @@ from typing import Any
 
 import yaml
 
+#: What loading a file its reader refuses raises: broken YAML, an impossible date,
+#: a ``!!bool``, ``!!int`` or ``!!timestamp`` that cannot be read.
+_UNREADABLE = (yaml.YAMLError, ValueError, LookupError, AttributeError)
+
 _BUILD = "build"
 _CONFIG = "config.yml"
 _MANIFEST = ".osprey-manifest.json"
@@ -212,7 +216,7 @@ def _drop_listed(
     scaffold = {**config["scaffold"], "user_owned": left}
     try:
         whole = yaml.safe_load(rewritten) == {**config, "scaffold": scaffold}
-    except yaml.YAMLError:
+    except (yaml.YAMLError, RecursionError):  # a block that holds itself has no end to compare
         whole = False
     if whole:
         changes[path.relative_to(root).as_posix()] = rewritten.encode("utf-8")
@@ -306,7 +310,7 @@ def _config(render: Path) -> dict[Any, Any] | None:
     """The render's configuration, or None when it cannot be read."""
     try:
         document = yaml.safe_load((render / _CONFIG).read_bytes().decode("utf-8"))
-    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+    except (OSError, *_UNREADABLE):
         return None
     return document if isinstance(document, dict) else {}
 

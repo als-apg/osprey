@@ -14,6 +14,10 @@ from pathlib import Path
 
 import yaml
 
+#: What loading a file its reader refuses raises: broken YAML, an impossible date,
+#: a ``!!bool``, ``!!int`` or ``!!timestamp`` that cannot be read.
+_UNREADABLE = (yaml.YAMLError, ValueError, LookupError, AttributeError)
+
 _OLD = "live_standin"
 _NEW = "standin"
 #: Where the name is a key.
@@ -117,7 +121,7 @@ def _extends(path: Path) -> list[str]:
         return []
     try:
         document = yaml.safe_load(text)
-    except (ValueError, yaml.YAMLError):
+    except _UNREADABLE:
         return [found.group(2).strip() for found in _EXTENDS.finditer(text)]
     bases = document.get("extends") if isinstance(document, dict) else None
     return [b for b in (bases if isinstance(bases, list) else [bases]) if isinstance(b, str)]
@@ -142,13 +146,20 @@ def _spelled(
             yield from _spelled(value, target, path)
 
 
-def _pairs(node: yaml.Node | None) -> Iterator[tuple[yaml.ScalarNode, yaml.Node]]:
-    """The key and value nodes of a mapping, those a ``<<`` merges in included."""
-    for key, value in node.value if isinstance(node, yaml.MappingNode) else ():
+def _pairs(
+    node: yaml.Node | None, inside: tuple[int, ...] = ()
+) -> Iterator[tuple[yaml.ScalarNode, yaml.Node]]:
+    """The key and value nodes of a mapping, those a ``<<`` merges in included.
+
+    A mapping that merges itself, one of those *inside* names by id, adds nothing.
+    """
+    if not isinstance(node, yaml.MappingNode) or id(node) in inside:
+        return
+    for key, value in node.value:
         if not isinstance(key, yaml.ScalarNode):
             continue
         if key.tag == _MERGE_TAG:
             for source in value.value if isinstance(value, yaml.SequenceNode) else (value,):
-                yield from _pairs(source)
+                yield from _pairs(source, (*inside, id(node)))
         else:
             yield key, value

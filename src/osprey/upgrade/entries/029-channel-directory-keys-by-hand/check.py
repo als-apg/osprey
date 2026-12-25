@@ -16,6 +16,10 @@ from pathlib import Path
 
 import yaml
 
+#: What loading a file its reader refuses raises: broken YAML, an impossible date,
+#: a ``!!bool``, ``!!int`` or ``!!timestamp`` that cannot be read.
+_UNREADABLE = (yaml.YAMLError, ValueError, LookupError, AttributeError)
+
 #: Each retired key path and the path that replaced it.
 _RENAMED = (
     (("pv_directory",), ("channel_directory",)),
@@ -103,7 +107,7 @@ def _profile_documents(root: Path) -> list[tuple[Path, dict]]:
         text = path.read_bytes().decode("utf-8", errors="replace")
         try:
             document = yaml.safe_load(text)
-        except yaml.YAMLError:
+        except _UNREADABLE:
             named = _EXTENDS.search(text)
             document = {"extends": named.group(2).strip()} if named else None
         if not isinstance(document, dict):

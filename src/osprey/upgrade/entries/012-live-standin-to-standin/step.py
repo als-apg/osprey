@@ -18,6 +18,10 @@ from pathlib import Path
 
 import yaml
 
+#: What loading a file its reader refuses raises: broken YAML, an impossible date,
+#: a ``!!bool``, ``!!int`` or ``!!timestamp`` that cannot be read.
+_UNREADABLE = (yaml.YAMLError, ValueError, LookupError, AttributeError)
+
 _OLD = "live_standin"
 _NEW = "standin"
 #: Where the name is a key.
@@ -112,7 +116,7 @@ def _anchors(path: Path, root: Path) -> list[Path]:
 def _extends(path: Path) -> list[str]:
     try:
         document = yaml.safe_load(path.read_bytes().decode("utf-8"))
-    except (OSError, ValueError, yaml.YAMLError):
+    except (OSError, *_UNREADABLE):
         return []
     bases = document.get("extends") if isinstance(document, dict) else None
     return [b for b in (bases if isinstance(bases, list) else [bases]) if isinstance(b, str)]
