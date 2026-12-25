@@ -1,0 +1,4 @@
+extends: demo
+config:
+  # amsc-i2 answered here until its service ended.
+  ariel.reasoning.provider: cborg
