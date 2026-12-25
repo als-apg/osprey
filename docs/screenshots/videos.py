@@ -182,7 +182,7 @@ VIDEOS: tuple[DocVideo, ...] = (
         stem="canopy-screens",
         storyboard=CANOPY,
         # The operator chat beside the Screens tab, open on the facility overview
-        # with its screen browser folded away. The plots open in a tile below it.
+        # with its screen browser folded away. The waveform viewer opens below it.
         layout=Layout(surface="chat", active="canopy", tiles=("canopy",)),
         pages=("how-to/canopy/index.rst",),
         poster_step="result",

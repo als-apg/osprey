@@ -25,14 +25,14 @@ sidebar.
             aria-describedby="canopy-screens-demo-note">
        <source src="../../_static/demo/canopy-screens-light.mp4" type="video/mp4">
        <img src="../../_static/demo/canopy-screens-light-poster.jpg"
-            alt="The live waveform of the injection septum in CANOPY above a plot of it without its rolling mean, beside the chat that asked for both.">
+            alt="The screen of storage ring sector 01 above the live waveform of the injection septum without its rolling mean, beside the chat that asked for it.">
      </video>
      <p class="osprey-demo-note" id="canopy-screens-demo-note">
        An operator opens the injection area from the facility overview and right-clicks the
        septum current for its channel's menu. They ask the agent for the septum's live
-       waveform, which it opens in CANOPY's waveform viewer below the screen, and drag it over
-       the screen for more room. Then they ask for the rolling mean to be taken out; that plot
-       goes under the waveform, which keeps updating. This is
+       waveform, which it opens in CANOPY's waveform viewer below the screen. Then they ask
+       for the rolling mean to be taken out, and the viewer shows what is left as each new
+       pulse arrives. This is
        one unedited session on the demo's simulated machine: the agent's working time is sped
        up (marked ⏩&nbsp;with the factor), and the clock in the corner shows the real elapsed
        time.

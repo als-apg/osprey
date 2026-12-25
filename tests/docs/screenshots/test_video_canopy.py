@@ -1,4 +1,4 @@
-"""The CANOPY video: its story, the widgets it clicks and the plots it accepts.
+"""The CANOPY video: its story, the widgets it clicks and the answers it accepts.
 
 No browser and no stack: the pages are fakes, and the widgets are read off the
 demo's own screen files.
@@ -6,16 +6,14 @@ demo's own screen files.
 
 from __future__ import annotations
 
-import base64
 import json
 import re
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from docs.screenshots import capture, video_canopy, video_landing, video_probes
+from docs.screenshots import capture, video_canopy, video_landing
 from docs.screenshots.video_beats import Beat
-from docs.screenshots.video_check_plot import longest_curve
 from docs.screenshots.video_layout import Layout
 from docs.screenshots.video_probes import ProbeFailed
 from docs.screenshots.videos import validate_videos, video_named
@@ -55,8 +53,8 @@ def test_the_video_opens_on_the_overview_in_the_chat() -> None:
 
 def test_the_beats_tell_the_story_in_order() -> None:
     beats = [b.name for b in VIDEO.storyboard if isinstance(b, Beat)]
-    order = ["overview", "drill", "menu", "menu-close", "prompt-1", "live", "room"]
-    order += ["prompt-2", "residual", "open-plot", "result"]
+    order = ["overview", "drill", "menu", "menu-close", "prompt-1", "live", "pulse"]
+    order += ["prompt-2", "residual", "result"]
     assert [beats.index(name) for name in order] == sorted(beats.index(name) for name in order)
     assert beats[-1] == VIDEO.poster_step
 
@@ -94,240 +92,133 @@ def test_the_sector_shows_the_septum_current_once() -> None:
     assert [n["props"].get("pv") for n in nodes].count(video_canopy.SEPTUM) == 1
 
 
-# --- the plots ----------------------------------------------------------------
+# --- what the viewer shows ----------------------------------------------------
 
-
-def _html(y: object, title: str = "Septum pulse", template: str = "") -> str:
-    data = json.dumps([{"type": "scatter", "y": y}])
-    layout = json.dumps({"title": {"text": title}, "template": {"x": template}})
-    return f'<script>Plotly.newPlot("id", {data}, {layout}, {{}})</script>'
-
-
-def _typed(count: int) -> dict:
-    return {"dtype": "f8", "bdata": base64.b64encode(bytes(8 * count)).decode()}
-
-
-@pytest.mark.parametrize(
-    ("html", "points"),
-    [
-        (_html([0.0] * 500), 500),
-        (_html(_typed(500)), 500),
-        (_html([]), 0),
-        ("<p>no figure</p>", 0),
-    ],
-)
-def test_longest_curve_counts_lists_and_typed_arrays(html, points) -> None:
-    assert longest_curve(html) == points
-
-
-def test_a_waveform_plot_is_told_from_a_short_one() -> None:
-    assert video_canopy.is_waveform(_html(_typed(500)))
-    assert not video_canopy.is_waveform(_html([1, 2, 3]))
-
-
-def test_a_residual_plot_says_what_was_taken_out() -> None:
-    assert video_canopy.is_residual(_html([0.0] * 500, "Pulse minus its rolling mean"))
-    assert not video_canopy.is_residual(_html([0.0] * 500, "Septum pulse"))
-    assert not video_canopy.is_residual(_html([0.0] * 500, "Septum pulse", template="rolling"))
-
-
-def _take(turn: str = "ended", before: tuple[str, ...] = ()) -> SimpleNamespace:
-    return SimpleNamespace(
-        turn=lambda: turn,
-        tail=lambda: "the last lines",
-        memo={},
-        ctx=SimpleNamespace(
-            before_ids=set(before), stack=SimpleNamespace(artifact_port=1, operator_secret="s")
-        ),
-    )
-
-
-@pytest.fixture
-def plots(monkeypatch) -> list[str]:
-    """The ids of the plots the fake artifact server lists, oldest first."""
-    ids: list[str] = []
-    monkeypatch.setattr(
-        capture,
-        "fetch_artifacts",
-        lambda _port, _secret: [
-            {
-                "id": plot,
-                "filename": "p.html",
-                "timestamp": str(at),
-                "artifact_type": "plot_html",
-                "tool_source": "create_interactive_plot",
-            }
-            for at, plot in enumerate(ids)
-        ],
-    )
-
-    class Page:
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_exc) -> None:
-            return None
-
-        def read(self) -> bytes:
-            return _html([0.0] * 500, "Residual").encode()
-
-    monkeypatch.setattr(video_canopy.urllib.request, "urlopen", lambda *_a, **_k: Page())
-    return ids
-
-
-def test_the_wait_goes_on_while_the_agent_works(plots) -> None:
-    plots.append("a")
-    take = _take(turn="running")
-    assert video_canopy._plotted(take) is False
-    assert video_canopy._live(take) is False
-    assert take.memo == {}
-
-
-def test_the_plot_is_the_newest_one_made_in_the_take(plots) -> None:
-    plots += ["old", "a", "b"]
-    take = _take(before=("old",))
-    assert video_canopy._plotted(take) is True
-    assert take.memo["plot"] == "b"
-
-
-def test_a_turn_that_leaves_no_plot_fails_the_take(plots) -> None:
-    plots.append("old")
-    with pytest.raises(ProbeFailed, match="without the plot"):
-        video_canopy._plotted(_take(before=("old",)))
-
-
-# --- the live waveform --------------------------------------------------------
+_PULSE = f"pv={video_canopy.PULSE}"
 
 
 @pytest.mark.parametrize(
     ("query", "shown"),
     [
-        (f"pv={video_canopy.PULSE}&persist=10", True),
-        (f"pv={video_canopy.PULSE.replace(':', '%3A')}", True),
+        (f"{_PULSE}&persist=10", True),
+        (_PULSE.replace(":", "%3A"), True),
         (f"pv={video_canopy.SEPTUM}", False),
         (f"ref={video_canopy.PULSE}", False),
         ("", False),
     ],
 )
 def test_the_viewer_is_known_by_the_channel_it_plots(query, shown) -> None:
-    assert video_canopy.shows_pulse(f"/panel/canopy/trace/waveform.html?{query}") is shown
+    assert video_canopy.shows_pulse(f"/trace/waveform.html?{query}") is shown
 
 
-@pytest.fixture
-def viewer(monkeypatch):
-    """A viewer that shows the given pictures in turn, the screen in view or not."""
-
-    def run(*pictures: str | None, screen: bool = True) -> SimpleNamespace:
-        shown = list(pictures)
-        monkeypatch.setattr(
-            video_canopy, "_drawn", lambda _page: shown.pop(0) if len(shown) > 1 else shown[0]
-        )
-        monkeypatch.setattr(video_canopy, "REDRAW_BUDGET_MS", 1)
-        sector = SimpleNamespace(first=SimpleNamespace(is_visible=lambda: screen))
-        monkeypatch.setattr(
-            video_canopy, "_screens", lambda _page: SimpleNamespace(locator=lambda _s: sector)
-        )
-        monkeypatch.setattr(
-            video_canopy.video_take,
-            "poll",
-            lambda _page, check, _ms: any(check() for _ in range(5)),
-        )
-        take = _take()
-        take.page = None
-        return take
-
-    return run
-
-
-@pytest.mark.usefixtures("plots")
-def test_a_waveform_that_is_redrawn_below_the_screen_passes(viewer) -> None:
-    assert video_canopy._live(viewer(None, "one", "one", "two")) is True
-
-
-@pytest.mark.usefixtures("plots")
 @pytest.mark.parametrize(
-    ("pictures", "screen", "why"),
+    ("query", "subtracted"),
     [
-        (("one",), True, "does not update"),
-        ((None,), True, "does not show"),
-        (("one", "two"), False, "covers the screen"),
+        (f"{_PULSE}&roll=30&delta=1", True),
+        (f"{_PULSE}&roll=30", False),  # the mean is drawn over the curve, not taken out
+        (f"{_PULSE}&ref=A&delta=1", False),  # another curve is taken out
+        (_PULSE, False),
     ],
 )
-def test_a_waveform_that_is_not_live_beside_the_screen_fails(viewer, pictures, screen, why) -> None:
-    with pytest.raises(ProbeFailed, match=why):
-        video_canopy._live(viewer(*pictures, screen=screen))
+def test_only_a_subtracted_rolling_mean_counts(query, subtracted) -> None:
+    assert video_canopy.subtracts_mean(f"/trace/waveform.html?{query}") is subtracted
 
 
-def test_a_static_plot_in_place_of_the_waveform_fails(plots, viewer) -> None:
-    plots.append("a")
-    with pytest.raises(ProbeFailed, match="static plot"):
-        video_canopy._live(viewer("one", "two"))
+# --- the agent's answers ------------------------------------------------------
 
 
-# --- the tiles ----------------------------------------------------------------
+class _Page:
+    """The Screens tile with the sector's screen and a viewer that redraws its curve."""
 
-
-class _Dock:
-    """A page with the Screens tile and the tiles named in *shown*; it logs the pointer."""
-
-    def __init__(self, shown=()) -> None:
-        self.shown = set(shown)
-        self.log: list = []
-        self.mouse = SimpleNamespace(
-            down=lambda: self.log.append("down"), up=self._drop, move=lambda *_a, **_k: None
+    def __init__(self, query: str, *, top=600, screen=True, pictures=("one", "two"), tile=False):
+        self.pictures = list(pictures)
+        viewer = SimpleNamespace(url=f"/trace/waveform.html?{query}", evaluate=self._read)
+        self.viewer = SimpleNamespace(
+            is_visible=lambda: True,
+            bounding_box=lambda: {"x": 0, "y": top, "width": 900, "height": 400},
+            content_frame=lambda: viewer,
         )
-
-    def _drop(self) -> None:
-        self.log.append("up")
-        self.shown.add("artifact:b")
-
-    def query_selector(self, selector):
-        panel = re.search(r'data-panel-id="([^"]+)"', selector).group(1)
-        if panel not in self.shown:
-            return None
-        return SimpleNamespace(is_visible=lambda: True, content_frame=lambda: panel)
-
-    def locator(self, selector):
-        screens = selector == video_landing.SCREENS_FRAME
-        box = {"x": 240, "y": 40, "width": 1000, "height": 1000} if screens else None
-        row = {"x": 10, "y": 200, "width": 200, "height": 24}
-        return SimpleNamespace(
-            first=SimpleNamespace(bounding_box=lambda: box or row, is_visible=lambda: True)
+        self.screen = SimpleNamespace(
+            is_visible=lambda: screen,
+            bounding_box=lambda: {"x": 0, "y": 100, "width": 900, "height": 900},
         )
+        self.tiles = [SimpleNamespace(is_visible=lambda: True)] if tile else []
 
-    def wait_for_timeout(self, _ms) -> None:
-        return None
+    def _read(self, _js: str) -> dict:
+        drawn = self.pictures.pop(0) if len(self.pictures) > 1 else self.pictures[0]
+        return {"connected": True, "message": None, "drawn": drawn}
+
+    def query_selector(self, selector: str):
+        if selector == video_canopy.SECTOR_SCREEN:
+            return self.screen
+        assert selector == video_landing.SCREENS_FRAME
+        return SimpleNamespace(content_frame=lambda: self)
+
+    def query_selector_all(self, selector: str):
+        return [self.viewer] if selector == video_canopy.VIEWER else self.tiles
 
 
 @pytest.fixture
-def dock(monkeypatch):
-    """Open *plots* on a fake dock; returns the opener."""
-    moves: list = []
-    monkeypatch.setattr(video_canopy, "_require_live", lambda _take, _step: None)
-    monkeypatch.setattr(video_probes, "card_shown", lambda _page, _plot: True)
-    monkeypatch.setattr(video_probes, "preview_rendered", lambda _panel, _plot: True)
+def ask(monkeypatch):
+    """Run the check of one waiting beat on a page; *made* lists the artifacts there are."""
+    checks = {}
     monkeypatch.setattr(
-        video_canopy.video_overlay, "move_cursor", lambda _p, x, y, steps=20: moves.append((x, y))
+        video_canopy.video_take, "poll", lambda _page, check, _ms: any(check() for _ in range(5))
     )
 
-    def run(page, action):
+    def run(step: str, page: _Page, *, turn: str = "ended", made=()) -> bool:
+        monkeypatch.setattr(capture, "fetch_artifacts", lambda _port, _secret: list(made))
         take = SimpleNamespace(
-            page=page, memo={"plot": "b"}, click=lambda _row: page.log.append("click")
+            page=page,
+            turn=lambda: turn,
+            tail=lambda: "the last lines",
+            ctx=SimpleNamespace(
+                before_ids={"old"}, stack=SimpleNamespace(artifact_port=1, operator_secret="s")
+            ),
         )
-        action(take)
-        return moves
+        return checks[step](take)
 
+    checks["live"] = video_canopy._answered(
+        "live", lambda address: not video_canopy.subtracts_mean(address), "the live waveform"
+    )
+    checks["residual"] = video_canopy._answered(
+        "residual", video_canopy.subtracts_mean, "the waveform without its rolling mean"
+    )
     return run
 
 
-def test_the_plot_is_dragged_onto_the_lower_half_of_the_screens_tile(dock) -> None:
-    page = _Dock()
-    moves = dock(page, video_canopy._open_under)
-    assert page.log == ["down", "up"]
-    assert (740, pytest.approx(820)) in moves
+_LEFT = f"{_PULSE}&roll=30&delta=1"
+_PLOT = {"id": "new", "artifact_type": "plot_html"}
 
 
-def test_a_tile_the_agent_already_opened_is_used(dock) -> None:
-    page = _Dock(shown=("artifacts",))
-    dock(page, video_canopy._open_under)
-    assert page.log == ["click"]
+def test_the_wait_goes_on_while_the_agent_works(ask) -> None:
+    assert ask("live", _Page(_PULSE), turn="running", made=[_PLOT]) is False
+
+
+@pytest.mark.parametrize(("step", "query"), [("live", _PULSE), ("residual", _LEFT)])
+def test_a_curve_redrawn_below_the_screen_passes(ask, step, query) -> None:
+    others = [{"id": "old", "artifact_type": "plot_html"}, {"id": "n", "artifact_type": "text"}]
+    assert ask(step, _Page(query), made=others) is True
+
+
+@pytest.mark.parametrize(
+    ("page", "why"),
+    [
+        (_Page(_PULSE), "not on view"),
+        (_Page(f"{_PULSE}&roll=30"), "not on view"),
+        (_Page(_LEFT, screen=False), "not on view"),
+        (_Page(_LEFT, top=50), "not on view"),
+        (_Page(_LEFT, pictures=("one",)), "does not update"),
+        (_Page(_LEFT, tile=True), "artifact's tile"),
+    ],
+    ids=["whole pulse", "mean only drawn", "screen covered", "above screen", "still", "tile open"],
+)
+def test_anything_else_fails_the_take(ask, page, why) -> None:
+    with pytest.raises(ProbeFailed, match=why):
+        ask("residual", page)
+
+
+@pytest.mark.parametrize("step", ["live", "residual"])
+def test_a_plot_in_place_of_the_viewer_fails(ask, step) -> None:
+    with pytest.raises(ProbeFailed, match="made a plot"):
+        ask(step, _Page(_LEFT if step == "residual" else _PULSE), made=[_PLOT])

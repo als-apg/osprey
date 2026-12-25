@@ -98,33 +98,6 @@ def plot_is_empty(html: str) -> bool:
     return True
 
 
-def longest_curve(html: str) -> int:
-    """How many points the longest trace of ``html`` draws; 0 without a figure."""
-    figure = _figure(html)
-    if figure is None:
-        return 0
-    return max((_points(t.get("y")) for t in figure[0] if isinstance(t, dict)), default=0)
-
-
-def _points(value: object) -> int:
-    if isinstance(value, list):
-        return len(value)
-    if isinstance(value, dict):  # typed array: base64 of items of the dtype's size
-        size = re.search(r"\d+$", str(value.get("dtype") or ""))
-        if size:
-            return len(str(value.get("bdata") or "")) * 3 // 4 // int(size.group())
-    return 0
-
-
-def drawn_text(html: str) -> str:
-    """The figure ``html`` draws as text, its data and layout without the template."""
-    figure = _figure(html)
-    if figure is None:
-        return ""
-    data, layout = figure
-    return json.dumps(data) + json.dumps({k: v for k, v in layout.items() if k != "template"})
-
-
 def figure_trace_types(html: str) -> list[str] | None:
     """The trace types the figure draws, or None when ``html`` holds no figure."""
     figure = _figure(html)
@@ -140,10 +113,11 @@ def html_is_bpm_vacuum_correlation(html: str) -> bool:
     figure = _figure(html)
     if figure is None:
         return False
-    types = _trace_types(figure[0])
+    data, layout = figure
+    types = _trace_types(data)
     if not types or TRACE_MARKER in types:
         return False
-    drawn = drawn_text(html)
+    drawn = json.dumps(data) + json.dumps({k: v for k, v in layout.items() if k != "template"})
     if len(set(ANY_BPM_LABEL.findall(drawn))) < CORRELATION_MIN_BPMS:
         return False
     return VACUUM_LABEL.search(drawn) is not None
