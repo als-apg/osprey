@@ -1,0 +1,85 @@
+.. _canopy-logbook:
+
+Screens in the Logbook
+======================
+
+A logbook entry can hold a screen as it was: its picture, the values it
+showed and the writes sent from it. From the entry you can open the screen
+again and return to its recorded setpoints.
+
+.. _canopy-log-screen:
+
+Log a screen
+------------
+
+To put a screen into the logbook, open the **More** menu (**⋯**) in the
+screen's header and choose **Log this screen**. The Logbook panel opens with a
+new draft: the subject is the screen's title, the text names the control
+target and the capture time, and a picture of the screen and its data are
+attached. Complete the draft and press **Submit**. Nothing is in the logbook
+before that. If your terminal has no Logbook panel, the menu does not offer
+the action.
+
+To add a further screen to the same entry, leave the draft unsent, go to that
+screen and choose **Add to open draft** in its **More** menu. The text you
+typed stays, but files you attached by hand are dropped, so attach those last.
+An entry holds up to eight screens. The draft expires an hour after the last
+screen was added.
+
+For each screen the entry holds:
+
+- the picture;
+- the data: the value (for a waveform or an image, only its size), units, alarm
+  severity and limits of every channel shown, not of those on hidden tab pages;
+- the writes sent from the screen since it was opened, each with its outcome. A
+  write you declined, or one refused before it was sent, is not listed.
+
+Data larger than 1 MiB is cut to that size. What an operator can set on the
+screen is dropped last, and the entry says that the record was cut.
+
+The entry lists the control target, the capture time and the writes under its
+text. A logbook search for a channel's full name also finds the entries whose
+logged screens show that channel.
+
+A facility logbook that takes only text receives only the text. The Logbook
+panel keeps the picture and the data.
+
+.. _canopy-restore-from-entry:
+
+Restore setpoints from an entry
+-------------------------------
+
+A logged screen keeps its setpoints as they were, so you can return to them
+without typing each value. Open the entry in the Logbook panel. Each logged
+screen in it has two buttons:
+
+- **Reopen screen** opens the screen in the **SCREENS** panel with its recorded
+  macros and tab pages. It shows the present values, not the recorded ones.
+- **Restore setpoints** opens it the same way, with a bar above the screen.
+  Press **Restore setpoints** in that bar to open the write dialog. Nothing is
+  written before you confirm it.
+
+The dialog lists each channel's present value beside the recorded one. For a
+control that sets one bit, it shows the bit and the whole number that would be
+sent now, not the recorded number. Clear the checkbox of every channel you do
+not want to write. Only controls that set a value are offered, such as entry
+fields and sliders, and only those on the screen as it is now. Push buttons are
+left out. A recorded value that the screen cannot write now is listed as *not
+restorable* with the reason, for example a value outside the control's range. A
+setpoint without one usable recorded value, such as a channel that was
+disconnected when the screen was logged, is not listed. If the record was cut,
+the dialog says that setpoints may be missing.
+
+A control with a write password asks for it before the dialog opens. Without
+the password it is listed as *not restorable*.
+
+Every write is checked like any write from a screen. The writes are sent one
+after another and stop at the first one that is refused or that the machine does
+not read back as sent. They also stop when the control target changes, or when a
+control would now send something else than the dialog showed. Those already sent
+are not undone.
+
+If the screen was recorded on another control target, or its values were not
+live, the entry says so and offers only **Reopen screen**. A screen from a
+personal store, or one that is no longer in the library, has neither button. A
+user without the CANOPY panel sees neither button on any entry.

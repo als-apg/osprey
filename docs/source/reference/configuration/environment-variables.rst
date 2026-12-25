@@ -157,7 +157,7 @@ CANOPY payload
 ==============
 
 A deployment that shows the CANOPY panel builds its images from a prebuilt
-CANOPY payload (:doc:`/how-to/web-terminal/canopy`). Two variables steer the
+CANOPY payload (:doc:`/how-to/canopy/set-up`). Two variables steer the
 ``canopy-payload`` pre-build step that stages it.
 
 .. list-table::

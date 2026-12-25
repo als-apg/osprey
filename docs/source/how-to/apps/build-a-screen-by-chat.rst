@@ -91,7 +91,7 @@ login has one set of drafts, so everyone who opens it sees all the requests
 made there.
 
 There is a second way to share a screen: ``request_push``, with a review on
-the host. :doc:`/how-to/web-terminal/canopy-library` describes it.
+the host. :doc:`/how-to/canopy/share-screens` describes it.
 
 Set up sharing
 ==============

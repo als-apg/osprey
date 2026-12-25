@@ -17,6 +17,7 @@ from osprey.interfaces.ariel.api import routes
 from osprey.services.ariel_search.attachments import (
     AttachmentValidationError,
     collect_screen_records,
+    process_attachments_for_entry,
     screen_record_counts,
     with_screen_records,
 )
@@ -142,6 +143,13 @@ async def test_eight_records_are_kept_and_a_ninth_is_refused():
 
     with pytest.raises(AttachmentValidationError, match="at most 8 screen records.* 9"):
         await collect_screen_records(NINE)
+
+
+async def test_refused_records_leave_no_file_stored(store):
+    with pytest.raises(AttachmentValidationError):
+        await process_attachments_for_entry("ariel-abc", [PLOT, *NINE], store)
+
+    assert store.files == {}
 
 
 async def test_records_too_large_for_one_list_are_refused():

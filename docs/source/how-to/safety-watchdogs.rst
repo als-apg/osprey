@@ -202,7 +202,7 @@ its hold.
 
 Until you answer, the agent's writes in that session are refused with
 ``session_held``. Clicks on that terminal's CANOPY screens
-(:doc:`web-terminal/canopy`) are refused too. The verdict and your answer are
+(:ref:`canopy-write-from-a-screen`) are refused too. The verdict and your answer are
 both in the audit trail, on the ``safety_watchdog`` surface.
 
 A line saying ``Watchdog guard-circumvention: unavailable`` means the watchdog

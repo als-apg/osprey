@@ -91,6 +91,9 @@ redirects: dict[str, str] = {
     "how-to/multi-user/index": "../web-terminal/multi-user/index.html",
     "how-to/multi-user/login": "../web-terminal/multi-user/login.html",
     "how-to/multi-user/tiers": "../web-terminal/multi-user/tiers.html",
+    # Operate: CANOPY screens
+    "how-to/web-terminal/canopy": "../canopy/index.html",
+    "how-to/web-terminal/canopy-library": "../canopy/share-screens.html",
     # Operate: agent interfaces
     "how-to/use-cli-chat": "agent-interfaces/cli-agent.html",
     "how-to/non_interactive_query": "agent-interfaces/cli-agent.html",

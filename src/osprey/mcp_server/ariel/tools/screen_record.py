@@ -20,7 +20,6 @@ import functools
 import json
 import logging
 import re
-from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal
 
@@ -294,7 +293,7 @@ def _stored_parts(data: bytes, n: int) -> RecordParts | None:
 
 async def _read_parts(repository: Any, entry_id: str, record: int) -> tuple[RecordParts, int]:
     """One of an entry's records, and how many the entry has."""
-    from osprey.services.ariel_search.attachments import SCREEN_RECORDS_KEY, screen_record_counts
+    from osprey.services.ariel_search.attachments import screen_record_counts, screen_record_digest
 
     entry = await repository.get_entry(entry_id)
     if not entry:
@@ -314,14 +313,7 @@ async def _read_parts(repository: Any, entry_id: str, record: int) -> tuple[Reco
             f"Entry {entry_id} has no screen record.",
             ["Entries with a screen record carry record_count."],
         )
-    digest = next(
-        (
-            d
-            for d in metadata[SCREEN_RECORDS_KEY]
-            if isinstance(d, Mapping) and d.get("n") == record
-        ),
-        None,
-    )
+    digest = screen_record_digest(metadata, record)
     if digest is None:
         make_error(
             "not_found",

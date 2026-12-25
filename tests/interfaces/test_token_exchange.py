@@ -34,6 +34,7 @@ from __future__ import annotations
 import asyncio
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from fastapi import FastAPI
@@ -113,23 +114,24 @@ def app(monkeypatch: pytest.MonkeyPatch) -> FastAPI:
 def gated_app(request, tmp_path, monkeypatch: pytest.MonkeyPatch):
     """One real app per interface that calls ``configure_interface_app``.
 
-    The credential holder is swapped in through ``monkeypatch`` rather than
-    assigned, because one of these apps — ``bluesky_web`` — is assembled at
-    module scope and is therefore a process-wide singleton: an assignment would
-    outlive this test and leave every later suite that drives that app (the
-    Playwright visual snapshots authorize a browser against the *process*
-    holder) authenticating against a holder only this module knows about.
+    The credential holder is swapped in for the test rather than assigned,
+    because one of these apps — ``bluesky_web`` — is assembled at module scope
+    and is therefore a process-wide singleton: an assignment would outlive this
+    test and leave every later suite that drives that app (the Playwright
+    visual snapshots authorize a browser against the *process* holder)
+    authenticating against a holder only this module knows about.
     """
     monkeypatch.setenv("OSPREY_WEB_PORT", WEB_PORT)
     _, builder = request.param
     application = builder(tmp_path)
-    monkeypatch.setattr(
+    # Not ``monkeypatch``: its undo reads the old value from ``__dict__``, where Starlette's
+    # ``State`` does not keep it, and so deletes the holder instead of restoring it.
+    with patch.object(
         application.state,
         "web_credentials",
         WebCredentials(operator_secret=OPERATOR_SECRET, panel_token=PANEL_TOKEN),
-        raising=False,
-    )
-    return application
+    ):
+        yield application
 
 
 def test_every_gated_app_exchanges_a_token_for_a_cookie(gated_app):

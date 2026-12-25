@@ -85,5 +85,14 @@
         ]
       }
     ]
+  },
+  {
+    "label": "End station",
+    "children": [
+      {
+        "screen": "library/end-station/sample-stage",
+        "label": "Sample stage"
+      }
+    ]
   }
 ]
