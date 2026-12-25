@@ -6,7 +6,7 @@ A deployment or facility repository in an older format is brought forward by
 spelling. The names come from the entries themselves: a dotted key path, or the
 relative path of a file or of a nested directory, that an example's ``before/``
 tree holds and its ``after/`` tree does not. A guided entry has no ``after/``
-tree and adds no name.
+tree and shows no name.
 
 Two things are reported in the Python under ``src/`` and ``packages/*/src/``,
 the entry folders left out:
@@ -20,6 +20,13 @@ the entry folders left out:
 :data:`ALLOWED_NAMES` and :data:`ALLOWED_REVALIDATE` hold the code that may do
 so, one symbol and one reason per row. A row that excuses nothing is reported
 too, so the exit code is 0 only when the lists say exactly what the code does.
+
+An entry that states ``warn_from`` lets a release still read the old spelling
+until its ``refuse_from``. The rows that allow such a spelling name the entry in
+``waits_for``, and :func:`waiting_rows` hands both to the release check, which
+stops a release that reached the date. The names of such a row are retired names
+even when no example shows them, as with a guided entry: a dotted name or a path
+is reported everywhere, a single word only inside the symbols whose rows list it.
 """
 
 from __future__ import annotations
@@ -28,6 +35,7 @@ import argparse
 import ast
 import re
 import sys
+from collections import defaultdict
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -37,6 +45,7 @@ import yaml
 
 from osprey.upgrade.stamp import DEPLOYMENT_ENTRIES
 from osprey_facility.format_stamp import FACILITY_ENTRIES
+from osprey_facility.ledger import LedgerEntry, load_ledger
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -68,10 +77,16 @@ _PRESETS = "current: the revalidate applies what the presets changed"
 
 @dataclass(frozen=True)
 class Allowed:
-    """Why one symbol may spell the retired *names*."""
+    """Why one symbol may spell the retired *names*.
+
+    *waits_for* names the entries, each as ``<row>/<folder>``, whose
+    ``refuse_from`` ends the permission. It holds every entry with a
+    ``warn_from`` that retires one of the *names*.
+    """
 
     reason: str
     names: frozenset[str]
+    waits_for: frozenset[str] = frozenset()
 
 
 #: (file, module-level symbol) -> the retired names it may spell, and why.
@@ -205,6 +220,22 @@ def _live_blocks() -> set[str]:
     return live
 
 
+def _example_names(folder: Path, live: set[str]) -> tuple[set[str], set[str]]:
+    """The dotted key paths and the file paths the examples of one entry *folder* retire."""
+    keys: set[str] = set()
+    files: set[str] = set()
+    for after in sorted(folder.glob("example/**/after")):
+        keys_before, files_before = _tree(after.with_name("before"))
+        keys_after, files_after = _tree(after)
+        files |= files_before - files_after
+        for key in keys_before.keys() - keys_after.keys():
+            bare = key.removeprefix("config.")
+            if keys_before[key] and bare in live:
+                continue
+            keys.update(name for name in (key, bare) if "." in name)
+    return keys, files
+
+
 def retired_names() -> tuple[set[str], set[str]]:
     """The dotted key paths and the file paths the entries' examples retire.
 
@@ -218,16 +249,99 @@ def retired_names() -> tuple[set[str], set[str]]:
     keys: set[str] = set()
     files: set[str] = set()
     for ledger in (DEPLOYMENT_ENTRIES, FACILITY_ENTRIES):
-        for after in sorted(ledger.glob("*/example/**/after")):
-            keys_before, files_before = _tree(after.with_name("before"))
-            keys_after, files_after = _tree(after)
-            files |= files_before - files_after
-            for key in keys_before.keys() - keys_after.keys():
-                bare = key.removeprefix("config.")
-                if keys_before[key] and bare in live:
-                    continue
-                keys.update(name for name in (key, bare) if "." in name)
+        for folder in sorted(ledger.glob("*/")):
+            folder_keys, folder_files = _example_names(folder, live)
+            keys |= folder_keys
+            files |= folder_files
     return keys, files
+
+
+# --- the spellings that wait for a date --------------------------------------------
+
+
+def _entries() -> dict[str, LedgerEntry]:
+    """Every entry of both ledgers, by ``<row>/<folder>``.
+
+    A folder that breaks the entry format is left out; ``check_ledger.py`` reports it.
+    """
+    return {
+        f"{row}/{entry.path.name}": entry
+        for row, ledger in (("deployment", DEPLOYMENT_ENTRIES), ("facility", FACILITY_ENTRIES))
+        for entry in load_ledger(ledger, row)[0]
+    }
+
+
+def waiting_rows() -> list[tuple[str, str, LedgerEntry]]:
+    """The file and symbol of every row that waits, with each entry it waits for.
+
+    Raises:
+        LookupError: A row names an entry neither ledger holds.
+    """
+    entries = _entries()
+    waiting: list[tuple[str, str, LedgerEntry]] = []
+    for (file, symbol), row in sorted(ALLOWED_NAMES.items()):
+        for name in sorted(row.waits_for):
+            if name not in entries:
+                raise LookupError(f"{file}: `{symbol}` waits for `{name}`, which no ledger holds")
+            waiting.append((file, symbol, entries[name]))
+    return waiting
+
+
+def _is_word(name: str) -> bool:
+    """Whether *name* is a single word, which only its own symbol gives a meaning."""
+    return "." not in name and "/" not in name
+
+
+def _waiting_names() -> dict[str, set[str]]:
+    """Each name of a row that waits, and the entries its rows wait for."""
+    waiting: dict[str, set[str]] = defaultdict(set)
+    for row in ALLOWED_NAMES.values():
+        if row.waits_for:
+            for name in row.names:
+                waiting[name] |= row.waits_for
+    return dict(waiting)
+
+
+def _window_errors() -> list[str]:
+    """Every way the rows and the entries that state ``warn_from`` disagree."""
+    entries = _entries()
+    windowed = {name: entry for name, entry in entries.items() if entry.warn_from is not None}
+    waiting = _waiting_names()
+    if not windowed and not waiting:
+        return []
+    live = _live_blocks()
+    shown = {name: set().union(*_example_names(e.path, live)) for name, e in windowed.items()}
+    # A name an example shows belongs to that entry, whichever other rows list it.
+    in_examples = set().union(*retired_names())
+    named = {name for row in ALLOWED_NAMES.values() for name in row.waits_for}
+    errors = [
+        f"{entry}: it states `warn_from`, and nothing says which spelling is read until its "
+        "`refuse_from`; add a row to ALLOWED_NAMES that lists the spelling and names the entry "
+        "in `waits_for`"
+        for entry, names in shown.items()
+        if not names and entry not in named
+    ]
+    for (file, symbol), row in ALLOWED_NAMES.items():
+        errors += [
+            f"{file}: `{symbol}` waits for `{entry}`, which no ledger holds; name an entry as "
+            "`<row>/<folder>`"
+            for entry in row.waits_for - entries.keys()
+        ]
+        errors += [
+            f"{file}: `{symbol}` waits for `{entry}`, which states no `warn_from`: its spelling "
+            "is refused from the start; drop the entry from the row"
+            for entry in (row.waits_for & entries.keys()) - windowed.keys()
+        ]
+        for name in row.names:
+            missing = {entry for entry, names in shown.items() if name in names} - row.waits_for
+            if name not in in_examples and row.waits_for.isdisjoint(waiting.get(name, ())):
+                missing |= waiting.get(name, set()) & windowed.keys()
+            errors += [
+                f"{file}: `{symbol}` spells `{name}`, which waits for the date of `{entry}`; "
+                "name that entry in the row's `waits_for`"
+                for entry in missing
+            ]
+    return errors
 
 
 # --- the literals of the shipped code --------------------------------------------
@@ -283,6 +397,10 @@ def _symbol(statement: ast.stmt) -> str:
     return "<module>"
 
 
+#: What may not follow a key: more of the same word, or of a path.
+_KEY_END = r"(?![\w/-])"
+
+
 def _pattern(names: Iterable[str], after: str) -> re.Pattern[str]:
     """Any of *names* as a whole path; the longest that fits is the one matched.
 
@@ -308,8 +426,16 @@ def sources(root: Path) -> list[Path]:
 def scan(root: Path) -> tuple[list[Hit], list[Hit]]:
     """The literals under *root* that spell a retired name, and those naming the revalidate."""
     keys, files = retired_names()
+    waiting = _waiting_names()
+    files |= {name for name in waiting if "/" in name}
+    keys |= {name for name in waiting if not _is_word(name)} - files
+    words = {
+        place: _pattern(listed, _KEY_END)
+        for place, row in ALLOWED_NAMES.items()
+        if (listed := {name for name in row.names & waiting.keys() if _is_word(name)})
+    }
     # What lies below a retired key is retired with it.
-    key_pattern = _pattern(keys, r"(?![\w/-])")
+    key_pattern = _pattern(keys, _KEY_END)
     file_pattern = _pattern(files, r"(?![\w/-])(?!\.\w)")
     names: list[Hit] = []
     revalidate: list[Hit] = []
@@ -318,7 +444,8 @@ def scan(root: Path) -> tuple[list[Hit], list[Hit]]:
         literals.visit(ast.parse(path.read_text(encoding="utf-8")))
         file = path.relative_to(root).as_posix()
         for line, symbol, text in literals.found:
-            for pattern in (key_pattern, file_pattern):
+            word_pattern = words.get((file, symbol))
+            for pattern in filter(None, (key_pattern, file_pattern, word_pattern)):
                 names += [Hit(file, line, symbol, m.group()) for m in pattern.finditer(text)]
             if _REVALIDATE_PATTERN.search(text):
                 revalidate.append(Hit(file, line, symbol, REVALIDATE))
@@ -326,9 +453,9 @@ def scan(root: Path) -> tuple[list[Hit], list[Hit]]:
 
 
 def check() -> list[str]:
-    """Every retired spelling no row allows, and every row that allows nothing."""
+    """Every retired spelling no row allows, and every row that says what is not so."""
     names, revalidate = scan(REPO_ROOT)
-    errors: list[str] = []
+    errors = _window_errors()
     used: set[tuple[tuple[str, str], str]] = set()
     for hit in names:
         row = ALLOWED_NAMES.get((hit.file, hit.symbol))

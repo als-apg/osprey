@@ -2,7 +2,9 @@
 
 The checker is ``scripts/check_retired_names.py``. The seeded tests point its
 ``REPO_ROOT`` at a tree under ``tmp_path`` holding one planted module, and keep
-the shipped ledgers as the source of the retired names.
+the shipped ledgers as the source of the retired names. No shipped entry states
+``warn_from``, so the tests of the spellings that wait for a date write a small
+ledger of their own.
 """
 
 from __future__ import annotations
@@ -134,6 +136,188 @@ def test_a_key_kept_on_both_sides_of_one_example_is_still_retired(checker):
     keys, _files = checker.retired_names()
     assert "control_system.connector.epics." + "writes_enabled" in keys
     assert "control_system.connector" not in keys
+
+
+# --- spellings that wait for a date -------------------------------------------------
+
+AUTOMATIC = "deployment/002-rename"
+GUIDED = "facility/002-by-hand"
+OTHER = "src/osprey/other.py"
+STEP = "def plan(root):\n    return {}\n"
+CHECK = "def remaining(root):\n    return []\n"
+
+
+@pytest.fixture
+def ledger(checker, tmp_path, monkeypatch):
+    """Two empty ledgers, and a function that writes one entry with a window into them."""
+    folders = {row: tmp_path / "ledgers" / row for row in ("deployment", "facility")}
+    monkeypatch.setattr(checker, "DEPLOYMENT_ENTRIES", folders["deployment"])
+    monkeypatch.setattr(checker, "FACILITY_ENTRIES", folders["facility"])
+
+    def _write(entry: str, before: str, after: str | None = None, window: bool = True) -> None:
+        """An automatic entry when *after* is given, a guided one otherwise."""
+        row, name = entry.split("/")
+        texts = {
+            "entry.yml": f"row: {row}\nformat: {int(name[:3])}\n"
+            f"kind: {'guided' if after is None else 'automatic'}\n"
+            + ('warn_from: "2027.1"\n' if window else "")
+            + 'refuse_from: "2027.3"\nfiles: ["profile.yml"]\nnote: A key goes.\n',
+            "example/case/before/profile.yml": before,
+        }
+        if after is None:
+            texts |= {
+                "check.py": CHECK,
+                "guide.md": "Do it.\n",
+                "example/case/remaining.yml": "[]\n",
+            }
+        else:
+            texts |= {"step.py": STEP, "example/case/after/profile.yml": after}
+        for relative, text in texts.items():
+            path = folders[row] / name / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        _entries, errors = checker.load_ledger(folders[row], row)
+        assert not [error for error in errors if name in error]
+
+    return _write
+
+
+@pytest.fixture
+def allow(checker, monkeypatch):
+    """Set one row of the allow-list: ``allow("A", ["a.b"], [entry])``."""
+
+    def _allow(symbol: str, names: list[str], waits_for: tuple[str, ...] = (), file=MODULE):
+        row = checker.Allowed("a reason", frozenset(names), frozenset(waits_for))
+        rows = {**checker.ALLOWED_NAMES, (file, symbol): row}
+        monkeypatch.setattr(checker, "ALLOWED_NAMES", rows)
+
+    return _allow
+
+
+def test_the_shipped_rows_wait_for_entries_that_exist(checker):
+    assert all(entry.warn_from for _file, _symbol, entry in checker.waiting_rows())
+
+
+def test_an_automatic_entry_with_a_window_is_identified_by_its_example(ledger, plant, allow):
+    ledger(AUTOMATIC, "old:\n  key: 1\n", "new:\n  key: 1\n")
+    assert plant("A = 1\n") == []
+    allow("A", ["old.key"], [AUTOMATIC])
+    assert plant('A = "old.key"\n') == []
+
+
+def test_a_row_must_name_the_entry_whose_example_retires_its_name(ledger, plant, allow):
+    ledger(AUTOMATIC, "old:\n  key: 1\n", "new:\n  key: 1\n")
+    allow("A", ["old.key"])
+    errors = plant('A = "old.key"\n')
+    assert len(errors) == 1, errors
+    assert errors[0].startswith(f"{MODULE}: `A` spells `old.key`")
+    assert AUTOMATIC in errors[0]
+
+
+def test_a_row_names_every_entry_its_names_wait_for(ledger, plant, allow):
+    """A step and its guided remainder retire one key; the row waits for both."""
+    ledger(AUTOMATIC, "old:\n  key: 1\n", "new:\n  key: 1\n")
+    ledger("deployment/003-rest", "old:\n  key: 1\n")
+    allow("A", ["old.key"], ["deployment/003-rest"])
+    errors = plant('A = "old.key"\n')
+    assert len(errors) == 1, errors
+    assert AUTOMATIC in errors[0]
+    allow("A", ["old.key"], [AUTOMATIC, "deployment/003-rest"])
+    assert plant('A = "old.key"\n') == []
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [("old:\n  key: 1\n", None), ("old: 1\n", "new: 1\n")],
+    ids=["guided", "a key of one word"],
+)
+def test_an_entry_with_a_window_and_no_spelling_fails(ledger, plant, allow, before, after):
+    ledger(GUIDED, before, after)
+    errors = plant("A = 1\n")
+    assert len(errors) == 1, errors
+    assert errors[0].startswith(f"{GUIDED}: ")
+    assert "ALLOWED_NAMES" in errors[0]
+    allow("A", ["old"], [GUIDED])
+    assert plant('A = "old"\n') == []
+
+
+def test_an_entry_without_a_window_needs_nothing(ledger, plant):
+    ledger(GUIDED, "old: 1\n", window=False)
+    assert plant('A = "old"\n') == []
+
+
+@pytest.mark.parametrize("name", ["old.key", "data/old", "old/file.yaml"])
+def test_the_name_of_a_waiting_row_is_searched_everywhere(ledger, plant, allow, name):
+    ledger(GUIDED, "old: 1\n")
+    allow("A", [name], [GUIDED])
+    plant(f'A = B = 1\nC = "`{name}` is old"\n', OTHER)
+    errors = plant(f'A = "{name}"\nB = "{name}"\n')
+    assert [error.split(": ")[:2] for error in errors] == [
+        [f"{OTHER}:2", f"`{name}` in `C`"],
+        [f"{MODULE}:2", f"`{name}` in `B`"],
+    ]
+
+
+def test_a_single_word_is_searched_in_its_symbol_only(ledger, plant, allow):
+    ledger(GUIDED, "old: 1\n")
+    allow("A", ["old"], [GUIDED])
+    plant('A = "old"\n', OTHER)
+    assert plant('A = "old"\nB = "an old word"\n') == []
+    errors = plant('A = "older"\nB = "old"\n')
+    assert len(errors) == 1, errors
+    assert "does not spell `old`" in errors[0]
+
+
+@pytest.mark.parametrize("name", ["old", "old.key"])
+def test_a_second_row_with_a_waiting_name_must_name_the_entry(ledger, plant, allow, name):
+    ledger(GUIDED, "old: 1\n")
+    allow("A", [name], [GUIDED])
+    allow("B", [name])
+    errors = plant(f'A = "{name}"\nB = "{name}"\n')
+    assert len(errors) == 1, errors
+    assert errors[0].startswith(f"{MODULE}: `B` spells `{name}`")
+    assert GUIDED in errors[0]
+
+
+def test_a_waiting_row_leaves_the_names_of_other_entries_alone(ledger, plant, allow):
+    """One table may hold a name that waits beside one refused from the start."""
+    ledger(AUTOMATIC, "gone:\n  key: 1\n", "new:\n  key: 1\n", window=False)
+    ledger(GUIDED, "old: 1\n")
+    allow("A", ["gone.key", "old.key"], [GUIDED])
+    allow("B", ["gone.key"])
+    assert plant('A = ("gone.key", "old.key")\nB = "gone.key"\n') == []
+
+
+@pytest.mark.parametrize(
+    ("waits_for", "says"),
+    [("facility/002-typo", "no ledger holds"), (GUIDED, "states no `warn_from`")],
+    ids=["no such entry", "no window"],
+)
+def test_a_row_that_waits_for_the_wrong_entry_fails(ledger, plant, allow, waits_for, says):
+    ledger(GUIDED, "old: 1\n", window=False)
+    allow("A", ["old.key"], [waits_for])
+    errors = plant('A = "old.key"\n')
+    assert len(errors) == 1, errors
+    assert errors[0].startswith(f"{MODULE}: `A` waits for `{waits_for}`")
+    assert says in errors[0]
+
+
+@pytest.mark.usefixtures("plant")
+def test_the_waiting_rows_come_with_their_entries(checker, ledger, allow):
+    ledger(AUTOMATIC, "old:\n  key: 1\n", "new:\n  key: 1\n")
+    ledger(GUIDED, "old: 1\n")
+    allow("B", ["old.key"], [GUIDED, AUTOMATIC])
+    allow("A", ["old"], [GUIDED])
+    allow("C", ["other.key"])
+    rows = [(f, s, f"{e.row}/{e.path.name}", e.refuse_from) for f, s, e in checker.waiting_rows()]
+    assert rows == [
+        (MODULE, "A", GUIDED, "2027.3"),
+        (MODULE, "B", AUTOMATIC, "2027.3"),
+        (MODULE, "B", GUIDED, "2027.3"),
+    ]
+    allow("A", ["old"], ["facility/002-typo"])
+    with pytest.raises(LookupError, match="facility/002-typo"):
+        checker.waiting_rows()
 
 
 def test_check_subcommand_is_required(checker):
