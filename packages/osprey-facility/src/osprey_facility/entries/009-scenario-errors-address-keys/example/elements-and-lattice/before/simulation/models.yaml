@@ -1,0 +1,22 @@
+- name: SR
+  engine: pyat
+  settings:
+    pyat:
+      error_elements:
+      - {element: QF03, multipoles: true}
+  wiring:
+  - address: SR:DIAG:BPM:17:POSITION:X
+    element: BPM17
+    engine: {axis: x}
+  - address: SR:DIAG:BPM:17:POSITION:Y
+    element: BPM17
+    engine: {axis: y}
+  - address: SR:MAG:HCM:01:CURRENT:SP
+    element: HCM01
+    engine: {attribute: KickAngle, index: 0}
+- name: LINE
+  engine: pyat
+  wiring:
+  - address: TL:MAG:QF:01:CURRENT:SP
+    element: QF01
+    engine: {attribute: PolynomB, index: 1}
