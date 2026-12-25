@@ -14,12 +14,20 @@ the profile when the repository is not one this release can read as it stands:
   machine repository's own command (or the sentence saying why there is none)
   for a facility tree that lies outside it.
 
-The tree of every overlay in ``profiles/`` is judged, whichever overlay the
-host builds. Every stop of one repository is one refusal. ``warn`` verdicts
-and notices above a stamp print as warnings and let the command go on. A row
-with no stamp to read (no facility tree, a missing mount, a profile naming no
-readable roots) is left to the profile loader, which reports it in its own
-words.
+Every stop of one repository is one refusal. ``warn`` verdicts and notices
+above a stamp print as warnings and let the command go on. A row with no stamp
+to read (no facility tree, a missing mount, a profile naming no readable roots)
+is left to the profile loader, which reports it in its own words.
+
+**Overlay trees.** The facility tree of every overlay in ``profiles/`` is
+judged. One inside this repository stops every command, whichever overlay the
+host builds, because one ``osprey upgrade`` here brings it up to date. One
+outside it (another git repository, or a directory outside the deployment, in
+the same clone or not) is upgraded somewhere else, so it stops only the host
+that builds an overlay naming it, as ``.env.variant`` selects. On any other host
+the row is advisory (:attr:`~osprey.upgrade.locate.RowLocation.advisory`):
+whatever would stop it prints as one warning per tree, naming the tree, the
+overlay and what to run there, and the command goes on.
 
 The module imports nothing from the build.
 """
@@ -81,6 +89,9 @@ def refuse_pending_upgrade(repo_root: Path) -> None:
     for location in locations.rows:
         if location.read is None or location.root is None:
             continue
+        if location.advisory:
+            _warn_advisory(location, release)
+            continue
         if location.stop is not None:
             stops.append(f"  {location.label}: {location.stop.message}")
             stops.append(f"  → {location.stop.remedy}")
@@ -122,6 +133,33 @@ def refuse_pending_upgrade(repo_root: Path) -> None:
                     *stops,
                 ]
             )
+        )
+
+
+def _warn_advisory(location: RowLocation, release: tuple[int, int] | None) -> None:
+    """Print what would stop an advisory row as one warning; nothing when nothing would."""
+    from osprey.cli import output
+    from osprey.upgrade import stamp
+    from osprey.upgrade.pending import pending
+    from osprey_facility.ledger import load_ledger
+
+    said: list[str] = []
+    if location.stop is not None:
+        said.append(location.stop.message)
+    elif location.state is RowState.OLDER:
+        entries, _errors = load_ledger(stamp.ledger_directory(location.row), location.row)
+        for item in pending(location, entries, release):
+            entry = item.entry
+            named = f"{entry.format:03d}-{entry.slug} ({entry.kind})"
+            if item.verdict == "notice":
+                said.append(f"{named}: {entry.note}")
+            elif item.has_work:
+                said.extend([named, *(f"  - {line}" for line in item.left)])
+    if said:
+        output.warn(
+            f"{location.label} at {location.root} (outside this repository) needs attention; "
+            f"{location.advisory_note}",
+            "\n".join([*said, f"→ {location.advice}"]),
         )
 
 

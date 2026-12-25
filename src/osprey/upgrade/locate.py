@@ -38,15 +38,31 @@ upgrade``, only when discovery from that root lands on the same root as a
 row that is not foreign; otherwise it carries a sentence saying why it cannot
 be upgraded from its own directory. A tree only an overlay names, holding a
 ``.git`` entry git cannot answer for, is foreign too, its sentence naming the
-overlay and git's reason: it is judged by its stamp like any other and stops
-nothing else.
+overlay and git's reason: it is judged by its stamp like any other.
+
+**Advisory.** A foreign tree that overlays alone name is advisory unless the
+overlay this host builds is one of them: the row reports what is wrong and what
+to run there, and stops nothing here. That overlay is the one
+:func:`~osprey.cli.variant_selection.active_variant_overlay` reads from
+``.env.variant``, asked once and only when there is such a tree; a file that is
+not UTF-8 is refused by name. When several overlays name one tree the row
+carries the selected one, else the first. The tree ``profile.yml`` names, and
+any tree inside the repository, is never advisory.
+
+**Moved trees.** The upgrade of an older deployment moves the tree at its
+``data/facility`` to its ``facility``, while the ``machine:`` line naming it is
+a line of this repository. A foreign row of a tree that will move says which
+line to change after its command. When it has moved, the row stays: it is read
+at the new place and its stop says which file and line to change to which
+value.
 
 **Stops.** A row this release cannot take any further carries its
 :class:`RowStop`, judged here once for every surface that reports it: a ledger
 of the row's package that does not load, a stamp that cannot be read, a stamp
 newer than the ledger reaches, keys naming rows this release does not know,
-and, for a facility row with no stamp to read, a profile naming no readable
-roots or a mount holding no tree. The first that applies, in that order, is the
+for a facility row with no stamp to read, a profile naming no readable
+roots or a mount holding no tree, and for an overlay's tree, a ``machine:``
+still naming the place it moved from. The first that applies, in that order, is the
 row's stop.
 
 The module reads files and asks git for top-levels; it writes nothing and
@@ -59,10 +75,12 @@ import os
 import subprocess
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
 
 from osprey.upgrade.stamp import (
     DEPLOYMENT_STAMP,
+    OK_STATES,
     PACKAGE_OF_ROW,
     RowState,
     current_deployment_format,
@@ -118,7 +136,10 @@ class RowLocation:
     foreign root without one cannot be upgraded from its own directory.
     ``stop`` is the row's :class:`RowStop` when it cannot be taken any further,
     else ``None``. ``overlay`` is the overlay file naming a facility tree
-    ``profile.yml`` does not, ``None`` for every other row.
+    ``profile.yml`` does not, ``None`` for every other row. ``advisory`` marks
+    a foreign tree no build of this host reads: its row stops nothing here.
+    ``edit`` is the change to make in this repository once the upgrade there
+    has moved the tree, ``None`` when it moves nothing.
     """
 
     row: str
@@ -133,6 +154,8 @@ class RowLocation:
     sentence: str | None = None
     stop: RowStop | None = None
     overlay: str | None = None
+    advisory: bool = False
+    edit: str | None = None
 
     @property
     def label(self) -> str:
@@ -141,8 +164,32 @@ class RowLocation:
 
     @property
     def remedy_there(self) -> str | None:
-        """What upgrades a foreign root where it lies: its command, else why none does."""
-        return f"run `{self.command}`" if self.command else self.sentence
+        """What upgrades a foreign root where it lies: its command, else why none does.
+
+        The change to make here once the tree has moved comes after it.
+        """
+        there = f"run `{self.command}`" if self.command else self.sentence
+        return f"{there}; {self.edit}" if there and self.edit else there
+
+    @property
+    def advice(self) -> str | None:
+        """What an advisory row asks for on one line: its stop's remedy, then what to run there.
+
+        A tree that is current where it moved to asks only for the ``machine:``
+        line; a current row without a stop asks for nothing.
+        """
+        if self.stop is None:
+            return None if self.state is RowState.CURRENT else self.remedy_there
+        if self.stop.state is RowState.TREE_MISSING and self.state is RowState.CURRENT:
+            return self.stop.remedy
+        return f"{self.stop.remedy}; {self.remedy_there}"
+
+    @property
+    def advisory_note(self) -> str | None:
+        """Why an advisory row stops nothing here; ``None`` for every other row."""
+        if not self.advisory:
+            return None
+        return f"this host does not build {self.overlay}, so it stops nothing here"
 
 
 @dataclass(frozen=True)
@@ -166,6 +213,20 @@ class RowLocations:
         """The first location of the row called ``name``, or ``None`` when there is none."""
         return next((location for location in self.rows if location.row == name), None)
 
+    @property
+    def stopping_unknown(self) -> list[tuple[str, str, object]]:
+        """The entries of ``unknown`` in the stamp of a row that is not advisory."""
+        files = {location.shown for location in self.rows if not location.advisory}
+        return [item for item in self.unknown if item[0] in files]
+
+    @property
+    def ok(self) -> bool:
+        """Whether every row that is not advisory is current or has no tree, with no stop."""
+        return all(
+            location.advisory or (location.stop is None and location.state in OK_STATES)
+            for location in self.rows
+        )
+
 
 def locate_rows(
     start: Path,
@@ -185,7 +246,8 @@ def locate_rows(
 
     Raises:
         RepoNotFoundError: Discovery found no deployment or machine repository,
-            or met a ``.git`` entry git cannot answer for, or a held-aside zone.
+            or met a ``.git`` entry git cannot answer for, or a held-aside zone;
+            or which overlay this host builds is asked and cannot be told.
     """
     return _locate(start, repo_root, ledgers, trip=True)
 
@@ -345,8 +407,27 @@ class _Context:
         return ledger_directory(row, self.ledgers)
 
     def note_unknown(self, shown: str, read: StampRead) -> None:
-        """List the keys of the stamp shown as ``shown`` that name no known row."""
-        self.unknown.extend((shown, str(key), value) for key, value in read.unknown_rows.items())
+        """List the keys of the stamp shown as ``shown`` that name no known row, once each."""
+        if all(file != shown for file, _key, _value in self.unknown):
+            self.unknown.extend(
+                (shown, str(key), value) for key, value in read.unknown_rows.items()
+            )
+
+    @cached_property
+    def selected(self) -> str | None:
+        """The overlay this host builds, as :attr:`RowLocation.overlay` names it, or ``None``."""
+        from osprey.cli.variant_selection import active_variant_overlay, variant_setting_path
+
+        try:
+            overlay = active_variant_overlay(self.repository)
+        except UnicodeDecodeError:
+            setting = variant_setting_path(self.repository)
+            raise _refused(
+                f"{setting} is not UTF-8 text, so which overlay this host builds cannot be "
+                "told.\n\nSave it as UTF-8, then run the command again.",
+                self.start,
+            ) from None
+        return None if overlay is None else _shown(overlay, self.repository)
 
     def foreign(self, root: Path) -> bool:
         resolved = root.resolve()
@@ -354,9 +435,25 @@ class _Context:
             return True
         return _top(resolved, self.start) != self.top
 
+    def answered(self, root: Path) -> bool:
+        """Whether git answers for ``root``, or need not be asked."""
+        from osprey.cli.repo_resolver import RepoNotFoundError
 
-def _round_trip(root: Path, ledgers: Mapping[str, Path] | None) -> tuple[str | None, str | None]:
-    """The command upgrading ``root`` in its own directory, or the sentence saying why none does."""
+        try:
+            self.foreign(root)
+        except RepoNotFoundError:
+            return False
+        return True
+
+
+def _round_trip(
+    root: Path, ledgers: Mapping[str, Path] | None
+) -> tuple[str | None, str | None, bool]:
+    """The command upgrading ``root`` in its own directory, or the sentence saying why none does.
+
+    The last value says whether the deployment there still keeps the tree where
+    an earlier release did, so its upgrade moves it.
+    """
     from osprey.cli.repo_resolver import RepoNotFoundError
 
     reached: str
@@ -365,19 +462,56 @@ def _round_trip(root: Path, ledgers: Mapping[str, Path] | None) -> tuple[str | N
     except RepoNotFoundError:
         reached = "no OSPREY deployment or machine repository"
     else:
-        if any(
-            row.row == "facility"
-            and row.root is not None
-            and row.root.resolve() == root
-            and not row.foreign
-            for row in there.rows
-        ):
-            return f"cd {root} && osprey upgrade", None
+        for row in there.rows:
+            if (
+                row.row == "facility"
+                and row.root is not None
+                and row.root.resolve() == root
+                and not row.foreign
+            ):
+                return f"cd {root} && osprey upgrade", None, row.older_because is not None
         reached = str(there.repository)
-    return None, (
+    return (
+        None,
         f"{root} cannot be upgraded from its own directory: discovery there reaches "
-        f"{reached}; give it an `{_IDENTITY}` or its own `{PROFILE_FILENAME}`"
+        f"{reached}; give it an `{_IDENTITY}` or its own `{PROFILE_FILENAME}`",
+        False,
     )
+
+
+def _moved_place(tree: Path) -> Path | None:
+    """Where a deployment's upgrade moves the tree it kept at ``tree``; ``None`` for any other."""
+    from osprey import repo_layout
+
+    former = tuple(repo_layout.FORMER_FACILITY_DIR.split("/"))
+    if tree.parts[-len(former) :] != former:
+        return None
+    return tree.parents[len(former) - 1] / repo_layout.entry("facility").path
+
+
+def _machine_edit(repository: Path, overlays: tuple[str, ...], place: Path) -> str:
+    """Which ``machine:`` line of each of ``overlays`` to change, and to which value.
+
+    The value keeps the spelling of the line when that reaches ``place``.
+    """
+    from osprey import repo_layout
+    from osprey.repo_roots import overlay_machine_line
+
+    former, now = repo_layout.FORMER_FACILITY_DIR, repo_layout.entry("facility").path
+    edits: list[str] = []
+    for overlay in overlays:
+        line = overlay_machine_line(repository, overlay)
+        if line is None:
+            continue
+        written = line.value.rstrip("/")
+        value = written.removesuffix(former) + now
+        if not written.endswith(former) or (repository / value).resolve() != place:
+            value = str(place) if os.path.isabs(written) else os.path.relpath(place, repository)
+        at = f"line {line.line} of {line.file}" if line.line else line.file
+        edit = f"on {at} to `{value}`"
+        if edit not in edits:
+            edits.append(edit)
+    return "set `machine:` " + " and ".join(edits)
 
 
 def _read_stop(
@@ -425,30 +559,44 @@ def _read_row(
     shown: str,
     *,
     older_because: str | None = None,
-    overlay: str | None = None,
+    overlays: tuple[str, ...] = (),
+    moved_from: Path | None = None,
 ) -> RowLocation:
-    from osprey.cli.repo_resolver import RepoNotFoundError
-
     state = evaluate(read, current)
     if older_because is not None and state is not RowState.UNREADABLE:
         state = RowState.OLDER
-    command = sentence = None
-    try:
-        foreign = row == "facility" and context.foreign(root)
-    except RepoNotFoundError:
-        if overlay is None:
-            raise
-        foreign = True
+    unanswered = bool(overlays) and not context.answered(root)
+    foreign = row == "facility" and (unanswered or context.foreign(root))
+    overlay = overlays[0] if overlays else None
+    advisory = False
+    if foreign and overlays and context.trip:
+        advisory = context.selected not in overlays
+        if not advisory:
+            overlay = context.selected
+    command = sentence = edit = None
+    if unanswered:
         sentence = (
             f"{overlay} names {root}, and git cannot answer for the .git entry there: "
             f"{_git_reason(root)}; repair that repository (or git's access to it), then run "
             "the command again"
         )
-    if foreign and sentence is None:
-        if context.trip:
-            command, sentence = _round_trip(root.resolve(), context.ledgers)
-        else:
-            sentence = f"{root} lies outside the repository at {context.repository}"
+    elif foreign and not context.trip:
+        sentence = f"{root} lies outside the repository at {context.repository}"
+    elif foreign:
+        command, sentence, moves = _round_trip(root.resolve(), context.ledgers)
+        place = _moved_place(root) if moves else None
+        if overlay is not None and place is not None:
+            naming = overlays if advisory else (overlay,)
+            edit = "that moves the tree, so then " + _machine_edit(
+                context.repository, naming, place
+            )
+    stop = _read_stop(context, row, read, current, shown)
+    if stop is None and moved_from is not None and overlay is not None:
+        stop = RowStop(
+            RowState.TREE_MISSING,
+            f"`machine:` names {moved_from}, which holds no facility tree; it lies at {root} now",
+            _machine_edit(context.repository, overlays if advisory else (overlay,), root),
+        )
     return RowLocation(
         row,
         root,
@@ -460,8 +608,10 @@ def _read_row(
         foreign=foreign,
         command=command,
         sentence=sentence,
-        stop=_read_stop(context, row, read, current, shown),
+        stop=stop,
         overlay=overlay,
+        advisory=advisory,
+        edit=edit,
     )
 
 
@@ -470,9 +620,14 @@ def _facility_at(
     root: Path,
     *,
     older_because: str | None = None,
-    overlay: str | None = None,
+    overlays: tuple[str, ...] = (),
+    moved_from: Path | None = None,
 ) -> RowLocation:
-    """The facility row of the tree at ``root``; its stamp's unknown keys join the context's."""
+    """The facility row of the tree at ``root``; its stamp's unknown keys join the context's.
+
+    ``overlays`` are those naming the tree when ``profile.yml`` does not, and
+    ``moved_from`` the directory they name when the tree has moved from it.
+    """
     from osprey_facility.format_stamp import (
         FORMAT_STAMP_NAME,
         current_facility_format,
@@ -491,7 +646,8 @@ def _facility_at(
         current,
         shown,
         older_because=older_because,
-        overlay=overlay,
+        overlays=overlays,
+        moved_from=moved_from,
     )
 
 
@@ -551,22 +707,38 @@ def _facility_row(context: _Context) -> RowLocation:
 
 
 def _overlay_rows(context: _Context, own: RowLocation) -> list[RowLocation]:
-    """One facility row per tree an overlay names and no row before it, ``own`` first, does."""
+    """One facility row per directory overlays name and ``own`` does not.
+
+    A directory holding no tree adds none, unless its tree is one that moved
+    from there and is foreign where it lies now.
+    """
     from osprey.repo_roots import overlay_facility_roots
     from osprey_facility.roots import holds_machine_facts
 
-    rows: list[RowLocation] = []
-    seen = {own.root.resolve()} if own.root is not None else set()
+    named: dict[Path, list[str]] = {}
+    held: set[Path] = set()
+    own_tree = own.root.resolve() if own.root is not None else None
     for overlay, roots in overlay_facility_roots(context.repository).items():
         tree = roots.machine.resolve()
+        if tree == own_tree:
+            continue
+        named.setdefault(tree, []).append(overlay)
         try:
             holds = os.path.isfile(tree / _IDENTITY) if roots.mounted else holds_machine_facts(tree)
         except OSError:  # a tree this user cannot look into is none this host can judge
             holds = False
-        if tree in seen or not holds:
+        if holds:
+            held.add(tree)
+    rows: list[RowLocation] = []
+    for tree, overlays in named.items():
+        if tree in held:
+            rows.append(_facility_at(context, tree, overlays=tuple(overlays)))
             continue
-        seen.add(tree)
-        rows.append(_facility_at(context, tree, overlay=overlay))
+        place = _moved_place(tree)
+        if place is None or not os.path.isfile(place / _IDENTITY):
+            continue
+        if not context.answered(place) or context.foreign(place):
+            rows.append(_facility_at(context, place, overlays=tuple(overlays), moved_from=tree))
     return rows
 
 

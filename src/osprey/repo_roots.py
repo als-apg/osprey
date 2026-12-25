@@ -9,7 +9,8 @@ through it.
 :func:`profile_facility_roots` reads the facility roots ``profile.yml``
 names, and :func:`overlay_facility_roots` those a host overlay names instead,
 raw, without resolving the profile: ``osprey upgrade`` and the gate read a repo
-no current resolver may be able to read.
+no current resolver may be able to read. :func:`overlay_machine_line` says which
+file and line an overlay takes its ``machine:`` from.
 """
 
 from __future__ import annotations
@@ -25,9 +26,11 @@ from osprey import repo_layout
 from osprey_facility.roots import FacilityRoots
 
 __all__ = [
+    "MachineLine",
     "ProfileRootsUnread",
     "deployment_root",
     "overlay_facility_roots",
+    "overlay_machine_line",
     "profile_facility_roots",
 ]
 
@@ -109,13 +112,67 @@ def overlay_facility_roots(root: Path) -> dict[str, FacilityRoots]:
     return found
 
 
-def _named_roots(root: Path, document: dict[Any, Any]) -> FacilityRoots | ProfileRootsUnread:
-    """The roots *document*, read as the profile at *root*, names, or why they cannot be told.
+@dataclass(frozen=True)
+class MachineLine:
+    """Where a ``machine:`` is written.
+
+    ``file`` is relative to the deployment, ``value`` is as written, and
+    ``line`` counts from 1. ``line`` is ``None`` when the key reaches the
+    file's mapping through a YAML merge key rather than a line of its own.
+    """
+
+    file: str
+    line: int | None
+    value: str
+
+
+def overlay_machine_line(root: Path, overlay: str) -> MachineLine | None:
+    """The ``machine:`` line a build of *overlay* takes: its own, or the nearest base's.
+
+    Args:
+        root: The deployment.
+        overlay: The overlay's path as :func:`overlay_facility_roots` keys it.
+
+    Returns:
+        The line, or ``None`` when the overlay's ``machine:`` names no directory.
+    """
+    file = root.joinpath(*overlay.split("/"))
+    document = _load(file)
+    if not isinstance(document, dict):
+        return None
+    if "machine" not in document:
+        reached = _nearest_machine(root, document)
+        if isinstance(reached, ProfileRootsUnread):
+            return None
+        file, document = reached
+    value = document.get("machine")
+    if not isinstance(value, str) or not value.strip():
+        return None
+    shown = Path(os.path.relpath(file.resolve(), root.resolve())).as_posix()
+    return MachineLine(shown, _line_of_machine(file), value)
+
+
+def _line_of_machine(file: Path) -> int | None:
+    """The line stating ``machine:`` in *file*'s mapping; the last, as YAML reads a repeated key."""
+    try:
+        tree = yaml.compose(file.read_text(encoding="utf-8"), Loader=yaml.SafeLoader)
+    except (OSError, ValueError, yaml.YAMLError):
+        return None
+    if not isinstance(tree, yaml.MappingNode):
+        return None
+    lines = [key.start_mark.line + 1 for key, _value in tree.value if key.value == "machine"]
+    return lines[-1] if lines else None
+
+
+def _nearest_machine(
+    root: Path, document: dict[Any, Any]
+) -> tuple[Path, dict[Any, Any]] | ProfileRootsUnread:
+    """The file and mapping stating the ``machine:`` that *document*, read as the profile, takes.
 
     A document stating no ``machine:`` takes the nearest one its ``extends:``
     chain states, each base looked up from the file naming it. A name with no
     file (a bundled preset, which names no machine) and a base already read end
-    the chain.
+    the chain; the mapping returned then states none.
     """
     named_in = root / repo_layout.entry("profile.yml").path
     read = {named_in.resolve()}
@@ -127,6 +184,15 @@ def _named_roots(root: Path, document: dict[Any, Any]) -> FacilityRoots | Profil
         named_in, document = base, _load(base)
         if not isinstance(document, dict):
             return _no_mapping(os.path.relpath(base, root.resolve()))
+    return named_in, document
+
+
+def _named_roots(root: Path, document: dict[Any, Any]) -> FacilityRoots | ProfileRootsUnread:
+    """The roots *document*, read as the profile at *root*, names, or why they cannot be told."""
+    reached = _nearest_machine(root, document)
+    if isinstance(reached, ProfileRootsUnread):
+        return reached
+    _file, document = reached
     facility = repo_layout.entry("facility").path
     content = root.joinpath(*facility.split("/"))
     machine = document.get("machine")
@@ -168,5 +234,7 @@ def _load(file: Path) -> Any:
     """The YAML document in *file*, or ``None`` when it cannot be read."""
     try:
         return yaml.safe_load(file.read_text(encoding="utf-8"))
-    except (OSError, ValueError, yaml.YAMLError):  # an impossible date is a bare ValueError
+    except (OSError, ValueError, LookupError, AttributeError, yaml.YAMLError):
+        # An impossible date is a bare ValueError; an unreadable ``!!bool`` or ``!!timestamp``
+        # a KeyError or an AttributeError.
         return None

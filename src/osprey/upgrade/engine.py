@@ -7,8 +7,10 @@ walks each one's ledger entries above its stamp, **in format order**:
   :func:`~osprey_facility.ledger.check_plan`, applied by
   :func:`~osprey_facility.ledger.apply_plan` (every move, then every write and
   delete, then the directories they leave empty removed) and the stamp raised
-  by one; any failure, the stamp write included, restores the tree exactly,
-  removed directories included, and stops the row;
+  by one; any failure, the stamp write included, undoes the step, removed
+  directories included, and stops the row with the stamp not raised. The row's
+  sentence says the changes were undone only when every one was, and otherwise
+  names each path that is not as it was;
 * a **guided** entry with nothing left by hand is raised past; otherwise the
   row stops with the entry's guide and what is left;
 * a **notice** is listed and raised past.
@@ -26,12 +28,14 @@ with nothing written, when it breaks a rule of
 symlinked directory or into another git repository, a write onto a link, a
 move from nothing or onto something, or moves and writes that overlap. A
 rewritten file keeps its mode; a new one gets ``0o644``. An applied move shows
-as ``old → new``. The run never runs git: the report carries the moved paths,
-relative to the git work tree the row lies in, for the one ``git add`` that
-stages them.
+as ``old → new``. The run never runs git: the report carries the old and the new
+place of each moved path, relative to the git work tree the row lies in, for the
+one line that stages the moves.
 
 The run never writes a foreign facility root: it reports the command that
-upgrades it in its own directory, or why none does. A newer, unreadable or
+upgrades it in its own directory, or why none does. An advisory one, a tree
+only overlays this host does not build name, is reported the same way whatever
+stops it, and neither it nor the unknown keys of its stamp make the run fail. A newer, unreadable or
 unknown-row stamp, an unloadable ledger and a missing mounted tree each stop
 their row with the :class:`~osprey.upgrade.locate.RowStop` located with it,
 the words ``osprey upgrade --check`` and the build gate print; a tree still
@@ -80,6 +84,7 @@ from osprey_facility.ledger import (
     check_plan,
     entries_between,
     load_ledger,
+    undo_outcome,
 )
 
 __all__ = [
@@ -101,7 +106,7 @@ _NOT_REACHED = "not reached: the deployment row stopped first"
 
 
 class Applied(NamedTuple):
-    """An automatic entry the run applied, with the files it changed.
+    """An automatic entry the run applied, with its note and the files it changed.
 
     ``files`` shows a move as ``old → new`` and a write or delete as its
     path, relative to the row's root.
@@ -110,6 +115,7 @@ class Applied(NamedTuple):
     row: str
     format: int
     slug: str
+    note: str
     files: list[str]
 
 
@@ -148,6 +154,8 @@ class RowOutcome(NamedTuple):
     every other part of the report.
     ``stop`` is the row's :class:`~osprey.upgrade.locate.RowStop` when it
     stopped before any entry ran; ``sentence`` is then that stop on one line.
+    An ``advisory`` row leaves ``ok`` as it is; its ``sentence`` is what the row
+    asks for, as :attr:`~osprey.upgrade.locate.RowLocation.advice` words it.
     """
 
     row: str
@@ -156,16 +164,19 @@ class RowOutcome(NamedTuple):
     state: RowState
     sentence: str | None
     stop: RowStop | None = None
+    advisory: bool = False
 
 
 class ForeignRow(NamedTuple):
-    """A row whose tree lies outside the repository: never written, upgraded where it lies."""
+    """A row whose tree lies outside the repository: never written, upgraded where it lies.
+
+    ``note`` says why the row stops nothing here when it is advisory.
+    """
 
     row: str
     root: Path
-    command: str | None
-    sentence: str | None
     pending: list[Pending]
+    note: str | None = None
 
 
 @dataclass(frozen=True)
@@ -175,13 +186,16 @@ class UpgradeReport:
     ``release`` is the release the deployment stamp records after the run, or
     ``None`` when the run left the deployment row not current or there is no
     deployment row. ``ok`` is true exactly when ``osprey upgrade --check`` on
-    the result would be: every row ``current`` or ``no_tree`` and no stamp
-    holding a row this release does not know. ``staged`` holds, once each,
-    where every file the run moved lay before it and where it lies after it,
-    relative to the git work tree its row lies in: what ``git add -A --``
-    takes to stage the moves. A place a file only passed through is not one
-    git ever tracked and is not named, and neither is a move into ``var/``,
-    which no deployment tracks.
+    the result would be: every row that is not advisory ``current`` or
+    ``no_tree``, and no stamp of such a row holding a row this release does not
+    know. ``moved_from`` holds, once each,
+    where what the run moved lay before it, and ``moved_to`` every place to
+    add after it, relative to the git work tree its row lies in: to stage the
+    moves, the first leave git's index and the second enter it. Whether git
+    tracked or ignores a place is not looked up. ``moved_to`` leaves out a
+    target a later step deleted, so it may be empty when ``moved_from`` is not.
+    A place a file only passed through is not named, and neither is a move into
+    ``var/``, which no deployment tracks.
     """
 
     applied: list[Applied] = field(default_factory=list)
@@ -192,7 +206,8 @@ class UpgradeReport:
     foreign: list[ForeignRow] = field(default_factory=list)
     release: ReleaseRecorded | None = None
     ok: bool = False
-    staged: list[str] = field(default_factory=list)
+    moved_from: list[str] = field(default_factory=list)
+    moved_to: list[str] = field(default_factory=list)
 
 
 def run_upgrade(start: Path, *, ledgers: Mapping[str, Path] | None = None) -> UpgradeReport:
@@ -207,7 +222,7 @@ def run_upgrade(start: Path, *, ledgers: Mapping[str, Path] | None = None) -> Up
     """
     run = _Run(ledgers, running_release())
     first = locate_rows(start, ledgers=ledgers)
-    unknown = list(first.unknown)
+    unknown = list(first.stopping_unknown)
     release: ReleaseRecorded | None = None
     if first.deployment:
         deployment = first.row("deployment")
@@ -215,7 +230,7 @@ def run_upgrade(start: Path, *, ledgers: Mapping[str, Path] | None = None) -> Up
         if run.row(deployment):
             release = run.record_release(first.repository, deployment.current)
         again = locate_rows(start, repo_root=first.repository, ledgers=ledgers)
-        unknown.extend(item for item in again.unknown if item not in unknown)
+        unknown.extend(item for item in again.stopping_unknown if item not in unknown)
         locations = again
     else:
         locations = first
@@ -223,14 +238,18 @@ def run_upgrade(start: Path, *, ledgers: Mapping[str, Path] | None = None) -> Up
     for facility in locations.rows:
         if facility.row != "facility":
             continue
-        if waiting:
+        if waiting and not facility.advisory:
             run.unreached_row(facility)
         else:
             run.row(facility)
-    run.report.staged.extend(_staged(run.moves))
+    moved_from, moved_to = _staged(run.moves)
     report = run.report
-    ok = not unknown and all(outcome.state in OK_STATES for outcome in report.rows)
-    return dataclasses.replace(report, release=release, ok=ok)
+    ok = not unknown and all(
+        outcome.advisory or outcome.state in OK_STATES for outcome in report.rows
+    )
+    return dataclasses.replace(
+        report, release=release, ok=ok, moved_from=moved_from, moved_to=moved_to
+    )
 
 
 class _StepFailed(Exception):
@@ -255,6 +274,8 @@ class _Run:
         entries, errors = load_ledger(ledger_directory(location.row, self.ledgers), location.row)
         read = location.read
         before = _stamped(read)
+        if location.advisory:
+            return self._foreign(location, entries, before)
         stop = location.stop
         if stop is not None:
             return self._stop(location, entries, errors, stop.state, stop.sentence, stop)
@@ -272,11 +293,20 @@ class _Run:
     ) -> bool:
         assert location.root is not None
         judged: list[Pending] = []
-        if location.state is RowState.OLDER:
+        if location.stop is None and location.state is RowState.OLDER:
             judged = pending(location, entries, self.release)
         self.report.foreign.append(
-            ForeignRow(location.label, location.root, location.command, location.sentence, judged)
+            ForeignRow(location.label, location.root, judged, location.advisory_note)
         )
+        if location.advisory:
+            stop = location.stop
+            state = location.state if stop is None else stop.state
+            self.report.rows.append(
+                RowOutcome(
+                    location.label, before, before, state, location.advice, stop, advisory=True
+                )
+            )
+            return state is RowState.CURRENT
         sentence = None if location.state is RowState.CURRENT else location.remedy_there
         return self._end(location.label, before, before, location.state, sentence)
 
@@ -352,7 +382,7 @@ class _Run:
         except _StepFailed as failed:
             return str(failed)
         self.report.applied.append(
-            Applied(location.label, entry.format, entry.slug, checked.shown())
+            Applied(location.label, entry.format, entry.slug, entry.note, checked.shown())
         )
         self.moves.extend((root, old, new) for old, new in checked.moves)
         return None
@@ -362,7 +392,7 @@ class _Run:
     def _apply(
         self, location: RowLocation, root: Path, entry: LedgerEntry, answer: dict[object, object]
     ) -> CheckedPlan:
-        """Check and apply ``answer``, then raise the stamp; restore the tree on any failure."""
+        """Check and apply ``answer``, then raise the stamp; undo the step on any failure."""
         try:
             checked = check_plan(answer, root)
         except PlanRefused as refused:
@@ -376,16 +406,21 @@ class _Run:
             if failed is not None:
                 raise _StepFailed(failed)
         except Exception as exc:
-            if undo is not None:
-                undo.restore()
+            if isinstance(exc, PlanApplyFailed):
+                left = exc.not_restored
+            else:
+                left = undo.restore() if undo is not None else []
+            outcome = undo_outcome(root, left)
+            if left:
+                outcome += "; put these back by hand, then run `osprey upgrade` again"
             if isinstance(exc, _StepFailed):
-                raise _StepFailed(f"{entry_name(entry)}: {exc}; its changes were undone") from exc
+                raise _StepFailed(f"{entry_name(entry)}: {exc}; {outcome}") from exc
             # A failure part-way through the plan is worded by the error underneath it.
             cause = exc.__cause__ if isinstance(exc, PlanApplyFailed) else None
             cause = cause or exc
             raise _StepFailed(
-                f"{entry_name(entry)}: applying the step fails ({type(cause).__name__}: {cause}); "
-                "its changes were undone"
+                f"{entry_name(entry)}: applying the step fails "
+                f"({type(cause).__name__}: {cause}); {outcome}"
             ) from exc
         return checked
 
@@ -489,13 +524,15 @@ def _stamped(read: StampRead | None) -> int | None:
     return row_format(read)
 
 
-def _staged(moves: list[tuple[Path, str, str]]) -> list[str]:
-    """Where each moved file lay before the run and lies after it, once each.
+def _staged(moves: list[tuple[Path, str, str]]) -> tuple[list[str], list[str]]:
+    """The places the moves emptied and the places they filled, once each.
 
     A path is relative to the git work tree its row's root lies in: the
     nearest directory at or above the root holding a ``.git`` entry; no git
     command runs. A move out of a place an earlier one filled counts from
-    where that one started. A row no work tree holds adds nothing.
+    where that one started. An old place a later step wrote to again is also a
+    new one, or staging would leave the file there out of git. A row no work
+    tree holds adds nothing.
     """
     joined: list[tuple[Path, str, str]] = []
     for root, old, new in moves:
@@ -517,15 +554,15 @@ def _staged(moves: list[tuple[Path, str, str]]) -> list[str]:
             for at, first, last in joined
         ]
         joined.append((top, origin, target))
-    named: list[str] = []
     gone: list[str] = []
+    present: list[str] = []
     for top, first, last in joined:
         if not any(_below(first, held) for held in gone):
             gone.append(first)
-            named.append(first)
-        if last not in named and os.path.lexists(top / last):
-            named.append(last)
-    return named
+        for place in (first, last):
+            if place not in present and os.path.lexists(top / place):
+                present.append(place)
+    return gone, present
 
 
 def _below(path: str, directory: str) -> bool:

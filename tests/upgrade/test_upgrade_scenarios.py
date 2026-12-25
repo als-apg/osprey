@@ -34,6 +34,7 @@ from osprey.upgrade import engine
 from osprey.upgrade.stamp import (
     DEPLOYMENT_STAMP,
     current_deployment_format,
+    ledger_directory,
     read_deployment_stamp,
 )
 from osprey_facility.format_stamp import (
@@ -41,6 +42,7 @@ from osprey_facility.format_stamp import (
     current_facility_format,
     read_facility_stamp,
 )
+from osprey_facility.ledger import load_ledger
 from tests._builds import init_project
 from tests.cli._lifecycle_build import invoke_build
 from tests.fixtures.machine_repository import (
@@ -104,6 +106,13 @@ def _assert_current(repo: Path, facility_root: Path) -> None:
     """Both stamps read the formats this release reads."""
     assert read_deployment_stamp(repo).number == current_deployment_format()
     assert read_facility_stamp(facility_root).number == current_facility_format()
+
+
+def _note(row: str, name: str) -> str:
+    """The note of the shipped entry ``name`` of ``row``."""
+    entries, _errors = load_ledger(ledger_directory(row), row)
+    (note,) = [entry.note for entry in entries if f"{entry.format:03d}-{entry.slug}" == name]
+    return note
 
 
 def _moved(before: int | str, after: int) -> str:
@@ -181,7 +190,8 @@ def test_an_unstamped_regrouped_deployment_with_key_and_headers_upgrades_and_bui
     assert f"deployment: {_moved(1, current_deployment_format())}" in result.output
     assert f"facility: {_moved(1, current_facility_format())}" in result.output
     applied = result.output.split("Applied automatically:", 1)[1]
-    assert f"  {DEPLOYMENT_FLOOR} (deployment)\n    {PROFILE}\n" in applied
+    note = _note("deployment", DEPLOYMENT_FLOOR)
+    assert f"  {DEPLOYMENT_FLOOR} (deployment)\n    {note}\n    {PROFILE}\n" in applied
     assert f"  {FACILITY_HEADERS} (facility)\n" in applied
     for name in HEADED_FILES:
         assert f"    {name}\n" in applied
@@ -219,8 +229,14 @@ def test_a_source_left_at_its_old_path_is_moved_and_the_staging_line_printed(
 
     result = _upgrade("--repo", str(fresh))
     assert result.exit_code == 0, result.output
-    assert f"  {DEPLOYMENT_REGROUP} (deployment)\n    rules → agent/rules\n" in result.output
-    assert "git add -A -- rules agent/rules\n" in result.output
+    note = _note("deployment", DEPLOYMENT_REGROUP)
+    assert (
+        f"  {DEPLOYMENT_REGROUP} (deployment)\n    {note}\n    rules → agent/rules\n"
+    ) in result.output
+    assert (
+        "Stage the moves from the repository root:\n"
+        "  git rm -rq --cached --ignore-unmatch -- rules && git add -A -- agent/rules\n"
+    ) in result.output
     notice = result.output.partition("003-regroup-host-steps (deployment):")[2].partition("\n")[0]
     for place in ("`ops/ci-extra.yml`", "`ops/services/<name>/Dockerfile`", "`ops/scripts/`"):
         assert place in notice, notice

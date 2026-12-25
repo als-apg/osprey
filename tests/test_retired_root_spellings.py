@@ -162,6 +162,10 @@ LINE_ALLOWLIST: Mapping[tuple[str, str], str] = {
         "src/osprey/cli/templates/manager.py",
         "project's ``data/facility`` beside the deployment's own content",
     ): "names the render's facility tree",
+    (
+        "src/osprey/upgrade/locate.py",
+        "``data/facility`` to its ``facility``, while the ``machine:`` line naming it is",
+    ): "says where the upgrade finds an older deployment's tree",
 }
 
 #: Who a retired path is spelled as belonging to when it is the deployment's.

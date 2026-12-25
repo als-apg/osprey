@@ -8,8 +8,8 @@ comparisons walk the whole tree, directories included.
 from __future__ import annotations
 
 import os
-import shlex
 import shutil
+import subprocess
 import textwrap
 from pathlib import Path
 
@@ -121,7 +121,7 @@ def test_an_automatic_step_is_applied_and_the_stamp_raised(
     report = run_upgrade(repo, ledgers=ledgers)
     assert report.ok
     assert [tuple(item) for item in report.applied] == [
-        ("facility", 2, "rename", ["identity.yaml"])
+        ("facility", 2, "rename", "Note of rename.", ["identity.yaml"])
     ]
     assert (repo / "facility" / "identity.yaml").read_text() == "name: DEMO\n"
     assert read_facility_stamp(repo / "facility").number == 2
@@ -627,10 +627,9 @@ def test_a_foreign_root_is_never_written_and_gets_its_command(
     assert len(report.foreign) == 1
     foreign = report.foreign[0]
     assert foreign.root.resolve() == machine.resolve()
-    assert foreign.command == f"cd {machine.resolve()} && osprey upgrade"
     assert [(p.entry.slug, p.has_work) for p in foreign.pending] == [("rename", True)]
     assert report.applied == [] and not report.ok
-    assert foreign.command in _row(report, "facility").sentence
+    assert f"cd {machine.resolve()} && osprey upgrade" in _row(report, "facility").sentence
 
     there = run_upgrade(machine, ledgers=ledgers)
     assert there.ok and there.foreign == [] and there.release is None
@@ -678,7 +677,7 @@ def test_an_overlays_tree_in_another_repository_is_never_written(
     _entry(ledgers["facility"], "facility", 2, "automatic", "rename", _RENAME)
     before = snapshot(machine)
     report = run_upgrade(repo, ledgers=ledgers)
-    assert not report.ok and snapshot(machine) == before
+    assert report.ok and snapshot(machine) == before
     assert [(row.row, row.state) for row in report.rows] == [
         ("deployment", RowState.CURRENT),
         ("facility", RowState.CURRENT),
@@ -701,11 +700,12 @@ def test_a_current_foreign_row_is_printed_without_a_remedy(
     (machine / "identity.yaml").write_text("code: M\n")
     report = run_upgrade(repo, ledgers=ledgers)
     [foreign] = report.foreign
-    assert foreign.command and _row(report, "facility").state is RowState.CURRENT
+    command = locate_rows(repo, ledgers=ledgers).row("facility").command
+    assert command and _row(report, "facility").state is RowState.CURRENT
     _print_run(report)
     printed = capsys.readouterr().out
     assert f"{foreign.root} lies outside this repository" in printed
-    assert "→" not in printed and foreign.command not in printed
+    assert "→" not in printed and command not in printed
 
 
 def test_a_missing_mounted_tree_is_reported_and_never_created(
@@ -806,7 +806,7 @@ def test_a_failing_stamp_raise_after_a_move_restores_the_removed_directory(
     report = run_upgrade(repo, ledgers=ledgers)
     assert snapshot(repo / "facility") == before
     assert "its changes were undone" in _row(report, "facility").sentence
-    assert report.applied == [] and report.staged == []
+    assert report.applied == [] and report.moved_from == [] and report.moved_to == []
 
 
 @pytest.mark.parametrize(
@@ -868,15 +868,33 @@ def test_moved_paths_are_staged_relative_to_the_git_work_tree(
     _with_seeds(repo / "facility")
     _entry(ledgers["facility"], "facility", 2, "automatic", "regroup", _MOVE_SEEDS)
     report = run_upgrade(repo, ledgers=ledgers)
-    assert report.staged == ["facility/data/seeds.yaml", "facility/simulation/seeds.yaml"]
+    assert report.moved_from == ["facility/data/seeds.yaml"]
+    assert report.moved_to == ["facility/simulation/seeds.yaml"]
+
+
+def _run_staging_line(
+    report: UpgradeReport, repo: Path, capsys: pytest.CaptureFixture[str]
+) -> tuple[str, subprocess.CompletedProcess[str]]:
+    """The one staging line the report prints, and what a shell in ``repo`` makes of it."""
+    from osprey.cli.upgrade_cmd import _print_run
+
+    capsys.readouterr()
+    _print_run(report)
+    [line] = [ln.strip() for ln in capsys.readouterr().out.splitlines() if "--cached" in ln]
+    assert git("diff", "--cached", "--name-only", cwd=repo).stdout == ""
+    done = subprocess.run(line, shell=True, cwd=repo, capture_output=True, text=True, check=False)
+    return line, done
+
+
+def _index_changes(repo: Path) -> list[str]:
+    """What the index of ``repo`` changes against its last commit, renames as both halves."""
+    return git("diff", "--cached", "--name-status", "--no-renames", cwd=repo).stdout.splitlines()
 
 
 def test_the_staging_line_works_on_moves_a_later_step_carries_on(
     repo: Path, ledgers: dict[str, Path], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The line names only places git tracked or a file ends in, so git runs it."""
-    from osprey.cli.upgrade_cmd import _print_run
-
+    """A place a file only passed through is not named, nor is a move into ``var/``."""
     shutil.rmtree(repo / "facility")
     old = repo / "data" / "facility"
     old.mkdir(parents=True)
@@ -898,19 +916,95 @@ def test_the_staging_line_works_on_moves_a_later_step_carries_on(
         _entry(ledgers["deployment"], "deployment", number, "automatic", f"s{number}", code)
     report = run_upgrade(repo, ledgers=ledgers)
     assert [applied.format for applied in report.applied] == [2, 3, 4], report
-    assert report.staged == ["data/facility", "facility", "facility/vocabulary/classes.yaml"]
+    assert report.moved_from == ["data/facility"]
+    assert report.moved_to == ["facility", "facility/vocabulary/classes.yaml"]
 
-    _print_run(report)
-    [line] = [ln for ln in capsys.readouterr().out.splitlines() if "git add" in ln]
-    git(*shlex.split(line.partition(": git ")[2]), cwd=repo)
-    names = git("diff", "--cached", "--name-only", "--no-renames", cwd=repo).stdout.split()
-    assert names == [
-        "data/facility/classes.yaml",
-        "data/facility/gone.yaml",
-        "data/facility/identity.yaml",
-        "facility/identity.yaml",
-        "facility/vocabulary/classes.yaml",
+    _line, done = _run_staging_line(report, repo, capsys)
+    assert done.returncode == 0, done.stderr
+    assert _index_changes(repo) == [
+        "D\tdata/facility/classes.yaml",
+        "D\tdata/facility/gone.yaml",
+        "D\tdata/facility/identity.yaml",
+        "A\tfacility/identity.yaml",
+        "A\tfacility/vocabulary/classes.yaml",
     ]
+
+
+def _moving(repo: Path, ledgers: dict[str, Path], *steps: str) -> UpgradeReport:
+    """Run one automatic deployment step per plan in ``steps``."""
+    for number, answer in enumerate(steps, start=2):
+        code = f"def plan(_root):\n    return {answer}\n"
+        _entry(ledgers["deployment"], "deployment", number, "automatic", f"s{number}", code)
+    report = run_upgrade(repo, ledgers=ledgers)
+    assert len(report.applied) == len(steps), report
+    return report
+
+
+def test_the_staging_line_stages_tracked_untracked_and_mixed_sources(
+    repo: Path, ledgers: dict[str, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """One ignored new place and one deleted target keep nothing else out of the index."""
+    (repo / "mixed").mkdir()
+    for name in ("tracked one.md", "mixed/tracked.md", "passing.md"):
+        (repo / name).write_text(f"{name}\n")
+    (repo / ".gitignore").write_text(".osprey/\nlocal/\n")
+    git_init(repo)
+    commit_all(repo, "before")
+    for name in ("untracked.md", "mixed/untracked.md", "private.md", "bystander.md"):
+        (repo / name).write_text(f"{name}\n")
+    report = _moving(
+        repo,
+        ledgers,
+        "{'agent/tracked one.md': 'tracked one.md', 'agent/untracked.md': 'untracked.md',"
+        " 'agent/mixed': 'mixed', 'local/private.md': 'private.md', 'agent/passing.md': 'passing.md'}",
+        "{'agent/passing.md': None}",
+    )
+
+    _line, done = _run_staging_line(report, repo, capsys)
+    assert done.returncode == 1
+    assert "ignored by one of your .gitignore files" in done.stderr and "local" in done.stderr
+    assert "pathspec" not in done.stderr
+    assert _index_changes(repo) == [
+        "A\tagent/mixed/tracked.md",
+        "A\tagent/mixed/untracked.md",
+        "A\tagent/tracked one.md",
+        "A\tagent/untracked.md",
+        "D\tmixed/tracked.md",
+        "D\tpassing.md",
+        "D\ttracked one.md",
+    ]
+
+
+def test_the_staging_line_adds_nothing_when_no_new_place_is_left(
+    repo: Path, ledgers: dict[str, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    (repo / "old.md").write_text("old\n")
+    (repo / ".gitignore").write_text(".osprey/\n")
+    git_init(repo)
+    commit_all(repo, "before")
+    (repo / "bystander.md").write_text("mine\n")
+    report = _moving(repo, ledgers, "{'agent/old.md': 'old.md'}", "{'agent/old.md': None}")
+    assert (report.moved_from, report.moved_to) == (["old.md"], [])
+
+    line, done = _run_staging_line(report, repo, capsys)
+    assert line == "git rm -rq --cached --ignore-unmatch -- old.md"
+    assert done.returncode == 0, done.stderr
+    assert _index_changes(repo) == ["D\told.md"]
+
+
+def test_the_staging_line_keeps_a_file_written_again_at_an_old_place(
+    repo: Path, ledgers: dict[str, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    (repo / "notes.md").write_text("old\n")
+    (repo / ".gitignore").write_text(".osprey/\n")
+    git_init(repo)
+    commit_all(repo, "before")
+    report = _moving(repo, ledgers, "{'agent/notes.md': 'notes.md'}", "{'notes.md': b'new\\n'}")
+    assert (report.moved_from, report.moved_to) == (["notes.md"], ["notes.md", "agent/notes.md"])
+
+    _line, done = _run_staging_line(report, repo, capsys)
+    assert done.returncode == 0, done.stderr
+    assert _index_changes(repo) == ["A\tagent/notes.md", "M\tnotes.md"]
 
 
 def test_a_run_outside_any_work_tree_or_without_moves_stages_nothing(
@@ -919,7 +1013,7 @@ def test_a_run_outside_any_work_tree_or_without_moves_stages_nothing(
     _with_seeds(repo / "facility")
     _entry(ledgers["facility"], "facility", 2, "automatic", "regroup", _MOVE_SEEDS)
     report = run_upgrade(repo, ledgers=ledgers)
-    assert report.applied and report.staged == []
+    assert report.applied and report.moved_from == [] and report.moved_to == []
 
 
 def test_the_run_report_prints_moves_and_one_staging_line(
@@ -932,9 +1026,15 @@ def test_the_run_report_prints_moves_and_one_staging_line(
     _entry(ledgers["facility"], "facility", 2, "automatic", "regroup", _MOVE_SEEDS)
     _print_run(run_upgrade(repo, ledgers=ledgers))
     out = capsys.readouterr().out
-    assert "  002-regroup (facility)\n    data/seeds.yaml → simulation/seeds.yaml\n" in out
-    staging = [line for line in out.splitlines() if "git add" in line]
-    assert staging == [
-        "Stage the moves from the repository root: "
-        "git add -A -- facility/data/seeds.yaml facility/simulation/seeds.yaml"
-    ]
+    assert (
+        "  002-regroup (facility)\n"
+        "    Note of regroup.\n"
+        "    data/seeds.yaml → simulation/seeds.yaml\n"
+    ) in out
+    assert out.count("--cached") == 1
+    assert (
+        "Stage the moves from the repository root:\n"
+        "  git rm -rq --cached --ignore-unmatch -- facility/data/seeds.yaml"
+        " && git add -A -- facility/simulation/seeds.yaml\n"
+        "  A file git ignores at its new place is not staged: git names it and stages the rest.\n"
+    ) in out

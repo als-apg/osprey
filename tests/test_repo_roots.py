@@ -90,7 +90,13 @@ def test_overlapping_roots_are_not_read(tmp_path: Path, machine: str) -> None:
     assert f"the machine root {machine!r}" in unread.sentence
 
 
-@pytest.mark.parametrize("profile", ["", "- a\n", "name: [\n", "when: 2026-13-45\n"])
+#: Values the YAML loader raises on with something other than a YAML error.
+UNREADABLE = ["2026-13-45", "!!timestamp foo", "!!bool foo", "!!int foo", "!!int ''"]
+
+
+@pytest.mark.parametrize(
+    "profile", ["", "- a\n", "name: [\n", *(f"when: {value}\n" for value in UNREADABLE)]
+)
 def test_a_profile_that_is_no_mapping_leaves_the_roots_unknown(
     tmp_path: Path, profile: str
 ) -> None:
@@ -194,7 +200,10 @@ def test_an_overlays_machine_replaces_the_profiles(tmp_path: Path) -> None:
         "silent": "name: y\n",
         "overlap": "machine: facility/part\n",
         "broken": "machine: [\n",
-        "date": "machine: lab\nwhen: 2026-13-45\n",
+        **{
+            f"unreadable-{number}": f"machine: lab\nwhen: {value}\n"
+            for number, value in enumerate(UNREADABLE)
+        },
         "nul": 'machine: "a\\0b"\n',
     }
     (repo / "profiles").mkdir()

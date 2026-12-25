@@ -63,8 +63,19 @@ def _stamp_row(location: RowLocation, entries: list[LedgerEntry]) -> _Row:
     """The ``--check`` row for one located stamp row, its stop as the locator words it.
 
     A row stopped by keys naming no known row keeps its own state here: each
-    such key is a row of its own (:func:`_unknown_row`).
+    such key is a row of its own (:func:`_unknown_row`). An advisory row that
+    asks for something also says why it stops nothing here, in the words of the
+    gate's warning.
     """
+    row = _judged_row(location, entries)
+    if location.advisory and location.advice:
+        row.message = f"{row.message}; {location.advisory_note}"
+        row.remedy = location.advice
+    return row
+
+
+def _judged_row(location: RowLocation, entries: list[LedgerEntry]) -> _Row:
+    """The ``--check`` row as the location's stamp, state and stop give it."""
     from osprey_facility.format_stamp import FORMAT_STAMP_NAME
     from osprey_facility.ledger import entries_between
 
@@ -170,8 +181,9 @@ def check_document(start: Path) -> dict[str, Any]:
 
     One row per known stamp row, each followed by one per unknown key of its
     stamp file; a profile-less machine repository has no deployment row.
-    ``ok`` is true only when every row is ``current`` or ``no_tree``;
-    ``contracts`` never changes it.
+    ``ok`` is true only when every row is ``current`` or ``no_tree``, the rows
+    of a tree only overlays this host does not build name, outside this
+    repository, set aside; ``contracts`` never changes it.
 
     Raises:
         RepoNotFoundError: Discovery found no repository to check.
@@ -179,11 +191,9 @@ def check_document(start: Path) -> dict[str, Any]:
     from osprey.upgrade.locate import locate_rows
 
     locations = locate_rows(start)
-    rows = _rows(locations)
-    ok = all(row.state in OK_STATES for row in rows)
     return {
-        "ok": ok,
-        "rows": [asdict(row) for row in rows],
+        "ok": locations.ok,
+        "rows": [asdict(row) for row in _rows(locations)],
         "contracts": _contracts(locations.repository),
     }
 
@@ -197,8 +207,10 @@ def _print_human(document: dict[str, Any]) -> None:
     table = data_table(title="Format stamp")
     for heading in ("Row", "State", "Stamp", "This release", "File"):
         table.add_column(heading)
+    # On a repository that passes, any other state belongs to a row that stops nothing.
+    waiting = Styles.WARNING if document["ok"] else Styles.ERROR
     for row in document["rows"]:
-        style = Styles.SUCCESS if row["state"] in OK_STATES else Styles.ERROR
+        style = Styles.SUCCESS if row["state"] in OK_STATES else waiting
         table.add_row(
             Text(row["row"]),
             Text(row["state"], style=style),
@@ -253,6 +265,18 @@ def ci_release_line(release: ReleaseRecorded) -> str:
     return line
 
 
+def _staging_line(old: list[str], new: list[str]) -> str:
+    """The shell line that stages the moves out of *old* into *new*.
+
+    The old places leave the index by a command that accepts one git never
+    tracked; ``git add`` stops at such a path once it is gone. With no new
+    place there is no ``git add``: without a path, ``git add -A`` stages the
+    whole tree.
+    """
+    line = f"git rm -rq --cached --ignore-unmatch -- {shlex.join(old)}"
+    return f"{line} && git add -A -- {shlex.join(new)}" if new else line
+
+
 def _print_run(report: UpgradeReport) -> None:
     """Print what one ``osprey upgrade`` run did, left, and leaves for elsewhere."""
     from osprey.cli import output
@@ -267,16 +291,15 @@ def _print_run(report: UpgradeReport) -> None:
         output.report(f"{outcome.row}: {moved} ({outcome.state})")
         elsewhere = foreign.get(outcome.row)
         if elsewhere is not None:
-            output.report(f"  {elsewhere.root} lies outside this repository")
+            note = f"; {elsewhere.note}" if elsewhere.note and outcome.sentence else ""
+            output.report(f"  {elsewhere.root} lies outside this repository{note}")
+            if outcome.stop is not None:
+                output.report(f"  {outcome.stop.message}")
             for item in elsewhere.pending:
                 entry = item.entry
                 output.report(f"  {entry.format:03d}-{entry.slug} ({entry.kind}): {entry.note}")
-            if outcome.state not in OK_STATES:
-                remedy = (
-                    f"run `{elsewhere.command}`" if elsewhere.command else elsewhere.sentence
-                ) or outcome.sentence
-                if remedy:
-                    output.report(f"  → {remedy}")
+            if outcome.sentence:
+                output.report(f"  → {outcome.sentence}")
         elif outcome.stop is not None:
             output.report(f"  {outcome.stop.message}")
             output.report(f"  → {outcome.stop.remedy}")
@@ -286,11 +309,17 @@ def _print_run(report: UpgradeReport) -> None:
         output.report("Applied automatically:")
         for applied in report.applied:
             output.report(f"  {applied.format:03d}-{applied.slug} ({applied.row})")
+            output.report(f"    {applied.note}")
             for name in applied.files:
                 output.report(f"    {name}")
-        if report.staged:
-            paths = " ".join(shlex.quote(path) for path in report.staged)
-            output.report(f"Stage the moves from the repository root: git add -A -- {paths}")
+        if report.moved_from:
+            output.report("Stage the moves from the repository root:")
+            output.report(f"  {_staging_line(report.moved_from, report.moved_to)}")
+            if report.moved_to:
+                output.report(
+                    "  A file git ignores at its new place is not staged: git names it and "
+                    "stages the rest."
+                )
     if report.left:
         output.report("Left for you:")
         for left in report.left:
