@@ -477,10 +477,16 @@ watchdogs, off for its own login only (:ref:`web-terminal-live-switches`). The
 move is admitted only from the admin's own browser, never on the agent's panel
 credential.
 
+**It is the tier that creates optimizer environments** in the OPTIMIZER panel:
+the knobs, ranges and measurements that every login's runs may use
+(:doc:`/how-to/optimizer-environments`). The agent cannot do it in the admin's
+session either.
+
 So the admin tier's real distinction is not a wider set of live knobs. It is
 having the deployment-editing surfaces at all — ``setup-mode``, ``setup_patch``
 on a host and the raw terminal — turning a check off for its own login,
-deciding the change requests other logins send, and being the login that
+deciding the change requests other logins send, creating optimizer
+environments, and being the login that
 drives the rebuild and restart that make an edit real.
 
 Checked, not merely conventional
