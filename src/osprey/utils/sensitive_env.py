@@ -81,7 +81,9 @@ SENSITIVE_ENV_EXACT: tuple[str, ...] = (
 #: Name suffixes to remove. ``*_LAUNCH_TOKEN`` arms a bridge's plan-launch
 #: endpoint (e.g. ``BLUESKY_LAUNCH_TOKEN``); matching on the suffix means a
 #: second bridge adopting the same convention is covered without a code change.
-SENSITIVE_ENV_SUFFIXES: tuple[str, ...] = ("_LAUNCH_TOKEN",)
+#: ``*_WATCH_TOKEN`` reads every write request of the V2 authorization server and
+#: can stop everybody's writes; the web terminal takes it under no other name.
+SENSITIVE_ENV_SUFFIXES: tuple[str, ...] = ("_LAUNCH_TOKEN", "_WATCH_TOKEN")
 
 
 def is_sensitive(name: str) -> bool:

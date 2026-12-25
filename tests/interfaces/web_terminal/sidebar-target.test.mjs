@@ -74,6 +74,22 @@ vi.mock('../../../src/osprey/interfaces/web_terminal/static/js/control-target-po
   closeControlTargetPopover: review.closePopover,
 }));
 
+/** What waits on the authorization server, as write-watch.js (its own suite) says it. */
+const watched = vi.hoisted(() => ({
+  /** @type {object[]} */
+  waiting: [],
+  /** @type {Set<() => void>} */
+  listeners: new Set(),
+}));
+
+vi.mock('../../../src/osprey/interfaces/web_terminal/static/js/write-watch.js', () => ({
+  watchedWaiting: () => watched.waiting,
+  subscribeWriteWatch: (/** @type {() => void} */ fn) => {
+    watched.listeners.add(fn);
+    return () => watched.listeners.delete(fn);
+  },
+}));
+
 /** @type {typeof import('../../../src/osprey/interfaces/web_terminal/static/js/sidebar-target.js')} */
 let mod;
 /** @type {ReturnType<typeof vi.fn>} */
@@ -124,6 +140,8 @@ beforeEach(async () => {
   chip.state = null;
   chip.reading = null;
   chip.listeners.clear();
+  watched.waiting = [];
+  watched.listeners.clear();
   review.open.mockClear();
   review.closePopover.mockClear();
   review.calls.length = 0;
@@ -404,5 +422,39 @@ describe('terminal.css', () => {
     // The count keeps the top-right corner.
     const count = rules().find((r) => r.selector === '.sidebar-target-badge');
     expect(count?.body).toMatch(/top:\s*-/);
+  });
+});
+
+describe('requests on the authorization server', () => {
+  /** @param {number} n */
+  function watchedWait(n) {
+    watched.waiting = Array.from({ length: n }, () => ({}));
+    for (const fn of watched.listeners) fn();
+  }
+
+  test('they count together with those for this login', () => {
+    mountWithChip();
+    mod.initSidebarTarget();
+    watchedWait(1);
+    expect(lineText().textContent).toBe('1 write request waiting');
+    waiting(2);
+    expect(lineText().textContent).toBe('3 write requests waiting');
+    expect(badge().textContent).toBe('3');
+  });
+
+  test('the line and the badge open the popover, which lists both kinds', () => {
+    mountWithChip();
+    mod.initSidebarTarget();
+    const opened = vi.fn();
+    chipEl().addEventListener('click', opened);
+    waiting(1);
+    watchedWait(1);
+    line().click();
+    badge().click();
+    expect(opened).toHaveBeenCalledTimes(2);
+    expect(review.open).not.toHaveBeenCalled();
+    watchedWait(0);
+    line().click();
+    expect(review.open).toHaveBeenCalledTimes(1);
   });
 });

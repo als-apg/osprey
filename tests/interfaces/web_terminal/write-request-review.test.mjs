@@ -66,6 +66,7 @@ vi.mock('../../../src/osprey/interfaces/web_terminal/static/js/control-target-ch
   },
 }));
 
+import { clearToasts } from '/design-system/js/toast.js';
 import {
   APPROVING_SENTENCE,
   CHOOSE_SENTENCE,
@@ -181,6 +182,7 @@ beforeEach(() => {
 
 afterEach(() => {
   closeWriteRequestReview();
+  clearToasts();
   document.body.innerHTML = '';
 });
 
@@ -440,11 +442,7 @@ describe('the answers', () => {
   test.each([
     ['Approve', approveBtn, 'Approved run-42'],
     ['Decline', declineBtn, 'Declined run-42'],
-  ])('%s on the last waiting request closes it and says so at the row', async (_n, btn, said) => {
-    document.body.insertAdjacentHTML(
-      'beforeend',
-      '<span class="ctc-anchor"><button id="chip" type="button">Virtual</button></span>'
-    );
+  ])('%s on the last waiting request closes it and says so', async (_n, btn, said) => {
     waiting = [requestOf(A)];
     openWriteRequestReview();
     await flush();
@@ -453,7 +451,7 @@ describe('the answers', () => {
     await flush();
 
     expect(isReviewOpen()).toBe(false);
-    expect(document.querySelector('.ctc-anchor .osprey-toast')?.textContent).toBe(said);
+    expect(document.querySelector('.osprey-toast')?.textContent).toBe(said);
   });
 
   test('a refused answer to the only request keeps it open', async () => {

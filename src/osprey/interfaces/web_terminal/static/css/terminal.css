@@ -1125,51 +1125,12 @@ html[data-sidebar="collapsed"] .sidebar-target :is(
 /* The chip's wrapper inside its host: what hides while there is nothing to
    say. */
 .ctc-anchor {
+  position: relative;
   display: flex;
 }
 
 .ctc-anchor[hidden] {
   display: none;
-}
-
-/* One short-lived line of feedback inside its host (toast.js). Text, tone and
-   fade live here; each host's own rule places it. */
-.osprey-toast {
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
-  color: var(--color-accent-light);
-  margin-left: var(--space-3);
-  animation: ospreyToastFade 2.5s ease-out forwards; /* hygiene-allow-scale: decorative animation timing, not interaction-transition scale */
-}
-
-.osprey-toast.error {
-  color: var(--color-error);
-}
-
-@keyframes ospreyToastFade {
-  0%, 70% { opacity: 1; }
-  100% { opacity: 0; }
-}
-
-/* The announcement of a landed switch: under the chip, where the popover was,
-   above everything the sidebar overlaps. */
-.ctc-anchor {
-  position: relative;
-}
-
-.ctc-anchor > .osprey-toast {
-  position: absolute;
-  top: calc(100% + var(--space-2));
-  left: 0;
-  z-index: var(--z-toast);
-  margin-left: 0;
-  padding: var(--space-1) var(--space-2);
-  white-space: nowrap;
-  color: var(--color-success);
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-accent);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-dropdown);
 }
 
 .control-target-chip {
@@ -1914,6 +1875,21 @@ html[data-sidebar="collapsed"] .sidebar-target :is(
   border-radius: var(--radius-full);
   background: radial-gradient(circle, var(--color-error) 30%, transparent 40%);
   border: 1.5px solid var(--color-error);
+}
+
+/* What the V2 authorization server says (write-watch.js). */
+.ww-channels {
+  font-family: var(--font-mono);
+}
+
+.ww-problem {
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--color-error);
+}
+
+.ww-foot {
+  padding: var(--space-1) var(--space-2);
 }
 
 .wa-card {

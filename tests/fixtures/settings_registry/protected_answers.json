@@ -957,6 +957,8 @@
   {"path": ["container_runtime"], "protected": false},
   {"path": ["container_runtime", "zz_unknown_child"], "protected": false},
   {"path": ["control_system"], "protected": true},
+  {"path": ["control_system", "authorization_server"], "protected": true},
+  {"path": ["control_system", "authorization_server", "zz_unknown_child"], "protected": true},
   {"path": ["control_system", "connector"], "protected": true},
   {"path": ["control_system", "connector", "doocs"], "protected": true},
   {"path": ["control_system", "connector", "doocs", "limits_checking"], "protected": true},

@@ -1823,6 +1823,16 @@ keys:
       here, naming that key. A render built before the refusal keeps its
       gating.
     default: []
+  control_system.authorization_server:
+    rendered: false
+    evidence: 'control_system", config_path\)\.get\("authorization_server"\)'
+    note: >-
+      Where the V2 authorization server is, as an `HttpService` of
+      `osprey_connectors.v2`: `url`, `auth.token_env` (the variable's name ends
+      in `_WATCH_TOKEN`) and optionally `ca_bundle`. The web terminal shows the
+      write requests that wait there and links to its page. Hidden key, unset
+      in the framework template and the presets while V2 is unsupported.
+    default: null
   control_system.target_display_names:
     rendered: false
     evidence: 'section\.get\("target_display_names"\)'

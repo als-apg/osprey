@@ -173,6 +173,7 @@ def write_config(
     *,
     writes: str = "allowed",
     login_tiers: dict[str, str] | None = None,
+    authorization_server: dict[str, Any] | None = None,
 ) -> Path:
     """A render carrying all three control targets, with writes armed.
 
@@ -211,6 +212,8 @@ def write_config(
     }
     if login_tiers is not None:
         section["login_tiers"] = dict(login_tiers)
+    if authorization_server is not None:
+        section["authorization_server"] = authorization_server
     path.write_text(
         yaml.safe_dump(
             {
@@ -267,6 +270,7 @@ def chip_hub(
     writes: str = "allowed",
     login_tiers: dict[str, str] | None = None,
     rehearsal: bool = False,
+    authorization_server: dict[str, Any] | None = None,
 ) -> Iterator[tuple[str, Any, Path]]:
     """Launch a real web-terminal hub wired for the control-target chip.
 
@@ -308,6 +312,8 @@ def chip_hub(
       its login's switch but can no longer switch the target.
     * *writes* / *login_tiers* — the app render and the readonly login
       (:func:`write_config`).
+    * *authorization_server* — the V2 authorization server this terminal follows,
+      verbatim at ``control_system.authorization_server``.
     * *rehearsal* — a live controls server (this process) publishes the
       stand-in as the rehearsal, with a reachability sweep so the switch gate
       still has something to read.
@@ -321,7 +327,12 @@ def chip_hub(
     workspace.mkdir(exist_ok=True)
     root = tmp_path / "agent_data"
     (root / posture_store.STATE_DIR_NAME).mkdir(parents=True, exist_ok=True)
-    config = write_config(tmp_path / "config.yml", writes=writes, login_tiers=login_tiers)
+    config = write_config(
+        tmp_path / "config.yml",
+        writes=writes,
+        login_tiers=login_tiers,
+        authorization_server=authorization_server,
+    )
 
     monkeypatch.setenv(OSPREY_AGENT_DATA_ROOT, str(root))
     monkeypatch.delenv("OSPREY_EXECUTION_MODE", raising=False)

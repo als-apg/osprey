@@ -2557,9 +2557,8 @@ describe('a landed switch', () => {
 
     expect(isOpen()).toBe(true);
     expect(outcomes('va')).not.toContain('switching…');
-    const toast = document.querySelector('.ctc-anchor .osprey-toast');
+    const toast = document.querySelector('.osprey-toast');
     expect(toast?.textContent).toBe('Switched to Virtual');
-    expect(toast?.getAttribute('role')).toBe('status');
   });
 
   test("an earlier request's terminus settles nothing: the row keeps waiting for its own", async () => {
@@ -2575,7 +2574,7 @@ describe('a landed switch', () => {
     await flush();
     expect(isOpen()).toBe(true);
     expect(outcomes('va')).toContain('switching…');
-    expect(document.querySelector('.ctc-anchor .osprey-toast')).toBeNull();
+    expect(document.querySelector('.osprey-toast')).toBeNull();
   });
 
   test('a refused switch keeps the popover open, with the outcome on its row and no toast', async () => {
@@ -2598,7 +2597,7 @@ describe('a landed switch', () => {
     await flush();
     expect(isOpen()).toBe(true);
     expect(outcomes('va')).not.toContain('switching…');
-    expect(document.querySelector('.ctc-anchor .osprey-toast')).toBeNull();
+    expect(document.querySelector('.osprey-toast')).toBeNull();
   });
 });
 

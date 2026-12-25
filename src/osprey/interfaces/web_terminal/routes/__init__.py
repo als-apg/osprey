@@ -31,6 +31,7 @@ from osprey.interfaces.web_terminal.routes.websocket import router as websocket_
 from osprey.interfaces.web_terminal.routes.write_authorizations import (
     router as write_authorizations_router,
 )
+from osprey.interfaces.web_terminal.routes.write_watch import router as write_watch_router
 
 router = APIRouter()
 router.include_router(panels_router)
@@ -49,5 +50,6 @@ router.include_router(chat_router)
 router.include_router(chat_attachments_router)
 router.include_router(proxy_router)
 router.include_router(write_authorizations_router)
+router.include_router(write_watch_router)
 
 __all__ = ["router"]
