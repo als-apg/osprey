@@ -149,12 +149,14 @@ BAD_ARGUMENTS = (
 
 
 @pytest.mark.parametrize("prefix", ["", "Error: "])
-def test_arguments_refused_by_the_tool_signature_are_exempt_only_on_an_mcp_tool(prefix):
+def test_arguments_refused_by_the_tool_signature_are_a_tool_answer_only_on_an_mcp_tool(prefix):
     """The agent's input mistake; a crash or a non-MCP tool still fails."""
     refused = _trace(result=prefix + BAD_ARGUMENTS, is_error=True)
 
     assert argument_validation_error(refused)
-    assert_no_tool_errors(_run(refused, _trace()), exempt=argument_validation_error)
+    assert tool_answer(refused)
+    assert_no_tool_errors(_run(refused, _trace()))
+    assert tool_error_count(_run(refused, _trace())) == 1
     for other in (
         _trace("Agent", result=BAD_ARGUMENTS, is_error=True),
         _trace(result="Traceback (most recent call last):\n" + BAD_ARGUMENTS, is_error=True),
@@ -163,7 +165,7 @@ def test_arguments_refused_by_the_tool_signature_are_exempt_only_on_an_mcp_tool(
     ):
         assert not argument_validation_error(other)
         with pytest.raises(AssertionError):
-            assert_no_tool_errors(_run(other), exempt=argument_validation_error)
+            assert_no_tool_errors(_run(other))
     assert not argument_validation_error(_trace(result=BAD_ARGUMENTS))
 
 

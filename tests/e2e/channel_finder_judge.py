@@ -5,8 +5,7 @@ monitors. It passes when:
 
 - no tool call met a fault of the stack (the shared check,
   :func:`tests.e2e.tool_errors.assert_no_tool_errors`); an options request the
-  finder refuses, or arguments a tool's signature refuses
-  (:func:`tests.e2e.tool_errors.argument_validation_error`), is counted and
+  finder refuses, or arguments a tool's signature refuses, is counted and
   decides nothing;
 - the final answer names every address of the expected set, and its list of
   addresses names no other address of the facility file.
@@ -27,7 +26,7 @@ from typing import Any
 
 from osprey_facility.records import ChannelSelection, FacilityRecords
 from osprey_facility.schema._generated.core import SignalRoleEnum
-from tests.e2e.tool_errors import argument_validation_error, assert_no_tool_errors
+from tests.e2e.tool_errors import assert_no_tool_errors
 
 CHANNEL_FINDER_TOOLS = "mcp__channel-finder__"
 GET_OPTIONS = f"{CHANNEL_FINDER_TOOLS}get_options"
@@ -59,7 +58,7 @@ def judge_channel_finder_run(
     """The reasons the channel-finder run *result* fails; empty when it passes."""
     failures: list[str] = []
     try:
-        assert_no_tool_errors(result, exempt=argument_validation_error)
+        assert_no_tool_errors(result)
     except AssertionError as exc:
         failures.append(str(exc))
 
