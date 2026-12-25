@@ -8,7 +8,8 @@ nor ``PYTHONPATH`` can lend it a module the wheel does not ship::
     /tmp/lean-check/bin/python -I scripts/ci/lean_import_walk.py connectors
 
 The key names a row of ``PACKAGES`` in ``release_streams.py``; the walk reads
-its ``import_name``, ``lean_forbidden``, ``lean_entry_modules`` and ``typed``.
+its ``import_name``, ``lean_forbidden``, ``lean_entry_modules``,
+``extra_modules`` and ``typed``.
 Callers: the ``package`` check (connectors and facility), ci.yml's
 ``osprey-panels-standalone`` job (panels, which is walked but not released) and
 release-package.yml's verify-install job (the tagged stream's built wheel). A
@@ -75,6 +76,9 @@ def main(argv: list[str] | None = None) -> int:
         module.name
         for module in pkgutil.walk_packages(package.__path__, f"{row.import_name}.", onerror=_raise)
     ]
+    gone = sorted(set(row.extra_modules) - set(modules))
+    assert not gone, f"the wheel does not ship {gone}"
+    modules = [name for name in modules if name not in row.extra_modules]
     for name in modules:
         importlib.import_module(name)
     bad = _loaded(forbidden)

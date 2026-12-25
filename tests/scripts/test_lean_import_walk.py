@@ -47,7 +47,8 @@ def _install(site: Path, files: dict[str, str]) -> None:
 
 
 #: A clean stand-in for the connectors wheel: every entry module, a subpackage
-#: leaf no entry module imports, and the PEP 561 marker.
+#: leaf no entry module imports, the modules of an extra that is not installed,
+#: and the PEP 561 marker.
 CONNECTORS = {
     "osprey_connectors/__init__.py": "",
     "osprey_connectors/py.typed": "",
@@ -58,6 +59,10 @@ CONNECTORS = {
     "osprey_connectors/control_system/__init__.py": "",
     "osprey_connectors/control_system/_epics_connector.py": "",
     "osprey_connectors/control_system/leaf.py": "",
+    "osprey_connectors/v2/__init__.py": "",
+    "osprey_connectors/v2/_serving.py": "import uvicorn\n",
+    "osprey_connectors/v2/authorization_server.py": "import uvicorn\n",
+    "osprey_connectors/v2/broker_server.py": "import uvicorn\n",
 }
 
 PANELS = {
@@ -89,8 +94,8 @@ def test_a_clean_wheel_passes_and_counts_its_modules(
     result = _walk(python, "connectors", cwd=foreign)
     assert result.returncode == 0, result.stderr
     # config, control_system, control_system._epics_connector, control_system.leaf,
-    # errors, logger, simulation.
-    assert result.stdout.strip() == "LEAN WHEEL OK (7 modules)"
+    # errors, logger, simulation, v2; not the three that need an extra.
+    assert result.stdout.strip() == "LEAN WHEEL OK (8 modules)"
 
 
 def test_the_table_loads_under_isolation_with_no_checkout_on_the_path(
@@ -140,6 +145,23 @@ def test_a_leaf_that_imports_a_forbidden_module_fails(scratch: tuple[Path, Path]
     assert result.returncode != 0
     assert "imported ['litellm']" in result.stderr
     assert "LEAN WHEEL OK" not in result.stdout
+
+
+def test_a_leaf_that_needs_an_extra_fails(scratch: tuple[Path, Path]) -> None:
+    python, site = scratch
+    leaf = "from osprey_connectors.v2 import _serving\n"
+    _install(site, {**CONNECTORS, "osprey_connectors/control_system/leaf.py": leaf})
+    result = _walk(python, "connectors")
+    assert result.returncode != 0
+    assert "No module named 'uvicorn'" in result.stderr
+
+
+def test_a_wheel_without_the_modules_of_an_extra_fails(scratch: tuple[Path, Path]) -> None:
+    python, site = scratch
+    _install(site, {k: v for k, v in CONNECTORS.items() if not k.endswith("broker_server.py")})
+    result = _walk(python, "connectors")
+    assert result.returncode != 0
+    assert "does not ship ['osprey_connectors.v2.broker_server']" in result.stderr
 
 
 def test_an_entry_module_that_imports_the_framework_fails(scratch: tuple[Path, Path]) -> None:

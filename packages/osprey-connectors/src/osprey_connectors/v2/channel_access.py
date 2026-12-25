@@ -51,7 +51,7 @@ _Work = Coroutine[object, Never, _T]
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
 #: What aioca and libca raise in place of an answer.
-_REFUSALS = (aioca.CANothing, cadef.CAException, cadef.Disconnected)
+REFUSALS = (aioca.CANothing, cadef.CAException, cadef.Disconnected)
 
 #: The alarm conditions by number, as in EPICS ``alarm.h``.
 _ALARMS = (
@@ -237,7 +237,7 @@ class ChannelAccess(Channels):
                 await aioca.connect(channel, timeout=None)
                 connected = True
                 return await ask()
-            except _REFUSALS as e:
+            except REFUSALS as e:
                 return Unavailable(reason=str(e))
 
         waiting = asyncio.run_coroutine_threadsafe(answer(), client)
@@ -261,7 +261,7 @@ async def _follow(channel: str, updates: Updates) -> None:
             if refused:
                 break
             updates.put(Unavailable(reason="the connection was lost"))
-    except _REFUSALS as e:
+    except REFUSALS as e:
         refused = Unavailable(reason=str(e))
     updates.put(refused, ended=True)
 

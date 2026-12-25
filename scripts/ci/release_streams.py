@@ -41,7 +41,7 @@ import os
 import re
 import sys
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 TAG_REF_PREFIX = "refs/tags/"
 
@@ -71,6 +71,8 @@ class Package:
         lean_forbidden: Top-level modules the installed wheel must never load.
         typed: Whether the wheel ships ``py.typed``.
         lean_entry_modules: Modules the lean walk must find loaded.
+        extra_modules: Modules that need an extra the lean walk does not install.
+            It leaves them out, so any other module that loads one fails it.
     """
 
     key: str
@@ -80,6 +82,7 @@ class Package:
     lean_forbidden: frozenset[str]
     typed: bool
     lean_entry_modules: tuple[str, ...]
+    extra_modules: tuple[str, ...] = field(default=(), kw_only=True)
 
     @property
     def dist_prefix(self) -> str:
@@ -146,6 +149,12 @@ STREAMS: tuple[Stream, ...] = (
             "osprey_connectors.errors",
             "osprey_connectors.logger",
             "osprey_connectors.simulation",
+        ),
+        # The extra `write-servers`.
+        extra_modules=(
+            "osprey_connectors.v2._serving",
+            "osprey_connectors.v2.authorization_server",
+            "osprey_connectors.v2.broker_server",
         ),
         compat=True,
     ),

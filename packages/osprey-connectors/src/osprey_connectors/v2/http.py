@@ -33,11 +33,12 @@ __all__ = [
     "NotFound",
     "PasswordLogin",
     "TokenLogin",
+    "Unreached",
     "authorization",
 ]
 
 #: A reply is one record of the service's, or a list of them.
-_ReplyT = TypeVar("_ReplyT", bound=ForeignRecord | tuple[ForeignRecord, ...])
+_ReplyT = TypeVar("_ReplyT", bound=Record | ForeignRecord | tuple[ForeignRecord, ...])
 
 #: The largest reply read: a deadline does not bound memory on a fast link.
 _MAX_REPLY_BYTES = 64 * 1024 * 1024
@@ -95,6 +96,10 @@ class NotFound(Unavailable):
     """
 
 
+class Unreached(Unavailable):
+    """Nothing took the connection, so the service was not asked."""
+
+
 class HttpReader:
     """Read a web service that answers JSON.
 
@@ -140,6 +145,13 @@ class HttpReader:
         """What the service's ``/search`` answers to *query*."""
         return await self._read("POST", f"{self._url}/search", reply, deadline, query=query)
 
+    async def post(
+        self, path: str, body: Record, *, reply: type[_ReplyT], deadline: float
+    ) -> _ReplyT | Unavailable:
+        """What the service answers to *body*, one of OSPREY's own, at *path*."""
+        query = body.model_dump(mode="json")
+        return await self._read("POST", f"{self._url}/{path}", reply, deadline, query=query)
+
     async def _read(
         self,
         method: str,
@@ -165,6 +177,8 @@ class HttpReader:
                         return Unavailable(reason="answered more than 64 MiB")
         except TimeoutError:
             return Unavailable(reason=f"no answer within {deadline:g} s")
+        except httpx.ConnectError as e:
+            return Unreached(reason=f"could not reach the service: {str(e) or type(e).__name__}")
         except httpx.HTTPError as e:
             return Unavailable(reason=f"could not reach the service: {str(e) or type(e).__name__}")
 

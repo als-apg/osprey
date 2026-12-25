@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{% if person and not waiting and not problem %}<meta http-equiv="refresh" content="5">{% endif %}
+<title>{{ "(%d) " % waiting|length if waiting }}Write authorizations</title>
+<style>
+:root { color-scheme: light dark; --line: light-dark(#d5d9de, #3a4048); --soft: light-dark(#5b6470, #a3acb7);
+  --card: light-dark(#fff, #1d2126); --bad: light-dark(#b3261e, #ff8a80); --go: light-dark(#1a6b3c, #2f8a55); }
+body { font: 16px/1.5 system-ui, sans-serif; margin: 0 auto; max-width: 60rem; padding: 1.5rem;
+  background: light-dark(#f5f6f8, #14171a); }
+header { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; margin-bottom: 1.5rem; }
+header h1 { font-size: 1.25rem; margin: 0; flex: 1; }
+h2 { font-size: 1rem; margin: 2rem 0 .5rem; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 1rem 1.25rem; margin: .75rem 0; }
+.soft { color: var(--soft); }
+.bad { border-color: var(--bad); color: var(--bad); }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; margin: .75rem 0; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: .35rem .75rem .35rem 0; border-bottom: 1px solid var(--line); }
+th { font-weight: 500; color: var(--soft); font-size: .875rem; }
+input { font: inherit; width: 7rem; padding: .25rem .4rem; border: 1px solid var(--line); border-radius: 4px; }
+button { font: inherit; padding: .4rem 1rem; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: inherit; cursor: pointer; }
+button.go { background: var(--go); border-color: var(--go); color: #fff; }
+button:disabled { opacity: .4; cursor: not-allowed; }
+button.stop { background: #b3261e; border-color: #b3261e; color: #fff; font-weight: 600; }
+.row { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; }
+form { margin: 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Write authorizations{% if look %} for {{ look.machine }}{% endif %}</h1>
+  {% if person %}
+  <span class="soft">{{ person }}{{ "" if writer else ", not a writer" }}</span>
+  <form method="post" action="/logout"><button>Sign out</button></form>
+  <form method="post" action="/stop"><button class="stop">Stop all writes</button></form>
+  {% endif %}
+</header>
+{% if problem %}<p class="card bad" role="alert">{{ problem }}</p>{% endif %}
+{% if not person %}
+<p class="card">Sign in to see what programs ask to write. <a href="/login">Sign in</a></p>
+{% else %}
+{% if broker_problem %}<p class="card bad" role="alert">The write broker does not answer, so nothing can be written or allowed: {{ broker_problem }}</p>{% endif %}
+
+<h2>Waiting</h2>
+{% for asked in waiting %}
+<form class="card" method="post" action="/allow">
+  <input type="hidden" name="id" value="{{ asked.id }}">
+  <input type="hidden" name="run" value="{{ look.run if look else '' }}">
+  <strong>{{ asked.purpose }}</strong><br>
+  <span class="soft">Asked by {{ asked.asked_by }}, in the program's own words. It covers everything that runs under this login.</span>
+  <div class="scroll"><table>
+    <tr><th>Channel</th><th>Now</th><th>From</th><th>To</th><th>Facility's limits</th><th>Also allowed to</th></tr>
+    {% for channel, allowed in asked.channels.items() %}
+    {% set seen = look.channels[channel] if look else none %}
+    <tr>
+      <td>{{ channel }}</td>
+      <td>{{ seen.now if seen else "?" }}</td>
+      {% if is_span(allowed) %}
+      <td><input name="low{{ loop.index0 }}" value="{{ allowed.low }}" aria-label="{{ channel }} from" inputmode="decimal"></td>
+      <td><input name="high{{ loop.index0 }}" value="{{ allowed.high }}" aria-label="{{ channel }} to" inputmode="decimal"></td>
+      {% else %}
+      <td colspan="2">{{ allowed | join(", ") }}</td>
+      {% endif %}
+      <td>
+        {%- if not seen %}?
+        {%- elif not seen.limits %}not listed: will be refused
+        {%- elif not seen.limits.writable %}not writable: will be refused
+        {%- else %}
+          {%- if seen.limits.min_value is none and seen.limits.max_value is none %}no range
+          {%- else %}{{ seen.limits.min_value if seen.limits.min_value is not none else "none" }} to {{ seen.limits.max_value if seen.limits.max_value is not none else "none" }}
+          {%- endif %}
+          {%- if seen.limits.max_step is not none %}, step {{ seen.limits.max_step }}{% endif %}
+        {%- endif -%}
+      </td>
+      <td>{% for other in running if channel in other.channels %}{{ other.asked_by }} until {{ other.until.strftime("%H:%M") }} UTC{{ "" if loop.last else "; " }}{% else %}<span class="soft">nobody</span>{% endfor %}</td>
+    </tr>
+    {% endfor %}
+  </table></div>
+  <div class="row">
+    <label>For <input name="minutes" value="{{ '%g' % ([asked.period_s, longest_s] | min / 60) }}" inputmode="decimal"> minutes</label>
+    <label>Writes <input name="writes" value="{{ asked.writes or '' }}" placeholder="any number" inputmode="numeric"></label>
+    <button class="go" {{ "" if writer and look else "disabled" }}>Allow</button>
+    <button formaction="/decline" {{ "" if writer else "disabled" }}>Decline</button>
+  </div>
+</form>
+{% else %}<p class="soft">No program is waiting. This page looks again every five seconds.</p>
+{% endfor %}
+
+<h2>In force</h2>
+{% if running %}
+<div class="card scroll"><table>
+  <tr><th>Purpose</th><th>Channels</th><th>Asked by</th><th>Allowed by</th><th>Writes</th><th>Until (UTC)</th></tr>
+  {% for each in running %}
+  <tr><td>{{ each.purpose }}</td><td>{{ each.channels | join(", ") }}</td><td>{{ each.asked_by }}</td><td>{{ each.approved_by }}</td><td>{{ each.writes or "any" }}</td><td>{{ each.until.strftime("%H:%M:%S") }}</td></tr>
+  {% endfor %}
+</table></div>
+{% else %}<p class="soft">Nothing this server has allowed since it started.</p>{% endif %}
+{% endif %}
+</body>
+</html>

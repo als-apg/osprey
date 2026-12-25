@@ -46,6 +46,12 @@ class _Said(Protocol):
     def getID(self) -> str: ...
 
 
+class Holding(_Said, Protocol):
+    """A structure to be filled in before it is sent."""
+
+    def __setitem__(self, path: str, value: object) -> None: ...
+
+
 class _Closable(Protocol):
     def close(self) -> None: ...
 
@@ -64,6 +70,14 @@ class _Client(Protocol):
     ) -> _Closable: ...
 
     def monitor(self, name: str, handler: Callable[[], None], request: str) -> _Subscription: ...
+
+    def put(
+        self,
+        name: str,
+        handler: Callable[[object], object],
+        builder: Callable[[Holding], None],
+        request: str,
+    ) -> _Closable: ...
 
 
 class PvAccess(Channels):
