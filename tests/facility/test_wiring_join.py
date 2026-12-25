@@ -1,7 +1,7 @@
 """What an importer's channel entries join into, and what a load does with the models files.
 
-:func:`~osprey_facility.wiring_join.join_channels` makes one record of the
-channels that name one quantity of a node, and reports the entries it cannot
+:func:`~osprey_facility.wiring_join.records_by_quantity` makes one record of the
+channels that name one quantity of a node, and refuses the entries it cannot
 join. The records it makes, and those a person writes, are read once per file.
 """
 
@@ -17,7 +17,7 @@ import pytest
 
 from osprey_facility import source_tree, sources
 from osprey_facility.sources import read_yaml
-from osprey_facility.wiring_join import join_channels
+from osprey_facility.wiring_join import records_by_quantity
 from osprey_facility.wiring_records import described_channel
 from tests.facility._synthetic_trees import SETTING, deck_tree, write_tree
 
@@ -45,58 +45,48 @@ CHANNELS = {
 # --- a readback whose slices state no weights ----------------------------------------
 
 
-def test_an_engine_that_served_each_channel_from_its_own_slices_joins_no_bare_readback() -> None:
-    entries = [{**QF, "slices": HALVES}, QF_RB]
+def test_a_bare_readback_takes_the_slices_of_its_weighted_setpoint() -> None:
+    (record,) = records_by_quantity("SR", [{**QF, "slices": HALVES}, QF_RB], CHANNELS)
 
-    paired = join_channels("SR", entries, CHANNELS)
-    unpaired = join_channels("SR", entries, CHANNELS, reads_unconverted=True)
-
-    assert paired.problems == []
-    assert paired.records[0].record["slices"] == HALVES
-    (problem,) = unpaired.problems
-    assert "QF:RB and QF:SP name the same elements with different slices" in problem
+    assert record["slices"] == HALVES
+    assert record["reads"] == [{"address": "QF:RB"}]
 
 
 def test_readbacks_without_a_setpoint_keep_the_refusal_of_different_slices() -> None:
     channels = {"QF:RB": CHANNELS["QF:RB"], "QF:RB2": CHANNELS["QF:RB"]}
     entries = [{**QF_RB, "slices": HALVES}, {**QF_RB, "address": "QF:RB2"}]
 
-    (problem,) = join_channels("SR", entries, channels).problems
-
-    assert "name the same elements with different slices" in problem
+    with pytest.raises(ValueError, match="name the same elements with different slices"):
+        records_by_quantity("SR", entries, channels)
 
 
 def test_a_readback_whose_slices_are_bare_names_joins_no_weighted_setpoint() -> None:
     entries = [{**QF, "slices": HALVES}, {**QF_RB, "slices": ["QFA", "QFB"]}]
 
-    (problem,) = join_channels("SR", entries, CHANNELS).problems
-
-    assert "QF:RB states a `weight` or `factor`" in problem
+    with pytest.raises(ValueError, match="QF:RB states a `weight` or `factor`"):
+        records_by_quantity("SR", entries, CHANNELS)
 
 
 # --- a readback that states no calibration -------------------------------------------
 
 
-def _joined_read(*, reads_unconverted: bool) -> dict[str, Any]:
-    joining = join_channels(
-        "SR", [{**QD, "calibration": CAL}, QD_RB], CHANNELS, reads_unconverted=reads_unconverted
-    )
-    (joined,) = joining.records
-    (read,) = joined.record["reads"]
-    assert joined.record["calibration"] == CAL
-    return dict(read)
+def test_a_bare_readback_takes_the_records_calibration() -> None:
+    (record,) = records_by_quantity("SR", [{**QD, "calibration": CAL}, QD_RB], CHANNELS)
+
+    assert record["calibration"] == CAL
+    assert record["reads"] == [{"address": "QD:RB"}]
 
 
-def test_a_bare_readback_takes_the_records_calibration_where_the_engine_paired_it() -> None:
-    assert _joined_read(reads_unconverted=False) == {"address": "QD:RB"}
+# --- a channel on no node -------------------------------------------------------------
 
 
-def test_a_bare_readback_converts_nothing_where_the_engine_served_it_unconverted() -> None:
-    read = _joined_read(reads_unconverted=True)
+def test_a_channel_on_no_node_is_refused() -> None:
+    channels = {**CHANNELS, "QD:RB": {}}
 
-    linear = read["calibration"]["curve"]["linear"]
-    assert linear["gain"] == pytest.approx(1.0, rel=1e-12)
-    assert linear["offset"] == pytest.approx(0.0, abs=1e-12 * linear["gain"])
+    with pytest.raises(ValueError) as refusal:
+        records_by_quantity("SR", [QF, QD_RB], channels)
+
+    assert str(refusal.value) == "model SR: wired channel QD:RB is on no device or place"
 
 
 # --- what an import and a load need --------------------------------------------------

@@ -105,7 +105,6 @@ that last wrote it, read back as `StampRead.release`.
 | `osprey_facility.roots` | framework job: `osprey.apps.sdk`, `osprey.cli`, `osprey.facility.bundled`, `osprey.upgrade` |
 | `osprey_facility.scenario_channels` | framework job: `osprey.facility.settings`, `osprey.facility.views` |
 | `osprey_facility.scenario_errors` | framework job: `osprey.facility.views` |
-| `osprey_facility.scenario_rewrite` | framework job: `osprey.cli.init_revalidate` |
 | `osprey_facility.scenarios` | framework job: `osprey.facility.views`, `osprey.simulation.apply` |
 | `osprey_facility.schema` | fork/tool |
 | `osprey_facility.behaviour_files` | framework job: `osprey.facility.views` |
@@ -117,4 +116,3 @@ that last wrote it, read back as `StampRead.release`.
 | `osprey_facility.validate` | framework job: `osprey.cli`, `osprey.facility.views`, `osprey.mcp_server.channel_finder_graph`, `osprey.registry` |
 | `osprey_facility.wiring_join` | fork/tool |
 | `osprey_facility.wiring_records` | framework job: `osprey.simulation.engines` |
-| `osprey_facility.wiring_rewrite` | framework job: `osprey.cli.init_revalidate` |
