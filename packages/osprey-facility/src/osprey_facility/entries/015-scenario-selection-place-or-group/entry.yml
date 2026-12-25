@@ -1,0 +1,7 @@
+row: facility
+format: 15
+kind: guided
+refuse_from: "2026.12"
+files: ["simulation/scenarios/*.yaml"]
+note: >-
+  The selections by `model` that `scenario-servers-and-selections` leaves in a scenario are finished here. Those are the ones the facility's own files do not answer, such as a selection by `engine_role` or `plane`, or one beside a `place` that only the lattice deck gives a device. A person names the place or the group that holds the channels, or lists them by address.

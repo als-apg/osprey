@@ -1,0 +1,7 @@
+row: facility
+format: 13
+kind: automatic
+refuse_from: "2026.12"
+files: ["simulation/scenarios/*.yaml", "simulation/models.yaml", "imported/*/models.yaml", "records/channels.yaml", "imported/*/channels.yaml", "records/devices.yaml", "imported/*/devices.yaml", "records/groups.yaml", "imported/*/groups.yaml", "records/places.yaml", "imported/*/places.yaml", "provenance/fixes.yaml"]
+note: >-
+  A scenario names the channels it silences or stills, never a simulated server or a model. The step replaces a stopped server under `stopped_servers` with the channels it served, listed by address under `channel_faults.unreachable`, and a selection by `model` under `still` with the addresses it selected. It deletes `start: false`, which started nothing. An address list does not grow when the model gains a channel. Three things can differ in the simulator. A stopped server of a model your deployment does not simulate had no effect, and its channels can now give no answer for the first time. A stopped server's own status and health addresses answer again, because no scenario can name them. Correct a `description` that says they fall silent. Two scenarios that could be active together may now be refused together, such as one that silences a channel and one that sets it. What the facility's own files do not decide is left for a person to finish in `stopped-servers`, `scenario-selection-place-or-group` and `scenario-start-set`.

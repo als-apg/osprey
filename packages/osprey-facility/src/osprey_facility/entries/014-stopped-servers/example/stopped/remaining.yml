@@ -1,0 +1,6 @@
+- '`simulation/scenarios/line-server-stopped.yaml` line 3: `stopped_servers` names `sim-LINE`; list the
+  channels model `LINE` wires under `channel_faults.unreachable`, each under one fault word only, and
+  delete the server'
+- '`simulation/scenarios/room-silent.yaml` line 3: `stopped_servers` names `sim-texture`; list the channels
+  no simulated model wires under `channel_faults.unreachable`, each under one fault word only, and delete
+  the server'
