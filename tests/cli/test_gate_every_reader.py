@@ -123,6 +123,7 @@ GATED: dict[str, list[list[str]]] = {
     "users passwd": [["users", "passwd", "alice", "--repo", "{repo}"]],
     "users env": [["users", "env", "--repo", "{repo}"]],
     "set": [["set", "model=claude-opus-5", "--repo", "{repo}"]],
+    "web": [["web", "--repo", "{repo}"]],
     "watchdog replay": [
         ["watchdog", "replay", "{fixtures}", "--profile", "{repo}"],
         ["watchdog", "replay", "{fixtures}", "--project-dir", "{repo}"],
@@ -156,7 +157,6 @@ EXEMPT: dict[str, str] = {
     "knowledge seed-from-ttl": "reads the build's graph and writes the bundle it is given",
     "upgrade": "reports the stamp; reads an unmigrated repo by design",
     # Resolve no deployment repo.
-    "web": "launches a web terminal over the directory it is given",
     "health": "checks the host and the services it finds",
     "theme-lab": "runs without a deployment",
     "archive": "reads an archiver it is pointed at",
@@ -410,8 +410,10 @@ def test_an_unselected_overlay_no_reader_takes_stops_no_command(current: Path) -
         assert result.exit_code == 0, result.output
 
 
-def test_an_overlay_tree_git_cannot_answer_for_blocks_only_with_work(current: Path) -> None:
-    """Its stamp decides; the run never writes it and says what git answers."""
+def test_an_overlay_tree_git_cannot_answer_for_stops_only_the_host_that_builds_it(
+    current: Path,
+) -> None:
+    """Its stamp decides whether there is anything to say; the run never writes it."""
     git_init(current)
     machine = current / "machine"
     shutil.copytree(current / "facility", machine)
@@ -428,12 +430,14 @@ def test_an_overlay_tree_git_cannot_answer_for_blocks_only_with_work(current: Pa
 
     _old_facility_tree(machine)
     before = _snapshot(machine)
-    for args in (["validate"], ["upgrade", "--check"], ["upgrade"]):
-        result = run(*args)
-        assert result.exit_code == 1, result.output
-        said = " ".join(result.output.split())
-        assert f"profiles/lab.yml names {machine.resolve()}, and git cannot answer" in said
-        assert "not a git repository" in said
+    for exit_code in (0, 1):
+        for args in (["validate"], ["upgrade", "--check"], ["upgrade"]):
+            result = run(*args)
+            assert result.exit_code == exit_code, result.output
+            said = " ".join(result.output.split())
+            assert f"profiles/lab.yml names {machine.resolve()}, and git cannot answer" in said
+            assert "not a git repository" in said
+        (current / ".env.variant").write_text("OSPREY_PROFILE_VARIANT=lab\n", encoding="utf-8")
     assert _snapshot(machine) == before
 
 
