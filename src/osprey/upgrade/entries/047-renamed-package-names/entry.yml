@@ -1,0 +1,23 @@
+row: deployment
+format: 47
+kind: notice
+refuse_from: "2026.12"
+note: >-
+  Python names in the packages `osprey-connectors` and `osprey-facility` are
+  renamed, and the old ones are gone. The upgrade does not change Python code:
+  if code of your own imports one of them, change it there. In
+  `osprey_connectors.simulation.state`, `Overlap` is `Conflict`,
+  `overlap_record` is `conflict_record`, `format_overlap_record` is
+  `format_conflict_record`, `OVERLAP_EVENT` is `CONFLICT_EVENT`, and
+  `write_active_state` takes `applied_at` for `anchor`. In
+  `osprey_connectors.simulation.series`, `anchored_instant` is `placed_instant`
+  and takes `applied_at` for `anchor`. In `osprey_connectors.simulation.archive`,
+  `build` takes `applied_at_s` for `anchor_s`. The module
+  `osprey_facility.served`, in 2026.11 `osprey.facility.served`, is
+  `osprey_facility.simulated_models`; in it, `resolve_served` is
+  `resolve_simulated` and `served_scope` is `simulated_scope`. The simulator
+  logs under `var/simulator/` name the event `scenario-conflict`, formerly
+  `scenario-overlap`; change any script that searches them for the old word.
+  Lines written before the upgrade keep it, and `osprey sim status` no longer
+  shows them. These are not all the changes to the two packages; their
+  changelogs list the rest. Without such code or scripts there is nothing to do.
