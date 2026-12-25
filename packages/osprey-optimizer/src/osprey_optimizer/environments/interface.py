@@ -43,9 +43,12 @@ import copy
 import logging
 import math
 import threading
-from collections.abc import Coroutine
+from collections.abc import Coroutine, Iterable
 from typing import Any
 
+from pydantic import BaseModel
+
+from osprey_optimizer.environments.spec import reason_of
 from osprey_optimizer.environments.write_authority import (
     NO_AUTHORIZATION,
     WriteAuthority,
@@ -72,6 +75,14 @@ logger = logging.getLogger(__name__)
 OP_TIMEOUT: float = 75.0
 
 CONTROL_TARGETS = ("va", "standin", "live")
+
+
+class ChannelReadings(BaseModel):
+    """What a read of several channels gave. Every channel asked for is in one of the two."""
+
+    readings: dict[str, PVReading]
+    unanswered: dict[str, str]
+    """Why each of the other channels gave no reading."""
 
 
 def _to_native(value: Any) -> Any:
@@ -334,6 +345,36 @@ class ConnectorInterface:
             else:
                 readings[name] = _reading(cv)
         return readings
+
+    def read_each(self, channels: Iterable[str]) -> ChannelReadings:
+        """Read every channel on its own, all at once, and say why one gave no reading.
+
+        :meth:`read_many` is the cheaper read, but the connector's batch leaves a
+        failed channel out without a reason.
+
+        Raises:
+            TimeoutError: the connector did not return at all.
+        """
+        names = list(dict.fromkeys(channels))
+        reader = self._reader()
+
+        async def read() -> list[Any]:
+            return await asyncio.gather(
+                *(reader.read_channel(name) for name in names), return_exceptions=True
+            )
+
+        readings: dict[str, PVReading] = {}
+        unanswered: dict[str, str] = {}
+        for name, result in zip(names, self._bridge.run(read()), strict=True):
+            if isinstance(result, Exception):
+                unanswered[name] = reason_of(result)
+            elif isinstance(result, BaseException):
+                raise result
+            elif result.value is None:
+                unanswered[name] = "the read returned no value"
+            else:
+                readings[name] = _reading(result)
+        return ChannelReadings(readings=readings, unanswered=unanswered)
 
     def set_values(self, channel_inputs: VariableInputs) -> PVValues:
         """Write every channel in one call through the reference monitor; raise on the first failure.
