@@ -2568,6 +2568,7 @@ def test_search_route_filters_a_third_party_mode_that_ignores_the_filter():
 # ---------------------------------------------------------------------------
 
 _CREATE_ROUTES = ["json", "upload"]
+_EMPTY_FIELD_ERRORS = [("json", "string_too_short"), ("upload", "missing")]
 
 
 def _create_result(*, attachment_count=0, attachments_published=False):
@@ -2757,29 +2758,29 @@ def test_upload_refuses_an_unknown_field_beside_files(client, mock_ariel_service
     )
 
 
-@pytest.mark.parametrize("route", _CREATE_ROUTES)
-def test_create_refuses_an_empty_subject(client, mock_ariel_service, route):
-    """An empty subject is the same 422 on both creates."""
+@pytest.mark.parametrize(("route", "type_"), _EMPTY_FIELD_ERRORS, ids=_CREATE_ROUTES)
+def test_create_refuses_an_empty_subject(client, mock_ariel_service, route, type_):
+    """An empty subject is refused on both creates; in a form an empty field is a missing one."""
     _assert_create_refuses(
         client,
         mock_ariel_service,
         route,
         {"subject": "", "details": "d"},
         loc="subject",
-        type_="string_too_short",
+        type_=type_,
     )
 
 
-@pytest.mark.parametrize("route", _CREATE_ROUTES)
-def test_create_refuses_empty_details(client, mock_ariel_service, route):
-    """Empty details are the same 422 on both creates."""
+@pytest.mark.parametrize(("route", "type_"), _EMPTY_FIELD_ERRORS, ids=_CREATE_ROUTES)
+def test_create_refuses_empty_details(client, mock_ariel_service, route, type_):
+    """Empty details are refused on both creates; in a form an empty field is a missing one."""
     _assert_create_refuses(
         client,
         mock_ariel_service,
         route,
         {"subject": "s", "details": ""},
         loc="details",
-        type_="string_too_short",
+        type_=type_,
     )
 
 
