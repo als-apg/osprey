@@ -26,6 +26,9 @@ plan = load_entry_function(ENTRY / "step.py", "plan")
 remaining = load_entry_function(
     DEPLOYMENT_ENTRIES / "004-regroup-deployment-root-by-hand" / "check.py", "remaining"
 )
+pipeline_remaining = load_entry_function(
+    DEPLOYMENT_ENTRIES / "030-regroup-pipeline-and-foreign-data" / "check.py", "remaining"
+)
 
 
 def _repo(tmp_path: Path, files: dict[str, str]) -> Path:
@@ -304,6 +307,57 @@ def test_the_data_line_stays_while_its_directory_holds_anything_else(tmp_path: P
     left = remaining(root)
     assert "`content/` still holds `content/notes.md`" in left[0]
     assert "holds `data: content`" in left[1]
+
+
+@pytest.mark.parametrize("target", ["shared", "../shared", "{tmp}/shared", "../gone"])
+def test_the_data_line_stays_while_data_is_a_link(tmp_path: Path, target: str) -> None:
+    """The step enters no link, so the line waits for the person with what lies behind it."""
+    target = target.format(tmp=tmp_path)
+    documents = {
+        "profile.yml": "name: x\ndata: data   # ours\n",
+        "tiers/operator.yml": "data: ./data/\n",
+    }
+    shared = {"facility/identity.yaml": "x\n"}
+    root = _repo(tmp_path, {**documents, "rules/a.md": "a\n"})
+    write_files(root / "shared", shared)
+    write_files(tmp_path / "shared", shared)
+    (root / "data").symlink_to(target)
+    files = _upgrade(root)
+    assert {rel: files[rel] for rel in documents} == documents
+    assert files["data"] == f"-> {target}"
+    assert "agent/rules/a.md" in files
+
+    lines = [sentence for sentence in remaining(root) if " holds `data: " in sentence]
+    assert lines == [
+        f"`{rel}` line {number} holds `data: {said}`, and `data` is a link to `{target}`; once "
+        "what the build read there stands at its new path here, delete the line and the link"
+        for rel, number, said in (("profile.yml", 2, "data"), ("tiers/operator.yml", 1, "./data/"))
+    ]
+    facility = "`data/facility` is still at its old path; move it to `facility`"
+    assert (facility in remaining(root)) == (target != "../gone")
+    assert pipeline_remaining(root) == []
+
+    (root / "data").unlink()
+    write_files(
+        root,
+        {
+            "profile.yml": "name: x\n",
+            "tiers/operator.yml": "{}\n",
+            "facility/identity.yaml": "x\n",
+        },
+    )
+    assert remaining(root) == []
+
+
+def test_the_data_line_stays_while_data_is_another_repository(tmp_path: Path) -> None:
+    text = "name: x\ndata: data\n"
+    root = _repo(tmp_path, {"profile.yml": text, "data/facility/identity.yaml": "x\n"})
+    git_repository(root / "data")
+    assert _upgrade(root)["profile.yml"] == text
+    [directory, line] = remaining(root)
+    assert "`data` is another git repository; move it to `facility`" in directory
+    assert line.startswith("`profile.yml` line 2 holds `data: data`; once")
+    assert pipeline_remaining(root) == []
 
 
 # --- values and patterns --------------------------------------------------------------

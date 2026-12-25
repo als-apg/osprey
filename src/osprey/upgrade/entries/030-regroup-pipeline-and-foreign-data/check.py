@@ -164,16 +164,22 @@ def _holds_path(path: tuple[str, ...]) -> bool:
 
 
 def _scalars(
-    node: yaml.Node, path: tuple[str, ...] = ()
+    node: yaml.Node, path: tuple[str, ...] = (), inside: tuple[int, ...] = ()
 ) -> Iterator[tuple[tuple[str, ...], yaml.ScalarNode]]:
-    """Every string under *node* with its key path, ``*`` for a list item."""
+    """Every string under *node* with its key path, ``*`` for a list item.
+
+    A block that holds itself, one of those *inside* names by id, adds nothing.
+    """
+    if id(node) in inside:
+        return
+    inside = (*inside, id(node))
     if isinstance(node, yaml.MappingNode):
         for key, value in node.value:
             if isinstance(key, yaml.ScalarNode):
-                yield from _scalars(value, (*path, *key.value.split(".")))
+                yield from _scalars(value, (*path, *key.value.split(".")), inside)
     elif isinstance(node, yaml.SequenceNode):
         for item in node.value:
-            yield from _scalars(item, (*path, "*"))
+            yield from _scalars(item, (*path, "*"), inside)
     elif isinstance(node, yaml.ScalarNode) and node.tag == _STR_TAG:
         yield path, node
 
@@ -209,7 +215,7 @@ def _read(root: Path, rel: str) -> str | None:
     """The text of the file *rel*, or ``None`` when there is none to read."""
     try:
         return (root / rel).read_bytes().decode("utf-8")
-    except (OSError, UnicodeDecodeError):
+    except (OSError, ValueError):  # no path holds a NUL
         return None
 
 
@@ -253,12 +259,17 @@ def _data_lines(text: str) -> list[tuple[int, str, str | None]]:
 
 
 def _foreign(root: Path, value: str | None) -> bool:
-    """Whether a ``data:`` value names a directory of another repository, or none of this one."""
+    """Whether a ``data:`` value names a directory of another repository, or none of this one.
+
+    ``data`` itself never counts: the by-hand regroup names its line, a link or not.
+    """
     if value is None or not value.strip():
         return False
     inside = _within(root, value)
     if inside is None:
         return True
+    if inside == _DATA:
+        return False
     parent = root
     for part in inside.split("/") if inside else ():
         parent = parent / part

@@ -40,7 +40,10 @@ When `data:` named another directory of this repository, `facility/`,
 3. What `data/` **still holds**: content the build must see goes under
    `facility/`, everything else anywhere outside `data/`. Then delete `data/`.
 4. A **`data:` line**: once what the build read from that directory has moved,
-   delete the line.
+   delete the line. Where `data` is **a link**, the step moved nothing out of it:
+   copy or move what the build read there to the new paths in the table, then
+   delete the line and the link. Copy when another deployment reads the same
+   directory.
 5. An **`extends:` base, `machine:` tree, value, command or pattern naming an old
    path**: change it as listed. The later `lifecycle` phases run in the rendered
    tree, whose paths did not change, so only `pre_build` steps are listed.

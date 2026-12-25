@@ -136,8 +136,7 @@ def remaining(root: Path) -> list[str]:
                 "render must see goes under `facility/`) and delete the directory"
             )
     left += [
-        f"`{rel}` line {number} holds `{_DATA}: {said}`; once what the build read there has "
-        "moved, delete the line"
+        f"`{rel}` line {number} holds `{_DATA}: {said}`{_data_remedy(root, value)}"
         for rel, number, said, value in lines
         if not _foreign(root, value)
     ]
@@ -349,21 +348,26 @@ def _old_machines(root: Path, rel: str, text: str, table: list[tuple[str, str]])
     return found
 
 
-def _machine_nodes(tree: yaml.Node) -> Iterator[yaml.ScalarNode]:
-    """Each string the document's ``machine:`` holds, one a merge key brings in included."""
+def _machine_nodes(tree: yaml.Node, inside: tuple[int, ...] = ()) -> Iterator[yaml.ScalarNode]:
+    """Each string the document's ``machine:`` holds, one a merge key brings in included.
+
+    A block that merges itself, one of those *inside* names by id, adds nothing.
+    """
+    if id(tree) in inside:
+        return
     for key, value in _pairs(tree):
         if key == "machine" and isinstance(value, yaml.ScalarNode) and value.tag == _STR_TAG:
             yield value
         elif key == "<<":
             for merged in value.value if isinstance(value, yaml.SequenceNode) else [value]:
-                yield from _machine_nodes(merged)
+                yield from _machine_nodes(merged, (*inside, id(tree)))
 
 
 def _read(root: Path, rel: str) -> str | None:
     """The text of the file *rel*, or ``None`` when there is none to read."""
     try:
         return (root / rel).read_bytes().decode("utf-8")
-    except (OSError, UnicodeDecodeError):
+    except (OSError, ValueError):  # no path holds a NUL
         return None
 
 
@@ -418,6 +422,17 @@ def _data_lines(text: str) -> list[tuple[int, str, str | None]]:
     return found
 
 
+def _data_remedy(root: Path, value: str | None) -> str:
+    """What a sentence naming a ``data:`` line says to do with it."""
+    link = root / _DATA
+    if _within(root, value) == _DATA and link.is_symlink():
+        return (
+            f", and `{_DATA}` is a link to `{os.readlink(link)}`; once what the build read there "
+            "stands at its new path here, delete the line and the link"
+        )
+    return "; once what the build read there has moved, delete the line"
+
+
 def _anchors(root: Path, values: list[str | None]) -> list[str]:
     """``data``, and each other directory of this repository a ``data:`` value names."""
     taken = [*_LIVE, _DATA, *(old for old, _ in _ROOT_MOVES)]
@@ -433,12 +448,17 @@ def _anchors(root: Path, values: list[str | None]) -> list[str]:
 
 
 def _foreign(root: Path, value: str | None) -> bool:
-    """Whether a ``data:`` value names a directory of another repository, or none of this one."""
+    """Whether a ``data:`` value names a directory of another repository, or none of this one.
+
+    ``data`` itself never counts: what it holds is named here, a link or not.
+    """
     if value is None or not value.strip():
         return False
     inside = _within(root, value)
     if inside is None:
         return True
+    if inside == _DATA:
+        return False
     parent = root
     for part in inside.split("/") if inside else ():
         parent = parent / part
@@ -459,16 +479,22 @@ def _within(root: Path, value: str | None) -> str | None:
 
 
 def _scalars(
-    node: yaml.Node, path: tuple[str, ...] = ()
+    node: yaml.Node, path: tuple[str, ...] = (), inside: tuple[int, ...] = ()
 ) -> Iterator[tuple[tuple[str, ...], yaml.ScalarNode]]:
-    """Every string under *node* with its key path, ``*`` for a list item."""
+    """Every string under *node* with its key path, ``*`` for a list item.
+
+    A block that holds itself, one of those *inside* names by id, adds nothing.
+    """
+    if id(node) in inside:
+        return
+    inside = (*inside, id(node))
     if isinstance(node, yaml.MappingNode):
         for key, value in node.value:
             if isinstance(key, yaml.ScalarNode):
-                yield from _scalars(value, (*path, *key.value.split(".")))
+                yield from _scalars(value, (*path, *key.value.split(".")), inside)
     elif isinstance(node, yaml.SequenceNode):
         for item in node.value:
-            yield from _scalars(item, (*path, "*"))
+            yield from _scalars(item, (*path, "*"), inside)
     elif isinstance(node, yaml.ScalarNode) and node.tag == _STR_TAG:
         yield path, node
 

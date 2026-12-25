@@ -10,7 +10,7 @@ shipped, Finder files, and the canopy copies an older build left at the root.
 Left untouched, for the by-hand entry that follows to name: a path that is, or
 holds, another git repository; a file present at its old and its new path; a
 relative link that would no longer reach its target; everything else in
-``data/``; a ``data:`` value that names no single directory of this
+``data/``; a ``data:`` value that names a link or no single directory of this
 repository; and every value naming a path that stays. The pipeline file is
 never written.
 """
@@ -515,10 +515,10 @@ def _anchor(root: Path, values: list[str | None]) -> str | None:
     if len(named) != 1:
         return None
     [anchor] = named
-    if anchor == _DATA:
-        return _DATA
     if not anchor or not _reachable(root, f"{anchor}/x"):
         return None
+    if anchor == _DATA:
+        return _DATA
     taken = [*_LIVE, _DATA, *(old for old, _ in _ROOT_MOVES)]
     if any(_inside(anchor, path) or _inside(path, anchor) for path in taken):
         return None
@@ -537,16 +537,22 @@ def _within(root: Path, value: str | None) -> str | None:
 
 
 def _scalars(
-    node: yaml.Node, path: tuple[str, ...] = ()
+    node: yaml.Node, path: tuple[str, ...] = (), inside: tuple[int, ...] = ()
 ) -> Iterator[tuple[tuple[str, ...], yaml.ScalarNode]]:
-    """Every string under *node* with its key path, ``*`` for a list item."""
+    """Every string under *node* with its key path, ``*`` for a list item.
+
+    A block that holds itself, one of those *inside* names by id, adds nothing.
+    """
+    if id(node) in inside:
+        return
+    inside = (*inside, id(node))
     if isinstance(node, yaml.MappingNode):
         for key, value in node.value:
             if isinstance(key, yaml.ScalarNode):
-                yield from _scalars(value, (*path, *key.value.split(".")))
+                yield from _scalars(value, (*path, *key.value.split(".")), inside)
     elif isinstance(node, yaml.SequenceNode):
         for item in node.value:
-            yield from _scalars(item, (*path, "*"))
+            yield from _scalars(item, (*path, "*"), inside)
     elif isinstance(node, yaml.ScalarNode) and node.tag == _STR_TAG:
         yield path, node
 
