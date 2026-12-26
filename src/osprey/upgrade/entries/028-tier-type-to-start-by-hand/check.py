@@ -19,6 +19,7 @@ _START_KEY = ".".join(_START)
 #: The target each connector type starts a login on.
 _TYPE_TO_START = {"epics": "live", "virtual_accelerator": "va", "standin": "standin"}
 _LAYER_DIR = "tiers"
+_COMMENT = re.compile(r"""("[^"\n]*"|'[^'\n]*')|(?<!\S)#.*""")
 _LAYER_SUFFIX = ".yml"
 _MERGE_TAG = "tag:yaml.org,2002:merge"
 
@@ -30,19 +31,19 @@ def remaining(root: Path) -> list[str]:
     left: list[str] = []
     for path in sorted(directory.iterdir()):
         if path.suffix == _LAYER_SUFFIX and not path.name.startswith(".") and path.is_file():
-            text = path.read_bytes().decode("utf-8", errors="replace")
+            text = path.read_bytes().replace(b"\0", b"").decode("utf-8", errors="ignore")
             left.extend(_places(text, path.relative_to(root).as_posix()))
     return left
 
 
 def _places(text: str, rel: str) -> list[str]:
     try:
-        document = yaml.compose(text)
-    except yaml.YAMLError:
+        document = _tree(text, ("config", *_TYPE))
+    except yaml.YAMLError as fault:
         if not _seems_to_set_the_type(text):
             return []
         return [
-            f"`{rel}` is not valid YAML and seems to set `{_TYPE_KEY}`: repair it, then "
+            f"`{rel}` {_why(fault)} and seems to set `{_TYPE_KEY}`: repair it, then "
             f"remove the type."
         ]
     has_start = any(_spelled(document, ("config", *_START)))
@@ -67,14 +68,9 @@ def _places(text: str, rel: str) -> list[str]:
 
 
 def _seems_to_set_the_type(text: str) -> bool:
-    """Whether the lines of a file that does not parse spell the key, dotted or nested."""
-    code = "\n".join(line.partition("#")[0] for line in text.splitlines())
-    if _TYPE_KEY in code:
-        return True
-    section, leaf = _TYPE
-    return all(
-        re.search(rf"""(?m)(?:^|[\s{{,"']){word}["']?\s*:""", code) for word in (section, leaf)
-    )
+    """Whether a file that does not parse spells each segment of the key, wherever it stands."""
+    code = _COMMENT.sub(r"\1", text)
+    return all(re.search(rf"""(?<![\w/-]){word}["']?\s*[:.]""", code) for word in _TYPE)
 
 
 def _spelled(
@@ -91,6 +87,36 @@ def _spelled(
             yield key, value, path
         elif target[: len(path)] == path:
             yield from _spelled(value, target, path)
+
+
+class _Listed(yaml.YAMLError):
+    """A list stands where a document has a block."""
+
+
+def _tree(text: str, *targets: tuple[str, ...]) -> yaml.Node | None:
+    """The nodes of *text*; raises when it does not parse, or a list hides one of *targets*."""
+    tree = yaml.compose(text, Loader=yaml.SafeLoader)
+    if any(_lists_a_block(tree, target) for target in targets):
+        raise _Listed("holds a list where a block belongs")
+    return tree
+
+
+def _why(fault: yaml.YAMLError) -> str:
+    return str(fault) if isinstance(fault, _Listed) else "is not valid YAML"
+
+
+def _lists_a_block(
+    node: yaml.Node | None, target: tuple[str, ...], prefix: tuple[str, ...] = ()
+) -> bool:
+    """Whether a list stands in place of a block of *node* on the way to *target*."""
+    if isinstance(node, yaml.SequenceNode):
+        return bool(node.value)
+    below = [((*prefix, *key.value.split(".")), value) for key, value in _pairs(node)]
+    return any(
+        _lists_a_block(value, target, path)
+        for path, value in below
+        if len(path) < len(target) and target[: len(path)] == path
+    )
 
 
 def _pairs(

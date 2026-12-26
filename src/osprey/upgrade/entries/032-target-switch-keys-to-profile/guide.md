@@ -32,6 +32,8 @@ every login:
   checked the gateway to the live machine. Never set it on your own.
 - Anything below `control_system.connector`. It decides which machine the
   deployment talks to, and through which gateway.
+- `claude_code.cli_version`. Every login runs the Claude Code version of the
+  deployment's image, so a login cannot pin its own.
 - `modules.web_terminals.users`. A list in `profile.yml` is replaced whole, not
   added to.
 

@@ -31,7 +31,11 @@ _TYPES = (("connector",), ("config", "control_system", "type"))
 _LAYER_DIRS = ("tiers", "profiles")
 _YAML_SUFFIXES = (".yml", ".yaml")
 #: The base a file names, also one that is not valid YAML.
-_EXTENDS = re.compile(r"""^\ufeff?(["']?)extends\1\s*:[ \t]*["']?([^"'#\r\n]+)""", re.MULTILINE)
+_EXTENDS = re.compile(
+    r"""(?<!\S)#.*|(?<![\w./-])extends["']?\s*:(?:\s*(?:\[|[-&!|>]\S*(?=\s)|#.*))*"""
+    r"""\s*["']?([^"'#\r\n,\]}]+)"""
+)
+_COMMENT = re.compile(r"""("[^"\n]*"|'[^'\n]*')|(?<!\S)#.*""")
 _MERGE_TAG = "tag:yaml.org,2002:merge"
 
 
@@ -39,7 +43,7 @@ def remaining(root: Path) -> list[str]:
     root = Path(os.path.normpath(root))
     left: list[str] = []
     for path in _profile_files(root):
-        text = path.read_bytes().decode("utf-8", errors="replace")
+        text = path.read_bytes().replace(b"\0", b"").decode("utf-8", errors="ignore")
         if _OLD in text:
             left.extend(_places(text, path.relative_to(root).as_posix()))
     return left
@@ -47,11 +51,11 @@ def remaining(root: Path) -> list[str]:
 
 def _places(text: str, rel: str) -> list[str]:
     try:
-        document = yaml.compose(text)
-    except yaml.YAMLError:
-        if not any(_OLD in line.partition("#")[0] for line in text.splitlines()):
+        document = _tree(text, *((*parent, _OLD) for parent in _PARENTS))
+    except yaml.YAMLError as fault:
+        if _OLD not in _COMMENT.sub(r"\1", text):
             return []
-        return [f"`{rel}` is not valid YAML and says `{_OLD}`: repair it and write `{_NEW}`."]
+        return [f"`{rel}` {_why(fault)} and says `{_OLD}`: repair it and write `{_NEW}`."]
     found: list[str] = []
     for parent in _PARENTS:
         shown = ".".join(parent).removeprefix("config.")
@@ -116,13 +120,13 @@ def _anchors(path: Path, root: Path) -> list[Path]:
 def _extends(path: Path) -> list[str]:
     """What *path* extends, read also from a file that is not valid YAML."""
     try:
-        text = path.read_bytes().decode("utf-8", errors="replace")
+        text = path.read_bytes().replace(b"\0", b"").decode("utf-8", errors="ignore")
     except OSError:
         return []
     try:
         document = yaml.safe_load(text)
     except _UNREADABLE:
-        return [found.group(2).strip() for found in _EXTENDS.finditer(text)]
+        return [base.strip() for base in _EXTENDS.findall(text) if base]
     bases = document.get("extends") if isinstance(document, dict) else None
     return [b for b in (bases if isinstance(bases, list) else [bases]) if isinstance(b, str)]
 
@@ -144,6 +148,36 @@ def _spelled(
             yield key, value, path
         elif target[: len(path)] == path:
             yield from _spelled(value, target, path)
+
+
+class _Listed(yaml.YAMLError):
+    """A list stands where a document has a block."""
+
+
+def _tree(text: str, *targets: tuple[str, ...]) -> yaml.Node | None:
+    """The nodes of *text*; raises when it does not parse, or a list hides one of *targets*."""
+    tree = yaml.compose(text, Loader=yaml.SafeLoader)
+    if any(_lists_a_block(tree, target) for target in targets):
+        raise _Listed("holds a list where a block belongs")
+    return tree
+
+
+def _why(fault: yaml.YAMLError) -> str:
+    return str(fault) if isinstance(fault, _Listed) else "is not valid YAML"
+
+
+def _lists_a_block(
+    node: yaml.Node | None, target: tuple[str, ...], prefix: tuple[str, ...] = ()
+) -> bool:
+    """Whether a list stands in place of a block of *node* on the way to *target*."""
+    if isinstance(node, yaml.SequenceNode):
+        return bool(node.value)
+    below = [((*prefix, *key.value.split(".")), value) for key, value in _pairs(node)]
+    return any(
+        _lists_a_block(value, target, path)
+        for path, value in below
+        if len(path) < len(target) and target[: len(path)] == path
+    )
 
 
 def _pairs(

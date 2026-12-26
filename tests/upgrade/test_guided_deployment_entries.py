@@ -118,6 +118,7 @@ def test_an_overlay_names_its_base_from_the_root(tmp_path: Path) -> None:
         ("bluesky.plan_dirs", ["plans"]),
         ("health.plugins", ["site"]),
         ("ariel.vocabulary.path", "words.yml"),
+        ("claude_code.cli_version", "2.1.0"),
         ("images.tag", "v1"),
         ("system.timezone", "UTC"),
     ],

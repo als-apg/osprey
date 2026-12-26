@@ -32,7 +32,7 @@ def remaining(root: Path) -> list[str]:
         path = app / _MANIFEST
         if app.name.startswith(".") or app.name in _NOT_APPS or not path.is_file():
             continue
-        ask = _ask(path.read_bytes().decode("utf-8", errors="replace"))
+        ask = _ask(path.read_bytes().replace(b"\0", b"").decode("utf-8", errors="ignore"))
         if ask is not None:
             left.append(f"`{_APPS_DIR}/{app.name}/{_MANIFEST}` {ask}")
     return left

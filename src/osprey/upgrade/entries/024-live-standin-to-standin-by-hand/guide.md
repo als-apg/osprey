@@ -16,8 +16,9 @@ virtual_accelerator:
 
 1. Decide which value the deployment should run with. The older OSPREY read
    `live_standin`.
-2. Write it under `standin`, moving any setting the old block has and the new
-   one lacks.
+2. Write it under `standin`. `false` is no value there: to deploy no stand-in,
+   delete `standin`, or write `standin: null` when a profile this one extends
+   or is laid over switches it on.
 3. Delete `live_standin`.
 
 The step left such a file untouched, so rename its other uses too:

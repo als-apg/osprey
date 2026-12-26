@@ -4,7 +4,6 @@ kind: guided
 refuse_from: "2026.12"
 files: ["profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
 note: >-
-  What `live-standin-to-standin` leaves for a person, above all a profile
-  document that states a stand-in key as both `live_standin` and `standin`,
-  where only you can say which settings to keep. Write the stand-in as
-  `standin` throughout and delete `live_standin`.
+  What `live-standin-to-standin` leaves to you: above all a profile file that
+  states a key under both names, `live_standin` and `standin`. Say which
+  settings to keep, under `standin`.

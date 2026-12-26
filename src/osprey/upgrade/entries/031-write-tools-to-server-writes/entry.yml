@@ -4,7 +4,5 @@ kind: guided
 refuse_from: "2026.12"
 files: ["profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
 note: >-
-  `control_system.write_tools` is gone. A facility server names its own write
-  tools in `mcp_servers.<server>.writes`. Which server provides a tool is yours
-  to say. The build refuses a profile document that still lists tools under the
-  old key.
+  `control_system.write_tools` is gone. Name each write tool under
+  `mcp_servers.<server>.writes`, on the server that provides it.

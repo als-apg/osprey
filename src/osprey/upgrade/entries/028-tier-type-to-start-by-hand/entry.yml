@@ -4,8 +4,6 @@ kind: guided
 refuse_from: "2026.12"
 files: ["tiers/*.yml"]
 note: >-
-  What `tier-type-to-start` leaves for a person: a login file that sets
-  `control_system.type` as a nested key, beside a
-  `control_system.target_switch.start`, or to a value that names none of
-  `live`, `va` and `standin`. The build refuses a login file that sets the
-  type.
+  What `tier-type-to-start` leaves to you: a login file whose
+  `control_system.type` it could not rewrite, such as one that also sets a
+  start, or one whose type names no machine a login can start on.

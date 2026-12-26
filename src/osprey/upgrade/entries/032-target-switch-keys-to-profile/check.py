@@ -99,6 +99,7 @@ _MERGE_TAG = "tag:yaml.org,2002:merge"
 #: The first segment of each key the deployment decides.
 _SECTIONS = frozenset(key.partition(".")[0] for key in _DEPLOYMENT)
 #: A key in a file that does not parse.
+_COMMENT = re.compile(r"""("[^"\n]*"|'[^'\n]*')|(?<!\S)#.*""")
 _SPELLED_KEY = re.compile(r"""(?:^|[\s{,])["']?([A-Za-z_][\w.-]*)["']?\s*:""")
 
 
@@ -109,19 +110,19 @@ def remaining(root: Path) -> list[str]:
     left: list[str] = []
     for path in sorted(directory.iterdir()):
         if path.suffix == _LAYER_SUFFIX and not path.name.startswith(".") and path.is_file():
-            text = path.read_bytes().decode("utf-8", errors="replace")
+            text = path.read_bytes().replace(b"\0", b"").decode("utf-8", errors="ignore")
             left.extend(_places(text, path.relative_to(root).as_posix()))
     return left
 
 
 def _places(text: str, rel: str) -> list[str]:
     try:
-        tree = yaml.compose(text, Loader=yaml.SafeLoader)
-    except yaml.YAMLError:
+        tree = _tree(text, ("config", "*"))
+    except yaml.YAMLError as fault:
         if not _seems_to_set_one(text):
             return []
         return [
-            f"`{rel}` is not valid YAML and seems to set a key the deployment decides: repair "
+            f"`{rel}` {_why(fault)} and seems to set a key the deployment decides: repair "
             "it, then run the upgrade again."
         ]
     return [
@@ -136,7 +137,7 @@ def _places(text: str, rel: str) -> list[str]:
 
 def _seems_to_set_one(text: str) -> bool:
     """Whether a file that does not parse spells such a key, or opens a section holding one."""
-    code = "\n".join(line.partition("#")[0] for line in text.splitlines())
+    code = _COMMENT.sub(r"\1", text)
     return any(_deployment_decides(key) or key in _SECTIONS for key in _SPELLED_KEY.findall(code))
 
 
@@ -165,6 +166,36 @@ def _deployment_decides(dotted: str) -> bool:
 
 def _below(dotted: str, keys: tuple[str, ...]) -> bool:
     return any(dotted == key or dotted.startswith(f"{key}.") for key in keys)
+
+
+class _Listed(yaml.YAMLError):
+    """A list stands where a document has a block."""
+
+
+def _tree(text: str, *targets: tuple[str, ...]) -> yaml.Node | None:
+    """The nodes of *text*; raises when it does not parse, or a list hides one of *targets*."""
+    tree = yaml.compose(text, Loader=yaml.SafeLoader)
+    if any(_lists_a_block(tree, target) for target in targets):
+        raise _Listed("holds a list where a block belongs")
+    return tree
+
+
+def _why(fault: yaml.YAMLError) -> str:
+    return str(fault) if isinstance(fault, _Listed) else "is not valid YAML"
+
+
+def _lists_a_block(
+    node: yaml.Node | None, target: tuple[str, ...], prefix: tuple[str, ...] = ()
+) -> bool:
+    """Whether a list stands in place of a block of *node* on the way to *target*."""
+    if isinstance(node, yaml.SequenceNode):
+        return bool(node.value)
+    below = [((*prefix, *key.value.split(".")), value) for key, value in _pairs(node)]
+    return any(
+        _lists_a_block(value, target, path)
+        for path, value in below
+        if len(path) < len(target) and target[: len(path)] == path
+    )
 
 
 def _pairs(

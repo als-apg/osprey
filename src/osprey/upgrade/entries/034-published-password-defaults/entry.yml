@@ -4,7 +4,8 @@ kind: guided
 refuse_from: "2026.12"
 files: ["profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
 note: >-
-  `env.defaults` no longer holds a web login's password as
-  `OSPREY_AUTH_PW_<USER>`. A published starting password is `password:` on the
-  login's entry under `modules.web_terminals.users`, and a private one is a line
-  in `.env`. The build refuses a profile that declares such a default.
+  A web login's password no longer stands in `env.defaults` as
+  `OSPREY_AUTH_PW_<USER>`. Write one that is meant to be public as `password:`
+  on the login's entry under `modules.web_terminals.users`. One that was meant
+  to be private is no longer private: set a new one with `osprey users passwd
+  <user>`.

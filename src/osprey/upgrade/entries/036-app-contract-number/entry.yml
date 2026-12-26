@@ -4,6 +4,6 @@ kind: guided
 refuse_from: "2026.12"
 files: ["apps/*/app.yml"]
 note: >-
-  Every `app.yml` declares the application contract it is written for, today
-  `contract: 1`. Declaring it says the application was checked against that
-  contract. The build refuses an `app.yml` that declares none.
+  Every `app.yml` must state the application contract it is written for, today
+  `contract: 1`. Check the application against that contract before you write
+  the line.
