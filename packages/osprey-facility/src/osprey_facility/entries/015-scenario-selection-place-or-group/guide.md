@@ -23,10 +23,6 @@ left are listed below, each with its file and line. It leaves:
 - a scenario that is a link or lies in another git repository;
 - every selection, while a file the step reads does not load.
 
-## Already done?
-
-When nothing is listed under "What is left", there is nothing to do.
-
 ## How to finish
 
 1. **The selection names only a model, with or without `signal`, `engine_role`

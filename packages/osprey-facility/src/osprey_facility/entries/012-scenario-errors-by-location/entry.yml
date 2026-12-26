@@ -2,6 +2,8 @@ row: facility
 format: 12
 kind: guided
 refuse_from: "2026.12"
-files: ["simulation/scenarios/*.yaml", "limits.yaml"]
+files: ["simulation/scenarios/*.yaml", "limits.yaml", "records/channels.yaml", "imported/*/channels.yaml", "provenance/fixes.yaml"]
 note: >-
-  What `scenario-errors-address-keys` leaves under a scenario's `faults` is finished here. Those are the entries the facility's own files do not decide, such as an element no place leads to alone, a value for a setpoint `limits.yaml` locks, or a negative `cal_factor` of a supply that takes no `polarity`. A person says what each one means under `errors` or `overrides`.
+  What `scenario-errors-address-keys` leaves under `faults`: entries the
+  facility's own files do not decide, such as a value for a setpoint
+  `limits.yaml` locks. Say what each one means under `errors` or `overrides`.

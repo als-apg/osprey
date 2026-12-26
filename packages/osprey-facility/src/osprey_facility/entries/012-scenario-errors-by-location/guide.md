@@ -17,12 +17,7 @@ errors:
 
 The step `scenario-errors-address-keys` moved each entry whose place the
 facility's own files decide. The entries it left are listed below, each with its
-file and line. For those, two meanings are possible or the files do not say, so
-they are yours to state.
-
-## Already done?
-
-When nothing is listed under "What is left", there is nothing to do.
+file and line.
 
 ## How to finish
 
@@ -42,11 +37,13 @@ When nothing is listed under "What is left", there is nothing to do.
    it, turn the offset's sign too. With a `polarity` beside it, state the one
    polarity the two make together. Any other supply, such as a cavity voltage,
    takes no `polarity`, so state a factor from 0 to 5 or delete the error.
-5. **A bare value**: it is not an error. State a setpoint's value under
-   `overrides`, by address, once. A model computes its readings, so state an
-   error of the reading under `errors.channels` instead. List a channel that
-   holds a fault word such as `stuck` under `channel_faults.<word>`. When no
-   channel carries the value, delete it.
+5. **A bare value**: it is not an error.
+   - For a setpoint, state the value under `overrides`, by address, once.
+   - For a reading, state its error under `errors.channels`, such as
+     `{offset: 0.5}`, or delete the value: the model computes the reading.
+   - List a channel that holds a fault word such as `stuck` under
+     `channel_faults.<word>`.
+   - When no channel carries the value, delete it.
 6. **A value for a setpoint `limits.yaml` locks**: the build refuses an override
    of it. Delete the value. Only when the machine may be written there, make the
    setpoint writable in `limits.yaml` and state the value under `overrides`.
@@ -58,7 +55,9 @@ When nothing is listed under "What is left", there is nothing to do.
    error.
 8. Delete `faults` once it is empty. Write out any YAML anchor or alias you
    move.
-9. When the file is a link or lies in another git repository, change it there
-   and commit in that repository.
-10. Run `osprey upgrade` again, then `osprey build`. The build names each error
+9. Repair each file listed as one that cannot be read, then check the list
+   again.
+10. When the file is a link or lies in another git repository, change it there
+    and commit in that repository.
+11. Run `osprey upgrade` again, then `osprey build`. The build names each error
     it cannot place.

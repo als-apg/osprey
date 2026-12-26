@@ -10,21 +10,7 @@ no answer:
 `sim-<model>` served every channel the model wires, and `sim-texture` every
 channel no simulated model wires. The step `scenario-servers-and-selections`
 replaced each server whose channels the facility's own files decide. The servers
-it left are listed below, each with its file and line. It leaves:
-
-- a server of a model the facility does not have;
-- a server that served no channel;
-- a server with a channel that already stands under another fault word, such as
-  `stuck`, and any server beside a selection under such a word;
-- a list that uses a YAML anchor or alias, or a scenario written on one line in
-  braces;
-- a scenario that is a link or lies in another git repository;
-- every server, while a file the step reads does not load, or while
-  `provenance/fixes.yaml` changes the model's wiring in a way it does not read.
-
-## Already done?
-
-When nothing is listed under "What is left", there is nothing to do.
+it left are listed below, each with its file and line.
 
 ## How to finish
 

@@ -1,0 +1,4 @@
+- {id: SR:DIAG:BPM:17:POSITION:X}
+- {id: SR:DIAG:BPM:17:POSITION:Y, role: readback}
+- {id: SR:MAG:HCM:02:CURRENT:SP, role: setpoint}
+- {id: SR:MAG:HCM:03:CURRENT:SP, role: setpoint}

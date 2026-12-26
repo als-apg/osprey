@@ -1,3 +1,7 @@
-**Breaking change:** The start set is stated only in the deployment's config: `simulation.default_scenarios` (a list, or a map of `va` and `standin` to lists) is its one producer, also for a deployment that mounts a machine root. A scenario that still states `start` or `start_on` is refused. `osprey upgrade` deletes `start: false` (facility entry `013-scenario-servers-and-selections`) and lists each scenario that states `start: true` (`016-scenario-start-set`); list it in the profile before you delete the mark.
+**Breaking change:** The scenarios a simulator starts with are stated only in
+the profile of each deployment, as `simulation.default_scenarios`: a list, or a
+map of `va` and `standin` to lists. A scenario that still states `start` or
+`start_on` is refused. `osprey upgrade` deletes `start: false` and lists the
+others: name the scenario in the profile before you delete the mark.
 
 Upgrade entry: facility/013-scenario-servers-and-selections, facility/016-scenario-start-set

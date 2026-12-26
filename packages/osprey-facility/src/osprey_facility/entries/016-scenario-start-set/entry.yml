@@ -4,4 +4,7 @@ kind: guided
 refuse_from: "2026.12"
 files: ["simulation/scenarios/*.yaml"]
 note: >-
-  A scenario no longer marks itself with `start: true`; each deployment states its start set in its own profile, under `simulation.default_scenarios`. List the scenario there before you delete the mark, because deleting it alone starts the deployment without the scenario, and nothing says so.
+  A scenario no longer marks itself with `start: true` or `start_on`. List it
+  under `simulation.default_scenarios` in the profile of each deployment that
+  should start with it, and only then delete the mark: once the mark is gone,
+  nothing says that the scenario is not started.

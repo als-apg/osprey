@@ -1,11 +1,14 @@
 - '`simulation/scenarios/by-hand.yaml` line 3: `SR:DIAG:BPM:17:POSITION:Y` under `faults.SR` states the bare value
+  `0.5` of a reading, which takes no value; state its error under `errors.channels`, as `{<field>: <value>}`, or
+  delete it'
+- '`simulation/scenarios/by-hand.yaml` line 4: `SR:MAG:HCM:03:CURRENT:SP` under `faults.SR` states the bare value
   `0.5`; state a setpoint''s value under `overrides`, by address, and an error under `errors`, as `{<field>: <value>}`'
-- '`simulation/scenarios/by-hand.yaml` line 4: `SR:MAG:HCM:02:CURRENT:SP` under `faults.SR` states the channel fault
+- '`simulation/scenarios/by-hand.yaml` line 5: `SR:MAG:HCM:02:CURRENT:SP` under `faults.SR` states the channel fault
   `stuck`; list the channel under `channel_faults.stuck`'
-- '`simulation/scenarios/by-hand.yaml` line 5: `SR:DIAG:BPM:17:POSITION:X` under `faults.SR` states a `roll`; state
+- '`simulation/scenarios/by-hand.yaml` line 6: `SR:DIAG:BPM:17:POSITION:X` under `faults.SR` states a `roll`; state
   a monitor''s under `errors.devices.<device>`, and another element''s there or under `errors.elements.<place>`'
-- '`simulation/scenarios/by-hand.yaml` line 6: `SR:DIAG:BPM:99:POSITION:X` under `faults.SR` names its error by
+- '`simulation/scenarios/by-hand.yaml` line 7: `SR:DIAG:BPM:99:POSITION:X` under `faults.SR` names its error by
   model; state it under `errors`, by where it sits: `channels` for an address, `devices` for a device, `elements.<place>`
   for one lattice element'
-- '`simulation/scenarios/by-hand.yaml` line 7: `emission` under `faults.gun` states the bare value `0.9`; state
+- '`simulation/scenarios/by-hand.yaml` line 8: `emission` under `faults.gun` states the bare value `0.9`; state
   a setpoint''s value under `overrides`, by address, and an error under `errors`, as `{<field>: <value>}`'
