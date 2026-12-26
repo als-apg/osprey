@@ -30,6 +30,7 @@ from osprey.cli.build_profile_deploy import (
 )
 from osprey.cli.profile_cmd import profile as profile_group
 from osprey.deployment.web_terminals.lint import profile_config_errors
+from osprey.upgrade.stamp import current_deployment_format, write_deployment_stamp
 from tests.cli._lifecycle_build import invoke_build, rendered_config
 
 #: The frozen reference deployment. Its ``deploy:`` block says ``image_source:
@@ -314,6 +315,7 @@ def test_a_registry_mode_profile_names_its_registry_once_on_both_surfaces(
         config=_config(),
     )
 
+    write_deployment_stamp(repo, current_deployment_format())
     validated = runner.invoke(profile_group, ["validate", str(path)])
     built = invoke_build(path.parent)
 
@@ -336,6 +338,7 @@ def test_an_explicit_config_registry_url_reaches_the_render(tmp_path: Path) -> N
         config=_config(**{"registry": {"url": "mirror.example.org/demo"}}),
     )
 
+    write_deployment_stamp(repo, current_deployment_format())
     built = invoke_build(path.parent)
 
     assert built.exit_code == 0, built.output

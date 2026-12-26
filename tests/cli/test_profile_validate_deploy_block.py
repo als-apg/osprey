@@ -23,6 +23,7 @@ from osprey.cli.build_profile_deploy import (
 )
 from osprey.cli.build_profile_load import _KNOWN_PROFILE_KEYS, load_profile
 from osprey.cli.profile_cmd import profile
+from osprey.upgrade.stamp import current_deployment_format, write_deployment_stamp
 from osprey_connectors.errors import BuildProfileError, ConfigurationError
 
 VALID_DEPLOY: dict[str, Any] = {
@@ -62,6 +63,7 @@ def _write_profile(tmp_path: Path, deploy: Any) -> Path:
     # directory, so the tree is part of writing a valid profile.
     path = tmp_path / "profile.yml"
     path.write_text(yaml.safe_dump(body, sort_keys=False), encoding="utf-8")
+    write_deployment_stamp(tmp_path, current_deployment_format())
     return path
 
 
