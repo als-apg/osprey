@@ -4,11 +4,6 @@ kind: automatic
 refuse_from: "2026.12"
 files: ["agent/context/*.md", "agent/context/*/extra.md", "users/*.yml"]
 note: >-
-  A person's own text lives in `agent/context/<user>/extra.md`; the older place,
-  `agent/context/<user>.md`, is retired. For each person with a person file,
-  `users/<user>.yml`, the step moves the text to the new place unchanged, or
-  deletes the old file when the new one already holds the same text. When the
-  new place holds other text, both files stay and a later entry lists them for
-  you. A file named after somebody without a person file is not touched:
-  `osprey build` refuses it and says what to do. The step carries part of the
-  breaking change "a person's own text lives in that person's folder".
+  A person's own text is now `agent/context/<user>/extra.md`, no longer
+  `agent/context/<user>.md`. The step moves it for each person with a person
+  file, `users/<user>.yml`.

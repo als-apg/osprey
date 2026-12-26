@@ -3,19 +3,16 @@ format: 3
 kind: notice
 refuse_from: "2026.12"
 note: >-
-  The boot files of the deployment moved with the root: the systemd unit is now
-  `ops/osprey.service` and the boot hook `ops/scripts/osprey-boot-hook.sh`. The
-  upgrade cannot see or change what is installed on the host. Once it is
-  finished, do this on each deploy host that uses them, from the deployment
-  root. Run `osprey build`. For the unit, remove
-  `~/.config/systemd/user/osprey.service` if it is a link to the old file, then
-  run `cp ops/osprey.service ~/.config/systemd/user/`,
-  `systemctl --user daemon-reload` and
-  `systemctl --user enable --now osprey.service`. For the boot hook, run
-  `crontab -e` and change every path to `osprey-boot-hook.sh` in the `@reboot`
-  line to the one under `ops/scripts/`; until then the deployment does not start
-  after a reboot on a host that relies on it. Change any other crontab line or
-  unit of your own that names a moved file the same way. In the repository, read
-  `ops/ci-extra.yml`, each `ops/services/<name>/Dockerfile` and the scripts in
-  `ops/scripts/` yourself: the paths written inside them are not rewritten, and
-  nothing else names them.
+  The systemd unit is now `ops/osprey.service` and the boot hook
+  `ops/scripts/osprey-boot-hook.sh`. The upgrade cannot change what is
+  installed on a host. When it is finished, do this on each deploy host that
+  uses them, from the deployment root. Run `osprey build`. For the unit,
+  delete `~/.config/systemd/user/osprey.service` if it is a link to the old
+  file, then run `cp ops/osprey.service ~/.config/systemd/user/`, `systemctl
+  --user daemon-reload` and `systemctl --user enable --now osprey.service`.
+  For the boot hook, run `crontab -e` and correct every path to it in the
+  `@reboot` line; until then the deployment does not start after a reboot.
+  Correct any other crontab line or unit of your own that names a moved file.
+  In the repository, check `ops/ci-extra.yml`, each
+  `ops/services/<name>/Dockerfile` and the scripts in `ops/scripts/`: the
+  paths written inside them are not rewritten.

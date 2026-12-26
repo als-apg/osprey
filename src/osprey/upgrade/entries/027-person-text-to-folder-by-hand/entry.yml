@@ -4,7 +4,5 @@ kind: guided
 refuse_from: "2026.12"
 files: ["agent/context/*.md", "agent/context/*/extra.md", "users/*.yml"]
 note: >-
-  What the move of a person's own text to `agent/context/<user>/extra.md` leaves
-  for you: a person whose text stands in the old file, `agent/context/<user>.md`,
-  while the new one holds other text. The entry carries part of the breaking
-  change "a person's own text lives in that person's folder".
+  What `person-text-to-folder` leaves to you: a person whose text it could not
+  move, most often because both files exist with different texts.

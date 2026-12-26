@@ -5,9 +5,4 @@ refuse_from: "2026.12"
 files: ["profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
 note: >-
   The stand-in simulator beside a live target is called `standin` everywhere.
-  In every profile document the step renames
-  `virtual_accelerator.live_standin`, the blocks
-  `control_system.connector.live_standin` and `services.live_standin`, and the
-  type `live_standin` written as `connector` or `control_system.type`. A
-  document that states a key under both names is left for
-  `live-standin-to-standin-by-hand`.
+  The step renames `live_standin` in every profile file.

@@ -3,10 +3,9 @@ format: 37
 kind: notice
 refuse_from: "2026.12"
 note: >-
-  The manifest of the generated archive names the instant its history ends
-  `generated_until`, formerly `seeded_at`. The archive is on the host, not in
-  this repository, so there is no file to change. The next `osprey up` rebuilds
-  an archive that still states the old name, and samples the archiver recorded
-  in it are discarded. To put that off, pass `--keep-archiver-base` to
-  `osprey up`; until the archive is rebuilt, changing its events for a scenario
-  is refused. A deployment without a generated archive has nothing to do.
+  A generated archive now names the end of its history `generated_until`,
+  formerly `seeded_at`. The next `osprey up` rebuilds an archive that still
+  has the old name and discards the samples the archiver recorded in it. To
+  put that off, pass `--keep-archiver-base` to `osprey up`; until the rebuild
+  you cannot change the archive's events for a scenario. Without a generated
+  archive there is nothing to do.

@@ -4,8 +4,6 @@ kind: guided
 refuse_from: "2026.12"
 files: ["personas/*", "tiers/*"]
 note: >-
-  What the move of `personas/` to `tiers/` leaves for you: a login file both
+  What `personas-dir-to-tiers` leaves to you: a login file that both
   directories hold, a file in `personas/` that is not a login file, and a
-  `personas/` that is a link or a separate git repository. The entry carries
-  part of the breaking change "a profile that still uses a retired spelling is
-  refused".
+  `personas/` or `tiers/` that is a link or a git repository of its own.
