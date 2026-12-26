@@ -216,6 +216,7 @@ blocks; the control target still comes only from the record. A single-lane
 deployment has nothing to address and renders exactly what it always did.
 """
 
+import ast
 import contextlib
 import hashlib
 import io
@@ -3660,8 +3661,8 @@ _APPROVAL_CONFIG_INVALID_AUDIT_REASON = "approval_config_invalid"
 # ---------------------------------------------------------------------------
 # Store-naming code: executor code that spells the posture store's path
 # ---------------------------------------------------------------------------
-# Executor code whose text contains a path spelling of the posture store runs
-# only on a person's approval. The python executor applies the same rule again
+# Executor code whose text spells a path of the posture store (``_names_store``)
+# runs only on a person's approval. The python executor applies the same rule again
 # before it spawns (``executor._check_store_path``); both read the one marker
 # tuple, ``refusals.STORE_PATH_MARKERS``, which the twin restates.
 
@@ -3703,12 +3704,57 @@ def _store_path_markers():
 def _names_store(code) -> bool:
     """Whether *code* spells a path of the posture store, anywhere in its text.
 
-    A plain, case-sensitive substring match: a marker in a string literal or a
-    comment counts, and a path assembled at run time does not.
+    Case-sensitive. The record's file name counts wherever it stands. The
+    directory's name counts as a whole word in a string literal, as Python
+    reads it, or in a comment, so a path joined by a call or by ``/`` counts.
+    It does not count as an identifier (a variable, a keyword argument),
+    inside a longer name (a tool's name), or as the whole of a dict key, a
+    subscript key or the key of a ``.get()`` call. Code that is not valid Python counts when the word is in
+    it. A path assembled at run time is not caught.
     """
     if not isinstance(code, str) or not code:
         return False
-    return any(marker in code for marker in _store_path_markers())
+    directory, record = _store_path_markers()
+    if record in code:
+        return True
+    if directory not in code:
+        return False
+    word = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(directory)}(?![A-Za-z0-9_])")
+    try:
+        tree = ast.parse(code)
+        comments = [
+            tok.string
+            for tok in tokenize.generate_tokens(io.StringIO(code).readline)
+            if tok.type == tokenize.COMMENT
+        ]
+    except (tokenize.TokenError, SyntaxError, ValueError):
+        return True
+    if any(word.search(comment) for comment in comments):
+        return True
+    keys: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Dict):
+            keys.update(id(key) for key in node.keys)
+        elif isinstance(node, ast.Subscript):
+            keys.add(id(node.slice))
+        elif (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "get"
+            and node.args
+        ):
+            keys.add(id(node.args[0]))
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Constant):
+            continue
+        value = node.value
+        if isinstance(value, bytes):
+            value = value.decode("latin-1")
+        if not isinstance(value, str) or (id(node) in keys and value == directory):
+            continue
+        if word.search(value):
+            return True
+    return False
 
 
 def _deny_store_path(hook_input, tool_name):

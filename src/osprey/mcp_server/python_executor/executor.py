@@ -18,15 +18,19 @@ derive ``sys.executable`` so ``osprey`` stays importable, while agent code runs
 in whatever environment the project installed for it.
 """
 
+import ast
 import asyncio
 import contextlib
+import io
 import json
 import logging
 import math
 import os
+import re
 import signal
 import sys
 import time
+import tokenize
 import traceback
 import uuid
 from collections.abc import Iterable, Mapping
@@ -985,13 +989,63 @@ STORE_PATH_REFUSAL = (
 def names_store(code: str) -> bool:
     """Whether *code* spells a path of the posture store, anywhere in its text.
 
-    A plain, case-sensitive substring match on
-    :data:`~osprey_connectors.refusals.STORE_PATH_MARKERS`: a marker in a string
-    literal or a comment counts, and a path assembled at run time does not.
+    Case-sensitive. The record's file name counts wherever it stands. The
+    directory's name counts as a whole word in a string literal, as Python
+    reads it, or in a comment, so a path joined by a call or by ``/`` counts.
+    It does not count as an identifier (a variable, a keyword argument),
+    inside a longer name (a tool's name), or as the whole of a dict key, a
+    subscript key or the key of a ``.get()`` call. Code that is not valid Python counts when the word is in
+    it. A path assembled at run time is not caught.
+
+    The names are :data:`~osprey_connectors.refusals.STORE_PATH_MARKERS`. The
+    approval hook holds the same rule (``osprey_approval._names_store``); one
+    case table pins both.
     """
     from osprey_connectors.refusals import STORE_PATH_MARKERS
 
-    return isinstance(code, str) and any(marker in code for marker in STORE_PATH_MARKERS)
+    if not isinstance(code, str) or not code:
+        return False
+    directory, record = STORE_PATH_MARKERS
+    if record in code:
+        return True
+    if directory not in code:
+        return False
+    word = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(directory)}(?![A-Za-z0-9_])")
+    try:
+        tree = ast.parse(code)
+        comments = [
+            tok.string
+            for tok in tokenize.generate_tokens(io.StringIO(code).readline)
+            if tok.type == tokenize.COMMENT
+        ]
+    except (tokenize.TokenError, SyntaxError, ValueError):
+        return True
+    if any(word.search(comment) for comment in comments):
+        return True
+    keys: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Dict):
+            keys.update(id(key) for key in node.keys)
+        elif isinstance(node, ast.Subscript):
+            keys.add(id(node.slice))
+        elif (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "get"
+            and node.args
+        ):
+            keys.add(id(node.args[0]))
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Constant):
+            continue
+        value = node.value
+        if isinstance(value, bytes):
+            value = value.decode("latin-1")
+        if not isinstance(value, str) or (id(node) in keys and value == directory):
+            continue
+        if word.search(value):
+            return True
+    return False
 
 
 def _check_store_path(code: str, osprey_config: Mapping[str, Any], tool: str) -> Refusal | None:
