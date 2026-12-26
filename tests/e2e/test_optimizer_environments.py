@@ -75,8 +75,8 @@ PUBLISHED_PROJECT_NAME = "osprey-e2e-optimizer-published"
 #: Port blocks no other lane uses: every port of a deployment sits above its base,
 #: nginx on the base itself.
 ROSTER_PORT_BASE = 26000
-SINGLE_PORT_BASE = 27000
-PUBLISHED_PORT_BASE = 28000
+SINGLE_PORT_BASE = 32000
+PUBLISHED_PORT_BASE = 33000
 
 #: One run of this module per host: the project names and ports are fixed.
 STACK_LOCK = Path(tempfile.gettempdir()) / "osprey-e2e-optimizer-environments.lock"
