@@ -1,0 +1,848 @@
+<!DOCTYPE html>
+
+
+<html lang="en" data-content_root="../" >
+
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+    <title>Integrated Toolkits &#8212; Osprey Framework dev documentation</title>
+  
+  
+  
+  <script data-cfasync="false">
+    document.documentElement.dataset.mode = localStorage.getItem("mode") || "";
+    document.documentElement.dataset.theme = localStorage.getItem("theme") || "";
+  </script>
+  <!--
+    this give us a css class that will be invisible only if js is disabled
+  -->
+  <noscript>
+    <style>
+      .pst-js-only { display: none !important; }
+
+    </style>
+  </noscript>
+  
+  <!-- Loaded before other Sphinx assets -->
+  <link href="../_static/styles/theme.css?digest=635c5482e65e7b04ff08" rel="stylesheet" />
+<link href="../_static/styles/pydata-sphinx-theme.css?digest=635c5482e65e7b04ff08" rel="stylesheet" />
+
+    <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=8f2a1f02" />
+    <link rel="stylesheet" type="text/css" href="../_static/copybutton.css?v=76b2166b" />
+    <link rel="stylesheet" type="text/css" href="../_static/graphviz.css?v=4ae1632d" />
+    <link rel="stylesheet" type="text/css" href="../_static/workflow-autodoc.css?v=8680bdfd" />
+    <link rel="stylesheet" type="text/css" href="../_static/sphinx-design.min.css?v=6a604523" />
+    <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=ef4de9ba" />
+  
+  <!-- So that users can add custom icons -->
+  <script defer src="../_static/scripts/fontawesome.js?digest=635c5482e65e7b04ff08"></script>
+  <!-- Pre-loaded scripts that we'll load fully later -->
+  <link rel="preload" as="script" href="../_static/scripts/bootstrap.js?digest=635c5482e65e7b04ff08" />
+<link rel="preload" as="script" href="../_static/scripts/pydata-sphinx-theme.js?digest=635c5482e65e7b04ff08" />
+
+    <script src="../_static/documentation_options.js?v=632f9628"></script>
+    <script src="../_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="../_static/clipboard.min.js?v=a7894cd8"></script>
+    <script src="../_static/copybutton.js?v=30646c52"></script>
+    <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../_static/design-tabs.js?v=fcb327ea"></script>
+    <script>DOCUMENTATION_OPTIONS.pagename = 'architecture/toolkits';</script>
+    <script>
+        DOCUMENTATION_OPTIONS.theme_version = '0.25.0';
+        DOCUMENTATION_OPTIONS.theme_switcher_json_url = 'https://als-apg.github.io/osprey/_static/versions.json';
+        DOCUMENTATION_OPTIONS.theme_switcher_version_match = 'dev';
+        DOCUMENTATION_OPTIONS.show_version_warning_banner =
+            true;
+        </script>
+    <script>DOCUMENTATION_OPTIONS.search_as_you_type = false;</script>
+    <link rel="canonical" href="https://als-apg.github.io/osprey/architecture/toolkits.html" />
+    <link rel="icon" href="../_static/logo.svg"/>
+    <link rel="index" title="Index" href="../genindex.html" />
+    <link rel="search" title="Search" href="../search.html" />
+    <link rel="next" title="Testing" href="testing.html" />
+    <link rel="prev" title="Virtual Accelerator" href="virtual-accelerator.html" />
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <meta name="color-scheme" content="light dark"/>
+  <meta name="docsearch:language" content="en"/>
+  <meta name="docsearch:version" content="dev" />
+    <meta name="docbuild:last-update" content="Dec 26, 2026"/>
+  
+    
+    <script src="../_static/searchtools.js"></script>
+    <script src="../_static/language_data.js"></script>
+    <script src="../searchindex.js"></script>
+  
+  </head>
+  <body data-default-mode="">
+  
+  
+  <div id="pst-skip-link" class="skip-link d-print-none"><a href="#main-content">Skip to main content</a></div>
+
+  
+  <div id="pst-scroll-pixel-helper"></div>
+  
+  <button type="button" class="btn rounded-pill" id="pst-back-to-top">
+    <i class="fa-solid fa-arrow-up"></i>Back to top</button>
+  
+  
+  
+  
+  <dialog id="pst-search-dialog">
+    
+<form class="bd-search d-flex align-items-center"
+      action="../search.html"
+      method="get">
+  <i class="fa-solid fa-magnifying-glass"></i>
+  <input type="search"
+         class="form-control"
+         name="q"
+         placeholder="Search the docs ..."
+         aria-label="Search the docs ..."
+         autocomplete="off"
+         autocorrect="off"
+         autocapitalize="off"
+         spellcheck="false"/>
+  <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd>K</kbd></span>
+</form>
+  </dialog>
+
+  <div class="pst-async-banner-revealer d-none">
+  <aside id="bd-header-version-warning" class="d-none d-print-none" aria-label="Version warning"></aside>
+</div>
+
+  
+    <header id="pst-header" class="bd-header navbar navbar-expand-lg bd-navbar d-print-none">
+<div class="bd-header__inner bd-page-width">
+  <button type="button" class="pst-navbar-icon sidebar-toggle primary-toggle" aria-label="Site navigation" aria-expanded="false" aria-controls="pst-primary-sidebar-modal">
+    <span class="fa-solid fa-bars"></span>
+  </button>
+  
+  
+  <div class=" navbar-header-items__start">
+    
+      <div class="navbar-item">
+
+  
+    
+  
+
+<a class="navbar-brand logo" href="../index.html">
+  
+  
+  
+  
+  
+  
+    <p class="title logo__title">Osprey Framework</p>
+  
+</a></div>
+    
+  </div>
+  
+  <div class=" navbar-header-items">
+    
+    <div class="me-auto navbar-header-items__center">
+      
+        <div class="navbar-item">
+<nav>
+  <ul class="bd-navbar-elements navbar-nav">
+    
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../getting-started/index.html">
+    Getting Started
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../how-to/index.html">
+    How-To Guides
+  </a>
+</li>
+
+
+<li class="nav-item current active">
+  <a class="nav-link nav-internal" href="index.html">
+    Architecture
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../reference/index.html">
+    Reference
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../contributing/index.html">
+    Contributing to Osprey
+  </a>
+</li>
+
+  </ul>
+</nav></div>
+      
+    </div>
+    
+    
+    <div class="navbar-header-items__end">
+      
+        <div class="navbar-item navbar-persistent--container">
+          
+
+<button type="button" class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
+ <i class="fa-solid fa-magnifying-glass"></i>
+ <span class="search-button__default-text">Search</span>
+ <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd class="kbd-shortcut__modifier">K</kbd></span>
+</button>
+        </div>
+      
+      
+        <div class="navbar-item">
+<div class="version-switcher__container dropdown pst-js-only">
+  <button id="pst-version-switcher-button-2"
+    type="button"
+    class="version-switcher__button btn btn-sm dropdown-toggle"
+    data-bs-toggle="dropdown"
+    aria-haspopup="listbox"
+    aria-controls="pst-version-switcher-list-2"
+    aria-label="Version switcher list"
+  >
+    Choose version  <!-- this text may get changed later by javascript -->
+    <span class="caret"></span>
+  </button>
+  <div id="pst-version-switcher-list-2"
+    class="version-switcher__menu dropdown-menu list-group-flush py-0"
+    role="listbox" aria-labelledby="pst-version-switcher-button-2">
+    <!-- dropdown will be populated by javascript on page load -->
+  </div>
+</div></div>
+      
+        <div class="navbar-item">
+
+<div class="theme-switch-container dropdown pst-js-only" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Color mode">
+  <button type="button" class="btn btn-sm nav-link pst-navbar-icon theme-switch-button dropdown-toggle" aria-label="Color mode" data-bs-toggle="dropdown">
+    <i class="theme-switch fa-solid fa-sun fa-lg" data-mode="light" title="Light"></i>
+    <i class="theme-switch fa-solid fa-moon fa-lg" data-mode="dark" title="Dark"></i>
+    <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto" title="System Settings"></i>
+  </button>
+  <ul class="dropdown-menu dropdown-menu-end">
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="auto"><i class="fa-solid fa-circle-half-stroke fa-lg me-1"></i>System Settings</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="light"><i class="fa-solid fa-sun fa-lg me-1"></i>Light</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="dark"><i class="fa-solid fa-moon fa-lg me-1"></i>Dark</button></li>
+  </ul>
+</div></div>
+      
+        <div class="navbar-item"><ul class="navbar-icon-links"
+    aria-label="Icon Links">
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://github.com/als-apg/osprey" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-github fa-lg" aria-hidden="true"></i><span class="visually-hidden">GitHub</span></a>
+        </li>
+</ul></div>
+      
+    </div>
+    
+  </div>
+  
+  
+    <div class="navbar-persistent--mobile">
+
+<button type="button" class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
+ <i class="fa-solid fa-magnifying-glass"></i>
+ <span class="search-button__default-text">Search</span>
+ <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd class="kbd-shortcut__modifier">K</kbd></span>
+</button>
+    </div>
+  
+
+  
+    <button type="button" class="pst-navbar-icon sidebar-toggle secondary-toggle" aria-label="On this page" aria-expanded="false" aria-controls="pst-secondary-sidebar-modal">
+      <span class="fa-solid fa-outdent"></span>
+    </button>
+  
+</div>
+
+    </header>
+  
+
+  <div class="bd-container">
+    <div class="bd-container__inner bd-page-width">
+      
+      
+      
+      <dialog id="pst-primary-sidebar-modal" tabindex="-1"></dialog>
+      <div id="pst-primary-sidebar" class="bd-sidebar-primary bd-sidebar">
+        
+
+  
+  <div class="sidebar-header-items sidebar-primary__section">
+    
+    
+      <div class="sidebar-header-items__center">
+        
+          
+          
+            <div class="navbar-item">
+<nav>
+  <ul class="bd-navbar-elements navbar-nav">
+    
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../getting-started/index.html">
+    Getting Started
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../how-to/index.html">
+    How-To Guides
+  </a>
+</li>
+
+
+<li class="nav-item current active">
+  <a class="nav-link nav-internal" href="index.html">
+    Architecture
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../reference/index.html">
+    Reference
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../contributing/index.html">
+    Contributing to Osprey
+  </a>
+</li>
+
+  </ul>
+</nav></div>
+          
+        
+      </div>
+    
+    
+    
+      <div class="sidebar-header-items__end">
+        
+          <div class="navbar-item">
+<div class="version-switcher__container dropdown pst-js-only">
+  <button id="pst-version-switcher-button-3"
+    type="button"
+    class="version-switcher__button btn btn-sm dropdown-toggle"
+    data-bs-toggle="dropdown"
+    aria-haspopup="listbox"
+    aria-controls="pst-version-switcher-list-3"
+    aria-label="Version switcher list"
+  >
+    Choose version  <!-- this text may get changed later by javascript -->
+    <span class="caret"></span>
+  </button>
+  <div id="pst-version-switcher-list-3"
+    class="version-switcher__menu dropdown-menu list-group-flush py-0"
+    role="listbox" aria-labelledby="pst-version-switcher-button-3">
+    <!-- dropdown will be populated by javascript on page load -->
+  </div>
+</div></div>
+        
+          <div class="navbar-item">
+
+<div class="theme-switch-container dropdown pst-js-only" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Color mode">
+  <button type="button" class="btn btn-sm nav-link pst-navbar-icon theme-switch-button dropdown-toggle" aria-label="Color mode" data-bs-toggle="dropdown">
+    <i class="theme-switch fa-solid fa-sun fa-lg" data-mode="light" title="Light"></i>
+    <i class="theme-switch fa-solid fa-moon fa-lg" data-mode="dark" title="Dark"></i>
+    <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto" title="System Settings"></i>
+  </button>
+  <ul class="dropdown-menu dropdown-menu-end">
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="auto"><i class="fa-solid fa-circle-half-stroke fa-lg me-1"></i>System Settings</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="light"><i class="fa-solid fa-sun fa-lg me-1"></i>Light</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="dark"><i class="fa-solid fa-moon fa-lg me-1"></i>Dark</button></li>
+  </ul>
+</div></div>
+        
+          <div class="navbar-item"><ul class="navbar-icon-links"
+    aria-label="Icon Links">
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://github.com/als-apg/osprey" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-github fa-lg" aria-hidden="true"></i><span class="visually-hidden">GitHub</span></a>
+        </li>
+</ul></div>
+        
+      </div>
+    
+  </div>
+  
+    <div class="sidebar-primary-items__start sidebar-primary__section">
+        <div class="sidebar-primary-item pst-sidebar-collapse"><button type="button" id="pst-collapse-sidebar-button" aria-expanded="true" aria-controls="pst-primary-sidebar">
+  <svg class="pst-icon" role="img" aria-hidden="true" focusable="false" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">
+    <path fill="currentColor" d="M3 15.5C2.36232 15.5 1.74874 15.2564 1.28478 14.8189C0.820828 14.3815 0.541576 13.7832 0.504167 13.1467L0.5 13L0.5 3C0.499965 2.36232 0.743605 1.74874 1.18107 1.28478C1.61854 0.820828 2.21676 0.541576 2.85333 0.504167L3 0.5L13 0.5C13.6377 0.499965 14.2513 0.743605 14.7152 1.18107C15.1792 1.61854 15.4584 2.21676 15.4958 2.85333L15.5 3L15.5 13C15.5 13.6377 15.2564 14.2513 14.8189 14.7152C14.3815 15.1792 13.7832 15.4584 13.1467 15.4958L13 15.5L3 15.5ZM3 13.8333L10.5 13.8333L10.5 2.16667L3 2.16667C2.79589 2.16669 2.59889 2.24163 2.44636 2.37726C2.29383 2.5129 2.19638 2.69979 2.1725 2.9025L2.16667 3L2.16667 13C2.16669 13.2041 2.24163 13.4011 2.37726 13.5536C2.5129 13.7062 2.69979 13.8036 2.9025 13.8275L3 13.8333ZM6.65583 10.325L6.5775 10.2558L4.91083 8.58917C4.76735 8.44567 4.68116 8.25476 4.66843 8.05223C4.65569 7.84971 4.71729 7.6495 4.84167 7.48917L4.91083 7.41083L6.5775 5.74417C6.72747 5.59471 6.9287 5.50794 7.14032 5.50148C7.35194 5.49502 7.55809 5.56935 7.7169 5.70937C7.8757 5.8494 7.97525 6.04463 7.99533 6.25539C8.01541 6.46616 7.95451 6.67667 7.825 6.84417L7.75583 6.9225L6.67917 8L7.75583 9.0775C7.89931 9.22099 7.98551 9.41191 7.99824 9.61443C8.01097 9.81695 7.94938 10.0172 7.825 10.1775L7.75583 10.2558C7.61234 10.3993 7.42142 10.4855 7.2189 10.4982C7.01638 10.511 6.81617 10.4494 6.65583 10.325Z"/>
+  </svg>
+  <span class="pst-collapse-sidebar-label">Collapse Sidebar</span>
+  <span class="pst-expand-sidebar-label">Expand Sidebar</span>
+</button></div>
+        <div class="sidebar-primary-item">
+
+<nav class="bd-docs-nav bd-links"
+     aria-label="Section Navigation">
+  <p class="bd-links__title" role="heading" aria-level="1">Section Navigation</p>
+  <div class="bd-toc-item navbar-nav"><ul class="current nav bd-sidenav">
+<li class="toctree-l1"><a class="reference internal" href="safety-chain.html">Safety Chain</a></li>
+
+
+
+
+
+
+
+
+<li class="toctree-l1"><a class="reference internal" href="retrieval-paths.html">Retrieval Paths</a></li>
+<li class="toctree-l1"><a class="reference internal" href="mcp-servers.html">MCP Servers</a></li>
+<li class="toctree-l1"><a class="reference internal" href="python-executor.html">Python Executor</a></li>
+<li class="toctree-l1"><a class="reference internal" href="facility-file.html">Facility File and Its Views</a></li>
+<li class="toctree-l1"><a class="reference internal" href="facility-relations.html">Facility Relations</a></li>
+
+
+
+
+<li class="toctree-l1"><a class="reference internal" href="facility-packages.html">Facility Packages</a></li>
+
+
+<li class="toctree-l1"><a class="reference internal" href="virtual-accelerator.html">Virtual Accelerator</a></li>
+<li class="toctree-l1 current active"><a aria-current="page" class="current reference internal" href="#">Integrated Toolkits</a></li>
+<li class="toctree-l1"><a class="reference internal" href="testing.html">Testing</a></li>
+</ul>
+</div>
+</nav></div>
+    </div>
+  
+  
+  <div class="sidebar-primary-items__end sidebar-primary__section">
+      <div class="sidebar-primary-item">
+<div id="ethical-ad-placement"
+      class="flat"
+      data-ea-publisher="readthedocs"
+      data-ea-type="readthedocs-sidebar"
+      data-ea-manual="true">
+</div></div>
+  </div>
+
+
+      </div>
+      
+      <main id="main-content" class="bd-main" role="main">
+        
+        
+          <div class="bd-content">
+            <div class="bd-article-container">
+              
+              <div class="bd-header-article d-print-none">
+<div class="header-article-items header-article__inner">
+  
+    <div class="header-article-items__start">
+      
+        <div class="header-article-item">
+
+<nav aria-label="Breadcrumb" class="d-print-none">
+  <ul class="bd-breadcrumbs">
+    
+    <li class="breadcrumb-item breadcrumb-home">
+      <a href="../index.html" class="nav-link" aria-label="Home">
+        <i class="fa-solid fa-house"></i>
+      </a>
+    </li>
+    
+    <li class="breadcrumb-item"><a href="index.html" class="nav-link">Architecture</a></li>
+    
+    <li class="breadcrumb-item active" aria-current="page"><span class="ellipsis">Integrated Toolkits</span></li>
+  </ul>
+</nav>
+</div>
+      
+    </div>
+  
+  
+</div>
+</div>
+              
+              
+              
+                
+<div id="searchbox"></div>
+                <article class="bd-article">
+                  
+  <section id="integrated-toolkits">
+<span id="architecture-toolkits"></span><h1>Integrated Toolkits<a class="headerlink" href="#integrated-toolkits" title="Link to this heading">#</a></h1>
+<p>Part of what the agent does at a facility is done by an existing toolkit, not
+by OSPREY’s own code: a measurement by pyAML, a plan by Bluesky, a tuning run
+by the optimizer. Three such toolkits are integrated today:</p>
+<ul class="simple">
+<li><p><a class="reference external" href="https://pyaml.readthedocs.io">pyAML</a>, the Python Accelerator Middle
+Layer, from the light-source laboratories: measurement and correction
+routines.</p></li>
+<li><p><a class="reference external" href="https://blueskyproject.io/">Bluesky</a>, from experiment control: plans, a
+queue and run records.</p></li>
+<li><p>The optimizer, which runs <a class="reference external" href="https://github.com/xopt-org/Xopt">Xopt</a> to tune
+machine variables against an objective.</p></li>
+</ul>
+<p>Integrated means four things here: a description written from the facility
+file, hardware access through the connector, gated tools for the agent, and a
+place in the run lock. pyAML and Bluesky have all four. Today the optimizer
+has two, connector access and gated tools; the description and the run lock
+are not there yet.</p>
+<div class="osprey-diagram">
+<svg viewBox="0 0 960 612" role="img" aria-labelledby="toolkits-title toolkits-desc">
+  <title id="toolkits-title">Integrated toolkits: pyAML, Bluesky and the optimizer in OSPREY</title>
+  <desc id="toolkits-desc">An operator asks the OSPREY agent, which reaches three toolkits through tools and skills; a tool that writes passes the write verdict and the approval prompt. On the left is pyAML, from the light-source community, with the five tools pyaml_measure, pyaml_measure_preview, pyaml_correct, pyaml_apply and model_response_matrix. In the middle is Bluesky, from the experiment-control community, with its queue and plan tools and the shipped plans orm, grid_scan and orbit_bump_sweep. On the right is the optimizer, which runs Xopt: the agent drafts a run with create_draft and update_draft, may pause or cancel it, and a person starts it. pyAML and Bluesky each stand on a description written by osprey build from the facility file: a pyAML view per measured model, and a device file for the Bluesky worker. The optimizer has no such description: its environments are files written by hand, and no arrow reaches it from the facility file. Each toolkit has hardware access: pyAML's control-system backend pyaml-cs-osprey, Bluesky's connector devices, and the optimizer's connector interface, which an environment plugin is not held to. An existing pyAML configuration enters the facility description through osprey facility import pyaml. A pyAML or Bluesky run that writes holds one run lock per control target; the optimizer's writes go to the connector without it. Reads and writes go through the OSPREY connector, which checks limits, verifies and records, and reaches the control system or the virtual accelerator.</desc>
+  <defs>
+    <marker id="toolkits-arr" viewBox="0 0 8 6" refX="7" refY="3" markerWidth="8" markerHeight="6" orient="auto-start-reverse">
+      <polygon points="0,0 8,3 0,6" fill="context-stroke"/>
+    </marker>
+  </defs>
+
+  <!-- operator and agent -->
+  <rect class="nb-ext" x="380" y="12" width="200" height="32" rx="6"/>
+  <text class="tn" x="480" y="32" text-anchor="middle">operator</text>
+  <line class="e" x1="480" y1="44" x2="480" y2="58" marker-end="url(#toolkits-arr)"/>
+  <rect class="nb" x="40" y="60" width="880" height="52" rx="6"/>
+  <text class="tn" x="480" y="83" text-anchor="middle">OSPREY agent</text>
+  <text class="ts" x="480" y="98" text-anchor="middle">tools and skills per toolkit · a tool that writes passes the write verdict and the approval prompt</text>
+  <line class="e" x1="180" y1="112" x2="180" y2="132" marker-end="url(#toolkits-arr)"/>
+  <line class="e" x1="480" y1="112" x2="480" y2="132" marker-end="url(#toolkits-arr)"/>
+  <line class="e" x1="780" y1="112" x2="780" y2="132" marker-end="url(#toolkits-arr)"/>
+
+  <!-- the three toolkits -->
+  <rect class="nb-foc" x="40" y="134" width="280" height="128" rx="8"/>
+  <text class="te" x="54" y="156">LIGHT-SOURCE COMMUNITY</text>
+  <text class="tn" x="54" y="180" style="font-size:17px">pyAML</text>
+  <text class="ts" x="54" y="202">pyaml_measure · pyaml_measure_preview</text>
+  <text class="ts" x="54" y="219">pyaml_correct · pyaml_apply</text>
+  <text class="ts" x="54" y="236">model_response_matrix</text>
+  <text class="ts" x="54" y="253">response matrices · tune, chromaticity</text>
+
+  <rect class="nb-foc" x="340" y="134" width="280" height="128" rx="8"/>
+  <text class="te" x="354" y="156">EXPERIMENT-CONTROL COMMUNITY</text>
+  <text class="tn" x="354" y="180" style="font-size:17px">Bluesky</text>
+  <text class="ts" x="354" y="202">queue_add · queue_start · stop_run</text>
+  <text class="ts" x="354" y="219">write_plan · validate_plan</text>
+  <text class="ts" x="354" y="236">plans: orm · grid_scan · orbit_bump_sweep</text>
+  <text class="ts" x="354" y="253">its RunEngine, queue server, run records</text>
+
+  <rect class="nb-foc" x="640" y="134" width="280" height="128" rx="8"/>
+  <text class="te" x="654" y="156">OPTIMIZATION</text>
+  <text class="tn" x="654" y="180" style="font-size:17px">Optimizer (Xopt)</text>
+  <text class="ts" x="654" y="202">create_draft · update_draft</text>
+  <text class="ts" x="654" y="219">pause_job · cancel_job</text>
+  <text class="ts" x="654" y="236">the agent drafts a run</text>
+  <text class="ts" x="654" y="253">a person starts it, from the panel</text>
+
+  <!-- what each stands on: hardware access and a description -->
+  <rect class="nb-bnd" x="40" y="280" width="132" height="56" rx="6"/>
+  <text class="tn" x="106" y="305" text-anchor="middle">pyaml-cs-osprey</text>
+  <text class="ts" x="106" y="320" text-anchor="middle">pyAML backend</text>
+  <rect class="nb-in" x="188" y="280" width="132" height="56" rx="6"/>
+  <text class="tn" x="254" y="305" text-anchor="middle">pyAML view</text>
+  <text class="ts" x="254" y="320" text-anchor="middle">by osprey build</text>
+  <line class="e-warn" x1="106" y1="262" x2="106" y2="278" marker-end="url(#toolkits-arr)"/>
+  <line class="e-acc" x1="254" y1="280" x2="254" y2="264" marker-end="url(#toolkits-arr)"/>
+
+  <rect class="nb-in" x="340" y="280" width="132" height="56" rx="6"/>
+  <text class="tn" x="406" y="305" text-anchor="middle">device file</text>
+  <text class="ts" x="406" y="320" text-anchor="middle">by osprey build</text>
+  <rect class="nb-bnd" x="488" y="280" width="132" height="56" rx="6"/>
+  <text class="tn" x="554" y="305" text-anchor="middle">connector devices</text>
+  <text class="ts" x="554" y="320" text-anchor="middle">the devices of a plan</text>
+  <line class="e-acc" x1="406" y1="280" x2="406" y2="264" marker-end="url(#toolkits-arr)"/>
+  <line class="e-warn" x1="554" y1="262" x2="554" y2="278" marker-end="url(#toolkits-arr)"/>
+
+  <!-- the optimizer: no description from the build, drawn as an empty slot -->
+  <rect class="nb-ext" x="640" y="280" width="132" height="56" rx="6" style="stroke-dasharray:5 4"/>
+  <text class="ts" x="706" y="304" text-anchor="middle">no view from the build</text>
+  <text class="ts" x="706" y="319" text-anchor="middle">environments by hand</text>
+  <rect class="nb-bnd" x="788" y="280" width="132" height="56" rx="6"/>
+  <text class="tn" x="854" y="305" text-anchor="middle">connector interface</text>
+  <text class="ts" x="854" y="320" text-anchor="middle">plugins not held to it</text>
+  <line class="e-warn" x1="854" y1="262" x2="854" y2="278" marker-end="url(#toolkits-arr)"/>
+
+  <!-- the facility file, and the import into it -->
+  <rect class="nb-in" x="236" y="360" width="236" height="52" rx="6"/>
+  <text class="tn" x="354" y="383" text-anchor="middle">facility file</text>
+  <text class="ts" x="354" y="398" text-anchor="middle">one description of the facility</text>
+  <line class="e-acc" x1="254" y1="360" x2="254" y2="338" marker-end="url(#toolkits-arr)"/>
+  <line class="e-acc" x1="406" y1="360" x2="406" y2="338" marker-end="url(#toolkits-arr)"/>
+  <rect class="nb-ext" x="62" y="362" width="160" height="48" rx="6"/>
+  <text class="tn" x="142" y="383" text-anchor="middle">a pyAML configuration</text>
+  <text class="ts" x="142" y="398" text-anchor="middle">osprey facility import pyaml</text>
+  <line class="e" x1="222" y1="386" x2="234" y2="386" marker-end="url(#toolkits-arr)"/>
+
+  <!-- hardware legs, the run lock two toolkits share, the connector -->
+  <line class="e-warn" x1="50" y1="336" x2="50" y2="432" marker-end="url(#toolkits-arr)"/>
+  <line class="e-warn" x1="600" y1="336" x2="600" y2="432" marker-end="url(#toolkits-arr)"/>
+  <rect class="nb-warn" x="40" y="434" width="580" height="40" rx="6"/>
+  <text class="tn" x="330" y="451" text-anchor="middle">run lock</text>
+  <text class="ts" x="330" y="465" text-anchor="middle">one run that writes per control target, pyAML or Bluesky</text>
+  <line class="e-warn" x1="50" y1="474" x2="50" y2="492" marker-end="url(#toolkits-arr)"/>
+  <line class="e-warn" x1="600" y1="474" x2="600" y2="492" marker-end="url(#toolkits-arr)"/>
+  <line class="e-warn" x1="854" y1="336" x2="854" y2="492" marker-end="url(#toolkits-arr)"/>
+  <text class="ts" x="844" y="451" text-anchor="end">an optimizer run</text>
+  <text class="ts" x="844" y="465" text-anchor="end">takes no run lock</text>
+  <rect class="nb-bnd" x="40" y="494" width="880" height="52" rx="6"/>
+  <text class="tn" x="480" y="517" text-anchor="middle">OSPREY connector</text>
+  <text class="ts" x="480" y="532" text-anchor="middle">reads and writes · limits from the facility file · verification · record</text>
+  <line class="e" x1="360" y1="546" x2="360" y2="566" marker-end="url(#toolkits-arr)"/>
+  <line class="e" x1="600" y1="546" x2="600" y2="566" marker-end="url(#toolkits-arr)"/>
+  <rect class="nb-ext" x="260" y="568" width="200" height="32" rx="6"/>
+  <text class="tn" x="360" y="588" text-anchor="middle">control system</text>
+  <rect class="nb-ext" x="500" y="568" width="200" height="32" rx="6"/>
+  <text class="tn" x="600" y="588" text-anchor="middle">virtual accelerator</text>
+</svg>
+</div>
+<div class="pst-scrollable-table-container"><table class="table">
+<colgroup>
+<col style="width: 19.0%" />
+<col style="width: 27.0%" />
+<col style="width: 27.0%" />
+<col style="width: 27.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"></th>
+<th class="head"><p>pyAML</p></th>
+<th class="head"><p>Bluesky</p></th>
+<th class="head"><p>Optimizer</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>A description written by <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> from the facility file</p></td>
+<td><p>a pyAML view for each simulated model that names a deck and has a
+measurement file</p></td>
+<td><p>a device file for the Bluesky worker, when the deployment runs a
+Bluesky lane</p></td>
+<td><p>none; its environments are YAML files a person writes, or installed
+plugins</p></td>
+</tr>
+<tr class="row-odd"><td><p>Hardware access through the connector</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">pyaml-cs-osprey</span></code>, a pyAML control-system backend, instead of pyAML’s
+own</p></td>
+<td><p>connector devices</p></td>
+<td><p>for an environment file, every read and write; a plugin is expected to
+do the same, and nothing checks that it does</p></td>
+</tr>
+<tr class="row-even"><td><p>Gated tools for the agent</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code> and <code class="docutils literal notranslate"><span class="pre">pyaml_apply</span></code> pass the write verdict and the
+approval prompt; the other three tools only read</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">queue_add</span></code> and <code class="docutils literal notranslate"><span class="pre">queue_start</span></code> pass the write verdict and the
+approval prompt</p></td>
+<td><p>the agent drafts a run and a person starts it; <code class="docutils literal notranslate"><span class="pre">pause_job</span></code> and
+<code class="docutils literal notranslate"><span class="pre">cancel_job</span></code> ask for approval</p></td>
+</tr>
+<tr class="row-odd"><td><p>The run lock</p></td>
+<td><p>held by a measurement and by an applied correction</p></td>
+<td><p>held by a plan from its first write</p></td>
+<td><p>not taken</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p><strong>A description.</strong> A change to the facility description reaches pyAML and
+Bluesky at the next build, with no second edit. <a class="reference internal" href="facility-file.html"><span class="doc">Facility File and Its Views</span></a> lists
+every view the build writes. A facility that already has a pyAML configuration
+runs <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">facility</span> <span class="pre">import</span> <span class="pre">pyaml</span> <span class="pre">CONFIGURATION</span></code> once; pyAML then runs on
+the view the build writes, not on the configuration that was imported. An
+optimizer environment names its setpoint and readback channels itself, in a
+file the build does not write.</p>
+<p><strong>Hardware access.</strong> A write that goes through the connector is an ordinary
+write: checked against the channel limits, verified and recorded. That holds
+for pyAML, for a Bluesky plan and for an optimizer environment file. An
+optimizer plugin, which a deployment enables by name, writes with its own
+code; enabling one trusts it to use the connector.</p>
+<p><strong>Gated tools.</strong> The pyAML and Bluesky tools that set hardware in motion pass
+the <a class="reference internal" href="safety-chain.html"><span class="doc">Safety Chain</span></a>. The agent cannot start, resume or restore an
+optimizer run. A person starts it from the OPTIMIZER panel, and the run then
+writes under a write authorization of its own
+(<a class="reference internal" href="../how-to/control-systems/use-connectors.html#how-to-write-from-a-program"><span class="std std-ref">Writing from a program</span></a>).</p>
+<p><strong>The run lock.</strong> A pyAML measurement, an applied correction and a Bluesky
+plan that writes hold the same lock on their control target, so one of them
+drives a target at a time. On a busy target <code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code> or
+<code class="docutils literal notranslate"><span class="pre">pyaml_apply</span></code> is refused before it starts, and a plan fails before its first
+write is sent. The lock does not keep an optimizer run off a target that a
+pyAML tool or a plan holds; keeping them apart is up to the operator. A plan
+on an external-worker Bluesky lane takes no lock either.
+<a class="reference internal" href="../reference/contracts/guarded-run.html#reference-guarded-run"><span class="std std-ref">Guarded Run Contract</span></a> has the lock and what a stopped run leaves.</p>
+<section id="what-the-agent-reaches">
+<h2>What the agent reaches<a class="headerlink" href="#what-the-agent-reaches" title="Link to this heading">#</a></h2>
+<p>The routines stay the toolkit’s: <code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code> runs one of pyAML’s tuning
+tools, and a plan runs on Bluesky’s RunEngine. The agent reaches a part of
+each toolkit:</p>
+<ul class="simple">
+<li><p><strong>pyAML:</strong> it measures response matrices, dispersion and chromaticity, and
+corrects tune and chromaticity. pyAML’s orbit and trajectory correction have
+no tool.</p></li>
+<li><p><strong>Bluesky:</strong> the shipped plans <code class="docutils literal notranslate"><span class="pre">orm</span></code>, <code class="docutils literal notranslate"><span class="pre">grid_scan</span></code> and
+<code class="docutils literal notranslate"><span class="pre">orbit_bump_sweep</span></code>, and plans written for a session.</p></li>
+<li><p><strong>Optimizer:</strong> a draft of a run, and its results read back.</p></li>
+</ul>
+<div class="admonition seealso">
+<p class="admonition-title">See also</p>
+<dl class="simple">
+<dt><a class="reference internal" href="../how-to/pyaml/index.html"><span class="doc">Python Accelerator Middle Layer (pyAML)</span></a></dt><dd><p>Ask for a measurement or a correction, and what happens to the machine
+while it runs.</p>
+</dd>
+<dt><a class="reference internal" href="../how-to/bluesky/index.html"><span class="doc">Bluesky Integration</span></a></dt><dd><p>Plans, the queue and what needs arming.</p>
+</dd>
+<dt><a class="reference internal" href="../reference/configuration/profile.html#profile-optimizer"><span class="std std-ref">optimizer</span></a></dt><dd><p>The <code class="docutils literal notranslate"><span class="pre">optimizer:</span></code> section, the launch token and the write
+authorization a run writes under.</p>
+</dd>
+<dt><a class="reference internal" href="mcp-servers.html"><span class="doc">MCP Servers</span></a></dt><dd><p>The tools of the <code class="docutils literal notranslate"><span class="pre">python</span></code>, <code class="docutils literal notranslate"><span class="pre">bluesky</span></code> and <code class="docutils literal notranslate"><span class="pre">optimizer</span></code> servers.</p>
+</dd>
+</dl>
+</div>
+</section>
+</section>
+
+
+                </article>
+              
+              
+              
+              
+              
+                <footer class="prev-next-footer d-print-none">
+                  
+<div class="prev-next-area">
+    <a class="left-prev"
+       href="virtual-accelerator.html"
+       title="previous page">
+      <i class="fa-solid fa-angle-left"></i>
+      <div class="prev-next-info">
+        <p class="prev-next-subtitle">previous</p>
+        <p class="prev-next-title">Virtual Accelerator</p>
+      </div>
+    </a>
+    <a class="right-next"
+       href="testing.html"
+       title="next page">
+      <div class="prev-next-info">
+        <p class="prev-next-subtitle">next</p>
+        <p class="prev-next-title">Testing</p>
+      </div>
+      <i class="fa-solid fa-angle-right"></i>
+    </a>
+</div>
+                </footer>
+              
+            </div>
+            
+            
+              
+                <dialog id="pst-secondary-sidebar-modal" tabindex="-1"></dialog>
+                <div id="pst-secondary-sidebar" class="bd-sidebar-secondary bd-toc"><div class="sidebar-secondary-items sidebar-secondary__inner">
+
+
+  <div class="sidebar-secondary-item">
+<div
+    id="pst-page-navigation-heading-2"
+    class="page-toc tocsection onthispage">
+    <i class="fa-solid fa-list"></i> On this page
+  </div>
+  <nav id="pst-page-toc-nav" class="page-toc" aria-labelledby="pst-page-navigation-heading-2">
+    <ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#what-the-agent-reaches">What the agent reaches</a></li>
+</ul>
+  </nav></div>
+
+  <div class="sidebar-secondary-item">
+
+  
+  <div class="tocsection editthispage">
+    <a href="https://github.com/als-apg/osprey/edit/main/docs/source/architecture/toolkits.rst">
+      <i class="fa-solid fa-pencil"></i>
+      
+      
+        
+          Edit on GitHub
+        
+      
+    </a>
+  </div>
+</div>
+
+</div></div>
+              
+            
+          </div>
+          <footer class="bd-footer-content">
+            
+          </footer>
+        
+      </main>
+    </div>
+  </div>
+  
+  <!-- Scripts loaded after <body> so the DOM is not blocked -->
+  <script defer src="../_static/scripts/bootstrap.js?digest=635c5482e65e7b04ff08"></script>
+<script defer src="../_static/scripts/pydata-sphinx-theme.js?digest=635c5482e65e7b04ff08"></script>
+
+  <footer class="bd-footer">
+<div class="bd-footer__inner bd-page-width">
+  
+    <div class="footer-items__start">
+      
+        <div class="footer-item">
+
+  <p class="copyright">
+    
+      © Copyright 2026, Osprey Developer Team.
+      <br/>
+    
+  </p>
+</div>
+      
+        <div class="footer-item">
+
+  <p class="sphinx-version">
+    Created using <a href="https://www.sphinx-doc.org/">Sphinx</a> 9.0.4.
+  </p>
+</div>
+      
+    </div>
+  
+  
+  
+    <div class="footer-items__end">
+      
+        <div class="footer-item">
+<p class="theme-version">
+  <!-- # L10n: Setting the PST URL as an argument as this does not need to be localized -->
+  Built with the <a href="https://pydata-sphinx-theme.readthedocs.io/en/stable/index.html">PyData Sphinx Theme</a> 0.25.0.
+</p></div>
+      
+    </div>
+  
+</div>
+
+  </footer>
+  </body>
+</html>
