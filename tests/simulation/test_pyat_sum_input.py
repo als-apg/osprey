@@ -53,7 +53,8 @@ def _adding(wiring: list[dict], address: str, terms: list[dict[str, Any]]) -> li
     """``wiring`` with the record of ``address`` taking ``terms`` as further inputs."""
     record = _record(wiring, address)
     more = [{"default": 0.0, **term} for term in terms]
-    changed = {**record, "inputs": [*record["inputs"], *more]}
+    own = record["inputs"][0]["address"]
+    changed = {**record, "inputs": [*record["inputs"], *more], "setpoint": own}
     return [changed if item["id"] == record["id"] else item for item in wiring]
 
 

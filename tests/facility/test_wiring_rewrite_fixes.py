@@ -109,7 +109,11 @@ def test_a_set_of_sum_becomes_the_records_inputs(tmp_path: Path) -> None:
 
     (fix,) = _fixes(root)
     assert (fix["op"], fix["id"]) == ("set", "SR/SR/QD/QD.PolynomB[1]")
-    assert fix["fields"] == {"inputs": [{"address": "QD:SP"}, {"address": "TRIM:SP"}]}
+    # the summing setpoint stays the quantity's own: the fix states it
+    assert fix["fields"] == {
+        "inputs": [{"address": "QD:SP"}, {"address": "TRIM:SP"}],
+        "setpoint": "QD:SP",
+    }
     assert fix["was"] == {"inputs": {"mml": [{"address": "QD:SP"}]}}
     assert fix["why"] == "The trim winding adds to the main. The trim is a channel of its own."
     served = _served(root)
@@ -144,6 +148,7 @@ def test_a_set_of_calibration_and_sum_becomes_one_fix_of_the_record(tmp_path: Pa
     assert fix["fields"] == {
         "calibration": OTHER_CAL,
         "inputs": [{"address": "QD:SP"}, {"address": "FF:SP", "weight": "FF:GAIN"}],
+        "setpoint": "QD:SP",
     }
     assert fix["was"] == {"calibration": {"mml": CAL}, "inputs": {"mml": [{"address": "QD:SP"}]}}
     served = _served(root)
@@ -262,6 +267,41 @@ def test_a_set_of_slices_becomes_the_records_slices(tmp_path: Path) -> None:
     # The earlier engine served a readback with the weights of its setpoint.
     for address in ("QF:SP", "QF:RB"):
         assert _elements(served[address]) == [("QFA", 0.5), ("QFB", 0.5)]
+
+
+def test_a_set_of_sum_and_slices_keeps_the_setpoint_the_quantitys_own(tmp_path: Path) -> None:
+    """One fix that splits the strength and adds a trim: the record states its setpoint."""
+    trim = {"id": "QFT:SP", "role": "setpoint", "on": {"device": "SR/QF"}}
+    tree = _tree(
+        QF,
+        QD,
+        BPM,
+        fixes=[
+            _set(
+                "QF:SP",
+                {"slices": HALVES, "sum": [{"address": "QFT:SP"}]},
+                "Each half takes half of the strength, and the trim adds.",
+                was={"slices": {"mml": QF["slices"]}},
+            ),
+            _add("QFT:SP", {}, "The trim is a channel of its own."),
+        ],
+        channels=(trim,),
+    )
+
+    root = _rewritten(tmp_path, tree)
+
+    (fix,) = _fixes(root)
+    assert fix["fields"] == {
+        "slices": HALVES,
+        "inputs": [{"address": "QF:SP"}, {"address": "QFT:SP"}],
+        "setpoint": "QF:SP",
+    }
+    served = _served(root)
+    # served under the setpoint's own address, summing both, on the fix's slices
+    assert not served["QF:SP"].get("mixed")
+    assert [item["address"] for item in served["QF:SP"]["inputs"]] == ["QF:SP", "QFT:SP"]
+    assert _elements(served["QF:SP"]) == [("QFA", 0.5), ("QFB", 0.5)]
+    assert served["QFT:SP"]["held"]
 
 
 def test_slices_of_other_elements_than_the_records_are_a_problem(tmp_path: Path) -> None:

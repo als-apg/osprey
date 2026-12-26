@@ -1466,6 +1466,7 @@ protected_modules = [
     "osprey_facility.provenance",
     "osprey_facility.scenario_requests",
     "osprey_facility.wiring",
+    "osprey_facility.wiring_setpoints",
     "osprey_facility.layers.mml",
     "osprey_facility.layers.mml.decks",
     "osprey_facility.layers.mml.directions",

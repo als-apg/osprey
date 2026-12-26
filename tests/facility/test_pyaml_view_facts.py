@@ -100,7 +100,16 @@ def test_each_record_carries_its_models_kind_block(tmp_path: Path) -> None:
     assert sr["kinds"] == {
         "trm": {
             "members": {
-                "quad": {"requirement": "wired", "addresses": groups["quad"]},
+                "quad": {
+                    "requirement": "wired",
+                    "addresses": groups["quad"],
+                    "devices": {
+                        FacilityRecords(document).require("channel", address)["on"]["device"]: [
+                            address
+                        ]
+                        for address in groups["quad"]
+                    },
+                },
                 "tune": {"requirement": "wired", "addresses": ["SR:TUNE:X"]},
             },
             "stepped_roles": ["quad"],
@@ -146,6 +155,10 @@ def test_the_rendered_hook_block_lists_kinds_groups_and_the_same_digest(tmp_path
         "LINE": {
             "kinds": {"orm": {"hcor": "LINE_HCM", "vcor": "LINE_VCM"}},
             "groups": {role: line[role] for role in ("bpm", "hcor", "vcor")},
+            "devices": {
+                "hcor": {"LINE/COR1": ["LCOR:H:SP"]},
+                "vcor": {"LINE/COR1": ["LCOR:V:SP"]},
+            },
             "rf": [],
             "by_kinds": [],
             "corrector_roles": {"orm": ["hcor", "vcor"]},
@@ -154,6 +167,7 @@ def test_the_rendered_hook_block_lists_kinds_groups_and_the_same_digest(tmp_path
         "SR": {
             "kinds": {"trm": {"quad": "SR_Q"}},
             "groups": {"quad": sr["quad"]},
+            "devices": {},
             "rf": [],
             "by_kinds": ["trm"],
             "corrector_roles": {},

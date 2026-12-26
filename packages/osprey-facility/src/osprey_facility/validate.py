@@ -84,7 +84,7 @@ from osprey_facility.pairing import (
 from osprey_facility.plan_names import is_plan_name
 from osprey_facility.records import FacilityRecords
 from osprey_facility.relations import shape_problems
-from osprey_facility.retired import refuse_retired
+from osprey_facility.retired import refuse_retired, refuse_retired_wiring
 from osprey_facility.scenario_channels import channel_fault_stops, selection_refusal
 from osprey_facility.scenario_errors import BLOCKS as ERROR_BLOCKS
 from osprey_facility.sources import REFUSED_KEYS, Sources, group_families, load_sources
@@ -98,6 +98,7 @@ from osprey_facility.wiring_records import (
     same_element_quantity,
     shared_node,
 )
+from osprey_facility.wiring_setpoints import unstated_setpoint_records
 
 if TYPE_CHECKING:
     from osprey_connectors.simulation.engine_runtime import EngineRoute
@@ -152,7 +153,7 @@ STAGES: tuple[str, ...] = (
 )
 
 #: The header of the combined facility file.
-FACILITY_HEADER = "osprey.facility.facility/6"
+FACILITY_HEADER = "osprey.facility.facility/7"
 
 #: The order errors print in: one entry per row of the error table.
 _TABLE_ROWS: tuple[tuple[str, ...], ...] = (
@@ -356,6 +357,9 @@ def run_stages(
     Raises:
         RetiredLayoutRefused: Either root still holds a source at a retired
             path; no stage runs.
+        RetiredWiringRefused: The tree states wiring in an earlier form: one
+            record per address, or a record of several inputs that states no
+            ``setpoint``.
     """
     refuse_retired(facility_dir, content_dir)
     validated = Validated(
@@ -374,6 +378,12 @@ def run_stages(
     if combined.errors:
         return _failed("combine", combined.errors, validated)
     validated.warnings.extend(combined.warnings)
+    unstated = unstated_setpoint_records(loaded.sources, combined.document)
+    refuse_retired_wiring(
+        facility_dir,
+        sorted({record.file for record in unstated}),
+        setpoints=[f"{record.file}: {record.record}" for record in unstated],
+    )
     document = schema_document(combined.document, loaded.sources, project_name=project_name)
     validated.document = document
     checks: list[tuple[str, Stage]] = [
@@ -1723,6 +1733,28 @@ def _array_file_problem(path: Path, shape: list[int], stated: str) -> tuple[str 
             f"as {stated}",
         )
     return None, remedy
+
+
+def _unweighted(entry: Mapping[str, Any]) -> bool:
+    weight = entry.get("weight")
+    return weight is None or (not isinstance(weight, bool | str) and weight == 1)
+
+
+def _own_setpoint_of(record: Mapping[str, Any]) -> str | None:
+    """The channel that is a wiring record's own setpoint, or ``None`` when it has none.
+
+    The rule the simulation's ``wired_channels`` serves by: a record's one
+    input, or of several the input its ``setpoint`` names, either at weight 1.
+    """
+    inputs = [entry for entry in record.get(INPUTS) or [] if isinstance(entry, dict)]
+    if len(inputs) == 1:
+        found = inputs
+    else:
+        named = record.get("setpoint")
+        found = [entry for entry in inputs if named is not None and entry.get("address") == named]
+    if len(found) == 1 and _unweighted(found[0]):
+        return str(found[0].get("address"))
+    return None
 
 
 class _Records:
@@ -3692,6 +3724,7 @@ class _Records:
             yield from self._node(wid, record)
             yield from self._inputs(wid, record)
         yield from self._one_writer()
+        yield from self._one_owner()
         for _model, entry in self.index.wiring:
             yield from self._also(str(entry.get("id")), entry)
         yield from self._endpoints()
@@ -3878,6 +3911,7 @@ class _Records:
                 f"its inputs are in {', '.join(sorted(units))}",
                 "sum inputs of one unit; convert the others where they are served",
             )
+        yield from self._own_setpoint(wid, record, inputs)
         for entry in inputs:
             if "weight" not in entry:
                 continue
@@ -3905,6 +3939,95 @@ class _Records:
                 problem,
                 "give the weight as a finite number other than 0 or the address of a setpoint",
             )
+
+    def _own_setpoint(
+        self, wid: str, record: Mapping[str, Any], inputs: Sequence[Mapping[str, Any]]
+    ) -> Iterator[FacilityBuildError]:
+        """A record's ``setpoint`` names one of its inputs, one of weight 1, or is null.
+
+        Null states that a record of several inputs has no setpoint of its
+        own. A record of one input may name that input, which says what holds
+        without it, and may not state null: its one input is its setpoint. A
+        record with no inputs states neither.
+        """
+        if "setpoint" not in record:
+            return
+        named = record["setpoint"]
+        files = stating_files(record, "setpoint")
+        if not inputs:
+            yield self._error(
+                "pair-invalid",
+                "wiring",
+                wid,
+                files,
+                "`setpoint` is stated on a record with no inputs",
+                "drop `setpoint`: only a record that is set has a setpoint",
+            )
+            return
+        if named is None:
+            if len(inputs) == 1:
+                yield self._error(
+                    "pair-invalid",
+                    "wiring",
+                    wid,
+                    files,
+                    "`setpoint` is null on a record of one input",
+                    "drop `setpoint`: a record's one input is its own setpoint",
+                )
+            return
+        matches = [entry for entry in inputs if entry.get("address") == named]
+        if not matches:
+            yield self._error(
+                "pair-invalid",
+                "wiring",
+                wid,
+                files,
+                f"`setpoint` names {named}, which is none of its inputs",
+                "name one of the record's inputs, or state `setpoint: null`: the record is "
+                "then set from its inputs alone",
+            )
+            return
+        weight = matches[0].get("weight")
+        if weight is not None and (isinstance(weight, bool | str) or weight != 1):
+            yield self._error(
+                "pair-invalid",
+                "wiring",
+                wid,
+                files,
+                f"`setpoint` names {named}, an input of weight {weight!r}",
+                "name an input of weight 1: the quantity's own setpoint holds its value",
+            )
+
+    def _one_owner(self) -> Iterator[FacilityBuildError]:
+        """A channel is the own setpoint of at most one record of a model.
+
+        A record's own setpoint is its one input, or of several the input its
+        ``setpoint`` names, either at weight 1. Whichever way two records come
+        to own one channel, and in whichever order they are stated, each
+        record whose ``setpoint`` names it stops.
+        """
+        owners: dict[tuple[str, str], list[Mapping[str, Any]]] = {}
+        for model, record in self.index.records:
+            named = _own_setpoint_of(record)
+            if named is not None:
+                owners.setdefault((str(model), named), []).append(record)
+        for (_model, named), records in owners.items():
+            if len(records) < 2:
+                continue
+            for stated in records:
+                if stated.get("setpoint") is None:
+                    continue
+                wid = str(stated.get("id"))
+                other = next(str(r.get("id")) for r in records if r is not stated)
+                yield self._error(
+                    "wiring-conflict",
+                    "wiring",
+                    wid,
+                    stating_files(stated, "setpoint"),
+                    f"`setpoint` names {named}, which is the setpoint of record {other}",
+                    f"a channel is the own setpoint of one quantity; state `setpoint: null` "
+                    f"here or name another input of {wid}",
+                )
 
     def _also(self, wid: str, entry: Mapping[str, Any]) -> Iterator[FacilityBuildError]:
         """No channel names an `also` name as its ``pair``; the entry's ``address`` is the pair."""

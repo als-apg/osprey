@@ -23,12 +23,21 @@ resolved measurement request. The script runs in the executor sandbox
    number, or a ``max_step`` not above zero, refuses the measurement;
 3. runs the measurement through ``pyaml_cs_osprey.run_tool.run_tool``, called
    once at the top level of the script, never inside a lock the script takes
-   itself: the kind's measure plan (:mod:`osprey_facility.kinds`, rendered into
+   itself; where the run steps a strength of a combined-function magnet, an
+   outer ``run_tool`` call wraps it and writes every power converter of that
+   magnet back to what it held, however the measurement ended: the kind's measure plan (:mod:`osprey_facility.kinds`, rendered into
    the header as ``PLAN``) is data the script interprets, never code it
    imports: which pyAML tool runs, how its step is sized, the arguments
    ``measure`` takes, the ``StepMeasurement`` constructor a unipolar or group
    stepping runs instead, and the result's shape; a completed measurement is
    saved as JSON, every array as a list;
+   a run that writes shared supplies of a matrix magnet starts only on the
+   preview record its call named, while every such supply still holds the
+   record's starting setpoint within its settle bound; rendered as a preview
+   (``pyaml_measure_preview``), the script stops here and prints
+   ``OSPREY_PYAML_MEASURE_PREVIEW <json>`` with ``kind``, ``model``,
+   ``view_sha256``, ``deltas`` and ``shared_supplies``, each ``{address, before,
+   after, unit}``, in place of the result line;
 4. prints one ``OSPREY_PYAML_MEASURE <json>`` line, also when the measurement
    stopped or an exception escaped it; the exception then ends the script.
 
@@ -41,6 +50,15 @@ Result line fields (JSON object):
   value is spelled as Python spells it (``"nan"``, ``"inf"``, ``"-inf"``);
 * ``restored``: the addresses of ``moved`` whose last write put that value
   back; every other one is where the run left it;
+* ``not_restored``, present when an address of ``moved`` is not in
+  ``restored``: each such address mapped to why (the run stopped before it
+  was written back, the write back failed with the first line of what
+  failed, or the run ended with it at another value), so the two cover
+  ``moved``; a completed measurement is kept and saved all the same;
+* ``resplit``, for a kind that steps magnets: ``[address, before, after]`` of
+  each power converter of a combined-function magnet that held another split
+  of the magnet's strengths than pyAML writes, with the value the first step
+  gives it; the run writes every such power converter back at its end;
 * a magnet-group or RF fit: ``deltas`` (the step of each variable:
   integrated strength for a magnet or a group, Hz for the RF) and
   ``delta_limited_by`` (the setpoint whose ``max_step`` bounded a step, or
@@ -65,6 +83,7 @@ from osprey.mcp_server.python_executor.tools._pyaml_view_script import VIEW_PREL
 
 __all__ = [
     "DELTA_BASES",
+    "PREVIEW_TAG",
     "RESULT_TAG",
     "MeasureScript",
     "build_measure_script",
@@ -72,6 +91,9 @@ __all__ = [
 
 #: The tag of the script's one result line.
 RESULT_TAG = "OSPREY_PYAML_MEASURE"
+
+#: The tag of the one line a preview prints in its place.
+PREVIEW_TAG = "OSPREY_PYAML_MEASURE_PREVIEW"
 
 #: What sized a group step: the tune or chromaticity excursion of the strongest
 #: single-magnet step, one magnet's step, or a member's ``max_step``.
@@ -100,6 +122,13 @@ class MeasureScript:
         sleep_between_meas: Seconds between two averaged readings.
         plan: The kind's measure plan, as the build rendered it into the
             model's kind block.
+        shared_supplies: The supplies of the view's matrix magnets, as the
+            facts record lists them.
+        preview: Whether the script only computes what the measurement would
+            write and prints it under :data:`PREVIEW_TAG`; it then runs
+            readonly and steps nothing.
+        record_supplies: The ``shared_supplies`` of the preview record the call
+            named, or ``None`` when it named none.
     """
 
     kind: str
@@ -114,6 +143,9 @@ class MeasureScript:
     n_avg_meas: int
     sleep_between_meas: float
     plan: Mapping[str, object]
+    shared_supplies: Sequence[str] = ()
+    preview: bool = False
+    record_supplies: Sequence[Mapping[str, object]] | None = None
 
 
 def build_measure_script(script: MeasureScript) -> str:
@@ -138,9 +170,16 @@ def build_measure_script(script: MeasureScript) -> str:
         "SETTLE": float(script.settle),
         "N_AVG_MEAS": int(script.n_avg_meas),
         "SLEEP_BETWEEN_MEAS": float(script.sleep_between_meas),
-        "RESULT_TAG": RESULT_TAG,
+        "RESULT_TAG": PREVIEW_TAG if script.preview else RESULT_TAG,
         "DELTA_BASES": list(DELTA_BASES),
         "PLAN": dict(script.plan),
+        "SHARED": [str(address) for address in script.shared_supplies],
+        "PREVIEW": bool(script.preview),
+        "RECORD_SUPPLIES": (
+            None
+            if script.record_supplies is None
+            else [dict(row) for row in script.record_supplies]
+        ),
     }
     header = "# pyaml_measure: generated by osprey; every value below is a JSON literal.\n"
     return header + literals(names) + _BODY
@@ -150,6 +189,7 @@ _BODY = (
     VIEW_PRELUDE
     + r'''
 import shutil
+import signal
 
 from pyaml_cs_osprey.measure import StepMeasurement
 from pyaml_cs_osprey.run_tool import run_tool
@@ -177,51 +217,308 @@ def max_step(reference, owner):
         refuse(f"{owner}: {exc}")
 
 
-def largest_write(model, strength, delta, address):
-    """The hardware move of the largest single write a step of ``delta`` takes.
+def supplies_of(magnet):
+    """(model, references) of a magnet: every power converter a set of its strength writes.
 
-    Every hardware value and the move itself are finite, or the step is refused.
+    A magnet of its own has one. A strength of a combined-function magnet is
+    set through the magnet's model, which writes every one of its devices on
+    each set: the channels of the other strengths, or the shared supplies.
     """
-    def hardware(value):
-        native = float(np.asarray(model.compute_hardware_values(np.array([value])))[0])
-        return finite(native, f"the hardware value of {address}")
+    model = magnet.model
+    devices = list(model.get_device_names())
+    if not devices or any(device is None for device in devices):
+        refuse(f"cannot tell which power converters of {magnet.get_name()} its strength moves")
+    return model, [parse_reference(device) for device in devices]
 
-    if MODULATION == "bipolar":
-        move = abs(hardware(strength + 0.5 * delta) - hardware(strength - 0.5 * delta))
+
+#: address -> [device, the SI value its setpoint held before the run, its reference]:
+#: every power converter of a combined-function magnet the run steps.
+HELD = {}
+#: [address, before, after] of each such power converter the first step re-splits.
+RESPLIT = []
+#: {address, before, after, unit} of every shared supply the run writes, moved or not:
+#: what a preview record holds and the approval prompt shows.
+SUPPLIES = []
+
+
+def hold_supplies(holder, magnets):
+    """Note what every power converter of the combined-function magnets stepped holds now.
+
+    pyAML sets one strength of such a magnet by writing every device of its
+    model: the channels of the other strengths at the strengths they hold, or
+    every shared supply at the smallest currents that give the strengths. The
+    second replaces whatever split of those strengths the supplies held, so
+    the run notes each setpoint before any write and writes it back when it
+    ends, however it ends. ``RESPLIT`` lists the supplies the first step
+    moves to pyAML's split, with the value each holds and the one it gets.
+    """
+    for magnet in magnets:
+        model, references = supplies_of(magnet)
+        if len(references) < 2:
+            continue
+        name = magnet.get_name()
+        fresh = [reference for reference in references if reference.address not in HELD]
+        if not fresh:
+            continue
+        accessor = getattr(magnet.strength, "bind", None)
+        if accessor is None:
+            refuse(f"cannot tell which strength of its magnet {name} is")
+        strengths = np.asarray(accessor.get(), dtype=float)
+        targets = np.asarray(model.compute_hardware_values(strengths), dtype=float)
+        present = present_values(references, name)
+        for reference, device_name, now, target in zip(
+            references, model.get_device_names(), present, targets
+        ):
+            if reference.address in HELD:
+                continue
+            device = holder.get_device_access(device_name)
+            HELD[reference.address] = [device, now, reference]
+            after = finite(float(target), f"the hardware value of {reference.address}")
+            try:
+                row = [
+                    reference.address,
+                    units.to_native(now, reference),
+                    units.to_native(after, reference),
+                ]
+            except units.UnitError as exc:
+                refuse(f"{name}: {exc}")
+            if reference.address in SHARED:
+                if max_step(reference, name) is None:
+                    refuse(
+                        f"{reference.address} has no max_step; a step of {name} writes "
+                        "every shared supply of its magnet, and each needs one"
+                    )
+                SUPPLIES.append(
+                    dict(zip(("address", "before", "after"), row), unit=reference.unit or "")
+                )
+            if not math.isclose(after, now, rel_tol=1e-9, abs_tol=1e-9 * float(np.max(np.abs(targets)))):
+                RESPLIT.append(row)
+
+
+def bind_record():
+    """Hold a run that writes shared supplies to the preview record its call named.
+
+    The approval prompt shows the record's numbers, so the run starts only
+    while each supply still holds the record's ``before`` and the split the
+    run computes for it is the record's ``after``, each within the supply's
+    settle bound.
+    """
+    if PREVIEW:
+        if not SUPPLIES:
+            refuse("this measurement writes no shared supply and needs no preview; run pyaml_measure")
+        return
+    if not SUPPLIES:
+        if RECORD_SUPPLIES is not None:
+            refuse("this measurement writes no shared supply; run it without a record")
+        return
+    if RECORD_SUPPLIES is None:
+        names = ", ".join(row["address"] for row in SUPPLIES)
+        refuse(
+            f"this measurement writes the shared supplies {names}; "
+            "run pyaml_measure_preview and pass its record"
+        )
+    held = {row["address"]: finite(row["before"], f"the setpoint {row['address']}") for row in RECORD_SUPPLIES}
+    if sorted(held) != sorted(row["address"] for row in SUPPLIES):
+        refuse("the preview record is of other shared supplies than this measurement writes")
+    units_shown = {row["address"]: row.get("unit") or "" for row in RECORD_SUPPLIES}
+    if any(units_shown[row["address"]] != row["unit"] for row in SUPPLIES):
+        refuse("the preview record states another unit for a shared supply than its channel has")
+    bounds = bounds_of(held)
+    moved = [
+        f"{row['address']} reads {row['before']!r}, the record started from {held[row['address']]!r}"
+        for row in SUPPLIES
+        if not agrees(bounds, row["address"], held[row["address"]], row["before"])
+    ]
+    if moved:
+        refuse("the machine moved since the preview was computed: " + "; ".join(moved))
+    shown = {row["address"]: finite(row["after"], f"the setpoint {row['address']}") for row in RECORD_SUPPLIES}
+    disagree = [
+        f"{row['address']} would be written {row['after']!r}, the record shows {shown[row['address']]!r}"
+        for row in SUPPLIES
+        if not agrees(bounds, row["address"], shown[row["address"]], row["after"])
+    ]
+    if disagree:
+        refuse("the record's setpoints are not what the first step writes: " + "; ".join(disagree))
+
+
+#: address -> first line of what failed, for each supply put-back could not write.
+NOT_RESTORED = {}
+
+
+def put_back():
+    """Write every held power converter back to what it held before the run.
+
+    Runs to its end: each supply is tried whatever the others did,
+    one that cannot be written is noted in ``NOT_RESTORED``, and an interrupt
+    that arrives meanwhile is held and delivered once all were tried.
+    """
+    pending = []
+    try:
+        previous = signal.signal(signal.SIGINT, lambda number, frame: pending.append(number))
+    except ValueError:
+        previous = None
+    try:
+        for address, (device, value, _reference) in HELD.items():
+            try:
+                device.set(value)
+            except Exception as exc:
+                NOT_RESTORED[address] = first_line(exc)
+    finally:
+        if previous is not None:
+            signal.signal(signal.SIGINT, previous)
+    if pending:
+        signal.raise_signal(signal.SIGINT)
+
+
+def run_and_put_back(method, recorder, arguments):
+    """Run the measurement, then write the held power converters back, however it ended.
+
+    The writes go out inside one outer ``run_tool`` call, so the run reports
+    them: ``restored`` names each power converter that is back.
+    """
+    if not HELD:
+        return run_tool(method, callback=recorder, **arguments)
+    inner = {}
+
+    def measure_then_put_back():
+        try:
+            inner["run"] = run_tool(method, callback=recorder, **arguments)
+        finally:
+            put_back()
+
+    outer = run_tool(measure_then_put_back)
+    return type(outer)(
+        completed=inner["run"].completed, moved=outer.moved, restored=outer.restored
+    )
+
+
+def writes_of(magnet, model, references):
+    """A function of the magnet's strength: the hardware value pyAML writes on each reference.
+
+    For a strength of a combined-function magnet the other strengths are held
+    at their present values, as pyAML holds them when it sets one.
+    """
+    if len(references) == 1:
+        held, index = np.zeros(1), 0
     else:
-        move = abs(hardware(strength + delta) - hardware(strength))
-    return finite(move, f"the largest write of {address}")
+        accessor = magnet.strength
+        bind, index = getattr(accessor, "bind", None), getattr(accessor, "idx", None)
+        if bind is None or not isinstance(index, int):
+            refuse(f"cannot tell which strength of its magnet {magnet.get_name()} is")
+        held = np.asarray(bind.get(), dtype=float).copy()
+        for value in held:
+            finite(value, f"a strength of the magnet of {magnet.get_name()}")
+
+    def at(value):
+        strengths = held.copy()
+        strengths[index] = value
+        natives = np.asarray(model.compute_hardware_values(strengths), dtype=float)
+        if natives.shape != (len(references),):
+            refuse(f"the model of {magnet.get_name()} does not give one value per power converter")
+        return [
+            finite(float(native), f"the hardware value of {reference.address}")
+            for native, reference in zip(natives, references)
+        ]
+
+    return at
+
+
+def present_values(references, owner):
+    """The value each reference's setpoint holds now, in the unit pyAML works in."""
+    readings = osprey.runtime.read_channels([reference.address for reference in references])
+    values = []
+    for reading, reference in zip(readings, references):
+        number = finite(reading, f"the setpoint {reference.address}")
+        try:
+            values.append(units.to_si(number, reference))
+        except units.UnitError as exc:
+            refuse(f"{owner}: {exc}")
+    return values
+
+
+def largest_writes(at, strength, delta, references, present=None):
+    """The hardware move of the largest single write a step of ``delta`` takes, per reference.
+
+    ``present`` is what each setpoint holds now; given, the run also writes
+    the value the present strength gives and, at its end, the present value
+    back, so the largest move between any two of those counts. Every hardware
+    value and every move is finite, or the step is refused.
+    """
+    if MODULATION == "bipolar":
+        first, second = at(strength + 0.5 * delta), at(strength - 0.5 * delta)
+    else:
+        first, second = at(strength + delta), at(strength)
+    moves = [abs(a - b) for a, b in zip(first, second)]
+    if present is not None:
+        rest = at(strength)
+        moves = [
+            max(values) - min(values) for values in zip(first, second, rest, present)
+        ]
+    return [
+        finite(move, f"the largest write of {reference.address}")
+        for move, reference in zip(moves, references)
+    ]
 
 
 def fit_member(magnet, delta):
     """The step, no larger than ``delta``, whose largest write is within half max_step.
 
+    Every power converter the step writes is held to half its own max_step:
+    the one setpoint of a magnet of its own, each device of a combined-function
+    magnet's model for one of its strengths. For those the move from what each
+    device holds now counts as well; a shared supply with no max_step has
+    refused the run before (:func:`hold_supplies`).
+
     Returns ``(step, address)``: ``address`` names the setpoint when its
     max_step shrank the step, else ``None``. The strength, the bound and every
     write compared are finite numbers, or the step is refused.
     """
-    model, reference = setpoint_of(magnet)
+    model, references = supplies_of(magnet)
     name = magnet.get_name()
-    address = reference.address
-    limit = max_step(reference, name)
-    if limit is None:
+    what = references[0].address if len(references) == 1 else name
+    bounds = []
+    for at, reference in enumerate(references):
+        limit = max_step(reference, name)
+        if limit is not None:
+            bounds.append((at, reference.address, positive_bound(limit, reference.address)))
+    if not bounds and len(references) == 1:
         return delta, None
-    bound = positive_bound(limit, address)
-    strength = finite(magnet.strength.get(), f"the strength of {address}")
-    if largest_write(model, strength, delta, address) <= bound:
+    strength = finite(magnet.strength.get(), f"the strength of {what}")
+    writes = writes_of(magnet, model, references)
+    present = present_values(references, name) if len(references) > 1 else None
+    if not bounds:
         return delta, None
+
+    def over(step):
+        """The first setpoint a step of ``step`` moves past its bound, or ``None``."""
+        moves = largest_writes(writes, strength, step, references, present)
+        for at, address, bound in bounds:
+            if moves[at] > bound:
+                return address
+        return None
+
+    limited_by = over(delta)
+    if limited_by is None:
+        return delta, None
+    if present is not None and over(0.0) is not None:
+        refuse(
+            f"the power converters of {name} hold another split of its magnet's strengths "
+            f"than pyAML writes; setting a strength would move {over(0.0)} by more than half "
+            "its max_step"
+        )
     low, high = 0.0, abs(delta)
     for _ in range(BISECTIONS):
         middle = 0.5 * (low + high)
         if middle in (low, high):
             break
-        if largest_write(model, strength, math.copysign(middle, delta), address) > bound:
-            high = middle
+        address = over(math.copysign(middle, delta))
+        if address is not None:
+            high, limited_by = middle, address
         else:
             low = middle
     if low <= 0.0:
-        refuse(f"no step of {reference.address} stays within half its max_step")
-    return math.copysign(low, delta), reference.address
+        refuse(f"no step of {limited_by} stays within half its max_step")
+    return math.copysign(low, delta), limited_by
 
 
 def fit_common(delta, magnets):
@@ -462,7 +759,9 @@ def plan(holder, copy_dir):
         group = PLAN.get("group")
         if not group:
             refuse(f"{KIND} cannot be stepped by group")
+        hold_supplies(holder, members.values())
         step, basis, limited_by = group_step(group, delta, list(members.values()), copy_dir)
+        fields.update(resplit=RESPLIT)
         fields.update(deltas={array_name: step}, delta_limited_by=limited_by, delta_basis=basis)
         stepped = {**step_values(step, values), "groups": [array_name]}
         factory = step_factory(group["factory"])
@@ -472,6 +771,8 @@ def plan(holder, copy_dir):
     unknown = [name for name in names if name not in members]
     if unknown:
         refuse(f"not a corrector of the pyAML view of {MODEL}: {', '.join(unknown)}")
+    hold_supplies(holder, [members[name] for name in names])
+    fields.update(resplit=RESPLIT)
     if stepping.get("per_member"):
         deltas, limited_by = {}, None
         for name in names:
@@ -553,6 +854,23 @@ def missing(variables, recorder, text):
     return {KIND: text}
 
 
+def note_not_restored(result):
+    """Add ``not_restored`` to a result: each address of ``moved`` that is not back, with why."""
+    back = set(result["restored"])
+    left = {}
+    for address in [*(address for address, _before in result["moved"]), *NOT_RESTORED]:
+        if address in back or address in left:
+            continue
+        if address in NOT_RESTORED:
+            left[address] = f"the write back failed: {NOT_RESTORED[address]}"
+        elif result["completed"]:
+            left[address] = "the run ended with it at another value"
+        else:
+            left[address] = "the run stopped before it was written back"
+    if left:
+        result["not_restored"] = left
+
+
 def main():
     root = execution_root()
     try:
@@ -560,8 +878,19 @@ def main():
         copy, digest = copy_view(root)
         holder = Accelerator.load(str(copy)).live
         tool, (method, arguments), variables, fields, bpm_array = plan(holder, copy.parent)
+        bind_record()
     except Refused as refusal:
         print(RESULT_TAG, json.dumps({"kind": KIND, "refused": str(refusal)}), flush=True)
+        return
+    if PREVIEW:
+        preview = {
+            "kind": KIND,
+            "model": MODEL,
+            "view_sha256": digest,
+            "deltas": fields.get("deltas") or {},
+            "shared_supplies": SUPPLIES,
+        }
+        print(RESULT_TAG, json.dumps(preview), flush=True)
         return
     result = {"kind": KIND, "model": MODEL, "sha256": digest, "modulation": MODULATION}
     if BY is not None:
@@ -570,7 +899,7 @@ def main():
 
     recorder = Recorder()
     try:
-        run = run_tool(method, callback=recorder, **arguments)
+        run = run_and_put_back(method, recorder, arguments)
     except BaseException as exc:
         result.update(
             completed=False,
@@ -578,12 +907,14 @@ def main():
             restored=list(getattr(exc, "restored_setpoints", None) or ()),
             missing=missing(variables, recorder, first_line(exc)),
         )
+        note_not_restored(result)
         print(RESULT_TAG, json.dumps(result), flush=True)
         raise
 
     result["completed"] = run.completed
     result["moved"] = pairs(run.moved)
     result["restored"] = list(run.restored)
+    note_not_restored(result)
     if not run.completed:
         result["missing"] = missing(variables, recorder, None)
         print(RESULT_TAG, json.dumps(result), flush=True)

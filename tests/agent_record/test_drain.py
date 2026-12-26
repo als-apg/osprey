@@ -20,6 +20,7 @@ import os
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -450,3 +451,29 @@ def test_wake_starts_the_next_poll_before_the_interval(tmp_path, backend):
 
     asyncio.run(asyncio.wait_for(scenario(), timeout=3.0))
     assert polls[1] - polls[0] < 2.0
+
+
+async def test_the_ingest_loop_ends_on_a_cancel_that_arrives_with_a_wake():
+    """Shutdown right after a drained read: the wake is set, then the loop is cancelled.
+
+    Python 3.11's ``asyncio.wait_for`` swallows that cancel; the loop must end anyway.
+    """
+    wake = asyncio.Event()
+    runtime = SimpleNamespace(consumer=SimpleNamespace(consume=lambda: None), wake=wake)
+    task = asyncio.create_task(service._consume_forever(runtime))
+    for _ in range(200):  # until the first pass is done and the loop waits on the wake
+        await asyncio.sleep(0.01)
+        if wake._waiters:
+            break
+    assert wake._waiters, "the loop never reached its wait"
+
+    wake.set()
+    await asyncio.sleep(0)  # the wait is done; the loop has not resumed yet
+    task.cancel()
+    done, _ = await asyncio.wait({task}, timeout=5)
+
+    try:
+        assert done, "the ingest loop outlived its cancel"
+        assert task.cancelled()
+    finally:
+        task.cancel()

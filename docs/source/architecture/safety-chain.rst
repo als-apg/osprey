@@ -252,7 +252,9 @@ OSPREY ships rather than code the agent wrote: the pyAML view the build rendered
 facility description, with the tool's settings from ``facility/simulation/measurement/``. The call
 passes the write verdict and the approval prompt. The prompt lists the model, the kind, the
 digest of the view the tool runs on and every setpoint the call steps; a call that would step
-more setpoints than a prompt can list is refused without asking. The tool then runs in the
+more setpoints than a prompt can list is refused without asking. A measurement that writes
+the shared supplies of a magnet runs on a preview record, and the prompt shows each supply's
+setpoint before and after the first step. The tool then runs in the
 same sandbox as the agent's Python, under the same guards, and each setpoint it moves is an
 ordinary write through the connector --- under the target's run lock; the result lists each
 setpoint the call moved with its value before the call
@@ -373,8 +375,9 @@ on an external-worker lane takes no lock.
 runs writes the setpoint it was stepping back itself when it stops or fails; a measurement
 OSPREY steps itself (unipolar ``orm`` and ``dispersion``, ``trm`` and ``crm`` by group)
 leaves the machine where it stopped. The result lists each setpoint
-the tool moved with its value before the call and names those written back; a run killed
-outright, at its time limit or otherwise, lists only the channels it attempted.
+the tool moved with its value before the call and names those written back. A run that
+reaches its time limit is interrupted and reports as a stopped one; a run killed outright
+lists only the channels it attempted.
 :ref:`reference-guarded-run` has the lock and what a run reports.
 
 .. _architecture-safety-chain-shared:

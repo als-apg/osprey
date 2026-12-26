@@ -1131,6 +1131,38 @@ class Octupole(Magnet):
     pass
 
 
+class SkewSextupole(Sextupole):
+    """
+    Skew sextupole magnet, a sextupole turned by 30 degrees.
+    """
+    linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'aliases': ['skew sextupole', 'skew sext'],
+         'from_schema': 'https://narad.example.org/schema/osprey.facility.vocabulary'})
+
+    pass
+
+
+class SkewOctupole(Octupole):
+    """
+    Skew octupole magnet, an octupole turned by 22.5 degrees.
+    """
+    linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'aliases': ['skew octupole'],
+         'from_schema': 'https://narad.example.org/schema/osprey.facility.vocabulary'})
+
+    pass
+
+
+class CombinedFunctionMagnet(Magnet):
+    """
+    One magnet whose windings give the beam several strengths. Each strength is a device of its own class and part of this one.
+    """
+    linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'aliases': ['combined-function magnet',
+                     'combined function magnet',
+                     'multi-function magnet'],
+         'from_schema': 'https://narad.example.org/schema/osprey.facility.vocabulary'})
+
+    pass
+
+
 class WienFilter(Magnet):
     """
     Crossed-field Wien filter used for velocity and spin manipulation with minimal orbit distortion.
@@ -1214,6 +1246,16 @@ class Quadrupole(Magnet):
                      'focusing magnet',
                      'defocusing magnet',
                      'quadrupole magnet'],
+         'from_schema': 'https://narad.example.org/schema/osprey.facility.vocabulary'})
+
+    pass
+
+
+class SkewQuadrupole(Quadrupole):
+    """
+    Skew quadrupole magnet, a quadrupole turned by 45 degrees, used for coupling correction.
+    """
+    linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'aliases': ['skew quadrupole', 'skew quad', 'coupling corrector'],
          'from_schema': 'https://narad.example.org/schema/osprey.facility.vocabulary'})
 
     pass
@@ -2261,7 +2303,8 @@ class Wiring(ConfiguredBaseModel):
     element: Optional[str] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Wiring', 'Slice']} })
     slices: Optional[list[Slice]] = Field(default=None, description="""The first slice is the element read from.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Wiring'], 'list_elements_ordered': True} })
     engine: Optional[Any] = Field(default=None, description="""The engine's own words for the quantity.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Model', 'ModelInput', 'Wiring']} })
-    inputs: Optional[list[WiringInput]] = Field(default=None, description="""The written channels the quantity is set from: its value is the sum of each input's written value times its weight. Every input is a served, written channel of the model, in one unit. An input may feed several records of one model.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Gate', 'Model', 'Wiring'], 'list_elements_ordered': True} })
+    inputs: Optional[list[WiringInput]] = Field(default=None, description="""The written channels the quantity is set from: its value is the sum of each input's written value times its weight. Every input is a served, written channel of the model, in one unit. An input may feed several records of one model. One input of weight 1 is the quantity's own setpoint; of several, the one `setpoint` names.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Gate', 'Model', 'Wiring'], 'list_elements_ordered': True} })
+    setpoint: Optional[str] = Field(default=None, description="""Stated on every record of several inputs: the address of the input that is the quantity's own setpoint, an input of weight 1, or null for none. The quantity is written by that channel's name and the other inputs add to it; with null the record has no setpoint of its own and is set from its inputs alone.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Wiring']} })
     reads: Optional[list[WiringRead]] = Field(default=None, description="""The channels the quantity is read back on.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Wiring'], 'list_elements_ordered': True} })
     calibration: Optional[Calibration] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Wiring', 'WiringRead']} })
     direction: Optional[str] = Field(default=None, description="""Computed: `write` for a record with inputs, else `read`.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Wiring']} })
@@ -2568,6 +2611,9 @@ VCorrector.model_rebuild()
 Solenoid.model_rebuild()
 Sextupole.model_rebuild()
 Octupole.model_rebuild()
+SkewSextupole.model_rebuild()
+SkewOctupole.model_rebuild()
+CombinedFunctionMagnet.model_rebuild()
 WienFilter.model_rebuild()
 Septum.model_rebuild()
 Kicker.model_rebuild()
@@ -2575,6 +2621,7 @@ Vacuum.model_rebuild()
 Pump.model_rebuild()
 Valve.model_rebuild()
 Quadrupole.model_rebuild()
+SkewQuadrupole.model_rebuild()
 RadioFrequency.model_rebuild()
 AcceleratingCavity.model_rebuild()
 NormalConducting.model_rebuild()

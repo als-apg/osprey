@@ -633,7 +633,89 @@
                   "BR:DIAG:BPM:20:POSITION:X",
                   "BR:DIAG:BPM:20:POSITION:Y"
                 ],
-                "requirement": "wired"
+                "requirement": "wired",
+                "devices": {
+                  "BR/BPM01": [
+                    "BR:DIAG:BPM:01:POSITION:X",
+                    "BR:DIAG:BPM:01:POSITION:Y"
+                  ],
+                  "BR/BPM02": [
+                    "BR:DIAG:BPM:02:POSITION:X",
+                    "BR:DIAG:BPM:02:POSITION:Y"
+                  ],
+                  "BR/BPM03": [
+                    "BR:DIAG:BPM:03:POSITION:X",
+                    "BR:DIAG:BPM:03:POSITION:Y"
+                  ],
+                  "BR/BPM04": [
+                    "BR:DIAG:BPM:04:POSITION:X",
+                    "BR:DIAG:BPM:04:POSITION:Y"
+                  ],
+                  "BR/BPM05": [
+                    "BR:DIAG:BPM:05:POSITION:X",
+                    "BR:DIAG:BPM:05:POSITION:Y"
+                  ],
+                  "BR/BPM06": [
+                    "BR:DIAG:BPM:06:POSITION:X",
+                    "BR:DIAG:BPM:06:POSITION:Y"
+                  ],
+                  "BR/BPM07": [
+                    "BR:DIAG:BPM:07:POSITION:X",
+                    "BR:DIAG:BPM:07:POSITION:Y"
+                  ],
+                  "BR/BPM08": [
+                    "BR:DIAG:BPM:08:POSITION:X",
+                    "BR:DIAG:BPM:08:POSITION:Y"
+                  ],
+                  "BR/BPM09": [
+                    "BR:DIAG:BPM:09:POSITION:X",
+                    "BR:DIAG:BPM:09:POSITION:Y"
+                  ],
+                  "BR/BPM10": [
+                    "BR:DIAG:BPM:10:POSITION:X",
+                    "BR:DIAG:BPM:10:POSITION:Y"
+                  ],
+                  "BR/BPM11": [
+                    "BR:DIAG:BPM:11:POSITION:X",
+                    "BR:DIAG:BPM:11:POSITION:Y"
+                  ],
+                  "BR/BPM12": [
+                    "BR:DIAG:BPM:12:POSITION:X",
+                    "BR:DIAG:BPM:12:POSITION:Y"
+                  ],
+                  "BR/BPM13": [
+                    "BR:DIAG:BPM:13:POSITION:X",
+                    "BR:DIAG:BPM:13:POSITION:Y"
+                  ],
+                  "BR/BPM14": [
+                    "BR:DIAG:BPM:14:POSITION:X",
+                    "BR:DIAG:BPM:14:POSITION:Y"
+                  ],
+                  "BR/BPM15": [
+                    "BR:DIAG:BPM:15:POSITION:X",
+                    "BR:DIAG:BPM:15:POSITION:Y"
+                  ],
+                  "BR/BPM16": [
+                    "BR:DIAG:BPM:16:POSITION:X",
+                    "BR:DIAG:BPM:16:POSITION:Y"
+                  ],
+                  "BR/BPM17": [
+                    "BR:DIAG:BPM:17:POSITION:X",
+                    "BR:DIAG:BPM:17:POSITION:Y"
+                  ],
+                  "BR/BPM18": [
+                    "BR:DIAG:BPM:18:POSITION:X",
+                    "BR:DIAG:BPM:18:POSITION:Y"
+                  ],
+                  "BR/BPM19": [
+                    "BR:DIAG:BPM:19:POSITION:X",
+                    "BR:DIAG:BPM:19:POSITION:Y"
+                  ],
+                  "BR/BPM20": [
+                    "BR:DIAG:BPM:20:POSITION:X",
+                    "BR:DIAG:BPM:20:POSITION:Y"
+                  ]
+                }
               },
               "hcor": {
                 "addresses": [
@@ -654,7 +736,57 @@
                   "BR:MAG:HCM:15:CURRENT:SP",
                   "BR:MAG:HCM:16:CURRENT:SP"
                 ],
-                "requirement": "wired"
+                "requirement": "wired",
+                "devices": {
+                  "BR/HCM01": [
+                    "BR:MAG:HCM:01:CURRENT:SP"
+                  ],
+                  "BR/HCM02": [
+                    "BR:MAG:HCM:02:CURRENT:SP"
+                  ],
+                  "BR/HCM03": [
+                    "BR:MAG:HCM:03:CURRENT:SP"
+                  ],
+                  "BR/HCM04": [
+                    "BR:MAG:HCM:04:CURRENT:SP"
+                  ],
+                  "BR/HCM05": [
+                    "BR:MAG:HCM:05:CURRENT:SP"
+                  ],
+                  "BR/HCM06": [
+                    "BR:MAG:HCM:06:CURRENT:SP"
+                  ],
+                  "BR/HCM07": [
+                    "BR:MAG:HCM:07:CURRENT:SP"
+                  ],
+                  "BR/HCM08": [
+                    "BR:MAG:HCM:08:CURRENT:SP"
+                  ],
+                  "BR/HCM09": [
+                    "BR:MAG:HCM:09:CURRENT:SP"
+                  ],
+                  "BR/HCM10": [
+                    "BR:MAG:HCM:10:CURRENT:SP"
+                  ],
+                  "BR/HCM11": [
+                    "BR:MAG:HCM:11:CURRENT:SP"
+                  ],
+                  "BR/HCM12": [
+                    "BR:MAG:HCM:12:CURRENT:SP"
+                  ],
+                  "BR/HCM13": [
+                    "BR:MAG:HCM:13:CURRENT:SP"
+                  ],
+                  "BR/HCM14": [
+                    "BR:MAG:HCM:14:CURRENT:SP"
+                  ],
+                  "BR/HCM15": [
+                    "BR:MAG:HCM:15:CURRENT:SP"
+                  ],
+                  "BR/HCM16": [
+                    "BR:MAG:HCM:16:CURRENT:SP"
+                  ]
+                }
               },
               "vcor": {
                 "addresses": [
@@ -675,7 +807,57 @@
                   "BR:MAG:VCM:15:CURRENT:SP",
                   "BR:MAG:VCM:16:CURRENT:SP"
                 ],
-                "requirement": "wired"
+                "requirement": "wired",
+                "devices": {
+                  "BR/VCM01": [
+                    "BR:MAG:VCM:01:CURRENT:SP"
+                  ],
+                  "BR/VCM02": [
+                    "BR:MAG:VCM:02:CURRENT:SP"
+                  ],
+                  "BR/VCM03": [
+                    "BR:MAG:VCM:03:CURRENT:SP"
+                  ],
+                  "BR/VCM04": [
+                    "BR:MAG:VCM:04:CURRENT:SP"
+                  ],
+                  "BR/VCM05": [
+                    "BR:MAG:VCM:05:CURRENT:SP"
+                  ],
+                  "BR/VCM06": [
+                    "BR:MAG:VCM:06:CURRENT:SP"
+                  ],
+                  "BR/VCM07": [
+                    "BR:MAG:VCM:07:CURRENT:SP"
+                  ],
+                  "BR/VCM08": [
+                    "BR:MAG:VCM:08:CURRENT:SP"
+                  ],
+                  "BR/VCM09": [
+                    "BR:MAG:VCM:09:CURRENT:SP"
+                  ],
+                  "BR/VCM10": [
+                    "BR:MAG:VCM:10:CURRENT:SP"
+                  ],
+                  "BR/VCM11": [
+                    "BR:MAG:VCM:11:CURRENT:SP"
+                  ],
+                  "BR/VCM12": [
+                    "BR:MAG:VCM:12:CURRENT:SP"
+                  ],
+                  "BR/VCM13": [
+                    "BR:MAG:VCM:13:CURRENT:SP"
+                  ],
+                  "BR/VCM14": [
+                    "BR:MAG:VCM:14:CURRENT:SP"
+                  ],
+                  "BR/VCM15": [
+                    "BR:MAG:VCM:15:CURRENT:SP"
+                  ],
+                  "BR/VCM16": [
+                    "BR:MAG:VCM:16:CURRENT:SP"
+                  ]
+                }
               }
             },
             "single_pass": true,
@@ -767,7 +949,33 @@
                   "BTS:DIAG:BPM:06:POSITION:X",
                   "BTS:DIAG:BPM:06:POSITION:Y"
                 ],
-                "requirement": "wired"
+                "requirement": "wired",
+                "devices": {
+                  "BTS/BPM01": [
+                    "BTS:DIAG:BPM:01:POSITION:X",
+                    "BTS:DIAG:BPM:01:POSITION:Y"
+                  ],
+                  "BTS/BPM02": [
+                    "BTS:DIAG:BPM:02:POSITION:X",
+                    "BTS:DIAG:BPM:02:POSITION:Y"
+                  ],
+                  "BTS/BPM03": [
+                    "BTS:DIAG:BPM:03:POSITION:X",
+                    "BTS:DIAG:BPM:03:POSITION:Y"
+                  ],
+                  "BTS/BPM04": [
+                    "BTS:DIAG:BPM:04:POSITION:X",
+                    "BTS:DIAG:BPM:04:POSITION:Y"
+                  ],
+                  "BTS/BPM05": [
+                    "BTS:DIAG:BPM:05:POSITION:X",
+                    "BTS:DIAG:BPM:05:POSITION:Y"
+                  ],
+                  "BTS/BPM06": [
+                    "BTS:DIAG:BPM:06:POSITION:X",
+                    "BTS:DIAG:BPM:06:POSITION:Y"
+                  ]
+                }
               },
               "hcor": {
                 "addresses": [
@@ -781,7 +989,36 @@
                   "BTS:MAG:HCM:08:CURRENT:SP",
                   "BTS:MAG:HCM:09:CURRENT:SP"
                 ],
-                "requirement": "wired"
+                "requirement": "wired",
+                "devices": {
+                  "BTS/HCM01": [
+                    "BTS:MAG:HCM:01:CURRENT:SP"
+                  ],
+                  "BTS/HCM02": [
+                    "BTS:MAG:HCM:02:CURRENT:SP"
+                  ],
+                  "BTS/HCM03": [
+                    "BTS:MAG:HCM:03:CURRENT:SP"
+                  ],
+                  "BTS/HCM04": [
+                    "BTS:MAG:HCM:04:CURRENT:SP"
+                  ],
+                  "BTS/HCM05": [
+                    "BTS:MAG:HCM:05:CURRENT:SP"
+                  ],
+                  "BTS/HCM06": [
+                    "BTS:MAG:HCM:06:CURRENT:SP"
+                  ],
+                  "BTS/HCM07": [
+                    "BTS:MAG:HCM:07:CURRENT:SP"
+                  ],
+                  "BTS/HCM08": [
+                    "BTS:MAG:HCM:08:CURRENT:SP"
+                  ],
+                  "BTS/HCM09": [
+                    "BTS:MAG:HCM:09:CURRENT:SP"
+                  ]
+                }
               },
               "vcor": {
                 "addresses": [
@@ -795,7 +1032,36 @@
                   "BTS:MAG:VCM:08:CURRENT:SP",
                   "BTS:MAG:VCM:09:CURRENT:SP"
                 ],
-                "requirement": "wired"
+                "requirement": "wired",
+                "devices": {
+                  "BTS/VCM01": [
+                    "BTS:MAG:VCM:01:CURRENT:SP"
+                  ],
+                  "BTS/VCM02": [
+                    "BTS:MAG:VCM:02:CURRENT:SP"
+                  ],
+                  "BTS/VCM03": [
+                    "BTS:MAG:VCM:03:CURRENT:SP"
+                  ],
+                  "BTS/VCM04": [
+                    "BTS:MAG:VCM:04:CURRENT:SP"
+                  ],
+                  "BTS/VCM05": [
+                    "BTS:MAG:VCM:05:CURRENT:SP"
+                  ],
+                  "BTS/VCM06": [
+                    "BTS:MAG:VCM:06:CURRENT:SP"
+                  ],
+                  "BTS/VCM07": [
+                    "BTS:MAG:VCM:07:CURRENT:SP"
+                  ],
+                  "BTS/VCM08": [
+                    "BTS:MAG:VCM:08:CURRENT:SP"
+                  ],
+                  "BTS/VCM09": [
+                    "BTS:MAG:VCM:09:CURRENT:SP"
+                  ]
+                }
               }
             },
             "single_pass": true,
@@ -887,14 +1153,48 @@
                   "LTB:DIAG:BPM:06:POSITION:X",
                   "LTB:DIAG:BPM:06:POSITION:Y"
                 ],
-                "requirement": "wired"
+                "requirement": "wired",
+                "devices": {
+                  "LTB/BPM01": [
+                    "LTB:DIAG:BPM:01:POSITION:X",
+                    "LTB:DIAG:BPM:01:POSITION:Y"
+                  ],
+                  "LTB/BPM02": [
+                    "LTB:DIAG:BPM:02:POSITION:X",
+                    "LTB:DIAG:BPM:02:POSITION:Y"
+                  ],
+                  "LTB/BPM03": [
+                    "LTB:DIAG:BPM:03:POSITION:X",
+                    "LTB:DIAG:BPM:03:POSITION:Y"
+                  ],
+                  "LTB/BPM04": [
+                    "LTB:DIAG:BPM:04:POSITION:X",
+                    "LTB:DIAG:BPM:04:POSITION:Y"
+                  ],
+                  "LTB/BPM05": [
+                    "LTB:DIAG:BPM:05:POSITION:X",
+                    "LTB:DIAG:BPM:05:POSITION:Y"
+                  ],
+                  "LTB/BPM06": [
+                    "LTB:DIAG:BPM:06:POSITION:X",
+                    "LTB:DIAG:BPM:06:POSITION:Y"
+                  ]
+                }
               },
               "hcor": {
                 "addresses": [
                   "LTB:MAG:HCM:01:CURRENT:SP",
                   "LTB:MAG:HCM:02:CURRENT:SP"
                 ],
-                "requirement": "wired"
+                "requirement": "wired",
+                "devices": {
+                  "LTB/HCM01": [
+                    "LTB:MAG:HCM:01:CURRENT:SP"
+                  ],
+                  "LTB/HCM02": [
+                    "LTB:MAG:HCM:02:CURRENT:SP"
+                  ]
+                }
               },
               "vcor": {
                 "addresses": [
@@ -906,7 +1206,30 @@
                   "LTB:MAG:VCM:06:CURRENT:SP",
                   "LTB:MAG:VCM:07:CURRENT:SP"
                 ],
-                "requirement": "wired"
+                "requirement": "wired",
+                "devices": {
+                  "LTB/VCM01": [
+                    "LTB:MAG:VCM:01:CURRENT:SP"
+                  ],
+                  "LTB/VCM02": [
+                    "LTB:MAG:VCM:02:CURRENT:SP"
+                  ],
+                  "LTB/VCM03": [
+                    "LTB:MAG:VCM:03:CURRENT:SP"
+                  ],
+                  "LTB/VCM04": [
+                    "LTB:MAG:VCM:04:CURRENT:SP"
+                  ],
+                  "LTB/VCM05": [
+                    "LTB:MAG:VCM:05:CURRENT:SP"
+                  ],
+                  "LTB/VCM06": [
+                    "LTB:MAG:VCM:06:CURRENT:SP"
+                  ],
+                  "LTB/VCM07": [
+                    "LTB:MAG:VCM:07:CURRENT:SP"
+                  ]
+                }
               }
             },
             "single_pass": true,
@@ -1096,7 +1419,153 @@
                   "SR:MAG:SF:24:CURRENT:SP",
                   "SR:MAG:SD:24:CURRENT:SP"
                 ],
-                "requirement": "wired"
+                "requirement": "wired",
+                "devices": {
+                  "SR/SD01": [
+                    "SR:MAG:SD:01:CURRENT:SP"
+                  ],
+                  "SR/SD02": [
+                    "SR:MAG:SD:02:CURRENT:SP"
+                  ],
+                  "SR/SD03": [
+                    "SR:MAG:SD:03:CURRENT:SP"
+                  ],
+                  "SR/SD04": [
+                    "SR:MAG:SD:04:CURRENT:SP"
+                  ],
+                  "SR/SD05": [
+                    "SR:MAG:SD:05:CURRENT:SP"
+                  ],
+                  "SR/SD06": [
+                    "SR:MAG:SD:06:CURRENT:SP"
+                  ],
+                  "SR/SD07": [
+                    "SR:MAG:SD:07:CURRENT:SP"
+                  ],
+                  "SR/SD08": [
+                    "SR:MAG:SD:08:CURRENT:SP"
+                  ],
+                  "SR/SD09": [
+                    "SR:MAG:SD:09:CURRENT:SP"
+                  ],
+                  "SR/SD10": [
+                    "SR:MAG:SD:10:CURRENT:SP"
+                  ],
+                  "SR/SD11": [
+                    "SR:MAG:SD:11:CURRENT:SP"
+                  ],
+                  "SR/SD12": [
+                    "SR:MAG:SD:12:CURRENT:SP"
+                  ],
+                  "SR/SD13": [
+                    "SR:MAG:SD:13:CURRENT:SP"
+                  ],
+                  "SR/SD14": [
+                    "SR:MAG:SD:14:CURRENT:SP"
+                  ],
+                  "SR/SD15": [
+                    "SR:MAG:SD:15:CURRENT:SP"
+                  ],
+                  "SR/SD16": [
+                    "SR:MAG:SD:16:CURRENT:SP"
+                  ],
+                  "SR/SD17": [
+                    "SR:MAG:SD:17:CURRENT:SP"
+                  ],
+                  "SR/SD18": [
+                    "SR:MAG:SD:18:CURRENT:SP"
+                  ],
+                  "SR/SD19": [
+                    "SR:MAG:SD:19:CURRENT:SP"
+                  ],
+                  "SR/SD20": [
+                    "SR:MAG:SD:20:CURRENT:SP"
+                  ],
+                  "SR/SD21": [
+                    "SR:MAG:SD:21:CURRENT:SP"
+                  ],
+                  "SR/SD22": [
+                    "SR:MAG:SD:22:CURRENT:SP"
+                  ],
+                  "SR/SD23": [
+                    "SR:MAG:SD:23:CURRENT:SP"
+                  ],
+                  "SR/SD24": [
+                    "SR:MAG:SD:24:CURRENT:SP"
+                  ],
+                  "SR/SF01": [
+                    "SR:MAG:SF:01:CURRENT:SP"
+                  ],
+                  "SR/SF02": [
+                    "SR:MAG:SF:02:CURRENT:SP"
+                  ],
+                  "SR/SF03": [
+                    "SR:MAG:SF:03:CURRENT:SP"
+                  ],
+                  "SR/SF04": [
+                    "SR:MAG:SF:04:CURRENT:SP"
+                  ],
+                  "SR/SF05": [
+                    "SR:MAG:SF:05:CURRENT:SP"
+                  ],
+                  "SR/SF06": [
+                    "SR:MAG:SF:06:CURRENT:SP"
+                  ],
+                  "SR/SF07": [
+                    "SR:MAG:SF:07:CURRENT:SP"
+                  ],
+                  "SR/SF08": [
+                    "SR:MAG:SF:08:CURRENT:SP"
+                  ],
+                  "SR/SF09": [
+                    "SR:MAG:SF:09:CURRENT:SP"
+                  ],
+                  "SR/SF10": [
+                    "SR:MAG:SF:10:CURRENT:SP"
+                  ],
+                  "SR/SF11": [
+                    "SR:MAG:SF:11:CURRENT:SP"
+                  ],
+                  "SR/SF12": [
+                    "SR:MAG:SF:12:CURRENT:SP"
+                  ],
+                  "SR/SF13": [
+                    "SR:MAG:SF:13:CURRENT:SP"
+                  ],
+                  "SR/SF14": [
+                    "SR:MAG:SF:14:CURRENT:SP"
+                  ],
+                  "SR/SF15": [
+                    "SR:MAG:SF:15:CURRENT:SP"
+                  ],
+                  "SR/SF16": [
+                    "SR:MAG:SF:16:CURRENT:SP"
+                  ],
+                  "SR/SF17": [
+                    "SR:MAG:SF:17:CURRENT:SP"
+                  ],
+                  "SR/SF18": [
+                    "SR:MAG:SF:18:CURRENT:SP"
+                  ],
+                  "SR/SF19": [
+                    "SR:MAG:SF:19:CURRENT:SP"
+                  ],
+                  "SR/SF20": [
+                    "SR:MAG:SF:20:CURRENT:SP"
+                  ],
+                  "SR/SF21": [
+                    "SR:MAG:SF:21:CURRENT:SP"
+                  ],
+                  "SR/SF22": [
+                    "SR:MAG:SF:22:CURRENT:SP"
+                  ],
+                  "SR/SF23": [
+                    "SR:MAG:SF:23:CURRENT:SP"
+                  ],
+                  "SR/SF24": [
+                    "SR:MAG:SF:24:CURRENT:SP"
+                  ]
+                }
               },
               "tune": {
                 "addresses": [
@@ -1305,7 +1774,297 @@
                   "SR:DIAG:BPM:72:POSITION:X",
                   "SR:DIAG:BPM:72:POSITION:Y"
                 ],
-                "requirement": "wired"
+                "requirement": "wired",
+                "devices": {
+                  "SR/BPM01": [
+                    "SR:DIAG:BPM:01:POSITION:X",
+                    "SR:DIAG:BPM:01:POSITION:Y"
+                  ],
+                  "SR/BPM02": [
+                    "SR:DIAG:BPM:02:POSITION:X",
+                    "SR:DIAG:BPM:02:POSITION:Y"
+                  ],
+                  "SR/BPM03": [
+                    "SR:DIAG:BPM:03:POSITION:X",
+                    "SR:DIAG:BPM:03:POSITION:Y"
+                  ],
+                  "SR/BPM04": [
+                    "SR:DIAG:BPM:04:POSITION:X",
+                    "SR:DIAG:BPM:04:POSITION:Y"
+                  ],
+                  "SR/BPM05": [
+                    "SR:DIAG:BPM:05:POSITION:X",
+                    "SR:DIAG:BPM:05:POSITION:Y"
+                  ],
+                  "SR/BPM06": [
+                    "SR:DIAG:BPM:06:POSITION:X",
+                    "SR:DIAG:BPM:06:POSITION:Y"
+                  ],
+                  "SR/BPM07": [
+                    "SR:DIAG:BPM:07:POSITION:X",
+                    "SR:DIAG:BPM:07:POSITION:Y"
+                  ],
+                  "SR/BPM08": [
+                    "SR:DIAG:BPM:08:POSITION:X",
+                    "SR:DIAG:BPM:08:POSITION:Y"
+                  ],
+                  "SR/BPM09": [
+                    "SR:DIAG:BPM:09:POSITION:X",
+                    "SR:DIAG:BPM:09:POSITION:Y"
+                  ],
+                  "SR/BPM10": [
+                    "SR:DIAG:BPM:10:POSITION:X",
+                    "SR:DIAG:BPM:10:POSITION:Y"
+                  ],
+                  "SR/BPM11": [
+                    "SR:DIAG:BPM:11:POSITION:X",
+                    "SR:DIAG:BPM:11:POSITION:Y"
+                  ],
+                  "SR/BPM12": [
+                    "SR:DIAG:BPM:12:POSITION:X",
+                    "SR:DIAG:BPM:12:POSITION:Y"
+                  ],
+                  "SR/BPM13": [
+                    "SR:DIAG:BPM:13:POSITION:X",
+                    "SR:DIAG:BPM:13:POSITION:Y"
+                  ],
+                  "SR/BPM14": [
+                    "SR:DIAG:BPM:14:POSITION:X",
+                    "SR:DIAG:BPM:14:POSITION:Y"
+                  ],
+                  "SR/BPM15": [
+                    "SR:DIAG:BPM:15:POSITION:X",
+                    "SR:DIAG:BPM:15:POSITION:Y"
+                  ],
+                  "SR/BPM16": [
+                    "SR:DIAG:BPM:16:POSITION:X",
+                    "SR:DIAG:BPM:16:POSITION:Y"
+                  ],
+                  "SR/BPM17": [
+                    "SR:DIAG:BPM:17:POSITION:X",
+                    "SR:DIAG:BPM:17:POSITION:Y"
+                  ],
+                  "SR/BPM18": [
+                    "SR:DIAG:BPM:18:POSITION:X",
+                    "SR:DIAG:BPM:18:POSITION:Y"
+                  ],
+                  "SR/BPM19": [
+                    "SR:DIAG:BPM:19:POSITION:X",
+                    "SR:DIAG:BPM:19:POSITION:Y"
+                  ],
+                  "SR/BPM20": [
+                    "SR:DIAG:BPM:20:POSITION:X",
+                    "SR:DIAG:BPM:20:POSITION:Y"
+                  ],
+                  "SR/BPM21": [
+                    "SR:DIAG:BPM:21:POSITION:X",
+                    "SR:DIAG:BPM:21:POSITION:Y"
+                  ],
+                  "SR/BPM22": [
+                    "SR:DIAG:BPM:22:POSITION:X",
+                    "SR:DIAG:BPM:22:POSITION:Y"
+                  ],
+                  "SR/BPM23": [
+                    "SR:DIAG:BPM:23:POSITION:X",
+                    "SR:DIAG:BPM:23:POSITION:Y"
+                  ],
+                  "SR/BPM24": [
+                    "SR:DIAG:BPM:24:POSITION:X",
+                    "SR:DIAG:BPM:24:POSITION:Y"
+                  ],
+                  "SR/BPM25": [
+                    "SR:DIAG:BPM:25:POSITION:X",
+                    "SR:DIAG:BPM:25:POSITION:Y"
+                  ],
+                  "SR/BPM26": [
+                    "SR:DIAG:BPM:26:POSITION:X",
+                    "SR:DIAG:BPM:26:POSITION:Y"
+                  ],
+                  "SR/BPM27": [
+                    "SR:DIAG:BPM:27:POSITION:X",
+                    "SR:DIAG:BPM:27:POSITION:Y"
+                  ],
+                  "SR/BPM28": [
+                    "SR:DIAG:BPM:28:POSITION:X",
+                    "SR:DIAG:BPM:28:POSITION:Y"
+                  ],
+                  "SR/BPM29": [
+                    "SR:DIAG:BPM:29:POSITION:X",
+                    "SR:DIAG:BPM:29:POSITION:Y"
+                  ],
+                  "SR/BPM30": [
+                    "SR:DIAG:BPM:30:POSITION:X",
+                    "SR:DIAG:BPM:30:POSITION:Y"
+                  ],
+                  "SR/BPM31": [
+                    "SR:DIAG:BPM:31:POSITION:X",
+                    "SR:DIAG:BPM:31:POSITION:Y"
+                  ],
+                  "SR/BPM32": [
+                    "SR:DIAG:BPM:32:POSITION:X",
+                    "SR:DIAG:BPM:32:POSITION:Y"
+                  ],
+                  "SR/BPM33": [
+                    "SR:DIAG:BPM:33:POSITION:X",
+                    "SR:DIAG:BPM:33:POSITION:Y"
+                  ],
+                  "SR/BPM34": [
+                    "SR:DIAG:BPM:34:POSITION:X",
+                    "SR:DIAG:BPM:34:POSITION:Y"
+                  ],
+                  "SR/BPM35": [
+                    "SR:DIAG:BPM:35:POSITION:X",
+                    "SR:DIAG:BPM:35:POSITION:Y"
+                  ],
+                  "SR/BPM36": [
+                    "SR:DIAG:BPM:36:POSITION:X",
+                    "SR:DIAG:BPM:36:POSITION:Y"
+                  ],
+                  "SR/BPM37": [
+                    "SR:DIAG:BPM:37:POSITION:X",
+                    "SR:DIAG:BPM:37:POSITION:Y"
+                  ],
+                  "SR/BPM38": [
+                    "SR:DIAG:BPM:38:POSITION:X",
+                    "SR:DIAG:BPM:38:POSITION:Y"
+                  ],
+                  "SR/BPM39": [
+                    "SR:DIAG:BPM:39:POSITION:X",
+                    "SR:DIAG:BPM:39:POSITION:Y"
+                  ],
+                  "SR/BPM40": [
+                    "SR:DIAG:BPM:40:POSITION:X",
+                    "SR:DIAG:BPM:40:POSITION:Y"
+                  ],
+                  "SR/BPM41": [
+                    "SR:DIAG:BPM:41:POSITION:X",
+                    "SR:DIAG:BPM:41:POSITION:Y"
+                  ],
+                  "SR/BPM42": [
+                    "SR:DIAG:BPM:42:POSITION:X",
+                    "SR:DIAG:BPM:42:POSITION:Y"
+                  ],
+                  "SR/BPM43": [
+                    "SR:DIAG:BPM:43:POSITION:X",
+                    "SR:DIAG:BPM:43:POSITION:Y"
+                  ],
+                  "SR/BPM44": [
+                    "SR:DIAG:BPM:44:POSITION:X",
+                    "SR:DIAG:BPM:44:POSITION:Y"
+                  ],
+                  "SR/BPM45": [
+                    "SR:DIAG:BPM:45:POSITION:X",
+                    "SR:DIAG:BPM:45:POSITION:Y"
+                  ],
+                  "SR/BPM46": [
+                    "SR:DIAG:BPM:46:POSITION:X",
+                    "SR:DIAG:BPM:46:POSITION:Y"
+                  ],
+                  "SR/BPM47": [
+                    "SR:DIAG:BPM:47:POSITION:X",
+                    "SR:DIAG:BPM:47:POSITION:Y"
+                  ],
+                  "SR/BPM48": [
+                    "SR:DIAG:BPM:48:POSITION:X",
+                    "SR:DIAG:BPM:48:POSITION:Y"
+                  ],
+                  "SR/BPM49": [
+                    "SR:DIAG:BPM:49:POSITION:X",
+                    "SR:DIAG:BPM:49:POSITION:Y"
+                  ],
+                  "SR/BPM50": [
+                    "SR:DIAG:BPM:50:POSITION:X",
+                    "SR:DIAG:BPM:50:POSITION:Y"
+                  ],
+                  "SR/BPM51": [
+                    "SR:DIAG:BPM:51:POSITION:X",
+                    "SR:DIAG:BPM:51:POSITION:Y"
+                  ],
+                  "SR/BPM52": [
+                    "SR:DIAG:BPM:52:POSITION:X",
+                    "SR:DIAG:BPM:52:POSITION:Y"
+                  ],
+                  "SR/BPM53": [
+                    "SR:DIAG:BPM:53:POSITION:X",
+                    "SR:DIAG:BPM:53:POSITION:Y"
+                  ],
+                  "SR/BPM54": [
+                    "SR:DIAG:BPM:54:POSITION:X",
+                    "SR:DIAG:BPM:54:POSITION:Y"
+                  ],
+                  "SR/BPM55": [
+                    "SR:DIAG:BPM:55:POSITION:X",
+                    "SR:DIAG:BPM:55:POSITION:Y"
+                  ],
+                  "SR/BPM56": [
+                    "SR:DIAG:BPM:56:POSITION:X",
+                    "SR:DIAG:BPM:56:POSITION:Y"
+                  ],
+                  "SR/BPM57": [
+                    "SR:DIAG:BPM:57:POSITION:X",
+                    "SR:DIAG:BPM:57:POSITION:Y"
+                  ],
+                  "SR/BPM58": [
+                    "SR:DIAG:BPM:58:POSITION:X",
+                    "SR:DIAG:BPM:58:POSITION:Y"
+                  ],
+                  "SR/BPM59": [
+                    "SR:DIAG:BPM:59:POSITION:X",
+                    "SR:DIAG:BPM:59:POSITION:Y"
+                  ],
+                  "SR/BPM60": [
+                    "SR:DIAG:BPM:60:POSITION:X",
+                    "SR:DIAG:BPM:60:POSITION:Y"
+                  ],
+                  "SR/BPM61": [
+                    "SR:DIAG:BPM:61:POSITION:X",
+                    "SR:DIAG:BPM:61:POSITION:Y"
+                  ],
+                  "SR/BPM62": [
+                    "SR:DIAG:BPM:62:POSITION:X",
+                    "SR:DIAG:BPM:62:POSITION:Y"
+                  ],
+                  "SR/BPM63": [
+                    "SR:DIAG:BPM:63:POSITION:X",
+                    "SR:DIAG:BPM:63:POSITION:Y"
+                  ],
+                  "SR/BPM64": [
+                    "SR:DIAG:BPM:64:POSITION:X",
+                    "SR:DIAG:BPM:64:POSITION:Y"
+                  ],
+                  "SR/BPM65": [
+                    "SR:DIAG:BPM:65:POSITION:X",
+                    "SR:DIAG:BPM:65:POSITION:Y"
+                  ],
+                  "SR/BPM66": [
+                    "SR:DIAG:BPM:66:POSITION:X",
+                    "SR:DIAG:BPM:66:POSITION:Y"
+                  ],
+                  "SR/BPM67": [
+                    "SR:DIAG:BPM:67:POSITION:X",
+                    "SR:DIAG:BPM:67:POSITION:Y"
+                  ],
+                  "SR/BPM68": [
+                    "SR:DIAG:BPM:68:POSITION:X",
+                    "SR:DIAG:BPM:68:POSITION:Y"
+                  ],
+                  "SR/BPM69": [
+                    "SR:DIAG:BPM:69:POSITION:X",
+                    "SR:DIAG:BPM:69:POSITION:Y"
+                  ],
+                  "SR/BPM70": [
+                    "SR:DIAG:BPM:70:POSITION:X",
+                    "SR:DIAG:BPM:70:POSITION:Y"
+                  ],
+                  "SR/BPM71": [
+                    "SR:DIAG:BPM:71:POSITION:X",
+                    "SR:DIAG:BPM:71:POSITION:Y"
+                  ],
+                  "SR/BPM72": [
+                    "SR:DIAG:BPM:72:POSITION:X",
+                    "SR:DIAG:BPM:72:POSITION:Y"
+                  ]
+                }
               },
               "hcor": {
                 "addresses": [
@@ -1382,7 +2141,225 @@
                   "SR:MAG:HCM:71:CURRENT:SP",
                   "SR:MAG:HCM:72:CURRENT:SP"
                 ],
-                "requirement": "wired"
+                "requirement": "wired",
+                "devices": {
+                  "SR/HCM01": [
+                    "SR:MAG:HCM:01:CURRENT:SP"
+                  ],
+                  "SR/HCM02": [
+                    "SR:MAG:HCM:02:CURRENT:SP"
+                  ],
+                  "SR/HCM03": [
+                    "SR:MAG:HCM:03:CURRENT:SP"
+                  ],
+                  "SR/HCM04": [
+                    "SR:MAG:HCM:04:CURRENT:SP"
+                  ],
+                  "SR/HCM05": [
+                    "SR:MAG:HCM:05:CURRENT:SP"
+                  ],
+                  "SR/HCM06": [
+                    "SR:MAG:HCM:06:CURRENT:SP"
+                  ],
+                  "SR/HCM07": [
+                    "SR:MAG:HCM:07:CURRENT:SP"
+                  ],
+                  "SR/HCM08": [
+                    "SR:MAG:HCM:08:CURRENT:SP"
+                  ],
+                  "SR/HCM09": [
+                    "SR:MAG:HCM:09:CURRENT:SP"
+                  ],
+                  "SR/HCM10": [
+                    "SR:MAG:HCM:10:CURRENT:SP"
+                  ],
+                  "SR/HCM11": [
+                    "SR:MAG:HCM:11:CURRENT:SP"
+                  ],
+                  "SR/HCM12": [
+                    "SR:MAG:HCM:12:CURRENT:SP"
+                  ],
+                  "SR/HCM13": [
+                    "SR:MAG:HCM:13:CURRENT:SP"
+                  ],
+                  "SR/HCM14": [
+                    "SR:MAG:HCM:14:CURRENT:SP"
+                  ],
+                  "SR/HCM15": [
+                    "SR:MAG:HCM:15:CURRENT:SP"
+                  ],
+                  "SR/HCM16": [
+                    "SR:MAG:HCM:16:CURRENT:SP"
+                  ],
+                  "SR/HCM17": [
+                    "SR:MAG:HCM:17:CURRENT:SP"
+                  ],
+                  "SR/HCM18": [
+                    "SR:MAG:HCM:18:CURRENT:SP"
+                  ],
+                  "SR/HCM19": [
+                    "SR:MAG:HCM:19:CURRENT:SP"
+                  ],
+                  "SR/HCM20": [
+                    "SR:MAG:HCM:20:CURRENT:SP"
+                  ],
+                  "SR/HCM21": [
+                    "SR:MAG:HCM:21:CURRENT:SP"
+                  ],
+                  "SR/HCM22": [
+                    "SR:MAG:HCM:22:CURRENT:SP"
+                  ],
+                  "SR/HCM23": [
+                    "SR:MAG:HCM:23:CURRENT:SP"
+                  ],
+                  "SR/HCM24": [
+                    "SR:MAG:HCM:24:CURRENT:SP"
+                  ],
+                  "SR/HCM25": [
+                    "SR:MAG:HCM:25:CURRENT:SP"
+                  ],
+                  "SR/HCM26": [
+                    "SR:MAG:HCM:26:CURRENT:SP"
+                  ],
+                  "SR/HCM27": [
+                    "SR:MAG:HCM:27:CURRENT:SP"
+                  ],
+                  "SR/HCM28": [
+                    "SR:MAG:HCM:28:CURRENT:SP"
+                  ],
+                  "SR/HCM29": [
+                    "SR:MAG:HCM:29:CURRENT:SP"
+                  ],
+                  "SR/HCM30": [
+                    "SR:MAG:HCM:30:CURRENT:SP"
+                  ],
+                  "SR/HCM31": [
+                    "SR:MAG:HCM:31:CURRENT:SP"
+                  ],
+                  "SR/HCM32": [
+                    "SR:MAG:HCM:32:CURRENT:SP"
+                  ],
+                  "SR/HCM33": [
+                    "SR:MAG:HCM:33:CURRENT:SP"
+                  ],
+                  "SR/HCM34": [
+                    "SR:MAG:HCM:34:CURRENT:SP"
+                  ],
+                  "SR/HCM35": [
+                    "SR:MAG:HCM:35:CURRENT:SP"
+                  ],
+                  "SR/HCM36": [
+                    "SR:MAG:HCM:36:CURRENT:SP"
+                  ],
+                  "SR/HCM37": [
+                    "SR:MAG:HCM:37:CURRENT:SP"
+                  ],
+                  "SR/HCM38": [
+                    "SR:MAG:HCM:38:CURRENT:SP"
+                  ],
+                  "SR/HCM39": [
+                    "SR:MAG:HCM:39:CURRENT:SP"
+                  ],
+                  "SR/HCM40": [
+                    "SR:MAG:HCM:40:CURRENT:SP"
+                  ],
+                  "SR/HCM41": [
+                    "SR:MAG:HCM:41:CURRENT:SP"
+                  ],
+                  "SR/HCM42": [
+                    "SR:MAG:HCM:42:CURRENT:SP"
+                  ],
+                  "SR/HCM43": [
+                    "SR:MAG:HCM:43:CURRENT:SP"
+                  ],
+                  "SR/HCM44": [
+                    "SR:MAG:HCM:44:CURRENT:SP"
+                  ],
+                  "SR/HCM45": [
+                    "SR:MAG:HCM:45:CURRENT:SP"
+                  ],
+                  "SR/HCM46": [
+                    "SR:MAG:HCM:46:CURRENT:SP"
+                  ],
+                  "SR/HCM47": [
+                    "SR:MAG:HCM:47:CURRENT:SP"
+                  ],
+                  "SR/HCM48": [
+                    "SR:MAG:HCM:48:CURRENT:SP"
+                  ],
+                  "SR/HCM49": [
+                    "SR:MAG:HCM:49:CURRENT:SP"
+                  ],
+                  "SR/HCM50": [
+                    "SR:MAG:HCM:50:CURRENT:SP"
+                  ],
+                  "SR/HCM51": [
+                    "SR:MAG:HCM:51:CURRENT:SP"
+                  ],
+                  "SR/HCM52": [
+                    "SR:MAG:HCM:52:CURRENT:SP"
+                  ],
+                  "SR/HCM53": [
+                    "SR:MAG:HCM:53:CURRENT:SP"
+                  ],
+                  "SR/HCM54": [
+                    "SR:MAG:HCM:54:CURRENT:SP"
+                  ],
+                  "SR/HCM55": [
+                    "SR:MAG:HCM:55:CURRENT:SP"
+                  ],
+                  "SR/HCM56": [
+                    "SR:MAG:HCM:56:CURRENT:SP"
+                  ],
+                  "SR/HCM57": [
+                    "SR:MAG:HCM:57:CURRENT:SP"
+                  ],
+                  "SR/HCM58": [
+                    "SR:MAG:HCM:58:CURRENT:SP"
+                  ],
+                  "SR/HCM59": [
+                    "SR:MAG:HCM:59:CURRENT:SP"
+                  ],
+                  "SR/HCM60": [
+                    "SR:MAG:HCM:60:CURRENT:SP"
+                  ],
+                  "SR/HCM61": [
+                    "SR:MAG:HCM:61:CURRENT:SP"
+                  ],
+                  "SR/HCM62": [
+                    "SR:MAG:HCM:62:CURRENT:SP"
+                  ],
+                  "SR/HCM63": [
+                    "SR:MAG:HCM:63:CURRENT:SP"
+                  ],
+                  "SR/HCM64": [
+                    "SR:MAG:HCM:64:CURRENT:SP"
+                  ],
+                  "SR/HCM65": [
+                    "SR:MAG:HCM:65:CURRENT:SP"
+                  ],
+                  "SR/HCM66": [
+                    "SR:MAG:HCM:66:CURRENT:SP"
+                  ],
+                  "SR/HCM67": [
+                    "SR:MAG:HCM:67:CURRENT:SP"
+                  ],
+                  "SR/HCM68": [
+                    "SR:MAG:HCM:68:CURRENT:SP"
+                  ],
+                  "SR/HCM69": [
+                    "SR:MAG:HCM:69:CURRENT:SP"
+                  ],
+                  "SR/HCM70": [
+                    "SR:MAG:HCM:70:CURRENT:SP"
+                  ],
+                  "SR/HCM71": [
+                    "SR:MAG:HCM:71:CURRENT:SP"
+                  ],
+                  "SR/HCM72": [
+                    "SR:MAG:HCM:72:CURRENT:SP"
+                  ]
+                }
               },
               "rf": {
                 "addresses": [
@@ -1465,7 +2442,225 @@
                   "SR:MAG:VCM:71:CURRENT:SP",
                   "SR:MAG:VCM:72:CURRENT:SP"
                 ],
-                "requirement": "wired"
+                "requirement": "wired",
+                "devices": {
+                  "SR/VCM01": [
+                    "SR:MAG:VCM:01:CURRENT:SP"
+                  ],
+                  "SR/VCM02": [
+                    "SR:MAG:VCM:02:CURRENT:SP"
+                  ],
+                  "SR/VCM03": [
+                    "SR:MAG:VCM:03:CURRENT:SP"
+                  ],
+                  "SR/VCM04": [
+                    "SR:MAG:VCM:04:CURRENT:SP"
+                  ],
+                  "SR/VCM05": [
+                    "SR:MAG:VCM:05:CURRENT:SP"
+                  ],
+                  "SR/VCM06": [
+                    "SR:MAG:VCM:06:CURRENT:SP"
+                  ],
+                  "SR/VCM07": [
+                    "SR:MAG:VCM:07:CURRENT:SP"
+                  ],
+                  "SR/VCM08": [
+                    "SR:MAG:VCM:08:CURRENT:SP"
+                  ],
+                  "SR/VCM09": [
+                    "SR:MAG:VCM:09:CURRENT:SP"
+                  ],
+                  "SR/VCM10": [
+                    "SR:MAG:VCM:10:CURRENT:SP"
+                  ],
+                  "SR/VCM11": [
+                    "SR:MAG:VCM:11:CURRENT:SP"
+                  ],
+                  "SR/VCM12": [
+                    "SR:MAG:VCM:12:CURRENT:SP"
+                  ],
+                  "SR/VCM13": [
+                    "SR:MAG:VCM:13:CURRENT:SP"
+                  ],
+                  "SR/VCM14": [
+                    "SR:MAG:VCM:14:CURRENT:SP"
+                  ],
+                  "SR/VCM15": [
+                    "SR:MAG:VCM:15:CURRENT:SP"
+                  ],
+                  "SR/VCM16": [
+                    "SR:MAG:VCM:16:CURRENT:SP"
+                  ],
+                  "SR/VCM17": [
+                    "SR:MAG:VCM:17:CURRENT:SP"
+                  ],
+                  "SR/VCM18": [
+                    "SR:MAG:VCM:18:CURRENT:SP"
+                  ],
+                  "SR/VCM19": [
+                    "SR:MAG:VCM:19:CURRENT:SP"
+                  ],
+                  "SR/VCM20": [
+                    "SR:MAG:VCM:20:CURRENT:SP"
+                  ],
+                  "SR/VCM21": [
+                    "SR:MAG:VCM:21:CURRENT:SP"
+                  ],
+                  "SR/VCM22": [
+                    "SR:MAG:VCM:22:CURRENT:SP"
+                  ],
+                  "SR/VCM23": [
+                    "SR:MAG:VCM:23:CURRENT:SP"
+                  ],
+                  "SR/VCM24": [
+                    "SR:MAG:VCM:24:CURRENT:SP"
+                  ],
+                  "SR/VCM25": [
+                    "SR:MAG:VCM:25:CURRENT:SP"
+                  ],
+                  "SR/VCM26": [
+                    "SR:MAG:VCM:26:CURRENT:SP"
+                  ],
+                  "SR/VCM27": [
+                    "SR:MAG:VCM:27:CURRENT:SP"
+                  ],
+                  "SR/VCM28": [
+                    "SR:MAG:VCM:28:CURRENT:SP"
+                  ],
+                  "SR/VCM29": [
+                    "SR:MAG:VCM:29:CURRENT:SP"
+                  ],
+                  "SR/VCM30": [
+                    "SR:MAG:VCM:30:CURRENT:SP"
+                  ],
+                  "SR/VCM31": [
+                    "SR:MAG:VCM:31:CURRENT:SP"
+                  ],
+                  "SR/VCM32": [
+                    "SR:MAG:VCM:32:CURRENT:SP"
+                  ],
+                  "SR/VCM33": [
+                    "SR:MAG:VCM:33:CURRENT:SP"
+                  ],
+                  "SR/VCM34": [
+                    "SR:MAG:VCM:34:CURRENT:SP"
+                  ],
+                  "SR/VCM35": [
+                    "SR:MAG:VCM:35:CURRENT:SP"
+                  ],
+                  "SR/VCM36": [
+                    "SR:MAG:VCM:36:CURRENT:SP"
+                  ],
+                  "SR/VCM37": [
+                    "SR:MAG:VCM:37:CURRENT:SP"
+                  ],
+                  "SR/VCM38": [
+                    "SR:MAG:VCM:38:CURRENT:SP"
+                  ],
+                  "SR/VCM39": [
+                    "SR:MAG:VCM:39:CURRENT:SP"
+                  ],
+                  "SR/VCM40": [
+                    "SR:MAG:VCM:40:CURRENT:SP"
+                  ],
+                  "SR/VCM41": [
+                    "SR:MAG:VCM:41:CURRENT:SP"
+                  ],
+                  "SR/VCM42": [
+                    "SR:MAG:VCM:42:CURRENT:SP"
+                  ],
+                  "SR/VCM43": [
+                    "SR:MAG:VCM:43:CURRENT:SP"
+                  ],
+                  "SR/VCM44": [
+                    "SR:MAG:VCM:44:CURRENT:SP"
+                  ],
+                  "SR/VCM45": [
+                    "SR:MAG:VCM:45:CURRENT:SP"
+                  ],
+                  "SR/VCM46": [
+                    "SR:MAG:VCM:46:CURRENT:SP"
+                  ],
+                  "SR/VCM47": [
+                    "SR:MAG:VCM:47:CURRENT:SP"
+                  ],
+                  "SR/VCM48": [
+                    "SR:MAG:VCM:48:CURRENT:SP"
+                  ],
+                  "SR/VCM49": [
+                    "SR:MAG:VCM:49:CURRENT:SP"
+                  ],
+                  "SR/VCM50": [
+                    "SR:MAG:VCM:50:CURRENT:SP"
+                  ],
+                  "SR/VCM51": [
+                    "SR:MAG:VCM:51:CURRENT:SP"
+                  ],
+                  "SR/VCM52": [
+                    "SR:MAG:VCM:52:CURRENT:SP"
+                  ],
+                  "SR/VCM53": [
+                    "SR:MAG:VCM:53:CURRENT:SP"
+                  ],
+                  "SR/VCM54": [
+                    "SR:MAG:VCM:54:CURRENT:SP"
+                  ],
+                  "SR/VCM55": [
+                    "SR:MAG:VCM:55:CURRENT:SP"
+                  ],
+                  "SR/VCM56": [
+                    "SR:MAG:VCM:56:CURRENT:SP"
+                  ],
+                  "SR/VCM57": [
+                    "SR:MAG:VCM:57:CURRENT:SP"
+                  ],
+                  "SR/VCM58": [
+                    "SR:MAG:VCM:58:CURRENT:SP"
+                  ],
+                  "SR/VCM59": [
+                    "SR:MAG:VCM:59:CURRENT:SP"
+                  ],
+                  "SR/VCM60": [
+                    "SR:MAG:VCM:60:CURRENT:SP"
+                  ],
+                  "SR/VCM61": [
+                    "SR:MAG:VCM:61:CURRENT:SP"
+                  ],
+                  "SR/VCM62": [
+                    "SR:MAG:VCM:62:CURRENT:SP"
+                  ],
+                  "SR/VCM63": [
+                    "SR:MAG:VCM:63:CURRENT:SP"
+                  ],
+                  "SR/VCM64": [
+                    "SR:MAG:VCM:64:CURRENT:SP"
+                  ],
+                  "SR/VCM65": [
+                    "SR:MAG:VCM:65:CURRENT:SP"
+                  ],
+                  "SR/VCM66": [
+                    "SR:MAG:VCM:66:CURRENT:SP"
+                  ],
+                  "SR/VCM67": [
+                    "SR:MAG:VCM:67:CURRENT:SP"
+                  ],
+                  "SR/VCM68": [
+                    "SR:MAG:VCM:68:CURRENT:SP"
+                  ],
+                  "SR/VCM69": [
+                    "SR:MAG:VCM:69:CURRENT:SP"
+                  ],
+                  "SR/VCM70": [
+                    "SR:MAG:VCM:70:CURRENT:SP"
+                  ],
+                  "SR/VCM71": [
+                    "SR:MAG:VCM:71:CURRENT:SP"
+                  ],
+                  "SR/VCM72": [
+                    "SR:MAG:VCM:72:CURRENT:SP"
+                  ]
+                }
               }
             },
             "single_pass": false,
@@ -1674,7 +2869,297 @@
                   "SR:DIAG:BPM:72:POSITION:X",
                   "SR:DIAG:BPM:72:POSITION:Y"
                 ],
-                "requirement": "wired"
+                "requirement": "wired",
+                "devices": {
+                  "SR/BPM01": [
+                    "SR:DIAG:BPM:01:POSITION:X",
+                    "SR:DIAG:BPM:01:POSITION:Y"
+                  ],
+                  "SR/BPM02": [
+                    "SR:DIAG:BPM:02:POSITION:X",
+                    "SR:DIAG:BPM:02:POSITION:Y"
+                  ],
+                  "SR/BPM03": [
+                    "SR:DIAG:BPM:03:POSITION:X",
+                    "SR:DIAG:BPM:03:POSITION:Y"
+                  ],
+                  "SR/BPM04": [
+                    "SR:DIAG:BPM:04:POSITION:X",
+                    "SR:DIAG:BPM:04:POSITION:Y"
+                  ],
+                  "SR/BPM05": [
+                    "SR:DIAG:BPM:05:POSITION:X",
+                    "SR:DIAG:BPM:05:POSITION:Y"
+                  ],
+                  "SR/BPM06": [
+                    "SR:DIAG:BPM:06:POSITION:X",
+                    "SR:DIAG:BPM:06:POSITION:Y"
+                  ],
+                  "SR/BPM07": [
+                    "SR:DIAG:BPM:07:POSITION:X",
+                    "SR:DIAG:BPM:07:POSITION:Y"
+                  ],
+                  "SR/BPM08": [
+                    "SR:DIAG:BPM:08:POSITION:X",
+                    "SR:DIAG:BPM:08:POSITION:Y"
+                  ],
+                  "SR/BPM09": [
+                    "SR:DIAG:BPM:09:POSITION:X",
+                    "SR:DIAG:BPM:09:POSITION:Y"
+                  ],
+                  "SR/BPM10": [
+                    "SR:DIAG:BPM:10:POSITION:X",
+                    "SR:DIAG:BPM:10:POSITION:Y"
+                  ],
+                  "SR/BPM11": [
+                    "SR:DIAG:BPM:11:POSITION:X",
+                    "SR:DIAG:BPM:11:POSITION:Y"
+                  ],
+                  "SR/BPM12": [
+                    "SR:DIAG:BPM:12:POSITION:X",
+                    "SR:DIAG:BPM:12:POSITION:Y"
+                  ],
+                  "SR/BPM13": [
+                    "SR:DIAG:BPM:13:POSITION:X",
+                    "SR:DIAG:BPM:13:POSITION:Y"
+                  ],
+                  "SR/BPM14": [
+                    "SR:DIAG:BPM:14:POSITION:X",
+                    "SR:DIAG:BPM:14:POSITION:Y"
+                  ],
+                  "SR/BPM15": [
+                    "SR:DIAG:BPM:15:POSITION:X",
+                    "SR:DIAG:BPM:15:POSITION:Y"
+                  ],
+                  "SR/BPM16": [
+                    "SR:DIAG:BPM:16:POSITION:X",
+                    "SR:DIAG:BPM:16:POSITION:Y"
+                  ],
+                  "SR/BPM17": [
+                    "SR:DIAG:BPM:17:POSITION:X",
+                    "SR:DIAG:BPM:17:POSITION:Y"
+                  ],
+                  "SR/BPM18": [
+                    "SR:DIAG:BPM:18:POSITION:X",
+                    "SR:DIAG:BPM:18:POSITION:Y"
+                  ],
+                  "SR/BPM19": [
+                    "SR:DIAG:BPM:19:POSITION:X",
+                    "SR:DIAG:BPM:19:POSITION:Y"
+                  ],
+                  "SR/BPM20": [
+                    "SR:DIAG:BPM:20:POSITION:X",
+                    "SR:DIAG:BPM:20:POSITION:Y"
+                  ],
+                  "SR/BPM21": [
+                    "SR:DIAG:BPM:21:POSITION:X",
+                    "SR:DIAG:BPM:21:POSITION:Y"
+                  ],
+                  "SR/BPM22": [
+                    "SR:DIAG:BPM:22:POSITION:X",
+                    "SR:DIAG:BPM:22:POSITION:Y"
+                  ],
+                  "SR/BPM23": [
+                    "SR:DIAG:BPM:23:POSITION:X",
+                    "SR:DIAG:BPM:23:POSITION:Y"
+                  ],
+                  "SR/BPM24": [
+                    "SR:DIAG:BPM:24:POSITION:X",
+                    "SR:DIAG:BPM:24:POSITION:Y"
+                  ],
+                  "SR/BPM25": [
+                    "SR:DIAG:BPM:25:POSITION:X",
+                    "SR:DIAG:BPM:25:POSITION:Y"
+                  ],
+                  "SR/BPM26": [
+                    "SR:DIAG:BPM:26:POSITION:X",
+                    "SR:DIAG:BPM:26:POSITION:Y"
+                  ],
+                  "SR/BPM27": [
+                    "SR:DIAG:BPM:27:POSITION:X",
+                    "SR:DIAG:BPM:27:POSITION:Y"
+                  ],
+                  "SR/BPM28": [
+                    "SR:DIAG:BPM:28:POSITION:X",
+                    "SR:DIAG:BPM:28:POSITION:Y"
+                  ],
+                  "SR/BPM29": [
+                    "SR:DIAG:BPM:29:POSITION:X",
+                    "SR:DIAG:BPM:29:POSITION:Y"
+                  ],
+                  "SR/BPM30": [
+                    "SR:DIAG:BPM:30:POSITION:X",
+                    "SR:DIAG:BPM:30:POSITION:Y"
+                  ],
+                  "SR/BPM31": [
+                    "SR:DIAG:BPM:31:POSITION:X",
+                    "SR:DIAG:BPM:31:POSITION:Y"
+                  ],
+                  "SR/BPM32": [
+                    "SR:DIAG:BPM:32:POSITION:X",
+                    "SR:DIAG:BPM:32:POSITION:Y"
+                  ],
+                  "SR/BPM33": [
+                    "SR:DIAG:BPM:33:POSITION:X",
+                    "SR:DIAG:BPM:33:POSITION:Y"
+                  ],
+                  "SR/BPM34": [
+                    "SR:DIAG:BPM:34:POSITION:X",
+                    "SR:DIAG:BPM:34:POSITION:Y"
+                  ],
+                  "SR/BPM35": [
+                    "SR:DIAG:BPM:35:POSITION:X",
+                    "SR:DIAG:BPM:35:POSITION:Y"
+                  ],
+                  "SR/BPM36": [
+                    "SR:DIAG:BPM:36:POSITION:X",
+                    "SR:DIAG:BPM:36:POSITION:Y"
+                  ],
+                  "SR/BPM37": [
+                    "SR:DIAG:BPM:37:POSITION:X",
+                    "SR:DIAG:BPM:37:POSITION:Y"
+                  ],
+                  "SR/BPM38": [
+                    "SR:DIAG:BPM:38:POSITION:X",
+                    "SR:DIAG:BPM:38:POSITION:Y"
+                  ],
+                  "SR/BPM39": [
+                    "SR:DIAG:BPM:39:POSITION:X",
+                    "SR:DIAG:BPM:39:POSITION:Y"
+                  ],
+                  "SR/BPM40": [
+                    "SR:DIAG:BPM:40:POSITION:X",
+                    "SR:DIAG:BPM:40:POSITION:Y"
+                  ],
+                  "SR/BPM41": [
+                    "SR:DIAG:BPM:41:POSITION:X",
+                    "SR:DIAG:BPM:41:POSITION:Y"
+                  ],
+                  "SR/BPM42": [
+                    "SR:DIAG:BPM:42:POSITION:X",
+                    "SR:DIAG:BPM:42:POSITION:Y"
+                  ],
+                  "SR/BPM43": [
+                    "SR:DIAG:BPM:43:POSITION:X",
+                    "SR:DIAG:BPM:43:POSITION:Y"
+                  ],
+                  "SR/BPM44": [
+                    "SR:DIAG:BPM:44:POSITION:X",
+                    "SR:DIAG:BPM:44:POSITION:Y"
+                  ],
+                  "SR/BPM45": [
+                    "SR:DIAG:BPM:45:POSITION:X",
+                    "SR:DIAG:BPM:45:POSITION:Y"
+                  ],
+                  "SR/BPM46": [
+                    "SR:DIAG:BPM:46:POSITION:X",
+                    "SR:DIAG:BPM:46:POSITION:Y"
+                  ],
+                  "SR/BPM47": [
+                    "SR:DIAG:BPM:47:POSITION:X",
+                    "SR:DIAG:BPM:47:POSITION:Y"
+                  ],
+                  "SR/BPM48": [
+                    "SR:DIAG:BPM:48:POSITION:X",
+                    "SR:DIAG:BPM:48:POSITION:Y"
+                  ],
+                  "SR/BPM49": [
+                    "SR:DIAG:BPM:49:POSITION:X",
+                    "SR:DIAG:BPM:49:POSITION:Y"
+                  ],
+                  "SR/BPM50": [
+                    "SR:DIAG:BPM:50:POSITION:X",
+                    "SR:DIAG:BPM:50:POSITION:Y"
+                  ],
+                  "SR/BPM51": [
+                    "SR:DIAG:BPM:51:POSITION:X",
+                    "SR:DIAG:BPM:51:POSITION:Y"
+                  ],
+                  "SR/BPM52": [
+                    "SR:DIAG:BPM:52:POSITION:X",
+                    "SR:DIAG:BPM:52:POSITION:Y"
+                  ],
+                  "SR/BPM53": [
+                    "SR:DIAG:BPM:53:POSITION:X",
+                    "SR:DIAG:BPM:53:POSITION:Y"
+                  ],
+                  "SR/BPM54": [
+                    "SR:DIAG:BPM:54:POSITION:X",
+                    "SR:DIAG:BPM:54:POSITION:Y"
+                  ],
+                  "SR/BPM55": [
+                    "SR:DIAG:BPM:55:POSITION:X",
+                    "SR:DIAG:BPM:55:POSITION:Y"
+                  ],
+                  "SR/BPM56": [
+                    "SR:DIAG:BPM:56:POSITION:X",
+                    "SR:DIAG:BPM:56:POSITION:Y"
+                  ],
+                  "SR/BPM57": [
+                    "SR:DIAG:BPM:57:POSITION:X",
+                    "SR:DIAG:BPM:57:POSITION:Y"
+                  ],
+                  "SR/BPM58": [
+                    "SR:DIAG:BPM:58:POSITION:X",
+                    "SR:DIAG:BPM:58:POSITION:Y"
+                  ],
+                  "SR/BPM59": [
+                    "SR:DIAG:BPM:59:POSITION:X",
+                    "SR:DIAG:BPM:59:POSITION:Y"
+                  ],
+                  "SR/BPM60": [
+                    "SR:DIAG:BPM:60:POSITION:X",
+                    "SR:DIAG:BPM:60:POSITION:Y"
+                  ],
+                  "SR/BPM61": [
+                    "SR:DIAG:BPM:61:POSITION:X",
+                    "SR:DIAG:BPM:61:POSITION:Y"
+                  ],
+                  "SR/BPM62": [
+                    "SR:DIAG:BPM:62:POSITION:X",
+                    "SR:DIAG:BPM:62:POSITION:Y"
+                  ],
+                  "SR/BPM63": [
+                    "SR:DIAG:BPM:63:POSITION:X",
+                    "SR:DIAG:BPM:63:POSITION:Y"
+                  ],
+                  "SR/BPM64": [
+                    "SR:DIAG:BPM:64:POSITION:X",
+                    "SR:DIAG:BPM:64:POSITION:Y"
+                  ],
+                  "SR/BPM65": [
+                    "SR:DIAG:BPM:65:POSITION:X",
+                    "SR:DIAG:BPM:65:POSITION:Y"
+                  ],
+                  "SR/BPM66": [
+                    "SR:DIAG:BPM:66:POSITION:X",
+                    "SR:DIAG:BPM:66:POSITION:Y"
+                  ],
+                  "SR/BPM67": [
+                    "SR:DIAG:BPM:67:POSITION:X",
+                    "SR:DIAG:BPM:67:POSITION:Y"
+                  ],
+                  "SR/BPM68": [
+                    "SR:DIAG:BPM:68:POSITION:X",
+                    "SR:DIAG:BPM:68:POSITION:Y"
+                  ],
+                  "SR/BPM69": [
+                    "SR:DIAG:BPM:69:POSITION:X",
+                    "SR:DIAG:BPM:69:POSITION:Y"
+                  ],
+                  "SR/BPM70": [
+                    "SR:DIAG:BPM:70:POSITION:X",
+                    "SR:DIAG:BPM:70:POSITION:Y"
+                  ],
+                  "SR/BPM71": [
+                    "SR:DIAG:BPM:71:POSITION:X",
+                    "SR:DIAG:BPM:71:POSITION:Y"
+                  ],
+                  "SR/BPM72": [
+                    "SR:DIAG:BPM:72:POSITION:X",
+                    "SR:DIAG:BPM:72:POSITION:Y"
+                  ]
+                }
               },
               "hcor": {
                 "addresses": [
@@ -1751,7 +3236,225 @@
                   "SR:MAG:HCM:71:CURRENT:SP",
                   "SR:MAG:HCM:72:CURRENT:SP"
                 ],
-                "requirement": "wired"
+                "requirement": "wired",
+                "devices": {
+                  "SR/HCM01": [
+                    "SR:MAG:HCM:01:CURRENT:SP"
+                  ],
+                  "SR/HCM02": [
+                    "SR:MAG:HCM:02:CURRENT:SP"
+                  ],
+                  "SR/HCM03": [
+                    "SR:MAG:HCM:03:CURRENT:SP"
+                  ],
+                  "SR/HCM04": [
+                    "SR:MAG:HCM:04:CURRENT:SP"
+                  ],
+                  "SR/HCM05": [
+                    "SR:MAG:HCM:05:CURRENT:SP"
+                  ],
+                  "SR/HCM06": [
+                    "SR:MAG:HCM:06:CURRENT:SP"
+                  ],
+                  "SR/HCM07": [
+                    "SR:MAG:HCM:07:CURRENT:SP"
+                  ],
+                  "SR/HCM08": [
+                    "SR:MAG:HCM:08:CURRENT:SP"
+                  ],
+                  "SR/HCM09": [
+                    "SR:MAG:HCM:09:CURRENT:SP"
+                  ],
+                  "SR/HCM10": [
+                    "SR:MAG:HCM:10:CURRENT:SP"
+                  ],
+                  "SR/HCM11": [
+                    "SR:MAG:HCM:11:CURRENT:SP"
+                  ],
+                  "SR/HCM12": [
+                    "SR:MAG:HCM:12:CURRENT:SP"
+                  ],
+                  "SR/HCM13": [
+                    "SR:MAG:HCM:13:CURRENT:SP"
+                  ],
+                  "SR/HCM14": [
+                    "SR:MAG:HCM:14:CURRENT:SP"
+                  ],
+                  "SR/HCM15": [
+                    "SR:MAG:HCM:15:CURRENT:SP"
+                  ],
+                  "SR/HCM16": [
+                    "SR:MAG:HCM:16:CURRENT:SP"
+                  ],
+                  "SR/HCM17": [
+                    "SR:MAG:HCM:17:CURRENT:SP"
+                  ],
+                  "SR/HCM18": [
+                    "SR:MAG:HCM:18:CURRENT:SP"
+                  ],
+                  "SR/HCM19": [
+                    "SR:MAG:HCM:19:CURRENT:SP"
+                  ],
+                  "SR/HCM20": [
+                    "SR:MAG:HCM:20:CURRENT:SP"
+                  ],
+                  "SR/HCM21": [
+                    "SR:MAG:HCM:21:CURRENT:SP"
+                  ],
+                  "SR/HCM22": [
+                    "SR:MAG:HCM:22:CURRENT:SP"
+                  ],
+                  "SR/HCM23": [
+                    "SR:MAG:HCM:23:CURRENT:SP"
+                  ],
+                  "SR/HCM24": [
+                    "SR:MAG:HCM:24:CURRENT:SP"
+                  ],
+                  "SR/HCM25": [
+                    "SR:MAG:HCM:25:CURRENT:SP"
+                  ],
+                  "SR/HCM26": [
+                    "SR:MAG:HCM:26:CURRENT:SP"
+                  ],
+                  "SR/HCM27": [
+                    "SR:MAG:HCM:27:CURRENT:SP"
+                  ],
+                  "SR/HCM28": [
+                    "SR:MAG:HCM:28:CURRENT:SP"
+                  ],
+                  "SR/HCM29": [
+                    "SR:MAG:HCM:29:CURRENT:SP"
+                  ],
+                  "SR/HCM30": [
+                    "SR:MAG:HCM:30:CURRENT:SP"
+                  ],
+                  "SR/HCM31": [
+                    "SR:MAG:HCM:31:CURRENT:SP"
+                  ],
+                  "SR/HCM32": [
+                    "SR:MAG:HCM:32:CURRENT:SP"
+                  ],
+                  "SR/HCM33": [
+                    "SR:MAG:HCM:33:CURRENT:SP"
+                  ],
+                  "SR/HCM34": [
+                    "SR:MAG:HCM:34:CURRENT:SP"
+                  ],
+                  "SR/HCM35": [
+                    "SR:MAG:HCM:35:CURRENT:SP"
+                  ],
+                  "SR/HCM36": [
+                    "SR:MAG:HCM:36:CURRENT:SP"
+                  ],
+                  "SR/HCM37": [
+                    "SR:MAG:HCM:37:CURRENT:SP"
+                  ],
+                  "SR/HCM38": [
+                    "SR:MAG:HCM:38:CURRENT:SP"
+                  ],
+                  "SR/HCM39": [
+                    "SR:MAG:HCM:39:CURRENT:SP"
+                  ],
+                  "SR/HCM40": [
+                    "SR:MAG:HCM:40:CURRENT:SP"
+                  ],
+                  "SR/HCM41": [
+                    "SR:MAG:HCM:41:CURRENT:SP"
+                  ],
+                  "SR/HCM42": [
+                    "SR:MAG:HCM:42:CURRENT:SP"
+                  ],
+                  "SR/HCM43": [
+                    "SR:MAG:HCM:43:CURRENT:SP"
+                  ],
+                  "SR/HCM44": [
+                    "SR:MAG:HCM:44:CURRENT:SP"
+                  ],
+                  "SR/HCM45": [
+                    "SR:MAG:HCM:45:CURRENT:SP"
+                  ],
+                  "SR/HCM46": [
+                    "SR:MAG:HCM:46:CURRENT:SP"
+                  ],
+                  "SR/HCM47": [
+                    "SR:MAG:HCM:47:CURRENT:SP"
+                  ],
+                  "SR/HCM48": [
+                    "SR:MAG:HCM:48:CURRENT:SP"
+                  ],
+                  "SR/HCM49": [
+                    "SR:MAG:HCM:49:CURRENT:SP"
+                  ],
+                  "SR/HCM50": [
+                    "SR:MAG:HCM:50:CURRENT:SP"
+                  ],
+                  "SR/HCM51": [
+                    "SR:MAG:HCM:51:CURRENT:SP"
+                  ],
+                  "SR/HCM52": [
+                    "SR:MAG:HCM:52:CURRENT:SP"
+                  ],
+                  "SR/HCM53": [
+                    "SR:MAG:HCM:53:CURRENT:SP"
+                  ],
+                  "SR/HCM54": [
+                    "SR:MAG:HCM:54:CURRENT:SP"
+                  ],
+                  "SR/HCM55": [
+                    "SR:MAG:HCM:55:CURRENT:SP"
+                  ],
+                  "SR/HCM56": [
+                    "SR:MAG:HCM:56:CURRENT:SP"
+                  ],
+                  "SR/HCM57": [
+                    "SR:MAG:HCM:57:CURRENT:SP"
+                  ],
+                  "SR/HCM58": [
+                    "SR:MAG:HCM:58:CURRENT:SP"
+                  ],
+                  "SR/HCM59": [
+                    "SR:MAG:HCM:59:CURRENT:SP"
+                  ],
+                  "SR/HCM60": [
+                    "SR:MAG:HCM:60:CURRENT:SP"
+                  ],
+                  "SR/HCM61": [
+                    "SR:MAG:HCM:61:CURRENT:SP"
+                  ],
+                  "SR/HCM62": [
+                    "SR:MAG:HCM:62:CURRENT:SP"
+                  ],
+                  "SR/HCM63": [
+                    "SR:MAG:HCM:63:CURRENT:SP"
+                  ],
+                  "SR/HCM64": [
+                    "SR:MAG:HCM:64:CURRENT:SP"
+                  ],
+                  "SR/HCM65": [
+                    "SR:MAG:HCM:65:CURRENT:SP"
+                  ],
+                  "SR/HCM66": [
+                    "SR:MAG:HCM:66:CURRENT:SP"
+                  ],
+                  "SR/HCM67": [
+                    "SR:MAG:HCM:67:CURRENT:SP"
+                  ],
+                  "SR/HCM68": [
+                    "SR:MAG:HCM:68:CURRENT:SP"
+                  ],
+                  "SR/HCM69": [
+                    "SR:MAG:HCM:69:CURRENT:SP"
+                  ],
+                  "SR/HCM70": [
+                    "SR:MAG:HCM:70:CURRENT:SP"
+                  ],
+                  "SR/HCM71": [
+                    "SR:MAG:HCM:71:CURRENT:SP"
+                  ],
+                  "SR/HCM72": [
+                    "SR:MAG:HCM:72:CURRENT:SP"
+                  ]
+                }
               },
               "vcor": {
                 "addresses": [
@@ -1828,7 +3531,225 @@
                   "SR:MAG:VCM:71:CURRENT:SP",
                   "SR:MAG:VCM:72:CURRENT:SP"
                 ],
-                "requirement": "wired"
+                "requirement": "wired",
+                "devices": {
+                  "SR/VCM01": [
+                    "SR:MAG:VCM:01:CURRENT:SP"
+                  ],
+                  "SR/VCM02": [
+                    "SR:MAG:VCM:02:CURRENT:SP"
+                  ],
+                  "SR/VCM03": [
+                    "SR:MAG:VCM:03:CURRENT:SP"
+                  ],
+                  "SR/VCM04": [
+                    "SR:MAG:VCM:04:CURRENT:SP"
+                  ],
+                  "SR/VCM05": [
+                    "SR:MAG:VCM:05:CURRENT:SP"
+                  ],
+                  "SR/VCM06": [
+                    "SR:MAG:VCM:06:CURRENT:SP"
+                  ],
+                  "SR/VCM07": [
+                    "SR:MAG:VCM:07:CURRENT:SP"
+                  ],
+                  "SR/VCM08": [
+                    "SR:MAG:VCM:08:CURRENT:SP"
+                  ],
+                  "SR/VCM09": [
+                    "SR:MAG:VCM:09:CURRENT:SP"
+                  ],
+                  "SR/VCM10": [
+                    "SR:MAG:VCM:10:CURRENT:SP"
+                  ],
+                  "SR/VCM11": [
+                    "SR:MAG:VCM:11:CURRENT:SP"
+                  ],
+                  "SR/VCM12": [
+                    "SR:MAG:VCM:12:CURRENT:SP"
+                  ],
+                  "SR/VCM13": [
+                    "SR:MAG:VCM:13:CURRENT:SP"
+                  ],
+                  "SR/VCM14": [
+                    "SR:MAG:VCM:14:CURRENT:SP"
+                  ],
+                  "SR/VCM15": [
+                    "SR:MAG:VCM:15:CURRENT:SP"
+                  ],
+                  "SR/VCM16": [
+                    "SR:MAG:VCM:16:CURRENT:SP"
+                  ],
+                  "SR/VCM17": [
+                    "SR:MAG:VCM:17:CURRENT:SP"
+                  ],
+                  "SR/VCM18": [
+                    "SR:MAG:VCM:18:CURRENT:SP"
+                  ],
+                  "SR/VCM19": [
+                    "SR:MAG:VCM:19:CURRENT:SP"
+                  ],
+                  "SR/VCM20": [
+                    "SR:MAG:VCM:20:CURRENT:SP"
+                  ],
+                  "SR/VCM21": [
+                    "SR:MAG:VCM:21:CURRENT:SP"
+                  ],
+                  "SR/VCM22": [
+                    "SR:MAG:VCM:22:CURRENT:SP"
+                  ],
+                  "SR/VCM23": [
+                    "SR:MAG:VCM:23:CURRENT:SP"
+                  ],
+                  "SR/VCM24": [
+                    "SR:MAG:VCM:24:CURRENT:SP"
+                  ],
+                  "SR/VCM25": [
+                    "SR:MAG:VCM:25:CURRENT:SP"
+                  ],
+                  "SR/VCM26": [
+                    "SR:MAG:VCM:26:CURRENT:SP"
+                  ],
+                  "SR/VCM27": [
+                    "SR:MAG:VCM:27:CURRENT:SP"
+                  ],
+                  "SR/VCM28": [
+                    "SR:MAG:VCM:28:CURRENT:SP"
+                  ],
+                  "SR/VCM29": [
+                    "SR:MAG:VCM:29:CURRENT:SP"
+                  ],
+                  "SR/VCM30": [
+                    "SR:MAG:VCM:30:CURRENT:SP"
+                  ],
+                  "SR/VCM31": [
+                    "SR:MAG:VCM:31:CURRENT:SP"
+                  ],
+                  "SR/VCM32": [
+                    "SR:MAG:VCM:32:CURRENT:SP"
+                  ],
+                  "SR/VCM33": [
+                    "SR:MAG:VCM:33:CURRENT:SP"
+                  ],
+                  "SR/VCM34": [
+                    "SR:MAG:VCM:34:CURRENT:SP"
+                  ],
+                  "SR/VCM35": [
+                    "SR:MAG:VCM:35:CURRENT:SP"
+                  ],
+                  "SR/VCM36": [
+                    "SR:MAG:VCM:36:CURRENT:SP"
+                  ],
+                  "SR/VCM37": [
+                    "SR:MAG:VCM:37:CURRENT:SP"
+                  ],
+                  "SR/VCM38": [
+                    "SR:MAG:VCM:38:CURRENT:SP"
+                  ],
+                  "SR/VCM39": [
+                    "SR:MAG:VCM:39:CURRENT:SP"
+                  ],
+                  "SR/VCM40": [
+                    "SR:MAG:VCM:40:CURRENT:SP"
+                  ],
+                  "SR/VCM41": [
+                    "SR:MAG:VCM:41:CURRENT:SP"
+                  ],
+                  "SR/VCM42": [
+                    "SR:MAG:VCM:42:CURRENT:SP"
+                  ],
+                  "SR/VCM43": [
+                    "SR:MAG:VCM:43:CURRENT:SP"
+                  ],
+                  "SR/VCM44": [
+                    "SR:MAG:VCM:44:CURRENT:SP"
+                  ],
+                  "SR/VCM45": [
+                    "SR:MAG:VCM:45:CURRENT:SP"
+                  ],
+                  "SR/VCM46": [
+                    "SR:MAG:VCM:46:CURRENT:SP"
+                  ],
+                  "SR/VCM47": [
+                    "SR:MAG:VCM:47:CURRENT:SP"
+                  ],
+                  "SR/VCM48": [
+                    "SR:MAG:VCM:48:CURRENT:SP"
+                  ],
+                  "SR/VCM49": [
+                    "SR:MAG:VCM:49:CURRENT:SP"
+                  ],
+                  "SR/VCM50": [
+                    "SR:MAG:VCM:50:CURRENT:SP"
+                  ],
+                  "SR/VCM51": [
+                    "SR:MAG:VCM:51:CURRENT:SP"
+                  ],
+                  "SR/VCM52": [
+                    "SR:MAG:VCM:52:CURRENT:SP"
+                  ],
+                  "SR/VCM53": [
+                    "SR:MAG:VCM:53:CURRENT:SP"
+                  ],
+                  "SR/VCM54": [
+                    "SR:MAG:VCM:54:CURRENT:SP"
+                  ],
+                  "SR/VCM55": [
+                    "SR:MAG:VCM:55:CURRENT:SP"
+                  ],
+                  "SR/VCM56": [
+                    "SR:MAG:VCM:56:CURRENT:SP"
+                  ],
+                  "SR/VCM57": [
+                    "SR:MAG:VCM:57:CURRENT:SP"
+                  ],
+                  "SR/VCM58": [
+                    "SR:MAG:VCM:58:CURRENT:SP"
+                  ],
+                  "SR/VCM59": [
+                    "SR:MAG:VCM:59:CURRENT:SP"
+                  ],
+                  "SR/VCM60": [
+                    "SR:MAG:VCM:60:CURRENT:SP"
+                  ],
+                  "SR/VCM61": [
+                    "SR:MAG:VCM:61:CURRENT:SP"
+                  ],
+                  "SR/VCM62": [
+                    "SR:MAG:VCM:62:CURRENT:SP"
+                  ],
+                  "SR/VCM63": [
+                    "SR:MAG:VCM:63:CURRENT:SP"
+                  ],
+                  "SR/VCM64": [
+                    "SR:MAG:VCM:64:CURRENT:SP"
+                  ],
+                  "SR/VCM65": [
+                    "SR:MAG:VCM:65:CURRENT:SP"
+                  ],
+                  "SR/VCM66": [
+                    "SR:MAG:VCM:66:CURRENT:SP"
+                  ],
+                  "SR/VCM67": [
+                    "SR:MAG:VCM:67:CURRENT:SP"
+                  ],
+                  "SR/VCM68": [
+                    "SR:MAG:VCM:68:CURRENT:SP"
+                  ],
+                  "SR/VCM69": [
+                    "SR:MAG:VCM:69:CURRENT:SP"
+                  ],
+                  "SR/VCM70": [
+                    "SR:MAG:VCM:70:CURRENT:SP"
+                  ],
+                  "SR/VCM71": [
+                    "SR:MAG:VCM:71:CURRENT:SP"
+                  ],
+                  "SR/VCM72": [
+                    "SR:MAG:VCM:72:CURRENT:SP"
+                  ]
+                }
               }
             },
             "single_pass": true,
@@ -1946,7 +3867,153 @@
                   "SR:MAG:QD:24:CURRENT:SP",
                   "SR:MAG:QF:24:CURRENT:SP"
                 ],
-                "requirement": "wired"
+                "requirement": "wired",
+                "devices": {
+                  "SR/QD01": [
+                    "SR:MAG:QD:01:CURRENT:SP"
+                  ],
+                  "SR/QD02": [
+                    "SR:MAG:QD:02:CURRENT:SP"
+                  ],
+                  "SR/QD03": [
+                    "SR:MAG:QD:03:CURRENT:SP"
+                  ],
+                  "SR/QD04": [
+                    "SR:MAG:QD:04:CURRENT:SP"
+                  ],
+                  "SR/QD05": [
+                    "SR:MAG:QD:05:CURRENT:SP"
+                  ],
+                  "SR/QD06": [
+                    "SR:MAG:QD:06:CURRENT:SP"
+                  ],
+                  "SR/QD07": [
+                    "SR:MAG:QD:07:CURRENT:SP"
+                  ],
+                  "SR/QD08": [
+                    "SR:MAG:QD:08:CURRENT:SP"
+                  ],
+                  "SR/QD09": [
+                    "SR:MAG:QD:09:CURRENT:SP"
+                  ],
+                  "SR/QD10": [
+                    "SR:MAG:QD:10:CURRENT:SP"
+                  ],
+                  "SR/QD11": [
+                    "SR:MAG:QD:11:CURRENT:SP"
+                  ],
+                  "SR/QD12": [
+                    "SR:MAG:QD:12:CURRENT:SP"
+                  ],
+                  "SR/QD13": [
+                    "SR:MAG:QD:13:CURRENT:SP"
+                  ],
+                  "SR/QD14": [
+                    "SR:MAG:QD:14:CURRENT:SP"
+                  ],
+                  "SR/QD15": [
+                    "SR:MAG:QD:15:CURRENT:SP"
+                  ],
+                  "SR/QD16": [
+                    "SR:MAG:QD:16:CURRENT:SP"
+                  ],
+                  "SR/QD17": [
+                    "SR:MAG:QD:17:CURRENT:SP"
+                  ],
+                  "SR/QD18": [
+                    "SR:MAG:QD:18:CURRENT:SP"
+                  ],
+                  "SR/QD19": [
+                    "SR:MAG:QD:19:CURRENT:SP"
+                  ],
+                  "SR/QD20": [
+                    "SR:MAG:QD:20:CURRENT:SP"
+                  ],
+                  "SR/QD21": [
+                    "SR:MAG:QD:21:CURRENT:SP"
+                  ],
+                  "SR/QD22": [
+                    "SR:MAG:QD:22:CURRENT:SP"
+                  ],
+                  "SR/QD23": [
+                    "SR:MAG:QD:23:CURRENT:SP"
+                  ],
+                  "SR/QD24": [
+                    "SR:MAG:QD:24:CURRENT:SP"
+                  ],
+                  "SR/QF01": [
+                    "SR:MAG:QF:01:CURRENT:SP"
+                  ],
+                  "SR/QF02": [
+                    "SR:MAG:QF:02:CURRENT:SP"
+                  ],
+                  "SR/QF03": [
+                    "SR:MAG:QF:03:CURRENT:SP"
+                  ],
+                  "SR/QF04": [
+                    "SR:MAG:QF:04:CURRENT:SP"
+                  ],
+                  "SR/QF05": [
+                    "SR:MAG:QF:05:CURRENT:SP"
+                  ],
+                  "SR/QF06": [
+                    "SR:MAG:QF:06:CURRENT:SP"
+                  ],
+                  "SR/QF07": [
+                    "SR:MAG:QF:07:CURRENT:SP"
+                  ],
+                  "SR/QF08": [
+                    "SR:MAG:QF:08:CURRENT:SP"
+                  ],
+                  "SR/QF09": [
+                    "SR:MAG:QF:09:CURRENT:SP"
+                  ],
+                  "SR/QF10": [
+                    "SR:MAG:QF:10:CURRENT:SP"
+                  ],
+                  "SR/QF11": [
+                    "SR:MAG:QF:11:CURRENT:SP"
+                  ],
+                  "SR/QF12": [
+                    "SR:MAG:QF:12:CURRENT:SP"
+                  ],
+                  "SR/QF13": [
+                    "SR:MAG:QF:13:CURRENT:SP"
+                  ],
+                  "SR/QF14": [
+                    "SR:MAG:QF:14:CURRENT:SP"
+                  ],
+                  "SR/QF15": [
+                    "SR:MAG:QF:15:CURRENT:SP"
+                  ],
+                  "SR/QF16": [
+                    "SR:MAG:QF:16:CURRENT:SP"
+                  ],
+                  "SR/QF17": [
+                    "SR:MAG:QF:17:CURRENT:SP"
+                  ],
+                  "SR/QF18": [
+                    "SR:MAG:QF:18:CURRENT:SP"
+                  ],
+                  "SR/QF19": [
+                    "SR:MAG:QF:19:CURRENT:SP"
+                  ],
+                  "SR/QF20": [
+                    "SR:MAG:QF:20:CURRENT:SP"
+                  ],
+                  "SR/QF21": [
+                    "SR:MAG:QF:21:CURRENT:SP"
+                  ],
+                  "SR/QF22": [
+                    "SR:MAG:QF:22:CURRENT:SP"
+                  ],
+                  "SR/QF23": [
+                    "SR:MAG:QF:23:CURRENT:SP"
+                  ],
+                  "SR/QF24": [
+                    "SR:MAG:QF:24:CURRENT:SP"
+                  ]
+                }
               },
               "tune": {
                 "addresses": [
