@@ -114,6 +114,8 @@ def _read(root: Path) -> tuple[_Repo, dict[str, str]]:
             raise _Undecided from unreadable
         if document is not None and not isinstance(document, dict):
             raise _Undecided
+        if _misstated(document or {}, path.parent == root / _TIERS) is not None:
+            raise _Undecided
         return document or {}
 
     if not (root / _PROFILE).is_file():
@@ -147,13 +149,78 @@ def _read(root: Path) -> tuple[_Repo, dict[str, str]]:
     return _Repo({rel: roots[rel] for rel in ordered}, tiers, chains, presets), texts
 
 
+def _misstated(document: dict[str, Any], tier: bool) -> str | None:
+    """The first key that says who sees an app, or lists the apps, and has the wrong form."""
+    apps = document.get("apps")
+    if not isinstance(apps, dict | None):
+        return "apps"
+    for name, entry in (apps or {}).items():
+        if not isinstance(entry, dict | None):
+            return f"apps.{name}"
+        shown, hidden, access = ((entry or {}).get(key) for key in _LINE_KEYS)
+        if not isinstance(shown, bool | None) and not _are_words(shown):
+            return f"apps.{name}.shown"
+        if isinstance(hidden, list):
+            return f"apps.{name}.panel_hidden"
+        if isinstance(access, list) and not _are_words(access):
+            return f"apps.{name}.access"
+    if tier and document.get("lists") not in (None, "add", "own"):
+        return "lists"
+    config = document.get("config")
+    block = _no_block(config, _WEB_TERMINALS)
+    if block is not None:
+        return ".".join(("config", *block))
+    if isinstance(_setting(config, (*_WEB_TERMINALS, "enabled")), dict | list):
+        return ".".join((*_WEB_TERMINALS, "enabled"))
+    exclude = document.get("exclude")
+    removals = exclude.get("config") if isinstance(exclude, dict) else None
+    shared = ".".join((*_WEB_TERMINALS, "shared"))
+    removed = removals.get(shared) if isinstance(removals, dict) else None
+    if not _names_logins(_setting(config, (*_WEB_TERMINALS, "shared"))):
+        return shared
+    return None if _names_logins(removed) else f"exclude.config.{shared}"
+
+
+def _are_words(value: Any) -> bool:
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+
+def _no_block(
+    node: Any, target: tuple[str, ...], path: tuple[str, ...] = ()
+) -> tuple[str, ...] | None:
+    """The path of the first value on the way to *target*, or at it, that is no mapping."""
+    if not isinstance(node, dict):
+        return None if node is None else path
+    for key, value in node.items():
+        full = (*path, *key.split(".")) if isinstance(key, str) else ()
+        if full and target[: len(full)] == full:
+            found = _no_block(value, target, full)
+            if found is not None:
+                return found
+    return None
+
+
+def _names_logins(shared: Any) -> bool:
+    """Whether *shared* is a list of logins, each a name or a mapping with one."""
+    return shared is None or (
+        isinstance(shared, list)
+        and all(
+            isinstance(item.get("name") if isinstance(item, dict) else item, str)
+            for item in shared
+        )
+    )
+
+
 def _children(directory: Path, suffixes: tuple[str, ...]) -> list[Path]:
     if not directory.is_dir():
         return []
     return [
         path
         for path in sorted(directory.iterdir())
-        if path.suffix in suffixes and not path.name.startswith(".") and path.is_file()
+        # A link that leads nowhere is a file that cannot be read.
+        if path.suffix in suffixes
+        and not path.name.startswith(".")
+        and (path.is_file() or path.is_symlink())
     ]
 
 

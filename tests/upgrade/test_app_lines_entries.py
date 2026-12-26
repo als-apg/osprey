@@ -419,8 +419,9 @@ def test_every_app_is_left_while_a_base_is_not_read(tmp_path: Path, base: str) -
     )
     assert plan(root) == {}
     # The base may list the app, so the sentence does not say that nothing does.
-    (sentence,) = remaining(root)
+    (sentence, unread) = remaining(root)
     assert sentence.startswith("`tiers/r.yml` line 3 still selects `apps.trim`; say who sees it")
+    assert unread.startswith("`profile.yml` ") and "extend" in unread
 
 
 def test_every_app_is_left_while_an_overlay_extends_a_base_of_its_own(tmp_path: Path) -> None:

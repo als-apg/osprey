@@ -5,9 +5,10 @@ Read are ``profile.yml``, the variant overlays in ``profiles/``, every
 ``tiers/``. In the first three a ``shown``, ``panel_hidden`` or ``access`` that
 gives one answer for every render counts; in a login file its whole ``apps:``.
 
-While an app is left, so is an ``exclude:`` that keeps a line from being written:
-one a build refuses, and one that makes a login shared in one build and a
-person's in another.
+While an app is left, so is every file that could not be read, and every base
+that is not here, because either may say who sees it. So is an ``exclude:`` that
+keeps a line from being written: one a build refuses, and one that makes a login
+shared in one build and a person's in another.
 """
 
 from __future__ import annotations
@@ -69,12 +70,15 @@ class _Build(NamedTuple):
     excluded: set[str]
 
 
-#: A line of a file that cannot be read as YAML and holds an ``apps:`` key.
-_APPS_KEY = re.compile(r"""^\s*\{?\s*(["']?)apps\1\s*:(\s|$)""")
-
+#: A line of a file that cannot be read as YAML and holds an ``apps:`` key, its comment cut.
+_APPS_KEY = re.compile(r"""(?<![\w./-])apps(?=["']?\s*(?::|$))""")
+_COMMENT = re.compile(r"""("[^"\n]*"|'[^'\n]*')|(?<!\S)#.*""")
 
 #: The base a file names, also one that is not valid YAML.
-_EXTENDS = re.compile(r"""^\ufeff?(["']?)extends\1\s*:[ \t]*["']?([^"'#\r\n]+)""", re.MULTILINE)
+_EXTENDS = re.compile(
+    r"""(?<!\S)#.*|(?<![\w./-])extends["']?\s*:(?:\s*(?:\[|[-&!|>]\S*(?=\s)|#.*))*"""
+    r"""\s*["']?([^"'#\r\n,\]}]+)"""
+)
 
 
 def remaining(root: Path) -> list[str]:
@@ -83,27 +87,47 @@ def remaining(root: Path) -> list[str]:
     tiers = _children(root / _TIERS, _TIER_SUFFIXES)
     listed = _listed(root)
     left: list[str] = []
+    silent: list[str] = []
+    unsaid: list[str] = []
     for path in [*roots, *tiers]:
         name = path.relative_to(root).as_posix()
         text = _text(path)
-        if text is None:
-            # Latin-1 reads any bytes, and the key looked for is plain ASCII.
-            readable = path.read_bytes().decode("latin-1")
-            left.extend(_unread(readable, name, "UTF-8 text"))
-            continue
         try:
-            document = yaml.safe_load(text)
-            tree = yaml.compose(text, Loader=yaml.SafeLoader)
+            document = yaml.safe_load(text) if text is not None else None
+            tree = yaml.compose(text or "", Loader=yaml.SafeLoader)
         except _UNREADABLE:
-            left.extend(_unread(text, name, "valid YAML"))
+            document = tree = None
+            unread = True
+        else:
+            unread = text is None or not isinstance(document, (dict, type(None)))
+        if unread:
+            named = _unread(_raw(path), name, "UTF-8 text" if text is None else "valid YAML")
+            left.extend(named)
+            silent.extend([] if named else [name])
             continue
-        if not isinstance(document, dict) or "apps" not in document:
+        key = _misstated(document or {}, path in tiers)
+        if key is not None and key.startswith("apps"):
+            line = _line(tree, *key.split("."))
+            left.append(
+                f"`{name}` line {line} states `{key}` in a form no build reads; correct it, then "
+                f"write the app's line in `{_PROFILE}` by member"
+            )
+        elif key is not None:
+            unsaid.append(f"`{name}` states `{key}` in a form no build reads")
+        if not isinstance(document, dict) or "apps" not in document or key == "apps":
             continue
         if path in roots:
             left.extend(_left_in_root(document["apps"], tree, name))
         else:
             left.extend(_left_in_tier(document["apps"], tree, name, listed))
-    return [*left, *_exclusions(root)] if left else []
+    if not left:
+        return []
+    left.extend(
+        f"`{name}` cannot be read, so what it says of these apps is not known; repair it first"
+        for name in silent
+    )
+    left.extend(f"{said}, so who sees these apps is not known; correct it first" for said in unsaid)
+    return [*left, *_bases_not_read(roots, root), *_exclusions(root)]
 
 
 def _unread(text: str, name: str, wanted: str) -> list[str]:
@@ -111,8 +135,90 @@ def _unread(text: str, name: str, wanted: str) -> list[str]:
         f"`{name}` is not {wanted} and has `apps:` on line {number}; fix the file, then write "
         f"each app's line in `{_PROFILE}` by member"
         for number, line in enumerate(text.split("\n"), start=1)
-        if _APPS_KEY.match(line)
+        if _APPS_KEY.search(_COMMENT.sub(r"\1", line))
     ]
+
+
+def _misstated(document: dict[str, Any], tier: bool) -> str | None:
+    """The first key that says who sees an app, or lists the apps, and has the wrong form."""
+    apps = document.get("apps")
+    if not isinstance(apps, dict | None):
+        return "apps"
+    for name, entry in (apps or {}).items():
+        if not isinstance(entry, dict | None):
+            return f"apps.{name}"
+        shown, hidden, access = ((entry or {}).get(key) for key in _LINE_KEYS)
+        if not isinstance(shown, bool | None) and not _are_words(shown):
+            return f"apps.{name}.shown"
+        if isinstance(hidden, list):
+            return f"apps.{name}.panel_hidden"
+        if isinstance(access, list) and not _are_words(access):
+            return f"apps.{name}.access"
+    if tier and document.get("lists") not in (None, "add", "own"):
+        return "lists"
+    config = document.get("config")
+    block = _no_block(config, _WEB_TERMINALS)
+    if block is not None:
+        return ".".join(("config", *block))
+    if isinstance(_setting(config, (*_WEB_TERMINALS, "enabled")), dict | list):
+        return ".".join((*_WEB_TERMINALS, "enabled"))
+    exclude = document.get("exclude")
+    removals = exclude.get("config") if isinstance(exclude, dict) else None
+    shared = ".".join((*_WEB_TERMINALS, "shared"))
+    removed = removals.get(shared) if isinstance(removals, dict) else None
+    if not _names_logins(_setting(config, (*_WEB_TERMINALS, "shared"))):
+        return shared
+    return None if _names_logins(removed) else f"exclude.config.{shared}"
+
+
+def _are_words(value: Any) -> bool:
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+
+def _no_block(
+    node: Any, target: tuple[str, ...], path: tuple[str, ...] = ()
+) -> tuple[str, ...] | None:
+    """The path of the first value on the way to *target*, or at it, that is no mapping."""
+    if not isinstance(node, dict):
+        return None if node is None else path
+    for key, value in node.items():
+        full = (*path, *key.split(".")) if isinstance(key, str) else ()
+        if full and target[: len(full)] == full:
+            found = _no_block(value, target, full)
+            if found is not None:
+                return found
+    return None
+
+
+def _names_logins(shared: Any) -> bool:
+    """Whether *shared* is a list of logins, each a name or a mapping with one."""
+    return shared is None or (
+        isinstance(shared, list)
+        and all(
+            isinstance(item.get("name") if isinstance(item, dict) else item, str)
+            for item in shared
+        )
+    )
+
+
+def _bases_not_read(roots: list[Path], root: Path) -> list[str]:
+    """One sentence for each ``extends:`` of *roots* that names no file read here."""
+    found = []
+    for path in roots:
+        base, name = _load(path).get("extends"), path.relative_to(root).as_posix()
+        if base is None:
+            continue
+        if not isinstance(base, str):
+            found.append(f"`{name}` has an `extends:` that names no file; correct it first")
+            continue
+        named_from = [path.parent, root] if path.parent == root / _VARIANTS else [path.parent]
+        read = any(Path(os.path.normpath(at / base)) in roots for at in named_from)
+        if not read and base.replace("_", "-") not in _PRESETS:
+            found.append(
+                f"`{name}` extends `{base}`, which is not read here; look there for what it says "
+                "of these apps"
+            )
+    return found
 
 
 def _left_in_root(apps: Any, tree: yaml.Node | None, name: str) -> list[str]:
@@ -374,16 +480,25 @@ def _children(directory: Path, suffixes: tuple[str, ...]) -> list[Path]:
     return [
         path
         for path in sorted(directory.iterdir())
-        if path.suffix in suffixes and not path.name.startswith(".") and path.is_file()
+        # A link that leads nowhere is a file that cannot be read.
+        if path.suffix in suffixes
+        and not path.name.startswith(".")
+        and (path.is_file() or path.is_symlink())
     ]
 
 
 def _listed(root: Path) -> set[str] | None:
-    """The apps ``profile.yml`` lists, itself or through a base; ``None`` if a base is not here."""
+    """The apps ``profile.yml`` lists, itself or through a base.
+
+    ``None`` if a base is not here, or if one of these files cannot be read.
+    """
     names: set[str] = set()
     base = None
     for path in _with_bases(root / _PROFILE, root):
-        document = _load(path)
+        try:
+            document = _read(path)
+        except _Unread:
+            return None
         apps, base = document.get("apps"), document.get("extends")
         names.update(map(str, apps) if isinstance(apps, dict) else ())
     preset = isinstance(base, str) and base.replace("_", "-") in _PRESETS
@@ -396,9 +511,21 @@ def _load(path: Path) -> dict[str, Any]:
     try:
         document = yaml.safe_load(text) if text is not None else None
     except _UNREADABLE:
-        named = _EXTENDS.search(text or "")
-        return {"extends": named.group(2).strip()} if named else {}
+        text = document = None
+    if text is None:
+        named = [base.strip() for base in _EXTENDS.findall(_raw(path)) if base]
+        # A server states an `extends` too, which names no file.
+        base = max(named, key=lambda base: base.endswith((".yml", ".yaml")), default=None)
+        return {} if base is None else {"extends": base}
     return document if isinstance(document, dict) else {}
+
+
+def _raw(path: Path) -> str:
+    """What *path* holds, a byte no UTF-8 text has replaced; ``""`` when it is not there."""
+    try:
+        return path.read_bytes().replace(b"\0", b"").decode("utf-8", errors="ignore")
+    except OSError:
+        return ""
 
 
 def _text(path: Path) -> str | None:

@@ -4,15 +4,7 @@ kind: automatic
 refuse_from: "2026.12"
 files: ["profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
 note: >-
-  Which apps a login sees is chosen on the app's `shown` line in `profile.yml`.
-  The step works out what every login and the host saw of each app, writes
-  `shown`, `panel_hidden` and `access` by member (`host`, `roster`,
-  `tier:<tier>` or the name of a shared login) so that each still sees the
-  same, and deletes `apps:` from the login files. A login that `exclude:` takes
-  out of the shared logins is a person's and is named by its tier. A variant
-  overlay and an `extends:` base get their own line where they need one.
-  Comments in `profile.yml` stay; a comment inside or directly above a login
-  file's `apps:` goes with it. A tier you add later sees an app only when its
-  line names the tier or `roster`. An app the step cannot carry is left for
-  `app-lines-to-shown-by-hand`, and so is every app while `extends:` names a
-  file outside the deployment or stands in a variant overlay.
+  Which logins see an app is chosen on the app's `shown` line in
+  `profile.yml`, no longer under `apps:` in a login file. The step writes
+  these lines so that every login sees the same apps as before. A tier you add
+  later sees an app only when its line names `tier:<tier>` or `roster`.

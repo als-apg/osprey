@@ -6,12 +6,6 @@ hold one answer for every login. The upgrade moved each app it could and left
 the others unchanged in every file. Each line it printed names one place that is
 left.
 
-## Already done?
-
-Nothing is left when no login file has an `apps:` key, and every `shown` is a
-list and every `panel_hidden` and `access` a mapping in `profile.yml`, in the
-overlays in `profiles/` and in the files they name in `extends:`.
-
 ## How to write the line
 
 ```yaml
@@ -79,7 +73,8 @@ built, so there the login has another name than in `profile.yml`:
 | An `exclude:` that takes a login out in one overlay only | Name the login as that build does, as described above. |
 | An `exclude:` the build refuses | Write `exclude: {config: {<key>: [<item>]}}`, with a key whose value is a list. |
 | A `services` or `config` key in a login file's entry | Move it to the app's entry in `profile.yml`, where it holds for every login. |
-| A file that is not valid YAML, or not UTF-8 text | Fix the file, then do the same in it. |
+| A file that cannot be read | Fix the file first; it may say who sees an app, or who is a shared login. |
+| A base that is not read here | Read it yourself, as described above. |
 | A file in another repository, or behind a link | Make the same change there. |
 
 An overlay in `profiles/` replaces the whole `shown` list of `profile.yml`, and
@@ -87,7 +82,4 @@ adds to its `panel_hidden` and `access`. An overlay that hides an app from one
 tier therefore names everybody else, and one that shows a hidden panel says
 `false` for that member.
 
-## Check
-
-Run `osprey upgrade` again. It prints nothing for this step once every place is
-done.
+Run `osprey upgrade` again when the list is empty.
