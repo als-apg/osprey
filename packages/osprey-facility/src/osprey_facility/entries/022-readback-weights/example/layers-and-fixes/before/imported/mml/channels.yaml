@@ -1,0 +1,2 @@
+- {id: PS2:RB, on: {device: LTB/PS2}}
+- {id: PS3:RB, on: {device: LTB/PS3}}
