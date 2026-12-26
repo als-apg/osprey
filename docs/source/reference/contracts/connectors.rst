@@ -634,6 +634,10 @@ When enabled, every ``write_channel()`` call is validated against the limits
 database before the write reaches hardware. The database format is the
 per-channel configuration above.
 
+On EPICS, one record has one entry: a write to ``X.VAL`` or ``ca://X`` is held to
+the entry for ``X``, and the other way round. Two entries for one record refuse
+every write to it.
+
 Limits are optional, and ``mode`` chooses between two ways of using the
 database:
 
@@ -641,10 +645,6 @@ database:
   with no record is refused.
 - ``mode: optional`` — channels in the database are held to their limits, and
   every other channel is written with no limits.
-
-On EPICS, one record has one entry: a write to ``X.VAL`` or ``ca://X`` is held to
-the entry for ``X``, and the other way round. Two entries for one record refuse
-every write to it.
 
 ``enabled: false`` means no limits at all.
 

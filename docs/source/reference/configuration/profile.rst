@@ -2070,11 +2070,11 @@ the valid set:
 An **environment** names the knobs a run may set and the measurements it reads
 (:doc:`/how-to/optimizer-environments`). The service keeps the ones made in the
 panel in ``var/state/optimizer/environments/``, in the format of the files, with
-a record of every change in ``record.jsonl``. An environment that cannot be used
-is listed with the reason, and the others stay available: a file that breaks a
-rule, such as an empty range or a step larger than the range, or a name used
-twice. When a file or a plugin has the name of one made in the panel, the file
-or the plugin is the one served.
+a record of every change in ``record.jsonl``. An environment that cannot be
+used, such as a file with an empty range or a step larger than the range, or a
+name used twice, is listed with the reason, and the others stay available. When
+a file or a plugin has the name of one made in the panel, the file or the plugin
+is the one served.
 
 A knob's range is never narrowed to the channel limits. A range that goes
 beyond them is refused when an environment is saved in the panel, when a run is
@@ -2097,8 +2097,8 @@ a run, not whose run it is. Drafts are not guarded: creating one (``POST
 (``PUT /jobs/current``) need no token. A draft write reads the target's
 setpoints and writes nothing to the machine. ``GET /jobs/{id}/config`` returns
 the draft's revision in its ``X-Config-Revision`` header, and
-``POST /jobs/{id}/start`` must name it (``?config_revision=``): when the draft changed since it was shown, the start
-answers ``409`` rather than run. A draft also records the revision of its
+``POST /jobs/{id}/start`` must name it (``?config_revision=``): when the draft
+changed since it was shown, the start answers ``409`` rather than run. A draft also records the revision of its
 environment, and a start answers ``409`` when the environment changed since. It
 answers ``412``, with every reason, when the machine does not answer or the
 channel limits refuse a knob. The image is built locally on the first
