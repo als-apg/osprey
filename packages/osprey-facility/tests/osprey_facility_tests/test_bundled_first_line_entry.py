@@ -51,7 +51,6 @@ def test_the_note_states_both_lines_and_what_is_left() -> None:
     note = _entry().note
     assert FORMER in note
     assert HEADER in note
-    assert "symbolic link" in note
     assert "another git repository" in note
 
 
@@ -143,7 +142,7 @@ def test_a_file_whose_first_line_proves_nothing_is_left(tmp_path: Path, rel: str
 
 
 @pytest.mark.parametrize("through", ["file", "directory"])
-def test_a_file_reached_through_a_link_is_left(tmp_path: Path, through: str) -> None:
+def test_a_file_reached_through_a_link_is_named(tmp_path: Path, through: str) -> None:
     root = tmp_path / "facility"
     root.mkdir()
     elsewhere = write_file(tmp_path, "elsewhere/limits.yaml", f"{FORMER}\nkey: 1\n")
@@ -151,7 +150,17 @@ def test_a_file_reached_through_a_link_is_left(tmp_path: Path, through: str) -> 
         (root / "limits.yaml").symlink_to(elsewhere)
     else:
         (root / "records").symlink_to(elsewhere.parent, target_is_directory=True)
+    named = "limits.yaml" if through == "file" else "records/limits.yaml"
+    with pytest.raises(ValueError, match=f"^`{named}` opens with .* through a symbolic link"):
+        plan(root)
+    write_file(tmp_path, "elsewhere/limits.yaml", f"{HEADER}\nkey: 1\n")
     assert plan(root) == {}
+
+
+def test_a_link_to_a_file_of_the_tree_leaves_the_file_itself_to_the_step(tmp_path: Path) -> None:
+    write_file(tmp_path, "limits.yaml", f"{HEADER}\n")
+    (tmp_path / "again").symlink_to(tmp_path, target_is_directory=True)
+    assert plan(tmp_path) == {}
 
 
 @pytest.mark.parametrize("kind", ["file", "directory"])

@@ -7,8 +7,9 @@ that opens with frontmatter the whole second one.
 
 Every ``.yaml``, ``.yml`` and ``.md`` file of the tree is looked at, except those
 no first line decides about: a layer under ``imported/`` and the ``index.md``
-files under ``knowledge/``. A file that cannot be read, is a symbolic link, lies
-under one, or lies in another git repository is left.
+files under ``knowledge/``. A file in another git repository is left. One that
+opens with the former line and is a symbolic link, or lies under one, is never
+rewritten through the link: the step stops and names it.
 """
 
 from __future__ import annotations
@@ -35,6 +36,7 @@ _MARKDOWN_OPENING = re.compile(rb"((?:---(?:\r\n|\r|\n))?)" + _LINE)
 
 def plan(root: Path) -> dict[str, bytes | None]:
     changes: dict[str, bytes | None] = {}
+    linked: list[str] = []
     for path in _files(root):
         opening = _MARKDOWN_OPENING if path.suffix == ".md" else _OPENING
         try:
@@ -44,14 +46,33 @@ def plan(root: Path) -> dict[str, bytes | None]:
         found = opening.match(data)
         if found:
             rel = path.relative_to(root).as_posix()
-            changes[rel] = found[1] + _CURRENT + data[found.end() :]
+            if _through_link(path, root):
+                linked.append(f"`{rel}`")
+            else:
+                changes[rel] = found[1] + _CURRENT + data[found.end() :]
+    if linked:
+        raise ValueError(
+            f"{', '.join(linked)} opens with `{_FORMER.decode()}` and is reached through a "
+            f"symbolic link; write `{_CURRENT.decode()}` in the file the link points to"
+        )
     return changes
 
 
+def _through_link(path: Path, root: Path) -> bool:
+    """Whether *path* is a symbolic link or lies under one inside *root*."""
+    parts = path.relative_to(root).parts
+    return any(root.joinpath(*parts[:depth]).is_symlink() for depth in range(1, len(parts) + 1))
+
+
 def _files(root: Path) -> Iterator[Path]:
-    """The files of this repository whose first line says whether the import created them."""
-    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+    """The files whose first line says whether the import created them, linked ones included."""
+    seen: set[str] = set()
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=True):
         here = Path(dirpath)
+        if (real := os.path.realpath(here)) in seen:  # a link back into the tree
+            dirnames.clear()
+            continue
+        seen.add(real)
         top = here == root
         dirnames[:] = sorted(
             name
@@ -65,5 +86,5 @@ def _files(root: Path) -> Iterator[Path]:
             path = here / name
             if path.suffix not in _SUFFIXES or (in_knowledge and name == _INDEX):
                 continue
-            if path.is_file() and not path.is_symlink():
+            if path.is_file():
                 yield path
