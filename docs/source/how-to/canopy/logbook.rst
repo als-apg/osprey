@@ -71,8 +71,9 @@ sent now, not the recorded number. Clear the checkbox of every channel you do
 not want to write. Only controls that set a value are offered, such as entry
 fields and sliders, and only those on the screen as it is now. Push buttons are
 left out. A recorded value that the screen cannot write now is listed as *not
-restorable* with the reason, for example a value outside the control's range. A
-setpoint without one usable recorded value, such as a channel that was
+restorable* with the reason, for example a value outside the control's range. So
+is an array, such as an editable table: the entry keeps its size, not its
+values. A setpoint without one usable recorded value, such as a channel that was
 disconnected when the screen was logged, is not listed. If the record was cut,
 the dialog says that setpoints may be missing.
 

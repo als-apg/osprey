@@ -62,6 +62,9 @@ _VIEWER_PREFIX = "_canopy"
 _VIEW_PARAM = f"{_VIEWER_PREFIX}View"
 _RESTORE_PARAM = f"{_VIEWER_PREFIX}Restore"
 
+#: The kinds of an array channel. A record holds an array's shape, not its values.
+_ARRAY_KINDS = frozenset({"waveform", "image"})
+
 _SOURCE = re.compile(r"([1-9][0-9]*)-(.+)", re.DOTALL)
 
 #: A binding, ``<target>@<generation>``. A bare state name does not match.
@@ -233,7 +236,11 @@ def _screen_url(panel_url: str, record: Mapping[str, Any], *, restore: str | Non
 
 
 def _setpoint_values(widgets: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
-    """The recorded value of every control system channel a widget sets, by name."""
+    """The recorded value of every control system channel a widget sets, by name.
+
+    An array channel is named with its ``kind`` alone, so that the viewer can say
+    that it is not restored.
+    """
     recorded: dict[str, list[Mapping[str, Any]]] = {}
     for widget in widgets:
         for channel in widget["channels"]:
@@ -249,10 +256,13 @@ def _setpoint_values(widgets: Iterable[Mapping[str, Any]]) -> dict[str, dict[str
 def _channel_value(entries: list[Mapping[str, Any]]) -> dict[str, Any] | None:
     """One channel's value over its setpoint entries, or ``None`` without a usable one.
 
+    An array channel gives its ``kind`` and nothing else.
     ``bits`` is ``None`` when any entry sets the whole value. ``display`` is
     left out unless every entry shows the same text.
     """
     connected = [entry for entry in entries if entry["connected"] is True]
+    if connected and all(entry["kind"] in _ARRAY_KINDS for entry in connected):
+        return {"kind": connected[0]["kind"]}
     if not connected or not all(_usable(entry) for entry in connected):
         return None
     kind, raw = connected[0]["kind"], connected[0]["raw"]
