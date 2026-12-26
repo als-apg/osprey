@@ -43,8 +43,9 @@ sidecar, as it already did for the operator's credentials.
 ## A breaking change
 
 A fragment is breaking when a deployment, a facility tree or code that worked
-with the last release no longer does. It starts with `**Breaking change:**`, and
-its last paragraph is one line that names the upgrade entries for the break:
+with the last release no longer does, or does something else because a default
+or a meaning changed. It starts with `**Breaking change:**`, and its last
+paragraph is one line that names the upgrade entries for the break:
 
 ```
 Upgrade entry: deployment/012-live-standin-to-standin, deployment/024-live-standin-to-standin-by-hand
@@ -66,7 +67,7 @@ instead, as in `Upgrade entry: none (Python API only)`. The reason is one of:
 | --- | --- |
 | `Python API only` | Only Python code that imports the name is affected |
 | `written by the build` | `osprey build` writes the file or value again |
-| `runtime behaviour` | A running program does or reports something else, and no file states it |
+| `runtime behaviour` | A running program does or reports something else, no file states it, and nobody has anything to do or to check. If a facility has, write a `notice` entry and name it instead |
 | `example data` | Only the content of the example facility changed |
 | `command removed` | A command is gone or has a new name |
 
