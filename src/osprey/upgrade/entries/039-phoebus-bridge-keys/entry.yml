@@ -4,17 +4,10 @@ kind: automatic
 refuse_from: "2026.12"
 files: ["profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
 note: >-
-  The Phoebus bridge is removed, and nothing reads its keys. The step deletes
-  them under `config:`: the section `phoebus`, the server
-  `claude_code.servers.phoebus`, every server with `extends: phoebus`, and the
-  `approval.tools` lines of the bridge's eight tools. It reads `profile.yml`,
-  every `extends` base in this repository, every login file and every variant;
-  a file that is a link or belongs to another repository is not changed. The
-  comment directly above a deleted key goes with it, unless another key follows
-  on the next line, and so does a block the step leaves empty. A key stays when
-  its block carries a YAML anchor that another block uses, or when it arrives
-  through a merge (`<<`); delete such a key by hand. Two more things are left
-  to you. Delete `PHOEBUS_BRIDGE_URL`, `PHOEBUS_REQUIRE_HANDLE` and
-  `PHOEBUS_ARCHIVER_URL` from `.env`. Search your own skills and rules for the
-  bridge's tools (`mcp__phoebus__` and names such as `phoebus_open_panel`),
-  which no longer exist. CANOPY shows Phoebus screens in the web terminal.
+  The Phoebus bridge is removed; CANOPY shows Phoebus screens in the web
+  terminal. The step deletes the bridge's keys under `config:`. Delete
+  `PHOEBUS_BRIDGE_URL`, `PHOEBUS_REQUIRE_HANDLE` and `PHOEBUS_ARCHIVER_URL`
+  from `.env`. Search your own skills and rules for `mcp__phoebus__` and for
+  the tools that are gone: `phoebus_list_displays`, `phoebus_perceive`,
+  `phoebus_perceive_region`, `phoebus_snapshot`, `phoebus_open_panel`,
+  `phoebus_open_databrowser`, `phoebus_panel_lookup` and `phoebus_drive`.

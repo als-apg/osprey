@@ -69,16 +69,61 @@ def test_every_profile_document_of_the_repository_is_rewritten(tmp_path: Path, e
 
 
 @pytest.mark.parametrize("entry", sorted(_WORK))
-def test_a_link_a_foreign_repository_and_a_broken_file_are_left(tmp_path: Path, entry: str) -> None:
+def test_a_link_and_a_file_of_another_repository_that_hold_a_key_are_named(
+    tmp_path: Path, entry: str
+) -> None:
     root = tmp_path / "repo"
-    write_file(root, "profile.yml", "extends: vendor/base.yml\n")
+    write_file(root, "profile.yml", "extends: vendor/base.yml\n" + _WORK[entry])
     write_file(root, "vendor/base.yml", _WORK[entry])
     (root / "vendor" / ".git").mkdir()
-    write_file(root, "tiers/broken.yml", _WORK[entry] + "x: [\n")
-    (root / "tiers" / "binary.yml").write_bytes(b"\xff\xfe\x00")
+    write_file(root, "tiers/binary.yml", "").write_bytes(b"\xff\xfe\x00")
     os.symlink(write_file(tmp_path, "outside.yml", _WORK[entry]), root / "tiers" / "linked.yml")
 
-    assert _plan(entry, root) == {}
+    if entry == STANDIN:  # its by-hand twin names them
+        assert list(_plan(entry, root)) == ["profile.yml"]
+        return
+    with pytest.raises(ValueError) as refused:
+        _plan(entry, root)
+    assert "`vendor/base.yml` holds " in str(refused.value)
+    assert "`tiers/linked.yml` holds " in str(refused.value)
+    assert "`profile.yml`" not in str(refused.value)
+
+
+def test_a_broken_file_is_left_to_the_by_hand_twin(tmp_path: Path) -> None:
+    write_file(tmp_path, "tiers/broken.yml", _WORK[STANDIN] + "x: [\n")
+    assert _plan(STANDIN, tmp_path) == {}
+
+
+@pytest.mark.parametrize(
+    ("text", "named"),
+    [
+        ("config:\n  a.serving: served\nx: [\n", True),
+        ("config:\n  a: {serving: [served]}\nx: [\n", True),
+        ("config:\n  a.serving: container  # was served\nx: [\n", False),
+        ("config:\n  # serving: served\n  a: 1\nx: [\n", False),
+        ("config:\n  a.serving: served_twice\nx: [\n", False),
+    ],
+)
+def test_a_broken_file_that_seems_to_hold_the_old_venue_is_named(
+    tmp_path: Path, text: str, named: bool
+) -> None:
+    write_file(tmp_path, "profile.yml", "extends: [base.yml\n")
+    write_file(tmp_path, "base.yml", text)
+    if not named:
+        assert _plan(SERVING, tmp_path) == {}
+        return
+    with pytest.raises(ValueError, match="`base.yml` cannot be read and seems to hold `serving"):
+        _plan(SERVING, tmp_path)
+
+
+@pytest.mark.parametrize("entry", sorted(set(_WORK) - {STANDIN}))
+def test_a_list_in_place_of_the_profile_that_holds_a_key_is_named(
+    tmp_path: Path, entry: str
+) -> None:
+    listed = yaml.safe_dump([yaml.safe_load(_WORK[entry])], sort_keys=False)
+    write_file(tmp_path, "profile.yml", listed)
+    with pytest.raises(ValueError, match="`profile.yml` cannot be read and seems to hold"):
+        _plan(entry, tmp_path)
 
 
 @pytest.mark.parametrize("entry", sorted(_WORK))

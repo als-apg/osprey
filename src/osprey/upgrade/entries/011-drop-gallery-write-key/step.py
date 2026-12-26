@@ -2,8 +2,9 @@
 
 The block the key lived in held nothing else, so the block goes too, written on
 its own or not. The key goes with the comment right above it, and a mapping the
-deletion empties goes with it; every other byte is kept. A document that is not
-valid YAML, or lies in another repository, is left as it is.
+deletion empties goes with it; every other byte is kept. A document that cannot
+be read stops the step when its text seems to hold the block, and so does a block
+the step cannot delete where it stands.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ import os
 import re
 from collections.abc import Iterable, Iterator
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -23,6 +25,13 @@ _BLOCK = ("config", "web", "scaffold_gallery")
 _KEY = (*_BLOCK, "write_enabled")
 _LAYER_DIRS = ("tiers", "profiles")
 _YAML_SUFFIXES = (".yml", ".yaml")
+
+#: The base a file names, also one that is not valid YAML.
+_EXTENDS = re.compile(
+    r"""(?<!\S)#.*|(?<![\w./-])extends["']?\s*:(?:\s*(?:\[|[-&!|>]\S*(?=\s)|#.*))*"""
+    r"""\s*["']?([^"'#\r\n,\]}]+)"""
+)
+_COMMENT = re.compile(r"""("[^"\n]*"|'[^'\n]*')|(?<!\S)#.*""")
 #: An alias as a flow pair's value, from the end of its key.
 _ALIAS = re.compile(r"\s*:\s*\*[^\s,\]}]+")
 
@@ -33,31 +42,85 @@ _Edit = tuple[int, int, str]
 def plan(root: Path) -> dict[str, bytes | None]:
     root = Path(os.path.normpath(root))
     changes: dict[str, bytes | None] = {}
+    unread: list[str] = []
+    left: list[str] = []
     for path in _profile_files(root):
-        if not _writable(path, root):
-            continue
+        rel, data = path.relative_to(root).as_posix(), path.read_bytes()
         try:
-            text = path.read_bytes().decode("utf-8")
-            rewritten = _rewrite(text)
-        except (UnicodeDecodeError, yaml.YAMLError):
+            text = data.decode("utf-8")
+            if _BLOCK[-1] not in text and "\0" not in text:
+                continue
+            if not _in_shape(yaml.safe_load(text), _KEY):
+                raise ValueError
+            own = _writable(path, root)
+            rewritten = _rewrite(text) if own else text
+        except _UNREADABLE:
+            if _seems_to_hold(data.replace(b"\0", b"").decode("utf-8", errors="ignore"), *_BLOCK[1:]):
+                unread.append(f"`{rel}` cannot be read and seems to hold `{'.'.join(_BLOCK[1:])}`")
             continue
-        if rewritten != text:
-            changes[path.relative_to(root).as_posix()] = rewritten.encode("utf-8")
+        if _doomed(yaml.compose(rewritten)):
+            left.append(_left(rel, ".".join(_BLOCK[1:]), own))
+        elif rewritten != text:
+            changes[rel] = rewritten.encode("utf-8")
+    if unread or left:
+        raise ValueError(_refusal(unread, left))
     return changes
+
+
+def _left(rel: str, held: str, own: bool) -> str:
+    """The sentence about the key *held*, which the step cannot change in *rel*."""
+    where = (
+        "in a block an anchor or a merge (`<<`) shares"
+        if own
+        else "and is a link or a file of another repository"
+    )
+    return f"`{rel}` holds `{held}` {where}; correct it there by hand"
+
+
+def _refusal(unread: list[str], left: list[str]) -> str:
+    return "; ".join([*unread, *(["repair the file first"] if unread else []), *left])
 
 
 def _rewrite(text: str) -> str:
     if _BLOCK[-1] not in text:
         return text
     document = yaml.compose(text)
-    doomed = {id(key) for key, _value, path in _spelled(document, _BLOCK) if path in (_BLOCK, _KEY)}
+    doomed = _doomed(document)
     if not doomed or not isinstance(document, yaml.MappingNode):
         return text
     rewritten = _edited(text, _document_removal(text, document, doomed))
-    # An anchor inside the deleted block may be used elsewhere: such a document
-    # no longer reads, and is left as it is.
-    yaml.compose(rewritten)
+    try:
+        yaml.compose(rewritten)
+    except yaml.YAMLError:
+        return text  # an anchor inside the deleted block is used elsewhere
     return rewritten
+
+
+def _doomed(document: yaml.Node | None) -> set[int]:
+    """The retired keys of *document*, by id."""
+    return {id(key) for key, _value, path in _spelled(document, _BLOCK) if path in (_BLOCK, _KEY)}
+
+
+def _in_shape(node: Any, target: tuple[str, ...], path: tuple[str, ...] = ()) -> bool:
+    """Whether every block of *node* on the way to *target* is a mapping."""
+    if not isinstance(node, dict):
+        return node is None
+    below = [((*path, *key.split(".")), value) for key, value in node.items() if type(key) is str]
+    return all(
+        _in_shape(value, target, full)
+        for full, value in below
+        if len(full) < len(target) and target[: len(full)] == full
+    )
+
+
+def _seems_to_hold(text: str, *names: str) -> bool:
+    """Whether *text*, which no reader takes, spells each of the keys *names*.
+
+    Where they stand, and in which order, does not count, nor does a comment.
+    """
+    text = _COMMENT.sub(r"\1", text)
+    keys = (rf"(?<![\w/-]){re.escape(name)}[\"']?\s*[:.]" for name in names)
+    return all(re.search(key, text) for key in keys)
 
 
 # ── Which files ──────────────────────────────────────────────────────────────
@@ -98,12 +161,23 @@ def _anchors(path: Path, root: Path) -> list[Path]:
 
 
 def _extends(path: Path) -> list[str]:
+    data = path.read_bytes()
     try:
-        document = yaml.safe_load(path.read_bytes().decode("utf-8"))
-    except (OSError, *_UNREADABLE):
-        return []
+        document = yaml.safe_load(data.decode("utf-8"))
+    except _UNREADABLE:
+        text = data.replace(b"\0", b"").decode("utf-8", errors="ignore")
+        return [base.strip() for base in _EXTENDS.findall(text) if base]
     bases = document.get("extends") if isinstance(document, dict) else None
-    return [b for b in (bases if isinstance(bases, list) else [bases]) if isinstance(b, str)]
+    return _texts(bases)
+
+
+def _texts(value: Any, depth: int = 4) -> list[str]:
+    """Every text in *value*, whatever its shape."""
+    if isinstance(value, dict):
+        value = list(value.values())
+    if isinstance(value, list) and depth:
+        return [text for item in value for text in _texts(item, depth - 1)]
+    return [value] if isinstance(value, str) else []
 
 
 def _writable(path: Path, root: Path) -> bool:

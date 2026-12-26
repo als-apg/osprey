@@ -4,8 +4,8 @@
 ``container``. A ``serving`` key under the stand-in's connector block is
 deleted, because the stand-in always runs in its container: it goes with the
 comment right above it, and a mapping the deletion empties goes with it. Every
-other byte is kept. A document that is not valid YAML, or lies in another
-repository, is left as it is.
+other byte is kept. A document that cannot be read stops the step when its text
+seems to hold a retired venue, and so does one the step cannot rewrite.
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ import os
 import re
 from collections.abc import Iterable, Iterator
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -30,6 +31,12 @@ _OLD = "served"
 _NEW = "container"
 _LAYER_DIRS = ("tiers", "profiles")
 _YAML_SUFFIXES = (".yml", ".yaml")
+#: The base a file names, also one that is not valid YAML.
+_EXTENDS = re.compile(
+    r"""(?<!\S)#.*|(?<![\w./-])extends["']?\s*:(?:\s*(?:\[|[-&!|>]\S*(?=\s)|#.*))*"""
+    r"""\s*["']?([^"'#\r\n,\]}]+)"""
+)
+_COMMENT = re.compile(r"""("[^"\n]*"|'[^'\n]*')|(?<!\S)#.*""")
 #: An alias as a flow pair's value, from the end of its key.
 _ALIAS = re.compile(r"\s*:\s*\*[^\s,\]}]+")
 
@@ -40,17 +47,106 @@ _Edit = tuple[int, int, str]
 def plan(root: Path) -> dict[str, bytes | None]:
     root = Path(os.path.normpath(root))
     changes: dict[str, bytes | None] = {}
+    unread: list[str] = []
+    left: list[str] = []
     for path in _profile_files(root):
-        if not _writable(path, root):
-            continue
+        rel, data = path.relative_to(root).as_posix(), path.read_bytes()
         try:
-            text = path.read_bytes().decode("utf-8")
-            rewritten = _rewrite(text)
-        except (UnicodeDecodeError, yaml.YAMLError):
+            text = data.decode("utf-8")
+            if "serving" not in text and "\0" not in text:
+                continue
+            if not _has_shape(yaml.safe_load(text)):
+                raise ValueError
+            own = _writable(path, root)
+            rewritten = _rewrite(text) if own else text
+        except _UNREADABLE:
+            held = _venue_in(data.replace(b"\0", b"").decode("utf-8", errors="ignore"))
+            if held is not None:
+                unread.append(f"`{rel}` cannot be read and seems to hold `{held}`")
             continue
-        if rewritten != text:
-            changes[path.relative_to(root).as_posix()] = rewritten.encode("utf-8")
+        old = _old_venues(yaml.compose(rewritten))
+        if old:
+            left.append(_left(rel, old[0], own))
+        elif rewritten != text:
+            changes[rel] = rewritten.encode("utf-8")
+    if unread or left:
+        raise ValueError(_refusal(unread, left))
     return changes
+
+
+def _left(rel: str, held: str, own: bool) -> str:
+    """The sentence about the key *held*, which the step cannot change in *rel*."""
+    where = (
+        "in a block an anchor or a merge (`<<`) shares"
+        if own
+        else "and is a link or a file of another repository"
+    )
+    return f"`{rel}` holds `{held}` {where}; correct it there by hand"
+
+
+def _refusal(unread: list[str], left: list[str]) -> str:
+    return "; ".join([*unread, *(["repair the file first"] if unread else []), *left])
+
+
+def _in_shape(node: Any, target: tuple[str, ...], path: tuple[str, ...] = ()) -> bool:
+    """Whether every block of *node* on the way to *target* is a mapping."""
+    if not isinstance(node, dict):
+        return node is None
+    below = [((*path, *key.split(".")), value) for key, value in node.items() if type(key) is str]
+    return all(
+        _in_shape(value, target, full)
+        for full, value in below
+        if len(full) < len(target) and target[: len(full)] == full
+    )
+
+
+def _has_shape(document: Any) -> bool:
+    """Whether every block that leads to a venue is a mapping, and the venue one word."""
+    if not all(_in_shape(document, target) for target in (_SERVING, *_STANDIN_SERVING)):
+        return False
+    return not any(isinstance(value, dict | list) for value in _values_at(document, _SERVING))
+
+
+def _values_at(node: Any, target: tuple[str, ...]) -> list[Any]:
+    """Every value *node* states at the path *target*, however its keys are spelled."""
+    if not target or not isinstance(node, dict):
+        return [] if target else [node]
+    found: list[Any] = []
+    for key, value in node.items():
+        names = tuple(key.split(".")) if isinstance(key, str) else ("",)
+        if target[: len(names)] == names:
+            found += _values_at(value, target[len(names) :])
+    return found
+
+
+def _venue_in(text: str) -> str | None:
+    """The retired venue *text*, which no reader takes, seems to hold; comments do not count."""
+    text = _COMMENT.sub(r"\1", text)
+    keys = set(re.findall(r"""(?<![\w/-])(\w+)["']?\s*[:.]""", text))
+    if "serving" not in keys:
+        return None
+    if re.search(rf"(?<![\w/-]){_OLD}(?![\w/-])", text):
+        return f"serving: {_OLD}"
+    for target in _STANDIN_SERVING:
+        name = target[-2]
+        if name in keys:
+            return f"{name}.serving"
+    return None
+
+
+def _old_venues(document: yaml.Node | None) -> list[str]:
+    """Each retired venue *document* states."""
+    standin = [
+        ".".join(target[-2:])
+        for target in _STANDIN_SERVING
+        for _key, _value, path in _spelled(document, target)
+        if path == target
+    ]
+    return standin + [
+        f"serving: {_OLD}"
+        for _key, value, path in _spelled(document, _SERVING)
+        if path == _SERVING and isinstance(value, yaml.ScalarNode) and value.value == _OLD
+    ]
 
 
 def _rewrite(text: str) -> str:
@@ -73,9 +169,10 @@ def _rewrite(text: str) -> str:
     if doomed:
         edits.extend(_document_removal(text, document, doomed))
     rewritten = _edited(text, edits)
-    # An anchor inside a deleted pair may be used elsewhere: such a document
-    # no longer reads, and is left as it is.
-    yaml.compose(rewritten)
+    try:
+        yaml.compose(rewritten)
+    except yaml.YAMLError:
+        return text  # an anchor inside a deleted pair is used elsewhere
     return rewritten
 
 
@@ -120,9 +217,19 @@ def _extends(path: Path) -> list[str]:
     try:
         document = yaml.safe_load(path.read_bytes().decode("utf-8"))
     except (OSError, *_UNREADABLE):
-        return []
+        text = path.read_bytes().replace(b"\0", b"").decode("utf-8", errors="ignore")
+        return [base.strip() for base in _EXTENDS.findall(text) if base]
     bases = document.get("extends") if isinstance(document, dict) else None
-    return [b for b in (bases if isinstance(bases, list) else [bases]) if isinstance(b, str)]
+    return _texts(bases)
+
+
+def _texts(value: Any, depth: int = 4) -> list[str]:
+    """Every text in *value*, whatever its shape."""
+    if isinstance(value, dict):
+        value = list(value.values())
+    if isinstance(value, list) and depth:
+        return [text for item in value for text in _texts(item, depth - 1)]
+    return [value] if isinstance(value, str) else []
 
 
 def _writable(path: Path, root: Path) -> bool:

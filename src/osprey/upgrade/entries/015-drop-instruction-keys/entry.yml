@@ -4,11 +4,6 @@ kind: automatic
 refuse_from: "2026.12"
 files: ["profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
 note: >-
-  OSPREY places its own instruction texts by what a login enables, and every
-  file in `agent/rules/` is placed without being listed, so `rules:`,
-  `claude_md_template:` and the `rules:` entry of `exclude:` select nothing and
-  are retired. The step deletes them, each with the comment directly above it,
-  from `profile.yml`, every login file, every variant and every `extends` base
-  in this repository, and deletes an `exclude:` left empty. The entry carries
-  part of the breaking change "OSPREY places the assistant's instruction text
-  by what a login enables".
+  The keys `rules:`, `claude_md_template:` and `rules:` under `exclude:` are
+  deleted. OSPREY places its own instruction texts by what a login enables,
+  and every file in `agent/rules/` is placed without being listed.

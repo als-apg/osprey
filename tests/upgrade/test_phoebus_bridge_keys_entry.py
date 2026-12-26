@@ -201,16 +201,17 @@ def test_a_flow_mapping_loses_the_key_and_one_comma(
 # --- anchors and merges ------------------------------------------------------
 
 
-def test_a_key_whose_anchor_another_block_uses_stays_and_the_others_go(tmp_path: Path) -> None:
+def test_a_key_whose_anchor_another_block_uses_is_named(tmp_path: Path) -> None:
     text = (
         "config:\n"
         "  phoebus.panels: &screens [a.bob]\n"
         "  approval.tools.phoebus_drive: always\n"
         "  web.panels.x: *screens\n"
     )
-    assert _after(tmp_path, text) == (
-        "config:\n  phoebus.panels: &screens [a.bob]\n  web.panels.x: *screens\n"
-    )
+    with pytest.raises(
+        ValueError, match="`profile.yml` holds `phoebus.panels` in a block an anchor"
+    ):
+        _after(tmp_path, text)
 
 
 def test_keys_of_the_bridge_that_share_an_anchor_all_go(tmp_path: Path) -> None:
@@ -240,9 +241,10 @@ def test_a_key_that_uses_an_anchor_goes_and_the_anchor_stays(tmp_path: Path) -> 
     ],
     ids=["merge", "whole-config", "shared-parent"],
 )
-def test_a_key_in_a_shared_block_stays(tmp_path: Path, text: str) -> None:
+def test_a_key_in_a_shared_block_is_named(tmp_path: Path, text: str) -> None:
     write_file(tmp_path, "profile.yml", text)
-    assert plan(tmp_path) == {}
+    with pytest.raises(ValueError, match="`profile.yml` holds `.*phoebus.*` in a block an anchor"):
+        plan(tmp_path)
 
 
 def test_a_second_bridge_that_merges_its_settings_goes(tmp_path: Path) -> None:
@@ -286,7 +288,7 @@ def test_every_base_login_and_variant_is_read(tmp_path: Path) -> None:
     ]
 
 
-def test_a_link_and_a_file_of_another_repository_are_left(tmp_path: Path) -> None:
+def test_a_link_and_a_file_of_another_repository_that_hold_a_key_are_named(tmp_path: Path) -> None:
     key = "config:\n  phoebus.port: 7979\n"
     root = tmp_path / "repo"
     write_files(
@@ -301,17 +303,21 @@ def test_a_link_and_a_file_of_another_repository_are_left(tmp_path: Path) -> Non
     git_repository(root / "site")
     (root / "tiers").mkdir()
     (root / "tiers" / "readonly.yml").symlink_to("../shared.yml")
-    assert plan(root) == {}
+    with pytest.raises(ValueError) as refused:
+        plan(root)
+    for file in ("site/base.yml", "tiers/readonly.yml"):
+        assert f"`{file}` holds `phoebus.port` and is a link or a file" in str(refused.value)
+    assert "outside.yml" not in str(refused.value)
 
 
-def test_the_note_names_what_the_step_cannot_change() -> None:
+def test_the_note_names_what_a_person_deletes_and_searches_for() -> None:
     note = yaml.safe_load((ENTRY / "entry.yml").read_text(encoding="utf-8"))["note"]
     for name in (
-        "anchor",
         "PHOEBUS_BRIDGE_URL",
         "PHOEBUS_REQUIRE_HANDLE",
         "PHOEBUS_ARCHIVER_URL",
         "`.env`",
         "mcp__phoebus__",
+        *(f"`{tool}`" for tool in BRIDGE_TOOLS),
     ):
         assert name in note

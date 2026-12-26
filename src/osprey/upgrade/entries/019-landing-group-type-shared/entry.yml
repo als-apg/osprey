@@ -4,7 +4,5 @@ kind: automatic
 refuse_from: "2026.12"
 files: ["profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
 note: >-
-  The landing page section that shows the shared logins is spelled
-  `type: shared`. In every profile document the step rewrites `type: apps`
-  under `modules.web_terminals.landing.groups`; the section keeps its place,
-  its label and its comments.
+  The landing page section of the shared logins is now `type: shared`,
+  formerly `type: apps`.

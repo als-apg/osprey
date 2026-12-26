@@ -4,8 +4,6 @@ kind: automatic
 refuse_from: "2026.12"
 files: ["profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
 note: >-
-  The virtual accelerator's venue is written `serving: container` or
-  `serving: in_process`. In every profile document the step rewrites
-  `serving: served` as `serving: container`, and deletes a `serving` key under
-  the stand-in's connector block, because the stand-in always runs in its
-  container.
+  The virtual accelerator's `serving: served` is now `serving: container`. A
+  `serving` key of the stand-in is deleted, because the stand-in always runs
+  in its container.

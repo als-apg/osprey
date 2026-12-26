@@ -2,8 +2,12 @@
 
 Each key is deleted on its own, in the file's own text, so every other byte
 stays. A deletion is kept only when the text then parses to exactly the document
-without that key, so a key another block needs through a YAML anchor stays, and
-so does one a merge brings in. A mapping the deletion empties goes with the key.
+without that key. A mapping the deletion empties goes with the key.
+
+The step stops at a file it cannot read whose text seems to hold such a key, or
+that may declare a server a key to delete sets up. It stops too at a key it cannot
+delete where it stands: one another block needs through a YAML anchor, one a merge
+brings in, or one behind a link or in another repository.
 """
 
 from __future__ import annotations
@@ -42,6 +46,15 @@ _ORIGINS = ("extends", "command", "url")
 
 _LAYER_DIRS = ("tiers", "profiles")
 _YAML_SUFFIXES = (".yml", ".yaml")
+#: The bundled presets a profile may extend, which are no files of the deployment.
+_PRESETS = frozenset({"hello-world", "demo", "control-assistant"})
+#: The base a file names, also one that is not valid YAML.
+_EXTENDS = re.compile(
+    r"""(?<!\S)#.*|(?<![\w./-])extends["']?\s*:(?:\s*(?:\[|[-&!|>]\S*(?=\s)|#.*))*"""
+    r"""\s*["']?([^"'#\r\n,\]}]+)"""
+)
+_COMMENT = re.compile(r"""("[^"\n]*"|'[^'\n]*')|(?<!\S)#.*""")
+_SECOND = re.compile(rf"""(?<![\w-])extends["']?\s*:\s*["']?{_BRIDGE}(?![\w-])""")
 
 _COMMA = re.compile(r"\s*,")
 
@@ -51,19 +64,37 @@ _Span = tuple[int, int]
 
 def plan(root: Path) -> dict[str, bytes | None]:
     root = Path(os.path.normpath(root))
-    texts = _profile_texts(root)
+    texts, unread = _profile_texts(root)
     documents = {path: yaml.safe_load(text) for path, text in texts.items()}
     stated = {path: _stated_servers(document) for path, document in documents.items()}
     # A file may set up a server another file declares; a name with two origins is not certain.
     shared = {name for bridge, _ in stated.values() for name in bridge}
     shared -= {name for _, other in stated.values() for name in other}
+    set_up = {
+        name
+        for path, document in documents.items()
+        if _is_own_file(path, root)
+        for name in _named_servers(document) & (shared - stated[path][0])
+    }
+    stops = [
+        f"{file} {why}"
+        for file, text in unread.items()
+        if (why := _why_it_stops(text, set_up)) is not None
+    ]
+    if stops:
+        raise ValueError(f"{'; '.join(stops)}; repair the file first")
     changes: dict[str, bytes | None] = {}
+    left: list[str] = []
     for path, text in texts.items():
-        if not _is_own_file(path, root):
-            continue
-        edited = _edited(text, documents[path], {_BRIDGE} | shared | stated[path][0])
-        if edited != text:
+        own, servers = _is_own_file(path, root), {_BRIDGE} | shared | stated[path][0]
+        edited = _edited(text, documents[path], servers) if own else text
+        held = _bridge_keys(yaml.safe_load(edited), servers)
+        if held and path.is_relative_to(root):
+            left.append(_left(path.relative_to(root).as_posix(), ".".join(held[0]), own))
+        elif edited != text:
             changes[path.relative_to(root).as_posix()] = edited.encode("utf-8")
+    if left:
+        raise ValueError("; ".join(left))
     return changes
 
 
@@ -98,6 +129,57 @@ def _stated_servers(document: Any) -> tuple[set[str], set[str]]:
             second = full[3] == "extends" and value == _BRIDGE
             (bridge if second else other).add(full[2])
     return bridge, other
+
+
+def _named_servers(document: Any) -> set[str]:
+    """Every server *document* states a key of."""
+    keys = _keys(_config(document), 3)
+    return {full[2] for _path, full, _value in keys if len(full) > 2 and full[:2] == _SERVERS}
+
+
+def _left(rel: str, held: str, own: bool) -> str:
+    """The sentence about the key *held*, which the step cannot change in *rel*."""
+    where = (
+        "in a block an anchor or a merge (`<<`) shares"
+        if own
+        else "and is a link or a file of another repository"
+    )
+    return f"`{rel}` holds `{held}` {where}; correct it there by hand"
+
+
+def _why_it_stops(text: str | None, set_up: set[str]) -> str | None:
+    """Why a file that cannot be read stops the step, ``None`` when it does not.
+
+    *text* is what it holds, ``None`` for a file that is not there; *set_up* are
+    the servers a file sets up that only another declares as a bridge.
+    """
+    text = None if text is None else _COMMENT.sub(r"\1", text)
+    if text is not None:
+        if _SECOND.search(text):
+            return f"cannot be read and seems to hold a server with `extends: {_BRIDGE}`"
+        if _seems_to_hold(text, _BRIDGE):
+            return f"cannot be read and seems to hold `{_BRIDGE}`"
+        for tool in sorted(_TOOLS):
+            if _seems_to_hold(text, tool):
+                return f"cannot be read and seems to hold `{'.'.join((*_POLICIES, tool))}`"
+    for name in sorted(set_up):
+        if text is None or any(
+            _seems_to_hold(text, *_SERVERS, name, origin) for origin in _ORIGINS
+        ):
+            return (
+                f"cannot be read and may declare the server `{name}`, which another file "
+                f"declares with `extends: {_BRIDGE}`"
+            )
+    return None
+
+
+def _seems_to_hold(text: str, *names: str) -> bool:
+    """Whether *text*, which no reader takes, spells each of the keys *names*.
+
+    Where they stand, and in which order, does not count.
+    """
+    keys = (rf"(?<![\w/-]){re.escape(name)}[\"']?\s*[:.]" for name in names)
+    return all(re.search(key, text) for key in keys)
 
 
 def _bridge_keys(document: Any, servers: set[str]) -> list[_Path]:
@@ -279,8 +361,12 @@ def _line_after(text: str, end: int) -> int:
 # --- the files ---------------------------------------------------------------
 
 
-def _profile_texts(root: Path) -> dict[Path, str]:
-    """The text of ``profile.yml``, its ``extends`` chain, and every login and variant file."""
+def _profile_texts(root: Path) -> tuple[dict[Path, str], dict[str, str | None]]:
+    """The text of ``profile.yml``, its ``extends`` chain, and every login and variant file.
+
+    The files that cannot be read stand apart, by how a sentence names them, one
+    that is not there with ``None``.
+    """
     pending = [root / "profile.yml"]
     for dirname in _LAYER_DIRS:
         layer_dir = root / dirname
@@ -291,20 +377,40 @@ def _profile_texts(root: Path) -> dict[Path, str]:
                 if path.suffix in _YAML_SUFFIXES and not path.name.startswith(".")
             )
     texts: dict[Path, str] = {}
+    unread: dict[str, str | None] = {}
+    seen: set[Path] = set()
     while pending:
         path = pending.pop(0)
-        if path in texts or not path.is_file():
+        file = f"`{Path(os.path.relpath(path, root)).as_posix()}`"
+        if path in seen:
             continue
+        seen.add(path)
+        if not path.is_file():
+            if path.is_symlink():
+                unread[file] = None
+            continue
+        data = path.read_bytes()
         try:
-            text = path.read_bytes().decode("utf-8")
+            text = data.decode("utf-8")
             document = yaml.safe_load(text)
+            if not _has_shape(document):
+                raise ValueError
         except _UNREADABLE:
-            continue
-        texts[path] = text
-        base = document.get("extends") if isinstance(document, dict) else None
-        if isinstance(base, str):
-            pending.extend(Path(os.path.normpath(at / base)) for at in _anchors(path, root))
-    return texts
+            unread[file] = text = data.replace(b"\0", b"").decode("utf-8", errors="ignore")
+            # A server states an `extends` too, which names no file.
+            named = [name.strip() for name in _EXTENDS.findall(text)]
+            base = [name for name in named if name.endswith(_YAML_SUFFIXES)]
+        else:
+            texts[path] = text
+            base = document.get("extends") if isinstance(document, dict) else None
+        for name in _texts(base):
+            if name.replace("_", "-") in _PRESETS:
+                continue
+            bases = [Path(os.path.normpath(at / name)) for at in _anchors(path, root)]
+            pending.extend(bases)
+            if not any(found.is_file() for found in bases):
+                unread[f"`{name}`, which {file} extends,"] = None
+    return texts, unread
 
 
 def _anchors(path: Path, root: Path) -> list[Path]:
@@ -314,6 +420,39 @@ def _anchors(path: Path, root: Path) -> list[Path]:
     a variant names its base from the root.
     """
     return [path.parent, root] if path.parent == root / "profiles" else [path.parent]
+
+
+def _texts(value: Any, depth: int = 4) -> list[str]:
+    """Every text in *value*, whatever its shape."""
+    if isinstance(value, dict):
+        value = list(value.values())
+    if isinstance(value, list) and depth:
+        return [text for item in value for text in _texts(item, depth - 1)]
+    return [value] if isinstance(value, str) else []
+
+
+def _in_shape(node: Any, target: tuple[str, ...], path: tuple[str, ...] = ()) -> bool:
+    """Whether every block of *node* on the way to *target* is a mapping."""
+    if not isinstance(node, dict):
+        return node is None
+    below = [((*path, *key.split(".")), value) for key, value in node.items() if type(key) is str]
+    return all(
+        _in_shape(value, target, full)
+        for full, value in below
+        if len(full) < len(target) and target[: len(full)] == full
+    )
+
+
+def _has_shape(document: Any) -> bool:
+    """Whether every key of the bridge stands in blocks a reader takes."""
+    return all(
+        _in_shape(document, ("config", *key))
+        for key in ((*_SERVERS, "", _ORIGINS[0]), (*_POLICIES, ""))
+    ) and all(
+        isinstance(value, dict | None)
+        for _path, full, value in _keys(_config(document), 3)
+        if len(full) == 3 and full[:2] == _SERVERS
+    )
 
 
 def _is_own_file(path: Path, root: Path) -> bool:

@@ -4,8 +4,6 @@ kind: automatic
 refuse_from: "2026.12"
 files: ["profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
 note: >-
-  The scaffold gallery no longer creates, edits or deletes artifacts, so
-  `web.scaffold_gallery.write_enabled` switches nothing and is retired. The
-  step deletes the key and its `web.scaffold_gallery` block from every profile
-  document, in any spelling, with the comment right above it. Own an artifact
-  with `osprey scaffold claim` and edit it in the profile.
+  The scaffold gallery no longer changes artifacts, so the step deletes
+  `web.scaffold_gallery.write_enabled`. To change an artifact, own it with
+  `osprey scaffold claim` and edit it in the profile.

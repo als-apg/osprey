@@ -5,13 +5,16 @@ The governed tools are the framework's own and the ones the same document's
 above it along, and an ``approval.tools`` or ``approval`` mapping it leaves
 empty goes too; every other tool keeps its policy and every other byte is kept.
 Two comment stanzas a release shipped about the policies are replaced by their
-successors.
+successors. A file that cannot be read stops the step when its text seems to hold
+such a policy, and so does a policy the step cannot delete where it stands.
 """
 
 from __future__ import annotations
 
 import hashlib
 import os
+import re
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -24,6 +27,13 @@ _UNREADABLE = (yaml.YAMLError, ValueError, LookupError, AttributeError)
 _POLICIES = ("approval", "tools")
 _LAYER_DIRS = ("tiers", "profiles")
 _YAML_SUFFIXES = (".yml", ".yaml")
+
+#: The base a file names, also one that is not valid YAML.
+_EXTENDS = re.compile(
+    r"""(?<!\S)#.*|(?<![\w./-])extends["']?\s*:(?:\s*(?:\[|[-&!|>]\S*(?=\s)|#.*))*"""
+    r"""\s*["']?([^"'#\r\n,\]}]+)"""
+)
+_COMMENT = re.compile(r"""("[^"\n]*"|'[^'\n]*')|(?<!\S)#.*""")
 
 #: The framework's tools whose calls the write switch decides.
 _GOVERNED = frozenset(
@@ -94,17 +104,44 @@ class _Undecided(Exception):
 def plan(root: Path) -> dict[str, bytes | None]:
     root = Path(os.path.normpath(root))
     changes: dict[str, bytes | None] = {}
+    unread: list[str] = []
+    left: list[str] = []
     for path in _profile_files(root):
-        if not _writable(path, root):
-            continue
+        rel, data = path.relative_to(root).as_posix(), path.read_bytes()
         try:
-            text = path.read_bytes().decode("utf-8")
-        except UnicodeDecodeError:
+            text = data.decode("utf-8")
+            document = yaml.safe_load(text)
+            if not _has_shape(document):
+                raise ValueError
+        except _UNREADABLE:
+            policy = _policy_in(data.replace(b"\0", b"").decode("utf-8", errors="ignore"))
+            if policy is not None:
+                unread.append(f"`{rel}` cannot be read and seems to hold `{policy}`")
             continue
-        rewritten = _rewrite(text)
-        if rewritten != text:
-            changes[path.relative_to(root).as_posix()] = rewritten.encode("utf-8")
+        own = _writable(path, root)
+        rewritten = _rewrite(text, document) if own else text
+        held = next(_policies_in(yaml.safe_load(rewritten)), None)
+        if held is not None:
+            left.append(_left(rel, held, own))
+        elif rewritten != text:
+            changes[rel] = rewritten.encode("utf-8")
+    if unread or left:
+        raise ValueError(_refusal(unread, left))
     return changes
+
+
+def _left(rel: str, held: str, own: bool) -> str:
+    """The sentence about the key *held*, which the step cannot change in *rel*."""
+    where = (
+        "in a block an anchor or a merge (`<<`) shares"
+        if own
+        else "and is a link or a file of another repository"
+    )
+    return f"`{rel}` holds `{held}` {where}; correct it there by hand"
+
+
+def _refusal(unread: list[str], left: list[str]) -> str:
+    return "; ".join([*unread, *(["repair the file first"] if unread else []), *left])
 
 
 # ── Which files ──────────────────────────────────────────────────────────────
@@ -133,11 +170,8 @@ def _with_bases(pending: list[Path], root: Path) -> list[Path]:
         if path in found or not path.is_relative_to(root) or not path.is_file():
             continue
         found.append(path)
-        document = _load(path)
-        bases = document.get("extends") if isinstance(document, dict) else None
-        for base in bases if isinstance(bases, list) else [bases]:
-            if isinstance(base, str):
-                pending.extend(Path(os.path.normpath(at / base)) for at in _anchors(path, root))
+        for base in _extends(path):
+            pending.extend(Path(os.path.normpath(at / base)) for at in _anchors(path, root))
     return found
 
 
@@ -150,11 +184,24 @@ def _anchors(path: Path, root: Path) -> list[Path]:
     return [path.parent, root] if path.parent == root / "profiles" else [path.parent]
 
 
-def _load(path: Path) -> Any:
+def _extends(path: Path) -> list[str]:
+    data = path.read_bytes()
     try:
-        return yaml.safe_load(path.read_bytes().decode("utf-8"))
-    except (OSError, *_UNREADABLE):
-        return None
+        document = yaml.safe_load(data.decode("utf-8"))
+    except _UNREADABLE:
+        text = data.replace(b"\0", b"").decode("utf-8", errors="ignore")
+        return [base.strip() for base in _EXTENDS.findall(text) if base]
+    bases = document.get("extends") if isinstance(document, dict) else None
+    return _texts(bases)
+
+
+def _texts(value: Any, depth: int = 4) -> list[str]:
+    """Every text in *value*, whatever its shape."""
+    if isinstance(value, dict):
+        value = list(value.values())
+    if isinstance(value, list) and depth:
+        return [text for item in value for text in _texts(item, depth - 1)]
+    return [value] if isinstance(value, str) else []
 
 
 def _writable(path: Path, root: Path) -> bool:
@@ -188,6 +235,69 @@ def _governed(document: dict) -> frozenset[str]:
                 if tool and not _PATTERN & set(tool) and (kind == "ask" or marked):
                     declared.add(tool)
     return _GOVERNED | declared
+
+
+def _in_shape(node: Any, target: tuple[str, ...], path: tuple[str, ...] = ()) -> bool:
+    """Whether every block of *node* on the way to *target* is a mapping."""
+    if not isinstance(node, dict):
+        return node is None
+    below = [((*path, *key.split(".")), value) for key, value in node.items() if type(key) is str]
+    return all(
+        _in_shape(value, target, full)
+        for full, value in below
+        if len(full) < len(target) and target[: len(full)] == full
+    )
+
+
+def _has_shape(document: Any) -> bool:
+    """Whether the policies and the servers' tools stand in blocks a reader takes."""
+    if not _in_shape(document, ("config", *_POLICIES, "")):
+        return False
+    servers = (document or {}).get("mcp_servers") or {}
+    return isinstance(servers, dict) and all(
+        spec is None or isinstance(spec, dict) and isinstance(spec.get("writes"), list | None)
+        for spec in servers.values()
+    )
+
+
+def _policies_in(document: Any) -> Iterator[str]:
+    """Each governed policy *document* states, as its dotted path."""
+    if not isinstance(document, dict):
+        return
+    governed = _governed(document)
+
+    def below(mapping: Any, prefix: tuple[str, ...]) -> Iterator[str]:
+        for key, value in mapping.items() if isinstance(mapping, dict) else ():
+            path = (*prefix, *key.split(".")) if isinstance(key, str) else ()
+            if path[:-1] == _POLICIES and path[-1] in governed:
+                yield ".".join(path)
+            elif path and path == _POLICIES[: len(path)]:
+                yield from below(value, path)
+
+    yield from below(document.get("config"), ())
+
+
+def _policy_in(text: str) -> str | None:
+    """The policy *text*, which no reader takes, seems to hold of a tool that may be governed.
+
+    Which tools its own servers declare as writes cannot be told, so beside such
+    a server any policy may be one.
+    """
+    for tool in sorted(_GOVERNED):
+        if _seems_to_hold(text, *_POLICIES, tool):
+            return ".".join((*_POLICIES, tool))
+    declares = _seems_to_hold(text, "mcp_servers", "writes")
+    return ".".join(_POLICIES) if declares and _seems_to_hold(text, *_POLICIES) else None
+
+
+def _seems_to_hold(text: str, *names: str) -> bool:
+    """Whether *text*, which no reader takes, spells each of the keys *names*.
+
+    Where they stand, and in which order, does not count, nor does a comment.
+    """
+    text = _COMMENT.sub(r"\1", text)
+    keys = (rf"(?<![\w/-]){re.escape(name)}[\"']?\s*[:.]" for name in names)
+    return all(re.search(key, text) for key in keys)
 
 
 def _without_policies(mapping: dict, governed: frozenset[str], prefix: tuple = ()) -> dict:
@@ -226,12 +336,11 @@ def _doomed(
 # ── One document ─────────────────────────────────────────────────────────────
 
 
-def _rewrite(text: str) -> str:
-    """*text* without its governed policies and with its shipped comments brought along."""
-    try:
-        before = yaml.safe_load(text)
-    except _UNREADABLE:
-        return text
+def _rewrite(text: str, before: Any) -> str:
+    """*text*, which loads as *before*, without its governed policies.
+
+    Its shipped comments are brought along.
+    """
     try:
         tree = yaml.compose(text, Loader=yaml.SafeLoader)
         rewritten = _drop_policies(text, tree, before)

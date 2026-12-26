@@ -3,9 +3,9 @@
 ``rules:`` and ``claude_md_template:`` go, and so does the ``rules:`` entry of
 ``exclude:``, with ``exclude:`` itself when it held nothing else. Each key goes
 with the comment right above it; every other byte is kept. The deletion is kept
-only when the edited text reads as exactly the document without those keys, so
-a document that is not valid YAML, or that uses an anchor a deleted key
-defined, is left as it is, and so is one in another repository.
+only when the edited text reads as exactly the document without those keys. A
+document that cannot be read stops the step when its text seems to hold such a
+key, and so does a key the step cannot delete where it stands.
 """
 
 from __future__ import annotations
@@ -27,6 +27,13 @@ _EXCLUDE = "exclude"
 _EXCLUDED = "rules"
 _LAYER_DIRS = ("tiers", "profiles")
 _YAML_SUFFIXES = (".yml", ".yaml")
+
+#: The base a file names, also one that is not valid YAML.
+_EXTENDS = re.compile(
+    r"""(?<!\S)#.*|(?<![\w./-])extends["']?\s*:(?:\s*(?:\[|[-&!|>]\S*(?=\s)|#.*))*"""
+    r"""\s*["']?([^"'#\r\n,\]}]+)"""
+)
+_COMMENT = re.compile(r"""("[^"\n]*"|'[^'\n]*')|(?<!\S)#.*""")
 #: An alias as a flow pair's value, from the end of its key.
 _ALIAS = re.compile(r"\s*:\s*\*[^\s,\]}]+")
 
@@ -37,36 +44,95 @@ _Edit = tuple[int, int, str]
 def plan(root: Path) -> dict[str, bytes | None]:
     root = Path(os.path.normpath(root))
     changes: dict[str, bytes | None] = {}
+    unread: list[str] = []
+    left: list[str] = []
     for path in _profile_files(root):
-        if not _writable(path, root):
-            continue
+        rel, data = path.relative_to(root).as_posix(), path.read_bytes()
         try:
-            text = path.read_bytes().decode("utf-8")
-            rewritten = _rewrite(text)
-        except (UnicodeDecodeError, yaml.YAMLError, RecursionError):
-            # The last: a block that holds itself has no end to compare.
+            text = data.decode("utf-8")
+            document = yaml.safe_load(text)
+            if not _in_shape(document, (_EXCLUDE, _EXCLUDED)):
+                raise ValueError
+        except _UNREADABLE:
+            key = _key_in(data.replace(b"\0", b"").decode("utf-8", errors="ignore"))
+            if key is not None:
+                unread.append(f"`{rel}` cannot be read and seems to hold `{key}`")
             continue
+        own = _writable(path, root)
+        rewritten = _rewrite(text, document) if own else text
         if rewritten != text:
-            changes[path.relative_to(root).as_posix()] = rewritten.encode("utf-8")
+            changes[rel] = rewritten.encode("utf-8")
+        elif (key := _retired_in(document)) is not None:
+            left.append(_left(rel, key, own))
+    if unread or left:
+        raise ValueError(_refusal(unread, left))
     return changes
 
 
-def _rewrite(text: str) -> str:
-    """*text* without the retired keys, or *text* when they cannot be cut out of it."""
-    try:
-        document = yaml.safe_load(text)
-    except _UNREADABLE:
-        return text
+def _left(rel: str, held: str, own: bool) -> str:
+    """The sentence about the key *held*, which the step cannot change in *rel*."""
+    where = (
+        "in a block an anchor or a merge (`<<`) shares"
+        if own
+        else "and is a link or a file of another repository"
+    )
+    return f"`{rel}` holds `{held}` {where}; correct it there by hand"
+
+
+def _refusal(unread: list[str], left: list[str]) -> str:
+    return "; ".join([*unread, *(["repair the file first"] if unread else []), *left])
+
+
+def _in_shape(node: Any, target: tuple[str, ...], path: tuple[str, ...] = ()) -> bool:
+    """Whether every block of *node* on the way to *target* is a mapping."""
+    if not isinstance(node, dict):
+        return node is None
+    below = [((*path, *key.split(".")), value) for key, value in node.items() if type(key) is str]
+    return all(
+        _in_shape(value, target, full)
+        for full, value in below
+        if len(full) < len(target) and target[: len(full)] == full
+    )
+
+
+def _retired_in(document: Any) -> str | None:
+    """The first retired key *document* states."""
+    if not isinstance(document, dict):
+        return None
+    held = [key for key in _KEYS if key in document]
+    exclude = document.get(_EXCLUDE)
+    if isinstance(exclude, dict) and _EXCLUDED in exclude:
+        held.append(f"{_EXCLUDE}: {_EXCLUDED}")
+    return held[0] if held else None
+
+
+def _rewrite(text: str, document: Any) -> str:
+    """*text*, which loads as *document*, without the retired keys.
+
+    *text* itself when they cannot be cut out of it.
+    """
     tree = yaml.compose(text, Loader=yaml.SafeLoader)
     if not isinstance(document, dict) or not isinstance(tree, yaml.MappingNode):
         return text
     wanted = _without_keys(document)
-    if wanted == document:
+    try:
+        if wanted == document:
+            return text
+        rewritten = _edited(text, _removal(text, tree))
+        if not wanted and not tree.flow_style:
+            rewritten += "{}\n"
+        return rewritten if yaml.safe_load(rewritten) == wanted else text
+    except (yaml.YAMLError, RecursionError):  # a block that holds itself has no end to compare
         return text
-    rewritten = _edited(text, _removal(text, tree))
-    if not wanted and not tree.flow_style:
-        rewritten += "{}\n"
-    return rewritten if yaml.safe_load(rewritten) == wanted else text
+
+
+def _key_in(text: str) -> str | None:
+    """The retired key *text*, which no reader takes, seems to hold; comments do not count."""
+    text = _COMMENT.sub(r"\1", text)
+    keys = set(re.findall(r"""(?<![\w/-])(\w+)["']?\s*:""", text))
+    if _EXCLUDED in keys and _EXCLUDE in keys:
+        return f"{_EXCLUDE}: {_EXCLUDED}"
+    return next((key for key in _KEYS if key in keys), None)
 
 
 def _without_keys(document: dict[Any, Any]) -> dict[Any, Any]:
@@ -135,12 +201,23 @@ def _anchors(path: Path, root: Path) -> list[Path]:
 
 
 def _extends(path: Path) -> list[str]:
+    data = path.read_bytes()
     try:
-        document = yaml.safe_load(path.read_bytes().decode("utf-8"))
-    except (OSError, *_UNREADABLE):
-        return []
+        document = yaml.safe_load(data.decode("utf-8"))
+    except _UNREADABLE:
+        text = data.replace(b"\0", b"").decode("utf-8", errors="ignore")
+        return [base.strip() for base in _EXTENDS.findall(text) if base]
     bases = document.get("extends") if isinstance(document, dict) else None
-    return [b for b in (bases if isinstance(bases, list) else [bases]) if isinstance(b, str)]
+    return _texts(bases)
+
+
+def _texts(value: Any, depth: int = 4) -> list[str]:
+    """Every text in *value*, whatever its shape."""
+    if isinstance(value, dict):
+        value = list(value.values())
+    if isinstance(value, list) and depth:
+        return [text for item in value for text in _texts(item, depth - 1)]
+    return [value] if isinstance(value, str) else []
 
 
 def _writable(path: Path, root: Path) -> bool:
