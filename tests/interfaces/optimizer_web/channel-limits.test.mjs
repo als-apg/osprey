@@ -28,11 +28,12 @@ describe('the words of a channel’s limits', () => {
   test('a side without a limit is said to have none', () => {
     expect(limitsWords(limits({ low: null })).text).toContain('low side is not limited');
     expect(limitsWords(limits({ high: null })).text).toContain('high side is not limited');
+  });
+
+  test('a largest step alone does not make a channel a knob', () => {
     const step = limitsWords(limits({ low: null, high: null, largest_step: 0.5 }));
-    expect(step.kind).toBe('known');
-    expect(step.text).toBe(
-      'The low and the high side are not limited. Largest step per write: 0.5.'
-    );
+    expect(step.kind).toBe('not-a-number');
+    expect(step.text).toContain('without a low or high limit');
   });
 
   test('a largest step is named; without one, a write may cross the whole range', () => {

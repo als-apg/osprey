@@ -119,7 +119,8 @@ knob. The set-up of a run and the review before **Start run** show them again.
        for example the limits mark it not writable, or do not list it and
        ``control_system.limits_checking.mode`` is not ``optional``.
    * - **no numeric limits**
-     - The limits list the channel without a number, so it cannot be a knob.
+     - The limits list the channel without a low or high limit, so it cannot be
+       a knob. A largest step alone is not enough.
    * - **limits cannot be read**
      - Writes are refused until they can. Correct the limits file or its
        setting.

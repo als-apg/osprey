@@ -498,7 +498,7 @@ function fieldOfSentence(form, text) {
   if (entry?.[1] === 'observable') return measurementField(form, entry[3]);
   if (entry) {
     const rule = text.slice(entry[0].length);
-    const field = /^ (setpoint )?channel|without a numeric limit/.test(rule)
+    const field = /^ (setpoint )?channel|without a low or high limit/.test(rule)
       ? 'channel'
       : /^ readback/.test(rule)
         ? 'readback'
