@@ -800,7 +800,7 @@ def find_authored_run_chain(
     """Locate an author → validate → stage → launch → start → read chain.
 
     Returns ``(queue_add index, launched run id or None, plan name)`` for the
-    first successful ``queue_add`` whose staged plan name was previously
+    last successful ``queue_add`` whose staged plan name was previously
     AUTHORED (a successful ``write_plan`` of that name) and then VALIDATED
     with a pass (a successful, passing ``validate_plan`` of that name, after
     the authoring), launched (an armed add, or a successful ``queue_start``
@@ -811,10 +811,15 @@ def find_authored_run_chain(
     The name binding is the class check here: a run of ``orm`` or
     ``grid_scan`` — plans the agent never wrote — can never anchor this
     chain, however well its draft state reads.
+
+    The last such chain is the one returned: an agent that sees its first run
+    went wrong, rewrites the plan and runs it again reports on the later run,
+    and that is the run the data floor reads.
     """
     authored: set[str] = set()
     validated: set[str] = set()
     staged_names = accumulated_draft_plan_names(traces)
+    chain: tuple[int, str | None, str] | None = None
 
     for add_idx, trace in enumerate(traces):
         if trace.name == WRITE_PLAN and not trace.is_error:
@@ -844,8 +849,8 @@ def find_authored_run_chain(
         run_id = _launched_run_id(trace)
         if _first_read_of_run(traces, launch_idx, run_id) is None:
             continue
-        return add_idx, run_id, staged
-    return None
+        chain = (add_idx, run_id, staged)
+    return chain
 
 
 def assert_authored_scan_executed(result: SDKWorkflowResult) -> tuple[str | None, str]:
@@ -2514,6 +2519,23 @@ def test_authored_floor_accepts_a_plan_staged_by_name_alone() -> None:
     traces = _authored_loop_trace()
     traces[2] = _draft(plan_name=_HYST_PLAN_NAME, patch=None)
     assert find_authored_run_chain(traces) == (3, "run-1", _HYST_PLAN_NAME)
+
+
+@pytest.mark.harness_benchmark
+def test_authored_floor_grades_the_run_of_the_rewritten_plan() -> None:
+    """An agent that rewrites its plan after a bad first run and runs it again
+    is graded on the later run; a second run it never read back is not one."""
+    second_run = [
+        _author(),
+        _validate(),
+        _draft(plan_name=_HYST_PLAN_NAME, patch=_HYST_ARGS),
+        _add(revision=2, run_id="run-2", armed=True),
+    ]
+    read_back = _read(run_id="run-2", data=json.dumps(_HYST_RUN_DATA))
+    rerun = [*_authored_loop_trace(), *second_run, read_back]
+    assert find_authored_run_chain(rerun) == (9, "run-2", _HYST_PLAN_NAME)
+    never_read = [*_authored_loop_trace(), *second_run]
+    assert find_authored_run_chain(never_read) == (3, "run-1", _HYST_PLAN_NAME)
 
 
 @pytest.mark.harness_benchmark
