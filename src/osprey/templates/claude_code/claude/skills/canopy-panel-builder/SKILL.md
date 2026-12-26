@@ -191,10 +191,10 @@ A finding has `nodeId`, `code`, `path` (a JSON pointer into the document),
 run. An empty finding list beside a non-empty `skipped` list proves nothing
 about those checks.
 
-A write-capable widget or a `write_pv` action draws the warning
-`write_not_relayed` when the server relays no writes: the screen saves and
-shows its values, but its writes are inert while this server relays no
-writes. Tell the user so when the screen is meant to write.
+A widget or an action that writes (`write_pv`, `restore_values`,
+`apply_staged`, `queue_plan`) draws the warning `write_not_relayed` while the
+server relays no writes: the screen saves and shows its values, but its
+writes are inert. Tell the user so when the screen is meant to write.
 
 ## Plots
 
