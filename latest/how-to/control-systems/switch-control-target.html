@@ -1336,22 +1336,48 @@ it to the right target from the payload alone. Neither has to reconstruct the
 answer from memory.</p>
 </section>
 <section id="knowing-which-target-you-are-on">
-<h2>Knowing which target you are on<a class="headerlink" href="#knowing-which-target-you-are-on" title="Link to this heading">#</a></h2>
+<span id="control-target-in-prompts"></span><h2>Knowing which target you are on<a class="headerlink" href="#knowing-which-target-you-are-on" title="Link to this heading">#</a></h2>
 <p>OSPREY tells you which control target you are on at every step:</p>
 <ul>
-<li><p><strong>Every approval prompt names the target</strong>, not only the write prompts. A
-queue start, a patch or an execution all carry the line too, so you never
-learn to read its absence as safe. The prompt names:</p>
+<li><p><strong>Every approval prompt names the target in its first row</strong>, not only the
+write prompts. A queue start, a patch or an execution all name it too, so you
+never learn to read its absence as safe. The prompt names:</p>
 <ul class="simple">
 <li><p>the live machine as <code class="docutils literal notranslate"><span class="pre">Live</span> <span class="pre">—</span> <span class="pre">writes</span> <span class="pre">move</span> <span class="pre">hardware</span></code>, with the gateway the
-deployment actually holds;</p></li>
+deployment actually holds (a <code class="docutils literal notranslate"><span class="pre">host:port</span></code> longer than 63 characters is cut
+there, the words before it never are);</p></li>
 <li><p>the stand-in as <code class="docutils literal notranslate"><span class="pre">Rehearsal</span> <span class="pre">—</span> <span class="pre">nothing</span> <span class="pre">moves</span></code>;</p></li>
 <li><p>the virtual accelerator as <code class="docutils literal notranslate"><span class="pre">Virtual</span> <span class="pre">—</span> <span class="pre">nothing</span> <span class="pre">moves</span></code>.</p></li>
 </ul>
-<p>If the target cannot be read at all, the line says so explicitly instead of
+<p>If the target cannot be read at all, the row says so explicitly instead of
 disappearing. The web terminal names the same targets by what they are
 (<em>Live</em>, <em>Rehearsal</em>, <em>Virtual</em>, or the deployment’s own configured names)
 and keeps these technical labels on its tooltips.</p>
+<p>Below that row and the one that names the tool, every line that describes the
+call starts with <code class="docutils literal notranslate"><span class="pre">&gt;</span></code>. A line that reads like the prompt’s own, a target or
+a closing sentence, but stands behind a <code class="docutils literal notranslate"><span class="pre">&gt;</span></code> is text of the call. A line too
+long for one row goes on behind <code class="docutils literal notranslate"><span class="pre">&gt;</span> <span class="pre">↳</span></code>, so its tail does not pass for a line
+of its own.</p>
+<p>A prompt shows a character as it is only where Claude Code’s dialog was
+measured to draw it so: Latin, Greek and Cyrillic letters, Chinese, Japanese
+and Korean, punctuation, mathematics, the arrows <code class="docutils literal notranslate"><span class="pre">←</span> <span class="pre">↑</span> <span class="pre">→</span> <span class="pre">↓</span> <span class="pre">⇒</span></code> and most
+symbols. Any other is shown by its code point, <code class="docutils literal notranslate"><span class="pre">\x{e1c}</span></code> for a Thai letter. A
+name in Thai, Hindi, Hebrew or Arabic, an accent typed as a character of its
+own, or a blank other than the space bar’s therefore reads as code points. A
+backslash that would read as such a spelling is spelled out too, <code class="docutils literal notranslate"><span class="pre">\x5c</span></code>. So
+the prompt does not make two names look alike that a terminal would draw
+differently.</p>
+<p>Letters of different scripts can still look alike: <code class="docutils literal notranslate"><span class="pre">SR01A</span></code> with a Latin A and
+<code class="docutils literal notranslate"><span class="pre">SR01А</span></code> with a Cyrillic one read the same. Do not tell them apart by eye. Where
+<a class="reference internal" href="../../reference/contracts/connectors.html#limits-checking-config"><span class="std std-ref">limits checking</span></a> is <code class="docutils literal notranslate"><span class="pre">exclusive</span></code>, a write to a
+channel that is not in the limits database is refused, whatever its name looks
+like.</p>
+<p>A terminal shows only the first ten rows of a prompt, and fewer where they hold
+very many characters. A prompt it may cut says so in its third row, with its
+length: <code class="docutils literal notranslate"><span class="pre">LONG:</span> <span class="pre">28</span> <span class="pre">lines.</span></code> Decline it and ask again in the web chat, which
+shows the whole prompt. The marks and the count are for
+a window at least 140 columns wide. In a narrower one a line can go on without
+its mark, and a prompt can be cut without saying so.</p>
 </li>
 <li><p><strong>Results and artifacts are stamped.</strong> Archive reads carry the control
 target and the archiver that served them, so a saved plot still says what it

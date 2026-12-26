@@ -417,9 +417,14 @@ tool server's ``writes:``, so every call is judged as a write, in this order:
       The card's text. ``{{ input.<arg> }}`` is a call argument;
       ``{{ state.<key> }}`` a value of the backend's state, fetched from
       ``state_path`` when the card is built. The card also always carries the
-      app, the tool, the machine and the switch position. An argument that is
-      a list or a mapping is listed under the text
-      (:ref:`how-to-apps-prompt-lists`).
+      app, the tool, the machine and the switch position. Those take two rows,
+      and a terminal shows only the first ten, so open with what the person
+      decides on. Each line of the prompt is shown behind a ``>``, and one too
+      long for a row goes on behind ``> ↳``. A letter outside the scripts named
+      under :ref:`approval prompts <control-target-in-prompts>` is shown by its
+      code point, and so is the invisible selector that colours a symbol: write
+      ``⚠`` without it. An argument that is a list or a mapping is listed under the
+      text (:ref:`how-to-apps-prompt-lists`).
    ``state_path``
       The backend route whose answer is ``state``. The scaffold uses its
       state route. An app that prepares a write in steps is better served by a
@@ -559,8 +564,7 @@ Every call of a confirm tool is put to the person at the terminal:
    The card's text, over the call's arguments (``{{ input.<arg> }}``), a list
    or a mapping among them listed as for a write tool. There
    is no ``state``: the card is built from what the agent sent. It always
-   carries the app, the tool and the line *This call acts outside the control
-   system*.
+   carries the app, the tool and the words *Acts outside the control system*.
 ``route``
    The one write route of the panel's backend the tool calls. The agent
    reaches it on every login that shows the app, with no launch token, and the
