@@ -750,6 +750,7 @@ def _helper_answer(result, dispatch) -> str:
 
 async def _assert_logbook_helper_answers(repo: Path, helper: str) -> None:
     from tests.e2e.ariel_picture import absent_qmd_sidecar
+    from tests.e2e.tool_errors import tool_answer
 
     task = (
         "Find what the facility logbook says about injection problems. Cite the entries "
@@ -758,7 +759,9 @@ async def _assert_logbook_helper_answers(repo: Path, helper: str) -> None:
     result, dispatch = await _dispatch(repo, helper, task, max_budget_usd=2.0)
     calls = [t for t in _helper_calls(result, dispatch) if "mcp__ariel__" in t.name]
     assert calls, f"The {helper} helper never searched the logbook"
-    failed = [t for t in calls if t.is_error and not absent_qmd_sidecar(t)]
+    # A refused argument or lookup is the tool's answer to the helper, as in the
+    # shared check; only a fault of the stack fails the run here.
+    failed = [t for t in calls if t.is_error and not absent_qmd_sidecar(t) and not tool_answer(t)]
     assert not failed, f"Logbook calls failed: {[(t.name, t.result) for t in failed]}"
     assert dispatch.result.strip(), f"The {helper} helper returned an empty answer"
     # The helper's answer is graded against the searches it made itself.
