@@ -98,7 +98,7 @@ tested:
 
       How pyAML, Bluesky and the optimizer are integrated: a description
       from the facility file, hardware access through the connector, gated
-      tools and the run lock, of which the optimizer has two.
+      tools and the run lock, of which the optimizer has two today.
 
    .. grid-item-card:: Testing
       :link: testing

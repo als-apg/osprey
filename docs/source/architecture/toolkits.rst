@@ -3,9 +3,10 @@
 Integrated Toolkits
 ===================
 
-OSPREY does not rewrite the routines accelerator laboratories already trust.
-It integrates three toolkits, so the agent works with a facility's own
-routines instead of copies of them:
+Accelerator facilities already run their measurements, plans and
+optimizations with established toolkits. OSPREY runs those toolkits and does
+not reimplement them, so the agent uses the routines a facility already has.
+Three are integrated today:
 
 - `pyAML <https://pyaml.readthedocs.io>`_, the Python Accelerator Middle
   Layer, from the light-source laboratories: measurement and correction
@@ -17,8 +18,9 @@ routines instead of copies of them:
 
 Integrated means four things here: a description written from the facility
 file, hardware access through the connector, gated tools for the agent, and a
-place in the run lock. pyAML and Bluesky have all four. The optimizer has two:
-connector access and gated tools.
+place in the run lock. pyAML and Bluesky have all four. Today the optimizer
+has two, connector access and gated tools; the description and the run lock
+are not there yet.
 
 .. raw:: html
    :file: ../_diagrams/toolkits.html
