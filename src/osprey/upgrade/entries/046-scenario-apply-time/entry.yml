@@ -3,15 +3,14 @@ format: 46
 kind: notice
 refuse_from: "2026.12"
 note: >-
-  The simulator's active-scenario file states the time its scenarios were
-  applied as `applied_at=`, formerly `anchor=`. The file is on the host, not in
-  this repository: `var/agent_data/simulation/active_scenarios` under the
-  deployment root, unless `simulation.state_dir` names another directory. On a
-  file with the old line, `osprey up`, `osprey sim list`, `osprey sim status`
-  and `osprey sim reset` stop and name the file and the line to write. On each
-  such host, replace the word `anchor` in that line by `applied_at` and leave
-  the rest: the same scenarios stay active, with their events at the same
-  times. `osprey sim apply --target va <scenarios>` writes a new file instead,
-  but it starts the scenarios at the present time, and unless you pass
-  `--no-seed` it also reseeds the logbook and rebuilds the stored archive. A
-  host without the file, or whose file has no `anchor=` line, has nothing to do.
+  The simulator's active-scenario file now says `applied_at=` where it said
+  `anchor=`. The file is on each host:
+  `var/agent_data/simulation/active_scenarios` under the deployment root, or
+  in the directory `simulation.state_dir` names. With the old word, `osprey
+  up`, `osprey sim list`, `osprey sim status` and `osprey sim reset` stop,
+  `osprey restart` stops before it touches a container, and the simulator that
+  runs in process and the mock archiver do not connect. On each host with such
+  a line, replace the word `anchor` by `applied_at` and leave the rest: the
+  same scenarios stay active, with their events at the same times. `osprey sim
+  apply` would start them anew at the present time and, without `--no-seed`,
+  can delete your logbook entries and the recorded archive.
