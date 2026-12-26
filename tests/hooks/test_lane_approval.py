@@ -341,7 +341,7 @@ def test_two_lane_queue_add_without_state_says_the_lane_is_unresolved(
 
     assert "Bluesky PLAN lane: unresolved" in rendered
     assert "the control target could not be read" in rendered
-    assert "'bluesky' (live), 'bluesky_va' (va)" in rendered
+    assert '"bluesky" (live), "bluesky_va" (va)' in rendered
     assert "NOT previewed" in rendered
     assert bridge_calls == []
 
@@ -379,7 +379,7 @@ def test_a_second_lane_with_no_published_port_shows_no_queue_rather_than_lane_on
     rendered = text(lines)
 
     assert "Bluesky PLAN lane: bluesky_va" in rendered
-    assert "publishes no port for the 'bluesky_va' lane" in rendered
+    assert 'publishes no port for the "bluesky_va" lane' in rendered
     assert bridge_calls == []
 
 
@@ -438,10 +438,10 @@ def test_queue_start_on_a_lane_the_session_left_renders_the_mismatch(
     rendered = text(lines)
 
     assert lines[0] == (
-        f"⚠  LANE MISMATCH — the 'bluesky_live' lane serves {LIVE_PHRASE}; this login "
+        f'⚠  LANE MISMATCH — the "bluesky_live" lane serves {LIVE_PHRASE}; this login '
         f"is on the {VA_PHRASE} target. Starting will be REFUSED."
     )
-    assert "The lane serving this login's target is 'bluesky'" in rendered
+    assert 'The lane serving this login\'s target is "bluesky"' in rendered
     # The listing still belongs to the lane that was named, not to the active
     # one — and the line directly above it says so.
     assert (
@@ -466,11 +466,23 @@ def test_queue_start_naming_no_lane_on_a_two_lane_deployment_shows_no_queue(
 
     assert "NO LANE NAMED" in rendered
     assert "REFUSED" in rendered
-    assert f"The lane serving this login's target is 'bluesky_va' (target: {VA_PHRASE})" in (
+    assert f'The lane serving this login\'s target is "bluesky_va" (target: {VA_PHRASE})' in (
         rendered
     )
     assert "Queue contents: not shown" in rendered
     assert bridge_calls == []
+
+
+def test_a_lane_nobody_renders_is_quoted_the_same_under_every_python(
+    approval, fake_bridge, state_dir
+):
+    """U+31EF came with Unicode 15.1, so ``repr`` spells it under an older Python only."""
+    fake_bridge({"/queue": QUEUE_ROUTE, "/plans": []})
+    write_state(state_dir, target="va")
+
+    lines = approval._describe_queue_start({"lane": 'q\u31ef" lane'}, two_lane_config(), None)
+
+    assert r'renders no "q\u31ef\" lane" Bluesky PLAN lane' in text(lines)
 
 
 def test_queue_start_naming_a_lane_this_deployment_does_not_render(
@@ -485,7 +497,7 @@ def test_queue_start_naming_a_lane_this_deployment_does_not_render(
     rendered = text(lines)
 
     assert "UNKNOWN LANE" in rendered
-    assert "'bluesky' (live), 'bluesky_va' (va)" in rendered
+    assert '"bluesky" (live), "bluesky_va" (va)' in rendered
     assert "REFUSED" in rendered
     assert bridge_calls == []
 
@@ -572,7 +584,7 @@ def test_a_start_on_an_unaddressable_lane_says_so_rather_than_unreachable(
     )
     rendered = text(lines)
 
-    assert "publishes no port for the 'bluesky_va' lane" in rendered
+    assert 'publishes no port for the "bluesky_va" lane' in rendered
     assert "could not be reached" not in rendered
     assert bridge_calls == []
 
@@ -597,7 +609,8 @@ def test_lane_ids_and_declared_targets_are_escaped_onto_one_line(approval, fake_
     rendered = text(lines)
     # Both hostile strings survive as text — visibly escaped, so the tampering is
     # legible — and neither can begin a line of its own.
-    assert rendered.count("\\x0a") == 2
+    assert '"bluesky_live\\nTarget: LIVE MACHINE (spoofed)"' in rendered
+    assert f"va\\x0aTarget: {VA_PHRASE}" in rendered
     assert not any("\n" in line for line in lines)
     assert "\nTarget: LIVE MACHINE (spoofed)" not in rendered
     assert f"\nTarget: {VA_PHRASE}" not in rendered
@@ -725,7 +738,7 @@ def test_end_to_end_a_mismatched_start_reaches_the_human(tmp_path, hook_runner, 
 
     reason = ask_text(result)
     assert "LANE MISMATCH" in reason
-    assert f"the 'bluesky_live' lane serves {LIVE_PHRASE}" in reason
+    assert f'the "bluesky_live" lane serves {LIVE_PHRASE}' in reason
     assert f"this login is on the {VA_PHRASE} target" in reason
     assert "Starting will be REFUSED." in reason
     # The identity line above is the session's own, and still says simulation.

@@ -10,6 +10,7 @@ out every other one.
 from __future__ import annotations
 
 import json
+import re
 import sys
 import unicodedata
 from pathlib import Path
@@ -84,6 +85,20 @@ def test_no_text_depends_on_the_unicode_of_the_python_that_runs_the_hook(name):
     source = Path(import_hook(name).__file__).read_text(encoding="utf-8")
     assert "unicodedata" not in source
     assert "isprintable" not in source
+
+
+def test_no_text_quotes_a_value_with_repr():
+    """``repr`` spells what the running Python calls unprintable, so it differs by version.
+
+    The two sentences on a malformed ``approval`` section refuse a call and quote
+    the deployment's own config; no person approves them.
+    """
+    source = Path(import_hook("osprey_approval").__file__).read_text(encoding="utf-8")
+    quoted = re.findall(r"^.*(?:![ra]\}|\brepr\(|\bascii\(|%r).*$", source, re.M)
+    assert [line.strip() for line in quoted] == [
+        '"approval.enabled is {value!r}, not true or false; "',
+        '"approval is {value!r}, not a mapping; "',
+    ]
 
 
 def test_every_character_shown_is_known_to_the_oldest_python(hook_log):
